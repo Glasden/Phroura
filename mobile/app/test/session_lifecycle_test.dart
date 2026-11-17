@@ -260,15 +260,15 @@ void main() {
     expect(find.byType(CloseDialog), findsOneWidget);
   });
 
-  testWidgets('pi shows its state only', (tester) async {
+  testWidgets('pi shows its state when the conversation is unavailable', (tester) async {
     final store = fakeStore(Scenario.typical);
-    final s = _session(store, r'$3');
+    final s = _session(store, r'$5'); // The fake transcript is unavailable.
     _put(store, _like(s, agent: AgentKind.pi, state: SessionState.running));
     await pumpApp(tester, store);
     await tester.tap(find.text(s.title).first);
     await settle(tester);
     expect(find.text('Pi 正在工作'), findsOneWidget);
-    expect(find.textContaining('手机上读不了 Pi 的对话'), findsOneWidget);
+    expect(find.textContaining('手机暂时读不到 Pi 的这次对话'), findsOneWidget);
     expect(find.byType(EditableText), findsNothing);
     _put(store, _like(s, agent: AgentKind.pi, state: SessionState.waiting));
     await settle(tester);
@@ -329,10 +329,10 @@ void main() {
       await shot(tester, 'lifecycle/close-ready-$name');
       // pi.
       s = store();
-      final three = _session(s, r'$3');
-      _put(s, _like(three, agent: AgentKind.pi, state: SessionState.running));
+      final unavailable = _session(s, r'$5');
+      _put(s, _like(unavailable, agent: AgentKind.pi, state: SessionState.running));
       await _fresh(tester, s);
-      await tester.tap(find.text(three.title).first);
+      await tester.tap(find.text(unavailable.title).first);
       await settle(tester);
       await shot(tester, 'lifecycle/pi-$name');
       // Old helper; no sessions.

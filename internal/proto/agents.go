@@ -71,6 +71,8 @@ type AgentSpec struct {
 	StatuslineWindow bool // the optional status line reports the model window
 	Chat             bool // chat transcript reader (§6.13)
 	ChatSend         bool // send text to the TUI (§6.15)
+	ChatDirectSend   bool // the TUI accepts structured messages through the helper (§6.20)
+	ChatTree         bool // the active branch is scoped to a live pane (§6.13)
 	ChatPrompt       bool // locate and embed a terminal prompt (§6.14)
 	// ChatKeys can answer prompts (§6.21): it needs the agent's own state
 	// and an adapter that locates its prompt.
@@ -264,13 +266,18 @@ var Agents = []AgentSpec{
 	},
 	{Kind: AgentGemini, CoordinatorWait: WaitPoll, Interrupt: NoInterrupt},
 	{
-		Kind:           AgentPi,
-		HookState:      true,
-		Launch:         LaunchConfig{Command: "pi", Resume: "pi --session {id}", Roots: []string{"~/.pi/agent"}},
-		Hooks:          true,
-		Sessions:       true,
-		DefaultRoots:   []string{"~/.pi/agent"},
-		transcriptPath: regexp.MustCompile(`^(/.+)/sessions/[^/]+/([^/]+\.jsonl)$`),
+		Kind:                 AgentPi,
+		Chat:                 true,
+		ChatTree:             true,
+		ChatSend:             true,
+		ChatDirectSend:       true,
+		ChatTerminalPrefixes: "/",
+		HookState:            true,
+		Launch:               LaunchConfig{Command: "pi", Resume: "pi --session {id}", Roots: []string{"~/.pi/agent"}},
+		Hooks:                true,
+		Sessions:             true,
+		DefaultRoots:         []string{"~/.pi/agent"},
+		transcriptPath:       regexp.MustCompile(`^(/.+)/sessions/[^/]+/([^/]+\.jsonl)$`),
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "extensions/phroura.ts", Owned: true},
 			{Kind: SetupDocs, Name: "skills/phroura/SKILL.md", Owned: true},

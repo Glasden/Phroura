@@ -59,8 +59,14 @@ type chatSubscription struct {
 	reader chatReader
 	path   string
 
-	mu   sync.Mutex
-	file *os.File // nil till a record not there yet comes (§6.13)
+	mu     sync.Mutex
+	file   *os.File          // nil till a record not there yet comes (§6.13)
+	branch []chatRecordRange // immutable prefix of the active branch, if the reader has a tree
+}
+
+type chatBranchReader interface {
+	chatReader
+	chatBranchLoop(context.Context, *serveState, *proto.Request, proto.ChatSubscribeParams, *chatSubscription, os.FileInfo, string, func())
 }
 
 func (c *chatSubscription) record() *os.File {
@@ -165,7 +171,11 @@ func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p pr
 			// The empty reset dropped what the terminal had: from the start.
 			p.After, p.File = nil, ""
 		}
-		s.chatLoop(ctx, req, p, c, info, identity, finish)
+		if reader, ok := c.reader.(chatBranchReader); ok {
+			reader.chatBranchLoop(ctx, s, req, p, c, info, identity, finish)
+		} else {
+			s.chatLoop(ctx, req, p, c, info, identity, finish)
+		}
 	}) {
 		cancel()
 		c.closeRecord()
@@ -224,7 +234,15 @@ func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams)
 	if !boundary {
 		return nil, proto.Errorf(proto.CodeInvalidParams, "invalid chat history position")
 	}
-	result, _, _, _, err := chatBackward(ctx, f, c.reader, p.Before, p.Limit())
+	var result proto.ChatHistoryResult
+	if _, ok := c.reader.(chatBranchReader); ok {
+		c.mu.Lock()
+		branch := c.branch
+		c.mu.Unlock()
+		result, _, _, _, err = chatBackwardBranch(ctx, f, c.reader, branch, p.Before, p.Limit())
+	} else {
+		result, _, _, _, err = chatBackward(ctx, f, c.reader, p.Before, p.Limit())
+	}
 	if err != nil {
 		return nil, chatNotFound()
 	}
@@ -414,7 +432,18 @@ func limitChatRowSized(row proto.ChatRow) (proto.ChatRow, int) {
 }
 
 func chatRowsSize(rows []proto.ChatRow) int { b, _ := json.Marshal(rows); return len(b) }
+
+type chatRecordRange struct{ start, end int64 }
+
 func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, limit int) (proto.ChatHistoryResult, *proto.ChatMeta, *proto.ChatModel, *proto.ChatContext, error) {
+	reverse := chatReverse{f: f}
+	return chatBackwardRecords(ctx, f, a, before, limit, func(ctx context.Context, cursor int64) (chatRecordRange, error) {
+		start, err := reverse.previous(ctx, cursor)
+		return chatRecordRange{start, cursor}, err
+	})
+}
+
+func chatBackwardRecords(ctx context.Context, f *os.File, a chatReader, before int64, limit int, previous func(context.Context, int64) (chatRecordRange, error)) (proto.ChatHistoryResult, *proto.ChatMeta, *proto.ChatModel, *proto.ChatContext, error) {
 	result := proto.ChatHistoryResult{Start: before, Rows: []proto.ChatRow{}}
 	var meta *proto.ChatMeta
 	var back chatModelBack
@@ -424,16 +453,19 @@ func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, l
 	scanned := int64(0)
 	count, size := 0, 2
 	var groups [][]proto.ChatRow
-	reverse := chatReverse{f: f}
 	for cursor > 0 && scanned < proto.MaxChatScanBytes {
 		if err := ctx.Err(); err != nil {
 			return result, meta, nil, usage, err
 		}
-		start, err := reverse.previous(ctx, cursor)
+		record, err := previous(ctx, cursor)
 		if err != nil {
 			return result, meta, nil, usage, err
 		}
-		rows, recordMeta, recordModel, recordContext, encodedSize, err := chatRecordSized(f, a, start, cursor)
+		if record.end == 0 {
+			result.Start = 0
+			break
+		}
+		rows, recordMeta, recordModel, recordContext, encodedSize, err := chatRecordSized(f, a, record.start, record.end)
 		if err != nil {
 			return result, meta, nil, usage, err
 		}
@@ -460,9 +492,9 @@ func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, l
 		}
 		count += len(rows)
 		size += n
-		scanned += cursor - start
-		cursor = start
-		result.Start = start
+		scanned += record.end - record.start
+		cursor = record.start
+		result.Start = record.start
 		if count >= limit {
 			break
 		}

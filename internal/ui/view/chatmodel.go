@@ -113,6 +113,8 @@ const (
 	// confirm that the agent attached it, so what came after it, Enter too, didn't go
 	// (ADR-0042).
 	ChatSendImages
+	// ChatSendUnconfirmed: the extension did not confirm receipt of the message.
+	ChatSendUnconfirmed
 )
 
 // ChatModelState is the agent's model settings as its record last said them (protocol

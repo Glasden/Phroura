@@ -1239,6 +1239,7 @@
   "chatSendComposer": "先回终端处理已有草稿、关闭打开的菜单，再重试",
   "chatSendCommand": "请在终端里执行斜杠命令或 shell 命令",
   "chatSendFailed": "没有发送：没能确认终端的状态",
+  "chatSendUnconfirmed": "无法确认消息是否送达，请先查看对话再重发",
   "chatSendHeld": "没有发送：agent 开始了新的一轮，回车没有按下去，到终端看看输入行",
   "chatSendImages": "没有发送：没能确认 agent 收下了图片，回车没有按下去，到终端看看输入行",
   "chatSendChanged": "没有发送：agent 这会儿不在等输入",

@@ -27,6 +27,7 @@ const (
 	chatRecord      = "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"
 	chatOther       = "/home/u/.claude/projects/-home-u-proj/9d4e1b.jsonl"
 	codexChatRecord = "/home/u/.codex/sessions/2026/11/09/rollout-2026-11-09T09-00-00-019a65de-02c0-7890-9012-345678901234.jsonl"
+	piChatRecord    = "/home/u/.pi/agent/sessions/--home-u-proj--/2026-11-17T01-00-00-000Z_019a65de-02c0-7890-9012-345678901234.jsonl"
 )
 
 func TestChatSameRecord(t *testing.T) {
@@ -74,6 +75,8 @@ type chatServe struct {
 	// ready answers chat.ready, ready without it; readies are the checks asked for.
 	ready   func(proto.ChatReadyParams) (proto.ChatReadyResult, error)
 	readies []proto.ChatReadyParams
+	send    func(proto.ChatSendParams) (proto.ChatSendResult, error)
+	sends   []proto.ChatSendParams
 	models  func(proto.ChatModelsParams) (proto.ChatModelsResult, error)
 	// image answers chat.image, not_found without it; images are the pieces asked for.
 	image  func(proto.ChatImageParams) (proto.ChatImageResult, error)
@@ -219,6 +222,19 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			f.mu.Unlock()
 			if answer == nil {
 				return proto.ChatReadyResult{Ready: true}, nil
+			}
+			return answer(p)
+		case proto.MethodChatSend:
+			var p proto.ChatSendParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.sends = append(f.sends, p)
+			answer := f.send
+			f.mu.Unlock()
+			if answer == nil {
+				return proto.ChatSendResult{Sent: true}, nil
 			}
 			return answer(p)
 		case proto.MethodChatModels:
@@ -467,7 +483,7 @@ func TestChatNeedsAKnownAgentAndAValidRecord(t *testing.T) {
 	st := chatHook("one", proto.StateRunning, "relative/8f3c2a.jsonl")
 	h.a.applyStatus(st)
 	st = chatHook("one", proto.StateRunning, chatRecord)
-	st.Params.Agent.Kind = proto.AgentPi
+	st.Params.Agent.Kind = proto.AgentGemini
 	h.a.applyStatus(st)
 	h.a.applyStatus(chatHook("one", proto.StateRunning, ""))
 	if len(h.a.m.Chats) != 0 {
@@ -1247,15 +1263,15 @@ func TestChatTabMemory(t *testing.T) {
 func TestChatRestored(t *testing.T) {
 	h := chatApp(t)
 	h.a.chatRestore(map[string]localstate.ChatRef{
-		"one":  {Agent: proto.AgentClaude, Path: chatRecord},
-		"bad":  {Agent: proto.AgentClaude, Path: "rel/x.jsonl"},
-		"pi":   {Agent: proto.AgentPi, Path: chatRecord},
-		"gone": {Agent: proto.AgentClaude, Path: chatRecord},
-	}, []string{"one", "two", "bad", "pi"})
+		"one":         {Agent: proto.AgentClaude, Path: chatRecord},
+		"bad":         {Agent: proto.AgentClaude, Path: "rel/x.jsonl"},
+		"unsupported": {Agent: proto.AgentGemini, Path: chatRecord},
+		"gone":        {Agent: proto.AgentClaude, Path: chatRecord},
+	}, []string{"one", "two", "bad", "unsupported"})
 	if p := h.a.m.Chats["one"]; p == nil || !p.On || !p.Available || p.Phase != view.ChatLoading {
 		t.Fatalf("one: %+v", p)
 	}
-	for _, name := range []string{"two", "bad", "pi", "gone"} {
+	for _, name := range []string{"two", "bad", "unsupported", "gone"} {
 		if h.a.m.Chats[name] != nil {
 			t.Fatalf("%s came back as Chat", name)
 		}

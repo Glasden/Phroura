@@ -182,8 +182,23 @@ func TestSubagentsValidationAndLimits(t *testing.T) {
 	}
 	requireCode(t, p.call(proto.MethodSubagentsUnsubscribe, proto.SubagentsUnsubscribeParams{SubscriptionID: "bad"}, nil), proto.CodeInvalidParams)
 	requireCode(t, p.call(proto.MethodSubagentsSubscribe, map[string]any{"subscriptionId": 42}, nil), proto.CodeInvalidParams)
-	requireCode(t, subscribe("sa_bad", "pi", record), proto.CodeUnsupported)
+	requireCode(t, subscribe("sa_bad", proto.AgentPi, record), proto.CodeNotFound)
+	requireCode(t, subscribe("sa_bad", proto.AgentGemini, record), proto.CodeUnsupported)
 	requireCode(t, subscribe("sa_bad", "unknown", record), proto.CodeUnsupported)
+
+	// Pi has transcript Chat but no reader for native subagents or delegation
+	// rounds. A valid transcript returns the same empty snapshot as any other
+	// file-backed Chat with no subagent data.
+	piRecord := path.Join(t.TempDir(), "sessions", "project", "chat.jsonl")
+	if err := subscribe("sa_pi", proto.AgentPi, piRecord); err != nil {
+		t.Fatal(err)
+	}
+	if event := subagentsEvent(t, p); event.SubscriptionID != "sa_pi" || event.Agents != nil || event.Delegations != nil {
+		t.Fatalf("expected an empty Pi subagents snapshot: %+v", event)
+	}
+	if err := p.call(proto.MethodSubagentsUnsubscribe, proto.SubagentsUnsubscribeParams{SubscriptionID: "sa_pi"}, nil); err != nil {
+		t.Fatal(err)
+	}
 	for _, kind := range []string{"wrong layout", "subagent", "symlink", "FIFO", "directory"} {
 		t.Run(kind, func(t *testing.T) {
 			name := record + "-" + kind + ".jsonl"

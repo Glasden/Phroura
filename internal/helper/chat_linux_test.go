@@ -353,7 +353,8 @@ func TestChatPathLimitsAndSentinel(t *testing.T) {
 			t.Fatal("unsafe path error or blocking open")
 		}
 	}
-	requireCode(t, subscribe("cs_bad", "pi", name), proto.CodeUnsupported)
+	requireCode(t, subscribe("cs_bad", "gemini", name), proto.CodeUnsupported)
+	requireCode(t, subscribe("cs_bad", "pi", name), proto.CodeNotFound)
 	requireCode(t, subscribe("cs_bad", "codex", name), proto.CodeNotFound)
 	for i := 0; i < proto.MaxChatSubscriptions; i++ {
 		id := fmt.Sprintf("cs_%d", i)

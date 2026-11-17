@@ -112,7 +112,7 @@ func TestChatSendProtocolVectors(t *testing.T) {
 		counts[kind]++
 		checkChatVector(t, raw, v)
 	}
-	if want := map[string]int{"send": 1, "interrupt": 1, "result": 5}; !reflect.DeepEqual(counts, want) {
+	if want := map[string]int{"send": 2, "interrupt": 1, "result": 5}; !reflect.DeepEqual(counts, want) {
 		t.Fatalf("got %v vectors, want %v; review section coverage", counts, want)
 	}
 }

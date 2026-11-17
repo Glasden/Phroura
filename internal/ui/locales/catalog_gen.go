@@ -18416,6 +18416,22 @@ func (msgs Messages) ChatSendFailed() string {
 	return Catalog.Format(msgs.locale, "chatSendFailed", nil)
 }
 
+// ChatSendUnconfirmed says "Couldn't confirm delivery. Check the conversation before sending again."
+// in the language the app shows.
+//
+// Chat's status line if the Pi extension has not confirmed a structured
+// send. The draft stays in the box.
+func ChatSendUnconfirmed() string { return In(i18n.Locale()).ChatSendUnconfirmed() }
+
+// ChatSendUnconfirmed says "Couldn't confirm delivery. Check the conversation before sending again."
+// in the language of msgs.
+//
+// Chat's status line if the Pi extension has not confirmed a structured
+// send. The draft stays in the box.
+func (msgs Messages) ChatSendUnconfirmed() string {
+	return Catalog.Format(msgs.locale, "chatSendUnconfirmed", nil)
+}
+
 // ChatSendHeld says "Not sent: the agent started a turn, so Enter was held back. Check the terminal's input line"
 // in the language the app shows.
 //

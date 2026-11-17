@@ -11,7 +11,7 @@ import (
 	"phroura/internal/ui/view"
 )
 
-// Sending from a Chat goes the way typing does (ADR-0023): the text is pasted into the
+// PTY-backed sending goes the way typing does (ADR-0023): the text is pasted into the
 // session's terminal, and Enter follows. Enter at a prompt answers it, and text that
 // reaches a shell runs there, so it goes only when nothing stands in the way: the agent
 // idle, as its hooks or its own record last said (ADR-0034), and the server finding the
@@ -123,7 +123,7 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 			return s
 		}
 	}
-	if tab := a.terminals[name]; tab == nil || tab.term == nil {
+	if tab := a.terminals[name]; !spec.ChatDirectSend && (tab == nil || tab.term == nil) {
 		return view.ChatSendOffline
 	}
 	if cs.send.switching != "" {
@@ -248,6 +248,10 @@ func (a *App) chatSend(name, text string) {
 		a.chatSendRefused(cs, view.ChatSendCommand)
 		return
 	}
+	if spec.ChatDirectSend {
+		a.chatSendDirect(name, cs, text)
+		return
+	}
 	var inputs []chatInput
 	if spec.ChatAttachments {
 		var ok bool
@@ -286,6 +290,69 @@ func (a *App) chatSend(name, text string) {
 			cs.attach.revision++
 		}
 	})
+}
+
+// chatSendDirect submits once through the helper. Leave the draft in place until
+// the agent's extension confirms seeing the message in the current conversation.
+func (a *App) chatSendDirect(name string, cs *chatState, text string) {
+	if text == "" || !cs.pane.On || cs.path == "" {
+		return
+	}
+	a.chatSendClear(cs)
+	if a.chatSendBlock(name, cs) != view.ChatSendReady {
+		a.chatSendSync(name, cs)
+		return
+	}
+	c := a.current
+	serve := c.chatQueue.serve
+	p := proto.ChatSendParams{Session: name, Agent: cs.agent, Text: text, TranscriptPath: cs.path}
+	draft := cs.pane.Draft
+	cs.send.busy = true
+	cs.send.gen++
+	gen := cs.send.gen
+	a.chatSendSync(name, cs)
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chatCallTimeout)
+		res, err := serve.Send(ctx, p)
+		cancel()
+		a.o.Platform.Post(func() {
+			if a.shutdown || cs.send.gen != gen {
+				return
+			}
+			cs.send.busy = false
+			defer a.AfterFrame()
+			if err != nil {
+				a.logf("chat send failed (%s)", codeReason(err))
+				a.chatSendRefused(cs, view.ChatSendUnconfirmed)
+				return
+			}
+			if res.Sent && res.Reason == "" && !res.Pasted {
+				if cs.pane.Draft == draft {
+					cs.pane.Draft = ""
+					cs.pane.Sent++
+				}
+				return
+			}
+			a.chatSendRefused(cs, chatDirectRefusal(res.Reason))
+		})
+	})
+}
+
+func chatDirectRefusal(reason string) view.ChatSend {
+	switch reason {
+	case proto.ChatReadyInMode:
+		return view.ChatSendMode
+	case proto.ChatReadyComposer, proto.ChatReadyDraft:
+		return view.ChatSendComposer
+	case proto.ChatReadyBackground, proto.ChatReadyNoAgent:
+		return view.ChatSendAway
+	case proto.ChatReadyWaiting, proto.ChatReadyRunning, proto.ChatReasonBusy, proto.ChatReasonConversation:
+		return view.ChatSendChanged
+	case proto.ChatReasonCommand:
+		return view.ChatSendCommand
+	default:
+		return view.ChatSendUnconfirmed
+	}
 }
 
 // chatCommand takes a command of the Chat's model picker: it goes as a send does, the

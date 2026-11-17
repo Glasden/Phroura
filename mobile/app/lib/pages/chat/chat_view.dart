@@ -611,6 +611,12 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     if (result.sent) {
       if (_input.text.trim() == text) _input.clear();
       attachments.sent(paths);
+    } else if (_agent == AgentKind.pi) {
+      final l = L10n.of(context);
+      _say(switch (result.reason) {
+        NotSent.unknown || NotSent.other || NotSent.offline => l.chatSendUnconfirmed,
+        _ => l.chatSendFailed,
+      });
     }
     _chat.toLatest();
   }
@@ -856,10 +862,11 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final session = widget.session;
     final handle = widget.handle;
 
-    // Started from this phone, its agent not there yet (ADR-0068 §3); an
-    // agent the phone shows only the state of (pi, ADR-0069 §3).
+    // A session launched from the phone waits for its agent (ADR-0068 §3).
+    // For a Pi session without a readable conversation, show its status.
     final launching = !widget.record && session?.launching != null;
-    final stateOnly = !widget.record && !launching && (session?.agent?.stateOnly ?? false);
+    final pi = _agent == AgentKind.pi;
+    final stateOnly = !widget.record && !launching && session?.agent == AgentKind.pi && handle.error != null;
     final gone = handle.error != null && !launching && !stateOnly;
     final noAgent = !widget.record && session != null && session.agent == null && _tr.isEmpty && !launching;
     final panelOpen = _panelState == _Panel.open && session != null && !gone;
@@ -922,11 +929,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       content = _StateNotice(
         icon: session.stalled ? mark : _ringed(mark, t.color.textMuted),
         title: session.stalled ? l.chatStalledTitle(who) : l.chatStarting(who),
-        body: session.stalled
-            ? l.chatStalledDesc
-            : session.launching!.stateOnly
-            ? l.chatStartingDescState(who)
-            : l.chatStartingDesc(who),
+        body: session.stalled ? l.chatStalledDesc : l.chatStartingDesc(who),
         top: contentTop,
         bottom: contentBottom,
       );
@@ -1034,8 +1037,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     gauge: gaugeAt(levels, agentModel.effort),
                     onModel: _hasPicker ? _openPicker : null,
                     switching: _switch.busy,
-                    onSend: _send,
-                    onInterrupt: _interrupt,
+                    onSend: pi && (running || waiting) ? null : _send,
+                    onInterrupt: pi ? null : _interrupt,
                     attachments: attachments,
                     sending: _sending,
                     onAttach: (_agent?.chatAttachments ?? false) ? _openMenu : null,

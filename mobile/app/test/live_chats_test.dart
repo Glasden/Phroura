@@ -149,6 +149,30 @@ void main() {
     expect((await h.interrupt()).reason, NotSent.offline);
   });
 
+  test('Pi targets the current tmux session and keeps an uncertain send separate from a paste', () async {
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'pi')]);
+    final h = chats.open(r'$1');
+    final before = backend.feeds.single;
+    expect(before.session, 'ph-test-1');
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'pi', name: 'ph-renamed')],
+    );
+    expect(before.closed, isTrue);
+    expect(backend.feeds.last.session, 'ph-renamed');
+    backend.onSend = (_) async => const ChatSendResult(reason: 'unknown');
+    final result = await h.send('hello\nworld');
+    expect(result.reason, NotSent.unknown);
+    expect(result.pasted, isFalse);
+    expect(backend.sendRequests.single.toJson(), {
+      'agent': 'pi',
+      'session': 'ph-renamed',
+      'text': 'hello\nworld',
+      'transcriptPath': '/records/main.jsonl',
+    });
+    expect((await h.interrupt()).sent, isFalse);
+    expect(backend.calls, isNot(contains('interrupt')));
+  });
+
   test('Claude uses the fixed catalog without requesting it', () async {
     final h = chats.open(r'$1');
     expect(await h.models(), same(claudeCatalog));

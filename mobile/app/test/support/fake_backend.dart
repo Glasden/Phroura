@@ -114,9 +114,9 @@ class FakeBackend implements Backend {
   }
 
   @override
-  BackendChat openChat({required String agent, required String path, int maxRows = 200}) {
+  BackendChat openChat({required String agent, required String path, int maxRows = 200, String? session}) {
     calls.add('open:$path');
-    final feed = FakeBackendChat(agent, path, maxRows);
+    final feed = FakeBackendChat(agent, path, maxRows, session: session);
     feeds.add(feed);
     // A real feed delivers its first update after the caller subscribed.
     scheduleMicrotask(() => onOpen?.call(feed));
@@ -134,9 +134,10 @@ class FakeBackend implements Backend {
 }
 
 class FakeBackendChat implements BackendChat {
-  FakeBackendChat(this.agent, this.path, this.maxRows);
+  FakeBackendChat(this.agent, this.path, this.maxRows, {this.session});
   final String agent, path;
   final int maxRows;
+  final String? session;
   final controller = StreamController<ChatUpdate>.broadcast(sync: true);
   final before = <int>[];
   final imageRequests = <(int, String?, int)>[];

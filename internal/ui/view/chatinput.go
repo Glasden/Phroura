@@ -427,6 +427,8 @@ func chatSendWord(tx locales.Messages, s ChatSend) string {
 		return tx.ChatSendCommand()
 	case ChatSendFailed:
 		return tx.ChatSendFailed()
+	case ChatSendUnconfirmed:
+		return tx.ChatSendUnconfirmed()
 	case ChatSendHeld:
 		return tx.ChatSendHeld()
 	case ChatSendImages:

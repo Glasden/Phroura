@@ -83,3 +83,4 @@
 | [0068](0068-mobile-session-lifecycle.md) | 手机端能从项目新建、恢复、关闭会话：桌面把启动和恢复命令、记录目录同步到服务器的 `launch.json`（`launch.set`、`launch.get`），手机只说起哪个 agent，命令和名字由 serve 拼（`launch.start`）；四种 agent 都做；关闭只在对话页菜单里，确认框倒计时 5 秒，带快照里的身份 | 已采纳（L1 已验证；L2、L3 待验证） |
 | [0069](0069-hook-state-on-disk.md) | Codex、pi 的 hook 把状态写进 `run/hookstate/<pid>.json`，serve 按进程树把它放进快照，客户端照自述状态用（不发桌面通知，不参与发送的放行）；手机上 Codex、pi 因此有状态和通知，Codex 有 Chat，第一条消息之前也能发 | 已采纳（V1 已验证；V2 待验证） |
 | [0070](0070-taskbar-badge-follows-sessions.md) | 任务栏圆点跟着左栏的标记走：取所有会话里最高的一档，有待处理请求或 agent 在等你是窑红圆点加点亮的火焰，只剩"有更新"是灰圆点、火焰不变；断线时等你不算、有更新照算；"看过"改成和通知同一个判断，窗口不在前台时显示着的会话跑完一轮也算有更新；快捷方式启动和钉住的按钮不跟窗口图标，圆点是任务栏上唯一可靠的信号；不加闪烁 | 已采纳（第 2 级；Windows 真机待验证） |
+| [0072](0072-pi-chat-extension.md) | Pi 的 Chat 通过 `phroura setup` 安装的扩展提交文字，桌面和手机共用 `chat.send`，活动叶节点决定显示的历史，Chat 和终端共用一个 Pi 进程 | 已采纳（Windows E2E 通过，手机真机待验证） |

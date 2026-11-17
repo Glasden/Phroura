@@ -19,6 +19,8 @@ import 'package:phroura/state/fake/fake_device.dart';
 import 'package:phroura/state/fake/fake_prompts.dart';
 import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
+import 'package:phroura/state/models.dart';
+import 'package:phroura/state/sessions.dart';
 import 'package:phroura/state/settings.dart';
 import 'package:phroura/state/store.dart';
 import 'package:phroura/theme/tokens.dart';
@@ -133,6 +135,34 @@ void main() {
     await settle(tester);
     expect(chatOf(store, r'$3').sent, ['再补一个测试']);
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+  });
+
+  testWidgets('an unconfirmed Pi send keeps the draft and tells the user', (tester) async {
+    const name = 'ph-pi-1';
+    final store = chatStore(
+      sessions: [
+        SessionView(
+          id: name,
+          name: name,
+          title: 'Pi Chat',
+          project: 'test',
+          path: '/home/u/test',
+          created: fixedNow,
+          agent: AgentKind.pi,
+          state: SessionState.idle,
+        ),
+      ],
+    );
+    await pumpChat(tester, store, name);
+    final chat = chatOf(store, name)..nextSent = const Sent.not(NotSent.unknown);
+    await tester.enterText(find.byType(TextField), '第一条消息');
+    await tester.pump();
+    await tester.tap(semantics('发送'));
+    await settle(tester);
+    expect(chat.sent, ['第一条消息']);
+    expect(composerText(tester), '第一条消息');
+    expect(find.text('无法确认消息是否送达，请先查看对话再重发'), findsOneWidget);
+    await shot(tester, 'chat-pi-send-unconfirmed');
   });
 
   testWidgets('agy without a record shows the empty chat and sends its first message', (tester) async {

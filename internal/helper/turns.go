@@ -228,7 +228,9 @@ func (s *serveState) turnsSnapshot(ctx context.Context, steps bool) []proto.Pane
 				}
 				spec, ok := proto.LookupAgent(a.Kind)
 				reader, supported := lookupAdapter(a.Kind).(chatReader)
-				if !ok || !spec.Chat || !supported || !reader.ChatPath(a.TranscriptPath) {
+				// This rollup reads physical file order. Branched Chat readers expose
+				// the selected branch in chat.subscribe.
+				if !ok || !spec.Chat || spec.ChatTree || !supported || !reader.ChatPath(a.TranscriptPath) {
 					continue
 				}
 				key := a.Kind + "\x00" + a.TranscriptPath

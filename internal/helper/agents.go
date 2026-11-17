@@ -142,6 +142,14 @@ type chatReader interface {
 	ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel)
 }
 
+// chatDirectSender uses the running TUI's own input API. The shared action path
+// checks the foreground process and takes the pane lock before sending.
+type chatDirectSender interface {
+	agentAdapter
+	ChatDirectReady(ctx context.Context, env Env, pid int, pane string) string
+	ChatDirectSend(ctx context.Context, env Env, pid int, pane, record, text string) proto.ChatSendResult
+}
+
 // chatRecordTimer supplies a native timestamp for summary scanning, including
 // records which do not produce visible rows. Others use top-level timestamp.
 type chatRecordTimer interface {

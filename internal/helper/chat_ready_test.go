@@ -128,7 +128,7 @@ func TestChatReadyServe(t *testing.T) {
 		{name: "lower pid breaks tie", procs: []chatReadyProc{{100, 1, 100, 300, "bash", nil}, {200, 100, 200, 300, "codex", nil}, {300, 100, 300, 300, "claude", nil}}, want: noAgent},
 		{name: "missing session", missing: true, code: proto.CodeNotFound},
 		{name: "no tmux", noTmux: true, code: proto.CodeUnsupported},
-		{name: "unsupported agent", agent: proto.AgentPi, code: proto.CodeUnsupported},
+		{name: "unsupported agent", agent: proto.AgentGemini, code: proto.CodeUnsupported},
 		{name: "unknown agent", agent: "future", code: proto.CodeUnsupported},
 		{name: "lookup failure", failure: "has-session", code: proto.CodeInternalError},
 		{name: "display failure", failure: "display-message", code: proto.CodeInternalError},

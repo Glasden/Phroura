@@ -17,14 +17,11 @@ enum AgentKind {
   /// tells its record only from the first turn's hook (ADR-0069 §3).
   bool get chatBeforeRecord => this == agy || this == codex;
 
-  /// Whether the phone shows only its state: no Chat reads pi (ADR-0069 §3).
-  bool get stateOnly => this == pi;
-
-  /// Whether the helper has the agent's own word from its first screen on
-  /// (protocol §6.5: Claude's session file, agy's screen). Its process with
-  /// neither a state nor a record is still behind a terminal dialog such as
-  /// trust or login (ADR-0068 L1). Codex and pi say nothing before their
-  /// first turn's hook.
+  /// Whether the helper expects state from the agent's first screen (protocol
+  /// §6.5: Claude's session file, agy's screen). Its process with neither a
+  /// state nor a record is still behind a terminal dialog such as trust or
+  /// login (ADR-0068 L1). Codex reports through hooks. Pi can supply state
+  /// through its managed extension; the phone also handles Pi without it.
   bool get selfReports => this == claude || this == agy;
 
   /// Whether files can go with a message (protocol §6.20; ADR-0025, ADR-0063).

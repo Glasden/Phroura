@@ -185,6 +185,24 @@ void main() {
     await t.disconnect();
     await expectation;
   });
+
+  test('Pi live subscriptions keep their session target on reconnect', () async {
+    final live = link.openChat(agent: 'pi', path: '/fixture/sessions/p/a.jsonl', session: 'ph-pi-1');
+    final saved = link.openChat(agent: 'pi', path: '/fixture/sessions/p/a.jsonl');
+    start();
+    await online();
+    await connector.transports.single.disconnect();
+    await until(() => connector.attempts == 2 && link.status.phase == LinkPhase.online);
+    for (final transport in connector.transports) {
+      final subscriptions = {
+        for (final request in transport.calls.where((request) => request['method'] == 'chat.subscribe'))
+          jsonMap(request['params'])['subscriptionId']: jsonMap(request['params']),
+      };
+      expect(subscriptions[live.subscriptionId]?['session'], 'ph-pi-1');
+      expect(subscriptions[saved.subscriptionId]?.containsKey('session'), false);
+    }
+  });
+
   test('restore tmux and Chat after/file; reset without file clears cursor', () async {
     final feed = link.openChat(agent: 'claude', path: '/fixture/projects/p/a.jsonl');
     final updates = <ChatUpdate>[];

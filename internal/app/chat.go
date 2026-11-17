@@ -393,6 +393,10 @@ func (a *App) chatRename(old, name string) {
 	// comes back of it is not this one's (protocol §6.14). The next frame reads by
 	// the new name, if it is to.
 	a.chatPromptStop(cs)
+	if spec, _ := proto.LookupAgent(cs.agent); spec.ChatTree {
+		// The active branch subscription targets the named session.
+		a.chatEndSubscription(cs)
+	}
 	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
 	delete(a.chats, old)
 	delete(a.m.Chats, old)
@@ -408,7 +412,8 @@ func (a *App) chatShow(name string, on bool) {
 		return
 	}
 	cs.pane.On = on
-	if !on && cs.send.busy {
+	spec, _ := proto.LookupAgent(cs.agent)
+	if !on && cs.send.busy && !spec.ChatDirectSend {
 		// The user may type into the terminal as soon as it shows. Leave any
 		// text already pasted there for the user to review.
 		a.chatSendForget(cs)
@@ -567,6 +572,9 @@ func (a *App) chatSubscribe(c *connection, name string, cs *chatState) {
 		cs.pane.Phase = view.ChatLoading
 	}
 	p := proto.ChatSubscribeParams{SubscriptionID: id, Agent: cs.agent, Path: cs.path}
+	if spec, _ := proto.LookupAgent(cs.agent); spec.ChatTree && cs.pane.Available {
+		p.Session = name
+	}
 	if cs.known {
 		after := cs.end
 		p.After, p.File = &after, cs.file

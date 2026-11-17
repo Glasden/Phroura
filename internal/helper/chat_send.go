@@ -180,6 +180,20 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		return result, nil
 	}
 	defer lock.Close()
+	if sender, ok := lookupAdapter(p.Agent).(chatDirectSender); ok {
+		pane, err := s.captureChatActionPane(ctx, p.Session, false, true)
+		if err != nil {
+			return result, chatActionError(err)
+		}
+		if pane.pid != initial.pid || pane.paneID != initial.paneID {
+			return proto.ChatSendResult{Reason: proto.ChatReadyNoAgent}, nil
+		}
+		pid, reason, err := chatReadyForeground(s.cli.env.ProcRoot, pane, p.Agent)
+		if err != nil || reason != "" {
+			return proto.ChatSendResult{Reason: reason}, chatActionMaybeError(err)
+		}
+		return sender.ChatDirectSend(ctx, s.cli.env, pid, pane.paneID, p.TranscriptPath, text), nil
+	}
 	reason, err = s.checkChatSendDraft(ctx, p, initial, lock, text, spec)
 	if err != nil {
 		return result, err

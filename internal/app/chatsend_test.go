@@ -76,6 +76,58 @@ func (f *chatServe) answerReady(res proto.ChatReadyResult, err error) {
 	f.ready = func(proto.ChatReadyParams) (proto.ChatReadyResult, error) { return res, err }
 }
 
+func TestPiChatSendsThroughHelper(t *testing.T) {
+	h := chatApp(t)
+	h.a.applySelf("one", proto.PaneAgent{
+		Kind: proto.AgentPi, PID: 4712, State: proto.StateIdle,
+		SessionID: "019a65de-02c0-7890-9012-345678901234", TranscriptPath: piChatRecord,
+	}, h.a.now())
+	pane := h.a.m.Chats["one"]
+	if pane == nil || !pane.Available || pane.On {
+		t.Fatalf("offered %+v", pane)
+	}
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	sub := h.f.subscribes()[0]
+	if sub.Agent != proto.AgentPi || sub.Session != "one" || sub.Path != piChatRecord {
+		t.Fatalf("subscription %+v", sub)
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Reset: true})
+	until(t, h.p.drain, func() bool { return pane.Phase == view.ChatLive })
+	h.a.AfterFrame()
+	if pane.Send != view.ChatSendReady {
+		t.Fatalf("send %v", pane.Send)
+	}
+
+	h.f.mu.Lock()
+	h.f.send = func(proto.ChatSendParams) (proto.ChatSendResult, error) {
+		return proto.ChatSendResult{Reason: proto.ChatReasonUnknown}, nil
+	}
+	h.f.mu.Unlock()
+	const message = "first line\nsecond line"
+	pane.Draft = message
+	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: message})
+	until(t, h.p.drain, func() bool { return !pane.Sending })
+	if pane.Draft != message || pane.Sent != 0 || pane.Send != view.ChatSendUnconfirmed {
+		t.Fatalf("uncertain send: draft %q, sent %d, state %v", pane.Draft, pane.Sent, pane.Send)
+	}
+	h.f.mu.Lock()
+	first := slices.Clone(h.f.sends)
+	h.f.send = nil
+	h.f.mu.Unlock()
+	if len(first) != 1 || first[0].Session != "one" || first[0].Agent != proto.AgentPi ||
+		first[0].TranscriptPath != piChatRecord || first[0].Text != message {
+		t.Fatalf("sent %+v", first)
+	}
+
+	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: message})
+	until(t, h.p.drain, func() bool { return pane.Sent == 1 })
+	if pane.Draft != "" || len(h.f.readyChecks()) != 0 || len(h.enterTimers()) != 0 {
+		t.Fatalf("confirmed send: draft %q, PTY checks %+v, Enter timers %d", pane.Draft, h.f.readyChecks(), len(h.enterTimers()))
+	}
+}
+
 // enterTimers are the Enters on their way after a paste.
 func (h *chatHarness) enterTimers() []*fakeTimer {
 	var out []*fakeTimer

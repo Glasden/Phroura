@@ -31,6 +31,13 @@ func (s *ChatCalls) History(ctx context.Context, p proto.ChatHistoryParams) (pro
 	return result, err
 }
 
+// Send submits text through the remote helper.
+func (s *ChatCalls) Send(ctx context.Context, p proto.ChatSendParams) (proto.ChatSendResult, error) {
+	var result proto.ChatSendResult
+	err := call(ctx, s.conn, proto.MethodChatSend, p, &result)
+	return result, err
+}
+
 // Prompt locates the agent's prompt in the current tmux pane.
 func (s *ChatCalls) Prompt(ctx context.Context, p proto.ChatPromptParams) (proto.ChatPromptResult, error) {
 	var result proto.ChatPromptResult

@@ -32,12 +32,18 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		if _, chat := a.(chatReader); chat != spec.Chat {
 			t.Errorf("%s chat capability = %v, specification = %v", kind, chat, spec.Chat)
 		}
+		if _, tree := a.(chatBranchReader); tree != spec.ChatTree {
+			t.Errorf("%s chat tree capability = %v, specification = %v", kind, tree, spec.ChatTree)
+		}
+		if _, direct := a.(chatDirectSender); direct != spec.ChatDirectSend {
+			t.Errorf("%s direct send capability = %v, specification = %v", kind, direct, spec.ChatDirectSend)
+		}
 		if _, usage := a.(usageReader); usage != spec.Usage || spec.UsageRecords && !spec.Usage || spec.UsageRecords && !spec.Sessions {
 			t.Errorf("%s usage capability = %v, specification = %v, records %v", kind, usage, spec.Usage, spec.UsageRecords)
 		}
 		if (spec.ChatSend || spec.ChatPrompt || spec.ChatInterrupt) && !spec.Chat ||
 			spec.ChatAttachments && !spec.ChatSend || spec.ChatModel && !(spec.ChatSend && (spec.ChatPrompt || spec.ChatModelCatalog)) ||
-			spec.ChatModelCatalog && !spec.ChatModel {
+			spec.ChatModelCatalog && !spec.ChatModel || spec.ChatTree && !spec.Chat || spec.ChatDirectSend && !spec.ChatSend {
 			t.Errorf("%s has inconsistent chat capabilities", kind)
 		}
 		if _, catalog := a.(chatModelCatalog); catalog != spec.ChatModelCatalog {

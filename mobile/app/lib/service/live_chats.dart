@@ -71,6 +71,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   bool get readOnly => fixedPath != null;
   bool closed = false, loaded = false;
   String? path, agent;
+  String? _target;
   (String, int)? _process;
   bool _beforeRecord = false, _resumedRecord = false;
   BackendChat? _feed;
@@ -98,6 +99,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     final pane = session == null ? null : sessionAgentPane(session);
     final presence = pane?.agent;
     final nextAgent = fixedAgent ?? presence?.kind;
+    final nextTarget = !readOnly && nextAgent == 'pi' ? session?.name : null;
     final nextProcess = presence == null ? null : (presence.kind, presence.pid);
     final sameProcess = nextProcess == _process;
     final chatBeforeRecord = nextAgent != null && AgentKind.of(nextAgent).chatBeforeRecord;
@@ -120,6 +122,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
             ((nextAgent == 'codex' || presence?.state != null) && (presence?.sessionId?.isEmpty ?? true)));
     if ((!chatBeforeRecord || sameProcess) &&
         nextAgent == agent &&
+        nextTarget == _target &&
         nextPath == path &&
         beforeRecord == _beforeRecord &&
         resumedRecord == _resumedRecord &&
@@ -127,6 +130,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
       return;
     }
     _process = nextProcess;
+    _target = nextTarget;
     _beforeRecord = beforeRecord;
     _resumedRecord = resumedRecord;
     agent = nextAgent;
@@ -149,7 +153,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         : (nextPath == null && !beforeRecord ? StateError('No transcript path') : null);
     if (nextAgent != null && nextPath != null && nextPath.isNotEmpty) {
       try {
-        final feed = backend.openChat(agent: nextAgent, path: nextPath);
+        final feed = backend.openChat(agent: nextAgent, path: nextPath, session: nextTarget);
         _feed = feed;
         _subscription = feed.updates.listen(
           (update) {
@@ -225,7 +229,9 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   @override
   Future<Sent> send(String text, {List<String> attachments = const []}) => sentResult(() async {
     final session = backendSession(backend, sessionId);
-    if (closed || readOnly || session == null || agent == null) return const Sent.not(NotSent.noAgent);
+    if (closed || readOnly || session == null || agent == null || (agent == 'pi' && path == null)) {
+      return const Sent.not(NotSent.noAgent);
+    }
     return Sent.send(
       await backend.chatSend(
         ChatSendParams(
@@ -237,7 +243,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         ),
       ),
     );
-  }, pastedOnError: true);
+  }, pastedOnError: agent != 'pi');
 
   @override
   Future<ModelCatalog> models() async {
@@ -292,6 +298,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   Future<Sent> interrupt() => sentResult(() async {
     final session = backendSession(backend, sessionId);
     if (closed || readOnly || session == null || agent == null) return const Sent.not(NotSent.noAgent);
+    if (agent == 'pi') return const Sent.not(NotSent.other);
     return Sent.action(await backend.chatInterrupt(ChatInterruptParams(session: session.name, agent: agent!)));
   });
 

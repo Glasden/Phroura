@@ -610,11 +610,11 @@ class Link {
     return rpc.call(method, params, deadline);
   }
 
-  ChatFeed openChat({required String agent, required String path, int maxRows = 200}) {
+  ChatFeed openChat({required String agent, required String path, int maxRows = 200, String? session}) {
     if (_disposed) throw StateError('link disposed');
     if (maxRows < 1 || maxRows > 1000) throw ArgumentError.value(maxRows, 'maxRows');
     final id = 'cs_${List.generate(16, (_) => _random.nextInt(16).toRadixString(16)).join()}';
-    final feed = ChatFeed._(this, id, agent, path, maxRows);
+    final feed = ChatFeed._(this, id, agent, path, maxRows, session);
     _feeds[id] = feed;
     final rpc = _rpc;
     // During setup, _loop restores all feeds after tmux.subscribe.
@@ -630,10 +630,11 @@ class Link {
 }
 
 class ChatFeed {
-  ChatFeed._(this._link, this.subscriptionId, this.agent, this.path, this.maxRows);
+  ChatFeed._(this._link, this.subscriptionId, this.agent, this.path, this.maxRows, this._session);
   final Link _link;
   final String subscriptionId, agent, path;
   final int maxRows;
+  final String? _session;
   final _updates = StreamController<ChatUpdate>.broadcast();
   Stream<ChatUpdate> get updates => _updates.stream;
   bool _closed = false, _ended = false;
@@ -650,6 +651,7 @@ class ChatFeed {
         'agent': agent,
         'path': path,
         'maxRows': maxRows,
+        if (_session != null) 'session': _session,
         if (_after != null && _file != null && !_ended) ...{'after': _after, 'file': _file},
       });
     } catch (_) {

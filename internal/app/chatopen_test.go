@@ -111,10 +111,10 @@ func TestChatOpenDefaultKeepsAnOpenTab(t *testing.T) {
 	}
 
 	h = chatOpenApp(t, true)
-	pi := chatHook("two", proto.StateIdle, chatOther)
-	pi.Params.Agent.Kind = proto.AgentPi
+	unsupported := chatHook("two", proto.StateIdle, chatOther)
+	unsupported.Params.Agent.Kind = proto.AgentGemini
 	h.a.do(view.Action{Kind: view.DoOpenSession, Session: "two"})
-	h.a.applyStatus(pi)
+	h.a.applyStatus(unsupported)
 	if h.a.m.Chats["two"] != nil {
 		t.Fatal("an agent with no Chat has one")
 	}

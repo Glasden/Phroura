@@ -38,13 +38,18 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 	checkComposer = checkComposer && !p.Interrupt && !checkImages
 	drafts, checkDraft := adapter.(chatDraft)
 	checkDraft = checkDraft && !p.Interrupt && !checkImages
-	pane, err := s.captureChatReadyPane(ctx, p.Session, checkComposer || checkDraft || checkImages)
+	direct, directSend := adapter.(chatDirectSender)
+	pane, err := s.captureChatActionPane(ctx, p.Session, checkComposer || checkDraft || checkImages, directSend)
 	if err != nil {
 		return zero, err
 	}
 	pid, reason, err := chatReadyForeground(s.cli.env.ProcRoot, pane, p.Agent)
 	if err != nil || reason != "" {
 		return proto.ChatReadyResult{Reason: reason}, err
+	}
+	if directSend {
+		reason := direct.ChatDirectReady(ctx, s.cli.env, pid, pane.paneID)
+		return proto.ChatReadyResult{Ready: reason == "", Reason: reason}, nil
 	}
 	agent := &proto.PaneAgent{Kind: p.Agent, PID: pid}
 	readAgentSelfState(s.cli.env, &s.selfStates, agent, pane.plainScreen())

@@ -476,7 +476,8 @@ void main() {
       backend.chatPrompt(const ChatPromptParams(agent: 'claude', session: 's')),
       throwsA(isA<RpcError>().having((e) => e.reason, 'reason', 'missing')),
     );
-    final a = backend.openChat(agent: 'claude', path: '/a'), b = backend.openChat(agent: 'claude', path: '/b');
+    final a = backend.openChat(agent: 'claude', path: '/a');
+    final b = backend.openChat(agent: 'pi', path: '/b', session: 'ph-pi-1');
     final first = <ChatUpdate>[], second = <ChatUpdate>[];
     final subA = a.updates.listen(first.add), subB = b.updates.listen(second.add);
     await _until(() => first.isNotEmpty && second.isNotEmpty);
@@ -490,6 +491,11 @@ void main() {
     backend.sync();
     await _until(() => t.chatIds.length == 4);
     await _until(() => first.length >= 3 && second.length >= 3);
+    final subscriptions = [
+      for (final call in t.calls.where((c) => c['method'] == 'chat.subscribe')) jsonMap(call['params']),
+    ];
+    expect(subscriptions.where((p) => p['agent'] == 'pi').map((p) => p['session']), ['ph-pi-1', 'ph-pi-1']);
+    expect(subscriptions.where((p) => p['agent'] == 'claude').every((p) => !p.containsKey('session')), true);
     expect(first.last.reset, true);
     expect(second.last.reset, true);
     expect((await a.image(offset: 0, index: 0))!.bytes, [1, 2, 3]);

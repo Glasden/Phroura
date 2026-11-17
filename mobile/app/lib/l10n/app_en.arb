@@ -836,14 +836,6 @@
       }
     }
   },
-  "chatStartingDescState": "Once {agent} shows up, its state shows here.",
-  "@chatStartingDescState": {
-    "placeholders": {
-      "agent": {
-        "type": "String"
-      }
-    }
-  },
   "chatStalledTitle": "{agent} has not shown up",
   "@chatStalledTitle": {
     "placeholders": {
@@ -893,7 +885,7 @@
       }
     }
   },
-  "chatStateOnlyDesc": "The phone cannot read {agent}’s conversation. It tells you when it needs you or finishes a turn; read the conversation in the desktop’s terminal.",
+  "chatStateOnlyDesc": "This {agent} conversation is unavailable on the phone. You still get notifications when it needs you or finishes a turn. You can read the conversation in the desktop terminal.",
   "@chatStateOnlyDesc": {
     "placeholders": {
       "agent": {
@@ -1060,6 +1052,14 @@
   "chatSend": "Send",
   "@chatSend": {
     "description": "Screen-reader label of the send button."
+  },
+  "chatSendFailed": "Couldn't send the message",
+  "@chatSendFailed": {
+    "description": "Message shown after the Pi agent refuses a send"
+  },
+  "chatSendUnconfirmed": "Couldn't confirm delivery. Check the conversation before sending again.",
+  "@chatSendUnconfirmed": {
+    "description": "Message shown when the Pi extension has not confirmed receipt and the draft is kept"
   },
   "chatSending": "Sending",
   "@chatSending": {

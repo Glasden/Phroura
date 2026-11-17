@@ -99,8 +99,8 @@ class Composer extends StatefulWidget {
 
   /// A switch is under way: the gauge dims, nothing can be sent or picked.
   final bool switching;
-  final VoidCallback onSend;
-  final VoidCallback onInterrupt;
+  final VoidCallback? onSend;
+  final VoidCallback? onInterrupt;
 
   /// The files in the input, in order.
   final List<Attachment> attachments;
@@ -160,8 +160,8 @@ class _ComposerState extends State<Composer> {
     final attached = widget.attachments.isNotEmpty;
     final ready = readyPaths(widget.attachments) != null;
     final busy = widget.sending || widget.switching;
-    final interrupt = !words && !attached && widget.running && !busy;
-    final canSend = (words || attached && !widget.attachNeedsText) && ready && !busy;
+    final interrupt = widget.onInterrupt != null && !words && !attached && widget.running && !busy;
+    final canSend = widget.onSend != null && (words || attached && !widget.attachNeedsText) && ready && !busy;
     final textStyle = Composer._textStyle(t);
     final field = TextField(
       controller: widget.controller,

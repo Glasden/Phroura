@@ -62,6 +62,7 @@ type ChatSubscribeParams struct {
 	SubscriptionID string `json:"subscriptionId"`
 	Agent          string `json:"agent"`
 	Path           string `json:"path"`
+	Session        string `json:"session,omitempty"`
 	After          *int64 `json:"after,omitempty"`
 	File           string `json:"file,omitempty"`
 	MaxRows        int    `json:"maxRows,omitempty"`
@@ -70,6 +71,12 @@ type ChatSubscribeParams struct {
 func (p *ChatSubscribeParams) Validate() *Error {
 	if !chatID.MatchString(p.SubscriptionID) || !ValidAgentKind(p.Agent) || !validAbsolutePath(p.Path) || path.Clean(p.Path) != p.Path || (p.After == nil) != (p.File == "") || p.After != nil && *p.After < 0 || !validChatRows(p.MaxRows) {
 		return Errorf(CodeInvalidParams, "invalid chat subscription parameters")
+	}
+	if p.Session != "" {
+		spec, _ := LookupAgent(p.Agent)
+		if !spec.ChatTree || !validTarget(p.Session) {
+			return Errorf(CodeInvalidParams, "invalid chat subscription session")
+		}
 	}
 	return nil
 }

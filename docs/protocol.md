@@ -1101,7 +1101,8 @@ hello 之后，serve 立即执行一次清理（§6.11）。
   - `sessionId` 是合法的对话 ID（`proto.ValidAgentSessionID`）才给。`transcriptPath` 是这段对话的记录文件，新对话在第一条消息之前文件还不存在，照样给路径。它和 hook 报的 `transcriptPath` 一样按不可信处理（§6.13）。
   - **Claude**（2.1.322 实测，S18）：读 `<配置目录>/sessions/<pid>.json`。配置目录取进程环境里的 `CLAUDE_CONFIG_DIR`（读 `/proc/<pid>/environ`），没有就是进程环境的 `HOME` 下的 `.claude`。文件必须是常规文件、不超过 64 KiB，里面的 `pid` 等于这个进程、`procStart` 等于 `/proc/<pid>/stat` 的 starttime（第 22 个字段）才算数：pid 会被复用，崩溃的进程留下的文件不能算到新进程头上。`status` 的 `idle`、`busy`、`waiting` 对应 `idle`、`running`、`waiting`，`shell` 也报 `idle`，别的值不给 `state`。`shell` 是一轮结束了、还有没结束的后台 Bash（2.1.323 实测）：输入框能直接接下一句，Esc 不停后台命令；Claude 自己的会话列表把它显示成工作中，按它报会让这一轮一直算没结束，后台跑着开发服务器时就是几小时。后台命令结束时 Claude 先写回 `idle`，再自己开一轮处理那条通知。`waiting` 包括权限框、提问框和 TUI 自己的对话框（`/model`、`/resume`、`/config` 这些不触发任何 hook 的）。`transcriptPath` 是 `<配置目录>/projects/<目录名>/<sessionId>.jsonl`，目录名是文件里的 `cwd` 把字母数字以外的字符都换成 `-`；这个文件不存在时，在 `projects/*/` 下找同名文件（恢复的对话可能记在别的目录名下），恰好一个就用它，找的结果按进程和对话 ID 记住，不每次都找；都没有就用算出来的路径。目录名超过 200 字节时 Claude 会截断加哈希，算不出来，只用找到的。
   - `waiting`（可选，ADR-0050）：`state` 是 `waiting` 时 agent 自己记的在等什么：`permission`（权限框）、`question`（提问框）、`dialog`（TUI 自己的对话框，比如用户在终端里开的 `/model`）。Claude 取会话文件的 `waitingFor`：`permission prompt`、`input needed`、`dialog open` 依次对应这三个，别的值省略这个字段。`state` 不是 `waiting` 时不给。
-  - 这个文件没有文档，随 Claude Code 的版本变。读不到、对不上、字段不认识时一律省略这几个字段，终端退回只用 hook，不会更糟。Codex、pi 没有自述，快照里的状态来自 hook 的落盘；agy 见下。
+  - Claude 的会话文件随版本变化。读不到、对不上或字段不认识时省略对应字段。Codex 的快照状态来自 ADR-0069 的 hook 落盘。
+  - **pi**（ADR-0072）：按 agent 的 PID 从受管扩展读取状态和当前记录（附录 B）。校验 Unix socket 对端的用户和 PID，成功时取 `state`、`sessionId`、`transcriptPath`。扩展不可用时，快照退回 ADR-0069 的 hook 落盘。
   - **agy**（1.5.9 实测，S25，ADR-0061）：会话取 agy 进程 `/proc/<pid>/fd` 中指向 `<根>/antigravity-cli/presence/<id>.lock` 的链接；去掉内核加的 ` (deleted)` 后缀，根要过 `ValidSessionRoot`，记录路径由根和 id 按 §5.2 拼出并校验。不用 db 的 fd：`/clear` 后旧库还可能开着；presence 锁随 `/clear`、`/resume` 立即切换。第一条消息前没有锁，不带会话，只给状态（终端据此提供还没有记录的 Chat，§5.5）。状态只在认得出屏幕时给；输入框取夹着光标所在行的那两条整行宽（字符数等于窗格列数）的 `─` 之间的区域，首行以 `>` 加空格开头：
 
   | 屏幕 | state |
@@ -1802,6 +1803,8 @@ serve 依次做：
 {"subscriptionId": "cs_1", "agent": "claude", "path": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "maxRows": 200}
 // 断线或 serve 重启之后，从上次的位置续
 {"subscriptionId": "cs_2", "agent": "claude", "path": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "after": 48213, "file": "2049:1837"}
+// Pi 当前窗格的活动分支。打开已保存的记录时省略 session
+{"subscriptionId": "cs_5", "agent": "pi", "path": "/home/u/.pi/agent/sessions/--home-u-proj--/2026-11-02T14-15-03-270Z_01a19c9d-1766-75ab-a86b-f21ddd0dc837.jsonl", "session": "ph-web-1"}
 // chat.subscribe result
 {}
 // 事件。reset 表示丢掉已有的行，从这里重新开始
@@ -1939,6 +1942,8 @@ serve 依次做：
 - Esc 中断只留下用户消息，没有中断标记；`/rewind` 不删旧行，新的步骤复用旧下标，旧步骤照实留在上面；`/fork` 的记录只有 fork 之后的步骤，之前历史在父会话。Esc 后才结束的后台任务，`task` 通知可能到下一条用户消息才写，排在消息前面，成为只有通知的回合。桌面、手机和 helper 都按 `user`、`task`、`wake` 三种开头划分回合。
 
 **配对。** 调用和结果可能隔很远，往前翻历史时还可能先拿到结果。serve 逐行解析、不做配对，由终端按 `toolId` 合并。
+
+**pi（ADR-0072）。** transcript 订阅的可选 `session` 只给 pi，用于 `=<session>:` 当前窗格，按 `chat.ready` 的会话名规则检查。适配器沿 JSONL 条目的 `id`、`parentId` 取当前分支。带 `session` 时，serve 向该窗格的 pi 扩展确认记录路径和活动叶节点。扩展不可用时，已有的订阅保留上次确认的分支，无已知分支时用文件最后写入的叶节点。切到另一分支时，以 `reset` 替换现有行；历史分页随订阅显示同一分支。此类记录断线重订时重新建立分支，从最新一页重读。持久会话在第一条消息之前已有预定的记录路径，照常等文件出现。
 
 **参数。**
 
@@ -2143,6 +2148,8 @@ Chat 视图用它做两件事（ADR-0023、0034）：定位 agent 的提示框�
 
 Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 agent（ADR-0023 发送的条件 2）。终端发送靠往自己的 PTY 粘贴再按回车，文字落到哪里由窗格决定：agent 退出后落进 shell 会被执行；窗格在 copy-mode 里时，tmux 把文字当按键执行，`q` 退出模式后剩下的字又落进 agent。tmux 快照两秒一次，而且只说明进程树里有 agent，所以每次发送前现查。终端只在用户按发送、中断时调用，不轮询。没有对应的 CLI，agent 调不到。Codex 的菜单和终端草稿不改变 hook 的 `idle` 状态，所以发送还要确认当前是空的 Codex 输入框。
 
+Pi 的前台检查相同，随后读取扩展的状态和草稿，读不到回 `unknown`。桌面和手机可以直接用 §6.20 发送，serve 在发送时检查目标窗格。
+
 ```jsonc
 // chat.ready params
 {"session": "ph-web-1", "agent": "claude"}
@@ -2307,7 +2314,7 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 
 ### 6.20 `chat.send` / `chat.interrupt`
 
-在服务器上替客户端发送和打断（ADR-0047 第 4 条、ADR-0050）。桌面的 Chat 往自己的 PTY 粘贴、按回车（ADR-0023），检查和按键之间隔着一个往返；手机没有终端，由 serve 做完整个序列，检查和按键之间只有几毫秒。桌面暂时仍用自己的做法。没有对应的 CLI，agent 调不到。
+在服务器上替客户端发送和打断（ADR-0047 第 4 条、ADR-0050）。对于基于 PTY 的 agent，桌面的 Chat 往自己的 PTY 粘贴、按回车（ADR-0023），检查和按键之间隔着一个往返。手机没有终端，由 serve 做完整个序列，检查和按键之间只有几毫秒。Pi 的桌面和手机都调用这一方法，由 serve 把文字交给当前 TUI 的扩展（ADR-0072）。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // chat.send params
@@ -2317,6 +2324,9 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
  "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a1b-0c4d-4e5f-9a6b-7c8d9e0f1a2b.jsonl"}
 // chat.send result：发出去了
 {"sent": true}
+// Pi 需要带当前会话记录，即使文件还没写出来
+{"session": "ph-web-1", "agent": "pi", "text": "跑一下测试",
+ "transcriptPath": "/home/u/.pi/agent/sessions/--home-u-proj--/2026-11-02T14-15-03-270Z_01a19c9d-1766-75ab-a86b-f21ddd0dc837.jsonl"}
 // 没发，窗格里什么都没动
 {"sent": false, "reason": "running"}
 // 停在半路：附件路径已经贴进 agent 的输入框，没有按回车
@@ -2335,6 +2345,8 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 - `attachments`：可选，0–20 个服务器上的绝对路径（ADR-0025 的上限），每个 1–4096 字节、合法 UTF-8、不含控制字符，必须是当前用户能读的常规文件（跟随符号链接）。通常是客户端经 SFTP 传到 `uploads/` 下的文件，serve 不限目录：用户自己在文字里也能写任何路径。
 - `text` 整理后为空、又没有附件时回 `invalid_params`。agent 有 `ChatAttachmentsNeedText`（agy：只有附件时按回车什么都不发，附件留在它的输入框上方）时，带附件而 `text` 整理后为空也回 `invalid_params`，什么都不粘贴（ADR-0063）。
 - `transcriptPath`：可选，客户端正在显示的记录。agent 自己记的 `transcriptPath`（§6.5）和它不同时报 `conversation`：`/clear`、`/resume` 之后，发出去的话会落在用户没在看的对话里。agent 不记、读不到时不比较。
+
+**Pi 的发送（ADR-0072）。** 要带当前对话的 `transcriptPath`，只收文字，斜杠开头的命令留在终端。serve 拿同一把窗格锁，检查窗格模式、前台和记录路径，然后向 Pi 扩展提交文字。扩展在提交时再检查窗格、会话、加载代次和叶节点；等待、正在运行或有 TUI 草稿时拒绝。确认观察到对应的用户消息才回 `sent: true`。扩展不可用或发送结果不明时回 `unknown`，客户端保留草稿，避免自动重发。Pi 不走下面的粘贴序列。
 
 **序列。** 每一步失败都停下，报对应的 `reason`：
 
@@ -2421,7 +2433,7 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 {"partial": true, "endedAt": "2026-11-14T08:40:00Z", "end": "done", "reply": "迁移跑完了。", "steps": 40}
 ```
 
-- **哪些窗格**：这个 serve 上 `tmux.subscribe` 最近一份快照里，`agent` 带 `transcriptPath`、`kind` 支持 Chat（`proto.Agents` 的 `Chat`）的窗格。没有 `tmux.subscribe` 时结果为空，之后随它的快照补上。路径的检查同 `chat.subscribe`（这个 agent 的记录布局、不跟随最后一段的符号链接、当前用户拥有的常规文件）；不满足的、文件还不存在的窗格不给。同一份记录在几个窗格里时各给一份。
+- **哪些窗格**：这个 serve 上 `tmux.subscribe` 最近一份快照里，`agent` 带 `transcriptPath`、`kind` 支持 Chat（`proto.Agents` 的 `Chat`）的窗格。Pi 的分支记录由 `chat.subscribe` 提供，暂不纳入回合摘要（ADR-0072）。没有 `tmux.subscribe` 时结果为空，之后随它的快照补上。路径的检查同 `chat.subscribe`（这个 agent 的记录布局、不跟随最后一段的符号链接、当前用户拥有的常规文件）；不满足的、文件还不存在的窗格不给。同一份记录在几个窗格里时各给一份。
 - `pane` 是窗格 ID，`agent` 是它的 `kind`。`path` 是这份摘要读的记录，等于快照里这个窗格的 `transcriptPath`：客户端对上了才用，对不上说明摘要还没跟上快照。`lastAt` 是记录里最后一条带时间的行的时间，没有就省略；agent 在等你批准时，它就是那次工具调用写下的时间。
 - `turns`：最近的回合，旧的在前，最多 5 个，可以为空。回合的划分同 Chat（DESIGN §9.20）：`user` 行、`task` 提示、`wake` 提示各开始一个回合。字段都是可选的：
   - `origin` 是开始它的那一行：`user`、`task`、`wake`；`startedAt` 是那一行的 `at`。`prompt` 只有 `user` 有：文字的开头，空白折叠成一个空格，最多 200 个 rune，只有图片时省略；`images` 是那一行的 `images`，为 0 省略。
@@ -3526,6 +3538,8 @@ pi 没有 shell 命令形式的 hook，只有进程内的 TS 扩展。`phroura s
 | `session_shutdown` | `ended` | 只在 `reason` 为 `quit` 时；`reload`、`new`、`resume`、`fork` 之后紧接着有 `session_start`，不发 |
 
 其他事件不发。`agent_settled` 要 pi 0.80.4 以上，`ui_prompt_*` 要 0.84.4 以上，更旧的 pi 不会触发它们。
+
+**Chat 扩展接口（ADR-0072）。** 只有 tmux 中的持久 TUI 会话启用。扩展在 `~/.phroura/run/pi/<pid>.sock` 接受本机调用，目录 0700、socket 0600。每次连接用一行 UTF-8 JSON 请求和一行 JSON 回复，最大请求 2 MiB，有读写时限。serve 验证对端 PID 和用户。`{ "version": 1, "op": "state", "pane": "%2" }` 返回 `version`、`state`、`pid`、`pane`、`sessionId`、`transcriptPath`、`leaf` 和 `generation`，空闲且有 TUI 草稿时另有 `draft: true`。`pane` 在按 PID 读取状态时可省略。`send` 带上前次读取的 `pane`、`sessionId`、`leaf` 和 `generation`，以及 `text`。扩展执行前重新校验这些字段。状态空闲且观察到对应用户消息时返回 `{ "version": 1, "sent": true }`，其他情况带 `reason`（`running`、`waiting`、`draft`、`busy`、`conversation` 或 `unknown`）。普通 hook 和这个接口各自独立。重载、换会话或退出时释放旧 socket，重新加载后使用新的 `generation`。
 
 ### agy（Antigravity CLI，`~/.gemini/config/hooks.json`）
 
