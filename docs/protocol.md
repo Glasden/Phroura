@@ -699,6 +699,7 @@ agent 识别规则（实现可扩展，至少包含）：
   - 否则观察到的 `state` 成为会话的状态，种类、对话 ID、记录路径跟着更新。状态没变时保留原来的 `message`，变了就清掉。hook 报的 `error` 不被自述的 `idle` 改掉：出错之后 agent 本来就是空闲的。
   - 自述状态只改状态标记，**不发系统通知、不标"有更新"、不算回合结束**，这些仍只由 hook 或 agy 的状态栏上报触发。自述先到、hook 后到时照常通知：`waiting` 的通知看的是上一条状态是不是 hook 报的 `waiting`。
   - 有状态的自述带 `transcriptPath` 时和 hook 一样提供 Chat 的入口，所以重启终端、SSH 重连之后不用等下一个 hook；没有状态的自述仍只更新已有条目。
+  - 有状态、不带 `sessionId` 和 `transcriptPath` 的自述，对声明了 `ChatBeforeRecord` 的 agent（目前只有 agy）表示对话还没开始：它的对话从第一条消息开始，之前没有记录（ADR-0062）。这个 agent 进程（kind 和 pid）没报过记录时，终端提供一个还没有记录的 Chat，不订阅，可以发第一条；之后 hook 或快照报出的记录由同一个 Chat 接着读。同一个进程报过记录之后，读不到会话不算回到没有对话：Chat 留在原来的记录上，读不到本身也不收回发送的授权（授权照这一节别的规则：CLI 的状态、重连之后，要这条记录由 hook 或自述再报一次）；换了进程才算。还没有记录时没有记录可绑，发送的授权绑在报出状态的这个进程上，不是它的自述带来的状态（比如 CLI 报的、不带路径的 hook）会解开它，等下一次自述。没有状态的自述照旧不提供入口。
   - 自述状态和 hook 一样可以授权 Chat 的发送和中断，并且不再要求这个配置目录的 hook 是装好的最新版：那个要求是为了保证提示框一来就知道，自述已经保证了。`phroura status` 报的状态仍然不行。
   - 判断同一条记录的不同路径写法时，先确认 kind 相同；两边都取得到记录身份段就比身份段（Claude、Codex、pi 是文件名，agy 是 `brain/<id>`），否则比整条路径，不能只比 agy 共用的文件基名。
   - 自述说的是当前窗格的 agent 进程；快照里这个 agent 没有了，状态按原来的规则在宽限后清掉。
@@ -1096,7 +1097,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
   - **Claude**（2.1.322 实测，S18）：读 `<配置目录>/sessions/<pid>.json`。配置目录取进程环境里的 `CLAUDE_CONFIG_DIR`（读 `/proc/<pid>/environ`），没有就是进程环境的 `HOME` 下的 `.claude`。文件必须是常规文件、不超过 64 KiB，里面的 `pid` 等于这个进程、`procStart` 等于 `/proc/<pid>/stat` 的 starttime（第 22 个字段）才算数：pid 会被复用，崩溃的进程留下的文件不能算到新进程头上。`status` 的 `idle`、`busy`、`waiting` 对应 `idle`、`running`、`waiting`，`shell` 也报 `idle`，别的值不给 `state`。`shell` 是一轮结束了、还有没结束的后台 Bash（2.1.323 实测）：输入框能直接接下一句，Esc 不停后台命令；Claude 自己的会话列表把它显示成工作中，按它报会让这一轮一直算没结束，后台跑着开发服务器时就是几小时。后台命令结束时 Claude 先写回 `idle`，再自己开一轮处理那条通知。`waiting` 包括权限框、提问框和 TUI 自己的对话框（`/model`、`/resume`、`/config` 这些不触发任何 hook 的）。`transcriptPath` 是 `<配置目录>/projects/<目录名>/<sessionId>.jsonl`，目录名是文件里的 `cwd` 把字母数字以外的字符都换成 `-`；这个文件不存在时，在 `projects/*/` 下找同名文件（恢复的对话可能记在别的目录名下），恰好一个就用它，找的结果按进程和对话 ID 记住，不每次都找；都没有就用算出来的路径。目录名超过 200 字节时 Claude 会截断加哈希，算不出来，只用找到的。
   - `waiting`（可选，ADR-0050）：`state` 是 `waiting` 时 agent 自己记的在等什么：`permission`（权限框）、`question`（提问框）、`dialog`（TUI 自己的对话框，比如用户在终端里开的 `/model`）。Claude 取会话文件的 `waitingFor`：`permission prompt`、`input needed`、`dialog open` 依次对应这三个，别的值省略这个字段。`state` 不是 `waiting` 时不给。
   - 这个文件没有文档，随 Claude Code 的版本变。读不到、对不上、字段不认识时一律省略这几个字段，终端退回只用 hook，不会更糟。Codex、pi 目前都不给；agy 见下。
-  - **agy**（1.5.9 实测，S25，ADR-0061）：会话取 agy 进程 `/proc/<pid>/fd` 中指向 `<根>/antigravity-cli/presence/<id>.lock` 的链接；去掉内核加的 ` (deleted)` 后缀，根要过 `ValidSessionRoot`，记录路径由根和 id 按 §5.2 拼出并校验。不用 db 的 fd：`/clear` 后旧库还可能开着；presence 锁随 `/clear`、`/resume` 立即切换。第一条消息前没有锁，不带会话。状态只在认得出屏幕时给；输入框取夹着光标所在行的那两条整行宽（字符数等于窗格列数）的 `─` 之间的区域，首行以 `>` 加空格开头：
+  - **agy**（1.5.9 实测，S25，ADR-0061）：会话取 agy 进程 `/proc/<pid>/fd` 中指向 `<根>/antigravity-cli/presence/<id>.lock` 的链接；去掉内核加的 ` (deleted)` 后缀，根要过 `ValidSessionRoot`，记录路径由根和 id 按 §5.2 拼出并校验。不用 db 的 fd：`/clear` 后旧库还可能开着；presence 锁随 `/clear`、`/resume` 立即切换。第一条消息前没有锁，不带会话，只给状态（终端据此提供还没有记录的 Chat，§5.5）。状态只在认得出屏幕时给；输入框取夹着光标所在行的那两条整行宽（字符数等于窗格列数）的 `─` 之间的区域，首行以 `>` 加空格开头：
 
   | 屏幕 | state |
   |---|---|
@@ -2307,7 +2308,7 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 **参数。**
 
 - `session`、`agent`：按 `chat.ready` 的规则，作用于 `=<session>:`，即这个会话当前窗口的当前窗格。`agent` 必须有 `proto.Agents` 的 `ChatSend`（`chat.interrupt` 是 `ChatInterrupt`），带附件还要 `ChatAttachments`，否则回 `unsupported`。
-- `text`：可选，合法 UTF-8，不超过 256 KiB。serve 先按 proto 的发送文字规则整理（桌面换到 `chat.send` 之前也用同一个函数）：`\r\n`、`\r` 换成 `\n`；去掉 `\n`、`\t` 以外的控制字符（C0、DEL、C1），尤其是 ESC，它能提前结束括号粘贴，后面的字就当按键执行了；去掉末尾的空白。整理后跳过开头的空白，第一个字符在 agent 的 `ChatTerminalPrefixes` 里时报 `command`，什么都不做（Codex 的 `/`、`!` 留给终端，S16；Claude 的 `!`：粘贴进空输入框就切到 shell 模式，回车即执行，S24）；最后一个词以 `ChatCompletionPrefixes` 里的字符开头时末尾加一个空格，关掉补全（S16）。声明了行尾反斜杠补空格标志的 agent，正文整理后以反斜杠结尾时补一个空格（agy 否则把回车当成换行，不提交）。agy 的保留前缀是 `/`，补全前缀是 `@`，不清草稿；新开会话的第一条消息要在终端里发，第一条消息前没有会话和记录，也就没有 Chat 入口。
+- `text`：可选，合法 UTF-8，不超过 256 KiB。serve 先按 proto 的发送文字规则整理（桌面换到 `chat.send` 之前也用同一个函数）：`\r\n`、`\r` 换成 `\n`；去掉 `\n`、`\t` 以外的控制字符（C0、DEL、C1），尤其是 ESC，它能提前结束括号粘贴，后面的字就当按键执行了；去掉末尾的空白。整理后跳过开头的空白，第一个字符在 agent 的 `ChatTerminalPrefixes` 里时报 `command`，什么都不做（Codex 的 `/`、`!` 留给终端，S16；Claude 的 `!`：粘贴进空输入框就切到 shell 模式，回车即执行，S24）；最后一个词以 `ChatCompletionPrefixes` 里的字符开头时末尾加一个空格，关掉补全（S16）。声明了行尾反斜杠补空格标志的 agent，正文整理后以反斜杠结尾时补一个空格（agy 否则把回车当成换行，不提交）。agy 的保留前缀是 `/`，补全前缀是 `@`，不清草稿。agy 在第一条消息前没有会话和记录，客户端发第一条时不带 `transcriptPath`，serve 照常只发给空闲的空输入框（ADR-0062）。
 - `attachments`：可选，0–20 个服务器上的绝对路径（ADR-0025 的上限），每个 1–4096 字节、合法 UTF-8、不含控制字符，必须是当前用户能读的常规文件（跟随符号链接）。通常是客户端经 SFTP 传到 `uploads/` 下的文件，serve 不限目录：用户自己在文字里也能写任何路径。
 - `text` 整理后为空、又没有附件时回 `invalid_params`。
 - `transcriptPath`：可选，客户端正在显示的记录。agent 自己记的 `transcriptPath`（§6.5）和它不同时报 `conversation`：`/clear`、`/resume` 之后，发出去的话会落在用户没在看的对话里。agent 不记、读不到时不比较。
