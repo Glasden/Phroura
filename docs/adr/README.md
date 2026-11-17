@@ -21,7 +21,7 @@
 | [0006](0006-launch-commands.md) | 一键新建和恢复用设置里可配置的启动命令，在会话的登录 shell 里像用户输入一样执行；认 agent 靠进程树；会话记录目录由终端给 | 已采纳（"启动命令可配置"一条里的默认命令已被 0009 取代） |
 | [0007](0007-tmux-config-setup.md) | 推荐的 tmux 配置由终端经 `phroura setup --tmux` 代为写入（标记块、不覆盖用户已有的设置、写完立即生效），状态以服务器上 tmux 的有效值为准 | 已采纳（"在卡片上同意"已被 0010 取代） |
 | [0008](0008-rename-phroura.md) | 产品改名为 Phroura（φρουρά，守望）：界面写 Phroura，技术名一律小写 `phroura`，会话名前缀 `ph-`；不写迁移代码，旧版的部署手动清理一次；0001–0007 正文里的 glaterm 按 0008 的对照表理解 | 已采纳 |
-| [0009](0009-agent-adapters.md) | agent 适配器：kind、helper 能力接口、终端外观集中成三张编译期的表，每个 hook 来源一张事件表；Codex 改用 hooks（只追加、只读查信任），notify 作后备；pi 为第三个 agent；Gemini 冻结为只识别 | 已采纳（"不写卸载代码"已被 0010 取代） |
+| [0009](0009-agent-adapters.md) | agent 适配器：kind、helper 能力接口、终端外观集中成三张编译期的表，每个 hook 来源一张事件表；Codex 改用 hooks（只追加、只读查信任），notify 作后备；pi 为第三个 agent；Gemini 冻结为只识别 | 已采纳（"不写卸载代码"已被 0010 取代；后续批次里 agy 的一条和 Gemini 的去留已被 0061 取代） |
 | [0010](0010-setup-preview-remove.md) | 首次设置的写入放进设置页：报告带上精确的变更（只含 Phroura 自己的文本），可以一键撤销（只删 Phroura 写的部分）；JSON 只插入不重排；PATH 也交给 helper；setup 可以只处理一个 agent | 已采纳 |
 | [0011](0011-codex-sandbox-rules.md) | 为 Codex 启用 Phroura 时一并写 `rules/phroura.rules`（整文件归 Phroura，撤销即删），用 `prefix_rule` 让已实现的 agent 子命令在沙箱外执行；放行表由测试和命令表绑定，`secret` 永不放行 | 已采纳（收录标准已被 0016 部分取代） |
 | [0012](0012-unknown-host-key.md) | 未知主机密钥：用户发起的首次连接弹确认框，信任后按 OpenSSH 格式追加进 known_hosts；`StrictHostKeyChecking yes` 的主机不问；已变更的密钥永不放行 | 已采纳 |
@@ -72,3 +72,4 @@
 | [0058](0058-mobile-link-isolate.md) | 手机端的连接挪进后台 isolate：Android 上前台服务的 isolate 和界面同在主线程，`Link` 的解密和 JSON 占帧时间；`Link`、桥、通知的时机和文案放进服务 isolate spawn 出来的 isolate，给界面的消息直接发到界面的端口；服务 isolate 只留要插件的事（读私钥并交给连接 isolate、发通知、连接记录），只收小消息；连接 isolate 盯着服务 isolate，没了就自己收尾 | 已采纳（第 4 级；锁屏保活、通知待复测） |
 | [0059](0059-writable-files.md) | 文件浏览和查看器可写：新建、重命名、删除、改权限、编辑保存、多选、移动复制、上传到当前目录；只由用户的点击和按键发起，不进通道 A；内容走 SFTP，递归的删除和复制走通道 B 的 `fs.run` 作业；删除永久、必经确认并核对种类；编辑要点一下才进入，保存前按内容哈希比对、原地写、未保存的缓冲区只因用户选择而丢掉 | 已采纳（第 4 级；拖放和粘贴上传真机没看） |
 | [0060](0060-chat-card-levels.md) | Chat 里子代理和委派卡片的显示档位："对话里的卡片"下两个分段控件，子代理和工作流（不显示、一行、精简、完整，缺省一行）、委派（一行、精简、完整，缺省精简，不给不显示）；精简就是完整卡片收起后只留头和一行要点（委派结果只留测得的事实），卡片头一个箭头在两者间切换；一行是折叠的标题，派出时同类合成一行、行尾是活的汇总状态，带回时名字各跟自己的结论；改档位清掉手动的展开；取代 ADR-0044 的"不加设置项" | 已采纳（第 2 级；Windows 真机没看） |
+| [0061](0061-agy-adapter.md) | agy（Antigravity CLI）是第四个 agent：hook 只订阅 `PreInvocation`、`Stop`，命令外包一层固定的 `{}` 回复，不变量 6 不放宽；等批准和取消由 serve 读屏得出（自述状态），可选包装 `statusLine` 换及时的状态和通知；Chat 读 agy 自己写的 `transcript_full.jsonl`，不读 SQLite，工具调用按步骤下标配对；只发给空闲的空输入框；Gemini 保持只识别 | 已采纳（第 3 至 5 级和 V1–V7 待验证） |
