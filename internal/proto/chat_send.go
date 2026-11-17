@@ -118,7 +118,8 @@ func NormalizeChatText(text string) string {
 }
 
 // PrepareChatText normalizes text, rejects a terminal-command prefix with
-// ChatReasonCommand and empty text, and adds a space to dismiss completion (§6.20).
+// ChatReasonCommand and empty text, and adds at most one space to dismiss
+// completion or protect a final backslash when the agent requires it (§6.20).
 func PrepareChatText(text string, spec AgentSpec) (prepared, reason string) {
 	text = NormalizeChatText(text)
 	words := strings.Fields(text)
@@ -130,7 +131,7 @@ func PrepareChatText(text string, spec AgentSpec) (prepared, reason string) {
 		return "", ChatReasonCommand
 	}
 	last, _ := utf8.DecodeRuneInString(words[len(words)-1])
-	if strings.ContainsRune(spec.ChatCompletionPrefixes, last) {
+	if strings.ContainsRune(spec.ChatCompletionPrefixes, last) || spec.ChatTrailingBackslashSpace && strings.HasSuffix(text, `\`) {
 		text += " "
 	}
 	return text, ""

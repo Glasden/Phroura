@@ -30,7 +30,7 @@ func TestSetupPi(t *testing.T) {
 	dir := path.Join(home, ".pi/agent")
 	r := setupTestOK(t, "--check")
 	targets := piSetupTargets(r)
-	if len(r.Targets) != 3 || r.Targets[0].Agent != proto.AgentClaude || r.Targets[1].Agent != proto.AgentCodex || r.Targets[2].Agent != proto.AgentPi ||
+	if len(r.Targets) != 4 || r.Targets[0].Agent != proto.AgentClaude || r.Targets[1].Agent != proto.AgentCodex || r.Targets[2].Agent != proto.AgentPi ||
 		len(targets) != 1 || targets[0].Kind != proto.SetupDirectory || targets[0].Path != dir || targets[0].Status != proto.SetupSkipped {
 		t.Fatalf("missing pi directory: %+v", r)
 	}

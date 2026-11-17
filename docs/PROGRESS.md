@@ -24,7 +24,8 @@
 - **截图和剪贴板**：窗口最小化时截图要等满 5 秒才返回 `not_ready`，改成立即返回、说明窗口最小化了。别的程序占着剪贴板时 mygo 在主线程上最多重试 1 秒（`cmd/phroura/platform.go` 的 `WriteClipboard`），所有复制都会让窗口卡这么久，要给 mygo 提改成异步。
 - **设置页 agent 卡片的两处毛病**（DESIGN §11.4，protocol §7.6）：目录判失败时只在右上角写"失败"，不标是哪个文件、为什么（比如 skill 目录是循环链接，看起来像 hook 坏了），在失败的文件上标出原因算完。几个目录经链接共用同一个文件时，点"启用"后排在后面的报 `changed since check`，重新算出来没东西要写时判 `ok` 算完。
 - **Codex 的 API 失败后左栏一直显示运行中**：只对不是派发出来的会话（子会话看折叠）。回合因 API 错误结束时 Codex 什么都不发，到下一个事件才恢复（protocol 附录 B）。要 serve 也读 rollout 末尾。
-- **更多 agent**（ADR-0009）：Claude Code、Codex、pi 已接上。按顺序再加 omp（复用 pi 的扩展模板）、opencode（先有 phroura 自己的会话索引，helper 读不了 SQLite）、agy（先写 ADR 放宽不变量 6）、dsh（一个进程多个对话）；Gemini 只识别，agy 落地时决定去留。
+- **更多 agent**（ADR-0009）：Claude Code、Codex、pi、agy 已接上（agy 还缺的见下一条）。按顺序再加 omp（复用 pi 的扩展模板）、opencode（先有 phroura 自己的会话索引，helper 读不了 SQLite）、dsh（一个进程多个对话）；Gemini 只识别（ADR-0061）。
+- **agy**（ADR-0061）：识别、hook、自述状态、可选的状态栏包装、Chat、会话列表、发送已做，开发机上对真实的 agy 验证到第 3 级（ADR 文末"验证结果"）。还缺的：Windows 真机和端到端（V5，以及 V1、V3、V4、V6 各自没测的几项）；Chat 里回答批准框和提问（`chat.keys`，"写进 settings.json"那一项永不开放）、中断、模型选择器、图片、"上一轮"；`/rewind` 之后被回退的步骤仍显示；不开 statusLine 包装时等批准没有通知。每项做到 ADR 里写的行为算完。
 - **首次启动的窗口可能超出屏幕**：默认 1440×900 不看工作区，1024×768 上标题栏被裁到屏幕外。按工作区收窄默认尺寸算完。
 
 ## 手机端

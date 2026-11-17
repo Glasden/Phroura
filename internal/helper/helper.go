@@ -284,6 +284,12 @@ func (c *cli) run(args []string) int {
 	case "context":
 		return c.contextReport(rest)
 	case "statusline":
+		if len(rest) > 0 {
+			if adapter, ok := lookupAdapter(rest[0]).(statuslineReporter); ok {
+				return adapter.Statusline(c, rest[1:])
+			}
+			return proto.ExitOK
+		}
 		return c.statusline()
 	case "spawn":
 		return c.spawn(rest)

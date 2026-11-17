@@ -12,6 +12,7 @@ const (
 	AgentCodex  = "codex"
 	AgentGemini = "gemini"
 	AgentPi     = "pi"
+	AgentAgy    = "agy"
 	AgentOther  = "other"
 )
 
@@ -40,14 +41,35 @@ type SetupFile struct {
 	// Optional files are reported only when asked for (setup --statusline, ADR-0037),
 	// and are not part of what an agent's setup needs to be ready.
 	Optional bool
+	// JSONKey and JSONValue describe a managed top-level entry, when nonempty.
+	JSONKey   string
+	JSONValue string
+}
+
+// StatuslineSpec declares the fixed setup text and supported starting shapes.
+type StatuslineSpec struct {
+	Prefix, Suffix, Command string
+	EmptyValues             bool // accept the agent's default pair of empty strings
+	UserMerged              bool // recognize user commands containing phroura statusline
+}
+
+func (s StatuslineSpec) Wrapped(command string) (inner string, ok bool) {
+	inner, ok = strings.CutPrefix(command, s.Prefix)
+	if !ok {
+		return "", false
+	}
+	inner, ok = strings.CutSuffix(inner, s.Suffix)
+	return inner, ok && inner != ""
 }
 
 // AgentSpec is what both ends know about one agent kind (ADR-0009).
 type AgentSpec struct {
-	Kind       string
-	Chat       bool // chat transcript reader (§6.13)
-	ChatSend   bool // send text to the TUI (§6.15)
-	ChatPrompt bool // locate and embed a terminal prompt (§6.14)
+	Kind             string
+	Statusline       StatuslineSpec
+	StatuslineWindow bool // the optional status line reports the model window
+	Chat             bool // chat transcript reader (§6.13)
+	ChatSend         bool // send text to the TUI (§6.15)
+	ChatPrompt       bool // locate and embed a terminal prompt (§6.14)
 	// ChatKeys can answer prompts (§6.21): it needs the agent's own state
 	// and an adapter that locates its prompt.
 	ChatKeys      bool
@@ -68,6 +90,8 @@ type AgentSpec struct {
 	// with a space before Enter. The TUI trims that space when submitting.
 	ChatTerminalPrefixes   string
 	ChatCompletionPrefixes string
+	// ChatTrailingBackslashSpace prevents a final backslash from making Enter insert a newline.
+	ChatTrailingBackslashSpace bool
 	// ChatModel says that its chat.rows tell the model settings, and that the Chat's
 	// model picker can change them in the TUI (§6.13).
 	ChatModel bool
@@ -79,15 +103,16 @@ type AgentSpec struct {
 	Hooks          bool           // phroura hook reports session.status (§7.5)
 	Sessions       bool           // sessions.list reads it (§6.7)
 	DefaultRoots   []string       // roots when the request gives none
-	transcriptPath *regexp.Regexp // first capture is the configuration root (§6.7)
+	transcriptPath *regexp.Regexp // captures: configuration root (§6.7), conversation identity
 	// subagentPath matches the record of a subagent the agent started itself, beside
 	// a transcript (§6.13, ADR-0044): its first capture is the transcript without
 	// its ".jsonl".
-	subagentPath *regexp.Regexp
-	SetupFiles   []SetupFile // report order within one directory; nil = no setup
-	SetupMaxDirs int         // maximum configuration directories for setup
-	SetupEnv     string      // default directory's environment variable, for manual setup only
-	SetupDefault string      // default directory relative to home
+	subagentPath     *regexp.Regexp
+	SetupFiles       []SetupFile // report order within one directory; nil = no setup
+	SetupMaxDirs     int         // maximum configuration directories for setup
+	SetupEnv         string      // default directory's environment variable, for manual setup only
+	SetupDefault     string      // default directory relative to home
+	SetupRequiredDir string      // existing subdirectory required for setup; also the cleanup boundary
 	// Usage says that usage.read reports the limits of its accounts (§6.19,
 	// ADR-0043); UsageRecords, that it reads them from the conversation
 	// records the request names.
@@ -149,17 +174,19 @@ func CoordinatorWaitOf(kind string) string {
 // Agents lists registered kinds in detection and setup order.
 var Agents = []AgentSpec{
 	{
-		ChatEfforts:     []string{ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortAuto},
-		Kind:            AgentClaude,
-		Chat:            true,
-		ChatSend:        true,
-		ChatPrompt:      true,
-		ChatKeys:        true,
-		ChatInterrupt:   true,
-		ChatClear:       "\x03",
-		ChatAttachments: true,
-		ChatImageWait:   true,
-		ChatModel:       true,
+		ChatEfforts:      []string{ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortAuto},
+		Kind:             AgentClaude,
+		Statusline:       StatuslineSpec{Prefix: ClaudeStatuslinePrefix, Suffix: ClaudeStatuslineSuffix, Command: ClaudeStatuslineCommand, UserMerged: true},
+		StatuslineWindow: true,
+		Chat:             true,
+		ChatSend:         true,
+		ChatPrompt:       true,
+		ChatKeys:         true,
+		ChatInterrupt:    true,
+		ChatClear:        "\x03",
+		ChatAttachments:  true,
+		ChatImageWait:    true,
+		ChatModel:        true,
 		// A paste that starts with ! turns Claude's box into shell mode, and Enter
 		// runs it (S24, 2.1.323). Its slash commands are Chat's to send.
 		ChatTerminalPrefixes: "!",
@@ -168,7 +195,7 @@ var Agents = []AgentSpec{
 		Usage:                true,
 		Spawn:                true,
 		DefaultRoots:         []string{"~/.claude"},
-		transcriptPath:       regexp.MustCompile(`^(/.+)/projects/[^/]+/[^/]+\.jsonl$`),
+		transcriptPath:       regexp.MustCompile(`^(/.+)/projects/[^/]+/([^/]+\.jsonl)$`),
 		subagentPath:         regexp.MustCompile(`^(/.+/projects/[^/]+/[^/]+)/subagents/(?:workflows/wf_[0-9a-z-]{1,60}/)?agent-[0-9a-z]{1,64}\.jsonl$`),
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "settings.json", JSONPointers: true},
@@ -199,7 +226,7 @@ var Agents = []AgentSpec{
 		UsageRecords:           true,
 		Spawn:                  true,
 		DefaultRoots:           []string{"~/.codex"},
-		transcriptPath:         regexp.MustCompile(`^(/.+)/sessions/[0-9]{4}/[0-9]{2}/[0-9]{2}/rollout-[^/]+\.jsonl$`),
+		transcriptPath:         regexp.MustCompile(`^(/.+)/sessions/[0-9]{4}/[0-9]{2}/[0-9]{2}/(rollout-[^/]+\.jsonl)$`),
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "hooks.json", JSONPointers: true},
 			{Kind: SetupNotify, Name: "config.toml"},
@@ -217,12 +244,26 @@ var Agents = []AgentSpec{
 		Hooks:          true,
 		Sessions:       true,
 		DefaultRoots:   []string{"~/.pi/agent"},
-		transcriptPath: regexp.MustCompile(`^(/.+)/sessions/[^/]+/[^/]+\.jsonl$`),
+		transcriptPath: regexp.MustCompile(`^(/.+)/sessions/[^/]+/([^/]+\.jsonl)$`),
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "extensions/phroura.ts", Owned: true},
 			{Kind: SetupDocs, Name: "skills/phroura/SKILL.md", Owned: true},
 		},
 		SetupMaxDirs: 1, SetupEnv: "PI_CODING_AGENT_DIR", SetupDefault: ".pi/agent",
+		CoordinatorWait: WaitPoll, Interrupt: NoInterrupt,
+	},
+	{
+		Statusline: StatuslineSpec{Prefix: "{ $HOME/.phroura/bin/phroura statusline agy 2>/dev/null || cat; } | {\n", Suffix: "\n}", Command: "$HOME/.phroura/bin/phroura statusline agy --bar 2>/dev/null || :", EmptyValues: true},
+		Kind:       AgentAgy, Hooks: true, Chat: true, Sessions: true,
+		ChatSend: true, ChatComposer: true, ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
+		DefaultRoots:   []string{"~/.gemini"},
+		transcriptPath: regexp.MustCompile(`^(/.+)/antigravity-cli/(brain/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/\.system_generated/logs/transcript_full\.jsonl$`),
+		SetupFiles: []SetupFile{
+			{Kind: SetupHooks, Name: "config/hooks.json", JSONPointers: true, JSONKey: "phroura", JSONValue: AgyHooksValue},
+			{Kind: SetupDocs, Name: "config/skills/phroura/SKILL.md", Owned: true},
+			{Kind: SetupStatusline, Name: "antigravity-cli/settings.json", JSONPointers: true, Optional: true},
+		},
+		SetupMaxDirs: 1, SetupDefault: ".gemini", SetupRequiredDir: "config",
 		CoordinatorWait: WaitPoll, Interrupt: NoInterrupt,
 	},
 }
@@ -248,6 +289,16 @@ func (s AgentSpec) TranscriptRoot(record string) string {
 		return ""
 	}
 	return match[1]
+}
+
+// RecordID returns the conversation identity captured by this agent's transcript
+// layout. An unrecognized or noncanonical path has no identity and returns "".
+// Configuration roots may differ for two paths with the same identity.
+func (s AgentSpec) RecordID(record string) string {
+	if s.TranscriptRoot(record) == "" {
+		return ""
+	}
+	return s.transcriptPath.FindStringSubmatch(record)[2]
 }
 
 // SubagentTranscript finds the transcript that the record of one of the agent's
@@ -334,3 +385,6 @@ func (s AgentSpec) SetupFileOf(kind string) (name string, ok bool) {
 	}
 	return "", false
 }
+
+// AgyHooksValue is the owned entry from protocol §7.6 and appendix B.
+const AgyHooksValue = `{"PreInvocation":[{"type":"command","command":"{ $HOME/.phroura/bin/phroura hook agy; printf '{}'; }","timeout":3}],"Stop":[{"type":"command","command":"{ $HOME/.phroura/bin/phroura hook agy; printf '{}'; }","timeout":3}]}`

@@ -271,12 +271,12 @@ func setupMkdirs(name string) []proto.SetupChange {
 	}
 	return out
 }
-func setupRmdirs(name, relative string) []proto.SetupChange {
+func setupRmdirs(name, relative string, boundary string) []proto.SetupChange {
 	var out []proto.SetupChange
 	root := setupConfigRoot(name, relative)
 	child := path.Base(name)
 	for dir, rel := path.Dir(name), path.Dir(relative); rel != "."; dir, rel = path.Dir(dir), path.Dir(rel) {
-		if !setupRealSubdir(root, dir) {
+		if dir == boundary || !setupRealSubdir(root, dir) {
 			break
 		}
 		entries, err := os.ReadDir(dir)
@@ -318,4 +318,9 @@ func setupRealSubdir(root, dir string) bool {
 		}
 	}
 	return true
+}
+
+func setupCleanupBoundary(agent, name, relative string) string {
+	spec, _ := proto.LookupAgent(agent)
+	return path.Join(setupConfigRoot(name, relative), spec.SetupRequiredDir)
 }

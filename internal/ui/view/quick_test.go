@@ -58,11 +58,11 @@ func TestQuickOrdersNewCards(t *testing.T) {
 		kinds []string
 		first string
 	}{
-		{[]string{AgentCodex, AgentClaude}, []string{AgentCodex, AgentClaude, proto.AgentPi, QuickShell}, AgentCodex},
-		{[]string{QuickShell, AgentClaude}, []string{QuickShell, AgentClaude, AgentCodex, proto.AgentPi}, QuickShell},
-		{[]string{"future", AgentClaude}, []string{AgentClaude, AgentCodex, proto.AgentPi, QuickShell}, AgentClaude},
-		{[]string{"future"}, []string{AgentClaude, AgentCodex, proto.AgentPi, QuickShell}, QuickShell},
-		{[]string{}, []string{AgentClaude, AgentCodex, proto.AgentPi, QuickShell}, QuickShell},
+		{[]string{AgentCodex, AgentClaude}, []string{AgentCodex, AgentClaude, proto.AgentPi, proto.AgentAgy, QuickShell}, AgentCodex},
+		{[]string{QuickShell, AgentClaude}, []string{QuickShell, AgentClaude, AgentCodex, proto.AgentPi, proto.AgentAgy}, QuickShell},
+		{[]string{"future", AgentClaude}, []string{AgentClaude, AgentCodex, proto.AgentPi, proto.AgentAgy, QuickShell}, AgentClaude},
+		{[]string{"future"}, []string{AgentClaude, AgentCodex, proto.AgentPi, proto.AgentAgy, QuickShell}, QuickShell},
+		{[]string{}, []string{AgentClaude, AgentCodex, proto.AgentPi, proto.AgentAgy, QuickShell}, QuickShell},
 	} {
 		s := Settings{Agents: DefaultAgents(), Quick: tc.quick}
 		var kinds []string
@@ -286,7 +286,7 @@ func TestQuickMoreMenu(t *testing.T) {
 	if err := tt.Click(tx.SidebarMoreShortcuts()); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"Codex", "pi"} {
+	for _, name := range []string{"Codex", "pi", "Antigravity"} {
 		if !tt.HasText(tx.SidebarNewAgentSession(name)) {
 			t.Fatalf("the … menu lacks %s", name)
 		}
@@ -295,7 +295,7 @@ func TestQuickMoreMenu(t *testing.T) {
 	for _, e := range quickRest(&m.Settings, tx) {
 		rest = append(rest, e.Kind)
 	}
-	if want := []string{AgentCodex, "pi", QuickShell}; !reflect.DeepEqual(rest, want) {
+	if want := []string{AgentCodex, "pi", "agy", QuickShell}; !reflect.DeepEqual(rest, want) {
 		t.Fatalf("the … menu lists %v", rest)
 	}
 	uitest.Save(t, tt, "sidebar-more-menu")

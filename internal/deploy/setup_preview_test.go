@@ -96,9 +96,11 @@ func TestSetupNewArgumentsAndInvalidCombinations(t *testing.T) {
 }
 
 func TestSetupReportPreviewValidation(t *testing.T) {
-	o := SetupOptions{Check: true, Path: true, Tmux: true, Home: "/u", Dirs: map[string][]string{proto.AgentClaude: {"/u/.claude"}, proto.AgentCodex: {"/u/.codex"}, proto.AgentPi: {"/u/.pi/agent"}}}
+	o := SetupOptions{Check: true, Path: true, Tmux: true, Home: "/u", Dirs: map[string][]string{proto.AgentClaude: {"/u/.claude"}, proto.AgentCodex: {"/u/.codex"}, proto.AgentPi: {"/u/.pi/agent"}, proto.AgentAgy: {"/u/.gemini"}}}
+	// Keep this fixture focused on the original agents and its fixed change positions.
+	o.Agents = []string{proto.AgentClaude, proto.AgentCodex, proto.AgentPi}
+	delete(o.Dirs, proto.AgentAgy)
 	base := setupReportFixture(o)
-	// File order: Claude 0/1, Codex 2/3/4/5, pi 6/7, PATH 8/9, tmux 10.
 	base.Targets[0].Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 1, Pointer: "/hooks/Stop/0", Text: `{"hooks":[]}`}}
 	base.Targets[1].Add = []proto.SetupChange{{Op: proto.SetupOpMkdir, Path: "/u/.claude/skills"}, {Op: proto.SetupOpCreate, Text: "owned"}}
 	base.Targets[6].Remove = []proto.SetupChange{{Op: proto.SetupOpRemove, Lines: 2}, {Op: proto.SetupOpRmdir, Path: "/u/.pi/agent/extensions"}}

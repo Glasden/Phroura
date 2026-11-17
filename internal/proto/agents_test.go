@@ -39,7 +39,7 @@ func TestAgentSpecs(t *testing.T) {
 			if got := LookupSetupFile(s.Kind, f.Kind); got != f {
 				t.Errorf("LookupSetupFile(%q, %q) = %+v, want %+v", s.Kind, f.Kind, got, f)
 			}
-			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs && !(s.Kind == AgentCodex && (f.Kind == SetupNotify || f.Kind == SetupRules)) && !(s.Kind == AgentClaude && (f.Kind == SetupStatusline || f.Kind == SetupPlugin))) || f.Optional != (f.Kind == SetupStatusline || f.Kind == SetupPlugin) {
+			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs && !(s.Kind == AgentCodex && (f.Kind == SetupNotify || f.Kind == SetupRules)) && !(f.Kind == SetupStatusline && s.Statusline.Command != "" || s.Kind == AgentClaude && f.Kind == SetupPlugin)) || f.Optional != (f.Kind == SetupStatusline || f.Kind == SetupPlugin) {
 				t.Errorf("%s has invalid or duplicate setup target kind %q", s.Kind, f.Kind)
 			}
 			files[f.Kind] = true
@@ -60,13 +60,13 @@ func TestAgentSpecs(t *testing.T) {
 			t.Errorf("%s.SetupFileOf(unknown) = %q, %v", s.Kind, name, ok)
 		}
 	}
-	if !slices.Equal(kinds, []string{AgentClaude, AgentCodex, AgentGemini, AgentPi}) {
+	if !slices.Equal(kinds, []string{AgentClaude, AgentCodex, AgentGemini, AgentPi, AgentAgy}) {
 		t.Errorf("registered kinds = %v", kinds)
 	}
-	if !slices.Equal(SessionAgents, sessionKinds) || !slices.Equal(SessionAgents, []string{AgentClaude, AgentCodex, AgentPi}) {
+	if !slices.Equal(SessionAgents, sessionKinds) || !slices.Equal(SessionAgents, []string{AgentClaude, AgentCodex, AgentPi, AgentAgy}) {
 		t.Errorf("session kinds = %v, specifications = %v", SessionAgents, sessionKinds)
 	}
-	if want := map[string][]string{AgentClaude: {"~/.claude"}, AgentCodex: {"~/.codex"}, AgentPi: {"~/.pi/agent"}}; !reflect.DeepEqual(DefaultSessionRoots, want) {
+	if want := map[string][]string{AgentClaude: {"~/.claude"}, AgentCodex: {"~/.codex"}, AgentPi: {"~/.pi/agent"}, AgentAgy: {"~/.gemini"}}; !reflect.DeepEqual(DefaultSessionRoots, want) {
 		t.Errorf("default session roots = %v, want %v", DefaultSessionRoots, want)
 	}
 	var gotSetupKinds []string
@@ -76,7 +76,7 @@ func TestAgentSpecs(t *testing.T) {
 			t.Errorf("setup specification differs for %q", s.Kind)
 		}
 	}
-	if !slices.Equal(gotSetupKinds, setupKinds) || !slices.Equal(gotSetupKinds, []string{AgentClaude, AgentCodex, AgentPi}) {
+	if !slices.Equal(gotSetupKinds, setupKinds) || !slices.Equal(gotSetupKinds, []string{AgentClaude, AgentCodex, AgentPi, AgentAgy}) {
 		t.Errorf("setup kinds = %v, specifications = %v", gotSetupKinds, setupKinds)
 	}
 	for _, kind := range []string{"", AgentOther, "cursor", "Claude", "bad kind"} {
@@ -118,6 +118,30 @@ func TestAgentTranscriptRoot(t *testing.T) {
 		spec, _ := LookupAgent(tc.agent)
 		if got := spec.TranscriptRoot(tc.record); got != tc.root {
 			t.Errorf("%s TranscriptRoot(%q) = %q, want %q", tc.agent, tc.record, got, tc.root)
+		}
+	}
+}
+
+func TestAgentRecordID(t *testing.T) {
+	for _, tc := range []struct {
+		kind, record, id string
+	}{
+		{AgentClaude, "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "8f3c2a.jsonl"},
+		{AgentClaude, "/linked/config/projects/another-project/8f3c2a.jsonl", "8f3c2a.jsonl"},
+		{AgentCodex, "/home/u/.codex/sessions/2026/11/09/rollout-id.jsonl", "rollout-id.jsonl"},
+		{AgentPi, "/home/u/.pi/agent/sessions/project/8f3c2a.jsonl", "8f3c2a.jsonl"},
+		{AgentClaude, "/home/u/.claude/projects/project/subagents/8f3c2a.jsonl", ""},
+		{AgentCodex, "/custom/archived_sessions/rollout-id.jsonl", ""},
+		{AgentPi, "/custom/sessions/project/.jsonl", ""},
+		{AgentClaude, "/custom/../elsewhere/projects/project/8f3c2a.jsonl", ""},
+		{AgentClaude, "relative/projects/project/8f3c2a.jsonl", ""},
+		{AgentClaude, "", ""},
+		{AgentGemini, "/home/u/.claude/projects/project/8f3c2a.jsonl", ""},
+		{"unknown", "/home/u/.claude/projects/project/8f3c2a.jsonl", ""},
+	} {
+		spec, _ := LookupAgent(tc.kind)
+		if got := spec.RecordID(tc.record); got != tc.id {
+			t.Errorf("%s RecordID(%q) = %q, want %q", tc.kind, tc.record, got, tc.id)
 		}
 	}
 }
@@ -186,6 +210,28 @@ func TestAgentChatEfforts(t *testing.T) {
 	for _, e := range []string{ChatEffortNone, ChatEffortMinimal, ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortUltra, ChatEffortPersistent, ChatEffortAuto} {
 		if slices.Contains(codex.ChatEfforts, e) != ValidCodexChatEffort(e) {
 			t.Errorf("codex: %q", e)
+		}
+	}
+}
+
+func TestAgyCoreSpec(t *testing.T) {
+	spec, ok := LookupAgent(AgentAgy)
+	if !ok || !spec.Hooks || !spec.Chat || !spec.Sessions || !spec.ChatSend || !spec.ChatComposer || spec.Spawn || spec.SetupEnv != "" || spec.SetupRequiredDir != "config" || spec.SetupMaxDirs != 1 || spec.SetupDefault != ".gemini" || spec.CoordinatorWait != WaitPoll || spec.Interrupt != NoInterrupt {
+		t.Fatalf("core capabilities: %+v", spec)
+	}
+	if spec.ChatTerminalPrefixes != "/" || spec.ChatCompletionPrefixes != "@" || !spec.ChatTrailingBackslashSpace || spec.ChatClear != "" || spec.ChatPrompt || spec.ChatInterrupt || spec.ChatAttachments {
+		t.Fatal("unexpected chat sending capabilities")
+	}
+	const id = "aaaaaaa0-0000-4000-8000-000000000000"
+	const suffix = "/antigravity-cli/brain/" + id + "/.system_generated/logs/transcript_full.jsonl"
+	for _, root := range []string{"/home/u/.gemini", "/custom root"} {
+		if spec.TranscriptRoot(root+suffix) != root || spec.RecordID(root+suffix) != "brain/"+id {
+			t.Fatal("record identity", root)
+		}
+	}
+	for _, record := range []string{"/home/u/.gemini/antigravity/brain/" + id + "/.system_generated/logs/transcript_full.jsonl", "/home/u/.gemini/antigravity-ide/brain/" + id + "/.system_generated/logs/transcript_full.jsonl", strings.ToUpper("/root" + suffix), "/root/../else" + suffix} {
+		if spec.TranscriptRoot(record) != "" || spec.RecordID(record) != "" {
+			t.Fatal("bad path accepted", record)
 		}
 	}
 }

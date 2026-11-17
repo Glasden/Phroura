@@ -29,6 +29,26 @@ const (
 	codexChatRecord = "/home/u/.codex/sessions/2026/11/09/rollout-2026-11-09T09-00-00-019a65de-02c0-7890-9012-345678901234.jsonl"
 )
 
+func TestChatSameRecord(t *testing.T) {
+	for _, tc := range []struct {
+		kind, a, b string
+		want       bool
+	}{
+		{proto.AgentClaude, chatRecord, "/linked/config/projects/other-project/8f3c2a.jsonl", true},
+		{proto.AgentClaude, chatRecord, chatOther, false},
+		{proto.AgentCodex, "/config/sessions/2026/11/09/rollout-id.jsonl", "/linked/sessions/2026/11/10/rollout-id.jsonl", true},
+		{proto.AgentPi, "/config/sessions/project/id.jsonl", "/linked/sessions/other/id.jsonl", true},
+		{proto.AgentClaude, "/unknown/a.jsonl", "/elsewhere/a.jsonl", false},
+		{proto.AgentClaude, chatRecord, "/unknown/8f3c2a.jsonl", false},
+		{proto.AgentClaude, "/unknown/a.jsonl", "/unknown/a.jsonl", true},
+		{"unknown", chatRecord, "/linked/config/projects/project/8f3c2a.jsonl", false},
+	} {
+		if got := chatSameRecord(tc.kind, tc.a, tc.b); got != tc.want {
+			t.Errorf("chatSameRecord(%q, %q, %q) = %v, want %v", tc.kind, tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
 // chatServe answers Chat's methods over real channel B framing, and records them.
 type chatServe struct {
 	mu     sync.Mutex

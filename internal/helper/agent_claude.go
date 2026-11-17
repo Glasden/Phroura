@@ -2,6 +2,7 @@ package helper
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"time"
@@ -57,6 +58,16 @@ func (claudeAgent) SetupTargets(_ string, env setupEnv) []setupTarget {
 }
 
 func (claudeAgent) HookSource(_ []string) hookSource { return hookStdin }
+
+func (claudeAgent) FinishHook(ctx context.Context, env Env, p *proto.SessionStatusParams) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	if p.Agent != nil && p.Agent.TranscriptPath != "" {
+		p.Agent.TranscriptPath = claudeHookTranscript(env, p.Agent.TranscriptPath)
+	}
+	return ctx.Err() == nil
+}
 
 var claudeHookEvents = []hookEvent{
 	{Name: "SessionStart", State: proto.StateIdle},
@@ -364,4 +375,20 @@ func (claudeAgent) OutcomeFromTranscript(name, turnID string) (turnOutcome, bool
 		return turnOutcome{Ended: true, Reply: l.text(), MinQuiet: 30 * time.Second, Since: written}, true
 	}
 	return turnOutcome{}, false
+}
+
+func setupClaudeStatusline(old []byte) ([]byte, error) {
+	next, _, err := setupStatuslinePlan(old, false)
+	return next, err
+}
+
+func setupStatuslineValue() []byte {
+	spec, _ := proto.LookupAgent(proto.AgentClaude)
+	return setupAgentStatuslineValue(spec.Statusline)
+}
+
+// Plans expose only our fixed text, never the user's status line command.
+func setupStatuslinePlan(old []byte, remove bool) ([]byte, []proto.SetupChange, error) {
+	spec, _ := proto.LookupAgent(proto.AgentClaude)
+	return setupAgentStatuslinePlan(old, remove, spec.Statusline)
 }

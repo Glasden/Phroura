@@ -134,7 +134,7 @@ func TestSetupFIFOReportsComplete(t *testing.T) {
 			if err := json.Unmarshal(stdout.Bytes(), &r); err != nil {
 				t.Fatalf("incomplete report: %v", err)
 			}
-			want := 11
+			want := 12
 			if tc.extra {
 				want++
 			}

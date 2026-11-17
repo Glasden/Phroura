@@ -88,15 +88,22 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 	for _, a := range capable[processRecognizer]() {
 		recognitionOrder = append(recognitionOrder, a.Kind())
 	}
-	if want := []string{proto.AgentClaude, proto.AgentCodex, proto.AgentGemini, proto.AgentPi}; !slices.Equal(recognitionOrder, want) {
+	if want := []string{proto.AgentClaude, proto.AgentCodex, proto.AgentGemini, proto.AgentPi, proto.AgentAgy}; !slices.Equal(recognitionOrder, want) {
 		t.Errorf("recognition order = %v, want %v", recognitionOrder, want)
 	}
 	var hookKinds []string
 	for _, a := range capable[hookParser]() {
 		hookKinds = append(hookKinds, a.Kind())
 	}
-	if !slices.Equal(hookKinds, []string{proto.AgentClaude, proto.AgentCodex, proto.AgentPi}) {
+	if !slices.Equal(hookKinds, []string{proto.AgentClaude, proto.AgentCodex, proto.AgentPi, proto.AgentAgy}) {
 		t.Errorf("hook adapters = %v", hookKinds)
+	}
+	var finisherKinds []string
+	for _, a := range capable[hookFinisher]() {
+		finisherKinds = append(finisherKinds, a.Kind())
+	}
+	if !slices.Equal(finisherKinds, []string{proto.AgentClaude, proto.AgentAgy}) {
+		t.Errorf("hook finishers = %v", finisherKinds)
 	}
 
 	claude := claudeAgent{}

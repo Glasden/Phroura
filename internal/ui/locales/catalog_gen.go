@@ -11106,6 +11106,22 @@ func (msgs Messages) SetupKeepModified() string {
 	return Catalog.Format(msgs.locale, "setupKeepModified", nil)
 }
 
+// SetupKeepChanged says "Phroura's entry here has been changed, so it stays."
+// in the language the app shows.
+//
+// Settings, Agents: why undoing leaves a JSON entry Phroura wrote: someone
+// edited it since (a hooks key, a status line value).
+func SetupKeepChanged() string { return In(i18n.Locale()).SetupKeepChanged() }
+
+// SetupKeepChanged says "Phroura's entry here has been changed, so it stays."
+// in the language of msgs.
+//
+// Settings, Agents: why undoing leaves a JSON entry Phroura wrote: someone
+// edited it since (a hooks key, a status line value).
+func (msgs Messages) SetupKeepChanged() string {
+	return Catalog.Format(msgs.locale, "setupKeepChanged", nil)
+}
+
 // SetupKeepSymlink says "This file is a symbolic link, so it isn't deleted."
 // in the language the app shows.
 //
@@ -20440,6 +20456,36 @@ func (msgs Messages) SettingsStatuslineAbout() string {
 	return Catalog.Format(msgs.locale, "settingsStatuslineAbout", nil)
 }
 
+// SettingsAgyStatuslineTitle says "Approval prompts from the status line"
+// in the language the app shows.
+//
+// Settings, Agents: optional Antigravity status line block title
+// (ADR-0061).
+func SettingsAgyStatuslineTitle() string { return In(i18n.Locale()).SettingsAgyStatuslineTitle() }
+
+// SettingsAgyStatuslineTitle says "Approval prompts from the status line"
+// in the language of msgs.
+//
+// Settings, Agents: optional Antigravity status line block title
+// (ADR-0061).
+func (msgs Messages) SettingsAgyStatuslineTitle() string {
+	return Catalog.Format(msgs.locale, "settingsAgyStatuslineTitle", nil)
+}
+
+// SettingsAgyStatuslineAbout says "Antigravity's hooks do not report a pending approval. The terminal learns of one by reading the screen, a second or t…"
+// in the language the app shows.
+//
+// Benefits and costs of the optional Antigravity status line wrapper.
+func SettingsAgyStatuslineAbout() string { return In(i18n.Locale()).SettingsAgyStatuslineAbout() }
+
+// SettingsAgyStatuslineAbout says "Antigravity's hooks do not report a pending approval. The terminal learns of one by reading the screen, a second or t…"
+// in the language of msgs.
+//
+// Benefits and costs of the optional Antigravity status line wrapper.
+func (msgs Messages) SettingsAgyStatuslineAbout() string {
+	return Catalog.Format(msgs.locale, "settingsAgyStatuslineAbout", nil)
+}
+
 // SetupStatuslineConflict says "statusLine in settings.json is not a command, so it was left as is."
 // in the language the app shows.
 //
@@ -20454,6 +20500,38 @@ func SetupStatuslineConflict() string { return In(i18n.Locale()).SetupStatusline
 // to something other than a command.
 func (msgs Messages) SetupStatuslineConflict() string {
 	return Catalog.Format(msgs.locale, "setupStatuslineConflict", nil)
+}
+
+// SetupAgentNotRun says "Antigravity has not been run here. Run it once, then check again."
+// in the language the app shows.
+//
+// Setup skipped because Antigravity has not created its config directory
+// yet.
+func SetupAgentNotRun() string { return In(i18n.Locale()).SetupAgentNotRun() }
+
+// SetupAgentNotRun says "Antigravity has not been run here. Run it once, then check again."
+// in the language of msgs.
+//
+// Setup skipped because Antigravity has not created its config directory
+// yet.
+func (msgs Messages) SetupAgentNotRun() string {
+	return Catalog.Format(msgs.locale, "setupAgentNotRun", nil)
+}
+
+// SetupConflictNamedHooks says "hooks.json has a phroura entry that Phroura did not write. Rename or remove it, then check again."
+// in the language the app shows.
+//
+// Setup conflict: hooks.json has a named phroura entry that Phroura cannot
+// recognize as its own.
+func SetupConflictNamedHooks() string { return In(i18n.Locale()).SetupConflictNamedHooks() }
+
+// SetupConflictNamedHooks says "hooks.json has a phroura entry that Phroura did not write. Rename or remove it, then check again."
+// in the language of msgs.
+//
+// Setup conflict: hooks.json has a named phroura entry that Phroura cannot
+// recognize as its own.
+func (msgs Messages) SetupConflictNamedHooks() string {
+	return Catalog.Format(msgs.locale, "setupConflictNamedHooks", nil)
 }
 
 // SetupWhereWrap says "Line {line} · Around your command"

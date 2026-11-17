@@ -1638,24 +1638,26 @@ type SetupItem struct {
 type SetupNote int
 
 const (
-	SetupNoteNone               SetupNote = iota
-	SetupNoteFileMissing                  // skipped: the rc file or the agent's directory does not exist
-	SetupNoteChanged                      // conflict: the file changed between the check and the click (--expect)
-	SetupNoteApproveCodex                 // untrusted: approve in Codex /hooks
-	SetupNoteTurnedOffCodex               // untrusted: turned off in Codex /hooks
-	SetupNoteUnconfirmedCodex             // untrusted: cannot confirm approval in Codex config.toml
-	SetupNoteCodexHooksOff                // conflict: hooks are turned off in Codex config.toml
-	SetupNoteCodexHooksUnknown            // conflict: hooks.json holds content Codex rejects
-	SetupNoteCodexNotify                  // conflict: another notify holds Codex's one slot
-	SetupNotePiExtension                  // conflict: a pi extension of the same name is not Phroura's
-	SetupNoteTmuxConflict                 // conflict: the user's tmux configuration sets an option otherwise
-	SetupNoteTmuxMissing                  // skipped: tmux is not installed
-	SetupNoteTmuxOld                      // skipped: tmux is older than 3.3
-	SetupNoteTooMany                      // error: more changes than a report carries
-	SetupNoteCodexRules                   // conflict: a rules/phroura.rules of Codex's is not Phroura's (ADR-0011)
-	SetupNoteStatuslineConflict           // conflict: Claude's statusLine is not a command (ADR-0037)
-	SetupNotePluginTaken                  // conflict: Claude's settings name another "phroura" marketplace (ADR-0038)
-	SetupNotePluginOff                    // conflict: the user turned the Phroura plugin off in Claude (ADR-0038)
+	SetupNoteNone SetupNote = iota
+	SetupNoteAgentNotRun
+	SetupNoteNamedHooksConflict
+	SetupNoteFileMissing        // skipped: the rc file or the agent's directory does not exist
+	SetupNoteChanged            // conflict: the file changed between the check and the click (--expect)
+	SetupNoteApproveCodex       // untrusted: approve in Codex /hooks
+	SetupNoteTurnedOffCodex     // untrusted: turned off in Codex /hooks
+	SetupNoteUnconfirmedCodex   // untrusted: cannot confirm approval in Codex config.toml
+	SetupNoteCodexHooksOff      // conflict: hooks are turned off in Codex config.toml
+	SetupNoteCodexHooksUnknown  // conflict: hooks.json holds content Codex rejects
+	SetupNoteCodexNotify        // conflict: another notify holds Codex's one slot
+	SetupNotePiExtension        // conflict: a pi extension of the same name is not Phroura's
+	SetupNoteTmuxConflict       // conflict: the user's tmux configuration sets an option otherwise
+	SetupNoteTmuxMissing        // skipped: tmux is not installed
+	SetupNoteTmuxOld            // skipped: tmux is older than 3.3
+	SetupNoteTooMany            // error: more changes than a report carries
+	SetupNoteCodexRules         // conflict: a rules/phroura.rules of Codex's is not Phroura's (ADR-0011)
+	SetupNoteStatuslineConflict // conflict: Claude's statusLine is not a command (ADR-0037)
+	SetupNotePluginTaken        // conflict: Claude's settings name another "phroura" marketplace (ADR-0038)
+	SetupNotePluginOff          // conflict: the user turned the Phroura plugin off in Claude (ADR-0038)
 )
 
 // SetupChange is one change of protocol §7.6, as the settings pages show

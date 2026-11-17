@@ -50,7 +50,9 @@ func (r *turnsReader) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta,
 		Timestamp json.RawMessage `json:"timestamp"`
 	}
 	r.at = ""
-	if json.Unmarshal(line, &header) == nil {
+	if timer, ok := r.chatReader.(chatRecordTimer); ok {
+		r.at = timer.ChatRecordTime(line)
+	} else if json.Unmarshal(line, &header) == nil {
 		r.at = chatRecordAt(header.Timestamp)
 	}
 	return r.chatReader.ChatRecord(line)

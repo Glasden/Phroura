@@ -52,7 +52,7 @@ func (claudeAgent) ChatImageChips(rows []string, cols, cursorY int) (count int, 
 	for i := first; i <= last; i++ {
 		var row strings.Builder
 		cell := 0
-		claudeStyledRow(rows[i], func(r rune, style claudeCellStyle) {
+		walkStyledRow(rows[i], func(r rune, style screenCellStyle) {
 			cell++
 			if cell > 2 && !style.dim {
 				row.WriteRune(r)
@@ -71,7 +71,7 @@ func claudeComposerBox(rows []string, cols, cursorY int) (first, last int, ok bo
 	}
 	first = -1
 	for i := cursorY; i >= 0 && cursorY-i < maxClaudeComposerRows; i-- {
-		plain := claudePlainRow(rows[i])
+		plain := plainStyledRow(rows[i])
 		if strings.HasPrefix(plain, claudeComposerMarker) {
 			first = i
 			break
@@ -80,12 +80,12 @@ func claudeComposerBox(rows []string, cols, cursorY int) (first, last int, ok bo
 			return 0, 0, false
 		}
 	}
-	if first <= 0 || !claudeComposerTopRow(claudePlainRow(rows[first-1]), cols) {
+	if first <= 0 || !claudeComposerTopRow(plainStyledRow(rows[first-1]), cols) {
 		return 0, 0, false
 	}
 	last = -1
 	for i := cursorY + 1; i < len(rows) && i-cursorY < maxClaudeComposerRows; i++ {
-		plain := claudePlainRow(rows[i])
+		plain := plainStyledRow(rows[i])
 		if claudeComposerRuleRow(plain, cols) {
 			last = i - 1
 			break
@@ -150,25 +150,11 @@ func claudeComposerTopRow(plain string, cols int) bool {
 	return least <= cols && cols <= most
 }
 
-// claudePlainRow removes the SGR sequences of tmux capture-pane -e.
-func claudePlainRow(row string) string {
-	if !strings.Contains(row, "\x1b") {
-		return row
-	}
-	var b strings.Builder
-	claudeStyledRow(row, func(r rune, _ claudeCellStyle) { b.WriteRune(r) })
-	return b.String()
-}
-
-type claudeCellStyle struct {
-	dim, inverse, colored bool
-}
-
 // claudeComposerText reports a visible character in the default style after the row's
 // two-cell prefix.
 func claudeComposerText(row string) bool {
 	cell, found := 0, false
-	claudeStyledRow(row, func(r rune, style claudeCellStyle) {
+	walkStyledRow(row, func(r rune, style screenCellStyle) {
 		cell++
 		if cell <= 2 || unicode.IsSpace(r) || r == ' ' {
 			return
@@ -180,94 +166,15 @@ func claudeComposerText(row string) bool {
 	return found
 }
 
-// claudeStyledRow walks a captured row, giving each character with the dim, inverse
-// and foreground state its SGR sequences left. Other escape sequences end the row's
-// styled reading by resetting nothing: tmux capture-pane -e writes only SGR (and
-// hyperlinks, which carry no cell).
-func claudeStyledRow(row string, visit func(r rune, style claudeCellStyle)) {
-	var style claudeCellStyle
-	for len(row) > 0 {
-		if strings.HasPrefix(row, "\x1b[") {
-			end := strings.IndexFunc(row[2:], func(r rune) bool { return r >= 0x40 && r <= 0x7e })
-			if end < 0 {
-				return
-			}
-			if row[2+end] == 'm' {
-				style = claudeApplySGR(style, row[2:2+end])
-			}
-			row = row[2+end+1:]
-			continue
-		}
-		if strings.HasPrefix(row, "\x1b]") {
-			// OSC, ended by BEL or ST.
-			end := strings.Index(row, "\x07")
-			skip := 1
-			if st := strings.Index(row, "\x1b\\"); st >= 0 && (end < 0 || st < end) {
-				end, skip = st, 2
-			}
-			if end < 0 {
-				return
-			}
-			row = row[end+skip:]
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(row)
-		row = row[size:]
-		if r == '\x1b' || unicode.IsControl(r) {
-			continue
-		}
-		visit(r, style)
-	}
-}
-
-func claudeApplySGR(style claudeCellStyle, params string) claudeCellStyle {
-	if params == "" {
-		return claudeCellStyle{}
-	}
-	fields := strings.FieldsFunc(params, func(r rune) bool { return r == ';' || r == ':' })
-	for i := 0; i < len(fields); i++ {
-		switch fields[i] {
-		case "0", "":
-			style = claudeCellStyle{}
-		case "2":
-			style.dim = true
-		case "22":
-			style.dim = false
-		case "7":
-			style.inverse = true
-		case "27":
-			style.inverse = false
-		case "39":
-			style.colored = false
-		case "38", "48", "58":
-			// Extended color: 5;n or 2;r;g;b follow.
-			isForeground := fields[i] == "38"
-			if i+1 < len(fields) && fields[i+1] == "5" {
-				i += 2
-			} else if i+1 < len(fields) && fields[i+1] == "2" {
-				i += 4
-			}
-			if isForeground {
-				style.colored = true
-			}
-		default:
-			if n := fields[i]; len(n) == 2 && (n[0] == '3' || n[0] == '9') && n[1] >= '0' && n[1] <= '7' {
-				style.colored = true
-			}
-		}
-	}
-	return style
-}
-
 // ChatShellComposer recognizes Claude's ! mode between the composer's rules,
 // even when the shell command is empty and its cursor is hidden.
 func (claudeAgent) ChatShellComposer(rows []string, cols int) bool {
 	for i := 1; i+1 < len(rows); i++ {
-		if !strings.HasPrefix(claudePlainRow(rows[i]), "!") || !claudeComposerTopRow(claudePlainRow(rows[i-1]), cols) {
+		if !strings.HasPrefix(plainStyledRow(rows[i]), "!") || !claudeComposerTopRow(plainStyledRow(rows[i-1]), cols) {
 			continue
 		}
 		for j := i + 1; j < len(rows) && j-i < maxClaudeComposerRows; j++ {
-			line := claudePlainRow(rows[j])
+			line := plainStyledRow(rows[j])
 			if claudeComposerRuleRow(line, cols) {
 				return true
 			}

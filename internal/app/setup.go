@@ -479,6 +479,8 @@ func setupDisplayPath(home, name string) string {
 }
 
 var setupNotes = map[string]view.SetupNote{
+	proto.SetupMessageAgentNotRun:        view.SetupNoteAgentNotRun,
+	proto.SetupMessageNamedHooksConflict: view.SetupNoteNamedHooksConflict,
 	proto.SetupMessageFileMissing:        view.SetupNoteFileMissing,
 	proto.SetupMessageDirectoryMissing:   view.SetupNoteFileMissing,
 	proto.SetupMessageChangedSinceCheck:  view.SetupNoteChanged,

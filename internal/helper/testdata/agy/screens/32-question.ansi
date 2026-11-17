@@ -1,0 +1,30 @@
+[1m[38;5;111m> queued one[0m
+[1m[38;5;111m  queued two[0m
+
+  [38;5;189mReceived both queued messages ([38;5;111m[48;5;236mqueued one[38;5;189m[49m and [38;5;111m[48;5;236mqueued two[38;5;189m[49m). How can I help you next?[39m
+
+[38;5;238m────────────────────────────────────────────────────────────
+[1m[38;5;111m> Run the shell command: touch fx-a.txt   Then reply with only OK.[0m
+
+[38;5;210m●[39m [1m[38;5;221mRan[0m [38;5;146m(touch fx-a.txt)[39m [38;5;146mfailed[39m [38;5;146m(ctrl+o to expand)[39m
+
+[1m[38;5;111mCommand[0m
+[1m[38;5;111m  ⎿  [0m[38;5;146mUser declined the tool call[39m
+
+[38;5;238m────────────────────────────────────────────────────────────
+[1m[38;5;111m> Use your ask_question tool to ask me exactly one multiple-choice question: Which color? Options: Red, Blue. After I[0m
+[1m[38;5;111m  answer, reply with only OK.[0m
+
+[1m[38;5;221m?[0m Which color?
+
+[1m[38;5;221mQuestion[0m
+[38;5;238m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+[1m[39mQuestion 1/1: Which color?[0m
+
+[38;5;111m> 1. Red[39m
+  2. Blue
+  3. Write-in...
+
+  [1m[38;5;111m↑/↓[0m[38;5;109m Navigate · [1m[38;5;111menter[0m[38;5;109m Select · [1m[38;5;111mesc[0m[38;5;109m Skip[39m
+[38;5;109mesc to cancel[39m                                                                                    [38;5;109mGemini 4 Argon · medium

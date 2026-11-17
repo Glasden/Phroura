@@ -94,7 +94,7 @@ func (s *serveState) captureChatPrompt(ctx context.Context, session, kind string
 	if root := s.cli.env.ProcRoot; root != "" {
 		if tree, _, err := chatReadyProcesses(root, numbers[3]); err == nil {
 			if agent, err := chatReadyAgent(tree, numbers[3]); err == nil && agent != nil && agent.Kind == kind {
-				readAgentSelfState(s.cli.env, &s.selfStates, agent)
+				readAgentSelfState(s.cli.env, &s.selfStates, agent, nil)
 				result.Agent = agent
 			}
 		}

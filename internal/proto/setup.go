@@ -309,6 +309,8 @@ func ValidTmuxOptions(options []string) bool {
 const (
 	SetupMessageFileMissing          = "file missing"
 	SetupMessageDirectoryMissing     = "directory missing"
+	SetupMessageAgentNotRun          = "agy has not been run here"
+	SetupMessageNamedHooksConflict   = "hooks.json has a phroura entry that phroura did not write"
 	SetupMessageConfigurationMissing = "configuration missing"
 	SetupMessageAlreadyConfigured    = "already configured"
 	SetupMessageUpdateRequired       = "update required"

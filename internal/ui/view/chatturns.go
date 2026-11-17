@@ -509,13 +509,13 @@ const (
 // chatToolKindOf is the kind of a tool by its name.
 func chatToolKindOf(tool string) chatToolKind {
 	switch tool {
-	case "Bash", "BashOutput", "KillShell", "KillBash", "PowerShell", "Monitor", "exec_command":
+	case "Bash", "BashOutput", "KillShell", "KillBash", "PowerShell", "Monitor", "exec_command", "run_command":
 		return chatToolRun
-	case "Read", "NotebookRead", "view_image":
+	case "Read", "NotebookRead", "view_image", "read_file", "view_file":
 		return chatToolRead
-	case "Write":
+	case "Write", "write_file", "write_to_file":
 		return chatToolWrite
-	case "Edit", "MultiEdit", "NotebookEdit", "apply_patch":
+	case "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "edit_file", "replace_file_content", "multi_replace_file_content":
 		return chatToolEdit
 	case "Grep", "Glob", "LS", "WebSearch", "ToolSearch", "tool_search":
 		return chatToolSearch

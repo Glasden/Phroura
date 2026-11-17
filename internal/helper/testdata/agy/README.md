@@ -1,0 +1,17 @@
+# agy fixtures
+
+From Antigravity CLI 1.5.9 (linux-arm64), 2026-11-16; see `spikes/25-agy/README.md`.
+Paths, ids, the account and prompts are replaced; nothing else is edited.
+
+- `parent.jsonl`, `child.jsonl`, `afterclear.jsonl`, `printmode.jsonl`: real `transcript_full.jsonl` records.
+  `parent` has parallel tool calls, background tasks (`/task-N` notices), an image upload and a sub-agent;
+  `child` is that sub-agent's own record and starts with a `SYSTEM_MESSAGE`.
+- `extra.jsonl`: written by hand after the shapes of real rows that the records above lack: an empty
+  model reply followed by `ERROR_MESSAGE` and a retry, the 1.4 tool and argument names, `/compact` and
+  `CHECKPOINT`, a `sender=system` notice, a declined command, a cut-off row, an unknown row type and a
+  notice whose body forges a second `sender=`.
+- `hooks/`: hook payloads as agy wrote them to stdin, one per event.
+- `statusline.json`: one input of the `statusLine` command.
+- `screens/`: `tmux capture-pane -e -p` of the TUI, every row of the pane. `screens.json` gives each
+  screen's size, cursor and what the adapter must make of it: `state` (empty: say nothing), `waiting`,
+  and `emptyComposer` (whether `chat.ready` may send).

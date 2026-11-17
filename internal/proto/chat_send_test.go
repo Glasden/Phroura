@@ -255,6 +255,29 @@ func TestChatTextPreparation(t *testing.T) {
 	}
 }
 
+func TestChatTrailingBackslashPreparation(t *testing.T) {
+	spec := AgentSpec{ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true}
+	for _, tc := range []struct{ input, want, reason string }{
+		{"hello\\", "hello\\ ", ""},
+		{"hello\\ \t\n\u3000", "hello\\ ", ""},
+		{"hello\\\x1b", "hello\\ ", ""},
+		{"hello @file\\ \n", "hello @file\\ ", ""},
+		{"@file", "@file ", ""},
+		{"!shell", "!shell", ""},
+		{"hello\\\nworld", "hello\\\nworld", ""},
+		{" /help\\", "", ChatReasonCommand},
+		{" \n\t", "", ""},
+	} {
+		if got, reason := PrepareChatText(tc.input, spec); got != tc.want || reason != tc.reason {
+			t.Errorf("PrepareChatText(%q) = %q/%q, want %q/%q", tc.input, got, reason, tc.want, tc.reason)
+		}
+	}
+	spec.ChatTrailingBackslashSpace = false
+	if got, _ := PrepareChatText("hello\\ \n", spec); got != "hello\\" {
+		t.Fatal("flag affected an agent that did not declare it")
+	}
+}
+
 func TestChatAttachmentInput(t *testing.T) {
 	for _, tc := range []struct{ path, want string }{
 		{"/home/u/file.png", "/home/u/file.png "},

@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -32,7 +33,7 @@ type SetupOptions struct {
 	Check                bool
 	Tmux, Path, NoAgents bool
 	Remove               bool
-	// Statusline and Plugin add Claude's optional targets to a check. Writing
+	// Statusline and Plugin add the selected agents' optional targets to a check. Writing
 	// or removing with it handles those targets only: they share settings.json with
 	// the hooks, and --expect goes by path.
 	Statusline bool
@@ -282,6 +283,12 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 				return false
 			}
 		}
+		if t.Message == proto.SetupMessageAgentNotRun {
+			spec, _ := proto.LookupAgent(t.Agent)
+			if spec.SetupRequiredDir == "" || t.Kind != proto.SetupDirectory || t.Status != proto.SetupSkipped {
+				return false
+			}
+		}
 		if !validSetupChanges(t, configDir, o.Home) {
 			return false
 		}
@@ -310,22 +317,25 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 // validOptionalSetup: a check may add the optional targets of the agents selected;
 // writing or removing them is for one agent that has some, and nothing else.
 func validOptionalSetup(o SetupOptions) bool {
-	optional := func(kind string) bool {
-		spec, _ := proto.LookupAgent(kind)
-		return slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Optional })
-	}
-	if o.NoAgents {
+	if o.NoAgents || !o.Check && (o.Tmux || o.Path || len(o.Agents) != 1) {
 		return false
 	}
-	if !o.Check {
-		return !o.Tmux && !o.Path && len(o.Agents) == 1 && optional(o.Agents[0])
-	}
-	for _, spec := range proto.SetupAgents() {
-		if setupSelected(o, spec.Kind) && optional(spec.Kind) {
-			return true
+	for kind, requested := range map[string]bool{proto.SetupStatusline: o.Statusline, proto.SetupPlugin: o.Plugin} {
+		if !requested {
+			continue
+		}
+		found := false
+		for _, spec := range proto.SetupAgents() {
+			if setupSelected(o, spec.Kind) && slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Optional && f.Kind == kind }) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 // SetupFilesOf is what a directory of spec reports with o: the optional files only
@@ -343,9 +353,10 @@ func SetupFilesOf(spec proto.AgentSpec, o SetupOptions) []proto.SetupFile {
 func validSetupChanges(t proto.SetupTarget, configDir, home string) bool {
 	file := proto.LookupSetupFile(t.Agent, t.Kind)
 	jsonFile := file.JSONPointers
+	spec, _ := proto.LookupAgent(t.Agent)
 	ownFile := t.Kind == proto.SetupDocs || file.Owned
 	for direction, changes := range [][]proto.SetupChange{t.Add, t.Remove} {
-		if !proto.ValidSetupChanges(changes) {
+		if !proto.ValidSetupChanges(changes) || t.Kind == proto.SetupStatusline && !validStatuslinePairs(changes, spec.Statusline) {
 			return false
 		}
 		for _, c := range changes {
@@ -366,7 +377,7 @@ func validSetupChanges(t proto.SetupTarget, configDir, home string) bool {
 					return false
 				}
 			case proto.SetupOpMkdir, proto.SetupOpRmdir:
-				if !ownFile || configDir == "" || c.Path == configDir || !absoluteSetupDir(c.Path) || c.Path != path.Clean(c.Path) || !strings.HasPrefix(c.Path, strings.TrimSuffix(configDir, "/")+"/") || c.Text != "" || c.Line != 0 || c.Lines != 0 || c.Pointer != "" || c.Op == proto.SetupOpMkdir && direction != 0 || c.Op == proto.SetupOpRmdir && direction != 1 {
+				if !ownFile || configDir == "" || c.Path == configDir || spec.SetupRequiredDir != "" && (c.Path == path.Join(configDir, spec.SetupRequiredDir) || !strings.HasPrefix(c.Path, path.Join(configDir, spec.SetupRequiredDir)+"/")) || !absoluteSetupDir(c.Path) || c.Path != path.Clean(c.Path) || !strings.HasPrefix(c.Path, strings.TrimSuffix(configDir, "/")+"/") || c.Text != "" || c.Line != 0 || c.Lines != 0 || c.Pointer != "" || c.Op == proto.SetupOpMkdir && direction != 0 || c.Op == proto.SetupOpRmdir && direction != 1 {
 					return false
 				}
 			case proto.SetupOpRun:
@@ -375,7 +386,7 @@ func validSetupChanges(t proto.SetupTarget, configDir, home string) bool {
 				}
 			case proto.SetupOpWrap, proto.SetupOpUnwrap:
 				// Only the status line's fixed ends; the user's command is never in a report.
-				if t.Kind != proto.SetupStatusline || c.Pointer == "" || c.Text != proto.ClaudeStatuslinePrefix || c.Suffix != proto.ClaudeStatuslineSuffix || c.Op == proto.SetupOpWrap && direction != 0 || c.Op == proto.SetupOpUnwrap && direction != 1 {
+				if t.Kind != proto.SetupStatusline || c.Pointer == "" || c.Op == proto.SetupOpWrap && direction != 0 || c.Op == proto.SetupOpUnwrap && direction != 1 {
 					return false
 				}
 			case proto.SetupOpKeep:
@@ -388,10 +399,13 @@ func validSetupChanges(t proto.SetupTarget, configDir, home string) bool {
 			if c.Path != "" && c.Op != proto.SetupOpMkdir && c.Op != proto.SetupOpRmdir {
 				return false
 			}
+			if file.JSONKey != "" && !validNamedJSONChange(c, file) {
+				return false
+			}
 			if t.Kind == proto.SetupPlugin && !validPluginChange(c, home) {
 				return false
 			}
-			if t.Kind == proto.SetupStatusline && !validStatuslineChange(c) {
+			if t.Kind == proto.SetupStatusline && !validStatuslineChange(c, spec.Statusline) {
 				return false
 			}
 		}
@@ -402,22 +416,62 @@ func validSetupChanges(t proto.SetupTarget, configDir, home string) bool {
 // validStatuslineChange: a status line change carries only Phroura's own
 // text (ADR-0037): its fixed command, or the fixed ends around the user's
 // command, never the user's command itself.
-func validStatuslineChange(c proto.SetupChange) bool {
-	value := []json.Token{json.Delim('{'), "type", "command", "command", proto.ClaudeStatuslineCommand, json.Delim('}')}
+func validStatuslineChange(c proto.SetupChange, spec proto.StatuslineSpec) bool {
+	if spec.Command == "" {
+		return false
+	}
+	value := []json.Token{json.Delim('{'), "type", "command", "command", spec.Command, json.Delim('}')}
+	matches := func(text string, file bool) bool {
+		if !spec.EmptyValues {
+			if file {
+				return jsonTokens(text, append(append([]json.Token{json.Delim('{'), "statusLine"}, value...), json.Delim('}')))
+			}
+			return jsonTokens(text, value)
+		}
+		var want any = map[string]string{"type": "command", "command": spec.Command}
+		if file {
+			want = map[string]any{"statusLine": want}
+		}
+		return exactSetupJSON(text, want)
+	}
 	switch c.Op {
 	case proto.SetupOpWrap, proto.SetupOpUnwrap:
-		return c.Pointer == "/statusLine/command"
+		return c.Pointer == "/statusLine/command" && c.Text == spec.Prefix && c.Suffix == spec.Suffix || spec.EmptyValues && c.Suffix == "" && (c.Pointer == "/statusLine/type" && c.Text == "command" || c.Pointer == "/statusLine/command" && c.Text == spec.Command)
 	case proto.SetupOpInsert:
-		return c.Pointer == "/statusLine" && jsonTokens(c.Text, value)
+		return c.Pointer == "/statusLine" && matches(c.Text, false)
 	case proto.SetupOpCreate:
-		file := append([]json.Token{json.Delim('{'), "statusLine"}, value...)
-		return c.Pointer == "" && jsonTokens(c.Text, append(file, json.Delim('}')))
+		return c.Pointer == "" && matches(c.Text, true)
 	case proto.SetupOpDelete:
-		return c.Pointer == "/statusLine" && (c.Text == "" || jsonTokens(c.Text, value))
+		return c.Pointer == "/statusLine" && (c.Text == "" || matches(c.Text, false))
 	case proto.SetupOpKeep:
 		return c.Pointer == "/statusLine"
 	}
 	return false
+}
+
+// The empty default is changed as a pair; accepting half would misrepresent setup.
+func validStatuslinePairs(changes []proto.SetupChange, spec proto.StatuslineSpec) bool {
+	if !spec.EmptyValues {
+		return true
+	}
+	count := 0
+	var op string
+	for _, c := range changes {
+		if (c.Op == proto.SetupOpWrap || c.Op == proto.SetupOpUnwrap) && c.Suffix == "" {
+			if op != "" && op != c.Op {
+				return false
+			}
+			op = c.Op
+			if c.Pointer == "/statusLine/type" && c.Text == "command" {
+				count |= 1
+			} else if c.Pointer == "/statusLine/command" && c.Text == spec.Command {
+				count |= 2
+			} else {
+				return false
+			}
+		}
+	}
+	return count == 0 || count == 3 && len(changes) == 2
 }
 
 // jsonTokens reports whether text is one JSON value made of exactly want:
@@ -469,21 +523,25 @@ func validPluginChange(c proto.SetupChange, home string) bool {
 	default:
 		return false
 	}
-	return exactPluginJSON(c.Text, want)
+	return exactSetupJSON(c.Text, want)
 }
 
 // Objects compare without depending on member order, while rejecting duplicate
 // keys and any extra tokens, including extra fields inside the source object.
-func exactPluginJSON(text string, want any) bool {
+func exactSetupJSON(text string, want any) bool {
 	encoded, err := json.Marshal(want)
 	if err != nil {
 		return false
 	}
+	// Numbers compare as written: 3.0000000000000001 is not the fixed 3.
 	var expected any
-	if json.Unmarshal(encoded, &expected) != nil {
+	e := json.NewDecoder(bytes.NewReader(encoded))
+	e.UseNumber()
+	if e.Decode(&expected) != nil {
 		return false
 	}
 	d := json.NewDecoder(strings.NewReader(text))
+	d.UseNumber()
 	var read func() (any, error)
 	read = func() (any, error) {
 		token, err := d.Token()
@@ -515,6 +573,20 @@ func exactPluginJSON(text string, want any) bool {
 			}
 			return object, nil
 		}
+		if token == json.Delim('[') {
+			array := []any{}
+			for d.More() {
+				child, err := read()
+				if err != nil {
+					return nil, err
+				}
+				array = append(array, child)
+			}
+			if end, err := d.Token(); err != nil || end != json.Delim(']') {
+				return nil, ErrSetupReport
+			}
+			return array, nil
+		}
 		if _, delimiter := token.(json.Delim); delimiter {
 			return nil, ErrSetupReport
 		}
@@ -530,4 +602,32 @@ func exactPluginJSON(text string, want any) bool {
 	a, err := json.Marshal(got)
 	b, _ := json.Marshal(expected)
 	return err == nil && string(a) == string(b)
+}
+
+// Reports contain only the declared owned JSON, never arbitrary file values.
+func validNamedJSONChange(c proto.SetupChange, file proto.SetupFile) bool {
+	if c.Path != "" || c.Suffix != "" {
+		return false
+	}
+	pointer := "/" + file.JSONKey
+	switch c.Op {
+	case proto.SetupOpCreate:
+		if c.Pointer != "" {
+			return false
+		}
+		var value any
+		return json.Unmarshal([]byte(file.JSONValue), &value) == nil && exactSetupJSON(c.Text, map[string]any{file.JSONKey: value})
+	case proto.SetupOpInsert, proto.SetupOpReplace:
+		return c.Pointer == pointer && namedJSONEqual([]byte(c.Text), []byte(file.JSONValue))
+	case proto.SetupOpDelete:
+		return c.Pointer == pointer && (c.Text == "" || namedJSONEqual([]byte(c.Text), []byte(file.JSONValue)))
+	case proto.SetupOpKeep:
+		return c.Pointer == pointer && c.Reason == proto.SetupKeepModified && c.Text == ""
+	}
+	return false
+}
+
+func namedJSONEqual(a, b []byte) bool {
+	var expected any
+	return json.Unmarshal(b, &expected) == nil && exactSetupJSON(string(a), expected)
 }

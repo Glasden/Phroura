@@ -45,7 +45,7 @@ func writeClaudeSelfState(t *testing.T, config, status, id, cwd string) {
 
 func selfStateAgent(env Env, cache *agentStateCache) proto.PaneAgent {
 	agent := proto.PaneAgent{Kind: proto.AgentClaude, PID: 200}
-	readAgentSelfState(env, cache, &agent)
+	readAgentSelfState(env, cache, &agent, nil)
 	return agent
 }
 

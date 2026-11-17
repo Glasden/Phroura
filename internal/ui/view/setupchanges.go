@@ -321,6 +321,10 @@ func wrapBox(c *ui.Context, t *theme.Tokens, ch SetupChange, add bool) {
 			}
 			changeLine(c.Key(i), t, num, mark, markCol, line, t.Color.Text)
 		}
+		// No suffix: the value was empty, and nothing of the user's stays inside.
+		if ch.Suffix == "" {
+			return
+		}
 		changeLine(c.Key(wrapValueKey{}), t, "", "", markCol, "    "+tx.SetupWrapOriginal(), t.Color.TextMuted)
 		for i, line := range setupLines(strings.TrimPrefix(ch.Suffix, "\n")) {
 			changeLine(c.Key(wrapAfterKey(i)), t, "", mark, markCol, line, t.Color.Text)
@@ -370,7 +374,11 @@ func keepLine(c *ui.Context, t *theme.Tokens, f SetupFile, k SetupChange) {
 	case proto.SetupKeepShared:
 		why = tx.SetupKeepShared(ev)
 	case proto.SetupKeepModified:
+		// Without a pointer it is Codex's notify line in TOML, kept for its comments.
 		why = tx.SetupKeepModified()
+		if k.Pointer != "" {
+			why = tx.SetupKeepChanged()
+		}
 	case proto.SetupKeepSymlink:
 		why = tx.SetupKeepSymlink()
 	default:
@@ -818,9 +826,13 @@ func agentEnable(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 // agentStatusline is the optional status line block under "Enable
 // Phroura for <agent>" (ADR-0037), and agentPlugin the plugin's (ADR-0038).
 func agentStatusline(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
+	info := AgentInfoOf(a.Kind)
+	if info.Statusline == nil {
+		return
+	}
 	agentOptional(c, t, m, a, optionalTarget{
 		kind: proto.SetupStatusline, item: m.Setup.Statusline, write: DoSetupStatusline, undo: DoSetupStatuslineRemove,
-		title: locales.Messages.SettingsStatuslineTitle, about: locales.Messages.SettingsStatuslineAbout,
+		title: info.Statusline.Title, about: info.Statusline.About,
 		notes: map[SetupNote]func(locales.Messages) string{SetupNoteStatuslineConflict: locales.Messages.SetupStatuslineConflict},
 	})
 }
@@ -918,11 +930,12 @@ func serverHeading(tx locales.Messages, m *Model) string {
 // helper's fixed message (protocol §7.6); other conflicts get the generic
 // note.
 var setupConflicts = map[SetupNote]func(locales.Messages) string{
-	SetupNoteCodexNotify:       locales.Messages.SetupConflictCodexNotify,
-	SetupNoteCodexHooksOff:     locales.Messages.SetupConflictCodexHooks,
-	SetupNoteCodexHooksUnknown: locales.Messages.SetupConflictCodexHooks,
-	SetupNotePiExtension:       locales.Messages.SetupConflictPiExtension,
-	SetupNoteCodexRules:        locales.Messages.SetupConflictCodexRules,
+	SetupNoteCodexNotify:        locales.Messages.SetupConflictCodexNotify,
+	SetupNoteCodexHooksOff:      locales.Messages.SetupConflictCodexHooks,
+	SetupNoteCodexHooksUnknown:  locales.Messages.SetupConflictCodexHooks,
+	SetupNotePiExtension:        locales.Messages.SetupConflictPiExtension,
+	SetupNoteNamedHooksConflict: locales.Messages.SetupConflictNamedHooks,
+	SetupNoteCodexRules:         locales.Messages.SetupConflictCodexRules,
 }
 
 // setupAgentNotes are what kind's targets ask of the user, once each, in
@@ -939,6 +952,10 @@ func setupAgentNotes(tx locales.Messages, a SetupAgent, kind string) []string {
 			continue
 		}
 		switch tg.State {
+		case SetupSkipped:
+			if tg.Note == SetupNoteAgentNotRun {
+				add(&approvals, tx.SetupAgentNotRun())
+			}
 		case SetupConflict:
 			note := tx.SetupFailConflict()
 			if f, ok := setupConflicts[tg.Note]; ok {

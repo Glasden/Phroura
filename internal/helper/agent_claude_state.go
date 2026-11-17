@@ -36,13 +36,16 @@ type agentStateCache struct {
 	paths map[agentStateKey]agentStatePath
 }
 
-func readAgentSelfState(env Env, cache *agentStateCache, agent *proto.PaneAgent) {
+func readAgentSelfState(env Env, cache *agentStateCache, agent *proto.PaneAgent, screen *agentScreen) {
 	if agent == nil {
 		return
 	}
-	agent.Waiting = ""
+	agent.State, agent.Waiting = "", ""
 	if reader, ok := lookupAdapter(agent.Kind).(selfStateReader); ok {
 		agent.State, agent.SessionID, agent.TranscriptPath, agent.Waiting = reader.ReadSelfState(env, agent.PID, cache)
+	}
+	if reader, ok := lookupAdapter(agent.Kind).(screenStateReader); ok && screen != nil {
+		agent.State, agent.Waiting = reader.ReadScreenState(screen.rows, screen.cols, screen.cursorX, screen.cursorY, screen.cursorVisible)
 	}
 }
 

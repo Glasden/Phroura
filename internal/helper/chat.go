@@ -403,6 +403,12 @@ func limitChatRowSized(row proto.ChatRow) (proto.ChatRow, int) {
 			continue
 		}
 		row.Truncated = true
+		if row.Text == "" {
+			// Adapters bound every other field. One that does not must not spin here.
+			row = proto.ChatRow{Kind: row.Kind, At: row.At, Truncated: true}
+			encoded, _ = json.Marshal(row)
+			return row, len(encoded)
+		}
 		row.Text = chatCut(row.Text, max(0, len(row.Text)*(proto.MaxChatRowBytes-1024)/len(encoded)))
 	}
 }

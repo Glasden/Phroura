@@ -17,7 +17,11 @@ var codexChatUltraMarker = regexp.MustCompile(`^\x1b\[1m\x1b\[38;5;[0-9]{1,3}m»
 // A draft can have its cursor at column 2 and spell the same text, but is not
 // dim. Both markers take one cell plus one space. Codex reserves the rightmost
 // column and tmux capture-pane -e trims trailing spaces from the row.
-func (codexAgent) EmptyChatComposer(row string, cols, cursorX int) bool {
+func (codexAgent) EmptyChatComposer(rows []string, cols, cursorX, cursorY int) bool {
+	if cursorY < 0 || cursorY >= len(rows) {
+		return false
+	}
+	row := rows[cursorY]
 	const placeholder = "Ask Codex to do anything"
 	width := cols - cursorX - 1
 	if cursorX != 2 || width <= 0 {

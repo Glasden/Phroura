@@ -203,7 +203,7 @@ func spawnHookReply(dir *os.Root, id, text string) (bool, bool) {
 }
 
 func (s *serveState) spawnSnapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
-	snap, err := s.tmux.snapshot(ctx)
+	snap, err := s.tmux.snapshotWithScreens(ctx, true)
 	if err != nil {
 		return snap, err
 	}

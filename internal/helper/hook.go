@@ -87,8 +87,8 @@ func (c *cli) reportHook(ctx context.Context, parser hookParser, args []string) 
 		return
 	}
 	if p != nil {
-		if p.Agent != nil && p.Agent.Kind == proto.AgentClaude && p.Agent.TranscriptPath != "" {
-			p.Agent.TranscriptPath = claudeHookTranscript(c.env, p.Agent.TranscriptPath)
+		if finisher, ok := parser.(hookFinisher); ok && !finisher.FinishHook(ctx, c.env, p) {
+			return
 		}
 		if err := p.Validate(); err != nil {
 			c.writeHookLog(kind, "invalid status", strconv.Itoa(err.Code))

@@ -78,15 +78,19 @@ type liveModel struct {
 
 // chatSameRecord says whether two paths name one record: the same conversation by
 // another spelling of its path, as with a linked configuration directory.
-func chatSameRecord(a, b string) bool {
-	return a == b || path.Base(a) == path.Base(b)
+func chatSameRecord(kind, a, b string) bool {
+	spec, _ := proto.LookupAgent(kind)
+	if aid, bid := spec.RecordID(a), spec.RecordID(b); aid != "" && bid != "" {
+		return aid == bid
+	}
+	return a == b
 }
 
 // chatLiveFor takes for cs what the session's status line said of its record.
 func (a *App) chatLiveFor(name string, cs *chatState) {
 	a.chatContextFor(name, cs)
 	cs.live = nil
-	if lm, ok := a.liveModels[name]; ok && lm.kind == cs.agent && chatSameRecord(lm.path, cs.path) {
+	if lm, ok := a.liveModels[name]; ok && lm.kind == cs.agent && chatSameRecord(cs.agent, lm.path, cs.path) {
 		m := lm.model
 		cs.live = &m
 	}
@@ -103,7 +107,7 @@ func (a *App) applyModel(m chana.Model) {
 	}
 	a.liveModels[name] = liveModel{kind: kind, path: p.Agent.TranscriptPath, model: p.Model}
 	cs := a.chats[name]
-	if cs == nil || cs.agent != kind || !chatSameRecord(cs.path, p.Agent.TranscriptPath) {
+	if cs == nil || cs.agent != kind || !chatSameRecord(kind, cs.path, p.Agent.TranscriptPath) {
 		return
 	}
 	model := p.Model

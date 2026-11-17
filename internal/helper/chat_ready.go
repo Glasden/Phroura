@@ -46,7 +46,7 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 		return proto.ChatReadyResult{Reason: reason}, err
 	}
 	agent := &proto.PaneAgent{Kind: p.Agent, PID: pid}
-	readAgentSelfState(s.cli.env, &s.selfStates, agent)
+	readAgentSelfState(s.cli.env, &s.selfStates, agent, pane.plainScreen())
 	switch agent.State {
 	case proto.StateWaiting:
 		return proto.ChatReadyResult{Reason: proto.ChatReadyWaiting}, nil
@@ -63,7 +63,7 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 	if shell, ok := adapter.(chatShellComposer); !p.Interrupt && ok && (pane.rows == nil || shell.ChatShellComposer(pane.rows, pane.cols)) {
 		return proto.ChatReadyResult{Reason: proto.ChatReadyComposer}, nil
 	}
-	if checkComposer && (pane.cursorRow == "" || !composer.EmptyChatComposer(pane.cursorRow, pane.cols, pane.cursorX)) {
+	if checkComposer && (!pane.cursorVisible || !composer.EmptyChatComposer(pane.rows, pane.cols, pane.cursorX, pane.cursorY)) {
 		return proto.ChatReadyResult{Reason: proto.ChatReadyComposer}, nil
 	}
 	if checkDraft && pane.rows != nil && drafts.ChatDraft(pane.rows, pane.cols, pane.cursorY) {
@@ -119,9 +119,8 @@ type chatReadyPane struct {
 	agentPID        int // set by chat.send's checks once the foreground agent is known
 	paneID, bracket string
 	inMode, dead    bool
+	cursorVisible   bool
 	cols, cursorX   int
-	// The row at the visible cursor, empty with the cursor hidden or out of the pane.
-	cursorRow string
 	// The whole screen and the cursor's row in it, whether or not the cursor shows: an
 	// agent can draw its own. Nil when the capture is not the pane's size.
 	rows    []string
@@ -138,19 +137,30 @@ func (s *serveState) captureChatActionPane(ctx context.Context, session string, 
 	var zero chatReadyPane
 	target := tmuxArg("=" + session + ":")
 	args := []string{"display-message", "-p", "-t", target, chatReadyPaneFormat}
-	limit, wantFields := 1024, 3
+	limit := 1024
 	if capture {
 		args[4] += chatReadyCursorFormat
 		args = append(args, ";", "capture-pane", "-e", "-p", "-t", target)
-		limit, wantFields = maxChatComposerBytes, 8
+		limit = maxChatComposerBytes
 	}
 	if identity {
 		args[4] += " #{pane_id} #{bracket_paste_flag}"
-		wantFields += 2
 	}
 	out, err := s.tmux.runEscapedInLimit(ctx, "", limit, args...)
 	if err != nil {
 		return zero, chatReadyError(err)
+	}
+	return parseChatPaneCapture(out, capture, identity)
+}
+
+func parseChatPaneCapture(out []byte, capture, identity bool) (chatReadyPane, error) {
+	var zero chatReadyPane
+	wantFields := 3
+	if capture {
+		wantFields = 8
+	}
+	if identity {
+		wantFields += 2
 	}
 	var screen string
 	output := string(out)
@@ -206,9 +216,7 @@ func (s *serveState) captureChatActionPane(ctx context.Context, session string, 
 			pane.rows = lines
 			if x < cols && y < rows {
 				pane.cursorX, pane.cursorY = x, y
-				if cursor == 1 {
-					pane.cursorRow = lines[y]
-				}
+				pane.cursorVisible = cursor == 1
 			}
 		}
 	}

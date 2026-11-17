@@ -176,8 +176,17 @@ func (t tmuxRunner) query(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
+	return t.snapshotWithScreens(ctx, false)
+}
+
+// Only the serve polling snapshot opts in; ports and spawn launch use snapshot.
+func (t tmuxRunner) snapshotWithScreens(ctx context.Context, screens bool) (proto.TmuxSnapshot, error) {
 	sep := proto.NewTmuxSep()
-	out, err := t.query(ctx, "list-panes", "-a", "-F", paneFormat(sep))
+	format := paneFormat(sep)
+	if screens {
+		format += "#{pane_in_mode}" + sep + "#{pane_dead}" + sep
+	}
+	out, err := t.query(ctx, "list-panes", "-a", "-F", format)
 	if err != nil {
 		if e, ok := proto.AsError(err); ok {
 			return proto.TmuxSnapshot{}, e
@@ -189,18 +198,54 @@ func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
 		}
 		return proto.TmuxSnapshot{}, proto.Errorf(proto.CodeInternalError, "tmux snapshot failed")
 	}
-	snapshot := parsePanes(proto.TmuxPrinted(string(out), sep), sep)
+	output := proto.TmuxPrinted(string(out), sep)
+	var capture map[string]bool
+	if screens {
+		output, capture = snapshotScreenPanes(output, sep)
+	}
+	snapshot := parsePanes(output, sep)
 	procs := scanProcesses(t.env.ProcRoot)
+	captured := map[string]*agentScreen{}
 	for si := range snapshot.Sessions {
 		for wi := range snapshot.Sessions[si].Windows {
 			for pi := range snapshot.Sessions[si].Windows[wi].Panes {
 				pane := &snapshot.Sessions[si].Windows[wi].Panes[pi]
 				pane.Agent = procs.agent(pane.PID)
-				readAgentSelfState(t.env, t.selfStates, pane.Agent)
+				var screen *agentScreen
+				if pane.Agent != nil && capture[pane.ID] {
+					if _, ok := lookupAdapter(pane.Agent.Kind).(screenStateReader); ok {
+						var seen bool
+						screen, seen = captured[pane.ID]
+						if !seen {
+							screen = t.captureAgentScreen(ctx, pane.ID)
+							captured[pane.ID] = screen
+						}
+					}
+				}
+				readAgentSelfState(t.env, t.selfStates, pane.Agent, screen)
 			}
 		}
 	}
 	return snapshot, nil
+}
+
+// Keep mode/dead metadata internal; it is only a capture guard, not protocol data.
+func snapshotScreenPanes(output, sep string) (string, map[string]bool) {
+	capture := map[string]bool{}
+	var records strings.Builder
+	for _, record := range strings.Split(output, sep+"\n") {
+		fields := strings.Split(record, sep)
+		if len(fields) == len(paneFields)+2 {
+			n := len(fields)
+			capture[fields[8]] = fields[n-2] == "0" && fields[n-1] == "0"
+			record = strings.Join(fields[:n-2], sep)
+		}
+		if record != "" {
+			records.WriteString(record)
+			records.WriteString(sep + "\n")
+		}
+	}
+	return records.String(), capture
 }
 
 // parsePanes reads the records of paneFormat(sep), skipping malformed

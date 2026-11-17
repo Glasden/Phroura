@@ -1,0 +1,30 @@
+
+[38;5;238m────────────────────────────────────────────────────────────
+[1m[38;5;111m> Use your ask_question tool to ask me exactly one multiple-choice question: Which color? Options: Red, Blue. After I[0m
+[1m[38;5;111m  answer, reply with only OK.[0m
+
+[1m[38;5;221m?[0m Which color?
+[1m[38;5;111m> Red[0m
+
+  [38;5;189mOK[39m
+
+[38;5;238m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[38;5;111m>[39m
+[38;5;238m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[38;5;69mAntigravity CLI[39m   [1;4m[38;5;111mgeneral[0m    [38;5;238mcommands[39m    [38;5;238mshortcuts[39m [38;5;238m  (←/→ or tab to cycle)[39m
+[38;5;109mAntigravity CLI understands your codebase, makes edits with your permission,[39m
+[38;5;109mand executes commands — right from your terminal.[39m
+
+[38;5;109mVersion 1.5.9[39m
+[38;5;109muser@example.com (Google AI Pro)[39m
+[38;5;109mWorkspace:      /home/user/project[39m
+[38;5;109mProject Config: ~/.gemini/config/projects/default-cli-project.json[39m
+[38;5;109mLog File:       ~/.gemini/antigravity-cli/log/cli-20260101_000000.log[39m
+[38;5;109mConversation:   00000000-0000-4000-8000-000000000000[39m
+
+[1m[38;5;146mQuick Reference[0m
+  [38;5;111m/[39m  [38;5;109mType / to see available commands[39m
+
+[1mKeyboard: [0m[38;5;111m↑/↓[39m [38;5;109mNavigate[39m  [38;5;111m←/→[39m [38;5;109mSwitch View[39m  [38;5;111mesc[39m [38;5;109mClose[39m
+
+                                                                                                 [38;5;109mGemini 4 Argon · medium

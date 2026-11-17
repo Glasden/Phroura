@@ -1,0 +1,12 @@
+{
+ "artifactDirectoryPath": "/home/u/.gemini/antigravity-cli/brain/aaaaaaa0-0000-4000-8000-000000000000",
+ "conversationId": "aaaaaaa0-0000-4000-8000-000000000000",
+ "cwd": "/home/u/proj",
+ "hookEventName": "SessionStart",
+ "lastUserInput": "Reply with only OK.",
+ "modelName": "gemini-4-argon-medium",
+ "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/aaaaaaa0-0000-4000-8000-000000000000/.system_generated/logs/transcript_full.jsonl",
+ "workspacePaths": [
+  "/home/u/proj"
+ ]
+}

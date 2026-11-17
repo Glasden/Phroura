@@ -1,0 +1,46 @@
+{
+ "cwd": "<ws>",
+ "session_id": "<conv>",
+ "conversation_id": "<conv>",
+ "transcript_path": "~/.gemini/antigravity/brain/<conv>/.system_generated/logs/transcript.jsonl",
+ "model": {
+  "id": "Gemini 4 Argon (Medium)",
+  "display_name": "Gemini 4 Argon (Medium)",
+  "effort": "medium"
+ },
+ "workspace": {
+  "current_dir": "<ws>",
+  "project_dir": "<ws>"
+ },
+ "version": "1.5.9",
+ "context_window": {
+  "total_input_tokens": 12562,
+  "total_output_tokens": 62,
+  "context_window_size": 1048576,
+  "used_percentage": 1.198,
+  "remaining_percentage": 98.8,
+  "current_usage": {
+   "input_tokens": 8793,
+   "output_tokens": 62,
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 0
+  }
+ },
+ "exceeds_200k_tokens": false,
+ "product": "antigravity",
+ "quota": {
+  "gemini-5h": {
+   "remaining_fraction": 1,
+   "reset_time": "2026-11-16T17:41:22Z",
+   "reset_in_seconds": 17980
+  }
+ },
+ "agent_state": "tool_use",
+ "sandbox": {
+  "enabled": false
+ },
+ "plan_tier": "Google AI Pro",
+ "email": "user@example.com",
+ "tool_confirmation_pending": true,
+ "terminal_width": 150
+}

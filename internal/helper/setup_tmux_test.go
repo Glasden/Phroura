@@ -310,6 +310,7 @@ func TestSetupTmuxUsageAndAgentCompatibility(t *testing.T) {
 		{Agent: "claude", Kind: "directory", Path: path.Join(home, ".claude"), Status: "skipped", Action: "none", Message: "directory missing"},
 		{Agent: "codex", Kind: "directory", Path: path.Join(home, ".codex"), Status: "skipped", Action: "none", Message: "directory missing"},
 		{Agent: "pi", Kind: "directory", Path: path.Join(home, ".pi/agent"), Status: "skipped", Action: "none", Message: "directory missing"},
+		{Agent: proto.AgentAgy, Kind: "directory", Path: path.Join(home, ".gemini"), Status: "skipped", Action: "none", Message: "directory missing"},
 	}}
 	encoded, _ := json.Marshal(want)
 	if code != 0 || out != string(encoded)+"\n" || strings.Contains(out, "options") {
@@ -317,7 +318,7 @@ func TestSetupTmuxUsageAndAgentCompatibility(t *testing.T) {
 	}
 	code, out, _ = runCLI(t, env, "setup", "--json", "--check", "--tmux")
 	var report proto.SetupReport
-	if err := json.Unmarshal([]byte(out), &report); err != nil || code != 0 || len(report.Targets) != 4 || report.Targets[3].Kind != proto.SetupTmux {
+	if err := json.Unmarshal([]byte(out), &report); err != nil || code != 0 || len(report.Targets) != 5 || report.Targets[4].Kind != proto.SetupTmux {
 		t.Fatal(out, err)
 	}
 }

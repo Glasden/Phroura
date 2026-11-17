@@ -31,7 +31,7 @@ func TestCodexEmptyChatComposer(t *testing.T) {
 		{"wrong width", empty, 10, 2, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := (codexAgent{}).EmptyChatComposer(tc.row, tc.cols, tc.cursorX); got != tc.want {
+			if got := (codexAgent{}).EmptyChatComposer([]string{tc.row}, tc.cols, tc.cursorX, 0); got != tc.want {
 				t.Errorf("EmptyChatComposer() = %v, want %v", got, tc.want)
 			}
 		})

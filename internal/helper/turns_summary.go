@@ -173,7 +173,7 @@ func turnsSummarize(rows []proto.ChatRow, partial, idle bool) []proto.Turn {
 					t.Step = step
 				}
 				switch it.Tool {
-				case "Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch":
+				case "Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content":
 					if it.Script || it.Summary == "" || it.result == nil || it.result.Error {
 						continue
 					}

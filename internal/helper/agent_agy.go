@@ -1,0 +1,186 @@
+package helper
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"phroura/internal/proto"
+)
+
+const agyPresenceBudget = 100 * time.Millisecond
+
+type agyAgent struct{}
+
+func (agyAgent) Kind() string                     { return proto.AgentAgy }
+func (agyAgent) MatchProcess(comm, _ string) bool { return comm == "agy" }
+func (agyAgent) HookSource([]string) hookSource   { return hookStdin }
+
+var agyHookEvents = []hookEvent{
+	{Name: "PreInvocation", State: proto.StateRunning},
+	{Name: "Stop", State: proto.StateIdle, TurnEnd: true},
+}
+
+func (agyAgent) HookEvents(src hookSource) []hookEvent {
+	if src == hookStdin {
+		return agyHookEvents
+	}
+	return nil
+}
+
+func (a agyAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatusParams, error) {
+	if src != hookStdin {
+		return nil, nil
+	}
+	// Intentionally omit user input, errors and all other unrelated payload fields.
+	var event struct {
+		Name       string `json:"hookEventName"`
+		ID         string `json:"conversationId"`
+		Transcript string `json:"transcriptPath"`
+		CWD        string `json:"cwd"`
+		FullyIdle  *bool  `json:"fullyIdle"`
+	}
+	if err := json.Unmarshal(input, &event); err != nil {
+		return nil, err
+	}
+	for _, hook := range a.HookEvents(src) {
+		if event.Name != hook.Name {
+			continue
+		}
+		spec, _ := proto.LookupAgent(a.Kind())
+		if spec.TranscriptRoot(event.Transcript) == "" {
+			event.Transcript = ""
+		}
+		p := &proto.SessionStatusParams{State: hook.State, TurnEnd: hook.TurnEnd,
+			Agent: &proto.StatusAgent{SessionID: event.ID, TranscriptPath: event.Transcript, CWD: event.CWD}}
+		if hook.TurnEnd && event.FullyIdle != nil && !*event.FullyIdle {
+			p.Background = &proto.StatusBackground{Other: 1}
+		}
+		return p, nil
+	}
+	return nil, nil
+}
+
+// agyPresence bounds both the ancestor walk and fd scan. Blocking filesystem
+// operations have no context API, so the caller stops waiting when ctx expires.
+// No lock or unreadable /proc deliberately leaves hooks unfiltered.
+func agyPresence(ctx context.Context, env Env, pid int, ancestors bool) (root, id string) {
+	if ctx.Err() != nil || env.ProcRoot == "" || pid <= 0 {
+		return
+	}
+	type identity struct{ root, id string }
+	done := make(chan identity, 1)
+	go func() {
+		var result identity
+		defer func() { done <- result }()
+		for range maxAncestors {
+			if ctx.Err() != nil || pid <= 1 {
+				return
+			}
+			proc := path.Join(env.ProcRoot, strconv.Itoa(pid))
+			parent := 0
+			if ancestors {
+				comm, next, ok := readStat(path.Join(proc, "stat"))
+				if !ok || strings.HasPrefix(comm, "tmux") {
+					return
+				}
+				parent = next
+				if comm != "agy" {
+					pid = parent
+					continue
+				}
+			}
+			dir, err := openDirectory(path.Join(proc, "fd"))
+			if err != nil {
+				return
+			}
+			const maxFDs = 1024
+			entries, err := dir.ReadDir(maxFDs + 1)
+			dir.Close()
+			if ctx.Err() != nil || err != nil && err != io.EOF || len(entries) > maxFDs {
+				return
+			}
+			for _, entry := range entries {
+				if ctx.Err() != nil {
+					return
+				}
+				target, err := os.Readlink(path.Join(proc, "fd", entry.Name()))
+				if err != nil {
+					continue
+				}
+				r, session := agyPresencePath(strings.TrimSuffix(target, " (deleted)"))
+				if session == "" {
+					continue
+				}
+				if result.id != "" && (result.id != session || result.root != r) {
+					result = identity{}
+					return
+				}
+				result = identity{r, session}
+			}
+			// An agy process without a lock is a helper of the one that holds it.
+			if result.id != "" || !ancestors {
+				return
+			}
+			pid = parent
+		}
+	}()
+	select {
+	case found := <-done:
+		if ctx.Err() == nil {
+			return found.root, found.id
+		}
+	case <-ctx.Done():
+	}
+	return
+}
+
+func agyPresencePath(name string) (root, id string) {
+	const marker = "/antigravity-cli/presence/"
+	at := strings.LastIndex(name, marker)
+	if at < 0 {
+		return "", ""
+	}
+	root, rest := name[:at], name[at+len(marker):]
+	if !strings.HasSuffix(rest, ".lock") || !proto.ValidSessionRoot(root) {
+		return "", ""
+	}
+	id = strings.TrimSuffix(rest, ".lock")
+	if agyTranscript(root, id) == "" {
+		return "", ""
+	}
+	return root, id
+}
+
+func agyTranscript(root, id string) string {
+	record := root + "/antigravity-cli/brain/" + id + "/.system_generated/logs/transcript_full.jsonl"
+	spec, _ := proto.LookupAgent(proto.AgentAgy)
+	if spec.TranscriptRoot(record) != root {
+		return ""
+	}
+	return record
+}
+
+func (agyAgent) FinishHook(ctx context.Context, env Env, p *proto.SessionStatusParams) bool {
+	// Leave time for delivery when /proc stalls: lookup failure is fail-open,
+	// while the outer context still bounds the entire hook.
+	ctx, cancel := context.WithTimeout(ctx, agyPresenceBudget)
+	defer cancel()
+	_, id := agyPresence(ctx, env, env.getppid(), true)
+	return id == "" || p.Agent == nil || id == p.Agent.SessionID
+}
+
+func (agyAgent) ReadSelfState(env Env, pid int, _ *agentStateCache) (state, sessionID, transcriptPath, waiting string) {
+	ctx, cancel := context.WithTimeout(context.Background(), agyPresenceBudget)
+	defer cancel()
+	root, id := agyPresence(ctx, env, pid, false)
+	if id != "" {
+		sessionID, transcriptPath = id, agyTranscript(root, id)
+	}
+	return
+}

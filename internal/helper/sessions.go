@@ -31,11 +31,12 @@ type sessionRecord struct {
 }
 
 type sessionCacheEntry struct {
-	mtime  time.Time
-	size   int64
-	kind   string        // a configured root can expose one path to different adapters
-	record sessionRecord // empty ID also caches the decision to skip a file
-	titles map[string]string
+	mtime    time.Time
+	size     int64
+	kind     string        // a configured root can expose one path to different adapters
+	record   sessionRecord // empty ID also caches the decision to skip a file
+	titles   map[string]string
+	sessions map[string]proto.AgentSession
 }
 
 // Only the serialized request handler accesses this cache. No background I/O
@@ -56,6 +57,7 @@ type sessionScan struct {
 	seen       map[string]bool
 	entries    int
 	candidates []sessionCandidate
+	indexes    map[string]map[string]proto.AgentSession
 }
 
 func (s *serveState) sessionsList(ctx context.Context, p proto.SessionsListParams) proto.SessionsListResult {

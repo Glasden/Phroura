@@ -33,7 +33,11 @@ func setupPreviewFixture(o deploy.SetupOptions) proto.SetupReport {
 		t.Status, t.Action, t.Message = proto.SetupOutdated, proto.SetupUpdate, proto.SetupMessageUpdateRequired
 		t.Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 12, Text: "# owned\n"}}
 		t.Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Line: 8, Lines: 2, Text: "# owned\n"}}
+		spec := proto.LookupSetupFile(t.Agent, t.Kind)
 		switch {
+		case spec.JSONKey != "":
+			t.Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 12, Pointer: "/" + spec.JSONKey, Text: spec.JSONValue}}
+			t.Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Line: 12, Lines: 1, Pointer: "/" + spec.JSONKey}}
 		case t.Kind == proto.SetupHooks && (t.Agent == proto.AgentClaude || t.Agent == proto.AgentCodex):
 			t.Add[0].Text = `{"hooks": []}`
 			t.Add[0].Pointer = "/hooks/Stop/0"
@@ -43,7 +47,8 @@ func setupPreviewFixture(o deploy.SetupOptions) proto.SetupReport {
 			t.Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 31, Pointer: "/" + proto.ClaudeEnabledPlugins + "/" + proto.ClaudeEnabledPluginKey, Text: "true"}}
 			t.Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Line: 31, Lines: 1, Pointer: "/" + proto.ClaudeEnabledPlugins + "/" + proto.ClaudeEnabledPluginKey}}
 		case t.Kind == proto.SetupStatusline:
-			wrap := proto.SetupChange{Op: proto.SetupOpWrap, Line: 30, Pointer: "/statusLine/command", Text: proto.ClaudeStatuslinePrefix, Suffix: proto.ClaudeStatuslineSuffix}
+			agent, _ := proto.LookupAgent(t.Agent)
+			wrap := proto.SetupChange{Op: proto.SetupOpWrap, Line: 30, Pointer: "/statusLine/command", Text: agent.Statusline.Prefix, Suffix: agent.Statusline.Suffix}
 			t.Add = []proto.SetupChange{wrap}
 			wrap.Op = proto.SetupOpUnwrap
 			t.Remove = []proto.SetupChange{wrap}
@@ -155,6 +160,8 @@ func TestSetupSingleCheckMapsFilesAndNotes(t *testing.T) {
 		message string
 		note    view.SetupNote
 	}{
+		{proto.SetupMessageAgentNotRun, view.SetupNoteAgentNotRun},
+		{proto.SetupMessageNamedHooksConflict, view.SetupNoteNamedHooksConflict},
 		{proto.SetupMessageFileMissing, view.SetupNoteFileMissing},
 		{proto.SetupMessageDirectoryMissing, view.SetupNoteFileMissing},
 		{proto.SetupMessageChangedSinceCheck, view.SetupNoteChanged},
@@ -213,6 +220,7 @@ func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
 		{Kind: view.DoSetupPath}, {Kind: view.DoSetupPathRemove}, {Kind: view.DoSetupTmux}, {Kind: view.DoSetupTmuxRemove},
 		{Kind: view.DoSetupAgent, Agent: proto.AgentClaude}, {Kind: view.DoSetupAgentRemove, Agent: proto.AgentClaude},
 		{Kind: view.DoSetupStatusline, Agent: proto.AgentClaude}, {Kind: view.DoSetupStatuslineRemove, Agent: proto.AgentClaude},
+		{Kind: view.DoSetupStatusline, Agent: proto.AgentAgy}, {Kind: view.DoSetupStatuslineRemove, Agent: proto.AgentAgy},
 		{Kind: view.DoSetupPlugin, Agent: proto.AgentClaude}, {Kind: view.DoSetupPluginRemove, Agent: proto.AgentClaude},
 	} {
 		t.Run(fmt.Sprint(action.Kind), func(t *testing.T) {

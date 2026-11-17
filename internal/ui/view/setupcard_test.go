@@ -495,3 +495,32 @@ func TestAgentStatusline(t *testing.T) {
 		t.Error("Codex shows the status line block")
 	}
 }
+
+func TestSetupNewNotes(t *testing.T) {
+	for _, locale := range []string{"en", "zh-Hans"} {
+		t.Run(locale, func(t *testing.T) {
+			tx := locales.In(locale)
+			for _, tc := range []struct {
+				state SetupState
+				note  SetupNote
+				text  string
+			}{
+				{SetupSkipped, SetupNoteAgentNotRun, tx.SetupAgentNotRun()},
+				{SetupConflict, SetupNoteNamedHooksConflict, tx.SetupConflictNamedHooks()},
+			} {
+				a := SetupAgent{Targets: []SetupTarget{{SetupFile: SetupFile{Agent: proto.AgentAgy, SetupItem: SetupItem{State: tc.state}, Note: tc.note}}}}
+				notes := setupAgentNotes(tx, a, proto.AgentAgy)
+				if !slices.Equal(notes, []string{tc.text}) {
+					t.Fatalf("notes: %v", notes)
+				}
+			}
+			tt := uitest.New(t, uitest.Env{Locale: locale}, 600, 160, func(c *ui.Context, tok *theme.Tokens) {
+				ui.Column(c).Padding(theme.Space(4)).Gap(theme.Space(3)).Children(func() {
+					para(c, tx.SetupAgentNotRun(), tok.Type.Small, tok.Color.TextSecondary)
+					para(c, tx.SetupConflictNamedHooks(), tok.Type.Small, tok.Color.TextSecondary)
+				})
+			})
+			uitest.Save(t, tt, "setup-new-notes-"+locale)
+		})
+	}
+}

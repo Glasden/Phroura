@@ -109,6 +109,7 @@ const (
 	Claude
 	OpenAI
 	PiAgent
+	Antigravity
 )
 
 // LucideVersion is the pinned lucide-static npm release.
@@ -222,6 +223,7 @@ var iconNames = [...]string{
 	"claude",
 	"openai",
 	"pi",
+	"antigravity",
 }
 
 var svgSHA256 = [...]string{
@@ -329,4 +331,5 @@ var svgSHA256 = [...]string{
 	"0df6406e25065ccab1eaab2f2783872f6717390fcfb73a17d51b5725d8d130c3",
 	"357d6a754b4337e3708b602ac6235756b840b1377cfbf3228efa6bfe13af8b72",
 	"405b181cb67fef002b378b6bcd9e68ac50f8e4ee2c1c4f8e1c80a1dcad8c97e1",
+	"75d0557c653bff3e0017214f9c0ae5464da2dcdd0a57788f141d81cc16e2c940",
 }

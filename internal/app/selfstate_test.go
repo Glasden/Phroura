@@ -1,6 +1,7 @@
 package app
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -157,6 +158,66 @@ func TestSelfStateKeepsTheRecordItHas(t *testing.T) {
 	}
 }
 
+func TestSelfWithoutStateUpdatesOnlyIdentity(t *testing.T) {
+	for _, self := range []bool{false, true} {
+		t.Run(map[bool]string{false: "hook", true: "self"}[self], func(t *testing.T) {
+			h := chatApp(t)
+			h.shown(t)
+			now := time.Date(2026, 11, 16, 10, 0, 0, 0, time.UTC)
+			h.a.now = func() time.Time { return now }
+			h.a.applyStatus(chatHook("one", proto.StateRunning, chatRecord))
+			if self {
+				h.a.applySelf("one", selfAgent(proto.StateRunning, chatRecord), now)
+			}
+			before, row := h.a.statuses["one"], h.a.row(t, "one")
+			notifications := len(h.p.notifications)
+			ag := selfAgent("", chatOther)
+			ag.SessionID, ag.PID = "9d4e1b", 4812
+			if !h.a.applySelf("one", ag, now.Add(time.Second)) {
+				t.Fatal("identity change was ignored")
+			}
+			want := before
+			want.id, want.chatRecord, want.chatProcess = ag.SessionID, chatOther, agentProcess{ag.Kind, ag.PID}
+			if got := h.a.statuses["one"]; !reflect.DeepEqual(got, want) {
+				t.Fatalf("status = %+v, want %+v", got, want)
+			}
+			if got := h.a.row(t, "one"); !reflect.DeepEqual(got, row) || len(h.p.notifications) != notifications {
+				t.Fatal("identity-only self report changed the row or notified")
+			}
+			if cs := h.a.chats["one"]; cs.path != chatOther {
+				t.Fatalf("Chat record = %q, want %q", cs.path, chatOther)
+			}
+			if h.a.applySelf("one", ag, now.Add(2*time.Second)) {
+				t.Fatal("unchanged identity was reported as a change")
+			}
+		})
+	}
+}
+
+func TestSelfWithoutStateDoesNotCreateStatus(t *testing.T) {
+	for _, fields := range []string{"id", "record", "both"} {
+		t.Run(fields, func(t *testing.T) {
+			h := chatApp(t)
+			ag := selfAgent("", chatRecord)
+			if fields == "id" {
+				ag.TranscriptPath = ""
+			} else if fields == "record" {
+				ag.SessionID = ""
+			}
+			row := h.a.row(t, "one")
+			if h.a.applySelf("one", ag, time.Now()) {
+				t.Fatal("identity-only self report created a status")
+			}
+			if _, ok := h.a.statuses["one"]; ok || h.a.chats["one"] != nil {
+				t.Fatal("identity-only self report created an entry or a Chat")
+			}
+			if got := h.a.row(t, "one"); !reflect.DeepEqual(got, row) || len(h.p.notifications) != 0 {
+				t.Fatal("identity-only self report changed the row or notified")
+			}
+		})
+	}
+}
+
 // TestSelfStateGoneWithItsAgent: a record read as its agent was going can tell of it
 // again after the hook said that it ended. The snapshot without the agent takes it back,
 // and the Chat with it.
@@ -260,6 +321,18 @@ func TestCodexChatSendsByItsComposerWithNothingTold(t *testing.T) {
 	h.p.drain()
 	if pane.Send != view.ChatSendReady {
 		t.Fatalf("send %v", pane.Send)
+	}
+	// Identity without a state still leaves the screen in charge, both before
+	// any status exists and after a CLI status that cannot authorize sending.
+	identity := proto.PaneAgent{Kind: proto.AgentCodex, PID: 4712, SessionID: "conversation", TranscriptPath: codexChatRecord}
+	h.a.applySelf("one", identity, time.Now())
+	h.a.applyStatus(status("one", proto.StateRunning, proto.AgentCodex, ""))
+	h.a.applySelf("one", identity, time.Now())
+	if st := h.a.statuses["one"]; st.hook || st.self {
+		t.Fatalf("identity alone told a state: %+v", st)
+	}
+	if got := h.a.chatSendBlock("one", h.a.chats["one"]); got != view.ChatSendReady {
+		t.Fatalf("identity-only self report blocked composer-based sending: %v", got)
 	}
 	h.f.answerReady(proto.ChatReadyResult{Reason: proto.ChatReadyComposer}, nil)
 	h.send(t, pane, "hello")

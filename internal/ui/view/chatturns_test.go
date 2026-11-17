@@ -920,3 +920,51 @@ func TestChatSegmentScrollsInPlace(t *testing.T) {
 		t.Fatalf("the window keeps no place: %+v", st)
 	}
 }
+
+func TestChatNativeToolKinds(t *testing.T) {
+	for kind, tools := range map[chatToolKind][]string{
+		chatToolRead:  {"read_file", "view_file"},
+		chatToolWrite: {"write_file", "write_to_file"},
+		chatToolEdit:  {"edit_file", "replace_file_content", "multi_replace_file_content"},
+		chatToolRun:   {"run_command"},
+	} {
+		for _, tool := range tools {
+			if got := chatToolKindOf(tool); got != kind {
+				t.Errorf("%s: kind=%v want %v", tool, got, kind)
+			}
+		}
+	}
+}
+
+func TestChatNativeToolLabels(t *testing.T) {
+	tx := locales.In("en")
+	tt, _, _ := chatRunWith(t, func(m *Model) {
+		chatIdle(m)
+		p := m.Chats[m.Shown]
+		p.Reset([]proto.ChatRow{
+			{Offset: 10, Kind: proto.ChatKindUser, Text: "Read, write, edit, and run a check."},
+			{Offset: 20, Kind: proto.ChatKindToolUse, ToolID: "s2", Tool: "read_file", Summary: "/srv/a.txt", Title: "Read the input"},
+			{Offset: 30, Kind: proto.ChatKindToolResult, ToolID: "s2", Text: "old\n"},
+			{Offset: 40, Kind: proto.ChatKindToolUse, ToolID: "s3", Tool: "write_to_file", Summary: "/srv/b.txt", Title: "Write the output"},
+			{Offset: 50, Kind: proto.ChatKindToolResult, ToolID: "s3", Text: "Saved"},
+			{Offset: 60, Kind: proto.ChatKindToolUse, ToolID: "s4", Tool: "edit_file", Summary: "/srv/a.txt", Title: "Fix the input"},
+			{Offset: 70, Kind: proto.ChatKindToolResult, ToolID: "s4", Text: "Saved (+1/-1 lines)"},
+			{Offset: 80, Kind: proto.ChatKindToolUse, ToolID: "s5", Tool: "run_command", Summary: "echo checked", Title: "Check the result"},
+			{Offset: 90, Kind: proto.ChatKindToolResult, ToolID: "s5", Text: "Command exited with code 0.\nchecked"},
+			{Offset: 100, Kind: proto.ChatKindText, Text: "Checked."},
+			{Offset: 110, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(2000)},
+		})
+	})
+	for _, label := range []string{tx.ChatTurnDoneIn(chatSpan(tx, 2*time.Second)), tx.ChatDidRead(1) + " · " + tx.ChatDidWrite(1) + " · " + tx.ChatDidEdit(1) + " · " + tx.ChatDidMore(1)} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		chatSettle(tt)
+	}
+	for _, title := range []string{"a.txt", "b.txt", "Check the result"} {
+		if !strings.Contains(strings.Join(tt.Texts(), "\n"), title) {
+			t.Errorf("missing tool title %q", title)
+		}
+	}
+	uitest.Save(t, tt, "chat-native-tool-labels")
+}

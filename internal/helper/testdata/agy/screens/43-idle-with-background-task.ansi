@@ -1,0 +1,30 @@
+
+[1m[38;5;111m> /help[0m
+[1m[38;5;111m  ⎿  [0m[38;5;146mExited /help command[39m
+
+[1m[38;5;111m> /model[0m
+[1m[38;5;111m  ⎿  [0m[38;5;146mExited /model command[39m
+
+[38;5;238m────────────────────────────────────────────────────────────
+[1m[38;5;111m> Run the shell command: sleep 45   with a short wait so it moves to the background. Without waiting for it, next run:[0m
+[1m[38;5;111m  touch fx-b.txt   Then reply with only OK.[0m
+
+[38;5;114m●[39m [1m[38;5;221mRan[0m [38;5;146m(sleep 45)[39m
+[38;5;210m●[39m [1m[38;5;221mRan[0m [38;5;146m(touch fx-b.txt)[39m [38;5;146mfailed[39m [38;5;146m(ctrl+o to expand)[39m
+
+  [38;5;189mOK[39m
+
+[38;5;238m────────────────────────────────────────────────────────────
+[1m[38;5;111m> Start the shell command: sleep 90   as a background task (use the smallest wait so it goes async) and do NOT wait for[0m
+[1m[38;5;111m  it or check on it. Immediately reply with only OK.[0m
+
+[38;5;221m●[39m [1m[38;5;221mRunning[0m [38;5;146m(sleep 90)[39m [38;5;146m(ctrl+o to expand)[39m
+
+  [38;5;189mOK[39m
+
+[38;5;238m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[38;5;111m>[39m
+[38;5;238m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;221m●[39m [16:12:36] [38;5;111msleep 90[39m [38;5;221mrunning[39m
+[38;5;238m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[38;5;109m? for shortcuts[39m                                                             [38;5;109mGemini 4 Argon · medium · 1 task(s) · /tasks

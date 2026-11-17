@@ -5,10 +5,12 @@ import (
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
 )
 
 // AgentInfo is the terminal's presentation and command defaults for one kind.
 type AgentInfo struct {
+	Statusline *StatuslineMessages
 	Spawn      *SpawnTemplate
 	Kind       string
 	Name       string // brand name, not translated
@@ -19,6 +21,9 @@ type AgentInfo struct {
 	Listed     bool   // a Settings group by default
 	Quick      bool   // a project-row button by default
 }
+
+// StatuslineMessages holds each agent's optional status line copy.
+type StatuslineMessages struct{ Title, About func(locales.Messages) string }
 
 // SpawnTemplate is how a kind's structured presets become a command line
 // (ADR-0018). Everything specific to a harness is data here, so that
@@ -76,7 +81,7 @@ var agentInfos = []AgentInfo{
 		FastModels:   []string{"opus"},
 		HookBreakers: []string{"--bare", "--safe-mode", "--setting-sources", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SIMPLE", "disableAllHooks"},
 		Dangerous:    []string{"--dangerously-skip-permissions", "bypassPermissions"},
-	}, Kind: proto.AgentClaude, Name: "Claude Code", Icon: icons.Claude, Command: "claude",
+	}, Statusline: &StatuslineMessages{Title: locales.Messages.SettingsStatuslineTitle, About: locales.Messages.SettingsStatuslineAbout}, Kind: proto.AgentClaude, Name: "Claude Code", Icon: icons.Claude, Command: "claude",
 		ResumeArgs: "--resume {id}", Roots: "~/.claude\n~/.claude-profiles/*", Listed: true, Quick: true},
 	// --no-daemon: Codex's shared daemon gives hooks and the agent's commands
 	// the first TUI's pane (spikes/04-codex-hooks), so Phroura starts it alone.
@@ -96,6 +101,8 @@ var agentInfos = []AgentInfo{
 		ResumeArgs: "resume {id}", Roots: "~/.codex", Listed: true, Quick: true},
 	{Kind: proto.AgentGemini, Name: "Gemini CLI", Icon: icons.Bot},
 	{Kind: proto.AgentPi, Name: "pi", Icon: icons.PiAgent, Command: "pi", ResumeArgs: "--session {id}", Roots: "~/.pi/agent", Listed: true},
+	// Gemini CLI above is another product that shares ~/.gemini (ADR-0061).
+	{Statusline: &StatuslineMessages{Title: locales.Messages.SettingsAgyStatuslineTitle, About: locales.Messages.SettingsAgyStatuslineAbout}, Kind: proto.AgentAgy, Name: "Antigravity", Icon: icons.Antigravity, Command: "agy", ResumeArgs: "--conversation {id}", Roots: "~/.gemini", Listed: true},
 }
 
 // AgentInfoOf returns a kind's defaults, or the generic Agent presentation.

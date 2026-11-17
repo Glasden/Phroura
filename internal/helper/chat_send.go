@@ -100,7 +100,7 @@ func (s *serveState) checkChatSend(ctx context.Context, p proto.ChatSendParams, 
 	}
 	pane.agentPID = pid
 	agent := &proto.PaneAgent{Kind: p.Agent, PID: pid}
-	readAgentSelfState(s.cli.env, &s.selfStates, agent)
+	readAgentSelfState(s.cli.env, &s.selfStates, agent, pane.plainScreen())
 	switch agent.State {
 	case proto.StateWaiting:
 		return pane, proto.ChatReadyWaiting, nil
@@ -119,7 +119,7 @@ func (s *serveState) checkChatSend(ctx context.Context, p proto.ChatSendParams, 
 	if shell, ok := adapter.(chatShellComposer); ok && (pane.rows == nil || shell.ChatShellComposer(pane.rows, pane.cols)) {
 		return pane, proto.ChatReadyComposer, nil
 	}
-	if first && hasComposer && (pane.cursorRow == "" || !composer.EmptyChatComposer(pane.cursorRow, pane.cols, pane.cursorX)) {
+	if first && hasComposer && (!pane.cursorVisible || !composer.EmptyChatComposer(pane.rows, pane.cols, pane.cursorX, pane.cursorY)) {
 		return pane, proto.ChatReadyComposer, nil
 	}
 	if first {
@@ -254,7 +254,7 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		result.Reason = reason
 		return result, nil
 	}
-	s.waitChatTurn(ctx, p.Agent, last.agentPID)
+	s.waitChatTurn(ctx, p.Agent, last.agentPID, last.paneID)
 	return proto.ChatSendResult{Sent: true}, nil
 }
 
@@ -308,11 +308,17 @@ func (s *serveState) enterChatSend(ctx context.Context, p proto.ChatSendParams, 
 // so that a second send right after this one sees running instead of going in
 // behind it (S24 C1). An agent without a readable state is not waited for; a
 // turn that never shows (a command that ends at once) costs the timeout.
-func (s *serveState) waitChatTurn(ctx context.Context, kind string, pid int) {
+func (s *serveState) waitChatTurn(ctx context.Context, kind string, pid int, paneID string) {
+	ctx, cancel := context.WithTimeout(ctx, chatTurnTimeout)
+	defer cancel()
 	deadline := s.chatTime().Add(chatTurnTimeout)
 	for {
 		agent := &proto.PaneAgent{Kind: kind, PID: pid}
-		readAgentSelfState(s.cli.env, &s.selfStates, agent)
+		var screen *agentScreen
+		if _, ok := lookupAdapter(kind).(screenStateReader); ok {
+			screen = s.tmux.captureAgentScreen(ctx, paneID)
+		}
+		readAgentSelfState(s.cli.env, &s.selfStates, agent, screen)
 		if agent.State != proto.StateIdle || !s.chatTime().Before(deadline) {
 			return
 		}
@@ -389,7 +395,7 @@ func (s *serveState) chatInterrupt(ctx context.Context, p proto.ChatInterruptPar
 		return proto.ChatActionResult{Reason: proto.ChatReadyNoAgent}, nil
 	}
 	agent := &proto.PaneAgent{Kind: p.Agent, PID: pid}
-	readAgentSelfState(s.cli.env, &s.selfStates, agent)
+	readAgentSelfState(s.cli.env, &s.selfStates, agent, nil)
 	switch agent.State {
 	case proto.StateWaiting:
 		reason = proto.ChatReadyWaiting

@@ -43,7 +43,7 @@ func TestSetupReportFromHelper(t *testing.T) {
 				dir := path.Join(home, spec.SetupDefault)
 				switch states[spec.Kind] {
 				case "directory":
-					if err := os.MkdirAll(dir, 0o700); err != nil {
+					if err := os.MkdirAll(path.Join(dir, spec.SetupRequiredDir), 0o700); err != nil {
 						t.Fatal(err)
 					}
 				case "file":
@@ -88,10 +88,12 @@ func TestSetupCodexReportFromHelperApply(t *testing.T) {
 	opts := deploy.SetupOptions{Dirs: map[string][]string{}}
 	args := []string{"setup", "--json"}
 	for _, spec := range proto.SetupAgents() {
-		t.Setenv(spec.SetupEnv, "")
+		if spec.SetupEnv != "" {
+			t.Setenv(spec.SetupEnv, "")
+		}
 		dir := path.Join(home, spec.SetupDefault)
 		if spec.Kind == proto.AgentCodex {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
+			if err := os.MkdirAll(path.Join(dir, spec.SetupRequiredDir), 0o700); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -111,7 +113,7 @@ func TestSetupCodexReportFromHelperApply(t *testing.T) {
 		if !deploy.ValidSetupReport(report, opts) {
 			t.Fatal("helper report rejected", out.String())
 		}
-		if len(report.Targets) != 6 {
+		if len(report.Targets) != 7 {
 			t.Fatal(report)
 		}
 		for j, target := range report.Targets[1:5] {
@@ -144,9 +146,11 @@ func TestSetupPreviewAndRemovalReportsFromHelper(t *testing.T) {
 	opts := deploy.SetupOptions{Check: true, Home: home, Path: true, Tmux: true, Dirs: map[string][]string{}}
 	args := []string{"setup", "--json", "--check", "--path", "--tmux"}
 	for _, spec := range proto.SetupAgents() {
-		t.Setenv(spec.SetupEnv, "")
+		if spec.SetupEnv != "" {
+			t.Setenv(spec.SetupEnv, "")
+		}
 		dir := path.Join(home, spec.SetupDefault)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err := os.MkdirAll(path.Join(dir, spec.SetupRequiredDir), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		opts.Dirs[spec.Kind] = []string{dir}
@@ -189,4 +193,53 @@ func TestSetupPreviewAndRemovalReportsFromHelper(t *testing.T) {
 	// No executable is needed to remove the tmux block.
 	undo := deploy.SetupOptions{Tmux: true, NoAgents: true, Remove: true, Expect: map[string]string{last.Path: proto.SetupDigest(last.Remove)}}
 	run([]string{"setup", "--json", "--tmux", "--no-agents", "--remove", "--expect", last.Path + "=" + undo.Expect[last.Path]}, undo)
+}
+
+func TestSetupNamedHooksReportFromHelper(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := path.Join(home, "agent")
+	if err := os.MkdirAll(path.Join(dir, "config"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	opts := deploy.SetupOptions{Agents: []string{proto.AgentAgy}, Dirs: map[string][]string{proto.AgentAgy: {dir}}}
+	run := func(mode string) proto.SetupTarget {
+		t.Helper()
+		o := opts
+		args := []string{"setup", "--json", "--agent", proto.AgentAgy, "--agent-dir", proto.AgentAgy + "=" + dir}
+		if mode == proto.SetupCheck {
+			o.Check = true
+			args = append(args, "--check")
+		} else if mode == proto.SetupRemove {
+			o.Remove = true
+			args = append(args, "--remove")
+		}
+		var out, stderr bytes.Buffer
+		code := helper.Run(helper.Env{Getenv: os.Getenv}, args, &out, &stderr)
+		var r proto.SetupReport
+		if code != 0 || stderr.Len() != 0 || json.Unmarshal(out.Bytes(), &r) != nil || !deploy.ValidSetupReport(r, o) || len(r.Targets) != 2 {
+			t.Fatalf("mode %s code %d report %s error %s", mode, code, out.String(), stderr.String())
+		}
+		return r.Targets[0]
+	}
+	if got := run(proto.SetupCheck); got.Status != proto.SetupMissing || got.Action != proto.SetupCreate {
+		t.Fatal(got)
+	}
+	run(proto.SetupApply)
+	if got := run(proto.SetupCheck); got.Status != proto.SetupOK || len(got.Add) != 0 {
+		t.Fatal(got)
+	}
+	name := path.Join(dir, "config/hooks.json")
+	if err := os.WriteFile(name, []byte("\xef\xbb\xbf"+`{"user":17,"phroura":{"Stop":[{"command":"phroura hook agy old"}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(proto.SetupCheck); got.Status != proto.SetupOutdated || len(got.Add) != 1 || got.Add[0].Op != proto.SetupOpReplace {
+		t.Fatal(got)
+	}
+	run(proto.SetupApply)
+	run(proto.SetupRemove)
+	data, err := os.ReadFile(name)
+	if err != nil || !bytes.HasPrefix(data, []byte("\xef\xbb\xbf")) || !bytes.Contains(data, []byte(`"user":17`)) {
+		t.Fatal("user bytes or BOM changed", err)
+	}
 }

@@ -138,7 +138,7 @@ func (c *cli) setup(args []string) int {
 		if f.bools["no-agents"] || !has {
 			message := "--plugin requires Claude"
 			if flag == "statusline" {
-				message = "--statusline requires an agent with a status line (Claude)"
+				message = "--statusline requires an agent with a status line"
 			}
 			return c.usageError(message, usageSetup)
 		}
@@ -188,7 +188,10 @@ func (c *cli) setup(args []string) int {
 			}
 			agentDirs := dirs[spec.Kind]
 			if len(agentDirs) == 0 {
-				dir := c.env.getenv(spec.SetupEnv)
+				var dir string
+				if spec.SetupEnv != "" {
+					dir = c.env.getenv(spec.SetupEnv)
+				}
 				if dir == "" {
 					dir = path.Join(home, spec.SetupDefault)
 				}
@@ -263,6 +266,18 @@ func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir strin
 	if t.Status != "" {
 		r.Targets = append(r.Targets, t)
 		return
+	}
+	spec, _ := proto.LookupAgent(agent)
+	if spec.SetupRequiredDir != "" {
+		probe, err := os.Stat(path.Join(dir, spec.SetupRequiredDir))
+		if err != nil || !probe.IsDir() {
+			t.Status, t.Message = proto.SetupError, proto.SetupMessageAccessDirectory
+			if os.IsNotExist(err) {
+				t.Status, t.Message = proto.SetupSkipped, proto.SetupMessageAgentNotRun
+			}
+			r.Targets = append(r.Targets, t)
+			return
+		}
 	}
 	for _, target := range installer.SetupTargets(dir, env) {
 		if target.Optional && !flags[target.Kind] {
@@ -369,7 +384,7 @@ func setupFile(agent, name, mode string, target setupTarget, expectations ...str
 		removed, removals, removeErr = old, []proto.SetupChange{{Op: proto.SetupOpKeep, Reason: proto.SetupKeepSymlink}}, nil
 	}
 	if target.DeleteFile && len(removals) > 0 && removals[0].Op == proto.SetupOpRemove {
-		removals = append(removals, setupRmdirs(name, target.Name)...)
+		removals = append(removals, setupRmdirs(name, target.Name, setupCleanupBoundary(agent, name, target.Name))...)
 	}
 	var next []byte
 	var additions []proto.SetupChange
@@ -379,7 +394,7 @@ func setupFile(agent, name, mode string, target setupTarget, expectations ...str
 	}
 	if addErr == nil && mode != proto.SetupRemove {
 		if missing {
-			if target.Name == "settings.json" || target.Name == "hooks.json" {
+			if target.Name != "" && proto.LookupSetupFile(agent, target.Kind).JSONPointers {
 				next = []byte(setupJSONText(next) + "\n")
 			}
 			additions = []proto.SetupChange{{Op: proto.SetupOpCreate, Text: strings.ReplaceAll(string(next), "\r\n", "\n")}}
@@ -527,7 +542,7 @@ func setupFile(agent, name, mode string, target setupTarget, expectations ...str
 // Errors exposed to agents belong to the protocol's closed diagnostic set.
 func setupMessage(err error) string {
 	switch err.Error() {
-	case proto.SetupMessageFileMissing,
+	case proto.SetupMessageAgentNotRun, proto.SetupMessageNamedHooksConflict, proto.SetupMessageFileMissing,
 		proto.SetupMessageStatuslineConflict,
 		proto.SetupMessagePluginTaken, proto.SetupMessagePluginOff,
 		proto.SetupMessageDirectoryMissing,

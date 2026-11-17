@@ -1,7 +1,6 @@
 package app
 
 import (
-	"path"
 	"regexp"
 	"slices"
 	"time"
@@ -246,27 +245,38 @@ func (a *App) applyStatus(s chana.Status) {
 // anything changed. UI thread.
 func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	kind := proto.ShownAgentKind(ag.Kind)
+	hasState := ag.State != ""
 	switch ag.State {
 	case proto.StateIdle, proto.StateRunning, proto.StateWaiting:
+	case "":
+		if ag.SessionID == "" && ag.TranscriptPath == "" {
+			return false
+		}
 	default:
 		return false
 	}
 	prev, had := a.statuses[name]
+	if !hasState && (!had || prev.kind != kind) {
+		// Identity alone cannot establish a state, nor pass to another agent's.
+		return false
+	}
 	if had && prev.at.After(at) {
 		// A status came since this was read.
 		return false
 	}
 	st := prev
-	if !had || prev.kind != kind {
+	if hasState && (!had || prev.kind != kind) {
 		st = agentStatus{at: at}
 	}
-	st.kind, st.self = kind, true
+	if hasState {
+		st.kind, st.self = kind, true
+	}
 	state := ag.State
 	if st.state == proto.StateError && state == proto.StateIdle {
 		// An agent that failed is idle after: its record doesn't take the failure back.
 		state = proto.StateError
 	}
-	changed := st.state != state
+	changed := hasState && st.state != state
 	if changed {
 		st.state, st.message, st.at, st.hook, st.selfSet = state, "", at, false, true
 		st.idleSince = time.Time{}
@@ -281,23 +291,24 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 		st.id, changed = id, true
 	}
 	record := ag.TranscriptPath
-	same := false
+	proc := agentProcess{ag.Kind, ag.PID}
+	same := had && proc.pid != 0 && proc == prev.chatProcess
 	if record != "" {
 		// The same conversation by another spelling of its path, as a hook's can be
 		// with a linked configuration directory, is the one already known: going
 		// between the two would start the Chat over each time.
-		if path.Base(st.chatRecord) == path.Base(record) {
+		if chatSameRecord(kind, st.chatRecord, record) {
 			record = st.chatRecord
-		} else if cs := a.chats[name]; cs != nil && cs.agent == kind && path.Base(cs.path) == path.Base(record) {
+		} else if cs := a.chats[name]; cs != nil && cs.agent == kind && chatSameRecord(kind, cs.path, record) {
 			record = cs.path
 		}
-		proc := agentProcess{ag.Kind, ag.PID}
-		same = had && proc.pid != 0 && proc == prev.chatProcess
 		if st.chatRecord != record || st.chatProcess != proc {
 			st.chatRecord, st.chatProcess, changed = record, proc, true
 		}
+	} else if !hasState && st.chatProcess != proc {
+		st.chatProcess, changed = proc, true
 	}
-	if !changed && prev.self {
+	if !changed && (prev.self || !hasState) {
 		return false
 	}
 	if a.statuses == nil {
@@ -306,7 +317,7 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	a.statuses[name] = st
 	a.addHookRoot(kind, record)
 	a.chatNote(name, kind, record, same, "")
-	if !changed {
+	if !hasState || !changed {
 		return true
 	}
 	a.gitAgentsChanged()

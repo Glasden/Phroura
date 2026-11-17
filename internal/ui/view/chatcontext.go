@@ -236,9 +236,7 @@ func chatRingWords(tx locales.Messages, locale string, r chatRing, agent string)
 // optional setup target, its status line or Phroura's plugin: Claude Code.
 func agentReportsWindow(kind string) bool {
 	spec, ok := proto.LookupAgent(kind)
-	return ok && slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool {
-		return f.Kind == proto.SetupStatusline || f.Kind == proto.SetupPlugin
-	})
+	return ok && spec.StatuslineWindow
 }
 
 // chatPluginAgent is the agent whose Phroura plugin reports where it

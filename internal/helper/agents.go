@@ -11,6 +11,12 @@ import (
 // optional interfaces asserted where used. All adapters are compiled in.
 type agentAdapter interface{ Kind() string }
 
+// statuslineReporter provides an optional state-reporting status line command.
+type statuslineReporter interface {
+	agentAdapter
+	Statusline(c *cli, args []string) int
+}
+
 type processRecognizer interface {
 	agentAdapter
 	// comm is the kernel name (<= 15 bytes); target is what the process
@@ -43,6 +49,14 @@ type hookParser interface {
 	// ParseHook is pure and bounded by input; (nil, nil) sends nothing.
 	// Core sets Agent.Kind and truncates Message.
 	ParseHook(src hookSource, input []byte) (*proto.SessionStatusParams, error)
+}
+
+// hookFinisher may use process and filesystem data to amend a parsed status
+// before validation and delivery. False discards the event, including its spawn
+// report. I/O shares the hook's context and outer wall-clock budget.
+type hookFinisher interface {
+	hookParser
+	FinishHook(ctx context.Context, env Env, p *proto.SessionStatusParams) bool
 }
 
 type sessionReader interface {
@@ -97,7 +111,7 @@ type sharedHost interface {
 }
 
 // Order is process detection priority.
-var agentAdapters = []agentAdapter{claudeAgent{}, codexAgent{}, geminiAgent{}, piAgent{}}
+var agentAdapters = []agentAdapter{claudeAgent{}, codexAgent{}, geminiAgent{}, piAgent{}, agyAgent{}}
 
 func lookupAdapter(kind string) agentAdapter {
 	for _, a := range agentAdapters {
@@ -126,6 +140,13 @@ type chatReader interface {
 	// ChatRecord parses rows, session metadata, and partial model settings from one
 	// complete line. Core assigns positions, applies limits, and merges settings.
 	ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel)
+}
+
+// chatRecordTimer supplies a native timestamp for summary scanning, including
+// records which do not produce visible rows. Others use top-level timestamp.
+type chatRecordTimer interface {
+	chatReader
+	ChatRecordTime(line []byte) string
 }
 
 // chatAgentsReader reads native background work beside a conversation. The cache
@@ -162,6 +183,20 @@ type selfStateReader interface {
 	ReadSelfState(env Env, pid int, cache *agentStateCache) (state, sessionID, transcriptPath, waiting string)
 }
 
+// screenStateReader recognizes live state from an already captured plain screen.
+// It is pure: unrecognized screens return empty state and waiting strings.
+type screenStateReader interface {
+	agentAdapter
+	ReadScreenState(rows []string, cols, cursorX, cursorY int, cursorVisible bool) (state, waiting string)
+}
+
+// agentScreen is plain text, independent of the SGR composer screen.
+type agentScreen struct {
+	rows                   []string
+	cols, cursorX, cursorY int
+	cursorVisible          bool
+}
+
 // statePromptLocator uses self-reported state to distinguish dialogs from the
 // composer during the interval before a waiting dialog reaches the screen.
 type statePromptLocator interface {
@@ -170,10 +205,10 @@ type statePromptLocator interface {
 }
 
 // chatComposer recognizes an empty composer at the visible TUI cursor (§6.15).
-// The row includes tmux's SGR attributes.
+// Rows include tmux's SGR attributes; the caller guards cursor visibility.
 type chatComposer interface {
 	agentAdapter
-	EmptyChatComposer(row string, cols, cursorX int) bool
+	EmptyChatComposer(rows []string, cols, cursorX, cursorY int) bool
 }
 
 // chatDraft recognizes text left in the TUI's input box (§6.15), where a paste would be
