@@ -10933,13 +10933,15 @@ func (msgs Messages) SetupRunHeading() string {
 // SetupView says "View"
 // in the language the app shows.
 //
-// Settings, first setup: shows a whole file's content folded to its head.
+// Settings, agent tab: at the right of a file's path, shows that file's
+// changes, folded to the path by default.
 func SetupView() string { return In(i18n.Locale()).SetupView() }
 
 // SetupView says "View"
 // in the language of msgs.
 //
-// Settings, first setup: shows a whole file's content folded to its head.
+// Settings, agent tab: at the right of a file's path, shows that file's
+// changes, folded to the path by default.
 func (msgs Messages) SetupView() string {
 	return Catalog.Format(msgs.locale, "setupView", nil)
 }
@@ -10947,13 +10949,13 @@ func (msgs Messages) SetupView() string {
 // SetupHide says "Hide"
 // in the language the app shows.
 //
-// Settings, first setup: folds a whole file's content back.
+// Settings, agent tab: folds a file's changes back to its path.
 func SetupHide() string { return In(i18n.Locale()).SetupHide() }
 
 // SetupHide says "Hide"
 // in the language of msgs.
 //
-// Settings, first setup: folds a whole file's content back.
+// Settings, agent tab: folds a file's changes back to its path.
 func (msgs Messages) SetupHide() string {
 	return Catalog.Format(msgs.locale, "setupHide", nil)
 }

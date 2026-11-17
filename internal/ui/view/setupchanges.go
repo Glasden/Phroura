@@ -178,18 +178,38 @@ func serverPath(p string, limit int) string {
 
 // setupFileView is one file of a block (§11.3): its path, a symbolic
 // link's target and where the changes go, then the changes in a box.
-func setupFileView(c *ui.Context, t *theme.Tokens, f SetupFile) {
+// item is the block's name on the agent page, where the boxes fold to the
+// file's head until "View" (ADR-0064) and it names that button; "" shows
+// them. The folders made or deleted and what undoing keeps are not folded.
+func setupFileView(c *ui.Context, t *theme.Tokens, f SetupFile, item string) {
 	tx := locales.In(c.Locale())
 	fc := changesOf(f)
-	ui.Column(c).Gap(theme.Space(1.5)).Children(func() {
-		ui.Row(c).GapX(theme.Space(3)).GapY(theme.Space(.5)).AlignItems(ui.Baseline).Wrap().Children(func() {
-			name := serverPath(f.Path, 56)
-			if f.Resolved != "" {
-				name += " → " + serverPath(f.Resolved, 40)
-			}
-			mono(c, t, name, t.Type.Caption, t.Color.TextSecondary).Shrink(1).MinWidth(0)
-			if w := setupWhere(tx, f, fc); w != "" {
-				text(c, w, t.Type.Caption, t.Color.TextMuted).Shrink(0)
+	parts := setupParts(fc.body)
+	folds := item != "" && (len(parts) > 0 || len(fc.run) > 0)
+	col := ui.Column(c).Gap(theme.Space(1.5))
+	open := ui.Local(col, setupFoldKey{}, func() bool { return false })
+	col.Children(func() {
+		name := serverPath(f.Path, 56)
+		if f.Resolved != "" {
+			name += " → " + serverPath(f.Resolved, 40)
+		}
+		ui.Row(c).Gap(theme.Space(3)).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).GapX(theme.Space(3)).GapY(theme.Space(.5)).AlignItems(ui.Baseline).Wrap().
+				Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				mono(c, t, name, t.Type.Caption, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+				if w := setupWhere(tx, f, fc); w != "" {
+					text(c, w, t.Type.Caption, t.Color.TextMuted).Shrink(0)
+				}
+			})
+			if folds {
+				label := tx.SetupView()
+				if *open {
+					label = tx.SetupHide()
+				}
+				if widget.Button(c, widget.Ghost, label, widget.Compact()).
+					Label(tx.SetupButtonFor(label, item+" · "+name)).Shrink(0).Clicked() {
+					*open = !*open
+				}
 			}
 		})
 		if len(fc.mkdirs) > 0 {
@@ -198,23 +218,31 @@ func setupFileView(c *ui.Context, t *theme.Tokens, f SetupFile) {
 		if len(fc.rmdirs) > 0 {
 			para(c, tx.SetupRmdirs(dirList(tx, fc.rmdirs)), t.Type.Caption, t.Color.TextMuted)
 		}
-		parts := setupParts(fc.body)
-		for i, p := range parts {
-			setupPartView(c.Key(partKey(i)), t, f, p, fc.add, len(parts) > 1)
-		}
-		if len(fc.run) > 0 {
-			text(c, tx.SetupRunHeading(), t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium).
-				Margin(theme.Space(1), 0, 0, 0)
-			changeBox(c, t, func() {
-				for i, ch := range fc.run {
-					changeLine(c.Key(i), t, "", "$", t.Color.TextMuted, ch.Text, t.Color.Text)
-				}
-			})
+		if !folds || *open {
+			setupBody(c, t, fc, parts)
 		}
 		for i, k := range fc.keep {
 			keepLine(c.Key(keepKey(i)), t, f, k)
 		}
 	})
+}
+
+// setupBody is what a file's head folds: its parts, then the commands for
+// the running tmux.
+func setupBody(c *ui.Context, t *theme.Tokens, fc fileChanges, parts []setupPart) {
+	tx := locales.In(c.Locale())
+	for i, p := range parts {
+		setupPartView(c.Key(partKey(i)), t, p, fc.add, len(parts) > 1)
+	}
+	if len(fc.run) > 0 {
+		text(c, tx.SetupRunHeading(), t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium).
+			Margin(theme.Space(1), 0, 0, 0)
+		changeBox(c, t, func() {
+			for i, ch := range fc.run {
+				changeLine(c.Key(i), t, "", "$", t.Color.TextMuted, ch.Text, t.Color.Text)
+			}
+		})
+	}
 }
 
 // dirList writes folders as "~/.claude/skills/phroura/, ~/.claude/skills/".
@@ -228,14 +256,10 @@ func dirList(tx locales.Messages, dirs []string) string {
 
 // setupPartView is a part of a file's changes. Several parts each get a
 // line saying where they go (one has it in the file's head); the value put
-// in several events says which. A whole description, extension or rules
-// file folds to its head until "View".
-func setupPartView(c *ui.Context, t *theme.Tokens, f SetupFile, p setupPart, add, many bool) {
+// in several events says which.
+func setupPartView(c *ui.Context, t *theme.Tokens, p setupPart, add, many bool) {
 	tx := locales.In(c.Locale())
-	col := ui.Column(c).Gap(theme.Space(1))
-	folds := wholeFile(p.SetupChange) && p.Text != "" && (f.Kind == proto.SetupDocs || f.Kind == proto.SetupRules || proto.LookupSetupFile(f.Agent, f.Kind).Owned)
-	open := ui.Local(col, setupFoldKey{}, func() bool { return false })
-	col.Children(func() {
+	ui.Column(c).Gap(theme.Space(1)).Children(func() {
 		head := ""
 		switch {
 		case len(p.events) > 1 && add:
@@ -245,7 +269,7 @@ func setupPartView(c *ui.Context, t *theme.Tokens, f SetupFile, p setupPart, add
 		case many && p.Line > 0 && p.Pointer != "":
 			head = tx.SetupAtLine(p.Line)
 		}
-		if head != "" || p.Pointer != "" || folds {
+		if head != "" || p.Pointer != "" {
 			ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
 				if head != "" {
 					text(c, head, t.Type.Caption, t.Color.TextSecondary).Shrink(0)
@@ -256,20 +280,7 @@ func setupPartView(c *ui.Context, t *theme.Tokens, f SetupFile, p setupPart, add
 				case p.Pointer != "":
 					mono(c, t, textsafe.Line(p.Pointer, 256), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 				}
-				if folds {
-					grow(c)
-					label := tx.SetupView()
-					if *open {
-						label = tx.SetupHide()
-					}
-					if widget.Button(c, widget.Ghost, label, widget.Compact()).Shrink(0).Clicked() {
-						*open = !*open
-					}
-				}
 			})
-		}
-		if folds && !*open {
-			return
 		}
 		if p.Op == proto.SetupOpWrap || p.Op == proto.SetupOpUnwrap {
 			wrapBox(c, t, p.SetupChange, add)
@@ -546,7 +557,7 @@ func pathBlock(c *ui.Context, t *theme.Tokens, m *Model) {
 		text(c, tx.SetupPathTitle(), t.Type.Heading, t.Color.Text)
 	}, status, notes, func() {
 		for i, f := range p.Files {
-			setupFileView(c.Key(i), t, f)
+			setupFileView(c.Key(i), t, f, "")
 		}
 	}, func() {
 		if p.State == SetupFailed && !busy {
@@ -616,7 +627,7 @@ func tmuxBlock(c *ui.Context, t *theme.Tokens, m *Model) {
 			if i > 0 {
 				para(c.Key(-i), tx.SetupTmuxOtherFile(), t.Type.Caption, t.Color.TextMuted)
 			}
-			setupFileView(c.Key(i), t, f)
+			setupFileView(c.Key(i), t, f, "")
 		}
 	}, func() {
 		if x.State == SetupFailed && !busy {
@@ -795,7 +806,7 @@ func agentEnable(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 				mono(c, t, serverPath(d.Dir, 56), t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
 			}, status, notes, func() {
 				for j, f := range d.Files {
-					setupFileView(c.Key(j), t, f)
+					setupFileView(c.Key(j), t, f, tx.SettingsAgentEnable(a.Name))
 				}
 			}, nil)
 		}
@@ -906,7 +917,7 @@ func agentOptional(c *ui.Context, t *theme.Tokens, m *Model, a *Agent, o optiona
 			text(c, o.title(tx), t.Type.Heading, t.Color.Text).Shrink(1).MinWidth(0)
 		}, status, notes, func() {
 			for i, f := range g.files {
-				setupFileView(c.Key(i), t, f)
+				setupFileView(c.Key(i), t, f, o.title(tx))
 			}
 		}, func() {
 			if g.State == SetupFailed && !busy {

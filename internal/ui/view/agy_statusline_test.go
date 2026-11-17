@@ -95,6 +95,11 @@ func TestAgyStatuslineEmptyPairAndKeep(t *testing.T) {
 	tt.SetLocale("zh-Hans")
 	tt.SetSize(1440, 2400)
 	tt.Frame()
+	// A file whose undoing only keeps has nothing to unfold.
+	if n := strings.Count(strings.Join(tt.Texts(), "\n"), tx.SetupButtonFor(tx.SetupView(), "")); n != 1 {
+		t.Errorf("%d View buttons, want the status line's alone", n)
+	}
+	unfold(t, tt, tx, tx.SettingsAgyStatuslineTitle(), "/home/u/.gemini/antigravity-cli/settings.json")
 	texts := strings.Join(tt.Texts(), "\n")
 	if strings.Contains(texts, tx.SetupWrapOriginal()) {
 		t.Fatal("an empty value drawn as the user's command")

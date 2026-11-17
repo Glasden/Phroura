@@ -632,11 +632,13 @@ var screens = []screen{
 			m.Setup.Agent = doneSetup().Agent
 			return m
 		},
+		act: unfoldIn(locales.Messages.SettingsStatuslineTitle, "~/.claude/settings.json"),
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SettingsStatuslineTitle(), tx.SetupWhereWrap(88), tx.SetupWrapOriginal(), tx.SetupDirOff()}
 		}},
 	// Under it, Phroura's plugin for Claude Code (ADR-0038): the two members
-	// of settings.json it adds, the plugin's files being Phroura's own.
+	// of settings.json it adds, the plugin's files being Phroura's own. The
+	// other files stay folded to their heads (ADR-0064).
 	{name: "settings-agents-plugin", w: 1440, h: 2000,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := agentsModel(t, l, now)
@@ -644,8 +646,10 @@ var screens = []screen{
 			m.Setup.Statusline = doneSetup().Statusline
 			return m
 		},
+		act: unfoldIn(locales.Messages.SettingsPluginTitle, "~/.claude/settings.json"),
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsPluginTitle(), tx.SettingsPluginAbout(), tx.SetupButtonFor(tx.SetupAgentEnable(), tx.SettingsPluginTitle())}
+			return []string{tx.SettingsPluginTitle(), tx.SettingsPluginAbout(), tx.SetupButtonFor(tx.SetupAgentEnable(), tx.SettingsPluginTitle()),
+				tx.SetupAtLine(94), "/enabledPlugins/phroura@phroura", tx.SetupButtonFor(tx.SetupHide(), tx.SettingsPluginTitle()+" · ~/.claude/settings.json")}
 		}},
 	// The Chat group (§11.6): what the context ring's full circle stands for,
 	// shown on a sample; the levels of the cards at their defaults, shown on one
@@ -695,6 +699,23 @@ var screens = []screen{
 			return []string{tx.ConfirmTunnel(), tx.ConfirmDownloadOpen(), tx.ConfirmFileOpen(), tx.CardSecretHead(), tx.CardPickTitle(),
 				tx.CardExpired(), tx.CardOwner(), tx.SecretRetry(), tx.CardEveryTime()}
 		}},
+}
+
+// unfoldIn clicks View on the head of the file at path in the block item
+// names (ADR-0064), in whichever language the screen is in.
+func unfoldIn(item func(locales.Messages) string, path string) func(tt *ui.Tester) {
+	return func(tt *ui.Tester) {
+		for _, env := range uitest.Envs {
+			tx := locales.In(env.Locale)
+			if tt.Click(tx.SetupButtonFor(tx.SetupView(), item(tx)+" · "+path)) == nil {
+				// Off the button, to show it at rest.
+				tt.Move(1300, 700)
+				tt.Advance(2 * time.Second)
+				tt.Frame()
+				return
+			}
+		}
+	}
 }
 
 // cardSheet lays the model's requests out in three columns, on the

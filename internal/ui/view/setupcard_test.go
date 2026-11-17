@@ -4,6 +4,7 @@ import (
 	"image"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -399,9 +400,9 @@ func TestAgentEnable(t *testing.T) {
 		click     string
 		want      Action
 	}{
-		{0, []string{tx.SettingsAgentEnable("Claude Code"), tx.SetupEachEvent(5), "SessionStart · UserPromptSubmit · PostToolUse · Notification · Stop",
-			tx.SetupWhereCreate(13), tx.SetupView(), "~/.claude-work", tx.SetupDirMissing()},
-			[]string{tx.SetupUndo(), "You run in a terminal the user watches."},
+		{0, []string{tx.SettingsAgentEnable("Claude Code"), tx.SetupWhereMany(6), tx.SetupWhereCreate(13), tx.SetupView(),
+			tx.SetupMkdirs("~/.claude/skills/, ~/.claude/skills/phroura/"), "~/.claude-work", tx.SetupDirMissing()},
+			[]string{tx.SetupUndo(), tx.SetupEachEvent(5), "You run in a terminal the user watches."},
 			tx.SetupAgentEnable(), Action{Kind: DoSetupAgent, Agent: AgentClaude}},
 		{1, []string{tx.SetupApproveCodex(), tx.SetupKeepPosition("Stop"), tx.SetupLines(40, 48), tx.SetupCodexUndoNote(),
 			tx.SetupWhereDeleteLine(1), tx.SetupRecheck()},
@@ -440,17 +441,71 @@ func TestAgentEnable(t *testing.T) {
 			t.Errorf("%s: actions %v, want %v", name, got, tc.want)
 		}
 	}
-	// A whole description file unfolds on View.
-	tt, _, _ := run(t, func(now time.Time) *Model { return agentsModel(t, "en", now) })
+}
+
+// TestAgentChangesFold: on an agent's tab each file's changes fold to its
+// head (ADR-0064). View unfolds that file alone and turns into Hide; the
+// folders made and what undoing keeps show folded too.
+func TestAgentChangesFold(t *testing.T) {
+	tx := locales.In("en")
+	enable := tx.SettingsAgentEnable("Claude Code")
+	hooks, skill := "~/.claude/settings.json", "~/.claude/skills/phroura/SKILL.md"
+	events := "SessionStart · UserPromptSubmit · PostToolUse · Notification · Stop"
+	tt, m, _ := run(t, func(now time.Time) *Model { return agentsModel(t, "en", now) })
 	tt.SetSize(1440, 2400)
 	tt.Frame()
-	if err := tt.Click(tx.SetupView()); err != nil {
+	shows := func(s string) bool { _, ok := tt.Find(s); return ok }
+	for _, s := range []string{tx.SetupEachEvent(5), events, "You run in a terminal the user watches."} {
+		if shows(s) {
+			t.Errorf("folded, yet shows %q", s)
+		}
+	}
+	unfold(t, tt, tx, enable, hooks)
+	for _, s := range []string{tx.SetupEachEvent(5), events, tx.SetupAtLine(61), tx.SetupButtonFor(tx.SetupHide(), enable+" · "+hooks)} {
+		if !shows(s) {
+			t.Errorf("unfolded, no %q in %q", s, tt.Texts())
+		}
+	}
+	if shows("You run in a terminal the user watches.") {
+		t.Error("View unfolded another file too")
+	}
+	unfold(t, tt, tx, enable, skill)
+	if !shows("You run in a terminal the user watches.") {
+		t.Errorf("View did not unfold the description file: %q", tt.Texts())
+	}
+	if err := tt.Click(tx.SetupButtonFor(tx.SetupHide(), enable+" · "+hooks)); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, ok := tt.Find("You run in a terminal the user watches."); !ok {
-		t.Errorf("View did not unfold the file: %q", tt.Texts())
+	if shows(tx.SetupEachEvent(5)) || !shows("You run in a terminal the user watches.") {
+		t.Errorf("Hide folded the wrong file: %q", tt.Texts())
 	}
+
+	// Undoing keeps one of Codex's hooks: its reason shows while folded.
+	m.Settings.AgentTab = 1
+	tt.Frame()
+	tt.Frame()
+	for _, s := range []string{tx.SetupKeepPosition("Stop"), tx.SetupLines(40, 48), tx.SetupRmdirs("~/.codex/rules/")} {
+		if !shows(s) {
+			t.Errorf("Codex folded: no %q in %q", s, tt.Texts())
+		}
+	}
+	// Each tab's blocks are its own: Claude's unfolded file is not Codex's.
+	for _, s := range []string{"/hooks/SessionStart", strings.TrimSuffix(fixCodexNotify, "\n")} {
+		if shows(s) {
+			t.Errorf("Codex's tab shows %q unfolded", s)
+		}
+	}
+}
+
+// unfold clicks View on the head of the file at path, in the block named
+// item of an agent's tab.
+func unfold(t *testing.T, tt *ui.Tester, tx locales.Messages, item, path string) {
+	t.Helper()
+	if err := tt.Click(tx.SetupButtonFor(tx.SetupView(), item+" · "+path)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 }
 
 // TestAgentStatusline: Claude Code's status line block (ADR-0037) writes

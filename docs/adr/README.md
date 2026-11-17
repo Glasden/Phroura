@@ -22,7 +22,7 @@
 | [0007](0007-tmux-config-setup.md) | 推荐的 tmux 配置由终端经 `phroura setup --tmux` 代为写入（标记块、不覆盖用户已有的设置、写完立即生效），状态以服务器上 tmux 的有效值为准 | 已采纳（"在卡片上同意"已被 0010 取代） |
 | [0008](0008-rename-phroura.md) | 产品改名为 Phroura（φρουρά，守望）：界面写 Phroura，技术名一律小写 `phroura`，会话名前缀 `ph-`；不写迁移代码，旧版的部署手动清理一次；0001–0007 正文里的 glaterm 按 0008 的对照表理解 | 已采纳 |
 | [0009](0009-agent-adapters.md) | agent 适配器：kind、helper 能力接口、终端外观集中成三张编译期的表，每个 hook 来源一张事件表；Codex 改用 hooks（只追加、只读查信任），notify 作后备；pi 为第三个 agent；Gemini 冻结为只识别 | 已采纳（"不写卸载代码"已被 0010 取代；后续批次里 agy 的一条和 Gemini 的去留已被 0061 取代） |
-| [0010](0010-setup-preview-remove.md) | 首次设置的写入放进设置页：报告带上精确的变更（只含 Phroura 自己的文本），可以一键撤销（只删 Phroura 写的部分）；JSON 只插入不重排；PATH 也交给 helper；setup 可以只处理一个 agent | 已采纳 |
+| [0010](0010-setup-preview-remove.md) | 首次设置的写入放进设置页：报告带上精确的变更（只含 Phroura 自己的文本），可以一键撤销（只删 Phroura 写的部分）；JSON 只插入不重排；PATH 也交给 helper；setup 可以只处理一个 agent | 已采纳（"看过变更后才执行"在 agent 页放宽为一点就看全，见 0064） |
 | [0011](0011-codex-sandbox-rules.md) | 为 Codex 启用 Phroura 时一并写 `rules/phroura.rules`（整文件归 Phroura，撤销即删），用 `prefix_rule` 让已实现的 agent 子命令在沙箱外执行；放行表由测试和命令表绑定，`secret` 永不放行 | 已采纳（收录标准已被 0016 部分取代） |
 | [0012](0012-unknown-host-key.md) | 未知主机密钥：用户发起的首次连接弹确认框，信任后按 OpenSSH 格式追加进 known_hosts；`StrictHostKeyChecking yes` 的主机不问；已变更的密钥永不放行 | 已采纳 |
 | [0013](0013-terminal-search-tmux.md) | 终端搜索在 tmux 的 copy-mode 里做（`tmux.search`），因为备用屏上插件只搜得到当前屏；普通 shell 仍用插件的搜索；去掉大小写开关 | 已采纳 |
@@ -76,3 +76,4 @@
 | [0061](0061-agy-adapter.md) | agy（Antigravity CLI）是第四个 agent：hook 只订阅 `PreInvocation`、`Stop`，命令外包一层固定的 `{}` 回复，不变量 6 不放宽；等批准和取消由 serve 读屏得出（自述状态），可选包装 `statusLine` 换及时的状态和通知；Chat 读 agy 自己写的 `transcript_full.jsonl`，不读 SQLite，工具调用按步骤下标配对；只发给空闲的空输入框；Gemini 保持只识别 | 已采纳（第 3 至 5 级和 V1–V7 待验证；"第一条消息要在终端里发"已被 0062 取代，附件和用户行的图片见 0063） |
 | [0062](0062-chat-before-record.md) | 还没有记录的 Chat：对话从第一条消息才开始的 agent（`AgentSpec.ChatBeforeRecord`，只有 agy）在自述有状态、没有对话、这个进程没报过记录时，桌面和手机都给一个空会话样子的 Chat，不订阅，可以发第一条；记录报出后同一个 Chat 接着读，不清空、不取消路上的发送；同一个进程报过记录后读不到锁不算回到没有对话，换了进程才算；"打开会话时显示 Chat"等的对象扩成入口出现；重启后不恢复；不改协议 | 已采纳（第 2 级；第 3 级只到 helper 已有的读屏夹具，第 4、5 级待验证） |
 | [0063](0063-agy-attachments.md) | agy 的附件：agy 声明 `ChatAttachments`、`ChatImageWait`，新增 `ChatImageNames`（等哪些扩展名）和 `ChatAttachmentsNeedText`（带附件就要文字，只有附件时 agy 按回车什么都不发）；serve 数 agy 输入框上边线紧上方的附件行当图片占位，发送前那里有附件算草稿；`chat.ready` 带 `images` 时不再查空输入框；`USER_INPUT.media` 里 png、jpeg、gif、webp 算用户行的图片，`chat.image` 读 `.user_uploaded` 下的副本；桌面和手机带附件没字时不能发、占位说要配一句话；手机的"+"只给能带附件的 agent | 已采纳（第 3 级，第 4、5 级待验证） |
+| [0064](0064-agent-setup-changes-fold.md) | agent 页的变更按文件折叠、默认收起：文件那一行留路径和改在哪，右端"查看"展开这个文件的全部变更；建删目录和撤销保留的说明不折叠；按钮的无障碍名带块名和路径；展开状态只在内存里；终端页不变；ADR-0010 的"看过变更后才执行"在 agent 页放宽为一点就看全，`--expect` 不变 | 已采纳（第 2 级；Windows 真机没看） |
