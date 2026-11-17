@@ -599,13 +599,49 @@ class Transcript {
     return LiveStep(LiveKind.tool, use: use, since: pending.at);
   }
 
-  /// Hidden from the steps and their count: a script that only wraps calls
-  /// shown on their own (protocol §6.13 script, nested).
+  /// Hidden from the steps and their count: waits unless they failed, and
+  /// completed scripts with calls shown later in the same segment. A script
+  /// still being waited on stays visible until those calls reach the record.
   bool isWrapper(ChatRow use, Turn turn) {
-    if (use.raw['script'] != true) return false;
+    if (!use.script) return false;
     final result = results[use.toolId];
-    if (result != null && result.error) return false;
-    return turn.process.any((r) => r.kind == 'toolUse' && (r.raw['nested'] == true || r.raw['command'] == true));
+    if (_waitScript(use)) return result == null || !result.error;
+    if (_waitedOn(use, turn) || !_completedScript(use)) return false;
+    final at = turn.process.indexOf(use);
+    if (at < 0) return false;
+    for (var i = at + 1; i < turn.process.length; i++) {
+      final r = turn.process[i];
+      if (_says(r)) break;
+      if (r.kind == 'toolUse' && (r.nested || r.command)) return true;
+    }
+    return false;
+  }
+
+  /// A dispatched script can have a result while its code still runs: a
+  /// pending wait keeps its step running until the calls reach the record.
+  bool scriptRuns(ChatRow use, Turn turn) =>
+      !turn.ended && use.script && !_waitScript(use) && (results[use.toolId] == null || _waitedOn(use, turn));
+
+  static bool _waitScript(ChatRow use) => use.script && (use.tool == 'Poll' || use.tool == 'wait');
+
+  bool _completedScript(ChatRow use) {
+    final result = results[use.toolId];
+    if (result == null || result.error) return false;
+    return use.tool == 'REPL' || use.tool == 'Poll' || (result.text ?? '').split('\n').first == 'Script completed';
+  }
+
+  bool _waitedOn(ChatRow use, Turn turn) {
+    if (turn.ended) return false;
+    ChatRow? script;
+    for (final r in turn.process) {
+      if (r.kind != 'toolUse' || !r.script) continue;
+      if (_waitScript(r)) {
+        if (results[r.toolId] == null && identical(script, use)) return true;
+      } else {
+        script = r;
+      }
+    }
+    return false;
   }
 
   void _group() {

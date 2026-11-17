@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:phroura_core/phroura_core.dart' show ChatRow;
+import 'package:phroura_core/phroura_core.dart' show ChatRow, TextSafe;
 
 import '../../l10n/app_localizations.dart';
 import '../../theme/tokens.dart';
@@ -67,6 +67,17 @@ abstract final class ChatSize {
   /// New words of a turn under way fade in over the ones they replace.
   static const saidFade = Duration(milliseconds: 180);
 
+  /// Motion in the lists (§12): a line that comes at the end grows in, a
+  /// step's output unfolds and folds, a mark turns into another.
+  static const arrive = Duration(milliseconds: 220);
+  static const unfold = Duration(milliseconds: 240);
+  static const fold = Duration(milliseconds: 200);
+  static const markFade = Duration(milliseconds: 150);
+
+  /// At most this many lines that come at once grow in; more, as when the
+  /// phone catches up, are there at once.
+  static const arriveMost = 12;
+
   /// The row above the oldest line while there is more (§5.2): its height,
   /// which is also its tap's, and how its words fade.
   static const olderRow = 44.0;
@@ -113,8 +124,9 @@ String clock(Duration d) {
   return h > 0 ? '$h:${two(m)}:${two(sec)}' : '$m:${two(sec)}';
 }
 
-/// A tool call's verb (§5.3); none for a tool of no known kind.
-String toolVerb(L10n l, ToolKind k) => switch (k) {
+/// A tool call's verb (§5.3). A tool of no known kind goes by its [tool]
+/// name, as on the desktop (DESIGN §9.20).
+String toolVerb(L10n l, ToolKind k, [String? tool]) => switch (k) {
   ToolKind.read => l.chatVerbRead,
   ToolKind.search => l.chatVerbSearch,
   ToolKind.edit => l.chatVerbEdit,
@@ -126,8 +138,21 @@ String toolVerb(L10n l, ToolKind k) => switch (k) {
   ToolKind.todo => l.chatVerbTodo,
   ToolKind.image => l.chatVerbImage,
   ToolKind.skill => l.chatVerbSkill,
-  ToolKind.other => '',
+  ToolKind.other => toolName(tool),
 };
+
+/// A tool's name as a line says it: an MCP tool's (mcp__server__tool)
+/// without its server's.
+String toolName(String? tool) {
+  if (tool == null) return '';
+  var name = tool;
+  if (name.startsWith('mcp__')) {
+    final rest = name.substring(5);
+    final i = rest.indexOf('__');
+    name = i > 0 ? rest.substring(i + 2) : rest;
+  }
+  return TextSafe.line(name, 0);
+}
 
 /// What a tool call worked on: its summary, a file's path written from the
 /// session's directory.

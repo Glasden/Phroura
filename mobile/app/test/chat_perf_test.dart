@@ -239,11 +239,13 @@ void main() {
     ]);
     await tester.pump();
     await tester.pump();
-    expect(find.text('run new'), findsOneWidget);
+    // It grows in from nothing.
+    expect(find.text('run new', skipOffstage: false), findsOneWidget);
     expect(page.builds.all['TurnView'], isNull);
     expect(page.builds.all['FollowList'], 1);
-    // One step came: its line is built, and the one that was the last.
-    expect(page.builds.all['_Lane'], 2);
+    // One step came: its line is built alone. The gap between turns is over
+    // the next one, so the line that was the last stands as it was.
+    expect(page.builds.all['_Lane'], 1);
 
     // Back on the conversation: it has the row, and the steps stand still.
     await tester.tap(find.text('对话').first);

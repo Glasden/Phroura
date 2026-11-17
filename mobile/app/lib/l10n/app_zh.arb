@@ -212,6 +212,7 @@
   "chatTokensUnit2": "{n} 亿",
   "chatToolCalls": "{count, plural, other{{count} 次工具调用}}",
   "chatVerbAgent": "子代理",
+  "chatVerbCode": "代码",
   "chatVerbEdit": "编辑",
   "chatVerbImage": "看图",
   "chatVerbRead": "读取",

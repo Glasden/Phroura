@@ -58,6 +58,54 @@ void main() {
       await shot(tester, 'chat-d2-working-$look');
     });
 
+    testWidgets('chat d3 code $look', (tester) async {
+      final store = chatStore(theme: theme, material: material);
+      await pumpChat(tester, store, r'$2');
+      final chat = chatOf(store, r'$2');
+      await tester.tap(find.text('动态').first);
+      await settle(tester);
+      var offset = 90000000;
+      final at = fixedNow.subtract(const Duration(seconds: 7)).toUtc().toIso8601String();
+      chat.state.apply(
+        ChatUpdate(
+          rows: [
+            for (final r in [
+              {'kind': 'toolResult', 'toolId': 'toolu_r3', 'text': 'x'},
+              {'kind': 'toolUse', 'toolId': 'r0', 'tool': 'REPL', 'script': true, 'title': '读配置', 'text': 'x'},
+              {'kind': 'toolResult', 'toolId': 'r0', 'text': '(dispatched #1)'},
+              {'kind': 'toolUse', 'toolId': 'p0', 'tool': 'Poll', 'script': true},
+              {'kind': 'toolResult', 'toolId': 'p0', 'text': 'done'},
+              {
+                'kind': 'toolUse',
+                'toolId': 'n0',
+                'tool': 'Read',
+                'nested': true,
+                'summary': '/home/u/atlas/web/vite.config.ts',
+              },
+              {'kind': 'toolResult', 'toolId': 'n0', 'text': 'a\nb\nc'},
+              {'kind': 'toolUse', 'toolId': 'n1', 'tool': 'Bash', 'nested': true, 'summary': 'git status --short'},
+              {'kind': 'toolResult', 'toolId': 'n1', 'text': ' M web/src/search/useTagFilter.ts'},
+              {
+                'kind': 'toolUse',
+                'toolId': 'm0',
+                'tool': 'mcp__codegraph__codegraph_explore',
+                'summary': 'useTagFilter',
+              },
+              {'kind': 'toolResult', 'toolId': 'm0', 'text': 'x'},
+              {'kind': 'toolUse', 'toolId': 'r1', 'tool': 'REPL', 'script': true, 'title': '跑筛选的测试', 'text': 'x'},
+              {'kind': 'toolResult', 'toolId': 'r1', 'text': '(dispatched #2)'},
+              {'kind': 'toolUse', 'toolId': 'p1', 'tool': 'Poll', 'script': true},
+            ])
+              ChatRow.fromJson({'offset': offset += 10, 'at': at, ...r}),
+          ],
+        ),
+      );
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      chat.notifyListeners();
+      await settle(tester);
+      await shot(tester, 'chat-d3-code-$look');
+    });
+
     testWidgets('chat d3 note $look', (tester) async {
       await open(tester, r'$2');
       await tester.tap(find.text('动态').first);

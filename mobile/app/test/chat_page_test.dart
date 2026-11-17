@@ -67,6 +67,52 @@ void main() {
     expect(find.text('修好了，搜索相关的 14 个测试都通过。', findRichText: true).hitTestable(), findsOneWidget);
   });
 
+  testWidgets('a side shows once its list is in place, never a frame at another place', (tester) async {
+    await pumpChat(tester, chatStore(), r'$2');
+    ScrollPosition of(int s) => tester
+        .widget<CustomScrollView>(
+          find
+              .descendant(
+                of: find.byKey(ValueKey('side $s'), skipOffstage: false),
+                matching: find.byType(CustomScrollView, skipOffstage: false),
+              )
+              .first,
+        )
+        .controller!
+        .position;
+    // Where the list of side [s] is in the first frame it shows.
+    Future<double> shows(int s) async {
+      for (var i = 0; i < 10 && side(tester) != s; i++) {
+        await tester.pump();
+      }
+      expect(side(tester), s);
+      return of(s).pixels;
+    }
+
+    // Built just now: it lays itself out under the conversation first.
+    await tester.tap(find.text('动态').first);
+    await tester.pump();
+    expect(side(tester), 0);
+    var first = await shows(1);
+    await settle(tester);
+    expect(of(1).pixels, first);
+
+    await tester.tap(find.text('对话').first);
+    await settle(tester);
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 300));
+    await settle(tester);
+    // To a turn's steps: there at once, not at the newest first.
+    await tester.tap(find.text('已完成 · 用时 1 分 34 秒 · 5 步'));
+    first = await shows(1);
+    await settle(tester);
+    expect(of(1).pixels, first);
+    // And back to the turn.
+    await tester.tap(find.text('回复 · 这一轮 1:34'));
+    first = await shows(0);
+    await settle(tester);
+    expect(of(0).pixels, first);
+  });
+
   testWidgets('a step opens to its output', (tester) async {
     await pumpChat(tester, chatStore(), r'$2');
     await tester.tap(find.text('动态').first);
@@ -257,6 +303,81 @@ void main() {
     await settle(tester);
     expect(find.textContaining('再决定筛选条件怎么并进去', findRichText: true).hitTestable(), findsOneWidget);
     expect(find.byType(ChatMarkdown), findsOneWidget);
+  });
+
+  testWidgets('Code Mode on the steps: the code that runs says its words, then gives way to the steps it took', (
+    tester,
+  ) async {
+    final store = chatStore();
+    await pumpChat(tester, store, r'$2');
+    final chat = chatOf(store, r'$2');
+    var offset = 90000000;
+    Future<void> add(List<Map<String, Object?>> rows) async {
+      chat.state.apply(
+        ChatUpdate(
+          rows: [
+            for (final r in rows)
+              ChatRow.fromJson({'offset': offset += 10, 'at': fixedNow.toUtc().toIso8601String(), ...r}),
+          ],
+        ),
+      );
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      chat.notifyListeners();
+      await settle(tester);
+    }
+
+    await tester.tap(find.text('动态').first);
+    await settle(tester);
+    // Background code: its call returned at once, Poll waits for it.
+    await add([
+      {'kind': 'toolResult', 'toolId': 'toolu_r3', 'text': 'x'},
+      {
+        'kind': 'toolUse',
+        'toolId': 'r1',
+        'tool': 'REPL',
+        'script': true,
+        'title': 'Run the tests',
+        'text': r'await $`go test ./...`',
+      },
+      {'kind': 'toolResult', 'toolId': 'r1', 'text': '(dispatched #1)'},
+      {'kind': 'toolUse', 'toolId': 'p1', 'tool': 'Poll', 'script': true, 'text': '{}'},
+    ]);
+    final code = find.text('Run the tests');
+    expect(code, findsOneWidget);
+    expect(find.text('Poll'), findsNothing);
+    expect(find.text('REPL'), findsNothing);
+    final lane = find.ancestor(of: code, matching: find.byType(Row)).last;
+    expect(find.descendant(of: lane, matching: find.byType(Spinner)), findsOneWidget);
+    // Tapped, the code.
+    await tester.tap(code);
+    await settle(tester);
+    expect(find.text(r'await $`go test ./...`'), findsOneWidget);
+
+    // It returned, and the calls it made came.
+    await add([
+      {'kind': 'toolResult', 'toolId': 'p1', 'text': 'done'},
+      {
+        'kind': 'toolUse',
+        'toolId': 'n1',
+        'tool': 'Bash',
+        'nested': true,
+        'summary': 'go test ./...',
+        'text': 'go test ./...',
+      },
+      {'kind': 'toolResult', 'toolId': 'n1', 'text': 'ok  14 passed'},
+    ]);
+    expect(find.text('Run the tests'), findsNothing);
+    final step = find.ancestor(of: find.text('go test ./...'), matching: find.byType(Row)).first;
+    expect(find.descendant(of: step, matching: find.text('运行')), findsOneWidget);
+
+    // Code without words of its own, and a tool of no known kind.
+    await add([
+      {'kind': 'toolUse', 'toolId': 'r2', 'tool': 'REPL', 'script': true, 'text': 'const a = 1;\nawait sleep(9)'},
+      {'kind': 'toolUse', 'toolId': 'm1', 'tool': 'mcp__codegraph__codegraph_explore', 'summary': 'FollowList'},
+    ]);
+    expect(find.text('代码'), findsOneWidget);
+    expect(find.text('const a = 1;'), findsOneWidget);
+    expect(find.text('codegraph_explore'), findsOneWidget);
   });
 
   testWidgets("the panel takes the input's place; later folds it into the capsule", (tester) async {

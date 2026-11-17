@@ -340,6 +340,9 @@ void main() {
     expect(stepView(const TurnStep(tool: 'exec_command', summary: 'go test ./...'), l).verb, l.chatVerbRun);
     final code = stepView(const TurnStep(tool: 'REPL', title: 'Run the tests'), l);
     expect((code.verb, code.object, code.brief), ('Run the tests', null, 'Run the tests'));
-    expect(stepView(const TurnStep(tool: 'REPL'), l).verb, '');
+    expect(stepView(const TurnStep(tool: 'REPL'), l).verb, l.chatVerbCode);
+    // A tool of no known kind goes by its name, an MCP tool's without its server's.
+    expect(stepView(const TurnStep(tool: 'ToolSearch', summary: 'x'), l).verb, 'ToolSearch');
+    expect(stepView(const TurnStep(tool: 'mcp__codegraph__codegraph_explore'), l).verb, 'codegraph_explore');
   });
 }

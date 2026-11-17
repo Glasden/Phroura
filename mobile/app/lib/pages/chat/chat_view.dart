@@ -159,10 +159,18 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   Timer? _spacing;
   int _side = 0;
 
+  /// The side painted: [_side] once its list is where it should be. A side
+  /// built just now, or about to move to a turn, lays itself out under the
+  /// one that showed first, so no frame shows it blank or somewhere else.
+  int _painted = 0;
+
   /// The turns as the conversation's items, and their steps as the other
   /// side's, made when that side shows.
   List<FollowItem> _chatItems = const [];
   List<FollowItem>? _stepItems;
+
+  /// The side that shows again this frame after it was hidden.
+  int? _shownAgain;
 
   /// Each side as last built while it showed: hidden, it stays that.
   final _sides = <int, Widget>{};
@@ -201,6 +209,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _chat.addListener(_placed);
+    _steps.addListener(_placed);
     widget.handle.addListener(_changed);
     widget.handle.attachments.addListener(_syncOpen);
     _input.addListener(_syncOpen);
@@ -488,9 +498,20 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     }
   }
 
+  FollowController _listOf(int side) => side == 0 ? _chat : _steps;
+
+  void _placed() {
+    if (_painted != _side && _listOf(_side).placed) setState(() => _painted = _side);
+  }
+
   void _show(int side) {
     if (_side == side) return;
-    setState(() => _side = side);
+    setState(() {
+      _side = _shownAgain = side;
+      if (_listOf(side).placed) _painted = side;
+    });
+    // What came while it was hidden is there as it is, not growing in.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _shownAgain = null);
     _drive.value = side;
   }
 
@@ -498,11 +519,13 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final t = _tr.turns.where((t) => t.id == turn).firstOrNull;
     if (t == null) return;
     final id = stepItems(_tr, t).first.id;
+    _steps.hold();
     _show(1);
     WidgetsBinding.instance.addPostFrameCallback((_) => _steps.show(id));
   }
 
   void _showTurn(String turn) {
+    _chat.hold();
     _show(0);
     WidgetsBinding.instance.addPostFrameCallback((_) => _chat.show(turn));
   }
@@ -813,6 +836,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
           side: side == 0 ? ChatSize.side : ChatSize.stepsSide,
           header: header,
           onNearTop: () => _nearTop(side),
+          arrive: _shownAgain != side,
         ),
       );
     }
@@ -927,7 +951,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
             )
           : null;
       content = IndexedStack(
-        index: _side,
+        index: _painted,
         sizing: StackFit.expand,
         children: [
           for (final side in const [0, 1])

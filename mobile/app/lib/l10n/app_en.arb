@@ -1094,6 +1094,10 @@
   "@chatVerbAgent": {
     "description": "Verb of a subagent call in the steps."
   },
+  "chatVerbCode": "Code",
+  "@chatVerbCode": {
+    "description": "Verb of a step that runs code the agent wrote (Claude Code Mode, Codex scripts) and gave no words of its own."
+  },
   "chatVerbEdit": "Edit",
   "@chatVerbEdit": {
     "description": "Verb of an edit in the steps."

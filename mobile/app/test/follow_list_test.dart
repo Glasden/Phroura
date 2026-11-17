@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura/pages/chat/follow_list.dart';
+import 'package:phroura/pages/chat/reveal.dart';
 
 // The list under both sides of a conversation (DESIGN-mobile §5.2): where
 // it opens, what it builds, and what stays in place when things arrive or
@@ -31,7 +32,11 @@ class _Host extends StatefulWidget {
 
 class _HostState extends State<_Host> {
   late var items = widget.items;
-  void show(List<FollowItem> next) => setState(() => items = next);
+  var arrive = true;
+  void show(List<FollowItem> next, {bool arrive = true}) => setState(() {
+    items = next;
+    this.arrive = arrive;
+  });
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -40,13 +45,20 @@ class _HostState extends State<_Host> {
       child: SizedBox(
         width: 300,
         height: _screen,
-        child: FollowList(controller: widget.controller, items: items, top: _top, bottom: _bottom, side: 0),
+        child: FollowList(
+          controller: widget.controller,
+          items: items,
+          top: _top,
+          bottom: _bottom,
+          side: 0,
+          arrive: arrive,
+        ),
       ),
     ),
   );
 }
 
-Future<({FollowController list, void Function(List<FollowItem>) show})> _pump(
+Future<({FollowController list, void Function(List<FollowItem>, {bool arrive}) show})> _pump(
   WidgetTester tester,
   List<FollowItem> items,
 ) async {
@@ -55,7 +67,10 @@ Future<({FollowController list, void Function(List<FollowItem>) show})> _pump(
   final key = GlobalKey<_HostState>();
   await tester.pumpWidget(_Host(key: key, controller: controller, items: items));
   await _settle(tester);
-  return (list: controller, show: (List<FollowItem> next) => key.currentState!.show(next));
+  return (
+    list: controller,
+    show: (List<FollowItem> next, {bool arrive = true}) => key.currentState!.show(next, arrive: arrive),
+  );
 }
 
 Future<void> _settle(WidgetTester tester) async {
@@ -65,6 +80,16 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 double _topOf(WidgetTester tester, int n) => tester.getTopLeft(find.text('item $n')).dy;
+
+/// Holds a finger on the list and moves it up by [by], toward the newest line.
+Future<TestGesture> _pullUp(WidgetTester tester, double by) async {
+  final g = await tester.startGesture(const Offset(150, 300));
+  for (var moved = 0.0; moved < by; moved += 20) {
+    await g.moveBy(const Offset(0, -20));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  return g;
+}
 
 /// Drags the list down by [by], to read what is further up.
 Future<void> _readUp(WidgetTester tester, double by) async {
@@ -181,6 +206,160 @@ void main() {
     expect(made, 1);
     expect(_topOf(tester, 11), at);
     expect(tester.getSize(find.byType(_Counted)).height, 250);
+  });
+
+  testWidgets('past the newest line there is only a bounce, however short it is', (tester) async {
+    // A step is shorter than the screen by far: the list is centered on it.
+    final page = await _pump(tester, _items(0, 200, heights: {for (var n = 0; n < 200; n++) n: 32}));
+    final rest = _screen - _bottom - 32;
+    expect(_topOf(tester, 199), rest);
+    final g = await _pullUp(tester, 400);
+    expect(_topOf(tester, 199), greaterThan(rest - 160));
+    await g.up();
+    await _settle(tester);
+    expect(_topOf(tester, 199), rest);
+    expect(page.list.following, isTrue);
+  });
+
+  testWidgets('what is shorter than the screen only bounces', (tester) async {
+    await _pump(tester, _items(0, 3, heights: {0: 32, 1: 32, 2: 32}));
+    final g = await _pullUp(tester, 300);
+    expect(_topOf(tester, 0), greaterThan(_top - 120));
+    await g.up();
+    await _settle(tester);
+    expect(_topOf(tester, 0), _top);
+  });
+
+  testWidgets('a line that comes at the end grows in, the newest line resting where it was', (tester) async {
+    final page = await _pump(tester, _items(0, 50));
+    final rest = _screen - _bottom;
+    page.show(_items(0, 51));
+    await tester.pump();
+    final coming = find.ancestor(
+      of: find.text('item 50', skipOffstage: false),
+      matching: find.byType(Reveal, skipOffstage: false),
+    );
+    // It comes in at nothing: nothing moves yet.
+    expect(tester.getSize(coming).height, 0);
+    expect(tester.getBottomLeft(find.text('item 49')).dy, rest);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(tester.getSize(coming).height, inExclusiveRange(10, 100));
+    expect(tester.getBottomLeft(coming).dy, moreOrLessEquals(rest, epsilon: .5));
+    await _settle(tester);
+    expect(tester.getSize(coming).height, 100);
+    expect(_topOf(tester, 50), rest - 100);
+    expect(page.list.following, isTrue);
+  });
+
+  testWidgets('what goes from the end folds away while what takes its place grows in', (tester) async {
+    final page = await _pump(tester, _items(0, 50));
+    final rest = _screen - _bottom;
+    // The newest went, and two came after it.
+    page.show([..._items(0, 49), ..._items(50, 52)]);
+    await tester.pump();
+    final going = find
+        .ancestor(of: find.text('item 49', skipOffstage: false), matching: find.byType(Reveal, skipOffstage: false))
+        .first;
+    expect(tester.getSize(going).height, 100);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(tester.getSize(going).height, inExclusiveRange(0, 100));
+    // The newest line rests where it did all along.
+    final newest = find.ancestor(
+      of: find.text('item 51', skipOffstage: false),
+      matching: find.byType(Reveal, skipOffstage: false),
+    );
+    expect(tester.getBottomLeft(newest).dy, moreOrLessEquals(rest, epsilon: .5));
+    await _settle(tester);
+    expect(find.text('item 49', skipOffstage: false), findsNothing);
+    expect(_topOf(tester, 51), rest - 100);
+    expect(_topOf(tester, 48), rest - 300);
+    expect(page.list.following, isTrue);
+  });
+
+  testWidgets('what came while the list was hidden is just there', (tester) async {
+    final page = await _pump(tester, _items(0, 50));
+    page.show(_items(0, 52), arrive: false);
+    await tester.pump();
+    final came = find.ancestor(
+      of: find.text('item 51', skipOffstage: false),
+      matching: find.byType(Reveal, skipOffstage: false),
+    );
+    expect(tester.getSize(came).height, 100);
+    // Earlier items and a long batch are not new lines either.
+    page.show(_items(-5, 52));
+    await tester.pump();
+    page.show(_items(-5, 80));
+    // Built once the list has gone down to it.
+    await tester.pump();
+    await tester.pump();
+    expect(
+      tester
+          .getSize(
+            find.ancestor(
+              of: find.text('item 79', skipOffstage: false),
+              matching: find.byType(Reveal, skipOffstage: false),
+            ),
+          )
+          .height,
+      100,
+    );
+  });
+
+  testWidgets('what the user unfolds keeps its place, and stops following once it pushes the newest line off', (
+    tester,
+  ) async {
+    final height = ValueNotifier(100.0);
+    addTearDown(height.dispose);
+    late BuildContext fold;
+    final items = [
+      ..._items(0, 28),
+      FollowItem(
+        id: 'fold',
+        token: null,
+        from: (28, 0),
+        to: (28, 0),
+        build: () => Builder(
+          builder: (context) {
+            fold = context;
+            return ValueListenableBuilder(
+              valueListenable: height,
+              builder: (context, h, _) => SizedBox(height: h, child: const Text('fold')),
+            );
+          },
+        ),
+      ),
+      ..._items(29, 31),
+    ];
+    final page = await _pump(tester, items);
+    final top = tester.getTopLeft(find.text('fold')).dy;
+    expect(top, _screen - _bottom - 300);
+    FollowList.keep(fold);
+    height.value = 300;
+    await _settle(tester);
+    expect(tester.getTopLeft(find.text('fold')).dy, top);
+    expect(page.list.following, isFalse);
+    // Folded again: it is the newest line that rests at the bottom again.
+    FollowList.keep(fold);
+    height.value = 100;
+    await _settle(tester);
+    expect(tester.getTopLeft(find.text('fold')).dy, top);
+    expect(_topOf(tester, 30), _screen - _bottom - 100);
+    expect(page.list.following, isTrue);
+    // Unfolded, folded far up the list, and nothing under the screen: the
+    // newest line comes back down to rest.
+    page.list.show('item 25');
+    await _settle(tester);
+    page.list.toLatest();
+    await _settle(tester);
+    FollowList.keep(fold);
+    height.value = 300;
+    await _settle(tester);
+    height.value = 40;
+    await _settle(tester);
+    expect(_topOf(tester, 30), _screen - _bottom - 100);
+    expect(page.list.following, isTrue);
   });
 
   testWidgets('show() brings an item far from the screen under the top bar', (tester) async {

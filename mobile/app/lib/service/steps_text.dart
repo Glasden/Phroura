@@ -11,12 +11,13 @@ import '../state/sessions.dart';
 /// §6.22 step): that is the whole step, as Claude Code shows it.
 StepView stepView(TurnStep step, L10n l, {String? cwd}) {
   final title = step.title;
-  if (step.tool == 'REPL' && title != null && title.isNotEmpty) {
-    final line = TextSafe.line(title, 0);
+  if (step.tool == 'REPL') {
+    // Without words of its own, it is code (the steps side says so too).
+    final line = title == null || title.isEmpty ? l.chatVerbCode : TextSafe.line(title, 0);
     return StepView(line, null, line);
   }
   final kind = toolKind(step.tool);
-  final verb = toolVerb(l, kind);
+  final verb = toolVerb(l, kind, step.tool);
   var object = step.summary;
   if (object != null && {ToolKind.read, ToolKind.edit, ToolKind.write, ToolKind.image}.contains(kind)) {
     object = relPath(object, cwd);

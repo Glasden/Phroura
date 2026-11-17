@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
 import 'format.dart';
+import 'reveal.dart';
 
 /// Where a row is in the transcript: its offset, and its index there.
 typedef RowAt = (int, int);
@@ -45,6 +48,23 @@ class FollowController extends ChangeNotifier {
 
   _FollowListState? _list;
 
+  /// The list is where it should be: false from when it is made, or told it
+  /// is about to be moved ([hold]), until it got there. A page that paints it
+  /// only then never shows a frame of it at another place: its first frame
+  /// is laid out with the oldest line it holds at the top, nothing yet under
+  /// the floating bar but blank.
+  bool get placed => _placed;
+  bool _placed = false;
+
+  void _place() {
+    if (_placed) return;
+    _placed = true;
+    notifyListeners();
+  }
+
+  /// Not placed until the [show] that comes next is done.
+  void hold() => _placed = false;
+
   /// Back to the newest line, and following it again.
   void toLatest() {
     following = true;
@@ -52,7 +72,11 @@ class FollowController extends ChangeNotifier {
   }
 
   /// Scrolls so that the item [id] starts under the top bar.
-  void show(String id) => _list?._show(id);
+  void show(String id) {
+    final list = _list;
+    if (list == null) return _place();
+    list._show(id);
+  }
 
   @override
   void dispose() {
@@ -72,7 +96,10 @@ class FollowController extends ChangeNotifier {
 /// it do not move what is being read, and what unfolds on the screen pushes
 /// down what is under it. While following, the newest line stays where it
 /// is whatever grows. Content shorter than the screen starts at the top
-/// (DESIGN §9.20).
+/// (DESIGN §9.20), and nothing scrolls past the newest line but a bounce.
+///
+/// Lines that come at the end grow in while what is above them slides up
+/// (DESIGN-mobile §12); an item the user unfolds keeps its place ([keep]).
 class FollowList extends StatefulWidget {
   const FollowList({
     super.key,
@@ -84,6 +111,7 @@ class FollowList extends StatefulWidget {
     this.side = ChatSize.side,
     this.header,
     this.onNearTop,
+    this.arrive = true,
   });
 
   final FollowController controller;
@@ -110,8 +138,32 @@ class FollowList extends StatefulWidget {
   /// a page that only adds to the oldest turn is followed by the next.
   final VoidCallback? onNearTop;
 
+  /// Lines that come at the end grow in. False when the list shows again
+  /// after it was hidden: what came meanwhile is just there.
+  final bool arrive;
+
+  /// Keeps the item [context] is in where it is on the screen while it
+  /// changes size because the user tapped it (a step's output unfolding): it
+  /// grows and shrinks downward, not under the finger. Should that push the
+  /// newest line off the screen while following, following stops
+  /// (DESIGN-mobile §5.3).
+  static void keep(BuildContext context) {
+    final scope = context.getInheritedWidgetOfExactType<_ItemScope>();
+    scope?.list._keep(scope.id);
+  }
+
   @override
   State<FollowList> createState() => _FollowListState();
+}
+
+/// Which item of which list a widget is in, for [FollowList.keep].
+class _ItemScope extends InheritedWidget {
+  const _ItemScope({required this.id, required this.list, required super.child});
+  final String id;
+  final _FollowListState list;
+
+  @override
+  bool updateShouldNotify(_ItemScope old) => old.id != id || old.list != list;
 }
 
 class _FollowListState extends State<FollowList> {
@@ -155,6 +207,20 @@ class _FollowListState extends State<FollowList> {
   /// A look at the top is due after this frame.
   bool _checking = false;
 
+  /// Items that came at the end in the last change: each grows in when it is
+  /// first built, if that is in the frame it came in.
+  final _arriving = <String>{};
+
+  /// The items as given, and those that went from the end and fold away
+  /// before they leave the list (_leave): what [_of] is made of.
+  List<FollowItem>? _given;
+  final _leaving = <String, FollowItem>{};
+
+  /// For a while after [FollowList.keep], a change in size is the one the
+  /// user asked for.
+  bool _keeping = false;
+  Timer? _kept;
+
   ScrollController get _scroll => widget.controller.scroll;
 
   @override
@@ -173,7 +239,8 @@ class _FollowListState extends State<FollowList> {
     }
     if (!identical(old.epoch, widget.epoch)) {
       _anchor = _anchorId = null;
-      _of = null;
+      _of = _given = null;
+      _leaving.clear();
       _centered++;
       _lookedUp = false;
     }
@@ -183,6 +250,7 @@ class _FollowListState extends State<FollowList> {
 
   @override
   void dispose() {
+    _kept?.cancel();
     if (widget.controller._list == this) widget.controller._list = null;
     super.dispose();
   }
@@ -191,21 +259,55 @@ class _FollowListState extends State<FollowList> {
   /// or the first line under the top bar when everything fits.
   double _latest() {
     final pos = _scroll.position;
-    final end = _end.currentContext?.findRenderObject();
-    if (end is! RenderSliver || end.geometry == null) return pos.maxScrollExtent;
-    final after = end.constraints.precedingScrollExtent + (end.geometry?.scrollExtent ?? 0);
-    return (after - pos.viewportDimension).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    final end = _endAt();
+    if (end == null) return pos.maxScrollExtent;
+    return end.clamp(pos.minScrollExtent, pos.maxScrollExtent);
   }
 
-  /// Keeps to the newest line while following: lists below the screen are
-  /// estimated until built, so it checks again for a few frames.
+  /// The offset that puts the end of the clear space under the newest line
+  /// at the bottom of the screen, before it is laid out null. The viewport
+  /// scrolls on until the center is at the top, a screen of nothing past a
+  /// short newest item; the physics end here instead (_EndPhysics).
+  double? _endAt() {
+    final end = _end.currentContext?.findRenderObject();
+    if (end is! RenderSliver || end.geometry == null || !_scroll.hasClients) return null;
+    final pos = _scroll.position;
+    if (!pos.hasViewportDimension) return null;
+    return end.constraints.precedingScrollExtent + end.geometry!.scrollExtent - pos.viewportDimension;
+  }
+
+  /// After the end moved: while following, keeps to the newest line (lists
+  /// below the screen are estimated until built, so it checks again for a
+  /// few frames), unless what the user unfolded pushed it down; otherwise
+  /// leaves nothing empty under it.
   void _settle([int tries = 0]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !widget.controller.following || !_scroll.hasClients) return;
+      if (!mounted) return;
+      // Where it goes now, in the frame this sets up.
+      if (!_showing) widget.controller._place();
+      if (!_scroll.hasClients) return;
+      final pos = _scroll.position;
       final target = _latest();
-      if ((_scroll.position.pixels - target).abs() > .5) {
-        _scroll.jumpTo(target);
-        if (tries < 8) _settle(tries + 1);
+      if (widget.controller.following) {
+        if (_keeping && target > pos.pixels + .5) {
+          widget.controller.following = false;
+          return;
+        }
+        // Not a coarse tolerance: the last frames of a line growing in move
+        // the end by less than a pixel.
+        if ((pos.pixels - target).abs() > .01) {
+          _scroll.jumpTo(target);
+          if (tries < 8) _settle(tries + 1);
+        }
+      } else if (!_showing && !pos.isScrollingNotifier.value) {
+        // What was under the screen folded or went: nothing is left empty
+        // under the newest line, and resting there is following it.
+        if (pos.pixels > target + .01) {
+          _scroll.jumpTo(target);
+          widget.controller.following = true;
+        } else if (pos.pixels >= target - .5) {
+          widget.controller.following = true;
+        }
       }
     });
   }
@@ -227,6 +329,7 @@ class _FollowListState extends State<FollowList> {
     _showing = true;
     void done() {
       _showing = false;
+      if (mounted) widget.controller._place();
       WidgetsBinding.instance.addPostFrameCallback((_) => _recenter());
     }
 
@@ -245,9 +348,10 @@ class _FollowListState extends State<FollowList> {
       }
       if (n >= 6) return done();
       // Not built yet: jump near where it should be, then look again.
-      final i = widget.items.indexWhere((t) => t.id == id);
+      final items = _of ?? widget.items;
+      final i = items.indexWhere((t) => t.id == id);
       if (i < 0) return done();
-      final before = _before, count = widget.items.length;
+      final before = _before, count = items.length;
       final guess = i < before
           ? pos.minScrollExtent * (1 - i / math.max(1, before))
           : pos.maxScrollExtent * ((i - before) / math.max(1, count - before));
@@ -261,6 +365,7 @@ class _FollowListState extends State<FollowList> {
   bool _onScroll(ScrollNotification n) {
     if (n.depth != 0 || !_scroll.hasClients) return false;
     final user = n is ScrollUpdateNotification && n.dragDetails != null;
+    if (user) _keeping = false;
     if (user || n is ScrollEndNotification) {
       widget.controller.following = _scroll.position.pixels >= _latest() - _near;
     }
@@ -268,7 +373,13 @@ class _FollowListState extends State<FollowList> {
         (n is OverscrollNotification && n.dragDetails != null && n.overscroll < 0)) {
       _lookedUp = true;
     }
-    _nearTop();
+    // Not from inside a frame: a list that changed size starts a bounce back
+    // while it is laid out, and what is asked for comes with a build.
+    if (WidgetsBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      _nearTop();
+    } else {
+      _checkTop();
+    }
     // Once this frame is laid out where the scroll ended.
     if (n is ScrollEndNotification) WidgetsBinding.instance.addPostFrameCallback((_) => _recenter());
     return false;
@@ -310,20 +421,42 @@ class _FollowListState extends State<FollowList> {
       final at = RenderAbstractViewport.of(ro).getOffsetToReveal(ro, 0).offset;
       // Above the screen, or under the top bar.
       if (at + ro.size.height - pos.pixels <= widget.top) continue;
-      if (i == _before) return;
-      setState(() {
-        _anchorId = items[i].id;
-        _anchor = items[i].from;
-        _before = i;
-        _centered++;
-      });
-      pos.correctBy(-at);
-      // As it is laid out now: should earlier rows join it before the next
-      // frame, the center tells by this how much it grew.
-      final center = _center.currentContext?.findRenderObject();
-      if (center is _RenderAnchorItem) center.holds(items[i].from, items[i].to, ro.size.height);
+      if (i != _before) _centerOn(items, i, ro, at);
       return;
     }
+  }
+
+  /// Centers the list on [items][i], laid out as [ro] at offset [at]: what
+  /// comes after it grows downward from it. Nothing moves on the screen.
+  void _centerOn(List<FollowItem> items, int i, RenderBox ro, double at) {
+    setState(() {
+      _anchorId = items[i].id;
+      _anchor = items[i].from;
+      _before = i;
+      _centered++;
+    });
+    _scroll.position.correctBy(-at);
+    // As it is laid out now: should earlier rows join it before the next
+    // frame, the center tells by this how much it grew.
+    final center = _center.currentContext?.findRenderObject();
+    if (center is _RenderAnchorItem) center.holds(items[i].from, items[i].to, ro.size.height);
+  }
+
+  /// The item [id] is about to change size because the user tapped it: it
+  /// becomes the center, so it grows downward, and for as long as it
+  /// unfolds, a newest line pushed down stops following instead of being
+  /// kept to (_settle).
+  void _keep(String id) {
+    final items = _of;
+    if (!mounted || items == null || !_scroll.hasClients || _showing) return;
+    _keeping = true;
+    _kept?.cancel();
+    _kept = Timer(ChatSize.unfold + ChatSize.fold, () => _keeping = false);
+    final i = items.indexWhere((it) => it.id == id);
+    if (i < 0 || i == _before) return;
+    final ro = _keys[id]?.currentContext?.findRenderObject();
+    if (ro is! RenderBox || !ro.attached || !ro.hasSize) return;
+    _centerOn(items, i, ro, RenderAbstractViewport.of(ro).getOffsetToReveal(ro, 0).offset);
   }
 
   /// The first of [items] that ends at [row] or after it: the one it is in.
@@ -345,6 +478,7 @@ class _FollowListState extends State<FollowList> {
   void _read(List<FollowItem> items) {
     final was = _of;
     _of = items;
+    _arrived(was, items);
     if (_anchor == null && items.isNotEmpty) {
       _anchor = items.last.from;
       _anchorId = items.last.id;
@@ -371,11 +505,90 @@ class _FollowListState extends State<FollowList> {
     _built.removeWhere((id, _) => !at.containsKey(id));
   }
 
+  /// Takes another list of items, with what went from its end folding away.
+  void _take(List<FollowItem> given) {
+    _given = given;
+    _leave(_of, given);
+    _read(_leaving.isEmpty ? given : _merge(given));
+  }
+
+  /// [given] with the items that fold away, each where its rows are.
+  List<FollowItem> _merge(List<FollowItem> given) {
+    final all = [...given, ..._leaving.values];
+    all.sort((a, b) => _order(a.from, b.from));
+    return all;
+  }
+
+  /// Items that went from the end of the list, after the last one still in
+  /// it, fold away instead of leaving a hole at once: the code that ran,
+  /// say, giving way to the steps it took, which grow in under it. Not when
+  /// the list starts or shows again, nor for a long batch.
+  void _leave(List<FollowItem>? was, List<FollowItem> given) {
+    if (was == null || !widget.arrive) {
+      _leaving.clear();
+      return;
+    }
+    final now = {for (final it in given) it.id};
+    _leaving.removeWhere((id, _) => now.contains(id));
+    var last = was.length - 1;
+    while (last >= 0 && !now.contains(was[last].id)) {
+      last--;
+    }
+    // A list of other things altogether: no end of the old one to fold.
+    if (last < 0) return;
+    final gone = [
+      for (var i = last + 1; i < was.length; i++)
+        if (!_leaving.containsKey(was[i].id)) was[i],
+    ];
+    if (gone.isEmpty || gone.length > ChatSize.arriveMost) return;
+    for (final it in gone) {
+      final id = it.id;
+      _leaving[id] = FollowItem(
+        id: id,
+        token: _leavingToken,
+        from: it.from,
+        to: it.to,
+        build: () => _Leave(onGone: () => _gone(id), child: it.build()),
+      );
+    }
+  }
+
+  void _gone(String id) {
+    if (!mounted || _leaving.remove(id) == null) return;
+    setState(() => _read(_merge(_given ?? const [])));
+  }
+
+  /// Notes the items that came after the newest one there was. Not when the
+  /// list starts, shows again after it was hidden, or takes earlier rows;
+  /// nor a batch so long that growing it would be a scroll (the phone
+  /// catching up).
+  void _arrived(List<FollowItem>? was, List<FollowItem> items) {
+    _arriving.clear();
+    final last = was?.lastOrNull;
+    if (last == null || !widget.arrive) return;
+    final had = {for (final it in was!) it.id};
+    final came = <String>[];
+    for (var i = items.length - 1; i >= 0 && _order(items[i].from, last.to) > 0; i--) {
+      if (!had.contains(items[i].id)) came.add(items[i].id);
+    }
+    if (came.isEmpty || came.length > ChatSize.arriveMost) return;
+    _arriving.addAll(came);
+    // Those not built in the frame they came in are just there later.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _arriving.clear());
+  }
+
   Widget _item(FollowItem item) {
     final had = _built[item.id];
     if (had != null && had.token == item.token) return had.widget;
-    final widget = KeyedSubtree(key: _keys.putIfAbsent(item.id, GlobalKey.new), child: item.build());
-    _built[item.id] = (token: item.token, widget: widget);
+    final id = item.id;
+    final widget = KeyedSubtree(
+      key: _keys.putIfAbsent(id, GlobalKey.new),
+      child: _Arrive(
+        claim: () => _arriving.remove(id),
+        child: _ItemScope(id: id, list: this, child: item.build()),
+      ),
+    );
+    _built[id] = (token: item.token, widget: widget);
     return widget;
   }
 
@@ -388,8 +601,8 @@ class _FollowListState extends State<FollowList> {
 
   @override
   Widget build(BuildContext context) {
-    final items = widget.items;
-    if (!identical(items, _of)) _read(items);
+    if (!identical(widget.items, _given)) _take(widget.items);
+    final items = _of!;
     final before = _before;
     // The item the list is centered on sits there on its own: earlier rows
     // that join it grow it upward (_AnchorItem).
@@ -400,6 +613,7 @@ class _FollowListState extends State<FollowList> {
       onNotification: _onScroll,
       child: CustomScrollView(
         controller: _scroll,
+        physics: _EndPhysics(_endAt),
         center: _center,
         slivers: [
           // Before the center, from the farthest up: they grow upward.
@@ -434,6 +648,146 @@ class _FollowListState extends State<FollowList> {
       ),
     );
   }
+}
+
+/// An item, growing in if it came at the end just now ([claim] says so, once:
+/// built again when it scrolls back into view, it does not grow again).
+/// While it grows, following keeps the newest line where it is, so what is
+/// above slides up instead of jumping. With motion reduced it is there at
+/// once and only fades in (§12).
+class _Arrive extends StatefulWidget {
+  const _Arrive({required this.claim, required this.child});
+  final bool Function() claim;
+  final Widget child;
+
+  @override
+  State<_Arrive> createState() => _ArriveState();
+}
+
+class _ArriveState extends State<_Arrive> with SingleTickerProviderStateMixin {
+  AnimationController? _c;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.claim()) _c = AnimationController(vsync: this, duration: ChatSize.arrive)..forward();
+  }
+
+  @override
+  void dispose() {
+    _c?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    // The same widgets once it has come: the item keeps its state.
+    return AnimatedBuilder(
+      animation: _c ?? kAlwaysCompleteAnimation,
+      child: widget.child,
+      builder: (context, child) {
+        final t = _c?.value ?? 1;
+        return Reveal(
+          size: reduce ? 1 : Curves.easeOutCubic.transform(t),
+          opacity: const Interval(.25, 1, curve: Curves.easeOut).transform(t),
+          child: child!,
+        );
+      },
+    );
+  }
+}
+
+/// What an item that folds away is built with: another token than any.
+const _leavingToken = Object();
+
+/// An item that went from the end of the list: it folds away, fast first
+/// and its content fading out over the first half, then leaves the list
+/// ([onGone]). With motion reduced it only fades.
+class _Leave extends StatefulWidget {
+  const _Leave({required this.onGone, required this.child});
+  final VoidCallback onGone;
+  final Widget child;
+
+  @override
+  State<_Leave> createState() => _LeaveState();
+}
+
+class _LeaveState extends State<_Leave> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: ChatSize.fold)
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed) widget.onGone();
+    })
+    ..forward();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return AnimatedBuilder(
+      animation: _c,
+      child: widget.child,
+      builder: (context, child) {
+        final t = _c.value;
+        return Reveal(
+          size: reduce ? 1 : 1 - Curves.easeOutCubic.transform(t),
+          opacity: 1 - const Interval(0, .5).transform(t),
+          child: child!,
+        );
+      },
+    );
+  }
+}
+
+/// The app's scroll physics, ending where the newest line rests above the
+/// floating things ([end]) when the viewport would go further. It would:
+/// the list is centered on one item and a viewport scrolls until its center
+/// is at the top, which past a short newest item (a step on the steps side)
+/// is most of a screen of nothing. Past [end] is overscroll: it bounces back
+/// (DESIGN-mobile §12).
+class _EndPhysics extends ScrollPhysics {
+  const _EndPhysics(this.end, {super.parent});
+  final double? Function() end;
+
+  @override
+  _EndPhysics applyTo(ScrollPhysics? ancestor) => _EndPhysics(end, parent: buildParent(ancestor));
+
+  ScrollMetrics _fit(ScrollMetrics m) {
+    if (!m.hasContentDimensions) return m;
+    final e = end();
+    if (e == null || e >= m.maxScrollExtent) return m;
+    return m.copyWith(maxScrollExtent: math.max(e, m.minScrollExtent));
+  }
+
+  @override
+  double applyPhysicsToUserOffset(ScrollMetrics position, double offset) =>
+      super.applyPhysicsToUserOffset(_fit(position), offset);
+
+  @override
+  double applyBoundaryConditions(ScrollMetrics position, double value) =>
+      super.applyBoundaryConditions(_fit(position), value);
+
+  @override
+  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) =>
+      super.createBallisticSimulation(_fit(position), velocity);
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) => super.adjustPositionForNewDimensions(
+    oldPosition: oldPosition,
+    newPosition: _fit(newPosition),
+    isScrolling: isScrolling,
+    velocity: velocity,
+  );
 }
 
 /// The clear space under the newest line. It tells when it moved, counted

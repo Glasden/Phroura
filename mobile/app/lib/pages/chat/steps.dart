@@ -9,6 +9,7 @@ import 'cards.dart';
 import 'follow_list.dart';
 import 'format.dart';
 import 'markdown.dart';
+import 'reveal.dart';
 import 'scope.dart';
 import 'turns.dart';
 
@@ -16,17 +17,25 @@ import 'turns.dart';
 // time line, the final reply at its foot. Read-only: tapping a step shows
 // its output, tapping the reply goes back to it in the conversation.
 
-final _itemsOf = Expando<List<FollowItem>>();
+final _itemsOf = Expando<({bool head, List<FollowItem> items})>();
 
 /// A turn's steps, one item each: a turn of some hundred calls is built as
 /// far as it shows, and a new step builds itself alone. The first one's id
 /// is what to show for the turn.
 ///
 /// Kept with the turn: a turn that shows something else is another object
-/// (see [Transcript]), and everything here is read from the turn.
-List<FollowItem> stepItems(Transcript tr, Turn turn) => _itemsOf[turn] ??= _stepItems(tr, turn);
+/// (see [Transcript]), and everything here is read from the turn, and from
+/// whether a turn comes before it: earlier rows can come and make it so.
+List<FollowItem> stepItems(Transcript tr, Turn turn) {
+  final head = turn.index > 0;
+  final had = _itemsOf[turn];
+  if (had != null && had.head == head) return had.items;
+  final items = _stepItems(tr, turn, head: head);
+  _itemsOf[turn] = (head: head, items: items);
+  return items;
+}
 
-List<FollowItem> _stepItems(Transcript tr, Turn t) {
+List<FollowItem> _stepItems(Transcript tr, Turn t, {required bool head}) {
   // Each entry: its row, what kind it is, what it is built from, itself.
   final entries = <(ChatRow, String, Object?, _Entry Function())>[];
   if (t.user case final row?) entries.add((row, 'user', null, () => _UserEntry(row: row)));
@@ -52,8 +61,8 @@ List<FollowItem> _stepItems(Transcript tr, Turn t) {
           ));
         } else {
           final result = tr.results[r.toolId];
-          final ended = t.ended;
-          entries.add((r, 'tool', (result, ended), () => _ToolEntry(use: r, result: result, ended: ended)));
+          final running = r.script ? tr.scriptRuns(r, t) : result == null && !t.ended;
+          entries.add((r, 'tool', (result, running), () => _ToolEntry(use: r, result: result, running: running)));
         }
       case 'text' when (r.text ?? '').trim().isNotEmpty:
         entries.add((r, 'note', null, () => _NoteEntry(row: r)));
@@ -103,10 +112,10 @@ List<FollowItem> _stepItems(Transcript tr, Turn t) {
     return [
       FollowItem(
         id: 'step:${first.offset}:${first.index}:gap',
-        token: first,
+        token: (first, head),
         from: (first.offset, first.index),
         to: (first.offset, first.index),
-        build: () => const _Lane(time: null, tail: true),
+        build: () => _Lane(time: null, head: head),
       ),
     ];
   }
@@ -119,29 +128,30 @@ List<FollowItem> _stepItems(Transcript tr, Turn t) {
         // A time is written once, on the first entry of that minute.
         final shown = time != null && time != lastTime ? time : null;
         if (time != null) lastTime = time;
-        final tail = i == entries.length - 1;
+        final lead = head && i == 0;
         final at = (row.offset, row.index);
         return FollowItem(
           id: 'step:${row.offset}:${row.index}:$kind',
-          token: (row, token, shown, tail),
+          token: (row, token, shown, lead),
           from: at,
           to: at,
-          build: () => _Lane(time: shown, tail: tail, child: entry()),
+          build: () => _Lane(time: shown, head: lead, child: entry()),
         );
       }(),
   ];
 }
 
 /// The time line's columns: time, the line with a mark on it, the entry.
-/// The line runs through the entry and the gap under it, and under a turn's
-/// last entry through the gap between turns, so the entries join into one
-/// time line.
+/// The line runs through the entry, the gap under it, and over a turn's
+/// first entry through the gap between turns, so the entries join into one
+/// time line. The gap is over the next turn, not under the last one: a step
+/// that comes at the end changes nothing that was there.
 class _Lane extends StatelessWidget {
-  const _Lane({required this.time, required this.tail, this.child});
+  const _Lane({required this.time, required this.head, this.child});
   final String? time;
 
-  /// The last of its turn: the gap between turns is under it.
-  final bool tail;
+  /// The first of a turn after another: the gap between turns is over it.
+  final bool head;
   final _Entry? child;
 
   @override
@@ -158,7 +168,7 @@ class _Lane extends StatelessWidget {
           child: ColoredBox(color: t.color.border),
         ),
         Padding(
-          padding: EdgeInsets.only(bottom: (entry == null ? 0 : 12) + (tail ? ChatSize.turnGap : 0)),
+          padding: EdgeInsets.only(top: head ? ChatSize.turnGap : 0, bottom: entry == null ? 0 : 12),
           child: entry == null
               ? const SizedBox(width: double.infinity)
               : Row(
@@ -175,10 +185,17 @@ class _Lane extends StatelessWidget {
                     SizedBox(
                       width: ChatSize.stepMark,
                       height: 20,
-                      child: Center(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(color: t.page, shape: BoxShape.circle),
-                          child: Padding(padding: const EdgeInsets.all(2), child: entry.mark(context)),
+                      // A spinner that becomes a dot, or a mark, fades into it.
+                      child: AnimatedSwitcher(
+                        duration: ChatSize.markFade,
+                        child: Builder(
+                          key: ValueKey(_markKind(entry.mark(context))),
+                          builder: (context) => Center(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(color: t.page, shape: BoxShape.circle),
+                              child: Padding(padding: const EdgeInsets.all(2), child: entry.mark(context)),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -191,6 +208,9 @@ class _Lane extends StatelessWidget {
     );
   }
 }
+
+/// What a mark is, for telling when it turned into another.
+Object _markKind(Widget mark) => mark is PhIconView ? (PhIconView, mark.icon) : mark.runtimeType;
 
 /// An entry draws its own mark on the line.
 abstract class _Entry extends StatelessWidget {
@@ -272,20 +292,25 @@ class _ThinkingEntry extends _Entry {
 
 /// A tool call: its verb, what it worked on, and a result in a word; while
 /// it runs, a spinner and a timer. Tapped, its output.
+///
+/// Code (Claude Code Mode's `REPL`, Codex's scripts) shows while it runs
+/// and until the calls it made come (Transcript.isWrapper): its own words,
+/// as Claude Code shows it, or "code" and its first line. Tapped, the code,
+/// or what went wrong.
 class _ToolEntry extends _Entry {
-  const _ToolEntry({required this.use, required this.result, required this.ended});
+  const _ToolEntry({required this.use, required this.result, required this.running});
   final ChatRow use;
   final ChatRow? result;
 
-  /// Its turn ended: a call without a result no longer runs.
-  final bool ended;
+  /// It runs: no result yet in a turn that goes on, or code still waited on.
+  final bool running;
 
-  bool get _running => result == null && !ended;
+  bool get _code => use.script || use.tool == 'REPL';
 
   @override
   Widget mark(BuildContext context) {
     final t = Tokens.of(context);
-    if (_running && ChatScope.of(context).live) return Spinner(size: 12, color: t.color.text);
+    if (running && ChatScope.of(context).live) return Spinner(size: 12, color: t.color.text);
     return Dot(result?.error ?? false ? t.color.danger : t.color.textMuted, size: 5);
   }
 
@@ -296,16 +321,23 @@ class _ToolEntry extends _Entry {
     final scope = ChatScope.of(context);
     final kind = toolKind(use.tool);
     final mono = t.monoText(12.5, height: 1.6);
-    final object = toolObject(use, scope.cwd);
     final id = 'step:${use.offset}:${use.index}';
-    final running = _running;
     final verdict = _result(context, kind, result);
     final waitedOn = awaitedDelegation(use);
+    final title = _code ? TextSafe.line(use.title ?? '', 0) : '';
+    final String verb, object;
+    if (waitedOn != null) {
+      (verb, object) = (l.chatAwaitingDelegation, waitedOn);
+    } else if (_code) {
+      (verb, object) = title.isNotEmpty ? ('', '') : (l.chatVerbCode, (use.text ?? '').trim().split('\n').first);
+    } else {
+      (verb, object) = (toolVerb(l, kind, use.tool), toolObject(use, scope.cwd));
+    }
     return ListenableBuilder(
       listenable: scope.folds,
       builder: (context, _) {
         final open = scope.folds.isOpen(id);
-        final detail = _detail(result);
+        final detail = _detail(use, result);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -314,25 +346,36 @@ class _ToolEntry extends _Entry {
               expanded: detail != null ? open : null,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: detail == null ? null : () => scope.folds.toggle(id),
+                onTap: detail == null
+                    ? null
+                    : () {
+                        FollowList.keep(context);
+                        scope.folds.toggle(id);
+                      },
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 20),
                   child: Row(
                     children: [
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(minWidth: 28),
-                        child: Text(
-                          waitedOn != null ? l.chatAwaitingDelegation : toolVerb(l, kind),
-                          style: mono.copyWith(color: t.color.textMuted),
+                      if (title.isNotEmpty)
+                        // Its own words, a phrase like a verb and its object.
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.callout.copyWith(color: t.color.textSecondary, height: 1.45),
+                          ),
+                        )
+                      else ...[
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minWidth: 28),
+                          child: Text(verb, style: mono.copyWith(color: t.color.textMuted)),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: MiddleEllipsis(
-                          waitedOn != null && waitedOn.isNotEmpty ? waitedOn : object,
-                          style: mono.copyWith(color: t.color.textSecondary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: MiddleEllipsis(object, style: mono.copyWith(color: t.color.textSecondary)),
                         ),
-                      ),
+                      ],
                       if (running && use.at != null) ...[
                         const SizedBox(width: 8),
                         Elapsed(
@@ -348,17 +391,22 @@ class _ToolEntry extends _Entry {
                 ),
               ),
             ),
-            if (open && detail != null)
-              Padding(
+            Unfold(
+              open: open && detail != null,
+              builder: (context) => Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: DecoratedBox(
                   decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(12)),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: Text(detail, style: t.monoText(11.5, height: 1.65).copyWith(color: t.color.textSecondary)),
+                    child: Text(
+                      detail ?? '',
+                      style: t.monoText(11.5, height: 1.65).copyWith(color: t.color.textSecondary),
+                    ),
                   ),
                 ),
               ),
+            ),
           ],
         );
       },
@@ -391,9 +439,11 @@ class _ToolEntry extends _Entry {
     }
   }
 
-  /// What tapping shows: the output's first lines.
-  String? _detail(ChatRow? result) {
-    final text = (result?.text ?? '').trimRight();
+  /// What tapping shows: the output's first lines; code's own, unless it
+  /// failed.
+  String? _detail(ChatRow use, ChatRow? result) {
+    final shown = _code && !(result?.error ?? false) ? use : result;
+    final text = (shown?.text ?? '').trimRight();
     if (text.isEmpty) return null;
     const most = 40;
     final lines = text.split('\n');
@@ -497,6 +547,7 @@ class _NoteEntry extends _Entry {
     final scope = ChatScope.of(context);
     final text = (row.text ?? '').trim();
     final id = 'note:${row.offset}:${row.index}';
+    final reduce = MediaQuery.disableAnimationsOf(context);
     return ListenableBuilder(
       listenable: scope.folds,
       builder: (context, _) {
@@ -506,21 +557,36 @@ class _NoteEntry extends _Entry {
           expanded: open,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => scope.folds.toggle(id),
+            onTap: () {
+              FollowList.keep(context);
+              scope.folds.toggle(id);
+            },
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(L10n.of(context).chatStepNote, style: t.tiny.copyWith(color: t.color.textMuted, height: 1.65)),
                 const SizedBox(height: 2),
-                if (open)
-                  ChatMarkdown(text, small: true)
-                else
-                  Text(
-                    _plain(text),
-                    style: t.body.copyWith(fontSize: 14, height: 1.5, color: t.color.textSecondary),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                // Its two lines grow into all of it and back, the one
+                // fading into the other (§12).
+                AnimatedSize(
+                  duration: reduce ? Duration.zero : ChatSize.unfold,
+                  reverseDuration: reduce ? Duration.zero : ChatSize.fold,
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: AnimatedSwitcher(
+                    duration: ChatSize.saidFade,
+                    layoutBuilder: _fadeOver,
+                    child: open
+                        ? KeyedSubtree(key: const ValueKey(true), child: ChatMarkdown(text, small: true))
+                        : Text(
+                            _plain(text),
+                            key: const ValueKey(false),
+                            style: t.body.copyWith(fontSize: 14, height: 1.5, color: t.color.textSecondary),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                   ),
+                ),
               ],
             ),
           ),
@@ -529,6 +595,16 @@ class _NoteEntry extends _Entry {
     );
   }
 }
+
+/// What fades out lies over what fades in and takes no room: the room is the
+/// new one's, and what does not fit is cut where AnimatedSize is.
+Widget _fadeOver(Widget? current, List<Widget> previous) => Stack(
+  clipBehavior: Clip.none,
+  children: [
+    for (final p in previous) Positioned(left: 0, top: 0, right: 0, child: p),
+    ?current,
+  ],
+);
 
 /// The final reply, its start; tapped, back to it in the conversation.
 class _ReplyEntry extends _Entry {

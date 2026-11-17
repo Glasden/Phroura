@@ -437,8 +437,12 @@ class LiveLine extends StatelessWidget {
     // Code Mode's code says in its own words what it does (protocol §6.22).
     final title = use.title;
     if (use.tool == 'REPL' && title != null && title.isNotEmpty) return (TextSafe.line(title, 0), null);
+    if (use.script || use.tool == 'REPL') {
+      final line = TextSafe.line((use.text ?? '').trim().split('\n').first, 0);
+      return (l.chatVerbCode, line.isEmpty ? null : line);
+    }
     final kind = toolKind(use.tool);
-    final verb = toolVerb(l, kind);
+    final verb = toolVerb(l, kind, use.tool);
     final object = TextSafe.line(toolObject(use, cwd), 0);
     if (object.isNotEmpty) return (verb, object);
     return (verb.isEmpty ? TextSafe.line(use.tool ?? '', 0) : verb, null);
