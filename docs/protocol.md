@@ -143,7 +143,7 @@ Windows 本机：Phroura 终端                          服务器
 - **行列号**：从 1 开始。
 - **时间**：RFC 3339 UTC 字符串，如 `2026-10-31T12:00:00Z`。
 - **时长**：参数名不带单位时为**秒**；毫秒参数名以 `Ms` 结尾。
-- **ID**：终端生成的 ID 是带前缀的字符串：`rq_`（请求）、`pv_`（预览）、`tn_`（隧道）、`w_`（文件监听）、`cs_`（Chat 订阅，§6.13）、`sp_`（子 agent，`crypto/rand` 至少 64 位，匹配 `^sp_[0-9a-f]{16,64}$`；文档里的示例都是缩短的）。serve 生成的有 `gj_`（git 作业，§6.8 `git.run`）、`fj_`（文件作业，§6.24 `fs.run`）。
+- **ID**：终端生成的 ID 是带前缀的字符串：`rq_`（请求）、`pv_`（预览）、`tn_`（隧道）、`w_`（文件监听）、`cs_`（Chat 订阅，§6.13）、`sa_`（子代理快照的订阅，§6.25）、`sp_`（子 agent，`crypto/rand` 至少 64 位，匹配 `^sp_[0-9a-f]{16,64}$`；文档里的示例都是缩短的）。serve 生成的有 `gj_`（git 作业，§6.8 `git.run`）、`fj_`（文件作业，§6.24 `fs.run`）。
 - **文本长度**：按 Unicode 字符计。超出上限返回 `invalid_params`，不静默截断。`agent.spawn` 的 `prompt` 例外，按 UTF-8 字节计，因为上限来自 argv（§5.5）。
 
 ### 4.4 错误码
@@ -1017,6 +1017,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `chat.turnFile` | 取一个回合改过的一个文件在回合开始前和现在的内容（§6.18，ADR-0040） | — |
 | `usage.read` | 读各 agent 账号的额度用量，给状态条显示（§6.19，ADR-0043） | — |
 | `turns.subscribe` / `turns.unsubscribe` | 订阅各 agent 最近几个回合的摘要，给手机的会话列表和通知（§6.22，ADR-0053） | `turns.changed` |
+| `subagents.subscribe` / `subagents.unsubscribe` | 订阅一个对话的子代理、工作流和委派轮次的快照，不读记录行，给标签条的胶囊和右栏的子代理面板（§6.25，ADR-0067） | `subagents.changed` |
 
 ### 6.4 `ports.subscribe`
 
@@ -1963,16 +1964,22 @@ serve 依次做：
   - `window`：上下文窗口的大小，单位 token（ADR-0038）。Claude 的记录不给，只来自状态栏（§5.5 `agent.model`），Phroura 插件报的那个（§5.5 `agent.context`）只给圆环用、不进模型设置；Codex 见下面的来源，是 Codex 自己的可用窗口（模型窗口的 95%）。
   - `window` 是一个模型的：它属于写下它时生效的模型。按记录的先后，给出另一个 `id`（和之前的 `id` 不同，之前没有 `id` 不算）而同一条记录没给 `window` 时，之前的 `window` 作废，直到下一条给出它的记录。Codex 在回合开始时先写 `task_started`（带窗口）、再写这个回合的 `turn_context`（带 `id`），所以回合开始就换了模型时，这个回合的窗口要等到第一条 `token_count`；回合之间用 `/model` 换的，等到下一回合的 `task_started`。向后扫描的 `reset` 按同样的先后判断，得出的值和从扫描范围的开头向前读到 `end` 相同。
 - 可选的 `agents` 是这个对话里 agent 自己分派的子代理和工作流现在的样子（ADR-0044），只有读得出它们的 agent 才带，现在只有 Claude。它不来自记录行，来自记录旁边的文件，所以和 `start`、`end` 无关：
-  - `subagents`：直接分派的子代理，按开始的先后排。`id`；`toolId` 是分派它的那次工具调用，终端用来对上 `toolUse` 行；嵌套的带 `parent`（父代理的 `id`），它的 `toolId` 在父代理的记录里；Code Mode 的代码分派的另带 `scriptToolId`，是外层 `REPL` 调用的 `toolId`：代码里的调用要到结束才写进记录（见上面的 Code Mode），在那之前终端只对得上它，记录里有外层调用时一直放在那里（ADR-0052）；`type` 是代理的类型，`label` 是分派时写的描述，`model` 是分派时指定的模型，没有的省略；`state` 见下。
-  - `workflows`：工作流，按开始的先后排。`run` 是它的 id，对上 `toolResult` 行的 `ref`；`name`；`state`；`phases` 是阶段的标题，运行中只有已经有代理开始的阶段，结束后是完整的；`agents` 是已经开始的代理，按开始的先后排，各有 `id`、`label`、`phase`（`phases` 里的一个，没有的省略）、`model`、`state`。结束后另有 `summary`、`tokens`、`toolCalls`、`durationMs`，失败和被停的有 `error`（错误的第一行）。`file` 是汇总文件（见下面的 `workflows/<run>.json`）的绝对路径，读到这个文件时才带（ADR-0046）：serve 自己拼出的路径，不取自记录里的文字；终端只拿它给结果卡的"完整结果"打开文件查看器。新增可选字段，不升协议版本。
+  - `subagents`：直接分派的子代理，按开始的先后排。`id`；`toolId` 是分派它的那次工具调用，终端用来对上 `toolUse` 行；嵌套的带 `parent`（父代理的 `id`），它的 `toolId` 在父代理的记录里；Code Mode 的代码分派的另带 `scriptToolId`，是外层 `REPL` 调用的 `toolId`：代码里的调用要到结束才写进记录（见上面的 Code Mode），在那之前终端只对得上它，记录里有外层调用时一直放在那里（ADR-0052）；`type` 是代理的类型，`label` 是分派时写的描述，`model` 是分派时指定的模型，没有的省略；`state` 见下；`startedAt`、`endedAt` 是它开始和结束的时刻（ADR-0067），`endedAt` 只在 `done`、`failed`、`stopped` 时有，读不到时省略。
+  - `workflows`：工作流，按开始的先后排。`run` 是它的 id，对上 `toolResult` 行的 `ref`；`name`；`state`；`phases` 是阶段的标题，运行中只有已经有代理开始的阶段，结束后是完整的；`agents` 是已经开始的代理，按开始的先后排，各有 `id`、`label`、`phase`（`phases` 里的一个，没有的省略）、`model`、`state`。结束后另有 `summary`、`tokens`、`toolCalls`、`durationMs`，失败和被停的有 `error`（错误的第一行）。`startedAt`、`endedAt` 同子代理（ADR-0067），`endedAt` 只在工作流本身是 `done`、`failed`、`stopped` 时有。`file` 是汇总文件（见下面的 `workflows/<run>.json`）的绝对路径，读到这个文件时才带（ADR-0046）：serve 自己拼出的路径，不取自记录里的文字；终端只拿它给结果卡的"完整结果"打开文件查看器。新增可选字段，不升协议版本。
   - `state` 是 `running`、`done`（结束了，不表示任务做成了）、`failed`（因错误结束）、`stopped`（用户或 agent 停掉的）、`interrupted`（文件没说结束，而这个对话已经没有活着的 agent 进程）。工作流自己的 `failed` 是脚本出错；一个代理 `failed` 不等于工作流 `failed`。
-  - 上限：`subagents` 200 项、`workflows` 20 项、每个工作流的 `agents` 200 项、`phases` 50 项，超出的丢最早开始的；`id`、`run`、`parent` 匹配 `^[0-9A-Za-z_-]{1,64}$`；`toolId`、`scriptToolId` 最长 128 字节，`type`、`model`、`name`、`phases` 的每一项最长 128 字节，`label` 最长 256 字节，`summary`、`error` 最长 1024 字节，都是合法 UTF-8、不含 NUL 和控制字符，超长的在 rune 边界截断；`tokens`、`toolCalls`、`durationMs` 是非负整数。`file` 必须是干净的绝对路径、最长 4096 字节、合法 UTF-8、不含控制字符，不合格时省略，不截断。一项的 `id`、`run` 或 `state` 不合格时丢掉这一项，别的字段不合格时省略那个字段。
+  - 上限：`subagents` 200 项、`workflows` 20 项、每个工作流的 `agents` 200 项、`phases` 50 项，超出的丢最早开始的；`id`、`run`、`parent` 匹配 `^[0-9A-Za-z_-]{1,64}$`；`toolId`、`scriptToolId` 最长 128 字节，`type`、`model`、`name`、`phases` 的每一项最长 128 字节，`label` 最长 256 字节，`summary`、`error` 最长 1024 字节，都是合法 UTF-8、不含 NUL 和控制字符，超长的在 rune 边界截断；`tokens`、`toolCalls`、`durationMs` 是非负整数；`startedAt`、`endedAt` 是 UTC 的 RFC 3339 时刻，写成 `Z` 结尾、精确到秒（`2026-11-17T05:58:02Z`），`endedAt` 不早于 `startedAt`，不合格的省略。`file` 必须是干净的绝对路径、最长 4096 字节、合法 UTF-8、不含控制字符，不合格时省略，不截断。一项的 `id`、`run` 或 `state` 不合格时丢掉这一项，别的字段不合格时省略那个字段。
   - 发送：serve 最多每秒看一次。带 `file` 的 `reset` 带当前的值，一项都没有时省略。之后只在和这个订阅上一次发出的值不同时带，带的是完整的当前值，终端整个替换；省略表示没变。没有新的记录行时单独发一条 `rows` 为空、`start` 等于 `end`（都等于上一条的 `end`）的事件。给了 `after` 续订时 serve 不知道终端有什么：第一次读到的值非空就发一次。不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `agents`。
   - 读这些文件出错（没有目录、格式变了、超过大小）不影响行：读不懂的那一项丢掉，全读不懂就不带 `agents`。和其他字段一样是不可信文本；这是新增可选字段，不升协议版本。
+
+```jsonc
+// 开始和结束的时刻（ADR-0067）：结束的才有 endedAt
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 50100, "end": 50100, "rows": [], "agents": {"subagents": [{"id": "a0d2e7c27f780bee3", "toolId": "toolu_05", "type": "Explore", "label": "Find the callers", "model": "haiku", "state": "done", "startedAt": "2026-11-17T05:58:02Z", "endedAt": "2026-11-17T06:01:10Z"}], "workflows": [{"run": "wf_912a8f4d-604", "name": "review-chat-polish", "state": "running", "phases": ["Review"], "agents": [{"id": "a373c7db0ab1faf60", "label": "review:state-layout", "phase": "Review", "model": "sonnet", "state": "running"}], "startedAt": "2026-11-17T06:02:40Z"}]}}}
+```
+
 - **Claude 的 `agents` 来源**（2.1.322，spike S21 实测；都是没有文档的格式，升级后要回归）。记录是 `<配置目录>/projects/<目录>/<会话>.jsonl` 时，旁边的 `<会话>/` 目录里：
-  - `subagents/agent-<id>.meta.json`（每个不超过 64 KiB）是一个直接分派的子代理：`agentType`、`description`、`toolUseId`、`parentAgentId`、`model` 分别给 `type`、`label`、`toolId`、`parent`、`model`，`enclosingToolUseId`（2.1.325 的 Code Mode）给 `scriptToolId`。有布尔值为真的 `stoppedByUser` 是 `stopped`；有为真的 `finished` 时，同名的 `agent-<id>.jsonl` 最后一条 `assistant` 记录（只看结尾 64 KiB）的 `isApiErrorMessage` 为真时是 `failed`，否则是 `done`；两个都没有是 `running`。`finished` 会消失再出现（嵌套的内层结束后外层被唤醒再跑一轮），每次都按当前内容判断。开始的先后取同名 `.jsonl` 第一行的 `timestamp`，没有就用 `meta.json` 的修改时间；这个时间读到一次就记着，代理还在跑时它的记录不再打开。
-  - `subagents/workflows/<run>/journal.jsonl` 是一个工作流，只追加；它的 `result` 行带着代理的整段结果（实测一行几十 KiB，8 个代理的 journal 470 KiB），所以不设总长上限，按增量读：每次只读上次之后新写的部分，一次最多 16 MiB，剩下的下一次接着读；没写完的最后一行等写完再算；超过 4 MiB 的一行跳过；文件变短或换了一个就从头读。`started` 行（`agentId`、`label`、`phase`）是一个开始了的代理，之后同一个 `agentId` 的 `result` 行是 `done`，`failed` 行是 `failed`，都没有是 `running`。代理的 `model` 取同目录 `agent-<id>.meta.json` 的 `model`。`name` 取 `workflows/scripts/` 下以 `-<run>.js` 结尾的文件名去掉这个后缀，没有这个文件就省略。
-  - `workflows/<run>.json`（不超过 16 MiB，更大的当作没有；它带着所有代理的结果和日志，实测 8 个代理 500 KiB，用到的只有下面几个字段）在工作流结束时才出现。有它时：`status` 的 `completed`、`failed`、`killed` 给 `done`、`failed`、`stopped`，别的值当作没有这个文件；这时还是 `running` 的代理改成 `stopped`；`phases[].title` 给 `phases`，后面接上 journal 里出现过而它没有的阶段；`workflowName`（空着时保留脚本文件名给的）、`summary`、`totalTokens`、`totalToolCalls`、`durationMs` 给 `name`、`summary`、`tokens`、`toolCalls`、`durationMs`，`error` 的第一行给 `error`。
+  - `subagents/agent-<id>.meta.json`（每个不超过 64 KiB）是一个直接分派的子代理：`agentType`、`description`、`toolUseId`、`parentAgentId`、`model` 分别给 `type`、`label`、`toolId`、`parent`、`model`，`enclosingToolUseId`（2.1.325 的 Code Mode）给 `scriptToolId`。有布尔值为真的 `stoppedByUser` 是 `stopped`；有为真的 `finished` 时，同名的 `agent-<id>.jsonl` 最后一条 `assistant` 记录（只看结尾 64 KiB）的 `isApiErrorMessage` 为真时是 `failed`，否则是 `done`；两个都没有是 `running`。`finished` 会消失再出现（嵌套的内层结束后外层被唤醒再跑一轮），每次都按当前内容判断。开始的先后取同名 `.jsonl` 第一行的 `timestamp`，没有就用 `meta.json` 的修改时间；这个时间读到一次就记着，代理还在跑时它的记录不再打开。它也是 `startedAt`。`endedAt` 取同名 `.jsonl` 结尾 64 KiB 里最后一条带 `timestamp` 的记录（判断 `failed` 时本来就读这一段），没有就用 `meta.json` 的修改时间，只在算出来是 `done`、`failed`、`stopped` 时给；`finished` 消失、代理又跑起来时就没有了。
+  - `subagents/workflows/<run>/journal.jsonl` 是一个工作流，只追加；它的 `result` 行带着代理的整段结果（实测一行几十 KiB，8 个代理的 journal 470 KiB），所以不设总长上限，按增量读：每次只读上次之后新写的部分，一次最多 16 MiB，剩下的下一次接着读；没写完的最后一行等写完再算；超过 4 MiB 的一行跳过；文件变短或换了一个就从头读。`started` 行（`agentId`、`label`、`phase`）是一个开始了的代理，之后同一个 `agentId` 的 `result` 行是 `done`，`failed` 行是 `failed`，都没有是 `running`。代理的 `model` 取同目录 `agent-<id>.meta.json` 的 `model`。`name` 取 `workflows/scripts/` 下以 `-<run>.js` 结尾的文件名去掉这个后缀，没有这个文件就省略。`startedAt` 是工作流排序用的时间：它的代理里最早的那条记录第一行的 `timestamp`，一个都读不到时是第一次读到 journal 时它的修改时间。
+  - `workflows/<run>.json`（不超过 16 MiB，更大的当作没有；它带着所有代理的结果和日志，实测 8 个代理 500 KiB，用到的只有下面几个字段）在工作流结束时才出现。有它时：`status` 的 `completed`、`failed`、`killed` 给 `done`、`failed`、`stopped`，别的值当作没有这个文件；这时还是 `running` 的代理改成 `stopped`；`phases[].title` 给 `phases`，后面接上 journal 里出现过而它没有的阶段；`workflowName`（空着时保留脚本文件名给的）、`summary`、`totalTokens`、`totalToolCalls`、`durationMs` 给 `name`、`summary`、`tokens`、`toolCalls`、`durationMs`，`error` 的第一行给 `error`，这个文件的修改时间给 `endedAt`。
   - `interrupted`：上面算出来是 `running`，而 `<配置目录>/sessions/` 下没有一个文件的 `sessionId` 是这个对话、并且按 §6.5 的规则（`pid`、`procStart` 对得上活着的进程）算数。`/clear` 之后进程的 `sessionId` 换了，旧对话里没结束的代理也算这一种。
   - 目录项按固定的格式认：`agent-` 加 1–64 个 `[0-9a-z]`，`<run>` 是 `wf_` 加 1–60 个 `[0-9a-z-]`。别的名字（包括写到一半的 `.meta.json.tmp.*`）跳过。打开每个文件都不跟随符号链接，必须是当前用户拥有的常规文件。
 - 可选的 `delegations` 是这个对话发起或取回的委派轮次（ADR-0045，§6.12、§7.8），只给订阅的是主对话、并且适配器认得出记录的对话标识（§6.12 的 caller，现在是 Claude 和 agy）时带。和 `agents` 一样不来自记录行，和 `start`、`end` 无关：
@@ -2564,6 +2571,36 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 - `reason`：整个作业停下的原因，现在只有 `timeout`。
 
 **日志。** serve 的日志只记 `op`、项数、`entries`、`bytes`、`failed`、`skipped`、结束状态和耗时，不记路径。
+
+---
+
+### 6.25 `subagents.subscribe` / `subagents.unsubscribe`
+
+一个对话此刻的子代理、工作流和委派轮次，给窗格标签条上的胶囊和右栏的子代理面板用（ADR-0067）。内容和 `chat.rows` 的 `agents`、`delegations`（§6.13）是同一份，只是不跟着 Chat：中栏显示终端、或者 Chat 没开时也要它。不读记录行，不发行。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// subagents.subscribe params
+{"subscriptionId": "sa_1", "agent": "claude", "path": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"}
+// subagents.subscribe result
+{}
+// 事件：两样各自完整的当前值，省略就是没有
+{"jsonrpc":"2.0","method":"subagents.changed","params":{"subscriptionId": "sa_1", "agents": {"subagents": [{"id": "a0d2e7c27f780bee3", "toolId": "toolu_05", "type": "Explore", "label": "Find the callers", "model": "haiku", "state": "done", "startedAt": "2026-11-17T05:58:02Z", "endedAt": "2026-11-17T06:01:10Z"}, {"id": "a88e9e908d2e49469", "toolId": "toolu_07", "type": "general-purpose", "label": "Survey the store module", "state": "running", "startedAt": "2026-11-17T06:03:15Z"}]}, "delegations": {"rounds": [{"id": "sp_3f9a1c0d2b4e6f70", "name": "chat-ready", "round": 1, "kind": "codex", "preset": "impl", "mode": "tui", "session": "ph-telescopefish-3", "verdict": "working", "startedAt": "2026-11-17T06:00:41Z", "seconds": 252}]}}}
+// 订阅之后第一条什么都没有时也发：两样都省略
+{"jsonrpc":"2.0","method":"subagents.changed","params":{"subscriptionId": "sa_2"}}
+// subagents.unsubscribe params
+{"subscriptionId": "sa_1"}
+// subagents.unsubscribe result
+{}
+```
+
+- `subscriptionId` 匹配 `^sa_[0-9A-Za-z_-]{1,64}$`，由终端生成；同一个 ID 的订阅还在时回 `invalid_params`。一个 serve 最多 16 个（`proto.MaxSubagentsSubscriptions`），和 Chat 的订阅分开算，超出回 `too_large`。
+- `agent` 和 `path` 的规则同 `chat.subscribe` 的主对话：agent 不支持 Chat 回 `unsupported`；`path` 不是干净的绝对路径回 `invalid_params`，不符合这个 agent 的记录布局回 `not_found`，错误信息不带路径。子代理自己的记录（§6.13 "Claude 子代理的记录"）也回 `not_found`：子代理不再分派东西给这里看。文件还不存在不算不满足，订阅照样成功，之后照常读旁边的文件。
+- **事件。** 订阅的结果发出之后立即读一次，发第一条 `subagents.changed`，什么都没有也发（两样都省略），终端据此知道"读过了，没有"。之后 serve 最多每秒看一次，两样里有一样和这个订阅上一条发出的不同才发。每条都带两样各自完整的当前值，**省略就是没有**，不是"没变"：这里和 `chat.rows` 不同，没有行把事件连起来，终端每次整个替换即可。
+- `agents` 同 §6.13 的 `agents`：读法、状态、时刻、上限、规范化都一样，只有读得出的 agent 才带（现在只有 Claude）。`delegations` 同 §6.13 的 `delegations`：只在适配器认得出记录的对话标识时带（现在是 Claude 和 agy），选轮次、字段、上限一样。一项都没有的省略。两样分开读，一样读不出不影响另一样。
+- 读不到（目录没有、格式变了、超过大小）不是错误，当作没有；订阅不因此结束，也没有 `ended` 事件。订阅一直到 `subagents.unsubscribe`、通道 B 关闭或 serve 退出，之后不会自己恢复：终端在下一个 serve 上重新订阅，从头收第一条。
+- `subagents.unsubscribe`：ID 不存在回 `not_found`。返回后不再有它的事件；已经在路上的，终端按 ID 丢掉。
+- 慢的磁盘不能拖住通道 B：读放在订阅自己的 worker 里，缓存同 `chat.rows`（按文件的身份、大小、修改时间，结束了的轮次不每秒重算）。
+- 内容是不可信文本，同 §6.13。serve 的日志只记 ID 和失败的原因，不记路径和代理的文字。新增的方法，不升协议版本。
 
 ## 7. CLI 规范
 
