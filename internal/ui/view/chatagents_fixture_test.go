@@ -139,22 +139,24 @@ func chatSubRows(l lang, now time.Time) []proto.ChatRow {
 	}
 }
 
-// chatSubModel is the main window on a Chat that shows the record of a subagent
-// the user opened from its row, the subagent at work.
+// chatSubModel is the main window on a Chat whose subagents tab shows the record of
+// a subagent the user opened from its row, the subagent at work.
 func chatSubModel(t testing.TB, l lang, now time.Time) *Model {
-	m := chatAgentsModel(t, l, now)
+	m := withAgentsTab(chatAgentsModel(t, l, now))
 	p := m.Chats[m.Shown]
-	sub := &ChatPane{Agent: p.Agent, On: true, Phase: ChatLive, Dir: p.Dir, Home: p.Home}
+	p.SetBoard(boardAgents(l, now), nil)
+	sub := &ChatPane{Agent: p.Agent, On: true, Phase: ChatLive, Dir: p.Dir, Home: p.Home, InTab: agentsTabID}
 	sub.Reset(chatSubRows(l, now))
 	p.Sub = &ChatSub{Pane: sub, ID: "a2"}
 	return m
 }
 
 var chatSubScreens = []screen{
-	// ADR-0044: a subagent's own record in place of the conversation, the way back
-	// and whose it is over it, and no box: it is only read.
+	// ADR-0067: a subagent's own record in the subagents tab beside the
+	// conversation, the way back to the list and whose it is over it, and no box:
+	// it is only read.
 	{name: "main-chat-subagent", w: 1440, h: 900, model: chatSubModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.ChatSubBack(), "general-purpose", tx.ChatAgentRunning(), tx.ChatDidAgent(1)}
+			return []string{tx.AgentsBack(), "general-purpose", tx.ChatAgentRunning(), tx.ChatDidAgent(1), tx.ChatSend()}
 		}},
 }

@@ -45,6 +45,13 @@ type chatDels struct {
 // SetDelegations takes the server's snapshot in place of what the pane had; nil is
 // none. All of its text comes from agents and is cleaned (§3.2 rule 7).
 func (p *ChatPane) SetDelegations(d *proto.ChatDelegations) {
+	p.dels = chatDelsOf(d)
+	p.laid = false
+}
+
+// chatDelsOf makes a snapshot of rounds safe to show and finds them by their
+// tasks: the Chat's cards and the subagents panel (ADR-0067) hold it alike.
+func chatDelsOf(d *proto.ChatDelegations) chatDels {
 	g := chatDels{live: true, at: time.Now()}
 	if d != nil {
 		for _, r := range d.Rounds {
@@ -65,8 +72,7 @@ func (p *ChatPane) SetDelegations(d *proto.ChatDelegations) {
 			g.byReport[r.Reported] = append(g.byReport[r.Reported], i)
 		}
 	}
-	p.dels = g
-	p.laid = false
+	return g
 }
 
 // anchorDelegations places each round that no loaded result names by its task,
@@ -285,11 +291,11 @@ type chatRoundState struct {
 	needs bool
 }
 
-func chatRoundStateOf(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, r *proto.ChatDelegation) chatRoundState {
+func chatRoundStateOf(c *ui.Context, t *theme.Tokens, tx locales.Messages, g *chatDels, r *proto.ChatDelegation) chatRoundState {
 	switch {
 	case r.Verdict == proto.VerdictWorking:
-		took := chatRoundTook(c, p, r)
-		if p.dels.live {
+		took := chatRoundTook(c, g, r)
+		if g.live {
 			c.After(time.Second - took%time.Second)
 		}
 		return chatRoundState{word: tx.ChatTurnWorkingFor(chatSpan(tx, took)), col: t.Color.TextMuted, spin: true}
@@ -306,23 +312,23 @@ func chatRoundStateOf(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *Ch
 
 // chatRoundTook is how long a round at work has worked, as of the snapshot when no
 // subscription stands behind it.
-func chatRoundTook(c *ui.Context, p *ChatPane, r *proto.ChatDelegation) time.Duration {
+func chatRoundTook(c *ui.Context, g *chatDels, r *proto.ChatDelegation) time.Duration {
 	now := c.Now()
-	if !p.dels.live {
-		now = p.dels.at
+	if !g.live {
+		now = g.at
 	}
 	if at, err := time.Parse(time.RFC3339Nano, r.StartedAt); err == nil {
 		return max(now.Sub(at), 0)
 	}
-	return time.Duration(r.Seconds)*time.Second + max(now.Sub(p.dels.at), 0)
+	return time.Duration(r.Seconds)*time.Second + max(now.Sub(g.at), 0)
 }
 
 // chatRoundStateView builds a round's state at the end of a card's head.
-func chatRoundStateView(c *ui.Context, t *theme.Tokens, p *ChatPane, s chatRoundState) {
+func chatRoundStateView(c *ui.Context, t *theme.Tokens, g *chatDels, s chatRoundState) {
 	ui.Row(c).Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 		switch {
 		case s.spin:
-			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, !p.dels.live)
+			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, !g.live)
 		case s.needs:
 			dot(c, t.Space(2), t.Color.AccentDot)
 		case s.mark != 0:
@@ -373,7 +379,7 @@ func chatSessionLive(m *Model, r *proto.ChatDelegation) bool {
 func chatTaskCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int) {
 	tx := locales.In(c.Locale())
 	r := &p.dels.rounds[i]
-	state := chatRoundStateOf(c, t, tx, p, r)
+	state := chatRoundStateOf(c, t, tx, &p.dels, r)
 	card := ui.Column(c.Key("task")).Shrink(0).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Clip().
 		Label(tx.ChatDelegationLabel(r.Name, r.Round, state.word))
 	// Folded, its head alone (ADR-0060).
@@ -387,7 +393,7 @@ func chatTaskCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int) 
 					text(c, about, t.Type.Small, t.Color.TextMuted).Tooltip(about)
 				}
 			})
-			chatRoundStateView(c, t, p, state)
+			chatRoundStateView(c, t, &p.dels, state)
 			chatCardChevron(c, t, p, &f)
 		})
 		chatCardBody(c, card, f, nil, func() {
@@ -567,7 +573,7 @@ func chatCheckOf(r *proto.ChatDelegation, k int, cmd string) *proto.CheckResult 
 func chatResultCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int) {
 	tx := locales.In(c.Locale())
 	r := &p.dels.rounds[i]
-	state := chatRoundStateOf(c, t, tx, p, r)
+	state := chatRoundStateOf(c, t, tx, &p.dels, r)
 	card := ui.Column(c.Key("result")).Shrink(0).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Clip().
 		Label(tx.ChatDelegationResultLabel(r.Name, r.Round, state.word))
 	// Folded, its head and what Phroura measured (ADR-0060).
@@ -589,7 +595,7 @@ func chatResultCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int
 					text(c, about, t.Type.Small, t.Color.TextMuted).Tooltip(about)
 				}
 			})
-			chatRoundStateView(c, t, p, state)
+			chatRoundStateView(c, t, &p.dels, state)
 			chatCardChevron(c, t, p, &f)
 		})
 		chatCardBody(c, card, f, func() { chatResultFacts(c, t, tx, r) }, func() { chatResultBody(c, t, m, p, card, r) })

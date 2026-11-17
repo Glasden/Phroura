@@ -56,7 +56,11 @@ type chatAgentsKey struct {
 
 // SetAgents takes the server's snapshot in place of what the pane had; nil is
 // none. All of its text comes from the agent and is cleaned (§3.2 rule 7).
-func (p *ChatPane) SetAgents(a *proto.ChatAgents) {
+func (p *ChatPane) SetAgents(a *proto.ChatAgents) { p.agents = chatAgentsOf(a) }
+
+// chatAgentsOf makes a snapshot safe to show and finds its items: the Chat's
+// cards and the subagents panel (ADR-0067) hold it alike.
+func chatAgentsOf(a *proto.ChatAgents) chatAgents {
 	g := chatAgents{live: true}
 	if a != nil {
 		for _, s := range a.Subagents {
@@ -114,7 +118,7 @@ func (p *ChatPane) SetAgents(a *proto.ChatAgents) {
 		}
 		g.byRun[w.Run] = i
 	}
-	p.agents = g
+	return g
 }
 
 // PauseAgents says that no subscription stands behind the snapshot any more: it

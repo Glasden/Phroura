@@ -92,10 +92,6 @@ func chatSwitch(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, row ui.El
 func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name string, own bool) {
 	tx := locales.In(c.Locale())
 	p := m.Chats[name]
-	if p.Sub != nil {
-		chatSubView(c, wt, m, s, p, name, own)
-		return
-	}
 	readOnly := p.ReadOnly()
 	if name == m.Shown && m.ShowLinkToasts != nil {
 		m.ShowLinkToasts(c)

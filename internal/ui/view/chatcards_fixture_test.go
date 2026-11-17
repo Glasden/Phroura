@@ -131,7 +131,7 @@ var chatCardScreens = []screen{
 			im := p.Images[ChatImageKey{Offset: 310, ToolID: "t11"}]
 			im.Full = im.Thumb
 			p.laidOut()
-			m.openChatZoom(m.Shown, p.segmentImages(0, len(p.items)), 0)
+			m.openChatZoom(m.Shown, p, p.segmentImages(0, len(p.items)), 0)
 			return m
 		},
 		act: func(tt *ui.Tester) {

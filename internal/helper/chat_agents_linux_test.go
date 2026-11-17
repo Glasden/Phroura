@@ -62,6 +62,20 @@ func chatAgentsWant(t *testing.T, raw string) proto.ChatAgents {
 	return out
 }
 
+// The legacy fixture tables cover content and state. Time sources are asserted
+// separately with controlled clocks in TestChatAgentsTimes.
+func chatAgentsWithoutTimes(a proto.ChatAgents) proto.ChatAgents {
+	a.Subagents = slices.Clone(a.Subagents)
+	a.Workflows = slices.Clone(a.Workflows)
+	for i := range a.Subagents {
+		a.Subagents[i].StartedAt, a.Subagents[i].EndedAt = "", ""
+	}
+	for i := range a.Workflows {
+		a.Workflows[i].StartedAt, a.Workflows[i].EndedAt = "", ""
+	}
+	return a
+}
+
 // TestChatAgentsScriptToolID: a subagent Code Mode's code started names the code's
 // call besides its own, which the record has only once it ends (ADR-0052).
 func TestChatAgentsScriptToolID(t *testing.T) {
@@ -120,7 +134,7 @@ func TestChatAgentsFixtures(t *testing.T) {
 				var cache chatAgentsCache
 				for range 2 {
 					got := (claudeAgent{}).ChatAgents(env, record, &cache)
-					if !got.Valid() || !reflect.DeepEqual(got, want) {
+					if !got.Valid() || !reflect.DeepEqual(chatAgentsWithoutTimes(got), want) {
 						t.Fatalf("got %#v\nwant %#v", got, want)
 					}
 				}
@@ -295,6 +309,7 @@ func TestChatAgentsWorkflowInputs(t *testing.T) {
 				w.ToolCalls = 0
 				w.DurationMs = 0
 				w.File = ""
+				w.EndedAt = ""
 			case "symlink summary":
 				if err := os.Rename(summary, summary+".target"); err != nil {
 					t.Fatal(err)
@@ -309,6 +324,7 @@ func TestChatAgentsWorkflowInputs(t *testing.T) {
 				w.ToolCalls = 0
 				w.DurationMs = 0
 				w.File = ""
+				w.EndedAt = ""
 			case "symlink journal":
 				if err := os.Rename(journal, journal+".target"); err != nil {
 					t.Fatal(err)
@@ -407,6 +423,9 @@ func TestChatAgentsSubscription(t *testing.T) {
 	if !first.Reset || first.File == "" || first.Agents == nil || !reflect.DeepEqual(*first.Agents, want) {
 		t.Fatalf("reset=%+v", first)
 	}
+	if first.Agents.Subagents[0].StartedAt == "" || first.Agents.Subagents[0].EndedAt == "" {
+		t.Fatal("chat.rows omitted agent times")
+	}
 	var history map[string]json.RawMessage
 	if err := p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: first.End}, &history); err != nil {
 		t.Fatal(err)
@@ -493,7 +512,7 @@ func TestChatAgentsNormalizationAndOrder(t *testing.T) {
 		if err := os.Chtimes(name, at, at); err != nil {
 			t.Fatal(err)
 		}
-		want.Subagents = append(want.Subagents, proto.ChatSubagent{ID: id, ToolID: "t", Type: "Explore", Label: label, Parent: "bad/id", Model: model, State: "done"})
+		want.Subagents = append(want.Subagents, proto.ChatSubagent{ID: id, ToolID: "t", Type: "Explore", Label: label, Parent: "bad/id", Model: model, State: "done", StartedAt: proto.ChatAgentTime(at), EndedAt: proto.ChatAgentTime(at)})
 	}
 	// The first record's timestamp, not a later meta write, determines ordering.
 	firstMeta := path.Join(dir, "agent-a201.meta.json")
@@ -502,6 +521,7 @@ func TestChatAgentsNormalizationAndOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := want.Subagents[len(want.Subagents)-1]
+	last.StartedAt, last.EndedAt = "1970-01-01T00:00:01Z", "1970-01-01T00:00:01Z"
 	want.Subagents = append([]proto.ChatSubagent{last}, want.Subagents[:len(want.Subagents)-1]...)
 	got := (claudeAgent{}).ChatAgents(env, record, &chatAgentsCache{})
 	want = want.Normalized()
@@ -543,7 +563,7 @@ func TestChatAgentsWorkflowNormalization(t *testing.T) {
 	got := (claudeAgent{}).ChatAgents(env, record, &chatAgentsCache{})
 	want := chatAgentsWant(t, `{"workflows":[{"run":"wf_6f1cbf5f-b83","name":"probe","state":"failed","error":"first line","phases":["One","Extra"],"agents":[{"id":"a238c3e5e660b20d7","label":"one:a","phase":"One","model":"sonnet","state":"done"},{"id":"a872548fcc620c11f","label":"one:b","phase":"One","model":"sonnet","state":"stopped"},{"id":"Agent_A","phase":"Extra","state":"stopped"}]}]}`)
 	want.Workflows[0].File = summary
-	if !got.Valid() || !reflect.DeepEqual(got, want) {
+	if !got.Valid() || !reflect.DeepEqual(chatAgentsWithoutTimes(got), want) {
 		t.Fatalf("got %#v; want %#v", got, want)
 	}
 }
@@ -564,6 +584,151 @@ func TestChatAgentsLastAssistantWindow(t *testing.T) {
 			got := (claudeAgent{}).ChatAgents(env, record, &chatAgentsCache{})
 			if len(got.Subagents) != 1 || got.Subagents[0].State != tc.state {
 				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func chatAgentsSetTime(t *testing.T, name, value string) {
+	t.Helper()
+	at, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(name, at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChatAgentsTimes(t *testing.T) {
+	const start = "2026-11-17T06:00:00Z"
+	const end = "2026-11-17T06:00:20Z"
+	const fallback = "2026-11-17T06:00:30Z"
+	for _, tc := range []struct {
+		name, meta, content, state, started, ended string
+		alive                                      bool
+	}{
+		{"running", `{}`, "timed", "running", start, "", true},
+		{"interrupted", `{}`, "timed", "interrupted", start, "", false},
+		{"done", `{"finished":true}`, "timed", "done", start, end, false},
+		{"failed", `{"finished":true}`, "failed", "failed", start, end, false},
+		{"stopped", `{"stoppedByUser":true}`, "timed", "stopped", start, end, false},
+		{"missing timestamps", `{"finished":true}`, "untimed", "done", fallback, fallback, false},
+		{"missing record", `{"finished":true}`, "missing", "done", fallback, fallback, false},
+		{"timestamp outside tail", `{"finished":true}`, "long", "done", start, fallback, false},
+		{"invalid first timestamp", `{"finished":true}`, "invalid", "done", fallback, fallback, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := testMethodEnv(t)
+			env.ProcRoot = "/proc"
+			record := chatTestFile(t, chatUserLine("main"))
+			if tc.alive {
+				chatAgentsLive(t, env, path.Dir(path.Dir(path.Dir(record))), "chat")
+			}
+			dir := path.Join(strings.TrimSuffix(record, ".jsonl"), "subagents")
+			meta, agentRecord := path.Join(dir, "agent-a1.meta.json"), path.Join(dir, "agent-a1.jsonl")
+			writeTestFile(t, meta, tc.meta)
+			chatAgentsSetTime(t, meta, fallback)
+			content := `{"type":"user","timestamp":"2026-11-17T08:00:00.123+02:00"}` + "\n" +
+				`{"type":"assistant","timestamp":"2026-11-17T08:00:10.456+02:00"}` + "\n" +
+				`{"type":"user","timestamp":"2026-11-17T08:00:20.987+02:00"}` + "\n" +
+				`{"timestamp":"bad"}` + "\n" + "{broken}\n" +
+				`{"timestamp":"2026-11-17T06:00:29Z"}` // no newline: not a record
+			switch tc.content {
+			case "failed":
+				content = strings.Replace(content, `"type":"assistant"`, `"type":"assistant","isApiErrorMessage":true`, 1)
+			case "untimed":
+				content = "{\"type\":\"user\"}\n{\"type\":\"assistant\"}\n"
+			case "invalid":
+				content = "{\"timestamp\":\"bad\"}\n{\"timestamp\":123}\n"
+			case "long":
+				content = `{"timestamp":"2026-11-17T06:00:00Z"}` + "\n" + `{"type":"user","text":"` + strings.Repeat("x", 70<<10) + `"}` + "\n"
+			}
+			if tc.content != "missing" {
+				writeTestFile(t, agentRecord, content)
+			}
+			var cache chatAgentsCache
+			for range 2 {
+				got := (claudeAgent{}).ChatAgents(env, record, &cache)
+				if !got.Valid() || len(got.Subagents) != 1 {
+					t.Fatal(got)
+				}
+				a := got.Subagents[0]
+				if a.State != tc.state || a.StartedAt != tc.started || a.EndedAt != tc.ended {
+					t.Fatalf("got %+v; want state=%s start=%s end=%s", a, tc.state, tc.started, tc.ended)
+				}
+			}
+		})
+	}
+}
+
+func TestChatAgentsStoppedTimesAfterRunning(t *testing.T) {
+	env, record := chatAgentsFixture(t, "running", true)
+	dir := path.Join(strings.TrimSuffix(record, ".jsonl"), "subagents")
+	meta := path.Join(dir, "agent-a88e9e908d2e49469.meta.json")
+	agentRecord := path.Join(dir, "agent-a88e9e908d2e49469.jsonl")
+	writeTestFile(t, agentRecord, `{"timestamp":"2026-11-17T06:00:00Z"}`+"\n")
+	var cache chatAgentsCache
+	first := (claudeAgent{}).ChatAgents(env, record, &cache)
+	if first.Subagents[0].StartedAt != "2026-11-17T06:00:00Z" || first.Subagents[0].EndedAt != "" {
+		t.Fatal(first)
+	}
+	chatAppend(t, agentRecord, `{"timestamp":"2026-11-17T06:01:00Z"}`+"\n")
+	writeTestFile(t, meta, `{"stoppedByUser":true}`)
+	next := (claudeAgent{}).ChatAgents(env, record, &cache)
+	if next.Subagents[0].State != "stopped" || next.Subagents[0].StartedAt != "2026-11-17T06:00:00Z" || next.Subagents[0].EndedAt != "2026-11-17T06:01:00Z" {
+		t.Fatal(next)
+	}
+}
+
+func TestChatAgentsWorkflowTimes(t *testing.T) {
+	for _, tc := range []struct{ status, state, source string }{
+		{"completed", "done", "journal"}, {"failed", "failed", "journal"}, {"killed", "stopped", "journal"}, {"future", "running", "journal"},
+		{"completed", "done", "record"},
+	} {
+		t.Run(tc.state+"/"+tc.source, func(t *testing.T) {
+			env := testMethodEnv(t)
+			env.ProcRoot = "/proc"
+			record := chatTestFile(t, "")
+			chatAgentsLive(t, env, path.Dir(path.Dir(path.Dir(record))), "chat")
+			base := strings.TrimSuffix(record, ".jsonl")
+			journal := path.Join(base, "subagents/workflows/wf_test/journal.jsonl")
+			writeTestFile(t, journal, "{\"type\":\"launched\"}\n")
+			chatAgentsSetTime(t, journal, "2026-11-17T06:00:00.123Z")
+			started := "2026-11-17T06:00:00Z"
+			if tc.source == "record" {
+				chatAppend(t, journal, `{"type":"started","agentId":"a1"}`+"\n")
+				writeTestFile(t, path.Join(path.Dir(journal), "agent-a1.jsonl"), `{"timestamp":"2026-11-17T05:59:00.123Z"}`+"\n")
+				started = "2026-11-17T05:59:00Z"
+			}
+			summary := path.Join(base, "workflows/wf_test.json")
+			writeTestFile(t, summary, fmt.Sprintf(`{"status":%q}`, tc.status))
+			chatAgentsSetTime(t, summary, "2026-11-17T06:01:00.987Z")
+			var cache chatAgentsCache
+			read := func(state, end string) {
+				t.Helper()
+				got := (claudeAgent{}).ChatAgents(env, record, &cache)
+				if !got.Valid() || len(got.Workflows) != 1 {
+					t.Fatal(got)
+				}
+				w := got.Workflows[0]
+				if w.State != state || w.StartedAt != started || w.EndedAt != end {
+					t.Fatalf("unexpected workflow times: %+v", w)
+				}
+			}
+			end := "2026-11-17T06:01:00Z"
+			if tc.state == "running" {
+				end = ""
+			}
+			read(tc.state, end)
+			read(tc.state, end)
+			if err := os.RemoveAll(path.Join(path.Dir(path.Dir(path.Dir(record))), "sessions")); err != nil {
+				t.Fatal(err)
+			}
+			if tc.state == "running" {
+				read("interrupted", "")
+			} else {
+				read(tc.state, end)
 			}
 		})
 	}

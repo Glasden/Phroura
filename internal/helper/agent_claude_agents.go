@@ -101,6 +101,7 @@ func validClaudeWorkflowRun(run string) bool {
 
 type claudeAgentRecord struct {
 	start  time.Time
+	end    time.Time
 	failed bool
 }
 
@@ -154,10 +155,20 @@ func (c *chatAgentsCache) readRecord(env Env, name string) claudeAgentRecord {
 		}
 		lines := bytes.Split(tail, []byte{'\n'})
 		// An unfinished final line is not a record yet.
+		foundAssistant := false
 		for i := len(lines) - 2; i >= 0; i-- {
 			var row map[string]json.RawMessage
-			if utf8.Valid(lines[i]) && json.Unmarshal(lines[i], &row) == nil && claudeAgentString(row, "type") == "assistant" {
+			if !utf8.Valid(lines[i]) || json.Unmarshal(lines[i], &row) != nil {
+				continue
+			}
+			if out.end.IsZero() {
+				out.end, _ = time.Parse(time.RFC3339Nano, claudeAgentString(row, "timestamp"))
+			}
+			if !foundAssistant && claudeAgentString(row, "type") == "assistant" {
 				out.failed = claudeAgentTrue(row, "isApiErrorMessage")
+				foundAssistant = true
+			}
+			if foundAssistant && !out.end.IsZero() {
 				break
 			}
 		}
@@ -223,7 +234,7 @@ func (claudeAgent) ChatAgents(env Env, record string, cache *chatAgentsCache) pr
 			continue
 		}
 		stopped, finished := claudeAgentTrue(meta, "stoppedByUser"), claudeAgentTrue(meta, "finished")
-		rec := cache.record(env, path.Join(subdir, "agent-"+id+".jsonl"), finished && !stopped)
+		rec := cache.record(env, path.Join(subdir, "agent-"+id+".jsonl"), finished || stopped)
 		start := rec.start
 		if start.IsZero() {
 			start = cache.files[metaPath].info.ModTime()
@@ -237,7 +248,15 @@ func (claudeAgent) ChatAgents(env Env, record string, cache *chatAgentsCache) pr
 				state = proto.ChatAgentFailed
 			}
 		}
-		subs = append(subs, orderedSub{proto.ChatSubagent{ID: id, ToolID: claudeAgentString(meta, "toolUseId"), ScriptToolID: claudeAgentString(meta, "enclosingToolUseId"), Parent: claudeAgentString(meta, "parentAgentId"), Type: claudeAgentString(meta, "agentType"), Label: claudeAgentString(meta, "description"), Model: claudeAgentString(meta, "model"), State: state}, start})
+		endedAt := ""
+		if finished || stopped {
+			end := rec.end
+			if end.IsZero() {
+				end = cache.files[metaPath].info.ModTime()
+			}
+			endedAt = proto.ChatAgentTime(end)
+		}
+		subs = append(subs, orderedSub{proto.ChatSubagent{ID: id, ToolID: claudeAgentString(meta, "toolUseId"), ScriptToolID: claudeAgentString(meta, "enclosingToolUseId"), Parent: claudeAgentString(meta, "parentAgentId"), Type: claudeAgentString(meta, "agentType"), Label: claudeAgentString(meta, "description"), Model: claudeAgentString(meta, "model"), State: state, StartedAt: proto.ChatAgentTime(start), EndedAt: endedAt}, start})
 	}
 	sort.SliceStable(subs, func(i, j int) bool { return subs[i].start.Before(subs[j].start) })
 	var out proto.ChatAgents
@@ -306,6 +325,7 @@ func (claudeAgent) ChatAgents(env Env, record string, cache *chatAgentsCache) pr
 			w.State = proto.ChatAgentStopped
 		}
 		if w.State != proto.ChatAgentRunning {
+			w.EndedAt = proto.ChatAgentTime(cache.files[summaryPath].info.ModTime())
 			// For the user to open from the result's card (ADR-0046): the path is
 			// the one read, not anything the record says.
 			w.File = summaryPath
@@ -344,6 +364,7 @@ func (claudeAgent) ChatAgents(env Env, record string, cache *chatAgentsCache) pr
 				}
 			}
 		}
+		w.StartedAt = proto.ChatAgentTime(start)
 		ordered = append(ordered, orderedWorkflow{w, start})
 	}
 	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].start.Before(ordered[j].start) })

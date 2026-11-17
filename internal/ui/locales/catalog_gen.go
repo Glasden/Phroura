@@ -3036,6 +3036,22 @@ func (msgs Messages) TabUnowned(count int) string {
 	return Catalog.Format(msgs.locale, "tabUnowned", map[string]any{"count": count})
 }
 
+// TabAgents says "Subagents"
+// in the language the app shows.
+//
+// Title of a session's subagents tab in the right pane: the subagents,
+// workflows and delegations of its agent's conversation.
+func TabAgents() string { return In(i18n.Locale()).TabAgents() }
+
+// TabAgents says "Subagents"
+// in the language of msgs.
+//
+// Title of a session's subagents tab in the right pane: the subagents,
+// workflows and delegations of its agent's conversation.
+func (msgs Messages) TabAgents() string {
+	return Catalog.Format(msgs.locale, "tabAgents", nil)
+}
+
 // UnownedTitle says "Unassigned"
 // in the language the app shows.
 //
@@ -14866,6 +14882,22 @@ func (msgs Messages) PaletteChanges() string {
 	return Catalog.Format(msgs.locale, "paletteChanges", nil)
 }
 
+// PaletteAgents says "Show subagents"
+// in the language the app shows.
+//
+// Command palette: opens the shown session's subagents tab in the right
+// island.
+func PaletteAgents() string { return In(i18n.Locale()).PaletteAgents() }
+
+// PaletteAgents says "Show subagents"
+// in the language of msgs.
+//
+// Command palette: opens the shown session's subagents tab in the right
+// island.
+func (msgs Messages) PaletteAgents() string {
+	return Catalog.Format(msgs.locale, "paletteAgents", nil)
+}
+
 // PaletteUploadImage says "Upload the clipboard's image"
 // in the language the app shows.
 //
@@ -22495,47 +22527,31 @@ func (msgs Messages) ChatAgentLabel(name string, state string) string {
 // ChatSubOpen says "View its record"
 // in the language the app shows.
 //
-// Chat: tooltip of a subagent's row, which shows what that subagent itself
-// said and did in place of the conversation.
+// Tooltip of a subagent's row, in the Chat or the subagents tab: it shows
+// what that subagent itself said and did, in the subagents tab.
 func ChatSubOpen() string { return In(i18n.Locale()).ChatSubOpen() }
 
 // ChatSubOpen says "View its record"
 // in the language of msgs.
 //
-// Chat: tooltip of a subagent's row, which shows what that subagent itself
-// said and did in place of the conversation.
+// Tooltip of a subagent's row, in the Chat or the subagents tab: it shows
+// what that subagent itself said and did, in the subagents tab.
 func (msgs Messages) ChatSubOpen() string {
 	return Catalog.Format(msgs.locale, "chatSubOpen", nil)
-}
-
-// ChatSubBack says "Back to conversation"
-// in the language the app shows.
-//
-// Chat, while it shows a subagent's own record: the button that shows the
-// conversation again.
-func ChatSubBack() string { return In(i18n.Locale()).ChatSubBack() }
-
-// ChatSubBack says "Back to conversation"
-// in the language of msgs.
-//
-// Chat, while it shows a subagent's own record: the button that shows the
-// conversation again.
-func (msgs Messages) ChatSubBack() string {
-	return Catalog.Format(msgs.locale, "chatSubBack", nil)
 }
 
 // ChatSubWaiting says "The conversation is waiting for you"
 // in the language the app shows.
 //
-// Chat, while it shows a subagent's own record: note beside the button
-// back, when the agent of the conversation asks the user something.
+// Subagents tab, while it shows a subagent's own record: note beside the
+// button back, when the agent of the conversation asks the user something.
 func ChatSubWaiting() string { return In(i18n.Locale()).ChatSubWaiting() }
 
 // ChatSubWaiting says "The conversation is waiting for you"
 // in the language of msgs.
 //
-// Chat, while it shows a subagent's own record: note beside the button
-// back, when the agent of the conversation asks the user something.
+// Subagents tab, while it shows a subagent's own record: note beside the
+// button back, when the agent of the conversation asks the user something.
 func (msgs Messages) ChatSubWaiting() string {
 	return Catalog.Format(msgs.locale, "chatSubWaiting", nil)
 }
@@ -22557,13 +22573,15 @@ func (msgs Messages) ChatSubList() string {
 // ChatSubLoading says "Reading the record…"
 // in the language the app shows.
 //
-// Chat, while the first of a subagent's record hasn't come from the server.
+// Subagents tab, while the first of a subagent's record hasn't come from
+// the server.
 func ChatSubLoading() string { return In(i18n.Locale()).ChatSubLoading() }
 
 // ChatSubLoading says "Reading the record…"
 // in the language of msgs.
 //
-// Chat, while the first of a subagent's record hasn't come from the server.
+// Subagents tab, while the first of a subagent's record hasn't come from
+// the server.
 func (msgs Messages) ChatSubLoading() string {
 	return Catalog.Format(msgs.locale, "chatSubLoading", nil)
 }
@@ -22571,13 +22589,13 @@ func (msgs Messages) ChatSubLoading() string {
 // ChatSubGoneTitle says "This agent's record can't be read"
 // in the language the app shows.
 //
-// Chat's empty state when a subagent's record can't be opened.
+// Subagents tab's empty state when a subagent's record can't be opened.
 func ChatSubGoneTitle() string { return In(i18n.Locale()).ChatSubGoneTitle() }
 
 // ChatSubGoneTitle says "This agent's record can't be read"
 // in the language of msgs.
 //
-// Chat's empty state when a subagent's record can't be opened.
+// Subagents tab's empty state when a subagent's record can't be opened.
 func (msgs Messages) ChatSubGoneTitle() string {
 	return Catalog.Format(msgs.locale, "chatSubGoneTitle", nil)
 }
@@ -22585,15 +22603,241 @@ func (msgs Messages) ChatSubGoneTitle() string {
 // ChatSubGoneDesc says "Its record is gone or can't be opened. The conversation isn't affected."
 // in the language the app shows.
 //
-// Chat's empty state when a subagent's record can't be opened: description.
+// Subagents tab's empty state when a subagent's record can't be opened:
+// description.
 func ChatSubGoneDesc() string { return In(i18n.Locale()).ChatSubGoneDesc() }
 
 // ChatSubGoneDesc says "Its record is gone or can't be opened. The conversation isn't affected."
 // in the language of msgs.
 //
-// Chat's empty state when a subagent's record can't be opened: description.
+// Subagents tab's empty state when a subagent's record can't be opened:
+// description.
 func (msgs Messages) ChatSubGoneDesc() string {
 	return Catalog.Format(msgs.locale, "chatSubGoneDesc", nil)
+}
+
+// AgentsRunning says "Running · {count}"
+// in the language the app shows.
+//
+// Subagents tab: the title over the group of subagents, workflows and
+// delegations still at work.
+func AgentsRunning(count int) string { return In(i18n.Locale()).AgentsRunning(count) }
+
+// AgentsRunning says "Running · {count}"
+// in the language of msgs.
+//
+// Subagents tab: the title over the group of subagents, workflows and
+// delegations still at work.
+func (msgs Messages) AgentsRunning(count int) string {
+	return Catalog.Format(msgs.locale, "agentsRunning", map[string]any{"count": count})
+}
+
+// AgentsEnded says "Ended · {count}"
+// in the language the app shows.
+//
+// Subagents tab: the title over the group of those that ended, the latest
+// first.
+func AgentsEnded(count int) string { return In(i18n.Locale()).AgentsEnded(count) }
+
+// AgentsEnded says "Ended · {count}"
+// in the language of msgs.
+//
+// Subagents tab: the title over the group of those that ended, the latest
+// first.
+func (msgs Messages) AgentsEnded(count int) string {
+	return Catalog.Format(msgs.locale, "agentsEnded", map[string]any{"count": count})
+}
+
+// AgentsLoading says "Reading…"
+// in the language the app shows.
+//
+// Subagents tab, before the first snapshot came from the server.
+func AgentsLoading() string { return In(i18n.Locale()).AgentsLoading() }
+
+// AgentsLoading says "Reading…"
+// in the language of msgs.
+//
+// Subagents tab, before the first snapshot came from the server.
+func (msgs Messages) AgentsLoading() string {
+	return Catalog.Format(msgs.locale, "agentsLoading", nil)
+}
+
+// AgentsEmptyTitle says "No subagents yet"
+// in the language the app shows.
+//
+// Subagents tab when the conversation has started none.
+func AgentsEmptyTitle() string { return In(i18n.Locale()).AgentsEmptyTitle() }
+
+// AgentsEmptyTitle says "No subagents yet"
+// in the language of msgs.
+//
+// Subagents tab when the conversation has started none.
+func (msgs Messages) AgentsEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "agentsEmptyTitle", nil)
+}
+
+// AgentsEmptyDesc says "Subagents, workflows and delegations this conversation starts are listed here."
+// in the language the app shows.
+//
+// Under agentsEmptyTitle.
+func AgentsEmptyDesc() string { return In(i18n.Locale()).AgentsEmptyDesc() }
+
+// AgentsEmptyDesc says "Subagents, workflows and delegations this conversation starts are listed here."
+// in the language of msgs.
+//
+// Under agentsEmptyTitle.
+func (msgs Messages) AgentsEmptyDesc() string {
+	return Catalog.Format(msgs.locale, "agentsEmptyDesc", nil)
+}
+
+// AgentsNoChatTitle says "No conversation to read"
+// in the language the app shows.
+//
+// Subagents tab of a session whose agent hasn't told its conversation's
+// record.
+func AgentsNoChatTitle() string { return In(i18n.Locale()).AgentsNoChatTitle() }
+
+// AgentsNoChatTitle says "No conversation to read"
+// in the language of msgs.
+//
+// Subagents tab of a session whose agent hasn't told its conversation's
+// record.
+func (msgs Messages) AgentsNoChatTitle() string {
+	return Catalog.Format(msgs.locale, "agentsNoChatTitle", nil)
+}
+
+// AgentsNoChatDesc says "The agent in this session hasn't told the terminal its conversation's record yet."
+// in the language the app shows.
+//
+// Under agentsNoChatTitle.
+func AgentsNoChatDesc() string { return In(i18n.Locale()).AgentsNoChatDesc() }
+
+// AgentsNoChatDesc says "The agent in this session hasn't told the terminal its conversation's record yet."
+// in the language of msgs.
+//
+// Under agentsNoChatTitle.
+func (msgs Messages) AgentsNoChatDesc() string {
+	return Catalog.Format(msgs.locale, "agentsNoChatDesc", nil)
+}
+
+// AgentsUnfold says "Show its agents"
+// in the language the app shows.
+//
+// Subagents tab: tooltip of a folded workflow's row.
+func AgentsUnfold() string { return In(i18n.Locale()).AgentsUnfold() }
+
+// AgentsUnfold says "Show its agents"
+// in the language of msgs.
+//
+// Subagents tab: tooltip of a folded workflow's row.
+func (msgs Messages) AgentsUnfold() string {
+	return Catalog.Format(msgs.locale, "agentsUnfold", nil)
+}
+
+// AgentsFold says "Hide its agents"
+// in the language the app shows.
+//
+// Subagents tab: tooltip of an unfolded workflow's row.
+func AgentsFold() string { return In(i18n.Locale()).AgentsFold() }
+
+// AgentsFold says "Hide its agents"
+// in the language of msgs.
+//
+// Subagents tab: tooltip of an unfolded workflow's row.
+func (msgs Messages) AgentsFold() string {
+	return Catalog.Format(msgs.locale, "agentsFold", nil)
+}
+
+// AgentsBack says "Back to the list"
+// in the language the app shows.
+//
+// Subagents tab, while it shows a subagent's own record: the button that
+// shows the list again.
+func AgentsBack() string { return In(i18n.Locale()).AgentsBack() }
+
+// AgentsBack says "Back to the list"
+// in the language of msgs.
+//
+// Subagents tab, while it shows a subagent's own record: the button that
+// shows the list again.
+func (msgs Messages) AgentsBack() string {
+	return Catalog.Format(msgs.locale, "agentsBack", nil)
+}
+
+// AgentsChipNeeds says "{count, plural, one {# needs you} other {# need you}}"
+// in the language the app shows.
+//
+// The subagents chip on a pane's tab bar: how many delegations wait on the
+// user.
+func AgentsChipNeeds(count int) string { return In(i18n.Locale()).AgentsChipNeeds(count) }
+
+// AgentsChipNeeds says "{count, plural, one {# needs you} other {# need you}}"
+// in the language of msgs.
+//
+// The subagents chip on a pane's tab bar: how many delegations wait on the
+// user.
+func (msgs Messages) AgentsChipNeeds(count int) string {
+	return Catalog.Format(msgs.locale, "agentsChipNeeds", map[string]any{"count": count})
+}
+
+// AgentsChipRunning says "{count, plural, one {# running} other {# running}}"
+// in the language the app shows.
+//
+// The subagents chip: how many subagents, workflows and delegations are at
+// work.
+func AgentsChipRunning(count int) string { return In(i18n.Locale()).AgentsChipRunning(count) }
+
+// AgentsChipRunning says "{count, plural, one {# running} other {# running}}"
+// in the language of msgs.
+//
+// The subagents chip: how many subagents, workflows and delegations are at
+// work.
+func (msgs Messages) AgentsChipRunning(count int) string {
+	return Catalog.Format(msgs.locale, "agentsChipRunning", map[string]any{"count": count})
+}
+
+// AgentsChipEnded says "{count, plural, one {# ended} other {# ended}}"
+// in the language the app shows.
+//
+// The subagents chip when all of them ended: how many.
+func AgentsChipEnded(count int) string { return In(i18n.Locale()).AgentsChipEnded(count) }
+
+// AgentsChipEnded says "{count, plural, one {# ended} other {# ended}}"
+// in the language of msgs.
+//
+// The subagents chip when all of them ended: how many.
+func (msgs Messages) AgentsChipEnded(count int) string {
+	return Catalog.Format(msgs.locale, "agentsChipEnded", map[string]any{"count": count})
+}
+
+// AgentsChipLabel says "Subagents: {state}"
+// in the language the app shows.
+//
+// What assistive technology hears of the subagents chip. state is
+// agentsChipNeeds, agentsChipRunning or agentsChipEnded.
+func AgentsChipLabel(state string) string { return In(i18n.Locale()).AgentsChipLabel(state) }
+
+// AgentsChipLabel says "Subagents: {state}"
+// in the language of msgs.
+//
+// What assistive technology hears of the subagents chip. state is
+// agentsChipNeeds, agentsChipRunning or agentsChipEnded.
+func (msgs Messages) AgentsChipLabel(state string) string {
+	return Catalog.Format(msgs.locale, "agentsChipLabel", map[string]any{"state": state})
+}
+
+// AgentsChipTip says "Show subagents"
+// in the language the app shows.
+//
+// Tooltip of the subagents chip: a click opens the subagents tab.
+func AgentsChipTip() string { return In(i18n.Locale()).AgentsChipTip() }
+
+// AgentsChipTip says "Show subagents"
+// in the language of msgs.
+//
+// Tooltip of the subagents chip: a click opens the subagents tab.
+func (msgs Messages) AgentsChipTip() string {
+	return Catalog.Format(msgs.locale, "agentsChipTip", nil)
 }
 
 // ChatDelegationLabel says "Delegation {name}, round {round}: {state}"

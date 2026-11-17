@@ -80,6 +80,12 @@ type chatServe struct {
 	images []proto.ChatImageParams
 	// sessions is what tmux.subscribe answers with.
 	sessions []proto.TmuxSession
+	// boards are the subscriptions to subagents asked for (ADR-0067), boardUnsubs
+	// their ends, and boardActive those the last serve holds; boardErr fails them.
+	boards      []proto.SubagentsSubscribeParams
+	boardUnsubs []string
+	boardActive map[string]bool
+	boardErr    error
 }
 
 // chatSessions are "one" and "two" as tmux shows them with an agent of kind in each,
@@ -96,7 +102,7 @@ func chatSessions(kind string) []proto.TmuxSession {
 
 func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 	cc, peer := net.Pipe()
-	active := map[string]bool{}
+	active, boards := map[string]bool{}, map[string]bool{}
 	srv := proto.NewConn(peer, proto.ConnOptions{First: proto.MethodHello, Handler: func(_ context.Context, r *proto.Request) (any, error) {
 		switch r.Method {
 		case proto.MethodHello:
@@ -146,6 +152,35 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			}
 			delete(active, p.SubscriptionID)
 			f.calls = append(f.calls, "unsub "+p.SubscriptionID)
+			return struct{}{}, nil
+		case proto.MethodSubagentsSubscribe:
+			var p proto.SubagentsSubscribeParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.boards = append(f.boards, p)
+			if f.boardErr != nil {
+				return nil, f.boardErr
+			}
+			if boards[p.SubscriptionID] {
+				return nil, proto.Errorf(proto.CodeInvalidParams, "already active")
+			}
+			boards[p.SubscriptionID] = true
+			return struct{}{}, nil
+		case proto.MethodSubagentsUnsubscribe:
+			var p proto.SubagentsUnsubscribeParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.boardUnsubs = append(f.boardUnsubs, p.SubscriptionID)
+			if !boards[p.SubscriptionID] {
+				return nil, proto.Errorf(proto.CodeNotFound, "subagents subscription does not exist")
+			}
+			delete(boards, p.SubscriptionID)
 			return struct{}{}, nil
 		case proto.MethodChatHistory:
 			var p proto.ChatHistoryParams
@@ -214,7 +249,7 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 		return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
 	}})
 	f.mu.Lock()
-	f.server, f.active = srv, active
+	f.server, f.active, f.boardActive = srv, active, boards
 	f.mu.Unlock()
 	go srv.Run()
 	return cc, nil
@@ -234,6 +269,40 @@ func (f *chatServe) rows(t *testing.T, e proto.ChatRowsParams) {
 	if err := s.Notify(proto.NotifyChatRows, e); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// board sends a subagents.changed event.
+func (f *chatServe) board(t *testing.T, e proto.SubagentsChangedParams) {
+	t.Helper()
+	f.mu.Lock()
+	s := f.server
+	f.mu.Unlock()
+	if err := s.Notify(proto.NotifySubagentsChanged, e); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *chatServe) boardSubscribes() []proto.SubagentsSubscribeParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.boards)
+}
+
+func (f *chatServe) boardUnsubscribes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.boardUnsubs)
+}
+
+// boardNow is what subscriptions to subagents the last serve holds, in no order.
+func (f *chatServe) boardNow() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for id := range f.boardActive {
+		out = append(out, id)
+	}
+	return out
 }
 
 func (f *chatServe) subscribes() []proto.ChatSubscribeParams {
@@ -1350,7 +1419,7 @@ func TestChatContextMergesAndHistory(t *testing.T) {
 	h.f.page = func(proto.ChatHistoryParams) (proto.ChatHistoryResult, error) {
 		return proto.ChatHistoryResult{Start: 0, Rows: []proto.ChatRow{{Offset: 0, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeCompacted}}}, nil
 	}
-	h.a.chatHistory("one")
+	h.a.chatHistory("one", "")
 	until(t, h.p.drain, func() bool { return !pane.Paging })
 	check(known(30))
 	apply(proto.ChatRowsParams{Reset: true, File: "1:2", End: 900})

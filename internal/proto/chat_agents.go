@@ -3,6 +3,7 @@ package proto
 import (
 	"regexp"
 	"slices"
+	"time"
 	"unicode/utf8"
 )
 
@@ -59,6 +60,10 @@ type ChatSubagent struct {
 	Label        string `json:"label,omitempty"`
 	Model        string `json:"model,omitempty"`
 	State        string `json:"state"`
+	// StartedAt and EndedAt are when it began and ended (ADR-0067), EndedAt only
+	// for an end the files tell: done, failed, stopped.
+	StartedAt string `json:"startedAt,omitempty"`
+	EndedAt   string `json:"endedAt,omitempty"`
 }
 
 // ChatWorkflow is one run of a workflow. Run is the ref of the tool result that
@@ -76,6 +81,9 @@ type ChatWorkflow struct {
 	ToolCalls  int                 `json:"toolCalls,omitempty"`
 	DurationMs int64               `json:"durationMs,omitempty"`
 	File       string              `json:"file,omitempty"`
+	// StartedAt and EndedAt as a subagent's (ADR-0067).
+	StartedAt string `json:"startedAt,omitempty"`
+	EndedAt   string `json:"endedAt,omitempty"`
 }
 
 type ChatWorkflowAgent struct {
@@ -99,14 +107,14 @@ func (a ChatAgents) Valid() bool {
 	for _, s := range a.Subagents {
 		if !ValidChatAgentID(s.ID) || !ValidChatAgentState(s.State) || s.Parent != "" && !ValidChatAgentID(s.Parent) ||
 			!validChatText(s.ToolID, MaxChatToolBytes) || !validChatText(s.ScriptToolID, MaxChatToolBytes) || !validChatText(s.Type, MaxChatAgentNameBytes) ||
-			!validChatText(s.Label, MaxChatAgentLabelBytes) || !validChatText(s.Model, MaxChatAgentNameBytes) {
+			!validChatText(s.Label, MaxChatAgentLabelBytes) || !validChatText(s.Model, MaxChatAgentNameBytes) || !validChatAgentTimes(s.State, s.StartedAt, s.EndedAt) {
 			return false
 		}
 	}
 	for _, w := range a.Workflows {
 		if !ValidChatAgentID(w.Run) || !ValidChatAgentState(w.State) || len(w.Phases) > MaxChatWorkflowPhases || len(w.Agents) > MaxChatWorkflowAgents ||
 			!validChatText(w.Name, MaxChatAgentNameBytes) || !validChatText(w.Summary, MaxChatAgentNoteBytes) || !validChatText(w.Error, MaxChatAgentNoteBytes) ||
-			w.Tokens < 0 || w.ToolCalls < 0 || w.DurationMs < 0 || w.File != "" && !validChatDelegationPath(w.File) {
+			w.Tokens < 0 || w.ToolCalls < 0 || w.DurationMs < 0 || w.File != "" && !validChatDelegationPath(w.File) || !validChatAgentTimes(w.State, w.StartedAt, w.EndedAt) {
 			return false
 		}
 		for _, phase := range w.Phases {
@@ -144,6 +152,7 @@ func (a ChatAgents) Normalized() ChatAgents {
 			s.ScriptToolID = ""
 		}
 		s.Type, s.Label, s.Model = chatAgentText(s.Type, MaxChatAgentNameBytes), chatAgentText(s.Label, MaxChatAgentLabelBytes), chatAgentText(s.Model, MaxChatAgentNameBytes)
+		s.StartedAt, s.EndedAt = chatAgentTimes(s.State, s.StartedAt, s.EndedAt)
 		out.Subagents = append(out.Subagents, s)
 	}
 	out.Subagents = chatAgentsLast(out.Subagents, MaxChatSubagents)
@@ -153,6 +162,7 @@ func (a ChatAgents) Normalized() ChatAgents {
 		}
 		w.Name, w.Summary, w.Error = chatAgentText(w.Name, MaxChatAgentNameBytes), chatAgentText(w.Summary, MaxChatAgentNoteBytes), chatAgentText(w.Error, MaxChatAgentNoteBytes)
 		w.Tokens, w.ToolCalls, w.DurationMs = max(w.Tokens, 0), max(w.ToolCalls, 0), max(w.DurationMs, 0)
+		w.StartedAt, w.EndedAt = chatAgentTimes(w.State, w.StartedAt, w.EndedAt)
 		if !validChatDelegationPath(w.File) {
 			w.File = ""
 		}
@@ -179,6 +189,55 @@ func (a ChatAgents) Normalized() ChatAgents {
 	}
 	out.Workflows = chatAgentsLast(out.Workflows, MaxChatWorkflows)
 	return out
+}
+
+// ChatAgentTimeLayout is how startedAt and endedAt are written (§6.13): UTC, to
+// the second.
+const ChatAgentTimeLayout = "2006-01-02T15:04:05Z"
+
+// ChatAgentTime writes t as startedAt and endedAt are; the zero time is "".
+func ChatAgentTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(ChatAgentTimeLayout)
+}
+
+// ParseChatAgentTime reads a startedAt or endedAt; false for one not written so.
+func ParseChatAgentTime(s string) (time.Time, bool) {
+	t, err := time.Parse(ChatAgentTimeLayout, s)
+	return t, err == nil && t.Format(ChatAgentTimeLayout) == s
+}
+
+// chatAgentEnded says that state is an end the files tell, which has a time.
+func chatAgentEnded(state string) bool {
+	return state == ChatAgentDone || state == ChatAgentFailed || state == ChatAgentStopped
+}
+
+// validChatAgentTimes: each time, if any, as §6.13 writes it; an end only for
+// an ended state, and not before the start.
+func validChatAgentTimes(state, started, ended string) bool {
+	s, okS := ParseChatAgentTime(started)
+	e, okE := ParseChatAgentTime(ended)
+	if started != "" && !okS || ended != "" && (!okE || !chatAgentEnded(state)) {
+		return false
+	}
+	return !okS || !okE || !e.Before(s)
+}
+
+// chatAgentTimes keeps of a start and an end what §6.13 allows: one that
+// doesn't fit goes, and of an end before the start, the end.
+func chatAgentTimes(state, started, ended string) (string, string) {
+	if _, ok := ParseChatAgentTime(started); !ok {
+		started = ""
+	}
+	if _, ok := ParseChatAgentTime(ended); !ok || !chatAgentEnded(state) {
+		ended = ""
+	}
+	if !validChatAgentTimes(state, started, ended) {
+		ended = ""
+	}
+	return started, ended
 }
 
 // chatAgentText cuts s to limit bytes at a rune's edge; a text that is not valid

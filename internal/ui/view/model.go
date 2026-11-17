@@ -700,6 +700,9 @@ const (
 	TabImage
 	TabDiff
 	TabBrowse
+	// TabAgents is a session's subagents (ADR-0067): one at most, which only the
+	// user opens.
+	TabAgents
 )
 
 // RightTab is one tab of the right island.
@@ -719,11 +722,12 @@ type RightTab struct {
 	// one goes back there (§9.11.1). That tab may be gone by then.
 	Opener string
 
-	Preview *Preview // for TabPreview
-	Diff    *Diff    // for TabDiff
-	File    *File    // for TabFile
-	Image   *Image   // for TabImage
-	Browse  *Browse  // for TabBrowse
+	Preview *Preview   // for TabPreview
+	Diff    *Diff      // for TabDiff
+	File    *File      // for TabFile
+	Image   *Image     // for TabImage
+	Browse  *Browse    // for TabBrowse
+	Agents  *AgentsTab // for TabAgents
 }
 
 // Preview is a web preview (§9.11.2).
@@ -1785,12 +1789,14 @@ type Action struct {
 	Project string
 	Dir     string // Project's directory on the server
 	Agent   string // an agent's kind, of Settings.Agents
-	Tab     string // a right island tab's ID
-	Name    string // a session's name the user typed; the host, for DoConnect and DoForgetHost; the revision, for DoDiffBase and DoDiffFork
-	ID      string // conversation ID for DoResume; tunnel ID for DoTunnelClose; model ID for DoChatModelChoose; a subagent's for DoChatAgentShow
-	Method  string // a channel A method, for DoRevokeGrant
-	Host    string // remote host for DoTunnelCreate
-	Port    int    // the remote port, for DoPort*; zero dismisses the current prompt
+	// Tab is a right island tab's ID; for DoChatHistory and the DoChatImage ones,
+	// the subagents tab whose record asks, "" for the conversation's Chat.
+	Tab    string
+	Name   string // a session's name the user typed; the host, for DoConnect and DoForgetHost; the revision, for DoDiffBase and DoDiffFork
+	ID     string // conversation ID for DoResume; tunnel ID for DoTunnelClose; model ID for DoChatModelChoose; a subagent's for DoChatAgentShow
+	Method string // a channel A method, for DoRevokeGrant
+	Host   string // remote host for DoTunnelCreate
+	Port   int    // the remote port, for DoPort*; zero dismisses the current prompt
 	// Path is a path on the server: absolute, but as the user typed it
 	// for DoOpenPath.
 	Path string
@@ -2098,12 +2104,17 @@ const (
 	DoUploadCancel
 	// DoChatShow shows Session's Chat, or its terminal (On), as the user chose.
 	DoChatShow
-	// DoChatHistory asks for the rows before those Session's Chat holds.
+	// DoChatHistory asks for the rows before those Session's Chat holds, or the
+	// record its subagents tab Tab shows.
 	DoChatHistory
-	// DoChatAgentShow shows, in Session's Chat in place of the conversation, the
-	// record of the agent's own subagent ID, of the workflow run Name if that is
-	// not "" (ADR-0044); with no ID it shows the conversation again.
+	// DoChatAgentShow shows, in Session's subagents tab, the record of the agent's
+	// own subagent ID, of the workflow run Name if that is not "": the tab opens and
+	// is chosen, the right island shows (ADR-0067). With no ID the tab shows its list
+	// again.
 	DoChatAgentShow
+	// DoAgentsShow opens Session's subagents tab and chooses it, the right island
+	// showing (ADR-0067): the user's doing only.
+	DoAgentsShow
 	// DoChatCopy puts Name on the clipboard: a message of a Chat.
 	DoChatCopy
 	// DoChatLink opens Path, a link in a reply in Session's Chat, once it is parsed.

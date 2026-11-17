@@ -1,6 +1,7 @@
 package view
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -11,8 +12,9 @@ import (
 )
 
 // chatSubRun builds the window on the Chat of chatAgentsRows with agents, and
-// does as the app would with what the user asks of a subagent's record: its rows
-// are chatSubRows. It returns the actions too.
+// does as the app would with what the user asks of a subagent's record: the
+// subagents tab opens beside the Chat and shows it, its rows chatSubRows. It returns
+// the actions too.
 func chatSubRun(t *testing.T, agents *proto.ChatAgents) (*ui.Tester, *Model, *[]Action) {
 	t.Helper()
 	actions := &[]Action{}
@@ -28,7 +30,12 @@ func chatSubRun(t *testing.T, agents *proto.ChatAgents) (*ui.Tester, *Model, *[]
 			}
 			p.Sub = nil
 			if a.ID != "" {
-				sub := &ChatPane{Agent: p.Agent, On: true, Phase: ChatLive}
+				if i := slices.IndexFunc(m.Right.Tabs, func(tb RightTab) bool { return tb.Kind == TabAgents }); i < 0 {
+					withAgentsTab(m)
+				} else {
+					m.Right.Chosen, m.Panes.RightHidden = i, false
+				}
+				sub := &ChatPane{Agent: p.Agent, On: true, Phase: ChatLive, InTab: agentsTabID}
 				sub.Reset(chatSubRows("en", time.Now()))
 				p.Sub = &ChatSub{Pane: sub, ID: a.ID, Run: a.Name}
 			}
@@ -38,9 +45,10 @@ func chatSubRun(t *testing.T, agents *proto.ChatAgents) (*ui.Tester, *Model, *[]
 	return tt, m, actions
 }
 
-// TestChatSubagentRecord: a subagent's row shows its own record in place of the
-// conversation, by the user's click alone: a bar that says whose it is and leads
-// back, the list, and no box, as nothing is written to a subagent (ADR-0044).
+// TestChatSubagentRecord: a subagent's row shows its own record in the subagents
+// tab, by the user's click alone: a bar that says whose it is and leads back to the
+// tab's list, the list, and no box, as nothing is written to a subagent. The
+// conversation stays as it was beside it (ADR-0067).
 func TestChatSubagentRecord(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatSubRun(t, chatAgentsRunning("en"))
@@ -60,15 +68,18 @@ func TestChatSubagentRecord(t *testing.T) {
 	if len(got) != 1 || got[0].Session != m.Shown || got[0].ID != "a2" || got[0].Name != "" {
 		t.Fatalf("the row asked for %+v", got)
 	}
-	for _, s := range []string{tx.ChatSubBack(), tx.ChatSubList(), "Trace how the filters flow", "general-purpose", tx.ChatAgentRunning(), "First, where the filters are read."} {
+	for _, s := range []string{tx.AgentsBack(), tx.ChatSubList(), "Trace how the filters flow", "general-purpose", tx.ChatAgentRunning(), "First, where the filters are read.",
+		tx.ChatSend(), tx.ChatList(), row} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q in %q", s, tt.Texts())
 		}
 	}
-	for _, s := range []string{tx.ChatSend(), tx.ChatList(), tx.ChatSubWaiting(), row} {
-		if tt.HasText(s) {
-			t.Fatalf("%q shows over a subagent's record", s)
-		}
+	if tt.HasText(tx.ChatSubWaiting()) {
+		t.Fatalf("the record says the conversation waits: %q", tt.Texts())
+	}
+	// The click's: the record's list doesn't take the keyboard as it comes.
+	if tt.Focused(tx.ChatSubList()) {
+		t.Fatal("the record took the keyboard")
 	}
 	sub := p.Sub.Pane
 	if len(sub.turns) != 1 || sub.turns[0].state != chatTurnRunning {
@@ -101,16 +112,24 @@ func TestChatSubagentRecord(t *testing.T) {
 	}
 	p.Prompt = ChatPrompt{}
 
-	// Back, by the button.
-	if err := tt.Click(tx.ChatSubBack()); err != nil {
+	// The list asks the record for what lies before it, by the tab.
+	sub.More = true
+	chatSettle(tt)
+	if got := chatActed(actions, DoChatHistory); len(got) == 0 || got[len(got)-1].Tab != agentsTabID || got[len(got)-1].Session != m.Shown {
+		t.Fatalf("the record asked for history as %+v", got)
+	}
+	sub.More = false
+
+	// Back, by the button: the tab's list.
+	if err := tt.Click(tx.AgentsBack()); err != nil {
 		t.Fatal(err)
 	}
 	chatSettle(tt)
 	if got = chatActed(actions, DoChatAgentShow); len(got) != 2 || got[1].ID != "" || got[1].Session != m.Shown || p.Sub != nil {
 		t.Fatalf("back asked for %+v", got)
 	}
-	if !tt.HasText(tx.ChatSend()) || !tt.HasText(row) || tt.HasText(tx.ChatSubBack()) {
-		t.Fatalf("the conversation didn't come back: %q", tt.Texts())
+	if !tt.HasText(tx.ChatSend()) || !tt.HasText(row) || tt.HasText(tx.AgentsBack()) || !tt.HasText(tx.AgentsLoading()) {
+		t.Fatalf("the tab's list didn't come back: %q", tt.Texts())
 	}
 
 	// An agent of a workflow, by its run; and back by Escape in the list.
@@ -134,23 +153,25 @@ func TestChatSubagentRecord(t *testing.T) {
 	}
 }
 
-// TestChatSubagentRecordGone: a record that can't be read says so, and leads back.
+// TestChatSubagentRecordGone: a record that can't be read says so in the tab, and
+// leads back to its list; the conversation stays.
 func TestChatSubagentRecordGone(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatSubRun(t, chatAgentsRunning("en"))
 	p := m.Chats[m.Shown]
-	p.Sub = &ChatSub{Pane: &ChatPane{Agent: p.Agent, On: true, Phase: ChatGone}, ID: "a1"}
+	withAgentsTab(m)
+	p.Sub = &ChatSub{Pane: &ChatPane{Agent: p.Agent, On: true, Phase: ChatGone, InTab: agentsTabID}, ID: "a1"}
 	chatSettle(tt)
-	for _, s := range []string{tx.ChatSubGoneTitle(), tx.ChatSubGoneDesc(), "Explore · haiku"} {
+	for _, s := range []string{tx.ChatSubGoneTitle(), tx.ChatSubGoneDesc(), "Explore · haiku", tx.AgentsBack()} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q in %q", s, tt.Texts())
 		}
 	}
-	if tt.HasText(tx.ChatGoneTitle()) || tt.HasText(tx.ChatSend()) {
-		t.Fatalf("the conversation's own state shows: %q", tt.Texts())
+	if tt.HasText(tx.ChatGoneTitle()) || !tt.HasText(tx.ChatSend()) {
+		t.Fatalf("the conversation went with the record: %q", tt.Texts())
 	}
 	// Loading says so in the list's place.
-	p.Sub = &ChatSub{Pane: &ChatPane{Agent: p.Agent, On: true, Phase: ChatLoading}, ID: "a3"}
+	p.Sub = &ChatSub{Pane: &ChatPane{Agent: p.Agent, On: true, Phase: ChatLoading, InTab: agentsTabID}, ID: "a3"}
 	chatSettle(tt)
 	if !tt.HasText(tx.ChatSubLoading()) {
 		t.Fatalf("no word of loading: %q", tt.Texts())

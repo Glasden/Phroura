@@ -593,7 +593,7 @@ func TestZoomOneImage(t *testing.T) {
 	tx := locales.In("en")
 	t.Run("chat", func(t *testing.T) {
 		tt, m, tok, _ := chatZoomRun(t, nil)
-		m.openChatZoom(m.Shown, []chatImageRef{{key: chatZoomKeys[0], label: "/srv/atlas/docs/design/empty-state.png"}}, 0)
+		m.openChatZoom(m.Shown, m.Chats[m.Shown], []chatImageRef{{key: chatZoomKeys[0], label: "/srv/atlas/docs/design/empty-state.png"}}, 0)
 		chatSettle(tt)
 		_, _, middle := zoomSidePoints(t, tt, tok, 1440, tx.ChatZoomHintOne())
 		tt.Move(middle.X, middle.Y)

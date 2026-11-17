@@ -57,6 +57,7 @@ var ChannelBMethods = []string{
 	MethodChatSend, MethodChatInterrupt, MethodChatKeys, MethodChatModel, MethodChatModels, MethodChatImage,
 	MethodChatTurnChanges, MethodChatTurnFile, MethodUsageRead,
 	MethodTurnsSubscribe, MethodTurnsUnsubscribe,
+	MethodSubagentsSubscribe, MethodSubagentsUnsubscribe,
 }
 
 // The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and

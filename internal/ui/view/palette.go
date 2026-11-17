@@ -100,6 +100,11 @@ func paletteItems(c *ui.Context, t *theme.Tokens, m *Model) []paletteItem {
 			m.do(Action{Kind: DoOpenChanges})
 		})
 	}
+	// The shown session's subagents (ADR-0067), for an agent whose record it knows.
+	if m.chatEntry(m.Shown) {
+		name := m.Shown
+		add(icons.Bot, tx.PaletteAgents(), en.PaletteAgents(), "", func() { m.do(Action{Kind: DoAgentsShow, Session: name}) })
+	}
 	if live && connected {
 		add(icons.Upload, tx.PaletteUploadImage(), en.PaletteUploadImage(), "", func() {
 			m.do(Action{Kind: DoUploadClipboardImage, Session: m.Shown})

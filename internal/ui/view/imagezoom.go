@@ -27,19 +27,19 @@ type imageZoomState struct {
 	// or attach the IDs of the images attached in its box; index is the one it
 	// shows now.
 	session string
-	// pane is the record of session's Chat whose images refs are: its
-	// conversation's, or that of a subagent the Chat showed then.
+	// pane is the record of session's whose images refs are: its conversation's,
+	// or that of a subagent its subagents tab showed then.
 	pane   *ChatPane
 	refs   []chatImageRef
 	attach []int
 	index  int
 	actual bool
 	pan    ui.Point
-	// held is the Chat decoding an image whole for the view, full the image the
-	// view last asked it for: held lets go of it as the view closes or shows
-	// something else.
-	held string
-	full ChatImageKey
+	// held is the session whose record decodes an image whole for the view, in
+	// its subagents tab heldTab if that is not "", full the image the view last
+	// asked it for: held lets go of it as the view closes or shows something else.
+	held, heldTab string
+	full          ChatImageKey
 }
 
 // zoomKey keys the full-window view's overlay while it shows (AGENTS.md,
@@ -53,11 +53,11 @@ func (m *Model) ZoomImage(id string) {
 	m.showZoom(imageZoomState{tab: id})
 }
 
-// openChatZoom shows image i of refs, the images of a segment of name's Chat,
-// over the window. It takes the focus as ZoomImage does: only the user opens it,
-// never an agent (AGENTS.md invariant 4).
-func (m *Model) openChatZoom(name string, refs []chatImageRef, i int) {
-	m.showZoom(imageZoomState{session: name, pane: m.chatShown(name), refs: slices.Clone(refs), index: i})
+// openChatZoom shows image i of refs, the images of a segment of p, a record of
+// name's, over the window. It takes the focus as ZoomImage does: only the user opens
+// it, never an agent (AGENTS.md invariant 4).
+func (m *Model) openChatZoom(name string, p *ChatPane, refs []chatImageRef, i int) {
+	m.showZoom(imageZoomState{session: name, pane: p, refs: slices.Clone(refs), index: i})
 }
 
 // openAttachZoom shows the image attached as id in name's Chat's box over the
@@ -79,7 +79,7 @@ func (m *Model) openAttachZoom(name string, p *ChatPane, id int) {
 // stays: whether it showed, which the focus goes in by, and the whole image it
 // holds, which it lets go of itself.
 func (m *Model) showZoom(z imageZoomState) {
-	z.open, z.wasOpen, z.held, z.full = true, m.zoom.wasOpen, m.zoom.held, m.zoom.full
+	z.open, z.wasOpen, z.held, z.heldTab, z.full = true, m.zoom.wasOpen, m.zoom.held, m.zoom.heldTab, m.zoom.full
 	m.zoom = z
 }
 
@@ -195,29 +195,32 @@ func (m *Model) zoomShows(tx locales.Messages) (z zoomShown, ok bool) {
 	if st.attach != nil {
 		return m.attachShows()
 	}
-	p := m.chatShown(st.session)
-	if p == nil || p != st.pane || st.index < 0 || st.index >= len(st.refs) {
+	p := st.pane
+	if !m.chatPaneHeld(st.session, p) || st.index < 0 || st.index >= len(st.refs) {
 		return z, false
 	}
-	name, r := st.session, st.refs[st.index]
+	name, r, tab := st.session, st.refs[st.index], p.InTab
 	k := r.key
 	z = zoomShown{name: chatShotName(tx, p, r), wait: tx.ChatZoomLoading(),
-		copy: func() { m.do(Action{Kind: DoChatImageCopy, Session: name, Image: &k}) }}
+		copy: func() { m.do(Action{Kind: DoChatImageCopy, Session: name, Tab: tab, Image: &k}) }}
 	if r.label != "" {
 		z.path = chatShotName(tx, p, r)
 		z.name = path.Base(z.path)
 	}
 	switch im := p.Images[k]; {
 	case im == nil:
-		m.do(Action{Kind: DoChatImage, Session: name, Image: &k})
+		m.do(Action{Kind: DoChatImage, Session: name, Tab: tab, Image: &k})
 	case im.State == ChatImageFailed:
 		z.wait = tx.ChatShotFailed()
 	case im.State != ChatImageReady:
 	case im.Full != nil:
 		z.im = &Image{State: FileLoaded, Bitmap: im.Full, Format: im.Format, Size: im.Size, Width: im.Width, Height: im.Height}
-	case st.held != name || st.full != k:
-		st.held, st.full = name, k
-		m.do(Action{Kind: DoChatImageFull, Session: name, Image: &k})
+	case st.held != name || st.heldTab != tab || st.full != k:
+		if st.held != "" && (st.held != name || st.heldTab != tab) {
+			m.do(Action{Kind: DoChatImageFull, Session: st.held, Tab: st.heldTab})
+		}
+		st.held, st.heldTab, st.full = name, tab, k
+		m.do(Action{Kind: DoChatImageFull, Session: name, Tab: tab, Image: &k})
 	}
 	return z, true
 }
@@ -254,9 +257,9 @@ func imageZoom(c *ui.Context, t *theme.Tokens, m *Model) {
 		// view's here, and an interrupt there.
 		closer.Focus()
 	}
-	if st.held != "" && (!st.open || st.tab != "" || st.held != st.session) {
-		m.do(Action{Kind: DoChatImageFull, Session: st.held})
-		st.held = ""
+	if st.held != "" && (!st.open || st.tab != "" || st.held != st.session || st.pane == nil || st.heldTab != st.pane.InTab) {
+		m.do(Action{Kind: DoChatImageFull, Session: st.held, Tab: st.heldTab})
+		st.held, st.heldTab = "", ""
 	}
 	st.wasOpen = st.open
 }

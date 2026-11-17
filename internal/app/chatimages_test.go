@@ -188,7 +188,7 @@ func TestChatImageWaitsForTheSubscription(t *testing.T) {
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
 	h.p.drain()
 	k := view.ChatImageKey{Offset: 200, ToolID: "toolu_1"}
-	h.a.chatImage("one", &k)
+	h.a.chatImage("one", "", &k)
 	h.p.drain()
 	if len(h.f.imageCalls()) != 0 || pane.Images[k].State != view.ChatImageLoading {
 		t.Fatal("asked with no subscription")

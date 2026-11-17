@@ -113,6 +113,8 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 				imageView(c, t, m, tb.ID, tb.Image)
 			case tb.Kind == TabBrowse && tb.Browse != nil:
 				browseView(c, t, m, tb.ID, tb.Browse)
+			case tb.Kind == TabAgents && tb.Agents != nil:
+				agentsView(c, t, m, tb.ID, tb.Agents)
 			}
 		})
 		if mode == drawerDocked {
@@ -259,6 +261,8 @@ func tabIcon(tb RightTab) icons.Name {
 		return icons.GitCompare
 	case TabBrowse:
 		return icons.Folder
+	case TabAgents:
+		return icons.Bot
 	}
 	return icons.Globe
 }
@@ -322,6 +326,8 @@ func tabTitle(tx locales.Messages, tb RightTab) string {
 		return textsafe.Line(tb.Title, 24)
 	case TabDiff:
 		return tx.TabDiffTitle(textsafe.Line(tb.Title, 48))
+	case TabAgents:
+		return tx.TabAgents()
 	}
 	return textsafe.MiddlePath(tb.Title, 40)
 }

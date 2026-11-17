@@ -68,10 +68,12 @@ type chatState struct {
 	live *proto.ChatModel
 	// images are the images of the record's tools' results taken (chatimages.go).
 	images chatImages
-	// sub is the record of one of the agent's own subagents that the Chat shows in
-	// place of the conversation, nil for none (chatsub.go). Of its own fields only
-	// those of a subscription and its rows are used.
+	// sub is the record of one of the agent's own subagents that the session's
+	// subagents tab shows, nil for none (chatsub.go). Of its own fields only those of
+	// a subscription and its rows are used.
 	sub *chatState
+	// board is the subscription to the conversation's subagents (subagents.go).
+	board subagentsWatch
 }
 
 // liveModel is an agent.model as the app keeps it for a session: the record it is
@@ -311,8 +313,10 @@ func (a *App) newChat(name, kind, file string) *chatState {
 
 // chatForget drops the rows and what they cover: the next subscription starts over.
 func (a *App) chatForget(cs *chatState) {
-	// A subagent's record is of the conversation that goes.
+	// A subagent's record is of the conversation that goes, and so is what its
+	// subagents are doing.
 	a.chatSubDrop(cs)
+	a.boardForget(cs)
 	cs.generation++
 	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
 	cs.wait, cs.meta = 0, nil
@@ -348,6 +352,7 @@ func (a *App) chatDrop(name string) {
 		return
 	}
 	a.chatSubDrop(cs)
+	a.boardForget(cs)
 	a.chatAttachDrop(cs)
 	a.chatEndSubscription(cs)
 	a.chatStopRetry(cs)
@@ -426,6 +431,7 @@ func (a *App) chatsNotReady(c *connection) {
 		if cs.sub != nil {
 			a.chatLost(cs.sub)
 		}
+		a.boardLost(cs)
 	}
 }
 
@@ -441,6 +447,9 @@ func (a *App) chatsReady(c *connection, serve *chanb.ChatCalls) {
 			a.chatStopRetry(cs.sub)
 			cs.sub.wait = 0
 		}
+		// Another serve may read what the last couldn't.
+		a.boardStopRetry(cs)
+		cs.board.wait, cs.board.gone = 0, false
 	}
 }
 
@@ -492,7 +501,10 @@ func (a *App) syncChats() {
 	ready := c != nil && a.live(c) && c.chatQueue != nil
 	visible := a.m.VisibleSessions()
 	for name, cs := range a.chats {
-		shows := cs.pane.On && !a.m.NoTmux && slices.Contains(visible, name) && !a.m.Ended[name] && !a.m.NoSlot[name]
+		alive := !a.m.NoTmux && !a.m.Ended[name] && !a.m.NoSlot[name]
+		seen := alive && slices.Contains(visible, name)
+		tab := alive && a.agentsTabShown(name)
+		shows := cs.pane.On && seen
 		switch {
 		case !ready:
 			if cs.id != "" {
@@ -503,7 +515,9 @@ func (a *App) syncChats() {
 		case !shows && cs.id != "":
 			a.chatEndSubscription(cs)
 		}
-		a.chatSubSync(c, name, cs, shows, ready)
+		a.chatSubSync(c, name, cs, tab, ready)
+		// The chip shows for the member a stack shows, terminal or Chat (ADR-0067).
+		a.boardSync(c, cs, seen || tab, ready)
 		if shows {
 			a.chatResize(name)
 		}
@@ -678,8 +692,8 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 // chatHistory asks for the rows before those a Chat holds. A page can be empty and not
 // the last (protocol §6.13): the view asks for the next as it sees that it still has
 // room. UI thread.
-func (a *App) chatHistory(name string) {
-	cs := a.chatShown(name)
+func (a *App) chatHistory(name, tab string) {
+	cs := a.chatRecord(name, tab)
 	c := a.current
 	if cs == nil || cs.id == "" || !cs.known || cs.pane.Paging || !cs.pane.More || c == nil || !a.live(c) || c.chatQueue == nil {
 		return

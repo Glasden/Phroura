@@ -130,29 +130,38 @@ func TestChatAgents(t *testing.T) {
 	w.Shown("the second agent ended", agent("one:b", tx.ChatAgentDone()))
 	w.chatShows(tx.ChatWorkflowPhaseProgress(2, 2))
 
-	// An agent's own record in place of the conversation: what the script asked of
-	// it, without the harness's framing, and what it answered. Nothing to write in.
+	// An agent's own record in the subagents tab, beside the conversation (ADR-0067):
+	// what the script asked of it, without the harness's framing, and what it
+	// answered. Nothing to write in under it; the conversation's box and card stay.
 	w.Shown("the box of the conversation", drive.ByLabel(tx.ChatComposer()))
 	w.Click(agent("one:a", tx.ChatAgentDone()))
-	w.Shown("the way back", drive.ByLabel(tx.ChatSubBack()))
+	w.Shown("the way back", drive.ByLabel(tx.AgentsBack()))
 	w.chatShows("SCRIPT wf_a please")
 	w.chatShows("a answer")
 	w.chatShows("s21-probe · One · sonnet")
-	w.Gone("a box under a subagent's record", drive.ByLabel(tx.ChatComposer()))
-	w.Gone("the conversation's card", drive.ByLabel(tx.ChatWorkflowLabel("s21-probe", tx.ChatAgentRunning())))
+	w.Shown("the conversation's box beside it", drive.ByLabel(tx.ChatComposer()))
+	w.Shown("the conversation's card beside it", drive.ByLabel(tx.ChatWorkflowLabel("s21-probe", tx.ChatAgentRunning())))
 	w.snap("agents-2-record")
 
 	// The turn ends with the workflow behind it: the session's row says so, here too.
 	step("stop1")
 	w.WaitFor("what runs behind the idle agent", behind(tx.SessionBackgroundWorkflows(1)))
-	w.Shown("the record still", drive.ByLabel(tx.ChatSubBack()))
+	w.Shown("the record still", drive.ByLabel(tx.AgentsBack()))
 	w.snap("agents-3-behind")
 
-	// Back: the conversation as it was.
-	w.Click(drive.ByLabel(tx.ChatSubBack()))
-	w.Shown("the card again", drive.ByLabel(tx.ChatWorkflowLabel("s21-probe", tx.ChatAgentRunning())))
-	w.Shown("the box again", drive.ByLabel(tx.ChatComposer()))
-	w.Gone("the way back", drive.ByLabel(tx.ChatSubBack()))
+	// Back: the tab's list, which the chip on the stack's bar sums up, from a
+	// subscription of its own; the conversation as it was all along.
+	running := drive.ByLabelPrefix(strings.TrimSuffix(tx.AgentsRunning(0), "0"))
+	chip := drive.ByLabelPrefix(tx.AgentsChipLabel("")).Role("button")
+	w.Click(drive.ByLabel(tx.AgentsBack()))
+	w.Gone("the way back", drive.ByLabel(tx.AgentsBack()))
+	w.Shown("the tab's list", running)
+	w.Shown("the chip", chip)
+	w.Shown("the card still", drive.ByLabel(tx.ChatWorkflowLabel("s21-probe", tx.ChatAgentRunning())))
+	w.snap("agents-4-tab")
+	// Closed, so that a click on an agent's row finds one: the Chat's.
+	w.closeTab(tabOf(tx.TabAgents()))
+	w.Gone("the subagents tab", running)
 
 	// Another conversation in the same process, a subagent behind it: its row, and
 	// no count while its turn runs. What kind of agent it is lies in the row's
@@ -161,20 +170,27 @@ func TestChatAgents(t *testing.T) {
 	w.Shown("the subagent's row", agent("probe sub", tx.ChatAgentRunning()))
 	w.WaitFor("the last turn's count gone", noneBehind)
 	w.Click(agent("probe sub", tx.ChatAgentRunning()))
-	w.Shown("the way back from it", drive.ByLabel(tx.ChatSubBack()))
+	w.Shown("the way back from it", drive.ByLabel(tx.AgentsBack()))
 	w.chatShows("SCRIPT sub_work please")
-	w.snap("agents-4-subagent")
+	w.snap("agents-5-subagent")
 	step("stop2")
 	w.WaitFor("two behind the idle agent", behind(tx.SessionBackgroundSubagents(2)))
-	w.Click(drive.ByLabel(tx.ChatSubBack()))
+	w.Click(drive.ByLabel(tx.AgentsBack()))
 	w.Shown("the row again", agent("probe sub", tx.ChatAgentRunning()))
+	w.closeTab(tabOf(tx.TabAgents()))
 
 	// The agent's process goes, with no hook to say so: what ran is not running,
 	// and the row of a session with no agent says nothing of it.
 	step("end")
 	w.Shown("the subagent interrupted", agent("probe sub", tx.ChatAgentInterrupted()))
 	w.WaitFor("nothing behind an agent that is gone", noneBehind)
-	w.snap("agents-5-gone")
+	w.snap("agents-6-gone")
+
+	// The chip, by the user's click alone, opens the tab on what ended.
+	w.Gone("the subagents tab before the click", running)
+	w.Click(chip)
+	w.Shown("the subagents tab on what ended", drive.ByLabelPrefix(strings.TrimSuffix(tx.AgentsEnded(0), "0")))
+	w.snap("agents-7-chip")
 }
 
 // TestChatResults runs ADR-0046 against the real helper, tmux and SSH, on what Claude
@@ -224,9 +240,10 @@ func TestChatResults(t *testing.T) {
 	w.Gone("the workflow's result after the turn", drive.ByLabel(tx.ChatResultLabel("s21-probe", tx.ChatAgentDone())))
 	w.chatShows("sub final answer")
 	w.Click(drive.ByLabelPrefix("probe sub ").Role("button"))
-	w.Shown("the subagent's record", drive.ByLabel(tx.ChatSubBack()))
-	w.Gone("the card under the record", result)
+	w.Shown("the subagent's record in the subagents tab", drive.ByLabel(tx.AgentsBack()))
+	w.Shown("the card beside the record", result)
 	w.chatShows("SCRIPT sub_work please")
-	w.Click(drive.ByLabel(tx.ChatSubBack()))
-	w.Shown("the card again", result)
+	w.Click(drive.ByLabel(tx.AgentsBack()))
+	w.Gone("the record after going back", drive.ByLabel(tx.AgentsBack()))
+	w.Shown("the card still", result)
 }

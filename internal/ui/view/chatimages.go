@@ -27,7 +27,7 @@ func chatShots(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name strin
 	ui.Row(c.Key("chat-shots")).Shrink(0).Wrap().Gap(t.Space(2)).Padding(t.Space(1.5), 0, t.Space(1.5), indent).Children(func() {
 		for i, r := range refs {
 			if i == most-1 && len(refs) > most {
-				chatShotMore(c.Key("more"), t, m, name, refs, i)
+				chatShotMore(c.Key("more"), t, m, p, name, refs, i)
 				return
 			}
 			chatShot(c.Key(r.key), t, m, p, name, refs, i)
@@ -53,7 +53,7 @@ func chatUserShots(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name s
 			chatShot(c.Key(refs[i].key), t, m, p, name, refs, i)
 		}
 		if shown < len(refs) {
-			chatShotMore(c.Key("more"), t, m, name, refs, shown)
+			chatShotMore(c.Key("more"), t, m, p, name, refs, shown)
 		}
 	})
 }
@@ -141,7 +141,7 @@ func chatShot(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 	im := p.Images[r.key]
 	if im == nil {
 		k := r.key
-		m.do(Action{Kind: DoChatImage, Session: name, Image: &k})
+		m.do(Action{Kind: DoChatImage, Session: name, Tab: p.InTab, Image: &k})
 	}
 	h := t.Chat.Shot
 	w := chatShotWidth(t, p, r.key)
@@ -153,7 +153,7 @@ func chatShot(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 	}
 	near := tile.Hovered() || tile.Focused()
 	if tile.Clicked() {
-		m.openChatZoom(name, refs, i)
+		m.openChatZoom(name, p, refs, i)
 	}
 	tile.Children(func() {
 		switch {
@@ -176,7 +176,7 @@ func chatShot(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 
 // chatShotMore builds the last tile of a segment with more images than tiles: how
 // many more, opening the full-window view at the first of them.
-func chatShotMore(c *ui.Context, t *theme.Tokens, m *Model, name string, refs []chatImageRef, i int) {
+func chatShotMore(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, refs []chatImageRef, i int) {
 	tx := locales.In(c.Locale())
 	more := len(refs) - i
 	h := t.Chat.Shot
@@ -186,7 +186,7 @@ func chatShotMore(c *ui.Context, t *theme.Tokens, m *Model, name string, refs []
 		tile.Border(1, t.Color.Border)
 	}
 	if tile.Clicked() {
-		m.openChatZoom(name, refs, i)
+		m.openChatZoom(name, p, refs, i)
 	}
 	tile.Children(func() {
 		text(c, "+"+strconv.Itoa(more), t.Type.BodyStrong, t.Color.TextSecondary).FontFeatures(t.Type.Tabular...)

@@ -96,6 +96,7 @@ type serveState struct {
 	logMu          sync.Mutex
 	maintenance    bool
 	chats          map[string]*chatSubscription
+	subagents      map[string]*subagentsSubscription
 	watches        map[string]*fileWatch
 	nextWatch      int
 	sessions       *sessionCache

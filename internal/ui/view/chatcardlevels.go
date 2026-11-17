@@ -443,7 +443,7 @@ func chatDelegationsLine(c *ui.Context, t *theme.Tokens, tx locales.Messages, p 
 		r := &p.dels.rounds[i]
 		l.marks = chatAddMark(l.marks, chatKindMark(r.Kind))
 		names = append(names, r.Name)
-		s := chatRoundStateOf(c, t, tx, p, r)
+		s := chatRoundStateOf(c, t, tx, &p.dels, r)
 		k, rank, many := chatRoundStateGroup(t, tx, r, s)
 		tally.add(k, rank, s, many)
 	}
@@ -463,7 +463,7 @@ func chatResultsLine(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *Cha
 	for _, i := range rounds {
 		r := &p.dels.rounds[i]
 		l.marks = chatAddMark(l.marks, chatKindMark(r.Kind))
-		s := chatRoundStateOf(c, t, tx, p, r)
+		s := chatRoundStateOf(c, t, tx, &p.dels, r)
 		k, rank, many := chatRoundStateGroup(t, tx, r, s)
 		tally.add(k, rank, s, many)
 		l.items = append(l.items, chatLineItem{name: r.Name, state: []chatRoundState{s}})

@@ -33,7 +33,9 @@ type Options struct {
 	// OnPorts enables ports.subscribe and receives complete snapshots.
 	OnPorts    func(proto.PortsSnapshot)
 	OnChatRows func(proto.ChatRowsParams)
-	OnFS       func(FSEvent)
+	// OnSubagents takes a subagents.changed event (§6.25).
+	OnSubagents func(proto.SubagentsChangedParams)
+	OnFS        func(FSEvent)
 	// OnGitJob receives git.job: a write's end (ADR-0031).
 	OnGitJob func(proto.GitJob)
 	// OnFSJob receives filesystem job progress and completion (§6.24).
@@ -189,6 +191,10 @@ func (c *Client) serve() (err error, stable bool) {
 		}
 		if method == proto.NotifyChatRows {
 			c.chatRows(params)
+			return
+		}
+		if method == proto.NotifySubagentsChanged {
+			c.subagentsChanged(params)
 			return
 		}
 		if method == proto.NotifyFSChanged {

@@ -218,6 +218,7 @@ type App struct {
 	nextTerminal, nextPreview    int
 	nextFile                     int
 	nextBrowse                   int
+	nextAgents                   int
 	nextDiff, nextDownload       int
 	diffSeq                      uint64                  // orders diff tabs' openings and the user's choices in them
 	gitJobs                      map[string]*diffTab     // UI thread: the Git tabs' running writes by job ID (ADR-0031)
@@ -298,8 +299,12 @@ type App struct {
 	// show its Chat (ADR-0054).
 	chatWant   map[string]time.Time
 	chatSerial uint64
-	savedShown string
-	savedPanes *panes.Layout
+	// boardIDs are the chats by their subscriptions to their subagents (ADR-0067),
+	// which boardSerial numbers.
+	boardIDs    map[string]*chatState
+	boardSerial uint64
+	savedShown  string
+	savedPanes  *panes.Layout
 
 	pastes                                []*pasteBatch
 	pasteRunning                          *pasteBatch
@@ -879,15 +884,17 @@ func (a *App) do(action view.Action) {
 	case view.DoChatShow:
 		a.chatShow(action.Session, action.On)
 	case view.DoChatHistory:
-		a.chatHistory(action.Session)
+		a.chatHistory(action.Session, action.Tab)
 	case view.DoChatAgentShow:
 		a.chatSubShow(action.Session, action.ID, action.Name)
+	case view.DoAgentsShow:
+		a.openAgentsTab(action.Session)
 	case view.DoChatImage:
-		a.chatImage(action.Session, action.Image)
+		a.chatImage(action.Session, action.Tab, action.Image)
 	case view.DoChatImageFull:
-		a.chatImageFull(action.Session, action.Image)
+		a.chatImageFull(action.Session, action.Tab, action.Image)
 	case view.DoChatImageCopy:
-		a.chatImageCopy(action.Session, action.Image)
+		a.chatImageCopy(action.Session, action.Tab, action.Image)
 	case view.DoChatAttach, view.DoChatAttachFiles, view.DoChatAttachPaste:
 		a.chatAttach(action)
 	case view.DoChatAttachRemove:

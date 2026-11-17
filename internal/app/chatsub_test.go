@@ -9,10 +9,11 @@ import (
 )
 
 // TestChatSubagentRecord: the record of one of the agent's own subagents shows in
-// a Chat in place of its conversation, as the user asked (ADR-0044). It is a
-// subscription beside the conversation's, which stays; each one's rows are its
-// own; what the list asks for is asked of the one that shows; and it goes as the
-// user goes back, opens another, or the conversation's record is replaced.
+// the session's subagents tab, as the user asked (ADR-0067): the tab opens and is
+// chosen. It is a subscription beside the conversation's, which stays; each one's
+// rows are its own; what the tab's list asks for is asked of the record, by the tab;
+// it is read while the tab shows, Chat or no Chat; and it goes as the user goes
+// back, opens another, closes the tab, or the conversation's record is replaced.
 func TestChatSubagentRecord(t *testing.T) {
 	const (
 		base    = "/home/u/.claude/projects/-home-u-proj/8f3c2a/subagents/"
@@ -34,9 +35,10 @@ func TestChatSubagentRecord(t *testing.T) {
 	h.a.do(view.Action{Kind: view.DoChatAgentShow, Session: "two", ID: "a1"})
 	h.a.AfterFrame()
 	h.p.drain()
-	if pane.Sub != nil || len(h.f.subscribes()) != 1 {
+	if pane.Sub != nil || len(h.f.subscribes()) != 1 || h.a.agentsTabFor("one") != nil || h.a.agentsTabFor("two") != nil {
 		t.Fatalf("a name that is no record's opened one: %+v", h.f.subscribes())
 	}
+	h.a.m.Panes.RightHidden = true
 
 	show("a88e9e908d2e49469", "")
 	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
@@ -46,6 +48,12 @@ func TestChatSubagentRecord(t *testing.T) {
 	}
 	if pane.Sub == nil || pane.Sub.ID != "a88e9e908d2e49469" || pane.Sub.Run != "" || pane.Sub.Pane.Phase != view.ChatLoading {
 		t.Fatalf("the pane shows %+v", pane.Sub)
+	}
+	tab := h.a.agentsTabFor("one")
+	right := h.a.rightPane("one")
+	if tab == nil || pane.Sub.Pane.InTab != tab.id || h.a.m.Panes.RightHidden || right.Chosen < 0 || right.Tabs[right.Chosen].ID != tab.id ||
+		right.Tabs[right.Chosen].Kind != view.TabAgents || right.Tabs[right.Chosen].Agents.Session != "one" {
+		t.Fatalf("the tab: %+v, the island hidden %v, %+v", tab, h.a.m.Panes.RightHidden, right)
 	}
 	if now := h.f.subscribedNow(); len(now) != 2 || !slices.Contains(now, main) || len(h.f.unsubscribes()) != 0 {
 		t.Fatalf("the conversation's subscription didn't stay: %q", now)
@@ -74,20 +82,40 @@ func TestChatSubagentRecord(t *testing.T) {
 	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: first.SubscriptionID, Start: 300, End: 400, Rows: []proto.ChatRow{{Offset: 300, Kind: proto.ChatKindText, Text: "found"}}})
 	until(t, h.p.drain, func() bool { return len(sub.Items()) == 3 })
 
-	// What the list asks for is asked of the record that shows.
-	h.a.do(view.Action{Kind: view.DoChatHistory, Session: "one"})
+	// What the tab's list asks for is asked of the record, and what the Chat's of the
+	// conversation's.
+	h.a.do(view.Action{Kind: view.DoChatHistory, Session: "one", Tab: tab.id})
 	until(t, h.p.drain, func() bool { return len(h.f.history()) == 1 })
 	if page := h.f.history()[0]; page.SubscriptionID != first.SubscriptionID || page.Before != 50 {
 		t.Fatalf("history asked of %+v", page)
 	}
+	h.a.do(view.Action{Kind: view.DoChatHistory, Session: "one"})
+	until(t, h.p.drain, func() bool { return len(h.f.history()) == 2 })
+	if page := h.f.history()[1]; page.SubscriptionID != main || page.Before != 100 {
+		t.Fatalf("the Chat's history asked of %+v", page)
+	}
+	// A tab that isn't the record's names none.
+	h.a.do(view.Action{Kind: view.DoChatHistory, Session: "one", Tab: "s_99"})
+	h.p.drain()
+	if len(h.f.history()) != 2 {
+		t.Fatal("another tab's history was asked for")
+	}
 
-	// The Chat hidden, neither is read; shown again, both go on from where they were.
+	// The Chat hidden, the record is still read, as the tab shows it; the island
+	// hidden, neither is; shown again, both go on from where they were.
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool {
+		now := h.f.subscribedNow()
+		return len(now) == 1 && now[0] == first.SubscriptionID
+	})
+	h.a.m.Panes.RightHidden = true
 	h.a.AfterFrame()
 	until(t, h.p.drain, func() bool { return len(h.f.subscribedNow()) == 0 })
 	if pane.Sub == nil {
-		t.Fatal("hiding the Chat let go of the subagent's record")
+		t.Fatal("hiding the island let go of the subagent's record")
 	}
+	h.a.m.Panes.RightHidden = false
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
 	h.a.AfterFrame()
 	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 4 })
@@ -126,17 +154,30 @@ func TestChatSubagentRecord(t *testing.T) {
 		t.Fatalf("the conversation went with the subagent's record: phase %d", pane.Phase)
 	}
 
-	// Back: only the conversation's is left, the one it had.
+	// Back: only the conversation's is left, the one it had, and the tab stays.
 	show("", "")
 	until(t, h.p.drain, func() bool { return pane.Sub == nil && len(h.f.subscribedNow()) == 1 })
-	if len(h.f.subscribes()) != 5 || h.a.chats["one"].sub != nil {
+	if len(h.f.subscribes()) != 5 || h.a.chats["one"].sub != nil || h.a.agentsTabFor("one") != tab {
 		t.Fatalf("going back subscribed again: %+v", h.f.subscribes()[5:])
+	}
+
+	// Closing the tab lets go of the record it shows.
+	show("a88e9e908d2e49469", "")
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 6 })
+	closed := h.f.subscribes()[5].SubscriptionID
+	right = h.a.rightPane("one")
+	right.Close(slices.IndexFunc(right.Tabs, func(tb view.RightTab) bool { return tb.ID == tab.id }))
+	h.a.do(view.Action{Kind: view.DoCloseTab, Tab: tab.id})
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return pane.Sub == nil && slices.Contains(h.f.unsubscribes(), closed) })
+	if h.a.agentsTabFor("one") != nil {
+		t.Fatal("the tab outlived its closing")
 	}
 
 	// Another record takes the conversation's place: the subagent was the old one's.
 	show("a88e9e908d2e49469", "")
-	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 6 })
-	last := h.f.subscribes()[5].SubscriptionID
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 7 })
+	last := h.f.subscribes()[6].SubscriptionID
 	h.a.applyStatus(chatHook("one", proto.StateRunning, "/home/u/.claude/projects/-home-u-proj/9a1b2c.jsonl"))
 	h.a.AfterFrame()
 	until(t, h.p.drain, func() bool { return pane.Sub == nil && slices.Contains(h.f.unsubscribes(), last) })

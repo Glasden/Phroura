@@ -110,6 +110,13 @@ func (a *App) startServe(c *connection, helper string) {
 				}
 			})
 		},
+		OnSubagents: func(p proto.SubagentsChangedParams) {
+			a.o.Platform.Post(func() {
+				if live() {
+					a.subagentsChanged(p)
+				}
+			})
+		},
 		OnGitJob: func(j proto.GitJob) {
 			a.o.Platform.Post(func() {
 				if live() {
@@ -695,6 +702,9 @@ func (a *App) renameView(old, name string) {
 	for _, p := range a.rightTabs {
 		if p.tabState().owner == old {
 			p.tabState().owner = name
+			if t, ok := p.(*agentsTab); ok {
+				t.model.Session = name
+			}
 		}
 	}
 	a.editSession(old, func(s *widget.Session) { s.Name = name })

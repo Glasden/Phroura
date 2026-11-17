@@ -353,9 +353,15 @@ type ChatPane struct {
 	// cardFolds the cards and lines of them the user opened or folded, by key.
 	levels    chatCardLevels
 	cardFolds map[string]bool
-	// Sub is the record of one of the agent's own subagents that shows in place of
-	// the conversation, as the user opened it (ADR-0044); nil shows the conversation.
+	// Sub is the record of one of the agent's own subagents that the session's
+	// subagents tab shows, as the user opened it (ADR-0067); nil shows the tab's list.
 	Sub *ChatSub
+	// InTab is, for the pane of such a record, the subagents tab's ID: what it asks
+	// for goes there, and not to the conversation's Chat. "" for a conversation.
+	InTab string
+	// board is the snapshot of subagents.changed (ADR-0067), apart from agents and
+	// dels: the subagents tab and the stack bar's chip read it.
+	board chatBoard
 	// work holds what the user chose of a turn's work, open or not, by its key: a
 	// turn not in it is open while it runs and folded once it ends. segs holds the
 	// segments the user opened, by their first item's key. touched holds the turns

@@ -446,6 +446,16 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 			}
 		}
 		grow(c)
+		// The chip of the shown member's subagents (ADR-0067), before the branch;
+		// beside other stacks only where the tabs leave it room, as the branch.
+		if s.view != panes.ViewOverview {
+			if ch, ok := m.agentsChipOf(tx, s.active); ok {
+				if need := m.agentsChipWidth(t, ch); !s.many || need <= left {
+					agentsChip(c, t, m, s, ch)
+					left -= need
+				}
+			}
+		}
 		if s.focus && m.Branch != "" {
 			branch := textsafe.Line(m.Branch, 48)
 			need := m.textWidth(t, branch, t.Type.Small) + t.Icon.Small + theme.Space(5)

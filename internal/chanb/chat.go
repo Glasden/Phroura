@@ -52,6 +52,16 @@ func (s *ChatCalls) Models(ctx context.Context, p proto.ChatModelsParams) (proto
 	return result, err
 }
 
+// SubagentsSubscribe starts the snapshots of a conversation's subagents (§6.25).
+func (s *ChatCalls) SubagentsSubscribe(ctx context.Context, p proto.SubagentsSubscribeParams) error {
+	return call(ctx, s.conn, proto.MethodSubagentsSubscribe, p, nil)
+}
+
+// SubagentsUnsubscribe ends them.
+func (s *ChatCalls) SubagentsUnsubscribe(ctx context.Context, id string) error {
+	return call(ctx, s.conn, proto.MethodSubagentsUnsubscribe, proto.SubagentsUnsubscribeParams{SubscriptionID: id}, nil)
+}
+
 // Image reads a piece of an image a tool's result in a stream carries (§6.17). A
 // piece serve may not send fails as invalid.
 func (s *ChatCalls) Image(ctx context.Context, p proto.ChatImageParams) (proto.ChatImageResult, error) {
@@ -63,6 +73,19 @@ func (s *ChatCalls) Image(ctx context.Context, p proto.ChatImageParams) (proto.C
 		return proto.ChatImageResult{}, proto.Errorf(proto.CodeInvalidParams, "invalid chat image result")
 	}
 	return result, nil
+}
+
+func (c *Client) subagentsChanged(raw json.RawMessage) {
+	var p proto.SubagentsChangedParams
+	if err := json.Unmarshal(raw, &p); err != nil || p.Validate() != nil {
+		if c.opts.Logf != nil {
+			c.opts.Logf("channel B: invalid subagents.changed params")
+		}
+		return
+	}
+	if c.opts.OnSubagents != nil {
+		c.opts.OnSubagents(p)
+	}
 }
 
 func (c *Client) chatRows(raw json.RawMessage) {
