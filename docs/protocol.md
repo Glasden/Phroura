@@ -1022,6 +1022,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `turns.subscribe` / `turns.unsubscribe` | 订阅各 agent 最近几个回合的摘要，给手机的会话列表和通知（§6.22，ADR-0053） | `turns.changed` |
 | `subagents.subscribe` / `subagents.unsubscribe` | 订阅一个对话的子代理、工作流和委派轮次的快照，不读记录行，给标签条的胶囊和右栏的子代理面板（§6.25，ADR-0067） | `subagents.changed` |
 | `launch.set` / `launch.get` / `launch.start` | 桌面同步启动设置；读出有效的启动设置；在目录里起一个 agent 或恢复它的一段对话，命令和会话名由 serve 定（§6.26，ADR-0068） | — |
+| `agent.models` | 预设编辑器里模型和思考强度的选项：读这台服务器上一个 agent 能选的模型（§6.27，ADR-0073） | — |
 
 ### 6.4 `ports.subscribe`
 
@@ -2733,6 +2734,37 @@ OpenCode 的这两个方法带 `agentSessionId`，由 serve 核对当前窗格�
 - 不检查 agent 起没起来：客户端看快照里这个会话的窗格有没有认出这个 kind（§6.5），自己定超时。
 - 错误：服务器没有 tmux 回 `unsupported`；别的 tmux 失败回 `internal_error`。命令、路径不进日志和错误信息，日志只记 kind、是不是恢复和结果。
 - 手机这把钥匙以后要限制到手机用得到的方法时（ADR-0047 第 6 条），放行 `launch.start` 和 `tmux.killSession`，不放行带 `input` 的 `tmux.newSession`。
+
+### 6.27 `agent.models`
+
+预设编辑器里模型和思考强度的选项（ADR-0073）：按 kind 读这台服务器上这个 agent 能选的模型。不绑定会话；和 §6.16 的 `chat.models` 不同，不看前台进程。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// agent.models params
+{"agent": "codex"}
+// agent.models result
+{"models": [{"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low"}, {"id": "gpt-6-luna", "name": "GPT-6-Luna", "efforts": ["low", "medium", "high", "xhigh", "max"], "defaultEffort": "medium"}]}
+// agy：同一系列的 id 合成一项
+{"models": [{"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "efforts": ["low", "medium", "high", "xhigh"]}, {"id": "gemini-pro-orchestrator-g1-pro", "name": "Orchestrator (Argon)"}]}
+// claude：别名，加上 Claude Code 缓存里的额外选项
+{"models": [{"id": "opus", "name": "Opus"}, {"id": "fable", "name": "Fable"}, {"id": "sonnet", "name": "Sonnet"}, {"id": "haiku", "name": "Haiku"}, {"id": "claude-fable-5-2[1m]", "name": "Fable"}]}
+// 取不到
+{"models": []}
+```
+
+- `agent`：`proto.Agents` 里声明了 `ModelCatalog` 的 kind（`claude`、`codex`、`agy`）。不是登记过的 kind 回 `invalid_params`，登记过而没有声明的回 `unsupported`。
+- `models`：0–64 项（`MaxAgentModels`），按下面各 agent 的顺序，`id` 不重复，超出的丢掉。每一项：
+  - `id`：预设的 `model` 能写的值（`ValidPresetModel`：1–128 字节的 ASCII 字母、数字和 `._:/@[]-`），不合格的那一项丢掉。
+  - `name`：显示名，最多 64 字节、不含控制字符，不合格或和 `id` 相同时省略。是不可信文本，终端清洗后显示。
+  - `efforts`：这个模型支持的思考强度，1–16 项，每项 1–16 个小写字母（`ValidPresetEffort`），不重复，不合格的那一档丢掉。不知道时省略，终端按模板的全部档位处理。原样返回 agent 说的（Codex 的 `ultra` 也在），哪些能进预设由终端按模板定（ADR-0018）。
+  - `defaultEffort`：在 `efforts` 里时才返回。
+- **回复的顺序**：通道 B 的请求逐个处理，这个方法例外：serve 收下后马上接着处理后面的请求，读完才回复，回复可能排在后来请求的回复之后（`agy models` 要联网）。终端按 `id` 对回复，不依赖它的位置。
+- **环境**：用 serve 自己的环境，不取 §6.8"环境"那份登录 shell 的环境（那要以交互方式跑一次用户的 rc）。`CODEX_HOME`、`CLAUDE_CONFIG_DIR` 取 serve 环境里的，只认绝对路径；家目录取 serve 的 `HOME`。可执行文件先在 serve 的 `PATH` 里找，找不到再看 `$HOME/.local/bin/` 下的同名文件，要是当前用户能执行的常规文件。外部命令继承 serve 的环境（Codex 的内置目录除外，见下）。
+- **`codex`**：先读 `$CODEX_HOME/models_cache.json`（没设或不是绝对路径时 `~/.codex/models_cache.json`），规则同 §6.16：当前用户拥有的常规文件，末段不跟随符号链接，最多 4 MiB，只取 `visibility` 为 `list` 的，按 `priority` 从小到大、同优先级保留目录顺序，`efforts` 取 `supported_reasoning_levels` 的顺序，`defaultEffort` 取 `default_reasoning_level`。读不到或一项都没有时，按上面的规则找 `codex`，在隔离目录里运行 `debug models --bundled`（隔离的环境同 §6.16），限时 2 秒，在自己的会话里，结束或超时时连它起的进程一起杀（npm 装的 `codex` 是起原生程序的包装）。一项里个别字段类型不对时只丢那个字段（显示名、默认档位、某一档），不丢整项。
+- **`agy`**：按上面的规则找 `agy`，在家目录里运行 `agy models`，限时 15 秒，在自己的会话里（setsid），结束或超时时连它起的进程一起杀（1.5.10 实测正常退出后不留进程），stdin 是 `/dev/null`，stdout 最多读 1 MiB，stderr 丢弃；退出码非 0、超时、超出上限都算取不到。stdout 里含一个制表符的行是 `<id>\t<显示名>`，其余行（"Fetching available models..."）跳过。id 以 `-low`、`-medium`、`-high`、`-xhigh`、`-max` 结尾、去掉后还剩东西的，按去掉后的系列合成一项：`efforts` 是出现过的档位，按 low、medium、high、xhigh、max 排；`name` 取第一次出现的那行的显示名，去掉末尾的空格加括号（"Gemini 4 Hydrogen (High)" → "Gemini 4 Hydrogen"），括号里不是档位名时不去。不以档位结尾的 id 照原样一项，没有 `efforts`。系列 id 和不带档位的 id 相同时合成一项。顺序按每个系列第一次出现的位置。不写 `defaultEffort`。
+- **`claude`**：先是固定的别名 `opus`、`fable`、`sonnet`、`haiku`，名字 Opus、Fable、Sonnet、Haiku（`proto.ClaudeModelAliases`）。再读 `$CLAUDE_CONFIG_DIR/.claude.json`（没设或不是绝对路径时 `~/.claude.json`），读法同 Codex 的缓存（拥有者、末段不跟随符号链接），最多 16 MiB；取顶层 `additionalModelOptionsCache` 数组里每项的 `value` 作 `id`、`label` 作 `name`，排在别名后面，和别名重复的跳过。读不到、不是数组、某一项不合格都只是少了那些项。不写 `efforts`。
+- 服务器上没装、读不出、超时都返回空 `models`，不报错。读文件、运行命令的细节（路径、输出、退出码）不进日志和错误信息。
+- 终端只在用户打开预设编辑器、或者点"刷新"时调用，结果在这次连接里缓存；调用时限 20 秒。
 
 ## 7. CLI 规范
 

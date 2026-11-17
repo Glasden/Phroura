@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -19,6 +18,47 @@ import (
 
 const maxCodexModelCatalogBytes = 4 << 20
 
+func (codexAgent) AgentModelOptions(ctx context.Context, env Env) []proto.AgentModelOption {
+	root := env.getenv("CODEX_HOME")
+	if !path.IsAbs(root) {
+		home, _ := env.homeDir()
+		if path.IsAbs(home) {
+			root = path.Join(home, ".codex")
+		} else {
+			root = ""
+		}
+	}
+	if models := parseCodexAgentModelCatalog(readCodexModelCache(env, root)); len(models) > 0 {
+		return models
+	}
+	return parseCodexAgentModelCatalog(runBundledCodexModelCatalog(ctx, agentCatalogExecutable(env, "codex")))
+}
+
+func parseCodexAgentModelCatalog(data []byte) []proto.AgentModelOption {
+	var result []proto.AgentModelOption
+	seen := make(map[string]bool)
+	for _, model := range decodeCodexModelCatalog(data, proto.ValidPresetModel) {
+		if seen[model.ID] {
+			continue
+		}
+		option := proto.AgentModelOption{ID: model.ID, Name: agentCatalogName(model.ID, string(model.Name))}
+		for _, level := range model.Efforts {
+			if effort := string(level.Effort); proto.ValidPresetEffort(effort) && !slices.Contains(option.Efforts, effort) && len(option.Efforts) < proto.MaxAgentModelEfforts {
+				option.Efforts = append(option.Efforts, effort)
+			}
+		}
+		if def := string(model.DefaultEffort); slices.Contains(option.Efforts, def) {
+			option.DefaultEffort = def
+		}
+		seen[model.ID] = true
+		result = append(result, option)
+		if len(result) == proto.MaxAgentModels {
+			break
+		}
+	}
+	return result
+}
+
 func (codexAgent) ChatModelOptions(ctx context.Context, env Env, pid int, root string) []proto.ChatModelOption {
 	if models := parseCodexModelCatalog(readCodexModelCache(env, root)); len(models) > 0 {
 		return models
@@ -30,21 +70,14 @@ func readCodexModelCache(env Env, root string) []byte {
 	if root == "" {
 		return nil
 	}
-	// The same no-follow, nonblocking, owned-regular-file policy as rollouts.
-	f, _, _, err := openChatFile(path.Join(root, "models_cache.json"), env)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxCodexModelCatalogBytes+1))
-	if err != nil || len(data) > maxCodexModelCatalogBytes {
-		return nil
-	}
-	return data
+	return readAgentCatalogFile(env, path.Join(root, "models_cache.json"), maxCodexModelCatalogBytes)
 }
 
 func bundledCodexModelCatalog(ctx context.Context, env Env, pid int) []byte {
-	executable := codexCatalogExecutable(env, pid)
+	return runBundledCodexModelCatalog(ctx, codexCatalogExecutable(env, pid))
+}
+
+func runBundledCodexModelCatalog(ctx context.Context, executable string) []byte {
 	if executable == "" {
 		return nil
 	}
@@ -61,7 +94,7 @@ func bundledCodexModelCatalog(ctx context.Context, env Env, pid int) []byte {
 	cmd.WaitDelay = 150 * time.Millisecond
 	output := commandOutput{limit: maxCodexModelCatalogBytes}
 	cmd.Stdout = &output
-	if err := cmd.Run(); err != nil || output.overflow {
+	if err := runCatalogCommand(cmd); err != nil || ctx.Err() != nil || output.overflow {
 		return nil
 	}
 	return output.buffer.Bytes()
@@ -92,17 +125,43 @@ func codexCatalogExecutable(env Env, pid int) string {
 }
 
 type codexCatalogModel struct {
-	ID            string `json:"slug"`
-	Name          string `json:"display_name"`
-	Visibility    string `json:"visibility"`
-	Priority      int    `json:"priority"`
-	DefaultEffort string `json:"default_reasoning_level"`
-	Efforts       []struct {
-		Effort string `json:"effort"`
-	} `json:"supported_reasoning_levels"`
+	ID            string              `json:"slug"`
+	Name          codexText           `json:"display_name"`
+	Visibility    string              `json:"visibility"`
+	Priority      int                 `json:"priority"`
+	DefaultEffort codexText           `json:"default_reasoning_level"`
+	Efforts       []codexCatalogLevel `json:"supported_reasoning_levels"`
 }
 
-func parseCodexModelCatalog(data []byte) []proto.ChatModelOption {
+// codexText is an optional string of Codex's catalog: any other JSON leaves it
+// empty, so that a bad name or level drops itself and not its model (§6.27).
+type codexText string
+
+func (t *codexText) UnmarshalJSON(data []byte) error {
+	var s string
+	if json.Unmarshal(data, &s) == nil {
+		*t = codexText(s)
+	}
+	return nil
+}
+
+// codexCatalogLevel is one of a model's reasoning levels; one that is not an
+// object leaves Effort empty, which no effort rule takes.
+type codexCatalogLevel struct{ Effort codexText }
+
+func (l *codexCatalogLevel) UnmarshalJSON(data []byte) error {
+	var v struct {
+		Effort codexText `json:"effort"`
+	}
+	if json.Unmarshal(data, &v) == nil {
+		l.Effort = v.Effort
+	}
+	return nil
+}
+
+// Share decoding and stable ordering, while each capability applies its own
+// ID and effort rules (Chat excludes models with no switchable effort).
+func decodeCodexModelCatalog(data []byte, validID func(string) bool) []codexCatalogModel {
 	var raw struct {
 		Models []json.RawMessage `json:"models"`
 	}
@@ -112,11 +171,16 @@ func parseCodexModelCatalog(data []byte) []proto.ChatModelOption {
 	var models []codexCatalogModel
 	for _, row := range raw.Models {
 		var model codexCatalogModel
-		if utf8.Valid(row) && json.Unmarshal(row, &model) == nil && model.Visibility == "list" && proto.ValidCodexChatModelID(model.ID) {
+		if utf8.Valid(row) && json.Unmarshal(row, &model) == nil && model.Visibility == "list" && validID(model.ID) {
 			models = append(models, model)
 		}
 	}
 	slices.SortStableFunc(models, func(a, b codexCatalogModel) int { return cmp.Compare(a.Priority, b.Priority) })
+	return models
+}
+
+func parseCodexModelCatalog(data []byte) []proto.ChatModelOption {
+	models := decodeCodexModelCatalog(data, proto.ValidCodexChatModelID)
 	var result []proto.ChatModelOption
 	seen := make(map[string]bool)
 	for _, model := range models {
@@ -124,19 +188,19 @@ func parseCodexModelCatalog(data []byte) []proto.ChatModelOption {
 			continue
 		}
 		option := proto.ChatModelOption{ID: model.ID}
-		if name := strings.TrimSpace(model.Name); proto.ValidChatModelName(name) {
+		if name := strings.TrimSpace(string(model.Name)); proto.ValidChatModelName(name) {
 			option.Name = name
 		}
 		for _, level := range model.Efforts {
-			if proto.ValidCodexChatEffort(level.Effort) && !slices.Contains(option.Efforts, level.Effort) {
-				option.Efforts = append(option.Efforts, level.Effort)
+			if effort := string(level.Effort); proto.ValidCodexChatEffort(effort) && !slices.Contains(option.Efforts, effort) {
+				option.Efforts = append(option.Efforts, effort)
 			}
 		}
 		if len(option.Efforts) == 0 {
 			continue
 		}
-		if slices.Contains(option.Efforts, model.DefaultEffort) {
-			option.DefaultEffort = model.DefaultEffort
+		if def := string(model.DefaultEffort); slices.Contains(option.Efforts, def) {
+			option.DefaultEffort = def
 		}
 		seen[model.ID] = true
 		result = append(result, option)

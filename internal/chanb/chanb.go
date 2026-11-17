@@ -473,6 +473,18 @@ func (c *Client) LaunchSet(ctx context.Context, p proto.LaunchSetParams) (proto.
 	return result, err
 }
 
+// AgentModels reads kind's models on the server for the preset editor
+// (§6.27). Its response may come after those of later calls.
+func (c *Client) AgentModels(ctx context.Context, kind string) (proto.AgentModelsResult, error) {
+	conn, err := c.current()
+	if err != nil {
+		return proto.AgentModelsResult{}, err
+	}
+	var result proto.AgentModelsResult
+	err = call(ctx, conn, proto.MethodAgentModels, proto.AgentModelsParams{Agent: kind}, &result)
+	return result, err
+}
+
 // KillSession removes a session. Its error semantics match NewSession.
 func (c *Client) KillSession(ctx context.Context, name string) error {
 	conn, err := c.current()

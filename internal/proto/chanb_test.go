@@ -337,6 +337,58 @@ func TestAfterReply(t *testing.T) {
 	}
 }
 
+// Defer lets a slow request answer after the requests behind it, once; an
+// error the handler returns after deferring is the response instead.
+func TestDeferredResponse(t *testing.T) {
+	a, b := net.Pipe()
+	release, later, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	server := NewConn(a, ConnOptions{Handler: func(_ context.Context, req *Request) (any, error) {
+		switch req.Method {
+		case "slow":
+			reply := req.Defer()
+			go func() {
+				<-release
+				reply(map[string]int{"n": 1}, nil)
+				reply(map[string]int{"n": 2}, nil)
+			}()
+			return nil, nil
+		case "gives-up":
+			reply := req.Defer()
+			go func() {
+				<-later
+				reply(map[string]int{"n": 3}, nil)
+				close(done)
+			}()
+			return nil, Errorf(CodeUnsupported, "no")
+		}
+		return map[string]int{"n": 0}, nil
+	}})
+	go server.Run()
+	defer server.Close()
+	r := NewReader(b)
+	w := NewWriter(b)
+	defer b.Close()
+	w.Write(&Message{ID: json.RawMessage("1"), Method: "slow"})
+	w.Write(&Message{ID: json.RawMessage("2"), Method: "fast"})
+	if m, err := r.Read(); err != nil || string(m.ID) != "2" || string(m.Result) != `{"n":0}` {
+		t.Fatalf("got %+v, %v: want the fast response first", m, err)
+	}
+	close(release)
+	if m, err := r.Read(); err != nil || string(m.ID) != "1" || string(m.Result) != `{"n":1}` {
+		t.Fatalf("got %+v, %v: want the deferred response", m, err)
+	}
+	w.Write(&Message{ID: json.RawMessage("3"), Method: "gives-up"})
+	if m, err := r.Read(); err != nil || string(m.ID) != "3" || m.Error == nil || m.Error.Code != CodeUnsupported {
+		t.Fatalf("got %+v, %v: want the handler's error", m, err)
+	}
+	close(later)
+	<-done
+	w.Write(&Message{ID: json.RawMessage("4"), Method: "fast"})
+	if m, err := r.Read(); err != nil || string(m.ID) != "4" {
+		t.Fatalf("got %+v, %v: want no second response to 1 or 3", m, err)
+	}
+}
+
 func TestValidAgentSessionID(t *testing.T) {
 	for id, want := range map[string]bool{
 		"8f3c2a1e-0b6d-4c1a-9f0e-2d3b4c5d6e7f": true,

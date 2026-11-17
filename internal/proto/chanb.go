@@ -62,6 +62,7 @@ var ChannelBMethods = []string{
 	MethodTurnsSubscribe, MethodTurnsUnsubscribe,
 	MethodSubagentsSubscribe, MethodSubagentsUnsubscribe,
 	MethodLaunchSet, MethodLaunchGet, MethodLaunchStart,
+	MethodAgentModels,
 }
 
 // The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and

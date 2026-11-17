@@ -124,6 +124,9 @@ type AgentSpec struct {
 	ChatModelCatalog bool
 	// ChatEfforts are its effort levels (§6.13); nil takes any protocol level.
 	ChatEfforts []string
+	// ModelCatalog says that agent.models lists its models for the preset
+	// editor (§6.27, ADR-0073).
+	ModelCatalog bool
 	// Launch is its default launch setting (§6.26), Kind left empty. No
 	// Command: projects cannot start it.
 	Launch         LaunchConfig
@@ -219,6 +222,7 @@ var Agents = []AgentSpec{
 		ChatAttachments:  true,
 		ChatImageWait:    true,
 		ChatModel:        true,
+		ModelCatalog:     true,
 		// A paste that starts with ! turns Claude's box into shell mode, and Enter
 		// runs it (S24, 2.1.323). Its slash commands are Chat's to send.
 		ChatTerminalPrefixes: "!",
@@ -252,6 +256,7 @@ var Agents = []AgentSpec{
 		ChatAttachments:        true,
 		ChatModel:              true,
 		ChatModelCatalog:       true,
+		ModelCatalog:           true,
 		ChatTerminalPrefixes:   "/!",
 		ChatCompletionPrefixes: "@$",
 		Launch:                 LaunchConfig{Command: "codex --no-daemon", Resume: "codex --no-daemon resume {id}", Roots: []string{"~/.codex"}},
@@ -298,8 +303,8 @@ var Agents = []AgentSpec{
 		Statusline: StatuslineSpec{Prefix: "{ $HOME/.phroura/bin/phroura statusline agy 2>/dev/null || cat; } | {\n", Suffix: "\n}", Command: "$HOME/.phroura/bin/phroura statusline agy --bar 2>/dev/null || :", EmptyValues: true},
 		Kind:       AgentAgy, Hooks: true, Chat: true, Sessions: true,
 		ChatSend: true, ChatComposer: true, ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
-		ChatBeforeRecord: true,
-		ChatAttachments:  true, ChatImageWait: true, ChatAttachmentsNeedText: true,
+		ChatBeforeRecord: true, ModelCatalog: true,
+		ChatAttachments: true, ChatImageWait: true, ChatAttachmentsNeedText: true,
 		Launch: LaunchConfig{Command: "agy", Resume: "agy --conversation {id}", Roots: []string{"~/.gemini"}},
 		// agy also attaches these (ADR-0063): their rows count with the others.
 		ChatImageNames: []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".svg"},

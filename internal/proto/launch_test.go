@@ -8,7 +8,7 @@ import (
 )
 
 func TestLaunchProtocolVectors(t *testing.T) {
-	vectors := chatSectionVectors(t, "### 6.26 ", "## 7.")
+	vectors := chatSectionVectors(t, "### 6.26 ", "### 6.27 ")
 	values := []any{&LaunchSetParams{}, &LaunchSetResult{}, &LaunchGetParams{}, &LaunchGetResult{}, &LaunchGetResult{}, &LaunchStartParams{}, &LaunchStartParams{}, &LaunchStartResult{}}
 	if len(vectors) != len(values) {
 		t.Fatalf("vectors = %d, want %d", len(vectors), len(values))

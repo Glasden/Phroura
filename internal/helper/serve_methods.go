@@ -92,6 +92,11 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.chatModels(ctx, p)
 		}
+	case proto.MethodAgentModels:
+		var p proto.AgentModelsParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.agentModels(ctx, req, p)
+		}
 	case proto.MethodChatImage:
 		var p proto.ChatImageParams
 		if err = decodeMethod(req, &p); err == nil {

@@ -24,10 +24,14 @@ type Request struct {
 	Method string
 	Params json.RawMessage
 
-	id    json.RawMessage
-	conn  *Conn
-	close bool
-	after []func()
+	id       json.RawMessage
+	conn     *Conn
+	close    bool
+	after    []func()
+	deferred bool
+	// once is made by Defer, so that a Request copies as it did before:
+	// a handler that passes on a changed copy, as chana's screenshot does.
+	once *sync.Once
 }
 
 // Decode unmarshals the params into v, ignoring unknown fields (§3.5).
@@ -57,6 +61,44 @@ func (r *Request) CloseAfterReply() { r.close = true }
 // after a result, not an error, and not once the connection is closed; fn
 // runs on the goroutine that serves requests, so it must not block.
 func (r *Request) AfterReply(fn func()) { r.after = append(r.after, fn) }
+
+// Defer takes the request's response out of the order requests are served
+// in, for a method that waits on something slow and whose answer nothing
+// else depends on (agent.models, §6.27). The handler returns (nil, nil)
+// after calling it, and the next request is served at once; the function
+// Defer returns, called from any goroutine, writes the response, once.
+// Should the handler still return an error or panic, the first of that
+// and the function's call is the response. AfterReply and CloseAfterReply do
+// not apply. Called after the connection closed, it writes nothing.
+func (r *Request) Defer() func(result any, err error) {
+	r.deferred = true
+	if r.once == nil {
+		r.once = new(sync.Once)
+	}
+	return func(result any, err error) { r.respond(result, err) }
+}
+
+// respond writes the response to r, the first time it is called.
+func (r *Request) respond(result any, err error) {
+	r.once.Do(func() {
+		if r.conn.isClosed() {
+			return
+		}
+		r.conn.reply(r.id, result, responseError(err))
+	})
+}
+
+// responseError is the error a response carries for err: a *Error as it
+// is, any other as internal_error without its text.
+func responseError(err error) *Error {
+	if err == nil {
+		return nil
+	}
+	if e, ok := AsError(err); ok {
+		return e
+	}
+	return Errorf(CodeInternalError, "internal error")
+}
 
 // Conn is one end of a connection: it calls the other end, and serves its
 // requests with a Handler. Requests are served one at a time, in the order
@@ -194,12 +236,14 @@ func (c *Conn) serve(reqs <-chan *Request) {
 			continue
 		}
 		result, err := c.handle(req)
-		var e *Error
-		if err != nil {
-			var ok bool
-			if e, ok = AsError(err); !ok {
-				e = Errorf(CodeInternalError, "internal error")
+		if req.deferred {
+			if err != nil {
+				req.respond(nil, err)
 			}
+			continue
+		}
+		e := responseError(err)
+		if e != nil {
 			result = nil
 		}
 		c.reply(req.id, result, e)

@@ -185,6 +185,12 @@ type chatModelCatalog interface {
 	ChatModelOptions(ctx context.Context, env Env, pid int, root string) []proto.ChatModelOption
 }
 
+// agentModelCatalog lists preset choices without an active conversation (§6.27).
+type agentModelCatalog interface {
+	agentAdapter
+	AgentModelOptions(ctx context.Context, env Env) []proto.AgentModelOption
+}
+
 // promptLocator recognizes an agent's prompt from plain screen rows (§6.14).
 type promptLocator interface {
 	agentAdapter
