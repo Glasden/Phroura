@@ -35,6 +35,7 @@
 - **没做的功能**（ADR-0047、0053，`mobile/README.md`）：搜索；打开链接前的 URL 规范化（桌面的 `urltext`，现在只放行纯 ASCII 主机名的 http/https）；动态页显示已关掉的会话的事件（`ActivityEvent` 没有标题，页面跳过找不到会话的事件）；拍照时 Android 杀掉应用后取回照片（image_picker 的 `retrieveLostData`，ADR-0055）；几个页面各自写的小组件收进 `lib/ui`。
 - **还没开始**：serve 只开放手机所需方法的模式（ADR-0047 第 6 条，放行 `launch.start`、`tmux.killSession`，见 ADR-0068 第 2 条）；Codex 的审批（现在只能发送，审批仍在终端，ADR-0050）。
 - **还没设计**（DESIGN-mobile §15）：通知和常驻通知的样子、字号放大、应用图标、`form` 的页签。
+- **新建、恢复、关闭会话**（ADR-0068、0069）：L2（桌面断线期间被手机关掉的会话，重连后会不会被建回来）、L3（桌面挂上去的样子）、pi 的 `session_start` 状态（V2）没测。Codex 启动时先弹的选择框（比如有新版本时的更新框，默认选中更新）手机上答不了，也没有说明：对话页照样给空对话和输入框，发送被 serve 以 `composer` 拒掉，用户不知道为什么。
 - **进行中的回合显示得晚**（ADR-0057）：Code Mode 下一步的记录常常等工具跑完才写进文件，说明和活的一行、消息页的 `step` 都晚一步。要另找实时的来源（比如 `PreToolUse` hook），先做 spike 弄清什么时候写。
 
 ## 发布

@@ -936,6 +936,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       content = _StateNotice(
         icon: running ? _ringed(mark, t.color.text) : mark,
         title: switch (session.state) {
+          _ when !session.stateKnown => l.chatStateUnknown(who),
           SessionState.running => l.chatStateRunning(who),
           SessionState.waiting => l.chatStateWaiting(who),
           SessionState.idle => l.chatStateIdle(who),

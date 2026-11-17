@@ -208,6 +208,50 @@ void main() {
     s.dispose();
   });
 
+  testWidgets('an agent that reports itself shows only with a state or a record; Codex with its process', (
+    tester,
+  ) async {
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(name: 'ph-new-1', agent: false)]);
+    final s = build();
+    await tester.pump();
+    TmuxSnapshot bare(String kind, {String? state, String? transcript, DateTime? created}) => TmuxSnapshot(
+      sessions: [
+        testSession(
+          name: 'ph-new-1',
+          created: created,
+          kind: kind,
+          state: state,
+          sessionId: null,
+          transcript: transcript,
+        ),
+      ],
+    );
+    expect((await s.start(AgentKind.agy, '/app')).sessionId, r'$1');
+    // agy's trust dialog: the process, no state, no record (ADR-0068 L1).
+    backend.snapshot.value = bare('agy');
+    expect(s.sessions.single.launching, AgentKind.agy);
+    clock = clock.add(const Duration(seconds: 20));
+    await tester.pump(const Duration(seconds: 20));
+    expect(s.sessions.single.stalled, true, reason: 'the stall explains trust and login dialogs');
+    backend.snapshot.value = bare('agy', state: 'idle');
+    expect(s.sessions.single.launching, isNull, reason: 'agy has no record before its first message');
+
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(name: 'ph-new-1', created: epoch, agent: false)],
+    );
+    expect((await s.start(AgentKind.claude, '/app')).sessionId, r'$1');
+    backend.snapshot.value = bare('claude', created: epoch);
+    expect(s.sessions.single.launching, AgentKind.claude);
+    backend.snapshot.value = bare('claude', created: epoch, transcript: '/records/new.jsonl');
+    expect(s.sessions.single.launching, isNull);
+
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(name: 'ph-new-1', agent: false)]);
+    expect((await s.start(AgentKind.codex, '/app')).sessionId, r'$1');
+    backend.snapshot.value = bare('codex');
+    expect(s.sessions.single.launching, isNull, reason: 'Codex says nothing before its first turn');
+    s.dispose();
+  });
+
   testWidgets('start timeout, disappearance, identity replacement and disposal release pending work', (tester) async {
     backend.snapshot.value = const TmuxSnapshot();
     final s = build();

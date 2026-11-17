@@ -19,7 +19,7 @@ class LaunchAgent {
     kind: j['kind'] as String,
     command: j['command'] as String,
     resume: j['resume'] as String?,
-    roots: (j['roots'] as List? ?? const []).cast<String>(),
+    roots: List<String>.from(j['roots'] as List? ?? const []),
     source: j['source'] as String,
   );
   JsonMap toJson() => {
@@ -38,7 +38,7 @@ class LaunchGetResult {
   final DateTime? at;
   factory LaunchGetResult.fromJson(JsonMap j) => LaunchGetResult(
     agents: jsonList(j['agents'], LaunchAgent.fromJson),
-    order: (j['order'] as List? ?? const []).cast<String>(),
+    order: List<String>.from(j['order'] as List? ?? const []),
     at: jsonTime(j['at']),
   );
   JsonMap toJson() => {

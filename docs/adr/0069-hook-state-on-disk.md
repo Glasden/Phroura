@@ -1,6 +1,6 @@
 # ADR-0069 hook 报的状态落在服务器上：Codex、pi 在快照里有状态和记录
 
-- 状态：已采纳（2026-11-17，用户要求和 ADR-0068 同一批做；V1、V2 待验证）
+- 状态：已采纳（2026-11-17，用户要求和 ADR-0068 同一批做；V1 已验证，V2 待验证，见文末"验证结果"）
 - 日期：2026-11-17
 
 ## 背景
@@ -70,3 +70,10 @@ Claude 有自述状态（ADR-0034），agy 靠读屏（ADR-0061），Codex 和 p
 |---|---|---|
 | V1 | 真实的 Codex 里，hook 找到的 agent 进程和 serve 在窗格里认出的是不是同一个，或者至少在同一棵进程树里 | 开发机上起真实的 Codex，发一条消息后快照里有 `state` 和 `transcriptPath` |
 | V2 | pi 的扩展起的分离子进程，父进程是不是还是 pi | 真实的 pi 里 `session_start` 之后快照里有状态 |
+
+## 验证结果
+
+2026-11-17，开发机的 ubuntu 账号，真实的 Codex 0.168.0、pi，备用机连着。
+
+- **V1 通过**：手机在 `/workspace/phroura` 起 Codex，发一条消息后 `run/hookstate/` 出现一份文件。文件里的 pid 是窗格 shell 的直接子进程 `codex`，带 `state: idle`、`sessionId`、`transcriptPath`；手机对话页显示了这一轮。关闭会话后文件被删掉。
+- **V2 没测**：ubuntu 账号没装 pi 的扩展（`phroura setup --check --agent pi` 报 missing），这是用户自己的配置，测试没有动它。没有扩展时 pi 没有状态，手机状态页写"Pi 在这个会话里"。

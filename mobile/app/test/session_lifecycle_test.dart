@@ -29,6 +29,7 @@ SessionView _like(
   SessionView s, {
   AgentKind? agent,
   SessionState state = SessionState.noAgent,
+  bool stateKnown = true,
   AgentKind? launching,
   bool stalled = false,
   bool attached = false,
@@ -42,6 +43,7 @@ SessionView _like(
   created: s.created,
   agent: agent,
   state: state,
+  stateKnown: stateKnown,
   launching: launching,
   stalled: stalled,
   attached: attached,
@@ -271,6 +273,11 @@ void main() {
     _put(store, _like(s, agent: AgentKind.pi, state: SessionState.waiting));
     await settle(tester);
     expect(find.text('Pi 在等你处理'), findsOneWidget);
+    // Without its extension pi says nothing: idle is then only the default.
+    _put(store, _like(s, agent: AgentKind.pi, state: SessionState.idle, stateKnown: false));
+    await settle(tester);
+    expect(find.text('Pi 在这个会话里'), findsOneWidget);
+    expect(find.text('Pi 这一轮做完了'), findsNothing);
   });
 
   testWidgets('no sessions: a way to Projects', (tester) async {

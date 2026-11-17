@@ -575,7 +575,7 @@ class ChatSendParams {
     session: j['session'] as String,
     agent: j['agent'] as String,
     text: j['text'] as String?,
-    attachments: (j['attachments'] as List? ?? const []).cast<String>(),
+    attachments: List<String>.from(j['attachments'] as List? ?? const []),
     transcriptPath: j['transcriptPath'] as String?,
   );
   JsonMap toJson() => {
@@ -735,7 +735,7 @@ class ChatKeysParams {
     session: j['session'] as String,
     agent: j['agent'] as String,
     token: j['token'] as String,
-    keys: (j['keys'] as List? ?? const []).cast<String>(),
+    keys: List<String>.from(j['keys'] as List? ?? const []),
   );
   JsonMap toJson() => {'session': session, 'agent': agent, 'token': token, 'keys': keys};
 }
@@ -818,8 +818,8 @@ class ChatForm {
     question: j['question'] as String?,
     options: jsonList(j['options'], ChatFormOption.fromJson),
     multi: j['multi'] as bool? ?? false,
-    next: (j['next'] as List? ?? const []).cast<String>(),
-    cancel: (j['cancel'] as List? ?? const []).cast<String>(),
+    next: List<String>.from(j['next'] as List? ?? const []),
+    cancel: List<String>.from(j['cancel'] as List? ?? const []),
   );
   JsonMap toJson() => {
     if (question != null) 'question': question,
@@ -842,7 +842,7 @@ class ChatFormOption {
     detail: j['detail'] as String?,
     current: j['current'] as bool? ?? false,
     checked: j['checked'] as bool?,
-    keys: (j['keys'] as List? ?? const []).cast<String>(),
+    keys: List<String>.from(j['keys'] as List? ?? const []),
   );
   JsonMap toJson() => {
     'label': label,

@@ -46,6 +46,7 @@ class SessionView {
     required this.created,
     this.agent,
     this.state = SessionState.noAgent,
+    this.stateKnown = true,
     this.lastEventAt,
     this.waitingSince,
     this.turnStartedAt,
@@ -80,6 +81,10 @@ class SessionView {
 
   final AgentKind? agent;
   final SessionState state;
+
+  /// The agent said what it is doing: [state] idle without it is only the
+  /// default, which the state-only page must not read as a finished turn.
+  final bool stateKnown;
 
   /// The last turn-level event: a message sent, a turn ended, an error, a
   /// wait began (§3.1). Tool calls do not count.

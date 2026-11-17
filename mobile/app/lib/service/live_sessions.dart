@@ -300,7 +300,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
     _resumedCodex.removeWhere((k, _) => !identities.contains(k));
     for (final s in snapshot.sessions) {
       final pending = _starting[_key(s)];
-      if (pending != null && s.windows.expand((w) => w.panes).any((p) => p.agent?.kind == pending.agent.name)) {
+      if (pending != null && s.windows.expand((w) => w.panes).any((p) => _shown(pending.agent, p.agent))) {
         _starting.remove(_key(s));
       }
       resumedCodexPath(s.id);
@@ -403,6 +403,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
             created: s.created ?? DateTime.fromMillisecondsSinceEpoch(0),
             agent: agent == null ? null : AgentKind.of(agent.kind),
             state: state,
+            stateKnown: agent?.state?.isNotEmpty == true,
             lastEventAt: _latest([last?.startedAt, last?.endedAt, _lastWait[key]]),
             waitingSince: _waits[key],
             turnStartedAt: running?.startedAt,
@@ -448,6 +449,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
           s.created.toIso8601String(),
           s.agent?.name,
           s.state.name,
+          s.stateKnown,
           s.lastEventAt?.toIso8601String(),
           s.waitingSince?.toIso8601String(),
           s.turnStartedAt?.toIso8601String(),
@@ -597,6 +599,15 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
           ),
     ]);
   }
+
+  /// A launched agent has shown once the page has something to stand on. An
+  /// agent that reports itself from its first screen needs a state or a
+  /// record: its bare process is still behind a trust or login dialog
+  /// (ADR-0068 L1). Codex and pi count from their process.
+  static bool _shown(AgentKind kind, PaneAgent? agent) =>
+      agent != null &&
+      agent.kind == kind.name &&
+      (!kind.selfReports || agent.state?.isNotEmpty == true || agent.transcriptPath?.isNotEmpty == true);
 
   void _scheduleStall() {
     _stallTimer?.cancel();
