@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"path"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
@@ -47,16 +46,6 @@ type chatInput struct {
 	text  string
 	image bool
 	draft string
-}
-
-// chatImagePath says that an uploaded path names a file the agent may attach as an
-// image, as its name says: Claude tries those, and reads them before it attaches.
-func chatImagePath(p string) bool {
-	switch strings.ToLower(path.Ext(p)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
-		return true
-	}
-	return false
 }
 
 // chatSendState is the app's side of sending from one Chat.
@@ -262,8 +251,12 @@ func (a *App) chatSend(name, text string) {
 	var inputs []chatInput
 	if spec.ChatAttachments {
 		var ok bool
-		inputs, ok = a.chatAttachInputs(cs, spec.ChatImageWait)
+		inputs, ok = a.chatAttachInputs(cs, spec)
 		if !ok {
+			return
+		}
+		// Attachments alone send nothing to it (ADR-0063): the view keeps them back.
+		if text == "" && len(inputs) > 0 && spec.ChatAttachmentsNeedText {
 			return
 		}
 	}
@@ -279,7 +272,7 @@ func (a *App) chatSend(name, text string) {
 			if cs.attach.revision != revision {
 				return
 			}
-			if _, ok := a.chatAttachInputs(cs, spec.ChatImageWait); !ok {
+			if _, ok := a.chatAttachInputs(cs, spec); !ok {
 				return
 			}
 		}

@@ -10,17 +10,6 @@ import (
 	"phroura/internal/ui/view"
 )
 
-func TestChatImagePath(t *testing.T) {
-	for p, want := range map[string]bool{
-		"/u/a.png": true, "/u/a.PNG": true, "/u/a.jpg": true, "/u/a.jpeg": true, "/u/a.gif": true, "/u/a.webp": true,
-		"/u/a.bmp": false, "/u/a.txt": false, "/u/png": false, "/u/a.png.txt": false, "/u/a": false,
-	} {
-		if got := chatImagePath(p); got != want {
-			t.Errorf("%s: %v", p, got)
-		}
-	}
-}
-
 // pollTimers are the image placeholder checks on their way.
 func (h *chatHarness) pollTimers() []*fakeTimer {
 	var out []*fakeTimer

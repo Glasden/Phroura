@@ -24,14 +24,19 @@ func chatSendRetry(s ChatSend) bool {
 
 // chatCanSend says that the box's text can go now, as far as the view knows: the app
 // checks again, and the server checks the pane (ADR-0023). Attachments can go with no
-// text, once all of them are on the server (ADR-0025).
+// text, once all of them are on the server (ADR-0025), but to an agent that sends
+// nothing for attachments alone (ADR-0063).
 func chatCanSend(p *ChatPane, text string) bool {
 	if p.Sending || !chatSendRetry(p.Send) {
 		return false
 	}
 	hasText := strings.TrimSpace(text) != ""
-	if !p.chatSpec().ChatAttachments {
+	spec := p.chatSpec()
+	if !spec.ChatAttachments {
 		return hasText
+	}
+	if !hasText && len(p.Attachments) > 0 && spec.ChatAttachmentsNeedText {
+		return false
 	}
 	return (hasText || len(p.Attachments) > 0) && ChatAttachReadyAll(p.Attachments)
 }
@@ -268,10 +273,14 @@ func chatGoIn(m *Model, p *ChatPane, name string) bool {
 }
 
 // chatPlaceholder is what the empty box says: whom it writes to, or, at the agent's
-// prompt, how to go in.
+// prompt, how to go in. With attachments to an agent that needs text with them, that
+// they need it (ADR-0063).
 func chatPlaceholder(tx locales.Messages, m *Model, p *ChatPane, name string) string {
 	if chatGoIn(m, p, name) {
 		return tx.ChatPromptGoIn()
+	}
+	if len(p.Attachments) > 0 && p.chatSpec().ChatAttachmentsNeedText {
+		return tx.ChatAttachNeedText(AgentInfoOf(p.Agent).Name)
 	}
 	return tx.ChatComposerPlaceholder(AgentInfoOf(p.Agent).Name)
 }

@@ -1179,6 +1179,7 @@
   "chatAttachUploading": "上传中 {percent}%",
   "chatAttachFailed": "上传失败",
   "chatAttachBlocked": "有附件没有传上，移除后才能发送",
+  "chatAttachNeedText": "附件要配一句话才能发给 {agent}",
   "chatAttachDrop": "松开即可添加为附件",
   "chatDirOpen": "浏览文件 · {dir}",
   "chatModel": "模型",

@@ -3,6 +3,7 @@ package proto
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -85,6 +86,13 @@ type AgentSpec struct {
 	// read the image, and chat.ready counts the placeholders in its input box: a send
 	// waits for each before it goes on (§6.15, ADR-0042).
 	ChatImageWait bool
+	// ChatImageNames are the extensions, lowercase with the dot, of the files the TUI
+	// attaches as images when their paths are pasted alone, each of which a send with
+	// ChatImageWait waits for. Empty: chatImageNames, Claude's (ADR-0042).
+	ChatImageNames []string
+	// ChatAttachmentsNeedText says that a message with attachments needs text: with
+	// attachments alone, Enter in the TUI sends nothing (ADR-0063).
+	ChatAttachmentsNeedText bool
 	// ChatTerminalPrefixes are leading characters reserved for commands in the TUI.
 	// ChatCompletionPrefixes start tokens whose completion needs to be dismissed
 	// with a space before Enter. The TUI trims that space when submitting.
@@ -262,8 +270,11 @@ var Agents = []AgentSpec{
 		Kind:       AgentAgy, Hooks: true, Chat: true, Sessions: true,
 		ChatSend: true, ChatComposer: true, ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
 		ChatBeforeRecord: true,
-		DefaultRoots:     []string{"~/.gemini"},
-		transcriptPath:   regexp.MustCompile(`^(/.+)/antigravity-cli/(brain/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/\.system_generated/logs/transcript_full\.jsonl$`),
+		ChatAttachments:  true, ChatImageWait: true, ChatAttachmentsNeedText: true,
+		// agy also attaches these (ADR-0063): their rows count with the others.
+		ChatImageNames: []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".svg"},
+		DefaultRoots:   []string{"~/.gemini"},
+		transcriptPath: regexp.MustCompile(`^(/.+)/antigravity-cli/(brain/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/\.system_generated/logs/transcript_full\.jsonl$`),
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "config/hooks.json", JSONPointers: true, JSONKey: "phroura", JSONValue: AgyHooksValue},
 			{Kind: SetupDocs, Name: "config/skills/phroura/SKILL.md", Owned: true},
@@ -272,6 +283,19 @@ var Agents = []AgentSpec{
 		SetupMaxDirs: 1, SetupDefault: ".gemini", SetupRequiredDir: "config",
 		CoordinatorWait: WaitPoll, Interrupt: NoInterrupt,
 	},
+}
+
+// chatImageNames are the images Claude attaches from a pasted path (ADR-0042).
+var chatImageNames = []string{".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+// ChatImagePath says that the TUI attaches the file at p as an image when its path is
+// pasted alone, by its extension in any case: a send with ChatImageWait waits for it.
+func (s AgentSpec) ChatImagePath(p string) bool {
+	names := s.ChatImageNames
+	if len(names) == 0 {
+		names = chatImageNames
+	}
+	return slices.Contains(names, strings.ToLower(path.Ext(p)))
 }
 
 // LookupAgent returns the registered specification for kind.

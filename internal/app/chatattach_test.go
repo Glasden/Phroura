@@ -522,6 +522,20 @@ func TestChatAttachSendOrder(t *testing.T) {
 	}
 }
 
+// TestChatAttachNeedsText: attachments alone don't go to an agent that sends nothing
+// for them (ADR-0063): nothing is checked or pasted, and the box keeps them.
+func TestChatAttachNeedsText(t *testing.T) {
+	h, pane, ct := chatSending(t)
+	h.a.chats["one"].agent = proto.AgentAgy
+	chatReadyAttachments(h, "/uploads/shot.png")
+	h.a.chatSend("one", " ")
+	h.p.drain()
+	h.a.AfterFrame()
+	if ct.input() != "" || len(pane.Attachments) != 1 || pane.Sent != 0 || len(h.f.readyChecks()) != 0 {
+		t.Fatal("attachments alone went to agy")
+	}
+}
+
 func TestChatAttachSendRequiresReadyAndSameHost(t *testing.T) {
 	for _, mode := range []string{"uploading", "failed", "other host", "invalid path"} {
 		t.Run(mode, func(t *testing.T) {
@@ -610,7 +624,8 @@ func TestChatAttachSendAfterReconnect(t *testing.T) {
 	if block := h.a.chatSendBlock("one", cs); block != view.ChatSendReady {
 		t.Fatalf("reconnected send blocked: %v, available %v, setup %v, status %+v", block, cs.pane.Available, h.a.chatSetup(cs), h.a.statuses["one"])
 	}
-	if _, ok := h.a.chatAttachInputs(cs, true); !ok {
+	claude, _ := proto.LookupAgent(proto.AgentClaude)
+	if _, ok := h.a.chatAttachInputs(cs, claude); !ok {
 		t.Fatalf("reconnected attachments: %+v", cs.pane.Attachments)
 	}
 	h.send(t, pane, "")

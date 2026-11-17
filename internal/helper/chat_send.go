@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"path"
 	"strings"
 	"time"
 
@@ -150,6 +149,9 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		result.Reason = reason
 		return result, nil
 	}
+	if len(p.Attachments) > 0 && text == "" && spec.ChatAttachmentsNeedText {
+		return result, proto.Errorf(proto.CodeInvalidParams, "chat send needs text with attachments")
+	}
 	inputs := make([]string, 0, len(p.Attachments)+1)
 	for _, attachment := range p.Attachments {
 		input, ok := proto.ChatAttachmentInput(attachment)
@@ -202,13 +204,7 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 			return result, err
 		}
 		result.Pasted = true
-		image := false
-		if i < len(p.Attachments) && spec.ChatImageWait {
-			switch strings.ToLower(path.Ext(p.Attachments[i])) {
-			case ".png", ".jpg", ".jpeg", ".gif", ".webp":
-				image = true
-			}
-		}
+		image := i < len(p.Attachments) && spec.ChatImageWait && spec.ChatImagePath(p.Attachments[i])
 		if !image {
 			if err := s.waitChat(ctx, chatPasteWait); err != nil {
 				return result, chatActionError(err)

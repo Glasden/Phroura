@@ -34,7 +34,8 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 		return zero, proto.Errorf(proto.CodeNotFound, "session does not exist")
 	}
 	composer, checkComposer := adapter.(chatComposer)
-	checkComposer = checkComposer && !p.Interrupt
+	// Mid-send, the box holds what the send pasted (ADR-0063), as for drafts.
+	checkComposer = checkComposer && !p.Interrupt && !checkImages
 	drafts, checkDraft := adapter.(chatDraft)
 	checkDraft = checkDraft && !p.Interrupt && !checkImages
 	pane, err := s.captureChatReadyPane(ctx, p.Session, checkComposer || checkDraft || checkImages)

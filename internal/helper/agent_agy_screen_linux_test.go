@@ -92,7 +92,7 @@ func boolInt(value bool) int {
 
 func TestAgyChatScreenChecks(t *testing.T) {
 	fixtures := agyScreenFixtures(t)
-	for _, name := range []string{"01-idle-auto", "06-draft-home", "09-slash-home", "20-running-early", "29-approval", "32-question", "35-panel-help", "43-idle-with-background-task"} {
+	for _, name := range []string{"01-idle-auto", "06-draft-home", "09-slash-home", "20-running-early", "29-approval", "32-question", "35-panel-help", "43-idle-with-background-task", "49-attach-one", "51-attach-expanded"} {
 		t.Run(name, func(t *testing.T) {
 			f := newAgyChatFixture(t)
 			index := slices.IndexFunc(fixtures, func(v agyScreenFixture) bool { return v.Name == name })
@@ -107,6 +107,9 @@ func TestAgyChatScreenChecks(t *testing.T) {
 			default:
 				if !fixture.EmptyComposer {
 					wantReason = proto.ChatReadyComposer
+				} else if fixture.Draft != nil && *fixture.Draft {
+					// Attachments left above the composer would go with the send (ADR-0063).
+					wantReason = proto.ChatReadyDraft
 				}
 			}
 			ready, err := f.s.chatReady(context.Background(), proto.ChatReadyParams{Session: "ph-app-1", Agent: proto.AgentAgy})
@@ -315,5 +318,157 @@ func TestAgySelfStateScreenIdentity(t *testing.T) {
 	readAgentSelfState(env, nil, agent, nil)
 	if agent.State != "" || agent.Waiting != "" || agent.SessionID != agyTestID || agent.TranscriptPath == "" {
 		t.Fatal("unreadable screen lost identity")
+	}
+}
+
+func agyFixture(t *testing.T, name string) agyScreenFixture {
+	t.Helper()
+	fixtures := agyScreenFixtures(t)
+	index := slices.IndexFunc(fixtures, func(v agyScreenFixture) bool { return v.Name == name })
+	if index < 0 {
+		t.Fatal("no fixture", name)
+	}
+	return fixtures[index]
+}
+
+// TestAgyChipsNotRecognized: an expanded list whose hint a narrow pane cuts short,
+// and a composer whose top rule is the screen's first row, are not read as no
+// attachments (ADR-0063).
+func TestAgyChipsNotRecognized(t *testing.T) {
+	f := agyFixture(t, "51-attach-expanded")
+	rows := agyScreenRows(t, f)
+	hint := slices.IndexFunc(rows, func(r string) bool { return strings.TrimRight(plainStyledRow(r), " ") == agyAttachedCollapse })
+	if hint < 0 {
+		t.Fatal("no hint under the files")
+	}
+	a := agyAgent{}
+	for _, cut := range []string{"  (ctrl+o to collaps", "  (ctrl+o to co…", "  (ctrl"} {
+		rows := slices.Clone(rows)
+		rows[hint] = cut
+		if n, ok := a.ChatImageChips(rows, f.Cols, f.CursorY); ok || !a.ChatDraft(rows, f.Cols, f.CursorY) {
+			t.Errorf("%q: %d, %v", cut, n, ok)
+		}
+	}
+	for _, name := range []string{"01-idle-auto", "51-attach-expanded"} {
+		f := agyFixture(t, name)
+		rows := agyScreenRows(t, f)
+		top := f.CursorY - 1
+		if n, ok := a.ChatImageChips(rows[top:], f.Cols, f.CursorY-top); ok || !a.ChatDraft(rows[top:], f.Cols, f.CursorY-top) {
+			t.Errorf("%s from the rule down: %d, %v", name, n, ok)
+		}
+	}
+}
+
+func TestAgyChatReadyAttachments(t *testing.T) {
+	for _, tc := range []struct {
+		screen string
+		images int
+		ready  bool
+	}{
+		{"49-attach-one", 1, true},
+		{"49-attach-one", 2, false},
+		{"50-attach-two", 2, true},
+		{"51-attach-expanded", 2, true},
+		// Mid-send the box holds what the send pasted, or a notice and no cursor.
+		{"53-attach-after-path", 1, true},
+		{"52-attach-gif", 1, true},
+		{"57-width44-attach-two", 2, true},
+		{"01-idle-auto", 1, false},
+		{"55-idle-after-image", 1, false},
+	} {
+		t.Run(fmt.Sprint(tc.screen, tc.images), func(t *testing.T) {
+			f := newAgyChatFixture(t)
+			f.setScreen(t, agyFixture(t, tc.screen))
+			got, err := f.s.chatReady(context.Background(), proto.ChatReadyParams{Session: "ph-app-1", Agent: proto.AgentAgy, Images: tc.images})
+			want := proto.ChatReadyResult{Ready: true}
+			if !tc.ready {
+				want = proto.ChatReadyResult{Reason: proto.ChatReadyImages}
+			}
+			if err != nil || got != want {
+				t.Fatalf("ready = %+v, err=%v, want %+v", got, err, want)
+			}
+		})
+	}
+}
+
+func TestAgyChatSendAttachments(t *testing.T) {
+	// SVG and the others agy attaches but Claude doesn't count too: one already
+	// attached doesn't stand in for an image after it (ADR-0063).
+	for _, mode := range []string{"image", "gif", "file then image", "svg then image", "svg then image not attached", "not attached", "no text", "left attached"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newAgyChatFixture(t)
+			f.setScreen(t, agyFixture(t, "01-idle-auto"))
+			dir := t.TempDir()
+			image, gif, notes, svg := path.Join(dir, "shot.png"), path.Join(dir, "anim.gif"), path.Join(dir, "notes.txt"), path.Join(dir, "logo.SVG")
+			for _, name := range []string{image, gif, notes, svg} {
+				writeTestFile(t, name, "data")
+			}
+			p := proto.ChatSendParams{Session: "ph-app-1", Agent: proto.AgentAgy, Text: "what is it?", Attachments: []string{image}}
+			attached := "49-attach-one"
+			switch mode {
+			case "gif":
+				p.Attachments, attached = []string{gif}, "52-attach-gif"
+			case "file then image":
+				p.Attachments, attached = []string{notes, image}, "53-attach-after-path"
+			case "svg then image", "svg then image not attached":
+				p.Attachments = []string{svg, image}
+			case "no text":
+				p.Text = " \n"
+			case "left attached":
+				f.setScreen(t, agyFixture(t, "49-attach-one"))
+			}
+			delay := f.s.chatDelay
+			f.s.chatDelay = func(ctx context.Context, d time.Duration) error {
+				if _, err := os.Stat(f.entered); err == nil {
+					f.setScreen(t, agyFixture(t, "20-running-early"))
+				} else if d == chatImagePoll && mode != "not attached" {
+					name := attached
+					if pasted, _ := os.ReadFile(f.pasted); mode == "svg then image" && strings.Contains(string(pasted), image) {
+						name = "50-attach-two"
+					}
+					f.setScreen(t, agyFixture(t, name))
+				}
+				return delay(ctx, d)
+			}
+			got, err := f.s.chatSend(context.Background(), p)
+			pasted, _ := os.ReadFile(f.pasted)
+			_, entered := os.Stat(f.entered)
+			switch mode {
+			case "no text":
+				requireCode(t, err, proto.CodeInvalidParams)
+				if len(pasted) != 0 || entered == nil {
+					t.Fatal("attachments without text touched the pane")
+				}
+				return
+			case "left attached":
+				if err != nil || got.Reason != proto.ChatReadyDraft || len(pasted) != 0 || entered == nil {
+					t.Fatalf("send over waiting attachments = %+v, err=%v", got, err)
+				}
+				return
+			case "not attached":
+				if err != nil || got.Reason != proto.ChatReadyImages || !got.Pasted || entered == nil || string(pasted) != image+" " {
+					t.Fatalf("send with no attachment row = %+v, err=%v", got, err)
+				}
+				return
+			case "svg then image not attached":
+				if err != nil || got.Reason != proto.ChatReadyImages || !got.Pasted || entered == nil || string(pasted) != svg+" "+image+" " {
+					t.Fatalf("send with the image not attached = %+v, err=%v", got, err)
+				}
+				return
+			}
+			if err != nil || !got.Sent {
+				t.Fatalf("send = %+v, err=%v", got, err)
+			}
+			want := ""
+			for _, a := range p.Attachments {
+				want += a + " "
+			}
+			if string(pasted) != want+p.Text {
+				t.Fatal("pasted the wrong inputs")
+			}
+			if !slices.Contains(f.waits, chatImagePoll) {
+				t.Fatalf("did not wait for the image: %v", f.waits)
+			}
+		})
 	}
 }

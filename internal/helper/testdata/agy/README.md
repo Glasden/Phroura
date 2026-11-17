@@ -14,4 +14,6 @@ Paths, ids, the account and prompts are replaced; nothing else is edited.
 - `statusline.json`: one input of the `statusLine` command.
 - `screens/`: `tmux capture-pane -e -p` of the TUI, every row of the pane. `screens.json` gives each
   screen's size, cursor and what the adapter must make of it: `state` (empty: say nothing), `waiting`,
-  and `emptyComposer` (whether `chat.ready` may send).
+  and `emptyComposer` (whether `chat.ready` may send). Screens 49–57 (2026-11-17, ADR-0063) are of
+  attachments: image paths pasted alone wait above the composer; they also give `images`, the
+  attachments counted there, and `draft`, whether those keep a send back.

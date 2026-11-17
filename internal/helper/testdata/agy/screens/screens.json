@@ -46,5 +46,14 @@
  {"name":"45-after-esc","cols":120,"rows":30,"cursorX":2,"cursorY":25,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":true,"note":"after Esc interrupted a turn"},
  {"name":"46-width60-idle","cols":60,"rows":30,"cursorX":2,"cursorY":25,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":true,"note":"60 columns"},
  {"name":"47-width60-draft","cols":60,"rows":30,"cursorX":14,"cursorY":25,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":false,"note":"60 columns, draft"},
- {"name":"48-width80-idle","cols":80,"rows":24,"cursorX":2,"cursorY":19,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":true,"note":"80 columns, 24 rows"}
+ {"name":"48-width80-idle","cols":80,"rows":24,"cursorX":2,"cursorY":19,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":true,"note":"80 columns, 24 rows"},
+ {"name":"49-attach-one","cols":120,"rows":30,"cursorX":2,"cursorY":9,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":true,"images":1,"draft":true,"note":"one image path pasted: attached, waiting above the composer"},
+ {"name":"50-attach-two","cols":120,"rows":30,"cursorX":2,"cursorY":9,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":true,"images":2,"draft":true,"note":"a second image path pasted"},
+ {"name":"51-attach-expanded","cols":120,"rows":30,"cursorX":2,"cursorY":12,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":true,"images":2,"draft":true,"note":"ctrl+o expands the attachments"},
+ {"name":"52-attach-gif","cols":120,"rows":30,"cursorX":0,"cursorY":10,"cursorVisible":false,"state":"","waiting":"","emptyComposer":false,"images":1,"draft":true,"note":"a GIF path pasted: a notice in the composer, the cursor hidden"},
+ {"name":"53-attach-after-path","cols":120,"rows":30,"cursorX":62,"cursorY":9,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":false,"images":1,"draft":true,"note":"a text file path stays text; an image path pasted after it attaches"},
+ {"name":"54-attach-text","cols":120,"rows":30,"cursorX":56,"cursorY":9,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":false,"images":1,"draft":true,"note":"an image attached and text pasted, before Enter"},
+ {"name":"55-idle-after-image","cols":120,"rows":30,"cursorX":2,"cursorY":14,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":true,"images":0,"draft":false,"note":"idle after a turn whose message carried an image"},
+ {"name":"56-width44-attach-one","cols":44,"rows":30,"cursorX":2,"cursorY":22,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":true,"images":1,"draft":true,"note":"44 columns: the attachment line is cut at the edge"},
+ {"name":"57-width44-attach-two","cols":44,"rows":30,"cursorX":2,"cursorY":22,"cursorVisible":true,"state":"idle","waiting":"","emptyComposer":true,"images":2,"draft":true,"note":"44 columns, two attached"}
 ]

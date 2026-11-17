@@ -17466,6 +17466,24 @@ func (msgs Messages) ChatAttachBlocked() string {
 	return Catalog.Format(msgs.locale, "chatAttachBlocked", nil)
 }
 
+// ChatAttachNeedText says "Add a message to send files to {agent}"
+// in the language the app shows.
+//
+// Placeholder of Chat's message box holding attachments and no text, for an
+// agent that sends nothing for attachments alone. agent is the agent's
+// name, as Antigravity.
+func ChatAttachNeedText(agent string) string { return In(i18n.Locale()).ChatAttachNeedText(agent) }
+
+// ChatAttachNeedText says "Add a message to send files to {agent}"
+// in the language of msgs.
+//
+// Placeholder of Chat's message box holding attachments and no text, for an
+// agent that sends nothing for attachments alone. agent is the agent's
+// name, as Antigravity.
+func (msgs Messages) ChatAttachNeedText(agent string) string {
+	return Catalog.Format(msgs.locale, "chatAttachNeedText", map[string]any{"agent": agent})
+}
+
 // ChatAttachDrop says "Drop to attach"
 // in the language the app shows.
 //

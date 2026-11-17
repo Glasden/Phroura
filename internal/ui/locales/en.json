@@ -2314,6 +2314,8 @@
   "@chatAttachFailed": {"description": "Second line, or tooltip, of an attachment's card whose upload failed or was cut off by the connection."},
   "chatAttachBlocked": "An attachment didn't upload. Remove it to send",
   "@chatAttachBlocked": {"description": "Chat's status line while an attachment that failed to upload is in the box: nothing is sent till it is removed."},
+  "chatAttachNeedText": "Add a message to send files to {agent}",
+  "@chatAttachNeedText": {"description": "Placeholder of Chat's message box holding attachments and no text, for an agent that sends nothing for attachments alone. agent is the agent's name, as Antigravity."},
   "chatAttachDrop": "Drop to attach",
   "@chatAttachDrop": {"description": "Over a Chat while files are dragged over it: dropping them attaches them to the message."},
   "chatDirOpen": "Browse files · {dir}",

@@ -15,6 +15,10 @@ type agyScreenFixture struct {
 	Cols, Rows, CursorX, CursorY int
 	CursorVisible, EmptyComposer bool
 	State, Waiting               string
+	// Images is the count of attachments waiting above the composer and Draft
+	// whether they keep a send back (ADR-0063); given for the screens that have them.
+	Images *int
+	Draft  *bool
 }
 
 func agyScreenFixtures(t *testing.T) []agyScreenFixture {
@@ -53,8 +57,8 @@ func agyPlainRows(rows []string) []string {
 
 func TestAgyScreenFixtures(t *testing.T) {
 	fixtures := agyScreenFixtures(t)
-	if len(fixtures) != 48 {
-		t.Fatalf("got %d fixtures, want 48", len(fixtures))
+	if len(fixtures) != 57 {
+		t.Fatalf("got %d fixtures, want 57", len(fixtures))
 	}
 	for _, f := range fixtures {
 		t.Run(f.Name, func(t *testing.T) {
@@ -67,6 +71,18 @@ func TestAgyScreenFixtures(t *testing.T) {
 			empty := f.CursorVisible && (agyAgent{}).EmptyChatComposer(rows, f.Cols, f.CursorX, f.CursorY)
 			if empty != f.EmptyComposer {
 				t.Errorf("emptyComposer = %v, want %v", empty, f.EmptyComposer)
+			}
+			count, ok := (agyAgent{}).ChatImageChips(rows, f.Cols, f.CursorY)
+			draft := (agyAgent{}).ChatDraft(rows, f.Cols, f.CursorY)
+			if f.Images != nil && (!ok || count != *f.Images) {
+				t.Errorf("attachments = %d, %v, want %d", count, ok, *f.Images)
+			}
+			if f.Draft != nil && draft != *f.Draft {
+				t.Errorf("draft = %v, want %v", draft, *f.Draft)
+			}
+			// The screens from before attachments show none: nothing there keeps a send back.
+			if f.Images == nil && empty && (draft || !ok || count != 0) {
+				t.Errorf("attachments on an empty composer = %d, %v, draft %v", count, ok, draft)
 			}
 		})
 	}

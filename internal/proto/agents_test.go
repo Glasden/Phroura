@@ -59,6 +59,9 @@ func TestAgentSpecs(t *testing.T) {
 		if s.ChatBeforeRecord && (!s.Chat || !s.ChatSend) {
 			t.Errorf("%s offers a Chat before its record with no Chat to send from", s.Kind)
 		}
+		if (s.ChatImageWait || s.ChatAttachmentsNeedText) && !s.ChatAttachments {
+			t.Errorf("%s says how it takes attachments with no attachments", s.Kind)
+		}
 		if name, ok := s.SetupFileOf("unknown"); ok || name != "" {
 			t.Errorf("%s.SetupFileOf(unknown) = %q, %v", s.Kind, name, ok)
 		}
@@ -217,12 +220,37 @@ func TestAgentChatEfforts(t *testing.T) {
 	}
 }
 
+// TestChatImagePath: the files a TUI attaches as images from a pasted path, by extension
+// in any case: Claude's five (ADR-0042), and agy's eight (ADR-0063).
+func TestChatImagePath(t *testing.T) {
+	claude, _ := LookupAgent(AgentClaude)
+	agy, _ := LookupAgent(AgentAgy)
+	for p, want := range map[string][2]bool{
+		"/u/a.png": {true, true}, "/u/a.PNG": {true, true}, "/u/a.jpg": {true, true}, "/u/a.jpeg": {true, true},
+		"/u/a.gif": {true, true}, "/u/a.webp": {true, true}, "/u/a.bmp": {false, true}, "/u/a.TIFF": {false, true},
+		"/u/a.svg": {false, true}, "/u/a.tif": {false, true}, "/u/a.heic": {false, false}, "/u/a.ico": {false, false}, "/u/a.txt": {false, false},
+		"/u/png": {false, false}, "/u/a.png.txt": {false, false}, "/u/a": {false, false},
+	} {
+		if got := [2]bool{claude.ChatImagePath(p), agy.ChatImagePath(p)}; got != want {
+			t.Errorf("%s: %v, want %v", p, got, want)
+		}
+	}
+	for _, s := range Agents {
+		for _, name := range s.ChatImageNames {
+			if name != strings.ToLower(name) || path.Ext("a"+name) != name {
+				t.Errorf("%s image name %q", s.Kind, name)
+			}
+		}
+	}
+}
+
 func TestAgyCoreSpec(t *testing.T) {
 	spec, ok := LookupAgent(AgentAgy)
 	if !ok || !spec.Hooks || !spec.Chat || !spec.Sessions || !spec.ChatSend || !spec.ChatComposer || spec.Spawn || spec.SetupEnv != "" || spec.SetupRequiredDir != "config" || spec.SetupMaxDirs != 1 || spec.SetupDefault != ".gemini" || spec.CoordinatorWait != WaitPoll || spec.Interrupt != NoInterrupt {
 		t.Fatalf("core capabilities: %+v", spec)
 	}
-	if spec.ChatTerminalPrefixes != "/" || spec.ChatCompletionPrefixes != "@" || !spec.ChatTrailingBackslashSpace || !spec.ChatBeforeRecord || spec.ChatClear != "" || spec.ChatPrompt || spec.ChatInterrupt || spec.ChatAttachments {
+	if spec.ChatTerminalPrefixes != "/" || spec.ChatCompletionPrefixes != "@" || !spec.ChatTrailingBackslashSpace || !spec.ChatBeforeRecord || spec.ChatClear != "" || spec.ChatPrompt || spec.ChatInterrupt ||
+		!spec.ChatAttachments || !spec.ChatImageWait || !spec.ChatAttachmentsNeedText {
 		t.Fatal("unexpected chat sending capabilities")
 	}
 	const id = "aaaaaaa0-0000-4000-8000-000000000000"

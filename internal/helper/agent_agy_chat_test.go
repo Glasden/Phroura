@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func agyFixtureRows(t *testing.T, name string) []proto.ChatRow {
 		for i := range got {
 			got[i].Offset = offset
 			got[i].Index = i
-			if got[i].At == "" || got[i].Images != 0 {
+			if got[i].At == "" || got[i].Images != 0 && got[i].Kind != proto.ChatKindUser {
 				t.Fatal("timestamp or image count")
 			}
 		}
@@ -88,6 +89,15 @@ func TestAgyChatFixtures(t *testing.T) {
 		})
 	}
 	parent := agyFixtureRows(t, "parent")
+	var images []int
+	for _, r := range parent {
+		if r.Kind == proto.ChatKindUser {
+			images = append(images, r.Images)
+		}
+	}
+	if !slices.Equal(images, []int{0, 1, 0, 0, 0}) {
+		t.Fatalf("user images = %v", images)
+	}
 	var task, wake *proto.ChatRow
 	for i := range parent {
 		r := &parent[i]
@@ -275,5 +285,61 @@ func TestAgyChatBoundsToolNamesAndBlocks(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("limitChatRowSized did not return")
+	}
+}
+
+func TestAgyChatUserImages(t *testing.T) {
+	dir := t.TempDir()
+	png := append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, "PRIVATE_IMAGE_SENTINEL"...)
+	good := path.Join(dir, "brain", agyTestID, ".user_uploaded", "uploaded_media_1.png")
+	outside := path.Join(dir, "brain", agyTestID, "uploaded_media_2.png")
+	bmp := path.Join(dir, "brain", agyTestID, ".user_uploaded", "uploaded_media_3.bmp")
+	for _, name := range []string{good, outside, bmp} {
+		writeTestFile(t, name, string(png))
+	}
+	line := chatImageJSON(t, map[string]any{
+		"step_index": 8, "type": "USER_INPUT", "created_at": "2026-11-17T04:44:09Z",
+		"content": "<USER_REQUEST>\nwhat is it?\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe user has uploaded 1 image(s):\n- " + good + "\n</ADDITIONAL_METADATA>",
+		"media": []any{
+			map[string]any{"mime_type": "image/bmp", "uri": bmp},
+			map[string]any{"mime_type": "image/png", "uri": nil},
+			map[string]any{"mime_type": "image/png"},
+			map[string]any{"mime_type": "image/png", "uri": good},
+			map[string]any{"mime_type": "IMAGE/PNG", "uri": outside},
+			map[string]any{"mime_type": "image/png", "uri": 42},
+			map[string]any{"mime_type": "image/jpeg", "uri": "brain/.user_uploaded/uploaded_media_4.jpg"},
+			"not an object",
+		},
+	})
+	rows, _, _ := (agyAgent{}).ChatRecord(line)
+	if len(rows) != 1 || rows[0].Kind != proto.ChatKindUser || rows[0].Text != "what is it?" || rows[0].Images != 3 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	a := agyAgent{}
+	requireUserImage(t, a, line, 0, png, 0)
+	requireUserImage(t, a, line, 1, nil, proto.CodeNotFound)
+	requireUserImage(t, a, line, 2, nil, proto.CodeNotFound)
+	requireUserImage(t, a, line, 3, nil, proto.CodeNotFound)
+	requireUserImage(t, a, line, -1, nil, proto.CodeNotFound)
+	for _, other := range [][]byte{[]byte("{"), chatImageJSON(t, map[string]any{"type": "PLANNER_RESPONSE", "media": []any{map[string]any{"mime_type": "image/png", "uri": good}}})} {
+		requireUserImage(t, a, other, 0, nil, proto.CodeNotFound)
+	}
+	if _, _, err := a.ChatImage(line, "s9", 0); err == nil || err.Code != proto.CodeNotFound {
+		t.Fatal("tool result image served")
+	}
+	// Text alone, images alone, neither.
+	for _, tc := range []struct {
+		content string
+		media   any
+		want    int
+	}{
+		{"<USER_REQUEST>\nhi\n</USER_REQUEST>", nil, 1},
+		{"", []any{map[string]any{"mime_type": "image/png", "uri": good}}, 1},
+		{"", []any{map[string]any{"mime_type": "image/svg+xml", "uri": good}}, 0},
+	} {
+		rows, _, _ := a.ChatRecord(chatImageJSON(t, map[string]any{"type": "USER_INPUT", "created_at": "2026-11-17T04:44:09Z", "content": tc.content, "media": tc.media}))
+		if len(rows) != tc.want {
+			t.Fatalf("rows for %q = %+v", tc.content, rows)
+		}
 	}
 }

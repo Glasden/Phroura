@@ -1211,6 +1211,32 @@ func TestChatPlaceholder(t *testing.T) {
 	}
 }
 
+// TestChatAttachNeedsText: agy sends nothing for attachments alone (ADR-0063): with files
+// and no text the button is off and the empty box says why; text lets them go. Claude
+// takes them alone.
+func TestChatAttachNeedsText(t *testing.T) {
+	tx := locales.In("en")
+	m := chatModel(t, "en", time.Now())
+	p := m.Chats[m.Shown]
+	p.Agent, p.Send = proto.AgentAgy, ChatSendReady
+	p.Attachments = []ChatAttachment{{ID: 1, Name: "shot.png", Image: true, State: ChatAttachReady}}
+	if chatCanSend(p, " ") || chatPlaceholder(tx, m, p, m.Shown) != tx.ChatAttachNeedText(AgentInfoOf(proto.AgentAgy).Name) {
+		t.Fatal("attachments alone go to agy")
+	}
+	if !chatCanSend(p, "what is it?") {
+		t.Fatal("attachments with text kept back")
+	}
+	p.Attachments = nil
+	if chatPlaceholder(tx, m, p, m.Shown) != tx.ChatComposerPlaceholder(AgentInfoOf(proto.AgentAgy).Name) {
+		t.Fatal("empty box without attachments asks for text")
+	}
+	p.Agent = proto.AgentClaude
+	p.Attachments = []ChatAttachment{{ID: 1, Name: "shot.png", Image: true, State: ChatAttachReady}}
+	if !chatCanSend(p, "") || chatPlaceholder(tx, m, p, m.Shown) != tx.ChatComposerPlaceholder(AgentInfoOf(proto.AgentClaude).Name) {
+		t.Fatal("Claude needs text with attachments")
+	}
+}
+
 // TestChatBoxSendsOnce: a send landed between frames, the box still holds its text till
 // the next: Enter then sends nothing again.
 func TestChatBoxSendsOnce(t *testing.T) {

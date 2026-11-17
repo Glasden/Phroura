@@ -2,7 +2,9 @@ package helper
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -55,6 +57,7 @@ type agyChatRecord struct {
 	Content  string          `json:"content"`
 	Thinking string          `json:"thinking"`
 	Error    string          `json:"error"`
+	Media    json.RawMessage `json:"media"`
 	Calls    []struct {
 		Name string          `json:"name"`
 		Args json.RawMessage `json:"args"`
@@ -74,8 +77,9 @@ func (agyAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *prot
 	var rows []proto.ChatRow
 	switch r.Type {
 	case "USER_INPUT":
-		if text := agyEnvelope(r.Content, "USER_REQUEST"); text != "" {
-			rows = append(rows, proto.ChatRow{Kind: proto.ChatKindUser, Text: text})
+		text, images := agyEnvelope(r.Content, "USER_REQUEST"), agyChatImages(r.Media, nil)
+		if text != "" || images > 0 {
+			rows = append(rows, proto.ChatRow{Kind: proto.ChatKindUser, Text: text, Images: images})
 		}
 	case "PLANNER_RESPONSE":
 		if r.Thinking != "" {
@@ -252,4 +256,57 @@ func agyChatTool(name string, raw json.RawMessage, id string) proto.ChatRow {
 	}
 	row.Text = text.String()
 	return row
+}
+
+// agyChatImages walks the media of a user's message that the Chat shows as its
+// images (ADR-0063): those of the types the terminal decodes, in order. agy takes
+// others too (BMP, TIFF, SVG), which are not counted.
+func agyChatImages(media json.RawMessage, visit func(uri string)) int {
+	var items []json.RawMessage
+	if len(media) == 0 || json.Unmarshal(media, &items) != nil {
+		return 0
+	}
+	n := 0
+	for _, raw := range items {
+		if n == proto.MaxChatAttachments {
+			break
+		}
+		var item struct {
+			Type string  `json:"mime_type"`
+			URI  *string `json:"uri"`
+		}
+		if json.Unmarshal(raw, &item) != nil || item.URI == nil || !proto.ChatImageType(strings.ToLower(item.Type)) {
+			continue
+		}
+		if visit != nil {
+			visit(*item.URI)
+		}
+		n++
+	}
+	return n
+}
+
+// ChatImage has nothing to give: agy's tool results carry no images in the Chat.
+func (agyAgent) ChatImage([]byte, string, int) (string, []byte, *proto.Error) {
+	return "", nil, chatImageMissing()
+}
+
+// ChatUserImage reads the copy agy keeps of an image the user sent, in the
+// conversation's .user_uploaded directory, as Codex's local images are read.
+func (agyAgent) ChatUserImage(ctx context.Context, line []byte, image int, from int64) (proto.ChatImageResult, *proto.Error) {
+	var r agyChatRecord
+	if ctx.Err() != nil || image < 0 || json.Unmarshal(line, &r) != nil || r.Type != "USER_INPUT" {
+		return proto.ChatImageResult{}, chatImageMissing()
+	}
+	selected, found := "", false
+	agyChatImages(r.Media, func(uri string) {
+		if image == 0 {
+			selected, found = uri, true
+		}
+		image--
+	})
+	if !found || path.Base(path.Dir(selected)) != ".user_uploaded" {
+		return proto.ChatImageResult{}, chatImageMissing()
+	}
+	return chatLocalImage(ctx, selected, from)
 }
