@@ -103,3 +103,32 @@ func TestPiChatEntryPrefix(t *testing.T) {
 		t.Fatalf("lost the link of an oversized message: %+v", entry)
 	}
 }
+
+func TestPiChatTarget(t *testing.T) {
+	base := &piChatNode{span: chatRecordRange{10, 20}}
+	child := &piChatNode{span: chatRecordRange{20, 30}, parent: base}
+	tree := &piChatTree{entries: map[string]*piChatNode{"base": base, "child": child}, last: child}
+	for _, tc := range []struct {
+		name        string
+		live        bool
+		leaf        string
+		selected    *piChatNode
+		initialized bool
+		legacy      bool
+		want        *piChatNode
+	}{
+		{"no pane", false, "base", nil, false, false, child},
+		{"pane's leaf", true, "base", nil, false, false, base},
+		{"no entries yet", true, "", nil, false, false, nil},
+		// The leaf was appended after the read: the first page stands on the last
+		// entry read, rather than on the root with the whole branch to append.
+		{"newer leaf, first page", true, "later", nil, false, false, child},
+		{"newer leaf, later read", true, "later", base, true, false, base},
+		{"legacy", true, "base", nil, false, true, child},
+	} {
+		tree.legacy = tc.legacy
+		if got := piChatTarget(tree, tc.live, tc.leaf, tc.selected, tc.initialized); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package helper
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -9,7 +10,31 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"phroura/internal/proto"
 )
+
+func TestPiSelfStateWaitingIsQuestion(t *testing.T) {
+	home := t.TempDir()
+	pid := os.Getpid()
+	name := path.Join(home, ".phroura", "run", "pi", strconv.Itoa(pid)+".sock")
+	env := Env{HomeDir: func() (string, error) { return home, nil }, Getuid: os.Getuid, ProcRoot: "/proc"}
+	const record = "/home/u/.pi/agent/sessions/--home-u-box--/2026-11-02T14-15-03-270Z_session.jsonl"
+	for _, tc := range []struct{ state, waiting string }{
+		{proto.StateWaiting, proto.AgentWaitingQuestion},
+		{proto.StateIdle, ""},
+		{proto.StateRunning, ""},
+	} {
+		stop := serveTestSocket(t, name, fmt.Sprintf(
+			`{"version":1,"pid":%d,"pane":"%%2","state":%q,"sessionId":"019a65de-02c0","transcriptPath":%q,"leaf":"a1b2c3d4","generation":"gen-1"}`,
+			pid, tc.state, record))
+		state, session, transcript, waiting := piAgent{}.ReadSelfState(env, pid, nil)
+		stop()
+		if state != tc.state || session != "019a65de-02c0" || transcript != record || waiting != tc.waiting {
+			t.Fatalf("%s: state %q, session %q, transcript %q, waiting %q", tc.state, state, session, transcript, waiting)
+		}
+	}
+}
 
 func TestPiBridgePeer(t *testing.T) {
 	home := t.TempDir()

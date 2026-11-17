@@ -67,7 +67,12 @@ func (piAgent) ReadSelfState(env Env, pid int, _ *agentStateCache) (state, sessi
 	if !ok {
 		return "", "", "", ""
 	}
-	return status.State, status.SessionID, status.TranscriptPath, ""
+	// The extension waits only while one of pi's ui_prompt dialogs is open,
+	// the question the hooks report for it (appendix B).
+	if status.State == proto.StateWaiting {
+		waiting = proto.AgentWaitingQuestion
+	}
+	return status.State, status.SessionID, status.TranscriptPath, waiting
 }
 
 func (piAgent) ChatDirectReady(ctx context.Context, env Env, pid int, pane string) string {

@@ -361,14 +361,7 @@ func (a piAgent) chatBranchLoop(ctx context.Context, s *serveState, req *proto.R
 				leaf, live = value, true
 			}
 		}
-		next := tree.last
-		if live && !tree.legacy {
-			next = tree.entries[leaf]
-			if leaf != "" && next == nil {
-				// Pi can advance its in-memory leaf before appending the entry.
-				next = selected
-			}
-		}
+		next := piChatTarget(&tree, live, leaf, selected, initialized)
 		if tree.end > 0 && tree.header.end == 0 {
 			return
 		}
@@ -404,6 +397,26 @@ func (a piAgent) chatBranchLoop(ctx context.Context, s *serveState, req *proto.R
 		case <-ticker.C:
 		}
 	}
+}
+
+// piChatTarget is the entry whose branch the Chat shows: the pane's leaf when it
+// is known, the last entry written otherwise. Pi can advance its in-memory leaf
+// before it appends the entry, and the leaf can be newer than what was read.
+// Then the branch stays as it was; before the first page, there is none, and
+// the last entry read stands in: the next read finds the leaf, normally below it.
+// Going back to the root instead would send the whole branch as one append.
+func piChatTarget(tree *piChatTree, live bool, leaf string, selected *piChatNode, initialized bool) *piChatNode {
+	if !live || tree.legacy {
+		return tree.last
+	}
+	next := tree.entries[leaf]
+	if leaf != "" && next == nil {
+		if !initialized {
+			return tree.last
+		}
+		return selected
+	}
+	return next
 }
 
 func (a piAgent) piChatAppend(ctx context.Context, req *proto.Request, p proto.ChatSubscribeParams, c *chatSubscription, f *os.File, branch, suffix []chatRecordRange, emitted *int64) bool {
