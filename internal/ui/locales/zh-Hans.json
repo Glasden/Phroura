@@ -1074,6 +1074,7 @@
   "settingsSubSystem": "系统提示词",
   "settingsSubSystemKeeps": "追加在 agent 默认的系统提示词后面，续接时用第一次的。不要放密钥：它会进命令行参数和服务器上的文件。",
   "settingsSubSystemBoth": "追加在 agent 默认的系统提示词后面，续接时新旧都生效。不要放密钥：它会进命令行参数和服务器上的文件。",
+  "settingsSubSystemInPrompt": "这个 agent 不接受系统提示词，放在第一条消息的开头；续接时沿用那条消息，不再加。不要放密钥：它会进命令行参数和服务器上的文件。",
   "settingsSubBase": "启动命令基底",
   "settingsSubBaseTUI": "留空跟随 agent 页的启动命令。",
   "settingsSubBaseExec": "留空用内置程序。",

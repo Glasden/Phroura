@@ -133,6 +133,10 @@ type AgentSpec struct {
 	// Spawn declares tui mode of agent.spawn (ADR-0016): its helper adapter
 	// has the capabilities, and hooks tell its turns. exec mode needs none.
 	Spawn bool
+	// SpawnSystemInPrompt: the harness has no system prompt flag, so serve puts
+	// agent.launch's system before the prompt of a run that does not resume
+	// (ADR-0065); presets add no flag for it.
+	SpawnSystemInPrompt bool
 	// Delegation capabilities (ADR-0027). TestAgentDelegationCapabilities wants
 	// every kind to state them, "none" included: an undeclared one falls to the
 	// safest value, and a forgotten one should not pass as a choice.
@@ -281,7 +285,9 @@ var Agents = []AgentSpec{
 			{Kind: SetupStatusline, Name: "antigravity-cli/settings.json", JSONPointers: true, Optional: true},
 		},
 		SetupMaxDirs: 1, SetupDefault: ".gemini", SetupRequiredDir: "config",
-		CoordinatorWait: WaitPoll, Interrupt: NoInterrupt,
+		// Wake-up measured in S26 (ADR-0065); stop is untested.
+		Spawn: true, SpawnSystemInPrompt: true,
+		CoordinatorWait: WaitBackground, Interrupt: NoInterrupt,
 	},
 }
 

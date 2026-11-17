@@ -177,6 +177,27 @@ func TestAgentLaunchValidate(t *testing.T) {
 		"cols":          func(p *AgentLaunchParams) { p.Cols = -1 },
 		"rows":          func(p *AgentLaunchParams) { p.Rows = MaxTmuxWindowSize + 1 },
 		"prompt":        func(p *AgentLaunchParams) { p.Prompt = "" },
+		"agy system and prompt": func(p *AgentLaunchParams) {
+			p.Kind, p.System, p.Prompt = AgentAgy, strings.Repeat("s", MaxSpawnSystemBytes), strings.Repeat("p", MaxSpawnPromptBytes-MaxSpawnSystemBytes+1)
+		},
+	}
+	// Only a first run of a kind with SpawnSystemInPrompt puts the system in the prompt.
+	for name, mutate := range map[string]func(*AgentLaunchParams){
+		"codex":      func(p *AgentLaunchParams) {},
+		"agy resume": func(p *AgentLaunchParams) { p.Kind, p.Resume = AgentAgy, "8f3c2a" },
+		"agy at the limit": func(p *AgentLaunchParams) {
+			p.Kind, p.Prompt = AgentAgy, strings.Repeat("p", MaxSpawnPromptBytes-MaxSpawnSystemBytes)
+		},
+	} {
+		p := good()
+		p.System, p.Prompt = strings.Repeat("s", MaxSpawnSystemBytes), strings.Repeat("p", MaxSpawnPromptBytes)
+		mutate(p)
+		if e := p.Validate(); e != nil {
+			t.Errorf("%s: %v", name, e)
+		}
+	}
+	if got := SpawnPromptWithSystem("S", "R"); got != SpawnSystemHead+"\n\nS\n\nR" {
+		t.Errorf("SpawnPromptWithSystem = %q", got)
 	}
 	for name, mutate := range bad {
 		p := good()

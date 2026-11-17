@@ -3,6 +3,7 @@ package helper
 import (
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,7 +87,16 @@ func TestClaudeChatConversation(t *testing.T) {
 			t.Fatalf("%s: %q %v", tc.path, id, ok)
 		}
 	}
-	if len(capable[delegationCaller]()) != 1 || len(capable[chatConversationReader]()) != 1 || capable[delegationCaller]()[0].Kind() != proto.AgentClaude {
-		t.Fatal("unexpected capability set")
+	// ADR-0065 added agy; a task id stays Claude's alone.
+	var callers, conversations []string
+	for _, a := range capable[delegationCaller]() {
+		callers = append(callers, a.Kind())
+	}
+	for _, a := range capable[chatConversationReader]() {
+		conversations = append(conversations, a.Kind())
+	}
+	want := []string{proto.AgentClaude, proto.AgentAgy}
+	if !slices.Equal(callers, want) || !slices.Equal(conversations, want) {
+		t.Fatalf("capability sets = %v, %v", callers, conversations)
 	}
 }

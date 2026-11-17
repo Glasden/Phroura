@@ -190,9 +190,15 @@ func subagentHeading(c *ui.Context, t *theme.Tokens, sub *Subagents, title, note
 	})
 }
 
-// presetKinds are the kinds with a preset, in the order of rs.
+// presetKinds are the kinds with a preset: the known agents in their order,
+// then others in the order of rs.
 func presetKinds(rs []ResolvedPreset) []string {
 	var out []string
+	for _, info := range agentInfos {
+		if slices.ContainsFunc(rs, func(r ResolvedPreset) bool { return r.Kind == info.Kind }) {
+			out = append(out, info.Kind)
+		}
+	}
 	for i := range rs {
 		if !slices.Contains(out, rs[i].Kind) {
 			out = append(out, rs[i].Kind)
@@ -619,13 +625,17 @@ func presetFields(c *ui.Context, t *theme.Tokens, e *presetEdit, wide bool, colu
 			widget.Select(c, &d.Permission, followOptions(tx, tmpl.Permissions, d.Permission)).AlignSelf(ui.Start).MinWidth(180).Label(tx.SettingsSubPermission())
 		})
 	}, func() {
-		field(c, t, tx.SettingsSubTier(), presetTierNote(tx, tmpl), nil, func() {
-			if e.tier.sync(max(0, slices.Index(presetTiers, d.Tier))) {
-				d.Tier = presetTiers[e.tier.v]
-			}
-			widget.Segmented(c, &e.tier.v, []string{tx.SettingsSubTierFollow(), tx.SettingsSubTierStandard(), tx.SettingsSubTierFast()}).
-				AlignSelf(ui.Start).Label(tx.SettingsSubTier())
-		})
+		// A harness without tiers (agy) has nothing to choose; a tier kept
+		// from elsewhere still shows as the preset's problem.
+		if tmpl.TierFast != (SpawnPiece{}) || tmpl.TierStandard != (SpawnPiece{}) || d.Tier != "" {
+			field(c, t, tx.SettingsSubTier(), presetTierNote(tx, tmpl), nil, func() {
+				if e.tier.sync(max(0, slices.Index(presetTiers, d.Tier))) {
+					d.Tier = presetTiers[e.tier.v]
+				}
+				widget.Segmented(c, &e.tier.v, []string{tx.SettingsSubTierFollow(), tx.SettingsSubTierStandard(), tx.SettingsSubTierFast()}).
+					AlignSelf(ui.Start).Label(tx.SettingsSubTier())
+			})
+		}
 		field(c, t, tx.SettingsSubConfirm(), tx.SettingsSubConfirmNote(), nil, func() {
 			if e.level.sync(max(0, slices.Index(presetLevels, d.Level))) {
 				d.Level = presetLevels[e.level.v]
@@ -642,7 +652,9 @@ func presetFields(c *ui.Context, t *theme.Tokens, e *presetEdit, wide bool, colu
 		})
 	})
 	systemNote := tx.SettingsSubSystemBoth()
-	if tmpl.SystemKeepsFirst {
+	if spec, _ := proto.LookupAgent(d.Kind); spec.SpawnSystemInPrompt {
+		systemNote = tx.SettingsSubSystemInPrompt()
+	} else if tmpl.SystemKeepsFirst {
 		systemNote = tx.SettingsSubSystemKeeps()
 	}
 	field(c, t, tx.SettingsSubSystem(), systemNote, nil, func() {

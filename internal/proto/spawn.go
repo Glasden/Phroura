@@ -135,6 +135,22 @@ const SpawnCommand = "__spawn"
 // session's name. It labels, it does not protect (ADR-0016).
 const SpawnPromptSource = "[phroura] This task was sent by the agent in session %s, not typed by the user here."
 
+func spawnSystemInPrompt(kind string) bool {
+	spec, ok := LookupAgent(kind)
+	return ok && spec.SpawnSystemInPrompt
+}
+
+// SpawnSystemHead starts prompt.md of a kind with SpawnSystemInPrompt when
+// agent.launch has a system and does not resume (ADR-0065): the system, then
+// what prompt.md holds otherwise.
+const SpawnSystemHead = "[phroura] Standing instructions for this whole conversation, from the user's preset:"
+
+// SpawnPromptWithSystem is prompt.md's text for SpawnSystemHead's case; rest
+// starts with SpawnPromptSource's line.
+func SpawnPromptWithSystem(system, rest string) string {
+	return SpawnSystemHead + "\n\n" + system + "\n\n" + rest
+}
+
 var (
 	spawnID     = regexp.MustCompile(`^sp_[0-9a-f]{16,64}$`)
 	spawnName   = regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
@@ -373,6 +389,9 @@ func (p *AgentLaunchParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "system must be at most %d bytes", MaxSpawnSystemBytes)
 	case !utf8.ValidString(p.System), strings.ContainsRune(p.System, 0):
 		return Errorf(CodeInvalidParams, "system must be UTF-8 without NUL")
+	case p.System != "" && p.Resume == "" && spawnSystemInPrompt(p.Kind) && len(p.System)+len(p.Prompt) > MaxSpawnPromptBytes:
+		// Both go in one argument, which Linux caps at 128 KiB.
+		return Errorf(CodeInvalidParams, "system and prompt together must be at most %d bytes for this agent", MaxSpawnPromptBytes)
 	case !ValidTmuxSessionID(p.Parent):
 		return Errorf(CodeInvalidParams, "parent is not a tmux session's ID")
 	case !validTarget(p.ParentName):

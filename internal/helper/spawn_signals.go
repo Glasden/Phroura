@@ -170,6 +170,12 @@ func (c *cli) recordSpawnHook(parser hookParser, source hookSource, input []byte
 	if !descendant {
 		return
 	}
+	if report != nil {
+		if refiner, ok := parser.(turnRefiner); ok {
+			refiner.RefineTurn(input, report)
+			event.TurnID, event.Continues = report.TurnID, report.Continues
+		}
+	}
 	if event.Phase == "" && !event.TurnEnd && (event.State == proto.StateRunning || event.State == proto.StateWaiting) && len(events) > 0 {
 		last := events[len(events)-1]
 		if last.Via == proto.SpawnViaHook && last.State == event.State {

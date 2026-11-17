@@ -41,7 +41,7 @@ func TestPresetDefaultsIdentity(t *testing.T) {
 		{{Kind: proto.AgentClaude, Command: "custom claude", Resume: "custom resume {id} --last"}, {Kind: proto.AgentCodex, Command: "custom codex --no-daemon", Resume: "custom resume {id} --last"}},
 	} {
 		got := ResolvePresets(agents, Subagents{})
-		if len(got) != 4 {
+		if len(got) != 6 {
 			t.Fatalf("default count = %d", len(got))
 		}
 		for i, p := range got {
@@ -405,10 +405,10 @@ func TestPresetResolutionAndChecks(t *testing.T) {
 	original := slices.Clone(entries)
 	s := Subagents{Presets: entries}
 	out := ResolvePresets(nil, s)
-	if len(out) != 5 || !slices.Equal(entries, original) {
+	if len(out) != 7 || !slices.Equal(entries, original) {
 		t.Fatal("resolution changed input or lost entries")
 	}
-	p := out[0]
+	p := out[slices.IndexFunc(out, func(p ResolvedPreset) bool { return p.Kind == proto.AgentClaude && p.Name == "default" })]
 	if p.Kind != proto.AgentClaude || p.Name != "default" || p.Mode != proto.SpawnModeTUI || p.Entry.Mode != proto.SpawnModeExec || !p.Builtin || !p.Overlaid || !p.Disabled || p.Description != "a bevil" || p.Level != "confirm" || p.Command != "claude --model opus" || !p.Usable() {
 		t.Fatalf("bad overlay: %+v", p)
 	}

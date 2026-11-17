@@ -33,6 +33,14 @@ type turnReporter interface {
 	OutcomeFromTranscript(path, turnID string) (turnOutcome, bool)
 }
 
+// turnRefiner optionally completes a spawned child's turn report from the
+// agent's own files (ADR-0065). recordSpawnHook calls it in tui mode only,
+// after every guard has passed and right before the event is written.
+type turnRefiner interface {
+	turnReporter
+	RefineTurn(input []byte, r *turnReport)
+}
+
 type spawnTurn struct {
 	Number                           int
 	TurnIDs                          []string

@@ -102,7 +102,22 @@ var agentInfos = []AgentInfo{
 	{Kind: proto.AgentGemini, Name: "Gemini CLI", Icon: icons.Bot},
 	{Kind: proto.AgentPi, Name: "pi", Icon: icons.PiAgent, Command: "pi", ResumeArgs: "--session {id}", Roots: "~/.pi/agent", Listed: true},
 	// Gemini CLI above is another product that shares ~/.gemini (ADR-0061).
-	{Statusline: &StatuslineMessages{Title: locales.Messages.SettingsAgyStatuslineTitle, About: locales.Messages.SettingsAgyStatuslineAbout}, Kind: proto.AgentAgy, Name: "Antigravity", Icon: icons.Antigravity, Command: "agy", ResumeArgs: "--conversation {id}", Roots: "~/.gemini", Listed: true},
+	// ADR-0065: -p reads no stdin, so the prompt is an argument; its model ids
+	// carry an effort (gemini-4-hydrogen-medium) that conflicts with --effort,
+	// so the suggestions are families. No system flag: serve puts the system
+	// in the first message (proto's SpawnSystemInPrompt), which a resumed
+	// conversation keeps. Its footer is one row that a blank command still
+	// takes, so hiding it saves nothing; the question tool cannot be turned off.
+	{Spawn: &SpawnTemplate{
+		ExecProgram: "agy", ExecArgs: "--output-format json", ExecResume: "--conversation {id}",
+		ExecTail: `-p "$(cat "$PHROURA_PROMPT_FILE")" > "$PHROURA_RESULT_FILE"`, ExecNoSplit: true,
+		Settings: "--settings", Model: "--model %s",
+		Models: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5"},
+		Effort: "--effort %s", Efforts: []string{"low", "medium", "high", "xhigh", "max"},
+		Permission: "--mode %s", Permissions: []string{"accept-edits", "auto", "plan"},
+		SystemKeepsFirst: true,
+		Dangerous:        []string{"--dangerously-skip-permissions"},
+	}, Statusline: &StatuslineMessages{Title: locales.Messages.SettingsAgyStatuslineTitle, About: locales.Messages.SettingsAgyStatuslineAbout}, Kind: proto.AgentAgy, Name: "Antigravity", Icon: icons.Antigravity, Command: "agy", ResumeArgs: "--conversation {id}", Roots: "~/.gemini", Listed: true},
 }
 
 // AgentInfoOf returns a kind's defaults, or the generic Agent presentation.

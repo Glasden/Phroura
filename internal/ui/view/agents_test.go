@@ -81,6 +81,8 @@ func expectedExec(kind string) (string, string) {
 		return `claude -p --output-format json < "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"`, `claude -p --output-format json --resume {id} < "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"`
 	case proto.AgentCodex:
 		return `codex exec --skip-git-repo-check -o "$PHROURA_RESULT_FILE" - < "$PHROURA_PROMPT_FILE"`, `codex exec --skip-git-repo-check resume {id} -o "$PHROURA_RESULT_FILE" - < "$PHROURA_PROMPT_FILE"`
+	case proto.AgentAgy:
+		return `agy --output-format json -p "$(cat "$PHROURA_PROMPT_FILE")" > "$PHROURA_RESULT_FILE"`, `agy --output-format json --conversation {id} -p "$(cat "$PHROURA_PROMPT_FILE")" > "$PHROURA_RESULT_FILE"`
 	}
 	return "", ""
 }

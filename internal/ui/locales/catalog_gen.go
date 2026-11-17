@@ -15924,6 +15924,24 @@ func (msgs Messages) SettingsSubSystemBoth() string {
 	return Catalog.Format(msgs.locale, "settingsSubSystemBoth", nil)
 }
 
+// SettingsSubSystemInPrompt says "This agent takes no system prompt, so it goes at the start of the first message; resuming a conversation keeps that m…"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under System prompt, for an agent
+// without a system prompt flag (Antigravity), where Phroura puts it in the
+// first message.
+func SettingsSubSystemInPrompt() string { return In(i18n.Locale()).SettingsSubSystemInPrompt() }
+
+// SettingsSubSystemInPrompt says "This agent takes no system prompt, so it goes at the start of the first message; resuming a conversation keeps that m…"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under System prompt, for an agent
+// without a system prompt flag (Antigravity), where Phroura puts it in the
+// first message.
+func (msgs Messages) SettingsSubSystemInPrompt() string {
+	return Catalog.Format(msgs.locale, "settingsSubSystemInPrompt", nil)
+}
+
 // SettingsSubBase says "Base command"
 // in the language the app shows.
 //

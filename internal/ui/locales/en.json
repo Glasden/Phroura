@@ -2104,6 +2104,8 @@
   "@settingsSubSystemKeeps": {"description": "Settings, Sub-agents, editing a preset: under System prompt, for an agent that keeps it."},
   "settingsSubSystemBoth": "Added after the agent's default system prompt, and resuming a conversation, the old and the new both apply. Keep secrets out: it goes into command-line arguments and a file on the server.",
   "@settingsSubSystemBoth": {"description": "Settings, Sub-agents, editing a preset: under System prompt, for an agent that adds it."},
+  "settingsSubSystemInPrompt": "This agent takes no system prompt, so it goes at the start of the first message; resuming a conversation keeps that message and adds nothing. Keep secrets out: it goes into command-line arguments and a file on the server.",
+  "@settingsSubSystemInPrompt": {"description": "Settings, Sub-agents, editing a preset: under System prompt, for an agent without a system prompt flag (Antigravity), where Phroura puts it in the first message."},
   "settingsSubBase": "Base command",
   "@settingsSubBase": {"description": "Settings, Sub-agents, editing a preset: field."},
   "settingsSubBaseTUI": "Empty follows the start command on the Agents page.",

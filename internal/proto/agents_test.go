@@ -246,7 +246,7 @@ func TestChatImagePath(t *testing.T) {
 
 func TestAgyCoreSpec(t *testing.T) {
 	spec, ok := LookupAgent(AgentAgy)
-	if !ok || !spec.Hooks || !spec.Chat || !spec.Sessions || !spec.ChatSend || !spec.ChatComposer || spec.Spawn || spec.SetupEnv != "" || spec.SetupRequiredDir != "config" || spec.SetupMaxDirs != 1 || spec.SetupDefault != ".gemini" || spec.CoordinatorWait != WaitPoll || spec.Interrupt != NoInterrupt {
+	if !ok || !spec.Hooks || !spec.Chat || !spec.Sessions || !spec.ChatSend || !spec.ChatComposer || !spec.Spawn || !spec.SpawnSystemInPrompt || spec.SetupEnv != "" || spec.SetupRequiredDir != "config" || spec.SetupMaxDirs != 1 || spec.SetupDefault != ".gemini" || spec.CoordinatorWait != WaitBackground || spec.Interrupt != NoInterrupt {
 		t.Fatalf("core capabilities: %+v", spec)
 	}
 	if spec.ChatTerminalPrefixes != "/" || spec.ChatCompletionPrefixes != "@" || !spec.ChatTrailingBackslashSpace || !spec.ChatBeforeRecord || spec.ChatClear != "" || spec.ChatPrompt || spec.ChatInterrupt ||

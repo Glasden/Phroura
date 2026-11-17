@@ -220,10 +220,16 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn directory could not be opened")
 	}
 	defer dir.Close()
-	if e = spawnAtomic(dir, proto.SpawnPromptFile, []byte(fmt.Sprintf(proto.SpawnPromptSource, p.ParentName)+"\n"+p.Prompt)); e != nil {
+	prompt := fmt.Sprintf(proto.SpawnPromptSource, p.ParentName) + "\n" + p.Prompt
+	spec, _ := proto.LookupAgent(p.Kind)
+	systemFile := p.System != "" && !spec.SpawnSystemInPrompt
+	if spec.SpawnSystemInPrompt && p.System != "" && p.Resume == "" {
+		prompt = proto.SpawnPromptWithSystem(p.System, prompt)
+	}
+	if e = spawnAtomic(dir, proto.SpawnPromptFile, []byte(prompt)); e != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "prompt could not be written")
 	}
-	if p.System != "" {
+	if systemFile {
 		if e = spawnAtomic(dir, proto.SpawnSystemFile, []byte(p.System)); e != nil {
 			return nil, proto.Errorf(proto.CodeInternalError, "system prompt could not be written")
 		}
@@ -251,7 +257,7 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 	for _, v := range []string{proto.SpawnEnvID + "=" + p.ID, proto.SpawnEnvPromptFile + "=" + path.Join(location, proto.SpawnPromptFile), proto.SpawnEnvResultFile + "=" + path.Join(location, proto.SpawnResultFile)} {
 		args = append(args, "-e", v)
 	}
-	if p.System != "" {
+	if systemFile {
 		args = append(args, "-e", proto.SpawnEnvSystemFile+"="+path.Join(location, proto.SpawnSystemFile))
 	}
 	// Escape all values before adding the literal command separators.

@@ -65,7 +65,7 @@ var subagentScreens = []screen{
 	{name: "settings-subagents", w: 1440, h: 1500,
 		model: subagentsModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsSubMaster(), tx.SettingsSubStatCount(7, 8), tx.SettingsSubPresets(), "review", tx.SettingsSubNew(),
+			return []string{tx.SettingsSubMaster(), tx.SettingsSubStatCount(9, 10), tx.SettingsSubPresets(), "review", tx.SettingsSubNew(),
 				tx.SettingsSubVisibility(), tx.SettingsSubVisStale(1), tx.SettingsSubDispatch(), tx.SettingsSubHideFooter("Codex"),
 				tx.SettingsSubMaxRunning(), tx.SettingsSubCommonSystem()}
 		}},
@@ -150,7 +150,7 @@ func TestSubagentMaster(t *testing.T) {
 	if tt.HasText(tx.SettingsSubOffBadge()) || tt.HasText(tx.SettingsSubOffNote1()) {
 		t.Fatal("says it is off while on")
 	}
-	if !tt.HasText(tx.SettingsSubStatCount(7, 8)) || !tt.HasText(tx.SettingsLevelConfirm()) {
+	if !tt.HasText(tx.SettingsSubStatCount(9, 10)) || !tt.HasText(tx.SettingsLevelConfirm()) {
 		t.Errorf("no counts: %q", tt.Texts())
 	}
 	if err := tt.Click(tx.SettingsSubMasterLabel()); err != nil {
@@ -705,5 +705,24 @@ func TestPresetOriginFollowsTheRename(t *testing.T) {
 	builtin.save(&presetEdit{Entry: Preset{Name: "exec", Kind: "codex", Mode: "exec", Origin: "codex/exec"}, Original: "codex/exec", Builtin: true})
 	if len(builtin.Presets) != 0 {
 		t.Fatalf("a built-in as it was kept an entry: %+v", builtin.Presets)
+	}
+}
+
+// TestAgyPresetForm: agy has no tiers to choose, and its system prompt goes
+// in the first message (ADR-0065).
+func TestAgyPresetForm(t *testing.T) {
+	tx := locales.In("en")
+	tt, _ := runTall(t, func(now time.Time) *Model {
+		m := subagentsModel(t, "en", now)
+		m.Settings.SubagentsPage.KindTab = 2
+		editing(t, m, proto.AgentAgy, "default")
+		return m
+	})
+	tt.Frame()
+	if tt.HasText(tx.SettingsSubTier()) || !tt.HasText(tx.SettingsSubSystemInPrompt()) || tt.HasText(tx.SettingsSubSystemKeeps()) {
+		t.Fatal("agy's form shows a tier or the wrong system note")
+	}
+	if presetKinds(ResolvePresets(nil, Subagents{}))[0] != proto.AgentClaude {
+		t.Fatal("preset tabs no longer follow the agents' order")
 	}
 }
