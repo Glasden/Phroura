@@ -312,7 +312,7 @@ func TestSetupCodexHooksLifecycle(t *testing.T) {
 	setupTestMkdir(t, dir)
 	for _, mode := range []string{"--check", "--dry-run"} {
 		r := setupTestOK(t, mode)
-		if len(r.Targets) != 7 || r.Targets[1].Kind != proto.SetupHooks || r.Targets[1].Status != proto.SetupMissing || r.Targets[2].Kind != proto.SetupNotify || r.Targets[3].Kind != proto.SetupRules || r.Targets[4].Kind != proto.SetupDocs {
+		if len(r.Targets) != 8 || r.Targets[1].Kind != proto.SetupHooks || r.Targets[1].Status != proto.SetupMissing || r.Targets[2].Kind != proto.SetupNotify || r.Targets[3].Kind != proto.SetupRules || r.Targets[4].Kind != proto.SetupDocs {
 			t.Fatal(r)
 		}
 	}
@@ -357,7 +357,7 @@ func TestSetupCodexHooksLifecycle(t *testing.T) {
 		}
 	}
 	r = setupTestOK(t, "--no-hooks")
-	if len(r.Targets) != 4 || r.Targets[1].Kind != proto.SetupDocs {
+	if len(r.Targets) != 5 || r.Targets[1].Kind != proto.SetupDocs {
 		t.Fatal("no-hooks did not exclude notify", r)
 	}
 }

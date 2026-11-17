@@ -192,6 +192,11 @@ func (c *cli) setup(args []string) int {
 				if spec.SetupEnv != "" {
 					dir = c.env.getenv(spec.SetupEnv)
 				}
+				if dir == "" && spec.SetupXDGConfig != "" {
+					if xdg := c.env.getenv("XDG_CONFIG_HOME"); path.IsAbs(xdg) {
+						dir = path.Join(xdg, spec.SetupXDGConfig)
+					}
+				}
 				if dir == "" {
 					dir = path.Join(home, spec.SetupDefault)
 				}
@@ -563,6 +568,7 @@ func setupMessage(err error) string {
 		proto.SetupMessageCodexNotify,
 		proto.SetupMessageCodexRulesConflict,
 		proto.SetupMessagePiConflict,
+		proto.SetupMessageOpenCodeConflict,
 		proto.SetupMessageTmuxConflict,
 		proto.SetupMessageTmuxMissing,
 		proto.SetupMessageTmuxTooOld,

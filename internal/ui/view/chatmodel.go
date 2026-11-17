@@ -532,6 +532,19 @@ func (p *ChatPane) Append(rows []proto.ChatRow) {
 	}
 }
 
+// ReplaceTail applies a streamed update while keeping earlier rows and selection keys.
+func (p *ChatPane) ReplaceTail(start int64, rows []proto.ChatRow) {
+	last := len(p.rows)
+	for last > 0 && p.rows[last-1].Offset >= start {
+		last--
+	}
+	p.rows = p.rows[:last]
+	for _, row := range rows {
+		p.rows = append(p.rows, chatRowClean(row))
+	}
+	p.rebuild()
+}
+
 // Prepend adds rows that lie before all there is, from a page of history. A result
 // shown alone goes into its call as the call arrives, so that the items are worked
 // out anew. The list keeps its place by the items' keys.

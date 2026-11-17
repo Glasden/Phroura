@@ -29,7 +29,7 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		if _, sessions := a.(sessionReader); sessions != spec.Sessions {
 			t.Errorf("%s session capability = %v, specification = %v", kind, sessions, spec.Sessions)
 		}
-		if _, chat := a.(chatReader); chat != spec.Chat {
+		if _, chat := a.(chatReader); chat != (spec.Chat && !spec.ChatAPI) {
 			t.Errorf("%s chat capability = %v, specification = %v", kind, chat, spec.Chat)
 		}
 		if _, tree := a.(chatBranchReader); tree != spec.ChatTree {
@@ -97,7 +97,7 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 	for _, a := range capable[processRecognizer]() {
 		recognitionOrder = append(recognitionOrder, a.Kind())
 	}
-	if want := []string{proto.AgentClaude, proto.AgentCodex, proto.AgentGemini, proto.AgentPi, proto.AgentAgy}; !slices.Equal(recognitionOrder, want) {
+	if want := []string{proto.AgentClaude, proto.AgentCodex, proto.AgentGemini, proto.AgentPi, proto.AgentAgy, proto.AgentOpenCode}; !slices.Equal(recognitionOrder, want) {
 		t.Errorf("recognition order = %v, want %v", recognitionOrder, want)
 	}
 	var hookKinds []string

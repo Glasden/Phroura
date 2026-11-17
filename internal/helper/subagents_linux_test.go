@@ -184,6 +184,7 @@ func TestSubagentsValidationAndLimits(t *testing.T) {
 	requireCode(t, p.call(proto.MethodSubagentsSubscribe, map[string]any{"subscriptionId": 42}, nil), proto.CodeInvalidParams)
 	requireCode(t, subscribe("sa_bad", proto.AgentPi, record), proto.CodeNotFound)
 	requireCode(t, subscribe("sa_bad", proto.AgentGemini, record), proto.CodeUnsupported)
+	requireCode(t, subscribe("sa_bad", proto.AgentOpenCode, record), proto.CodeUnsupported)
 	requireCode(t, subscribe("sa_bad", "unknown", record), proto.CodeUnsupported)
 
 	// Pi has transcript Chat but no reader for native subagents or delegation

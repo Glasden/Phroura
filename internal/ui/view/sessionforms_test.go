@@ -184,18 +184,20 @@ func TestNewSessionCardKeys(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	card := func(name string) string { return tx.SidebarNewAgentSession(name) }
-	claude, codex, pi, agy, shell := card("Claude Code"), card("Codex"), card("pi"), card("Antigravity"), tx.SidebarNewShellSession()
+	claude, codex, pi := card("Claude Code"), card("Codex"), card("pi")
+	agy, openCode, shell := card("Antigravity"), card("OpenCode"), tx.SidebarNewShellSession()
 	for i, step := range []struct {
 		key  ui.Key
 		want string
 	}{
 		{ui.KeyRight, codex},
-		{ui.KeyDown, shell},
-		{ui.KeyDown, shell},
+		{ui.KeyDown, openCode},
+		{ui.KeyDown, openCode},
 		{ui.KeyUp, codex},
 		{ui.KeyUp, codex},
 		{ui.KeyRight, pi},
 		{ui.KeyDown, shell},
+		{ui.KeyLeft, openCode},
 		{ui.KeyLeft, agy},
 		{ui.KeyUp, claude},
 		{ui.KeyLeft, shell},

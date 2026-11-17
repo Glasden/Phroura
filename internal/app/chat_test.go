@@ -423,6 +423,59 @@ func (h *chatHarness) shown(t *testing.T) *view.ChatPane {
 	return pane
 }
 
+func TestOpenCodeChatUsesBoundSessionAndKeepsRunningStream(t *testing.T) {
+	h := chatApp(t)
+	const sid = "ses_demo"
+	h.a.applySelf("one", proto.PaneAgent{Kind: proto.AgentOpenCode, PID: 4712, State: proto.StateIdle, SessionID: sid}, time.Now())
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	sub := h.f.subscribes()[0]
+	if sub.AgentSessionID != sid || sub.Session != "one" || sub.Path != "" {
+		t.Fatalf("API subscription: %+v", sub)
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Reset: true, File: sid, State: proto.StateIdle})
+	cs := h.a.chats["one"]
+	until(t, h.p.drain, func() bool { return cs.pane.Phase == view.ChatLive })
+	if cs.board.id != "" || len(h.f.boardSubscribes()) != 0 {
+		t.Fatal("OpenCode API session opened a file-backed subagents subscription")
+	}
+	requests := make(chan proto.ChatSendParams, 1)
+	h.f.mu.Lock()
+	h.f.send = func(p proto.ChatSendParams) (proto.ChatSendResult, error) {
+		requests <- p
+		return proto.ChatSendResult{Sent: true}, nil
+	}
+	h.f.mu.Unlock()
+	const prompt = "Check the bridge."
+	cs.pane.Draft = prompt
+	h.a.chatSend("one", prompt)
+	until(t, h.p.drain, func() bool { return cs.pane.Draft == "" && len(requests) == 1 })
+	if p := <-requests; p.AgentSessionID != sid || p.Session != "one" || p.Text != prompt || p.TranscriptPath != "" {
+		t.Fatalf("API send: %+v", p)
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, File: sid, State: proto.StateRunning, End: 2, Replace: true,
+		Rows: []proto.ChatRow{{Offset: 0, Kind: proto.ChatKindUser, Text: prompt}, {Offset: 1, Kind: proto.ChatKindText, Text: "Checking"}}})
+	until(t, h.p.drain, func() bool { return cs.apiState == proto.StateRunning })
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
+	if cs.id != sub.SubscriptionID {
+		t.Fatal("turn in progress lost its SSE subscription when switching to terminal")
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, File: sid, State: proto.StateIdle, Start: 1, End: 2, Replace: true,
+		Rows: []proto.ChatRow{{Offset: 1, Kind: proto.ChatKindText, Text: "Checked"}}})
+	until(t, h.p.drain, func() bool { return cs.apiState == proto.StateIdle })
+	if rows := cs.pane.Rows(); len(rows) != 2 || rows[0].Text != prompt || rows[1].Text != "Checked" {
+		t.Fatalf("rows after returning to terminal: %+v", rows)
+	}
+	h.a.applySelf("one", proto.PaneAgent{Kind: proto.AgentOpenCode, PID: 4712}, time.Now())
+	if h.a.chats["one"] != nil {
+		t.Fatal("OpenCode home still offers the conversation")
+	}
+	h.a.applySelf("one", proto.PaneAgent{Kind: proto.AgentOpenCode, PID: 4712, State: proto.StateIdle, SessionID: sid}, time.Now())
+	if h.a.chats["one"] == nil || !h.a.chats["one"].pane.Available {
+		t.Fatal("OpenCode reopened the same conversation without offering Chat again")
+	}
+}
+
 // retries are the timers on the way that aren't some other part of the app's.
 func (h *chatHarness) retries() int {
 	n := 0

@@ -3,3 +3,4 @@ claude Claude
 openai OpenAI
 pi PiAgent
 antigravity Antigravity
+opencode OpenCode

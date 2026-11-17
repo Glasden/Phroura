@@ -11,6 +11,13 @@ import (
 // optional interfaces asserted where used. All adapters are compiled in.
 type agentAdapter interface{ Kind() string }
 
+// paneStateReader reads an agent's state in a specific tmux pane when
+// conversation selection belongs to its frontend.
+type paneStateReader interface {
+	agentAdapter
+	ReadPaneState(ctx context.Context, env Env, pid int, pane, socket string) (state, sessionID string)
+}
+
 // statuslineReporter provides an optional state-reporting status line command.
 type statuslineReporter interface {
 	agentAdapter
@@ -111,7 +118,7 @@ type sharedHost interface {
 }
 
 // Order is process detection priority.
-var agentAdapters = []agentAdapter{claudeAgent{}, codexAgent{}, geminiAgent{}, piAgent{}, agyAgent{}}
+var agentAdapters = []agentAdapter{claudeAgent{}, codexAgent{}, geminiAgent{}, piAgent{}, agyAgent{}, openCodeAgent{}}
 
 func lookupAdapter(kind string) agentAdapter {
 	for _, a := range agentAdapters {

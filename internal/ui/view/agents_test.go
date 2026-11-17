@@ -59,6 +59,7 @@ func TestAgentInfos(t *testing.T) {
 		// Listed for its settings and history, without a project-row button (ADR-0009).
 		{Kind: proto.AgentPi, Name: "pi", Icon: icons.PiAgent, Command: "pi", Roots: "~/.pi/agent"},
 		{Kind: proto.AgentAgy, Name: "Antigravity", Icon: icons.Antigravity, Command: "agy", Roots: "~/.gemini"},
+		{Kind: proto.AgentOpenCode, Name: "OpenCode", Icon: icons.OpenCode, Command: "opencode"},
 	}
 	if got := DefaultAgents(); !reflect.DeepEqual(got, want) {
 		t.Errorf("DefaultAgents = %+v, want %+v", got, want)

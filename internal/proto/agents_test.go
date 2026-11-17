@@ -78,7 +78,7 @@ func TestAgentSpecs(t *testing.T) {
 			t.Errorf("%s.SetupFileOf(unknown) = %q, %v", s.Kind, name, ok)
 		}
 	}
-	if !slices.Equal(kinds, []string{AgentClaude, AgentCodex, AgentGemini, AgentPi, AgentAgy}) {
+	if !slices.Equal(kinds, []string{AgentClaude, AgentCodex, AgentGemini, AgentPi, AgentAgy, AgentOpenCode}) {
 		t.Errorf("registered kinds = %v", kinds)
 	}
 	if !slices.Equal(SessionAgents, sessionKinds) || !slices.Equal(SessionAgents, []string{AgentClaude, AgentCodex, AgentPi, AgentAgy}) {
@@ -94,7 +94,7 @@ func TestAgentSpecs(t *testing.T) {
 			t.Errorf("setup specification differs for %q", s.Kind)
 		}
 	}
-	if !slices.Equal(gotSetupKinds, setupKinds) || !slices.Equal(gotSetupKinds, []string{AgentClaude, AgentCodex, AgentPi, AgentAgy}) {
+	if !slices.Equal(gotSetupKinds, setupKinds) || !slices.Equal(gotSetupKinds, []string{AgentClaude, AgentCodex, AgentPi, AgentAgy, AgentOpenCode}) {
 		t.Errorf("setup kinds = %v, specifications = %v", gotSetupKinds, setupKinds)
 	}
 	for _, kind := range []string{"", AgentOther, "cursor", "Claude", "bad kind"} {

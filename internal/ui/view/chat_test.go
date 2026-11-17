@@ -248,6 +248,31 @@ func TestChatTakesTheKeyboardWhenChosen(t *testing.T) {
 	}
 }
 
+func TestOpenCodeChatReplacesStreamedReply(t *testing.T) {
+	tt, m, _ := chatRun(t, func(m *Model) {
+		p := m.Chats[m.Shown]
+		p.Agent = proto.AgentOpenCode
+		p.Send = ChatSendRunning
+		p.Reset([]proto.ChatRow{
+			{Offset: 10, Kind: proto.ChatKindUser, Text: "Check the integration tests."},
+			{Offset: 11, Kind: proto.ChatKindText, Text: "Checking…"},
+		})
+		m.Groups[0].Sessions[0].Icon = AgentInfoOf(proto.AgentOpenCode).Icon
+		m.Groups[0].Sessions[0].Status = "OpenCode"
+		m.Groups[0].Sessions[0].State = widget.SessionRunning
+	})
+	p := m.Chats[m.Shown]
+	p.ReplaceTail(11, []proto.ChatRow{{Offset: 11, Kind: proto.ChatKindText, Text: "The integration tests are passing."}})
+	tt.Frame()
+	if !tt.HasText("The integration tests are passing.") || tt.HasText("Checking…") || len(p.Rows()) != 2 {
+		t.Fatalf("streamed reply: %+v", p.Rows())
+	}
+	if _, ok := tt.Find(locales.In("en").ChatInterrupt()); !ok {
+		t.Fatal("OpenCode cannot interrupt the running reply")
+	}
+	uitest.Save(t, tt, "opencode-chat")
+}
+
 func TestCodexChatSendsTextAndAttachments(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatRun(t, func(m *Model) {

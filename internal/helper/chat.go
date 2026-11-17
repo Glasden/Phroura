@@ -53,11 +53,12 @@ func chatTokenCount(raw json.RawMessage) (int, bool) {
 }
 
 type chatSubscription struct {
-	cancel context.CancelFunc
-	closed chan struct{} // file closed; requests return not_found
-	done   chan struct{} // worker exited; no further events
-	reader chatReader
-	path   string
+	cancel   context.CancelFunc
+	closed   chan struct{} // file closed; requests return not_found
+	done     chan struct{} // worker exited; no further events
+	reader   chatReader
+	path     string
+	openCode *openCodeChat
 
 	mu     sync.Mutex
 	file   *os.File          // nil till a record not there yet comes (§6.13)
@@ -120,6 +121,9 @@ func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p pr
 		default:
 			return nil, proto.Errorf(proto.CodeInvalidParams, "chat subscription already exists")
 		}
+	}
+	if proto.AgentChatAPI(p.Agent) {
+		return s.subscribeOpenCode(ctx, req, p)
 	}
 	spec, ok := proto.LookupAgent(p.Agent)
 	a, supported := lookupAdapter(p.Agent).(chatReader)
@@ -214,6 +218,9 @@ func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams)
 	case <-c.closed:
 		return nil, chatNotFound()
 	default:
+	}
+	if c.openCode != nil {
+		return c.openCode.history(ctx, p.Before, p.Limit())
 	}
 	f := c.record()
 	if f == nil {

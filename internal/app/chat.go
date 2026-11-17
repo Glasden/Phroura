@@ -32,7 +32,7 @@ const (
 type chatState struct {
 	pane  *view.ChatPane
 	agent string
-	// path is the record, "" for a conversation that hasn't begun (chatBeforeRecord).
+	// path is the record key: a transcript path or OpenCode's session ID.
 	path string
 	// proc is the agent process whose conversation the Chat shows: the one that named
 	// its record last, or offered it with none yet. Zero while not known.
@@ -45,6 +45,7 @@ type chatState struct {
 	file       string
 	start, end int64
 	known      bool
+	apiState   string
 	// generation goes up as the rows are replaced, for what a call brings back late.
 	generation int
 	// waiting says that a retry is on its timer, and retry cancels it.
@@ -184,6 +185,7 @@ func (a *App) chatNote(name, kind, file string, proc agentProcess, same bool, mo
 	}
 	cs.pane.Available = true
 	agentChanged := cs.agent != kind
+	apiProcessChanged := proto.AgentChatAPI(kind) && cs.proc.pid != 0 && proc.pid != 0 && cs.proc != proc
 	if cs.path == "" && !agentChanged && (proc.pid == 0 || proc == cs.proc) {
 		// The conversation the Chat was on offer for has begun, and this is its record:
 		// the Chat goes on into it as it is, with its box where it is and a send on its
@@ -194,7 +196,7 @@ func (a *App) chatNote(name, kind, file string, proc agentProcess, same bool, mo
 		a.chatLiveFor(name, cs)
 		a.chatModelTake(cs, cs.live, false)
 	}
-	if cs.path != file || agentChanged {
+	if cs.path != file || agentChanged || apiProcessChanged {
 		var base view.ChatModelState
 		if same && !agentChanged {
 			base = cs.pane.AgentModel
@@ -294,6 +296,9 @@ func agentChatsBeforeRecord(kind string) bool {
 }
 
 func validChatRef(kind, file string) bool {
+	if proto.AgentChatAPI(kind) {
+		return proto.ValidOpenCodeSessionID(file)
+	}
 	p := proto.ChatSubscribeParams{SubscriptionID: chatIDPrefix + "x", Agent: kind, Path: file}
 	return p.Validate() == nil
 }
@@ -319,6 +324,7 @@ func (a *App) chatForget(cs *chatState) {
 	a.boardForget(cs)
 	cs.generation++
 	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
+	cs.apiState = ""
 	cs.wait, cs.meta = 0, nil
 	cs.pane.Context = view.ChatContext{}
 	cs.pane.AgentModel = cs.base
@@ -413,7 +419,7 @@ func (a *App) chatShow(name string, on bool) {
 	}
 	cs.pane.On = on
 	spec, _ := proto.LookupAgent(cs.agent)
-	if !on && cs.send.busy && !spec.ChatDirectSend {
+	if !on && cs.send.busy && !spec.ChatDirectSend && !spec.ChatAPI {
 		// The user may type into the terminal as soon as it shows. Leave any
 		// text already pasted there for the user to review.
 		a.chatSendForget(cs)
@@ -465,6 +471,7 @@ func (a *App) chatLost(cs *chatState) {
 		cs.id = ""
 	}
 	cs.pane.Paging = false
+	cs.apiState = ""
 	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
 	// What the agent's subagents were doing stays as it was last told, and says so
 	// by standing still: nothing reads their files now.
@@ -495,9 +502,9 @@ func (a *App) chatEndSubscription(cs *chatState) {
 	})
 }
 
-// syncChats keeps a subscription for each Chat that shows and none for the rest
-// (ADR-0023: only what is on screen costs anything), and the PTY behind each at the
-// size of its pane: nothing else tells it, with no terminal view built. UI thread.
+// syncChats keeps the subscriptions for visible panes and agent tabs, and the PTY
+// behind each open Chat at the size of its pane: nothing else tells it, with no
+// terminal view built. UI thread.
 func (a *App) syncChats() {
 	if len(a.chats) == 0 {
 		return
@@ -510,19 +517,24 @@ func (a *App) syncChats() {
 		seen := alive && slices.Contains(visible, name)
 		tab := alive && a.agentsTabShown(name)
 		shows := cs.pane.On && seen
+		api := proto.AgentChatAPI(cs.agent)
+		reads := shows && (!api || cs.pane.Available)
+		// The API sends live-only deltas. Keep an open stream when this visible pane
+		// switches to the terminal, including before the first running event arrives.
+		keep := api && seen && cs.pane.Available && cs.id != ""
 		switch {
 		case !ready:
 			if cs.id != "" {
 				a.chatLost(cs)
 			}
-		case shows && cs.id == "" && !cs.waiting && cs.pane.Phase != view.ChatGone && cs.path != "":
+		case reads && cs.id == "" && !cs.waiting && cs.pane.Phase != view.ChatGone && cs.path != "":
 			a.chatSubscribe(c, name, cs)
-		case !shows && cs.id != "":
+		case !reads && !keep && cs.id != "":
 			a.chatEndSubscription(cs)
 		}
 		a.chatSubSync(c, name, cs, tab, ready)
 		// The chip shows for the member a stack shows, terminal or Chat (ADR-0067).
-		a.boardSync(c, cs, seen || tab, ready)
+		a.boardSync(c, cs, !api && (seen || tab), ready)
 		if shows {
 			a.chatResize(name)
 		}
@@ -572,12 +584,17 @@ func (a *App) chatSubscribe(c *connection, name string, cs *chatState) {
 		cs.pane.Phase = view.ChatLoading
 	}
 	p := proto.ChatSubscribeParams{SubscriptionID: id, Agent: cs.agent, Path: cs.path}
-	if spec, _ := proto.LookupAgent(cs.agent); spec.ChatTree && cs.pane.Available {
-		p.Session = name
-	}
-	if cs.known {
-		after := cs.end
-		p.After, p.File = &after, cs.file
+	spec, _ := proto.LookupAgent(cs.agent)
+	if spec.ChatAPI {
+		p.Path, p.Session, p.AgentSessionID = "", name, cs.path
+	} else {
+		if spec.ChatTree && cs.pane.Available {
+			p.Session = name
+		}
+		if cs.known {
+			after := cs.end
+			p.After, p.File = &after, cs.file
+		}
 	}
 	q := c.chatQueue
 	q.add(a.worker, func() {
@@ -628,6 +645,10 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 	if cs == nil || cs.id != p.SubscriptionID {
 		return
 	}
+	api := proto.AgentChatAPI(cs.agent)
+	if api && p.State != "" {
+		cs.apiState = p.State
+	}
 	switch {
 	case p.Ended:
 		// Not looked into any further: a record that couldn't be read as it began has no
@@ -662,6 +683,15 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.pane.SetAgents(p.Agents)
 		cs.pane.SetDelegations(p.Delegations)
 		cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLive, p.Start > 0, false
+	case p.Replace:
+		if !api || !cs.known || p.File != cs.file || p.Start < cs.start || p.Start > cs.end {
+			a.chatEndSubscription(cs)
+			cs.known = false
+			break
+		}
+		cs.end, cs.wait = p.End, 0
+		cs.pane.ReplaceTail(p.Start, p.Rows)
+		cs.pane.Phase = view.ChatLive
 	case !cs.known || p.Start != cs.end:
 		// Rows lost between these would never show, and nothing would say so.
 		a.logf("chat rows out of order")
@@ -765,6 +795,9 @@ func (a *App) chatRefs(tabs []string) map[string]localstate.ChatRef {
 				refs = map[string]localstate.ChatRef{}
 			}
 			refs[name] = localstate.ChatRef{Agent: cs.agent, Path: cs.path}
+			if proto.AgentChatAPI(cs.agent) {
+				refs[name] = localstate.ChatRef{Agent: cs.agent, AgentSessionID: cs.path}
+			}
 		}
 	}
 	return refs
@@ -776,13 +809,17 @@ func (a *App) chatRefs(tabs []string) map[string]localstate.ChatRef {
 func (a *App) chatRestore(refs map[string]localstate.ChatRef, tabs []string) {
 	for _, name := range tabs {
 		ref, ok := refs[name]
-		if !ok || !agentHasChat(ref.Agent) || !validChatRef(ref.Agent, ref.Path) {
+		record := ref.Path
+		if proto.AgentChatAPI(ref.Agent) {
+			record = ref.AgentSessionID
+		}
+		if !ok || !agentHasChat(ref.Agent) || !validChatRef(ref.Agent, record) {
 			continue
 		}
 		// A hook that came first knows better which record it is.
 		cs := a.chats[name]
 		if cs == nil {
-			cs = a.newChat(name, ref.Agent, ref.Path)
+			cs = a.newChat(name, ref.Agent, record)
 		}
 		cs.pane.Available, cs.pane.On = true, true
 	}

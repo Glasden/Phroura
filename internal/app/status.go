@@ -247,6 +247,13 @@ func (a *App) applyStatus(s chana.Status) {
 // anything changed. UI thread.
 func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	kind := proto.ShownAgentKind(ag.Kind)
+	api := proto.AgentChatAPI(kind)
+	if api {
+		if !proto.ValidOpenCodeSessionID(ag.SessionID) {
+			a.chatAgentGone(name)
+			return false
+		}
+	}
 	hasState := ag.State != ""
 	switch ag.State {
 	case proto.StateIdle, proto.StateRunning, proto.StateWaiting:
@@ -293,6 +300,9 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 		st.id, changed = id, true
 	}
 	record := ag.TranscriptPath
+	if api {
+		record = ag.SessionID
+	}
 	proc := agentProcess{ag.Kind, ag.PID}
 	before := false
 	same := had && proc.pid != 0 && proc == prev.chatProcess
@@ -321,7 +331,9 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 		st.chatProcess, changed = proc, true
 	}
 	if !changed && (prev.self || !hasState) {
-		return false
+		if cs := a.chats[name]; !api || cs != nil && cs.pane.Available {
+			return false
+		}
 	}
 	if a.statuses == nil {
 		a.statuses = map[string]agentStatus{}

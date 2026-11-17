@@ -9,15 +9,22 @@ import (
 
 // Values of AgentOrigin.Kind and StatusAgent.Kind.
 const (
-	AgentClaude = "claude"
-	AgentCodex  = "codex"
-	AgentGemini = "gemini"
-	AgentPi     = "pi"
-	AgentAgy    = "agy"
-	AgentOther  = "other"
+	AgentClaude   = "claude"
+	AgentCodex    = "codex"
+	AgentGemini   = "gemini"
+	AgentPi       = "pi"
+	AgentAgy      = "agy"
+	AgentOpenCode = "opencode"
+	AgentOther    = "other"
 )
 
 const MaxAgentKindLen = 32
+
+// AgentChatAPI reports whether Chat uses an API session identifier for kind.
+func AgentChatAPI(kind string) bool {
+	spec, _ := LookupAgent(kind)
+	return spec.ChatAPI
+}
 
 // ValidAgentKind checks ^[a-z][a-z0-9-]{0,31}$, independently of registration.
 func ValidAgentKind(s string) bool {
@@ -69,7 +76,8 @@ type AgentSpec struct {
 	HookState        bool // persist hook state for tmux snapshots (§7.5)
 	Statusline       StatuslineSpec
 	StatuslineWindow bool // the optional status line reports the model window
-	Chat             bool // chat transcript reader (§6.13)
+	Chat             bool // chat reader (§6.13)
+	ChatAPI          bool // Chat identifies an active server conversation by ID (§6.13)
 	ChatSend         bool // send text to the TUI (§6.15)
 	ChatDirectSend   bool // the TUI accepts structured messages through the helper (§6.20)
 	ChatTree         bool // the active branch is scoped to a live pane (§6.13)
@@ -130,6 +138,7 @@ type AgentSpec struct {
 	SetupFiles       []SetupFile // report order within one directory; nil = no setup
 	SetupMaxDirs     int         // maximum configuration directories for setup
 	SetupEnv         string      // default directory's environment variable, for manual setup only
+	SetupXDGConfig   string      // directory below XDG_CONFIG_HOME, after SetupEnv
 	SetupDefault     string      // default directory relative to home
 	SetupRequiredDir string      // existing subdirectory required for setup; also the cleanup boundary
 	// Usage says that usage.read reports the limits of its accounts (§6.19,
@@ -305,6 +314,12 @@ var Agents = []AgentSpec{
 		// Wake-up measured in S26 (ADR-0065); stop is untested.
 		Spawn: true, SpawnSystemInPrompt: true,
 		CoordinatorWait: WaitBackground, Interrupt: NoInterrupt,
+	},
+	{
+		Kind: AgentOpenCode, Chat: true, ChatAPI: true, ChatSend: true, ChatInterrupt: true,
+		ChatTerminalPrefixes: "/!", CoordinatorWait: WaitPoll, Interrupt: NoInterrupt,
+		SetupFiles:   []SetupFile{{Kind: SetupHooks, Name: "plugins/phroura/tui.js", Owned: true}},
+		SetupMaxDirs: 1, SetupEnv: "OPENCODE_CONFIG_DIR", SetupXDGConfig: "opencode", SetupDefault: ".config/opencode",
 	},
 }
 

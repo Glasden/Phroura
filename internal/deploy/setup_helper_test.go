@@ -113,7 +113,7 @@ func TestSetupCodexReportFromHelperApply(t *testing.T) {
 		if !deploy.ValidSetupReport(report, opts) {
 			t.Fatal("helper report rejected", out.String())
 		}
-		if len(report.Targets) != 7 {
+		if len(report.Targets) != 8 {
 			t.Fatal(report)
 		}
 		for j, target := range report.Targets[1:5] {

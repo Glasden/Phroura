@@ -74,7 +74,7 @@ func TestChatProtocolVectors(t *testing.T) {
 		}
 		count++
 	}
-	if count != 46 {
+	if count != 48 {
 		t.Fatalf("got %d vectors, review section coverage", count)
 	}
 }

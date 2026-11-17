@@ -149,6 +149,10 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		result.Reason = reason
 		return result, nil
 	}
+	if spec.ChatAPI {
+		sent, reason, err := s.openCodeAction(ctx, p.Session, p.AgentSessionID, text, false)
+		return proto.ChatSendResult{Sent: sent, Reason: reason}, err
+	}
 	if len(p.Attachments) > 0 && text == "" && spec.ChatAttachmentsNeedText {
 		return result, proto.Errorf(proto.CodeInvalidParams, "chat send needs text with attachments")
 	}
@@ -381,6 +385,10 @@ func (s *serveState) chatInterrupt(ctx context.Context, p proto.ChatInterruptPar
 	spec, ok := proto.LookupAgent(p.Agent)
 	if !ok || !spec.ChatInterrupt {
 		return zero, proto.Errorf(proto.CodeUnsupported, "agent chat interrupt is unavailable")
+	}
+	if spec.ChatAPI {
+		sent, reason, err := s.openCodeAction(ctx, p.Session, p.AgentSessionID, "", true)
+		return proto.ChatActionResult{Sent: sent, Reason: reason}, err
 	}
 	initial, lock, busy, err := s.beginChatAction(ctx, p.Session)
 	if err != nil {

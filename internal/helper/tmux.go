@@ -212,8 +212,15 @@ func (t tmuxRunner) snapshotWithScreens(ctx context.Context, screens bool) (prot
 			for pi := range snapshot.Sessions[si].Windows[wi].Panes {
 				pane := &snapshot.Sessions[si].Windows[wi].Panes[pi]
 				pane.Agent = procs.agent(pane.PID)
+				if pane.Agent == nil {
+					continue
+				}
+				if reader, ok := lookupAdapter(pane.Agent.Kind).(paneStateReader); ok {
+					pane.Agent.State, pane.Agent.SessionID = reader.ReadPaneState(ctx, t.env, pane.Agent.PID, pane.ID, snapshot.Socket)
+					continue
+				}
 				var screen *agentScreen
-				if pane.Agent != nil && capture[pane.ID] {
+				if capture[pane.ID] {
 					if _, ok := lookupAdapter(pane.Agent.Kind).(screenStateReader); ok {
 						var seen bool
 						screen, seen = captured[pane.ID]

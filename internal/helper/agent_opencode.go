@@ -1,0 +1,165 @@
+package helper
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"path"
+	"strings"
+	"time"
+
+	"phroura/internal/proto"
+)
+
+type openCodeAgent struct{}
+
+func (openCodeAgent) Kind() string { return proto.AgentOpenCode }
+
+func (openCodeAgent) MatchProcess(comm, _ string) bool {
+	// The npm launcher is a Node process that spawns the actual binary.
+	// The plugin socket belongs to the native child, not that launcher.
+	switch comm {
+	case "opencode", "opencode2", ".opencode", ".opencode2":
+		return true
+	}
+	return false
+}
+
+func (openCodeAgent) SharedProcess(argv []string) bool {
+	// Tools inherit the OpenCode server's environment. An explicit forwarder
+	// or local background service can host sessions from several panes.
+	for i, arg := range argv {
+		if i == 0 {
+			continue
+		}
+		if arg == "--" {
+			break
+		}
+		if arg == "serve" {
+			return true
+		}
+	}
+	return false
+}
+
+//go:embed agentdocs/opencode-tui.js
+var openCodeTUIPlugin []byte
+
+const openCodePluginPath = "plugins/phroura/tui.js"
+
+func (openCodeAgent) SetupTargets(_ string, _ setupEnv) []setupTarget {
+	return []setupTarget{{
+		Kind: proto.SetupHooks, Name: openCodePluginPath, DeleteFile: true,
+		Missing: openCodeTUIPlugin, Transform: setupOpenCodePlugin,
+	}}
+}
+
+func setupOpenCodePlugin(old []byte) ([]byte, error) {
+	marker, _, _ := bytes.Cut(openCodeTUIPlugin, []byte{'\n'})
+	first, _, _ := bytes.Cut(old, []byte{'\n'})
+	if !bytes.Equal(bytes.TrimSuffix(first, []byte{'\r'}), marker) {
+		return nil, setupConflict(proto.SetupMessageOpenCodeConflict)
+	}
+	return openCodeTUIPlugin, nil
+}
+
+const (
+	openCodeRouteVersion  = 1
+	openCodeRouteTimeout  = 120 * time.Millisecond
+	openCodeTargetTimeout = 2 * time.Second
+)
+
+type openCodeRoute struct {
+	Version       int    `json:"version"`
+	PID           int    `json:"pid"`
+	Pane          string `json:"pane"`
+	Tmux          string `json:"tmux"`
+	SessionID     string `json:"sessionID"`
+	State         string `json:"state"`
+	ServerPID     int    `json:"serverPID"`
+	ServerVersion string `json:"serverVersion"`
+}
+
+type openCodePane struct {
+	paneID  string
+	panePID int
+	state   string
+	client  *openCodeClient
+}
+
+func (openCodeAgent) ReadPaneState(ctx context.Context, env Env, pid int, pane, socket string) (state, sessionID string) {
+	route, ok := readOpenCodeRoute(ctx, env, pid, pane, socket, false)
+	if !ok {
+		return "", ""
+	}
+	return route.State, route.SessionID
+}
+
+// openCodePane resolves the foreground TUI's active session on its actual
+// server. The same directory and even the same server may host many sessions.
+func (s *serveState) openCodePane(ctx context.Context, tmuxSession, expectedID string) (openCodePane, string, error) {
+	var target openCodePane
+	pane, err := s.captureChatActionPane(ctx, tmuxSession, false, true)
+	if err != nil {
+		return target, "", chatActionError(err)
+	}
+	pid, reason, err := chatReadyForeground(s.cli.env.ProcRoot, pane, proto.AgentOpenCode)
+	if err != nil || reason != "" {
+		return target, reason, chatActionMaybeError(err)
+	}
+	// For a default tmux socket, %pane and the kernel-verified TUI PID
+	// identify the target. An explicit socket can be checked as well.
+	ctx, cancel := context.WithTimeout(ctx, openCodeTargetTimeout)
+	defer cancel()
+	route, ok := readOpenCodeRoute(ctx, s.cli.env, pid, pane.paneID, s.tmux.socket, true)
+	if !ok {
+		return target, proto.ChatReasonUnknown, nil
+	}
+	if route.SessionID == "" || expectedID != "" && expectedID != route.SessionID {
+		return target, proto.ChatReasonConversation, nil
+	}
+	client, ok := openCodeConnection(ctx, s.cli.env, route)
+	if !ok {
+		return target, proto.ChatReasonUnknown, nil
+	}
+	// The foreground or route may have changed while the server was probed.
+	latest, err := s.captureChatActionPane(ctx, tmuxSession, false, true)
+	if err != nil || latest.paneID != pane.paneID || latest.pid != pane.pid {
+		return target, proto.ChatReasonChanged, nil
+	}
+	currentPID, reason, err := chatReadyForeground(s.cli.env.ProcRoot, latest, proto.AgentOpenCode)
+	if err != nil || reason != "" || currentPID != pid {
+		return target, proto.ChatReasonChanged, nil
+	}
+	last, ok := readOpenCodeRoute(ctx, s.cli.env, pid, pane.paneID, s.tmux.socket, false)
+	if !ok || last.SessionID != route.SessionID {
+		return target, proto.ChatReasonConversation, nil
+	}
+	return openCodePane{paneID: pane.paneID, panePID: pane.pid, state: last.State, client: client}, "", nil
+}
+
+func readOpenCodeRoute(ctx context.Context, env Env, pid int, pane, tmuxSocket string, withServer bool) (openCodeRoute, bool) {
+	limit := openCodeRouteTimeout
+	if withServer {
+		limit = openCodeTargetTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	route, ok := openCodeRouteCall(ctx, env, pid, withServer)
+	if !ok || route.Version != openCodeRouteVersion || route.PID != pid || route.Pane != pane ||
+		!path.IsAbs(route.Tmux) || tmuxSocket != "" && route.Tmux != tmuxSocket {
+		return openCodeRoute{}, false
+	}
+	if route.SessionID == "" {
+		return route, route.State == ""
+	}
+	if !proto.ValidAgentSessionID(route.SessionID) || !strings.HasPrefix(route.SessionID, "ses_") {
+		return openCodeRoute{}, false
+	}
+	switch route.State {
+	case proto.StateIdle, proto.StateRunning, proto.StateWaiting:
+		return route, true
+	default:
+		return openCodeRoute{}, false
+	}
+}

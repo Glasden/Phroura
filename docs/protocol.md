@@ -1796,6 +1796,18 @@ serve 依次做：
 
 ### 6.13 `chat.subscribe` / `chat.unsubscribe` / `chat.history`
 
+**OpenCode（ADR-0071）。** 订阅用 `agent: "opencode"`、tmux 会话名 `session` 和 TUI 当前的 `agentSessionId`，省略 `path`、`after`、`file`。serve 核对当前窗格与服务会话，按 OpenCode API 返回的顺序把消息映射为 Chat 行。`chat.rows` 的 `file` 是此次订阅内的记录标识，`start`、`end`、行的 `offset` 和 `chat.history` 的 `before` 在该订阅内表示逻辑位置。`start` 为零表示前面没有历史。新订阅从最新一页开始。
+
+```json
+{"subscriptionId":"cs_1","agent":"opencode","session":"ph-demo-1","agentSessionId":"ses_7b1"}
+```
+
+`chat.rows` 可带 `state`（`idle`、`running` 或 `waiting`）。OpenCode 的 `replace: true` 表示用这批 `rows` 替换从 `start` 起的行，并把当前末尾更新为 `end`。客户端保留 `start` 之前的行。断线期间漏掉的文本在服务端发出该段的完整文本后补齐。例子里的 `start: 3` 指已有回复被替换。
+
+```json
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId":"cs_1","file":"ses_7b1","replace":true,"state":"running","start":3,"end":4,"rows":[{"offset":3,"kind":"text","text":"正在检查代码。"}]}}
+```
+
 把 agent 的会话记录解析成 Chat 视图的行（ADR-0023）。解析放在 serve，不显示的内容不传过 SSH。输出和传输无关。终端只给显示着的 Chat 订阅。没有对应的 CLI，agent 调不到。
 
 ```jsonc
@@ -2315,6 +2327,12 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 ### 6.20 `chat.send` / `chat.interrupt`
 
 在服务器上替客户端发送和打断（ADR-0047 第 4 条、ADR-0050）。对于基于 PTY 的 agent，桌面的 Chat 往自己的 PTY 粘贴、按回车（ADR-0023），检查和按键之间隔着一个往返。手机没有终端，由 serve 做完整个序列，检查和按键之间只有几毫秒。Pi 的桌面和手机都调用这一方法，由 serve 把文字交给当前 TUI 的扩展（ADR-0072）。没有对应的 CLI，agent 调不到。
+
+OpenCode 的这两个方法带 `agentSessionId`，由 serve 核对当前窗格与对话后调用 OpenCode API。`chat.send` 首版接受文字。请求成功提交到 OpenCode 后才回 `sent`，结果未知时保留草稿，由用户查看历史再决定是否重试。
+
+```json
+{"session":"ph-demo-1","agent":"opencode","agentSessionId":"ses_7b1","text":"请检查测试。"}
+```
 
 ```jsonc
 // chat.send params
@@ -2903,7 +2921,7 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--statusline] [--plugin] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]...
 ```
 
-本地安装 agent 的 hook 和说明，可选写入推荐的 tmux 配置和 PATH 的标记块，也能把它们撤销；不连接终端，沙箱配置只写 Codex 的规则文件（ADR-0011）。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--agent-dir KIND=DIR` 可重复，在第一个 `=` 处切开；KIND 必须是支持 setup 的 agent（目前为 `claude`、`codex`、`pi`、`agy`），否则是用法错误。`--claude-dir DIR` 等同 `--agent-dir claude=DIR`，`--codex-dir DIR` 等同 `--agent-dir codex=DIR`，旧写法永久保留，新旧写法可以混用、合并计数。同一 agent 的重复路径只处理一次；Claude 最多 32 个目录（`MaxSessionRoots`），Codex、pi、agy 各最多一个（超出时经 `--codex-dir` 报 `--codex-dir may only be given once`，其余报 `<kind> takes at most N directories`）。空目录参数、位置参数、未知参数和 `--check`、`--dry-run`、`--remove` 中任意两个同用是用法错误；用法错误的消息不回显参数值。
+本地安装 agent 的 hook 和说明，可选写入推荐的 tmux 配置和 PATH 的标记块，也能把它们撤销；不连接终端，沙箱配置只写 Codex 的规则文件（ADR-0011）。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--agent-dir KIND=DIR` 可重复，在第一个 `=` 处切开；KIND 必须是支持 setup 的 agent（目前为 `claude`、`codex`、`pi`、`agy`、`opencode`），否则是用法错误。`--claude-dir DIR` 等同 `--agent-dir claude=DIR`，`--codex-dir DIR` 等同 `--agent-dir codex=DIR`，旧写法永久保留，新旧写法可以混用、合并计数。同一 agent 的重复路径只处理一次；Claude 最多 32 个目录（`MaxSessionRoots`），Codex、pi、agy 和 OpenCode 各最多一个（超出时经 `--codex-dir` 报 `--codex-dir may only be given once`，其余报 `<kind> takes at most N directories`）。空目录参数、位置参数、未知参数和 `--check`、`--dry-run`、`--remove` 中任意两个同用是用法错误；用法错误的消息不回显参数值。
 
 `--agent KIND` 可重复，只处理这些 agent（KIND 规则同 `--agent-dir`）；不给时处理全部支持 setup 的 agent。给了 `--agent` 时，为没选中的 agent 传目录是用法错误。`--tmux` 增加 tmux 目标，`--path` 增加 PATH 目标；`--no-agents` 排除所有 agent 目标（包括 directory），必须带 `--tmux` 或 `--path`，且不能与 `--agent`、`--agent-dir`、`--claude-dir`、`--codex-dir`、`--no-hooks`、`--no-docs` 同用，否则退出 `2`。
 
@@ -2917,7 +2935,7 @@ phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--age
 
 终端经一次性 exec 调用 agent 目标时，总是为选中的每个 agent 显式传入绝对路径的 `--agent-dir`，不依赖交互 shell 的环境变量；先用 `--check` 检查（一次 exec 带上 `--path`、`--tmux` 和全部 agent），设置页展示变更（agent 页默认折叠到文件那一行，一点就看全，ADR-0064），用户点了按钮才执行写入或撤销，每次只处理一项：PATH、tmux，或者一个 agent（ADR-0010）。执行时为展示过的每个文件目标传 `--expect`：展示和执行之间文件变了，就不执行，重新检查后再给用户看。
 
-- **目标目录**：每个 agent 使用给它的全部目录；未给时使用非空的配置目录环境变量（Claude Code 为 `$CLAUDE_CONFIG_DIR`，Codex 为 `$CODEX_HOME`，pi 为 `$PI_CODING_AGENT_DIR`），否则默认目录（`~/.claude`、`~/.codex`、`~/.pi/agent`、`~/.gemini`，agy 没有配置目录环境变量）。报告按 agent 的固定顺序（Claude Code、Codex、pi、agy）排列，同一 agent 内按参数顺序，最后是 tmux。home 由 `os.UserHomeDir()` 取得。不存在的配置目录报告 `skipped`，不创建；不是目录或无法访问则 `error`。仅在已有配置目录内创建说明所需的子目录。agy 还要求配置根下已有 `config/`：`~/.gemini` 在而 `config/` 不在，整个 agent 只报一条指向配置根的 `directory` 目标，`skipped`、action `none`、message `agy has not been run here`，不产出文件目标，不创建任何目录；显式配置根同样检查。setup 不探测 agy 版本。
+- **目标目录**：每个 agent 使用给它的全部目录；未给时使用非空的配置目录环境变量（Claude Code 为 `$CLAUDE_CONFIG_DIR`，Codex 为 `$CODEX_HOME`，pi 为 `$PI_CODING_AGENT_DIR`，OpenCode 为 `$OPENCODE_CONFIG_DIR`）。OpenCode 未指定配置目录时读 `$XDG_CONFIG_HOME/opencode`，默认是 `~/.config/opencode`。其他 agent 的默认目录分别是 `~/.claude`、`~/.codex`、`~/.pi/agent` 和 `~/.gemini`。报告按 agent 的固定顺序（Claude Code、Codex、pi、agy、OpenCode）排列，同一 agent 内按参数顺序，最后是 tmux。home 由 `os.UserHomeDir()` 取得。不存在的配置目录报告 `skipped`，不创建；不是目录或无法访问则 `error`。仅在已有配置目录内创建说明所需的子目录。agy 还要求配置根下已有 `config/`：`~/.gemini` 在而 `config/` 不在，整个 agent 只报一条指向配置根的 `directory` 目标，`skipped`、action `none`、message `agy has not been run here`，不产出文件目标，不创建任何目录；显式配置根同样检查。setup 不探测 agy 版本。
 - **Claude hook**（除非 `--no-hooks`）：将附录 B 的八个事件合并进 `settings.json`，命令为 `$HOME/.phroura/bin/phroura hook claude`。每个事件的命令中已有 `phroura hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。缺少的事件按附录 B 的顺序追加在 `hooks` 对象末尾，缺少 `hooks` 时追加在顶层对象末尾。已有文件**只插入、不重排**（ADR-0010）：插入的值以外的字节逐字节保留，格式按下面的规则，只从原文复制空白（空格、制表符、`\r`、`\n`），不复制别的字节：
   - 容器的开括号和第一个成员之间、或任意两个成员之间有换行，算多行；空容器的两个括号之间有换行算多行，没有也按多行写（`{}` 展开成多行）。其余算单行。
   - 多行容器：新值另起一行。缩进取前一个兄弟所在行行首连续的空格和制表符；没有兄弟时取开括号所在行的行首空白再加一级。一级是制表符（缩进里有制表符时）或两个空格。值本身按同样的一级逐层展开，换行风格同文件里第一个换行（`\r\n` 或 `\n`）。空容器展开时，闭括号另起一行，缩进同开括号所在行。

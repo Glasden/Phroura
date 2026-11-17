@@ -29,11 +29,19 @@ type ChatSendParams struct {
 	Text           string   `json:"text,omitempty"`
 	Attachments    []string `json:"attachments,omitempty"`
 	TranscriptPath string   `json:"transcriptPath,omitempty"`
+	AgentSessionID string   `json:"agentSessionId,omitempty"`
 }
 
 func (p *ChatSendParams) Validate() *Error {
 	if !validTarget(p.Session) || !utf8.ValidString(p.Text) || len(p.Text) > MaxChatTextBytes || len(p.Attachments) > MaxChatAttachments {
 		return Errorf(CodeInvalidParams, "invalid chat send parameters")
+	}
+	if AgentChatAPI(p.Agent) {
+		if !ValidOpenCodeSessionID(p.AgentSessionID) || p.TranscriptPath != "" || len(p.Attachments) != 0 {
+			return Errorf(CodeInvalidParams, "invalid OpenCode send parameters")
+		}
+	} else if p.AgentSessionID != "" {
+		return Errorf(CodeInvalidParams, "unexpected chat agent session ID")
 	}
 	for _, attachment := range p.Attachments {
 		if !path.IsAbs(attachment) || !validChatText(attachment, MaxChatAttachmentPathBytes) {
@@ -56,11 +64,15 @@ type ChatSendResult struct {
 }
 
 type ChatInterruptParams struct {
-	Session string `json:"session"`
-	Agent   string `json:"agent"`
+	Session        string `json:"session"`
+	Agent          string `json:"agent"`
+	AgentSessionID string `json:"agentSessionId,omitempty"`
 }
 
 func (p *ChatInterruptParams) Validate() *Error {
+	if AgentChatAPI(p.Agent) != (p.AgentSessionID != "") || p.AgentSessionID != "" && !ValidOpenCodeSessionID(p.AgentSessionID) {
+		return Errorf(CodeInvalidParams, "invalid interrupt agent session ID")
+	}
 	return (&ChatPromptParams{Session: p.Session, Agent: p.Agent}).Validate()
 }
 

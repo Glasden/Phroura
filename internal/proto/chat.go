@@ -58,25 +58,38 @@ const (
 
 var chatID = regexp.MustCompile(`^cs_[0-9A-Za-z_-]{1,64}$`)
 
+// ValidOpenCodeSessionID validates an OpenCode conversation identifier for Chat.
+func ValidOpenCodeSessionID(id string) bool {
+	return len(id) > len("ses_") && len(id) <= 128 && id[:len("ses_")] == "ses_" && ValidAgentSessionID(id)
+}
+
 type ChatSubscribeParams struct {
 	SubscriptionID string `json:"subscriptionId"`
 	Agent          string `json:"agent"`
-	Path           string `json:"path"`
+	Path           string `json:"path,omitempty"`
 	Session        string `json:"session,omitempty"`
+	AgentSessionID string `json:"agentSessionId,omitempty"`
 	After          *int64 `json:"after,omitempty"`
 	File           string `json:"file,omitempty"`
 	MaxRows        int    `json:"maxRows,omitempty"`
 }
 
 func (p *ChatSubscribeParams) Validate() *Error {
-	if !chatID.MatchString(p.SubscriptionID) || !ValidAgentKind(p.Agent) || !validAbsolutePath(p.Path) || path.Clean(p.Path) != p.Path || (p.After == nil) != (p.File == "") || p.After != nil && *p.After < 0 || !validChatRows(p.MaxRows) {
+	if !chatID.MatchString(p.SubscriptionID) || !ValidAgentKind(p.Agent) || !validChatRows(p.MaxRows) {
 		return Errorf(CodeInvalidParams, "invalid chat subscription parameters")
 	}
-	if p.Session != "" {
-		spec, _ := LookupAgent(p.Agent)
-		if !spec.ChatTree || !validTarget(p.Session) {
-			return Errorf(CodeInvalidParams, "invalid chat subscription session")
+	spec, _ := LookupAgent(p.Agent)
+	if spec.ChatAPI {
+		if !validTarget(p.Session) || !ValidOpenCodeSessionID(p.AgentSessionID) || p.Path != "" || p.After != nil || p.File != "" {
+			return Errorf(CodeInvalidParams, "invalid OpenCode chat subscription")
 		}
+		return nil
+	}
+	if p.AgentSessionID != "" || !validAbsolutePath(p.Path) || path.Clean(p.Path) != p.Path || (p.After == nil) != (p.File == "") || p.After != nil && *p.After < 0 {
+		return Errorf(CodeInvalidParams, "invalid chat transcript subscription")
+	}
+	if p.Session != "" && (!spec.ChatTree || !validTarget(p.Session)) {
+		return Errorf(CodeInvalidParams, "invalid chat subscription session")
 	}
 	return nil
 }
@@ -212,6 +225,8 @@ func (c *ChatContext) UnmarshalJSON(data []byte) error {
 type ChatRowsParams struct {
 	SubscriptionID string       `json:"subscriptionId"`
 	Reset          bool         `json:"reset,omitempty"`
+	Replace        bool         `json:"replace,omitempty"`
+	State          string       `json:"state,omitempty"`
 	File           string       `json:"file,omitempty"`
 	Start          int64        `json:"start"`
 	End            int64        `json:"end"`
@@ -260,6 +275,14 @@ type ChatRow struct {
 // Validate: a reset without a file says that the record isn't there yet, and holds
 // nothing (§6.13).
 func (p *ChatRowsParams) Validate() *Error {
+	switch p.State {
+	case "", StateIdle, StateRunning, StateWaiting:
+	default:
+		return Errorf(CodeInvalidParams, "invalid chat state")
+	}
+	if p.Replace && (p.Reset || p.Ended || p.File == "") || p.Ended && p.State != "" {
+		return Errorf(CodeInvalidParams, "invalid chat rows update")
+	}
 	if p.Context != nil && (p.Context.Used < 0 || p.Context.Used > MaxChatContextTokens || p.Reset && p.File == "" || p.Ended) {
 		return Errorf(CodeInvalidParams, "invalid chat rows context usage")
 	}

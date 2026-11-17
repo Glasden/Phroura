@@ -61,8 +61,9 @@ type Tabs struct {
 
 // ChatRef is the agent record a session's Chat reads.
 type ChatRef struct {
-	Agent string `json:"agent"`
-	Path  string `json:"path"`
+	Agent          string `json:"agent"`
+	Path           string `json:"path,omitempty"`
+	AgentSessionID string `json:"agentSessionId,omitempty"`
 }
 
 // Keep pane decoding separate so a malformed tree cannot discard terminal tabs.
@@ -451,7 +452,10 @@ func cleanTabs(t Tabs) (Tabs, bool) {
 	}
 	// A record of no use only goes: the tabs stay, showing their terminals.
 	for name, ref := range t.Chat {
-		p := proto.ChatSubscribeParams{SubscriptionID: "cs_state", Agent: ref.Agent, Path: ref.Path}
+		p := proto.ChatSubscribeParams{SubscriptionID: "cs_state", Agent: ref.Agent, Path: ref.Path, AgentSessionID: ref.AgentSessionID}
+		if proto.AgentChatAPI(ref.Agent) {
+			p.Session = name
+		}
 		if slices.Contains(out.Sessions, name) && p.Validate() == nil {
 			if out.Chat == nil {
 				out.Chat = map[string]ChatRef{}

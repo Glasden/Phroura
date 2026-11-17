@@ -231,6 +231,11 @@ func setupPlanFile(old []byte, target setupTarget, remove bool) ([]byte, []proto
 				return old, nil, nil
 			}
 		}
+		if target.Name == openCodePluginPath {
+			if _, err := setupOpenCodePlugin(old); err != nil {
+				return old, nil, nil
+			}
+		}
 		ch := proto.SetupChange{Op: proto.SetupOpRemove, Lines: setupLines(old)}
 		current := setupSkill
 		if target.Name == "extensions/phroura.ts" {
@@ -238,6 +243,9 @@ func setupPlanFile(old []byte, target setupTarget, remove bool) ([]byte, []proto
 		}
 		if target.Kind == proto.SetupRules {
 			current = codexRules()
+		}
+		if target.Name == openCodePluginPath {
+			current = openCodeTUIPlugin
 		}
 		if bytes.Equal(bytes.ReplaceAll(old, []byte("\r\n"), []byte("\n")), current) {
 			ch.Text = string(current)

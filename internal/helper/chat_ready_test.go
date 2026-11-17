@@ -206,7 +206,7 @@ func TestChatReadyServe(t *testing.T) {
 			}
 			outputFile, calls := path.Join(t.TempDir(), "output"), path.Join(t.TempDir(), "calls")
 			writeTestFile(t, outputFile, output)
-			script := "printf '%s\\n' \"$@\" >> " + shellQuote(calls) + "\ncase \"$4\" in\n-V) echo 'tmux 3.4';;\nhas-session) "
+			script := "case \"$4\" in\n-V) echo 'tmux 3.4';;\nhas-session) "
 			switch {
 			case tc.missing:
 				script += "echo \"can't find session: ph-web-1\"; exit 1"
@@ -215,7 +215,8 @@ func TestChatReadyServe(t *testing.T) {
 			default:
 				script += "exit 0"
 			}
-			script += ";;\ndisplay-message) "
+			// The maintenance worker started by hello can invoke tmux concurrently.
+			script += ";;\ndisplay-message) printf '%s\\n' \"$@\" >> " + shellQuote(calls) + "; "
 			if tc.failure == "display-message" {
 				script += "echo " + shellQuote(sentinel) + "; exit 1"
 			} else {
@@ -258,7 +259,7 @@ func TestChatReadyServe(t *testing.T) {
 				}
 				sequence += "\n"
 				if strings.Count(string(invoked), "display-message\n") != 1 || !strings.Contains(string(invoked), sequence) {
-					t.Fatal("pane identity, mode and death were not read in one call on the selected socket")
+					t.Fatalf("pane identity, mode and death were not read in one call on the selected socket: got %q, want %q", invoked, sequence)
 				}
 			}
 			if peer.logs.String() != "" {

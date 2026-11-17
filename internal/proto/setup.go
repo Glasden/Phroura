@@ -328,6 +328,7 @@ const (
 	SetupMessageCodexNotify          = "Codex notify has only one slot; merge the existing notify command manually"
 	SetupMessageCodexRulesConflict   = "existing rules/phroura.rules was not written by phroura; rename or remove it"
 	SetupMessagePiConflict           = "existing extensions/phroura.ts was not written by phroura; rename or remove it"
+	SetupMessageOpenCodeConflict     = "existing plugins/phroura/tui.js was not written by phroura; rename or remove it"
 	SetupMessageStatuslineConflict   = "statusLine is not a command"
 	SetupMessageTmuxConflict         = "conflicting tmux options"
 	SetupMessageTmuxMissing          = "tmux not installed"

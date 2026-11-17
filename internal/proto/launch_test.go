@@ -36,7 +36,7 @@ func TestLaunchProtocolVectors(t *testing.T) {
 func TestLaunchDefaultsCoverAgents(t *testing.T) {
 	for _, a := range Agents {
 		d, ok := DefaultLaunch(a.Kind)
-		if ok != (a.Kind != AgentGemini) {
+		if ok != a.Sessions {
 			t.Fatalf("default coverage for %s = %v", a.Kind, ok)
 		}
 		if ok && d.Validate() != nil {

@@ -119,6 +119,7 @@ var agentInfos = withLaunchDefaults([]AgentInfo{
 		SystemKeepsFirst: true,
 		Dangerous:        []string{"--dangerously-skip-permissions"},
 	}, Statusline: &StatuslineMessages{Title: locales.Messages.SettingsAgyStatuslineTitle, About: locales.Messages.SettingsAgyStatuslineAbout}, Kind: proto.AgentAgy, Name: "Antigravity", Icon: icons.Antigravity, ResumeArgs: "--conversation {id}", Listed: true},
+	{Kind: proto.AgentOpenCode, Name: "OpenCode", Icon: icons.OpenCode, Command: "opencode", Listed: true},
 })
 
 func withLaunchDefaults(infos []AgentInfo) []AgentInfo {

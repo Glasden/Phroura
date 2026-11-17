@@ -84,6 +84,18 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 	if !cs.pane.Available {
 		return view.ChatSendEnded
 	}
+	if spec.ChatAPI {
+		switch cs.apiState {
+		case proto.StateIdle:
+			return view.ChatSendReady
+		case proto.StateRunning:
+			return view.ChatSendRunning
+		case proto.StateWaiting:
+			return view.ChatSendWaiting
+		default:
+			return view.ChatSendUnknown
+		}
+	}
 	st, ok := a.statuses[name]
 	told := ok && (st.hook || st.self) && st.kind == cs.agent
 	switch {
@@ -246,6 +258,12 @@ func (a *App) chatSend(name, text string) {
 	text, reason := proto.PrepareChatText(draft, spec)
 	if reason == proto.ChatReasonCommand {
 		a.chatSendRefused(cs, view.ChatSendCommand)
+		return
+	}
+	if spec.ChatAPI {
+		if text != "" {
+			a.chatAPIAction(name, cs, text, false)
+		}
 		return
 	}
 	if spec.ChatDirectSend {
@@ -522,11 +540,81 @@ func (a *App) chatInterrupt(name string) {
 	if !spec.ChatInterrupt {
 		return
 	}
+	if spec.ChatAPI {
+		a.chatAPIAction(name, cs, "", true)
+		return
+	}
 	a.chatChecked(name, cs, view.ChatSendRunning, func(term *terminal.Terminal) {
 		term.Send([]byte{0x1b})
 		// No hook tells of a turn stopped this way: the agent's record does.
 		a.chatProbeSoon(cs)
 	})
+}
+
+// chatAPIAction keeps the user's draft until the service confirms an admission.
+func (a *App) chatAPIAction(name string, cs *chatState, text string, interrupt bool) {
+	want := view.ChatSendReady
+	if interrupt {
+		want = view.ChatSendRunning
+	}
+	if cs.send.busy || !cs.pane.On || a.chatSendBlock(name, cs) != want {
+		return
+	}
+	a.chatSendClear(cs)
+	c := a.current
+	serve, draft, id, kind := c.chatQueue.serve, cs.pane.Draft, cs.path, cs.agent
+	cs.send.busy = true
+	cs.send.gen++
+	gen := cs.send.gen
+	a.chatSendSync(name, cs)
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chatCallTimeout)
+		defer cancel()
+		var sent bool
+		var reason string
+		var err error
+		if interrupt {
+			var result proto.ChatActionResult
+			result, err = serve.Interrupt(ctx, proto.ChatInterruptParams{Session: name, Agent: kind, AgentSessionID: id})
+			sent, reason = result.Sent, result.Reason
+		} else {
+			var result proto.ChatSendResult
+			result, err = serve.Send(ctx, proto.ChatSendParams{Session: name, Agent: kind, AgentSessionID: id, Text: text})
+			sent, reason = result.Sent, result.Reason
+		}
+		a.o.Platform.Post(func() {
+			if a.shutdown || cs.send.gen != gen {
+				return
+			}
+			cs.send.busy = false
+			defer a.AfterFrame()
+			if err != nil || !sent {
+				a.chatSendRefused(cs, chatAPIRefusal(reason))
+				return
+			}
+			if !interrupt && cs.pane.Draft == draft {
+				cs.pane.Draft = ""
+				cs.pane.Sent++
+			}
+		})
+	})
+}
+
+func chatAPIRefusal(reason string) view.ChatSend {
+	switch reason {
+	case proto.ChatReadyNoAgent, proto.ChatReadyBackground:
+		return view.ChatSendAway
+	case proto.ChatReadyInMode:
+		return view.ChatSendMode
+	case proto.ChatReadyWaiting:
+		return view.ChatSendWaiting
+	case proto.ChatReadyRunning, proto.ChatReasonChanged, proto.ChatReasonConversation:
+		return view.ChatSendChanged
+	case proto.ChatReasonCommand:
+		return view.ChatSendCommand
+	default:
+		return view.ChatSendFailed
+	}
 }
 
 // chatClearDraft empties the agent's input box for a send that found text left in it,

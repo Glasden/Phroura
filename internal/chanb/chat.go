@@ -38,6 +38,13 @@ func (s *ChatCalls) Send(ctx context.Context, p proto.ChatSendParams) (proto.Cha
 	return result, err
 }
 
+// Interrupt stops the current agent turn through the remote helper.
+func (s *ChatCalls) Interrupt(ctx context.Context, p proto.ChatInterruptParams) (proto.ChatActionResult, error) {
+	var result proto.ChatActionResult
+	err := call(ctx, s.conn, proto.MethodChatInterrupt, p, &result)
+	return result, err
+}
+
 // Prompt locates the agent's prompt in the current tmux pane.
 func (s *ChatCalls) Prompt(ctx context.Context, p proto.ChatPromptParams) (proto.ChatPromptResult, error) {
 	var result proto.ChatPromptResult
