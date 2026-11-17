@@ -30,8 +30,13 @@ const (
 // chatState is the app's side of one session's Chat (ADR-0023). Its rows live in
 // pane, in memory only: nothing here goes to the disk or the log (invariant 3).
 type chatState struct {
-	pane        *view.ChatPane
-	agent, path string
+	pane  *view.ChatPane
+	agent string
+	// path is the record, "" for a conversation that hasn't begun (chatBeforeRecord).
+	path string
+	// proc is the agent process whose conversation the Chat shows: the one that named
+	// its record last, or offered it with none yet. Zero while not known.
+	proc agentProcess
 	// id is the subscription, "" while there is none. Ended subscriptions and those
 	// of a channel gone are never named again.
 	id string
@@ -159,12 +164,13 @@ func (q *chatQueue) run() {
 	}
 }
 
-// chatNote takes the record a hook names for a session: the only thing that offers a
-// Chat. A status never shows one, nor takes one away (AGENTS.md invariant 4). same says
-// that the agent process which named the record before names this one: what it was on
-// goes on into a new record, as a new conversation keeps the process's model. model is
-// the one a hook said the conversation started on, "" when it didn't. UI thread.
-func (a *App) chatNote(name, kind, file string, same bool, model string) {
+// chatNote takes the record a hook names for a session: with chatBeforeRecord, the only
+// thing that offers a Chat. A status never shows one, nor takes one away (AGENTS.md
+// invariant 4). proc is the agent process that names it, zero if not known; same says
+// that the process which named the record before names this one: what it was on goes
+// on into a new record, as a new conversation keeps the process's model. model is the
+// one a hook said the conversation started on, "" when it didn't. UI thread.
+func (a *App) chatNote(name, kind, file string, proc agentProcess, same bool, model string) {
 	if file == "" || !agentHasChat(kind) || !validChatRef(kind, file) {
 		return
 	}
@@ -176,6 +182,16 @@ func (a *App) chatNote(name, kind, file string, same bool, model string) {
 	}
 	cs.pane.Available = true
 	agentChanged := cs.agent != kind
+	if cs.path == "" && !agentChanged && (proc.pid == 0 || proc == cs.proc) {
+		// The conversation the Chat was on offer for has begun, and this is its record:
+		// the Chat goes on into it as it is, with its box where it is and a send on its
+		// way still going (ADR-0062). Nothing was subscribed, nor read. Another process's
+		// record starts it over, as any other record does, and what was on its way to the
+		// one before goes: agy runs its hooks itself, so a hook's process is the pane's.
+		cs.path = file
+		a.chatLiveFor(name, cs)
+		a.chatModelTake(cs, cs.live, false)
+	}
 	if cs.path != file || agentChanged {
 		var base view.ChatModelState
 		if same && !agentChanged {
@@ -184,18 +200,7 @@ func (a *App) chatNote(name, kind, file string, same bool, model string) {
 		if model != "" && model != base.ID {
 			base.ID, base.Name, base.Window = model, "", 0
 		}
-		cs.base = base
-		a.chatEndSubscription(cs)
-		cs.agent, cs.path, cs.pane.Agent = kind, file, kind
-		a.chatLiveFor(name, cs)
-		if agentChanged {
-			spec, _ := proto.LookupAgent(kind)
-			if !spec.ChatAttachments {
-				a.chatAttachDrop(cs)
-			}
-			a.chatPromptStop(cs)
-		}
-		a.chatForget(cs)
+		a.chatFollow(name, cs, kind, file, base)
 	} else if model != "" && cs.base.ID == "" {
 		// The start of the conversation whose record the Chat has, as when the hook
 		// that offers it is the start's.
@@ -204,11 +209,63 @@ func (a *App) chatNote(name, kind, file string, same bool, model string) {
 			am.ID = model
 		}
 	}
+	if proc.pid != 0 {
+		cs.proc = proc
+	}
 	if cs.pane.Phase == view.ChatGone {
 		// A record that wasn't there may be now, and this says so.
 		a.chatForget(cs)
 	}
 	a.chatOpenWanted(name, cs)
+}
+
+// chatBeforeRecord takes the agent's own record telling a state and no conversation,
+// of an agent whose conversation starts with the first message sent to it
+// (AgentSpec.ChatBeforeRecord): its Chat is on offer with no record, to send that
+// message from, and goes on into the record chatNote takes once there is one
+// (ADR-0062). proc is the agent process. A Chat this process offered or named a
+// record for stays as it is: such a process doesn't go back to no conversation, and
+// a record it can't be read of now is still its record. UI thread.
+func (a *App) chatBeforeRecord(name, kind string, proc agentProcess) {
+	if !agentChatsBeforeRecord(kind) || proc.pid == 0 {
+		return
+	}
+	cs := a.chats[name]
+	switch {
+	case cs == nil:
+		cs = a.newChat(name, kind, "")
+		cs.proc = proc
+		a.chatLiveFor(name, cs)
+		a.chatModelTake(cs, cs.live, false)
+		cs.pane.Phase = view.ChatLive
+	case cs.agent == kind && cs.proc == proc:
+	default:
+		// Another agent process: what the Chat has is of the one before, and the
+		// conversation it opens on is empty.
+		cs.proc = proc
+		a.chatFollow(name, cs, kind, "", view.ChatModelState{})
+	}
+	cs.pane.Available = true
+	a.chatOpenWanted(name, cs)
+}
+
+// chatFollow puts a Chat on the record file of an agent of kind, "" for a
+// conversation that hasn't begun: what it read of another record goes, and base is
+// the model settings the new one begins with. UI thread.
+func (a *App) chatFollow(name string, cs *chatState, kind, file string, base view.ChatModelState) {
+	agentChanged := cs.agent != kind
+	cs.base = base
+	a.chatEndSubscription(cs)
+	cs.agent, cs.path, cs.pane.Agent = kind, file, kind
+	a.chatLiveFor(name, cs)
+	if agentChanged {
+		spec, _ := proto.LookupAgent(kind)
+		if !spec.ChatAttachments {
+			a.chatAttachDrop(cs)
+		}
+		a.chatPromptStop(cs)
+	}
+	a.chatForget(cs)
 }
 
 // chatAgentGone takes the end of the agent in a session: its Chat stays on screen for
@@ -227,6 +284,11 @@ func (a *App) chatAgentGone(name string) {
 func agentHasChat(kind string) bool {
 	spec, ok := proto.LookupAgent(kind)
 	return ok && spec.Chat
+}
+
+func agentChatsBeforeRecord(kind string) bool {
+	spec, ok := proto.LookupAgent(kind)
+	return ok && spec.Chat && spec.ChatSend && spec.ChatBeforeRecord
 }
 
 func validChatRef(kind, file string) bool {
@@ -264,6 +326,10 @@ func (a *App) chatForget(cs *chatState) {
 	a.chatImagesDrop(cs)
 	cs.pane.Clear()
 	cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLoading, false, false
+	if cs.path == "" {
+		// A conversation that hasn't begun has nothing to read (chatBeforeRecord).
+		cs.pane.Phase = view.ChatLive
+	}
 }
 
 func (a *App) chatStopRetry(cs *chatState) {
@@ -432,7 +498,7 @@ func (a *App) syncChats() {
 			if cs.id != "" {
 				a.chatLost(cs)
 			}
-		case shows && cs.id == "" && !cs.waiting && cs.pane.Phase != view.ChatGone:
+		case shows && cs.id == "" && !cs.waiting && cs.pane.Phase != view.ChatGone && cs.path != "":
 			a.chatSubscribe(c, name, cs)
 		case !shows && cs.id != "":
 			a.chatEndSubscription(cs)
@@ -670,7 +736,9 @@ func (a *App) chatCopy(s string) {
 func (a *App) chatRefs(tabs []string) map[string]localstate.ChatRef {
 	var refs map[string]localstate.ChatRef
 	for _, name := range tabs {
-		if cs := a.chats[name]; cs != nil && cs.pane.On {
+		// A conversation that hasn't begun has no record to show again: the agent's
+		// own record offers its Chat again after the restart (chatBeforeRecord).
+		if cs := a.chats[name]; cs != nil && cs.pane.On && cs.path != "" {
 			if refs == nil {
 				refs = map[string]localstate.ChatRef{}
 			}

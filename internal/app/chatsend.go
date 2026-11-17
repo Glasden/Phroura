@@ -117,8 +117,18 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 		return view.ChatSendEnded
 	case st.chatRecord != cs.path:
 		return view.ChatSendUnknown
+	case cs.path == "" && st.chatProcess != cs.proc:
+		// A conversation that hasn't begun has no record to bind what was told to: the
+		// process is what the agent's own record told of, and a status that doesn't come
+		// from it, as one of the CLI's, unbinds it (ADR-0062).
+		return view.ChatSendUnknown
 	}
 	// An agent whose record tells of its prompts needs no hook for them.
+	if cs.path == "" && (!told || !st.self) {
+		// A conversation that hasn't begun has no configuration directory to look at
+		// the hooks of: only the agent's own record lets a send to it through (ADR-0062).
+		return view.ChatSendUnknown
+	}
 	if !told || !st.self {
 		if s := a.chatSetup(cs); s != view.ChatSendReady {
 			return s

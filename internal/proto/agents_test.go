@@ -56,6 +56,9 @@ func TestAgentSpecs(t *testing.T) {
 				t.Errorf("%s has no setup directory limit or default", s.Kind)
 			}
 		}
+		if s.ChatBeforeRecord && (!s.Chat || !s.ChatSend) {
+			t.Errorf("%s offers a Chat before its record with no Chat to send from", s.Kind)
+		}
 		if name, ok := s.SetupFileOf("unknown"); ok || name != "" {
 			t.Errorf("%s.SetupFileOf(unknown) = %q, %v", s.Kind, name, ok)
 		}
@@ -219,7 +222,7 @@ func TestAgyCoreSpec(t *testing.T) {
 	if !ok || !spec.Hooks || !spec.Chat || !spec.Sessions || !spec.ChatSend || !spec.ChatComposer || spec.Spawn || spec.SetupEnv != "" || spec.SetupRequiredDir != "config" || spec.SetupMaxDirs != 1 || spec.SetupDefault != ".gemini" || spec.CoordinatorWait != WaitPoll || spec.Interrupt != NoInterrupt {
 		t.Fatalf("core capabilities: %+v", spec)
 	}
-	if spec.ChatTerminalPrefixes != "/" || spec.ChatCompletionPrefixes != "@" || !spec.ChatTrailingBackslashSpace || spec.ChatClear != "" || spec.ChatPrompt || spec.ChatInterrupt || spec.ChatAttachments {
+	if spec.ChatTerminalPrefixes != "/" || spec.ChatCompletionPrefixes != "@" || !spec.ChatTrailingBackslashSpace || !spec.ChatBeforeRecord || spec.ChatClear != "" || spec.ChatPrompt || spec.ChatInterrupt || spec.ChatAttachments {
 		t.Fatal("unexpected chat sending capabilities")
 	}
 	const id = "aaaaaaa0-0000-4000-8000-000000000000"

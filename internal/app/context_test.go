@@ -32,7 +32,7 @@ func TestChatContextMatchesRecordAndRename(t *testing.T) {
 	if pane.Compaction != (view.ChatCompaction{}) {
 		t.Fatal("unmatched context retained")
 	}
-	h.a.chatNote("one", proto.AgentClaude, "/other/config/next.jsonl", true, "")
+	h.a.chatNote("one", proto.AgentClaude, "/other/config/next.jsonl", agentProcess{}, true, "")
 	if pane.Compaction != want {
 		t.Fatal("record switch did not recheck")
 	}
@@ -45,11 +45,11 @@ func TestChatContextMatchesRecordAndRename(t *testing.T) {
 	}
 	// A rebuilt Chat and an alternate config directory use the same basename.
 	h.a.chatDrop("renamed")
-	h.a.chatNote("renamed", proto.AgentClaude, "/linked/config/next.jsonl", false, "")
+	h.a.chatNote("renamed", proto.AgentClaude, "/linked/config/next.jsonl", agentProcess{}, false, "")
 	if h.a.m.Chats["renamed"].Compaction != want {
 		t.Fatal("rebuilt chat lost context")
 	}
-	h.a.chatNote("renamed", proto.AgentCodex, codexChatRecord, false, "")
+	h.a.chatNote("renamed", proto.AgentCodex, codexChatRecord, agentProcess{}, false, "")
 	if h.a.m.Chats["renamed"].Compaction != (view.ChatCompaction{}) {
 		t.Fatal("Claude context used by Codex")
 	}

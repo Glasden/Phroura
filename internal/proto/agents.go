@@ -92,6 +92,11 @@ type AgentSpec struct {
 	ChatCompletionPrefixes string
 	// ChatTrailingBackslashSpace prevents a final backslash from making Enter insert a newline.
 	ChatTrailingBackslashSpace bool
+	// ChatBeforeRecord says that its conversation starts with the first message sent
+	// to it, and that before that its own record (§6.5) tells a state and no
+	// conversation: a Chat with no record yet is on offer, to send that message from
+	// (ADR-0062). It needs ChatSend.
+	ChatBeforeRecord bool
 	// ChatModel says that its chat.rows tell the model settings, and that the Chat's
 	// model picker can change them in the TUI (§6.13).
 	ChatModel bool
@@ -256,8 +261,9 @@ var Agents = []AgentSpec{
 		Statusline: StatuslineSpec{Prefix: "{ $HOME/.phroura/bin/phroura statusline agy 2>/dev/null || cat; } | {\n", Suffix: "\n}", Command: "$HOME/.phroura/bin/phroura statusline agy --bar 2>/dev/null || :", EmptyValues: true},
 		Kind:       AgentAgy, Hooks: true, Chat: true, Sessions: true,
 		ChatSend: true, ChatComposer: true, ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
-		DefaultRoots:   []string{"~/.gemini"},
-		transcriptPath: regexp.MustCompile(`^(/.+)/antigravity-cli/(brain/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/\.system_generated/logs/transcript_full\.jsonl$`),
+		ChatBeforeRecord: true,
+		DefaultRoots:     []string{"~/.gemini"},
+		transcriptPath:   regexp.MustCompile(`^(/.+)/antigravity-cli/(brain/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/\.system_generated/logs/transcript_full\.jsonl$`),
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "config/hooks.json", JSONPointers: true, JSONKey: "phroura", JSONValue: AgyHooksValue},
 			{Kind: SetupDocs, Name: "config/skills/phroura/SKILL.md", Owned: true},

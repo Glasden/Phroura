@@ -180,7 +180,7 @@ func TestChatModelMerges(t *testing.T) {
 
 	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 600, End: 700, Model: &proto.ChatModel{ID: "claude-sonnet-5-5"}})
 	until(t, h.p.drain, func() bool { return pane.AgentModel.ID == "claude-sonnet-5-5" })
-	h.a.chatNote("one", proto.AgentClaude, "/home/u/.claude/projects/-home-u-proj/other.jsonl", false, "")
+	h.a.chatNote("one", proto.AgentClaude, "/home/u/.claude/projects/-home-u-proj/other.jsonl", agentProcess{}, false, "")
 	if pane.AgentModel != (view.ChatModelState{}) {
 		t.Fatalf("model %+v of another record", pane.AgentModel)
 	}
@@ -416,7 +416,7 @@ func TestChatModelWindowMerges(t *testing.T) {
 		t.Fatal("reset carried another model's base window")
 	}
 	h.a.chatModelTake(cs, &proto.ChatModel{ID: "old", Window: 1000}, false)
-	h.a.chatNote("one", proto.AgentClaude, chatOther, true, "new")
+	h.a.chatNote("one", proto.AgentClaude, chatOther, agentProcess{}, true, "new")
 	if pane.AgentModel.Window != 0 || cs.base.Window != 0 {
 		t.Fatal("new record carried another model's window")
 	}

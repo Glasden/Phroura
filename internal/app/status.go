@@ -174,7 +174,7 @@ func (a *App) applyStatus(s chana.Status) {
 			}
 		}
 		a.addHookRoot(st.kind, p.Agent.TranscriptPath)
-		a.chatNote(name, st.kind, p.Agent.TranscriptPath, had && proc.pid != 0 && proc == prev.chatProcess, p.Agent.Model)
+		a.chatNote(name, st.kind, p.Agent.TranscriptPath, proc, had && proc.pid != 0 && proc == prev.chatProcess, p.Agent.Model)
 		if dir := cleanServerPath(p.Agent.CWD); dir != "" {
 			st.cwd = dir
 		}
@@ -292,6 +292,7 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	}
 	record := ag.TranscriptPath
 	proc := agentProcess{ag.Kind, ag.PID}
+	before := false
 	same := had && proc.pid != 0 && proc == prev.chatProcess
 	if record != "" {
 		// The same conversation by another spelling of its path, as a hook's can be
@@ -305,6 +306,15 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 		if st.chatRecord != record || st.chatProcess != proc {
 			st.chatRecord, st.chatProcess, changed = record, proc, true
 		}
+	} else if hasState && ag.SessionID == "" && agentChatsBeforeRecord(kind) {
+		// A state and no conversation: one that starts with the first message, and
+		// hasn't begun (ADR-0062). The process that named a record keeps it: it doesn't
+		// go back to none, and a read that missed it tells nothing. Another's record
+		// is of the agent before.
+		if st.chatProcess != proc {
+			st.chatRecord, st.chatProcess, changed = "", proc, true
+		}
+		before = st.chatRecord == ""
 	} else if !hasState && st.chatProcess != proc {
 		st.chatProcess, changed = proc, true
 	}
@@ -316,7 +326,10 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	}
 	a.statuses[name] = st
 	a.addHookRoot(kind, record)
-	a.chatNote(name, kind, record, same, "")
+	a.chatNote(name, kind, record, proc, same, "")
+	if before {
+		a.chatBeforeRecord(name, kind, proc)
+	}
 	if !hasState || !changed {
 		return true
 	}

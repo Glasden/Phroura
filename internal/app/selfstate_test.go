@@ -251,7 +251,7 @@ func TestChatReadsTheRecordWhileNothingIsTold(t *testing.T) {
 	h.term(t, "one")
 	h.f.answerPrompt(proto.ChatPromptResult{Last: 12, Cols: 120, Rows: 40, Agent: &proto.PaneAgent{
 		Kind: proto.AgentClaude, PID: 4712, State: proto.StateIdle, SessionID: "8f3c2a", TranscriptPath: chatRecord}})
-	h.a.chatNote("one", proto.AgentClaude, chatRecord, false, "")
+	h.a.chatNote("one", proto.AgentClaude, chatRecord, agentProcess{}, false, "")
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
 	pane := h.a.m.Chats["one"]
 	until(t, h.p.drain, func() bool { return len(h.f.promptReads()) == 1 && pane.Send == view.ChatSendReady })
