@@ -95,6 +95,36 @@ void main() {
     expect(h.loadingOlder, isFalse);
   });
 
+  test('a history page that fails keeps the chat readable and is tried again', () async {
+    final h = chats.open(r'$1');
+    final f = backend.feeds.single;
+    f.add(const ChatUpdate(reset: true, start: 100, end: 200, rows: [ChatRow(offset: 100, text: 'a')]));
+    f.onHistory = (_) async => throw const LinkFailure('timeout');
+    h.loadOlder();
+    await flush();
+    expect(h.error, isNull);
+    expect(h.olderError, isA<LinkFailure>());
+    expect(h.loadingOlder, isFalse);
+    expect(h.hasOlder, isTrue);
+    expect(h.state.rows.single.text, 'a');
+
+    f.onHistory = (_) async => const ChatHistoryPage(rows: [ChatRow(offset: 0, text: 'old')]);
+    h.loadOlder();
+    expect(h.olderError, isNull);
+    expect(h.loadingOlder, isTrue);
+    await flush();
+    expect(h.state.rows.map((r) => r.text), ['old', 'a']);
+
+    // A new start forgets it too.
+    f.onHistory = (_) async => throw const LinkFailure('timeout');
+    f.add(const ChatUpdate(reset: true, start: 300, end: 400, rows: [ChatRow(offset: 300, text: 'b')]));
+    h.loadOlder();
+    await flush();
+    expect(h.olderError, isNotNull);
+    f.add(const ChatUpdate(reset: true, start: 300, end: 400, rows: [ChatRow(offset: 300, text: 'b')]));
+    expect(h.olderError, isNull);
+  });
+
   test('send and interrupt map wire reasons and failures, use session name/path', () async {
     final h = chats.open(r'$1');
     expect((await h.send('hello')).sent, isTrue);

@@ -61,6 +61,8 @@ class _Unavailable extends ChangeNotifier implements ChatHandle {
   @override
   bool get loadingOlder => false;
   @override
+  Object? get olderError => null;
+  @override
   void loadOlder() {}
   @override
   Future<Uint8List?> image({required int offset, String? toolId, required int index}) async => null;

@@ -816,6 +816,10 @@
   "@chatLoadingOlder": {
     "description": "The row at the top while earlier rows load (§5.2)."
   },
+  "chatOlderFailed": "Couldn't load earlier messages · tap to retry",
+  "@chatOlderFailed": {
+    "description": "The row at the top when a page of earlier rows did not come (§5.2)."
+  },
   "chatMenu": "Session menu",
   "@chatMenu": {
     "description": "Screen-reader label of the chat page's menu button (§5.1)."

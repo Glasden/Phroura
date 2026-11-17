@@ -558,9 +558,11 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _spaced.clear();
   }
 
-  void _nearTop() {
+  /// The list of [side] came near its oldest line. Only the side that shows
+  /// asks; after a failed page, only the row's tap does.
+  void _nearTop(int side) {
     final h = widget.handle;
-    if (h.hasOlder && !h.loadingOlder) h.loadOlder();
+    if (side == _side && h.hasOlder && !h.loadingOlder && h.olderError == null) h.loadOlder();
   }
 
   Future<void> _send() async {
@@ -810,7 +812,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
           bottom: bottom,
           side: side == 0 ? ChatSize.side : ChatSize.stepsSide,
           header: header,
-          onNearTop: _nearTop,
+          onNearTop: () => _nearTop(side),
         ),
       );
     }
@@ -915,17 +917,13 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
         ),
       );
     } else {
-      final loading = handle.loadingOlder
-          ? SizedBox(
-              height: 40,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Spinner(size: 13, color: t.color.textMuted),
-                  const SizedBox(width: 8),
-                  Text(l.chatLoadingOlder, style: t.callout.copyWith(fontSize: 13, color: t.color.textMuted)),
-                ],
-              ),
+      // Its room stays while there is more above: what is laid out above
+      // the screen does not move the content under the finger (§5.2).
+      final loading = handle.hasOlder || handle.loadingOlder
+          ? _OlderRow(
+              loading: handle.loadingOlder,
+              failed: handle.olderError != null && !handle.loadingOlder,
+              onRetry: handle.loadOlder,
             )
           : null;
       content = IndexedStack(
@@ -1481,6 +1479,58 @@ class _Ticks extends ChangeNotifier {
 /// page, which is built every frame while the keyboard moves: the time is
 /// read again when the side is built or a second went by, and stands still
 /// while the side is hidden.
+/// The row above the oldest line while there is more above it: the same
+/// height whether or not earlier rows are on their way. Turning while they
+/// are; empty while they are not, so nothing says it loads when it does not;
+/// a tap to try again when the last page did not come.
+class _OlderRow extends StatelessWidget {
+  const _OlderRow({required this.loading, required this.failed, required this.onRetry});
+  final bool loading, failed;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final style = t.callout.copyWith(fontSize: 13, color: t.color.textMuted);
+    if (failed) {
+      return Semantics(
+        button: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onRetry,
+          child: SizedBox(
+            height: ChatSize.olderRow,
+            child: Center(
+              child: Text(l.chatOlderFailed, style: style.copyWith(color: t.color.textSecondary)),
+            ),
+          ),
+        ),
+      );
+    }
+    // Between two pages that follow each other it is off for a frame: a
+    // short fade keeps it from blinking.
+    return SizedBox(
+      height: ChatSize.olderRow,
+      child: AnimatedOpacity(
+        opacity: loading ? 1 : 0,
+        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : ChatSize.olderFade,
+        child: TickerMode(
+          enabled: loading,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Spinner(size: 13, color: t.color.textMuted),
+              const SizedBox(width: 8),
+              Text(l.chatLoadingOlder, style: style),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Side extends StatefulWidget {
   const _Side({super.key, required this.shown, required this.ticks, required this.now, required this.child});
   final bool shown;

@@ -25,6 +25,10 @@ abstract class ChatHandle implements Listenable {
   /// [loadOlder] is under way.
   bool get loadingOlder;
 
+  /// The last [loadOlder] failed. What was there stays; the next
+  /// [loadOlder] tries again.
+  Object? get olderError;
+
   /// Asks for the rows before the first one; listeners hear when they came.
   void loadOlder();
 

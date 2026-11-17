@@ -167,6 +167,7 @@
   "chatLinkTitle": "打开这个链接？",
   "chatLiveWorking": "工作中",
   "chatLoadingOlder": "正在加载更早的消息",
+  "chatOlderFailed": "没能加载更早的消息 · 点按重试",
   "chatMenu": "会话菜单",
   "chatMinutes": "{minutes} 分 {seconds} 秒",
   "chatModel": "模型和思考强度：{model}",

@@ -95,8 +95,14 @@ typedef _Page = ({FakeChat chat, FakeSessions sessions, _Builds builds});
 
 /// The conversation of [rows] pushed over a blank home, as the shell opens
 /// it. [older] is what chat.history returns next.
-Future<_Page> _open(WidgetTester tester, List<ChatRow> rows, {List<ChatRow>? older, DateTime Function()? clock}) async {
-  final chat = FakeChat(rows, older: older, olderAfter: null);
+Future<_Page> _open(
+  WidgetTester tester,
+  List<ChatRow> rows, {
+  List<ChatRow>? older,
+  List<List<ChatRow>>? earlier,
+  DateTime Function()? clock,
+}) async {
+  final chat = FakeChat(rows, older: older, earlier: earlier, olderAfter: null);
   final sessions = FakeSessions([_session()]);
   final store = PhoneStore(
     connection: FakeConnection(fakeConnection(Scenario.typical, fixedNow)),
@@ -279,22 +285,32 @@ void main() {
   testWidgets('pictures a turn shows only between two pages of earlier rows are not asked for', (tester) async {
     // A turn shows its first six. The page loaded first has the last six of
     // eighteen, and each page before it brings six that take their place.
-    // What is loaded is shorter than the screen, so the page before it is
-    // asked for as soon as one comes.
+    // What is loaded is shorter than the screen, so once the user looks up,
+    // the page before it is asked for as soon as one comes.
     final turn = [
       _row('user', {'text': '看看这几页'}),
       ..._shots(0, 18),
       _row('text', {'text': '都看过了。'}),
       _row('notice', {'notice': 'turnEnd', 'durationMs': 94000}),
     ];
-    final page = await _open(tester, turn.skip(25).toList(), older: turn.skip(13).take(12).toList());
+    final page = await _open(
+      tester,
+      turn.skip(25).toList(),
+      older: turn.skip(13).take(12).toList(),
+      earlier: [turn.take(13).toList()],
+    );
     expect(find.byType(Thumb), findsWidgets);
+    // What shows before the user looks up asks for its pictures.
+    await settle(tester);
+    expect(page.chat.imagesAsked.toSet().difference({for (var i = 12; i < 18; i++) 'shot$i'}), isEmpty);
+    page.chat.imagesAsked.clear();
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 80));
+    await tester.pump();
     expect(page.chat.loadingOlder, isTrue);
     page.chat.finishOlder();
-    page.chat.older = turn.take(13).toList();
-    page.chat.loadOlder();
     await settle(tester);
     expect(page.chat.loadingOlder, isTrue);
+    expect(page.chat.olderLoads, 2);
     expect(page.chat.imagesAsked, isEmpty);
     page.chat.finishOlder();
     await settle(tester);

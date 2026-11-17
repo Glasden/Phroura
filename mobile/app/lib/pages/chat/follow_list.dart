@@ -100,10 +100,14 @@ class FollowList extends StatefulWidget {
   final double top, bottom;
   final double side;
 
-  /// Above the oldest item: "loading earlier messages".
+  /// Above the oldest item: "loading earlier messages". Its height should
+  /// not change while it is there: what is laid out above the screen moves
+  /// the content under a finger that pulls past the top.
   final Widget? header;
 
-  /// The user came near the oldest item.
+  /// The oldest item is near once the user has looked up the list: asks for
+  /// earlier ones. Asked again after every change while it is still near, so
+  /// a page that only adds to the oldest turn is followed by the next.
   final VoidCallback? onNearTop;
 
   @override
@@ -139,8 +143,17 @@ class _FollowListState extends State<FollowList> {
   /// How close to the newest line still counts as there.
   static const _near = 24.0;
 
-  /// How close to the oldest line asks for earlier ones.
-  static const _nearTop = 600.0;
+  /// How many screens above the screen's top still count as near the oldest
+  /// line: earlier ones are asked for that far ahead.
+  static const _ahead = 2.0;
+
+  /// The user went up the list: dragged toward the oldest line, or past it.
+  /// Until then nothing earlier is asked for: a conversation opened to send
+  /// a line does not fetch pages it never shows (DESIGN-mobile §5.2).
+  bool _lookedUp = false;
+
+  /// A look at the top is due after this frame.
+  bool _checking = false;
 
   ScrollController get _scroll => widget.controller.scroll;
 
@@ -162,8 +175,10 @@ class _FollowListState extends State<FollowList> {
       _anchor = _anchorId = null;
       _of = null;
       _centered++;
+      _lookedUp = false;
     }
     if (widget.controller.following) _settle();
+    _checkTop();
   }
 
   @override
@@ -249,10 +264,36 @@ class _FollowListState extends State<FollowList> {
     if (user || n is ScrollEndNotification) {
       widget.controller.following = _scroll.position.pixels >= _latest() - _near;
     }
-    if (n.metrics.pixels <= n.metrics.minScrollExtent + _nearTop) widget.onNearTop?.call();
+    if ((n is ScrollUpdateNotification && n.dragDetails != null && (n.scrollDelta ?? 0) < 0) ||
+        (n is OverscrollNotification && n.dragDetails != null && n.overscroll < 0)) {
+      _lookedUp = true;
+    }
+    _nearTop();
     // Once this frame is laid out where the scroll ended.
     if (n is ScrollEndNotification) WidgetsBinding.instance.addPostFrameCallback((_) => _recenter());
     return false;
+  }
+
+  /// Asks for earlier items when the oldest is near and the user has gone
+  /// up the list, or was taken there (show).
+  void _nearTop() {
+    final ask = widget.onNearTop;
+    if (ask == null || !mounted || !_scroll.hasClients) return;
+    if (!_lookedUp && widget.controller.following) return;
+    final pos = _scroll.position;
+    if (!pos.hasContentDimensions || !pos.hasViewportDimension) return;
+    if (pos.pixels - pos.minScrollExtent <= pos.viewportDimension * _ahead) ask();
+  }
+
+  /// Looks at the top once this frame is laid out: what came may not have
+  /// moved it far enough, and nothing scrolls to say so.
+  void _checkTop() {
+    if (_checking || widget.onNearTop == null) return;
+    _checking = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checking = false;
+      _nearTop();
+    });
   }
 
   /// Centers the list on the first item on the screen, where the user

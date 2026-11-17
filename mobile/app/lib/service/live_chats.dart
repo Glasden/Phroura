@@ -81,6 +81,8 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   bool hasOlder = false;
   @override
   bool loadingOlder = false;
+  @override
+  Object? olderError;
 
   void follow() {
     if (!readOnly) backend.snapshot.addListener(_snapshot);
@@ -126,6 +128,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     state = ChatState();
     loaded = false;
     loadingOlder = false;
+    olderError = null;
     hasOlder = false;
     _start = 0;
     // The page recognizes no-agent via SessionView.agent and empty rows;
@@ -146,6 +149,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
             if (update.reset) {
               _revision++;
               loadingOlder = false;
+              olderError = null;
               _start = update.start;
               hasOlder = _start > 0;
             }
@@ -169,6 +173,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     final feed = _feed;
     if (closed || feed == null || loadingOlder || !hasOlder) return;
     loadingOlder = true;
+    olderError = null;
     final generation = _generation;
     final stateAtRequest = state;
     final revision = _revision;
@@ -181,8 +186,9 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         hasOlder = page.start > 0 && page.start < _start;
         _start = page.start;
       } catch (e) {
+        // The page did not come; what is read stays (DESIGN-mobile §5.2).
         if (!closed && generation == _generation && identical(stateAtRequest, state) && revision == _revision) {
-          error = e;
+          olderError = e;
         }
       } finally {
         if (!closed && generation == _generation && identical(stateAtRequest, state) && revision == _revision) {

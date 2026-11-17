@@ -60,10 +60,12 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
     Map<String, Object?>? delegations,
     Map<String, Object?>? model,
     this.older,
+    List<List<ChatRow>>? earlier,
     this.olderAfter,
     this.agentRows,
     this.readOnly = false,
-  }) : _codex = (model?['id'] as String? ?? '').startsWith('gpt-') {
+  }) : earlier = [...?earlier],
+       _codex = (model?['id'] as String? ?? '').startsWith('gpt-') {
     state.apply(ChatUpdate(reset: true, rows: rows, agents: agents, delegations: delegations, model: model));
   }
 
@@ -75,6 +77,12 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
 
   /// Rows chat.history would return next.
   List<ChatRow>? older;
+
+  /// The pages after [older], the nearest first.
+  final List<List<ChatRow>> earlier;
+
+  /// How many times loading older rows began.
+  int olderLoads = 0;
   final Duration? olderAfter;
   final List<ChatRow> Function(String agentId)? agentRows;
   Timer? olderTimer;
@@ -109,9 +117,14 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   bool loadingOlder = false;
 
   @override
+  Object? olderError;
+
+  @override
   void loadOlder() {
     if (older == null || loadingOlder) return;
     loadingOlder = true;
+    olderError = null;
+    olderLoads++;
     notifyListeners();
     if (olderAfter != null) olderTimer = Timer(olderAfter!, finishOlder);
   }
@@ -120,9 +133,18 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   void finishOlder() {
     final rows = older;
     if (rows == null || closed) return;
-    older = null;
+    older = earlier.isEmpty ? null : earlier.removeAt(0);
     loadingOlder = false;
     state.rows.insertAll(0, rows);
+    notifyListeners();
+  }
+
+  /// The older rows do not come.
+  void failOlder() {
+    if (!loadingOlder || closed) return;
+    olderTimer?.cancel();
+    loadingOlder = false;
+    olderError = 'history failed';
     notifyListeners();
   }
 

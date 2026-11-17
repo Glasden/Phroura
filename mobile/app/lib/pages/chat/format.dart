@@ -67,6 +67,11 @@ abstract final class ChatSize {
   /// New words of a turn under way fade in over the ones they replace.
   static const saidFade = Duration(milliseconds: 180);
 
+  /// The row above the oldest line while there is more (§5.2): its height,
+  /// which is also its tap's, and how its words fade.
+  static const olderRow = 44.0;
+  static const olderFade = Duration(milliseconds: 200);
+
   /// Solid cards in the conversation: corners of a full and a compact card,
   /// their icon boxes.
   static const cardRadius = 18.0;

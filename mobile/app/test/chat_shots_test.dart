@@ -143,6 +143,16 @@ void main() {
       await shot(tester, 'chat-f4-older-$look');
     });
 
+    testWidgets('chat f4 older failed $look', (tester) async {
+      final store = chatStore(theme: theme, material: material);
+      await pumpChat(tester, store, r'$7');
+      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 2000));
+      await settle(tester);
+      chatOf(store, r'$7').failOlder();
+      await settle(tester);
+      await shot(tester, 'chat-f4-older-failed-$look');
+    });
+
     testWidgets('chat f4 gone $look', (tester) async {
       await open(tester, r'$5');
       await shot(tester, 'chat-f4-gone-$look');
