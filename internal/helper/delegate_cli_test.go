@@ -333,7 +333,8 @@ func TestDelegateCLIPresetResolutionAndBusy(t *testing.T) {
 					t.Fatalf("%d %s %s", code, out, stderr)
 				}
 			case "busy-again":
-				if code != 1 || attempts.Load() != 2 || !strings.Contains(stderr, "do not fall back") {
+				if code != 1 || attempts.Load() != 2 || !strings.Contains(stderr, "retry after it is answered") ||
+					!strings.Contains(stderr, "do not fall back") || strings.Contains(stderr, "--batch") {
 					t.Fatalf("%d %s %s", code, out, stderr)
 				}
 			}
@@ -460,7 +461,7 @@ func TestDelegateCLISendRetryAcknowledgement(t *testing.T) {
 			if strings.HasSuffix(scenario, "-background") {
 				wait = proto.WaitBackground
 			}
-			cli.saveDelegateReceipt(current, wait)
+			cli.saveDelegateReceipt(current, wait, cli.delegationCaller())
 			dir, _ := spawnPath(e, current.ID)
 			if scenario == "claimed-new-round" {
 				if ok, err := delegation.Claim(dir); err != nil || !ok {

@@ -18,6 +18,7 @@ type delegateOutputCapture struct {
 	stderr *syncWriter
 	env    Env
 	token  string
+	auth   *string // the cli's authToken, set once it connects
 }
 
 func outputToken(e Env) string {
@@ -56,13 +57,17 @@ func redactCommandOutput(text string, tokens ...string) string {
 	return strings.NewReplacer(pairs...).Replace(text)
 }
 func (capture *delegateOutputCapture) redact(text string) string {
-	return redactCommandOutput(text, capture.token, outputToken(capture.env))
+	auth := ""
+	if capture.auth != nil {
+		auth = *capture.auth
+	}
+	return redactCommandOutput(text, capture.token, auth, outputToken(capture.env))
 }
 func (c *cli) captureSensitiveOutput() func() {
 	if _, active := c.stdout.(*delegateOutputCapture); active {
 		return func() {}
 	}
-	capture := &delegateOutputCapture{stdout: c.stdout, stderr: c.stderr, env: c.env, token: outputToken(c.env)}
+	capture := &delegateOutputCapture{stdout: c.stdout, stderr: c.stderr, env: c.env, token: outputToken(c.env), auth: &c.authToken}
 	c.stdout = capture
 	c.stderr = &syncWriter{w: &capture.errors}
 	return func() {

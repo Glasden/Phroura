@@ -125,6 +125,10 @@ func (s *serveState) cleanupSpawn(ctx context.Context, base *os.Root) {
 		return
 	}
 	defer root.Close()
+	if handoffs, err := openCleanupRoot(root, delegateHandoffDir); err == nil {
+		cleanupOldRoot(ctx, handoffs, s.cli.env.now().Add(-24*time.Hour))
+		handoffs.Close()
+	}
 	identities, known := s.spawnCleanupSessions(ctx)
 	socket := s.tmux.socket
 	if socket == "" {

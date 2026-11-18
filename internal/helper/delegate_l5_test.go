@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path"
@@ -19,8 +18,8 @@ import (
 
 func TestDelegateL5PendingApproval(t *testing.T) {
 	for _, command := range []string{"delegate", "send"} {
-		for _, pending := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/pending=%v", command, pending), func(t *testing.T) {
+		for _, notification := range []string{"none", "with-id", "without-id"} {
+			t.Run(command+"/"+notification, func(t *testing.T) {
 				e := delegateCLIEnv(t)
 				old := delegateCLIMeta(e, 501, "first")
 				if command == "send" {
@@ -35,8 +34,12 @@ func TestDelegateL5PendingApproval(t *testing.T) {
 					if req.Method != proto.MethodAgentSpawn {
 						t.Errorf("unexpected method %s", req.Method)
 					}
-					if pending {
-						req.Notify(proto.NotifyRequestPending, proto.RequestPendingParams{RequestID: "rq_card", Method: req.Method, Kind: "confirm"})
+					if notification != "none" {
+						id := ""
+						if notification == "with-id" {
+							id = "rq_card"
+						}
+						req.Notify(proto.NotifyRequestPending, proto.RequestPendingParams{RequestID: id, Method: req.Method, Kind: "confirm"})
 					}
 					return proto.PendingResult{Pending: true, RequestID: "rq_card"}, nil
 				}})
@@ -52,10 +55,14 @@ func TestDelegateL5PendingApproval(t *testing.T) {
 				}
 				code, out, stderr := runCLI(t, e, args...)
 				want := ""
-				if pending {
-					want = "phroura: first: waiting for the user's approval (codex/impl)\n"
+				if notification != "none" {
+					suffix := "\n"
+					if notification == "with-id" {
+						suffix = "; if this command is killed: phroura wait rq_card\n"
+					}
+					want = "phroura: first: waiting for the user's approval (codex/impl)" + suffix
 					if command == "delegate" {
-						want += "phroura: second: waiting for the user's approval (codex/impl)\n"
+						want += "phroura: second: waiting for the user's approval (codex/impl)" + suffix
 					}
 				}
 				if code != 5 || stderr != want || !strings.Contains(out, "next: phroura wait rq_card") {

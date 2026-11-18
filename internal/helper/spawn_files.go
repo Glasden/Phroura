@@ -79,8 +79,13 @@ func spawnRead(root *os.Root, name string, limit int64) ([]byte, error) {
 	}
 	return io.ReadAll(io.LimitReader(f, limit))
 }
+
+// maxSpawnJSON bounds a round file read whole. meta.json holds a delegation's
+// writes and checks, which JSON escaping can make several times their 24 KiB.
+const maxSpawnJSON = 256 << 10
+
 func spawnJSON(root *os.Root, name string, value any) bool {
-	b, err := spawnRead(root, name, 64<<10)
+	b, err := spawnRead(root, name, maxSpawnJSON)
 	return err == nil && json.Unmarshal(b, value) == nil
 }
 func spawnAtomic(root *os.Root, name string, data []byte) error {

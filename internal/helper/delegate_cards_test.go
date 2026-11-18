@@ -204,7 +204,7 @@ func TestDelegateCardsOptionalWrites(t *testing.T) {
 	m := delegateCLIMeta(e, 850, "task")
 	delegateCLIWriteMeta(t, e, m, "")
 	c := &cli{env: e}
-	c.saveDelegateReceipt(m, proto.WaitPoll)
+	c.saveDelegateReceipt(m, proto.WaitPoll, c.delegationCaller())
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(delegateCardsRead(t, e, m.ID, delegateReceiptFile), &fields)
 	if _, exists := fields["caller"]; exists {

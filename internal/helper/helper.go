@@ -158,6 +158,7 @@ type cli struct {
 	quietPending    bool                     // fixed before connect starts the notification reader
 	delegatePending *delegatePendingProgress // also fixed before connect; contents synchronized
 	started         time.Time                // when the command started, for a delegation's caller
+	authToken       string                   // the token connect said hello with, redacted with the file's
 }
 
 // Synopses of the commands, printed after a usage error.
@@ -434,13 +435,16 @@ func (c *cli) onNotify(method string, params json.RawMessage) {
 		return
 	}
 	var p proto.RequestPendingParams
-	if json.Unmarshal(params, &p) != nil || p.RequestID == "" {
+	if json.Unmarshal(params, &p) != nil {
 		return
 	}
 	if c.quietPending {
 		if p.Method == proto.MethodAgentSpawn && c.delegatePending != nil {
-			c.delegatePending.print(c)
+			c.delegatePending.print(c, p.RequestID)
 		}
+		return
+	}
+	if p.RequestID == "" {
 		return
 	}
 	// Printed at once, so an agent whose command timeout kills the CLI

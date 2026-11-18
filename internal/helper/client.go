@@ -162,6 +162,8 @@ func (c *cli) connect() (*session, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The file can change or go before what this command writes is redacted.
+	c.authToken = token
 	origin := DetectOrigin(c.env)
 	nc, err := dial(sock)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -189,6 +190,9 @@ func TestChatDelegationsFactsAndCache(t *testing.T) {
 	if row.Verdict != proto.VerdictUnmet || len(row.CheckResults) != 1 || len(row.CheckResults[0].Tail) > proto.MaxChatDelegationTail || row.Changes == nil || len(row.Changes.Files) != 50 || row.Changes.More != 5 || len(row.Changes.Outside) != 23 || row.Changes.DirtyAtStart != 1 || row.Changes.Commits != 2 || !row.Changes.Shared || !row.Changes.Partial || row.GitError != result.Facts.GitError || row.UserTurns != 2 || len(row.PresetChanged) != 1 {
 		t.Fatal("stored result/check projection")
 	}
+	if row.Changes.Root != "" || row.Changes.Added != nil || row.Changes.Deleted != nil {
+		t.Fatal("missing base and unknown counts must be omitted")
+	}
 	// Legacy markers are still claimed and carry no reporter.
 	if err := spawnAtomic(root, proto.SpawnAnnouncedFile, nil); err != nil {
 		t.Fatal(err)
@@ -204,6 +208,108 @@ func TestChatDelegationsFactsAndCache(t *testing.T) {
 		t.Fatal("removed round survived")
 	}
 }
+
+func TestChatDelegationsChangeSummary(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		outside, others, own int
+	}{
+		{name: "mixed", outside: 3, others: 2, own: 50},
+		{name: "scope overflow", outside: 53, others: 52, own: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := delegateCLIEnv(t)
+			m := delegateCLIMeta(e, 1101, "web")
+			m.CWD = "/repo/packages/web"
+			chatDelegationWrite(t, e, m, delegation.Caller{Conversation: "parent"}, delegation.Caller{}, "STATUS: done\nSummary.")
+			root, err := spawnDirectory(e, m.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			base := proto.FactsSnapshot{Root: "/repo", At: m.Created}
+			if err := spawnWriteJSON(root, proto.SpawnBaseFile, base); err != nil {
+				t.Fatal(err)
+			}
+			if err := spawnWriteJSON(root, proto.SpawnEndFile, proto.FactsSnapshot{At: e.now().Format(time.RFC3339Nano)}); err != nil {
+				t.Fatal(err)
+			}
+			git := &proto.DelegationGit{Shared: true}
+			var outside, others, own []string
+			for i := range max(tc.outside, tc.others, tc.own) {
+				if i < tc.own {
+					p := fmt.Sprintf("packages/web/src/file%d.ts", i)
+					own = append(own, p)
+					git.Changed = append(git.Changed, proto.DelegationChange{Path: p, Status: "M"})
+				}
+				if i < tc.others {
+					p := fmt.Sprintf("packages/api/file%d.ts", i)
+					others = append(others, p)
+					git.Changed = append(git.Changed, proto.DelegationChange{Path: p, Status: "M"})
+				}
+				if i < tc.outside {
+					p := fmt.Sprintf("docs/file%d.md", i)
+					outside = append(outside, p)
+					git.Changed = append(git.Changed, proto.DelegationChange{Path: p, Status: "M"})
+				}
+			}
+			git.OutsideWrites, git.OthersWrites = slices.Clone(outside), slices.Clone(others)
+			slices.Reverse(git.OutsideWrites)
+			slices.Reverse(git.OthersWrites)
+			for i := range 22 {
+				git.SharedWith = append(git.SharedWith, fmt.Sprintf("parallel-%02d", i))
+			}
+			git.Changed[0].Added, git.Changed[0].Deleted = new(4), new(0)
+			git.Changed[1].Added = new(2)
+			// The last entry falls beyond the displayed list in both cases.
+			last := &git.Changed[len(git.Changed)-1]
+			last.Added, last.Deleted = new(8), new(3)
+			result := delegateBasicEnvelope(m)
+			result.Facts.Git = git
+			if err := spawnWriteJSON(root, "result.json", result); err != nil {
+				t.Fatal(err)
+			}
+			var cache chatDelegationsCache
+			row := chatDelegationOne(t, e, "parent", &cache)
+			got := row.Changes
+			if got == nil || row.CWD != m.CWD || got.Root != base.Root || !got.Shared {
+				t.Fatalf("CWD or changes: %q, %+v", row.CWD, got)
+			}
+			wantFiles := slices.Concat(outside, others, own)
+			if len(got.Files) != 50 || got.More != len(wantFiles)-50 {
+				t.Fatalf("files %d, more %d", len(got.Files), got.More)
+			}
+			for i, f := range got.Files {
+				if f.Path != wantFiles[i] {
+					t.Errorf("file %d: got %q, want %q", i, f.Path, wantFiles[i])
+				}
+			}
+			if !slices.Equal(got.Outside, outside[:min(50, len(outside))]) || got.OutsideMore != max(0, len(outside)-50) {
+				t.Errorf("outside %v, more %d", got.Outside, got.OutsideMore)
+			}
+			if !slices.Equal(got.OthersWrites, others[:min(50, len(others))]) || got.OthersMore != max(0, len(others)-50) {
+				t.Errorf("others' writes %v, more %d", got.OthersWrites, got.OthersMore)
+			}
+			if !slices.Equal(got.SharedWith, git.SharedWith[:20]) {
+				t.Errorf("shared with %v", got.SharedWith)
+			}
+			if got.Added == nil || *got.Added != 14 || got.Deleted == nil || *got.Deleted != 3 {
+				t.Errorf("incorrect totals: added %v, deleted %v", got.Added, got.Deleted)
+			}
+			if row.SettledAt == "" || cache.rounds[m.ID].files == nil {
+				t.Fatal("expected a cached settled round")
+			}
+			base.Root = "/updated-repo"
+			if err := spawnWriteJSON(root, proto.SpawnBaseFile, base); err != nil {
+				t.Fatal(err)
+			}
+			if got := chatDelegationOne(t, e, "parent", &cache).Changes; got == nil || got.Root != base.Root {
+				t.Fatalf("changing base.json did not refresh the root: %+v", got)
+			}
+		})
+	}
+}
+
 func TestChatDelegationsRunningAndReadOnly(t *testing.T) {
 	e := delegateCLIEnv(t)
 	now := e.now()

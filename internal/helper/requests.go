@@ -68,11 +68,13 @@ func (c *cli) requests(args []string, cancel bool) int {
 		}
 		return proto.ExitOK
 	}
-	return c.requestResult(raw, f.bools["json"])
+	s.close()
+	return c.requestResult(raw, f.bools["json"], id)
 }
 
 // requestResult recognizes result shapes without adding a method to the wire.
-func (c *cli) requestResult(raw json.RawMessage, asJSON bool) int {
+// Only wait supplies a request ID argument, which can itself be empty.
+func (c *cli) requestResult(raw json.RawMessage, asJSON bool, waitID ...string) int {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {
 		return c.fail(errBadAnswer)
@@ -81,6 +83,11 @@ func (c *cli) requestResult(raw json.RawMessage, asJSON bool) int {
 		var r proto.AgentSpawnResult
 		if json.Unmarshal(raw, &r) != nil {
 			return c.fail(errBadAnswer)
+		}
+		if len(waitID) > 0 {
+			if code, ok := c.finishDelegateHandoff(waitID[0], r, asJSON); ok {
+				return code
+			}
 		}
 		return c.printSpawnResult(r, raw, asJSON)
 	}

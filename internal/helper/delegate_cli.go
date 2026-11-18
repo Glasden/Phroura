@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path"
 	"sort"
 	"strings"
 	"sync"
@@ -93,11 +95,15 @@ func (p *delegatePendingProgress) set(children []proto.AgentSpawnChild) {
 	p.children = append([]proto.AgentSpawnChild(nil), children...)
 }
 
-func (p *delegatePendingProgress) print(c *cli) {
+func (p *delegatePendingProgress) print(c *cli, requestID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	suffix := ""
+	if delegateRequestID(requestID) {
+		suffix = "; if this command is killed: phroura wait " + requestID
+	}
 	for _, child := range p.children {
-		c.delegateProgress("phroura: %s: waiting for the user's approval (%s/%s)\n", child.Name, child.Kind, child.Preset)
+		c.delegateProgress("phroura: %s: waiting for the user's approval (%s/%s)%s\n", child.Name, child.Kind, child.Preset, suffix)
 	}
 }
 
@@ -377,7 +383,7 @@ func (c *cli) delegateCallError(err error, name string) int {
 			return c.delegationFailure("delegation could not start: "+name, "phroura send "+name+" <brief>")
 		}
 		if e.Code == proto.CodeBusy {
-			c.stderr.printf("phroura: use --batch or retry; do not fall back to running the agent directly\n")
+			c.stderr.printf("phroura: another request of this session is waiting for the user; retry after it is answered; do not fall back to running the agent directly\n")
 		}
 	}
 	return c.fail(err)
@@ -400,6 +406,7 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 		if !delegateRequestID(pending.RequestID) {
 			return c.fail(errBadAnswer)
 		}
+		c.saveDelegateHandoff(pending.RequestID, p.Children, f.briefs)
 		if f.bools["json"] {
 			c.printRaw(raw)
 		} else {
@@ -414,6 +421,7 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 	var owned []string
 	var failures []proto.DelegationEnvelope
 	metas := make([]proto.SpawnMeta, 0, len(result.Children))
+	caller := c.delegationCaller()
 	for i, child := range result.Children {
 		original := p.Children[i]
 		if child.Name != "" && child.Name != original.Name {
@@ -421,11 +429,7 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 		}
 		m := proto.SpawnMeta{ID: child.ID, Name: original.Name, Kind: original.Kind, Preset: original.Preset, Mode: child.Mode, CWD: original.CWD, Round: original.Round, Prev: original.Prev, Session: child.Session, PresetFp: child.PresetFp, Model: child.Model, Effort: child.Effort, Writes: original.Writes, Checks: original.Checks, Created: c.env.now().UTC().Format(time.RFC3339Nano)}
 		if child.Error != nil {
-			c.stderr.printf("phroura: %s: child failed to launch (%s)\n", original.Name, textsafe.Line(child.Error.Reason, 80))
-			env := delegateBasicEnvelope(m)
-			env.Verdict = proto.VerdictCrashed
-			env.Next = delegation.Next(env)
-			failures = append(failures, env)
+			failures = append(failures, c.delegateLaunchFailure(m, child.Error))
 			continue
 		}
 		if !proto.ValidSpawnID(child.ID) || !proto.ValidSessionName(child.Session) || child.Mode != proto.SpawnModeExec && child.Mode != proto.SpawnModeTUI {
@@ -444,7 +448,7 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 		if changes := c.delegatePresetChanges(m); len(changes) > 0 {
 			c.delegateProgress("phroura: %s: %s\n", m.Name, delegatePresetText(changes))
 		}
-		c.saveDelegateReceipt(m, result.Wait)
+		c.saveDelegateReceipt(m, result.Wait, caller)
 		if i < len(f.briefs) {
 			c.saveDelegateBrief(m, f.briefs[i])
 		}
@@ -452,14 +456,20 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 		metas = append(metas, m)
 	}
 	s.close()
-	if len(owned) == 0 {
-		c.printDelegationResults(failures, []string{}, nil, f.bools["json"])
-		return 1
-	}
-	if result.Wait != proto.WaitBackground {
+	if len(owned) == 0 || result.Wait != proto.WaitBackground {
 		return c.pollDelegationReceipt(metas, failures, f.bools["json"])
 	}
 	return c.waitDelegations(delegateWaitOptions{names: owned, timeout: f.timeout, noCheck: f.bools["no-check"], asJSON: f.bools["json"], initial: failures})
+}
+
+func (c *cli) delegateLaunchFailure(m proto.SpawnMeta, failure *proto.SpawnChildError) proto.DelegationEnvelope {
+	c.stderr.printf("phroura: %s: child failed to launch (%s)\n", textsafe.Line(m.Name, 32), textsafe.Line(failure.Reason, 80))
+	env := delegateBasicEnvelope(m)
+	env.Verdict = proto.VerdictCrashed
+	if proto.ValidDelegationName(m.Name) {
+		env.Next = delegation.Next(env)
+	}
+	return env
 }
 
 func (c *cli) sendDelegation(args []string) int {
@@ -630,7 +640,10 @@ func (c *cli) delegatePresetChanges(m proto.SpawnMeta) []proto.PresetChange {
 }
 
 func delegateRequestID(id string) bool {
-	return strings.HasPrefix(id, "rq_") && len(id) <= 128 && textsafe.Line(id, 128) == id && !strings.Contains(id, " ")
+	suffix, ok := strings.CutPrefix(id, "rq_")
+	return ok && suffix != "" && len(id) <= 128 && strings.IndexFunc(suffix, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-')
+	}) == -1
 }
 
 // Receipt delivery is CLI-local recovery state, never a source of facts. It is
@@ -643,19 +656,47 @@ type delegateReceipt struct {
 	Caller *delegation.Caller `json:"caller,omitempty"`
 }
 
-func (c *cli) saveDelegateReceipt(m proto.SpawnMeta, wait string) {
+// saveDelegateReceipt writes the round's receipt once, and reports whether it is
+// there: written now or before.
+func (c *cli) saveDelegateReceipt(m proto.SpawnMeta, wait string, caller delegation.Caller) bool {
 	dir, err := spawnPath(c.env, m.ID)
 	if err != nil {
-		return
+		return false
 	}
 	receipt := delegateReceipt{Wait: wait}
-	if caller := c.delegationCaller(); caller != (delegation.Caller{}) {
+	if caller = c.delegationCallerSafe(caller); caller != (delegation.Caller{}) {
 		receipt.Caller = &caller
 	}
 	data, _ := json.Marshal(receipt)
-	if _, err := delegation.WriteOnce(dir, delegateReceiptFile, data); err != nil {
+	if !delegateWroteOnce(dir, delegateReceiptFile, data) {
 		c.stderr.printf("phroura: cannot save launch receipt here; a retry may use polling\n")
+		return false
 	}
+	return true
+}
+
+// delegateWroteOnce writes a round's file once and reports whether it is there as
+// a file, written now or before: a directory of that name is not.
+func delegateWroteOnce(dir, name string, data []byte) bool {
+	wrote, err := delegation.WriteOnce(dir, name, data)
+	if err != nil {
+		return false
+	}
+	if !wrote {
+		info, err := os.Lstat(path.Join(dir, name))
+		return err == nil && info.Mode().IsRegular()
+	}
+	return true
+}
+
+// delegationCallerSafe drops a caller that carries the channel's token in any
+// field: it goes into files an agent can read (invariant 3).
+func (c *cli) delegationCallerSafe(caller delegation.Caller) delegation.Caller {
+	data, _ := json.Marshal(caller)
+	if s := string(data); c.redactDelegateBrief(s) != s {
+		return delegation.Caller{}
+	}
+	return caller
 }
 func (c *cli) delegateReceiptWait(m proto.SpawnMeta) string {
 	if root, err := spawnDirectory(c.env, m.ID); err == nil {
@@ -703,6 +744,11 @@ func (c *cli) pollDelegationReceipt(metas []proto.SpawnMeta, failures []proto.De
 		working = append(working, name)
 	}
 	sort.Strings(working)
+	// Nothing started: the roster still names the parent's other delegations (§7.8).
+	if len(metas) == 0 {
+		c.printDelegationResults(failures, working, nil, asJSON)
+		return 1
+	}
 	if asJSON {
 		c.printDelegationResults(envelopes, working, nil, true)
 		return 0
@@ -718,16 +764,21 @@ func (c *cli) pollDelegationReceipt(metas []proto.SpawnMeta, failures []proto.De
 	return 0
 }
 
-// These optional display files must never affect CLI delivery or diagnostics.
-func (c *cli) saveDelegateBrief(m proto.SpawnMeta, body string) {
+// These optional display files must never affect CLI delivery or diagnostics. It
+// reports whether the brief is there, written now or before.
+func (c *cli) saveDelegateBrief(m proto.SpawnMeta, body string) bool {
+	dir, err := spawnPath(c.env, m.ID)
+	if err != nil {
+		return false
+	}
+	return delegateWroteOnce(dir, "brief.md", []byte(chatCut(c.redactDelegateBrief(body), 64<<10)))
+}
+
+func (c *cli) redactDelegateBrief(body string) string {
 	if capture, ok := c.stdout.(*delegateOutputCapture); ok {
-		body = capture.redact(body)
-	} else {
-		body = redactCommandOutput(body, outputToken(c.env))
+		return capture.redact(body)
 	}
-	if dir, err := spawnPath(c.env, m.ID); err == nil {
-		_, _ = delegation.WriteOnce(dir, "brief.md", []byte(chatCut(body, 64<<10)))
-	}
+	return redactCommandOutput(body, outputToken(c.env), c.authToken)
 }
 func (c *cli) saveDelegateResult(env proto.DelegationEnvelope) {
 	root, err := spawnDirectory(c.env, env.ID)

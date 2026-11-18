@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"reflect"
+	"slices"
 	"sort"
 	"time"
 
@@ -178,7 +179,7 @@ func readChatDelegationCallers(root *os.Root) (caller, announced delegation.Call
 
 func readChatDelegation(env Env, root *os.Root, m proto.SpawnMeta, old chatDelegationCached) chatDelegationCached {
 	names := map[string]os.FileInfo{}
-	for _, name := range []string{proto.SpawnMetaFile, proto.SpawnEventsFile, proto.SpawnExitFile, proto.SpawnResultFile, proto.SpawnEndFile, proto.SpawnChecksFile, delegateReceiptFile, proto.SpawnAnnouncedFile, "brief.md", "result.json", proto.SpawnRepliesDir} {
+	for _, name := range []string{proto.SpawnMetaFile, proto.SpawnEventsFile, proto.SpawnExitFile, proto.SpawnResultFile, proto.SpawnBaseFile, proto.SpawnEndFile, proto.SpawnChecksFile, delegateReceiptFile, proto.SpawnAnnouncedFile, "brief.md", "result.json", proto.SpawnRepliesDir} {
 		names[name] = nil
 	}
 	before := chatDelegationFiles(root, names)
@@ -262,7 +263,11 @@ func readChatDelegation(env Env, root *os.Root, m proto.SpawnMeta, old chatDeleg
 		row.PresetChanged = result.Delegate.PresetChanged
 		row.UserTurns = result.Facts.UserTurns
 		if git := result.Facts.Git; git != nil {
-			row.Changes = &proto.ChatDelegationChanges{Files: git.Changed, Outside: git.OutsideWrites, Commits: git.Head.Commits, Rewritten: git.Head.Rewritten, Shared: git.Shared, Partial: git.Partial, DirtyAtStart: len(git.DirtyAtStart)}
+			row.Changes = chatDelegationChanges(git)
+			var base proto.FactsSnapshot
+			if delegateReadJSON(root, proto.SpawnBaseFile, &base) {
+				row.Changes.Root = base.Root
+			}
 		}
 	}
 	entry.row = row
@@ -277,6 +282,55 @@ func readChatDelegation(env Env, root *os.Root, m proto.SpawnMeta, old chatDeleg
 		entry.files = after
 	}
 	return entry
+}
+
+func chatDelegationChanges(git *proto.DelegationGit) *proto.ChatDelegationChanges {
+	priority := make(map[string]int, len(git.OutsideWrites)+len(git.OthersWrites))
+	for _, p := range git.OthersWrites {
+		priority[p] = 1
+	}
+	for _, p := range git.OutsideWrites {
+		priority[p] = 2
+	}
+	files := slices.Clone(git.Changed)
+	sort.SliceStable(files, func(i, j int) bool {
+		return priority[files[i].Path] > priority[files[j].Path]
+	})
+	listed := min(len(files), proto.MaxChatDelegationFiles)
+	changes := &proto.ChatDelegationChanges{
+		Files:        files[:listed],
+		More:         len(files) - listed,
+		SharedWith:   git.SharedWith[:min(len(git.SharedWith), proto.MaxChatDelegationSharedWith)],
+		Commits:      git.Head.Commits,
+		Rewritten:    git.Head.Rewritten,
+		Shared:       git.Shared,
+		Partial:      git.Partial,
+		DirtyAtStart: len(git.DirtyAtStart),
+	}
+	var added, deleted int
+	order := make(map[string]int, len(files))
+	for i, f := range files {
+		// Paths missing from changed sort after its entries.
+		order[f.Path] = len(files) - i
+		if f.Added != nil && *f.Added >= 0 {
+			added += *f.Added
+			changes.Added = &added
+		}
+		if f.Deleted != nil && *f.Deleted >= 0 {
+			deleted += *f.Deleted
+			changes.Deleted = &deleted
+		}
+	}
+	changes.Outside, changes.OutsideMore = chatDelegationScope(git.OutsideWrites, order)
+	changes.OthersWrites, changes.OthersMore = chatDelegationScope(git.OthersWrites, order)
+	return changes
+}
+
+func chatDelegationScope(paths []string, order map[string]int) ([]string, int) {
+	paths = slices.Clone(paths)
+	sort.SliceStable(paths, func(i, j int) bool { return order[paths[i]] > order[paths[j]] })
+	listed := min(len(paths), proto.MaxChatDelegationOutside)
+	return paths[:listed], len(paths) - listed
 }
 
 // Silence repeated normalized values, including a first empty snapshot.

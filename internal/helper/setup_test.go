@@ -636,6 +636,13 @@ func TestSetupEmbeddedCommandsImplemented(t *testing.T) {
 	if !bytes.HasPrefix(setupSkill, []byte("---\nname: phroura\ndescription:")) {
 		t.Fatal("missing skill frontmatter")
 	}
+	// Delegating goes through delegate, as appendix C says; spawn is the low-level
+	// command it is built on, without rounds, checks or cards (ADR-0027, ADR-0077).
+	for _, doc := range [][]byte{setupSkill, setupAgents} {
+		if !bytes.Contains(doc, []byte("use `phroura delegate`")) || bytes.Contains(doc, []byte("`phroura spawn")) {
+			t.Error("embedded docs must teach phroura delegate, not phroura spawn")
+		}
+	}
 }
 
 func TestSetupClaudeSevenHooksNeedPermissionRequest(t *testing.T) {
