@@ -5,7 +5,7 @@ OpenCode 2.3.0 的共享会话和通道 B 接入已在 ora1 验证。Windows 真
 ## 决定
 
 - OpenCode 负责执行和保存对话。tmux 中的原生 TUI 和 Phroura Chat 都使用它的服务。Chat 继续使用原生消息列表、输入框和通道 B。OpenCode 的历史由 API 提供，取代 ADR-0009 为该 agent 计划的本地历史索引。
-- 在设置的 OpenCode 页启用插件，或运行 `phroura setup --agent opencode`，然后重新打开 OpenCode。插件安装到配置目录的 `plugins/phroura/tui.js`，由 OpenCode 自己发现。普通 `opencode` 使用 OpenCode 管理的后台服务，`opencode --server` 支持远端主机上的回环服务。TUI 打开一个会话后，Phroura 给相应的 tmux 窗格提供 Chat 入口。
+- 在设置的 OpenCode 页启用插件，或运行 `phroura setup --agent opencode`，然后重新打开 OpenCode。插件安装到配置目录的 `plugins/phroura/tui.js`，由 OpenCode 自己发现。普通 `opencode` 使用 OpenCode 管理的后台服务，`opencode --server` 支持远端主机上的回环服务。TUI 打开一个会话后，Phroura 给相应的 tmux 窗格提供 Chat 入口（停在首页时的入口见 ADR-0076）。
 - Chat 的读取、发送和中断按 tmux 窗格与 OpenCode 会话 ID 绑定。TUI 插件报告当前打开的会话，serve 核对窗格和前台进程。用户在 TUI 内换会话之后，旧 Chat 的请求不能向新会话发送。服务凭据留在服务器内。
 - API 提供历史和实时事件。未结束的文本增量只在活连接上可见，断线期间漏掉的文本在该段完成时从完整文本补齐。显示更新替换受影响的行，已经读取的历史继续留在列表里。
 - 桌面首版使用 OpenCode 2.3 API，处理活动会话的历史、流式文字、运行状态、发送和中断。工具审批、提问和斜杠命令在原生 TUI 操作。

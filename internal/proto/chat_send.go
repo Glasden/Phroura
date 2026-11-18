@@ -30,6 +30,9 @@ type ChatSendParams struct {
 	Attachments    []string `json:"attachments,omitempty"`
 	TranscriptPath string   `json:"transcriptPath,omitempty"`
 	AgentSessionID string   `json:"agentSessionId,omitempty"`
+	// AgentPID binds OpenCode's first message from its home screen to the TUI
+	// whose self-report allowed it (ADR-0076); only then is it present.
+	AgentPID int `json:"agentPid,omitempty"`
 }
 
 func (p *ChatSendParams) Validate() *Error {
@@ -37,10 +40,14 @@ func (p *ChatSendParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "invalid chat send parameters")
 	}
 	if AgentChatAPI(p.Agent) {
-		if !ValidOpenCodeSessionID(p.AgentSessionID) || p.TranscriptPath != "" || len(p.Attachments) != 0 {
+		// No session ID is the first message from the TUI's home screen, bound to
+		// that TUI's process (ADR-0076).
+		first := p.AgentSessionID == ""
+		if !first && !ValidOpenCodeSessionID(p.AgentSessionID) || first != (p.AgentPID > 0) || p.AgentPID < 0 ||
+			p.TranscriptPath != "" || len(p.Attachments) != 0 {
 			return Errorf(CodeInvalidParams, "invalid OpenCode send parameters")
 		}
-	} else if p.AgentSessionID != "" {
+	} else if p.AgentSessionID != "" || p.AgentPID != 0 {
 		return Errorf(CodeInvalidParams, "unexpected chat agent session ID")
 	}
 	for _, attachment := range p.Attachments {

@@ -26,8 +26,29 @@ func TestOpenCodeChatProtocol(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"session":"ph-demo-1","agent":"opencode","agentSessionId":"ses_7b1","text":"请检查测试。"}`), &send); err != nil || send.Validate() != nil {
 		t.Fatalf("decode send: %+v, %v", send, err)
 	}
-	send.AgentSessionID = ""
+	send.AgentSessionID = "not-a-session"
 	if send.Validate() == nil {
-		t.Fatal("an OpenCode send accepted a missing agent session ID")
+		t.Fatal("an OpenCode send accepted an invalid agent session ID")
+	}
+	var first ChatSendParams
+	if err := json.Unmarshal([]byte(`{"session":"ph-demo-1","agent":"opencode","agentPid":48213,"text":"看看这个仓库的结构。"}`), &first); err != nil || first.Validate() != nil || first.AgentPID != 48213 {
+		t.Fatalf("decode first message from the home screen: %+v, %v", first, err)
+	}
+	for name, change := range map[string]func(*ChatSendParams){
+		"a transcript path":           func(p *ChatSendParams) { p.TranscriptPath = "/home/u/.claude/projects/p/s.jsonl" },
+		"no TUI process":              func(p *ChatSendParams) { p.AgentPID = 0 },
+		"a negative TUI process":      func(p *ChatSendParams) { p.AgentPID = -1 },
+		"a process with a session ID": func(p *ChatSendParams) { p.AgentSessionID = "ses_7b1" },
+		"a process for another agent": func(p *ChatSendParams) { p.Agent = AgentAgy },
+	} {
+		p := first
+		change(&p)
+		if p.Validate() == nil {
+			t.Errorf("an OpenCode first send accepted %s", name)
+		}
+	}
+	interrupt := ChatInterruptParams{Session: "ph-demo-1", Agent: AgentOpenCode}
+	if interrupt.Validate() == nil {
+		t.Fatal("an OpenCode interrupt accepted a missing agent session ID")
 	}
 }

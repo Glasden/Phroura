@@ -701,7 +701,7 @@ agent 识别规则（实现可扩展，至少包含）：
   - 否则观察到的 `state` 成为会话的状态，种类、对话 ID、记录路径跟着更新。状态没变时保留原来的 `message`，变了就清掉。hook 报的 `error` 不被自述的 `idle` 改掉：出错之后 agent 本来就是空闲的。
   - 自述状态只改状态标记，**不发系统通知、不标"有更新"、不算回合结束**，这些仍只由 hook 或 agy 的状态栏上报触发。自述先到、hook 后到时照常通知：`waiting` 的通知看的是上一条状态是不是 hook 报的 `waiting`。
   - 有状态的自述带 `transcriptPath` 时和 hook 一样提供 Chat 的入口，所以重启终端、SSH 重连之后不用等下一个 hook；没有状态的自述仍只更新已有条目。
-  - 有状态、不带 `sessionId` 和 `transcriptPath` 的自述，对声明了 `ChatBeforeRecord` 的 agent（目前只有 agy）表示对话还没开始：它的对话从第一条消息开始，之前没有记录（ADR-0062）。这个 agent 进程（kind 和 pid）没报过记录时，终端提供一个还没有记录的 Chat，不订阅，可以发第一条；之后 hook 或快照报出的记录由同一个 Chat 接着读。同一个进程报过记录之后，读不到会话不算回到没有对话：Chat 留在原来的记录上，读不到本身也不收回发送的授权（授权照这一节别的规则：CLI 的状态、重连之后，要这条记录由 hook 或自述再报一次）；换了进程才算。还没有记录时没有记录可绑，发送的授权绑在报出状态的这个进程上，不是它的自述带来的状态（比如 CLI 报的、不带路径的 hook）会解开它，等下一次自述。没有状态的自述照旧不提供入口。
+  - 有状态、不带 `sessionId` 和 `transcriptPath` 的自述，对声明了 `ChatBeforeRecord` 的 agent（agy、OpenCode）表示对话还没开始：它的对话从第一条消息开始，之前没有记录（ADR-0062、ADR-0076）。这个 agent 进程（kind 和 pid）没报过记录时，终端提供一个还没有记录的 Chat，不订阅，可以发第一条；之后 hook 或快照报出的记录由同一个 Chat 接着读。同一个进程报过记录之后，读不到会话不算回到没有对话：Chat 留在原来的记录上，读不到本身也不收回发送的授权（授权照这一节别的规则：CLI 的状态、重连之后，要这条记录由 hook 或自述再报一次）；换了进程才算。OpenCode 例外：它的"有状态、没有会话"是插件明确答的首页（§6.5），同一个进程报过会话之后也算回到没有对话，开着的 Chat 换成还没有记录的 Chat（ADR-0076）。还没有记录时没有记录可绑，发送的授权绑在报出状态的这个进程上，不是它的自述带来的状态（比如 CLI 报的、不带路径的 hook）会解开它，等下一次自述。没有状态的自述照旧不提供入口。
   - 自述状态和 hook 一样可以授权 Chat 的发送和中断，并且不再要求这个配置目录的 hook 是装好的最新版：那个要求是为了保证提示框一来就知道，自述已经保证了。`phroura status` 报的状态仍然不行。
   - 判断同一条记录的不同路径写法时，先确认 kind 相同；两边都取得到记录身份段就比身份段（Claude、Codex、pi 是文件名，agy 是 `brain/<id>`），否则比整条路径，不能只比 agy 共用的文件基名。
   - 自述说的是当前窗格的 agent 进程；快照里这个 agent 没有了，状态按原来的规则在宽限后清掉。
@@ -1105,7 +1105,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
   - `waiting`（可选，ADR-0050）：`state` 是 `waiting` 时 agent 自己记的在等什么：`permission`（权限框）、`question`（提问框）、`dialog`（TUI 自己的对话框，比如用户在终端里开的 `/model`）。Claude 取会话文件的 `waitingFor`：`permission prompt`、`input needed`、`dialog open` 依次对应这三个，别的值省略这个字段。`state` 不是 `waiting` 时不给。
   - Claude 的会话文件随版本变化。读不到、对不上或字段不认识时省略对应字段。Codex 的快照状态来自 ADR-0069 的 hook 落盘。
   - **pi**（ADR-0072）：按 agent 的 PID 从受管扩展读取状态和当前记录（附录 B）。校验 Unix socket 对端的用户和 PID，成功时取 `state`、`sessionId`、`transcriptPath`；`state` 是 `waiting` 时 `waiting` 为 `question`，扩展只在 pi 的 `ui_prompt` 对话框开着时等待，同 hook 落盘的说法。扩展不可用时，快照退回 ADR-0069 的 hook 落盘。
-  - **OpenCode**（ADR-0071）：按窗格问 TUI 插件（附录 B 之外的私有 socket，同样校验对端），取 `state` 和当前打开的 `sessionId`，不给 `transcriptPath`。插件答了但没有打开会话（TUI 的首页）时两项都不给，立即生效。插件没答（超时、socket 不在、回复不合规）时，5 秒内沿用这个窗格上次读到的结果：TUI 忙着画回复或被短暂挂起时，终端不会因此以为 agent 离开了对话、拆掉 Chat 的订阅；超过 5 秒才不给。
+  - **OpenCode**（ADR-0071）：按窗格问 TUI 插件（附录 B 之外的私有 socket，同样校验对端），取 `state` 和当前打开的 `sessionId`，不给 `transcriptPath`。插件答了但没有打开会话（TUI 的首页）时不给 `sessionId`，立即生效；首页的按键层没有对话框、菜单、补全，并且有焦点输入框时给 `state: "idle"`（还没开始的对话，§5.5，ADR-0076），否则也不给 `state`。插件没答（超时、socket 不在、回复不合规）时，5 秒内沿用这个窗格上次读到的结果：TUI 忙着画回复或被短暂挂起时，终端不会因此以为 agent 离开了对话、拆掉 Chat 的订阅；超过 5 秒才不给。
   - **agy**（1.5.9 实测，S25，ADR-0061）：会话取 agy 进程 `/proc/<pid>/fd` 中指向 `<根>/antigravity-cli/presence/<id>.lock` 的链接；去掉内核加的 ` (deleted)` 后缀，根要过 `ValidSessionRoot`，记录路径由根和 id 按 §5.2 拼出并校验。不用 db 的 fd：`/clear` 后旧库还可能开着；presence 锁随 `/clear`、`/resume` 立即切换。第一条消息前没有锁，不带会话，只给状态（终端据此提供还没有记录的 Chat，§5.5）。状态只在认得出屏幕时给；输入框取夹着光标所在行的那两条整行宽（字符数等于窗格列数）的 `─` 之间的区域，首行以 `>` 加空格开头：
 
   | 屏幕 | state |
@@ -2340,6 +2340,12 @@ OpenCode 的这两个方法带 `agentSessionId`，由 serve 核对当前窗格�
 
 ```json
 {"session":"ph-demo-1","agent":"opencode","agentSessionId":"ses_7b1","text":"请检查测试。"}
+```
+
+OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消息（ADR-0076），这时必须带 `agentPid`：客户端放行这次发送所依据的自述里的 TUI 进程（§6.5 快照的 `pid`）。别的情况不带 `agentPid`；`chat.interrupt` 仍然必须带 `agentSessionId`。serve 拿窗格锁（同下面序列的第 1 步），窗格前台的 OpenCode 不是 `agentPid` 报 `changed`；再重读这个窗格的插件（不用 §6.5 的 5 秒沿用）：插件答的是这个窗格、没有会话、`state` 是 `idle`，才把文字交给插件（附录 B）；有会话、没有状态报 `changed`，插件没答报 `unknown`，模式、前台的检查同 `chat.ready`。插件在 TUI 里再查一遍，替换首页输入框里的文字并用 TUI 自己的提交键提交：会话由 TUI 按它选的 agent 和模型新建。插件看到 TUI 切到这次提交新建的会话才确认，serve 这时回 `sent: true`；插件回 `changed` 照报，别的情况报 `unknown`。客户端随后从快照拿到新会话（§6.5），再订阅它。
+
+```json
+{"session":"ph-demo-1","agent":"opencode","agentPid":48213,"text":"看看这个仓库的结构。"}
 ```
 
 ```jsonc
@@ -3691,6 +3697,16 @@ Gemini CLI（`gemini`）仍只识别，与 agy 是两个产品，不安装这些
 命令由 `sh -c` 执行，`{}` 是 shell 的 `printf` 打印，helper 不存在时也照样打印；`phroura hook agy` 本身无 stdout、退出码 0、1 秒内结束。只订阅上述两个事件，映射见 §5.5，stdin 字段、presence 锁过滤子 agent 的规则见 §7.5；派发出来的 agy 也只靠这两个事件分回合，回复和接续靠读记录补全（§6.12，ADR-0065），不另加订阅；没有 Codex 那样的信任步骤。不要把这段放进 Gemini CLI 或 Antigravity 桌面版的配置。
 
 ---
+
+### OpenCode（`<配置目录>/plugins/phroura/tui.js`）
+
+`phroura setup --agent opencode` 安装的 TUI 插件（ADR-0071），OpenCode 2.x 自己发现它。不发 hook，只在 tmux 里的 TUI 启用（要有 `TMUX_PANE`、`TMUX`）。插件在 `~/.phroura/run/opencode/<pid>.sock` 接受本机调用：目录是当前用户的、0700，否则不监听；socket 0600。serve 校验对端的 PID 和用户，PID 要等于文件名里的 pid 和窗格前台的 OpenCode 进程。每次连接一个请求，不合规的请求直接断开：
+
+- 一个字节 `0`：回一行 JSON，`version`（1）、`pid`、`pane`、`tmux`（tmux server 的 socket 路径）。TUI 打开着会话时有 `sessionID` 和 `state`：有待批准的权限或表单是 `waiting`，否则是 OpenCode 的 `idle`、`running`。首页按 §6.5 的条件给 `state: "idle"`，没有 `sessionID`（ADR-0076）；插件另外要够得着提交：TUI 的命令里有 `prompt.submit`、能按 ID 读会话，否则首页不给 `state`。
+- 一个字节 `1`：同上，另带 `serverPID`、`serverVersion`，插件经自己的客户端问 OpenCode 服务得来。
+- 一个字节 `2`，后跟一行 UTF-8 JSON `{"text": "…"}`、以 `\n` 结束，最多 2 MiB：在首页提交第一条消息（§6.20，ADR-0076）。插件重查路由是 `home`、按键层是 `base`、有焦点输入框，不满足回 `{"version": 1, "sent": false, "reason": "changed"}`；满足就替换焦点输入框的文字、执行 TUI 的 `prompt.submit`，等路由变成这次提交新建的会话（会话的 `time.created` 不早于提交前 1 秒），最多 2 秒：切过去了回 `{"version": 1, "sent": true, "sessionID": "ses_…"}`；切到的是更早建的会话（用户这期间自己打开的）、超时或出错回 `{"version": 1, "sent": false, "reason": "unknown"}`。
+
+读写时限：前两种 1.5 秒，提交 3 秒。文字不进插件的任何输出和日志。
 
 ## 附录 C：给 agent 的说明（skill / AGENTS.md）要点
 

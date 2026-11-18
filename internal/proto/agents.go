@@ -325,6 +325,8 @@ var Agents = []AgentSpec{
 	},
 	{
 		Kind: AgentOpenCode, Chat: true, ChatAPI: true, ChatSend: true, ChatInterrupt: true,
+		// Its home screen tells a state and no session (ADR-0076).
+		ChatBeforeRecord:     true,
 		ChatTerminalPrefixes: "/!", CoordinatorWait: WaitPoll, Interrupt: NoInterrupt,
 		SetupFiles:   []SetupFile{{Kind: SetupHooks, Name: "plugins/phroura/tui.js", Owned: true}},
 		SetupMaxDirs: 1, SetupEnv: "OPENCODE_CONFIG_DIR", SetupXDGConfig: "opencode", SetupDefault: ".config/opencode",
