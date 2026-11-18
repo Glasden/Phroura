@@ -23,7 +23,7 @@ func TestChatModelProtocolVectors(t *testing.T) {
 		counts[kind]++
 		checkChatVector(t, raw, v)
 	}
-	if want := map[string]int{"params": 6, "result": 4}; !reflect.DeepEqual(counts, want) {
+	if want := map[string]int{"params": 8, "result": 6}; !reflect.DeepEqual(counts, want) {
 		t.Fatalf("got %v vectors, want %v; review section coverage", counts, want)
 	}
 	if !slices.Contains(ChannelBMethods, MethodChatModel) {

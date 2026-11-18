@@ -91,4 +91,5 @@
 | [0076](0076-opencode-chat-before-session.md) | 新开的 OpenCode 停在首页也给 Chat 入口：插件在首页（按键层 `base`、有焦点输入框）报 `idle`、不报会话，OpenCode 声明 `ChatBeforeRecord`，同一进程回到首页时 Chat 回到空会话；不带 `agentSessionId` 的 `chat.send` 由 serve 交给插件，插件写入焦点输入框（替换草稿）、执行 `prompt.submit`，TUI 用自己选的 agent 和模型建会话，切过去才算发出；首页不中断，手机不做 | 已采纳（第 3 级；Windows 真机待验证） |
 | [0077](0077-delegation-handoff-and-cards.md) | 委派的交接和结果卡补齐：卡片待处理时留交接记录，带请求 ID 的 `phroura wait` 对委派补写回执和简报、以 `next: phroura await` 结尾，不跑 check、不等结果（修订 0027 的"wait 保留原输出"）；结果卡的 `changes` 加 `root`、合计、`othersWrites`、`sharedWith` 和超出的个数，点文件按工作树的根拼原始路径；派发卡片列出 writes 和 checks；结果卡和面板按 spawn ID 认子会话，面板取同名里最后开始的一轮，会话不在时打开回复；常驻说明改成 delegate | 已采纳 |
 | [0078](0078-mobile-search-rounds.md) | 手机端主页搜索自动接着搜：`sessions.search` 的结果加可选的 `reached`（这一页最后搜过的记录的修改时间）；手机一轮自动要好几页，还没找到时要到找到或搜完，已有结果时再添 5 段或再要 8 页就停，来一页添一页；转圈和末尾写"已搜到 11月12日"，没搜完不再写"已搜最近 30 天" | 已采纳 |
-| [0079](0079-live-chat-model-picker.md) | Pi 和 OpenCode Chat 读取并修改当前窗格的模型与强度；OpenCode 首页的型号交给原生菜单 | 已采纳 |
+| [0079](0079-live-chat-model-picker.md) | Pi 和 OpenCode Chat 读取并修改当前窗格的模型与强度；OpenCode 首页的型号交给原生菜单（后由 0080 改为插件换型号，原生菜单只作退路） | 已采纳 |
+| [0080](0080-opencode-mobile-and-home-model.md) | 手机端接入 OpenCode Chat；首页由插件借 TUI 的最近模型列表换到目录里任何型号，原生菜单只在插件换不了时留给桌面；已有会话两端选择不一致时，两端都能采用终端的选择 | 已采纳 |

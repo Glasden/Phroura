@@ -2243,12 +2243,21 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 {"session": "ph-web-1", "agent": "opencode", "agentPid": 123, "currentOnly": true}
 ```
 
-- Pi 和 OpenCode 给 `agent` 并省略 `subscriptionId`。Pi 带活动记录的绝对路径。OpenCode 在已有会话带 `agentSessionId`，首页带 `agentPid`。成功时给完整的 `current` 和 由 64 个小写十六进制字符组成的 `binding`，后者绑定本次读到的窗格、对话和选择。Pi 还绑定扩展代次与叶节点。`currentOnly: true` 只要当前值，`models` 为空数组。无法验证时可以带 `reason`。已有 OpenCode 会话里 TUI 有尚未提交的模型选择，与服务端持久值不同时用 `modelConflict`。
-- 进程内目录只投影 `provider/model` 标识、名称和该模型的档位。标识至多 256 字节，显示名最多 64 字节，档位最多 32 个，每项至多 64 字节。标识和档位不得有空白、控制字符或格式控制符。最多返回 512 个模型，在预算内优先保留当前项。Pi 优先列出当前 scope，未设 scope 时读取可用目录。OpenCode 按 location 取目录，首页只列当前型号，变体使用项目定义的 ID。当前值缺少 effort 表示 OpenCode 的默认变体。
+- Pi 和 OpenCode 给 `agent` 并省略 `subscriptionId`。Pi 带活动记录的绝对路径。OpenCode 在已有会话带 `agentSessionId`，首页带 `agentPid`。成功时给完整的 `current` 和 由 64 个小写十六进制字符组成的 `binding`，后者绑定本次读到的窗格、对话和选择。Pi 还绑定扩展代次与叶节点。`currentOnly: true` 只要当前值，`models` 为空数组。无法验证时可以带 `reason`。已有 OpenCode 会话里 TUI 有尚未提交的模型选择，与服务端持久值不同时用 `modelConflict`，这时仍给 TUI 当前的选择作 `current`，连同 `binding` 和（不是 `currentOnly` 时）目录，客户端可以按 §6.23 采用它（ADR-0080）。
+- 进程内目录只投影 `provider/model` 标识、名称和该模型的档位。标识至多 256 字节，显示名最多 64 字节，档位最多 32 个，每项至多 64 字节。标识和档位不得有空白、控制字符或格式控制符。最多返回 512 个模型，在预算内优先保留当前项。Pi 优先列出当前 scope，未设 scope 时读取可用目录。OpenCode 按 location 取目录，变体使用项目定义的 ID。首页在插件能换型号时（附录 B）列出完整目录，否则只列当前型号（ADR-0080）。当前值缺少 effort 表示 OpenCode 的默认变体。
 - Codex 的 `subscriptionId` 必须是存在的 Chat 订阅。不存在或已结束回 `not_found`，其它 agent 回 `unsupported`。`session` 按 `chat.ready` 的格式校验，serve 只查这个 tmux 会话当前窗格，按 §6.15 确认前台是 Codex。没有可用的前台 Codex 时返回空 `models`。
 - 首选订阅记录对应的 Codex 配置目录下的 `models_cache.json`。它必须是当前用户拥有的常规文件，末段不得是符号链接。缓存不可用时，如果服务器 PATH 中的 `codex` 或 `$HOME/.local/bin/codex` 与前台进程的可执行文件是同一个文件，就在隔离目录里运行 `debug models --bundled`，限时 2 秒。该调用只取内置目录。找不到目录时返回空 `models`。使用自定义目录 `model_catalog_json` 的会话由前台 Codex 判断选择是否可用。
 - 目录最多读取 4 MiB。只返回 `visibility` 为 `list` 的项目，按 `priority` 从小到大排序，相同优先级保留目录顺序，最多 64 项。`id` 为 1–128 字节的 ASCII 字母、数字及 `._:/-`，首字节必须是字母或数字，作为 `/model` 的单个参数使用。`name` 是最多 64 字节的不可信显示文字，可省略。`efforts` 按目录顺序返回受支持的等级，去重且至少有一项；`defaultEffort` 只有在 `efforts` 里时才返回。`ultra` 在列表里和其它等级并列。
 - 不把目录的其它字段、外部命令输出或路径写进日志和错误。终端显示前清洗 `name`，按协议验证模型 ID 和等级后再生成 `/model` 命令。
+
+```jsonc
+// OpenCode 首页，插件能换型号时列出完整目录（ADR-0080）
+{"session": "ph-web-1", "agent": "opencode", "agentPid": 123}
+{"models": [{"id": "local/smart", "name": "Smart", "efforts": ["fast"]}, {"id": "local/deep", "name": "Deep", "efforts": []}], "current": {"id": "local/smart", "name": "Smart", "effort": "fast"}, "binding": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+// 已有会话里两端不一致：仍给 TUI 当前的选择
+{"session": "ph-web-1", "agent": "opencode", "agentSessionId": "ses_7b1", "currentOnly": true}
+{"models": [], "current": {"id": "local/deep", "name": "Deep"}, "binding": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "reason": "modelConflict"}
+```
 
 ### 6.17 `chat.image`
 
@@ -2524,7 +2533,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - `session`、`agent`、`transcriptPath`：同 `chat.send`。`agent` 必须有 `proto.Agents` 的 `ChatModel`，否则回 `unsupported`。
 - 没有模型目录的 agent（`ChatModelCatalog` 为假，即 Claude）：`model`、`effort`、`ultracode` 恰好给一个。`model` 是 `default`、`opus`、`fable`、`sonnet`、`haiku` 之一（别名跟着 agent 指向最新的型号，ADR-0024）；`effort` 是 `auto`、`low`、`medium`、`high`、`xhigh`、`max` 之一；`ultracode` 是布尔值。
 - Codex 的 `model` 和 `effort` 都要给，不能给 `ultracode`。`model` 按 §6.16 的 Codex 格式，`effort` 是 §6.13 列出的 Codex 等级之一。serve 不查目录，能不能切由前台的 Codex 判断（ADR-0030）。
-- Pi、OpenCode 带 §6.16 的窗格目标和 `binding`，写之前重新核对。选择用完整模型 ID 和可选的 `effort`，省略时 Pi 由模型决定，OpenCode 恢复模型默认。首页只允许改当前型号的变体，或单独给 `nativeMenu: true` 打开原生菜单。成功回 `sent: true` 和实际 `current`（打开原生菜单可省略），不生成命令。客户端丢弃已换目标的响应。两端的选择有分歧时已有会话的 OpenCode 切换和文字发送都回 `modelConflict`。操作结果不明时保留草稿并重读，不自动重试。
+- Pi、OpenCode 带 §6.16 的窗格目标和 `binding`，写之前重新核对。选择用完整模型 ID 和可选的 `effort`，省略时 Pi 由模型决定，OpenCode 恢复模型默认。OpenCode 首页可以换成 §6.16 首页目录里的任何型号，由插件借 TUI 的最近模型列表完成（附录 B，ADR-0080）；首页目录只有当前型号时，桌面可以单独给 `nativeMenu: true` 打开原生菜单。成功回 `sent: true` 和实际 `current`（打开原生菜单可省略），不生成命令。客户端丢弃已换目标的响应。两端的选择有分歧时，已有会话的文字发送回 `modelConflict`；切换的目标正好是 TUI 当前的选择（`binding` 相符）时，serve 把它写进服务端，两边读回一致回 `sent: true`，即采用终端的选择，别的目标仍回 `modelConflict`。操作结果不明时保留草稿并重读，不自动重试。
 - 不合规则回 `invalid_params`。
 
 **Claude、Codex 的命令序列。** 同 `chat.send` 的第 1 到第 4 步和第 6 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），再查 `conversation`、`composer`、`draft`，清草稿的规则也一样。生成的命令不查 `ChatTerminalPrefixes`，不加关补全的空格；它只有一行，不查 `paste`。粘贴命令，重查前台、模式和 agent 自己记的状态后 `send-keys -t =<session>: Enter`，立即返回：斜杠命令不开始回合，Claude 可能一直是 `idle`，也可能弹出确认框改成 `waiting`，所以不等它离开 `idle`。
@@ -2534,6 +2543,15 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - `sent`、`reason`、`pasted` 同 `chat.send`，`reason` 不会是 `command`、`images`、`paste`。
 - `command`：Claude、Codex 成功粘贴时给出命令原文。Claude 客户端等记录里出现文字和它相同的用户行（ADR-0024 的结束条件：确认、Esc 取消、直接生效都会写这一条）；Codex 等 §6.13 的 `model` 变成目标型号和等级。
 - `current`：Pi、OpenCode 切换成功时给出 agent 实际采用的模型和强度。
+
+```jsonc
+// OpenCode 首页换成目录里的另一个型号（ADR-0080），省略 effort 用模型默认
+{"session": "ph-web-1", "agent": "opencode", "agentPid": 123, "binding": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "model": "local/deep"}
+{"sent": true, "current": {"id": "local/deep", "name": "Deep"}}
+// 已有会话两端不一致，采用 TUI 当前的选择
+{"session": "ph-web-1", "agent": "opencode", "agentSessionId": "ses_7b1", "binding": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "model": "local/deep"}
+{"sent": true, "current": {"id": "local/deep", "name": "Deep"}}
+```
 - 切换可能弹确认框（ADR-0024）。这时 agent 自己记的状态是 `waiting`（Claude 的 `waitingFor` 是 `dialog open`，快照的 `waiting` 是 `dialog`），客户端照提示框读和答（§6.14、§6.21）。
 
 **错误。** 同 `chat.send`。日志只记发了还是没发和 `reason`。
@@ -3739,8 +3757,8 @@ Gemini CLI（`gemini`）仍只识别，与 agy 是两个产品，不安装这些
 
 支持模型选择的插件在操作 0、1 的回复中带 `modelBridge: true`（ADR-0079）。旧插件省略该字段，原有会话的发送照旧。
 
-- 操作字节 `3` 后跟一行 UTF-8 JSON，例如 `{"sessionID":"ses_…","currentOnly":true}`。首页省略 `sessionID`。插件核对当前路由，返回 `version:1` 和 §6.16 的 `current`、`binding`、`models`。绑定包含 TUI 进程、tmux socket、窗格、会话、项目位置、模型和变体。首页目录只含当前型号。`currentOnly` 使目录为空数组。目录从 TUI 的当前项目缓存投影，先放当前型号，至多 512 项，选项的 JSON 合计最多 384 KiB。回复失败时给 `reason`。已有会话的 helper 另外从绑定的回环服务读持久模型，与 TUI 当前值核对。服务端的 `variant:"default"` 与插件的空变体都表示模型默认。
-- 操作字节 `4` 后跟一行 UTF-8 JSON。请求带上一次读到的 `binding` 和 `currentOnly:true`。改变当前模型的变体时给 `model` 和可选的 `effort`，省略 `effort` 恢复默认。首页另接受 `nativeMenu:true`，插件在本 TUI 执行 `model.list` 并确认模型对话框已经打开。首页操作检查输入框焦点、路由和绑定。成功回 `version:1`、`sent:true`，变体修改同时返回实际 `current`。失败回 `reason`。已有会话的修改由 helper 持窗格锁，通过已验证的回环服务调用 `POST /api/session/{id}/model`。同型号切变体时，收到 204 并读回持久值后，helper 还可用操作 4 带 `sessionID` 同步 TUI 中的同一变体。插件核对这条会话空闲且原选择仍符合绑定，保留期间出现的其它选择。helper 最后重读服务端和 TUI，两边都达到目标才确认。
+- 操作字节 `3` 后跟一行 UTF-8 JSON，例如 `{"sessionID":"ses_…","currentOnly":true}`。首页省略 `sessionID`。插件核对当前路由，返回 `version:1` 和 §6.16 的 `current`、`binding`、`models`。绑定包含 TUI 进程、tmux socket、窗格、会话、项目位置、模型和变体。首页在插件能换型号时给完整目录，否则只含当前型号；能换型号指 TUI 的命令里有 `model.cycle_recent` 和 `model.cycle_recent_reverse`，并且 OpenCode 状态目录（`$XDG_STATE_HOME/opencode`，未设时 `~/.local/state/opencode`）下的 `model.json` 不存在，或是不超过 256 KiB、内容为带 `recent` 数组的对象的普通文件（文件位置上是链接不算；目录照 OpenCode 自己的方式解析，跟随目录链接）（ADR-0080）。`currentOnly` 使目录为空数组。目录从 TUI 的当前项目缓存投影，先放当前型号（目录里已经没有它也列），至多 512 项，选项的 JSON 合计最多 384 KiB。回复失败时给 `reason`。已有会话的 helper 另外从绑定的回环服务读持久模型，与 TUI 当前值核对。服务端的 `variant:"default"` 与插件的空变体都表示模型默认。
+- 操作字节 `4` 后跟一行 UTF-8 JSON。请求带上一次读到的 `binding` 和 `currentOnly:true`。改变当前模型的变体时给 `model` 和可选的 `effort`，省略 `effort` 恢复默认。首页的 `model` 可以是目录里的另一个型号：目标已在 `model.json` 的 `recent` 里就只轮换；不在就把它放到 `recent` 最前（去重，最多 10 项，保留文件里的其它字段和权限），写到独占创建的临时文件后改名，写出来会超过 256 KiB、任何一步失败或改名前已过时限都不替换、回 `unknown`，然后等 60 ms。替换之后没转到时，目标仍留在 `recent` 最前。按 TUI 目录过滤后的 `recent` 算两个方向里步数少的一个，执行 `model.cycle_recent` 或 `model.cycle_recent_reverse`，每一步核对当前型号落在预期位置，不对就等 100 ms 从当前位置重算；从收到请求起 1.5 秒内（包括写文件和等每条命令返回）到达后设变体并读回，到不了回 `unknown`。首页另接受 `nativeMenu:true`，插件在本 TUI 执行 `model.list` 并确认模型对话框已经打开。首页操作检查输入框焦点、路由和绑定。成功回 `version:1`、`sent:true`，变体修改同时返回实际 `current`。失败回 `reason`。已有会话的修改由 helper 持窗格锁，通过已验证的回环服务调用 `POST /api/session/{id}/model`。同型号切变体时，收到 204 并读回持久值后，helper 还可用操作 4 带 `sessionID` 同步 TUI 中的同一变体。插件核对这条会话空闲且原选择仍符合绑定，保留期间出现的其它选择。helper 最后重读服务端和 TUI，两边都达到目标才确认。两端不一致时，目标等于 TUI 当前的选择且绑定相符，helper 照同样的步骤把它写进服务端（ADR-0080）；为此 helper 先做不带目录的读取，TUI 的目录还在载入时也能采用。
 
 插件对操作 0、1 的连接限时 1.5 秒，操作 2–4 限时 3 秒。操作 3、4 的请求最多 8 KiB，helper 的插件调用限时 2 秒。文字和模型服务凭据不进插件日志。
 
