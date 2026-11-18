@@ -466,4 +466,30 @@ void main() {
       await shot(tester, 'model-j5-confirm-$look');
     });
   }
+  test('a live catalog groups by provider and every word of a search is to match (ADR-0081)', () {
+    const models = [
+      ModelOption(id: 'openai/a', name: 'A'),
+      ModelOption(id: 'anthropic/b', name: 'B'),
+      ModelOption(id: 'openai/c', name: 'Sol Fast'),
+      ModelOption(id: 'openrouter/meta/llama', name: 'Llama'),
+    ];
+    final all = modelGroups(models, live: true);
+    expect(all.many, isTrue);
+    expect([for (final g in all.groups) g.provider], ['openai', 'anthropic', 'openrouter']);
+    expect([for (final m in all.groups.first.models) m.id], ['openai/a', 'openai/c']);
+    // Narrowed to one provider, the catalog still has several: the group keeps its name.
+    final fast = modelGroups(models, live: true, query: ' FAST  sol ');
+    expect(fast.many, isTrue);
+    expect([for (final g in fast.groups) g.provider], ['openai']);
+    expect(fast.groups.single.models.single.id, 'openai/c');
+    expect(modelGroups(models, live: true, query: 'meta/ll').groups.single.models.single.name, 'Llama');
+    expect(modelGroups(models, live: true, query: 'nothing').groups, isEmpty);
+    expect(modelGroups(models.take(1).toList(), live: true).many, isFalse);
+    final codex = modelGroups(const [
+      ModelOption(id: 'gpt-6.2', name: 'gpt-6.2'),
+      ModelOption(id: 'x/gpt-6.1', name: 'x'),
+    ], live: false);
+    expect(codex.many, isFalse);
+    expect(codex.groups.single.provider, '');
+  });
 }

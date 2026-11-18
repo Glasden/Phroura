@@ -338,7 +338,9 @@ void main() {
     backend.onLiveModels = (p) async => ChatModelsResult(
       binding: 'b' * 64,
       current: ChatModelSelection('openai/gpt-6.2-sol', name: named ? 'GPT-6.2 Sol' : null, effort: 'high'),
-      models: const [ChatModelOption(id: 'openai/gpt-6.2-sol', efforts: ['high'])],
+      models: const [
+        ChatModelOption(id: 'openai/gpt-6.2-sol', efforts: ['high']),
+      ],
     );
     final first = chats.open(r'$1');
     await first.models();

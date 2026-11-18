@@ -106,8 +106,13 @@ void main() {
     expect(find.text('更改应用于当前 Pi 会话。'), findsOneWidget);
     await tester.tap(find.text('模型'));
     await settle(tester);
-    expect(find.text('local/plain'), findsOneWidget);
-    expect(find.text('local/smart'), findsOneWidget);
+    // One provider: no groups, the rows by their names alone (ADR-0081).
+    final list = find.byType(ModelList);
+    expect(find.descendant(of: list, matching: find.text('Plain')), findsOneWidget);
+    expect(find.descendant(of: list, matching: find.text('Smart')), findsOneWidget);
+    expect(find.text('local/plain'), findsNothing);
+    expect(find.descendant(of: list, matching: find.text('local')), findsNothing);
+    expect(find.descendant(of: list, matching: find.byType(TextField)), findsNothing);
     await shot(tester, 'pi-model-catalog');
     await tester.tap(find.text('Smart'));
     await settle(tester);
@@ -348,6 +353,116 @@ void main() {
     expect(find.text('Deep'), findsOneWidget);
     expect(composerText(tester), '看看这个仓库的结构');
     expect(backend.sendRequests, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('OpenCode\'s long catalog shows its providers as groups and searches by words (ADR-0081)', (
+    tester,
+  ) async {
+    const session = 'ph-opencode-many';
+    final backend = FakeBackend()
+      ..snapshot.value = TmuxSnapshot(
+        sessions: [
+          testSession(id: session, name: session, kind: 'opencode', sessionId: null, transcript: null, pid: 4712),
+        ],
+      );
+    final chats = LiveChats(backend: backend);
+    addTearDown(() {
+      chats.dispose();
+      backend.dispose();
+    });
+    addTearDown(tester.view.resetViewInsets);
+    final binding = 'b' * 64;
+    const models = [
+      ChatModelOption(id: 'openai/gpt-6.2-sol-ultrafast', name: 'GPT-6.2 Sol Ultrafast', efforts: ['low', 'high']),
+      ChatModelOption(id: 'openai/gpt-6.2-sol', name: 'GPT-6.2 Sol', efforts: []),
+      ChatModelOption(id: 'openai/gpt-6.2-sol-fast', name: 'GPT-6.2 Sol Fast', efforts: []),
+      ChatModelOption(id: 'openai/gpt-6.2-astra', name: 'GPT-6.2 Astra', efforts: []),
+      ChatModelOption(id: 'anthropic/claude-opus-5-5', name: 'Claude Opus 5.5', efforts: []),
+      ChatModelOption(id: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', efforts: []),
+      ChatModelOption(id: 'openrouter/deepseek/deepseek-v4', name: 'DeepSeek V4', efforts: []),
+      ChatModelOption(id: 'openrouter/qwen/qwen-4-coder', name: 'Qwen 4 Coder', efforts: []),
+      ChatModelOption(id: 'openai/gpt-6.2-astra-fast', name: 'GPT-6.2 Astra Fast', efforts: []),
+    ];
+    backend.onLiveModels = (p) async => ChatModelsResult(
+      binding: binding,
+      current: const ChatModelSelection('openai/gpt-6.2-sol-ultrafast', name: 'GPT-6.2 Sol Ultrafast'),
+      models: p.currentOnly ? const [] : models,
+    );
+    backend.onModel = (p) async => ChatModelResult(
+      sent: true,
+      current: const ChatModelSelection('openai/gpt-6.2-sol-fast', name: 'GPT-6.2 Sol Fast'),
+    );
+    final store = chatStore(
+      chats: chats,
+      sessions: [
+        SessionView(
+          id: session,
+          name: session,
+          title: 'web',
+          project: 'web',
+          path: '/home/u/web',
+          created: fixedNow,
+          agent: AgentKind.opencode,
+          state: SessionState.idle,
+        ),
+      ],
+    );
+    await pumpChat(tester, store, session);
+    await settle(tester);
+    await tester.tap(find.byType(EffortGauge));
+    await settle(tester);
+    await tester.tap(find.text('GPT-6.2 Sol Ultrafast 默认').hitTestable());
+    await settle(tester);
+    await tester.tap(find.text('模型'));
+    await settle(tester);
+    await shot(tester, 'opencode-model-groups');
+    final list = find.byType(ModelList);
+    for (final provider in ['openai', 'anthropic', 'openrouter']) {
+      expect(find.descendant(of: list, matching: find.text(provider)), findsOneWidget);
+    }
+    expect(find.text('openai/gpt-6.2-sol'), findsNothing);
+    final field = find.descendant(of: list, matching: find.byType(TextField));
+    final input = find.byType(Composer);
+    final inputAt = tester.getRect(input);
+    await tester.tap(field);
+    // The keyboard rises: the list goes over it, the results in sight.
+    const keyboard = 300.0;
+    tester.view.viewInsets = const FakeViewPadding(bottom: keyboard * dpr);
+    await tester.enterText(field, 'sol fast');
+    await settle(tester);
+    await shot(tester, 'opencode-model-search');
+    expect(tester.getRect(list).bottom, lessThanOrEqualTo(phone.height - keyboard - 8 + .5));
+    // The input stays under the sheet: the keyboard is the search's.
+    expect(tester.getRect(input), inputAt);
+    expect(find.descendant(of: list, matching: find.text('GPT-6.2 Sol Fast')), findsOneWidget);
+    expect(find.descendant(of: list, matching: find.text('GPT-6.2 Astra')), findsNothing);
+    expect(find.descendant(of: list, matching: find.text('anthropic')), findsNothing);
+    await tester.enterText(field, 'nothing like it');
+    await settle(tester);
+    expect(find.descendant(of: list, matching: find.text('没有匹配的型号')), findsOneWidget);
+    await tester.enterText(field, 'sol fast');
+    await settle(tester);
+    await tester.tap(find.descendant(of: list, matching: find.text('GPT-6.2 Sol Fast')));
+    tester.view.resetViewInsets();
+    await settle(tester);
+    expect(tester.testTextInput.isVisible, isFalse);
+    // Opened again, the search is empty.
+    await tester.tap(find.text('模型'));
+    await settle(tester);
+    expect(find.descendant(of: list, matching: find.text('Claude Opus 5.5')), findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    await tester.tap(find.text('模型'));
+    await settle(tester);
+    await tester.tap(find.text('完成'));
+    await settle(tester);
+    expect(backend.modelRequests.single.toJson(), {
+      'session': session,
+      'agent': 'opencode',
+      'agentPid': 4712,
+      'model': 'openai/gpt-6.2-sol-fast',
+      'binding': binding,
+    });
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

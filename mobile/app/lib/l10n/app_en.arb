@@ -2326,6 +2326,14 @@
   "@modelSheetModel": {
     "description": "The model row of the picker's sheet, and the list's label."
   },
+  "modelSearch": "Search models",
+  "@modelSearch": {
+    "description": "The hint of the field over a long model list, filtering it by name and id (ADR-0081)."
+  },
+  "modelNoMatch": "No matching models",
+  "@modelNoMatch": {
+    "description": "The model list when no model matches the search."
+  },
   "modelSheetClaude": "Model and Ultracode",
   "@modelSheetClaude": {
     "description": "Screen-reader label of Claude's picker sheet."

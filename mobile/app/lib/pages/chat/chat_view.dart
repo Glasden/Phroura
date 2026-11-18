@@ -171,6 +171,15 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   ModelCatalog _catalog = ModelCatalog.empty;
   ModelPick _pickedFrom = const ModelPick(), _picked = const ModelPick();
   bool _listOpen = false;
+
+  /// The search over a long model list (ADR-0081): emptied as the list
+  /// opens, its keyboard taken down as the list goes.
+  final _modelSearch = TextEditingController();
+  final _modelSearchFocus = FocusNode();
+
+  /// The keyboard up is the model search's: the input stays under the sheet
+  /// rather than ride on it, till the keyboard is down or the input takes it.
+  bool _searchKeyboard = false;
   bool _loadingModels = false;
 
   /// The keyboard was up when the sheet took it down: it comes back after.
@@ -270,6 +279,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     widget.handle.attachments.addListener(_syncOpen);
     _input.addListener(_syncOpen);
     _focus.addListener(_focusChanged);
+    _modelSearchFocus.addListener(_modelSearchFocused);
     for (final c in [_sliderShown, _sheetShown]) {
       c.addStatusListener(_pickerMoved);
     }
@@ -299,7 +309,12 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
 
   void _focusChanged() {
     _keyboardWanted = _focus.hasFocus;
+    if (_focus.hasFocus) _searchKeyboard = false;
     _syncOpen();
+  }
+
+  void _modelSearchFocused() {
+    if (_modelSearchFocus.hasFocus && !_searchKeyboard) setState(() => _searchKeyboard = true);
   }
 
   /// Nothing in the input: it may fold.
@@ -355,6 +370,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _keyboardLate?.cancel();
     _keyboardRest?.cancel();
     _keyboardRest = Timer(_keyboardStill, _keyboardAtRest);
+    if (k == 0) _searchKeyboard = false;
     if (k == 0 && _keyboardWanted) {
       // Down without the focus going: the back gesture (§5.4). The focus
       // goes too, or a short input would show its caret.
@@ -445,6 +461,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     widget.handle.attachments.removeListener(_syncOpen);
     _switch.dispose();
     _focus.dispose();
+    _modelSearch.dispose();
+    _modelSearchFocus.dispose();
     _open.dispose();
     _sliderIn.dispose();
     _sheetIn.dispose();
@@ -1008,6 +1026,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   /// "Done", or a tap beside the sheet: the open list goes first.
   void _closeSheet({bool done = false}) {
     if (_picker != _Picker.sheet) return;
+    _modelSearchFocus.unfocus();
     if (!done && _listOpen) return setState(() => _listOpen = false);
     _commit();
     setState(() {
@@ -1018,8 +1037,19 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     if (_sheetFromKeyboard) _focus.requestFocus();
   }
 
+  /// The model row opens the list, its search empty, or closes it.
+  void _toggleList() {
+    if (_listOpen) {
+      _modelSearchFocus.unfocus();
+    } else {
+      _modelSearch.clear();
+    }
+    setState(() => _listOpen = !_listOpen);
+  }
+
   /// Codex's level goes to the model's default with it (ADR-0030).
   void _pickModel(ModelOption m) {
+    _modelSearchFocus.unfocus();
     setState(() {
       if (_claude) {
         _picked = _picked.copyWith(model: m.id);
@@ -1281,7 +1311,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final t = Tokens.of(context);
     final l = L10n.of(context);
     final pad = MediaQuery.paddingOf(context);
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final keyboard = _searchKeyboard ? 0.0 : MediaQuery.viewInsetsOf(context).bottom;
     final reduce = MediaQuery.disableAnimationsOf(context);
     _open.duration = _sliderShown.duration = reduce ? Duration.zero : ChatSize.inputMotion;
     _sheetShown.duration = reduce ? Duration.zero : ModelSize.sheetMotion;
@@ -1541,6 +1571,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
           case _Picker.slider:
             _closeSlider();
           case _Picker.sheet:
+            // The model search's keyboard goes first (ADR-0081).
+            if (_modelSearchFocus.hasFocus) return _modelSearchFocus.unfocus();
             _closeSheet();
           case _Picker.none:
             _closeMenu();
@@ -1923,7 +1955,13 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       _composer,
     );
     final inputRadius = lerpDouble(ChatSize.input / 2, ChatSize.inputOpenRadius, _open.value)!;
-    final listBottom = ModelSize.sheetInset + _sheet - ModelSheet.rowTop(busy: busy != null) + 8;
+    // Over the model row; the search's keyboard lifts it over the keyboard
+    // (ADR-0081).
+    final keyboard = sheet && _listOpen ? MediaQuery.viewInsetsOf(context).bottom : 0.0;
+    final listBottom = math.max(
+      ModelSize.sheetInset + _sheet - ModelSheet.rowTop(busy: busy != null) + 8,
+      keyboard + 8,
+    );
     final listMost = size.height - MediaQuery.paddingOf(context).top - Floating.top - listBottom;
     return Stack(
       children: [
@@ -2014,7 +2052,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     ultracode: _picked.ultracode,
                     listOpen: _listOpen,
                     busy: busy,
-                    onList: () => setState(() => _listOpen = !_listOpen),
+                    onList: _toggleList,
                     onUltracode: (v) => setState(() => _picked = _picked.copyWith(ultracode: v)),
                     onDone: () => _closeSheet(done: true),
                   ),
@@ -2040,6 +2078,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     claude: _claude,
                     picked: _picked.model,
                     onPick: _pickModel,
+                    search: _modelSearch,
+                    searchFocus: _modelSearchFocus,
                     open: v,
                   ),
                 ),

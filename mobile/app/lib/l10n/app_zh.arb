@@ -564,6 +564,8 @@
   "modelDefault": "默认",
   "modelDefaultNote": "Claude Code 推荐的模型",
   "modelSheetModel": "模型",
+  "modelSearch": "搜索型号",
+  "modelNoMatch": "没有匹配的型号",
   "modelSheetClaude": "模型和 Ultracode",
   "modelOpenSheet": "选择模型",
   "modelUltracodeNote": "每个任务都用动态工作流，只对本会话生效",

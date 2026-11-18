@@ -13,7 +13,7 @@ import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
 import '../../ui/switch.dart';
 import 'cards.dart' show effortWord;
-import 'format.dart' show ChatSize;
+import 'format.dart' show ChatSize, Target;
 
 /// The picker's measures (DESIGN-mobile §5.4, canvas J row).
 abstract final class ModelSize {
@@ -47,6 +47,11 @@ abstract final class ModelSize {
   static const listRadius = 24.0;
   static const listRow = 48.0;
   static const listRight = 26.0;
+
+  /// A catalog longer than this has a search field over its list (ADR-0081),
+  /// this high.
+  static const searchMore = 8;
+  static const searchField = 40.0;
 
   static const knobMotion = Duration(milliseconds: 220);
   static const sheetMotion = Duration(milliseconds: 320);
@@ -208,9 +213,37 @@ String levelWord(L10n l, String level) => switch (level) {
 };
 
 /// What the list calls a model: Claude's default by the interface, the rest
-/// by the catalog.
-String optionName(L10n l, ModelOption m, {required bool claude}) =>
-    claude && m.id == 'default' ? l.modelDefault : m.name;
+/// by the catalog; one the catalog names by its id alone, without its
+/// provider.
+String optionName(L10n l, ModelOption m, {required bool claude}) => claude && m.id == 'default'
+    ? l.modelDefault
+    : m.name == m.id
+    ? modelNameOfId(m.id)
+    : m.name;
+
+/// A provider's models in a catalog, in the catalog's order.
+typedef ModelGroup = ({String provider, List<ModelOption> models});
+
+/// The models matching [query] by provider, the part of a live catalog's id
+/// before its first "/", in the order the providers first come (ADR-0081).
+/// [many] says that the catalog has more than one provider, so that the
+/// groups show their names; a catalog that is not live is one group of no
+/// provider. Every word of [query] is to be in a model's name or its id,
+/// ignoring case.
+({List<ModelGroup> groups, bool many}) modelGroups(List<ModelOption> models, {required bool live, String query = ''}) {
+  final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  final providers = <String>{};
+  final groups = <String, List<ModelOption>>{};
+  for (final m in models) {
+    final slash = m.id.indexOf('/');
+    final provider = live && slash > 0 ? m.id.substring(0, slash) : '';
+    providers.add(provider);
+    final hay = '${m.name} ${m.id}'.toLowerCase();
+    if (!words.every(hay.contains)) continue;
+    (groups[provider] ??= []).add(m);
+  }
+  return (groups: [for (final g in groups.entries) (provider: g.key, models: g.value)], many: providers.length > 1);
+}
 
 /// "Opus 5.5 很高 · Ultracode": the settings in words.
 String modelWords(L10n l, String? name, String? effort, {bool ultracode = false}) {
@@ -781,7 +814,9 @@ class ModelSheet extends StatelessWidget {
 }
 
 /// The models, over the sheet's model row (§5.4): strong glass, the picked
-/// one ticked and bold; it scrolls when there are many.
+/// one ticked and bold; it scrolls when there are many. A live catalog of
+/// several providers shows them as groups, and a long one has a search field
+/// over it (ADR-0081).
 class ModelList extends StatelessWidget {
   const ModelList({
     super.key,
@@ -789,12 +824,19 @@ class ModelList extends StatelessWidget {
     required this.claude,
     required this.picked,
     required this.onPick,
+    this.search,
+    this.searchFocus,
     this.open = 1,
   });
   final ModelCatalog catalog;
   final bool claude;
   final String? picked;
   final ValueChanged<ModelOption> onPick;
+
+  /// The search field's words and its focus, the page's: it lifts the list
+  /// over the field's keyboard. Without them there is no field.
+  final TextEditingController? search;
+  final FocusNode? searchFocus;
 
   /// How far it has opened, 0 to 1: its glass grows out of the model row's
   /// end, under its bottom right corner, and the rows come in over the
@@ -811,69 +853,57 @@ class ModelList extends StatelessWidget {
     final v = open.clamp(0.0, 1.0);
     if (v == 0) return const SizedBox.shrink();
     final grow = ChatSize.inputCurve.transform(v);
-    final rows = SingleChildScrollView(
-      padding: const EdgeInsets.all(6),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final m in catalog.models)
-            Semantics(
-              button: true,
-              selected: m.id == picked,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onPick(m),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: ModelSize.listRow),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                optionName(l, m, claude: claude),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: t.body.copyWith(
-                                  fontSize: 16,
-                                  height: 1.35,
-                                  fontWeight: m.id == picked ? FontWeight.w600 : FontWeight.w400,
-                                ),
-                              ),
-                              if (claude && m.id == 'default')
-                                Text(
-                                  l.modelDefaultNote,
-                                  style: t.caption.copyWith(height: 1.35, color: t.color.textMuted),
-                                ),
-                              if (catalog.binding != null && m.name != m.id)
-                                Text(
-                                  m.id,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: t.caption.copyWith(height: 1.35, color: t.color.textMuted),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        SizedBox.square(
-                          dimension: 18,
-                          child: m.id == picked ? PhIconView(PhIcon.check, size: 18, color: t.color.text) : null,
-                        ),
-                      ],
-                    ),
+    final search = this.search, searchFocus = this.searchFocus;
+    final searchable = search != null && searchFocus != null && catalog.models.length > ModelSize.searchMore;
+    Widget rowsFor(String query) {
+      final (:groups, :many) = modelGroups(catalog.models, live: catalog.binding != null, query: query);
+      return SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(6, searchable ? 0 : 6, 6, 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (groups.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                child: Text(l.modelNoMatch, style: t.body.copyWith(color: t.color.textSecondary)),
+              ),
+            for (final (i, g) in groups.indexed) ...[
+              if (many)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(14, i == 0 ? 6 : 14, 12, 2),
+                  child: Text(
+                    g.provider,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.caption.copyWith(height: 1.35, color: t.color.textMuted),
                   ),
                 ),
+              for (final m in g.models) _row(t, l, m),
+            ],
+          ],
+        ),
+      );
+    }
+
+    final rows = !searchable
+        ? rowsFor('')
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                child: _ModelSearch(controller: search, focusNode: searchFocus),
               ),
-            ),
-        ],
-      ),
-    );
+              Flexible(
+                child: ValueListenableBuilder(
+                  valueListenable: search,
+                  builder: (context, value, _) => rowsFor(value.text),
+                ),
+              ),
+            ],
+          );
     final radius = lerpDouble(_seed / 2, ModelSize.listRadius, grow)!;
     return Semantics(
       container: true,
@@ -903,8 +933,110 @@ class ModelList extends StatelessWidget {
     );
   }
 
+  Widget _row(Tokens t, L10n l, ModelOption m) => Semantics(
+    button: true,
+    selected: m.id == picked,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onPick(m),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: ModelSize.listRow),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      optionName(l, m, claude: claude),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.body.copyWith(
+                        fontSize: 16,
+                        height: 1.35,
+                        fontWeight: m.id == picked ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                    if (claude && m.id == 'default')
+                      Text(l.modelDefaultNote, style: t.caption.copyWith(height: 1.35, color: t.color.textMuted)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              SizedBox.square(
+                dimension: 18,
+                child: m.id == picked ? PhIconView(PhIcon.check, size: 18, color: t.color.text) : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
   static Rect _grown(Size size, double grow) =>
       Rect.lerp(Rect.fromLTWH(size.width - _seed, size.height - _seed, _seed, _seed), Offset.zero & size, grow)!;
+}
+
+/// The search over a long list (ADR-0081): a `Chip` capsule in the list's
+/// glass, a magnifier, the words, and a clear button while there are any.
+class _ModelSearch extends StatelessWidget {
+  const _ModelSearch({required this.controller, required this.focusNode});
+  final TextEditingController controller;
+  final FocusNode focusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final style = t.body.copyWith(color: t.color.text);
+    return Container(
+      height: ModelSize.searchField,
+      decoration: BoxDecoration(
+        color: t.chip,
+        borderRadius: BorderRadius.circular(ModelSize.searchField / 2),
+        border: Border.all(color: t.color.hairline),
+      ),
+      child: Row(
+        children: [
+          const SizedBox(width: 12),
+          PhIconView(PhIcon.search, size: 16, color: t.color.textSecondary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              maxLines: 1,
+              textInputAction: TextInputAction.search,
+              style: style,
+              cursorColor: t.color.text,
+              decoration: InputDecoration.collapsed(
+                hintText: l.modelSearch,
+                hintStyle: style.copyWith(color: t.color.textMuted),
+              ),
+            ),
+          ),
+          ValueListenableBuilder(
+            valueListenable: controller,
+            builder: (context, value, _) => value.text.isEmpty
+                ? const SizedBox(width: 12)
+                : Target(
+                    label: l.searchClear,
+                    width: 36,
+                    onTap: () {
+                      controller.clear();
+                      focusNode.requestFocus();
+                    },
+                    child: PhIconView(PhIcon.circleX, size: 16, color: t.color.textMuted),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// The rows' clip while the list grows: its glass's shape.
