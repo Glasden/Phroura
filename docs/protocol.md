@@ -815,7 +815,7 @@ agy 的状态栏映射如下；`idle` 不带 `turnEnd`，回合结束仍由 `Sto
 - `children` 1 到 8 条，总大小 ≤ 512 KiB（单条消息上限见 §4.1），超出返回 `invalid_params`。一张卡片列出全部，一次批准。逐条启动；某一条启动失败时，结果里这一条换成 `{"name": "auth", "error": {"reason": "…", "message": "…"}}`，其余照常，方法本身成功。
 - `prompt` 的 UTF-8 编码 ≤ 120 KiB（`tui` 模式的 prompt 进 argv，系统对单个参数的上限是 131071 字节），超出返回 `invalid_params`（§4.3）。含通道 A 的 token 时返回 `invalid_params`，规则同 `clipboard.write`。
 - `kind` 未登记、`cwd` 不是绝对路径（CLI 负责解析）、`name` 不合规则或和同一父会话的存活子 agent 重复、带 `resume` 而预设没有续接命令，都返回 `invalid_params`；这个 `kind` 下没有这个预设（包括停用的、对这个调用方藏起来的，消息都是 `spawn preset not found; run phroura presets`）、`cwd` 不存在返回 `not_found`；`tui` 模式下这个 agent 没有声明支持（`proto.AgentSpec.Spawn`）返回 `unsupported`；通道 B 断开返回 `not_ready`。
-- 级别、硬上限见 §5.3。确认卡片显示：会话名（终端验证过的，不用 origin 自报的 cwd）、预设名、kind、模式、完整的最终命令行、预设带的系统提示词（字数和前几行，可展开）、`cwd` 所在的 worktree 和是否已有别的会话在用、prompt 的前几行（隐形字符显示码位、可展开，规则同 `clipboard.write`）。
+- 级别、硬上限见 §5.3。确认卡片显示：会话名（终端验证过的，不用 origin 自报的 cwd）、预设名、kind、模式、完整的最终命令行、预设带的系统提示词（字数和前几行，可展开）、`cwd` 所在的 worktree 和是否已有别的会话在用、prompt 的前几行（隐形字符显示码位、可展开，规则同 `clipboard.write`）。委派另显示每条的可写范围（`writes`，没有时写只读）和验收命令（`checks`，没有时不写，ADR-0077）：`writes` 也在 prompt 的末尾，但长的 prompt 展开后也看不到那里，`checks` 不在 prompt 里。
 - 活动日志只记预设名、kind、`cwd`、prompt 的长度和哈希前缀，不记正文；委派另记名字、轮次和 `checks` 的条数，不记命令。
 - **委派**（ADR-0027）：字段规则见 §7.8 和 §6.12。`prev` 的会话还在快照里时，它必须是调用方的子会话（`spawn.id` 是 `prev`、`spawn.parent` 是调用方、`spawn.name` 和这一条的 `name` 相同），否则 `invalid_params`；名字唯一性的检查不算它。批准之后终端经 `agent.launch` 的 `replace` 先关掉它再启动。它已经不在快照里时不用关，照常启动。卡片上这一条写明续接哪个委派、第几轮，以及会先关掉哪个会话。
 - `presetFp` 是这个预设里影响命令行的字段（kind、模式、基底、model、effort、档位、权限、系统提示词、参数）的规范 JSON 的 sha256 前 16 位十六进制；`model`、`effort` 是预设里写的值。CLI 拿它们和上一轮的 `meta.json` 比，报告预设的变化。
@@ -1684,8 +1684,8 @@ serve 依次做：
   checks.json     报告结果的 CLI 跑完 check 后写，O_EXCL；await --recheck 用 tmp 加 rename 替换
   announced       认领标记，O_EXCL：第一个报告这一轮的 CLI 的 caller（见下），{"conversation": "…", "task": "…", "at": "…"}，不知道时是 {}；旧版本建的是空文件
   needs_user      最近一次为之返回过的阻塞（那一行事件的 at），只往后改
-  delegate-receipt.json  delegate、send 启动成功后写，O_EXCL：{"wait": "background|poll", "caller": {…}}。wait 只给重试的 send 照原来的方式回执用，不是事实，没有时按调用方的能力表，认不出就 poll；caller 是发起这一轮的命令（见下），不知道时省略
-  brief.md        delegate、send 启动成功后写，O_EXCL：这一轮父 agent 写的简报正文（头部之后的部分；send 不含 --changes 附加的那段），原样，最多 64 KiB，超出的截掉。只给 Chat 显示（ADR-0045），不是事实
+  delegate-receipt.json  delegate、send 启动成功后写，卡片待处理时由之后的 wait 补写（§7.8），O_EXCL：{"wait": "background|poll", "caller": {…}}。wait 只给重试的 send 照原来的方式回执用，不是事实，没有时按调用方的能力表，认不出就 poll；caller 是发起这一轮的命令（见下），不知道时省略
+  brief.md        delegate、send 启动成功后写，卡片待处理时由之后的 wait 按交接记录补写（§7.8），O_EXCL：这一轮父 agent 写的简报正文（头部之后的部分；send 不含 --changes 附加的那段），原样，最多 64 KiB，超出的截掉。只给 Chat 显示（ADR-0045），不是事实
   result.json     报告这一轮结果的 CLI（delegate、send、await）写，tmp 加 rename：它打印的信封（§7.8 的 --json 形状，没有 claim.reply 和 next）。同一轮再报告（点名的 await、--recheck）就替换。只给 Chat 显示，不是事实的来源
 ```
 
@@ -1846,6 +1846,8 @@ serve 依次做：
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 50100, "end": 50100, "rows": [], "delegations": {"rounds": [{"id": "sp_3f9a1c0d2b4e6f70", "name": "chat-ready", "round": 1, "task": "byqmd2h63", "kind": "codex", "preset": "impl", "model": "gpt-6.1-sol", "effort": "high", "mode": "tui", "session": "ph-telescopefish-3", "cwd": "/home/u/proj", "writes": ["internal/helper/chat_ready*.go", "docs/protocol.md"], "checks": ["go test ./internal/helper -run ChatReady", "go vet ./internal/helper"], "brief": "# chat-ready\n在 serve 里实现 protocol §6.15 的 chat.ready。\n", "briefBytes": 6812, "briefPath": "/home/u/.phroura/spawn/sp_3f9a1c0d2b4e6f70/brief.md", "verdict": "working", "startedAt": "2026-11-12T10:02:11Z", "seconds": 252}]}}}
 // 结束、检查跑完、被取走之后：reported 对上带回它的那条 task 提示的 ref
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 52000, "end": 52000, "rows": [], "delegations": {"rounds": [{"id": "sp_3f9a1c0d2b4e6f70", "name": "chat-ready", "round": 1, "task": "byqmd2h63", "reported": "byqmd2h63", "calledAt": "2026-11-12T10:02:10.512Z", "kind": "codex", "preset": "impl", "model": "gpt-6.1-sol", "effort": "high", "mode": "tui", "session": "ph-telescopefish-3", "cwd": "/home/u/proj", "writes": ["internal/helper/chat_ready*.go", "docs/protocol.md"], "checks": ["go test ./internal/helper -run ChatReady", "go vet ./internal/helper"], "verdict": "unmet", "startedAt": "2026-11-12T10:02:11Z", "settledAt": "2026-11-12T10:13:13Z", "seconds": 662, "claim": {"status": "done", "summary": "Added chat.ready with the pgrp check; 14 targeted tests pass."}, "checkResults": [{"cmd": "go test ./internal/helper -run ChatReady", "exit": 0, "seconds": 14.2, "timedOut": false, "tail": "ok  \tphroura/internal/helper\t14.2s"}, {"cmd": "go vet ./internal/helper", "exit": 1, "seconds": 3.1, "timedOut": false, "tail": "internal/helper/chat_ready.go:88: unreachable code"}], "changes": {"files": [{"path": "internal/helper/chat_ready.go", "status": "A", "added": 180, "deleted": 0}, {"path": "internal/helper/chat_ready_test.go", "status": "A", "added": 29, "deleted": 0}, {"path": "docs/protocol.md", "status": "M", "added": 3, "deleted": null}], "dirtyAtStart": 1}, "replyPath": "/home/u/.phroura/spawn/sp_3f9a1c0d2b4e6f70/replies/e7.md"}]}}}
+// 子目录里的委派，同一工作树里还有并行的委派（ADR-0077）：路径相对 root，越界的、落在别人范围里的排在前面，带全部文件的合计
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 52000, "end": 52000, "rows": [], "delegations": {"rounds": [{"id": "sp_8c21d4e5f6a7b809", "name": "web-login", "round": 1, "kind": "codex", "preset": "impl", "mode": "tui", "session": "ph-web-2", "cwd": "/home/u/proj/packages/web", "writes": ["src/login/**"], "verdict": "claimed", "startedAt": "2026-11-18T09:00:05Z", "settledAt": "2026-11-18T09:12:40Z", "seconds": 755, "claim": {"status": "done", "summary": "Login form wired to the new API."}, "changes": {"files": [{"path": "packages/web/vite.config.ts", "status": "M", "added": 2, "deleted": 1}, {"path": "packages/api/src/auth.ts", "status": "M", "added": 40, "deleted": 6}, {"path": "packages/web/src/login/form.tsx", "status": "A", "added": 120, "deleted": 0}], "more": 1, "outside": ["packages/web/vite.config.ts"], "othersWrites": ["packages/api/src/auth.ts"], "sharedWith": ["api-auth"], "shared": true, "added": 170, "deleted": 7, "root": "/home/u/proj"}}]}}}
 // 记录文件没了、被换掉或变短，订阅随之结束
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 50100, "end": 50100, "rows": [], "ended": true}}
 // 记录文件还不存在（新会话在第一条消息之前）：不带 file 的 reset，文件出现后再发一条带 file 的
@@ -2019,9 +2021,9 @@ serve 依次做：
   - `brief` 是 `brief.md` 开头的至多 4096 字节，在行尾截断（一行就超过时在 rune 边界）；`briefBytes` 是文件的字节数，大于 `brief` 时 `briefPath` 是这个文件的绝对路径，给文件查看器打开。没有 `brief.md` 时三个都省略。
   - `verdict` 是 §7.8 的结论，按 CLI 同样的规则从这一轮的第一个回合和 `checks.json` 算（`working`、`needs_user` 也在内）。声明 `done`、有 `checks`、还没有 `checks.json` 时算出来是 `claimed`，终端据 `checks` 和 `checkResults` 显示"等待验收"或"正在验收"。`checking` 是这一轮已经结束、有 `checks`、没有 `checks.json`、并且有等待进程持有它的租约（§7.8）；`unread` 同快照里的（§6.5）。
   - `startedAt`、`settledAt`、`seconds` 同信封的 `facts`；`claim` 是 `{status, summary}`，从回复解析，回复本身不带；`checkResults` 是 `checks.json` 的结果，每条的 `tail` 只留末尾至多 2048 字节，从整行开始。
-  - 有 `result.json` 时另带：`changes` 是 `{files, more, outside, commits, rewritten, shared, partial, dirtyAtStart}`，`files` 是信封 `facts.git.changed` 的前 50 项（`path`、`status`、`added`、`deleted`，同信封），`more` 是没列出的个数，`outside` 是 `outsideWrites` 的前 20 项，`dirtyAtStart` 是开始时已经脏的文件的个数；`gitError` 同信封；`presetChanged` 同信封，空的省略；`userTurns` 同信封。
+  - 有 `result.json` 时另带：`changes` 是 `{files, more, outside, commits, rewritten, shared, partial, dirtyAtStart}`，`files` 是信封 `facts.git.changed` 的前 50 项（`path`、`status`、`added`、`deleted`，同信封），`outsideWrites` 里的排在最前，接着是 `othersWrites` 里的，其余照原来的顺序；`more` 是没列出的个数；`outside` 是 `outsideWrites` 的前 50 项，顺序同 `files`；`dirtyAtStart` 是开始时已经脏的文件的个数。`changes` 另有几个可选字段（ADR-0077），都按 `result.json` 和 `base.json` 算：`outsideMore` 是 `outsideWrites` 没列进 `outside` 的个数；`othersWrites`、`othersMore` 同 `outside`、`outsideMore`，取自信封的 `othersWrites`；`sharedWith` 是信封的 `sharedWith`，最多 20 个；所以 `files` 里每个越界的、落在别的委派范围里的文件都在相应的列表里。`added`、`deleted` 是 `changed` 全部文件（不只列出的）的增删行数之和，只算知道行数的文件，一个都不知道时省略；终端两个都有才显示合计。`root` 是 `base.json` 的 `root`，即这些路径相对的工作树的根，终端打开文件时拿它拼路径，没有时退回 `cwd`。为 0 和空的省略。其余：`gitError` 同信封；`presetChanged` 同信封，空的省略；`userTurns` 同信封。
   - `replyPath` 是这一轮第一个回合的回复所在文件（`replies/<e>.md` 或 `result.md`）的绝对路径，有回复时才带，给文件查看器打开。
-  - 上限：`name` 同委派名；`kind`、`preset`、`model`、`effort`、`mode`、`session` 最长 128 字节；路径（`cwd`、`briefPath`、`replyPath`）是干净的绝对路径、最长 4096 字节；`writes`、`checks` 同 §7.8 的规则；`claim.summary` 同 `MaxDelegationSummaryChars`；`checkResults` 最多 16 条；文字都是合法 UTF-8，`brief`、`tail` 里只许换行和制表符这两种控制字符。一轮的 `id`、`name`、`round` 或 `verdict` 不合格时丢掉这一轮，别的字段不合格时省略。
+  - 上限：`name` 同委派名；`kind`、`preset`、`model`、`effort`、`mode`、`session` 最长 128 字节；路径（`cwd`、`briefPath`、`replyPath`、`changes.root`）是干净的绝对路径、最长 4096 字节；`changes.sharedWith` 的每项同委派名，不合格的丢掉；`files`、`outside`、`othersWrites` 的路径相对工作树的根，不以 `/` 开头、没有 `..` 这一级，不合格的丢掉并分别计入 `more`、`outsideMore`、`othersMore`；各轮的这三个列表编码后合起来最多 96 KiB（每项按路径编码后的字节数加固定的开销算，`<`、`>`、`&` 算 6 个字节），从最后建的一轮往前算，放不下的那一轮和更早的只留个数（列表清空，个数计入 `more` 等），超过的整个 `delegations` 不合格；`writes`、`checks` 同 §7.8 的规则；`claim.summary` 同 `MaxDelegationSummaryChars`；`checkResults` 最多 16 条；文字都是合法 UTF-8，`brief`、`tail` 里只许换行和制表符这两种控制字符。一轮的 `id`、`name`、`round` 或 `verdict` 不合格时丢掉这一轮，别的字段不合格时省略。
   - 发送同 `agents`：serve 最多每秒看一次，变了才带完整的当前值，终端整个替换；没有新的记录行时单独发一条 `rows` 为空、`start` 等于 `end` 的事件。读不到的轮次丢掉，全都读不到就不带。不带 `file` 的 `reset`、`ended` 事件、`chat.history` 结果和子代理记录的订阅不带它。结束了的轮次 serve 按文件的大小和修改时间缓存，不每秒重算。
   - 都是不可信文本：简报是父 agent 写的，`claim` 和 `tail` 来自子 agent 和它跑的命令。终端清洗后显示，不进日志。
 - **Claude 的后台任务通知**（2.1.322，spike S21、S22）：文字以 `<task-notification>` 开头的用户消息，和 `attachment.type` 为 `queued_command`、`commandMode` 为 `task-notification` 的排队消息（看 `attachment.prompt`），都给 `notice: "task"`，`text` 照旧取 `<summary>`。`<tool-use-id>` 给 `toolId`，`<task-id>` 给 `ref`，`<status>` 给 `task.status`；`<result>` 给 `task.result`：从第一个 `<result>` 到最后一个 `</result>` 之间（结果是子代理写的，里面可能出现同样的标签），去掉首尾空白；`<usage>` 在最后一个 `</result>` 之后（没有结果时在 `<summary>` 之后）找，`<subagent_tokens>`、`<tool_uses>`、`<duration_ms>` 给 `tokens`、`toolUses`、`durationMs`。普通的后台命令没有 `<result>` 和 `<usage>`。
@@ -2062,7 +2064,7 @@ serve 依次做：
 **上限。**
 
 - 单条的 `text` 最多 256 KiB，单条编码后最多 384 KiB，所有新字段都计入；带 `patch` 时若编码超限先丢掉整个 `patch`（保留行数），仍超限则从 `text` 尾部截断并设 `truncated`。保留开头，看全文回终端。
-- 一条事件或 `chat.history` 结果里的 `rows` 编码后最多 768 KiB，所以不会超过 §4.1 的 1 MiB。同一记录行的多条不拆开，放不下时留前面的，并给最后一条设 `truncated`。
+- 一条事件或 `chat.history` 结果里的 `rows` 编码后最多 768 KiB，所以 `rows` 本身不会超过 §4.1 的 1 MiB；同一条事件里的 `agents`、`delegations` 另算，合起来还没有整体上限。同一记录行的多条不拆开，放不下时留前面的，并给最后一条设 `truncated`。
 - 同一记录行最多处理 1024 个块，多的丢弃，给最后一条设 `truncated`。
 - 超过 16 MiB 的记录行不解析，产生一条 `notice: "skipped"`，位置照常前进。
 - 一次事件或 `chat.history` 扫描的原始内容到 8 MiB 就不再开始新的一行，这也是 `reset` 那一条能往回看的范围。
@@ -3225,7 +3227,7 @@ Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。
 - `--cwd` 的相对路径按工作目录解析，不给就是工作目录。布局由用户的设置决定（§5.5）。
 - `--batch <文件|->`：JSON 数组，每项字段同 `agent.spawn` 的 `children`，另外可以用 `promptFile` 代替 `prompt`（相对路径按工作目录解析）。一张卡片，一次批准。每行打印一个子 agent，某一条启动失败时这一行是 `failed <name> <reason>`，退出码 1。不支持 `--join`，之后各起一个 `join`。
 - 遇到 `busy`：CLI 对 `data.requestId` 调一次 `request.wait`（上限是 `--wait`）再重试一次；还是 `busy` 就报错，stderr 写明 `use --batch or retry; do not fall back to running the agent directly`。
-- 用户没在 `--wait` 内处理：和别的命令一样是待处理结果（§7.2），退出码 5。之后 `phroura wait rq_7` 打印和 `spawn` 相同的行，再 `join`。`spawn --join` 的 stdout 只留给回复，这一行改走 stderr。所以退出码 5 有两种前缀：`pending rq_7`（用户还没批准，下一步 `wait`）和 `running sp_1a2b`（已经在跑，下一步 `join`）。
+- 用户没在 `--wait` 内处理：和别的命令一样是待处理结果（§7.2），退出码 5。之后 `phroura wait rq_7` 打印和 `spawn` 相同的行，再 `join`（`delegate`、`send` 发出的请求例外，见 §7.8 的"卡片待处理"）。`spawn --join` 的 stdout 只留给回复，这一行改走 stderr。所以退出码 5 有两种前缀：`pending rq_7`（用户还没批准，下一步 `wait`）和 `running sp_1a2b`（已经在跑，下一步 `join`）。
 - `presets` 每行一个预设：`<kind> <name> <mode> <level> <description>`。之后给出现过的级别各加一行说明，没有预设时什么都不打印。agent 多半把 `delegate` 放在后台跑，结束回合前看不到"在等用户批准"那一行，要不要请用户批准只能从这里知道：
   - `auto: starts at once, without a card: do not ask the user to approve it. A card still comes up for a cwd outside this session's repository that the user has not allowed, or a send to a session the user just typed in; the command then says it is waiting for the user.`
   - `confirm: the user approves a card in the terminal before it starts; the command waits for that.`
@@ -3381,7 +3383,16 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 - 打印完的最后是名册 `still working: a, b`（没有就是 `none`，列出这个父会话里当前一轮还没结束的委派）和 `next:` 行，每个可选的下一步一行。
 - `--timeout S` 到了还没有结果：退出码 5，stdout 只有名册和 `next: phroura await <名字>`。省略表示不限时，`0` 表示看一眼就返回。
 
-命令被杀不影响子 agent。收到这次 `agent.spawn` 的 `request.pending`（§5.4，也就是终端弹了卡片）时，stderr 为每条委派写一行 `phroura: chat-ready: waiting for the user's approval (codex/impl)`，代替 §7.2 那一行；`auto` 级不弹卡片，就没有这一行。启动后立刻写一行并 flush：`phroura: chat-ready started in ph-telescopefish-3; if this command is killed: phroura await chat-ready`。
+命令被杀不影响子 agent。收到这次 `agent.spawn` 的 `request.pending`（§5.4，也就是终端弹了卡片）时，stderr 为每条委派写一行 `phroura: chat-ready: waiting for the user's approval (codex/impl); if this command is killed: phroura wait rq_7`，代替 §7.2 那一行；`auto` 级不弹卡片，就没有这一行。启动后立刻写一行并 flush：`phroura: chat-ready started in ph-telescopefish-3; if this command is killed: phroura await chat-ready`。
+
+**卡片待处理**（ADR-0077）。用户没在 `--wait` 内处理卡片时，`delegate`、`send` 打印 `pending rq_7` 和 `next: phroura wait rq_7`，退出码 5（`--json` 时输出待处理结果）。打印之前先留下交接记录：这次命令的 caller（同回执里的）和每份简报的名字、正文，按请求 ID 和父会话（§6.12 区分父会话的那几项）存进 `~/.phroura/spawn/delegate-handoffs/` 下的一个文件，0600，原子写；写不进去（比如在沙箱里）就不留。之后 `phroura wait [rq_7]` 拿到的 `agent.spawn` 结果里有委派（子项的 `meta.json` 有 `round`）时，把原命令没做完的交接做完，不按 `spawn` 的格式打印：
+
+- 只补写 `meta.json` 的父会话（§6.12 的三段）是运行 `wait` 的会话的轮次；一个都不是时当作不是委派。
+- 交接记录要和这次的父会话、请求 ID、每个子项的名字和轮次都对得上，而且不超过 24 小时，才用。`wait` 没带 ID 时不用交接记录：结果里没有请求 ID，同名同轮次的别的请求（被用户拒绝的）也可能留下了记录，认不出是哪一份。
+- 每个启动了的委派写回执和 `brief.md`，同 `delegate` 启动成功之后。caller 取交接记录，没有记录时按运行 `wait` 的进程重新识别；caller 的哪一项含通道 A 的 token 就整个不写（不变量 3，交接记录里也一样）。正文只来自交接记录，没有就不写 `brief.md`。都写成了（或者早已有了）才删掉用过的交接记录，有没写成的（目录暂时写不了，或者启动了的轮次这次读不到）就留着，同一个 `wait` 再跑一次补上；没用上的随 `spawn/` 的清理在 24 小时后删掉。
+- 输出同 `poll` 的回执：每个委派一段、名册和 `next: phroura await <名字>...`；启动失败的子项各是一个 `crashed` 结果。全部启动失败时退出码 1，名册照样列这个父会话别的还在做的委派；否则 0。`--json` 同 `delegate --json` 的回执。结果里失败的子项只有名字和错误，所以全部启动失败、又没有对得上的交接记录时认不出是委派，照 `spawn` 打印，退出码同样是 1。
+- 不跑 check、不等结果，等待方式是 `background` 也一样：`wait` 在 Codex 的放行表里（ADR-0011），只经 socket 取结果、写这些记录文件；等结果和跑 check 是 `await` 的事。
+- 不是委派的结果（`spawn` 派的，或别的方法）照 §7.7、§7.2 打印，不变。
 
 **输出。** 每个结果一段，最后是名册和 `next:`：
 

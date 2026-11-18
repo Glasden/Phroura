@@ -186,7 +186,7 @@ func TestChatDelegationsFactsAndCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	row = chatDelegationOne(t, e, "parent", &cache)
-	if row.Verdict != proto.VerdictUnmet || len(row.CheckResults) != 1 || len(row.CheckResults[0].Tail) > proto.MaxChatDelegationTail || row.Changes == nil || len(row.Changes.Files) != 50 || row.Changes.More != 5 || len(row.Changes.Outside) != 20 || row.Changes.DirtyAtStart != 1 || row.Changes.Commits != 2 || !row.Changes.Shared || !row.Changes.Partial || row.GitError != result.Facts.GitError || row.UserTurns != 2 || len(row.PresetChanged) != 1 {
+	if row.Verdict != proto.VerdictUnmet || len(row.CheckResults) != 1 || len(row.CheckResults[0].Tail) > proto.MaxChatDelegationTail || row.Changes == nil || len(row.Changes.Files) != 50 || row.Changes.More != 5 || len(row.Changes.Outside) != 23 || row.Changes.DirtyAtStart != 1 || row.Changes.Commits != 2 || !row.Changes.Shared || !row.Changes.Partial || row.GitError != result.Facts.GitError || row.UserTurns != 2 || len(row.PresetChanged) != 1 {
 		t.Fatal("stored result/check projection")
 	}
 	// Legacy markers are still claimed and carry no reporter.

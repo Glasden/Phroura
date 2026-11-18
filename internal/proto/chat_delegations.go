@@ -2,6 +2,7 @@ package proto
 
 import (
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -10,13 +11,17 @@ import (
 // ADR-0045): the rounds it started or picked up, read from their round
 // directories (§6.12). The verdict is §7.8's; the claim stays the child's.
 const (
-	MaxChatDelegations        = 20
-	MaxChatDelegationText     = 128
-	MaxChatDelegationBrief    = 4 << 10
-	MaxChatDelegationTail     = 2 << 10
-	MaxChatDelegationFiles    = 50
-	MaxChatDelegationOutside  = 20
-	MaxChatDelegationPathSize = 4096
+	MaxChatDelegations          = 20
+	MaxChatDelegationText       = 128
+	MaxChatDelegationBrief      = 4 << 10
+	MaxChatDelegationTail       = 2 << 10
+	MaxChatDelegationFiles      = 50
+	MaxChatDelegationOutside    = MaxChatDelegationFiles
+	MaxChatDelegationSharedWith = 20
+	MaxChatDelegationPathSize   = 4096
+	// MaxChatDelegationPathBytes is what the rounds' file lists take together,
+	// encoded, the round created last first: one past it keeps its counts only.
+	MaxChatDelegationPathBytes = 96 << 10
 	// MaxChatTaskResult bounds what a task notice says its task reported.
 	MaxChatTaskResult = 4 << 10
 	// MaxChatTaskStatus bounds a task notice's status word.
@@ -126,11 +131,18 @@ type ChatDelegationClaim struct {
 }
 
 // ChatDelegationChanges is what the reporting command measured of the
-// round's files (result.json), cut down for the Chat.
+// round's files (result.json and base.json), cut down for the Chat.
 type ChatDelegationChanges struct {
+	Root         string             `json:"root,omitempty"`
 	Files        []DelegationChange `json:"files"`
 	More         int                `json:"more,omitempty"`
+	Added        *int               `json:"added,omitempty"`
+	Deleted      *int               `json:"deleted,omitempty"`
 	Outside      []string           `json:"outside,omitempty"`
+	OutsideMore  int                `json:"outsideMore,omitempty"`
+	OthersWrites []string           `json:"othersWrites,omitempty"`
+	OthersMore   int                `json:"othersMore,omitempty"`
+	SharedWith   []string           `json:"sharedWith,omitempty"`
 	Commits      int                `json:"commits,omitempty"`
 	Rewritten    bool               `json:"rewritten,omitempty"`
 	Shared       bool               `json:"shared,omitempty"`
@@ -158,12 +170,14 @@ func (d ChatDelegations) Valid() bool {
 	if d.Rounds == nil || len(d.Rounds) > MaxChatDelegations {
 		return false
 	}
+	lists := 0
 	for i := range d.Rounds {
 		if !d.Rounds[i].valid() {
 			return false
 		}
+		lists += chatDelegationListBytes(d.Rounds[i].Changes)
 	}
-	return true
+	return lists <= MaxChatDelegationPathBytes
 }
 
 func (r *ChatDelegation) valid() bool {
@@ -211,8 +225,11 @@ func (r *ChatDelegation) valid() bool {
 		}
 	}
 	if ch := r.Changes; ch != nil {
-		if ch.Files == nil || len(ch.Files) > MaxChatDelegationFiles || ch.More < 0 || len(ch.Outside) > MaxChatDelegationOutside ||
-			ch.Commits < 0 || ch.DirtyAtStart < 0 {
+		if ch.Root != "" && !validChatDelegationPath(ch.Root) || ch.Files == nil || len(ch.Files) > MaxChatDelegationFiles || ch.More < 0 ||
+			ch.Added != nil && *ch.Added < 0 || ch.Deleted != nil && *ch.Deleted < 0 ||
+			len(ch.Outside) > MaxChatDelegationOutside || ch.OutsideMore < 0 ||
+			len(ch.OthersWrites) > MaxChatDelegationOutside || ch.OthersMore < 0 ||
+			len(ch.SharedWith) > MaxChatDelegationSharedWith || ch.Commits < 0 || ch.DirtyAtStart < 0 {
 			return false
 		}
 		for _, f := range ch.Files {
@@ -220,8 +237,15 @@ func (r *ChatDelegation) valid() bool {
 				return false
 			}
 		}
-		for _, p := range ch.Outside {
-			if !validChatDelegationRel(p) {
+		for _, paths := range [][]string{ch.Outside, ch.OthersWrites} {
+			for _, p := range paths {
+				if !validChatDelegationRel(p) {
+					return false
+				}
+			}
+		}
+		for _, name := range ch.SharedWith {
+			if !ValidDelegationName(name) {
 				return false
 			}
 		}
@@ -239,8 +263,10 @@ func validChatDelegationPath(p string) bool {
 }
 
 // validChatDelegationRel: a changed path is relative to the repository.
+// validChatDelegationRel is a path from the root of the round's working tree,
+// inside it: no ".." step, as a git path never has.
 func validChatDelegationRel(p string) bool {
-	return p != "" && !strings.HasPrefix(p, "/") && validChatText(p, MaxChatDelegationPathSize)
+	return p != "" && !strings.HasPrefix(p, "/") && !slices.Contains(strings.Split(p, "/"), "..") && validChatText(p, MaxChatDelegationPathSize)
 }
 
 // Normalized makes what was read of the round directories fit §6.13: a round
@@ -308,6 +334,9 @@ func (d ChatDelegations) Normalized() ChatDelegations {
 		}
 		if ch := r.Changes; ch != nil {
 			c := *ch
+			if !validChatDelegationPath(c.Root) {
+				c.Root = ""
+			}
 			var files []DelegationChange
 			for _, f := range c.Files {
 				if !validChatDelegationRel(f.Path) {
@@ -333,7 +362,20 @@ func (d ChatDelegations) Normalized() ChatDelegations {
 			if c.Files == nil {
 				c.Files = []DelegationChange{}
 			}
-			c.Outside = chatKeep(c.Outside, validChatDelegationRel, MaxChatDelegationOutside)
+			if c.Added != nil && *c.Added < 0 {
+				c.Added = nil
+			}
+			if c.Deleted != nil && *c.Deleted < 0 {
+				c.Deleted = nil
+			}
+			// A path left out still counts, as one of the files does.
+			c.OutsideMore, c.OthersMore = max(c.OutsideMore, 0), max(c.OthersMore, 0)
+			outside, others := c.Outside, c.OthersWrites
+			c.Outside = chatKeep(outside, validChatDelegationRel, MaxChatDelegationOutside)
+			c.OthersWrites = chatKeep(others, validChatDelegationRel, MaxChatDelegationOutside)
+			c.OutsideMore += len(outside) - len(c.Outside)
+			c.OthersMore += len(others) - len(c.OthersWrites)
+			c.SharedWith = chatKeep(c.SharedWith, ValidDelegationName, MaxChatDelegationSharedWith)
 			c.More, c.Commits, c.DirtyAtStart = max(c.More, 0), max(c.Commits, 0), max(c.DirtyAtStart, 0)
 			r.Changes = &c
 		}
@@ -347,7 +389,67 @@ func (d ChatDelegations) Normalized() ChatDelegations {
 		out.Rounds = append(out.Rounds, r)
 	}
 	out.Rounds = chatAgentsLast(out.Rounds, MaxChatDelegations)
+	chatDelegationPathBudget(out.Rounds)
 	return out
+}
+
+// chatDelegationPathBudget keeps the rounds' file lists within
+// MaxChatDelegationPathBytes, from the round created last: the lists of a round
+// past it, and of every round before that, go, their counts staying. It bounds
+// only the lists: the rest of the rounds has no bound together (PROGRESS).
+func chatDelegationPathBudget(rounds []ChatDelegation) {
+	budget := MaxChatDelegationPathBytes
+	for i := len(rounds) - 1; i >= 0; i-- {
+		c := rounds[i].Changes
+		if c == nil {
+			continue
+		}
+		if n := chatDelegationListBytes(c); n <= budget {
+			budget -= n
+			continue
+		}
+		budget = 0
+		cc := *c
+		cc.More += len(cc.Files)
+		cc.OutsideMore += len(cc.Outside)
+		cc.OthersMore += len(cc.OthersWrites)
+		cc.Files, cc.Outside, cc.OthersWrites = []DelegationChange{}, nil, nil
+		rounds[i].Changes = &cc
+	}
+}
+
+// chatDelegationListBytes is about what a round's file lists take encoded, as a
+// message's params are, escaping "<", ">" and "&" too; a file entry's fields
+// other than its path count as 64 bytes.
+func chatDelegationListBytes(c *ChatDelegationChanges) int {
+	if c == nil {
+		return 0
+	}
+	n := 0
+	for _, f := range c.Files {
+		n += chatJSONBytes(f.Path) + 64
+	}
+	for _, p := range slices.Concat(c.Outside, c.OthersWrites) {
+		n += chatJSONBytes(p) + 1
+	}
+	return n
+}
+
+// chatJSONBytes is the length of s as a JSON string. The paths hold no control
+// characters.
+func chatJSONBytes(s string) int {
+	n := len(s) + 2
+	for _, r := range s {
+		switch r {
+		case '"', '\\':
+			n++
+		case '<', '>', '&':
+			n += 5
+		case '\u2028', '\u2029':
+			n += 3
+		}
+	}
+	return n
 }
 
 // chatKeep keeps the items that pass, at most limit of them.

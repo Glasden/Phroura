@@ -59,8 +59,13 @@ func TestChatProtocolVectors(t *testing.T) {
 		if p, ok := v.(interface{ Validate() *Error }); ok && p.Validate() != nil {
 			t.Fatalf("invalid vector %s", line)
 		}
-		if event, ok := v.(*chatVectorEnvelope); ok && event.Params.Validate() != nil {
-			t.Fatalf("invalid event vector %s", line)
+		if event, ok := v.(*chatVectorEnvelope); ok {
+			if err := event.Params.Validate(); err != nil {
+				t.Fatalf("invalid event vector %s: %v", line, err)
+			}
+			if delegations := event.Params.Delegations; delegations != nil && !reflect.DeepEqual(delegations.Normalized(), *delegations) {
+				t.Errorf("normalization changed the delegation vector %s", line)
+			}
 		}
 		out, err := json.Marshal(v)
 		if err != nil {
@@ -74,7 +79,7 @@ func TestChatProtocolVectors(t *testing.T) {
 		}
 		count++
 	}
-	if count != 50 {
+	if count != 51 {
 		t.Fatalf("got %d vectors, review section coverage", count)
 	}
 }

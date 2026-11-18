@@ -1,6 +1,10 @@
 package proto
 
 import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -37,6 +41,13 @@ func TestChatDelegationsValid(t *testing.T) {
 		func(r *ChatDelegation) { r.BriefPath = "/x/brief.md" }, // no more than the preview
 		func(r *ChatDelegation) { r.CheckResults[0].Tail = strings.Repeat("x", MaxChatDelegationTail+1) },
 		func(r *ChatDelegation) { r.Changes.Files[0].Path = "/abs" },
+		func(r *ChatDelegation) { r.Changes.Root = "/a/../b" },
+		func(r *ChatDelegation) { r.Changes.OutsideMore = -1 },
+		func(r *ChatDelegation) { r.Changes.OthersWrites = []string{"/abs"} },
+		func(r *ChatDelegation) { r.Changes.OthersMore = -1 },
+		func(r *ChatDelegation) { r.Changes.SharedWith = []string{"sp_3f9a1c0d2b4e6f70"} },
+		func(r *ChatDelegation) { r.Changes.Added = new(-1) },
+		func(r *ChatDelegation) { r.Changes.Deleted = new(-1) },
 		func(r *ChatDelegation) { r.Writes = []string{"/abs"} },
 		func(r *ChatDelegation) { r.Claim.Summary = strings.Repeat("é", MaxDelegationSummaryChars+1) },
 	}
@@ -95,6 +106,44 @@ func TestChatDelegationsNormalized(t *testing.T) {
 	}
 }
 
+func TestChatDelegationChangesNormalized(t *testing.T) {
+	row := chatDelegationSample()
+	changes := row.Changes
+	changes.Root = "/repo/../root"
+	changes.Added, changes.Deleted = new(-1), new(-2)
+	changes.OutsideMore, changes.OthersMore = -3, -4
+	paths := make([]string, 51)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("dir/file%d", i)
+	}
+	changes.Outside = append([]string{"/abs"}, paths...)
+	changes.OthersWrites = append([]string{"bad\npath"}, paths...)
+	names := make([]string, 21)
+	for i := range names {
+		names[i] = fmt.Sprintf("parallel-%d", i)
+	}
+	changes.SharedWith = append([]string{"bad name", "sp_3f9a1c0d2b4e6f70"}, names...)
+	in := ChatDelegations{Rounds: []ChatDelegation{row}}
+	out := in.Normalized()
+	if !out.Valid() {
+		t.Fatal("normalized changes are invalid")
+	}
+	got := out.Rounds[0].Changes
+	// The path that does not fit and the one past the limit still count.
+	if got.Root != "" || got.Added != nil || got.Deleted != nil || got.OutsideMore != 2 || got.OthersMore != 2 {
+		t.Fatalf("invalid root or counts survived: %+v", got)
+	}
+	if !slices.Equal(got.Outside, paths[:50]) || !slices.Equal(got.OthersWrites, paths[:50]) || !slices.Equal(got.SharedWith, names[:20]) {
+		t.Fatalf("incorrect path or name lists: %+v", got)
+	}
+	got.Root = "/repo"
+	got.Added, got.Deleted = new(0), new(0)
+	got.OutsideMore, got.OthersMore = 3, 4
+	if !out.Valid() || !reflect.DeepEqual(out, out.Normalized()) {
+		t.Fatal("normalization changed a valid root, zero totals, positive counts, or lists at the limit")
+	}
+}
+
 func TestChatTaskValid(t *testing.T) {
 	for _, task := range []ChatTask{{}, {Status: "completed", Result: "line\n\tmore", Tokens: 1, ToolUses: 2, DurationMs: 3}, {Status: "killed"}} {
 		if !task.Valid() {
@@ -120,5 +169,79 @@ func TestChatBlockCuts(t *testing.T) {
 	}
 	if got := ChatBlockTail("一二三", 4); got != "三" {
 		t.Fatalf("tail at rune %q", got)
+	}
+}
+
+// TestChatDelegationPathsStayInTheTree: a path with a ".." step names no file in
+// the round's work tree; it goes, and still counts (ADR-0077).
+func TestChatDelegationPathsStayInTheTree(t *testing.T) {
+	row := chatDelegationSample()
+	row.Changes.Files = []DelegationChange{{Path: "../other/f.go", Status: "M"}, {Path: "a/../../b", Status: "M"}, {Path: "ok/f.go", Status: "M"}}
+	row.Changes.More = 0
+	row.Changes.Outside, row.Changes.OutsideMore = []string{"../x"}, 0
+	if (ChatDelegations{Rounds: []ChatDelegation{row}}).Valid() {
+		t.Fatal("a path out of the tree is valid")
+	}
+	got := ChatDelegations{Rounds: []ChatDelegation{row}}.Normalized().Rounds[0].Changes
+	if len(got.Files) != 1 || got.Files[0].Path != "ok/f.go" || got.More != 2 || len(got.Outside) != 0 || got.OutsideMore != 1 {
+		t.Fatalf("changes: %+v", got)
+	}
+}
+
+// TestChatDelegationPathBudget: the rounds' file lists share a budget, the round
+// created last first; an older round keeps its counts only, so the rounds fit a
+// message beside a reset's rows (§4.1, ADR-0077).
+func TestChatDelegationPathBudget(t *testing.T) {
+	long := strings.Repeat("dir/", 49) // 196 bytes
+	var in ChatDelegations
+	for i := range MaxChatDelegations {
+		r := chatDelegationSample()
+		r.ID, r.Name = fmt.Sprintf("sp_%016x", i+1), fmt.Sprintf("task-%d", i)
+		files := make([]DelegationChange, MaxChatDelegationFiles)
+		paths := make([]string, MaxChatDelegationFiles)
+		for j := range files {
+			paths[j] = fmt.Sprintf("%sf%d", long, j)
+			files[j] = DelegationChange{Path: paths[j], Status: "M"}
+		}
+		c := *r.Changes
+		c.Files, c.More, c.Outside, c.OutsideMore, c.OthersWrites, c.OthersMore = files, 0, paths, 0, paths, 0
+		r.Changes = &c
+		in.Rounds = append(in.Rounds, r)
+	}
+	out := in.Normalized()
+	if !out.Valid() || !reflect.DeepEqual(out, out.Normalized()) {
+		t.Fatal("the cut rounds are not normalized")
+	}
+	total := 0
+	for i, r := range out.Rounds {
+		c := r.Changes
+		kept := len(c.Files) == MaxChatDelegationFiles && len(c.Outside) == MaxChatDelegationFiles
+		if kept != (i >= len(out.Rounds)-2) {
+			t.Fatalf("round %d kept its lists: %v", i, kept)
+		}
+		if len(c.Files)+c.More != MaxChatDelegationFiles || len(c.Outside)+c.OutsideMore != MaxChatDelegationFiles || len(c.OthersWrites)+c.OthersMore != MaxChatDelegationFiles {
+			t.Fatalf("round %d lost its counts: %+v", i, c)
+		}
+		lists, _ := json.Marshal([]any{c.Files, c.Outside, c.OthersWrites})
+		total += len(lists)
+	}
+	if total > MaxChatDelegationPathBytes {
+		t.Fatalf("lists take %d bytes", total)
+	}
+	// Escaped, a path takes more: "&" is 6 bytes in a message's params.
+	in.Rounds = in.Rounds[len(in.Rounds)-2:]
+	for i := range in.Rounds {
+		c := *in.Rounds[i].Changes
+		amp := strings.Repeat("&", 196)
+		for j := range c.Files {
+			c.Files[j].Path, c.Outside[j], c.OthersWrites[j] = fmt.Sprintf("%s%d", amp, j), fmt.Sprintf("%s%d", amp, j), fmt.Sprintf("%s%d", amp, j)
+		}
+		in.Rounds[i].Changes = &c
+	}
+	if in.Valid() {
+		t.Fatal("lists over the budget once escaped are valid")
+	}
+	if out := in.Normalized(); !out.Valid() || len(out.Rounds[0].Changes.Files) != 0 {
+		t.Fatal("lists over the budget once escaped were kept")
 	}
 }
