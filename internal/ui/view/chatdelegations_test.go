@@ -246,6 +246,80 @@ func TestChatDelegationActions(t *testing.T) {
 	}
 }
 
+// TestChatDelegationFilesFromTheRoot: a round that worked in a subdirectory reports
+// its files from the root of its working tree, and a file opens there by the path as
+// reported, not as cleaned to show (ADR-0077). A file in another delegation's scope
+// says so, and the counts are the whole round's, not the listed files'.
+func TestChatDelegationFilesFromTheRoot(t *testing.T) {
+	tx := locales.In("en")
+	now := time.Now()
+	n := func(i int) *int { return &i }
+	d := chatDelegationsSettled("en", now)
+	d.Rounds[0].Changes = &proto.ChatDelegationChanges{Root: "/home/u/atlas", Files: []proto.DelegationChange{
+		{Path: "docs/api.md", Status: "M", Added: n(6), Deleted: n(0)},
+		{Path: "web/src/tag  filter.ts", Status: "M", Added: n(20), Deleted: n(2)},
+		{Path: "api/internal/search/query.go", Status: "M", Added: n(64), Deleted: n(8)},
+	}, More: 3, Outside: []string{"docs/api.md"}, OutsideMore: 2, OthersWrites: []string{"web/src/tag  filter.ts"}, SharedWith: []string{"web-tags"},
+		Shared: true, Added: n(400), Deleted: n(30)}
+	rows := append(chatDelegationRows("en", now), chatDelegationReported("en", now)...)
+	tt, _, did := chatDelegationsRun(t, rows, d, nil)
+	for _, s := range []string{tx.ChatDelegationChanged(6), tx.ChatDelegationOutside(3), tx.ChatDelegationOthers(1, "web-tags"), "+400", "−30"} {
+		if !tt.HasText(s) {
+			t.Fatalf("no %q in %q", s, tt.Texts())
+		}
+	}
+	click := func(s string) {
+		t.Helper()
+		*did = nil
+		chatScrollTo(t, tt, s)
+		if err := tt.Click(s); err != nil {
+			t.Fatal(err)
+		}
+		chatSettle(tt)
+	}
+	click(tx.ChatChangesFile("api/internal/search/query.go"))
+	if len(*did) != 1 || (*did)[0].Kind != DoOpenChanges || (*did)[0].Dir != "/home/u/atlas" || (*did)[0].Path != "/home/u/atlas/api/internal/search/query.go" {
+		t.Fatalf("the file in its directory did %+v", *did)
+	}
+	click(tx.ChatChangesFile("web/src/tag filter.ts"))
+	if len(*did) != 1 || (*did)[0].Path != "/home/u/atlas/web/src/tag  filter.ts" {
+		t.Fatalf("the file outside its directory did %+v", *did)
+	}
+}
+
+// TestChatDelegationSessionBySpawn: a round's session is the one that runs its spawn,
+// by the name it goes by now; a session given the round's name after its own closed
+// is not it (ADR-0077).
+func TestChatDelegationSessionBySpawn(t *testing.T) {
+	tx := locales.In("en")
+	now := time.Now()
+	rows := append(chatDelegationRows("en", now), chatDelegationReported("en", now)...)
+	tt, _, _ := chatDelegationsRun(t, rows, chatDelegationsSettled("en", now), nil)
+	both := chatCount(tt, tx.ChatDelegationOpenSession())
+	tt, _, did := chatDelegationsRun(t, rows, chatDelegationsSettled("en", now), func(m *Model) {
+		for i := range m.Groups[0].Sessions {
+			s := &m.Groups[0].Sessions[i]
+			switch s.Name {
+			case "ph-atlas-3":
+				s.Spawn, s.Round = "", 0 // a new shell with the closed child's name
+			case "ph-atlas-4":
+				s.Name = "seed-work" // the child, renamed
+			}
+		}
+	})
+	if n := chatCount(tt, tx.ChatDelegationOpenSession()); both < 2 || n != both/2 {
+		t.Fatalf("%d buttons to a session, %d with both there", n, both)
+	}
+	chatScrollTo(t, tt, tx.ChatDelegationOpenSession())
+	if err := tt.Click(tx.ChatDelegationOpenSession()); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	if len(*did) != 1 || (*did)[0].Kind != DoOpenSession || (*did)[0].Session != "seed-work" {
+		t.Fatalf("the button did %+v", *did)
+	}
+}
+
 // TestChatResultCard: a subagent's notice that says what it reported is a card of it
 // where the notice is (ADR-0046), its head opening the subagent's record as clicked
 // and what it reported folded; a workflow's is a card of its phases and of what its
@@ -446,4 +520,33 @@ func TestChatResultOutlineCases(t *testing.T) {
 			t.Fatalf("no text in %q", tt.Texts())
 		}
 	})
+}
+
+// TestChatDelegationOutsideUnfolded: the files outside the round's scope are all
+// listed, not folded away with the rest; a direction of the totals that is not
+// known is no total (DESIGN §9.20, ADR-0077).
+func TestChatDelegationOutsideUnfolded(t *testing.T) {
+	tx := locales.In("en")
+	now := time.Now()
+	n := func(i int) *int { return &i }
+	paths := []string{"a/one.go", "a/two.go", "a/three.go", "a/four.go", "b/own.go", "b/own2.go"}
+	files := make([]proto.DelegationChange, len(paths))
+	for i, p := range paths {
+		files[i] = proto.DelegationChange{Path: p, Status: "M"}
+	}
+	d := chatDelegationsSettled("en", now)
+	d.Rounds[0].Changes = &proto.ChatDelegationChanges{Root: "/home/u/atlas", Files: files, Outside: paths[:4], Added: n(7)}
+	rows := append(chatDelegationRows("en", now), chatDelegationReported("en", now)...)
+	tt, _, _ := chatDelegationsRun(t, rows, d, nil)
+	for _, p := range paths[:4] {
+		if !tt.HasText(tx.ChatChangesFile(p)) {
+			t.Fatalf("%s outside the scope is folded away: %q", p, tt.Texts())
+		}
+	}
+	if tt.HasText(tx.ChatChangesFile("b/own2.go")) || !tt.HasText(tx.ChatChangesMore(2)) {
+		t.Fatalf("the files in the scope are not folded: %q", tt.Texts())
+	}
+	if tt.HasText("+7") || tt.HasText("−0") {
+		t.Fatalf("a total without its other direction: %q", tt.Texts())
+	}
 }

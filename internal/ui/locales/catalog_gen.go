@@ -5310,6 +5310,52 @@ func (msgs Messages) CardSpawnPrompt() string {
 	return Catalog.Format(msgs.locale, "cardSpawnPrompt", nil)
 }
 
+// CardSpawnWrites says "May write"
+// in the language the app shows.
+//
+// Sub-agent card: the label of the files a delegation may write, from its
+// brief.
+func CardSpawnWrites() string { return In(i18n.Locale()).CardSpawnWrites() }
+
+// CardSpawnWrites says "May write"
+// in the language of msgs.
+//
+// Sub-agent card: the label of the files a delegation may write, from its
+// brief.
+func (msgs Messages) CardSpawnWrites() string {
+	return Catalog.Format(msgs.locale, "cardSpawnWrites", nil)
+}
+
+// CardSpawnReadOnly says "Nothing (read-only)"
+// in the language the app shows.
+//
+// Sub-agent card: a delegation whose brief lets it write nothing.
+func CardSpawnReadOnly() string { return In(i18n.Locale()).CardSpawnReadOnly() }
+
+// CardSpawnReadOnly says "Nothing (read-only)"
+// in the language of msgs.
+//
+// Sub-agent card: a delegation whose brief lets it write nothing.
+func (msgs Messages) CardSpawnReadOnly() string {
+	return Catalog.Format(msgs.locale, "cardSpawnReadOnly", nil)
+}
+
+// CardSpawnChecks says "Checks"
+// in the language the app shows.
+//
+// Sub-agent card: the label of the commands the parent agent runs on a
+// delegation's result, in its own environment.
+func CardSpawnChecks() string { return In(i18n.Locale()).CardSpawnChecks() }
+
+// CardSpawnChecks says "Checks"
+// in the language of msgs.
+//
+// Sub-agent card: the label of the commands the parent agent runs on a
+// delegation's result, in its own environment.
+func (msgs Messages) CardSpawnChecks() string {
+	return Catalog.Format(msgs.locale, "cardSpawnChecks", nil)
+}
+
 // CardSpawnPromptRest says "{count, plural, one {# more character not shown} other {# more characters not shown}}"
 // in the language the app shows.
 //
@@ -23694,6 +23740,44 @@ func ChatDelegationShared() string { return In(i18n.Locale()).ChatDelegationShar
 // changes can't be told apart from theirs.
 func (msgs Messages) ChatDelegationShared() string {
 	return Catalog.Format(msgs.locale, "chatDelegationShared", nil)
+}
+
+// ChatDelegationOthers says "{count, plural, one {# file is in what another delegation in this tree may write (delegations in this tree: {names})}…"
+// in the language the app shows.
+//
+// Chat: how many of a round's changed files lie in what another delegation
+// working in the same tree may write, which doesn't prove who wrote them.
+// names lists the delegations that worked in that tree at the same time,
+// not which of them each file belongs to.
+func ChatDelegationOthers(count int, names string) string {
+	return In(i18n.Locale()).ChatDelegationOthers(count, names)
+}
+
+// ChatDelegationOthers says "{count, plural, one {# file is in what another delegation in this tree may write (delegations in this tree: {names})}…"
+// in the language of msgs.
+//
+// Chat: how many of a round's changed files lie in what another delegation
+// working in the same tree may write, which doesn't prove who wrote them.
+// names lists the delegations that worked in that tree at the same time,
+// not which of them each file belongs to.
+func (msgs Messages) ChatDelegationOthers(count int, names string) string {
+	return Catalog.Format(msgs.locale, "chatDelegationOthers", map[string]any{"count": count, "names": names})
+}
+
+// ChatDelegationOthersTip says "In what another delegation in this tree may write"
+// in the language the app shows.
+//
+// Chat: tooltip of the mark on a changed file that lies in what another
+// delegation in the same tree may write.
+func ChatDelegationOthersTip() string { return In(i18n.Locale()).ChatDelegationOthersTip() }
+
+// ChatDelegationOthersTip says "In what another delegation in this tree may write"
+// in the language of msgs.
+//
+// Chat: tooltip of the mark on a changed file that lies in what another
+// delegation in the same tree may write.
+func (msgs Messages) ChatDelegationOthersTip() string {
+	return Catalog.Format(msgs.locale, "chatDelegationOthersTip", nil)
 }
 
 // ChatDelegationPartial says "The change counts are incomplete"

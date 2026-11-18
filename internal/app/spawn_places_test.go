@@ -32,6 +32,24 @@ func TestSpawnSubjectAllowedPlaces(t *testing.T) {
 	}
 }
 
+// TestSpawnSubjectContract: a delegation's card carries what it may write and its
+// checks, copied, and the card kept once it is decided keeps no command
+// (protocol §5.5, ADR-0077).
+func TestSpawnSubjectContract(t *testing.T) {
+	rows := []chana.SpawnRow{{Name: "auth", Kind: "codex", Preset: "impl", Round: 1, Writes: []string{"internal/auth/**"}, Checks: []string{"go test ./internal/auth"}}}
+	got := spawnSubject(chana.PendingRequest{Spawn: rows}).Confirm
+	if !slices.Equal(got.Spawn[0].Writes, []string{"internal/auth/**"}) || !slices.Equal(got.Spawn[0].Checks, []string{"go test ./internal/auth"}) {
+		t.Fatalf("the card's row: %+v", got.Spawn[0])
+	}
+	rows[0].Writes[0], rows[0].Checks[0] = "changed", "changed"
+	if got.Spawn[0].Writes[0] != "internal/auth/**" || got.Spawn[0].Checks[0] != "go test ./internal/auth" {
+		t.Fatal("the card shares the request's slices")
+	}
+	if archived := redactSpawnConfirm(got); archived.Spawn[0].Checks != nil || got.Spawn[0].Checks == nil {
+		t.Fatal("the archived card keeps the checks, or the live one lost them")
+	}
+}
+
 func TestSpawnAlwaysAllowsPlacesOnlyAfterAcceptedDecision(t *testing.T) {
 	for _, mode := range []string{"accepted", "rejected", "expired", "no outside rows"} {
 		t.Run(mode, func(t *testing.T) {

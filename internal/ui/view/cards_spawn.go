@@ -127,6 +127,31 @@ func spawnChild(c *ui.Context, t *theme.Tokens, row *SpawnRow, a arm) {
 				mono(c, t, textsafe.Line(row.Resume, 64), t.Type.Small, t.Color.TextSecondary).MinWidth(0)
 			})
 		}
+		// A delegation's contract, which the task may not show: the scope sits at the end
+		// of a task that can be longer than the card shows, the checks are not in it
+		// (ADR-0077).
+		if row.Round > 0 {
+			spawnParam(c, t, tx.CardSpawnWrites(), func() {
+				if len(row.Writes) == 0 {
+					text(c, tx.CardSpawnReadOnly(), t.Type.Small, t.Color.TextSecondary).MinWidth(0)
+					return
+				}
+				lines := make([]string, len(row.Writes))
+				for i, w := range row.Writes {
+					lines[i] = spawnContractLine(w)
+				}
+				monoBlock(c, t, strings.Join(lines, "\n"), t.Color.TextSecondary)
+			})
+			if len(row.Checks) > 0 {
+				spawnParam(c, t, tx.CardSpawnChecks(), func() {
+					lines := make([]string, len(row.Checks))
+					for i, check := range row.Checks {
+						lines[i] = spawnContractLine(check)
+					}
+					monoBlock(c, t, strings.Join(lines, "\n"), t.Color.Text)
+				})
+			}
+		}
 		spawnParam(c, t, tx.CardSpawnPrompt(), func() { spawnTask(c, t, row, prompt, a) })
 		if row.RecentInput && row.Replaces != "" {
 			notice(c, t, icons.TriangleAlert, t.Color.Warning, tx.CardSpawnRecentInput(textsafe.Line(row.Replaces, 64)))
@@ -233,4 +258,12 @@ func spawnTask(c *ui.Context, t *theme.Tokens, row *SpawnRow, p *spawnPrompt, a 
 // end must not hide past the line's.
 func monoBlock(c *ui.Context, t *theme.Tokens, s string, col ui.Color) ui.Element {
 	return para(c, s, t.Type.Small, col).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...)
+}
+
+// spawnContractLine is a writes pattern or a check as the card shows it, whole:
+// every space kept, as the command runs with them, an invisible character as its
+// code point, a line break or tab as a space.
+func spawnContractLine(s string) string {
+	shown, _ := textsafe.Pasted(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s))
+	return shown
 }

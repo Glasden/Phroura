@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"path"
 	"slices"
 	"strconv"
@@ -163,14 +164,17 @@ func chatDelegationClean(r proto.ChatDelegation) proto.ChatDelegation {
 		checks[i] = c
 	}
 	r.CheckResults = checks
+	// A file's path stays as the round reported it, for the click to find the file
+	// by; its row cleans it to show (ADR-0077).
 	if r.Changes != nil {
 		ch := *r.Changes
 		files := make([]proto.DelegationChange, len(ch.Files))
 		for i, f := range ch.Files {
-			f.Path, f.Status = textsafe.Line(f.Path, chatChangePathMost), textsafe.Line(f.Status, 8)
+			f.Status = textsafe.Line(f.Status, 8)
 			files[i] = f
 		}
-		ch.Files, ch.Outside = files, chatLines(ch.Outside, chatChangePathMost)
+		ch.Files = files
+		ch.SharedWith = chatLines(ch.SharedWith, 64)
 		r.Changes = &ch
 	}
 	changed := make([]proto.PresetChange, len(r.PresetChanged))
@@ -365,13 +369,21 @@ func chatRule(c *ui.Context, t *theme.Tokens) {
 	ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
 }
 
-// chatSessionLive says that a round's session is still there to show.
-func chatSessionLive(m *Model, r *proto.ChatDelegation) bool {
-	if r.Session == "" {
-		return false
+// chatRoundSession is the session a round runs in, by the name it goes by now,
+// while it is there to show: the one whose spawn is the round's (ADR-0077). A
+// session given the round's name after its own closed is not it.
+func chatRoundSession(m *Model, r *proto.ChatDelegation) (string, bool) {
+	if r.ID == "" {
+		return "", false
 	}
-	_, ok := m.session(r.Session)
-	return ok
+	for _, g := range m.Groups {
+		for _, s := range g.Sessions {
+			if s.Spawn == r.ID {
+				return s.Name, true
+			}
+		}
+	}
+	return "", false
 }
 
 // chatTaskCard builds the card of what round i was asked (§9.20): whom, which round
@@ -405,10 +417,10 @@ func chatTaskCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int) 
 					text(c, tx.ChatDelegationUnread(), t.Type.Caption, t.Color.TextMuted)
 				}
 			})
-			if chatSessionLive(m, r) {
+			if session, live := chatRoundSession(m, r); live {
 				ui.Row(c).Shrink(0).Padding(0, t.Space(2), t.Space(2), t.Space(2)).Justify(ui.End).Children(func() {
 					if widget.Button(c, widget.Ghost, tx.ChatDelegationOpenSession(), widget.Compact()).Clicked() {
-						m.do(Action{Kind: DoOpenSession, Session: r.Session})
+						m.do(Action{Kind: DoOpenSession, Session: session})
 					}
 				})
 			}
@@ -616,21 +628,21 @@ func chatResultBody(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, card 
 	})
 	// The whole report is the child's Chat while it has one; else the file its reply
 	// went to (an exec child has no Chat, and its terminal shows only the command).
-	live := chatSessionLive(m, r)
-	inChat := live && m.chatEntry(r.Session)
+	session, live := chatRoundSession(m, r)
+	inChat := live && m.chatEntry(session)
 	report := inChat || r.ReplyPath != ""
 	if report || live {
 		ui.Row(c).Shrink(0).Padding(0, t.Space(2), t.Space(2), t.Space(2)).Gap(t.Space(1)).Justify(ui.End).Children(func() {
 			if report && widget.Button(c, widget.Ghost, tx.ChatDelegationReport(), widget.Compact()).Clicked() {
 				if inChat {
-					m.do(Action{Kind: DoOpenSession, Session: r.Session})
-					m.do(Action{Kind: DoChatShow, Session: r.Session, On: true})
+					m.do(Action{Kind: DoOpenSession, Session: session})
+					m.do(Action{Kind: DoChatShow, Session: session, On: true})
 				} else {
 					m.do(Action{Kind: DoOpenPath, Path: r.ReplyPath})
 				}
 			}
 			if live && widget.Button(c, widget.Ghost, tx.ChatDelegationOpenSession(), widget.Compact()).Clicked() {
-				m.do(Action{Kind: DoOpenSession, Session: r.Session})
+				m.do(Action{Kind: DoOpenSession, Session: session})
 			}
 		})
 	}
@@ -735,16 +747,8 @@ func chatDelegationChanges(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane
 		}
 		return
 	}
-	outside := map[string]bool{}
-	for _, o := range ch.Outside {
-		outside[o] = true
-	}
-	added, removed, counted := 0, 0, false
-	for _, f := range ch.Files {
-		if f.Added != nil && f.Deleted != nil {
-			added, removed, counted = added+*f.Added, removed+*f.Deleted, true
-		}
-	}
+	outside, others := chatPathSet(ch.Outside), chatPathSet(ch.OthersWrites)
+	added, removed, counted := chatChangeTotals(ch)
 	n := len(ch.Files) + ch.More
 	ui.Row(c).Shrink(0).Gap(t.Space(2)).AlignItems(ui.Center).Margin(t.Space(1), 0, 0, 0).Children(func() {
 		if n == 0 {
@@ -755,8 +759,8 @@ func chatDelegationChanges(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane
 				chatChangeCounts(c, t, added, removed)
 			}
 		}
-		if len(ch.Outside) > 0 {
-			text(c, tx.ChatDelegationOutside(len(ch.Outside)), t.Type.Small, t.Color.Warning).Shrink(0)
+		if k := len(ch.Outside) + ch.OutsideMore; k > 0 {
+			text(c, tx.ChatDelegationOutside(k), t.Type.Small, t.Color.Warning).Shrink(0)
 		}
 		if ch.Commits > 0 {
 			text(c, tx.ChatDelegationCommits(ch.Commits), t.Type.Small, t.Color.TextSecondary).Shrink(0)
@@ -766,28 +770,46 @@ func chatDelegationChanges(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane
 			m.do(Action{Kind: DoOpenChanges, Dir: r.CWD})
 		}
 	})
-	// What it changed outside its scope comes first, not folded away.
+	// What it changed outside its scope comes first, not folded away; then what lies
+	// in another delegation's.
 	files := slices.Clone(ch.Files)
-	slices.SortStableFunc(files, func(a, b proto.DelegationChange) int {
+	rank := func(f proto.DelegationChange) int {
 		switch {
-		case outside[a.Path] == outside[b.Path]:
+		case outside[f.Path]:
 			return 0
-		case outside[a.Path]:
-			return -1
+		case others[f.Path]:
+			return 1
 		}
-		return 1
-	})
+		return 2
+	}
+	slices.SortStableFunc(files, func(a, b proto.DelegationChange) int { return rank(a) - rank(b) })
+	mark := func(f proto.DelegationChange) chatFileMark {
+		switch {
+		case outside[f.Path]:
+			return chatFileOutside
+		case others[f.Path]:
+			return chatFileOthers
+		}
+		return chatFileOwn
+	}
 	if len(files) > 0 {
 		ui.Column(c).Shrink(0).Margin(0, -t.Space(1.5)).Children(func() {
-			shown := min(len(files), max(t.Chat.ChangeFiles, 1))
+			// The files outside the scope are not folded away (DESIGN §9.20).
+			listed := 0
+			for _, f := range files {
+				if outside[f.Path] {
+					listed++
+				}
+			}
+			shown := min(len(files), max(t.Chat.ChangeFiles, 1, listed))
 			for _, f := range files[:shown] {
-				chatDelegationFile(c.Key(f.Path), t, m, r, f, outside[f.Path])
+				chatDelegationFile(c.Key(f.Path), t, m, r, f, mark(f))
 			}
 			if rest := files[shown:]; len(rest) > 0 {
 				key := "files:" + r.ID
 				if chatRest(c, t, p.delsOpen[key], card, tx.ChatChangesMore(len(rest)), tx.ChatChangesLess(), func() {
 					for _, f := range rest {
-						chatDelegationFile(c.Key(f.Path), t, m, r, f, outside[f.Path])
+						chatDelegationFile(c.Key(f.Path), t, m, r, f, mark(f))
 					}
 				}) {
 					p.toggleDelegationOpen(key)
@@ -801,6 +823,10 @@ func chatDelegationChanges(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane
 	}
 	if ch.Shared {
 		notes = append(notes, tx.ChatDelegationShared())
+	}
+	// Whose scope a file lies in is no proof of who wrote it, as the command says too.
+	if k := len(ch.OthersWrites) + ch.OthersMore; k > 0 {
+		notes = append(notes, tx.ChatDelegationOthers(k, chatNames(tx, ch.SharedWith)))
 	}
 	if ch.DirtyAtStart > 0 {
 		notes = append(notes, tx.ChatDelegationDirty(ch.DirtyAtStart))
@@ -833,11 +859,48 @@ func chatArrow(from, to string) string {
 	return from + " → " + to
 }
 
-// chatDelegationFile builds a changed file's row, as the changes' card has it, from
-// the round's directory; one outside the round's scope says so at its end.
-func chatDelegationFile(c *ui.Context, t *theme.Tokens, m *Model, r *proto.ChatDelegation, f proto.DelegationChange, outside bool) {
+// chatFileMark is what a round's changed file is to its scope.
+type chatFileMark int
+
+const (
+	chatFileOwn     chatFileMark = iota
+	chatFileOutside              // outside what it may write
+	chatFileOthers               // in what another delegation in its tree may write
+)
+
+// chatPathSet is a set of a round's paths.
+func chatPathSet(paths []string) map[string]bool {
+	set := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		set[p] = true
+	}
+	return set
+}
+
+// chatChangeTotals is how many lines a round's files gained and lost, all of them
+// as the round reported it, or the listed ones' sum from a helper that did not.
+func chatChangeTotals(ch *proto.ChatDelegationChanges) (added, removed int, counted bool) {
+	// A direction without a count is not shown as none.
+	if ch.Added != nil && ch.Deleted != nil {
+		return *ch.Added, *ch.Deleted, true
+	}
+	if ch.Added != nil || ch.Deleted != nil {
+		return 0, 0, false
+	}
+	for _, f := range ch.Files {
+		if f.Added != nil && f.Deleted != nil {
+			added, removed, counted = added+*f.Added, removed+*f.Deleted, true
+		}
+	}
+	return added, removed, counted
+}
+
+// chatDelegationFile builds a changed file's row, as the changes' card has it; its
+// path is from the root of the round's working tree (ADR-0077). One outside the
+// round's scope, or in another delegation's, says so at its end.
+func chatDelegationFile(c *ui.Context, t *theme.Tokens, m *Model, r *proto.ChatDelegation, f proto.DelegationChange, mark chatFileMark) {
 	tx := locales.In(c.Locale())
-	shown := f.Path
+	shown := textsafe.Line(f.Path, chatChangePathMost)
 	dir, base := "", shown
 	if i := strings.LastIndexByte(shown, '/'); i >= 0 {
 		dir, base = shown[:i+1], shown[i+1:]
@@ -845,8 +908,10 @@ func chatDelegationFile(c *ui.Context, t *theme.Tokens, m *Model, r *proto.ChatD
 	label := tx.ChatChangesFile(shown)
 	row := chatChangeRow(c, t).Label(label).Tooltip(label)
 	near := row.Hovered() || row.Focused()
-	if row.Clicked() && r.CWD != "" {
-		m.do(Action{Kind: DoOpenChanges, Dir: r.CWD, Path: path.Join(r.CWD, f.Path)})
+	// The work tree's root is where the diff is looked up too: a file gone with its
+	// folder would send the lookup to a folder no longer there.
+	if root := cmp.Or(r.Changes.Root, r.CWD); row.Clicked() && root != "" {
+		m.do(Action{Kind: DoOpenChanges, Dir: root, Path: path.Join(root, f.Path)})
 	}
 	row.Children(func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
@@ -855,8 +920,11 @@ func chatDelegationFile(c *ui.Context, t *theme.Tokens, m *Model, r *proto.ChatD
 			}
 			mono(c, t, base, t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
 		})
-		if outside {
+		switch mark {
+		case chatFileOutside:
 			icon(c, icons.TriangleAlert, t.Icon.Small, t.Color.Warning).Tooltip(tx.ChatDelegationOutsideTip())
+		case chatFileOthers:
+			icon(c, icons.Bot, t.Icon.Small, t.Color.TextMuted).Tooltip(tx.ChatDelegationOthersTip())
 		}
 		if f.Added != nil && f.Deleted != nil {
 			chatChangeCounts(c, t, *f.Added, *f.Deleted)

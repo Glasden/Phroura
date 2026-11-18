@@ -1339,6 +1339,10 @@ type SpawnRow struct {
 	Round       int
 	Replaces    string
 	RecentInput bool
+	// Writes and Checks are a delegation's contract (protocol §7.8): what it may
+	// write, nothing being read-only, and the commands its parent agent runs on
+	// what it did. They come from the parent agent: untrusted text.
+	Writes, Checks []string
 	// Outside is that the card asks because of this row's folder: it is not in
 	// the asking session's repository, nor in a place the user allowed
 	// (protocol §5.3, ADR-0066).

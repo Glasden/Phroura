@@ -10,6 +10,7 @@ import (
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
+	"phroura/internal/ui/widget"
 )
 
 // TestAgentsBoardItems: the tab's rows in their two groups, the latest first in
@@ -133,6 +134,49 @@ func TestAgentsTabList(t *testing.T) {
 	}
 }
 
+// TestAgentsTabLatestRound: a delegation's row is the round of its name that started
+// last, though an earlier one went further (ADR-0077); with its session gone the row
+// opens the reply it saved, and with neither it does nothing.
+func TestAgentsTabLatestRound(t *testing.T) {
+	tx := locales.In("en")
+	now := time.Now()
+	tt, m, actions := agentsRun(t, func(m *Model) {
+		d := chatDelegationsRunning("en", now)
+		old := d.Rounds[1]
+		old.ID, old.Round, old.Verdict, old.Session = "sp_0a1b2c3d4e5f6071", 3, proto.VerdictDone, "ph-atlas-2"
+		old.SettledAt = now.Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+		d.Rounds = append([]proto.ChatDelegation{old}, d.Rounds...)
+		m.Chats[m.Shown].SetBoard(boardAgents("en", now), d)
+	})
+	if !tt.HasText(tx.ChatDelegationLabel("seed-tags", 1, tx.SessionWordNeedsYou())) || tt.HasText(tx.ChatDelegationLabel("seed-tags", 3, tx.SessionVerdictDone())) {
+		t.Fatalf("the row is not the latest round: %q", tt.Texts())
+	}
+	// The session gone, the reply it saved.
+	reply := "/home/u/.phroura/spawn/sp_8c21e7b04d9f3a65/replies/1.md"
+	d := chatDelegationsSettled("en", now)
+	d.Rounds[1].ReplyPath = reply
+	m.Chats[m.Shown].SetBoard(boardAgents("en", now), d)
+	m.Groups = groups("en", widget.SessionIdle)
+	chatSettle(tt)
+	label := tx.ChatDelegationLabel("seed-tags", 1, tx.SessionVerdictDone())
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	if got := chatActed(actions, DoOpenPath); len(got) != 1 || got[0].Path != reply || len(chatActed(actions, DoOpenSession)) != 0 {
+		t.Fatalf("the row of a closed round asked for %+v", *actions)
+	}
+	*actions = nil
+	d.Rounds[1].ReplyPath = ""
+	m.Chats[m.Shown].SetBoard(boardAgents("en", now), d)
+	chatSettle(tt)
+	_ = tt.Click(label)
+	chatSettle(tt)
+	if len(*actions) != 0 {
+		t.Fatalf("a row with nothing to show asked for %+v", *actions)
+	}
+}
+
 // TestAgentsTabStates: before a snapshot came the tab says that it reads, with none
 // that there is none, and for a session whose record nobody told that there is no
 // conversation to read.
@@ -197,5 +241,24 @@ func TestAgentsChip(t *testing.T) {
 	chatSettle(tt)
 	if _, ok := tt.Find(tx.AgentsChipTip()); ok || tt.HasText(tx.AgentsChipEnded(3)) {
 		t.Fatal("a chip with nothing to say")
+	}
+}
+
+// TestAgentsTabLatestRoundSameSecond: rounds created in the same second come in no
+// order of theirs; the row is the round that started last.
+func TestAgentsTabLatestRoundSameSecond(t *testing.T) {
+	tx := locales.In("en")
+	now := time.Now()
+	tt, _, _ := agentsRun(t, func(m *Model) {
+		d := chatDelegationsRunning("en", now)
+		d.Rounds[1].StartedAt = now.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+		old := d.Rounds[1]
+		old.ID, old.Round, old.Verdict, old.Session = "sp_0a1b2c3d4e5f6071", 3, proto.VerdictDone, "ph-atlas-2"
+		old.StartedAt = now.Add(-time.Minute - 500*time.Millisecond).UTC().Format(time.RFC3339Nano)
+		d.Rounds = append(d.Rounds, old)
+		m.Chats[m.Shown].SetBoard(boardAgents("en", now), d)
+	})
+	if !tt.HasText(tx.ChatDelegationLabel("seed-tags", 1, tx.SessionWordNeedsYou())) || tt.HasText(tx.ChatDelegationLabel("seed-tags", 3, tx.SessionVerdictDone())) {
+		t.Fatalf("the row is not the round that started last: %q", tt.Texts())
 	}
 }

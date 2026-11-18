@@ -120,6 +120,12 @@ func TestGroupSessionsCarryOver(t *testing.T) {
 	if !got[1].Sessions[0].Offline {
 		t.Error("a kept session is not offline with the others")
 	}
+	// A delegation's child kept for its tab is no longer the round's session (ADR-0077).
+	prev[1].Sessions[0].Spawn = "sp_3f9a1c0d2b4e6f70"
+	got = groupSessions(snap, "/home/u", prev, true, func(n string) bool { return kept[n] }, localstate.Projects{List: []localstate.Project{{Dir: "/home/u/web"}}}, nil)
+	if got[1].Sessions[0].Spawn != "" {
+		t.Error("a kept row still stands for its round's session")
+	}
 }
 
 // TestRoutes checks how a channel A call finds its session (protocol §5.6

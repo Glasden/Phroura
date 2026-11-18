@@ -76,6 +76,10 @@ type Session struct {
 	// row goes under its row. A child without a Parent stays in the list by
 	// its directory. Created (RFC 3339) orders a parent's children.
 	Child, Parent, Created string
+	// Spawn is the id of the spawn a child runs (protocol §5.5), "" for any other
+	// session: a delegation's round finds its session by it, as the name may go to
+	// a new session once the child's has closed (ADR-0077).
+	Spawn string
 	// Preset is the preset a child runs, shown after its title (ADR-0018).
 	Preset string
 	// Note is what Phroura knows of a child that its marker cannot say. The

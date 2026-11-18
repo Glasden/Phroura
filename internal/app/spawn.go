@@ -167,7 +167,8 @@ func spawnSubject(r chana.PendingRequest) view.Request {
 	rows := make([]view.SpawnRow, len(r.Spawn))
 	for i, p := range r.Spawn {
 		rows[i] = view.SpawnRow{Name: p.Name, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Command: p.Command, CWD: p.CWD, Worktree: p.Worktree, Others: slices.Clone(p.Others), Resume: p.Resume, Prompt: p.Prompt, System: p.System,
-			Round: p.Round, Replaces: p.PrevSession, RecentInput: p.RecentInput, Outside: !p.SameRepo && !p.Allowed}
+			Round: p.Round, Replaces: p.PrevSession, RecentInput: p.RecentInput, Outside: !p.SameRepo && !p.Allowed,
+			Writes: slices.Clone(p.Writes), Checks: slices.Clone(p.Checks)}
 	}
 	return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: view.ConfirmSpawn, Target: r.Target, Spawn: rows, Places: spawnPlaces(r.Spawn)}}
 }
@@ -203,6 +204,7 @@ func redactSpawnConfirm(q *view.Confirm) *view.Confirm {
 		archived.Spawn[i].Prompt = ""
 		archived.Spawn[i].System = ""
 		archived.Spawn[i].Command = ""
+		archived.Spawn[i].Checks = nil
 	}
 	return &archived
 }

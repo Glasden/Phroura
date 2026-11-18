@@ -79,6 +79,8 @@ func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offl
 			if s.State == widget.SessionRunning || s.State == widget.SessionWaiting {
 				s.State, s.Note, s.Status = widget.SessionIdle, widget.SessionNoteNone, ""
 			}
+			// Nor is it a delegation's live session: its round opens the reply (ADR-0077).
+			s.Spawn = ""
 			dir := dirs[name]
 			if s.Parent != "" {
 				dir = dirs[s.Parent]
@@ -115,7 +117,7 @@ func sessionRow(ts proto.TmuxSession) widget.Session {
 		s.Icon, s.State, s.Status = agentIcon(agent.Kind), widget.SessionIdle, agentName(agent.Kind)
 	}
 	if ts.Spawn != nil {
-		s.Child, s.Preset, s.Created = ts.Spawn.Name, ts.Spawn.Preset, ts.Created
+		s.Child, s.Preset, s.Created, s.Spawn = ts.Spawn.Name, ts.Spawn.Preset, ts.Created, ts.Spawn.ID
 		switch ts.Spawn.State {
 		case proto.SpawnStateStarting, proto.SpawnStateRunning:
 			s.State = widget.SessionRunning

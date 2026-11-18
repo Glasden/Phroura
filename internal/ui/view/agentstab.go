@@ -114,6 +114,10 @@ func (b *chatBoard) items() boardItems {
 		running := w.State == proto.ChatAgentRunning
 		add(boardItem{kind: boardFlow, i: i, at: boardAt(running, w.StartedAt, w.EndedAt)}, running)
 	}
+	// A delegation's latest round is the one of its name that started last: a name
+	// delegated again after its last delegation closed starts over at round 1
+	// (ADR-0077). The rounds come in the order they were created, to the second; of
+	// two in the same second, startedAt tells.
 	latest := map[string]int{}
 	var names []string
 	for i, r := range b.dels.rounds {
@@ -121,7 +125,7 @@ func (b *chatBoard) items() boardItems {
 		if !ok {
 			names = append(names, r.Name)
 		}
-		if !ok || r.Round >= b.dels.rounds[j].Round {
+		if !ok || !boardTime(r.StartedAt).Before(boardTime(b.dels.rounds[j].StartedAt)) {
 			latest[r.Name] = i
 		}
 	}
@@ -363,16 +367,20 @@ func agentsFlowRows(c *ui.Context, t *theme.Tokens, m *Model, a *AgentsTab, b *c
 
 // agentsRoundRow builds the row of a delegation, as its latest round i: whom it
 // asked, with what, and how it stands. It shows the round's session while that is
-// there: the user's click, which may change what the center shows.
+// there, else the reply it saved (ADR-0077): the user's click, which may change
+// what the center shows.
 func agentsRoundRow(c *ui.Context, t *theme.Tokens, m *Model, b *chatBoard, i int) {
 	tx := locales.In(c.Locale())
 	r := &b.dels.rounds[i]
 	s := chatRoundStateOf(c, t, tx, &b.dels, r)
 	l := agentsLine{mark: chatKindMark(r.Kind), name: r.Name, about: chatJoin(chatPresetName(r), tx.DelegationRound(r.Round)),
 		label: tx.ChatDelegationLabel(r.Name, r.Round, s.word)}
-	live := chatSessionLive(m, r)
-	if live {
+	session, live := chatRoundSession(m, r)
+	switch {
+	case live:
 		l.tip = tx.ChatDelegationOpenSession()
+	case r.ReplyPath != "":
+		l.tip = tx.ChatDelegationReport()
 	}
 	end := func() {
 		if r.Verdict == proto.VerdictWorking {
@@ -393,7 +401,11 @@ func agentsRoundRow(c *ui.Context, t *theme.Tokens, m *Model, b *chatBoard, i in
 		}
 	}
 	if agentsRow(c.Key("round-"+r.Name), t, l, end) {
-		m.do(Action{Kind: DoOpenSession, Session: r.Session})
+		if live {
+			m.do(Action{Kind: DoOpenSession, Session: session})
+		} else {
+			m.do(Action{Kind: DoOpenPath, Path: r.ReplyPath})
+		}
 	}
 }
 

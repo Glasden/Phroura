@@ -120,9 +120,9 @@ func chatDelegationsSettled(l lang, now time.Time) *proto.ChatDelegations {
 func chatDelegationGroups(l lang) []Group {
 	gs := groups(l, widget.SessionIdle)
 	gs[0].Sessions = append(gs[0].Sessions,
-		widget.Session{Name: "ph-atlas-3", Icon: icons.OpenAI, State: widget.SessionRunning, Round: 1, Verdict: widget.SessionVerdictWorking,
+		widget.Session{Name: "ph-atlas-3", Spawn: "sp_3f9a1c0d2b4e6f70", Icon: icons.OpenAI, State: widget.SessionRunning, Round: 1, Verdict: widget.SessionVerdictWorking,
 			Title: "search-tags", Status: l.s("运行中 · go test ./internal/search", "Running · go test ./internal/search")},
-		widget.Session{Name: "ph-atlas-4", Icon: icons.OpenAI, State: widget.SessionWaiting, Round: 1, Verdict: widget.SessionVerdictNeedsUser,
+		widget.Session{Name: "ph-atlas-4", Spawn: "sp_8c21e7b04d9f3a65", Icon: icons.OpenAI, State: widget.SessionWaiting, Round: 1, Verdict: widget.SessionVerdictNeedsUser,
 			Title: "seed-tags", Status: l.s("要允许它运行 make seed-check 吗？", "Allow it to run make seed-check?")})
 	return gs
 }
@@ -145,7 +145,7 @@ func chatDelegationsDoneModel(t testing.TB, l lang, now time.Time) *Model {
 	m := chatModel(t, l, now)
 	m.Groups = groups(l, widget.SessionIdle)
 	m.Groups[0].Sessions = append(m.Groups[0].Sessions,
-		widget.Session{Name: "ph-atlas-3", Icon: icons.OpenAI, State: widget.SessionIdle, Round: 1, Verdict: widget.SessionVerdictUnmet, Title: "search-tags"})
+		widget.Session{Name: "ph-atlas-3", Spawn: "sp_3f9a1c0d2b4e6f70", Icon: icons.OpenAI, State: widget.SessionIdle, Round: 1, Verdict: widget.SessionVerdictUnmet, Title: "search-tags"})
 	p := m.Chats[m.Shown]
 	p.Send, p.Images = ChatSendReady, nil
 	p.Reset(append(chatDelegationRows(l, now), chatDelegationReported(l, now)...))

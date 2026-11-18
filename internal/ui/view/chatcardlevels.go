@@ -544,12 +544,7 @@ func chatResultFacts(c *ui.Context, t *theme.Tokens, tx locales.Messages, r *pro
 		if ch == nil {
 			return
 		}
-		added, removed, counted := 0, 0, false
-		for _, f := range ch.Files {
-			if f.Added != nil && f.Deleted != nil {
-				added, removed, counted = added+*f.Added, removed+*f.Deleted, true
-			}
-		}
+		added, removed, counted := chatChangeTotals(ch)
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
 			if n := len(ch.Files) + ch.More; n == 0 {
 				text(c, tx.ChatDelegationNoChanges(), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
@@ -559,8 +554,8 @@ func chatResultFacts(c *ui.Context, t *theme.Tokens, tx locales.Messages, r *pro
 					chatChangeCounts(c, t, added, removed)
 				}
 			}
-			if len(ch.Outside) > 0 {
-				text(c, tx.ChatDelegationOutside(len(ch.Outside)), t.Type.Small, t.Color.Warning).Shrink(0)
+			if k := len(ch.Outside) + ch.OutsideMore; k > 0 {
+				text(c, tx.ChatDelegationOutside(k), t.Type.Small, t.Color.Warning).Shrink(0)
 			}
 			if ch.Commits > 0 {
 				text(c, tx.ChatDelegationCommits(ch.Commits), t.Type.Small, t.Color.TextSecondary).Shrink(0)

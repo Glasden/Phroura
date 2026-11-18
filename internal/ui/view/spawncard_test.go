@@ -61,6 +61,7 @@ func spawnRequests(now time.Time) []Request {
 	send := exec("auth", "claude", `claude --resume 01a1a7c5-1379-7112-b97c-4f6100a42c7b --disallowedTools AskUserQuestion`)
 	send.Preset, send.Mode, send.Resume = "impl", "tui", "01a1a7c5-1379-7112-b97c-4f6100a42c7b"
 	send.Round, send.Replaces, send.RecentInput = 3, "ph-atlas-6", true
+	send.Writes, send.Checks = []string{"src/lib/server/search.ts", "src/lib/server/search.test.ts"}, []string{"npm test -- search"}
 	send.Prompt = "Two checks failed: the offset past the last page still returns the first page.\nFix it and keep the test you added.\n"
 	return []Request{
 		origin("spawn-one", exec("codex-1", "codex", spawnExecCodex)),
@@ -264,6 +265,45 @@ func TestSpawnCardShowsWhatRuns(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), tail) {
 		t.Fatal("the opened task does not show its end")
+	}
+}
+
+// TestSpawnCardShowsTheContract: a delegation's card says what it may write and
+// which checks its parent runs on what it did (ADR-0077), neither of which its task
+// may show; one that may write nothing says so, and a child that is no delegation has
+// neither.
+func TestSpawnCardShowsTheContract(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, tok := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		r := spawnRequest(t, now, "spawn-send")
+		r.Arrived = now
+		m.Pending = []Request{r}
+		return m
+	})
+	tt.Frame()
+	tt.Advance(tok.Card.ArmDelay)
+	tt.Frame()
+	for _, s := range []string{tx.CardSpawnWrites(), "src/lib/server/search.ts\nsrc/lib/server/search.test.ts", tx.CardSpawnChecks(), "npm test -- search"} {
+		if !tt.HasText(s) {
+			t.Fatalf("no %q on the card: %q", s, tt.Texts())
+		}
+	}
+	// The command as it runs, every space kept.
+	m.Pending[0].Confirm.Spawn[0].Checks = []string{"test -f 'a  b'"}
+	tt.Frame()
+	if !tt.HasText("test -f 'a  b'") {
+		t.Fatalf("the check is not shown as it runs: %q", tt.Texts())
+	}
+	m.Pending[0].Confirm.Spawn[0].Writes, m.Pending[0].Confirm.Spawn[0].Checks = nil, nil
+	tt.Frame()
+	if !tt.HasText(tx.CardSpawnReadOnly()) || tt.HasText(tx.CardSpawnChecks()) {
+		t.Fatalf("a read-only delegation without checks: %q", tt.Texts())
+	}
+	m.Pending = []Request{spawnRequest(t, tt.Now(), "spawn-one")}
+	tt.Frame()
+	if tt.HasText(tx.CardSpawnWrites()) || tt.HasText(tx.CardSpawnReadOnly()) {
+		t.Fatal("a child that is no delegation shows a contract")
 	}
 }
 
