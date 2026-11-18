@@ -12,6 +12,9 @@ import 'turns.dart';
 import 'transport.dart';
 import 'upload.dart';
 
+// Search replies are deferred. sessions.search also has a candidate discovery step.
+const _searchTimeout = Duration(seconds: 20);
+
 enum LinkPhase { stopped, connecting, online, retrying, failed }
 
 class LinkStatus {
@@ -541,6 +544,9 @@ class Link {
   Future<List<SessionRecord>> sessionsList(SessionsListParams params) async =>
       jsonList((await _chatCall('sessions.list', params.toJson()))['sessions'], SessionRecord.fromJson);
 
+  Future<SessionsSearchResult> sessionsSearch(SessionsSearchParams params) async =>
+      SessionsSearchResult.fromJson(await _chatCall('sessions.search', params.toJson(), _searchTimeout));
+
   Future<LaunchGetResult> launchGet() async => LaunchGetResult.fromJson(await _chatCall('launch.get', const {}));
 
   /// Create once, without replay after reconnecting. Observe snapshots for agent startup.
@@ -674,15 +680,42 @@ class ChatFeed {
     _updates.add(update);
   }
 
-  Future<ChatHistoryPage> history({required int before, int maxRows = 200}) async {
+  RpcPeer _activeRpc() {
     final rpc = _link._rpc;
     if (_closed || _ended || rpc == null || !identical(_subscribed, rpc)) {
       throw const LinkFailure('chat unavailable');
     }
-    return ChatHistoryPage.fromJson(
-      await rpc.call('chat.history', {'subscriptionId': subscriptionId, 'before': before, 'maxRows': maxRows}),
-    );
+    return rpc;
   }
+
+  Future<ChatHistoryPage> history({int? before, int? after, int maxRows = 200}) async {
+    if ((before == null) == (after == null)) throw ArgumentError('exactly one of before or after is required');
+    final page = ChatHistoryPage.fromJson(
+      await _activeRpc().call('chat.history', {
+        'subscriptionId': subscriptionId,
+        if (before != null) 'before': before,
+        if (after != null) 'after': after,
+        'maxRows': maxRows,
+      }),
+    );
+    if (after != null && page.end == null) throw const RpcError(4001, 'unsupported');
+    return page;
+  }
+
+  Future<ChatSearchResult> search({
+    required String text,
+    SearchScope scope = SearchScope.conversation,
+    int? before,
+    int maxHits = 50,
+  }) async => ChatSearchResult.fromJson(
+    await _activeRpc().call('chat.search', {
+      'subscriptionId': subscriptionId,
+      'text': text.trim(),
+      'scope': scope.name,
+      if (before != null) 'before': before,
+      'maxHits': maxHits,
+    }, _searchTimeout),
+  );
 
   Future<void> close() async {
     if (_closed) return;

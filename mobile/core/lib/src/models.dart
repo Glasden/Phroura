@@ -330,12 +330,16 @@ class ChatUpdate {
 }
 
 class ChatHistoryPage {
-  const ChatHistoryPage({this.start = 0, this.rows = const []});
+  const ChatHistoryPage({this.start = 0, this.end, this.rows = const []});
   final int start;
+  final int? end;
   final List<ChatRow> rows;
-  factory ChatHistoryPage.fromJson(JsonMap j) =>
-      ChatHistoryPage(start: j['start'] as int? ?? 0, rows: jsonList(j['rows'], ChatRow.fromJson));
-  JsonMap toJson() => {'start': start, 'rows': rows.map((e) => e.toJson()).toList()};
+  factory ChatHistoryPage.fromJson(JsonMap j) => ChatHistoryPage(
+    start: j['start'] as int? ?? 0,
+    end: j['end'] as int?,
+    rows: jsonList(j['rows'], ChatRow.fromJson),
+  );
+  JsonMap toJson() => {'start': start, if (end != null) 'end': end, 'rows': rows.map((e) => e.toJson()).toList()};
 }
 
 enum AgentEventKind { needsYou, turnEnded }

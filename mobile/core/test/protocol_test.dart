@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:phroura_core/phroura_core.dart';
 import 'package:test/test.dart';
+
+import 'support.dart';
 
 void main() {
   final copies = jsonMap(jsonDecode(File('test/fixtures/protocol_vectors.json').readAsStringSync()));
@@ -48,6 +51,86 @@ void main() {
     }
     expect(updates, greaterThan(10));
     expect(rows, greaterThan(10));
+  });
+  test('chat.search and forward chat.history request and result vectors (§6.13, §6.28)', () async {
+    final history = _objects(copies['6.13.2'] as String);
+    final search = _objects(copies['6.28.0'] as String);
+    expect(history, hasLength(2));
+    expect(search, hasLength(10));
+    final connector = FakeConnector();
+    final link = Link(target: target, log: MemoryLog(), options: fast, connector: connector);
+    addTearDown(link.dispose);
+    final chat = link.openChat(agent: 'claude', path: '/fixture/record.jsonl');
+    unawaited(link.start());
+    await until(() => link.status.phase == LinkPhase.online);
+    final transport = connector.transports.single;
+    var reply = 2;
+    transport.handler = (request) {
+      switch (request['method']) {
+        case 'chat.search':
+          transport.result(request, search[reply++]);
+        case 'chat.history':
+          transport.result(request, history[1]);
+        default:
+          transport.respond(request);
+      }
+    };
+    for (var i = 0; i < 2; i++) {
+      final example = search[i];
+      final result = await chat.search(
+        text: example['text'] as String,
+        scope: SearchScope.values.byName(example['scope'] as String),
+        before: example['before'] as int?,
+        maxHits: example['maxHits'] as int,
+      );
+      expect(transport.calls.lastWhere((r) => r['method'] == 'chat.search')['params'], {
+        ...example,
+        'subscriptionId': chat.subscriptionId,
+      });
+      expect(result.toJson(), search[i + 2]);
+    }
+    expect(ChatSearchResult.fromJson(search[4]).toJson(), search[4]);
+    final historyRequest = history[0];
+    final page = await chat.history(after: historyRequest['after'] as int, maxRows: historyRequest['maxRows'] as int);
+    expect(transport.calls.singleWhere((r) => r['method'] == 'chat.history')['params'], {
+      ...historyRequest,
+      'subscriptionId': chat.subscriptionId,
+    });
+    expect(page.toJson(), history[1]);
+  });
+  test('sessions.search request and result vectors (§6.28)', () {
+    final search = _objects(copies['6.28.0'] as String);
+    for (final input in search.sublist(5, 8)) {
+      final params = SessionsSearchParams.fromJson(input);
+      // Dart's ISO 8601 encoder writes .000 for whole seconds.
+      final expected = {
+        ...input,
+        if (input.containsKey('since')) 'since': jsonTime(input['since'])!.toIso8601String(),
+        if (input.containsKey('before')) 'before': jsonTime(input['before'])!.toIso8601String(),
+      };
+      expect(params.toJson(), expected);
+      expect(SessionsSearchParams.fromJson(params.toJson()).toJson(), expected);
+    }
+    final result = SessionsSearchResult.fromJson(search[8]);
+    final conversation = jsonMap((search[8]['conversations'] as List).single);
+    final expected = {
+      ...search[8],
+      'conversations': [
+        {
+          ...conversation,
+          'startedAt': jsonTime(conversation['startedAt'])!.toIso8601String(),
+          'updatedAt': jsonTime(conversation['updatedAt'])!.toIso8601String(),
+        },
+      ],
+    };
+    expect(result.toJson(), expected);
+    expect(SessionsSearchResult.fromJson(result.toJson()).toJson(), expected);
+    expect(SessionsSearchResult.fromJson(search[9]).toJson(), search[9]);
+  });
+  test('search defaults and unknown response fields', () {
+    final hit = ChatSearchHit.fromJson({'offset': 12, 'index': 0, 'kind': 'thinking', 'future': 'ignored'});
+    expect(hit.toJson(), {'offset': 12, 'index': 0, 'kind': 'thinking', 'before': '', 'match': '', 'after': ''});
+    expect(SessionsSearchParams.fromJson({'text': 'match'}).scope, SearchScope.conversation);
   });
   test('launch.get and launch.start examples (§6.26)', () {
     final block = copies['6.26.0'] as String;

@@ -186,6 +186,103 @@ void main() {
     await expectation;
   });
 
+  test('history requires exactly one cursor and checks forward support', () async {
+    start();
+    await online();
+    final feed = link.openChat(agent: 'claude', path: '/fixture/projects/p/a.jsonl');
+    final t = connector.transports.single;
+    await expectLater(feed.history(), throwsArgumentError);
+    await expectLater(feed.history(before: 0, after: 100), throwsArgumentError);
+    expect(t.calls.where((r) => r['method'] == 'chat.history'), isEmpty);
+    await expectLater(
+      feed.history(after: 0),
+      throwsA(isA<RpcError>().having((e) => e.code, 'code', 4001).having((e) => e.reason, 'reason', 'unsupported')),
+    );
+    expect(t.calls.singleWhere((r) => r['method'] == 'chat.history')['params'], {
+      'subscriptionId': feed.subscriptionId,
+      'after': 0,
+      'maxRows': 200,
+    });
+    t.handler = (r) {
+      if (r['method'] == 'chat.history') {
+        t.result(r, {'start': 100, 'end': 120, 'rows': []});
+      } else {
+        t.respond(r);
+      }
+    };
+    final page = await feed.history(after: 100, maxRows: 30);
+    expect(page.start, 100);
+    expect(page.end, 120);
+    expect(t.calls.lastWhere((r) => r['method'] == 'chat.history')['params'], {
+      'subscriptionId': feed.subscriptionId,
+      'after': 100,
+      'maxRows': 30,
+    });
+  });
+
+  test('chat.search and sessions.search allow deferred replies beyond the default timeout', () async {
+    start();
+    await online();
+    final feed = link.openChat(agent: 'claude', path: '/fixture/projects/p/a.jsonl');
+    final t = connector.transports.single;
+    final requests = <JsonMap>[];
+    t.handler = (r) {
+      switch (r['method']) {
+        case 'chat.search':
+        case 'sessions.search':
+          requests.add(r);
+          if (requests.length == 2) {
+            Timer(fast.requestTimeout + const Duration(milliseconds: 50), () {
+              t.result(requests.last, {'conversations': [], 'next': 'more'});
+              t.result(requests.first, {'hits': [], 'start': 12, 'end': 212});
+            });
+          }
+        default:
+          t.respond(r);
+      }
+    };
+    final params = SessionsSearchParams(
+      text: ' find me ',
+      scope: SearchScope.all,
+      agents: const ['codex'],
+      roots: const {
+        'codex': ['~/.codex'],
+      },
+      since: DateTime.utc(2026, 11, 1),
+      before: DateTime.utc(2026, 11, 15),
+      limit: 3,
+      cursor: 'previous',
+    );
+    final chat = feed.search(text: ' find me ', scope: SearchScope.all, before: 212, maxHits: 5);
+    final sessions = link.sessionsSearch(params);
+    await Future.wait<Object>([chat, sessions]);
+    expect((await chat).start, 12);
+    expect((await sessions).next, 'more');
+    expect(requests.map((r) => r['method']), ['chat.search', 'sessions.search']);
+    expect(requests[0]['params'], {
+      'subscriptionId': feed.subscriptionId,
+      'text': 'find me',
+      'scope': 'all',
+      'before': 212,
+      'maxHits': 5,
+    });
+    expect(requests[1]['params'], {
+      'text': 'find me',
+      'scope': 'all',
+      'agents': ['codex'],
+      'roots': {
+        'codex': ['~/.codex'],
+      },
+      'since': '2026-11-01T00:00:00.000Z',
+      'before': '2026-11-15T00:00:00.000Z',
+      'limit': 3,
+      'cursor': 'previous',
+    });
+    await feed.close();
+    await expectLater(feed.search(text: 'find me'), throwsA(isA<LinkFailure>()));
+    expect(requests, hasLength(2));
+  });
+
   test('Pi live subscriptions keep their session target on reconnect', () async {
     final live = link.openChat(agent: 'pi', path: '/fixture/sessions/p/a.jsonl', session: 'ph-pi-1');
     final saved = link.openChat(agent: 'pi', path: '/fixture/sessions/p/a.jsonl');
