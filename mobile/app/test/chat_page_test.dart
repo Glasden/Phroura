@@ -147,6 +147,210 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('OpenCode adopts the terminal\'s model from the capsule (ADR-0080)', (tester) async {
+    const session = 'ph-opencode-web';
+    final backend = FakeBackend()
+      ..snapshot.value = TmuxSnapshot(
+        sessions: [testSession(id: session, name: session, kind: 'opencode', sessionId: 'ses_abc', transcript: null)],
+      );
+    final chats = LiveChats(backend: backend);
+    addTearDown(() {
+      chats.dispose();
+      backend.dispose();
+    });
+    final binding = 'c' * 64;
+    const told = ChatModelSelection('local/deep', name: 'Deep', effort: 'review');
+    var conflict = true;
+    backend.onLiveModels = (p) async =>
+        ChatModelsResult(reason: conflict ? 'modelConflict' : null, binding: binding, current: told, models: const []);
+    backend.onModel = (p) async {
+      conflict = false;
+      return const ChatModelResult(sent: true, current: told);
+    };
+    final store = chatStore(
+      chats: chats,
+      sessions: [
+        SessionView(
+          id: session,
+          name: session,
+          title: '搜索页的标签过滤',
+          project: 'web',
+          path: '/home/u/web',
+          created: fixedNow,
+          agent: AgentKind.opencode,
+          state: SessionState.idle,
+        ),
+      ],
+    );
+    await pumpChat(tester, store, session);
+    backend.feeds.single.add(
+      const ChatUpdate(
+        reset: true,
+        state: 'idle',
+        rows: [
+          ChatRow(offset: 0, kind: 'user', text: '把标签过滤也写进 URL'),
+          ChatRow(offset: 1, kind: 'text', text: '好了：过滤条件现在会同步到地址栏，刷新后保留。'),
+        ],
+      ),
+    );
+    await settle(tester);
+    expect(find.text('终端里选了 Deep review，还没生效'), findsOneWidget);
+    await shot(tester, 'opencode-model-conflict');
+    await tester.tap(find.text('使用'));
+    await settle(tester);
+    expect(backend.modelRequests.single.toJson(), {
+      'session': session,
+      'agent': 'opencode',
+      'agentSessionId': 'ses_abc',
+      'model': 'local/deep',
+      'effort': 'review',
+      'binding': binding,
+    });
+    expect(find.text('使用'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('An OpenCode session sends and interrupts by the state its subscription tells (ADR-0080)', (
+    tester,
+  ) async {
+    const session = 'ph-opencode-busy';
+    final backend = FakeBackend()
+      ..snapshot.value = TmuxSnapshot(
+        sessions: [testSession(id: session, name: session, kind: 'opencode', sessionId: 'ses_abc', transcript: null)],
+      );
+    final chats = LiveChats(backend: backend);
+    addTearDown(() {
+      chats.dispose();
+      backend.dispose();
+    });
+    final store = chatStore(
+      chats: chats,
+      sessions: [
+        SessionView(
+          id: session,
+          name: session,
+          title: '搜索页的标签过滤',
+          project: 'web',
+          path: '/home/u/web',
+          created: fixedNow,
+          agent: AgentKind.opencode,
+          // The snapshot lags behind the session.
+          state: SessionState.idle,
+        ),
+      ],
+    );
+    await pumpChat(tester, store, session);
+    // Before the first rows, the session's state is not told: nothing goes.
+    await tester.enterText(find.byType(TextField), '先别发');
+    await tester.pump();
+    await tester.tap(semantics('发送'));
+    await settle(tester);
+    expect(backend.sendRequests, isEmpty);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
+    backend.feeds.single.add(
+      const ChatUpdate(
+        reset: true,
+        state: 'running',
+        rows: [ChatRow(offset: 0, kind: 'user', text: '把标签过滤也写进 URL')],
+      ),
+    );
+    await settle(tester);
+    await tester.tap(semantics('打断'));
+    await settle(tester);
+    expect(backend.interruptRequests.single.toJson(), {
+      'session': session,
+      'agent': 'opencode',
+      'agentSessionId': 'ses_abc',
+    });
+
+    await tester.enterText(find.byType(TextField), '顺便加个测试');
+    await tester.pump();
+    await tester.tap(semantics('发送'));
+    await settle(tester);
+    expect(backend.sendRequests, isEmpty);
+
+    backend.feeds.single.add(const ChatUpdate(start: 1, state: 'idle'));
+    await settle(tester);
+    await tester.tap(semantics('发送'));
+    await settle(tester);
+    expect(backend.sendRequests.single.agentSessionId, 'ses_abc');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('OpenCode\'s home picker switches to any model, its default variant first', (tester) async {
+    const session = 'ph-opencode-home';
+    final backend = FakeBackend()
+      ..snapshot.value = TmuxSnapshot(
+        sessions: [
+          testSession(id: session, name: session, kind: 'opencode', sessionId: null, transcript: null, pid: 4712),
+        ],
+      );
+    final chats = LiveChats(backend: backend);
+    addTearDown(() {
+      chats.dispose();
+      backend.dispose();
+    });
+    final binding = 'b' * 64;
+    var current = const ChatModelSelection('local/smart', name: 'Smart');
+    backend.onLiveModels = (p) async => ChatModelsResult(
+      binding: binding,
+      current: current,
+      models: p.currentOnly
+          ? const []
+          : const [
+              ChatModelOption(id: 'local/smart', name: 'Smart', efforts: ['fast']),
+              ChatModelOption(id: 'local/deep', name: 'Deep', efforts: []),
+            ],
+    );
+    backend.onModel = (p) async {
+      current = const ChatModelSelection('local/deep', name: 'Deep');
+      return ChatModelResult(sent: true, current: current);
+    };
+    final store = chatStore(
+      chats: chats,
+      sessions: [
+        SessionView(
+          id: session,
+          name: session,
+          title: 'web',
+          project: 'web',
+          path: '/home/u/web',
+          created: fixedNow,
+          agent: AgentKind.opencode,
+          state: SessionState.idle,
+        ),
+      ],
+    );
+    await pumpChat(tester, store, session);
+    await tester.enterText(find.byType(TextField), '看看这个仓库的结构');
+    await settle(tester);
+    expect(find.text('Smart'), findsOneWidget);
+    await tester.tap(find.byType(EffortGauge));
+    await settle(tester);
+    expect(find.text('Smart 默认'), findsOneWidget);
+    await tester.tap(find.text('Smart 默认').hitTestable());
+    await settle(tester);
+    await tester.tap(find.text('模型'));
+    await settle(tester);
+    await shot(tester, 'opencode-home-model');
+    await tester.tap(find.text('Deep'));
+    await settle(tester);
+    await tester.tap(find.text('完成'));
+    await settle(tester);
+    expect(backend.modelRequests.single.toJson(), {
+      'session': session,
+      'agent': 'opencode',
+      'agentPid': 4712,
+      'model': 'local/deep',
+      'binding': binding,
+    });
+    expect(find.text('Deep'), findsOneWidget);
+    expect(composerText(tester), '看看这个仓库的结构');
+    expect(backend.sendRequests, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('the switch shows the steps and back', (tester) async {
     await pumpChat(tester, chatStore(), r'$2');
     expect(side(tester), 0);

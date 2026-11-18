@@ -51,7 +51,13 @@ abstract class Backend {
 
   /// Opens a transcript (protocol §6.13). It resubscribes by itself after a
   /// reconnect, from where it was.
-  BackendChat openChat({required String agent, required String path, int maxRows = 200, String? session});
+  BackendChat openChat({
+    required String agent,
+    String path = '',
+    int maxRows = 200,
+    String? session,
+    String? agentSessionId,
+  });
 
   /// Sessions whose notification the user tapped (tmux session names): the
   /// interface opens that conversation.

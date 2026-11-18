@@ -79,6 +79,8 @@ class _Unavailable extends ChangeNotifier with Unsearchable implements ChatHandl
   @override
   Future<ModelSent> switchModel(ModelChange change) async => const ModelSent(Sent.not(NotSent.other));
   @override
+  ModelConflict? get modelConflict => null;
+  @override
   ChatHandle? openAgent(String agentId) => null;
   @override
   void close() {}

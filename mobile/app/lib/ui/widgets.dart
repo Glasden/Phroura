@@ -162,6 +162,7 @@ String agentName(L10n l, AgentKind? k) => switch (k) {
   AgentKind.codex => l.agentCodex,
   AgentKind.pi => 'Pi',
   AgentKind.agy => 'Antigravity',
+  AgentKind.opencode => 'OpenCode',
   _ => 'agent',
 };
 
@@ -179,6 +180,7 @@ class AgentMark extends StatelessWidget {
       AgentKind.codex => PhIcon.openAI,
       AgentKind.pi => PhIcon.piAgent,
       AgentKind.agy => PhIcon.antigravity,
+      AgentKind.opencode => PhIcon.openCode,
       AgentKind.other => PhIcon.bot,
       null => PhIcon.squareTerminal,
     },

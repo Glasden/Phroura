@@ -246,10 +246,16 @@ class BridgeBackend implements Backend {
   }
 
   @override
-  BackendChat openChat({required String agent, required String path, int maxRows = 200, String? session}) {
+  BackendChat openChat({
+    required String agent,
+    String path = '',
+    int maxRows = 200,
+    String? session,
+    String? agentSessionId,
+  }) {
     if (_disposed) throw const LinkFailure('service unavailable');
     if (maxRows < 1 || maxRows > 1000) throw ArgumentError.value(maxRows, 'maxRows');
-    final chat = BridgeChat._(this, 'chat_${_client}_${++_next}', agent, path, maxRows, session);
+    final chat = BridgeChat._(this, 'chat_${_client}_${++_next}', agent, path, maxRows, session, agentSessionId);
     _chats[chat.id] = chat;
     send({'op': 'openChat', ...chat.descriptor});
     return chat;
@@ -299,11 +305,11 @@ class BridgeUpload implements Upload {
 }
 
 class BridgeChat implements BackendChat {
-  BridgeChat._(this.backend, this.id, this.agent, this.path, this.maxRows, this._session);
+  BridgeChat._(this.backend, this.id, this.agent, this.path, this.maxRows, this._session, this._agentSessionId);
   final BridgeBackend backend;
   final String id, agent, path;
   final int maxRows;
-  final String? _session;
+  final String? _session, _agentSessionId;
   bool _closed = false;
   final _updates = StreamController<ChatUpdate>.broadcast();
   JsonMap get descriptor => {
@@ -312,6 +318,7 @@ class BridgeChat implements BackendChat {
     'path': path,
     'maxRows': maxRows,
     if (_session != null) 'session': _session,
+    if (_agentSessionId != null) 'agentSessionId': _agentSessionId,
   };
   @override
   Stream<ChatUpdate> get updates => _updates.stream;
@@ -587,7 +594,8 @@ class LinkBridge {
         case 'sessions.search':
           result = (await link.sessionsSearch(SessionsSearchParams.fromJson(p))).toJson();
         case 'chat.models':
-          if (p['agent'] == 'pi') {
+          // Pi and OpenCode are read through their pane, not a subscription.
+          if (p['agent'] != null) {
             result = (await link.chatModels(ChatModelsParams.fromJson(p))).toJson();
             break;
           }
@@ -641,9 +649,10 @@ class LinkBridge {
     if (_chats.containsKey(id)) return;
     final feed = link.openChat(
       agent: d['agent'] as String,
-      path: d['path'] as String,
+      path: d['path'] as String? ?? '',
       maxRows: d['maxRows'] as int? ?? 200,
       session: d['session'] as String?,
+      agentSessionId: d['agentSessionId'] as String?,
     );
     final sub = feed.updates.listen(
       (u) => send({'type': 'chat', 'chat': id, 'update': u.toJson()}),

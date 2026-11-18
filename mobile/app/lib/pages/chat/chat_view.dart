@@ -276,7 +276,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _switch = _newSwitch();
     _searchText.addListener(_searchTyped);
     _read();
-    if (_agent != AgentKind.pi) _loadModels();
+    if (!(_agent?.liveModels ?? false)) _loadModels();
     final from = widget.search;
     if (from != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -428,7 +428,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       _sheetShown.value = 0;
       _endSearch();
       _read();
-      if (_agent != AgentKind.pi) _loadModels();
+      if (!(_agent?.liveModels ?? false)) _loadModels();
     }
     if (_promptId != _watching) _follow();
     // The session went: so did its menu, and the "…" has its glass back.
@@ -899,9 +899,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     if (result.sent) {
       if (_input.text.trim() == text) _input.clear();
       attachments.sent(paths);
-    } else if (_agent == AgentKind.pi) {
+    } else if (_agent?.liveModels ?? false) {
       final l = L10n.of(context);
       _say(switch (result.reason) {
+        NotSent.modelConflict => l.modelConflict,
         NotSent.unknown || NotSent.other || NotSent.offline => l.chatSendUnconfirmed,
         _ => l.chatSendFailed,
       });
@@ -914,8 +915,29 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
 
   /// This agent has a model picker (ADR-0024, ADR-0030).
   bool get _hasPicker =>
-      !widget.record && (_agent == AgentKind.claude || _agent == AgentKind.codex || _agent == AgentKind.pi);
-  bool get _running => !widget.record && widget.session?.state == SessionState.running;
+      !widget.record &&
+      (_agent == AgentKind.claude ||
+          _agent == AgentKind.codex ||
+          _agent == AgentKind.pi ||
+          _agent == AgentKind.opencode);
+
+  /// What the agent is doing. An OpenCode session tells it on its
+  /// subscription; at its home screen, its process does (ADR-0080 §1).
+  SessionState? get _agentState {
+    final told = _agent == AgentKind.opencode ? widget.handle.state.state : null;
+    return switch (told) {
+      'idle' => SessionState.idle,
+      'running' => SessionState.running,
+      'waiting' => SessionState.waiting,
+      _ => widget.session?.state,
+    };
+  }
+
+  bool get _running => !widget.record && _agentState == SessionState.running;
+
+  /// An OpenCode session's state comes with its first rows: until then,
+  /// nothing is told and nothing goes (ADR-0080 §1).
+  bool get _stateUntold => _agent == AgentKind.opencode && widget.handle.opening;
 
   /// The settings now, as the record says.
   ModelNow get _now => ModelNow.of(widget.handle.state.model);
@@ -940,8 +962,14 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final catalog = await _loadModels();
     if (!mounted || widget.handle != handle) return;
     setState(() => _loadingModels = false);
-    if (catalog.isEmpty) return _say(l.modelUnavailable);
-    final from = ModelPick.of(_now, catalog, claude: _claude);
+    if (catalog.isEmpty) {
+      return _say(handle.modelConflict != null || catalog.conflict ? l.modelConflict : l.modelUnavailable);
+    }
+    var from = ModelPick.of(_now, catalog, claude: _claude);
+    // OpenCode's model default is a stop of its own: the one with no variant.
+    if (_agent == AgentKind.opencode && from.model != null && from.effort == null) {
+      from = from.copyWith(effort: openCodeDefault);
+    }
     setState(() {
       _pickedFrom = from;
       _picked = from;
@@ -995,9 +1023,12 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     setState(() {
       if (_claude) {
         _picked = _picked.copyWith(model: m.id);
-      } else if (_agent == AgentKind.pi) {
+      } else if (_agent?.liveModels ?? false) {
         if (_picked.model != m.id) {
-          _picked = ModelPick(model: m.id, effort: m.id == _pickedFrom.model ? _pickedFrom.effort : null);
+          // Another model starts at what it decides: Pi's own level, OpenCode's
+          // default variant.
+          final start = _agent == AgentKind.opencode ? openCodeDefault : null;
+          _picked = ModelPick(model: m.id, effort: m.id == _pickedFrom.model ? _pickedFrom.effort : start);
         }
       } else {
         final keep = _picked.effort != null && m.efforts.contains(_picked.effort)
@@ -1269,8 +1300,11 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final noAgent = !widget.record && session != null && session.agent == null && _tr.isEmpty && !launching;
     final panelOpen = _panelState == _Panel.open && session != null && !gone;
     _panelShown = panelOpen;
-    final running = !widget.record && session?.state == SessionState.running;
-    final waiting = session?.state == SessionState.waiting;
+    final agentState = _agentState;
+    final running = !widget.record && agentState == SessionState.running;
+    final waiting = agentState == SessionState.waiting;
+    // Pi and OpenCode take no words while they work (protocol §6.20).
+    final oneTurn = pi || _agent == AgentKind.opencode;
     final composing = !widget.record && !gone && !noAgent && !launching && !stateOnly && !panelOpen && !searching;
     final menuOpen = _menu && composing;
     final live = widget.live && !handle.state.ended;
@@ -1286,12 +1320,16 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final others = widget.record ? const <SessionView>[] : widget.others;
     final notice = composing ? _notice : null;
     final switchWords = composing ? _switchWords(l, _agentName(l, widget.agent ?? session?.agent)) : null;
+    // OpenCode's TUI holds a selection its session lacks; it can be adopted
+    // here, as in the terminal (ADR-0080).
+    final conflict = composing && switchWords == null && !running ? handle.modelConflict : null;
     final foldedSide = _foldedSideFor(context, l.chatPlaceholder(_agentName(l, widget.agent ?? session?.agent)));
     final picking = _picker != _Picker.none;
     // The open menu stands over the row above the input: the row steps aside
     // but keeps its room, so the conversation stays where it was.
     final capsuleRow =
-        composing && (laterChip || goneChip || notice != null || switchWords != null || others.isNotEmpty);
+        composing &&
+        (laterChip || goneChip || notice != null || switchWords != null || conflict != null || others.isNotEmpty);
     final capsules = capsuleRow && !menuOpen && !picking;
     final aboveComposer = base + _composer + ChatSize.capsuleGap;
     // The panel stands over the gesture bar, or the keyboard while another
@@ -1468,7 +1506,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     gauge: gaugeAt(levels, agentModel.effort),
                     onModel: _hasPicker ? _openPicker : null,
                     switching: _switch.busy,
-                    onSend: pi && (running || waiting) ? null : _send,
+                    onSend: oneTurn && (running || waiting || _stateUntold) ? null : _send,
                     onInterrupt: pi ? null : _interrupt,
                     attachments: attachments,
                     sending: _sending,
@@ -1716,6 +1754,11 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                                       ),
                                     ],
                                   ),
+                                )
+                              : conflict != null
+                              ? _ConflictCapsule(
+                                  conflict: conflict,
+                                  onTap: () => unawaited(_switch.run([conflict.adopt])),
                                 )
                               : laterChip
                               ? IntrinsicWidth(
@@ -2285,5 +2328,44 @@ class _RenderMeasure extends RenderProxyBox {
       final s = size;
       WidgetsBinding.instance.addPostFrameCallback((_) => onSize(s));
     }
+  }
+}
+
+/// OpenCode's TUI holds a model its session lacks (ADR-0080): which one, and
+/// the tap that adopts it.
+class _ConflictCapsule extends StatelessWidget {
+  const _ConflictCapsule({required this.conflict, required this.onTap});
+  final ModelConflict conflict;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final name = conflict.name ?? '';
+    final words = l.modelConflictCapsule(modelWords(l, name.isEmpty ? conflict.model : name, conflict.effort));
+    final style = t.callout.copyWith(fontSize: 13);
+    return Capsule(
+      label: '$words · ${l.modelAdopt}',
+      onTap: onTap,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              words,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style.copyWith(color: t.color.textSecondary),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            l.modelAdopt,
+            style: style.copyWith(color: t.color.text, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
   }
 }

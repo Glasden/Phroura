@@ -382,6 +382,9 @@ enum NotSent {
   draft,
   images,
 
+  /// OpenCode's TUI and its session disagree on the model (ADR-0080).
+  modelConflict,
+
   /// The phone's link was down: nothing reached the server.
   offline,
 

@@ -2401,6 +2401,23 @@
   "@modelSwitchFailed": {
     "description": "The capsule when chat.model sent nothing for another reason."
   },
+  "modelConflict": "The model chosen in OpenCode's terminal hasn't taken effect. Use it, or send from the terminal.",
+  "@modelConflict": {
+    "description": "OpenCode's TUI holds a model selection its session lacks: sending and switching wait until it is adopted (ADR-0080)."
+  },
+  "modelConflictCapsule": "Chosen in terminal: {model}",
+  "@modelConflictCapsule": {
+    "description": "The capsule over the input while OpenCode's TUI holds a model its session lacks.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "modelAdopt": "Use",
+  "@modelAdopt": {
+    "description": "Adopts the model chosen in OpenCode's terminal for its session."
+  },
   "modelUnavailable": "Couldn't read the models",
   "@modelUnavailable": {
     "description": "The capsule when Codex's catalog could not be read."

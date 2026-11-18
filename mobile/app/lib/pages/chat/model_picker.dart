@@ -198,6 +198,7 @@ String levelWord(L10n l, String level) => switch (level) {
   'none' || 'off' => l.chatEffortNone,
   'ultra' => l.chatEffortUltra,
   'persistent' => l.chatEffortPersistent,
+  openCodeDefault => l.modelDefault,
   _ => effortWord(l, level),
 };
 

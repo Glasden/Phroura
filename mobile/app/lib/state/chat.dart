@@ -65,6 +65,10 @@ abstract class ChatHandle implements Listenable {
   /// chat.model): sent with the command that went, or why not.
   Future<ModelSent> switchModel(ModelChange change);
 
+  /// OpenCode's TUI holds a model selection its session lacks: sending waits
+  /// until it is adopted ([ModelConflict.adopt]) or sent from the terminal.
+  ModelConflict? get modelConflict;
+
   /// A subagent's own transcript, read-only (protocol §6.13, ADR-0044), or
   /// null when it cannot be opened. Close it like this one.
   ChatHandle? openAgent(String agentId);

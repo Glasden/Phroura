@@ -33,8 +33,12 @@ class ModelCatalog {
     this.auto = false,
     this.ultracode = false,
     this.binding,
+    this.conflict = false,
   });
   final String? binding;
+
+  /// Empty because OpenCode's TUI and its session disagree (ADR-0080).
+  final bool conflict;
 
   /// In the order the list shows them.
   final List<ModelOption> models;
@@ -60,6 +64,10 @@ class ModelCatalog {
   /// Nothing to choose from: the agent has no picker, or Codex's catalog
   /// could not be read.
   static const empty = ModelCatalog(models: []);
+
+  /// Nothing to choose from while OpenCode's two sides disagree, told by a
+  /// helper that does not tell the TUI's selection.
+  static const conflicted = ModelCatalog(models: [], conflict: true);
 }
 
 /// Claude's fixed table (ADR-0024): aliases follow Claude Code to the newest
@@ -105,6 +113,35 @@ class ModelChange {
 
   @override
   String toString() => 'ModelChange(model: $model, effort: $effort, ultracode: $ultracode)';
+}
+
+/// OpenCode's default variant as a stop of the picker: the level that sends
+/// no variant, so the model's default applies (protocol §6.23).
+const openCodeDefault = 'default';
+
+/// An OpenCode session whose TUI holds a selection the session lacks
+/// (protocol §6.16 modelConflict): the one choice that can go is that
+/// selection, which writes it to the session (ADR-0080).
+@immutable
+class ModelConflict {
+  const ModelConflict({required this.model, this.name, this.effort, required this.binding});
+  final String model;
+  final String? name, effort;
+  final String binding;
+
+  /// The switch that adopts it.
+  ModelChange get adopt => ModelChange.live(model, effort, binding);
+
+  @override
+  bool operator ==(Object other) =>
+      other is ModelConflict &&
+      other.model == model &&
+      other.name == name &&
+      other.effort == effort &&
+      other.binding == binding;
+
+  @override
+  int get hashCode => Object.hash(model, name, effort, binding);
 }
 
 /// chat.model's answer: sent with the command that went, which the

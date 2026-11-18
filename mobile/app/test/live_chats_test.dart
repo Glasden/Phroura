@@ -173,6 +173,163 @@ void main() {
     expect(backend.calls, isNot(contains('interrupt')));
   });
 
+  test('OpenCode follows its home, its session, and its home again (ADR-0076, ADR-0080)', () async {
+    TmuxSnapshot opencode({String? sessionId, String? state = 'idle', int pid = 4712}) => TmuxSnapshot(
+      sessions: [testSession(kind: 'opencode', sessionId: sessionId, transcript: null, state: state, pid: pid)],
+    );
+    backend.snapshot.value = opencode();
+    final h = chats.open(r'$1');
+    expect(h.error, isNull);
+    expect(backend.feeds, isEmpty);
+    expect((await h.send('First message')).sent, isTrue);
+    expect(backend.sendRequests.single.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'opencode',
+      'text': 'First message',
+      'agentPid': 4712,
+    });
+    expect((await h.interrupt()).reason, NotSent.idle);
+    expect(backend.interruptRequests, isEmpty);
+
+    backend.snapshot.value = opencode(sessionId: 'ses_abc');
+    final feed = backend.feeds.single;
+    expect((feed.agent, feed.path, feed.agentSessionId, feed.session), ('opencode', '', 'ses_abc', 'ph-test-1'));
+    feed.add(
+      const ChatUpdate(
+        reset: true,
+        state: 'running',
+        rows: [ChatRow(offset: 0, kind: 'user', text: 'First message')],
+      ),
+    );
+    expect(h.state.state, 'running');
+    backend.onSend = (_) async => const ChatSendResult(reason: 'unknown');
+    final unknown = await h.send('Next');
+    expect(unknown.reason, NotSent.unknown);
+    expect(unknown.pasted, isFalse);
+    expect(backend.sendRequests.last.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'opencode',
+      'text': 'Next',
+      'agentSessionId': 'ses_abc',
+    });
+    backend.onSend = (_) async => throw StateError('failed');
+    expect((await h.send('Next')).pasted, isFalse);
+    expect((await h.interrupt()).sent, isTrue);
+    expect(backend.interruptRequests.single.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'opencode',
+      'agentSessionId': 'ses_abc',
+    });
+
+    // The plugin did not answer: the Chat stays on its session.
+    backend.snapshot.value = opencode(state: null);
+    expect(feed.closed, isFalse);
+    expect(h.error, isNull);
+    // A state without a session is the home screen, told outright.
+    backend.snapshot.value = opencode();
+    expect(feed.closed, isTrue);
+    expect(h.error, isNull);
+    expect(h.state.rows, isEmpty);
+    backend.onSend = null;
+    expect((await h.send('Another start')).sent, isTrue);
+    expect(backend.sendRequests.last.agentPid, 4712);
+    expect(backend.sendRequests.last.agentSessionId, isNull);
+    h.close();
+  });
+
+  test('OpenCode reads its live models, offers its default variant, and adopts the terminal\'s choice', () async {
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'opencode', sessionId: 'ses_abc', transcript: null)],
+    );
+    final b = 'b' * 64, c = 'c' * 64;
+    var conflict = false;
+    final reads = <ChatModelsParams>[];
+    backend.onLiveModels = (p) async {
+      reads.add(p);
+      if (conflict) {
+        return ChatModelsResult(
+          reason: 'modelConflict',
+          binding: c,
+          current: const ChatModelSelection('local/smart', name: 'Smart\u202e', effort: 'fast'),
+          models: const [],
+        );
+      }
+      return ChatModelsResult(
+        binding: b,
+        current: const ChatModelSelection('local/smart', name: 'Smart'),
+        models: p.currentOnly
+            ? const []
+            : const [
+                ChatModelOption(id: 'local/smart', name: 'Smart', efforts: ['fast']),
+                ChatModelOption(id: 'local/deep', name: 'Deep', efforts: []),
+              ],
+      );
+    };
+    final h = chats.open(r'$1');
+    final catalog = await h.models();
+    expect(reads.last.toJson(), {'session': 'ph-test-1', 'agent': 'opencode', 'agentSessionId': 'ses_abc'});
+    expect(catalog.binding, b);
+    expect(catalog.models.map((m) => m.efforts), [
+      ['default', 'fast'],
+      ['default'],
+    ]);
+    expect(h.modelConflict, isNull);
+    backend.onModel = (_) async => const ChatModelResult(sent: true, current: ChatModelSelection('local/deep'));
+    expect((await h.switchModel(ModelChange.live('local/deep', openCodeDefault, b))).sent.sent, isTrue);
+    expect(backend.modelRequests.last.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'opencode',
+      'agentSessionId': 'ses_abc',
+      'model': 'local/deep',
+      'binding': b,
+    });
+    expect(h.state.model?['id'], 'local/deep');
+    // A variant the TUI did not take is not a switch.
+    backend.onModel = (_) async => const ChatModelResult(sent: true, current: ChatModelSelection('local/smart'));
+    expect((await h.switchModel(ModelChange.live('local/smart', 'fast', b))).sent.reason, NotSent.unknown);
+
+    conflict = true;
+    expect(await h.models(), same(ModelCatalog.empty));
+    final told = h.modelConflict!;
+    expect((told.model, told.name, told.effort, told.binding), ('local/smart', 'Smart', 'fast', c));
+    backend.onModel = (_) async => const ChatModelResult(reason: 'modelConflict');
+    expect((await h.switchModel(ModelChange.live('local/deep', null, c))).sent.reason, NotSent.modelConflict);
+    backend.onModel = (_) async {
+      conflict = false;
+      return const ChatModelResult(sent: true, current: ChatModelSelection('local/smart', effort: 'fast'));
+    };
+    expect((await h.switchModel(told.adopt)).sent.sent, isTrue);
+    expect(backend.modelRequests.last.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'opencode',
+      'agentSessionId': 'ses_abc',
+      'model': 'local/smart',
+      'effort': 'fast',
+      'binding': c,
+    });
+    expect(h.modelConflict, isNull);
+    h.close();
+
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'opencode', sessionId: null, transcript: null, pid: 4712)],
+    );
+    final home = chats.open(r'$1');
+    await home.models();
+    expect(reads.last.toJson(), {'session': 'ph-test-1', 'agent': 'opencode', 'agentPid': 4712});
+    home.close();
+
+    // An older helper tells the disagreement alone: still a disagreement.
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'opencode', sessionId: 'ses_abc', transcript: null)],
+    );
+    backend.onLiveModels = (_) async => ChatModelsResult(reason: 'modelConflict', models: const []);
+    final old = chats.open(r'$1');
+    final none = await old.models();
+    expect(none.isEmpty && none.conflict, isTrue);
+    expect(old.modelConflict, isNull);
+    old.close();
+  });
+
   test('Claude uses the fixed catalog without requesting it', () async {
     final h = chats.open(r'$1');
     expect(await h.models(), same(claudeCatalog));

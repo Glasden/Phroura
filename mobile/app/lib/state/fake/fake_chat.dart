@@ -220,8 +220,20 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
       closed || readOnly ? ModelCatalog.empty : (_codex ? _codexCatalog : claudeCatalog);
 
   @override
+  ModelConflict? modelConflict;
+
+  @override
   Future<ModelSent> switchModel(ModelChange change) async {
     if (closed || readOnly) return const ModelSent(Sent.not(NotSent.other));
+    final conflict = modelConflict;
+    if (change.binding != null) {
+      // Only OpenCode's adoption is a live switch here (ADR-0080).
+      if (conflict == null || change != conflict.adopt) return const ModelSent(Sent.not(NotSent.modelConflict));
+      modelConflict = null;
+      state.apply(ChatUpdate(model: {'id': conflict.model, 'name': ?conflict.name, 'effort': ?conflict.effort}));
+      notifyListeners();
+      return const ModelSent(Sent.ok());
+    }
     final String command;
     final JsonMap model;
     if (_codex) {

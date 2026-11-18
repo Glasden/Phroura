@@ -8,14 +8,20 @@ enum AgentKind {
   codex,
   pi,
   agy,
+  opencode,
 
   /// An agent the helper knows and this app does not.
   other;
 
   /// Whether the phone offers a conversation before the agent has a record:
   /// agy starts one only when the first message is sent (ADR-0062); Codex
-  /// tells its record only from the first turn's hook (ADR-0069 §3).
-  bool get chatBeforeRecord => this == agy || this == codex;
+  /// tells its record only from the first turn's hook (ADR-0069 §3); OpenCode's
+  /// home screen starts a session with the first message (ADR-0076, ADR-0080).
+  bool get chatBeforeRecord => this == agy || this == codex || this == opencode;
+
+  /// Whether the model and level are the TUI's own, read and set through its
+  /// pane with a binding (protocol §6.16, §6.23; ADR-0079, ADR-0080).
+  bool get liveModels => this == pi || this == opencode;
 
   /// Whether the helper expects state from the agent's first screen (protocol
   /// §6.5: Claude's session file, agy's screen). Its process with neither a
@@ -39,6 +45,7 @@ enum AgentKind {
     'codex' => codex,
     'pi' => pi,
     'agy' => agy,
+    'opencode' => opencode,
     _ => other,
   };
 }

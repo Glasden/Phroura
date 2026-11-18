@@ -15,6 +15,7 @@ class FakeBackend implements Backend {
   final promptRequests = <ChatPromptParams>[];
   final sendRequests = <ChatSendParams>[];
   final modelRequests = <ChatModelParams>[];
+  final interruptRequests = <ChatInterruptParams>[];
   Future<ChatModelsResult> Function(ChatModelsParams)? onLiveModels;
   @override
   Future<ChatModelsResult> liveModels(ChatModelsParams p) async =>
@@ -89,6 +90,7 @@ class FakeBackend implements Backend {
   @override
   Future<ChatActionResult> chatInterrupt(ChatInterruptParams params) async {
     calls.add('interrupt');
+    interruptRequests.add(params);
     return onInterrupt == null ? const ChatActionResult(sent: true) : await onInterrupt!(params);
   }
 
@@ -126,9 +128,15 @@ class FakeBackend implements Backend {
   }
 
   @override
-  BackendChat openChat({required String agent, required String path, int maxRows = 200, String? session}) {
-    calls.add('open:$path');
-    final feed = FakeBackendChat(agent, path, maxRows, session: session);
+  BackendChat openChat({
+    required String agent,
+    String path = '',
+    int maxRows = 200,
+    String? session,
+    String? agentSessionId,
+  }) {
+    calls.add('open:${agentSessionId ?? path}');
+    final feed = FakeBackendChat(agent, path, maxRows, session: session, agentSessionId: agentSessionId);
     feeds.add(feed);
     // A real feed delivers its first update after the caller subscribed.
     scheduleMicrotask(() => onOpen?.call(feed));
@@ -146,10 +154,10 @@ class FakeBackend implements Backend {
 }
 
 class FakeBackendChat implements BackendChat {
-  FakeBackendChat(this.agent, this.path, this.maxRows, {this.session});
+  FakeBackendChat(this.agent, this.path, this.maxRows, {this.session, this.agentSessionId});
   final String agent, path;
   final int maxRows;
-  final String? session;
+  final String? session, agentSessionId;
   final controller = StreamController<ChatUpdate>.broadcast(sync: true);
   final before = <int>[];
   final after = <int>[];
