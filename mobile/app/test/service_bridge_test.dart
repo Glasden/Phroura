@@ -68,7 +68,7 @@ class _Transport extends ServeTransport {
   final exit = Completer<int?>();
   final calls = <JsonMap>[];
   final chatIds = <String>[];
-  bool ignore = false, closed = false;
+  bool ignore = false, closed = false, failUnsubscribe = false;
   JsonMap modelResult = {'sent': true, 'command': '/effort max'};
   @override
   Stream<List<int>> get stdout => output.stream;
@@ -140,7 +140,15 @@ class _Transport extends ServeTransport {
         result(j, {});
         rows(id, 0, reset: true);
       case 'chat.unsubscribe':
-        result(j, {});
+        if (failUnsubscribe) {
+          emit({
+            'jsonrpc': '2.0',
+            'id': j['id'],
+            'error': {'code': -32603, 'message': 'internal'},
+          });
+        } else {
+          result(j, {});
+        }
       case 'chat.history':
         result(j, {'start': 2, 'rows': []});
       case 'chat.ready':
@@ -614,6 +622,43 @@ void main() {
       throwsA(isA<LinkFailure>()),
     );
     expect(sent.where((j) => j['op'] == 'chat.model'), hasLength(1));
+  });
+  test('sync and attach reopen every Chat even when closing one fails', () async {
+    final connector = _Connector();
+    final backend = _local(connector);
+    addTearDown(backend.dispose);
+    await _until(() => backend.status.value.phase == LinkPhase.online);
+    final t = connector.transports.single;
+    final a = backend.openChat(agent: 'claude', path: '/a');
+    final b = backend.openChat(agent: 'claude', path: '/b');
+    final first = <ChatUpdate>[], second = <ChatUpdate>[];
+    final subA = a.updates.listen(first.add), subB = b.updates.listen(second.add);
+    addTearDown(subA.cancel);
+    addTearDown(subB.cancel);
+    await _until(() => first.length == 1 && second.length == 1);
+    t.failUnsubscribe = true;
+    backend.sync();
+    await _until(() => t.chatIds.length == 4);
+    await _until(() => first.length == 2 && second.length == 2);
+    await backend.bridge.attach(backend.link);
+    await _until(() => t.chatIds.length == 6);
+    await _until(() => first.length == 3 && second.length == 3);
+  });
+  test('a Chat that sync cannot reopen hears so instead of waiting for rows', () async {
+    final sent = <JsonMap>[];
+    final bridge = LinkBridge(sent.add);
+    await bridge.receive({
+      'op': 'sync',
+      'client': 'ui',
+      'uploads': [],
+      'chats': [
+        {'chat': 'chat_1', 'agent': 'claude', 'path': '/a', 'maxRows': 200},
+      ],
+    });
+    final error = sent.singleWhere((j) => j['type'] == 'chatError');
+    expect(error['chat'], 'chat_1');
+    expect(readBridgeError(error['error']), isA<LinkFailure>());
+    await bridge.dispose();
   });
   test('Chat subscription errors and tapped notices route to the right stream', () async {
     final backend = BridgeBackend(send: (_) {});

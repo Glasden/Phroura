@@ -351,9 +351,14 @@ class _ServiceChat {
   final JsonMap descriptor;
   final ChatFeed feed;
   final StreamSubscription<ChatUpdate> subscription;
+
+  /// Never throws: whatever the server answers, the Chat is gone here, and
+  /// the ones after it in a sync or attach are still reopened.
   Future<void> close() async {
-    await subscription.cancel();
-    await feed.close();
+    try {
+      await subscription.cancel();
+      await feed.close();
+    } catch (_) {}
   }
 }
 
@@ -452,7 +457,7 @@ class LinkBridge {
       _subs.add(link.statuses.listen((s) => send({'type': 'status', 'status': s.toJson()})));
       _subs.add(link.snapshots.listen((s) => send({'type': 'snapshot', 'snapshot': s.toJson()})));
       for (final d in descriptors) {
-        _open(d);
+        _reopen(d);
       }
     }
     state();
@@ -496,7 +501,7 @@ class LinkBridge {
           }
           for (final d in descriptors) {
             await _close(d['chat'] as String);
-            _open(d);
+            _reopen(d);
           }
           return;
         case 'steps' || 'uiLease':
@@ -595,6 +600,17 @@ class LinkBridge {
       onError: (Object e) => send({'type': 'chatError', 'chat': id, 'error': bridgeError(e)}),
     );
     _chats[id] = _ServiceChat(d, feed, sub);
+  }
+
+  /// Opens [d] again, or tells the interface why not: sync and attach have no
+  /// reply, and a Chat it shows must not wait for rows that will never come.
+  /// The next sync once online opens it again, and its rows clear the error.
+  void _reopen(JsonMap d) {
+    try {
+      _open(d);
+    } catch (e) {
+      send({'type': 'chatError', 'chat': d['chat'], 'error': bridgeError(e)});
+    }
   }
 
   Future<void> _close(String id) async => _chats.remove(id)?.close();

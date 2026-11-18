@@ -693,10 +693,11 @@ class ChatFeed {
       if (!_ended && rpc != null && identical(_subscribed, rpc)) {
         await rpc.call('chat.unsubscribe', {'subscriptionId': subscriptionId});
       }
-    } on LinkFailure {
-      /* Already disconnected: no server subscription remains. */
-    } on RpcError catch (error) {
-      if (error.code != 3001) rethrow;
+    } catch (_) {
+      // Closing is local: nothing more is read for this feed whatever the
+      // server answers (gone already, an error, no answer on a dying
+      // connection; a disconnection drops its subscriptions anyway). A close
+      // that threw kept the bridge from reopening the Chats after it.
     } finally {
       await _updates.close();
     }

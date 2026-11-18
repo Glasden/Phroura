@@ -307,6 +307,29 @@ void main() {
     expect(link.status.phase, LinkPhase.online);
     await sub.cancel();
   });
+  for (final failure in ['an unexpected error', 'no answer']) {
+    test('closing a feed is local even when chat.unsubscribe gets $failure', () async {
+      start();
+      await online();
+      final t = connector.transports.single;
+      t.handler = (r) {
+        if (r['method'] != 'chat.unsubscribe') {
+          t.respond(r);
+        } else if (failure == 'an unexpected error') {
+          t.error(r, -32603, 'internal');
+        }
+      };
+      final feed = link.openChat(agent: 'claude', path: '/fixture/projects/p/a.jsonl');
+      await until(() => t.calls.any((r) => r['method'] == 'chat.subscribe'));
+      final updates = feed.updates.toList();
+      // A close that threw stopped the bridge reopening the Chats after it.
+      await feed.close();
+      expect(await updates, isEmpty);
+      // Heartbeats go on while the request waits out its timeout.
+      expect(t.calls.where((r) => r['method'] != 'mobile.heartbeat').last['method'], 'chat.unsubscribe');
+      expect(link.status.phase, LinkPhase.online);
+    });
+  }
   test('feed opened while restoring another feed is also subscribed', () async {
     final a = link.openChat(agent: 'claude', path: '/fixture/projects/p/a.jsonl');
     ChatFeed? b;
