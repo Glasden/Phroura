@@ -51,7 +51,7 @@ class _AgentPageState extends State<AgentPage> {
 }
 
 /// A record that cannot be opened: the page says it cannot be read.
-class _Unavailable extends ChangeNotifier implements ChatHandle {
+class _Unavailable extends ChangeNotifier with Unsearchable implements ChatHandle {
   @override
   final state = ChatState();
   @override

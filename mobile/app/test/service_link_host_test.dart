@@ -5,12 +5,15 @@ import 'dart:isolate';
 import 'dart:ui' show IsolateNameServer;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phroura/service/bridge.dart';
 import 'package:phroura/service/link_host.dart';
 import 'package:phroura/service/link_isolate.dart';
 import 'package:phroura/service/notices.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 const _key = 'PRIVATE-SENTINEL';
+const _searchPath = '/search.jsonl';
+const _searchHit = {'offset': 100, 'index': 1, 'kind': 'toolUse', 'tool': 'Read', 'match': 'login'};
 
 JsonMap _snapshot(String state, [String? waiting, String? conversation]) => {
   'sessions': [
@@ -34,6 +37,7 @@ class _Transport extends ServeTransport {
   final output = StreamController<List<int>>();
   final exit = Completer<int?>();
   final calls = <JsonMap>[];
+  JsonMap? _pendingSearch;
   bool closed = false;
   @override
   Stream<List<int>> get stdout => output.stream;
@@ -47,6 +51,7 @@ class _Transport extends ServeTransport {
   void write(List<int> bytes) {
     final j = jsonMap(jsonDecode(utf8.decode(bytes)));
     calls.add(j);
+    final p = jsonMap(j['params']);
     void result(Object data) => emit({'jsonrpc': '2.0', 'id': j['id'], 'result': data});
     switch (j['method']) {
       case 'hello':
@@ -55,8 +60,37 @@ class _Transport extends ServeTransport {
         result(_snapshot('running'));
       case 'turns.subscribe':
         result({'panes': []});
-      case 'chat.subscribe' || 'chat.unsubscribe':
+      case 'chat.subscribe':
         result(<String, Object?>{});
+        if (p['path'] == _searchPath) {
+          notify('chat.rows', {'subscriptionId': p['subscriptionId'], 'reset': true, 'start': 0, 'end': 0, 'rows': []});
+        }
+      case 'chat.unsubscribe':
+        result(<String, Object?>{});
+      case 'chat.history':
+        result({'start': p['after'], 'end': 130, 'rows': []});
+      case 'chat.search':
+        if (p['text'] == 'superseded') {
+          _pendingSearch = j;
+        } else {
+          result({
+            'hits': [_searchHit],
+            'start': 10,
+            'end': p['before'],
+          });
+          if (_pendingSearch case final pending?) {
+            emit({
+              'jsonrpc': '2.0',
+              'id': pending['id'],
+              'error': {
+                'code': 2002,
+                'message': 'cancelled',
+                'data': {'reason': 'cancelled'},
+              },
+            });
+            _pendingSearch = null;
+          }
+        }
       case 'chat.ready':
         result({'ready': true});
       case 'sessions.list':
@@ -65,6 +99,28 @@ class _Transport extends ServeTransport {
             {'agent': 'claude', 'id': 'conv-1', 'cwd': '/home/test', 'title': 'Fix the login page'},
           ],
         });
+      case 'sessions.search':
+        if (p['text'] == 'old helper') {
+          emit({
+            'jsonrpc': '2.0',
+            'id': j['id'],
+            'error': {'code': -32601, 'message': 'unknown'},
+          });
+        } else {
+          result({
+            'conversations': [
+              {
+                'agent': 'claude',
+                'id': 'conv-1',
+                'cwd': '/home/test',
+                'title': 'Fix the login page',
+                'hits': [_searchHit],
+                'more': true,
+              },
+            ],
+            'next': p['cursor'],
+          });
+        }
       case 'mobile.heartbeat':
         emit({
           'jsonrpc': '2.0',
@@ -302,10 +358,15 @@ void main() {
   group('link isolate', () {
     late ReceivePort uiPort;
     late List<JsonMap> ui;
+    BridgeBackend? uiBackend;
     setUp(() {
       uiPort = ReceivePort();
       ui = [];
-      uiPort.listen((data) => ui.add(jsonMap(data)));
+      uiBackend = null;
+      uiPort.listen((data) {
+        ui.add(jsonMap(data));
+        uiBackend?.receive(data);
+      });
       IsolateNameServer.removePortNameMapping(_uiName);
       IsolateNameServer.registerPortWithName(uiPort.sendPort, _uiName);
     });
@@ -332,6 +393,41 @@ void main() {
       expect(_phase(ui.last), 'stopped');
       expect(await worker.request({'op': 'drop'}), false);
       expect(jsonEncode([ui, service]), isNot(contains(_key)));
+    });
+
+    test('search and forward history cross the link isolate with typed results and RPC errors', () async {
+      final worker = await LinkWorker.spawn((_) {}, entry: _linkEntry);
+      addTearDown(worker.close);
+      final backend = uiBackend = BridgeBackend(send: worker.send);
+      addTearDown(backend.dispose);
+      expect(await worker.request(_configure()), true);
+      await _until(() => backend.status.value.phase == LinkPhase.online);
+      final chat = backend.openChat(agent: 'claude', path: _searchPath);
+      await chat.updates.firstWhere((update) => update.reset).timeout(const Duration(seconds: 5));
+
+      final history = await chat.history(after: 100);
+      expect(history.start, 100);
+      expect(history.end, 130);
+
+      final cancelled = expectLater(
+        chat.search(text: 'superseded'),
+        throwsA(isA<RpcError>().having((e) => e.code, 'code', 2002).having((e) => e.reason, 'reason', 'cancelled')),
+      );
+      final search = await chat.search(text: 'login', scope: SearchScope.all, before: 130);
+      expect(search.end, 130);
+      expect(search.hits.single.tool, 'Read');
+      expect(search.hits.single.match, 'login');
+      await cancelled;
+
+      final sessions = await backend.sessionsSearch(const SessionsSearchParams(text: 'login', cursor: 'page'));
+      expect(sessions.conversations.single.record.id, 'conv-1');
+      expect(sessions.conversations.single.hits.single.index, 1);
+      expect(sessions.conversations.single.more, true);
+      expect(sessions.next, 'page');
+      await expectLater(
+        backend.sessionsSearch(const SessionsSearchParams(text: 'old helper')),
+        throwsA(isA<RpcError>().having((e) => e.code, 'code', -32601)),
+      );
     });
 
     test('close does not wait past its grace, and what was pending completes false', () async {

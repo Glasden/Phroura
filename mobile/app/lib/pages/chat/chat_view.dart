@@ -5,6 +5,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show ChatRow, ChatSearchHit, SearchScope;
 
 import '../../glass/controls.dart';
 import '../../glass/glass.dart';
@@ -19,6 +20,7 @@ import '../../theme/tokens.dart';
 import '../../ui/back_button.dart';
 import '../../ui/glass_menu.dart';
 import '../../ui/icons.dart';
+import '../../ui/toast.dart';
 import '../../ui/widgets.dart';
 import '../projects/new_session.dart';
 import '../prompt/prompt_panel.dart';
@@ -29,10 +31,20 @@ import 'composer.dart';
 import 'conversation.dart';
 import 'follow_list.dart';
 import 'format.dart';
+import 'marks.dart';
 import 'model_picker.dart';
 import 'scope.dart';
+import 'search.dart';
 import 'steps.dart';
 import 'turns.dart';
+
+/// A row of a record's "…" menu, after "搜索对话" (DESIGN-mobile §5.8).
+class RecordAction {
+  const RecordAction({required this.icon, required this.label, required this.onTap});
+  final PhIcon icon;
+  final String label;
+  final VoidCallback onTap;
+}
 
 /// The conversation and its steps, the two sides of one switch
 /// (DESIGN-mobile §5, canvas D2, D3, F row), over a session's chat or a
@@ -50,9 +62,19 @@ class ChatView extends StatefulWidget {
     this.others = const [],
     this.onOpenSession,
     this.sessionNames = const {},
+    this.search,
+    this.recordActions,
   });
 
   final ChatHandle handle;
+
+  /// Opened from the home search (DESIGN-mobile §2.3): its words, and the
+  /// hit to go to, searching this conversation from the start (§5.7).
+  final ({String text, ChatSearchHit hit})? search;
+
+  /// A conversation no session has open (§5.8): its "…" menu, after
+  /// "搜索对话". Null: no menu on a record.
+  final List<RecordAction>? recordActions;
 
   /// Under the switch: the title and the project.
   final String subtitle;
@@ -189,6 +211,21 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   /// Each side as last built while it showed: hidden, it stays that.
   final _sides = <int, Widget>{};
 
+  /// The search over the conversation while it is open (§5.7): its field,
+  /// where each side draws the hit, the hit's row and the words it was found
+  /// with, and which jump is the latest.
+  ChatSearch? _search;
+  final _searchText = TextEditingController();
+  final _searchFocus = FocusNode();
+  final _anchors = [MarkAnchor(), MarkAnchor()];
+  RowAt? _hit;
+  String? _hitWords;
+  int _jumps = 0;
+
+  /// "Up" was tapped at the last hit found while older ones were asked for:
+  /// they are gone to as they come.
+  bool _olderWanted = false;
+
   /// Once a second while the agent moves: the timers' tick.
   Timer? _tick;
   final _ticks = _Ticks();
@@ -237,8 +274,15 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       c.addStatusListener(_pickerMoved);
     }
     _switch = _newSwitch();
+    _searchText.addListener(_searchTyped);
     _read();
     _loadModels();
+    final from = widget.search;
+    if (from != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _startSearch(text: from.text, hit: from.hit);
+      });
+    }
   }
 
   ModelSwitch _newSwitch() => ModelSwitch(widget.handle, dialogOpen: _dialogOpen)..addListener(_switchChanged);
@@ -381,6 +425,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       _picker = _Picker.none;
       _sliderShown.value = 0;
       _sheetShown.value = 0;
+      _endSearch();
       _read();
       _loadModels();
     }
@@ -415,6 +460,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _steps.dispose();
     _drive.dispose();
     _input.dispose();
+    _search?.dispose();
+    _searchText.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -524,8 +572,11 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     if (_listOf(_side).placed && (_painted != _side || _blank)) setState(() => _painted = _side);
   }
 
-  void _show(int side) {
+  /// Shows [side]. A search follows the side the user turns to, searching
+  /// its scope ([rescope]), not one a hit took the page to (§5.7).
+  void _show(int side, {bool rescope = true}) {
     if (_side == side) return;
+    if (rescope) _search?.scope = side == 0 ? SearchScope.conversation : SearchScope.all;
     setState(() {
       _side = _shownAgain = side;
       if (_listOf(side).placed) _painted = side;
@@ -606,6 +657,223 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   void _nearTop(int side) {
     final h = widget.handle;
     if (side == _side && h.hasOlder && !h.loadingOlder && h.olderError == null) h.loadOlder();
+  }
+
+  /// The same at the newest line of a stretch around a hit (§5.7).
+  void _nearBottom(int side) {
+    final h = widget.handle;
+    if (side == _side && h.windowed && !h.loadingNewer && h.newerError == null) h.loadNewer();
+  }
+
+  /// Back to the newest line: from a stretch, the latest rows again (§5.7).
+  void _toLatest() {
+    final h = widget.handle;
+    if (!h.windowed) return _listOf(_side).toLatest();
+    _jumps++;
+    _chat.following = true;
+    _steps.following = true;
+    h.toLatest();
+  }
+
+  void _searchTyped() => _search?.type(_searchText.text);
+
+  /// Opens the search (§5.7): the field over the conversation, the capsule
+  /// in the input's place. From the home search, with its words, straight
+  /// to its [hit].
+  void _startSearch({String text = '', ChatSearchHit? hit}) {
+    if (_search != null) return;
+    final s = ChatSearch(widget.handle)..scope = _side == 0 ? SearchScope.conversation : SearchScope.all;
+    s.addListener(_searchChanged);
+    _focus.unfocus();
+    setState(() {
+      _search = s;
+      _hit = null;
+      _menu = false;
+    });
+    _searchText.text = text;
+    if (hit == null) {
+      _searchFocus.requestFocus();
+      return;
+    }
+    unawaited(_goTo(hit));
+    unawaited(
+      s.ready().then((_) {
+        if (!mounted || _search != s || s.current != null) return;
+        final i = s.hits.indexWhere((h) => h.offset == hit.offset && h.index == hit.index);
+        if (i >= 0) s.pick(i);
+      }),
+    );
+  }
+
+  void _searchChanged() {
+    final s = _search;
+    if (s == null) return;
+    // Other words: the hit shown was not found with them.
+    if (_hit != null && s.text != _hitWords) {
+      setState(() {
+        _hit = null;
+        for (final a in _anchors) {
+          a.clear();
+        }
+      });
+    }
+    if (_olderWanted && !s.loadingMore) {
+      _olderWanted = false;
+      final next = (s.current ?? -1) + 1;
+      if (next < s.hits.length) _jumpTo(next);
+    }
+  }
+
+  /// Leaves the search: the input comes back, the conversation stays where
+  /// it is, in a stretch around a hit too (§5.7).
+  void _endSearch() {
+    final s = _search;
+    if (s == null) return;
+    _jumps++;
+    _olderWanted = false;
+    s.removeListener(_searchChanged);
+    s.dispose();
+    _searchFocus.unfocus();
+    setState(() {
+      _search = null;
+      _hit = null;
+      for (final a in _anchors) {
+        a.clear();
+      }
+    });
+    _searchText.clear();
+  }
+
+  Future<void> _submitSearch(String _) async {
+    final s = _search;
+    if (s == null) return;
+    _searchFocus.unfocus();
+    await s.ready();
+    if (mounted && _search == s && s.hits.isNotEmpty) _jumpTo(0);
+  }
+
+  void _older() {
+    final s = _search;
+    if (s == null) return;
+    final next = (s.current ?? -1) + 1;
+    if (next < s.hits.length) return _jumpTo(next);
+    if (!s.complete) {
+      _olderWanted = true;
+      s.more();
+    }
+  }
+
+  void _newer() {
+    final c = _search?.current;
+    if (c != null && c > 0) _jumpTo(c - 1);
+  }
+
+  Future<void> _openSearchList() async {
+    final s = _search;
+    if (s == null) return;
+    _searchFocus.unfocus();
+    final i = await showSearchList(context, s, now: _store!.now);
+    if (i != null && mounted && _search == s) _jumpTo(i);
+  }
+
+  void _jumpTo(int i) {
+    final s = _search;
+    if (s == null || i < 0 || i >= s.hits.length) return;
+    s.pick(i);
+    // At the last one found: the older ones are asked for ahead.
+    if (i == s.hits.length - 1) s.more();
+    unawaited(_goTo(s.hits[i]));
+  }
+
+  /// Goes to [hit] (§5.7): the stretch around it when its row is not held,
+  /// the side that shows it, its step unfolded, its item under the top bar,
+  /// and the hit itself in the upper part of the screen.
+  Future<void> _goTo(ChatSearchHit hit) async {
+    final s = _search;
+    if (s == null) return;
+    _searchFocus.unfocus();
+    final jump = ++_jumps;
+    final row = (hit.offset, hit.index);
+    for (final a in _anchors) {
+      a.clear();
+    }
+    setState(() {
+      _hit = row;
+      _hitWords = s.text;
+    });
+    if (_rowAt(row) == null) {
+      _chat.following = false;
+      _steps.following = false;
+      final ok = await widget.handle.reveal(hit.offset, hit.index);
+      if (!mounted || jump != _jumps) return;
+      if (!ok) {
+        showToast(context, L10n.of(context).chatSearchGone);
+        return;
+      }
+    }
+    final place = _placeOf(row);
+    if (place == null) return;
+    if (place.fold != null) _folds.open(place.fold!);
+    final list = _listOf(place.side);
+    if (_side != place.side) {
+      // The other side shows once its list is at the hit (§5.3). Not on this
+      // side: a list not placed is not painted, and each jump would blink.
+      list.hold();
+      _show(place.side, rescope: false);
+    } else {
+      setState(() {});
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || jump != _jumps) return;
+      list.show(
+        place.item,
+        then: () => WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || jump != _jumps) return;
+          final box = _anchors[place.side].box;
+          if (box != null) list.bringUp(box.$1, box.$2);
+        }),
+      );
+    });
+  }
+
+  ChatRow? _rowAt(RowAt at) {
+    for (final r in _tr.rows) {
+      if (r.offset == at.$1 && r.index == at.$2) return r;
+    }
+    return null;
+  }
+
+  static int _rowOrder(RowAt a, RowAt b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2);
+
+  /// Where a hit's row shows: on the conversation side, the user's words,
+  /// the reply and what is said while the turn works, when that side shows;
+  /// otherwise the step it is in on the other, a result in its call's, with
+  /// what folds it away to unfold (§5.7).
+  ({int side, String item, String? fold})? _placeOf(RowAt at) {
+    final row = _rowAt(at);
+    if (row == null) return null;
+    final turn = _tr.turnOf(row);
+    if (turn == null) return null;
+    final onChat =
+        identical(turn.user, row) ||
+        row.kind == 'text' && (turn.reply.any((r) => identical(r, row)) || turn.interim.any((r) => identical(r, row)));
+    if (onChat && _side == 0) return (side: 0, item: turn.id, fold: null);
+    final use = row.kind == 'toolResult' ? _tr.uses[row.toolId] : null;
+    final target = use ?? row;
+    final items = _stepItems ??= [for (final t in _tr.turns) ...stepItems(_tr, t)];
+    FollowItem? item;
+    for (final it in items) {
+      if (_rowOrder(it.from, (target.offset, target.index)) > 0) break;
+      item = it;
+    }
+    if (item == null) return null;
+    final fold = switch (item.id.split(':').last) {
+      'tool' when use != null => 'step:${use.offset}:${use.index}',
+      'note' => 'note:${row.offset}:${row.index}',
+      'thinking' => 'thinking:${row.offset}:${row.index}',
+      _ => null,
+    };
+    return (side: 1, item: item.id, fold: fold);
   }
 
   Future<void> _send() async {
@@ -781,7 +1049,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   /// The "…" (§5.1): the menu grows out of it, and the keyboard goes, as
   /// for the "+".
   void _openSessionMenu() {
-    if (widget.session == null) return;
+    if (widget.session == null && widget.recordActions == null) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _menu = false;
@@ -812,17 +1080,47 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     unawaited(then());
   }
 
-  Widget _sessionMenuPane(SessionView session) {
-    final l = L10n.of(context);
-    final project = _newSessionProject(session);
+  /// "搜索对话", nearest the "…" (§5.1).
+  MenuRow? _searchRow() => !widget.handle.searchable
+      ? null
+      : MenuRow(
+          icon: PhIcon.search,
+          label: L10n.of(context).chatSearch,
+          onTap: () => _fromSessionMenu(() async => _startSearch()),
+        );
+
+  /// A record's menu (§5.8): the search, then what the record page offers.
+  Widget _recordMenuPane(List<RecordAction> actions) {
+    final search = _searchRow();
     return GrowingMenu(
       open: _sessionMenu,
-      height: MenuSize.height(project == null ? 1 : 2),
+      height: MenuSize.height((search == null ? 0 : 1) + actions.length),
       origin: (box) => Rect.fromLTWH(box.width - Floating.control, 0, Floating.control, Floating.control),
       glyph: const PhIconView(PhIcon.ellipsis, size: 20),
       onGone: _sessionMenuGone,
       child: MenuRows(
         children: [
+          ?search,
+          for (final a in actions)
+            MenuRow(icon: a.icon, label: a.label, onTap: () => _fromSessionMenu(() async => a.onTap())),
+        ],
+      ),
+    );
+  }
+
+  Widget _sessionMenuPane(SessionView session) {
+    final l = L10n.of(context);
+    final project = _newSessionProject(session);
+    final search = _searchRow();
+    return GrowingMenu(
+      open: _sessionMenu,
+      height: MenuSize.height((project == null ? 1 : 2) + (search == null ? 0 : 1)),
+      origin: (box) => Rect.fromLTWH(box.width - Floating.control, 0, Floating.control, Floating.control),
+      glyph: const PhIconView(PhIcon.ellipsis, size: 20),
+      onGone: _sessionMenuGone,
+      child: MenuRows(
+        children: [
+          ?search,
           if (project != null)
             MenuRow(
               icon: PhIcon.plus,
@@ -890,6 +1188,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     required double top,
     required double bottom,
     required Widget? header,
+    required Widget? footer,
     required bool live,
     required bool waiting,
   }) {
@@ -915,16 +1214,24 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
         onOpenAgent: _openAgent,
         onOpenSession: widget.onOpenSession,
         sessions: widget.sessionNames,
-        child: FollowList(
-          controller: side == 0 ? _chat : _steps,
-          items: side == 0 ? _chatItems : _stepItems ??= [for (final t in _tr.turns) ...stepItems(_tr, t)],
-          epoch: handle,
-          top: top,
-          bottom: bottom,
-          side: side == 0 ? ChatSize.side : ChatSize.stepsSide,
-          header: header,
-          onNearTop: () => _nearTop(side),
-          arrive: _shownAgain != side,
+        child: SearchMarks(
+          query: _search == null || _hit == null ? null : _hitWords,
+          current: _hit,
+          anchor: _anchors[side],
+          child: FollowList(
+            controller: side == 0 ? _chat : _steps,
+            items: side == 0 ? _chatItems : _stepItems ??= [for (final t in _tr.turns) ...stepItems(_tr, t)],
+            epoch: handle.epoch,
+            start: handle.windowed ? _hit : null,
+            top: top,
+            bottom: bottom,
+            side: side == 0 ? ChatSize.side : ChatSize.stepsSide,
+            header: header,
+            footer: footer,
+            onNearTop: () => _nearTop(side),
+            onNearBottom: () => _nearBottom(side),
+            arrive: _shownAgain != side,
+          ),
         ),
       );
     }
@@ -942,6 +1249,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _sheetShown.duration = reduce ? Duration.zero : ModelSize.sheetMotion;
     final session = widget.session;
     final handle = widget.handle;
+    final searching = _search != null;
+    final actions = widget.recordActions;
+    final recordMenu = widget.record && actions != null && (handle.searchable || actions.isNotEmpty);
 
     // A session launched from the phone waits for its agent (ADR-0068 §3).
     // For a Pi session without a readable conversation, show its status.
@@ -954,7 +1264,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _panelShown = panelOpen;
     final running = !widget.record && session?.state == SessionState.running;
     final waiting = session?.state == SessionState.waiting;
-    final composing = !widget.record && !gone && !noAgent && !launching && !stateOnly && !panelOpen;
+    final composing = !widget.record && !gone && !noAgent && !launching && !stateOnly && !panelOpen && !searching;
     final menuOpen = _menu && composing;
     final live = widget.live && !handle.state.ended;
     _ticking(live);
@@ -984,12 +1294,16 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final double floor;
     if (panelOpen) {
       floor = panelBottom + _panel;
+    } else if (searching) {
+      floor = base + SearchSize.capsule;
     } else if (composing) {
       floor = aboveComposer - ChatSize.capsuleGap + (capsuleRow ? ChatSize.capsuleGap + ChatSize.capsule : 0);
     } else {
       floor = pad.bottom;
     }
-    final contentTop = pad.top + ChatSize.contentTop;
+    // The search's field stands where the title was, a little lower: the
+    // first line clears it (§5.7).
+    final contentTop = pad.top + ChatSize.contentTop + (searching ? 6 : 0);
     final contentBottom = floor + ChatSize.restBelow;
 
     final follow = _side == 0 ? _chat : _steps;
@@ -1082,12 +1396,29 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       }
       _listsUp = true;
       _blank = !_listOf(_painted).placed;
+      // Under a stretch around a hit, the rows after it still to come (§5.7).
+      final newer = handle.windowed
+          ? _OlderRow(
+              newer: true,
+              loading: handle.loadingNewer,
+              failed: handle.newerError != null && !handle.loadingNewer,
+              onRetry: handle.loadNewer,
+            )
+          : null;
       content = IndexedStack(
         index: _blank ? null : _painted,
         sizing: StackFit.expand,
         children: [
           for (final side in const [0, 1])
-            _sideView(side, top: contentTop, bottom: contentBottom, header: loading, live: live, waiting: waiting),
+            _sideView(
+              side,
+              top: contentTop,
+              bottom: contentBottom,
+              header: loading,
+              footer: newer,
+              live: live,
+              waiting: waiting,
+            ),
         ],
       );
     }
@@ -1148,14 +1479,19 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
             ),
           );
 
-    final fadeHeight = pad.top + ChatSize.fade;
-    final solid = (pad.top + ChatSize.fade * .42) / fadeHeight;
+    // Searching, the page is solid under the field and fades just below it:
+    // no words show between the field and "取消".
+    final fieldBottom = pad.top + Floating.top + Floating.control + 6 + SearchSize.field;
+    final fadeHeight = searching ? fieldBottom + 14 : pad.top + ChatSize.fade;
+    final solid = (searching ? fieldBottom + 2 : pad.top + ChatSize.fade * .42) / fadeHeight;
 
     return PopScope(
-      canPop: !menuOpen && !picking && !_sessionMenu,
+      canPop: !menuOpen && !picking && !_sessionMenu && !searching,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_sessionMenu) return _closeSessionMenu();
+        // The keyboard goes first, then the search (§5.7).
+        if (searching) return _searchFocus.hasFocus ? _searchFocus.unfocus() : _endSearch();
         switch (_picker) {
           case _Picker.slider:
             _closeSlider();
@@ -1192,18 +1528,34 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                   ),
                 ),
               ),
-              Positioned(
-                top: pad.top + ChatSize.subtitleTop,
-                left: ChatSize.subtitleSide,
-                right: ChatSize.subtitleSide,
-                child: Text(
-                  widget.subtitle,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.caption.copyWith(color: t.color.textSecondary),
+              if (!searching)
+                Positioned(
+                  top: pad.top + ChatSize.subtitleTop,
+                  left: ChatSize.subtitleSide,
+                  right: ChatSize.subtitleSide,
+                  child: Text(
+                    widget.subtitle,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.caption.copyWith(color: t.color.textSecondary),
+                  ),
+                )
+              else
+                // The search's field in the title's place (§5.7).
+                Positioned(
+                  key: const ValueKey('search field'),
+                  top: pad.top + Floating.top + Floating.control + 6,
+                  left: Floating.gap,
+                  right: Floating.gap - 4,
+                  child: SearchRow(
+                    controller: _searchText,
+                    focusNode: _searchFocus,
+                    hint: l.chatSearchHint,
+                    onCancel: _endSearch,
+                    onSubmitted: _submitSearch,
+                  ),
                 ),
-              ),
               Positioned(top: pad.top + Floating.top, left: Floating.gap, child: const GlassBackButton()),
               if (!gone && !noAgent && !launching && !stateOnly)
                 Positioned(
@@ -1234,7 +1586,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     ),
                   ),
                 ),
-              if (!widget.record)
+              if (!widget.record || recordMenu)
                 Positioned(
                   top: pad.top + Floating.top,
                   right: Floating.gap,
@@ -1283,11 +1635,15 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
               ListenableBuilder(
                 listenable: follow,
                 builder: (context, _) {
-                  if (follow.following || gone || noAgent || _tr.isEmpty || menuOpen) {
+                  // A stretch around a hit is never the newest line: the
+                  // button stays while it shows (§5.7).
+                  if ((follow.following && !handle.windowed) || gone || noAgent || _tr.isEmpty || menuOpen) {
                     return const SizedBox.shrink();
                   }
                   final bottom = panelOpen
                       ? floor + ChatSize.gap
+                      : searching
+                      ? base + SearchSize.capsule + ChatSize.capsuleGap
                       : composing
                       ? aboveComposer + (capsules ? ChatSize.capsule + ChatSize.capsuleGap : 0) + 2
                       : pad.bottom + ChatSize.inputBottom;
@@ -1300,7 +1656,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     // The glass, not its wider touch target, stands where a capsule would.
                     bottom: bottom - (ToLatestButton.box - ChatSize.capsule) / 2,
                     child: Center(
-                      child: ToLatestButton(onTap: follow.toLatest, working: working),
+                      child: ToLatestButton(onTap: _toLatest, working: working),
                     ),
                   );
                 },
@@ -1375,6 +1731,16 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                   ),
                 ),
               if (composer != null && !composerOver) composer,
+              // The capsule that steps through the hits, in the input's place;
+              // it gives way to the panel as the input does (§5.7).
+              if (searching && !panelOpen)
+                Positioned(
+                  key: const ValueKey('search capsule'),
+                  left: Floating.gap,
+                  right: Floating.gap,
+                  bottom: base,
+                  child: SearchCapsule(search: _search!, onOlder: _older, onNewer: _newer, onList: _openSearchList),
+                ),
               if (menuOpen)
                 Positioned.fill(
                   key: const ValueKey('menu barrier'),
@@ -1456,6 +1822,14 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     label: l.chatMenuClose,
                     child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _closeSessionMenu),
                   ),
+                ),
+              if (recordMenu)
+                Positioned(
+                  key: const ValueKey('record menu'),
+                  top: pad.top + Floating.top,
+                  left: Floating.gap + Floating.control + Floating.gap,
+                  right: Floating.gap,
+                  child: _recordMenuPane(actions),
                 ),
               if (!widget.record && session != null)
                 Positioned(
@@ -1674,9 +2048,12 @@ class _Ticks extends ChangeNotifier {
 /// are; empty while they are not, so nothing says it loads when it does not;
 /// a tap to try again when the last page did not come.
 class _OlderRow extends StatelessWidget {
-  const _OlderRow({required this.loading, required this.failed, required this.onRetry});
+  const _OlderRow({required this.loading, required this.failed, required this.onRetry, this.newer = false});
   final bool loading, failed;
   final VoidCallback onRetry;
+
+  /// Under a stretch around a hit: the newer rows (§5.7).
+  final bool newer;
 
   @override
   Widget build(BuildContext context) {
@@ -1692,7 +2069,10 @@ class _OlderRow extends StatelessWidget {
           child: SizedBox(
             height: ChatSize.olderRow,
             child: Center(
-              child: Text(l.chatOlderFailed, style: style.copyWith(color: t.color.textSecondary)),
+              child: Text(
+                newer ? l.chatNewerFailed : l.chatOlderFailed,
+                style: style.copyWith(color: t.color.textSecondary),
+              ),
             ),
           ),
         ),
@@ -1712,7 +2092,7 @@ class _OlderRow extends StatelessWidget {
             children: [
               Spinner(size: 13, color: t.color.textMuted),
               const SizedBox(width: 8),
-              Text(l.chatLoadingOlder, style: style),
+              Text(newer ? l.chatNewerLoading : l.chatLoadingOlder, style: style),
             ],
           ),
         ),

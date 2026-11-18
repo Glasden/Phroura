@@ -231,8 +231,9 @@ class _TopBar extends StatelessWidget {
         const SizedBox(width: Floating.gap),
         Semantics(
           button: true,
-          label: tab == 1 ? l.activitySearch : l.searchSessions,
+          label: l.search,
           child: Pressable(
+            onTap: () => openSearch(context),
             builder: (context, lift) => Glass(
               radius: Floating.control / 2,
               lift: lift,

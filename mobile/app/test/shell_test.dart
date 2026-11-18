@@ -19,7 +19,7 @@ void main() {
     await tester.tap(find.text('动态').last);
     await settle(tester);
     expect(find.text('所有会话，按时间，最新的在上面'), findsOneWidget);
-    expect(find.bySemanticsLabel('搜索动态'), findsOneWidget);
+    expect(find.bySemanticsLabel('搜索'), findsOneWidget);
 
     await tester.tap(find.text('dev-hk'));
     await settle(tester);

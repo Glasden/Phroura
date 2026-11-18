@@ -9,6 +9,7 @@ import 'cards.dart';
 import 'follow_list.dart';
 import 'format.dart';
 import 'markdown.dart';
+import 'marks.dart';
 import 'reveal.dart';
 import 'scope.dart';
 import 'turns.dart';
@@ -90,6 +91,7 @@ List<FollowItem> _stepItems(Transcript tr, Turn t, {required bool head}) {
       (id, replyText, t.ended, took, files, added, removed),
       () => _ReplyEntry(
         turn: id,
+        rows: [for (final r in t.replyText) (r.offset, r.index)],
         text: replyText,
         ended: t.ended,
         took: took,
@@ -245,11 +247,14 @@ class _UserEntry extends _Entry {
           decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(14)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(
-              row.text ?? '',
-              style: t.body.copyWith(fontSize: 14, height: 1.5),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+            child: RowMark(
+              rows: [(row.offset, row.index)],
+              child: MarkedText(
+                row.text ?? '',
+                style: t.body.copyWith(fontSize: 14, height: 1.5),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
         ),
@@ -284,12 +289,48 @@ class _ThinkingEntry extends _Entry {
         : from != null && until != null && until!.isAfter(from)
         ? until!.difference(from)
         : null;
-    return SizedBox(
+    final head = SizedBox(
       height: 20,
       child: Text(
         [l.chatStepThinking, if (took != null && took.inSeconds > 0) spoken(l, took)].join(' · '),
         style: t.callout.copyWith(color: t.color.textMuted, height: 1.45),
       ),
+    );
+    final text = (row.text ?? '').trim();
+    if (text.isEmpty) return head;
+    // Its words, when the record has them: tapped, or a search's hit in
+    // them (DESIGN-mobile §5.7).
+    final scope = ChatScope.of(context);
+    final id = 'thinking:${row.offset}:${row.index}';
+    return ListenableBuilder(
+      listenable: scope.folds,
+      builder: (context, _) {
+        final open = scope.folds.isOpen(id);
+        return Semantics(
+          button: true,
+          expanded: open,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              FollowList.keep(context);
+              scope.folds.toggle(id);
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                head,
+                Unfold(
+                  open: open,
+                  builder: (context) => Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: RowMark(rows: [(row.offset, row.index)], child: ChatMarkdown(text, small: true)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -337,81 +378,85 @@ class _ToolEntry extends _Entry {
     } else {
       (verb, object) = (toolVerb(l, kind, use.tool), toolObject(use, scope.cwd));
     }
+    final res = result;
     return ListenableBuilder(
       listenable: scope.folds,
       builder: (context, _) {
         final open = scope.folds.isOpen(id);
         final detail = _detail(use, result);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              button: detail != null,
-              expanded: detail != null ? open : null,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: detail == null
-                    ? null
-                    : () {
-                        FollowList.keep(context);
-                        scope.folds.toggle(id);
-                      },
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 20),
-                  child: Row(
-                    children: [
-                      if (title.isNotEmpty)
-                        // Its own words, a phrase like a verb and its object.
-                        Expanded(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.callout.copyWith(color: t.color.textSecondary, height: 1.45),
+        return RowMark(
+          rows: [(use.offset, use.index), if (res != null) (res.offset, res.index)],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                button: detail != null,
+                expanded: detail != null ? open : null,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: detail == null
+                      ? null
+                      : () {
+                          FollowList.keep(context);
+                          scope.folds.toggle(id);
+                        },
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 20),
+                    child: Row(
+                      children: [
+                        if (title.isNotEmpty)
+                          // Its own words, a phrase like a verb and its object.
+                          Expanded(
+                            child: MarkedText(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.callout.copyWith(color: t.color.textSecondary, height: 1.45),
+                            ),
+                          )
+                        else ...[
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(minWidth: 28),
+                            child: Text(verb, style: mono.copyWith(color: t.color.textMuted)),
                           ),
-                        )
-                      else ...[
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(minWidth: 28),
-                          child: Text(verb, style: mono.copyWith(color: t.color.textMuted)),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: MiddleEllipsis(object, style: mono.copyWith(color: t.color.textSecondary)),
-                        ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: MiddleEllipsis(object, style: mono.copyWith(color: t.color.textSecondary)),
+                          ),
+                        ],
+                        if (running && use.at != null) ...[
+                          const SizedBox(width: 8),
+                          Elapsed(
+                            since: use.at!,
+                            style: t.monoText(12, height: 1.6).copyWith(color: t.color.textMuted),
+                          ),
+                        ] else if (verdict != null) ...[
+                          const SizedBox(width: 8),
+                          verdict,
+                        ],
                       ],
-                      if (running && use.at != null) ...[
-                        const SizedBox(width: 8),
-                        Elapsed(
-                          since: use.at!,
-                          style: t.monoText(12, height: 1.6).copyWith(color: t.color.textMuted),
-                        ),
-                      ] else if (verdict != null) ...[
-                        const SizedBox(width: 8),
-                        verdict,
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Unfold(
-              open: open && detail != null,
-              builder: (context) => Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(12)),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: Text(
-                      detail ?? '',
-                      style: t.monoText(11.5, height: 1.65).copyWith(color: t.color.textSecondary),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+              Unfold(
+                open: open && detail != null,
+                builder: (context) => Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(12)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      child: MarkedText(
+                        detail ?? '',
+                        style: t.monoText(11.5, height: 1.65).copyWith(color: t.color.textSecondary),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -552,50 +597,53 @@ class _NoteEntry extends _Entry {
     final text = (row.text ?? '').trim();
     final id = 'note:${row.offset}:${row.index}';
     final reduce = MediaQuery.disableAnimationsOf(context);
-    return ListenableBuilder(
-      listenable: scope.folds,
-      builder: (context, _) {
-        final open = scope.folds.isOpen(id);
-        return Semantics(
-          button: true,
-          expanded: open,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              FollowList.keep(context);
-              scope.folds.toggle(id);
-            },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(L10n.of(context).chatStepNote, style: t.tiny.copyWith(color: t.color.textMuted, height: 1.65)),
-                const SizedBox(height: 2),
-                // Its two lines grow into all of it and back, the one
-                // fading into the other (§12).
-                AnimatedSize(
-                  duration: reduce ? Duration.zero : ChatSize.unfold,
-                  reverseDuration: reduce ? Duration.zero : ChatSize.fold,
-                  curve: Curves.easeOutCubic,
-                  alignment: Alignment.topCenter,
-                  child: AnimatedSwitcher(
-                    duration: ChatSize.saidFade,
-                    layoutBuilder: _fadeOver,
-                    child: open
-                        ? KeyedSubtree(key: const ValueKey(true), child: ChatMarkdown(text, small: true))
-                        : Text(
-                            _plain(text),
-                            key: const ValueKey(false),
-                            style: t.body.copyWith(fontSize: 14, height: 1.5, color: t.color.textSecondary),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+    return RowMark(
+      rows: [(row.offset, row.index)],
+      child: ListenableBuilder(
+        listenable: scope.folds,
+        builder: (context, _) {
+          final open = scope.folds.isOpen(id);
+          return Semantics(
+            button: true,
+            expanded: open,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                FollowList.keep(context);
+                scope.folds.toggle(id);
+              },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(L10n.of(context).chatStepNote, style: t.tiny.copyWith(color: t.color.textMuted, height: 1.65)),
+                  const SizedBox(height: 2),
+                  // Its two lines grow into all of it and back, the one
+                  // fading into the other (§12).
+                  AnimatedSize(
+                    duration: reduce ? Duration.zero : ChatSize.unfold,
+                    reverseDuration: reduce ? Duration.zero : ChatSize.fold,
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    child: AnimatedSwitcher(
+                      duration: ChatSize.saidFade,
+                      layoutBuilder: _fadeOver,
+                      child: open
+                          ? KeyedSubtree(key: const ValueKey(true), child: ChatMarkdown(text, small: true))
+                          : MarkedText(
+                              _plain(text),
+                              key: const ValueKey(false),
+                              style: t.body.copyWith(fontSize: 14, height: 1.5, color: t.color.textSecondary),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
@@ -614,6 +662,7 @@ Widget _fadeOver(Widget? current, List<Widget> previous) => Stack(
 class _ReplyEntry extends _Entry {
   const _ReplyEntry({
     required this.turn,
+    required this.rows,
     required this.text,
     required this.ended,
     this.took,
@@ -624,6 +673,9 @@ class _ReplyEntry extends _Entry {
 
   /// The turn's id.
   final String turn;
+
+  /// The reply's rows, for a search's hit in them.
+  final List<RowAt> rows;
   final String text;
   final bool ended;
 
@@ -655,11 +707,14 @@ class _ReplyEntry extends _Entry {
               style: t.tiny.copyWith(color: t.color.textMuted, height: 1.65),
             ),
             const SizedBox(height: 2),
-            Text(
-              _plain(text),
-              style: t.body.copyWith(fontSize: 14, height: 1.5),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+            RowMark(
+              rows: rows,
+              child: MarkedText(
+                _plain(text),
+                style: t.body.copyWith(fontSize: 14, height: 1.5),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             if (files > 0) ...[
               const SizedBox(height: 4),

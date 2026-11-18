@@ -191,13 +191,16 @@ void main() {
     expect(_menuPane, findsNothing);
     await tester.tap(_menuButton);
     await settle(tester);
+    expect(find.text('搜索对话'), findsOneWidget);
     expect(find.text('新建会话…'), findsOneWidget);
     expect(find.text('关闭会话…'), findsOneWidget);
+    // Nearest the "…", the search (§5.1).
+    expect(tester.getRect(find.text('搜索对话')).top, lessThan(tester.getRect(find.text('新建会话…')).top));
     // One pane from the "…"'s corner, which has no glass of its own meanwhile.
     final pane = tester.getRect(_menuPane);
     expect(pane.topRight, button.topRight);
     expect(pane.left, 12 + 44 + 12, reason: 'it covers the switch, and leaves the back button');
-    expect(pane.height, MenuSize.height(2));
+    expect(pane.height, MenuSize.height(3));
     expect(find.descendant(of: _menuButton, matching: find.byType(Glass)), findsNothing);
     expect(_ellipsis, findsNothing);
 
@@ -254,7 +257,7 @@ void main() {
       await settle(tester);
       expect(find.text('新建会话…'), findsNothing, reason: old ? 'old helper' : 'no project');
       expect(find.text('关闭会话…'), findsOneWidget);
-      expect(tester.getRect(_menuPane).height, MenuSize.height(1));
+      expect(tester.getRect(_menuPane).height, MenuSize.height(2), reason: 'the search and closing');
     }
   });
 

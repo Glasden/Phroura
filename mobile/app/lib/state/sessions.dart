@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:phroura_core/phroura_core.dart' show ChatSearchHit;
 
 import 'models.dart';
 import 'prompt.dart';
@@ -184,7 +185,15 @@ class ActivityEvent {
 /// A resumable agent conversation under a project (DESIGN §9.13).
 @immutable
 class HistoryEntry {
-  const HistoryEntry({required this.title, required this.at, this.agent, this.id = '', this.cwd = '', this.openIn});
+  const HistoryEntry({
+    required this.title,
+    required this.at,
+    this.agent,
+    this.id = '',
+    this.cwd = '',
+    this.openIn,
+    this.path = '',
+  });
 
   /// Untrusted text.
   final String title;
@@ -200,6 +209,32 @@ class HistoryEntry {
   /// The open session it is in (tmux's id), when a pane says so: Claude and
   /// agy tell (ADR-0068 §4).
   final String? openIn;
+
+  /// Its record on the server, which reading it names; empty when not known.
+  final String path;
+
+  /// The same conversation: the agent's kind and id, or its record when it
+  /// has no id.
+  bool same(HistoryEntry other) => agent == other.agent && (id.isNotEmpty ? id == other.id : path == other.path);
+}
+
+/// A conversation the server's search found words in (protocol §6.28,
+/// ADR-0074): at most three hits, newest first, and whether it has more.
+@immutable
+class ContentConversation {
+  const ContentConversation({required this.entry, this.hits = const [], this.more = false});
+  final HistoryEntry entry;
+  final List<ChatSearchHit> hits;
+  final bool more;
+}
+
+/// A page of the server's search over the conversations: [next] continues
+/// the same span; null, the span is searched.
+@immutable
+class ContentPage {
+  const ContentPage({this.conversations = const [], this.next});
+  final List<ContentConversation> conversations;
+  final String? next;
 }
 
 /// An agent the phone can start in a folder (ADR-0068 §3): what the server
@@ -339,6 +374,17 @@ abstract class SessionsSource implements Listenable {
 
   /// The phone's own list (ADR-0053 §3), each with its history.
   List<ProjectView> get projects;
+
+  /// The agent conversations of the last 30 days, in projects or not,
+  /// newest first: what the home search finds titles in (ADR-0074).
+  List<HistoryEntry> get history;
+
+  /// Searches the conversations' words on the server (protocol §6.28):
+  /// those whose record changed from [since] to before [before]; [cursor]
+  /// continues the span a page left, the other arguments as they were. Only
+  /// the agents whose records can be searched. Throws as the server answers:
+  /// an RpcError -32601 from a helper that predates it.
+  Future<ContentPage> searchContent(String text, {DateTime? since, DateTime? before, String? cursor});
 
   /// The session opened: its unread mark goes.
   void markSeen(String sessionId);

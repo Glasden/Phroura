@@ -6,6 +6,7 @@ import 'package:phroura_core/phroura_core.dart';
 
 import '../../theme/palette.g.dart';
 import '../chat.dart';
+import '../models.dart' show AgentKind;
 import 'fake_attachments.dart';
 
 // The conversations' fixtures. Contents follow the
@@ -50,6 +51,49 @@ class FakeChats implements ChatSource {
     opened[sessionId] = chat;
     return chat;
   }
+
+  /// Records opened by path, for the tests.
+  final records = <String, FakeChat>{};
+
+  @override
+  ChatHandle openRecord({required AgentKind agent, required String path}) {
+    final f = _Fixture(now);
+    final chat = agent == AgentKind.codex
+        ? FakeChat(f.codexRunning(), model: f.codex, readOnly: true)
+        : FakeChat(f.searchTags(), agents: f.searchAgents, model: f.opus, readOnly: true);
+    records[path] = chat;
+    return chat;
+  }
+}
+
+/// What a record opened by path holds in the fakes ([FakeChats.openRecord]).
+List<ChatRow> fakeRecordRows(DateTime now, AgentKind agent) {
+  final f = _Fixture(now);
+  return agent == AgentKind.codex ? f.codexRunning() : f.searchTags();
+}
+
+/// The hits the server finds in [rows] (protocol §6.28): one a row, newest
+/// first.
+List<ChatSearchHit> fakeSearchRows(Iterable<ChatRow> rows, String text, SearchScope scope) {
+  final sorted = rows.toList()
+    ..sort((a, b) => a.offset != b.offset ? b.offset.compareTo(a.offset) : b.index.compareTo(a.index));
+  final hits = <ChatSearchHit>[];
+  final find = RegExp(RegExp.escape(text.trim()), caseSensitive: false, unicode: true);
+  for (final r in sorted) {
+    final fields = switch (r.kind) {
+      'user' || 'text' => [r.text],
+      'thinking' || 'toolResult' when scope == SearchScope.all => [r.text],
+      'toolUse' when scope == SearchScope.all => [r.title, r.summary, r.text],
+      _ => const <String?>[],
+    };
+    for (final field in fields) {
+      final m = field == null ? null : find.firstMatch(field);
+      if (m == null) continue;
+      hits.add(fakeHit(r, field!, m.start, m.end));
+      break;
+    }
+  }
+  return hits;
 }
 
 class FakeChat extends ChangeNotifier implements ChatHandle {
@@ -237,6 +281,59 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
     _modelTimers.add(timer);
     return ModelSent(const Sent.ok(), command: command);
   }
+
+  @override
+  Object get epoch => this;
+
+  @override
+  bool get searchable => error == null;
+
+  /// What the page searched for, and with which scope.
+  final searches = <(String, SearchScope, int?)>[];
+
+  /// Holds searches until completed, for the screenshots of searching.
+  Completer<void>? holdSearches;
+
+  /// Every row there is: the older pages, then those held.
+  List<ChatRow> get _allRows => [for (final page in earlier.reversed) ...page, ...?older, ...state.rows];
+
+  @override
+  Future<ChatSearchResult> search(
+    String text, {
+    SearchScope scope = SearchScope.conversation,
+    int? before,
+    int maxHits = 50,
+  }) async {
+    searches.add((text, scope, before));
+    await holdSearches?.future;
+    final rows = _allRows.where((r) => before == null || r.offset < before).toList();
+    final hits = fakeSearchRows(rows, text, scope);
+    final end = rows.isEmpty ? 0 : rows.fold<int>(0, (n, r) => r.offset >= n ? r.offset + 1 : n);
+    if (hits.length <= maxHits) return ChatSearchResult(hits: hits, start: 0, end: end);
+    return ChatSearchResult(hits: hits.take(maxHits).toList(), start: hits[maxHits - 1].offset, end: end);
+  }
+
+  @override
+  Future<bool> reveal(int offset, int index) async {
+    bool held() => state.rows.any((r) => r.offset == offset && r.index == index);
+    while (!held() && older != null) {
+      olderTimer?.cancel();
+      loadingOlder = true;
+      finishOlder();
+    }
+    return held();
+  }
+
+  @override
+  bool get windowed => false;
+  @override
+  bool get loadingNewer => false;
+  @override
+  Object? get newerError => null;
+  @override
+  void loadNewer() {}
+  @override
+  void toLatest() {}
 
   @override
   ChatHandle? openAgent(String agentId) {
@@ -702,4 +799,23 @@ class _Fixture {
       result(t(13, 20, 11), 'call_p1', "rm 'scripts/export.sh'"),
     ];
   }
+}
+
+/// A hit as the server cuts it (protocol §6.28): up to 40 characters before
+/// the match and 80 after, spaces folded.
+ChatSearchHit fakeHit(ChatRow r, String field, int start, int end) {
+  String fold(String s) => s.replaceAll(RegExp(r'\s+'), ' ');
+  final runes = field.runes.toList();
+  final from = field.substring(0, start).runes.length, to = from + field.substring(start, end).runes.length;
+  final left = from - 40 < 0 ? 0 : from - 40, right = to + 80 > runes.length ? runes.length : to + 80;
+  return ChatSearchHit(
+    offset: r.offset,
+    index: r.index,
+    at: r.at,
+    kind: r.kind,
+    tool: r.kind == 'toolUse' ? r.tool : null,
+    before: (left > 0 ? '…' : '') + fold(String.fromCharCodes(runes.sublist(left, from))),
+    match: fold(String.fromCharCodes(runes.sublist(from, to))),
+    after: fold(String.fromCharCodes(runes.sublist(to, right))) + (right < runes.length ? '…' : ''),
+  );
 }

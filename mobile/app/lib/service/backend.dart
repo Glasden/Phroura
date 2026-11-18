@@ -41,6 +41,9 @@ abstract class Backend {
   /// rows' titles.
   Future<List<SessionRecord>> sessionsList(SessionsListParams params);
 
+  /// Search persisted conversations (protocol §6.28).
+  Future<SessionsSearchResult> sessionsSearch(SessionsSearchParams params);
+
   Future<LaunchGetResult> launchGet();
   Future<LaunchStartResult> launchStart(LaunchStartParams params);
   Future<void> tmuxKillSession(TmuxKillSessionParams params);
@@ -60,8 +63,15 @@ abstract class BackendChat {
   /// error event.
   Stream<ChatUpdate> get updates;
 
-  /// Rows before [before] (chat.history).
-  Future<ChatHistoryPage> history({required int before, int maxRows = 200});
+  /// Rows before [before] or from [after] onward (chat.history). Supply exactly one cursor.
+  Future<ChatHistoryPage> history({int? before, int? after, int maxRows = 200});
+
+  Future<ChatSearchResult> search({
+    required String text,
+    SearchScope scope = SearchScope.conversation,
+    int? before,
+    int maxHits = 50,
+  });
 
   /// A picture of the transcript (chat.image), its chunks put together; null
   /// when it cannot be had.

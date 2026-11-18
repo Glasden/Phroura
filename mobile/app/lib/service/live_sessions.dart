@@ -172,23 +172,47 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
         path: p.path,
         pinned: p.pinned,
         branch: p.branch,
-        history: List.unmodifiable(
-          _records
-              .where((r) => projectOf(r.cwd, _projects)?.path == p.path)
-              .map(
-                (r) => HistoryEntry(
-                  id: r.id,
-                  cwd: r.cwd,
-                  openIn: _openIn(r),
-                  title: TextSafe.line(r.title, 0),
-                  at: r.updatedAt ?? r.startedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
-                  agent: AgentKind.of(r.agent),
-                ),
-              ),
-        ),
+        history: List.unmodifiable(_records.where((r) => projectOf(r.cwd, _projects)?.path == p.path).map(_entry)),
       ),
     ),
   );
+
+  @override
+  List<HistoryEntry> get history => List.unmodifiable(_records.map(_entry));
+
+  HistoryEntry _entry(SessionRecord r) => HistoryEntry(
+    id: r.id,
+    cwd: r.cwd,
+    openIn: _openIn(r),
+    title: TextSafe.line(r.title, 0),
+    at: r.updatedAt ?? r.startedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+    agent: AgentKind.of(r.agent),
+    path: r.transcriptPath ?? '',
+  );
+
+  @override
+  Future<ContentPage> searchContent(String text, {DateTime? since, DateTime? before, String? cursor}) async {
+    await _launchRead;
+    final roots = {
+      for (final a in _launch?.agents ?? <LaunchAgent>[])
+        if (AgentKind.of(a.kind).searchable) a.kind: a.roots,
+    };
+    final result = await backend.sessionsSearch(
+      SessionsSearchParams(
+        text: text,
+        since: since,
+        before: before,
+        cursor: cursor,
+        roots: roots.isEmpty ? null : roots,
+      ),
+    );
+    return ContentPage(
+      conversations: [
+        for (final c in result.conversations) ContentConversation(entry: _entry(c.record), hits: c.hits, more: c.more),
+      ],
+      next: result.next,
+    );
+  }
 
   String? _openIn(SessionRecord record) => record.id.isEmpty
       ? null

@@ -6,6 +6,7 @@ import '../../state/prompt.dart';
 import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
+import '../search/matched.dart';
 import 'session_bits.dart';
 
 /// A row's measures (DESIGN-mobile §3.2, canvas D1).
@@ -23,11 +24,26 @@ abstract final class RowSize {
 /// while the connection is down: nothing turns, no timer runs, and what was
 /// going on says it was (§3.5).
 class SessionRow extends StatelessWidget {
-  const SessionRow({super.key, required this.session, required this.live, this.home, required this.onTap});
+  const SessionRow({
+    super.key,
+    required this.session,
+    required this.live,
+    this.home,
+    required this.onTap,
+    this.mark,
+    this.rule = true,
+  });
   final SessionView session;
   final bool live;
   final String? home;
   final VoidCallback onTap;
+
+  /// The home search's words, marked where the title and the preview hold
+  /// them (§2.3).
+  final String? mark;
+
+  /// The hairline under it; a card's last row has none.
+  final bool rule;
 
   @override
   Widget build(BuildContext context) {
@@ -61,15 +77,15 @@ class SessionRow extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  TextSafe.line(s.title, rowTextMost),
+                                Text.rich(
+                                  TextSpan(children: searchMatched(TextSafe.line(s.title, rowTextMost), mark ?? '', t)),
                                   style: t.rowTitle,
                                   maxLines: 1,
                                   softWrap: false,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 const SizedBox(height: 3),
-                                _Preview(session: s, live: live, home: home),
+                                _Preview(session: s, live: live, home: home, mark: mark),
                               ],
                             ),
                           ),
@@ -83,13 +99,14 @@ class SessionRow extends StatelessWidget {
               ),
             ),
           ),
-          Positioned(
-            left: RowSize.rule,
-            right: 0,
-            bottom: 0,
-            height: 1,
-            child: ColoredBox(color: t.color.hairline),
-          ),
+          if (rule)
+            Positioned(
+              left: RowSize.rule,
+              right: 0,
+              bottom: 0,
+              height: 1,
+              child: ColoredBox(color: t.color.hairline),
+            ),
         ],
       ),
     );
@@ -98,10 +115,11 @@ class SessionRow extends StatelessWidget {
 
 /// The preview (§3.2): the project, then what the state calls for.
 class _Preview extends StatelessWidget {
-  const _Preview({required this.session, required this.live, this.home});
+  const _Preview({required this.session, required this.live, this.home, this.mark});
   final SessionView session;
   final bool live;
   final String? home;
+  final String? mark;
 
   @override
   Widget build(BuildContext context) {
@@ -111,8 +129,8 @@ class _Preview extends StatelessWidget {
     final muted = t.callout.copyWith(color: t.color.textMuted);
     final mono = t.monoText(12.5).copyWith(color: t.color.textMuted, height: 1.35);
     final lead = '${TextSafe.line(s.project, rowTextMost)} · ';
-    Widget line(String text, [TextStyle? style]) => Text(
-      lead + TextSafe.line(text, rowTextMost),
+    Widget line(String text, [TextStyle? style]) => Text.rich(
+      TextSpan(children: searchMatched(lead + TextSafe.line(text, rowTextMost), mark ?? '', t)),
       style: style ?? muted,
       maxLines: 1,
       softWrap: false,

@@ -119,6 +119,12 @@ class Folds extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Unfolds it, as the search does to show a hit inside (DESIGN-mobile
+  /// §5.7).
+  void open(String id) {
+    if (_open.add(id)) notifyListeners();
+  }
+
   void clear() {
     if (_open.isEmpty) return;
     _open.clear();

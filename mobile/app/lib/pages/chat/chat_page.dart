@@ -7,6 +7,7 @@ import '../../state/sessions.dart';
 import '../../state/store.dart';
 import 'chat_view.dart';
 import 'format.dart';
+import 'search.dart' show SearchTarget;
 
 // DESIGN-mobile §5 (canvas D2, D3, F row). The waiting-for-you panel and its
 // folded capsule are lib/pages/prompt/prompt_panel.dart's; this
@@ -15,8 +16,11 @@ import 'format.dart';
 
 /// A session's conversation, opened while the page is.
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.sessionId, this.preselect});
+  const ChatPage({super.key, required this.sessionId, this.preselect, this.search});
   final String sessionId;
+
+  /// From the home search: to its hit (§2.3).
+  final SearchTarget? search;
 
   /// Hand to PromptPanel: the option tapped on a Messages card.
   final int? preselect;
@@ -107,6 +111,7 @@ class _ChatPageState extends State<ChatPage> {
       agent: session?.agent,
       live: live,
       preselect: widget.preselect,
+      search: widget.search,
       others: _others,
       sessionNames: _names,
       // Whoever opens a session marks it seen, as the lists do.

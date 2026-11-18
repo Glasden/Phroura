@@ -721,5 +721,7 @@ class _One implements ChatSource {
   _One(this.chat);
   final ChatHandle chat;
   @override
+  ChatHandle openRecord({required agent, required path}) => chat;
+  @override
   ChatHandle open(String sessionId) => chat;
 }

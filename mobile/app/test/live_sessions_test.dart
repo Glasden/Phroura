@@ -390,4 +390,55 @@ void main() {
     expect(stepView(const TurnStep(tool: 'ToolSearch', summary: 'x'), l).verb, 'ToolSearch');
     expect(stepView(const TurnStep(tool: 'mcp__codegraph__codegraph_explore'), l).verb, 'codegraph_explore');
   });
+
+  test('the search over conversations: the agents it can search, as a page of entries (ADR-0074)', () async {
+    backend.onLaunchGet = () async => const LaunchGetResult(
+      agents: [
+        LaunchAgent(kind: 'claude', command: 'claude', roots: ['~/.claude'], source: 'terminal'),
+        LaunchAgent(kind: 'pi', command: 'pi', roots: ['~/.pi'], source: 'default'),
+        LaunchAgent(kind: 'codex', command: 'codex', roots: ['~/.codex'], source: 'default'),
+      ],
+    );
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(id: r'$open', sessionId: 'c-open')],
+    );
+    backend.onSessionsSearch = (p) async => SessionsSearchResult(
+      conversations: [
+        SearchConversation(
+          record: SessionRecord(
+            agent: 'claude',
+            id: 'c-open',
+            cwd: '/home/u/app',
+            title: 'Tags',
+            updatedAt: epoch,
+            transcriptPath: '/home/u/.claude/projects/-home-u-app/c-open.jsonl',
+          ),
+          hits: [
+            ChatSearchHit.fromJson(const {'offset': 10, 'index': 0, 'kind': 'user', 'match': 'tag'}),
+          ],
+          more: true,
+        ),
+      ],
+      next: 'cursor-2',
+    );
+    await start();
+    final since = epoch.subtract(const Duration(days: 30));
+    final page = await source.searchContent('tag', since: since, cursor: 'cursor-1');
+    final p = backend.sessionsSearchRequests.single;
+    expect(p.text, 'tag');
+    expect(p.since, since);
+    expect(p.before, isNull);
+    expect(p.cursor, 'cursor-1');
+    expect(p.roots, {
+      'claude': ['~/.claude'],
+      'codex': ['~/.codex'],
+    }, reason: 'pi is not searched');
+    expect(page.next, 'cursor-2');
+    final found = page.conversations.single;
+    expect(found.entry.title, 'Tags');
+    expect(found.entry.path, '/home/u/.claude/projects/-home-u-app/c-open.jsonl');
+    expect(found.entry.openIn, r'$open', reason: 'a pane has it open');
+    expect(found.hits.single.offset, 10);
+    expect(found.more, isTrue);
+  });
 }

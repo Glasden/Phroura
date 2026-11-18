@@ -3,6 +3,7 @@ import 'package:phroura_core/phroura_core.dart';
 
 import 'attachments.dart';
 import 'model.dart';
+import 'models.dart' show AgentKind;
 import 'prompt.dart' show Sent;
 
 export 'attachments.dart';
@@ -68,10 +69,84 @@ abstract class ChatHandle implements Listenable {
   /// null when it cannot be opened. Close it like this one.
   ChatHandle? openAgent(String agentId);
 
+  /// What the rows are a stretch of: another object when they become another
+  /// stretch of the transcript (the stretch around a search hit, or back to
+  /// the latest rows), and the lists center themselves anew (DESIGN-mobile
+  /// §5.7).
+  Object get epoch;
+
+  /// The transcript can be searched (protocol §6.28): Claude, Codex and agy,
+  /// once there is a record.
+  bool get searchable;
+
+  /// Searches the record (chat.search): matches newest first, from the end of
+  /// its last complete record, or from [before]. Throws what the server says
+  /// ([RpcError]: an old helper's method_not_found, unsupported, cancelled) or
+  /// [LinkFailure].
+  Future<ChatSearchResult> search(
+    String text, {
+    SearchScope scope = SearchScope.conversation,
+    int? before,
+    int maxHits = 50,
+  });
+
+  /// Makes sure the row [offset]/[index] is held: when it is not, the rows
+  /// become the stretch around it, a page before it and a page from it
+  /// (DESIGN-mobile §5.7), and [epoch] changes. False when that stretch could
+  /// not be read; what was there stays.
+  Future<bool> reveal(int offset, int index);
+
+  /// The rows are such a stretch: they do not reach the latest ones.
+  bool get windowed;
+
+  /// [loadNewer] is under way, or failed (what was there stays).
+  bool get loadingNewer;
+  Object? get newerError;
+
+  /// Asks for the rows after the stretch; once they reach the latest rows,
+  /// the stretch joins them and [windowed] is false again, with [epoch] as
+  /// it was.
+  void loadNewer();
+
+  /// Drops the stretch: the latest rows again, and another [epoch].
+  void toLatest();
+
   void close();
+}
+
+/// A handle that cannot be searched and is never a stretch: read-only
+/// placeholders.
+mixin Unsearchable implements ChatHandle {
+  @override
+  Object get epoch => this;
+  @override
+  bool get searchable => false;
+  @override
+  Future<ChatSearchResult> search(
+    String text, {
+    SearchScope scope = SearchScope.conversation,
+    int? before,
+    int maxHits = 50,
+  }) async => throw const RpcError(4001, 'unsupported');
+  @override
+  Future<bool> reveal(int offset, int index) async => state.rows.any((r) => r.offset == offset && r.index == index);
+  @override
+  bool get windowed => false;
+  @override
+  bool get loadingNewer => false;
+  @override
+  Object? get newerError => null;
+  @override
+  void loadNewer() {}
+  @override
+  void toLatest() {}
 }
 
 /// Conversations, by session.
 abstract class ChatSource {
   ChatHandle open(String sessionId);
+
+  /// A conversation by its record alone, read-only: one no session has open
+  /// (DESIGN-mobile §5.8).
+  ChatHandle openRecord({required AgentKind agent, required String path});
 }

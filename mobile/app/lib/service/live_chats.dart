@@ -51,9 +51,17 @@ class LiveChats implements ChatSource {
     return handle;
   }
 
+  @override
+  ChatHandle openRecord({required AgentKind agent, required String path}) {
+    final handle = _LiveChat(this, '', fixedAgent: agent.name, fixedPath: path);
+    _handles.add(handle);
+    handle.follow();
+    return handle;
+  }
+
   /// An already loaded live transcript, for the prompt's ExitPlanMode plan.
   ChatState? stateFor(String sessionId, String path) =>
-      _handles.where((h) => !h.closed && h.sessionId == sessionId && h.path == path && h.loaded).firstOrNull?.state;
+      _handles.where((h) => !h.closed && h.sessionId == sessionId && h.path == path && h.loaded).firstOrNull?._live;
 
   void dispose() {
     for (final h in _handles.toList()) {
@@ -77,16 +85,38 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   BackendChat? _feed;
   StreamSubscription<ChatUpdate>? _subscription;
   int _generation = 0, _start = 0, _revision = 0;
+
+  /// The subscription's rows: the latest ones, and the earlier pages joined
+  /// to them.
+  ChatState _live = ChatState();
+  bool _hasOlder = false, _loadingOlder = false;
+  Object? _olderError;
+
+  /// The stretch around a search hit shown instead (DESIGN-mobile §5.7).
+  _Stretch? _stretch;
+  late Object _liveEpoch = this;
+  final _loadedWaiters = <Completer<void>>[];
+
   @override
-  ChatState state = ChatState();
+  ChatState get state => _stretch?.state ?? _live;
+  @override
+  Object get epoch => _stretch ?? _liveEpoch;
   @override
   Object? error;
   @override
-  bool hasOlder = false;
+  bool get hasOlder => _stretch?.hasOlder ?? _hasOlder;
   @override
-  bool loadingOlder = false;
+  bool get loadingOlder => _stretch?.loadingOlder ?? _loadingOlder;
   @override
-  Object? olderError;
+  Object? get olderError => _stretch == null ? _olderError : _stretch!.olderError;
+  @override
+  bool get windowed => _stretch != null;
+  @override
+  bool get loadingNewer => _stretch?.loadingNewer ?? false;
+  @override
+  Object? get newerError => _stretch?.newerError;
+  @override
+  bool get searchable => agent != null && AgentKind.of(agent!).searchable && path != null && _feed != null;
 
   @override
   bool get opening => _feed != null && !loaded && error == null;
@@ -143,11 +173,13 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     final old = _feed;
     if (old != null) unawaited(old.close());
     _feed = null;
-    state = ChatState();
+    _live = ChatState();
+    if (_stretch != null) _liveEpoch = Object();
+    _stretch = null;
     loaded = false;
-    loadingOlder = false;
-    olderError = null;
-    hasOlder = false;
+    _loadingOlder = false;
+    _olderError = null;
+    _hasOlder = false;
     _start = 0;
     // The page recognizes no-agent via SessionView.agent and empty rows;
     // setting error here would hide that state behind "cannot read".
@@ -161,16 +193,18 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         _subscription = feed.updates.listen(
           (update) {
             if (closed || generation != _generation) return;
-            state.apply(update);
+            _live.apply(update);
             loaded = true;
             error = update.ended ? StateError('Transcript unavailable') : null;
             if (update.reset) {
               _revision++;
-              loadingOlder = false;
-              olderError = null;
+              _loadingOlder = false;
+              _olderError = null;
               _start = update.start;
-              hasOlder = _start > 0;
+              _hasOlder = _start > 0;
             }
+            _stretch?.follow(_live);
+            _wake();
             notifyListeners();
           },
           onError: (Object e) {
@@ -190,31 +224,169 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   void loadOlder() {
     final feed = _feed;
     if (closed || feed == null || loadingOlder || !hasOlder) return;
-    loadingOlder = true;
-    olderError = null;
+    final stretch = _stretch;
+    if (stretch != null) return _stretchOlder(feed, stretch);
+    _loadingOlder = true;
+    _olderError = null;
     final generation = _generation;
-    final stateAtRequest = state;
+    final stateAtRequest = _live;
     final revision = _revision;
     notifyListeners();
+    bool current() => !closed && generation == _generation && identical(stateAtRequest, _live) && revision == _revision;
     () async {
       try {
         final page = await feed.history(before: _start);
-        if (closed || generation != _generation || (!identical(stateAtRequest, state) || revision != _revision)) return;
-        state.prepend(page.rows);
-        hasOlder = page.start > 0 && page.start < _start;
+        if (!current()) return;
+        _live.prepend(page.rows);
+        _hasOlder = page.start > 0 && page.start < _start;
         _start = page.start;
       } catch (e) {
         // The page did not come; what is read stays (DESIGN-mobile §5.2).
-        if (!closed && generation == _generation && identical(stateAtRequest, state) && revision == _revision) {
-          olderError = e;
-        }
+        if (current()) _olderError = e;
       } finally {
-        if (!closed && generation == _generation && identical(stateAtRequest, state) && revision == _revision) {
-          loadingOlder = false;
+        if (current()) {
+          _loadingOlder = false;
           notifyListeners();
         }
       }
     }();
+  }
+
+  bool _holds(ChatState s, int offset, int index) => s.rows.any((r) => r.offset == offset && r.index == index);
+
+  bool _stillThe(int generation, _Stretch s) => !closed && generation == _generation && identical(_stretch, s);
+
+  void _stretchOlder(BackendChat feed, _Stretch s) {
+    s.loadingOlder = true;
+    s.olderError = null;
+    final generation = _generation;
+    notifyListeners();
+    () async {
+      try {
+        final page = await feed.history(before: s.start);
+        if (!_stillThe(generation, s)) return;
+        s.state.prepend(page.rows);
+        s.hasOlder = page.start > 0 && page.start < s.start;
+        s.start = page.start;
+      } catch (e) {
+        if (_stillThe(generation, s)) s.olderError = e;
+      } finally {
+        if (_stillThe(generation, s)) {
+          s.loadingOlder = false;
+          notifyListeners();
+        }
+      }
+    }();
+  }
+
+  /// The first rows of the subscription came, for whoever waited for them.
+  void _wake() {
+    for (final c in _loadedWaiters) {
+      if (!c.isCompleted) c.complete();
+    }
+    _loadedWaiters.clear();
+  }
+
+  Future<bool> _whenLoaded() async {
+    if (loaded) return true;
+    final c = Completer<void>();
+    _loadedWaiters.add(c);
+    await c.future.timeout(const Duration(seconds: 20), onTimeout: () {});
+    return loaded && !closed;
+  }
+
+  @override
+  Future<ChatSearchResult> search(
+    String text, {
+    SearchScope scope = SearchScope.conversation,
+    int? before,
+    int maxHits = 50,
+  }) async {
+    if (!await _whenLoaded()) throw const LinkFailure('chat unavailable');
+    final feed = _feed;
+    if (closed || feed == null) throw const LinkFailure('chat unavailable');
+    return feed.search(text: text, scope: scope, before: before, maxHits: maxHits);
+  }
+
+  @override
+  Future<bool> reveal(int offset, int index) async {
+    if (_holds(state, offset, index)) return true;
+    if (_stretch != null && _holds(_live, offset, index)) {
+      toLatest();
+      return true;
+    }
+    if (!await _whenLoaded()) return false;
+    final feed = _feed;
+    if (closed || feed == null) return false;
+    if (_holds(state, offset, index)) return true;
+    final generation = _generation, revision = _revision;
+    try {
+      final (before, after) = await (
+        offset > 0 ? feed.history(before: offset, maxRows: 100) : Future.value(const ChatHistoryPage()),
+        feed.history(after: offset),
+      ).wait;
+      if (closed || generation != _generation || revision != _revision) return false;
+      final s = _Stretch(before.start, after.end ?? offset)
+        ..state.prepend(after.rows)
+        ..state.prepend(before.rows)
+        ..hasOlder = before.start > 0
+        ..follow(_live);
+      if (!_holds(s.state, offset, index)) return false;
+      _stretch = s;
+      if (s.end >= _start) _join(s);
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  void loadNewer() {
+    final feed = _feed, s = _stretch;
+    if (closed || feed == null || s == null || s.loadingNewer) return;
+    s.loadingNewer = true;
+    s.newerError = null;
+    final generation = _generation;
+    notifyListeners();
+    () async {
+      try {
+        final page = await feed.history(after: s.end);
+        if (!_stillThe(generation, s)) return;
+        s.append(page.rows);
+        final end = page.end ?? s.end;
+        final stuck = end <= s.end;
+        s.end = end;
+        if (s.end >= _start || stuck) _join(s);
+      } catch (e) {
+        if (_stillThe(generation, s)) s.newerError = e;
+      } finally {
+        if (!closed && generation == _generation) {
+          s.loadingNewer = false;
+          notifyListeners();
+        }
+      }
+    }();
+  }
+
+  /// The stretch reached the latest rows: it joins them, under the same
+  /// epoch, so the lists stay where they are.
+  void _join(_Stretch s) {
+    _live.prepend(s.state.rows);
+    if (s.start < _start) {
+      _start = s.start;
+      _hasOlder = s.hasOlder;
+    }
+    _liveEpoch = s;
+    _stretch = null;
+  }
+
+  @override
+  void toLatest() {
+    if (_stretch == null) return;
+    _stretch = null;
+    _liveEpoch = Object();
+    notifyListeners();
   }
 
   @override
@@ -335,6 +507,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   void close() {
     if (closed) return;
     closed = true;
+    _wake();
     _generation++;
     if (!readOnly) backend.snapshot.removeListener(_snapshot);
     unawaited(_subscription?.cancel());
@@ -343,5 +516,36 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     owner._handles.remove(this);
     attachments.dispose();
     dispose();
+  }
+}
+
+/// The stretch of a transcript around a search hit (DESIGN-mobile §5.7):
+/// rows read with chat.history either way from it, the snapshot's parts
+/// taken from the latest rows.
+class _Stretch {
+  _Stretch(this.start, this.end);
+  final state = ChatState();
+
+  /// The first row's offset, and the end of the last record read.
+  int start, end;
+  bool hasOlder = false, loadingOlder = false, loadingNewer = false;
+  Object? olderError, newerError;
+
+  void follow(ChatState live) {
+    state
+      ..meta = live.meta
+      ..model = live.model
+      ..context = live.context
+      ..agents = live.agents
+      ..delegations = live.delegations
+      ..ended = live.ended;
+  }
+
+  void append(List<ChatRow> rows) {
+    final have = {for (final r in state.rows) (r.offset, r.index)};
+    state.rows.addAll([
+      for (final r in rows)
+        if (have.add((r.offset, r.index))) r,
+    ]);
   }
 }

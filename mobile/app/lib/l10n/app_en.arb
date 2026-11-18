@@ -57,10 +57,6 @@
   "@activityFilters": {
     "description": "Screen-reader label of the filter row."
   },
-  "activitySearch": "Search activity",
-  "@activitySearch": {
-    "description": "Screen-reader label of the search button on the Activity page."
-  },
   "activityStartedAt": "started {time}",
   "@activityStartedAt": {
     "placeholders": {
@@ -1981,10 +1977,6 @@
       }
     }
   },
-  "searchSessions": "Search sessions",
-  "@searchSessions": {
-    "description": "Screen-reader label of the search button."
-  },
   "settingsTitle": "Settings",
   "@settingsTitle": {
     "description": "Title of the settings page (DESIGN-mobile §14). settings* keys go after this one."
@@ -2409,5 +2401,215 @@
   "chatEffortPersistent": "Persistent",
   "@chatEffortPersistent": {
     "description": "Codex Persistent reasoning effort."
+  },
+  "chatSearch": "Search conversation",
+  "@chatSearch": {
+    "description": "The session menu row that searches the conversation."
+  },
+  "chatSearchHint": "Search this conversation",
+  "@chatSearchHint": {
+    "description": "Placeholder of the field when searching a conversation."
+  },
+  "searchCancel": "Cancel",
+  "@searchCancel": {
+    "description": "Leaves a search."
+  },
+  "searchClear": "Clear",
+  "@searchClear": {
+    "description": "Empties a search field."
+  },
+  "chatSearchType": "Type what to find",
+  "@chatSearchType": {
+    "description": "The search capsule before anything is typed."
+  },
+  "chatSearchSearching": "Searching…",
+  "@chatSearchSearching": {
+    "description": "The search capsule while the server searches."
+  },
+  "chatSearchNone": "No matches",
+  "@chatSearchNone": {
+    "description": "The search capsule when nothing matches."
+  },
+  "chatSearchFailed": "Couldn't search · Tap to retry",
+  "@chatSearchFailed": {
+    "description": "The search capsule after a failed search."
+  },
+  "chatSearchOldHelper": "The helper on the server can't search yet",
+  "@chatSearchOldHelper": {
+    "description": "The search capsule when the helper predates search."
+  },
+  "chatSearchAll": "{count, plural, =1{1 match} other{{count} matches}}",
+  "@chatSearchAll": {
+    "description": "How many hits, all found.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatSearchMany": "{count}+ matches",
+  "@chatSearchMany": {
+    "description": "How many hits so far, more not searched yet.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatSearchAtAll": "{at} of {count}",
+  "@chatSearchAtAll": {
+    "description": "Which hit shows, of all.",
+    "placeholders": {
+      "at": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatSearchAtMany": "{at} of {count}+",
+  "@chatSearchAtMany": {
+    "description": "Which hit shows, of those found so far.",
+    "placeholders": {
+      "at": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatSearchOlder": "Earlier match",
+  "@chatSearchOlder": {
+    "description": "Button: the earlier hit."
+  },
+  "chatSearchNewer": "Later match",
+  "@chatSearchNewer": {
+    "description": "Button: the later hit."
+  },
+  "chatSearchList": "All matches",
+  "@chatSearchList": {
+    "description": "Button: list every hit."
+  },
+  "chatSearchOutput": "Output",
+  "@chatSearchOutput": {
+    "description": "A hit in a tool's output."
+  },
+  "chatSearchResults": "{count, plural, =1{1 result} other{{count} results}}",
+  "@chatSearchResults": {
+    "description": "The list of hits, all found.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatSearchResultsMore": "{count}+ results",
+  "@chatSearchResultsMore": {
+    "description": "The list of hits, more not searched yet.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatSearchScopeChat": "Conversation",
+  "@chatSearchScopeChat": {
+    "description": "What the conversation side searches."
+  },
+  "chatSearchScopeAll": "Conversation and tool calls",
+  "@chatSearchScopeAll": {
+    "description": "What the steps side searches."
+  },
+  "chatSearchGone": "Couldn't load the messages around this match",
+  "@chatSearchGone": {
+    "description": "A hit whose stretch could not be read."
+  },
+  "chatNewerLoading": "Loading newer messages",
+  "@chatNewerLoading": {
+    "description": "The row under the stretch around a hit."
+  },
+  "chatNewerFailed": "Couldn't load newer messages · Tap to retry",
+  "@chatNewerFailed": {
+    "description": "That row after a failed page."
+  },
+  "search": "Search",
+  "@search": {
+    "description": "The home search button and field."
+  },
+  "searchEmpty": "Search sessions, past conversations and what was said",
+  "@searchEmpty": {
+    "description": "The search page before anything is typed."
+  },
+  "searchGroupSessions": "Sessions",
+  "@searchGroupSessions": {
+    "description": "Group of open sessions found."
+  },
+  "searchGroupHistory": "Past conversations",
+  "@searchGroupHistory": {
+    "description": "Group of past conversations found by title."
+  },
+  "searchGroupContent": "In conversations",
+  "@searchGroupContent": {
+    "description": "Group of conversations found by what was said."
+  },
+  "searchHistoryMore": "{count} more",
+  "@searchHistoryMore": {
+    "description": "Shows the rest of the past conversations found.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchContentSearching": "Searching conversations…",
+  "@searchContentSearching": {
+    "description": "While the server searches conversations."
+  },
+  "searchRecent": "Searched the last 30 days",
+  "@searchRecent": {
+    "description": "The end of the content group after the recent part."
+  },
+  "searchEarlier": "Search earlier",
+  "@searchEarlier": {
+    "description": "Searches conversations older than 30 days."
+  },
+  "searchContinue": "Keep searching",
+  "@searchContinue": {
+    "description": "Searches the rest of the current part."
+  },
+  "searchEverything": "Searched all conversations",
+  "@searchEverything": {
+    "description": "The end of the content group, all searched."
+  },
+  "searchNothing": "Nothing found for “{text}”",
+  "@searchNothing": {
+    "description": "Nothing in any group.",
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "searchNothingNote": "Only what you said and the agents' replies are searched.",
+  "@searchNothingNote": {
+    "description": "Under that."
+  },
+  "searchOldHelper": "The phone can't search conversations yet. Connect to this server once from the desktop and its helper updates itself.",
+  "@searchOldHelper": {
+    "description": "The content group with an old helper."
+  },
+  "searchOffline": "Not connected: only the sessions and history on the phone were searched",
+  "@searchOffline": {
+    "description": "The content group while offline."
+  },
+  "searchFailed": "Couldn't search conversations · Tap to retry",
+  "@searchFailed": {
+    "description": "The content group after a failed search."
+  },
+  "searchMoreHits": "More matches",
+  "@searchMoreHits": {
+    "description": "A conversation with more hits than shown."
   }
 }

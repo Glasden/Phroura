@@ -10,6 +10,7 @@ import '../../l10n/app_localizations.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
 import 'format.dart';
+import 'marks.dart';
 
 /// The agent's words as Markdown (DESIGN-mobile §5.2, §13), and, read only,
 /// a plan waiting for approval (§6.2): the one place untrusted text is
@@ -69,8 +70,13 @@ class ChatMarkdown extends StatelessWidget {
     final nodes = parse(text);
     // Too long, or a character reference that reads as an invisible
     // character: plain text, the reference as written.
-    if (nodes == null) return Text(_clean(text), style: base);
-    return _Blocks(nodes: nodes, base: base, small: small, readOnly: readOnly);
+    if (nodes == null) return MarkedText(_clean(text), style: base);
+    final blocks = _Blocks(nodes: nodes, base: base, small: small, readOnly: readOnly);
+    // A search's hit in these words: the first piece it is in is marked as
+    // the hit (DESIGN-mobile §5.7).
+    final mark = TextMark.of(context);
+    if (mark == null) return blocks;
+    return TextMark(query: mark.query, anchor: mark.anchor, node: mark.firstIn(nodes), child: blocks);
   }
 }
 
@@ -212,6 +218,11 @@ class _Inline extends StatefulWidget {
 class _InlineState extends State<_Inline> {
   final _recognizers = <TapGestureRecognizer>[];
 
+  /// While the spans are made: the search's words, and how far into the
+  /// paragraph's text they have come.
+  TextMark? _mark;
+  int _at = 0;
+
   void _drop() {
     for (final r in _recognizers) {
       r.dispose();
@@ -229,6 +240,8 @@ class _InlineState extends State<_Inline> {
   Widget build(BuildContext context) {
     _drop();
     final t = Tokens.of(context);
+    _mark = TextMark.of(context);
+    _at = 0;
     final spans = _spans(context, t, widget.nodes, widget.style);
     return Text.rich(TextSpan(children: spans), style: widget.style);
   }
@@ -237,7 +250,13 @@ class _InlineState extends State<_Inline> {
     final out = <InlineSpan>[];
     for (final n in nodes) {
       if (n is md.Text) {
-        out.add(TextSpan(text: n.text));
+        final mark = _mark;
+        if (mark == null) {
+          out.add(TextSpan(text: n.text));
+        } else {
+          out.addAll(markSpans(t, n.text, mark, current: identical(n, mark.node), context: context, at: _at));
+        }
+        _at += n.text.length;
         continue;
       }
       if (n is! md.Element) continue;
@@ -253,13 +272,15 @@ class _InlineState extends State<_Inline> {
           final s = style.copyWith(decoration: TextDecoration.lineThrough);
           out.add(TextSpan(style: s, children: _spans(context, t, kids, s)));
         case 'code':
-          out.add(_code(t, n.textContent, style));
+          out.add(_code(context, t, n, style));
         case 'br':
           out.add(const TextSpan(text: '\n'));
+          _at += 1;
         case 'img':
           // Images in replies do not load (DESIGN §9.20): their words stand in.
           final alt = n.attributes['alt'] ?? '';
           if (alt.isNotEmpty) out.add(TextSpan(text: alt));
+          _at += alt.length;
         case 'a':
           out.add(_link(context, t, n, style));
         default:
@@ -269,23 +290,44 @@ class _InlineState extends State<_Inline> {
     return out;
   }
 
-  InlineSpan _code(Tokens t, String code, TextStyle style) {
+  InlineSpan _code(BuildContext context, Tokens t, md.Element n, TextStyle style) {
+    final code = n.textContent;
     final size = (style.fontSize ?? 16) - 2.5;
     final mono = t.monoText(size, height: style.height ?? 1.5).copyWith(color: style.color);
+    final mark = _mark;
+    final current = mark != null && identical(n, mark.node);
+    final at = _at;
     // Short code sits in a rounded chip; long code wraps with the text.
     if (code.runes.length <= 40) {
+      _at += 1;
+      // The hit in a chip: the chip's place in the paragraph is the hit's.
+      if (current) {
+        mark.anchor
+          ..context = context
+          ..start = at
+          ..end = at + 1;
+      }
+      final chip = mono.copyWith(height: 1.35);
       return WidgetSpan(
         alignment: PlaceholderAlignment.middle,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
           decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(6)),
-          child: Text(code, style: mono.copyWith(height: 1.35)),
+          child: mark == null
+              ? Text(code, style: chip)
+              : Text.rich(
+                  TextSpan(children: markSpans(t, code, mark, current: current)),
+                  style: chip,
+                ),
         ),
       );
     }
+    _at += code.length;
+    final long = mono.copyWith(background: Paint()..color = t.surface);
+    if (mark == null) return TextSpan(text: code, style: long);
     return TextSpan(
-      text: code,
-      style: mono.copyWith(background: Paint()..color = t.surface),
+      style: long,
+      children: markSpans(t, code, mark, current: current, context: context, at: at),
     );
   }
 
@@ -301,6 +343,7 @@ class _InlineState extends State<_Inline> {
     }
     final r = TapGestureRecognizer()..onTap = () => confirmLink(context, uri);
     _recognizers.add(r);
+    _at += a.textContent.length;
     // Taps reach only the span with the text: the link is one plain run.
     return TextSpan(text: a.textContent, style: s, recognizer: r);
   }

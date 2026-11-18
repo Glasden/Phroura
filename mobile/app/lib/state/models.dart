@@ -31,6 +31,9 @@ enum AgentKind {
   /// alone (ADR-0063).
   bool get attachmentsNeedText => this == agy;
 
+  /// Whether its records can be searched (protocol §6.28, ADR-0074).
+  bool get searchable => this == claude || this == codex || this == agy;
+
   static AgentKind of(String kind) => switch (kind) {
     'claude' => claude,
     'codex' => codex,

@@ -14,14 +14,16 @@ import 'cards.dart';
 import 'follow_list.dart';
 import 'format.dart';
 import 'markdown.dart';
+import 'marks.dart';
 import 'scope.dart';
 import 'turns.dart';
 import 'viewer.dart';
 
 /// A row's words as Markdown, the same widget each time: a turn built again
 /// for a new row of its process leaves the words it had as they are, laid
-/// out.
-ChatMarkdown _markdown(ChatRow row) => _words[row] ??= ChatMarkdown(row.text!);
+/// out. A search's hit in them is marked (DESIGN-mobile §5.7).
+Widget _markdown(ChatRow row) =>
+    RowMark(rows: [(row.offset, row.index)], child: _words[row] ??= ChatMarkdown(row.text!));
 final _words = Expando<ChatMarkdown>();
 
 /// A turn as the conversation's item: built again when it is another turn
@@ -158,7 +160,15 @@ class _TurnViewState extends State<TurnView> with SingleTickerProviderStateMixin
     ];
     final blocks = <(String, Widget, double)>[
       for (final (i, h) in t.heads.indexed) ('head:$i', TurnView._head(h), 0),
-      if (t.user != null) ('user', UserBubble(row: t.user!), 0),
+      if (t.user != null)
+        (
+          'user',
+          RowMark(
+            rows: [(t.user!.offset, t.user!.index)],
+            child: UserBubble(row: t.user!),
+          ),
+          0,
+        ),
       for (final r in t.process)
         if (r.kind == 'notice' && r.notice == 'compacted') (at(r), CompactedLine(row: r), 0),
       if (!working && TurnView._showProcess(t)) ('process', ProcessLine(turn: t, last: last), ProcessLine.inset),
@@ -209,7 +219,7 @@ class UserBubble extends StatelessWidget {
                 decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(ChatSize.bubbleRadius)),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  child: Text(text, style: t.chat),
+                  child: MarkedText(text, style: t.chat),
                 ),
               ),
             ),
@@ -233,7 +243,7 @@ class UserBubble extends StatelessWidget {
                     if (text.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16 - frame, 10 - frame, 16 - frame, 8),
-                        child: Text(text, style: t.chat),
+                        child: MarkedText(text, style: t.chat),
                       ),
                     _SentPictures(row: row, width: width - frame * 2),
                   ],

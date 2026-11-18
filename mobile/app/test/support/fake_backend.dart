@@ -17,6 +17,7 @@ class FakeBackend implements Backend {
   final modelRequests = <ChatModelParams>[];
   final keysRequests = <ChatKeysParams>[];
   final listRequests = <SessionsListParams>[];
+  final sessionsSearchRequests = <SessionsSearchParams>[];
   final launchRequests = <LaunchStartParams>[];
   final killRequests = <TmuxKillSessionParams>[];
   Future<LaunchGetResult> Function()? onLaunchGet;
@@ -29,6 +30,7 @@ class FakeBackend implements Backend {
   Future<ChatActionResult> Function(ChatKeysParams)? onKeys;
   Future<ChatActionResult> Function(ChatInterruptParams)? onInterrupt;
   Future<List<SessionRecord>> Function(SessionsListParams)? onList;
+  Future<SessionsSearchResult> Function(SessionsSearchParams)? onSessionsSearch;
   void Function(FakeBackendChat)? onOpen;
   final uploads = <FakeUpload>[];
   final removedUploads = <String>[];
@@ -94,6 +96,12 @@ class FakeBackend implements Backend {
   }
 
   @override
+  Future<SessionsSearchResult> sessionsSearch(SessionsSearchParams params) async {
+    sessionsSearchRequests.add(params);
+    return onSessionsSearch == null ? const SessionsSearchResult() : await onSessionsSearch!(params);
+  }
+
+  @override
   Future<LaunchGetResult> launchGet() async {
     calls.add('launch.get');
     return onLaunchGet == null ? const LaunchGetResult() : await onLaunchGet!();
@@ -140,8 +148,12 @@ class FakeBackendChat implements BackendChat {
   final String? session;
   final controller = StreamController<ChatUpdate>.broadcast(sync: true);
   final before = <int>[];
+  final after = <int>[];
+  final searchRequests = <(String, SearchScope, int?)>[];
   final imageRequests = <(int, String?, int)>[];
   Future<ChatHistoryPage> Function(int)? onHistory;
+  Future<ChatHistoryPage> Function(int after)? onHistoryAfter;
+  Future<ChatSearchResult> Function(String text, SearchScope scope, int? before)? onSearch;
   final modelSessions = <String>[];
   Future<ChatModelsResult> Function(String)? onModels;
   ChatImage? picture;
@@ -150,9 +162,26 @@ class FakeBackendChat implements BackendChat {
   Stream<ChatUpdate> get updates => controller.stream;
   void add(ChatUpdate update) => controller.add(update);
   @override
-  Future<ChatHistoryPage> history({required int before, int maxRows = 200}) async {
-    this.before.add(before);
-    return onHistory == null ? const ChatHistoryPage() : await onHistory!(before);
+  Future<ChatHistoryPage> history({int? before, int? after, int maxRows = 200}) async {
+    if ((before == null) == (after == null)) throw ArgumentError('exactly one of before or after is required');
+    if (after != null) {
+      this.after.add(after);
+      return onHistoryAfter == null ? ChatHistoryPage(start: after, end: after) : await onHistoryAfter!(after);
+    }
+    final cursor = before!;
+    this.before.add(cursor);
+    return onHistory == null ? const ChatHistoryPage() : await onHistory!(cursor);
+  }
+
+  @override
+  Future<ChatSearchResult> search({
+    required String text,
+    SearchScope scope = SearchScope.conversation,
+    int? before,
+    int maxHits = 50,
+  }) async {
+    searchRequests.add((text, scope, before));
+    return onSearch == null ? const ChatSearchResult() : await onSearch!(text, scope, before);
   }
 
   @override

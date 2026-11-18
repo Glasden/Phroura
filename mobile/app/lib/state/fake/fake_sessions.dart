@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:phroura_core/phroura_core.dart' show ChatRow, SearchScope;
 
 import '../models.dart';
 import '../prompt.dart';
 import '../sessions.dart';
+import 'fake_chat.dart' show fakeRecordRows, fakeSearchRows;
 import 'fake_prompts.dart';
 import 'scenario.dart';
 
@@ -18,6 +20,8 @@ class FakeSessions extends ChangeNotifier implements SessionsSource {
     this.activity = const [],
     List<ProjectView> projects = const [],
     this.candidates = const [],
+    this.olderHistory = const [],
+    this.contents,
   }) : _sessions = sessions,
        _projects = List.of(projects);
 
@@ -26,8 +30,14 @@ class FakeSessions extends ChangeNotifier implements SessionsSource {
     final events = typicalActivity(now);
     final projects = typicalProjects(now);
     final candidates = typicalCandidates(now);
-    FakeSessions of(List<SessionView> list) =>
-        FakeSessions(list, activity: events, projects: projects, candidates: candidates);
+    FakeSessions of(List<SessionView> list) => FakeSessions(
+      list,
+      activity: events,
+      projects: projects,
+      candidates: candidates,
+      olderHistory: typicalOlderHistory(now),
+      contents: typicalContents(now),
+    );
     return switch (s) {
       Scenario.empty || Scenario.firstRun || Scenario.connecting => FakeSessions(const [], projects: projects),
       Scenario.quiet => of([for (final x in all) x.id == r'$1' ? quietOrders(x, now) : x]),
@@ -41,6 +51,40 @@ class FakeSessions extends ChangeNotifier implements SessionsSource {
 
   @override
   List<SessionView> get sessions => _sessions;
+
+  @override
+  List<HistoryEntry> get history => [for (final p in _projects) ...p.history]..sort((a, b) => b.at.compareTo(a.at));
+
+  /// Conversations older than 30 days: only the search finds them.
+  final List<HistoryEntry> olderHistory;
+
+  /// What each record holds, for the search; null: nothing is found.
+  final List<ChatRow> Function(HistoryEntry)? contents;
+
+  /// The searches asked for: the words, since, before and cursor.
+  final contentSearches = <(String, DateTime?, DateTime?, String?)>[];
+
+  /// While set, the search waits for it.
+  Completer<void>? holdContent;
+
+  /// Thrown by the search instead of answering.
+  Object? contentError;
+
+  @override
+  Future<ContentPage> searchContent(String text, {DateTime? since, DateTime? before, String? cursor}) async {
+    contentSearches.add((text, since, before, cursor));
+    await holdContent?.future;
+    if (contentError != null) throw contentError!;
+    final found = <ContentConversation>[];
+    for (final e in [...history, ...olderHistory]) {
+      if (e.agent?.searchable != true || e.path.isEmpty) continue;
+      if (since != null && e.at.isBefore(since) || before != null && !e.at.isBefore(before)) continue;
+      final hits = fakeSearchRows(contents?.call(e) ?? const [], text, SearchScope.conversation);
+      if (hits.isEmpty) continue;
+      found.add(ContentConversation(entry: e, hits: hits.take(3).toList(), more: hits.length > 3));
+    }
+    return ContentPage(conversations: found);
+  }
 
   /// Stands for a new snapshot.
   set sessions(List<SessionView> v) {
@@ -161,6 +205,23 @@ class FakeSessions extends ChangeNotifier implements SessionsSource {
 }
 
 final _launchedAt = DateTime(2026, 11, 14, 14, 20);
+
+/// A conversation of seven weeks ago, which only searching earlier finds.
+List<HistoryEntry> typicalOlderHistory(DateTime now) => [
+  HistoryEntry(
+    title: '搜索结果页的标签筛选',
+    at: now.subtract(const Duration(days: 47)),
+    agent: AgentKind.claude,
+    id: '0199a1b2-3c4d-7e5f-8a6b-000000009001',
+    cwd: '/home/u/atlas/web',
+    path: '/home/u/.claude/projects/-home-u-atlas-web/9001.jsonl',
+  ),
+];
+
+/// What the search finds in the fixtures' records: the tag filter's
+/// conversation in the search box's and the older one.
+List<ChatRow> Function(HistoryEntry) typicalContents(DateTime now) =>
+    (e) => e.title == '搜索框加上防抖' || e.title == '搜索结果页的标签筛选' ? fakeRecordRows(now, e.agent!) : const [];
 
 /// What the desktop published (ADR-0068 §1), in its quick order.
 const typicalLaunchers = [
@@ -457,15 +518,23 @@ List<ActivityEvent> typicalActivity(DateTime now) {
 
 /// The projects of canvas D6, as the desktop's left column orders them.
 List<ProjectView> typicalProjects(DateTime now) {
-  List<HistoryEntry> history(List<String> titles, AgentKind agent, {String cwd = '', String? openIn}) => [
+  // [key] keeps each project's ids apart.
+  List<HistoryEntry> history(
+    List<String> titles,
+    AgentKind agent, {
+    required String cwd,
+    required int key,
+    String? openIn,
+  }) => [
     for (var i = 0; i < titles.length; i++)
       HistoryEntry(
         title: titles[i],
         at: now.subtract(Duration(days: i + 1, hours: i * 3)),
         agent: agent,
-        id: '0199a1b2-3c4d-7e5f-8a6b-${(cwd.length * 100 + i).toString().padLeft(12, '0')}',
+        id: '0199a1b2-3c4d-7e5f-8a6b-${(key * 100 + i).toString().padLeft(12, '0')}',
         cwd: cwd,
         openIn: i == 0 ? openIn : null,
+        path: '/home/u/.claude/projects/${cwd.replaceAll('/', '-')}/${key * 100 + i}.jsonl',
       ),
   ];
   return [
@@ -478,6 +547,7 @@ List<ProjectView> typicalProjects(DateTime now) {
         ['给 /orders 的列表接口补上测试', '把日志换成结构化的 slog', '修掉并发下单时的重复扣款', '升级到 Go 1.27', '整理 handlers 目录'],
         AgentKind.claude,
         cwd: '/home/u/atlas/api',
+        key: 17,
         openIn: r'$1',
       ),
     ),
@@ -486,27 +556,27 @@ List<ProjectView> typicalProjects(DateTime now) {
       path: '/home/u/atlas/web',
       branch: 'feat/search',
       pinned: 1,
-      history: history(['搜索框加上防抖', '把表格换成虚拟列表', '暗色模式下的对比度'], AgentKind.claude),
+      history: history(['搜索框加上防抖', '把表格换成虚拟列表', '暗色模式下的对比度'], AgentKind.claude, cwd: '/home/u/atlas/web', key: 27),
     ),
     ProjectView(
       name: 'infra',
       path: '/home/u/infra',
       branch: 'main',
       pinned: 2,
-      history: history(['staging 的数据库加只读副本', '把告警接到飞书'], AgentKind.claude),
+      history: history(['staging 的数据库加只读副本', '把告警接到飞书'], AgentKind.claude, cwd: '/home/u/infra', key: 37),
     ),
     ProjectView(
       name: 'docs',
       path: '/home/u/docs',
       branch: 'main',
       pinned: 3,
-      history: history(['API 文档换成从注释生成', '补上部署的排错一节', '统一术语表', '修死链'], AgentKind.claude),
+      history: history(['API 文档换成从注释生成', '补上部署的排错一节', '统一术语表', '修死链'], AgentKind.claude, cwd: '/home/u/docs', key: 47),
     ),
     ProjectView(
       name: 'atlas-cli',
       path: '/home/u/atlas/cli',
       branch: 'main',
-      history: history(['子命令的补全脚本'], AgentKind.codex),
+      history: history(['子命令的补全脚本'], AgentKind.codex, cwd: '/home/u/atlas/cli', key: 57),
     ),
   ];
 }

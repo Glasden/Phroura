@@ -6,6 +6,9 @@ import 'package:phroura_core/phroura_core.dart';
 
 import 'backend.dart';
 
+// Let the 20-second link search deadline elapse before the bridge times out.
+const _searchTimeout = Duration(seconds: 25);
+
 /// The same wire format is used in-process and over the foreground-task port.
 /// Only known error fields cross it; exception text (and SSH keys) never does.
 JsonMap bridgeError(Object error) => switch (error) {
@@ -225,6 +228,10 @@ class BridgeBackend implements Backend {
       jsonList((await request('sessions.list', p.toJson()))['sessions'], SessionRecord.fromJson);
 
   @override
+  Future<SessionsSearchResult> sessionsSearch(SessionsSearchParams params) async =>
+      SessionsSearchResult.fromJson(await request('sessions.search', params.toJson(), _searchTimeout));
+
+  @override
   Future<LaunchGetResult> launchGet() async => LaunchGetResult.fromJson(await request('launch.get'));
   @override
   Future<LaunchStartResult> launchStart(LaunchStartParams p) async =>
@@ -305,10 +312,30 @@ class BridgeChat implements BackendChat {
   @override
   Stream<ChatUpdate> get updates => _updates.stream;
   @override
-  Future<ChatHistoryPage> history({required int before, int maxRows = 200}) async {
+  Future<ChatHistoryPage> history({int? before, int? after, int maxRows = 200}) async {
+    if ((before == null) == (after == null)) throw ArgumentError('exactly one of before or after is required');
     if (_closed) throw const LinkFailure('chat unavailable');
     return ChatHistoryPage.fromJson(
-      await backend.request('chat.history', {'chat': id, 'before': before, 'maxRows': maxRows}),
+      await backend.request('chat.history', {'chat': id, 'before': ?before, 'after': ?after, 'maxRows': maxRows}),
+    );
+  }
+
+  @override
+  Future<ChatSearchResult> search({
+    required String text,
+    SearchScope scope = SearchScope.conversation,
+    int? before,
+    int maxHits = 50,
+  }) async {
+    if (_closed) throw const LinkFailure('chat unavailable');
+    return ChatSearchResult.fromJson(
+      await backend.request('chat.search', {
+        'chat': id,
+        'text': text,
+        'scope': scope.name,
+        'before': ?before,
+        'maxHits': maxHits,
+      }, _searchTimeout),
     );
   }
 
@@ -553,6 +580,8 @@ class LinkBridge {
           );
           if (p['agents'] == null && p['limit'] == null) onSessions?.call(records);
           result = {'sessions': records.map((s) => s.toJson()).toList()};
+        case 'sessions.search':
+          result = (await link.sessionsSearch(SessionsSearchParams.fromJson(p))).toJson();
         case 'chat.models':
           final chat = _chats[p['chat']];
           if (chat == null) throw const LinkFailure('chat unavailable');
@@ -574,7 +603,20 @@ class LinkBridge {
         case 'chat.history':
           final chat = _chats[p['chat']];
           if (chat == null) throw const LinkFailure('chat unavailable');
-          result = (await chat.feed.history(before: p['before'] as int, maxRows: p['maxRows'] as int? ?? 200)).toJson();
+          result = (await chat.feed.history(
+            before: p['before'] as int?,
+            after: p['after'] as int?,
+            maxRows: p['maxRows'] as int? ?? 200,
+          )).toJson();
+        case 'chat.search':
+          final chat = _chats[p['chat']];
+          if (chat == null) throw const LinkFailure('chat unavailable');
+          result = (await chat.feed.search(
+            text: p['text'] as String,
+            scope: SearchScope.values.byName(p['scope'] as String? ?? SearchScope.conversation.name),
+            before: p['before'] as int?,
+            maxHits: p['maxHits'] as int? ?? 50,
+          )).toJson();
         default:
           throw UnsupportedError('unknown operation');
       }

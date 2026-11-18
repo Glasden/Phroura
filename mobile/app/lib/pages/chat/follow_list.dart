@@ -72,12 +72,22 @@ class FollowController extends ChangeNotifier {
     _list?._toLatest();
   }
 
-  /// Scrolls so that the item [id] starts under the top bar.
-  void show(String id) {
+  /// Scrolls so that the item [id] starts under the top bar; [then] once it
+  /// is there.
+  void show(String id, {VoidCallback? then}) {
     final list = _list;
-    if (list == null) return _place();
-    list._show(id);
+    if (list == null) {
+      _place();
+      then?.call();
+      return;
+    }
+    list._show(id, then);
   }
+
+  /// Scrolls the least that brings [rect] of [target], a render object in
+  /// the list, into the upper two thirds of the screen under the top bar:
+  /// to a third of the way down when it was not (DESIGN-mobile §5.7).
+  void bringUp(RenderObject target, Rect rect) => _list?._bringUp(target, rect);
 
   @override
   void dispose() {
@@ -109,9 +119,12 @@ class FollowList extends StatefulWidget {
     required this.top,
     required this.bottom,
     this.epoch,
+    this.start,
     this.side = ChatSize.side,
     this.header,
+    this.footer,
     this.onNearTop,
+    this.onNearBottom,
     this.arrive = true,
   });
 
@@ -125,6 +138,10 @@ class FollowList extends StatefulWidget {
   /// itself anew.
   final Object? epoch;
 
+  /// Where it centers itself anew: the item this row is in, instead of the
+  /// newest (the stretch around a search hit, DESIGN-mobile §5.7).
+  final RowAt? start;
+
   /// Clear space above the first line and below the last.
   final double top, bottom;
   final double side;
@@ -133,6 +150,15 @@ class FollowList extends StatefulWidget {
   /// not change while it is there: what is laid out above the screen moves
   /// the content under a finger that pulls past the top.
   final Widget? header;
+
+  /// Under the newest item, while there are newer rows still on the server
+  /// (the stretch around a search hit): "loading newer messages", of a height
+  /// that does not change.
+  final Widget? footer;
+
+  /// The newest item is within two screens: asks for newer rows. Only while
+  /// there is a [footer].
+  final VoidCallback? onNearBottom;
 
   /// The oldest item is near once the user has looked up the list: asks for
   /// earlier ones. Asked again after every change while it is still near, so
@@ -250,6 +276,7 @@ class _FollowListState extends State<FollowList> {
     }
     if (widget.controller.following) _settle();
     _checkTop();
+    _checkBottom();
   }
 
   @override
@@ -328,13 +355,14 @@ class _FollowListState extends State<FollowList> {
     });
   }
 
-  void _show(String id) {
+  void _show(String id, [VoidCallback? then]) {
     widget.controller.following = false;
     _showing = true;
     void done() {
       _showing = false;
       if (mounted) widget.controller._place();
       WidgetsBinding.instance.addPostFrameCallback((_) => _recenter());
+      then?.call();
     }
 
     void attempt(int n) {
@@ -366,6 +394,22 @@ class _FollowListState extends State<FollowList> {
     attempt(0);
   }
 
+  void _bringUp(RenderObject target, Rect rect) {
+    if (!mounted || !_scroll.hasClients || !target.attached) return;
+    final pos = _scroll.position;
+    if (!pos.hasViewportDimension) return;
+    // The offset that puts the rect's top at the top of the screen: it is
+    // as far below the screen's top as this is from where the list is.
+    final top = RenderAbstractViewport.of(target).getOffsetToReveal(target, 0, rect: rect).offset;
+    final y = top - pos.pixels;
+    final screen = pos.viewportDimension;
+    if (y >= widget.top && y + rect.height <= screen * 2 / 3) return;
+    final to = (top - screen / 3).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    widget.controller.following = false;
+    _scroll.jumpTo(to);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _recenter());
+  }
+
   bool _onScroll(ScrollNotification n) {
     if (n.depth != 0 || !_scroll.hasClients) return false;
     final user = n is ScrollUpdateNotification && n.dragDetails != null;
@@ -381,8 +425,10 @@ class _FollowListState extends State<FollowList> {
     // while it is laid out, and what is asked for comes with a build.
     if (WidgetsBinding.instance.schedulerPhase == SchedulerPhase.idle) {
       _nearTop();
+      _nearBottom();
     } else {
       _checkTop();
+      _checkBottom();
     }
     // Once this frame is laid out where the scroll ended.
     if (n is ScrollEndNotification) WidgetsBinding.instance.addPostFrameCallback((_) => _recenter());
@@ -400,6 +446,27 @@ class _FollowListState extends State<FollowList> {
     if (_fits()) return ask();
     if (!_lookedUp && widget.controller.following) return;
     if (pos.pixels - pos.minScrollExtent <= pos.viewportDimension * _ahead) ask();
+  }
+
+  /// Asks for newer rows while the newest item is within two screens.
+  void _nearBottom() {
+    final ask = widget.onNearBottom;
+    if (ask == null || widget.footer == null || !mounted || !_scroll.hasClients) return;
+    final pos = _scroll.position;
+    if (!pos.hasContentDimensions || !pos.hasViewportDimension) return;
+    final end = _endAt() ?? pos.maxScrollExtent;
+    if (end - pos.pixels <= pos.viewportDimension * _ahead) ask();
+  }
+
+  bool _checkingBottom = false;
+
+  void _checkBottom() {
+    if (_checkingBottom || widget.onNearBottom == null || widget.footer == null) return;
+    _checkingBottom = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkingBottom = false;
+      _nearBottom();
+    });
   }
 
   /// Everything fits on the screen, room to spare above: the oldest rows
@@ -494,8 +561,10 @@ class _FollowListState extends State<FollowList> {
     _of = items;
     _arrived(was, items);
     if (_anchor == null && items.isNotEmpty) {
-      _anchor = items.last.from;
-      _anchorId = items.last.id;
+      final start = widget.start;
+      final at = start == null ? items.length - 1 : math.min(_holding(items, start), items.length - 1);
+      _anchor = items[at].from;
+      _anchorId = items[at].id;
     }
     final at = {for (var i = 0; i < items.length; i++) items[i].id: i};
     // The oldest item under another id: earlier rows joined it. It stays
@@ -653,6 +722,7 @@ class _FollowListState extends State<FollowList> {
               delegate: _delegate(after, (i) => items[before + 1 + i]),
             ),
           ),
+          if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
           _EndSpace(
             key: _end,
             onMoved: _settle,
