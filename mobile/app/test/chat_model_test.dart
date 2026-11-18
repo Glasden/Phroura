@@ -370,6 +370,9 @@ void main() {
     expect(modelNameOfId('claude-3-5-sonnet-20241022'), 'Sonnet 3.5');
     expect(modelNameOfId('claude-opus-5-5[1m]'), 'Opus 5.5 [1m]');
     expect(modelNameOfId('gpt-6-astra'), 'gpt-6-astra');
+    expect(modelNameOfId('openai/gpt-6.2-sol-ultrafast'), 'gpt-6.2-sol-ultrafast');
+    expect(modelNameOfId('openrouter/meta/llama-5'), 'meta/llama-5');
+    expect(modelNameOfId('local/'), 'local/');
     expect(gaugeAt(claudeCatalog.efforts, 'low'), 0);
     expect(gaugeAt(claudeCatalog.efforts, 'max'), 1);
     expect(gaugeAt(claudeCatalog.efforts, 'auto'), isNull);

@@ -43,6 +43,24 @@ class LiveChats implements ChatSource {
   final Backend backend;
   final _handles = <_LiveChat>{};
 
+  /// The names live models were told by, by agent and id, across
+  /// conversations: a light read may not name the model (ADR-0079).
+  final _modelNames = <String, String>{};
+  static const _modelNamesMost = 256;
+
+  ChatModelSelection? _named(String? agent, ChatModelSelection? m) {
+    if (m == null || agent == null) return m;
+    final key = '$agent ${m.id}';
+    final name = m.name;
+    if (name != null && name.isNotEmpty) {
+      if (!_modelNames.containsKey(key) && _modelNames.length >= _modelNamesMost) _modelNames.clear();
+      _modelNames[key] = name;
+      return m;
+    }
+    final known = _modelNames[key];
+    return known == null ? m : ChatModelSelection(m.id, name: known, effort: m.effort);
+  }
+
   @override
   ChatHandle open(String sessionId) {
     final handle = _LiveChat(this, sessionId);
@@ -303,6 +321,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   }
 
   void _takeLiveModel(ChatModelSelection? m, {ModelConflict? conflict}) {
+    m = owner._named(agent, m);
     final changed =
         _liveModel?.id != m?.id ||
         _liveModel?.name != m?.name ||

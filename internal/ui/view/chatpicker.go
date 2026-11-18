@@ -90,11 +90,15 @@ func chatModelName(m ChatModelState) string {
 }
 
 // chatModelOfID makes a name of a Claude model's id as the agent writes its names:
-// "claude-opus-5-5" is Opus 5.5, "claude-3-5-sonnet-20241022" Sonnet 3.5. An id it can't
-// read shows as it is.
+// "claude-opus-5-5" is Opus 5.5, "claude-3-5-sonnet-20241022" Sonnet 3.5. Another
+// provider's id shows without its provider, "openai/gpt-6.2-sol" as gpt-6.2-sol; an
+// id it can't read shows as it is.
 func chatModelOfID(id string) string {
 	_, s, ok := strings.Cut(id, "claude-")
 	if !ok {
+		if _, model, ok := strings.Cut(id, "/"); ok && model != "" {
+			return model
+		}
 		return id
 	}
 	suffix := ""

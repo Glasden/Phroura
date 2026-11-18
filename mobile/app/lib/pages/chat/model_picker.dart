@@ -58,10 +58,15 @@ const _nameMost = 48;
 
 /// A name for a Claude model's id as the agent writes its names:
 /// "claude-opus-5-5" is Opus 5.5, "claude-3-5-sonnet-20241022" Sonnet 3.5.
-/// An id it can't read shows as it is (the desktop's chatModelOfID).
+/// Another provider's id shows without its provider; an id it can't read
+/// shows as it is (the desktop's chatModelOfID).
 String modelNameOfId(String id) {
   final at = id.indexOf('claude-');
-  if (at < 0) return id;
+  if (at < 0) {
+    // Another provider's id, without its provider: openai/gpt-6.2-sol is gpt-6.2-sol.
+    final slash = id.indexOf('/');
+    return slash > 0 && slash < id.length - 1 ? id.substring(slash + 1) : id;
+  }
   var s = id.substring(at + 'claude-'.length);
   var suffix = '';
   final bracket = s.indexOf('[');

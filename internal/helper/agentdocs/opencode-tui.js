@@ -134,12 +134,14 @@ export default {
       const binding = createHash('sha256').update(JSON.stringify([instance, process.pid, tmux, pane,
         request.sessionID ?? '', loc?.directory, loc?.workspaceID, id, effort])).digest('hex')
       const result = { current: { id, effort }, binding, models: [] }
-      if (request.currentOnly) return result
+      // The project catalog is populated by the native TUI. It may still be
+      // loading; a light read names the model too when it can.
       const catalog = context.data.location.model.list(loc)
-      // The project catalog is populated by the native TUI. It may still be loading.
+      const selected = catalog?.find(m => m.providerID === selection.providerID && m.id === selection.modelID)
+      const name = displayName(selected?.name)
+      if (name) result.current.name = name
+      if (request.currentOnly) return result
       if (!catalog) return { reason: 'unknown' }
-      const selected = catalog.find(m => m.providerID === selection.providerID && m.id === selection.modelID)
-      result.current.name = displayName(selected?.name)
       const seen = new Set()
       let bytes = 0
       function append(m) {

@@ -330,6 +330,27 @@ void main() {
     old.close();
   });
 
+  test('A live model read without a name keeps the one told before, in another conversation too', () async {
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'opencode', sessionId: 'ses_abc', transcript: null)],
+    );
+    var named = true;
+    backend.onLiveModels = (p) async => ChatModelsResult(
+      binding: 'b' * 64,
+      current: ChatModelSelection('openai/gpt-6.2-sol', name: named ? 'GPT-6.2 Sol' : null, effort: 'high'),
+      models: const [ChatModelOption(id: 'openai/gpt-6.2-sol', efforts: ['high'])],
+    );
+    final first = chats.open(r'$1');
+    await first.models();
+    expect(first.state.model?['name'], 'GPT-6.2 Sol');
+    first.close();
+    named = false;
+    final again = chats.open(r'$1');
+    await again.models();
+    expect(again.state.model, {'id': 'openai/gpt-6.2-sol', 'name': 'GPT-6.2 Sol', 'effort': 'high'});
+    again.close();
+  });
+
   test('Claude uses the fixed catalog without requesting it', () async {
     final h = chats.open(r'$1');
     expect(await h.models(), same(claudeCatalog));

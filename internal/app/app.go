@@ -299,8 +299,11 @@ type App struct {
 	savedChats  map[string]localstate.ChatRef
 	// chats are the sessions' Chats by name, and chatIDs by subscription (ADR-0023);
 	// chatSerial numbers the subscriptions.
-	chats   map[string]*chatState
-	chatIDs map[string]*chatState
+	chats map[string]*chatState
+	// liveModelNames are the names live models were told by, by agent and id:
+	// a light read may not name the model (ADR-0079).
+	liveModelNames map[string]string
+	chatIDs        map[string]*chatState
 	// chatWant is when the user opened each session that waits for its record to
 	// show its Chat (ADR-0054).
 	chatWant   map[string]time.Time

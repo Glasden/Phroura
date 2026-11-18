@@ -346,3 +346,26 @@ func TestOpenCodeHomeCatalogAndAdoption(t *testing.T) {
 		t.Fatalf("after the disagreement %+v", p)
 	}
 }
+
+// A light read that does not name the model keeps the name told before, in
+// another session of the same agent too.
+func TestLiveModelNameOutlivesTheRead(t *testing.T) {
+	a := &App{}
+	one := &chatState{agent: proto.AgentOpenCode, pane: &view.ChatPane{}}
+	a.applyLiveSelection(one, &proto.ChatModelSelection{ID: "openai/gpt-6.2-sol", Name: "GPT-6.2 Sol", Effort: "high"})
+	two := &chatState{agent: proto.AgentOpenCode, pane: &view.ChatPane{}}
+	a.applyLiveSelection(two, &proto.ChatModelSelection{ID: "openai/gpt-6.2-sol"})
+	if got := two.pane.AgentModel; got.Name != "GPT-6.2 Sol" || got.Effort != "" {
+		t.Fatalf("another session %+v", got)
+	}
+	pi := &chatState{agent: proto.AgentPi, pane: &view.ChatPane{}}
+	a.applyLiveSelection(pi, &proto.ChatModelSelection{ID: "openai/gpt-6.2-sol"})
+	if got := pi.pane.AgentModel.Name; got != "" {
+		t.Fatalf("another agent took the name %q", got)
+	}
+	a.applyLiveSelection(two, &proto.ChatModelSelection{ID: "openai/gpt-6.2-sol", Name: "Sol"})
+	a.applyLiveSelection(one, &proto.ChatModelSelection{ID: "openai/gpt-6.2-sol"})
+	if got := one.pane.AgentModel.Name; got != "Sol" {
+		t.Fatalf("the newer name went %q", got)
+	}
+}

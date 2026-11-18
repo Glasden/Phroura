@@ -353,3 +353,18 @@ func TestCodexChatPicker(t *testing.T) {
 		t.Fatalf("options %q", tt.Texts())
 	}
 }
+
+func TestChatModelOfIDWithoutProvider(t *testing.T) {
+	for id, want := range map[string]string{
+		"openai/gpt-6.2-sol-ultrafast":         "gpt-6.2-sol-ultrafast",
+		"openrouter/anthropic/claude-opus-5-5": "Opus 5.5",
+		"openrouter/meta/llama-5":              "meta/llama-5",
+		"gpt-6-astra":                          "gpt-6-astra",
+		"claude-opus-5-5":                      "Opus 5.5",
+		"local/":                               "local/",
+	} {
+		if got := chatModelOfID(id); got != want {
+			t.Errorf("%s: %q, want %q", id, got, want)
+		}
+	}
+}
