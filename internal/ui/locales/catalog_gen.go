@@ -18158,6 +18158,36 @@ func (msgs Messages) ChatModelConflict() string {
 	return Catalog.Format(msgs.locale, "chatModelConflict", nil)
 }
 
+// ChatModelSearch says "Search models"
+// in the language the app shows.
+//
+// Chat model picker: placeholder and accessible name of the field filtering
+// a long catalog by name and id (ADR-0081).
+func ChatModelSearch() string { return In(i18n.Locale()).ChatModelSearch() }
+
+// ChatModelSearch says "Search models"
+// in the language of msgs.
+//
+// Chat model picker: placeholder and accessible name of the field filtering
+// a long catalog by name and id (ADR-0081).
+func (msgs Messages) ChatModelSearch() string {
+	return Catalog.Format(msgs.locale, "chatModelSearch", nil)
+}
+
+// ChatModelNoMatch says "No matching models"
+// in the language the app shows.
+//
+// Chat model picker: the list when no model matches the search.
+func ChatModelNoMatch() string { return In(i18n.Locale()).ChatModelNoMatch() }
+
+// ChatModelNoMatch says "No matching models"
+// in the language of msgs.
+//
+// Chat model picker: the list when no model matches the search.
+func (msgs Messages) ChatModelNoMatch() string {
+	return Catalog.Format(msgs.locale, "chatModelNoMatch", nil)
+}
+
 // ChatModelAdopt says "Use Terminal's choice"
 // in the language the app shows.
 //

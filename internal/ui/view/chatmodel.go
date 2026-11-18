@@ -301,8 +301,12 @@ type ChatPane struct {
 	lastSent string
 	// sentSeen is Sent as the box was last built: the box took Draft as the app left it.
 	sentSeen int
-	// pickerOpen says that the model picker shows (ADR-0024).
-	pickerOpen bool
+	// pickerOpen says that the model picker shows (ADR-0024). modelQuery is what its
+	// search field holds (ADR-0081), cleared as it opens; searchShown says that the
+	// field showed in the last frame, so that it takes the keyboard as it shows.
+	pickerOpen  bool
+	modelQuery  string
+	searchShown bool
 	// begun says that the conversation of this record has begun as the Chat showed it:
 	// something in it, a send that reached the agent (Sent past sentFrom), or the
 	// agent's prompt. Till then the box waits in the middle under the agent's mark; once

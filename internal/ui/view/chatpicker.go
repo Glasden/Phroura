@@ -66,7 +66,7 @@ func chatOpenPicker(m *Model, p *ChatPane, name string) {
 	if p.pickerOpen {
 		return
 	}
-	p.pickerOpen = true
+	p.pickerOpen, p.modelQuery = true, ""
 	if p.chatSpec().ChatModelCatalog {
 		m.do(Action{Kind: DoChatModels, Session: name})
 	}
@@ -87,6 +87,58 @@ func chatModelName(m ChatModelState) string {
 		name = chatModelOfID(m.ID)
 	}
 	return textsafe.Line(name, chatModelMost)
+}
+
+// chatModelSearchMore is how many models a catalog can have with no search field
+// over them (ADR-0081).
+const chatModelSearchMore = 8
+
+// chatModelGroup is a provider's models in a catalog, in the catalog's order.
+type chatModelGroup struct {
+	provider string
+	options  []proto.ChatModelOption
+}
+
+// chatModelGroups splits the options matching query by provider, the part of a live
+// catalog's id before its first "/", in the order the providers first come (ADR-0081).
+// many says that the catalog has more than one provider, so that the groups show
+// their names; a catalog that is not live is one group of no provider.
+func chatModelGroups(options []proto.ChatModelOption, live bool, query string) (groups []chatModelGroup, many bool) {
+	provider := func(id string) string {
+		p, _, ok := strings.Cut(id, "/")
+		if !live || !ok {
+			return ""
+		}
+		return p
+	}
+	seen := map[string]int{}
+	for _, o := range options {
+		p := provider(o.ID)
+		if _, ok := seen[p]; !ok {
+			seen[p] = -1
+		}
+		if !chatModelMatches(o, query) {
+			continue
+		}
+		if seen[p] < 0 {
+			seen[p] = len(groups)
+			groups = append(groups, chatModelGroup{provider: p})
+		}
+		groups[seen[p]].options = append(groups[seen[p]].options, o)
+	}
+	return groups, len(seen) > 1
+}
+
+// chatModelMatches says that every word of query is in the option's name or its id,
+// ignoring case.
+func chatModelMatches(o proto.ChatModelOption, query string) bool {
+	hay := strings.ToLower(o.Name + " " + o.ID)
+	for _, word := range strings.Fields(strings.ToLower(query)) {
+		if !strings.Contains(hay, word) {
+			return false
+		}
+	}
+	return true
 }
 
 // chatModelOfID makes a name of a Claude model's id as the agent writes its names:
@@ -235,14 +287,23 @@ func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 			chatOpenPicker(m, p, name)
 		}
 	}
-	widget.Popover(c, b, &p.pickerOpen, func(panel ui.Element) { chatPickerPanel(c, t, m, p, name, panel) })
+	var search ui.Element
+	searching := false
+	widget.Popover(c, b, &p.pickerOpen, func(panel ui.Element) { search, searching = chatPickerPanel(c, t, m, p, name, panel) })
+	if searching && !p.searchShown {
+		// The search field takes the keyboard as it shows (ADR-0081): after the
+		// popover noted the focus it came with, to give it back.
+		search.Focus()
+	}
+	p.searchShown = searching
 }
 
 // chatPickerPanel builds the picker: the models, the levels and ultracode, the one the
 // agent is on marked, and what choosing does to the next sessions. A choice closes it,
 // and its command goes as a send would; the Chat then waits for the result (ADR-0024).
-// While nothing can go it shows why, all of it disabled.
-func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, panel ui.Element) {
+// While nothing can go it shows why, all of it disabled. It returns the search field
+// over a long catalog, and whether there is one.
+func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, panel ui.Element) (search ui.Element, searching bool) {
 	tx := locales.In(c.Locale())
 	am := p.AgentModel
 	can := chatCanSwitch(p)
@@ -272,7 +333,7 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		}
 		heading(tx.ChatModel())
 		if p.chatSpec().ChatModelCatalog {
-			chatCatalogPicker(c, t, m, p, name, can, inset, heading, line)
+			search, searching = chatCatalogPicker(c, t, m, p, name, can, inset, heading, line)
 			return
 		}
 		for _, alias := range chatModels {
@@ -312,6 +373,7 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		line()
 		para(c, tx.ChatModelSaved(), t.Type.Small, t.Color.TextMuted).Margin(t.Space(1.5), inset, t.Space(2), inset)
 	})
+	return search, searching
 }
 
 func chatPickerRow(c *ui.Context, t *theme.Tokens, id, label, note string, can, selected bool, inset float32) bool {
@@ -336,7 +398,7 @@ func chatPickerRow(c *ui.Context, t *theme.Tokens, id, label, note string, can, 
 	return row.Clicked() && can
 }
 
-func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, can bool, inset float32, heading func(string), line func()) {
+func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, can bool, inset float32, heading func(string), line func()) (field ui.Element, search bool) {
 	tx := locales.In(c.Locale())
 	am := p.AgentModel
 	spec := p.chatSpec()
@@ -378,26 +440,68 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 		line()
 	}
 	var efforts []string
-	ui.Scroll(c.Key("chat-models")).MaxHeight(5 * t.Height.MenuRow).Children(func() {
-		for _, option := range p.ModelOptions {
-			current := am.ID == option.ID
-			if current {
-				efforts = option.Efforts
-			}
-			label := chatModelName(ChatModelState{ID: option.ID, Name: option.Name})
-			provider := ""
-			if live {
-				provider, _, _ = strings.Cut(option.ID, "/")
-				provider = textsafe.Line(provider, chatModelMost)
-			}
-			if chatPickerRow(c, t, option.ID, label, provider, can && !p.ModelConflict, current, inset) && !current {
-				effort := option.DefaultEffort
-				if live {
-					effort = ""
-				} else if effort == "" {
-					effort = option.Efforts[0]
+	if i := slices.IndexFunc(p.ModelOptions, func(o proto.ChatModelOption) bool { return o.ID == am.ID }); i >= 0 {
+		efforts = p.ModelOptions[i].Efforts
+	}
+	pick := func(option proto.ChatModelOption) {
+		effort := option.DefaultEffort
+		if live {
+			effort = ""
+		} else if effort == "" {
+			effort = option.Efforts[0]
+		}
+		choose(option.ID, effort)
+	}
+	enabled := can && !p.ModelConflict
+	// A long catalog has a search field over it, the keyboard in it (ADR-0081).
+	search = len(p.ModelOptions) > chatModelSearchMore && !p.ModelConflict
+	query := ""
+	if search {
+		query = p.modelQuery
+		ui.Row(c).Height(t.Height.Field).Shrink(0).Margin(0, 0, t.Space(1), 0).Padding(0, t.Space(2)).Gap(t.Space(2)).
+			Radius(t.Radius.Md).Border(1, t.Color.Border).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).TextColor(t.Color.TextSecondary).Children(func() { icons.Icon(c, icons.Search, t.Icon.Small) })
+			field = ui.TextInputBase(c.Key("chat-model-search"), &p.modelQuery).Grow(1).
+				Label(tx.ChatModelSearch()).Placeholder(tx.ChatModelSearch()).
+				FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
+		})
+	}
+	groups, many := chatModelGroups(p.ModelOptions, live, query)
+	if search && field.Submitted() && enabled {
+		// Enter takes the first match that is a change.
+	first:
+		for _, g := range groups {
+			for _, option := range g.options {
+				if option.ID != am.ID {
+					pick(option)
+					break first
 				}
-				choose(option.ID, effort)
+			}
+		}
+	}
+	rows := float32(5)
+	if search {
+		rows = 7
+	}
+	ui.Scroll(c.Key("chat-models")).MaxHeight(rows * t.Height.MenuRow).Children(func() {
+		if len(groups) == 0 {
+			text(c, tx.ChatModelNoMatch(), t.Type.Body, t.Color.TextSecondary).Margin(t.Space(2), inset)
+		}
+		for i, g := range groups {
+			if many {
+				top := t.Space(2)
+				if i == 0 {
+					top = t.Space(1)
+				}
+				text(c, textsafe.Line(g.provider, chatModelMost), t.Type.Caption, t.Color.TextMuted).
+					Margin(top, inset, t.Space(.5), inset)
+			}
+			for _, option := range g.options {
+				current := am.ID == option.ID
+				label := chatModelName(ChatModelState{ID: option.ID, Name: option.Name})
+				if chatPickerRow(c, t, option.ID, label, "", enabled, current, inset) && !current {
+					pick(option)
+				}
 			}
 		}
 	})
@@ -441,4 +545,5 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 		line()
 		para(c, tx.ChatCodexModelSession(), t.Type.Small, t.Color.TextMuted).Margin(t.Space(1.5), inset, t.Space(2), inset)
 	}
+	return field, search
 }

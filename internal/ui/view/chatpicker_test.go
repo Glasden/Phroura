@@ -368,3 +368,103 @@ func TestChatModelOfIDWithoutProvider(t *testing.T) {
 		}
 	}
 }
+
+func TestChatModelGroups(t *testing.T) {
+	options := []proto.ChatModelOption{{ID: "openai/a", Name: "A"}, {ID: "anthropic/b", Name: "B"}, {ID: "openai/c", Name: "Sol Fast"},
+		{ID: "openrouter/meta/llama", Name: "Llama"}}
+	groups, many := chatModelGroups(options, true, "")
+	if !many || len(groups) != 3 || groups[0].provider != "openai" || len(groups[0].options) != 2 || groups[2].provider != "openrouter" {
+		t.Fatalf("groups %+v many %v", groups, many)
+	}
+	// Narrowed to one provider, the catalog still has several: the group keeps its name.
+	if groups, many := chatModelGroups(options, true, "FAST sol"); !many || len(groups) != 1 || groups[0].options[0].ID != "openai/c" {
+		t.Fatalf("search %+v many %v", groups, many)
+	}
+	if groups, _ := chatModelGroups(options, true, "meta/ll"); len(groups) != 1 || groups[0].options[0].Name != "Llama" {
+		t.Fatalf("by id %+v", groups)
+	}
+	if groups, _ := chatModelGroups(options, true, "nothing"); len(groups) != 0 {
+		t.Fatalf("no match %+v", groups)
+	}
+	if _, many := chatModelGroups(options[:1], true, ""); many {
+		t.Fatal("one provider grouped")
+	}
+	// An id with no provider is in a group of none, not one of its own.
+	if groups, many := chatModelGroups([]proto.ChatModelOption{{ID: "local/a"}, {ID: "plain"}}, true, ""); !many || groups[1].provider != "" {
+		t.Fatalf("no provider %+v", groups)
+	}
+	if groups, many := chatModelGroups([]proto.ChatModelOption{{ID: "gpt-6.2"}, {ID: "provider/gpt-6.1"}}, false, ""); many || len(groups) != 1 || groups[0].provider != "" {
+		t.Fatalf("Codex %+v many %v", groups, many)
+	}
+}
+
+// TestChatModelGroupsAndSearch: a live catalog of several providers shows them as
+// groups, the rows by their names alone; a long one has a search field holding the
+// keyboard, every word matched in names and ids, Enter taking the first match that is
+// a change (ADR-0081).
+func TestChatModelGroupsAndSearch(t *testing.T) {
+	tx := locales.In("en")
+	options := []proto.ChatModelOption{
+		{ID: "openai/gpt-6.2-sol-ultrafast", Name: "GPT-6.2 Sol Ultrafast", Efforts: []string{"low", "medium", "high"}},
+		{ID: "openai/gpt-6.2-sol", Name: "GPT-6.2 Sol"},
+		{ID: "openai/gpt-6.2-sol-fast", Name: "GPT-6.2 Sol Fast"},
+		{ID: "openai/gpt-6.2-astra", Name: "GPT-6.2 Astra"},
+		{ID: "anthropic/claude-opus-5-5", Name: "Claude Opus 5.5"},
+		{ID: "anthropic/claude-sonnet-5-5", Name: "Claude Sonnet 5.5"},
+		{ID: "openrouter/deepseek/deepseek-v4", Name: "DeepSeek V4"},
+		{ID: "openrouter/qwen/qwen-4-coder", Name: "Qwen 4 Coder"},
+		{ID: "openai/gpt-6.2-astra-fast", Name: "GPT-6.2 Astra Fast"},
+	}
+	tt, m, actions := chatRun(t, func(m *Model) {
+		chatIdle(m)
+		p := m.Chats[m.Shown]
+		p.Agent, p.Draft = proto.AgentOpenCode, "Check the migration plan"
+		p.AgentModel = ChatModelState{ID: options[0].ID, Name: options[0].Name, Effort: "high"}
+		p.ModelOptions = options
+	})
+	shot := func(name string) {
+		if os.Getenv("PHROURA_SHOTS") != "" {
+			tt.SetLocale("zh-Hans")
+			tt.Frame()
+			uitest.Save(t, tt, name)
+			tt.SetLocale("en")
+			tt.Frame()
+		}
+	}
+	chatPickerOpen(t, tt)
+	shot("opencode-chat-model-groups")
+	if !tt.HasText("openai") || !tt.HasText("anthropic") || !tt.HasText("openrouter") || tt.HasText("openai/gpt-6.2-sol") {
+		t.Fatalf("groups show %q", tt.Texts())
+	}
+	if !tt.Focused(tx.ChatModelSearch()) {
+		t.Fatal("the search field does not hold the keyboard")
+	}
+	tt.Type("sol fast")
+	tt.Frame()
+	shot("opencode-chat-model-search")
+	if tt.HasText("GPT-6.2 Astra") || tt.HasText("anthropic") || !tt.HasText("GPT-6.2 Sol Fast") || !tt.HasText("GPT-6.2 Sol Ultrafast") {
+		t.Fatalf("search shows %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	p := m.Chats[m.Shown]
+	if got := chatActed(actions, DoChatModelChoose); len(got) != 1 || got[0].ID != "openai/gpt-6.2-sol-fast" || got[0].Name != "" || p.Draft != "Check the migration plan" {
+		t.Fatalf("Enter chose %+v", got)
+	}
+	// The keyboard goes back to where it was as the picker opened: the button the
+	// click opening it focused.
+	tt.Frame()
+	if tt.Focused(tx.ChatModelSearch()) || !tt.Focused(tx.ChatModelPicker()) {
+		t.Fatal("the keyboard did not go back")
+	}
+	// Opened again, the field is empty; a query matching nothing says so.
+	chatPickerOpen(t, tt)
+	if !tt.HasText("Claude Opus 5.5") {
+		t.Fatalf("the search outlived the picker: %q", tt.Texts())
+	}
+	tt.Type("nothing like it")
+	tt.Frame()
+	if !tt.HasText(tx.ChatModelNoMatch()) {
+		t.Fatalf("no match shows %q", tt.Texts())
+	}
+}
