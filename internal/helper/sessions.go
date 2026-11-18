@@ -39,8 +39,8 @@ type sessionCacheEntry struct {
 	sessions map[string]proto.AgentSession
 }
 
-// Only the serialized request handler accesses this cache. No background I/O
-// survives the request. onRead lets tests observe cache misses without globals.
+// Only the serialized request handler accesses this cache. Search workers
+// receive their own candidate snapshot. onRead lets tests observe cache misses.
 type sessionCache struct {
 	files  map[string]sessionCacheEntry
 	onRead func(string)
@@ -58,55 +58,17 @@ type sessionScan struct {
 	entries    int
 	candidates []sessionCandidate
 	indexes    map[string]map[string]proto.AgentSession
+	titles     map[string]map[string]string
 }
 
 func (s *serveState) sessionsList(ctx context.Context, p proto.SessionsListParams) proto.SessionsListResult {
 	ctx, cancel := context.WithTimeout(ctx, sessionScanTimeout)
 	defer cancel()
-	if s.sessions == nil {
-		s.sessions = &sessionCache{files: make(map[string]sessionCacheEntry)}
-	}
-	scan := sessionScan{ctx: ctx, cache: s.sessions, seen: make(map[string]bool)}
-	defer func() {
-		for name := range s.sessions.files {
-			if !scan.seen[name] {
-				delete(s.sessions.files, name)
-			}
-		}
-	}()
-	agents := p.Agents
-	if len(agents) == 0 {
-		agents = proto.SessionAgents
-	}
-	home, _ := s.cli.env.homeDir()
 	since, _ := time.Parse(time.RFC3339, p.Since)
-	rootsSeen := make(map[string]bool)
-	for _, agent := range agents {
-		reader, ok := lookupAdapter(agent).(sessionReader)
-		if !ok {
-			continue
-		}
-		for _, pattern := range p.RootsOf(agent) {
-			for _, root := range scan.expandRoots(pattern, home) {
-				key := agent + "\x00" + root
-				if rootsSeen[key] || len(rootsSeen) >= sessionMaxRoots || ctx.Err() != nil {
-					continue
-				}
-				rootsSeen[key] = true
-				reader.FindTranscripts(&scan, root, since)
-			}
-		}
-	}
-	sort.Slice(scan.candidates, func(i, j int) bool {
-		a, b := scan.candidates[i], scan.candidates[j]
-		if !a.info.ModTime().Equal(b.info.ModTime()) {
-			return a.info.ModTime().After(b.info.ModTime())
-		}
-		return a.name < b.name
-	})
+	scan := s.scanSessions(ctx, p, since)
+	defer scan.pruneCache()
 	best := make(map[string]sessionRecord)
 	ordered := []sessionRecord{}
-	indexes := make(map[string]map[string]string)
 	for _, candidate := range scan.candidates {
 		if ctx.Err() != nil {
 			break
@@ -118,16 +80,7 @@ func (s *serveState) sessionsList(ctx context.Context, p proto.SessionsListParam
 		if record.value.ID == "" || record.updated.Before(since) || ctx.Err() != nil {
 			continue
 		}
-		record.value.Agent, record.value.Root = candidate.agent, candidate.root
-		record.value.TranscriptPath = candidate.name
-		if titler, ok := lookupAdapter(candidate.agent).(sessionTitler); ok {
-			titles, ok := indexes[candidate.root]
-			if !ok {
-				titles = titler.Titles(&scan, candidate.root)
-				indexes[candidate.root] = titles
-			}
-			record.value.Title = titles[record.value.ID]
-		}
+		scan.describe(candidate, &record.value)
 		key := candidate.agent + "\x00" + record.value.ID
 		if previous, ok := best[key]; ok && !record.updated.After(previous.updated) {
 			continue
@@ -153,6 +106,67 @@ func (s *serveState) sessionsList(ctx context.Context, p proto.SessionsListParam
 		}
 	}
 	return sessionResult(ordered)
+}
+
+func (s *serveState) scanSessions(ctx context.Context, p proto.SessionsListParams, since time.Time) *sessionScan {
+	if s.sessions == nil {
+		s.sessions = &sessionCache{files: make(map[string]sessionCacheEntry)}
+	}
+	scan := &sessionScan{ctx: ctx, cache: s.sessions, seen: make(map[string]bool)}
+	agents := p.Agents
+	if len(agents) == 0 {
+		agents = proto.SessionAgents
+	}
+	home, _ := s.cli.env.homeDir()
+	rootsSeen := make(map[string]bool)
+	for _, agent := range agents {
+		reader, ok := lookupAdapter(agent).(sessionReader)
+		if !ok {
+			continue
+		}
+		for _, pattern := range p.RootsOf(agent) {
+			for _, root := range scan.expandRoots(pattern, home) {
+				key := agent + "\x00" + root
+				if rootsSeen[key] || len(rootsSeen) >= sessionMaxRoots || ctx.Err() != nil {
+					continue
+				}
+				rootsSeen[key] = true
+				reader.FindTranscripts(scan, root, since)
+			}
+		}
+	}
+	sort.Slice(scan.candidates, func(i, j int) bool {
+		a, b := scan.candidates[i], scan.candidates[j]
+		if !a.info.ModTime().Equal(b.info.ModTime()) {
+			return a.info.ModTime().After(b.info.ModTime())
+		}
+		return a.name < b.name
+	})
+	return scan
+}
+
+func (s *sessionScan) pruneCache() {
+	for name := range s.cache.files {
+		if !s.seen[name] {
+			delete(s.cache.files, name)
+		}
+	}
+}
+
+func (s *sessionScan) describe(candidate sessionCandidate, session *proto.AgentSession) {
+	session.Agent, session.Root, session.TranscriptPath = candidate.agent, candidate.root, candidate.name
+	if titler, ok := lookupAdapter(candidate.agent).(sessionTitler); ok {
+		if s.titles == nil {
+			s.titles = make(map[string]map[string]string)
+		}
+		key := candidate.agent + "\x00" + candidate.root
+		titles, ok := s.titles[key]
+		if !ok {
+			titles = titler.Titles(s, candidate.root)
+			s.titles[key] = titles
+		}
+		session.Title = titles[session.ID]
+	}
 }
 
 func sessionBefore(a, b sessionRecord) bool {

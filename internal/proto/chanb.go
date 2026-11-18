@@ -62,7 +62,7 @@ var ChannelBMethods = []string{
 	MethodTurnsSubscribe, MethodTurnsUnsubscribe,
 	MethodSubagentsSubscribe, MethodSubagentsUnsubscribe,
 	MethodLaunchSet, MethodLaunchGet, MethodLaunchStart,
-	MethodAgentModels,
+	MethodAgentModels, MethodChatSearch, MethodSessionsSearch,
 }
 
 // The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and
@@ -326,9 +326,7 @@ func (p *TmuxSearchParams) Validate() *Error {
 	}
 	switch p.Action {
 	case TmuxSearchFind:
-		// U+2028 and U+2029 are neither control nor format characters.
-		if p.Text == "" || utf8.RuneCountInString(p.Text) > MaxTmuxSearchText || hasControl(p.Text) ||
-			strings.ContainsRune(p.Text, 0x2028) || strings.ContainsRune(p.Text, 0x2029) {
+		if !validSearchText(p.Text) {
 			return Errorf(CodeInvalidParams, "text must be 1-%d characters without control characters", MaxTmuxSearchText)
 		}
 	case TmuxSearchNext, TmuxSearchPrevious, TmuxSearchEnd:
@@ -336,6 +334,12 @@ func (p *TmuxSearchParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "action must be find, next, previous or end")
 	}
 	return nil
+}
+
+func validSearchText(text string) bool {
+	// U+2028 and U+2029 are neither control nor format characters.
+	return text != "" && utf8.RuneCountInString(text) <= MaxTmuxSearchText && !hasControl(text) &&
+		!strings.ContainsRune(text, 0x2028) && !strings.ContainsRune(text, 0x2029)
 }
 
 // TmuxSearchResult is the result of tmux.search (§6.5).

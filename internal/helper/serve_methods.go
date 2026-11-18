@@ -117,6 +117,11 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.chatHistory(ctx, p)
 		}
+	case proto.MethodChatSearch:
+		var p proto.ChatSearchParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.chatSearch(ctx, req, p)
+		}
 	case proto.MethodAgentCheckCwd:
 		var p proto.AgentCheckCwdParams
 		if err = decodeMethod(req, &p); err == nil {
@@ -153,6 +158,11 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		var p proto.SessionsListParams
 		if err = decodeMethod(req, &p); err == nil {
 			result = s.sessionsList(ctx, p)
+		}
+	case proto.MethodSessionsSearch:
+		var p proto.SessionsSearchParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.sessionsSearch(ctx, req, p)
 		}
 	case proto.MethodGitRun:
 		var p proto.GitRunParams

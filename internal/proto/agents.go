@@ -81,6 +81,7 @@ type AgentSpec struct {
 	ChatSend         bool // send text to the TUI (§6.15)
 	ChatDirectSend   bool // the TUI accepts structured messages through the helper (§6.20)
 	ChatTree         bool // the active branch is scoped to a live pane (§6.13)
+	ChatSearch       bool // chat.search and sessions.search read its records (§6.28, ADR-0074)
 	ChatPrompt       bool // locate and embed a terminal prompt (§6.14)
 	// ChatKeys can answer prompts (§6.21): it needs the agent's own state
 	// and an adapter that locates its prompt.
@@ -214,6 +215,7 @@ var Agents = []AgentSpec{
 		Statusline:       StatuslineSpec{Prefix: ClaudeStatuslinePrefix, Suffix: ClaudeStatuslineSuffix, Command: ClaudeStatuslineCommand, UserMerged: true},
 		StatuslineWindow: true,
 		Chat:             true,
+		ChatSearch:       true,
 		ChatSend:         true,
 		ChatPrompt:       true,
 		ChatKeys:         true,
@@ -251,6 +253,7 @@ var Agents = []AgentSpec{
 		Kind:                   AgentCodex,
 		HookState:              true,
 		Chat:                   true,
+		ChatSearch:             true,
 		ChatSend:               true,
 		ChatComposer:           true,
 		ChatAttachments:        true,
@@ -301,7 +304,7 @@ var Agents = []AgentSpec{
 	},
 	{
 		Statusline: StatuslineSpec{Prefix: "{ $HOME/.phroura/bin/phroura statusline agy 2>/dev/null || cat; } | {\n", Suffix: "\n}", Command: "$HOME/.phroura/bin/phroura statusline agy --bar 2>/dev/null || :", EmptyValues: true},
-		Kind:       AgentAgy, Hooks: true, Chat: true, Sessions: true,
+		Kind:       AgentAgy, Hooks: true, Chat: true, ChatSearch: true, Sessions: true,
 		ChatSend: true, ChatComposer: true, ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
 		ChatBeforeRecord: true, ModelCatalog: true,
 		ChatAttachments: true, ChatImageWait: true, ChatAttachmentsNeedText: true,

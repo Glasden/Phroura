@@ -43,7 +43,8 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		}
 		if (spec.ChatSend || spec.ChatPrompt || spec.ChatInterrupt) && !spec.Chat ||
 			spec.ChatAttachments && !spec.ChatSend || spec.ChatModel && !(spec.ChatSend && (spec.ChatPrompt || spec.ChatModelCatalog)) ||
-			spec.ChatModelCatalog && !spec.ChatModel || spec.ChatTree && !spec.Chat || spec.ChatDirectSend && !spec.ChatSend {
+			spec.ChatModelCatalog && !spec.ChatModel || spec.ChatTree && !spec.Chat || spec.ChatDirectSend && !spec.ChatSend ||
+			spec.ChatSearch && (!spec.Chat || !spec.Sessions || spec.ChatTree) {
 			t.Errorf("%s has inconsistent chat capabilities", kind)
 		}
 		if _, catalog := a.(chatModelCatalog); catalog != spec.ChatModelCatalog {

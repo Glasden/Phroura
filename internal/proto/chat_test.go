@@ -44,7 +44,7 @@ func TestChatProtocolVectors(t *testing.T) {
 			v = &ChatRow{}
 		case object["agent"] != nil:
 			v = &ChatSubscribeParams{}
-		case object["before"] != nil:
+		case object["before"] != nil || object["after"] != nil:
 			v = &ChatHistoryParams{}
 		case object["start"] != nil:
 			v = &ChatHistoryResult{}
@@ -74,7 +74,7 @@ func TestChatProtocolVectors(t *testing.T) {
 		}
 		count++
 	}
-	if count != 48 {
+	if count != 50 {
 		t.Fatalf("got %d vectors, review section coverage", count)
 	}
 }

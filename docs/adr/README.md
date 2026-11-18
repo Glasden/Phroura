@@ -86,3 +86,4 @@
 | [0071](0071-opencode-chat.md) | OpenCode 的 TUI 和桌面 Chat 共用服务会话，插件报当前窗格的对话，helper 通过 API 和 SSE 读写 | 第 5 级通过（OpenCode 2.3.0，显式回环服务和模拟模型） |
 | [0072](0072-pi-chat-extension.md) | Pi 的 Chat 通过 `phroura setup` 安装的扩展提交文字，桌面和手机共用 `chat.send`，活动叶节点决定显示的历史，Chat 和终端共用一个 Pi 进程 | 已采纳（Windows E2E 通过，手机真机待验证） |
 | [0073](0073-preset-model-catalog.md) | 预设的模型和思考强度从服务器读目录：新的通道 B 方法 `agent.models`，按 kind 读，不绑定会话（Codex 的模型缓存或内置目录，agy 的 `agy models` 按系列合并，Claude 是固定别名加 `.claude.json` 的额外选项），回复不按请求顺序（`Request.Defer`），不取登录 shell 的环境；编辑器打开时取、按连接缓存；模型改成下拉，留"自定义…"，取不到时退回静态建议；强度只列所选模型支持、模板认得的档位，换模型不支持时回到跟随配置；目录不进 `ResolvePresets` | 已采纳 |
+| [0074](0074-mobile-search.md) | 手机端的搜索：主页搜开着的会话、历史标题和所有对话的内容，会话菜单里搜这一段对话；在服务器上搜，新增 `chat.search`（绑在订阅上）、`sessions.search`（候选同 `sessions.list`，按修改时间分段），`chat.history` 加 `after`；只匹配 serve 会发出的行，字面、简单大小写折叠，`conversation`/`all` 两档；有界、延后回复、新的取代旧的；跳到加载范围外时换成命中附近的一段；关掉的对话只读查看、菜单里恢复；这一版不搜 pi、OpenCode | 已采纳 |

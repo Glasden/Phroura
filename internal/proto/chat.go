@@ -113,12 +113,14 @@ func (p *ChatUnsubscribeParams) Validate() *Error {
 
 type ChatHistoryParams struct {
 	SubscriptionID string `json:"subscriptionId"`
-	Before         int64  `json:"before"`
+	Before         int64  `json:"before,omitempty"`
+	After          *int64 `json:"after,omitempty"`
 	MaxRows        int    `json:"maxRows,omitempty"`
 }
 
 func (p *ChatHistoryParams) Validate() *Error {
-	if !chatID.MatchString(p.SubscriptionID) || p.Before < 0 || !validChatRows(p.MaxRows) {
+	if !chatID.MatchString(p.SubscriptionID) || p.Before < 0 || !validChatRows(p.MaxRows) ||
+		p.After != nil && (*p.After < 0 || p.Before != 0) {
 		return Errorf(CodeInvalidParams, "invalid chat history parameters")
 	}
 	return nil
@@ -133,6 +135,7 @@ func validChatRows(n int) bool { return n >= 0 && n <= MaxChatRows }
 
 type ChatHistoryResult struct {
 	Start int64     `json:"start"`
+	End   *int64    `json:"end,omitempty"`
 	Rows  []ChatRow `json:"rows"`
 }
 

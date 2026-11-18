@@ -60,6 +60,8 @@ type chatSubscription struct {
 	path     string
 	openCode *openCodeChat
 
+	searchCancel context.CancelFunc // only the request handler accesses this
+
 	mu     sync.Mutex
 	file   *os.File          // nil till a record not there yet comes (§6.13)
 	branch []chatRecordRange // immutable prefix of the active branch, if the reader has a tree
@@ -196,6 +198,9 @@ func (s *serveState) chatUnsubscribe(id string) (any, error) {
 	if c == nil {
 		return nil, chatNotFound()
 	}
+	if c.searchCancel != nil {
+		c.searchCancel()
+	}
 	select {
 	case <-c.closed:
 		<-c.done
@@ -219,22 +224,30 @@ func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams)
 		return nil, chatNotFound()
 	default:
 	}
+	_, branch := c.reader.(chatBranchReader)
+	if p.After != nil && (c.openCode != nil || branch) {
+		return nil, proto.Errorf(proto.CodeUnsupported, "forward chat history requires a linear transcript")
+	}
 	if c.openCode != nil {
 		return c.openCode.history(ctx, p.Before, p.Limit())
+	}
+	position := p.Before
+	if p.After != nil {
+		position = *p.After
 	}
 	f := c.record()
 	if f == nil {
 		// Not there yet: an empty file.
-		if p.Before != 0 {
+		if position != 0 {
 			return nil, proto.Errorf(proto.CodeInvalidParams, "invalid chat history position")
 		}
-		return proto.ChatHistoryResult{Start: 0, Rows: []proto.ChatRow{}}, nil
+		return proto.ChatHistoryResult{End: p.After, Rows: []proto.ChatRow{}}, nil
 	}
 	info, err := f.Stat()
 	if err != nil {
 		return nil, chatNotFound()
 	}
-	boundary, err := chatBoundary(f, p.Before, info.Size())
+	boundary, err := chatBoundary(f, position, info.Size())
 	if err != nil {
 		return nil, chatNotFound()
 	}
@@ -242,7 +255,9 @@ func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams)
 		return nil, proto.Errorf(proto.CodeInvalidParams, "invalid chat history position")
 	}
 	var result proto.ChatHistoryResult
-	if _, ok := c.reader.(chatBranchReader); ok {
+	if p.After != nil {
+		result, err = chatHistoryForward(ctx, f, c.reader, position, info.Size(), p.Limit())
+	} else if branch {
 		c.mu.Lock()
 		branch := c.branch
 		c.mu.Unlock()
@@ -252,6 +267,32 @@ func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams)
 	}
 	if err != nil {
 		return nil, chatNotFound()
+	}
+	return result, nil
+}
+
+func chatHistoryForward(ctx context.Context, f *os.File, a chatReader, start, size int64, limit int) (proto.ChatHistoryResult, error) {
+	cursor := start
+	result := proto.ChatHistoryResult{Start: start, End: &cursor, Rows: []proto.ChatRow{}}
+	forward := chatForward{f: f}
+	encoded := 2 // array brackets
+	for cursor-start < proto.MaxChatScanBytes && len(result.Rows) < limit {
+		end, err := forward.next(ctx, cursor, size)
+		if err != nil || end == cursor {
+			return result, err
+		}
+		rows, _, _, _, rowBytes, err := chatRecordSized(f, a, cursor, end)
+		if err != nil {
+			return result, err
+		}
+		if len(rows) > 0 {
+			if len(result.Rows) > 0 && (len(result.Rows)+len(rows) > limit || encoded+rowBytes-1 > proto.MaxChatRowsBytes) {
+				break
+			}
+			result.Rows = append(result.Rows, rows...)
+			encoded += rowBytes - 1
+		}
+		cursor = end
 	}
 	return result, nil
 }

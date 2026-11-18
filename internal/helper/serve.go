@@ -121,6 +121,10 @@ type serveState struct {
 	gitEnvSource     string
 	searchMu         sync.Mutex
 	searches         map[string]tmuxSearchCache
+
+	chatSearchLimits     transcriptSearchLimits
+	sessionsSearchCancel context.CancelFunc
+	sessionsSearchKey    [32]byte
 }
 
 func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error) {

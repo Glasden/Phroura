@@ -163,7 +163,7 @@ Windows 本机：Phroura 终端                          服务器
 | 1002 | `protocol_mismatch` | 协议版本不兼容；`data.expected` 为对方版本 | 3 |
 | 1003 | `not_ready` | 终端在线，但该能力暂不可用（WebView 未就绪、通道 B 断开、浏览器控制打开后还没重启等） | 1 |
 | 2001 | `denied` | 用户拒绝 | 4 |
-| 2002 | `cancelled` | 用户或 `request.cancel` 取消了待处理请求 | 4 |
+| 2002 | `cancelled` | 用户或 `request.cancel` 取消了待处理请求；通道 B 的 `chat.search`、`sessions.search` 被后来的搜索取代（§6.28） | 4 |
 | 2003 | `expired` | 待处理请求超过有效期仍无人处理 | 5 |
 | 2004 | `policy_denied` | 设置中禁用了该方法；`agent.spawn` 的调用方不允许派发时也用它，`data.cause` 为 `recursion` 或 `unresolved`；总开关关闭时 `agent.spawn`、`agent.presets` 都返回它，`data.cause` 为 `off`（§5.3）；浏览器控制的开关关着时 `browser.*` 也是，`data.cause` 同样为 `off` | 4 |
 | 2005 | `rate_limited` | 超出限流；`data.retryAfter` 为建议等待秒数 | 1 |
@@ -1023,6 +1023,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `subagents.subscribe` / `subagents.unsubscribe` | 订阅一个对话的子代理、工作流和委派轮次的快照，不读记录行，给标签条的胶囊和右栏的子代理面板（§6.25，ADR-0067） | `subagents.changed` |
 | `launch.set` / `launch.get` / `launch.start` | 桌面同步启动设置；读出有效的启动设置；在目录里起一个 agent 或恢复它的一段对话，命令和会话名由 serve 定（§6.26，ADR-0068） | — |
 | `agent.models` | 预设编辑器里模型和思考强度的选项：读这台服务器上一个 agent 能选的模型（§6.27，ADR-0073） | — |
+| `chat.search` / `sessions.search` | 在一个 Chat 订阅的记录里搜；在所有对话的记录里搜，给手机的搜索（§6.28，ADR-0074） | — |
 
 ### 6.4 `ports.subscribe`
 
@@ -1859,6 +1860,10 @@ serve 依次做：
 {"subscriptionId": "cs_1", "before": 31024, "maxRows": 200}
 // chat.history result：start 为 0 表示到文件开头了
 {"start": 20455, "rows": []}
+// chat.history params：要从 after 起往后的行（从搜索结果跳到对话中间，往下接着看，ADR-0074）
+{"subscriptionId": "cs_1", "after": 31024, "maxRows": 200}
+// chat.history result：end 是读到的最后一条记录之后的位置
+{"start": 31024, "end": 36100, "rows": []}
 ```
 
 ```jsonc
@@ -2051,6 +2056,7 @@ serve 依次做：
 
 - 只能在活订阅上调用，读的是订阅打开的那个文件；ID 不存在回 `not_found`。文件还没出现时按空文件算。
 - `before` 必须是行首，且不超过文件大小，否则回 `invalid_params`。为 0 时回 `{"start": 0, "rows": []}`。
+- `after`（可选，ADR-0074）：从这条记录起往后读。给了 `after` 时 `before` 省略或为 0，否则回 `invalid_params`。`after` 同样必须是行首、不超过文件大小。只读此刻完整的记录，`maxRows`、768 KiB、8 MiB 的限制同往前读；同一记录行的多条不拆开。结果多一个 `end`：读到的最后一条记录之后的位置，`start` 等于 `after`；到了末尾时 `end` 等于 `start`、`rows` 为空。`rows` 可能为空而 `end` 大于 `start`，表示这一段没有要显示的内容，接着从 `end` 要。往前读的结果不带 `end`；结果里没有 `end` 说明 serve 不认识 `after`，客户端不能把它当成到了末尾。OpenCode 的订阅和 Pi 的分支订阅回 `unsupported`。
 - `rows` 按文件顺序。可能为空而 `start` 大于 0，表示这一段没有要显示的内容，接着从 `start` 要就行。
 
 **上限。**
@@ -2766,6 +2772,79 @@ OpenCode 的这两个方法带 `agentSessionId`，由 serve 核对当前窗格�
 - **`claude`**：先是固定的别名 `opus`、`fable`、`sonnet`、`haiku`，名字 Opus、Fable、Sonnet、Haiku（`proto.ClaudeModelAliases`）。再读 `$CLAUDE_CONFIG_DIR/.claude.json`（没设或不是绝对路径时 `~/.claude.json`），读法同 Codex 的缓存（拥有者、末段不跟随符号链接），最多 16 MiB；取顶层 `additionalModelOptionsCache` 数组里每项的 `value` 作 `id`、`label` 作 `name`，排在别名后面，和别名重复的跳过。读不到、不是数组、某一项不合格都只是少了那些项。不写 `efforts`。
 - 服务器上没装、读不出、超时都返回空 `models`，不报错。读文件、运行命令的细节（路径、输出、退出码）不进日志和错误信息。
 - 终端只在用户打开预设编辑器、或者点"刷新"时调用，结果在这次连接里缓存；调用时限 20 秒。
+
+### 6.28 `chat.search` / `sessions.search`
+
+手机的搜索（ADR-0074）：`chat.search` 在一个 Chat 订阅的记录里搜（会话内搜索），`sessions.search` 在所有对话的记录里搜（主页的搜索）。解析和匹配放在 serve，不显示的内容不传过 SSH。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// chat.search params：在订阅 cs_1 的记录里，从最后一条完整的记录往前搜
+{"subscriptionId": "cs_1", "text": "useTagFilter", "scope": "conversation", "maxHits": 50}
+// 接着往前搜：before 取上一次结果的 start；scope 为 all 时连思考、工具调用和结果一起搜
+{"subscriptionId": "cs_1", "text": "useTagFilter", "scope": "all", "before": 31024, "maxHits": 50}
+// chat.search result：新的在前；搜过的是 [start, end)，start 为 0 表示到了开头
+{"hits": [{"offset": 48213, "index": 1, "at": "2026-11-07T10:40:02.511Z", "kind": "text", "before": "…先看 ", "match": "useTagFilter", "after": " 的依赖数组，选中两个标签时它没有重新计算"}, {"offset": 31890, "index": 0, "at": "2026-11-07T10:33:25.373Z", "kind": "user", "before": "", "match": "useTagFilter", "after": " 是不是漏了依赖？"}], "start": 31024, "end": 52000}
+// 工具调用和结果的命中
+{"hits": [{"offset": 33500, "index": 0, "at": "2026-11-07T10:33:48.002Z", "kind": "toolUse", "tool": "Read", "before": "src/search/", "match": "useTagFilter", "after": ".ts"}, {"offset": 41200, "index": 0, "at": "2026-11-07T10:33:59.410Z", "kind": "toolResult", "before": "…FAIL src/search/", "match": "useTagFilter", "after": ".test.ts › keeps both tags…"}], "start": 0, "end": 31024}
+// 记录还不存在
+{"hits": [], "start": 0, "end": 0}
+
+// sessions.search params：最近 30 天里、三种 agent 的对话
+{"text": "useTagFilter", "scope": "conversation", "since": "2026-10-19T00:00:00Z", "limit": 20, "roots": {"claude": ["~/.claude", "~/.claude-profiles/*"]}}
+// 接着搜同一段：cursor 取上一次结果的 next，其余参数照旧
+{"text": "useTagFilter", "scope": "conversation", "since": "2026-10-19T00:00:00Z", "limit": 20, "cursor": "AAAAAGdK3VQ7msoAL2hvbWUvdS8uY2xhdWRlL3Byb2plY3RzLy1ob21lLXUtcHJvai84ZjNjMmEuanNvbmw"}
+// 更早的：before 取上一段的 since，不给 since
+{"text": "useTagFilter", "scope": "conversation", "before": "2026-10-19T00:00:00Z", "limit": 20}
+// sessions.search result：按记录文件的修改时间从新到旧；next 省略表示这一段搜完了
+{"conversations": [{"agent": "claude", "id": "8f3c2a", "cwd": "/home/u/proj", "title": "搜索页的标签筛选", "startedAt": "2026-11-07T10:30:00Z", "updatedAt": "2026-11-07T11:02:00Z", "root": "/home/u/.claude", "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "hits": [{"offset": 48213, "index": 1, "at": "2026-11-07T10:40:02.511Z", "kind": "text", "before": "…先看 ", "match": "useTagFilter", "after": " 的依赖数组"}], "more": false}], "next": "AAAAAGdK3VQ7msoAL2hvbWUvdS8uY2xhdWRlL3Byb2plY3RzLy1ob21lLXUtcHJvai84ZjNjMmEuanNvbmw"}
+// 没有命中
+{"conversations": []}
+```
+
+**共同的参数**
+
+- `text`：要找的文字，字面的，不是正则。1–256 个字符（rune），不能全是空白，不含控制字符、格式字符（Unicode Cf）、U+2028/U+2029 和 U+FFFD，否则回 `invalid_params`（同 §6.5 `tmux.search` 的 `text`，多了"不能全是空白"）。客户端去掉两头的空白再发。
+- `scope`：`conversation`（省略时）或 `all`，别的值回 `invalid_params`。
+  - `conversation`：`kind` 为 `user`、`text` 的行（`fromThinking` 的正文也算），比 `text`。
+  - `all`：再加 `thinking`（比 `text`）、`toolUse`（依次比 `title`、`summary`、`text`）、`toolResult`（比 `text`）。
+  - `notice` 行都不搜。
+
+**匹配**
+
+- 行是 serve 按 §6.13 会发出的那一行：同一个适配器，经过各项限长（`MaxChatTextBytes`、`MaxChatRowBytes` 截断之后的文字）。所以命中的字在客户端拿到的那一行里一定有。`skipped` 的行（太大没有解析）不搜。
+- 按 Unicode 的简单大小写折叠比较（Go 的 `strings.EqualFold` 的规则），不做别的规范化：空白、全角半角、Markdown 的记号都照原样。
+- 一行最多一条命中：按上面的字段顺序，取第一个含有它的字段里的第一处。
+- serve 可以先按记录的原始字节粗筛，再交给适配器精确匹配；粗筛不能漏掉按上面的规则会命中的行（JSON 里的转义、Codex 和 agy 的 `\uXXXX` 都要考虑）。
+
+**命中**（`ChatSearchHit`）
+
+- `offset`、`index`：行的身份，同 §6.13 `ChatRow` 的 `offset`（记录行的起点）和它在这一行里的序号。`at` 是行的时间，没有时省略。`kind` 是行的种类。`tool` 只在 `toolUse` 有，是它的工具名。
+- `before`、`match`、`after`：摘录。`match` 是命中的那一段，照记录里的大小写；`before` 是它前面最多 40 个 rune，`after` 是后面最多 80 个 rune，到字段的头尾为止。三段里连续的空白（含换行）折成一个空格，`before` 在字段开头之后被截断时以"…"开头，`after` 在字段结尾之前被截断时以"…"结尾。都是不可信文本，客户端清洗后显示。
+- 不给命中在行里的位置：客户端在自己拿到的行里按同样的规则再找一次，用来标出命中的字。
+
+**`chat.search`**
+
+- `subscriptionId`：一个开着的 `chat.subscribe`。不存在、已经结束时回 `not_found`。OpenCode 的订阅和 Pi 的分支订阅回 `unsupported`。记录还不存在时回 `{"hits": [], "start": 0, "end": 0}`。
+- `before`：从这里往前搜，必须是行首、不超过文件大小，否则回 `invalid_params`。省略时取此刻最后一条完整记录的末尾，结果的 `end` 就是它。为 0 时回空结果，`start`、`end` 都是 0。
+- 一条条记录往前读，命中按 `(offset, index)` 从大到小排。`start` 是这次读到的最前面那条记录的起点，接着搜就以它为 `before`；为 0 表示到了开头。
+- `maxHits`：省略或为 0 时 50，其它值要在 1–200 之间。一条记录的命中一起给：放进下一条记录会超过 `maxHits` 时就停在它前面；只有第一条记录本身就超过时截到 `maxHits`，它剩下的命中不再给。
+- 一次最多扫 64 MiB 的原始内容、最多 2 秒，到了就停在当时的记录边界，`start` 大于 0、命中可以为空：客户端接着要。
+- 同一个订阅上新的 `chat.search` 来了，还在跑的那次停下、回 `cancelled`；`chat.unsubscribe` 也让它回 `cancelled`。
+
+**`sessions.search`**
+
+- 候选和 §6.7 `sessions.list` 同一批：同样的适配器、`roots`（规则、默认值和展开同 §6.7）、跳过子代理和 `sdk-`、`exec` 的规则，同一段对话在几个配置目录里时取最新的那份。`agents` 是 `claude`、`codex`、`agy` 里的几个，省略是三个都搜；给了别的 kind（包括 `pi`）回 `invalid_params`。
+- 时间段按记录文件的修改时间算：`since`（含）到 `before`（不含），都是 RFC 3339，可以只给一个或都不给，不合格回 `invalid_params`。候选按修改时间从新到旧、同时间按路径排，一段对话一段对话地搜。
+- 每段对话从记录的末尾往前搜，命中按 `(offset, index)` 从大到小，最多 3 条；找到第 4 条就停下，`more` 为 `true`。没有命中的对话不列。列出来的对话带 `sessions.list` 的全部字段（`title` 等的规则同 §6.7），加 `hits` 和 `more`。
+- `limit`：最多列几段对话，省略或为 0 时 20，其它值要在 1–100 之间。
+- 一次最多 2 秒（不算找候选的时间，那一步受 §6.7 的时限管），到了在两段对话之间停下；已经开始的一段搜完再停。列满 `limit`、时间到了，或者这一段里还有没搜的候选时给 `next`；省略表示 `since` 到 `before` 这一段搜完了。
+- `cursor`：上一次结果的 `next`，原样传回，其余参数要和那次一样；不是 serve 给出的回 `invalid_params`。它记的是搜到了哪个修改时间、哪个路径，期间有对话更新了，可能漏掉或重复一段，客户端按 `(agent, id)` 去重。
+- 这个 serve 上新的 `sessions.search` 来了，还在跑的那次停下、回 `cancelled`。
+- 查询的文字不进日志。
+
+**回复的顺序**：两个方法都同 §6.27 `agent.models`：serve 收下后马上接着处理后面的请求，搜完才回复，回复可能排在后来请求的回复之后。客户端按请求 id 对回复。
+
+**旧的 helper**：不认这两个方法时回 `method_not_found`；客户端据此说明要先用桌面端连一次服务器（ADR-0047：手机不部署 helper）。
 
 ## 7. CLI 规范
 
