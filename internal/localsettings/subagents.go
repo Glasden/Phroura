@@ -18,25 +18,36 @@ type Subagents struct {
 	AutoClose    Value[string] // off, 5m, 15m, 60m
 	// CloseEndedTabs is closing a child's tab as its session ends; absent is on.
 	CloseEndedTabs Value[bool]
+	// VisibilityKept is what a caller seeing all (absent from Visibility) chose
+	// before, for switching back. Builds without it ignore the key: all stays all.
+	VisibilityKept map[string][]string
 }
 
 func (s Subagents) clone() Subagents {
 	s.Places = slices.Clone(s.Places)
-	s.Visibility = maps.Clone(s.Visibility)
-	for k, v := range s.Visibility {
-		s.Visibility[k] = slices.Clone(v)
-	}
+	s.Visibility, s.VisibilityKept = cloneVisibility(s.Visibility), cloneVisibility(s.VisibilityKept)
 	s.HideFooter = maps.Clone(s.HideFooter)
 	return s
+}
+
+func cloneVisibility(m map[string][]string) map[string][]string {
+	m = maps.Clone(m)
+	for k, v := range m {
+		m[k] = slices.Clone(v)
+	}
+	return m
+}
+
+func visibilityEqual(a, b map[string][]string) bool {
+	return maps.EqualFunc(a, b, func(a, b []string) bool { return (a == nil) == (b == nil) && slices.Equal(a, b) })
 }
 
 func (s Subagents) Equal(o Subagents) bool {
 	return (s.Places == nil) == (o.Places == nil) && slices.Equal(s.Places, o.Places) &&
 		s.Enabled == o.Enabled && s.SystemPrompt == o.SystemPrompt &&
 		s.MaxRunning == o.MaxRunning && s.AutoClose == o.AutoClose && s.CloseEndedTabs == o.CloseEndedTabs &&
-		maps.Equal(s.HideFooter, o.HideFooter) && maps.EqualFunc(s.Visibility, o.Visibility, func(a, b []string) bool {
-		return (a == nil) == (b == nil) && slices.Equal(a, b)
-	})
+		maps.Equal(s.HideFooter, o.HideFooter) && visibilityEqual(s.Visibility, o.Visibility) &&
+		visibilityEqual(s.VisibilityKept, o.VisibilityKept)
 }
 
 var subagentKind = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
@@ -51,15 +62,7 @@ func decodeSubagents(data json.RawMessage) Subagents {
 		AutoClose:      read(m, "autoClose", oneOf("off", "5m", "15m", "60m")),
 		CloseEndedTabs: read[bool](m, "closeEndedTabs", nil),
 	}
-	visibility := obj(m["visibility"])
-	for k := range visibility {
-		if v := array(visibility, k); subagentKind.MatchString(k) && v != nil {
-			if s.Visibility == nil {
-				s.Visibility = map[string][]string{}
-			}
-			s.Visibility[k] = v
-		}
-	}
+	s.Visibility, s.VisibilityKept = decodeVisibility(m["visibility"]), decodeVisibility(m["visibilityKept"])
 	footer := obj(m["hideFooter"])
 	for k := range footer {
 		if v := read[bool](footer, k, nil); subagentKind.MatchString(k) && v.Present && v.V {
@@ -70,6 +73,39 @@ func decodeSubagents(data json.RawMessage) Subagents {
 		}
 	}
 	return s
+}
+
+// decodeVisibility reads caller kinds to lists of preset keys, skipping what
+// it does not understand.
+func decodeVisibility(data json.RawMessage) map[string][]string {
+	var out map[string][]string
+	m := obj(data)
+	for k := range m {
+		if v := array(m, k); subagentKind.MatchString(k) && v != nil {
+			if out == nil {
+				out = map[string][]string{}
+			}
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// putVisibility writes rules under key, keeping the entries decodeVisibility
+// skipped.
+func putVisibility(fields object, key string, rules map[string][]string) {
+	m := obj(fields[key])
+	for k := range m {
+		if subagentKind.MatchString(k) && array(m, k) != nil {
+			delete(m, k)
+		}
+	}
+	for k, v := range rules {
+		if subagentKind.MatchString(k) && v != nil {
+			putArray(m, k, v)
+		}
+	}
+	putObject(fields, key, m)
 }
 
 func putSubagents(fields object, s Subagents) {
@@ -97,18 +133,8 @@ func putSubagents(fields object, s Subagents) {
 	put(m, "maxRunning", maxRunning)
 	put(m, "autoClose", autoClose)
 	put(m, "closeEndedTabs", closeEnded)
-	visibility := obj(m["visibility"])
-	for k := range visibility {
-		if subagentKind.MatchString(k) && array(visibility, k) != nil {
-			delete(visibility, k)
-		}
-	}
-	for k, v := range s.Visibility {
-		if subagentKind.MatchString(k) && v != nil {
-			putArray(visibility, k, v)
-		}
-	}
-	putObject(m, "visibility", visibility)
+	putVisibility(m, "visibility", s.Visibility)
+	putVisibility(m, "visibilityKept", s.VisibilityKept)
 	footer := obj(m["hideFooter"])
 	for k := range footer {
 		if subagentKind.MatchString(k) && read[bool](footer, k, nil).Present {

@@ -530,12 +530,14 @@ func (s *Subagents) save(e *presetEdit) {
 		entry.Disabled, entry.Origin = s.Presets[i].Disabled, s.Presets[i].Origin
 	}
 	if e.Original != "" && key != e.Original {
-		for caller, list := range s.Visibility {
-			if j := slices.Index(list, e.Original); j >= 0 {
-				list = slices.Clone(list)
-				list[j] = key
-				slices.Sort(list)
-				s.Visibility[caller] = slices.Compact(list)
+		for _, rules := range []map[string][]string{s.Visibility, s.VisibilityKept} {
+			for caller, list := range rules {
+				if j := slices.Index(list, e.Original); j >= 0 {
+					list = slices.Clone(list)
+					list[j] = key
+					slices.Sort(list)
+					rules[caller] = slices.Compact(list)
+				}
 			}
 		}
 	}
@@ -557,6 +559,15 @@ func (s *Subagents) remove(key string) {
 	for caller, list := range s.Visibility {
 		if slices.Contains(list, key) {
 			s.Visibility[caller] = slices.DeleteFunc(slices.Clone(list), func(k string) bool { return k == key })
+		}
+	}
+	for caller, list := range s.VisibilityKept {
+		if slices.Contains(list, key) {
+			if list = slices.DeleteFunc(slices.Clone(list), func(k string) bool { return k == key }); len(list) > 0 {
+				s.VisibilityKept[caller] = list
+			} else {
+				delete(s.VisibilityKept, caller)
+			}
 		}
 	}
 }
@@ -939,11 +950,27 @@ func visibilitySection(c *ui.Context, t *theme.Tokens, s *Settings, rs []Resolve
 	}
 	if page.visMode.sync(current) {
 		if page.visMode.v == 1 {
+			// Back to only those chosen: what was chosen before comes back;
+			// otherwise nothing is chosen for the user.
+			restored := sub.VisibilityKept[caller]
+			if restored == nil {
+				restored = []string{}
+			}
 			if sub.Visibility == nil {
 				sub.Visibility = map[string][]string{}
 			}
-			sub.Visibility[caller] = []string{}
+			sub.Visibility[caller] = restored
+			delete(sub.VisibilityKept, caller)
 		} else {
+			// Seeing all sets the choice aside, for switching back.
+			if len(list) > 0 {
+				if sub.VisibilityKept == nil {
+					sub.VisibilityKept = map[string][]string{}
+				}
+				sub.VisibilityKept[caller] = list
+			} else {
+				delete(sub.VisibilityKept, caller)
+			}
 			delete(sub.Visibility, caller)
 		}
 		list, some = sub.Visibility[caller]

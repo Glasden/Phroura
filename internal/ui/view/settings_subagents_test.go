@@ -434,6 +434,7 @@ func TestPresetRename(t *testing.T) {
 		m := subagentsModel(t, "en", now)
 		editing(t, m, AgentCodex, "review")
 		m.Settings.SubagentsPage.Edit.Entry.Name = "audit"
+		m.Settings.Subagents.VisibilityKept = map[string][]string{AgentCodex: {"codex/impl", "codex/review"}}
 		return m
 	})
 	tt.Frame()
@@ -447,6 +448,9 @@ func TestPresetRename(t *testing.T) {
 	got := m.Settings.Subagents.Visibility[AgentClaude]
 	if !slices.Contains(got, "codex/audit") || slices.Contains(got, "codex/review") {
 		t.Errorf("visibility %v", got)
+	}
+	if got := m.Settings.Subagents.VisibilityKept[AgentCodex]; !slices.Equal(got, []string{"codex/audit", "codex/impl"}) {
+		t.Errorf("set aside %v", got)
 	}
 }
 
@@ -471,10 +475,15 @@ func TestPresetDelete(t *testing.T) {
 		t.Fatalf("no dialog: %q", tt.Texts())
 	}
 	m.Settings.SubagentsPage.Edit.askDelete = false
+	m.Settings.Subagents.VisibilityKept = map[string][]string{AgentCodex: {"codex/review"}, proto.AgentPi: {"codex/impl", "codex/review"}}
 	m.Settings.Subagents.remove("codex/review")
 	got := m.Settings.Subagents.Visibility[AgentClaude]
 	if slices.Contains(got, "codex/review") || !slices.Contains(got, "codex/impl") {
 		t.Errorf("visibility %v", got)
+	}
+	// What is set aside is never empty: switching back to it starts with none.
+	if kept := m.Settings.Subagents.VisibilityKept; len(kept) != 1 || !slices.Equal(kept[proto.AgentPi], []string{"codex/impl"}) {
+		t.Errorf("set aside %v", kept)
 	}
 }
 
@@ -620,16 +629,45 @@ func TestVisibility(t *testing.T) {
 	if _, some := sub.Visibility[AgentClaude]; some {
 		t.Errorf("all presets kept a list: %v", sub.Visibility)
 	}
+	if got := sub.VisibilityKept[AgentClaude]; !slices.Equal(got, []string{"codex/impl", "codex/review"}) {
+		t.Errorf("seeing all set aside %v", got)
+	}
 	if err := tt.Click(tx.SettingsSubVisSome()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	tt.Frame()
-	if got, some := sub.Visibility[AgentClaude]; !some || got == nil || len(got) != 0 {
+	if got := sub.Visibility[AgentClaude]; !slices.Equal(got, []string{"codex/impl", "codex/review"}) {
+		t.Errorf("switching back brought %v", got)
+	}
+	if _, kept := sub.VisibilityKept[AgentClaude]; kept {
+		t.Errorf("still set aside: %v", sub.VisibilityKept)
+	}
+	// An agent that never chose starts with nothing chosen for it, and seeing
+	// all again sets nothing aside.
+	m.Settings.SubagentsPage.CallerTab = slices.IndexFunc(m.Settings.Agents, func(a Agent) bool { return a.Kind == AgentCodex })
+	tt.Frame()
+	if err := tt.Click(tx.SettingsSubVisSome()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if got, some := sub.Visibility[AgentCodex]; !some || got == nil || len(got) != 0 {
 		t.Errorf("only those chosen starts with %v %v", got, some)
 	}
 	if !tt.HasText(tx.SettingsSubVisNone()) {
 		t.Errorf("seeing nothing not said: %q", tt.Texts())
+	}
+	if err := tt.Click(tx.SettingsSubVisAll()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if _, some := sub.Visibility[AgentCodex]; some || sub.VisibilityKept[AgentCodex] != nil {
+		t.Errorf("an empty choice set aside: %v %v", sub.Visibility, sub.VisibilityKept)
+	}
+	if got := sub.Visibility[AgentClaude]; !slices.Equal(got, []string{"codex/impl", "codex/review"}) {
+		t.Errorf("another agent's tab changed Claude Code's: %v", got)
 	}
 }
 

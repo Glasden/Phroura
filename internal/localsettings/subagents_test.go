@@ -37,10 +37,10 @@ func TestCloseAction(t *testing.T) {
 
 func TestSubagentsRoundTripAndOwnership(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "settings.json")
-	original := `{"subagents":{"future":{"keep":true},"enabled":false,"visibility":{"claude":[],"codex":["claude/default"],"Bad":[],"future":42},"hideFooter":{"codex":true},"systemPrompt":"多行\ncommon","maxRunning":4,"autoClose":"15m"}}`
+	original := `{"subagents":{"future":{"keep":true},"enabled":false,"visibility":{"claude":[],"codex":["claude/default"],"Bad":[],"future":42},"visibilityKept":{"pi":["codex/impl"],"Bad":[],"future":7},"hideFooter":{"codex":true},"systemPrompt":"多行\ncommon","maxRunning":4,"autoClose":"15m"}}`
 	file(t, name, original)
 	s := openStore(t, name)
-	want := Subagents{Enabled: Of(false), Visibility: map[string][]string{"claude": {}, "codex": {"claude/default"}}, HideFooter: map[string]bool{"codex": true}, SystemPrompt: Of("多行\ncommon"), MaxRunning: Of(4), AutoClose: Of("15m")}
+	want := Subagents{Enabled: Of(false), Visibility: map[string][]string{"claude": {}, "codex": {"claude/default"}}, VisibilityKept: map[string][]string{"pi": {"codex/impl"}}, HideFooter: map[string]bool{"codex": true}, SystemPrompt: Of("多行\ncommon"), MaxRunning: Of(4), AutoClose: Of("15m")}
 	v := s.Snapshot()
 	if !v.Subagents.Equal(want) {
 		t.Fatalf("decoded %+v", v.Subagents)
@@ -49,6 +49,7 @@ func TestSubagentsRoundTripAndOwnership(t *testing.T) {
 	v.Subagents.Visibility["codex"][0] = "changed"
 	v.Subagents.Visibility["claude"] = nil
 	v.Subagents.HideFooter["codex"] = false
+	v.Subagents.VisibilityKept["pi"][0] = "changed"
 	if !s.Snapshot().Subagents.Equal(want) {
 		t.Fatal("Set retained caller-owned data")
 	}
@@ -63,13 +64,14 @@ func TestSubagentsRoundTripAndOwnership(t *testing.T) {
 		t.Fatal("round trip failed")
 	}
 	m := obj(disk(t, name)["subagents"])
-	if m["future"] == nil || obj(m["visibility"])["Bad"] == nil || string(obj(m["visibility"])["future"]) != "42" {
+	if m["future"] == nil || obj(m["visibility"])["Bad"] == nil || string(obj(m["visibility"])["future"]) != "42" ||
+		obj(m["visibilityKept"])["Bad"] == nil || string(obj(m["visibilityKept"])["future"]) != "7" {
 		t.Fatal("unknown fields lost")
 	}
 	s = openStore(t, name)
 	s.Set(Snapshot{})
 	closeStore(t, s)
-	wantRaw := `{"future":{"keep":true},"visibility":{"Bad":[],"future":42}}`
+	wantRaw := `{"future":{"keep":true},"visibility":{"Bad":[],"future":42},"visibilityKept":{"Bad":[],"future":7}}`
 	if !sameJSON(disk(t, name)["subagents"], json.RawMessage(wantRaw)) {
 		t.Fatalf("reset: %s", disk(t, name)["subagents"])
 	}

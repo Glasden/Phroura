@@ -20,7 +20,8 @@ func TestSubagentsSettingsRoundTrip(t *testing.T) {
 	s := defaultSettings()
 	s.Subagents = view.Subagents{
 		Off: true, Visibility: map[string][]string{"claude": {}, "codex": {"claude/default"}},
-		HideFooter: map[string]bool{"claude": true, "codex": true}, SystemPrompt: "shared\nsystem", MaxRunning: 3, AutoClose: 15 * time.Minute,
+		VisibilityKept: map[string][]string{"pi": {"codex/custom"}},
+		HideFooter:     map[string]bool{"claude": true, "codex": true}, SystemPrompt: "shared\nsystem", MaxRunning: 3, AutoClose: 15 * time.Minute,
 		KeepEndedTabs: true,
 		Presets: []view.Preset{{Name: "custom", Kind: proto.AgentCodex, Mode: proto.SpawnModeTUI,
 			Command: "raw", Resume: "raw resume {id}", Description: "description", Level: "confirm", Base: "wrapper",

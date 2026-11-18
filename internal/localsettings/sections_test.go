@@ -183,6 +183,7 @@ func TestEqualCoversNewSectionFields(t *testing.T) {
 	for name, change := range map[string]func(*Snapshot){
 		"subagentEnabled":    func(v *Snapshot) { v.Subagents.Enabled = Of(false) },
 		"subagentVisibility": func(v *Snapshot) { v.Subagents.Visibility = map[string][]string{"claude": {}} },
+		"subagentKept":       func(v *Snapshot) { v.Subagents.VisibilityKept = map[string][]string{"claude": {"codex/impl"}} },
 		"subagentFooter":     func(v *Snapshot) { v.Subagents.HideFooter = map[string]bool{"codex": true} },
 		"subagentSystem":     func(v *Snapshot) { v.Subagents.SystemPrompt = Of("common") },
 		"subagentLimit":      func(v *Snapshot) { v.Subagents.MaxRunning = Of(4) },

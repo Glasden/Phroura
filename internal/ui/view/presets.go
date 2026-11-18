@@ -37,6 +37,9 @@ type Subagents struct {
 	SystemPrompt string
 	MaxRunning   int           // 1-8; 0 is the default, 8
 	AutoClose    time.Duration // 0 is off
+	// VisibilityKept is what a caller seeing all chose before, set aside for
+	// switching back to only those chosen: caller's kind -> kind/name, never empty.
+	VisibilityKept map[string][]string
 	// KeepEndedTabs keeps a child's tab as its session ends (ADR-0019); the zero value
 	// closes it.
 	KeepEndedTabs bool
@@ -69,17 +72,25 @@ func (s Subagents) Equal(o Subagents) bool {
 	return s.Off == o.Off && s.SystemPrompt == o.SystemPrompt && s.MaxRunning == o.MaxRunning &&
 		s.AutoClose == o.AutoClose && s.KeepEndedTabs == o.KeepEndedTabs && slices.Equal(s.Presets, o.Presets) &&
 		(s.Places == nil) == (o.Places == nil) && slices.Equal(s.Places, o.Places) &&
-		maps.Equal(s.HideFooter, o.HideFooter) && maps.EqualFunc(s.Visibility, o.Visibility, func(a, b []string) bool {
-		return (a == nil) == (b == nil) && slices.Equal(a, b)
-	})
+		maps.Equal(s.HideFooter, o.HideFooter) && visibilityEqual(s.Visibility, o.Visibility) &&
+		visibilityEqual(s.VisibilityKept, o.VisibilityKept)
+}
+
+func visibilityEqual(a, b map[string][]string) bool {
+	return maps.EqualFunc(a, b, func(a, b []string) bool { return (a == nil) == (b == nil) && slices.Equal(a, b) })
+}
+
+func cloneVisibility(m map[string][]string) map[string][]string {
+	m = maps.Clone(m)
+	for k, v := range m {
+		m[k] = slices.Clone(v)
+	}
+	return m
 }
 
 func (s Subagents) Clone() Subagents {
 	s.Presets = slices.Clone(s.Presets)
-	s.Visibility = maps.Clone(s.Visibility)
-	for k, v := range s.Visibility {
-		s.Visibility[k] = slices.Clone(v)
-	}
+	s.Visibility, s.VisibilityKept = cloneVisibility(s.Visibility), cloneVisibility(s.VisibilityKept)
 	s.HideFooter = maps.Clone(s.HideFooter)
 	s.Places = slices.Clone(s.Places)
 	return s

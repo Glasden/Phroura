@@ -453,7 +453,7 @@ func TestPresetResolutionAndChecks(t *testing.T) {
 }
 
 func TestSubagentEqualClone(t *testing.T) {
-	original := Subagents{Off: true, Presets: []Preset{{Name: "worker", Kind: proto.AgentCodex, Mode: proto.SpawnModeExec}}, Visibility: map[string][]string{"claude": {"codex/worker"}, "codex": {}}, HideFooter: map[string]bool{"codex": true}, SystemPrompt: "common", MaxRunning: 4, AutoClose: 5 * time.Minute}
+	original := Subagents{Off: true, Presets: []Preset{{Name: "worker", Kind: proto.AgentCodex, Mode: proto.SpawnModeExec}}, Visibility: map[string][]string{"claude": {"codex/worker"}, "codex": {}}, VisibilityKept: map[string][]string{"pi": {"codex/worker"}}, HideFooter: map[string]bool{"codex": true}, SystemPrompt: "common", MaxRunning: 4, AutoClose: 5 * time.Minute}
 	copy := original.Clone()
 	if !original.Equal(copy) || !reflect.DeepEqual(original, copy) {
 		t.Fatal("clone differs")
@@ -462,7 +462,8 @@ func TestSubagentEqualClone(t *testing.T) {
 	copy.Visibility["claude"][0] = "changed"
 	copy.Visibility["codex"] = nil
 	copy.HideFooter["codex"] = false
-	if original.Presets[0].Name != "worker" || original.Visibility["claude"][0] != "codex/worker" || original.Visibility["codex"] == nil || !original.HideFooter["codex"] {
+	copy.VisibilityKept["pi"][0] = "changed"
+	if original.Presets[0].Name != "worker" || original.Visibility["claude"][0] != "codex/worker" || original.Visibility["codex"] == nil || !original.HideFooter["codex"] || original.VisibilityKept["pi"][0] != "codex/worker" {
 		t.Fatal("clone aliases owned data")
 	}
 	for _, change := range []func(*Subagents){
@@ -470,7 +471,8 @@ func TestSubagentEqualClone(t *testing.T) {
 		func(s *Subagents) { s.Visibility["codex"] = nil }, func(s *Subagents) { delete(s.Visibility, "codex") },
 		func(s *Subagents) { s.HideFooter["codex"] = false }, func(s *Subagents) { s.SystemPrompt = "other" },
 		func(s *Subagents) { s.MaxRunning = 1 }, func(s *Subagents) { s.AutoClose = 0 },
-		func(s *Subagents) { s.KeepEndedTabs = !s.KeepEndedTabs },
+		func(s *Subagents) { s.KeepEndedTabs = !s.KeepEndedTabs }, func(s *Subagents) { delete(s.VisibilityKept, "pi") },
+		func(s *Subagents) { s.VisibilityKept["pi"] = append(s.VisibilityKept["pi"], "codex/other") },
 	} {
 		changed := original.Clone()
 		change(&changed)
