@@ -14,20 +14,20 @@ import (
 )
 
 const (
-	// trayID numbers the icon, which is made anew each time the window goes
-	// to the tray: the notification area keeps by this number whether the
-	// user shows it on the taskbar (mygo docs/menus.md).
+	// trayID numbers the icon: the notification area keeps by this number,
+	// across launches, whether the user shows it on the taskbar (mygo
+	// docs/menus.md).
 	trayID = "main"
-	// trayBadgeDelay is how long after the window comes back the badge goes
-	// on its taskbar button, which Explorer makes anew, a moment after the
-	// window shows. It takes no badge before that, and mygo tells no app of
-	// TaskbarButtonCreated.
+	// trayBadgeDelay is how long after the window comes back from hiding the
+	// badge goes on its taskbar button, which Explorer makes anew, a moment
+	// after the window shows. It takes no badge before that, and mygo tells
+	// no app of TaskbarButtonCreated.
 	trayBadgeDelay = 500 * time.Millisecond
 )
 
-// HideToTray hides the window behind an icon in the notification area, which
-// exists only while the window is hidden (DESIGN §9.19). Without an icon the
-// window could never come back, so then it only minimizes.
+// HideToTray hides the window, leaving the icon in the notification area to
+// bring it back (DESIGN §9.19). Without an icon the window could never come
+// back, so then it only minimizes.
 func (p *platform) HideToTray() {
 	if err := p.addTray(); err != nil {
 		log.Printf("tray unavailable (%T)", err)
@@ -37,10 +37,9 @@ func (p *platform) HideToTray() {
 	p.win.Hide()
 }
 
-// addTray makes the icon, unless it is there. Its menu's words stay right: the
-// language is chosen in the window, which is hidden as long as the icon shows.
-// A click and the menu's first item leave the menu's own loop before showing
-// the window, as that removes the icon. A click reaches OnClick and a right
+// addTray makes the icon, unless it is there: once the window is made, and
+// again as the window goes to the tray, should that have failed. It stays
+// until the window closes (ADR-0075). A click reaches OnClick and a right
 // click opens the menu, on Windows, whether or not the icon has a menu.
 func (p *platform) addTray() error {
 	if p.tray != nil {
@@ -50,45 +49,60 @@ func (p *platform) addTray() error {
 	if err != nil {
 		return err
 	}
-	tx := locales.In(i18n.Locale())
-	show := func() { p.Post(p.Activate) }
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:      trayID,
 		Icon:    icon,
 		ToolTip: trayTip(windowTitle(p.title), p.icon),
-		Menu: mygo.NewMenu([]*mygo.MenuItem{
-			{Label: tx.TrayShow(), Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
-			mygo.Separator(),
-			{Label: tx.TrayQuit(), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
-		}),
+		Menu:    p.trayMenu(i18n.Locale()),
 	})
 	if err != nil {
 		return err
 	}
-	tray.OnClick(show)
+	tray.OnClick(p.showFromTray)
 	p.tray = tray
 	return nil
 }
 
-// leaveTray removes the icon as the window came back.
-func (p *platform) leaveTray() {
-	if p.tray == nil {
-		return
-	}
-	p.removeTray()
-	if p.icon != app.IconIdle {
-		time.AfterFunc(trayBadgeDelay, func() {
-			p.Post(func() {
-				if p.icon != app.IconIdle && p.tray == nil && p.win.IsVisible() {
-					p.setWindowIcon(p.icon)
-				}
-			})
-		})
+// trayMenu is the icon's menu, in locale's words.
+func (p *platform) trayMenu(locale string) *mygo.Menu {
+	tx := locales.In(locale)
+	return mygo.NewMenu([]*mygo.MenuItem{
+		{Label: tx.TrayShow(), Click: func(*mygo.MenuItem, *mygo.Window) { p.showFromTray() }},
+		mygo.Separator(),
+		{Label: tx.TrayQuit(), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+	})
+}
+
+// trayLocale says the menu in the language the app now shows: the icon stays
+// while the user changes it in the window.
+func (p *platform) trayLocale(locale string) {
+	if p.tray != nil {
+		p.tray.SetMenu(p.trayMenu(locale))
 	}
 }
 
-// removeTray removes the icon: mygo leaves it to the notification area, which
-// goes on showing the icon of an app that ended until the pointer passes over it.
+// showFromTray brings the window to the front, from hiding too, once the
+// menu's own loop is over.
+func (p *platform) showFromTray() { p.Post(p.Activate) }
+
+// cameBack puts the badge back on the taskbar button of a window that was
+// hidden: the button went with it, and Explorer makes it anew.
+func (p *platform) cameBack() {
+	if p.icon == app.IconIdle {
+		return
+	}
+	time.AfterFunc(trayBadgeDelay, func() {
+		p.Post(func() {
+			if p.icon != app.IconIdle && p.win.IsVisible() {
+				p.setWindowIcon(p.icon)
+			}
+		})
+	})
+}
+
+// removeTray removes the icon as the window closes: mygo leaves it to the
+// notification area, which goes on showing the icon of an app that ended until
+// the pointer passes over it.
 func (p *platform) removeTray() {
 	if p.tray != nil {
 		p.tray.Destroy()

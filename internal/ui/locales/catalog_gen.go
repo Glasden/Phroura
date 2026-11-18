@@ -12313,13 +12313,15 @@ func (msgs Messages) CloseWindowRemember() string {
 // TrayShow says "Show Phroura"
 // in the language the app shows.
 //
-// Menu of the tray icon: bring the window back.
+// Menu of the tray icon, which is there as long as the app runs: show the
+// window and bring it to the front.
 func TrayShow() string { return In(i18n.Locale()).TrayShow() }
 
 // TrayShow says "Show Phroura"
 // in the language of msgs.
 //
-// Menu of the tray icon: bring the window back.
+// Menu of the tray icon, which is there as long as the app runs: show the
+// window and bring it to the front.
 func (msgs Messages) TrayShow() string {
 	return Catalog.Format(msgs.locale, "trayShow", nil)
 }
@@ -12327,13 +12329,15 @@ func (msgs Messages) TrayShow() string {
 // TrayQuit says "Quit Phroura"
 // in the language the app shows.
 //
-// Menu of the tray icon: close the window and end the app.
+// Menu of the tray icon, which is there as long as the app runs: close the
+// window and end the app.
 func TrayQuit() string { return In(i18n.Locale()).TrayQuit() }
 
 // TrayQuit says "Quit Phroura"
 // in the language of msgs.
 //
-// Menu of the tray icon: close the window and end the app.
+// Menu of the tray icon, which is there as long as the app runs: close the
+// window and end the app.
 func (msgs Messages) TrayQuit() string {
 	return Catalog.Format(msgs.locale, "trayQuit", nil)
 }

@@ -29,9 +29,9 @@ type platform struct {
 	win               *mygo.Window
 	notificationShown <-chan struct{} // UI thread; preserves replacement order.
 
-	// What the tray's icon shows, UI thread: the icon itself, there while the
-	// window is in the tray (tray.go), what SetTitle was last told, and what
-	// SetIcon was.
+	// What the tray's icon shows, UI thread: the icon itself, there from when
+	// the window is made until it closes (tray.go), what SetTitle was last
+	// told, and what SetIcon was.
 	tray  *mygo.Tray
 	title string
 	icon  app.IconState
@@ -312,12 +312,15 @@ func (p *platform) Focused() bool {
 }
 
 func (p *platform) Activate() {
+	hidden := !p.win.IsVisible()
 	if p.win.IsMinimized() {
 		p.win.Restore()
 	}
 	p.win.Show()
 	p.win.Focus()
-	p.leaveTray()
+	if hidden {
+		p.cameBack()
+	}
 }
 func (p *platform) Close() { p.win.Close() }
 

@@ -37,8 +37,9 @@ func (w *terminal) exits() {
 	}
 }
 
-// inTray waits for the window to hide with the icon there, or to show with the
-// icon gone. The element tree says nothing while it hides, as no frames come.
+// inTray waits for the window to hide, or to show, with the icon there either
+// way (ADR-0075). The element tree says nothing while it hides, as no frames
+// come.
 func (w *terminal) inTray(want bool) {
 	w.T.Helper()
 	w.r.srv.until("the window in the tray: "+map[bool]string{true: "yes", false: "no"}[want], func() bool {
@@ -46,7 +47,7 @@ func (w *terminal) inTray(want bool) {
 		if err != nil || len(windows) == 0 {
 			return false
 		}
-		return windows[0].Visible != want && w.App.TrayIconShown(trayIconID) == want
+		return windows[0].Visible != want && w.App.TrayIconShown(trayIconID)
 	})
 }
 
@@ -105,13 +106,15 @@ func TestCloseAsks(t *testing.T) {
 }
 
 // TestCloseToTray checks the window going to the tray and back: channel A and
-// the connection stay as they were, the icon exists only meanwhile, and the
+// the connection stay as they were, the icon is there all along, and the
 // setting, from the dialog or the settings page, decides the next close.
 func TestCloseToTray(t *testing.T) {
 	r := newRig(t)
 	r.closeAsks()
 	w := r.connect(session)
 	mark := w.App.Mark()
+	// The icon is there before the window ever hid (ADR-0075).
+	w.inTray(false)
 
 	// This once: closing the window that came back asks again.
 	w.requestClose()

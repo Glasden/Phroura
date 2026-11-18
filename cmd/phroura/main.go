@@ -165,6 +165,13 @@ func main() {
 			}
 			a.AllowClose()
 		})
+		// The tray's icon is there as long as the window is, to bring it to
+		// the front or quit from (ADR-0075). Without it, closing to the tray
+		// tries again, then minimizes.
+		if err := p.addTray(); err != nil {
+			log.Printf("tray unavailable (%T)", err)
+		}
+		offLocale := mygo.App.OnLocaleChanged(p.trayLocale)
 		p.win.OnFocus(a.WindowFocused)
 		// The spinners and rings stop asking for frames while minimized or
 		// in the tray: Windows keeps painting a minimized window (DESIGN
@@ -179,6 +186,7 @@ func main() {
 		offSecondStart := mygo.App.OnSecondInstance(func([]string, string) { p.Activate() })
 		p.win.OnClosed(func() {
 			offSecondStart()
+			offLocale()
 			p.removeTray()
 			a.Shutdown()
 		})
