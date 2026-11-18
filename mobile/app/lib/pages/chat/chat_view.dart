@@ -167,6 +167,17 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   /// one that showed first, so no frame shows it blank or somewhere else.
   int _painted = 0;
 
+  /// The lists were on the page in the last frame. When they come (the first
+  /// rows arrived, or came back after there were none) they are made anew,
+  /// and neither is where it should be: nothing is painted until the one
+  /// that shows is, or its first frame would show the newest turn from its
+  /// top and the next jump to its end.
+  bool _listsUp = false;
+
+  /// No side was painted in the last frame: [_painted]'s list was not where
+  /// it should be yet.
+  bool _blank = false;
+
   /// The turns as the conversation's items, and their steps as the other
   /// side's, made when that side shows.
   List<FollowItem> _chatItems = const [];
@@ -510,7 +521,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   FollowController _listOf(int side) => side == 0 ? _chat : _steps;
 
   void _placed() {
-    if (_painted != _side && _listOf(_side).placed) setState(() => _painted = _side);
+    if (_listOf(_side).placed && (_painted != _side || _blank)) setState(() => _painted = _side);
   }
 
   void _show(int side) {
@@ -992,6 +1003,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
         ? null
         : modelWords(l, shownName, agentModel.effort, ultracode: agentModel.ultracode);
 
+    final listsWere = _listsUp;
+    _listsUp = false;
     Widget content;
     if (launching) {
       final who = _agentName(l, session!.launching);
@@ -1039,6 +1052,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
         top: contentTop,
         bottom: contentBottom,
       );
+    } else if (_tr.isEmpty && !handle.hasOlder && handle.opening) {
+      // The first rows are on their way: not the empty conversation's mark,
+      // which would show for a moment and give way to them (§5.6).
+      content = const SizedBox.expand();
     } else if (_tr.isEmpty && !handle.hasOlder) {
       content = Padding(
         padding: EdgeInsets.only(top: contentTop, bottom: contentBottom),
@@ -1059,8 +1076,14 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
               onRetry: handle.loadOlder,
             )
           : null;
+      if (!listsWere) {
+        _chat.hold();
+        _steps.hold();
+      }
+      _listsUp = true;
+      _blank = !_listOf(_painted).placed;
       content = IndexedStack(
-        index: _painted,
+        index: _blank ? null : _painted,
         sizing: StackFit.expand,
         children: [
           for (final side in const [0, 1])

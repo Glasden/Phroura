@@ -57,6 +57,8 @@ class _Unavailable extends ChangeNotifier implements ChatHandle {
   @override
   Object? get error => 'unavailable';
   @override
+  bool get opening => false;
+  @override
   bool get hasOlder => false;
   @override
   bool get loadingOlder => false;

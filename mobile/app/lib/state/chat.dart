@@ -19,6 +19,11 @@ abstract class ChatHandle implements Listenable {
   /// The transcript could not be read (§5.6).
   Object? get error;
 
+  /// The first rows are on their way: what was asked for has not answered
+  /// yet. An empty [state] says nothing then, not that the conversation is
+  /// empty (DESIGN-mobile §5.2, §5.6).
+  bool get opening;
+
   /// Rows before the first one are still on the server (chat.history).
   bool get hasOlder;
 

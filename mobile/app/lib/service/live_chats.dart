@@ -88,6 +88,9 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   @override
   Object? olderError;
 
+  @override
+  bool get opening => _feed != null && !loaded && error == null;
+
   void follow() {
     if (!readOnly) backend.snapshot.addListener(_snapshot);
     _snapshot();

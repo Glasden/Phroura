@@ -115,6 +115,60 @@ void main() {
     expect(of(0).pixels, first);
   });
 
+  testWidgets('opened before its rows came: nothing in the middle, then the newest line from their first frame', (
+    tester,
+  ) async {
+    final backend = FakeBackend()..snapshot.value = TmuxSnapshot(sessions: [testSession(id: 'empty')]);
+    final chats = LiveChats(backend: backend);
+    addTearDown(() {
+      chats.dispose();
+      backend.dispose();
+    });
+    await pumpChat(tester, chatStore(chats: chats), 'empty');
+    // Asked for, not answered: not the mark of an empty conversation.
+    expect(backend.feeds, hasLength(1));
+    expect(find.byType(AgentMark), findsNothing);
+
+    final reply = [for (var i = 1; i <= 40; i++) '第 $i 段：两处都已改好，文件也重新命名了。'].join('\n\n');
+    backend.feeds.single.add(
+      ChatUpdate(
+        reset: true,
+        rows: [
+          const ChatRow(offset: 0, kind: 'user', text: '把文档里的问题改一下'),
+          ChatRow(offset: 1, kind: 'text', text: reply),
+        ],
+      ),
+    );
+    // Where the last line is in each frame painted: as laid out for it, not
+    // where a jump after the frame has the list now.
+    final last = find.textContaining('第 40 段', findRichText: true, skipOffstage: false);
+    double at() => tester.getBottomLeft(last).dy;
+    final painted = <double>[];
+    for (var i = 0; i < 10; i++) {
+      await tester.pump();
+      if (tester.widget<IndexedStack>(find.byType(IndexedStack)).index != null) painted.add(at());
+    }
+    await settle(tester);
+    expect(last.hitTestable(), findsOneWidget);
+    expect(find.text('把文档里的问题改一下', findRichText: true).hitTestable(), findsNothing);
+    expect(painted, isNotEmpty);
+    expect(painted, everyElement(at()));
+  });
+
+  testWidgets('an empty first answer is an empty conversation: its mark', (tester) async {
+    final backend = FakeBackend()..snapshot.value = TmuxSnapshot(sessions: [testSession(id: 'empty')]);
+    final chats = LiveChats(backend: backend);
+    addTearDown(() {
+      chats.dispose();
+      backend.dispose();
+    });
+    await pumpChat(tester, chatStore(chats: chats), 'empty');
+    expect(find.byType(AgentMark), findsNothing);
+    backend.feeds.single.add(const ChatUpdate(reset: true));
+    await settle(tester);
+    expect(find.byType(AgentMark), findsOneWidget);
+  });
+
   testWidgets('a step opens to its output', (tester) async {
     await pumpChat(tester, chatStore(), r'$2');
     await tester.tap(find.text('动态').first);

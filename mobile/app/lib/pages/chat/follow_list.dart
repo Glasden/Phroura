@@ -62,7 +62,8 @@ class FollowController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Not placed until the [show] that comes next is done.
+  /// Not placed until it is next put where it should be: by the [show] that
+  /// comes next, or by the first frame of a list made just now.
   void hold() => _placed = false;
 
   /// Back to the newest line, and following it again.

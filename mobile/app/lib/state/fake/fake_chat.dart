@@ -75,6 +75,9 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   @override
   Object? error;
 
+  @override
+  bool get opening => false;
+
   /// Rows chat.history would return next.
   List<ChatRow>? older;
 
