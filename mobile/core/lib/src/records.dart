@@ -168,15 +168,24 @@ class SearchConversation {
 }
 
 class SessionsSearchResult {
-  const SessionsSearchResult({this.conversations = const [], this.next});
+  const SessionsSearchResult({this.conversations = const [], this.next, this.reached});
   final List<SearchConversation> conversations;
   final String? next;
+
+  /// With [next]: the modification time of the last record the page searched;
+  /// everything newer in the span is searched. Older helpers leave it out.
+  final DateTime? reached;
 
   factory SessionsSearchResult.fromJson(JsonMap j) => SessionsSearchResult(
     conversations: jsonList(j['conversations'], SearchConversation.fromJson),
     next: j['next'] as String?,
+    reached: jsonTime(j['reached']),
   );
-  JsonMap toJson() => {'conversations': conversations.map((c) => c.toJson()).toList(), if (next != null) 'next': next};
+  JsonMap toJson() => {
+    'conversations': conversations.map((c) => c.toJson()).toList(),
+    if (next != null) 'next': next,
+    if (reached != null) 'reached': reached!.toUtc().toIso8601String(),
+  };
 }
 
 /// Which picture: a tool result's when [toolId] is set, else the user row's

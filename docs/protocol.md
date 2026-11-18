@@ -2803,8 +2803,8 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 {"text": "useTagFilter", "scope": "conversation", "since": "2026-10-19T00:00:00Z", "limit": 20, "cursor": "AAAAAGdK3VQ7msoAL2hvbWUvdS8uY2xhdWRlL3Byb2plY3RzLy1ob21lLXUtcHJvai84ZjNjMmEuanNvbmw"}
 // 更早的：before 取上一段的 since，不给 since
 {"text": "useTagFilter", "scope": "conversation", "before": "2026-10-19T00:00:00Z", "limit": 20}
-// sessions.search result：按记录文件的修改时间从新到旧；next 省略表示这一段搜完了
-{"conversations": [{"agent": "claude", "id": "8f3c2a", "cwd": "/home/u/proj", "title": "搜索页的标签筛选", "startedAt": "2026-11-07T10:30:00Z", "updatedAt": "2026-11-07T11:02:00Z", "root": "/home/u/.claude", "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "hits": [{"offset": 48213, "index": 1, "at": "2026-11-07T10:40:02.511Z", "kind": "text", "before": "…先看 ", "match": "useTagFilter", "after": " 的依赖数组"}], "more": false}], "next": "AAAAAGdK3VQ7msoAL2hvbWUvdS8uY2xhdWRlL3Byb2plY3RzLy1ob21lLXUtcHJvai84ZjNjMmEuanNvbmw"}
+// sessions.search result：按记录文件的修改时间从新到旧；next 省略表示这一段搜完了，reached 是搜到了哪里
+{"conversations": [{"agent": "claude", "id": "8f3c2a", "cwd": "/home/u/proj", "title": "搜索页的标签筛选", "startedAt": "2026-11-07T10:30:00Z", "updatedAt": "2026-11-07T11:02:00Z", "root": "/home/u/.claude", "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "hits": [{"offset": 48213, "index": 1, "at": "2026-11-07T10:40:02.511Z", "kind": "text", "before": "…先看 ", "match": "useTagFilter", "after": " 的依赖数组"}], "more": false}], "next": "AAAAAGdK3VQ7msoAL2hvbWUvdS8uY2xhdWRlL3Byb2plY3RzLy1ob21lLXUtcHJvai84ZjNjMmEuanNvbmw", "reached": "2026-11-07T11:02:00Z"}
 // 没有命中
 {"conversations": []}
 ```
@@ -2846,6 +2846,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - 每段对话从记录的末尾往前搜，命中按 `(offset, index)` 从大到小，最多 3 条；找到第 4 条就停下，`more` 为 `true`。没有命中的对话不列。列出来的对话带 `sessions.list` 的全部字段（`title` 等的规则同 §6.7），加 `hits` 和 `more`。
 - `limit`：最多列几段对话，省略或为 0 时 20，其它值要在 1–100 之间。
 - 一次最多 2 秒（不算找候选的时间，那一步受 §6.7 的时限管），到了在两段对话之间停下；已经开始的一段搜完再停。列满 `limit`、时间到了，或者这一段里还有没搜的候选时给 `next`；省略表示 `since` 到 `before` 这一段搜完了。
+- `reached`：和 `next` 一起给，是这一页最后搜过的那段对话的记录文件修改时间（RFC 3339）：这一段里比它新的都搜过了。客户端拿它告诉用户搜到了哪天，接着搜仍然用 `cursor`。
 - `cursor`：上一次结果的 `next`，原样传回，其余参数要和那次一样；不是 serve 给出的回 `invalid_params`。它记的是搜到了哪个修改时间、哪个路径，期间有对话更新了，可能漏掉或重复一段，客户端按 `(agent, id)` 去重。
 - 这个 serve 上新的 `sessions.search` 来了，还在跑的那次停下、回 `cancelled`。
 - 查询的文字不进日志。

@@ -55,7 +55,8 @@ func TestSessionsSearchPaginationAndDiscovery(t *testing.T) {
 		return result
 	}
 	first := call(p)
-	if first.Next == "" || len(first.Conversations) != 1 {
+	// The agy record is the newest: the first page stops after it.
+	if first.Next == "" || len(first.Conversations) != 1 || first.Reached != sessionStamp(stamp.Add(time.Minute)) {
 		t.Fatalf("first page = %+v", first)
 	}
 	if c := first.Conversations[0]; c.Agent != proto.AgentAgy || c.ID != agySessionsTestID || c.Title != "agy title" ||
@@ -64,7 +65,7 @@ func TestSessionsSearchPaginationAndDiscovery(t *testing.T) {
 	}
 	p.Cursor = first.Next
 	second := call(p)
-	if second.Next == "" || len(second.Conversations) != 1 {
+	if second.Next == "" || len(second.Conversations) != 1 || second.Reached != sessionStamp(stamp) {
 		t.Fatalf("second page = %+v", second)
 	}
 	if c := second.Conversations[0]; c.Agent != proto.AgentClaude || c.ID != "shared" || c.Title != "Claude title" ||
@@ -79,7 +80,7 @@ func TestSessionsSearchPaginationAndDiscovery(t *testing.T) {
 	}
 	p.Cursor = second.Next
 	third := call(p)
-	if third.Next != "" || len(third.Conversations) != 1 {
+	if third.Next != "" || third.Reached != "" || len(third.Conversations) != 1 {
 		t.Fatalf("third page = %+v", third)
 	}
 	if c := third.Conversations[0]; c.Agent != proto.AgentCodex || c.ID != "codex-id" ||
@@ -129,13 +130,13 @@ func TestSessionsSearchTimeBetweenConversations(t *testing.T) {
 	p := proto.SessionsSearchParams{Text: "not found"}
 	var result proto.SessionsSearchResult
 	if err := peer.call(proto.MethodSessionsSearch, p, &result); err != nil ||
-		result.Next == "" || result.Conversations == nil || len(result.Conversations) != 0 {
+		result.Next == "" || result.Reached != sessionStamp(sessionTestTime) || result.Conversations == nil || len(result.Conversations) != 0 {
 		t.Fatalf("timed page = %+v, %v", result, err)
 	}
 	p.Cursor = result.Next
 	result = proto.SessionsSearchResult{}
 	if err := peer.call(proto.MethodSessionsSearch, p, &result); err != nil ||
-		result.Next != "" || result.Conversations == nil || len(result.Conversations) != 0 {
+		result.Next != "" || result.Reached != "" || result.Conversations == nil || len(result.Conversations) != 0 {
 		t.Fatalf("terminal page = %+v, %v", result, err)
 	}
 }

@@ -115,6 +115,7 @@ void main() {
     final conversation = jsonMap((search[8]['conversations'] as List).single);
     final expected = {
       ...search[8],
+      'reached': jsonTime(search[8]['reached'])!.toIso8601String(),
       'conversations': [
         {
           ...conversation,

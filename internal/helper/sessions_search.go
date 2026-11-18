@@ -123,12 +123,17 @@ func searchSessions(ctx context.Context, env Env, candidates []sessionsSearchCan
 	}
 	bytesLeft := proto.MaxMessageSize - 4096 - base64.RawURLEncoding.EncodedLen(sha256.Size+64+maxPath)
 	deadline := limits.now().Add(limits.time)
+	// The page ends after the candidate before i: the next one continues there.
+	stop := func(i int) {
+		last := candidates[i-1].position()
+		result.Next, result.Reached = cursor.encode(last), sessionStamp(last.mtime)
+	}
 	for i, candidate := range candidates {
 		if ctx.Err() != nil {
 			break
 		}
 		if i > 0 && (len(result.Conversations) == p.ListLimit() || !limits.now().Before(deadline)) {
-			result.Next = cursor.encode(candidates[i-1].position())
+			stop(i)
 			break
 		}
 		hits := searchSession(ctx, env, candidate, p)
@@ -141,7 +146,7 @@ func searchSessions(ctx context.Context, env Env, candidates []sessionsSearchCan
 		}
 		encoded, _ := json.Marshal(conversation)
 		if i > 0 && len(encoded)+1 > bytesLeft {
-			result.Next = cursor.encode(candidates[i-1].position())
+			stop(i)
 			break
 		}
 		bytesLeft -= len(encoded) + 1

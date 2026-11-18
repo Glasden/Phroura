@@ -103,6 +103,9 @@ type SessionsSearchConversation struct {
 type SessionsSearchResult struct {
 	Conversations []SessionsSearchConversation `json:"conversations"`
 	Next          string                       `json:"next,omitempty"`
+	// Reached comes with Next: the modification time of the last record the
+	// page searched, so the client can say how far back it got.
+	Reached string `json:"reached,omitempty"`
 }
 
 func sessionSearchAgent(agent string) bool {
