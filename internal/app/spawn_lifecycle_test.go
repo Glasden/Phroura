@@ -394,7 +394,7 @@ func TestSpawnNoSignalNotifications(t *testing.T) {
 			if len(p.notifications) != tc.want {
 				t.Fatalf("notifications: %+v", p.notifications)
 			}
-			if tc.want > 0 && (p.notifications[0].Title != locales.In(i18n.Locale()).NotifyAgentTitle("display child") ||
+			if tc.want > 0 && (p.notifications[0].Title != "display child" ||
 				p.notifications[0].Body != locales.In(i18n.Locale()).NotifyWaitingBody()) {
 				t.Fatal("notification did not use display name and waiting body")
 			}

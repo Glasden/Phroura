@@ -1752,15 +1752,6 @@
   "@notBuilt": {
     "description": "Placeholder of a page still being built; goes away when it is."
   },
-  "noticeAgentTitle": "{session}'s agent",
-  "@noticeAgentTitle": {
-    "description": "Android service and agent notification text.",
-    "placeholders": {
-      "session": {
-        "type": "String"
-      }
-    }
-  },
   "noticeQuestion": "Waiting for your answer",
   "@noticeQuestion": {
     "description": "Android service and agent notification text."

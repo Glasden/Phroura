@@ -11,6 +11,7 @@ import 'backend.dart';
 import 'live_chats.dart';
 import 'live_prompts.dart';
 import 'reply_text.dart';
+import 'session_title.dart';
 import 'steps_text.dart';
 
 class _Starting {
@@ -49,6 +50,18 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
   String _sessionSet = '', _signature = '';
   DateTime? _listedAt;
   List<SessionRecord> _records = [];
+  final _titles = ConversationTitles();
+
+  /// A listing has come back: what it left untitled is known to be untitled,
+  /// not merely not listed yet.
+  bool _listed = false;
+
+  /// Each session's state as last seen, to tell a turn's end (_titleSoon).
+  final _lastStates = <String, SessionState>{};
+
+  /// The conversations (kind|id) already listed again for working untitled.
+  final _untitled = <String>{};
+  Timer? _titleTimer;
   final List<ProjectView> _projects = [];
   List<SessionView> _sessions = [];
   List<ActivityEvent> _activity = [];
@@ -256,9 +269,12 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
         final at = r.updatedAt ?? r.startedAt;
         return at != null && !at.isBefore(since);
       }).toList()..sort((a, b) => (b.updatedAt ?? b.startedAt!).compareTo(a.updatedAt ?? a.startedAt!));
+      _titles.learn(_records);
+      _listed = true;
     } catch (_) {
       if (_disposed) return;
       _records = [];
+      _titles.learn(_records);
     } finally {
       _fetching = false;
       if (!_disposed) {
@@ -270,6 +286,34 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
       }
     }
   }
+
+  /// A turn that ended may have named its conversation, or renamed it (Claude's
+  /// title comes after the prompt); a conversation working with no title has
+  /// its prompt down by now. Either way the conversations are listed again in a
+  /// moment, so the row and the notices that follow call the session by its
+  /// title (DESIGN §9.6). An untitled conversation asks once.
+  void _titleCheck(String key, SessionState state, PaneAgent? agent) {
+    final was = _lastStates[key];
+    _lastStates[key] = state;
+    if (was == SessionState.running && (state == SessionState.idle || state == SessionState.error)) {
+      _titleSoon();
+    }
+    final id = agent?.sessionId;
+    if (state != SessionState.running || id == null || id.isEmpty || !_listed || _fetching) return;
+    if (_titles.of(agent!) != null || !_untitled.add('${agent.kind}|$id')) return;
+    if (_untitled.length > 256) _untitled.remove(_untitled.first);
+    _titleSoon();
+  }
+
+  /// Several asking at once list once.
+  void _titleSoon() {
+    if (_titleTimer?.isActive ?? false) return;
+    _titleTimer = Timer(titleDelay, () => unawaited(_history(force: true)));
+  }
+
+  /// How long after a turn's end the conversations are listed again: Claude
+  /// writes its title a moment after the prompt.
+  static const titleDelay = Duration(seconds: 2);
 
   Map<String, Object?> _eventJson(ActivityEvent e) => {
     'sessionId': e.sessionId,
@@ -311,6 +355,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
     _lastWait.removeWhere((k, _) => !identities.contains(k));
     _observed.removeWhere((k) => !identities.contains(k));
     _waitIdentity.removeWhere((k, _) => !identities.contains(k));
+    _lastStates.removeWhere((k, _) => !identities.contains(k));
     final events = {for (final e in _activity) (e.sessionId, e.kind, e.at): e};
     void event(ActivityEvent e) => events[(e.sessionId, e.kind, e.at)] = e;
     _sessions = [
@@ -332,6 +377,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
             'idle' when last?.end == TurnEnding.error => SessionState.error,
             _ => SessionState.idle,
           };
+          _titleCheck(key, state, agent);
           final waitIdentity = jsonEncode([pane?.id, agent?.pid, agent?.transcriptPath]);
           if (state == SessionState.waiting) {
             if (_waitIdentity[key] != waitIdentity) {
@@ -389,15 +435,10 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
             }
           }
           _observed.add(key);
-          final title = _records
-              .where((r) => r.id == agent?.sessionId && r.agent == agent?.kind && r.title.trim().isNotEmpty)
-              .firstOrNull
-              ?.title;
-          final spawned = s.spawn?['name'];
           return SessionView(
             id: s.id,
             name: s.name,
-            title: TextSafe.line(title ?? (spawned is String && spawned.trim().isNotEmpty ? spawned : s.name), 0),
+            title: TextSafe.line(sessionTitle(s, _titles), 0),
             project: TextSafe.line(projectOf(s.path, _projects)?.name ?? _folder(s.path), 0),
             path: s.path,
             created: s.created ?? DateTime.fromMillisecondsSinceEpoch(0),
@@ -721,6 +762,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
     _disposed = true;
     _timer.cancel();
     _stallTimer?.cancel();
+    _titleTimer?.cancel();
     for (final check in _startWaiters.toList()) {
       check();
     }

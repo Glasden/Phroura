@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"crypto/rand"
 	"regexp"
 	"strings"
@@ -47,7 +48,8 @@ func (a *App) notifySession(session, body string) {
 	}
 	title := "Phroura"
 	if name, ok := a.notificationName(session); ok {
-		title = locales.In(i18n.Locale()).NotifyAgentTitle(textsafe.Line(name, 64))
+		// The session's name alone (DESIGN §9.6), "Phroura" when nothing of it is left.
+		title = cmp.Or(textsafe.Line(name, 64), title)
 	}
 	identity, known := a.sessionIdentity(session)
 	a.o.Platform.Notify(Notification{ID: group.id, Title: title, Body: body, OnClick: func() {
@@ -55,18 +57,21 @@ func (a *App) notifySession(session, body string) {
 	}})
 }
 
-// notificationName is what a notification may call session. The name comes from
-// tmux on the server: untrusted text, and the server has channel A's token before
-// the channel exists to clean it out. So a connection without a channel shows none.
+// notificationName is what a notification may call session: what its row and
+// tab call it (DESIGN §9.6), the title of its agent's conversation once there is
+// one. The name comes from the server: untrusted text, and the server has
+// channel A's token before the channel exists to clean it out. So a connection
+// without a channel shows none.
 func (a *App) notificationName(session string) (string, bool) {
 	if session == "" {
 		return "", false
 	}
-	name := session
-	if a.tmux != nil {
+	name := a.m.SessionTitle(session)
+	if name == session && a.tmux != nil {
+		// A child's name, while no row has it yet.
 		for _, ts := range a.tmux.Sessions {
 			if ts.Name == session && ts.Spawn != nil {
-				name = ts.Spawn.Name
+				name = cmp.Or(ts.Spawn.Name, session)
 				break
 			}
 		}

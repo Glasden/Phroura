@@ -295,6 +295,51 @@ void main() {
     source.dispose();
   });
 
+  testWidgets('a turn that ends, or a conversation working untitled, lists the conversations again', (tester) async {
+    var titled = false;
+    backend.onList = (_) async => [
+      if (titled) SessionRecord(agent: 'claude', id: 'conversation', title: 'Fix the login page', updatedAt: epoch),
+    ];
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(state: 'running')]);
+    source = LiveSessions(backend: backend, storage: storage, l: l, now: () => clock);
+    await tester.pump();
+    expect(backend.listRequests.length, 1);
+    expect(source.sessions.single.title, 'ph-test-1');
+    // Working with no title: its prompt is down by now, asked once.
+    titled = true;
+    await tester.pump(LiveSessions.titleDelay);
+    expect(backend.listRequests.length, 2);
+    expect(source.sessions.single.title, 'Fix the login page');
+    backend.turns.value = {
+      r'%$1': testTurns([TurnSummary(startedAt: epoch, steps: 2)]),
+    };
+    await tester.pump(LiveSessions.titleDelay);
+    expect(backend.listRequests.length, 2);
+    // The turn ends: listed again, as the title may have changed.
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession()]);
+    await tester.pump();
+    expect(backend.listRequests.length, 2);
+    await tester.pump(LiveSessions.titleDelay);
+    expect(backend.listRequests.length, 3);
+    // Idle to idle is no turn's end.
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(attached: 1)]);
+    await tester.pump(LiveSessions.titleDelay);
+    expect(backend.listRequests.length, 3);
+    // An untitled conversation that stays so is not asked about again.
+    titled = false;
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(state: 'running', sessionId: 'other')],
+    );
+    await tester.pump(LiveSessions.titleDelay);
+    expect(backend.listRequests.length, 4);
+    backend.turns.value = {
+      r'%$1': testTurns([TurnSummary(startedAt: epoch, steps: 3)]),
+    };
+    await tester.pump(LiveSessions.titleDelay);
+    expect(backend.listRequests.length, 4);
+    source.dispose();
+  });
+
   test('activity retains the newest 200 across successive summaries and restart', () async {
     backend.snapshot.value = TmuxSnapshot(sessions: [testSession()]);
     await start();

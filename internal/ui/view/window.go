@@ -434,7 +434,7 @@ func showNotices(c *ui.Context, m *Model) {
 		}
 		if n.Text == NoticeAgent {
 			// Under the agent's name, its words quoted (§3.2 rule 7).
-			ts.Title = agentName(tx, n.Session)
+			ts.Title = agentName(tx, m.SessionTitle(n.Session))
 			ts.Description = agentNotice(tx, n)
 			ts.ID = "agent-" + strconv.Itoa(int(n.Text)) + "-" + n.Key
 			ts.Timeout = 6 * time.Second
@@ -464,11 +464,12 @@ func showNotices(c *ui.Context, m *Model) {
 	m.Notices = nil
 }
 
-// agentName is who an agent's toast is from: its session's agent, or one
-// of no known session. Session names are untrusted server text.
+// agentName is who an agent's toast is from: its session, by what its row
+// calls it, or an agent of no known session. Session names and titles are
+// untrusted server text.
 func agentName(tx locales.Messages, session string) string {
 	if s := textsafe.Line(session, 48); s != "" {
-		return tx.NotifyAgentTitle(s)
+		return s
 	}
 	return tx.NoticeUnknownAgent()
 }

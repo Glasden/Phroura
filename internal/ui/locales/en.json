@@ -1614,8 +1614,6 @@
   "@trayShow": {"description": "Menu of the tray icon: bring the window back."},
   "trayQuit": "Quit Phroura",
   "@trayQuit": {"description": "Menu of the tray icon: close the window and end the app."},
-  "notifyAgentTitle": "{session}'s agent",
-  "@notifyAgentTitle": {"description": "Title of a system notification from a session's agent; the agent's own title goes in the body.", "placeholders": {"session": {"type": "String", "example": "ph-atlas-1"}}},
   "notifyMore": "{count, plural, one {and # more} other {and # more}}",
   "@notifyMore": {"description": "Last line of a system notification standing for a session's notifications merged into it.", "placeholders": {"count": {"type": "int", "example": "2"}}},
   "notifyWaitingBody": "Waiting for you",

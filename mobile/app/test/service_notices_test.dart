@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phroura/l10n/app_localizations.dart';
 import 'package:phroura/service/notices.dart';
+import 'package:phroura/service/session_title.dart';
 import 'package:phroura/state/settings.dart';
 import 'package:phroura_core/phroura_core.dart';
 
@@ -119,7 +120,7 @@ void main() {
     final s = AppSettings();
     addTearDown(s.dispose);
     final n = agentNotice(event(AgentEventKind.needsYou), snapshot('question'), s, zh)!;
-    expect(n.title, 'ph-project-1 的 agent');
+    expect(n.title, 'ph-project-1');
     expect(n.body, '在等你回答');
     expect(n.channel, waitingChannel);
     expect(n.publicBody, '有会话在等你');
@@ -131,6 +132,46 @@ void main() {
     final cleaned = agentNotice(event(AgentEventKind.needsYou, 'bad\nname\u001b[31m'), null, s, zh)!;
     expect(cleaned.title, isNot(contains('\n')));
     expect(cleaned.title, isNot(contains('\u001b')));
+  });
+  test('the title calls the session what its row does: conversation title, child name, tmux name', () {
+    final s = AppSettings();
+    addTearDown(s.dispose);
+    TmuxSnapshot snap({JsonMap? spawn}) => TmuxSnapshot(
+      sessions: [
+        TmuxSession(
+          name: 'ph-project-1',
+          spawn: spawn,
+          windows: [
+            TmuxWindow(
+              panes: [
+                TmuxPane(
+                  id: '%1',
+                  agent: PaneAgent(kind: 'claude', state: 'waiting', waiting: 'question', sessionId: 'conv-1'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    final titles = ConversationTitles(), waiting = event(AgentEventKind.needsYou);
+    expect(agentNotice(waiting, snap(), s, zh, titles: titles)!.title, 'ph-project-1');
+    expect(agentNotice(waiting, snap(spawn: {'name': 'Child'}), s, zh, titles: titles)!.title, 'Child');
+    titles.learn(const [
+      SessionRecord(agent: 'codex', id: 'conv-1', title: 'Another agent'),
+      SessionRecord(agent: 'claude', id: 'conv-1', title: 'Fix the\nlogin\u202e page'),
+      SessionRecord(agent: 'claude', id: 'conv-1', title: 'Older listing'),
+    ]);
+    final named = agentNotice(waiting, snap(spawn: {'name': 'Child'}), s, zh, titles: titles)!;
+    expect(named.title, TextSafe.line('Fix the\nlogin\u202e page', 120));
+    expect(named.title, isNot(contains('\n')));
+    expect(named.title, isNot(contains('\u202e')));
+    expect(named.session, 'ph-project-1');
+    // Without the session in the snapshot, tmux's name as the event gives it.
+    expect(agentNotice(waiting, null, s, zh, titles: titles)!.title, 'ph-project-1');
+    // A listing that no longer gives the title takes it away.
+    titles.learn(const [SessionRecord(agent: 'claude', id: 'conv-1')]);
+    expect(agentNotice(waiting, snap(), s, zh, titles: titles)!.title, 'ph-project-1');
   });
   test('independent switches, stopped silence and turnEndedBody fallback', () {
     final s = AppSettings(notifyWaiting: false);

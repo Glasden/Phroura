@@ -89,7 +89,7 @@ var settingsScreens = []screen{
 			return settingsGroupModel(t, l, now, setNotifications)
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsNotifyWaiting(), tx.SettingsNotifyTurnEnd(), tx.SettingsNotifyMerge(), tx.NotifyAgentTitle("ph-atlas-1"),
+			return []string{tx.SettingsNotifyWaiting(), tx.SettingsNotifyTurnEnd(), tx.SettingsNotifyMerge(), "ph-atlas-1",
 				tx.NotifyMore(2), tx.SettingsNotifyTest()}
 		}},
 	{name: "settings-ports", w: 1440, h: 900,

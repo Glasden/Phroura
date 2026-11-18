@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +49,7 @@ func TestWaitingNotificationsVisibilityAndTransition(t *testing.T) {
 			}
 			if tc.want {
 				n := p.notifications[0]
-				if n.Body != textsafe.Line(s.Params.Message, 200) || len([]rune(n.Body)) > 200 || n.Title != locales.In(i18n.Locale()).NotifyAgentTitle("ph-app-1") {
+				if n.Body != textsafe.Line(s.Params.Message, 200) || len([]rune(n.Body)) > 200 || n.Title != "ph-app-1" {
 					t.Fatal("untrusted notification message was not bounded and cleaned")
 				}
 			}
@@ -316,7 +317,7 @@ func TestNotificationTitleAndReplacedSession(t *testing.T) {
 	a.m.Shown, a.m.Page = "ph-app-1", view.PageSettings
 	a.notifySession(name, "body")
 	n := p.notifications[0]
-	if n.Title != locales.In(i18n.Locale()).NotifyAgentTitle(textsafe.Line(name, 64)) || strings.ContainsAny(n.Title, "\u202e\u2066") || len([]rune(n.Title)) > 84 {
+	if n.Title != textsafe.Line(name, 64) || strings.ContainsAny(n.Title, "\u202e\u2066") || len([]rune(n.Title)) > 64 {
 		t.Fatalf("title not cleaned: %q", n.Title)
 	}
 	// Closed and made again under the same name: another session.
@@ -330,6 +331,39 @@ func TestNotificationTitleAndReplacedSession(t *testing.T) {
 	n.OnClick()
 	if p.activations != 2 || a.m.Shown != name || a.m.Page != view.PageMain {
 		t.Fatal("click did not open the same session")
+	}
+}
+
+// The title calls the session what its row and tab do (DESIGN §9.6): tmux's
+// name until the agent's conversation has a title, then that title, cleaned
+// as any other untrusted line; a name the user gave stays.
+func TestNotificationTitleFollowsTheRow(t *testing.T) {
+	h := newHarness(t)
+	a, p := h.a, h.p
+	const named, id, renamed, other = "ph-app-2", "0f6b1c9e-2d4a-4e8b-9c3f-5a7d8e1b2c4d", "login-work", "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+	a.addSession(named)
+	a.addSession(renamed)
+	a.m.Page, a.m.Settings.NotifyMerge = view.PageSettings, false
+	a.notifySession(named, "before")
+	title := "Fix the login\u202e page"
+	a.history = []proto.AgentSession{{Agent: proto.AgentClaude, ID: id, Title: title}, {Agent: proto.AgentClaude, ID: other, Title: "Not shown"}}
+	a.applyStatus(status(named, proto.StateRunning, proto.AgentClaude, id))
+	a.applyStatus(status(renamed, proto.StateRunning, proto.AgentClaude, other))
+	if r := a.row(t, named); r.Title != title {
+		t.Fatalf("row title %q", r.Title)
+	}
+	a.notifySession(named, "after")
+	a.notifySession(renamed, "renamed")
+	var got []string
+	for _, n := range p.notifications {
+		got = append(got, n.Title)
+	}
+	want := []string{named, textsafe.Line(title, 64), renamed}
+	if !slices.Equal(got, want) {
+		t.Fatalf("titles %q, want %q", got, want)
+	}
+	if strings.Contains(got[1], "\u202e") {
+		t.Fatal("a bidi control reached a notification's title")
 	}
 }
 

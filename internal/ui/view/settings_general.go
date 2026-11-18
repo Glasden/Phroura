@@ -266,9 +266,11 @@ func notificationSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 }
 
 // notificationSample draws a system notification as Windows shows one of
-// a session waiting: the app's name, "<session>'s agent" and what it waits
-// for. Merged, it says how many more came.
+// a session waiting: the app's name, the session's and what it waits for.
+// Merged, it says how many more came.
 func notificationSample(c *ui.Context, t *theme.Tokens, s *Settings) {
+	// A session's name, which no language translates.
+	const sampleSession = "ph-atlas-1"
 	tx := locales.In(c.Locale())
 	ui.Column(c).Radius(t.Radius.Lg).Background(t.Color.Overlay).Border(1, t.Color.Border).
 		Padding(theme.Space(3.5), theme.Space(4)).Gap(theme.Space(2)).Children(func() {
@@ -281,7 +283,7 @@ func notificationSample(c *ui.Context, t *theme.Tokens, s *Settings) {
 			text(c, tx.SettingsNotifyNow(), t.Type.Caption, t.Color.TextMuted)
 		})
 		ui.Column(c).Gap(theme.Space(.5)).Children(func() {
-			text(c, tx.NotifyAgentTitle("ph-atlas-1"), t.Type.BodyStrong, t.Color.Text)
+			text(c, sampleSession, t.Type.BodyStrong, t.Color.Text)
 			para(c, tx.SettingsNotifySampleBody(), t.Type.Small, t.Color.TextSecondary)
 			if s.NotifyMerge {
 				text(c, tx.NotifyMore(2), t.Type.Caption, t.Color.TextMuted)

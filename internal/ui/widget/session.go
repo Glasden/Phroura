@@ -98,6 +98,10 @@ type Session struct {
 	Unclaimed int
 }
 
+// DisplayName is what the session is called wherever it shows (DESIGN §9.2):
+// its row, its tab, its notifications. Server text: clean it where it shows.
+func (s Session) DisplayName() string { return cmp.Or(s.Title, s.Child, s.Name) }
+
 // SessionBackground counts what an agent left running behind a turn that
 // ended (protocol §5.5): its own subagents, its workflows, and whatever else
 // it calls a background task.
@@ -248,7 +252,7 @@ func SessionRow(c *ui.Context, s Session, selected bool, menu []MenuItem) Sessio
 	tr := t.SessionRow
 	msgs := locales.In(c.Locale())
 	res := SessionRowResult{Menu: -1}
-	title := cmp.Or(s.Title, s.Child, s.Name)
+	title := s.DisplayName()
 	title = textsafe.Line(title, 200)
 	// A row under its parent's starts further in, its background still the
 	// list's width, so that it stays one more row to point at.

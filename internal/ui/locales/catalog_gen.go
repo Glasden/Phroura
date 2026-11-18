@@ -12338,22 +12338,6 @@ func (msgs Messages) TrayQuit() string {
 	return Catalog.Format(msgs.locale, "trayQuit", nil)
 }
 
-// NotifyAgentTitle says "{session}'s agent"
-// in the language the app shows.
-//
-// Title of a system notification from a session's agent; the agent's own
-// title goes in the body.
-func NotifyAgentTitle(session string) string { return In(i18n.Locale()).NotifyAgentTitle(session) }
-
-// NotifyAgentTitle says "{session}'s agent"
-// in the language of msgs.
-//
-// Title of a system notification from a session's agent; the agent's own
-// title goes in the body.
-func (msgs Messages) NotifyAgentTitle(session string) string {
-	return Catalog.Format(msgs.locale, "notifyAgentTitle", map[string]any{"session": session})
-}
-
 // NotifyMore says "{count, plural, one {and # more} other {and # more}}"
 // in the language the app shows.
 //

@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import '../state/settings.dart';
 import 'bridge.dart';
 import 'notices.dart';
+import 'session_title.dart';
 import 'storage.dart' show settingsFromJson;
 
 class _QuietLog implements EventSink {
@@ -33,7 +34,10 @@ class LinkHost {
 
   /// Tests give a fake; null is SSH.
   final ServeConnector Function()? connector;
-  late final _bridge = LinkBridge(toUi);
+  // Kept across reloads: a listing of another server names none of its sessions,
+  // and the next listing takes its place.
+  final _titles = ConversationTitles();
+  late final _bridge = LinkBridge(toUi, onSessions: _titles.learn);
   Link? _link;
 
   /// Stopped for a reload and still what the bridge is attached to, until
@@ -187,6 +191,7 @@ class LinkHost {
       settings: () => _settings,
       l10n: () => _l10n,
       emit: (notice) => toService({'type': 'notice', 'notice': notice.toJson()}),
+      titles: _titles,
     );
     _subscriptions.add(link.agentEvents.listen(coordinator.event));
     _subscriptions.add(link.turnsChanges.listen((_) => coordinator.changed()));

@@ -12,7 +12,7 @@ import 'package:phroura_core/phroura_core.dart';
 
 const _key = 'PRIVATE-SENTINEL';
 
-JsonMap _snapshot(String state, [String? waiting]) => {
+JsonMap _snapshot(String state, [String? waiting, String? conversation]) => {
   'sessions': [
     {
       'name': 'ph-a-1',
@@ -21,7 +21,7 @@ JsonMap _snapshot(String state, [String? waiting]) => {
           'panes': [
             {
               'id': '%1',
-              'agent': {'kind': 'claude', 'state': state, 'waiting': ?waiting},
+              'agent': {'kind': 'claude', 'state': state, 'waiting': ?waiting, 'sessionId': ?conversation},
             },
           ],
         },
@@ -59,6 +59,12 @@ class _Transport extends ServeTransport {
         result(<String, Object?>{});
       case 'chat.ready':
         result({'ready': true});
+      case 'sessions.list':
+        result({
+          'sessions': [
+            {'agent': 'claude', 'id': 'conv-1', 'cwd': '/home/test', 'title': 'Fix the login page'},
+          ],
+        });
       case 'mobile.heartbeat':
         emit({
           'jsonrpc': '2.0',
@@ -188,6 +194,39 @@ void main() {
 
     // Invariant 3: the key reaches the Link and nothing that leaves the host.
     expect(jsonEncode([ui, service]), isNot(contains(_key)));
+  });
+
+  test('LinkHost: a notice calls the session what the interface\'s listing named it', () async {
+    final ui = <JsonMap>[], service = <JsonMap>[];
+    final connector = _Connector();
+    final host = LinkHost(toUi: ui.add, toService: service.add, connector: () => connector);
+    host.receive({..._configure(), 'id': 1});
+    await _until(() => ui.any((j) => _phase(j) == 'online'));
+    // A filtered listing says nothing of the conversations it leaves out.
+    host.receive({
+      'op': 'sessions.list',
+      'id': 'l:1',
+      'params': SessionsListParams(agents: const ['codex']).toJson(),
+    });
+    await _until(() => ui.any((j) => j['type'] == 'result' && j['id'] == 'l:1'));
+    final t = connector.transports.single;
+    t.notify('tmux.changed', _snapshot('waiting', 'question', 'conv-1'));
+    await _until(() => service.where((j) => j['type'] == 'notice').length == 1);
+    t.notify('tmux.changed', _snapshot('running', null, 'conv-1'));
+    // The interface lists the conversations through the host, as it does every few minutes.
+    host.receive({
+      'op': 'sessions.list',
+      'id': 'l:2',
+      'params': SessionsListParams(since: DateTime.utc(2026)).toJson(),
+    });
+    await _until(() => ui.any((j) => j['type'] == 'result' && j['id'] == 'l:2'));
+    t.notify('tmux.changed', _snapshot('waiting', 'question', 'conv-1'));
+    await _until(() => service.where((j) => j['type'] == 'notice').length == 2);
+    final notices = service.where((j) => j['type'] == 'notice').map((j) => jsonMap(j['notice'])).toList();
+    expect(notices.map((n) => n['title']), ['ph-a-1', 'Fix the login page']);
+    expect(notices.map((n) => n['session']), ['ph-a-1', 'ph-a-1']);
+    host.receive({'op': 'shutdown', 'id': 2});
+    await host.closed;
   });
 
   test('LinkHost: a reload halts first, keeps the Chats and does not put settings back', () async {

@@ -6,6 +6,7 @@ import 'package:phroura_core/phroura_core.dart';
 import '../l10n/app_localizations.dart';
 import '../state/settings.dart';
 import 'reply_text.dart';
+import 'session_title.dart';
 
 const waitingChannel = 'needs_you', endedChannel = 'turn_ended', linkChannel = 'connection';
 const linkServiceId = 4701;
@@ -58,6 +59,7 @@ AgentNotice? agentNotice(
   L10n l10n, {
   bool stopped = false,
   TurnSummary? summary,
+  ConversationTitles? titles,
 }) {
   if (stopped) return null;
   final waiting = event.kind == AgentEventKind.needsYou;
@@ -70,10 +72,12 @@ AgentNotice? agentNotice(
       ? (kind == 'question' ? l10n.noticeQuestion : l10n.noticeApproval)
       : turnEndedBody(l10n, summary);
   if (body == null) return null;
+  // The session's name alone, as its row calls it (DESIGN §9.6): its conversation's title once it has one.
+  final title = TextSafe.line(session == null ? event.sessionName : sessionTitle(session, titles), 120);
   return AgentNotice(
     id: noticeId(event.sessionName, event.kind),
     channel: waiting ? waitingChannel : endedChannel,
-    title: l10n.noticeAgentTitle(TextSafe.line(event.sessionName, 120)),
+    title: title.isEmpty ? 'Phroura' : title,
     body: body,
     publicBody: l10n.noticePublic,
     session: event.sessionName,
@@ -124,6 +128,7 @@ class NoticeCoordinator {
     required this.l10n,
     required this.emit,
     this.wait = const Duration(seconds: 2),
+    this.titles,
   });
   final TmuxSnapshot? Function() snapshot;
   final Map<String, PaneTurns> Function() turns;
@@ -131,6 +136,9 @@ class NoticeCoordinator {
   final L10n Function() l10n;
   final void Function(AgentNotice) emit;
   final Duration wait;
+
+  /// What names the sessions in notices, as the interface's listings left it.
+  final ConversationTitles? titles;
   final _pending = <String, ({AgentEvent event, Timer timer})>{};
   final _seen = <String>{};
 
@@ -211,7 +219,7 @@ class NoticeCoordinator {
   void _post(AgentEvent event, TurnSummary? summary) {
     if (_closed) return;
     if (summary != null) _known[event.paneId] = _key(summary);
-    final notice = agentNotice(event, snapshot(), settings(), l10n(), summary: summary);
+    final notice = agentNotice(event, snapshot(), settings(), l10n(), summary: summary, titles: titles);
     if (notice != null) emit(notice);
   }
 

@@ -798,7 +798,6 @@
   "closeWindowRemember": "不再询问（可以在设置里改回来）",
   "trayShow": "显示 Phroura",
   "trayQuit": "退出 Phroura",
-  "notifyAgentTitle": "{session} 的 agent",
   "notifyMore": "另有 {count} 条",
   "notifyWaitingBody": "在等你",
   "notifyTurnEndBody": "已回复",

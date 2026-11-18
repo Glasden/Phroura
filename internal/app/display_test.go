@@ -6,13 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/i18n"
-
 	"phroura/internal/chana"
 	"phroura/internal/proto"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/uitest"
 	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 // awaitDisplay runs a display call as channel A would, on its own
@@ -97,7 +96,7 @@ func TestAgentNotifyGoesWhereTheSessionShows(t *testing.T) {
 		t.Fatalf("hidden session: %s", got)
 	}
 	n := p.notifications[len(p.notifications)-1]
-	if n.Body != "Deploy\nbuilt" || n.Title != locales.In(i18n.Locale()).NotifyAgentTitle("ph-app-1") {
+	if n.Body != "Deploy\nbuilt" || n.Title != "ph-app-1" {
 		t.Fatalf("system notification %+v", n)
 	}
 	// No session: never in the window, titled Phroura.
@@ -130,7 +129,7 @@ func TestAgentToastsSayTheAgentsWords(t *testing.T) {
 	h.frame()
 	texts := strings.Join(h.tt.Texts(), "\n")
 	tx := locales.In("en")
-	for _, want := range []string{tx.NotifyAgentTitle("ph-app-1"), "“CI\ntests pass”\n" + tx.NotifyMore(2), tx.NoticeUnknownAgent(),
+	for _, want := range []string{"ph-app-1", "“CI\ntests pass”\n" + tx.NotifyMore(2), tx.NoticeUnknownAgent(),
 		tx.SessionQuote("orphan")} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("toasts lack %q:\n%s", want, texts)
@@ -139,5 +138,25 @@ func TestAgentToastsSayTheAgentsWords(t *testing.T) {
 	uitest.Save(t, h.tt, "agent-toasts")
 	if strings.Contains(texts, "\u202e") {
 		t.Fatal("a bidi control reached a toast")
+	}
+}
+
+// A toast calls the session what its row does (DESIGN §9.6): the title of the
+// agent's conversation once the row shows one.
+func TestAgentToastTitleFollowsTheRow(t *testing.T) {
+	h := newHarness(t)
+	a := h.a
+	a.addSession("ph-app-1")
+	h.frame()
+	a.editSession("ph-app-1", func(s *widget.Session) { s.Title = "Fix the login page" })
+	h.frame()
+	// The row and the tab say the title already: the toast says it once more.
+	count := func(s string) int { return len(slices.DeleteFunc(h.tt.Texts(), func(t string) bool { return t != s })) }
+	titled, named := count("Fix the login page"), count("ph-app-1")
+	a.m.Notices = append(a.m.Notices, view.Notice{Text: view.NoticeAgent, Session: "ph-app-1", Arg: "done", Key: "k"})
+	h.frame()
+	h.frame()
+	if count("Fix the login page") != titled+1 || count("ph-app-1") != named {
+		t.Fatalf("toast title:\n%s", strings.Join(h.tt.Texts(), "\n"))
 	}
 }

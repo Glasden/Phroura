@@ -602,3 +602,12 @@ func (m *Model) session(name string) (widget.Session, bool) {
 	}
 	return widget.Session{}, false
 }
+
+// SessionTitle is what name's session is called in its row and its tab, and
+// so in its notifications (§9.6): name itself while no row has it.
+func (m *Model) SessionTitle(name string) string {
+	if s, ok := m.session(name); ok {
+		return s.DisplayName()
+	}
+	return name
+}

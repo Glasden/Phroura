@@ -632,10 +632,11 @@ func (m *Model) textWidth(t *theme.Tokens, text string, style theme.TextStyle) f
 // is a new session, and its tab would otherwise read as the last one's.
 func (m *Model) tabTitle(tx locales.Messages, name string) string {
 	st, _ := m.session(name)
+	title := cmp.Or(st.DisplayName(), name)
 	if st.Round > 1 {
-		return textsafe.Line(cmp.Or(st.Title, st.Child, name), 16) + " · " + tx.DelegationRound(st.Round)
+		return textsafe.Line(title, 16) + " · " + tx.DelegationRound(st.Round)
 	}
-	return textsafe.Line(cmp.Or(st.Title, st.Child, name), 24)
+	return textsafe.Line(title, 24)
 }
 
 // tabsFit says whether a stack's tabs show as icons (§2.3), as their titles do

@@ -360,8 +360,12 @@ class _ServiceChat {
 /// Link-owning half; contains no plugin calls. Replacing a Link preserves the
 /// interface's Chat identities and lets core handle subsequent SSH reconnects.
 class LinkBridge {
-  LinkBridge(this.send, {this.leaseDuration = const Duration(seconds: 45)});
+  LinkBridge(this.send, {this.leaseDuration = const Duration(seconds: 45), this.onSessions});
   final Duration leaseDuration;
+
+  /// Each whole listing the interface asked for (no agents, no limit): the
+  /// titles that name sessions in notices come from it.
+  final void Function(List<SessionRecord>)? onSessions;
   Timer? _lease;
   final void Function(JsonMap) send;
   Link? _link;
@@ -534,16 +538,16 @@ class LinkBridge {
           await link.tmuxKillSession(TmuxKillSessionParams.fromJson(p));
           result = {};
         case 'sessions.list':
-          result = {
-            'sessions': (await link.sessionsList(
-              SessionsListParams(
-                agents: (p['agents'] as List?)?.cast<String>(),
-                since: jsonTime(p['since']),
-                limit: p['limit'] as int?,
-                roots: optionalMap(p['roots'])?.map((k, v) => MapEntry(k, (v as List).cast<String>())),
-              ),
-            )).map((s) => s.toJson()).toList(),
-          };
+          final records = await link.sessionsList(
+            SessionsListParams(
+              agents: (p['agents'] as List?)?.cast<String>(),
+              since: jsonTime(p['since']),
+              limit: p['limit'] as int?,
+              roots: optionalMap(p['roots'])?.map((k, v) => MapEntry(k, (v as List).cast<String>())),
+            ),
+          );
+          if (p['agents'] == null && p['limit'] == null) onSessions?.call(records);
+          result = {'sessions': records.map((s) => s.toJson()).toList()};
         case 'chat.models':
           final chat = _chats[p['chat']];
           if (chat == null) throw const LinkFailure('chat unavailable');

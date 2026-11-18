@@ -1,8 +1,6 @@
 package widget
 
 import (
-	"cmp"
-
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/textsafe"
@@ -31,7 +29,7 @@ func SessionCard(c *ui.Context, s Session, o SessionCardOptions) ui.Element {
 	t := theme.Of(c)
 	sc := t.SessionCard
 	msgs := locales.In(c.Locale())
-	title := textsafe.Line(cmp.Or(s.Title, s.Child, s.Name), 200)
+	title := textsafe.Line(s.DisplayName(), 200)
 	name := textsafe.Line(s.Name, 200)
 	word, tone := sessionCardWord(t, msgs, s, o)
 	mark := s.Icon
@@ -97,7 +95,7 @@ type SessionCellOptions struct {
 func SessionCellBar(c *ui.Context, s Session, o SessionCellOptions) ui.Element {
 	t := theme.Of(c)
 	msgs := locales.In(c.Locale())
-	title := textsafe.Line(cmp.Or(s.Title, s.Child, s.Name), 200)
+	title := textsafe.Line(s.DisplayName(), 200)
 	mark := s.Icon
 	if mark == 0 {
 		mark = icons.SquareTerminal
