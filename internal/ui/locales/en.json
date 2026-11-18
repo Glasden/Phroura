@@ -1600,6 +1600,8 @@
   "@aboutLicenseShow": {"description": "Settings, About: button showing a license's text."},
   "aboutLicenseHide": "Hide",
   "@aboutLicenseHide": {"description": "Settings, About: button hiding a license's text."},
+  "statusAbout": "About Phroura",
+  "@statusAbout": {"description": "Status bar: tooltip of the helper's version at the right, a button opening Settings, About."},
   "closeWindowTitle": "Close Phroura?",
   "@closeWindowTitle": {"description": "Dialog asking what closing the window does, when Settings, General says to ask."},
   "closeWindowBody": "In the tray, Phroura stays connected and agents' requests and notifications keep coming. Closing it disconnects. Either way, your sessions keep running in tmux on the server.",

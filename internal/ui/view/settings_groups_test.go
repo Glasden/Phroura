@@ -517,6 +517,98 @@ func TestRetryTimeline(t *testing.T) {
 	}
 }
 
+// TestAboutEntry checks the helper's version at the right of the status
+// bar (§11.2): a button opening About, which checks for a newer build of
+// the dev channel each time it opens, however it opens, and not again
+// while it stays open. A build without the channel never asks.
+func TestAboutEntry(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	checks := func() int {
+		n := 0
+		for _, a := range got {
+			if a.Kind == DoCheckUpdate {
+				n++
+			}
+		}
+		return n
+	}
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Update = Update{State: UpdateCurrent}
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	tt.Frame()
+	if n := checks(); n != 0 {
+		t.Fatalf("%d checks before About opened", n)
+	}
+	if err := tt.Click("helper 0.3.0 · " + tx.StatusAbout()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if m.Page != PageSettings || m.Settings.Group != setAbout {
+		t.Fatalf("page %v, group %d after a click on the helper's version", m.Page, m.Settings.Group)
+	}
+	if n := checks(); n != 1 {
+		t.Errorf("%d checks as About opened, want 1", n)
+	}
+	// Another group, and back to About from the navigation.
+	if err := tt.Click(tx.SettingsGeneral()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click(tx.SettingsAbout()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if n := checks(); n != 2 {
+		t.Errorf("%d checks after About opened again, want 2", n)
+	}
+	// Back to the sessions; the settings open again on About.
+	if err := tt.Click(tx.SettingsBack()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if m.Page != PageMain {
+		t.Fatalf("page %v after Back", m.Page)
+	}
+	if err := tt.Click(tx.SidebarSettings()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if n := checks(); n != 3 {
+		t.Errorf("%d checks after the settings opened on About, want 3", n)
+	}
+
+	// Without the dev channel, or where it cannot install, nothing checks.
+	for _, state := range []UpdateState{UpdateOff, UpdateBlocked} {
+		got = nil
+		m.Page, m.Update = PageMain, Update{State: state}
+		tt.Frame()
+		if err := tt.Click("helper 0.3.0 · " + tx.StatusAbout()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if m.Page != PageSettings || m.Settings.Group != setAbout {
+			t.Fatalf("state %v: page %v, group %d", state, m.Page, m.Settings.Group)
+		}
+		if n := checks(); n != 0 {
+			t.Errorf("state %v: %d checks as About opened", state, n)
+		}
+	}
+
+	// A helper not ready shows no version, and so no entry.
+	m.Page, m.Helper = PageMain, Helper{State: HelperDeploying, Version: "0.3.0", Arch: "arm64", Progress: .5}
+	tt.Frame()
+	if err := tt.Click("helper 0.3.0 · " + tx.StatusAbout()); err == nil {
+		t.Error("the version of a helper being deployed opens About")
+	}
+}
+
 // TestSettingsButtons checks the buttons that only ask the app: the test
 // notification, deploying the helper again, closing the window.
 func TestSettingsButtons(t *testing.T) {

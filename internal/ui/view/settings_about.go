@@ -14,8 +14,12 @@ import (
 	"phroura/internal/ui/widget"
 )
 
-// aboutState is which license About shows in full.
-type aboutState struct{ open int }
+// aboutState is which license About shows in full, and whether About
+// showed at the end of the last frame.
+type aboutState struct {
+	open  int
+	shown bool
+}
 
 const (
 	licenseNone = iota
@@ -62,6 +66,48 @@ func aboutSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 			})
 		})
 	})
+}
+
+// aboutEntry is the helper's version at the right of the status bar, a
+// quiet button opening About (§11.2): it shows the helper in full, and
+// checks for a newer build as it opens. At rest it is the version alone;
+// its face hangs out over the row's gap, so the text stays where it was.
+func aboutEntry(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	version := "helper " + textsafe.Line(m.Helper.Version, 32)
+	b := ui.ButtonBase(c.Key("about-entry")).Height(t.Height.Compact).Shrink(0).
+		Margin(0, -theme.Space(1.5)).Padding(0, theme.Space(1.5)).AlignItems(ui.Center).
+		Radius(t.Radius.Md).Label(version + " · " + tx.StatusAbout()).Tooltip(tx.StatusAbout())
+	switch {
+	case b.Pressed():
+		b.Background(t.Color.StateActive)
+	case b.Hovered():
+		b.Background(t.Color.StateHover)
+	}
+	if b.Clicked() {
+		m.Page = PageSettings
+		m.openGroup(setAbout)
+	}
+	b.Children(func() {
+		mono(c, t, version, t.Type.Caption, t.Color.TextMuted)
+	})
+}
+
+// noteAbout asks for a newer build of the dev channel (ADR-0036) each time
+// About opens, however it opened: from the status bar, the settings'
+// navigation, the palette, or the settings opening again on it. Staying on
+// it checks no more than the timer does. Call it once a frame, after all
+// that can open About was built.
+func (m *Model) noteAbout() {
+	open := m.Page == PageSettings && m.Settings.Group == setAbout
+	if open && !m.about.shown {
+		switch m.Update.State {
+		case UpdateOff, UpdateBlocked:
+		default:
+			m.do(Action{Kind: DoCheckUpdate})
+		}
+	}
+	m.about.shown = open
 }
 
 // helperBlock is the server's helper: where it is, its version, and the

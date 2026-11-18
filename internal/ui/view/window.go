@@ -79,6 +79,7 @@ func Window(c *ui.Context, m *Model) {
 	closeDialog(c, m)
 	fileLeaveDialog(c, m, &m.Right)
 	unsavedDialog(c, m)
+	m.noteAbout()
 }
 
 // closeDialog asks what closing the window does while m.Closing is set
@@ -253,7 +254,8 @@ func connColor(t *theme.Tokens, s ConnState) ui.Color {
 
 // statusBar builds the status bar (§2.1): the connection, the ports, the
 // compact activity bar while the right island is hidden, and the agents'
-// usage (§9.21), the helper's version and the terminal's size at the right.
+// usage (§9.21), the helper's version opening About (§11.2) and the
+// terminal's size at the right.
 func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	ui.Row(c).Height(t.Layout.StatusBar).Shrink(0).Padding(0, theme.Space(3.5)).Gap(theme.Space(3.5)).
@@ -280,7 +282,7 @@ func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
 		statusUsage(c, t, m)
 		statusUpdate(c, t, m)
 		if m.Helper.State == HelperReady && m.Helper.Version != "" {
-			mono(c, t, "helper "+textsafe.Line(m.Helper.Version, 32), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+			aboutEntry(c, t, m)
 		}
 		// Short and exact: the warnings at the left give way instead.
 		if w := m.Watched(); w != "" && !m.noTerminal(w) && m.TermSize.Cols > 0 {

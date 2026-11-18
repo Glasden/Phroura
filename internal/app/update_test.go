@@ -77,7 +77,8 @@ func TestUpdateOfferedIsInstalledOnlyOnTheUsersClick(t *testing.T) {
 	if h.a.m.Update.Version != "0.1.0-main.512" || h.a.m.Update.Notes == "" {
 		t.Fatalf("offer not shown: %+v", h.a.m.Update)
 	}
-	// The status bar's entry opens About, and installs nothing.
+	// The status bar's entry opens About, which checks again as it opens
+	// (DESIGN §11.2), and installs nothing.
 	if err := h.tt.Click("New build 0.1.0-main.512"); err != nil {
 		t.Fatal(err)
 	}
@@ -85,9 +86,13 @@ func TestUpdateOfferedIsInstalledOnlyOnTheUsersClick(t *testing.T) {
 	if h.a.m.Page != view.PageSettings || f.count(&f.installs) != 0 {
 		t.Fatalf("page=%v installs=%d", h.a.m.Page, f.count(&f.installs))
 	}
+	until(t, h.frame, func() bool { return f.count(&f.checks) == 2 && !h.a.update.checking })
+	if f.count(&f.installs) != 0 || h.a.m.Update.State != view.UpdateAvailable {
+		t.Fatalf("About's check installed: installs=%d state=%v", f.count(&f.installs), h.a.m.Update.State)
+	}
 	// A check again, as the timer's, installs nothing either.
 	h.a.checkUpdate()
-	until(t, h.frame, func() bool { return f.count(&f.checks) == 2 && !h.a.update.checking })
+	until(t, h.frame, func() bool { return f.count(&f.checks) == 3 && !h.a.update.checking })
 	if f.count(&f.installs) != 0 || h.a.m.Update.State != view.UpdateAvailable {
 		t.Fatalf("a check installed: installs=%d state=%v", f.count(&f.installs), h.a.m.Update.State)
 	}

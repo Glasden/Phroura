@@ -12234,6 +12234,22 @@ func (msgs Messages) AboutLicenseHide() string {
 	return Catalog.Format(msgs.locale, "aboutLicenseHide", nil)
 }
 
+// StatusAbout says "About Phroura"
+// in the language the app shows.
+//
+// Status bar: tooltip of the helper's version at the right, a button
+// opening Settings, About.
+func StatusAbout() string { return In(i18n.Locale()).StatusAbout() }
+
+// StatusAbout says "About Phroura"
+// in the language of msgs.
+//
+// Status bar: tooltip of the helper's version at the right, a button
+// opening Settings, About.
+func (msgs Messages) StatusAbout() string {
+	return Catalog.Format(msgs.locale, "statusAbout", nil)
+}
+
 // CloseWindowTitle says "Close Phroura?"
 // in the language the app shows.
 //

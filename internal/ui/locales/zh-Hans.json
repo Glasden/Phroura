@@ -791,6 +791,7 @@
   "aboutLicenseIcons": "Lucide 图标和 lobe-icons 的 agent 标志",
   "aboutLicenseShow": "查看",
   "aboutLicenseHide": "收起",
+  "statusAbout": "关于 Phroura",
   "closeWindowTitle": "关闭 Phroura？",
   "closeWindowBody": "最小化到托盘会保持连接，agent 的请求和通知照常到达；直接关闭会断开连接。会话都在服务器的 tmux 里继续运行。",
   "closeWindowQuit": "直接关闭",
