@@ -52,6 +52,133 @@ void main() {
     expect(updates, greaterThan(10));
     expect(rows, greaterThan(10));
   });
+  test('OpenCode subscribes by session and reloads the latest page on reconnect (§6.13)', () async {
+    final subscription = jsonMap(jsonDecode(copies['6.13.3'] as String));
+    final event = jsonMap(jsonDecode(copies['6.13.4'] as String));
+    final params = jsonMap(event['params']);
+    final connector = FakeConnector();
+    final link = Link(target: target, log: MemoryLog(), options: fast, connector: connector);
+    addTearDown(link.dispose);
+    final feed = link.openChat(
+      agent: subscription['agent'] as String,
+      session: subscription['session'] as String,
+      agentSessionId: subscription['agentSessionId'] as String,
+    );
+    expect(feed.path, isEmpty);
+    expect(feed.agentSessionId, subscription['agentSessionId']);
+    final state = ChatState();
+    final updates = feed.updates.listen(state.apply);
+    addTearDown(updates.cancel);
+    unawaited(link.start());
+    await until(() => link.status.phase == LinkPhase.online);
+    final initial = connector.transports.single;
+    initial.notify('chat.rows', {
+      'subscriptionId': feed.subscriptionId,
+      'reset': true,
+      'file': params['file'],
+      'state': 'idle',
+      'start': 1,
+      'end': 5,
+      'rows': [
+        {'offset': 1, 'kind': 'user'},
+        {'offset': 3, 'kind': 'text', 'text': 'Old reply'},
+        {'offset': 3, 'index': 1, 'kind': 'text'},
+        {'offset': 4, 'kind': 'text'},
+      ],
+    });
+    await until(() => state.state == 'idle');
+    initial.notify(event['method'] as String, {...params, 'subscriptionId': feed.subscriptionId});
+    await until(() => state.state == 'running');
+    expect(state.rows.map((row) => row.offset), [1, 3]);
+    expect(state.rows.last.text, jsonMap((params['rows'] as List).single)['text']);
+
+    await initial.disconnect();
+    await until(() => connector.attempts == 2 && link.status.phase == LinkPhase.online);
+    for (final transport in connector.transports) {
+      expect(transport.calls.singleWhere((request) => request['method'] == 'chat.subscribe')['params'], {
+        ...subscription,
+        'subscriptionId': feed.subscriptionId,
+        'maxRows': 200,
+      });
+    }
+    final reconnected = connector.transports.last;
+    reconnected.notify('chat.rows', {
+      'subscriptionId': feed.subscriptionId,
+      'reset': true,
+      'start': 6,
+      'end': 7,
+      'rows': [
+        {'offset': 6, 'kind': 'user'},
+      ],
+    });
+    await until(() => state.rows.firstOrNull?.offset == 6);
+    expect(state.state, isNull);
+    expect(state.rows, hasLength(1));
+    reconnected.handler = (request) {
+      switch (request['method']) {
+        case 'chat.history':
+          if (jsonMap(request['params']).containsKey('before')) {
+            reconnected.result(request, {'start': 5, 'rows': []});
+          } else {
+            reconnected.error(request, 4001, 'unsupported');
+          }
+        case 'chat.search':
+          reconnected.error(request, 4001, 'unsupported');
+        default:
+          reconnected.respond(request);
+      }
+    };
+    expect((await feed.history(before: 6)).start, 5);
+    expect(reconnected.calls.singleWhere((request) => request['method'] == 'chat.history')['params'], {
+      'subscriptionId': feed.subscriptionId,
+      'before': 6,
+      'maxRows': 200,
+    });
+    final unsupported = throwsA(
+      isA<RpcError>().having((e) => e.code, 'code', 4001).having((e) => e.reason, 'reason', 'unsupported'),
+    );
+    await expectLater(feed.history(after: 7), unsupported);
+    await expectLater(feed.search(text: 'reply'), unsupported);
+  });
+  test('OpenCode subscription rejects invalid targets and mixed subscription fields', () {
+    final link = Link(target: target, log: MemoryLog(), options: fast, connector: FakeConnector());
+    addTearDown(link.dispose);
+    for (final id in [null, '', 'ses_', 'other_7b1', 'ses_7b1\n', 'ses_中文', 'ses_${'x' * 125}']) {
+      expect(() => link.openChat(agent: 'opencode', session: 'ph-demo-1', agentSessionId: id), throwsArgumentError);
+    }
+    for (final session in [null, '', 'ph-demo:1', 'ph-demo.1', 'ph-demo\u200d-1', 'x' * 257]) {
+      expect(() => link.openChat(agent: 'opencode', session: session, agentSessionId: 'ses_7b1'), throwsArgumentError);
+    }
+    expect(
+      () => link.openChat(agent: 'opencode', path: '/fixture', session: 'ph-demo-1', agentSessionId: 'ses_7b1'),
+      throwsArgumentError,
+    );
+    expect(() => link.openChat(agent: 'claude', path: '/fixture', agentSessionId: 'ses_7b1'), throwsArgumentError);
+  });
+  test('OpenCode chat.rows roundtrips replacement and recognizes only known states', () {
+    final params = jsonMap(jsonMap(jsonDecode(copies['6.13.4'] as String))['params']);
+    final update = ChatUpdate.fromJson({...params, 'future': 1});
+    expect(update.replace, isTrue);
+    expect(update.state, 'running');
+    final encoded = update.toJson();
+    expect(encoded['replace'], params['replace']);
+    expect(encoded['state'], params['state']);
+    expect(encoded['future'], 1);
+    expect(ChatUpdate.fromJson(encoded).toJson(), encoded);
+
+    final state = ChatState()..apply(const ChatUpdate(state: 'waiting'));
+    expect(const ChatUpdate(state: 'waiting').toJson()['state'], 'waiting');
+    expect(const ChatUpdate(replace: true).toJson()['replace'], isTrue);
+    for (final value in [null, 'futureState', 42]) {
+      final ignored = ChatUpdate.fromJson({'replace': false, 'state': value});
+      expect(ignored.replace, isFalse);
+      expect(ignored.state, isNull);
+      expect(ignored.toJson()['replace'], isFalse);
+      expect(ignored.toJson(), isNot(contains('state')));
+      state.apply(ignored);
+      expect(state.state, 'waiting');
+    }
+  });
   test('chat.search and forward chat.history request and result vectors (§6.13, §6.28)', () async {
     final history = _objects(copies['6.13.2'] as String);
     final search = _objects(copies['6.28.0'] as String);

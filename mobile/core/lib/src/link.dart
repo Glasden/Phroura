@@ -15,6 +15,9 @@ import 'upload.dart';
 // Search replies are deferred. sessions.search also has a candidate discovery step.
 const _searchTimeout = Duration(seconds: 20);
 
+final _openCodeSessionID = RegExp(r'^ses_[A-Za-z0-9._-]{1,124}$');
+final _invalidTmuxTarget = RegExp(r'[.:\p{Cc}\p{Cf}\p{Cs}\uFFFD]', unicode: true);
+
 enum LinkPhase { stopped, connecting, online, retrying, failed }
 
 class LinkStatus {
@@ -616,11 +619,28 @@ class Link {
     return rpc.call(method, params, deadline);
   }
 
-  ChatFeed openChat({required String agent, required String path, int maxRows = 200, String? session}) {
+  ChatFeed openChat({
+    required String agent,
+    String path = '',
+    int maxRows = 200,
+    String? session,
+    String? agentSessionId,
+  }) {
     if (_disposed) throw StateError('link disposed');
     if (maxRows < 1 || maxRows > 1000) throw ArgumentError.value(maxRows, 'maxRows');
+    if (agent == 'opencode') {
+      if (path.isNotEmpty) throw ArgumentError('OpenCode chat does not take a path');
+      if (session == null || session.isEmpty || session.runes.length > 256 || _invalidTmuxTarget.hasMatch(session)) {
+        throw ArgumentError('OpenCode chat requires a valid tmux session');
+      }
+      if (agentSessionId == null || _openCodeSessionID.stringMatch(agentSessionId) != agentSessionId) {
+        throw ArgumentError('OpenCode chat requires a valid agentSessionId');
+      }
+    } else if (path.isEmpty || agentSessionId != null) {
+      throw ArgumentError('Transcript chat requires a path without an agentSessionId');
+    }
     final id = 'cs_${List.generate(16, (_) => _random.nextInt(16).toRadixString(16)).join()}';
-    final feed = ChatFeed._(this, id, agent, path, maxRows, session);
+    final feed = ChatFeed._(this, id, agent, path, maxRows, session, agentSessionId);
     _feeds[id] = feed;
     final rpc = _rpc;
     // During setup, _loop restores all feeds after tmux.subscribe.
@@ -636,11 +656,12 @@ class Link {
 }
 
 class ChatFeed {
-  ChatFeed._(this._link, this.subscriptionId, this.agent, this.path, this.maxRows, this._session);
+  ChatFeed._(this._link, this.subscriptionId, this.agent, this.path, this.maxRows, this._session, this.agentSessionId);
   final Link _link;
   final String subscriptionId, agent, path;
   final int maxRows;
   final String? _session;
+  final String? agentSessionId;
   final _updates = StreamController<ChatUpdate>.broadcast();
   Stream<ChatUpdate> get updates => _updates.stream;
   bool _closed = false, _ended = false;
@@ -655,7 +676,7 @@ class ChatFeed {
       await rpc.call('chat.subscribe', {
         'subscriptionId': subscriptionId,
         'agent': agent,
-        'path': path,
+        if (agentSessionId != null) 'agentSessionId': agentSessionId else 'path': path,
         'maxRows': maxRows,
         if (_session != null) 'session': _session,
         if (_after != null && _file != null && !_ended) ...{'after': _after, 'file': _file},
@@ -667,15 +688,11 @@ class ChatFeed {
   }
 
   void _accept(ChatUpdate update) {
-    if (update.reset) {
-      _file = update.file;
-      _after = null;
-    }
-    if (_file != null) _after = update.end;
     _ended = update.ended;
-    if (_ended) {
-      _file = null;
-      _after = null;
+    // OpenCode's file and offsets are local to this subscription.
+    if (agentSessionId == null) {
+      if (update.reset || _ended) _file = _ended ? null : update.file;
+      _after = _file == null ? null : update.end;
     }
     _updates.add(update);
   }

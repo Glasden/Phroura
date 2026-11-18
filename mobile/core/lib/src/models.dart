@@ -272,6 +272,8 @@ class ChatUpdate {
   const ChatUpdate({
     this.subscriptionId = '',
     this.reset = false,
+    this.replace = false,
+    this.state,
     this.file,
     this.start = 0,
     this.end = 0,
@@ -286,6 +288,8 @@ class ChatUpdate {
   });
   final String subscriptionId;
   final bool reset;
+  final bool replace;
+  final String? state;
   final String? file;
   final int start;
   final int end;
@@ -302,6 +306,11 @@ class ChatUpdate {
   factory ChatUpdate.fromJson(JsonMap j) => ChatUpdate(
     subscriptionId: j['subscriptionId'] as String? ?? '',
     reset: j['reset'] as bool? ?? false,
+    replace: j['replace'] == true,
+    state: switch (j['state']) {
+      'idle' || 'running' || 'waiting' => j['state'] as String,
+      _ => null,
+    },
     file: j['file'] as String?,
     start: j['start'] as int? ?? 0,
     end: j['end'] as int? ?? 0,
@@ -314,21 +323,27 @@ class ChatUpdate {
     meta: optionalMap(j['meta']),
     raw: Map.unmodifiable(j),
   );
-  JsonMap toJson() => {
-    ...raw,
-    'subscriptionId': subscriptionId,
-    'reset': reset,
-    if (file != null) 'file': file,
-    'start': start,
-    'end': end,
-    'rows': rows.map((e) => e.toJson()).toList(),
-    'ended': ended,
-    if (agents != null) 'agents': agents,
-    if (delegations != null) 'delegations': delegations,
-    if (model != null) 'model': model,
-    if (context != null) 'context': context,
-    if (meta != null) 'meta': meta,
-  };
+  JsonMap toJson() {
+    final json = {
+      ...raw,
+      'subscriptionId': subscriptionId,
+      'reset': reset,
+      if (replace || raw.containsKey('replace')) 'replace': replace,
+      if (state != null) 'state': state,
+      if (file != null) 'file': file,
+      'start': start,
+      'end': end,
+      'rows': rows.map((e) => e.toJson()).toList(),
+      'ended': ended,
+      if (agents != null) 'agents': agents,
+      if (delegations != null) 'delegations': delegations,
+      if (model != null) 'model': model,
+      if (context != null) 'context': context,
+      if (meta != null) 'meta': meta,
+    };
+    if (state == null) json.remove('state');
+    return json;
+  }
 }
 
 class ChatHistoryPage {
@@ -424,6 +439,7 @@ List<AgentEvent> diffAgentStates(TmuxSnapshot? previous, TmuxSnapshot next, {boo
 class ChatState {
   final List<ChatRow> rows = [];
   JsonMap? meta, model, context, agents, delegations;
+  String? state;
   bool ended = false;
   void apply(ChatUpdate update) {
     if (update.reset) {
@@ -433,6 +449,9 @@ class ChatState {
       context = null;
       agents = null;
       delegations = null;
+      state = null;
+    } else if (update.replace) {
+      rows.removeWhere((row) => row.offset >= update.start);
     }
     for (final row in update.rows) {
       final i = rows.indexWhere((r) => r.offset == row.offset && r.index == row.index);
@@ -463,6 +482,7 @@ class ChatState {
     if (update.context != null) context = {...?context, ...update.context!};
     if (update.agents != null) agents = update.agents;
     if (update.delegations != null) delegations = update.delegations;
+    if (update.state != null) state = update.state;
     ended = update.ended;
   }
 
@@ -571,18 +591,24 @@ class ChatSendParams {
     this.text,
     this.attachments = const [],
     this.transcriptPath,
+    this.agentSessionId,
+    this.agentPid,
   });
   final String session;
   final String agent;
   final String? text;
   final List<String> attachments;
   final String? transcriptPath;
+  final String? agentSessionId;
+  final int? agentPid;
   factory ChatSendParams.fromJson(JsonMap j) => ChatSendParams(
     session: j['session'] as String,
     agent: j['agent'] as String,
     text: j['text'] as String?,
     attachments: List<String>.from(j['attachments'] as List? ?? const []),
     transcriptPath: j['transcriptPath'] as String?,
+    agentSessionId: j['agentSessionId'] as String?,
+    agentPid: j['agentPid'] as int?,
   );
   JsonMap toJson() => {
     'session': session,
@@ -590,6 +616,8 @@ class ChatSendParams {
     if (text != null) 'text': text,
     if (attachments.isNotEmpty) 'attachments': attachments,
     if (transcriptPath != null) 'transcriptPath': transcriptPath,
+    if (agentSessionId != null) 'agentSessionId': agentSessionId,
+    if (agentPid != null) 'agentPid': agentPid,
   };
 }
 
@@ -793,12 +821,20 @@ class ChatModelsResult {
 }
 
 class ChatInterruptParams {
-  const ChatInterruptParams({required this.session, required this.agent});
+  const ChatInterruptParams({required this.session, required this.agent, this.agentSessionId});
   final String session;
   final String agent;
-  factory ChatInterruptParams.fromJson(JsonMap j) =>
-      ChatInterruptParams(session: j['session'] as String, agent: j['agent'] as String);
-  JsonMap toJson() => {'session': session, 'agent': agent};
+  final String? agentSessionId;
+  factory ChatInterruptParams.fromJson(JsonMap j) => ChatInterruptParams(
+    session: j['session'] as String,
+    agent: j['agent'] as String,
+    agentSessionId: j['agentSessionId'] as String?,
+  );
+  JsonMap toJson() => {
+    'session': session,
+    'agent': agent,
+    if (agentSessionId != null) 'agentSessionId': agentSessionId,
+  };
 }
 
 class ChatActionResult {

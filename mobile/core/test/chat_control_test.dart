@@ -71,7 +71,19 @@ void main() {
   test('control vectors remain verbatim in protocol.md before parsing', () {
     final doc = File('../../docs/protocol.md').readAsStringSync();
     var total = 0;
-    for (final section in ['6.14.0', '6.14.1', '6.15.0', '6.16.0', '6.20.0', '6.21.0', '6.23.0']) {
+    for (final section in [
+      '6.14.0',
+      '6.14.1',
+      '6.15.0',
+      '6.16.0',
+      '6.16.1',
+      '6.20.0',
+      '6.20.1',
+      '6.20.2',
+      '6.21.0',
+      '6.23.0',
+      '6.23.1',
+    ]) {
       final block = vectors[section] as String;
       expect(doc, contains(block), reason: section);
       final examples = objects(block);
@@ -111,7 +123,36 @@ void main() {
         expect(output, j, reason: '$section: $j');
       }
     }
-    expect(total, 49);
+    expect(total, 59);
+  });
+  test('OpenCode model reads expose the TUI selection and conflict binding for adoption', () {
+    final reads = objects(vectors['6.16.1'] as String);
+    final home = ChatModelsResult.fromJson(reads[1]);
+    expect(home.current?.effort, 'fast');
+    expect(home.models.map((m) => m.id), ['local/smart', 'local/deep']);
+    expect(home.models.last.efforts, isEmpty);
+
+    final conflict = ChatModelsResult.fromJson(reads[3]);
+    expect(conflict.reason, 'modelConflict');
+    expect(conflict.current?.toJson(), reads[3]['current']);
+    expect(conflict.binding, reads[3]['binding']);
+    final writes = objects(vectors['6.23.1'] as String);
+    final adopt = ChatModelParams.fromJson(writes[2]);
+    expect(adopt.binding, conflict.binding);
+    expect(adopt.model, conflict.current?.id);
+    expect(adopt.effort, conflict.current?.effort);
+    expect(ChatModelResult.fromJson(writes[3]).current?.toJson(), conflict.current?.toJson());
+  });
+  test('OpenCode send and interrupt targets work through the typed parameters', () {
+    final existing = objects(vectors['6.20.1'] as String).single;
+    final first = objects(vectors['6.20.2'] as String).single;
+    expect(ChatSendParams.fromJson(existing).agentSessionId, existing['agentSessionId']);
+    expect(ChatSendParams.fromJson(first).agentPid, first['agentPid']);
+    final stop = {...existing}..remove('text');
+    final parsed = ChatInterruptParams.fromJson(stop);
+    expect(parsed.agentSessionId, existing['agentSessionId']);
+    expect(parsed.toJson(), stop);
+    expect(interrupt.toJson(), {'session': 'ph-web-1', 'agent': 'claude'});
   });
   test('styles, empty lines, cut and optional fields roundtrip', () {
     final j = {
