@@ -248,11 +248,9 @@ func (a *App) applyStatus(s chana.Status) {
 func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	kind := proto.ShownAgentKind(ag.Kind)
 	api := proto.AgentChatAPI(kind)
-	if api {
-		if !proto.ValidOpenCodeSessionID(ag.SessionID) {
-			a.chatAgentGone(name)
-			return false
-		}
+	if api && ag.SessionID != "" && !proto.ValidOpenCodeSessionID(ag.SessionID) {
+		a.chatAgentGone(name)
+		return false
 	}
 	hasState := ag.State != ""
 	switch ag.State {
@@ -319,12 +317,14 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 			st.chatRecord, st.chatProcess, changed = record, proc, true
 		}
 	} else if hasState && ag.SessionID == "" && agentChatsBeforeRecord(kind) {
-		// A state and no conversation: one that starts with the first message, and
-		// hasn't begun (ADR-0062). The process that named a record keeps it: it doesn't
-		// go back to none, and a read that missed it tells nothing. Another's record
-		// is of the agent before.
-		if st.chatProcess != proc {
+		// agy keeps the record it last named when a read misses it (ADR-0062).
+		// OpenCode can return to its home screen in the same process (ADR-0076).
+		if st.chatProcess != proc || api && st.chatRecord != "" {
 			st.chatRecord, st.chatProcess, changed = "", proc, true
+		}
+		if api && st.id != "" {
+			// The conversation it left is not the agent's any more: no title, no resume.
+			st.id, changed = "", true
 		}
 		before = st.chatRecord == ""
 	} else if !hasState && st.chatProcess != proc {

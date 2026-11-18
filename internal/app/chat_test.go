@@ -467,7 +467,7 @@ func TestOpenCodeChatUsesBoundSessionAndKeepsRunningStream(t *testing.T) {
 	cs.pane.Draft = prompt
 	h.a.chatSend("one", prompt)
 	until(t, h.p.drain, func() bool { return cs.pane.Draft == "" && len(requests) == 1 })
-	if p := <-requests; p.AgentSessionID != sid || p.Session != "one" || p.Text != prompt || p.TranscriptPath != "" {
+	if p := <-requests; p.AgentSessionID != sid || p.AgentPID != 0 || p.Session != "one" || p.Text != prompt || p.TranscriptPath != "" {
 		t.Fatalf("API send: %+v", p)
 	}
 	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, File: sid, State: proto.StateRunning, End: 2, Replace: true,
@@ -484,12 +484,31 @@ func TestOpenCodeChatUsesBoundSessionAndKeepsRunningStream(t *testing.T) {
 		t.Fatalf("rows after returning to terminal: %+v", rows)
 	}
 	h.a.applySelf("one", proto.PaneAgent{Kind: proto.AgentOpenCode, PID: 4712}, time.Now())
-	if h.a.chats["one"] != nil {
-		t.Fatal("OpenCode home still offers the conversation")
+	h.a.AfterFrame()
+	if h.a.chats["one"] != cs || !cs.pane.Available || cs.id != sub.SubscriptionID {
+		t.Fatalf("snapshot without state changed Chat: available %v, subscription %q", cs.pane.Available, cs.id)
 	}
+	if rows := cs.pane.Rows(); len(rows) != 2 || rows[0].Text != prompt || rows[1].Text != "Checked" {
+		t.Fatalf("rows after snapshot without state: %+v", rows)
+	}
+
+	h.a.applySelf("one", proto.PaneAgent{Kind: proto.AgentOpenCode, PID: 4712, State: proto.StateIdle}, time.Now())
+	if h.a.chats["one"] != cs || !cs.pane.Available || cs.path != "" || cs.id != "" || len(cs.pane.Rows()) != 0 {
+		t.Fatalf("returned home: available %v, path %q, subscription %q, rows %+v", cs.pane.Available, cs.path, cs.id, cs.pane.Rows())
+	}
+	until(t, h.p.drain, func() bool { return len(h.f.unsubscribes()) == 1 })
+	if got := h.f.unsubscribes()[0]; got != sub.SubscriptionID {
+		t.Fatalf("home unsubscribed %q, want %q", got, sub.SubscriptionID)
+	}
+
 	h.a.applySelf("one", proto.PaneAgent{Kind: proto.AgentOpenCode, PID: 4712, State: proto.StateIdle, SessionID: sid}, time.Now())
-	if h.a.chats["one"] == nil || !h.a.chats["one"].pane.Available {
-		t.Fatal("OpenCode reopened the same conversation without offering Chat again")
+	if h.a.chats["one"] != cs || !cs.pane.Available || cs.path != sid {
+		t.Fatalf("reopened conversation: available %v, path %q", cs.pane.Available, cs.path)
+	}
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+	if reopened := h.f.subscribes()[1]; reopened.SubscriptionID == sub.SubscriptionID || reopened.SubscriptionID != cs.id || reopened.AgentSessionID != sid {
+		t.Fatalf("reopened subscription: %+v", reopened)
 	}
 }
 

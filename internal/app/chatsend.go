@@ -86,7 +86,17 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 		return view.ChatSendEnded
 	}
 	if spec.ChatAPI {
-		switch cs.apiState {
+		state := cs.apiState
+		if cs.path == "" {
+			// Before OpenCode has a session to subscribe to, its own state must
+			// come from the process that offered the Chat (ADR-0076).
+			st := a.statuses[name]
+			if !st.self || st.kind != cs.agent || st.chatRecord != "" || st.chatProcess != cs.proc {
+				return view.ChatSendUnknown
+			}
+			state = st.state
+		}
+		switch state {
 		case proto.StateIdle:
 			return view.ChatSendReady
 		case proto.StateRunning:
@@ -556,6 +566,9 @@ func (a *App) chatInterrupt(name string) {
 func (a *App) chatAPIAction(name string, cs *chatState, text string, interrupt bool) {
 	want := view.ChatSendReady
 	if interrupt {
+		if cs.path == "" {
+			return
+		}
 		want = view.ChatSendRunning
 	}
 	if cs.send.busy || !cs.pane.On || a.chatSendBlock(name, cs) != want {
@@ -564,6 +577,12 @@ func (a *App) chatAPIAction(name string, cs *chatState, text string, interrupt b
 	a.chatSendClear(cs)
 	c := a.current
 	serve, draft, id, kind := c.chatQueue.serve, cs.pane.Draft, cs.path, cs.agent
+	pid := 0
+	if id == "" {
+		// The first message from the home screen goes only to the TUI whose own
+		// report allowed it (ADR-0076).
+		pid = cs.proc.pid
+	}
 	cs.send.busy = true
 	cs.send.gen++
 	gen := cs.send.gen
@@ -580,7 +599,7 @@ func (a *App) chatAPIAction(name string, cs *chatState, text string, interrupt b
 			sent, reason = result.Sent, result.Reason
 		} else {
 			var result proto.ChatSendResult
-			result, err = serve.Send(ctx, proto.ChatSendParams{Session: name, Agent: kind, AgentSessionID: id, Text: text})
+			result, err = serve.Send(ctx, proto.ChatSendParams{Session: name, Agent: kind, AgentSessionID: id, AgentPID: pid, Text: text})
 			sent, reason = result.Sent, result.Reason
 		}
 		a.o.Platform.Post(func() {

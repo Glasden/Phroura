@@ -227,9 +227,8 @@ func (a *App) chatNote(name, kind, file string, proc agentProcess, same bool, mo
 // of an agent whose conversation starts with the first message sent to it
 // (AgentSpec.ChatBeforeRecord): its Chat is on offer with no record, to send that
 // message from, and goes on into the record chatNote takes once there is one
-// (ADR-0062). proc is the agent process. A Chat this process offered or named a
-// record for stays as it is: such a process doesn't go back to no conversation, and
-// a record it can't be read of now is still its record. UI thread.
+// (ADR-0062). proc is the agent process. OpenCode can also return to an empty Chat
+// from a conversation in the same process (ADR-0076). UI thread.
 func (a *App) chatBeforeRecord(name, kind string, proc agentProcess) {
 	if !agentChatsBeforeRecord(kind) || proc.pid == 0 {
 		return
@@ -242,10 +241,8 @@ func (a *App) chatBeforeRecord(name, kind string, proc agentProcess) {
 		a.chatLiveFor(name, cs)
 		a.chatModelTake(cs, cs.live, false)
 		cs.pane.Phase = view.ChatLive
-	case cs.agent == kind && cs.proc == proc:
-	default:
-		// Another agent process: what the Chat has is of the one before, and the
-		// conversation it opens on is empty.
+	case cs.agent != kind || cs.proc != proc || proto.AgentChatAPI(kind) && cs.path != "":
+		// A new process or OpenCode's home screen starts an empty conversation.
 		cs.proc = proc
 		a.chatFollow(name, cs, kind, "", view.ChatModelState{})
 	}
