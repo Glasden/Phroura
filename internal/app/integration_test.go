@@ -29,7 +29,10 @@ import (
 	"phroura/internal/version"
 )
 
-// TestIntegration uses a private tmux server and a private run directory.
+// TestIntegration uses a private tmux server, run directory and helper
+// directory, and gives channel B's serve a private home: what serve keeps
+// under ~/.phroura (launch.json, run/) never reaches the account's own, which
+// a desktop and a phone of the developer's may be using.
 // It never reads the token or key material; helper/sshx handle credentials.
 func TestIntegration(t *testing.T) {
 	if os.Getenv("PHROURA_IT_SSH") != "1" {
@@ -66,6 +69,11 @@ func TestIntegration(t *testing.T) {
 	runBase := fmt.Sprintf(".phroura-it-app-%d", time.Now().UnixNano())
 	runRel := path.Join(runBase, "run")
 	runAbs := path.Join(home, runRel)
+	// Serve runs through a wrapper that gives it this home, over the same SSH
+	// exec as ever (chanb.serveCommand); the deployment checks below see the
+	// helper itself.
+	serveHome := path.Join(home, runBase, "home")
+	serveWrapper := path.Join(home, runBase, "serve-home.sh")
 	defer func() {
 		// Only this test's socket/server and unique directory are ours.
 		_, _ = remote(cleanupClient, "tmux -S "+shellQuote(tmuxSock)+" kill-server")
@@ -90,10 +98,19 @@ func TestIntegration(t *testing.T) {
 		BinDir: path.Join(runBase, "bin"),
 		Deploy: func(ctx context.Context, client *ssh.Client, progress func(deploy.Progress)) (deploy.Result, error) {
 			r, err := deploy.Ensure(ctx, client, deploy.Options{Builds: map[string][]byte{runtime.GOARCH: helperBuild}, BinDir: path.Join(runBase, "bin"), Progress: progress})
-			if err == nil {
-				deployResults <- r
+			if err != nil {
+				return r, err
 			}
-			return r, err
+			deployResults <- r
+			var script []string
+			for _, line := range []string{"#!/bin/sh", "HOME=" + shellQuote(serveHome) + "; export HOME", "exec " + shellQuote(r.Path) + ` "$@"`} {
+				script = append(script, shellQuote(line))
+			}
+			if _, err := remote(client, "mkdir -p -m 700 "+shellQuote(serveHome)+" && printf '%s\\n' "+strings.Join(script, " ")+" > "+shellQuote(serveWrapper)+" && chmod 700 "+shellQuote(serveWrapper)); err != nil {
+				return deploy.Result{}, fmt.Errorf("serve wrapper: %w", err)
+			}
+			r.Path = serveWrapper
+			return r, nil
 		},
 	})
 	defer func() { a.Shutdown(); a.Teardown(8 * time.Second) }()
@@ -260,6 +277,16 @@ func TestIntegration(t *testing.T) {
 		}
 	}()
 	until(t, step, func() bool { _, err := os.Stat(mark); return err == nil })
+	// The launch settings went to serve's private home, and only there: the
+	// account's own launch.json, if any, never names this test's directory.
+	privateLaunch := path.Join(serveHome, ".phroura", "launch.json")
+	until(t, step, func() bool {
+		_, err := remote(cleanupClient, "grep -qF -- "+shellQuote(mark)+" "+shellQuote(privateLaunch))
+		return err == nil
+	})
+	if _, err := remote(cleanupClient, "grep -qF -- "+shellQuote(dir)+" "+shellQuote(path.Join(home, ".phroura", "launch.json"))); err == nil {
+		t.Fatal("serve published the test's launch settings into the account's home")
+	}
 	until(t, step, func() bool {
 		for _, s := range a.tmux.Sessions {
 			if s.Name == created {
