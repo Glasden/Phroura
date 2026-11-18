@@ -173,6 +173,13 @@ class LinkTask extends TaskHandler {
       case 'sync' || 'openChat' || 'closeChat':
         // After a reload that is under way, as when the bridge was here.
         _control(() async => _worker?.send(j));
+      case 'rename':
+        // After a reload under way too: it reads the config the name was
+        // saved in before this was sent.
+        _control(() async {
+          _config.name = j['name'] as String? ?? '';
+          _worker?.send({'op': 'server', 'server': _config.server});
+        });
       default:
         // Nothing waits for a link isolate that is not there: an action that
         // arrived late would be an action the user no longer expects.

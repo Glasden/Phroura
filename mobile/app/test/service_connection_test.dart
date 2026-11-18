@@ -24,6 +24,11 @@ class _Keys implements KeyStorage {
 
 class _Driver implements ConnectionDriver {
   int reloads = 0, stops = 0, retries = 0;
+  final renames = <String>[];
+
+  @override
+  void rename(String name) => renames.add(name);
+
   @override
   Future<void> reload() async {
     reloads++;
@@ -105,6 +110,80 @@ void main() {
     connection.connect();
     await connection.settled;
     expect(driver.reloads, 2);
+  });
+
+  test('a name of its own: kept on the phone, shown for the host, and nothing reconnects (§3.5)', () async {
+    await load();
+    connection.setServer(host: '203.0.113.10', port: 22, user: 'u');
+    await connection.settled;
+    expect(connection.value.server, '203.0.113.10');
+    final reloads = driver.reloads;
+    connection.rename('  家里的\n开发机  ');
+    expect(connection.value.name, '家里的 开发机');
+    expect(connection.value.server, '家里的 开发机');
+    expect(connection.value.address, 'u@203.0.113.10:22');
+    await connection.settled;
+    expect(driver.reloads, reloads);
+    expect(driver.renames, ['家里的 开发机']);
+    expect(jsonDecode(storage.values[PhoneRepository.configKey]!)['name'], '家里的 开发机');
+
+    // Loaded again, it is still there.
+    connection.dispose();
+    await load();
+    expect(connection.value.server, '家里的 开发机');
+    // The same name again tells no one; emptied, it is the host's again.
+    connection.rename('家里的 开发机 ');
+    await connection.settled;
+    expect(driver.renames, hasLength(1));
+    connection.rename(' ');
+    await connection.settled;
+    expect(connection.value.server, '203.0.113.10');
+    expect(driver.renames.last, '');
+    // Another server keeps the name: it is the user's, not the host's.
+    connection.rename('hk');
+    connection.setServer(host: 'cloud.example', port: 22, user: 'u');
+    await connection.settled;
+    expect(connection.value.server, 'hk');
+    connection.rename('x' * 60);
+    expect(connection.value.name, 'x' * serverNameMost);
+  });
+
+  test('a server that cannot be reached: said so, and read again only when asked', () async {
+    var down = true;
+    var probes = 0;
+    await load(
+      probe: (_, _) async {
+        probes++;
+        if (down) throw Exception('network unreachable');
+        return const HostKeyProbe('SHA256:server', 'ED25519');
+      },
+    );
+    connection.setServer(host: 'cloud.example', port: 22, user: 'u');
+    expect(connection.value.hostKeyRead, HostKeyRead.reading);
+    await connection.settled;
+    expect(connection.value.hostKeyRead, HostKeyRead.failed);
+    expect(connection.value.seenHostKey, null);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(probes, 1);
+    down = false;
+    connection.setServer(host: 'cloud.example', port: 22, user: 'u');
+    expect(connection.value.hostKeyRead, HostKeyRead.reading);
+    await connection.settled;
+    expect(connection.value.seenHostKey, 'SHA256:server');
+    expect(connection.value.hostKeyRead, HostKeyRead.idle);
+    // Read once, a later failure does not hide what was read.
+    down = true;
+    connection.setServer(host: 'cloud.example', port: 22, user: 'u');
+    await connection.settled;
+    expect(connection.value.seenHostKey, 'SHA256:server');
+    expect(connection.value.hostKeyRead, HostKeyRead.idle);
+    // Loaded again with a server set and never read: not reading.
+    connection.setServer(host: 'other.example', port: 22, user: 'u');
+    await connection.settled;
+    connection.dispose();
+    await load();
+    expect(connection.value.seenHostKey, null);
+    expect(connection.value.hostKeyRead, HostKeyRead.idle);
   });
 
   test('address or port invalidates trust; stale probes cannot replace a newer result', () async {

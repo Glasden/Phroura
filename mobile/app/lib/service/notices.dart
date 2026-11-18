@@ -106,11 +106,13 @@ AgentNotice? agentNotice(
     if (agents.any((a) => a.state == 'waiting' && a.waiting != 'dialog')) waiting++;
     if (agents.any((a) => a.state == 'running')) working++;
   }
+  // The user's own name for it can be anything typed.
+  final name = TextSafe.line(server, 120);
   return (
     title: title,
     body: phase == LinkPhase.online
-        ? (waiting > 0 ? l10n.noticeWaitingCount(server, waiting) : l10n.noticeWorkingCount(server, working))
-        : TextSafe.line(server, 120),
+        ? (waiting > 0 ? l10n.noticeWaitingCount(name, waiting) : l10n.noticeWorkingCount(name, working))
+        : name,
   );
 }
 

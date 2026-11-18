@@ -5,6 +5,7 @@ import 'package:phroura/glass/glass.dart';
 import 'package:phroura/pages/chat/chat_page.dart';
 import 'package:phroura/pages/messages/session_bits.dart';
 import 'package:phroura/pages/messages/waiting_card.dart';
+import 'package:phroura/state/connection.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
 import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
@@ -271,19 +272,27 @@ void main() {
       final store = _store(Scenario.firstRun);
       await pumpApp(tester, store);
       expect(find.text('消息'), findsNothing);
-      expect(find.text('填好服务器之后在这里核对'), findsOneWidget);
-      expect(find.text('核对指纹之后才能连接'), findsOneWidget);
+      expect(find.text('填好服务器、点“尝试连接”之后在这里核对'), findsOneWidget);
+      // Nothing to try before the server is filled in.
+      await tester.tap(find.text('尝试连接'));
+      await settle(tester);
+      expect(_link(store).servers, 0);
 
+      // Typing and moving on tries nothing: that is the button's.
       final fields = find.byType(TextField);
       await tester.enterText(fields.at(0), '203.0.113.10');
       await tester.enterText(fields.at(2), 'ubuntu');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.testTextInput.receiveAction(TextInputAction.next);
       await settle(tester);
+      expect(_link(store).servers, 0);
+      await tester.tap(find.text('尝试连接'));
+      await settle(tester);
+      expect(_link(store).servers, 1);
+      expect(_link(store).value.host, '203.0.113.10');
       expect(find.textContaining(fakeHostKey), findsOneWidget);
+      expect(find.text('核对指纹之后才能连接'), findsOneWidget);
 
-      // The step's buttons are under the bottom bar until the page scrolls.
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
-      await settle(tester);
+      // Step 3 has come up above the bar by itself.
       await tester.tap(find.text('一样，信任它'));
       await settle(tester);
       expect(find.text('已信任。以后这台服务器的指纹变了，会拒绝连接并告诉你。'), findsOneWidget);
@@ -299,6 +308,87 @@ void main() {
       expect(_link(store).connects, 1);
       // Connecting: the tabs, with the placeholder.
       expect(find.text('正在连接 …'), findsOneWidget);
+    });
+
+    testWidgets('first run: a server set before the app closed, never read, is tried again by the button', (
+      tester,
+    ) async {
+      final store = _store(Scenario.firstRun);
+      _link(store).value = const ConnectionView(
+        state: LinkState.firstRun,
+        host: '203.0.113.10',
+        user: 'ubuntu',
+        publicKeyLine: 'restrict ssh-ed25519 AAAA phroura-phone',
+      );
+      await pumpApp(tester, store);
+      expect(find.text('填好服务器、点“尝试连接”之后在这里核对'), findsOneWidget);
+      await tester.tap(find.text('尝试连接'));
+      await settle(tester);
+      expect(_link(store).servers, 1);
+      expect(find.textContaining(fakeHostKey), findsOneWidget);
+    });
+
+    testWidgets('first run: a name of its own, shown in the capsule instead of the address', (tester) async {
+      final store = _store(Scenario.firstRun);
+      await pumpApp(tester, store);
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), '203.0.113.10');
+      await tester.pump();
+      // Left empty, it is called by the address: the hint says so.
+      expect(find.text('不填就显示 203.0.113.10'), findsOneWidget);
+      await tester.enterText(fields.at(2), 'ubuntu');
+      await tester.enterText(fields.at(3), '  香港开发机 ');
+      // The keyboard's "done" on the last field tries too.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+      expect(_link(store).servers, 1);
+      expect(_link(store).value.server, '香港开发机');
+      await tester.tap(find.text('一样，信任它'));
+      await settle(tester);
+      await tester.tap(find.text('连接'));
+      await settle(tester);
+      expect(find.text('香港开发机 · 连接中'), findsOneWidget);
+    });
+
+    testWidgets('first run: a server that can\'t be reached is said so, and the button tries again', (tester) async {
+      final store = _store(Scenario.firstRun);
+      await pumpApp(tester, store);
+      _link(store).reads = HostKeyRead.failed;
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), '203.0.113.10');
+      await tester.enterText(fields.at(2), 'ubuntu');
+      await tester.pump();
+      await tester.tap(find.text('尝试连接'));
+      await settle(tester);
+      expect(find.text('连不上 203.0.113.10:22，读不到它的指纹。核对主机和端口，再点“尝试连接”。'), findsOneWidget);
+      _link(store).reads = HostKeyRead.idle;
+      await tester.tap(find.text('尝试连接'));
+      await settle(tester);
+      expect(_link(store).servers, 2);
+      expect(find.textContaining(fakeHostKey), findsOneWidget);
+
+      // While it reads, the button waits; done, it is the next step again.
+      _link(store).reads = HostKeyRead.reading;
+      await tester.enterText(fields.at(0), '203.0.113.12');
+      await tester.pump();
+      await tester.tap(find.text('尝试连接'));
+      await settle(tester);
+      expect(find.text('正在读取指纹…'), findsOneWidget);
+      expect(find.text('正在连接…'), findsOneWidget);
+      await tester.tap(find.text('正在连接…'));
+      await settle(tester);
+      expect(_link(store).servers, 3);
+      _link(store).reads = HostKeyRead.idle;
+      await tester.enterText(fields.at(0), '203.0.113.10');
+      await tester.pump();
+      await tester.tap(find.text('尝试连接'));
+      await settle(tester);
+
+      // Typed again: what step 3 showed is another server's.
+      await tester.enterText(fields.at(0), '203.0.113.11');
+      await settle(tester);
+      expect(find.textContaining(fakeHostKey), findsNothing);
+      expect(find.text('尝试连接'), findsOneWidget);
     });
 
     testWidgets('the waiting count says who waits, works and failed (§3.4)', (tester) async {
@@ -337,7 +427,6 @@ void main() {
         final store = storeFor(Scenario.firstRun, theme, material);
         await pumpApp(tester, store);
         await shot(tester, 'messages-first-run-empty-$look');
-        _link(store).setServer(host: '203.0.113.10', port: 22, user: 'ubuntu');
         final page = find.byType(EditableText);
         for (final (i, text) in [(0, '203.0.113.10'), (2, 'ubuntu')]) {
           tester.widget<EditableText>(page.at(i)).controller.text = text;
@@ -345,12 +434,26 @@ void main() {
         await tester.tap(find.text('复制公钥'));
         await tester.pump(const Duration(seconds: 3));
         await settle(tester);
-        await shot(tester, 'messages-first-run-$look');
-        await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
+        await shot(tester, 'messages-first-run-filled-$look');
+        await tester.tap(find.text('尝试连接'));
         await settle(tester);
+        await shot(tester, 'messages-first-run-$look');
         await tester.tap(find.text('一样，信任它'));
         await settle(tester);
         await shot(tester, 'messages-first-run-trusted-$look');
+      });
+      testWidgets('messages first-run unreachable $look', (tester) async {
+        final store = storeFor(Scenario.firstRun, theme, material);
+        await pumpApp(tester, store);
+        _link(store).reads = HostKeyRead.failed;
+        final page = find.byType(EditableText);
+        for (final (i, text) in [(0, '203.0.113.10'), (2, 'ubuntu'), (3, '香港开发机')]) {
+          tester.widget<EditableText>(page.at(i)).controller.text = text;
+        }
+        await tester.pump();
+        await tester.tap(find.text('尝试连接'));
+        await settle(tester);
+        await shot(tester, 'messages-first-run-unreachable-$look');
       });
     }
     testWidgets('messages typical large text', (tester) async {

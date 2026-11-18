@@ -252,6 +252,20 @@ void main() {
     expect(jsonEncode([ui, service]), isNot(contains(_key)));
   });
 
+  test('LinkHost: renamed on the phone, the ongoing notification calls the server so', () async {
+    final ui = <JsonMap>[], service = <JsonMap>[];
+    final connector = _Connector();
+    final host = LinkHost(toUi: ui.add, toService: service.add, connector: () => connector);
+    final l = noticeL10n('en');
+    String? body() => service.where((j) => j['type'] == 'ongoing').lastOrNull?['body'] as String?;
+    host.receive({..._configure(), 'id': 1});
+    await _until(() => body() == l.noticeWorkingCount('dev', 1));
+    host.receive({'op': 'server', 'server': 'hk box'});
+    expect(body(), l.noticeWorkingCount('hk box', 1));
+    host.receive({'op': 'shutdown', 'id': 2});
+    await host.closed;
+  });
+
   test('LinkHost: a notice calls the session what the interface\'s listing named it', () async {
     final ui = <JsonMap>[], service = <JsonMap>[];
     final connector = _Connector();

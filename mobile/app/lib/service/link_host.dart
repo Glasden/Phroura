@@ -79,6 +79,10 @@ class LinkHost {
         _link?.poke();
       case 'settings':
         _setSettings(j['settings']);
+      case 'server':
+        // Renamed on the phone: only the ongoing notification says it.
+        _server = j['server'] as String? ?? '';
+        _refresh();
       case 'tick':
         // Sync is also an acknowledged readiness handshake. If the activity's
         // first sync preceded the link isolate, later ticks bring it up to date.

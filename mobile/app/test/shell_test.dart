@@ -41,6 +41,14 @@ void main() {
     expect(find.text('dev-hk · 重连中'), findsOneWidget);
   });
 
+  testWidgets('the capsule calls the server by the name the user gave it', (tester) async {
+    final store = storeFor(Scenario.typical, ThemeChoice.dark, GlassMaterial.solid);
+    store.connection.rename('香港开发机');
+    await pumpApp(tester, store);
+    expect(find.text('香港开发机'), findsOneWidget);
+    expect(find.text('dev-hk'), findsNothing);
+  });
+
   testWidgets('the first run has no navigation', (tester) async {
     await pumpApp(tester, storeFor(Scenario.firstRun, ThemeChoice.dark, GlassMaterial.solid));
     expect(find.text('连上你的服务器'), findsOneWidget);

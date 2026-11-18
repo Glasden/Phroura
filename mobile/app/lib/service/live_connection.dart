@@ -13,6 +13,9 @@ abstract class ConnectionDriver {
   Future<void> reload();
   Future<void> stop();
   void retry();
+
+  /// The server's name changed: what the ongoing notification calls it.
+  void rename(String name);
 }
 
 class HostKeyProbe {
@@ -87,6 +90,7 @@ class LiveConnection extends ValueNotifier<ConnectionView> implements Connection
   core.JsonMap? _hello;
   String? _localError;
   bool _disposed = false, _acceptStatus = true;
+  HostKeyRead _read = HostKeyRead.idle;
 
   Future<void> _enqueue(Future<void> Function() action) {
     final next = _queue.then((_) => action());
@@ -113,6 +117,7 @@ class LiveConnection extends ValueNotifier<ConnectionView> implements Connection
       hello: _hello,
       downSince: _downSince,
       localError: _localError,
+      hostKeyRead: _read,
     );
   }
 
@@ -135,6 +140,7 @@ class LiveConnection extends ValueNotifier<ConnectionView> implements Connection
       _hello = null;
     }
     _localError = null;
+    _read = config.serverSet ? HostKeyRead.reading : HostKeyRead.idle;
     _changed();
     unawaited(
       _enqueue(() async {
@@ -150,11 +156,35 @@ class LiveConnection extends ValueNotifier<ConnectionView> implements Connection
           if (revision != _serverRevision) return;
           config.seenKey = found.fingerprint;
           config.keyType = found.algorithm;
+          _read = HostKeyRead.idle;
           await repository.saveConfig(config);
         } catch (_) {
-          if (revision == _serverRevision) _localError = 'host key probe failed';
+          if (revision == _serverRevision) {
+            _localError = 'host key probe failed';
+            _read = HostKeyRead.failed;
+          }
         }
         _changed();
+      }).catchError((Object _) {
+        // Settings that could not be saved: not left reading for ever.
+        if (revision == _serverRevision && _read == HostKeyRead.reading) {
+          _read = HostKeyRead.failed;
+          _changed();
+        }
+      }),
+    );
+  }
+
+  @override
+  void rename(String name) {
+    final named = cleanServerName(name);
+    if (named == config.name) return;
+    config.name = named;
+    _changed();
+    unawaited(
+      _enqueue(() async {
+        await repository.saveConfig(config);
+        driver.rename(named);
       }).catchError((Object _) {}),
     );
   }
@@ -269,6 +299,7 @@ ConnectionView connectionView(
   core.JsonMap? hello,
   DateTime? downSince,
   String? localError,
+  HostKeyRead hostKeyRead = HostKeyRead.idle,
 }) {
   hello = s.hello ?? hello;
   final problem = switch (s.reason) {
@@ -292,6 +323,7 @@ ConnectionView connectionView(
   return ConnectionView(
     state: state,
     server: c.server,
+    name: c.name,
     address: c.address,
     host: c.host,
     port: c.port,
@@ -316,5 +348,6 @@ ConnectionView connectionView(
     keyComment: line?.split(' ').last,
     helperVersion: hello?['helper'] as String?,
     appVersion: appVersion,
+    hostKeyRead: (s.hostKey ?? c.seenKey) == null ? hostKeyRead : HostKeyRead.idle,
   );
 }

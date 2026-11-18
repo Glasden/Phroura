@@ -1,3 +1,5 @@
+import 'dart:io' show InternetAddress;
+
 import 'package:flutter/foundation.dart';
 
 /// Where the phone's one connection is (ADR-0047 §2, DESIGN-mobile §3.5,
@@ -16,6 +18,16 @@ enum LinkState {
 
   /// The user disconnected (§14.3).
   stopped,
+}
+
+/// Reading the server's fingerprint before it is trusted (§3.5).
+enum HostKeyRead {
+  /// Not being read: read already, or not tried since the app started.
+  idle,
+  reading,
+
+  /// The server could not be reached. Tried again only by the user.
+  failed,
 }
 
 /// Why the connection failed and is not retried (ADR-0005, ADR-0047 §2).
@@ -39,6 +51,7 @@ class ConnectionView {
   const ConnectionView({
     required this.state,
     this.server = '',
+    this.name = '',
     this.address = '',
     this.host = '',
     this.port = 22,
@@ -61,12 +74,18 @@ class ConnectionView {
     this.hostKeyTrustedAt,
     this.helperVersion,
     this.appVersion,
+    this.hostKeyRead = HostKeyRead.idle,
   });
 
   final LinkState state;
 
-  /// The server's short name, for the capsule.
+  /// The server's short name, for the capsule: the user's own [name], or
+  /// else the host's ([hostShortName]).
   final String server;
+
+  /// The name the user gave the server, kept on this phone only (§3.5);
+  /// empty when none.
+  final String name;
 
   /// `user@host:port`.
   final String address;
@@ -116,6 +135,10 @@ class ConnectionView {
   /// The helper's version from hello, and this app's (§14.1 "关于").
   final String? helperVersion, appVersion;
 
+  /// How reading the fingerprint goes while there is none to show
+  /// ([seenHostKey] null); [HostKeyRead.idle] once there is.
+  final HostKeyRead hostKeyRead;
+
   /// First run: the server showed a fingerprint and the user trusted it.
   bool get hostKeyTrusted => seenHostKey != null && trustedHostKey == seenHostKey;
 }
@@ -130,6 +153,10 @@ abstract class ConnectionSource implements ValueListenable<ConnectionView> {
   /// First run: the server to connect to. The source reads its host key,
   /// which arrives as [ConnectionView.seenHostKey].
   void setServer({required String host, required int port, required String user});
+
+  /// The server's name on this phone; empty gives it back the host's. It
+  /// changes nothing about the connection.
+  void rename(String name);
 
   /// Trust the fingerprint the server showed: on the first run, or after
   /// the user confirmed a changed one (§3.5).
@@ -149,4 +176,22 @@ abstract class ConnectionSource implements ValueListenable<ConnectionView> {
   /// the new line has to be added to the server before the phone connects
   /// again (§14.4).
   Future<void> newKey();
+}
+
+/// The most of a server's name the user gives it.
+const serverNameMost = 40;
+
+/// What the user typed as the server's name, as it is kept: one line,
+/// trimmed, at most [serverNameMost] characters.
+String cleanServerName(String typed) {
+  final line = typed.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final chars = line.runes.toList();
+  return chars.length <= serverNameMost ? line : String.fromCharCodes(chars.take(serverNameMost)).trim();
+}
+
+/// A server without a name of the user's is called by its host's first
+/// label (`dev-hk` of `dev-hk.example.com`), an IP address whole.
+String hostShortName(String host) {
+  host = host.trim();
+  return InternetAddress.tryParse(host) != null ? host : host.split('.').first;
 }

@@ -1516,7 +1516,16 @@
       }
     }
   },
-  "messagesFirstRunNeedServer": "Fill in the server, then check its fingerprint here",
+  "messagesFirstRunName": "Name (optional, kept on this phone only)",
+  "messagesFirstRunNameHint": "Shown as {name} if left empty",
+  "@messagesFirstRunNameHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesFirstRunNeedServer": "Fill in the server and tap “Try to connect”, then check its fingerprint here",
   "messagesFirstRunPort": "Port",
   "messagesFirstRunSame": "Same, trust it",
   "messagesFirstRunServer": "Server",
@@ -1534,7 +1543,17 @@
   },
   "messagesFirstRunTitle": "Connect to your server",
   "messagesFirstRunTrustedNote": "Trusted. If this server's fingerprint changes, the phone refuses to connect and tells you.",
+  "messagesFirstRunTry": "Try to connect",
+  "messagesFirstRunTrying": "Connecting…",
   "messagesFirstRunUndo": "Undo",
+  "messagesFirstRunUnreachable": "Couldn't reach {address} to read its fingerprint. Check the host and port, then tap “Try to connect” again.",
+  "@messagesFirstRunUnreachable": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
   "messagesFirstRunUser": "User",
   "messagesHelperMismatch": "The helper on {server} does not match this app (the server has protocol {theirs}, the app needs {ours}). The phone does not install the helper, so that it and the desktop do not overwrite each other; connect once from the desktop and it installs the matching one.",
   "@messagesHelperMismatch": {

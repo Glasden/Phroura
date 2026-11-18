@@ -9,7 +9,16 @@ const fakeHostKey = 'SHA256:Xq3mVb8LkT2nPw0sRj7YcE5uHd9GfA1oZi4KxN6tQe8';
 const fakeKeyFingerprint = 'SHA256:4kPqZr8Yb2Lm7Tn0Vx5Cd3Fg6Hj9Ks1Wd0Hs9wLm';
 
 class FakeConnection extends ValueNotifier<ConnectionView> implements ConnectionSource {
-  FakeConnection(ConnectionView v) : super(_fill(v));
+  FakeConnection(ConnectionView v) : super(_fill(v)) {
+    _hostServer = value.name.isEmpty ? value.server : hostShortName(value.host);
+  }
+
+  /// What the server is called without a name of the user's.
+  late String _hostServer;
+
+  /// How reading the next server's fingerprint goes: at once, or never
+  /// ([HostKeyRead.reading]), or the server cannot be reached.
+  HostKeyRead reads = HostKeyRead.idle;
 
   /// What the fixtures' server is beyond what scenario.dart says: its parts
   /// of the address, the home the paths are under, the key's algorithm, and
@@ -19,6 +28,7 @@ class FakeConnection extends ValueNotifier<ConnectionView> implements Connection
     return ConnectionView(
       state: v.state,
       server: v.server,
+      name: v.name,
       address: v.address,
       host: v.host.isEmpty ? (m?.group(2) ?? '') : v.host,
       port: v.host.isEmpty && m != null ? int.parse(m.group(3)!) : v.port,
@@ -41,10 +51,11 @@ class FakeConnection extends ValueNotifier<ConnectionView> implements Connection
       hostKeyTrustedAt: v.hostKeyTrustedAt ?? (v.trustedHostKey == null ? null : DateTime(2026, 11, 13, 21, 4)),
       helperVersion: v.helperVersion ?? (v.server.isEmpty ? null : '0.1.0'),
       appVersion: v.appVersion ?? '0.1.0',
+      hostKeyRead: v.hostKeyRead,
     );
   }
 
-  int retries = 0, connects = 0, disconnects = 0, newKeys = 0;
+  int retries = 0, connects = 0, disconnects = 0, newKeys = 0, servers = 0;
 
   @override
   Future<void> newKey() async {
@@ -59,16 +70,26 @@ class FakeConnection extends ValueNotifier<ConnectionView> implements Connection
 
   @override
   void setServer({required String host, required int port, required String user}) {
+    servers++;
     final v = value;
     final same = host == v.host && port == v.port && user == v.user;
+    final set = host.isNotEmpty && user.isNotEmpty;
+    final read = set && reads == HostKeyRead.idle;
     value = _with(
       host: host,
       port: port,
       user: user,
       // Another server: its fingerprint has to be read and checked again.
-      seen: host.isEmpty || user.isEmpty ? null : fakeHostKey,
+      seen: read ? fakeHostKey : null,
       trusted: same ? v.trustedHostKey : null,
+      read: set ? reads : HostKeyRead.idle,
     );
+  }
+
+  @override
+  void rename(String name) {
+    final named = cleanServerName(name);
+    value = _with(name: named, server: named.isEmpty ? _hostServer : named);
   }
 
   @override
@@ -99,11 +120,15 @@ class FakeConnection extends ValueNotifier<ConnectionView> implements Connection
     Object? seen = _keep,
     Object? trusted = _keep,
     String? key,
+    String? name,
+    String? server,
+    HostKeyRead? read,
   }) {
     final v = value;
     return ConnectionView(
       state: state ?? v.state,
-      server: v.server,
+      server: server ?? v.server,
+      name: name ?? v.name,
       address: v.address,
       host: host ?? v.host,
       port: port ?? v.port,
@@ -128,6 +153,7 @@ class FakeConnection extends ValueNotifier<ConnectionView> implements Connection
       keyComment: key == null ? v.keyComment : key.split(' ').last,
       helperVersion: v.helperVersion,
       appVersion: v.appVersion,
+      hostKeyRead: read ?? v.hostKeyRead,
     );
   }
 }

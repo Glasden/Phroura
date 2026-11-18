@@ -1,11 +1,11 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:phroura_core/phroura_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../glass/glass.dart';
+import '../state/connection.dart' show hostShortName;
 import '../state/settings.dart';
 import 'backend.dart';
 
@@ -43,6 +43,9 @@ class SecureKeyStorage implements KeyStorage {
 /// isolate (ADR-0058) and to nothing else.
 class PhoneConfig {
   String host = '', user = '';
+
+  /// The user's name for the server, empty when none (§3.5).
+  String name = '';
   int port = 22;
   String? trustedKey, seenKey, keyType, publicLine;
   DateTime? trustedAt, manualConnectAt;
@@ -51,14 +54,15 @@ class PhoneConfig {
   bool get serverSet => host.isNotEmpty && user.isNotEmpty;
   bool get complete => serverSet && trustedKey != null && publicLine != null;
 
-  /// The host's first label (`dev-hk` of `dev-hk.example.com`); an IP
-  /// address whole.
-  String get server => InternetAddress.tryParse(host) != null ? host : host.split('.').first;
+  /// The user's name for it, or the host's first label (`dev-hk` of
+  /// `dev-hk.example.com`); an IP address whole.
+  String get server => name.isNotEmpty ? name : hostShortName(host);
   String get address => serverSet ? '$user@$host:$port' : '';
 
   factory PhoneConfig.fromJson(JsonMap j) => PhoneConfig()
     ..host = j['host'] as String? ?? ''
     ..user = j['user'] as String? ?? ''
+    ..name = j['name'] as String? ?? ''
     ..port = j['port'] as int? ?? 22
     ..trustedKey = j['trustedKey'] as String?
     ..seenKey = j['seenKey'] as String?
@@ -72,6 +76,7 @@ class PhoneConfig {
   JsonMap toJson() => {
     'host': host,
     'user': user,
+    'name': name,
     'port': port,
     'trustedKey': trustedKey,
     'seenKey': seenKey,

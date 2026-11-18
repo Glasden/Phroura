@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
@@ -30,12 +31,15 @@ abstract final class FirstRunSize {
 }
 
 /// The first run (DESIGN-mobile §3.5, ADR-0047 §6): no navigation, three
-/// steps. The server; this phone's key; the host fingerprint, checked by the
-/// user before anything connects.
+/// steps. The server, with a name of the user's if they like; this phone's
+/// key; the host fingerprint, checked by the user before anything connects.
+/// The bar's one button is always the next thing to do: "try to connect"
+/// reads the fingerprint of the server as typed, and "connect" waits for it
+/// to be trusted.
 ///
-/// [editing]: the same form pushed from settings to change the server
-/// (§14.3), under a back button and a title. A changed address is checked
-/// again before it connects; unchanged, the form just closes.
+/// [editing]: the same form pushed from settings to change or rename the
+/// server (§14.3), under a back button and a title. A changed address is
+/// checked again before it connects; unchanged, the form just closes.
 class FirstRunPage extends StatefulWidget {
   const FirstRunPage({super.key, this.editing = false});
   final bool editing;
@@ -46,30 +50,71 @@ class FirstRunPage extends StatefulWidget {
 
 class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
   late final ConnectionSource _source = StoreScope.of(context).connection;
-  late final _host = TextEditingController(text: _source.value.host);
-  late final _port = TextEditingController(text: '${_source.value.port}');
-  late final _user = TextEditingController(text: _source.value.user);
+  late final _host = TextEditingController(text: _source.value.host)..addListener(_typed);
+  late final _port = TextEditingController(text: '${_source.value.port}')..addListener(_typed);
+  late final _user = TextEditingController(text: _source.value.user)..addListener(_typed);
+  late final _name = TextEditingController(text: _source.value.name);
+  final _scroll = ScrollController();
   bool _copiedOnce = false, _different = false;
+
+  /// After "try to connect": step 3 is brought into view once the keyboard
+  /// is down, and again when what it reads arrives.
+  bool _reveal = false;
 
   /// The server when the form opened, to tell a changed one (editing).
   late final _was = (_source.value.host, _source.value.port, _source.value.user);
   bool _changed(ConnectionView v) => (v.host, v.port, v.user) != _was;
 
-  void _submit() {
+  /// The server as typed; null until it has a host, a user and a port.
+  (String, int, String)? get _server {
     final port = int.tryParse(_port.text.trim());
     final host = _host.text.trim(), user = _user.text.trim();
-    if (host.isEmpty || user.isEmpty || port == null || port <= 0 || port > 65535) return;
+    if (host.isEmpty || user.isEmpty || port == null || port <= 0 || port > 65535) return null;
+    return (host, port, user);
+  }
+
+  /// What is typed is not the server the steps below are about: it has not
+  /// been tried yet.
+  bool _dirty(ConnectionView v) => _server != (v.host, v.port, v.user);
+
+  void _typed() => setState(() {});
+
+  /// "Try to connect": the name is kept, and the server as typed is read for
+  /// its fingerprint, unless it is the one already read.
+  void _try() {
+    FocusScope.of(context).unfocus();
+    _source.rename(_name.text);
+    final typed = _server;
+    if (typed == null) return;
     final v = _source.value;
-    if (host == v.host && user == v.user && port == v.port && v.seenHostKey != null) return;
-    setState(() => _different = false);
+    if (!_dirty(v) && (v.seenHostKey != null || v.hostKeyRead == HostKeyRead.reading)) return;
+    setState(() {
+      _different = false;
+      _reveal = true;
+    });
+    final (host, port, user) = typed;
     _source.setServer(host: host, port: port, user: user);
   }
+
+  /// Step 3, the last, scrolled up above the bar.
+  void _bringStep3() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted || !_scroll.hasClients) return;
+    final p = _scroll.position;
+    if (p.pixels >= p.maxScrollExtent) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      p.jumpTo(p.maxScrollExtent);
+    } else {
+      _scroll.animateTo(p.maxScrollExtent, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+    }
+  });
 
   @override
   void dispose() {
     _host.dispose();
     _port.dispose();
     _user.dispose();
+    _name.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -84,11 +129,19 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
     return ValueListenableBuilder(
       valueListenable: _source,
       builder: (context, v, _) {
-        final trusted = v.hostKeyTrusted;
+        final typed = _server;
+        final dirty = _dirty(v);
+        final trusted = !dirty && v.hostKeyTrusted;
+        final reading = !dirty && v.hostKeyRead == HostKeyRead.reading;
         final changed = editing && _changed(v);
+        if (_reveal && keyboard == 0) {
+          _bringStep3();
+          if (!reading) _reveal = false;
+        }
         return Stack(
           children: [
             ListView(
+              controller: _scroll,
               padding: EdgeInsets.fromLTRB(
                 Space.card,
                 pad.top + (editing ? SubPageTop.contentTop : FirstRunSize.top),
@@ -119,17 +172,12 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
                 _Step(
                   n: 1,
                   name: l.messagesFirstRunServer,
-                  done: v.host.isNotEmpty && v.user.isNotEmpty,
+                  done: !dirty && v.host.isNotEmpty && v.user.isNotEmpty,
                   children: [
                     Row(
                       children: [
                         Expanded(
-                          child: _Field(
-                            label: l.messagesFirstRunHost,
-                            controller: _host,
-                            keyboard: TextInputType.url,
-                            onDone: _submit,
-                          ),
+                          child: _Field(label: l.messagesFirstRunHost, controller: _host, keyboard: TextInputType.url),
                         ),
                         const SizedBox(width: 8),
                         SizedBox(
@@ -138,12 +186,22 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
                             label: l.messagesFirstRunPort,
                             controller: _port,
                             keyboard: TextInputType.number,
-                            onDone: _submit,
                           ),
                         ),
                       ],
                     ),
-                    _Field(label: l.messagesFirstRunUser, controller: _user, onDone: _submit, last: true),
+                    _Field(label: l.messagesFirstRunUser, controller: _user),
+                    _Field(
+                      label: l.messagesFirstRunName,
+                      controller: _name,
+                      // What it is called without one.
+                      hint: _host.text.trim().isEmpty
+                          ? null
+                          : l.messagesFirstRunNameHint(TextSafe.line(hostShortName(_host.text), rowTextMost)),
+                      mono: false,
+                      most: serverNameMost,
+                      onDone: _try,
+                    ),
                   ],
                 ),
                 const SizedBox(height: Floating.gap),
@@ -202,7 +260,7 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
                   action: trusted && (!editing || changed)
                       ? _TextAction(label: l.messagesFirstRunUndo, onTap: _source.forgetHostKey)
                       : null,
-                  children: _fingerprint(context, v),
+                  children: _fingerprint(context, v, dirty: dirty),
                 ),
               ],
             ),
@@ -216,25 +274,19 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
                 child: SizedBox(
                   width: double.infinity,
                   child: trusted
-                      ? PillButton(
+                      ? _BarButton(
                           label: editing && !changed ? l.settingsEditDone : l.messagesConnect,
-                          kind: PillKind.filled,
-                          height: FirstRunSize.button,
-                          fontSize: 16,
-                          weight: FontWeight.w600,
-                          onTap: !editing
-                              ? _source.connect
-                              : () {
-                                  if (changed) _source.connect();
-                                  Navigator.of(context).maybePop();
-                                },
+                          onTap: () {
+                            _source.rename(_name.text);
+                            if (!editing || changed) _source.connect();
+                            if (editing) Navigator.of(context).maybePop();
+                          },
                         )
-                      : PillButton(
-                          label: l.messagesFirstRunConnectLocked,
-                          kind: PillKind.disabled,
-                          height: FirstRunSize.button,
-                          onTap: null,
-                        ),
+                      : reading
+                      ? _BarButton(label: l.messagesFirstRunTrying)
+                      : dirty || v.seenHostKey == null
+                      ? _BarButton(label: l.messagesFirstRunTry, onTap: typed == null ? null : _try)
+                      : _BarButton(label: l.messagesFirstRunConnectLocked),
                 ),
               ),
             ),
@@ -245,12 +297,37 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
     );
   }
 
-  List<Widget> _fingerprint(BuildContext context, ConnectionView v) {
+  List<Widget> _fingerprint(BuildContext context, ConnectionView v, {required bool dirty}) {
     final t = Tokens.of(context);
     final l = L10n.of(context);
     final note = t.callout.copyWith(fontSize: 13, height: 1.5, color: t.color.textSecondary);
-    if (v.host.isEmpty || v.user.isEmpty) return [Text(l.messagesFirstRunNeedServer, style: note)];
-    if (v.seenHostKey == null) {
+    // Not yet tried, or typed again since: what is below would be another
+    // server's.
+    if (dirty || v.host.isEmpty || v.user.isEmpty) return [Text(l.messagesFirstRunNeedServer, style: note)];
+    if (v.seenHostKey == null && v.hostKeyRead == HostKeyRead.failed) {
+      final host = v.host.contains(':') ? '[${v.host}]' : v.host;
+      final address = TextSafe.line('$host:${v.port}', pathTextMost);
+      return [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(padding: const EdgeInsets.only(top: 6), child: Dot(t.color.danger)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  style: note,
+                  children: spansWith(l.messagesFirstRunUnreachable(address), {
+                    address: t.monoText(12, height: 1.5).copyWith(color: t.color.textSecondary),
+                  }),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ];
+    }
+    if (v.seenHostKey == null && v.hostKeyRead == HostKeyRead.reading) {
       return [
         Row(
           children: [
@@ -261,6 +338,8 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
         ),
       ];
     }
+    // Set before, not read since (the app was closed while it read).
+    if (v.seenHostKey == null) return [Text(l.messagesFirstRunNeedServer, style: note)];
     final mono = t.monoText(12.5, height: 1.5);
     return [
       WellBlock(
@@ -403,44 +482,82 @@ class _TextAction extends StatelessWidget {
   }
 }
 
+/// The bar's one button: filled when it acts, the Chip's fill when it says
+/// what comes first.
+class _BarButton extends StatelessWidget {
+  const _BarButton({required this.label, this.onTap});
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => onTap == null
+      ? PillButton(label: label, kind: PillKind.disabled, height: FirstRunSize.button, onTap: null)
+      : PillButton(
+          label: label,
+          kind: PillKind.filled,
+          height: FirstRunSize.button,
+          fontSize: 16,
+          weight: FontWeight.w600,
+          onTap: onTap,
+        );
+}
+
 /// A labelled input on a step: the label small above, the value in
-/// monospace.
+/// monospace, or in words for a name ([mono] false). Only the last one acts
+/// on the keyboard's "done" ([onDone]); the others go on to the next. Nothing
+/// is tried as the focus leaves: that is the bar's button.
 class _Field extends StatelessWidget {
-  const _Field({required this.label, required this.controller, required this.onDone, this.keyboard, this.last = false});
+  const _Field({
+    required this.label,
+    required this.controller,
+    this.onDone,
+    this.keyboard,
+    this.hint,
+    this.mono = true,
+    this.most,
+  });
   final String label;
   final TextEditingController controller;
-  final VoidCallback onDone;
+  final VoidCallback? onDone;
   final TextInputType? keyboard;
-  final bool last;
+
+  /// Shown muted while it is empty.
+  final String? hint;
+  final bool mono;
+
+  /// The most characters it takes.
+  final int? most;
 
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
-    return Focus(
-      onFocusChange: (focused) {
-        if (!focused) onDone();
-      },
-      child: Container(
-        constraints: const BoxConstraints(minHeight: FirstRunSize.fieldHeight),
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-        decoration: BoxDecoration(color: t.page, borderRadius: BorderRadius.circular(FirstRunSize.fieldRadius)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(label, style: t.caption.copyWith(fontSize: 11.5, height: 1.3, color: t.color.textMuted)),
-            TextField(
-              controller: controller,
-              keyboardType: keyboard,
-              autocorrect: false,
-              enableSuggestions: false,
-              textInputAction: last ? TextInputAction.done : TextInputAction.next,
-              onSubmitted: (_) => onDone(),
-              style: t.monoText(14, height: 1.4),
-              decoration: InputDecoration.collapsed(hintText: null),
+    final style = mono ? t.monoText(14, height: 1.4) : t.body.copyWith(fontSize: 15, height: 1.4);
+    return Container(
+      constraints: const BoxConstraints(minHeight: FirstRunSize.fieldHeight),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      decoration: BoxDecoration(color: t.page, borderRadius: BorderRadius.circular(FirstRunSize.fieldRadius)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(label, style: t.caption.copyWith(fontSize: 11.5, height: 1.3, color: t.color.textMuted)),
+          TextField(
+            controller: controller,
+            keyboardType: keyboard,
+            // Words take the keyboard's suggestions (and a Chinese IME);
+            // addresses do not.
+            autocorrect: !mono,
+            enableSuggestions: !mono,
+            textInputAction: onDone == null ? TextInputAction.next : TextInputAction.done,
+            onSubmitted: onDone == null ? null : (_) => onDone!(),
+            inputFormatters: most == null ? null : [LengthLimitingTextInputFormatter(most)],
+            style: style,
+            decoration: InputDecoration.collapsed(
+              hintText: hint,
+              hintStyle: style.copyWith(color: t.color.textMuted),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

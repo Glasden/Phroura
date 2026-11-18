@@ -115,6 +115,11 @@ class ServiceBackend extends BridgeBackend with WidgetsBindingObserver implement
     if (!_stopped) send({'op': 'retry'});
   }
 
+  @override
+  void rename(String name) {
+    if (!_stopped) send({'op': 'rename', 'name': name});
+  }
+
   void settingsChanged(JsonMap settings) => send({'op': 'settings', 'settings': settings});
   Future<void> _openedNotice() async {
     final session = await platform.consumeOpened();

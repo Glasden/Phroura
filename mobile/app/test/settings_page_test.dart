@@ -164,7 +164,11 @@ void main() {
 
       final fields = find.byType(TextField);
       await tester.enterText(fields.at(0), '203.0.113.24');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      // Typed, not yet tried: the server it is connected to is left alone.
+      expect(_link(store).value.host, 'dev-hk.example');
+      expect(find.text('尝试连接'), findsOneWidget);
+      await tester.tap(find.text('尝试连接'));
       await settle(tester);
       expect(_link(store).value.host, '203.0.113.24');
       expect(find.text('核对指纹之后才能连接'), findsOneWidget);
@@ -177,6 +181,30 @@ void main() {
       expect(_link(store).connects, 1);
       expect(find.text('设置'), findsOneWidget);
     });
+  });
+
+  testWidgets('naming the server: the same form, and nothing reconnects (§14.3)', (tester) async {
+    final store = _store();
+    await pumpApp(tester, store, home: const SettingsPage());
+    await tester.tap(_button('修改服务器…'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).at(3), '香港开发机');
+    await tester.pump();
+    await tester.tap(find.text('完成'));
+    await settle(tester);
+    expect(find.text('设置'), findsOneWidget);
+    expect(_link(store).value.server, '香港开发机');
+    expect(find.text('香港开发机'), findsOneWidget);
+    expect(find.text('ubuntu@dev-hk.example:22'), findsOneWidget);
+    expect((_link(store).servers, _link(store).connects, _link(store).disconnects), (0, 0, 0));
+
+    // Back without "done": the name typed is not kept.
+    await tester.tap(_button('修改服务器…'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).at(3), '别的名字');
+    await tester.tap(find.bySemanticsLabel('返回'));
+    await settle(tester);
+    expect(_link(store).value.server, '香港开发机');
   });
 
   group('key and fingerprint (§14.4)', () {
