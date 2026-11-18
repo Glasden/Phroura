@@ -70,11 +70,16 @@ class FakeSessions extends ChangeNotifier implements SessionsSource {
   /// Thrown by the search instead of answering.
   Object? contentError;
 
+  /// While not empty, the search answers with these, one a call, instead of
+  /// looking: a span the server searches a page at a time.
+  final contentPages = <ContentPage>[];
+
   @override
   Future<ContentPage> searchContent(String text, {DateTime? since, DateTime? before, String? cursor}) async {
     contentSearches.add((text, since, before, cursor));
     await holdContent?.future;
     if (contentError != null) throw contentError!;
+    if (contentPages.isNotEmpty) return contentPages.removeAt(0);
     final found = <ContentConversation>[];
     for (final e in [...history, ...olderHistory]) {
       if (e.agent?.searchable != true || e.path.isEmpty) continue;

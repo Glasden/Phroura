@@ -2579,6 +2579,24 @@
   "@searchContinue": {
     "description": "Searches the rest of the current part."
   },
+  "searchReached": "Searched back to {day}",
+  "@searchReached": {
+    "description": "The end of the content group when the part is not all searched: how far back it got. day is a time today, Yesterday or a date, as in the messages.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "searchContentSearchingTo": "Searching conversations · back to {day}",
+  "@searchContentSearchingTo": {
+    "description": "While the server searches conversations, once it said how far back it got.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
   "searchEverything": "Searched all conversations",
   "@searchEverything": {
     "description": "The end of the content group, all searched."

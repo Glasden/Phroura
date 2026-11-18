@@ -229,12 +229,14 @@ class ContentConversation {
 }
 
 /// A page of the server's search over the conversations: [next] continues
-/// the same span; null, the span is searched.
+/// the same span; null, the span is searched. [reached], with [next]: the
+/// span is searched down to this time (null from older helpers).
 @immutable
 class ContentPage {
-  const ContentPage({this.conversations = const [], this.next});
+  const ContentPage({this.conversations = const [], this.next, this.reached});
   final List<ContentConversation> conversations;
   final String? next;
+  final DateTime? reached;
 }
 
 /// An agent the phone can start in a folder (ADR-0068 §3): what the server

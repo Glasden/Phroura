@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura/glass/glass.dart';
+import 'package:phroura/l10n/app_localizations.dart';
 import 'package:phroura/pages/chat/chat_view.dart';
+import 'package:phroura/pages/messages/session_bits.dart' show when;
 import 'package:phroura/pages/search/search_page.dart';
 import 'package:phroura/state/fake/fake_chat.dart';
 import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
+import 'package:phroura/state/sessions.dart';
 import 'package:phroura/state/settings.dart';
 import 'package:phroura/state/store.dart';
 import 'package:phroura_core/phroura_core.dart' show RpcError;
@@ -112,6 +117,56 @@ void main() {
     await settle(tester);
     expect(sessionsOf(store).contentSearches.last.$3, isNotNull);
     expect(find.text('搜更早的'), findsNothing);
+  });
+
+  testWidgets('the server is asked a page at a time, and says how far it got', (tester) async {
+    final store = await openSearch(tester);
+    final sessions = sessionsOf(store);
+    final now = store.now();
+    // Conversations to find, as the fake's own search finds them.
+    final found = [
+      ...(await sessions.searchContent('搜索')).conversations,
+      ...(await sessions.searchContent('搜索', before: now.subtract(HomeSearchSize.recent))).conversations,
+    ];
+    expect(found.length, greaterThanOrEqualTo(2));
+    sessions.contentSearches.clear();
+    DateTime day(int n) => now.subtract(Duration(days: n));
+    // Nothing on the first page, one on the second, then nothing.
+    sessions.contentPages.addAll([
+      ContentPage(next: 'p1', reached: day(1)),
+      ContentPage(conversations: [found[0]], next: 'p2', reached: day(2)),
+      for (var i = 3; i <= 12; i++) ContentPage(next: 'p$i', reached: day(i)),
+    ]);
+    await type(tester, '搜索');
+    // On until something was found, then eight pages with it shown (ADR-0078).
+    expect(sessions.contentSearches.map((s) => s.$4), [null, 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8']);
+    final l = L10n.of(tester.element(find.byType(SearchPage)));
+    final reached = '已搜到 ${when(l, day(9), now)}';
+    await scrollTo(tester, find.text('继续搜'));
+    expect(find.text(reached), findsOneWidget);
+    expect(find.text('已搜最近 30 天'), findsNothing);
+    await shot(tester, 'search-reached-dark-solid');
+
+    // The next round: while a page is out, how far it got, under the cards.
+    sessions.contentPages
+      ..clear()
+      ..addAll([
+        ContentPage(next: 'q1', reached: day(10)),
+        ContentPage(conversations: [found[1]]),
+      ]);
+    final hold = sessions.holdContent = Completer<void>();
+    await tester.tap(find.text('继续搜'));
+    await tester.pump();
+    expect(find.text('正在搜索对话内容 · $reached'), findsOneWidget);
+    expect(find.text('继续搜'), findsNothing);
+    await shot(tester, 'search-reaching-dark-solid');
+    sessions.holdContent = null;
+    hold.complete();
+    await settle(tester);
+    expect(sessions.contentSearches.skip(9).map((s) => s.$4), ['p9', 'q1']);
+    await scrollTo(tester, find.text('搜更早的'));
+    expect(find.text('已搜最近 30 天'), findsOneWidget);
+    expect(find.textContaining('已搜到'), findsNothing);
   });
 
   testWidgets('a helper that cannot search', (tester) async {

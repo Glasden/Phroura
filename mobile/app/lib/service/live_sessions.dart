@@ -211,6 +211,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
         for (final c in result.conversations) ContentConversation(entry: _entry(c.record), hits: c.hits, more: c.more),
       ],
       next: result.next,
+      reached: result.reached,
     );
   }
 

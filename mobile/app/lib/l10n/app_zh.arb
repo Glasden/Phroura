@@ -613,6 +613,8 @@
   "searchRecent": "已搜最近 30 天",
   "searchEarlier": "搜更早的",
   "searchContinue": "继续搜",
+  "searchReached": "已搜到 {day}",
+  "searchContentSearchingTo": "正在搜索对话内容 · 已搜到 {day}",
   "searchEverything": "已搜全部对话",
   "searchNothing": "没有找到“{text}”",
   "searchNothingNote": "只搜了你说的话和 agent 的回复。",

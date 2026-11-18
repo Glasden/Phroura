@@ -29,9 +29,16 @@ abstract final class HomeSearchSize {
   static const historyShown = 5;
   static const moreRow = 46.0;
   static const kind = 34.0;
+  static const pill = 32.0;
 
   /// How long ago the server's first span reaches.
   static const recent = Duration(days: 30);
+
+  /// A round of pages from the server once something is found (§2.3): it
+  /// stops when this many more conversations came, or after this many pages
+  /// (about two seconds each).
+  static const roundFound = 5;
+  static const roundPages = 8;
 }
 
 class SearchPage extends StatefulWidget {
@@ -53,6 +60,10 @@ class _Content {
   final found = <ContentConversation>[];
   bool earlier = false;
   String? next;
+
+  /// While the span goes on: everything newer than this is searched. Null
+  /// from older helpers.
+  DateTime? reached;
 
   /// The span is searched.
   bool done = false;
@@ -124,25 +135,32 @@ class _SearchPageState extends State<SearchPage> {
       c.offline = false;
       c.error = null;
     });
+    // A round (§2.3): with nothing found, on until something is or the span
+    // is done; with something, until a few more came or a few pages went by.
+    // Each page shows as it comes.
+    final had = c.found.length;
+    var shown = 0;
     try {
-      final page = await store.sessions.searchContent(
-        c.text,
-        since: c.earlier ? null : c.boundary,
-        before: c.earlier ? c.boundary : null,
-        cursor: c.next,
-      );
-      if (!mounted || generation != _generation) return;
-      // A conversation updated while the span was searched can come twice.
-      for (final f in page.conversations) {
-        if (!c.found.any((x) => x.entry.same(f.entry))) c.found.add(f);
-      }
-      c.next = page.next;
-      c.done = page.next == null;
-      // Nothing yet in what was looked through: on, until something is
-      // found or the span is done.
-      if (c.found.isEmpty && !c.done) {
-        await _fetch(generation);
-        return;
+      while (true) {
+        final page = await store.sessions.searchContent(
+          c.text,
+          since: c.earlier ? null : c.boundary,
+          before: c.earlier ? c.boundary : null,
+          cursor: c.next,
+        );
+        if (!mounted || generation != _generation) return;
+        // A conversation updated while the span was searched can come twice.
+        for (final f in page.conversations) {
+          if (!c.found.any((x) => x.entry.same(f.entry))) c.found.add(f);
+        }
+        c.next = page.next;
+        c.reached = page.next == null ? null : page.reached;
+        c.done = page.next == null;
+        if (c.found.isNotEmpty) shown++;
+        if (c.done || c.found.length - had >= HomeSearchSize.roundFound || shown >= HomeSearchSize.roundPages) {
+          break;
+        }
+        setState(() {});
       }
     } on RpcError catch (e) {
       if (!mounted || generation != _generation) return;
@@ -168,6 +186,7 @@ class _SearchPageState extends State<SearchPage> {
     c
       ..earlier = true
       ..next = null
+      ..reached = null
       ..done = false;
     unawaited(_fetch(_generation));
   }
@@ -391,6 +410,20 @@ class _SearchPageState extends State<SearchPage> {
     final muted = t.callout.copyWith(color: t.color.textMuted);
     Widget note(Widget child) =>
         Padding(padding: const EdgeInsets.fromLTRB(Space.titleSide, 2, Space.titleSide, 10), child: child);
+    // The end of the group, one pill high whether it holds one or not.
+    Widget footer(Widget child) => Padding(
+      padding: const EdgeInsets.fromLTRB(Space.titleSide, 6, Space.titleSide - 4, 10),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: HomeSearchSize.pill),
+        child: Align(alignment: Alignment.centerLeft, child: child),
+      ),
+    );
+    // How far back the span is searched (ADR-0078), written as the rows write
+    // a time.
+    final reached = c.reached == null ? null : when(l, c.reached!.toLocal(), now);
+    final String? end = c.done
+        ? (c.earlier ? l.searchEverything : l.searchRecent)
+        : (reached == null ? null : l.searchReached(reached));
     return [
       _GroupLabel(label: l.searchGroupContent, count: c.found.isEmpty ? null : c.found.length),
       if (c.unable)
@@ -420,19 +453,26 @@ class _SearchPageState extends State<SearchPage> {
       else if (c.offline)
         note(Text(l.searchOffline, style: muted))
       else ...[
+        for (final f in c.found)
+          _ContentCard(found: f, project: project(f.entry), now: now, onHit: (hit) => _openEntry(f.entry, hit)),
+        // Under the cards, where the end of the group comes: a page coming in
+        // does not move what is read (§2.3).
         if (c.loading)
-          note(
+          (c.found.isEmpty ? note : footer)(
             Row(
               children: [
                 Spinner(size: 12, color: t.color.textSecondary),
                 const SizedBox(width: 8),
-                Flexible(child: Text(l.searchContentSearching, style: muted)),
+                Flexible(
+                  child: Text(
+                    reached == null ? l.searchContentSearching : l.searchContentSearchingTo(reached),
+                    style: muted,
+                  ),
+                ),
               ],
             ),
-          ),
-        for (final f in c.found)
-          _ContentCard(found: f, project: project(f.entry), now: now, onHit: (hit) => _openEntry(f.entry, hit)),
-        if (c.error != null && !c.loading)
+          )
+        else if (c.error != null)
           Semantics(
             button: true,
             child: InkWell(
@@ -440,13 +480,11 @@ class _SearchPageState extends State<SearchPage> {
               child: note(Text(l.searchFailed, style: t.callout.copyWith(color: t.color.textSecondary))),
             ),
           )
-        else if (!c.loading)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.titleSide, 6, Space.titleSide - 4, 10),
-            child: Row(
+        else
+          footer(
+            Row(
               children: [
-                if (c.done || c.found.isNotEmpty)
-                  Expanded(child: Text(c.earlier && c.done ? l.searchEverything : l.searchRecent, style: muted)),
+                Expanded(child: end == null ? const SizedBox.shrink() : Text(end, style: muted)),
                 if (!c.done)
                   _Pill(label: l.searchContinue, onTap: _continue)
                 else if (!c.earlier)
@@ -745,7 +783,7 @@ class _Pill extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: SizedBox(
-            height: 32,
+            height: HomeSearchSize.pill,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               child: Center(
