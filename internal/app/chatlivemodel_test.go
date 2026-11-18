@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -235,5 +236,113 @@ func TestOpenCodeHomeModelMenuAndSessionConflict(t *testing.T) {
 	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: pane.Draft})
 	if h.a.chats["one"].send.busy || pane.Draft != "my next message" || pane.ModelMenuReady {
 		t.Fatalf("conflict on session: sending %v, draft %q, menu %v", pane.Sending, pane.Draft, pane.ModelMenuReady)
+	}
+}
+
+// ADR-0080: a home screen whose plugin can change the model lists the whole
+// catalog and goes without the native menu; a conflict can adopt the TUI's
+// selection, and nothing else.
+func TestOpenCodeHomeCatalogAndAdoption(t *testing.T) {
+	h := chatApp(t)
+	binding := strings.Repeat("b", 64)
+	writes := make(chan proto.ChatModelParams, 4)
+	var conflict, restaged atomic.Bool
+	written := func() proto.ChatModelParams {
+		t.Helper()
+		select {
+		case p := <-writes:
+			return p
+		case <-time.After(5 * time.Second):
+			t.Fatal("no chat.model went")
+			return proto.ChatModelParams{}
+		}
+	}
+	h.f.mu.Lock()
+	h.f.models = func(p proto.ChatModelsParams) (proto.ChatModelsResult, error) {
+		r := proto.ChatModelsResult{Models: []proto.ChatModelOption{}, Binding: binding,
+			Current: &proto.ChatModelSelection{ID: "local/deep", Name: "Deep", Effort: "fast"}}
+		if p.AgentSessionID != "" && conflict.Load() {
+			r.Reason = proto.ChatReasonModelConflict
+			// Staged again in the TUI, as the light poll tells.
+			if p.CurrentOnly && restaged.Load() {
+				r.Current.Effort, r.Binding = "slow", strings.Repeat("c", 64)
+			}
+		}
+		if !p.CurrentOnly && r.Reason == "" {
+			r.Models = []proto.ChatModelOption{{ID: "local/smart", Efforts: []string{}}, {ID: "local/deep", Efforts: []string{"fast"}}}
+		}
+		return r, nil
+	}
+	h.f.model = func(p proto.ChatModelParams) (proto.ChatModelResult, error) {
+		writes <- p
+		conflict.Store(false)
+		return proto.ChatModelResult{Sent: true, Current: &proto.ChatModelSelection{ID: p.Model, Effort: p.Effort}}, nil
+	}
+	h.f.mu.Unlock()
+	h.openCode(proto.StateIdle, "")
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	pane := h.a.m.Chats["one"]
+	h.a.do(view.Action{Kind: view.DoChatModels, Session: "one"})
+	until(t, h.p.drain, func() bool { return len(pane.ModelOptions) == 2 })
+	if pane.ModelMenuReady {
+		t.Fatal("native menu offered with a home catalog the plugin can switch")
+	}
+	h.a.do(view.Action{Kind: view.DoChatModelChoose, Session: "one", ID: "local/smart"})
+	if p := written(); p.NativeMenu || p.AgentPID != 4712 || p.Model != "local/smart" || p.Effort != "" || p.Binding != binding {
+		t.Fatalf("home switch %+v", p)
+	}
+	until(t, h.p.drain, func() bool { return pane.AgentModel.ID == "local/smart" && !h.a.chats["one"].send.busy })
+
+	conflict.Store(true)
+	h.openCode(proto.StateIdle, openCodeChatSession)
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: h.subID(), Reset: true, File: openCodeChatSession, State: proto.StateIdle})
+	h.a.do(view.Action{Kind: view.DoChatModels, Session: "one"})
+	until(t, h.p.drain, func() bool {
+		return pane.ModelConflict && !pane.ModelsLoading && pane.AgentModel.ID == "local/deep" && pane.Send == view.ChatModelConflict
+	})
+	// Only the TUI's own selection can go while the two disagree.
+	h.a.do(view.Action{Kind: view.DoChatModelChoose, Session: "one", ID: "local/smart"})
+	h.p.drain()
+	select {
+	case p := <-writes:
+		t.Fatalf("conflict sent another model: %+v", p)
+	default:
+	}
+	// The user stages another variant meanwhile: adopting what the row now
+	// shows sends the binding read with it.
+	poll := func() {
+		t.Helper()
+		for _, timer := range *h.timers {
+			if !timer.stopped && timer.d == chatModelPoll {
+				timer.stopped = true
+				timer.fn()
+				return
+			}
+		}
+		t.Fatal("no model poll pending")
+	}
+	restaged.Store(true)
+	poll()
+	until(t, h.p.drain, func() bool { return pane.AgentModel.Effort == "slow" })
+	h.a.do(view.Action{Kind: view.DoChatModelChoose, Session: "one", ID: "local/deep", Name: "slow"})
+	if p := written(); p.AgentSessionID != openCodeChatSession || p.AgentPID != 0 || p.Model != "local/deep" || p.Effort != "slow" || p.Binding != strings.Repeat("c", 64) {
+		t.Fatalf("adoption %+v", p)
+	}
+	until(t, h.p.drain, func() bool { return !pane.ModelConflict && pane.Send == view.ChatSendReady })
+
+	// A disagreement that goes away by itself gives the catalog its binding back.
+	h.a.do(view.Action{Kind: view.DoChatModels, Session: "one"})
+	until(t, h.p.drain, func() bool { return len(pane.ModelOptions) == 2 && !pane.ModelsLoading })
+	conflict.Store(true)
+	poll()
+	until(t, h.p.drain, func() bool { return pane.ModelConflict && pane.AgentModel.Effort == "slow" })
+	conflict.Store(false)
+	poll()
+	until(t, h.p.drain, func() bool { return !pane.ModelConflict && pane.Send == view.ChatSendReady })
+	h.a.do(view.Action{Kind: view.DoChatModelChoose, Session: "one", ID: "local/smart"})
+	if p := written(); p.Model != "local/smart" || p.Binding != binding {
+		t.Fatalf("after the disagreement %+v", p)
 	}
 }

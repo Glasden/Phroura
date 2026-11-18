@@ -18142,20 +18142,36 @@ func (msgs Messages) ChatModelVariant() string {
 	return Catalog.Format(msgs.locale, "chatModelVariant", nil)
 }
 
-// ChatModelConflict says "The model settings in OpenCode differ from this session. Confirm the selection in Terminal."
+// ChatModelConflict says "A model chosen in OpenCode's Terminal hasn't taken effect. Use it from the model menu, or send from Terminal."
 // in the language the app shows.
 //
 // Chat cannot apply a model selection or send until OpenCode's TUI and its
 // session agree.
 func ChatModelConflict() string { return In(i18n.Locale()).ChatModelConflict() }
 
-// ChatModelConflict says "The model settings in OpenCode differ from this session. Confirm the selection in Terminal."
+// ChatModelConflict says "A model chosen in OpenCode's Terminal hasn't taken effect. Use it from the model menu, or send from Terminal."
 // in the language of msgs.
 //
 // Chat cannot apply a model selection or send until OpenCode's TUI and its
 // session agree.
 func (msgs Messages) ChatModelConflict() string {
 	return Catalog.Format(msgs.locale, "chatModelConflict", nil)
+}
+
+// ChatModelAdopt says "Use Terminal's choice"
+// in the language the app shows.
+//
+// Writes the model and variant chosen in OpenCode's TUI to the session, so
+// the two agree (ADR-0080).
+func ChatModelAdopt() string { return In(i18n.Locale()).ChatModelAdopt() }
+
+// ChatModelAdopt says "Use Terminal's choice"
+// in the language of msgs.
+//
+// Writes the model and variant chosen in OpenCode's TUI to the session, so
+// the two agree (ADR-0080).
+func (msgs Messages) ChatModelAdopt() string {
+	return Catalog.Format(msgs.locale, "chatModelAdopt", nil)
 }
 
 // ChatEffortOff says "Off"

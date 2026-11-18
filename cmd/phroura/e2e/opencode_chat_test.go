@@ -29,7 +29,7 @@ type openCodeE2EState struct {
 	PromptCount       int      `json:"promptCount"`
 }
 
-// TestOpenCodeHomeModelPicker uses the native TUI for OpenCode's home model
+// TestOpenCodeHomeModelPicker switches OpenCode's home model
 // menu and returns to the same Chat draft to select a custom variant.
 func TestOpenCodeHomeModelPicker(t *testing.T) {
 	control := os.Getenv("PHROURA_OPENCODE_E2E_CONTROL")
@@ -69,31 +69,17 @@ func TestOpenCodeHomeModelPicker(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.Click(picker)
-	native := drive.ByLabel(tx.ChatModelNativeMenu()).Role("button")
-	w.Shown("native model menu action", native)
+	// The plugin switches the home model itself (ADR-0080): the whole catalog
+	// shows, a model never used included, and the Chat stays.
+	second := drive.ByLabel("Second Model").Role("button")
+	w.Shown("the home catalog's other model", second)
 	model("Spike Model")
-	w.Click(native)
-	w.showsAll(session)
-	s.until("native menu with both fixture models", func() bool {
-		screen := s.screen(session)
-		return strings.Contains(screen, "Spike Model") && strings.Contains(screen, "Second Model")
+	w.snap("opencode-home-model-catalog")
+	w.Click(second)
+	model("Second Model")
+	s.until("the TUI's footer on the chosen model", func() bool {
+		return strings.Contains(s.screen(session), "Second Model")
 	})
-	w.snap("opencode-home-model-menu")
-	w.FocusOn("OpenCode native model picker", isTerm(session))
-	if err := w.C.Type("Second Model"); err != nil {
-		t.Fatal(err)
-	}
-	w.Key("Enter")
-	// A model with variants can enter a second native picker. Select the
-	// default there, leaving the custom variant to the Chat control below.
-	s.until("selected native model or its variant picker", func() bool {
-		screen := s.screen(session)
-		return strings.Contains(screen, "Second Model") && !strings.Contains(screen, "Spike Model")
-	})
-	if strings.Contains(s.screen(session), "review-deep") {
-		w.Key("Enter")
-	}
-	openChat()
 	w.Click(picker)
 	variant := drive.ByLabel("review-deep").Role("button")
 	w.Shown("the chosen model's custom variant", variant)

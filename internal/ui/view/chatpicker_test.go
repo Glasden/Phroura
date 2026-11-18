@@ -95,6 +95,43 @@ func TestLiveChatPicker(t *testing.T) {
 	}
 }
 
+// TestOpenCodeConflictPicker: where OpenCode's TUI holds a selection its session
+// lacks, the picker offers to adopt that one and nothing else (ADR-0080).
+func TestOpenCodeConflictPicker(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, func(m *Model) {
+		chatIdle(m)
+		p := m.Chats[m.Shown]
+		p.Agent, p.Draft = proto.AgentOpenCode, "Check the migration plan"
+		p.AgentModel = ChatModelState{ID: "local/reasoner", Name: "Reasoner", Effort: "deep-review"}
+		p.ModelOptions = []proto.ChatModelOption{{ID: p.AgentModel.ID, Name: "Reasoner", Efforts: []string{"deep-review"}},
+			{ID: "local/quick", Name: "Quick"}}
+		p.ModelConflict, p.Send = true, ChatModelConflict
+	})
+	chatPickerOpen(t, tt)
+	if os.Getenv("PHROURA_SHOTS") != "" {
+		tt.SetLocale("zh-Hans")
+		tt.Frame()
+		uitest.Save(t, tt, "opencode-chat-model-conflict")
+		tt.SetLocale("en")
+		tt.Frame()
+	}
+	if !tt.HasText("Reasoner · deep-review") || tt.HasText(tx.ChatModelNativeMenu()) {
+		t.Fatalf("conflict picker shows %q", tt.Texts())
+	}
+	if err := tt.Click("Quick"); err == nil {
+		tt.Frame()
+	}
+	if err := tt.Click(tx.ChatModelAdopt()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	p := m.Chats[m.Shown]
+	if got := chatActed(actions, DoChatModelChoose); len(got) != 1 || got[0].ID != "local/reasoner" || got[0].Name != "deep-review" || p.Draft != "Check the migration plan" {
+		t.Fatalf("adoption %+v draft %q", got, p.Draft)
+	}
+}
+
 // TestChatPickerCommand: what the box holds opens the picker when it is one of the agent's
 // commands for the model or the level, bare or not, and only then.
 func TestChatPickerCommand(t *testing.T) {

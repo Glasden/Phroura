@@ -21,6 +21,7 @@ type chatModelWatch struct {
 	cancel  func()
 	read    int
 	binding string // the catalog the user made their choice from
+	catalog string // that catalog's own binding, which a disagreement lends out (ADR-0080)
 	retried bool   // one retry per opening if the agent's catalog is still starting
 }
 
@@ -76,7 +77,7 @@ func (a *App) readLiveModel(cs *chatState, w *chatModelWatch, currentOnly bool) 
 	if !currentOnly {
 		cs.pane.ModelsLoading = true
 		cs.pane.ModelMenuReady = false
-		w.binding = ""
+		w.binding, w.catalog = "", ""
 	}
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(w.c.ctx, chatCallTimeout)
@@ -105,10 +106,20 @@ func (a *App) readLiveModel(cs *chatState, w *chatModelWatch, currentOnly bool) 
 			if valid {
 				cs.pane.ModelConflict = result.Reason == proto.ChatReasonModelConflict
 				applyLiveSelection(cs, result.Current)
+				if currentOnly && w.binding != "" {
+					// The adopt row shows this read's selection and sends its binding;
+					// once the two sides agree again, the catalog's is back.
+					w.binding = w.catalog
+					if cs.pane.ModelConflict {
+						w.binding = result.Binding
+					}
+				}
 				if !currentOnly {
 					cs.pane.ModelOptions = result.Models
-					w.binding = result.Binding
-					cs.pane.ModelMenuReady = p.AgentPID > 0 && result.Reason == ""
+					w.binding, w.catalog = result.Binding, result.Binding
+					// The native menu is the fallback where the plugin cannot change
+					// the home screen's model itself (ADR-0080).
+					cs.pane.ModelMenuReady = p.AgentPID > 0 && result.Reason == "" && len(result.Models) <= 1
 				}
 			} else {
 				applyLiveSelection(cs, nil)
@@ -138,20 +149,23 @@ func (a *App) chooseLiveModel(name, id, effort string, nativeMenu bool) {
 		return
 	}
 	w := cs.modelWatch
-	if w.binding == "" || a.chatSendBlock(name, cs) != view.ChatSendReady {
+	current := cs.pane.AgentModel
+	// Where OpenCode's TUI and its session disagree, the one choice that can go is
+	// the TUI's own: writing it to the session adopts it (ADR-0080).
+	adopt := !nativeMenu && cs.pane.ModelConflict && current.ID == id && current.Effort == effort
+	block := a.chatSendBlock(name, cs)
+	if w.binding == "" || block != view.ChatSendReady && !(adopt && block == view.ChatModelConflict) {
 		return
 	}
 	if nativeMenu {
 		if !cs.pane.ModelMenuReady {
 			return
 		}
-	} else {
-		current := cs.pane.AgentModel
-		if current.ID == id && current.Effort == effort || !slices.ContainsFunc(cs.pane.ModelOptions, func(m proto.ChatModelOption) bool {
-			return m.ID == id && (effort == "" || slices.Contains(m.Efforts, effort))
-		}) {
-			return
-		}
+	} else if !adopt && (current.ID == id && current.Effort == effort || !slices.ContainsFunc(cs.pane.ModelOptions, func(m proto.ChatModelOption) bool {
+		return m.ID == id && (effort == "" || slices.Contains(m.Efforts, effort))
+	})) {
+		// The TUI's selection came from the server, which checks it again.
+		return
 	}
 	p := proto.ChatModelParams{Session: name, Agent: cs.agent, TranscriptPath: w.target.TranscriptPath,
 		AgentSessionID: w.target.AgentSessionID, AgentPID: w.target.AgentPID,
@@ -178,7 +192,7 @@ func (a *App) chooseLiveModel(name, id, effort string, nativeMenu bool) {
 			if cs.modelWatch != w {
 				return
 			}
-			w.binding = ""
+			w.binding, w.catalog = "", ""
 			applied := result.Current.Valid() && result.Current.ID == id &&
 				(result.Current.Effort == effort || p.TranscriptPath != "" && effort == "" && result.Current.Effort != "")
 			if err != nil || !result.Sent || result.Pasted || result.Command != "" || result.Reason != "" || !nativeMenu && !applied {
@@ -195,6 +209,7 @@ func (a *App) chooseLiveModel(name, id, effort string, nativeMenu bool) {
 				a.chatShow(name, false)
 				return
 			} else {
+				cs.pane.ModelConflict = false
 				applyLiveSelection(cs, result.Current)
 			}
 			// The write also invalidates reads started before it. Read back both

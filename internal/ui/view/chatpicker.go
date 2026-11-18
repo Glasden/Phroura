@@ -360,6 +360,19 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 		p.pickerOpen = false
 		m.do(Action{Kind: DoChatModelChoose, Session: name, ID: id, Name: effort})
 	}
+	if p.ModelConflict && am.ID != "" {
+		// What the picker shows is the TUI's selection; it can be adopted here
+		// as well as in the terminal (ADR-0080).
+		told := chatModelName(am)
+		if am.Effort != "" {
+			told += " · " + textsafe.Line(am.Effort, chatModelMost)
+		}
+		adopt := !p.Sending && (can || p.Send == ChatModelConflict)
+		if chatPickerRow(c, t, "adopt", tx.ChatModelAdopt(), told, adopt, false, inset) {
+			choose(am.ID, am.Effort)
+		}
+		line()
+	}
 	var efforts []string
 	ui.Scroll(c.Key("chat-models")).MaxHeight(5 * t.Height.MenuRow).Children(func() {
 		for _, option := range p.ModelOptions {
