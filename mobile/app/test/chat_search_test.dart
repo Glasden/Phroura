@@ -57,4 +57,40 @@ void main() {
       expect(find.text('输入要找的文字'), findsNothing);
     });
   }
+
+  testWidgets('a hit in the reply shows all of it on the steps side', (tester) async {
+    final (_, theme, material) = looks.first;
+    final store = chatStore(theme: theme, material: material);
+    await pumpChat(tester, store, r'$2');
+    await tester.tap(find.bySemanticsLabel('会话菜单'));
+    await settle(tester);
+    await tester.tap(find.text('搜索对话'));
+    await settle(tester);
+    await tester.tap(find.text('动态').first);
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), '用例');
+    await tester.pump(const Duration(milliseconds: 350));
+    await settle(tester);
+    expect(find.text('共 1 个'), findsOneWidget);
+
+    // The reply's start on the time line; the hit is past its two lines.
+    Finder reply({required bool whole}) => find.byWidgetPredicate(
+      (w) => w is RichText && w.text.toPlainText().startsWith('修好了') && (w.maxLines == null) == whole,
+    );
+    await tester.tap(find.bySemanticsLabel('更早的一个'));
+    await settle(tester);
+    expect(find.text('第 1 个，共 1 个'), findsOneWidget);
+    expect(reply(whole: true), findsOneWidget);
+    final marked = <TextSpan>[];
+    tester.widget<RichText>(reply(whole: true)).text.visitChildren((s) {
+      if (s is TextSpan && s.text == '用例') marked.add(s);
+      return true;
+    });
+    expect(marked.single.style?.background, isNotNull);
+    await shot(tester, 'chat-search-steps-reply-${looks.first.$1}');
+
+    await tester.tap(find.text('取消'));
+    await settle(tester);
+    expect(reply(whole: false), findsOneWidget);
+  });
 }

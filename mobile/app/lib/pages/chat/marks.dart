@@ -72,17 +72,19 @@ class RowMark extends StatelessWidget {
       if (m != null && m.query != null && m.current == row) marks = m;
     }
     if (marks == null) return child;
-    return TextMark(query: marks.query!, anchor: marks.anchor, child: child);
+    return TextMark(query: marks.query!, anchor: marks.anchor, row: marks.current, child: child);
   }
 }
 
 /// The words to mark in the text under it. In Markdown, [node] is the piece
 /// whose first match is the hit; matches elsewhere are only underlined.
+/// [row]: the row that holds the hit, for text that joins several.
 class TextMark extends InheritedWidget {
-  const TextMark({super.key, required this.query, required this.anchor, this.node, required super.child});
+  const TextMark({super.key, required this.query, required this.anchor, this.node, this.row, required super.child});
   final String query;
   final MarkAnchor anchor;
   final Object? node;
+  final RowAt? row;
 
   static TextMark? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<TextMark>();
 
@@ -113,7 +115,8 @@ class TextMark extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(TextMark old) => old.query != query || old.node != node || old.anchor != anchor;
+  bool updateShouldNotify(TextMark old) =>
+      old.query != query || old.node != node || old.anchor != anchor || old.row != row;
 }
 
 /// The hit: inverse, as a selection the user did not make (§5.7).

@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura_core/phroura_core.dart';
 
@@ -92,6 +94,7 @@ List<FollowItem> _stepItems(Transcript tr, Turn t, {required bool head}) {
       () => _ReplyEntry(
         turn: id,
         rows: [for (final r in t.replyText) (r.offset, r.index)],
+        texts: [for (final r in t.replyText) r.text ?? ''],
         text: replyText,
         ended: t.ended,
         took: took,
@@ -658,11 +661,13 @@ Widget _fadeOver(Widget? current, List<Widget> previous) => Stack(
   ],
 );
 
-/// The final reply, its start; tapped, back to it in the conversation.
+/// The final reply, its start; tapped, back to it in the conversation. While
+/// it holds a search's hit, all of it, so the hit shows (§5.7).
 class _ReplyEntry extends _Entry {
   const _ReplyEntry({
     required this.turn,
     required this.rows,
+    required this.texts,
     required this.text,
     required this.ended,
     this.took,
@@ -674,8 +679,9 @@ class _ReplyEntry extends _Entry {
   /// The turn's id.
   final String turn;
 
-  /// The reply's rows, for a search's hit in them.
+  /// The reply's rows, for a search's hit in them, and the text of each.
   final List<RowAt> rows;
+  final List<String> texts;
   final String text;
   final bool ended;
 
@@ -709,11 +715,35 @@ class _ReplyEntry extends _Entry {
             const SizedBox(height: 2),
             RowMark(
               rows: rows,
-              child: MarkedText(
-                _plain(text),
-                style: t.body.copyWith(fontSize: 14, height: 1.5),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+              child: Builder(
+                builder: (context) {
+                  final style = t.body.copyWith(fontSize: 14, height: 1.5);
+                  final mark = TextMark.of(context);
+                  if (mark == null) {
+                    return Text(_plain(text), style: style, maxLines: 2, overflow: TextOverflow.ellipsis);
+                  }
+                  // The hit is its row's first match: the rows before it
+                  // only underline theirs.
+                  final i = max(0, rows.indexOf(mark.row ?? rows.first));
+                  final head = _plain(texts.take(i).join('\n\n'));
+                  final lead = head.isEmpty ? '' : '$head ';
+                  return Text.rich(
+                    TextSpan(
+                      children: [
+                        if (lead.isNotEmpty) ...markSpans(t, lead, mark, current: false),
+                        ...markSpans(
+                          t,
+                          _plain(texts.skip(i).join('\n\n')),
+                          mark,
+                          current: true,
+                          context: context,
+                          at: lead.length,
+                        ),
+                      ],
+                    ),
+                    style: style,
+                  );
+                },
               ),
             ),
             if (files > 0) ...[
