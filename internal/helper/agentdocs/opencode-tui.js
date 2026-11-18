@@ -4,6 +4,9 @@ import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+const maxSubmitRequest = 2 * 1024 * 1024
+const utf8 = new TextDecoder('utf-8', { fatal: true })
+
 export default {
   id: 'phroura.opencode',
   setup(context) {
@@ -23,6 +26,17 @@ export default {
       unlinkSync(name)
     }
 
+    // The home screen takes a first message only where the TUI's own submit and
+    // its sessions are within reach (ADR-0076); elsewhere it tells no state.
+    function homeEditor() {
+      if (context.keymap.mode.current() !== 'base' ||
+        typeof context.keymap.dispatch !== 'function' ||
+        typeof context.data.session.get !== 'function' ||
+        !context.keymap.commands().some((command) => command?.id === 'prompt.submit')) return
+      const editor = context.renderer.currentFocusedEditor
+      if (typeof editor?.setText === 'function') return editor
+    }
+
     function current() {
       const route = context.ui.router.current()
       let state
@@ -30,6 +44,10 @@ export default {
         const waiting = context.data.session.permission.list(route.sessionID)?.length ||
           context.data.session.form.list(route.sessionID)?.length
         state = waiting ? 'waiting' : context.data.session.status(route.sessionID)
+      } else if (route.type === 'home') {
+        try {
+          if (homeEditor()) state = 'idle'
+        } catch {}
       }
       return {
         version: 1,
@@ -41,24 +59,79 @@ export default {
       }
     }
 
+    async function submitFirst(text) {
+      const unknown = { version: 1, sent: false, reason: 'unknown' }
+      try {
+        const editor = context.ui.router.current().type === 'home' && homeEditor()
+        if (!editor) return { version: 1, sent: false, reason: 'changed' }
+        // The session this submit starts is created after now; a second covers
+        // the server's clock.
+        const since = Date.now() - 1000
+        editor.setText(text)
+        const deadline = performance.now() + 2000
+        let failed = false
+        Promise.resolve(context.keymap.dispatch('prompt.submit')).catch(() => { failed = true })
+        while (performance.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(25, deadline - performance.now())))
+          if (failed || performance.now() >= deadline) break
+          const route = context.ui.router.current()
+          if (route.type !== 'session') continue
+          const created = context.data.session.get(route.sessionID)?.time?.created
+          if (typeof created !== 'number') continue
+          // A session opened by hand meanwhile is not one this message started.
+          if (created < since) break
+          return { version: 1, sent: true, sessionID: route.sessionID }
+        }
+      } catch {}
+      return unknown
+    }
+
     const server = createServer((socket) => {
-      socket.setTimeout(1500, () => socket.destroy())
+      const started = performance.now()
+      const expire = () => socket.destroy()
+      let timeout = setTimeout(expire, 1500)
+      socket.once('close', () => clearTimeout(timeout))
       socket.on('error', () => socket.destroy())
-      socket.once('data', async (request) => {
+      let operation
+      let size = 1 // Operation byte.
+      const chunks = []
+
+      async function onData(request) {
         try {
-          if (request.length !== 1) return socket.destroy()
-          let state = current()
-          if (request[0] === 1) {
-            const info = await context.client.server.info({ signal: AbortSignal.timeout(1000) })
-            state = { ...current(), serverPID: info.pid, serverVersion: info.version }
-          } else if (request[0] !== 0) {
-            return socket.destroy()
+          if (operation === undefined) {
+            operation = request[0]
+            if (operation !== 2) {
+              if (request.length !== 1 || (operation !== 0 && operation !== 1)) return socket.destroy()
+              socket.off('data', onData)
+              let state = current()
+              if (operation === 1) {
+                const info = await context.client.server.info({ signal: AbortSignal.timeout(1000) })
+                state = { ...current(), serverPID: info.pid, serverVersion: info.version }
+              }
+              return socket.end(JSON.stringify(state) + '\n')
+            }
+            clearTimeout(timeout)
+            timeout = setTimeout(expire, 3000 - (performance.now() - started))
+            request = request.subarray(1)
           }
-          socket.end(JSON.stringify(state) + '\n')
+          if (request.length === 0) return
+          size += request.length
+          if (size > maxSubmitRequest) return socket.destroy()
+          chunks.push(request)
+          const end = request.indexOf(10)
+          if (end === -1) return
+          if (end !== request.length - 1) return socket.destroy()
+          socket.off('data', onData)
+          const body = JSON.parse(utf8.decode(Buffer.concat(chunks)))
+          if (typeof body?.text !== 'string' || body.text.length === 0) return socket.destroy()
+          if (performance.now() - started >= 3000) return socket.destroy()
+          const reply = await submitFirst(body.text)
+          if (!socket.destroyed) socket.end(JSON.stringify(reply) + '\n')
         } catch {
           socket.destroy()
         }
-      })
+      }
+      socket.on('data', onData)
     })
     server.on('error', () => server.close())
     // The directory is private even before the socket's permissions are set.

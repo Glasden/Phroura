@@ -11,52 +11,93 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"phroura/internal/proto"
 )
 
-const maxOpenCodeRoute = 8 << 10
+const maxOpenCodeMetadata = 8 << 10
 
 func openCodeRouteCall(ctx context.Context, env Env, pid int, withServer bool) (openCodeRoute, bool) {
 	var route openCodeRoute
-	home, err := env.homeDir()
-	if err != nil || !path.IsAbs(home) || env.Getuid == nil || pid <= 0 {
-		return route, false
-	}
-	directory := path.Join(home, ".phroura", "run", "opencode")
-	info, err := os.Lstat(directory)
-	if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 || !processOwnedBy(info, env) {
-		return route, false
-	}
-	name := path.Join(directory, strconv.Itoa(pid)+".sock")
-	info, err = os.Lstat(name)
-	if err != nil || info.Mode().Type() != os.ModeSocket || info.Mode().Perm() != 0600 || !processOwnedBy(info, env) {
-		return route, false
-	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", name)
-	if err != nil {
-		return route, false
-	}
-	defer conn.Close()
-	if !openCodePeer(conn.(*net.UnixConn), pid, env.Getuid()) {
-		return route, false
-	}
-	deadline, _ := ctx.Deadline()
-	if conn.SetDeadline(deadline) != nil {
-		return route, false
-	}
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
 	request := []byte{0}
 	if withServer {
 		request[0] = 1
 	}
+	ok := openCodePluginCall(ctx, env, pid, request, &route)
+	return route, ok
+}
+
+func openCodeSubmitCall(ctx context.Context, env Env, pid int, text string) (openCodeSubmitReply, bool) {
+	body, err := json.Marshal(struct {
+		Text string `json:"text"`
+	}{Text: text})
+	if err != nil {
+		return openCodeSubmitReply{}, false
+	}
+	request := make([]byte, 1, len(body)+2)
+	request[0] = 2
+	request = append(request, body...)
+	request = append(request, '\n')
+	var reply struct {
+		Version   int    `json:"version"`
+		Sent      *bool  `json:"sent"`
+		SessionID string `json:"sessionID"`
+		Reason    string `json:"reason"`
+	}
+	if !openCodePluginCall(ctx, env, pid, request, &reply) || reply.Version != openCodePluginVersion ||
+		reply.Sent == nil || *reply.Sent && !proto.ValidOpenCodeSessionID(reply.SessionID) {
+		return openCodeSubmitReply{}, false
+	}
+	return openCodeSubmitReply{Sent: *reply.Sent, Reason: reply.Reason}, true
+}
+
+func dialOpenCodePlugin(ctx context.Context, env Env, pid int) *net.UnixConn {
+	home, err := env.homeDir()
+	if err != nil || !path.IsAbs(home) || env.Getuid == nil || pid <= 0 {
+		return nil
+	}
+	directory := path.Join(home, ".phroura", "run", "opencode")
+	info, err := os.Lstat(directory)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 || !processOwnedBy(info, env) {
+		return nil
+	}
+	name := path.Join(directory, strconv.Itoa(pid)+".sock")
+	info, err = os.Lstat(name)
+	if err != nil || info.Mode().Type() != os.ModeSocket || info.Mode().Perm() != 0600 || !processOwnedBy(info, env) {
+		return nil
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", name)
+	if err != nil {
+		return nil
+	}
+	unix := conn.(*net.UnixConn)
+	if !openCodePeer(unix, pid, env.Getuid()) {
+		unix.Close()
+		return nil
+	}
+	return unix
+}
+
+func openCodePluginCall(ctx context.Context, env Env, pid int, request []byte, reply any) bool {
+	conn := dialOpenCodePlugin(ctx, env, pid)
+	if conn == nil {
+		return false
+	}
+	defer conn.Close()
+	deadline, _ := ctx.Deadline()
+	if conn.SetDeadline(deadline) != nil {
+		return false
+	}
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	if ctx.Err() != nil {
+		return false
+	}
 	if _, err := conn.Write(request); err != nil {
-		return route, false
+		return false
 	}
-	line, err := bufio.NewReader(io.LimitReader(conn, maxOpenCodeRoute)).ReadBytes('\n')
-	if err != nil || json.Unmarshal(line, &route) != nil {
-		return route, false
-	}
-	return route, true
+	line, err := bufio.NewReader(io.LimitReader(conn, maxOpenCodeMetadata)).ReadBytes('\n')
+	return err == nil && json.Unmarshal(line, reply) == nil
 }
 
 func openCodePeer(conn *net.UnixConn, pid, uid int) bool {
@@ -106,7 +147,7 @@ func openCodeConnection(ctx context.Context, env Env, route openCodeRoute) (*ope
 			return nil, false
 		}
 		defer f.Close()
-		if info.Mode().Perm() != 0600 || info.Size() > maxOpenCodeRoute {
+		if info.Mode().Perm() != 0600 || info.Size() > maxOpenCodeMetadata {
 			return nil, false
 		}
 		registration := struct {
@@ -115,8 +156,8 @@ func openCodeConnection(ctx context.Context, env Env, route openCodeRoute) (*ope
 			URL      string `json:"url"`
 			Password string `json:"password"`
 		}{}
-		b, err := io.ReadAll(io.LimitReader(f, maxOpenCodeRoute+1))
-		if err != nil || len(b) > maxOpenCodeRoute || json.Unmarshal(b, &registration) != nil ||
+		b, err := io.ReadAll(io.LimitReader(f, maxOpenCodeMetadata+1))
+		if err != nil || len(b) > maxOpenCodeMetadata || json.Unmarshal(b, &registration) != nil ||
 			registration.PID != route.ServerPID || registration.Version != route.ServerVersion {
 			return nil, false
 		}

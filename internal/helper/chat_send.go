@@ -150,6 +150,9 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		return result, nil
 	}
 	if spec.ChatAPI {
+		if p.AgentSessionID == "" {
+			return s.openCodeFirst(ctx, p.Session, p.AgentPID, text)
+		}
 		sent, reason, err := s.openCodeAction(ctx, p.Session, p.AgentSessionID, text, false)
 		return proto.ChatSendResult{Sent: sent, Reason: reason}, err
 	}

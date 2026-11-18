@@ -64,9 +64,10 @@ func setupOpenCodePlugin(old []byte) ([]byte, error) {
 }
 
 const (
-	openCodeRouteVersion  = 1
+	openCodePluginVersion = 1
 	openCodeRouteTimeout  = 120 * time.Millisecond
 	openCodeTargetTimeout = 2 * time.Second
+	openCodeSubmitTimeout = 3 * time.Second
 	// openCodeRouteGrace covers a TUI that misses a route read, busy drawing a
 	// reply or briefly descheduled: snapshots keep what it last said rather than
 	// tell the terminal it left its conversation. A TUI that answers with no
@@ -83,6 +84,11 @@ type openCodeRoute struct {
 	State         string `json:"state"`
 	ServerPID     int    `json:"serverPID"`
 	ServerVersion string `json:"serverVersion"`
+}
+
+type openCodeSubmitReply struct {
+	Sent   bool
+	Reason string
 }
 
 type openCodePane struct {
@@ -157,6 +163,65 @@ func (s *serveState) openCodePane(ctx context.Context, tmuxSession, expectedID s
 	return openCodePane{paneID: pane.paneID, panePID: pane.pid, state: last.State, client: client}, "", nil
 }
 
+// openCodeFirst sends the first message from the TUI's home screen, where there is
+// no session yet: the plugin types it into the focused prompt and submits it, so the
+// TUI starts the session with its own agent and model (ADR-0076). want is the TUI
+// process whose self-report the client went by. It is sent only when the plugin saw
+// the route turn into the session the submit created.
+func (s *serveState) openCodeFirst(ctx context.Context, tmuxSession string, want int, text string) (proto.ChatSendResult, error) {
+	var zero proto.ChatSendResult
+	initial, lock, busy, err := s.beginChatAction(ctx, tmuxSession)
+	if err != nil {
+		return zero, err
+	}
+	if busy {
+		return proto.ChatSendResult{Reason: proto.ChatReasonBusy}, nil
+	}
+	defer lock.Close()
+	pane, err := s.captureChatActionPane(ctx, tmuxSession, false, true)
+	if err != nil {
+		return zero, chatActionError(err)
+	}
+	pid, reason, err := chatReadyForeground(s.cli.env.ProcRoot, pane, proto.AgentOpenCode)
+	if err != nil || reason != "" {
+		return proto.ChatSendResult{Reason: reason}, chatActionMaybeError(err)
+	}
+	changed := proto.ChatSendResult{Reason: proto.ChatReasonChanged}
+	unknown := proto.ChatSendResult{Reason: proto.ChatReasonUnknown}
+	if initial.paneID != pane.paneID || initial.pid != pane.pid || pid != want {
+		// Another pane, or another TUI in this one, than the one that allowed it.
+		return changed, nil
+	}
+	route, ok := readOpenCodeRoute(ctx, s.cli.env, pid, pane.paneID, s.tmux.socket, false)
+	if !ok {
+		return unknown, nil
+	}
+	if route.SessionID != "" || route.State != proto.StateIdle {
+		return changed, nil
+	}
+	latest, err := s.captureChatActionPane(ctx, tmuxSession, false, true)
+	if err != nil || latest.paneID != pane.paneID || latest.pid != pane.pid {
+		return changed, nil
+	}
+	currentPID, reason, err := chatReadyForeground(s.cli.env.ProcRoot, latest, proto.AgentOpenCode)
+	if err != nil || reason != "" || currentPID != pid {
+		return changed, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, openCodeSubmitTimeout)
+	defer cancel()
+	reply, ok := openCodeSubmitCall(ctx, s.cli.env, pid, text)
+	if !ok {
+		return unknown, nil
+	}
+	if reply.Sent {
+		return proto.ChatSendResult{Sent: true}, nil
+	}
+	if reply.Reason == proto.ChatReasonChanged {
+		return changed, nil
+	}
+	return unknown, nil
+}
+
 func readOpenCodeRoute(ctx context.Context, env Env, pid int, pane, tmuxSocket string, withServer bool) (openCodeRoute, bool) {
 	limit := openCodeRouteTimeout
 	if withServer {
@@ -165,12 +230,12 @@ func readOpenCodeRoute(ctx context.Context, env Env, pid int, pane, tmuxSocket s
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	route, ok := openCodeRouteCall(ctx, env, pid, withServer)
-	if !ok || route.Version != openCodeRouteVersion || route.PID != pid || route.Pane != pane ||
+	if !ok || route.Version != openCodePluginVersion || route.PID != pid || route.Pane != pane ||
 		!path.IsAbs(route.Tmux) || tmuxSocket != "" && route.Tmux != tmuxSocket {
 		return openCodeRoute{}, false
 	}
 	if route.SessionID == "" {
-		return route, route.State == ""
+		return route, route.State == "" || route.State == proto.StateIdle
 	}
 	if !proto.ValidAgentSessionID(route.SessionID) || !strings.HasPrefix(route.SessionID, "ses_") {
 		return openCodeRoute{}, false
