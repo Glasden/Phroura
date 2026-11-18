@@ -96,7 +96,11 @@ func openCodePluginCall(ctx context.Context, env Env, pid int, request []byte, r
 	if _, err := conn.Write(request); err != nil {
 		return false
 	}
-	line, err := bufio.NewReader(io.LimitReader(conn, maxOpenCodeMetadata)).ReadBytes('\n')
+	limit := int64(maxOpenCodeMetadata)
+	if request[0] == 3 {
+		limit = 400 << 10 // The plugin projects at most 384 KiB of catalog options.
+	}
+	line, err := bufio.NewReader(io.LimitReader(conn, limit)).ReadBytes('\n')
 	return err == nil && json.Unmarshal(line, reply) == nil
 }
 

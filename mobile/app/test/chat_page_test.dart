@@ -9,6 +9,7 @@ import 'package:phroura/pages/chat/composer.dart';
 import 'package:phroura/pages/chat/conversation.dart';
 import 'package:phroura/pages/chat/format.dart';
 import 'package:phroura/pages/chat/markdown.dart';
+import 'package:phroura/pages/chat/model_picker.dart';
 import 'package:phroura/pages/chat/viewer.dart';
 import 'package:phroura/pages/prompt/prompt_panel.dart';
 import 'package:phroura/service/live_chats.dart';
@@ -42,6 +43,110 @@ String composerText(WidgetTester tester) => tester
     .text;
 
 void main() {
+  testWidgets('Pi picker reads live choices and applies model and effort while preserving the draft', (tester) async {
+    const session = 'ph-pi-api';
+    const record = '/home/u/.pi/agent/sessions/api/chat.jsonl';
+    const draft = '请检查这个接口的返回值';
+    final backend = FakeBackend()
+      ..snapshot.value = TmuxSnapshot(
+        sessions: [testSession(id: session, name: session, kind: 'pi', transcript: record)],
+      );
+    final chats = LiveChats(backend: backend);
+    addTearDown(() {
+      chats.dispose();
+      backend.dispose();
+    });
+    var current = const ChatModelSelection('local/plain', name: 'Plain', effort: 'off');
+    final catalogReads = <ChatModelsParams>[];
+    final binding = 'a' * 64;
+    backend.onLiveModels = (p) async {
+      catalogReads.add(p);
+      return ChatModelsResult(
+        binding: binding,
+        current: current,
+        models: p.currentOnly
+            ? []
+            : const [
+                ChatModelOption(id: 'local/plain', name: 'Plain', efforts: ['off']),
+                ChatModelOption(id: 'local/smart', name: 'Smart', efforts: ['off', 'medium', 'high']),
+              ],
+      );
+    };
+    backend.onModel = (p) async {
+      current = ChatModelSelection('local/smart', name: 'Smart', effort: p.effort ?? 'medium');
+      return ChatModelResult(sent: true, current: current);
+    };
+    final store = chatStore(
+      chats: chats,
+      sessions: [
+        SessionView(
+          id: session,
+          name: session,
+          title: '接口返回值',
+          project: 'api',
+          path: '/home/u/api',
+          created: fixedNow,
+          agent: AgentKind.pi,
+          state: SessionState.idle,
+        ),
+      ],
+    );
+    await pumpChat(tester, store, session);
+    backend.feeds.single.add(const ChatUpdate(reset: true));
+    await tester.enterText(find.byType(TextField), draft);
+    await settle(tester);
+    expect(find.text('Plain 关闭'), findsOneWidget);
+    expect(catalogReads, isNotEmpty);
+    expect(catalogReads.every((p) => p.currentOnly), isTrue);
+
+    await tester.tap(find.byType(EffortGauge));
+    await settle(tester);
+    await tester.tap(find.text('Plain 关闭').hitTestable());
+    await settle(tester);
+    expect(find.text('更改应用于当前 Pi 会话。'), findsOneWidget);
+    await tester.tap(find.text('模型'));
+    await settle(tester);
+    expect(find.text('local/plain'), findsOneWidget);
+    expect(find.text('local/smart'), findsOneWidget);
+    await shot(tester, 'pi-model-catalog');
+    await tester.tap(find.text('Smart'));
+    await settle(tester);
+    await tester.tap(find.text('完成'));
+    await settle(tester);
+    expect(backend.modelRequests.single.toJson(), {
+      'agent': 'pi',
+      'session': session,
+      'transcriptPath': record,
+      'model': 'local/smart',
+      'binding': binding,
+    });
+    expect(find.text('Smart 中'), findsOneWidget);
+    expect(composerText(tester), draft);
+
+    await tester.tap(find.byType(EffortGauge));
+    await settle(tester);
+    final bar = tester.getRect(find.byType(EffortSlider));
+    await tester.tapAt(Offset(bar.right - 30, bar.center.dy)); // Last of Smart's three stops.
+    await settle(tester);
+    expect(find.text('Smart 高'), findsOneWidget);
+    await shot(tester, 'pi-model-effort');
+    await tester.tapAt(const Offset(195, 300));
+    await settle(tester);
+    expect(backend.modelRequests, hasLength(2));
+    expect(backend.modelRequests.last.toJson(), {
+      'agent': 'pi',
+      'session': session,
+      'transcriptPath': record,
+      'model': 'local/smart',
+      'effort': 'high',
+      'binding': binding,
+    });
+    expect(find.text('Smart 高'), findsOneWidget);
+    expect(composerText(tester), draft);
+    expect(backend.sendRequests, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('the switch shows the steps and back', (tester) async {
     await pumpChat(tester, chatStore(), r'$2');
     expect(side(tester), 0);

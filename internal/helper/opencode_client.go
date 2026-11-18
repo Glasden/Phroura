@@ -90,9 +90,10 @@ type openCodeInfo struct {
 }
 
 type openCodeSession struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	ProjectID string `json:"projectID"`
+	ID        string           `json:"id"`
+	Model     openCodeModelRef `json:"model"`
+	Title     string           `json:"title"`
+	ProjectID string           `json:"projectID"`
 	Location  struct {
 		Directory string `json:"directory"`
 	} `json:"location"`
@@ -161,7 +162,7 @@ type openCodeEnvelope[T any] struct {
 	Data T `json:"data"`
 }
 
-func (c *openCodeClient) request(ctx context.Context, method, route string, query url.Values, body io.Reader, accept string) (*http.Response, error) {
+func (c *openCodeClient) request(ctx context.Context, method, route string, query url.Values, body io.Reader, accept string, status int) (*http.Response, error) {
 	endpoint := c.baseURL + route
 	if len(query) > 0 {
 		endpoint += "?" + query.Encode()
@@ -184,7 +185,7 @@ func (c *openCodeClient) request(ctx context.Context, method, route string, quer
 		}
 		return nil, errors.New("OpenCode request failed")
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != status {
 		resp.Body.Close()
 		return nil, &openCodeHTTPError{StatusCode: resp.StatusCode}
 	}
@@ -198,7 +199,7 @@ func (c *openCodeClient) requestJSON(ctx context.Context, method, route string, 
 	if body != nil {
 		reader = bytes.NewReader(body)
 	}
-	resp, err := c.request(ctx, method, route, query, reader, "application/json")
+	resp, err := c.request(ctx, method, route, query, reader, "application/json", http.StatusOK)
 	if err != nil {
 		return err
 	}
@@ -368,7 +369,7 @@ func (c *openCodeClient) events(ctx context.Context, onEvent func(openCodeEvent)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	resp, err := c.request(ctx, http.MethodGet, "/api/event", url.Values{"types": openCodeEventTypes}, nil, "text/event-stream")
+	resp, err := c.request(ctx, http.MethodGet, "/api/event", url.Values{"types": openCodeEventTypes}, nil, "text/event-stream", http.StatusOK)
 	if err != nil {
 		return err
 	}

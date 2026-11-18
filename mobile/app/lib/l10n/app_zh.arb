@@ -568,7 +568,7 @@
   "modelOpenSheet": "选择模型",
   "modelUltracodeNote": "每个任务都用动态工作流，只对本会话生效",
   "modelNoteClaude": "Claude Code 会把模型和强度存为新会话的默认值；最高和 Ultracode 只对本会话生效。",
-  "modelNoteCodex": "更改应用于当前 Codex 会话。",
+  "modelNoteSession": "更改应用于当前 {agent} 会话。",
   "modelDone": "完成",
   "modelHintMax": "最高只对本会话生效 · 点空白处收起并切换",
   "modelHintChanged": "点空白处收起并切换",

@@ -47,8 +47,11 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 			spec.ChatSearch && (!spec.Chat || !spec.Sessions || spec.ChatTree) {
 			t.Errorf("%s has inconsistent chat capabilities", kind)
 		}
-		if _, catalog := a.(chatModelCatalog); catalog != spec.ChatModelCatalog {
+		if _, catalog := a.(chatModelCatalog); catalog != (spec.ChatModelCatalog && !spec.ChatModelLive) {
 			t.Errorf("%s chat model catalog capability = %v, specification = %v", kind, catalog, spec.ChatModelCatalog)
+		}
+		if _, live := a.(liveChatPicker); live != spec.ChatModelLive {
+			t.Errorf("%s live model picker capability = %v, specification = %v", kind, live, spec.ChatModelLive)
 		}
 		if _, prompts := a.(promptLocator); prompts != spec.ChatPrompt {
 			t.Errorf("%s prompt capability = %v, specification = %v", kind, prompts, spec.ChatPrompt)

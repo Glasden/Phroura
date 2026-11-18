@@ -48,7 +48,11 @@ func piBridgeCall(ctx context.Context, env Env, pid int, request piBridgeRequest
 	if ctx.Err() != nil || json.NewEncoder(conn).Encode(request) != nil {
 		return response, false
 	}
-	line, err := bufio.NewReader(io.LimitReader(conn, maxPiBridgeReply)).ReadBytes('\n')
+	limit := int64(maxPiBridgeReply)
+	if request.Op == "models" && !request.CurrentOnly {
+		limit = 256 << 10
+	}
+	line, err := bufio.NewReader(io.LimitReader(conn, limit)).ReadBytes('\n')
 	if err != nil || !utf8.Valid(line) || json.Unmarshal(line, &response) != nil || response.Version != piBridgeVersion {
 		return piBridgeResponse{}, false
 	}

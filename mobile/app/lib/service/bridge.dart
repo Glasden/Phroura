@@ -218,6 +218,10 @@ class BridgeBackend implements Backend {
       ChatModelResult.fromJson(await request('chat.model', p.toJson()));
 
   @override
+  Future<ChatModelsResult> liveModels(ChatModelsParams p) async =>
+      ChatModelsResult.fromJson(await request('chat.models', p.toJson()));
+
+  @override
   Future<ChatActionResult> chatInterrupt(ChatInterruptParams p) async =>
       ChatActionResult.fromJson(await request('chat.interrupt', p.toJson()));
   @override
@@ -583,6 +587,10 @@ class LinkBridge {
         case 'sessions.search':
           result = (await link.sessionsSearch(SessionsSearchParams.fromJson(p))).toJson();
         case 'chat.models':
+          if (p['agent'] == 'pi') {
+            result = (await link.chatModels(ChatModelsParams.fromJson(p))).toJson();
+            break;
+          }
           final chat = _chats[p['chat']];
           if (chat == null) throw const LinkFailure('chat unavailable');
           result = (await link.chatModels(

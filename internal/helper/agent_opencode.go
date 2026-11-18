@@ -84,6 +84,7 @@ type openCodeRoute struct {
 	State         string `json:"state"`
 	ServerPID     int    `json:"serverPID"`
 	ServerVersion string `json:"serverVersion"`
+	ModelBridge   bool   `json:"modelBridge"`
 }
 
 type openCodeSubmitReply struct {
@@ -92,15 +93,17 @@ type openCodeSubmitReply struct {
 }
 
 type openCodePane struct {
-	paneID  string
-	panePID int
-	state   string
-	client  *openCodeClient
+	paneID      string
+	panePID     int
+	state       string
+	client      *openCodeClient
+	tuiPID      int
+	modelBridge bool
 }
 
 func (openCodeAgent) ReadPaneState(ctx context.Context, env Env, cache *agentStateCache, pid int, pane, socket string) (state, sessionID string) {
 	key, now := agentPaneKey{pid, pane}, env.now()
-	route, ok := readOpenCodeRoute(ctx, env, pid, pane, socket, false)
+	route, ok := readOpenCodeRoute(ctx, env, pid, pane, socket, false, openCodeRouteTimeout)
 	if !ok {
 		last, recent := cache.recentPane(key, now, openCodeRouteGrace)
 		if !recent {
@@ -117,6 +120,10 @@ func (openCodeAgent) ReadPaneState(ctx context.Context, env Env, cache *agentSta
 // Copy-mode stops a send or an interrupt, but not read, which types nothing
 // into the pane: a Chat opened after scrolling the terminal still reads.
 func (s *serveState) openCodePane(ctx context.Context, tmuxSession, expectedID string, read bool) (openCodePane, string, error) {
+	return s.boundOpenCodePane(ctx, tmuxSession, expectedID, 0, read)
+}
+
+func (s *serveState) boundOpenCodePane(ctx context.Context, tmuxSession, expectedID string, homePID int, read bool) (openCodePane, string, error) {
 	var target openCodePane
 	pane, err := s.captureChatActionPane(ctx, tmuxSession, false, true)
 	if err != nil {
@@ -133,34 +140,54 @@ func (s *serveState) openCodePane(ctx context.Context, tmuxSession, expectedID s
 	// identify the target. An explicit socket can be checked as well.
 	ctx, cancel := context.WithTimeout(ctx, openCodeTargetTimeout)
 	defer cancel()
-	route, ok := readOpenCodeRoute(ctx, s.cli.env, pid, pane.paneID, s.tmux.socket, true)
-	if !ok {
-		return target, proto.ChatReasonUnknown, nil
-	}
-	if route.SessionID == "" || expectedID != "" && expectedID != route.SessionID {
-		return target, proto.ChatReasonConversation, nil
-	}
-	client, ok := openCodeConnection(ctx, s.cli.env, route)
-	if !ok {
-		return target, proto.ChatReasonUnknown, nil
-	}
-	// The foreground or route may have changed while the server was probed.
-	latest, err := s.captureChatActionPane(ctx, tmuxSession, false, true)
-	if err != nil || latest.paneID != pane.paneID || latest.pid != pane.pid {
+	if homePID != 0 && homePID != pid {
 		return target, proto.ChatReasonChanged, nil
+	}
+	route, ok := readOpenCodeRoute(ctx, s.cli.env, pid, pane.paneID, s.tmux.socket, homePID == 0, openCodeTargetTimeout)
+	if !ok {
+		return target, proto.ChatReasonUnknown, nil
+	}
+	var client *openCodeClient
+	if homePID != 0 {
+		if route.SessionID != "" || route.State != proto.StateIdle {
+			return target, proto.ChatReasonChanged, nil
+		}
+	} else {
+		if route.SessionID == "" || expectedID != "" && expectedID != route.SessionID {
+			return target, proto.ChatReasonConversation, nil
+		}
+		client, ok = openCodeConnection(ctx, s.cli.env, route)
+		if !ok {
+			return target, proto.ChatReasonUnknown, nil
+		}
+	}
+	target = openCodePane{paneID: pane.paneID, panePID: pane.pid, tuiPID: pid, client: client}
+	last, reason := s.checkOpenCodePane(ctx, tmuxSession, target, route.SessionID, read)
+	target.state, target.modelBridge = last.State, last.ModelBridge
+	return target, reason, nil
+}
+
+// The foreground or route may change while waiting for the server.
+func (s *serveState) checkOpenCodePane(ctx context.Context, tmuxSession string, target openCodePane, sessionID string, read bool) (openCodeRoute, string) {
+	latest, err := s.captureChatActionPane(ctx, tmuxSession, false, true)
+	if err != nil || latest.paneID != target.paneID || latest.pid != target.panePID {
+		return openCodeRoute{}, proto.ChatReasonChanged
 	}
 	if read {
 		latest.inMode = false
 	}
 	currentPID, reason, err := chatReadyForeground(s.cli.env.ProcRoot, latest, proto.AgentOpenCode)
-	if err != nil || reason != "" || currentPID != pid {
-		return target, proto.ChatReasonChanged, nil
+	if err != nil || reason != "" || currentPID != target.tuiPID {
+		return openCodeRoute{}, proto.ChatReasonChanged
 	}
-	last, ok := readOpenCodeRoute(ctx, s.cli.env, pid, pane.paneID, s.tmux.socket, false)
-	if !ok || last.SessionID != route.SessionID {
-		return target, proto.ChatReasonConversation, nil
+	last, ok := readOpenCodeRoute(ctx, s.cli.env, target.tuiPID, target.paneID, s.tmux.socket, false, openCodeTargetTimeout)
+	if !ok {
+		return openCodeRoute{}, proto.ChatReasonUnknown
 	}
-	return openCodePane{paneID: pane.paneID, panePID: pane.pid, state: last.State, client: client}, "", nil
+	if last.SessionID != sessionID {
+		return openCodeRoute{}, proto.ChatReasonConversation
+	}
+	return last, ""
 }
 
 // openCodeFirst sends the first message from the TUI's home screen, where there is
@@ -192,7 +219,7 @@ func (s *serveState) openCodeFirst(ctx context.Context, tmuxSession string, want
 		// Another pane, or another TUI in this one, than the one that allowed it.
 		return changed, nil
 	}
-	route, ok := readOpenCodeRoute(ctx, s.cli.env, pid, pane.paneID, s.tmux.socket, false)
+	route, ok := readOpenCodeRoute(ctx, s.cli.env, pid, pane.paneID, s.tmux.socket, false, openCodeTargetTimeout)
 	if !ok {
 		return unknown, nil
 	}
@@ -222,11 +249,7 @@ func (s *serveState) openCodeFirst(ctx context.Context, tmuxSession string, want
 	return unknown, nil
 }
 
-func readOpenCodeRoute(ctx context.Context, env Env, pid int, pane, tmuxSocket string, withServer bool) (openCodeRoute, bool) {
-	limit := openCodeRouteTimeout
-	if withServer {
-		limit = openCodeTargetTimeout
-	}
+func readOpenCodeRoute(ctx context.Context, env Env, pid int, pane, tmuxSocket string, withServer bool, limit time.Duration) (openCodeRoute, bool) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	route, ok := openCodeRouteCall(ctx, env, pid, withServer)

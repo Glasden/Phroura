@@ -924,6 +924,8 @@ func (a *App) do(action view.Action) {
 		a.chatModels(action.Session)
 	case view.DoChatModelChoose:
 		a.chatModelChoose(action.Session, action.ID, action.Name)
+	case view.DoChatModelMenu:
+		a.chooseLiveModel(action.Session, "", "", true)
 	case view.DoAgentModels:
 		a.agentModels(action.Agent, action.On)
 	case view.DoChatCopy:

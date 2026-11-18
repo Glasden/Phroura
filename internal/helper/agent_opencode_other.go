@@ -4,6 +4,8 @@ package helper
 
 import "context"
 
+func openCodePluginCall(context.Context, Env, int, []byte, any) bool { return false }
+
 func openCodeRouteCall(context.Context, Env, int, bool) (openCodeRoute, bool) {
 	return openCodeRoute{}, false
 }

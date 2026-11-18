@@ -2342,9 +2342,14 @@
   "@modelNoteClaude": {
     "description": "Small print under Claude's picker sheet."
   },
-  "modelNoteCodex": "Changes apply to the current Codex session.",
-  "@modelNoteCodex": {
-    "description": "Small print under Codex's picker sheet."
+  "modelNoteSession": "Changes apply to the current {agent} session.",
+  "@modelNoteSession": {
+    "description": "Scope of the Pi or Codex model selection.",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
   },
   "modelDone": "Done",
   "@modelDone": {

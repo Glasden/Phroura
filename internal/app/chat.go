@@ -55,8 +55,9 @@ type chatState struct {
 	// prompt reads the screen for the agent's prompt while the Chat waits.
 	prompt chatPromptState
 	// send is the user's sending from the Chat (chatsend.go).
-	send   chatSendState
-	attach chatAttachState
+	send       chatSendState
+	modelWatch *chatModelWatch
+	attach     chatAttachState
 	// meta is what the record last said of the session, nil while not known
 	// (protocol §6.13): where the agent works and the git branch there.
 	meta *proto.ChatMeta
@@ -198,7 +199,7 @@ func (a *App) chatNote(name, kind, file string, proc agentProcess, same bool, mo
 	}
 	if cs.path != file || agentChanged || apiProcessChanged {
 		var base view.ChatModelState
-		if same && !agentChanged {
+		if spec, _ := proto.LookupAgent(kind); same && !agentChanged && !spec.ChatModelLive {
 			base = cs.pane.AgentModel
 		}
 		if model != "" && model != base.ID {
@@ -315,6 +316,7 @@ func (a *App) newChat(name, kind, file string) *chatState {
 
 // chatForget drops the rows and what they cover: the next subscription starts over.
 func (a *App) chatForget(cs *chatState) {
+	cs.stopModelWatch()
 	// A subagent's record is of the conversation that goes, and so is what its
 	// subagents are doing.
 	a.chatSubDrop(cs)
@@ -354,6 +356,7 @@ func (a *App) chatDrop(name string) {
 	if cs == nil {
 		return
 	}
+	cs.stopModelWatch()
 	a.chatSubDrop(cs)
 	a.boardForget(cs)
 	a.chatAttachDrop(cs)
@@ -463,6 +466,7 @@ func (a *App) chatsReady(c *connection, serve *chanb.ChatCalls) {
 
 // chatLost says that a subscription is gone with no word to the server.
 func (a *App) chatLost(cs *chatState) {
+	cs.stopModelWatch()
 	if cs.id != "" {
 		delete(a.chatIDs, cs.id)
 		cs.id = ""
@@ -537,6 +541,7 @@ func (a *App) syncChats() {
 		}
 		a.chatWhere(name, cs)
 		a.chatPromptSync(c, name, cs, shows && ready)
+		a.syncChatModel(c, name, cs, shows && ready && cs.pane.Available && !a.shutdown)
 		a.chatSendSync(name, cs)
 		a.chatImagesPump(cs)
 	}

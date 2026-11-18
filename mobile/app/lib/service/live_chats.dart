@@ -85,6 +85,9 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   BackendChat? _feed;
   StreamSubscription<ChatUpdate>? _subscription;
   int _generation = 0, _start = 0, _revision = 0;
+  Timer? _modelTimer;
+  int _modelRead = 0;
+  ChatModelSelection? _piModel;
 
   /// The subscription's rows: the latest ones, and the earlier pages joined
   /// to them.
@@ -153,7 +156,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         // Once entered, an unrecognized screen does not end the empty chat.
         ((sameProcess && _beforeRecord) ||
             ((nextAgent == 'codex' || presence?.state != null) && (presence?.sessionId?.isEmpty ?? true)));
-    if ((!chatBeforeRecord || sameProcess) &&
+    if ((!chatBeforeRecord && nextAgent != 'pi' || sameProcess) &&
         nextAgent == agent &&
         nextTarget == _target &&
         nextPath == path &&
@@ -169,6 +172,8 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     agent = nextAgent;
     path = nextPath;
     final generation = ++_generation;
+    _modelTimer?.cancel();
+    _piModel = null;
     unawaited(_subscription?.cancel());
     final old = _feed;
     if (old != null) unawaited(old.close());
@@ -194,6 +199,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
           (update) {
             if (closed || generation != _generation) return;
             _live.apply(update);
+            if (agent == 'pi' && !readOnly) _live.model = _piModel?.toJson();
             loaded = true;
             error = update.ended ? StateError('Transcript unavailable') : null;
             if (update.reset) {
@@ -217,7 +223,36 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         error = e;
       }
     }
+    if (agent == 'pi' && !readOnly && path != null && session != null) {
+      unawaited(_pollPiModel(generation, session.name));
+    }
     notifyListeners();
+  }
+
+  // Only a watched live Pi handle polls. Keep one lightweight read in flight
+  // and discard answers overtaken by a picker read, write or record change.
+  Future<void> _pollPiModel(int generation, String session) async {
+    final read = ++_modelRead;
+    ChatModelSelection? current;
+    try {
+      final reply = await backend.liveModels(
+        ChatModelsParams(session: session, agent: 'pi', transcriptPath: path, currentOnly: true),
+      );
+      if (reply.reason == null && reply.binding != null) current = reply.current;
+    } catch (_) {
+      // A disconnected or older helper cannot confirm the current selection.
+    }
+    if (closed || generation != _generation) return;
+    if (read == _modelRead) _takePiModel(current);
+    _modelTimer = Timer(const Duration(seconds: 3), () => _pollPiModel(generation, session));
+  }
+
+  void _takePiModel(ChatModelSelection? m) {
+    final changed = _piModel?.id != m?.id || _piModel?.name != m?.name || _piModel?.effort != m?.effort;
+    _piModel = m;
+    _live.model = m?.toJson();
+    _stretch?.follow(_live);
+    if (changed) notifyListeners();
   }
 
   @override
@@ -425,12 +460,21 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     if (closed || readOnly || agent == null) return ModelCatalog.empty;
     if (agent == 'claude') return claudeCatalog;
     final session = backendSession(backend, sessionId), feed = _feed;
-    if (agent != 'codex' || session == null || feed == null) return ModelCatalog.empty;
+    final pi = agent == 'pi';
+    if (session == null || (pi ? path == null : agent != 'codex' || feed == null)) return ModelCatalog.empty;
     final generation = _generation;
     try {
-      final catalog = await feed.models(session: session.name);
+      final catalog = pi
+          ? await backend.liveModels(ChatModelsParams(session: session.name, agent: 'pi', transcriptPath: path))
+          : await feed!.models(session: session.name);
       if (closed || generation != _generation || catalog.models.isEmpty) return ModelCatalog.empty;
+      if (pi) {
+        if (catalog.binding == null || catalog.reason != null || catalog.current == null) return ModelCatalog.empty;
+        ++_modelRead;
+        _takePiModel(catalog.current);
+      }
       return ModelCatalog(
+        binding: pi ? catalog.binding : null,
         models: [
           for (final m in catalog.models)
             ModelOption(
@@ -449,9 +493,12 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   @override
   Future<ModelSent> switchModel(ModelChange change) async {
     String? command;
+    final generation = _generation;
+    final pi = agent == 'pi';
     final sent = await sentResult(() async {
       final session = backendSession(backend, sessionId);
       if (closed || readOnly || session == null || agent == null) return const Sent.not(NotSent.noAgent);
+      if (pi && (change.binding == null || path == null)) return const Sent.not(NotSent.changed);
       final result = await backend.chatModel(
         ChatModelParams(
           session: session.name,
@@ -460,12 +507,28 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
           model: change.model,
           effort: change.effort,
           ultracode: change.ultracode,
+          binding: change.binding,
         ),
       );
       if (!result.accepted) return Sent.not(NotSent.of(result.reason), pasted: result.pasted);
+      if (pi) {
+        final current = result.current;
+        if (closed ||
+            generation != _generation ||
+            current == null ||
+            current.id != change.model ||
+            current.effort == null ||
+            result.pasted ||
+            result.command != null ||
+            (change.effort != null && current.effort != change.effort)) {
+          return const Sent.not(NotSent.unknown);
+        }
+        ++_modelRead;
+        _takePiModel(current);
+      }
       command = result.command;
       return const Sent.ok();
-    }, pastedOnError: true);
+    }, pastedOnError: !pi);
     return ModelSent(sent, command: command);
   }
 
@@ -507,6 +570,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   void close() {
     if (closed) return;
     closed = true;
+    _modelTimer?.cancel();
     _wake();
     _generation++;
     if (!readOnly) backend.snapshot.removeListener(_snapshot);

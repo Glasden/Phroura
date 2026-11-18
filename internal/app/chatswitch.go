@@ -89,6 +89,20 @@ func (a *App) chatModels(name string) {
 	}
 	if spec, _ := proto.LookupAgent(cs.agent); !spec.ChatModelCatalog {
 		return
+	} else if spec.ChatModelLive {
+		w := cs.modelWatch
+		if w == nil {
+			// syncChatModel reads this open menu when the target becomes known.
+			return
+		}
+		w.retried = false
+		if cs.send.modelApplying {
+			// Read the catalog with its new binding when the write completes.
+			cs.pane.ModelsLoading = true
+		} else {
+			a.readLiveModel(cs, w, false)
+		}
+		return
 	}
 	if c == nil || !a.live(c) || c.chatQueue == nil || cs.id == "" {
 		return
@@ -116,10 +130,18 @@ func (a *App) chatModels(name string) {
 // its draft and attachments in place, and wait for Codex's thread settings event.
 func (a *App) chatModelChoose(name, id, effort string) {
 	cs := a.chats[name]
-	if cs == nil || cs.id == "" || cs.pane.ModelsLoading {
+	if cs == nil {
 		return
 	}
-	if spec, _ := proto.LookupAgent(cs.agent); !spec.ChatModelCatalog || !spec.ChatSend {
+	spec, _ := proto.LookupAgent(cs.agent)
+	if spec.ChatModelLive {
+		a.chooseLiveModel(name, id, effort, false)
+		return
+	}
+	if cs.id == "" || cs.pane.ModelsLoading {
+		return
+	}
+	if !spec.ChatModelCatalog || !spec.ChatSend {
 		return
 	}
 	if current := cs.pane.AgentModel; current.ID == id && current.Effort == effort {
@@ -130,7 +152,6 @@ func (a *App) chatModelChoose(name, id, effort string) {
 	}) {
 		return
 	}
-	spec, _ := proto.LookupAgent(cs.agent)
 	command, ok := proto.ChatModelCommand(spec, proto.ChatModelParams{Model: id, Effort: effort})
 	if !ok {
 		return
@@ -148,6 +169,9 @@ func (a *App) chatModelChoose(name, id, effort string) {
 // a reset says all there is, and other events only what they carry, as one resuming
 // knows nothing of what came before it. UI thread.
 func (a *App) chatModelTake(cs *chatState, m *proto.ChatModel, reset bool) {
+	if spec, _ := proto.LookupAgent(cs.agent); spec.ChatModelLive && cs.pane.Available {
+		return
+	}
 	if reset {
 		// What the status line said last is not older than a record read again now.
 		cs.pane.AgentModel = cs.base

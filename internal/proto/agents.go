@@ -123,6 +123,8 @@ type AgentSpec struct {
 	// ChatModelCatalog uses chat.models choices and acknowledges a switch through
 	// a model update, instead of fixed aliases and a command row (§6.16).
 	ChatModelCatalog bool
+	// ChatModelLive uses the running agent's selection and structured apply result.
+	ChatModelLive bool
 	// ChatEfforts are its effort levels (§6.13); nil takes any protocol level.
 	ChatEfforts []string
 	// ModelCatalog says that agent.models lists its models for the preset
@@ -283,7 +285,8 @@ var Agents = []AgentSpec{
 	},
 	{Kind: AgentGemini, CoordinatorWait: WaitPoll, Interrupt: NoInterrupt},
 	{
-		Kind:                 AgentPi,
+		Kind:      AgentPi,
+		ChatModel: true, ChatModelCatalog: true, ChatModelLive: true,
 		Chat:                 true,
 		ChatTree:             true,
 		ChatSend:             true,
@@ -325,6 +328,7 @@ var Agents = []AgentSpec{
 	},
 	{
 		Kind: AgentOpenCode, Chat: true, ChatAPI: true, ChatSend: true, ChatInterrupt: true,
+		ChatModel: true, ChatModelCatalog: true, ChatModelLive: true,
 		// Its home screen tells a state and no session (ADR-0076).
 		ChatBeforeRecord:     true,
 		ChatTerminalPrefixes: "/!", CoordinatorWait: WaitPoll, Interrupt: NoInterrupt,

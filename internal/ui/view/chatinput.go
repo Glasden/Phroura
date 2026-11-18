@@ -16,7 +16,7 @@ import (
 // chatSendRetry says the composer can try a new send after a refusal.
 func chatSendRetry(s ChatSend) bool {
 	switch s {
-	case ChatSendReady, ChatSendAway, ChatSendMode, ChatSendComposer, ChatSendCommand, ChatSendFailed, ChatSendSwitchLost:
+	case ChatSendReady, ChatSendAway, ChatSendMode, ChatSendComposer, ChatSendCommand, ChatSendFailed, ChatSendSwitchLost, ChatModelChanged:
 		return true
 	}
 	return false
@@ -439,6 +439,10 @@ func chatSendWord(tx locales.Messages, s ChatSend) string {
 		return tx.ChatSendSwitching()
 	case ChatSendSwitchLost:
 		return tx.ChatSendSwitchLost()
+	case ChatModelConflict:
+		return tx.ChatModelConflict()
+	case ChatModelChanged:
+		return tx.ChatModelChanged()
 	}
 	return tx.ChatWaiting()
 }

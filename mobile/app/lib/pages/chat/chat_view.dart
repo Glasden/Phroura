@@ -276,7 +276,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _switch = _newSwitch();
     _searchText.addListener(_searchTyped);
     _read();
-    _loadModels();
+    if (_agent != AgentKind.pi) _loadModels();
     final from = widget.search;
     if (from != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -422,12 +422,13 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       _switch.dispose();
       _switch = _newSwitch();
       _catalog = ModelCatalog.empty;
+      _loadingModels = false;
       _picker = _Picker.none;
       _sliderShown.value = 0;
       _sheetShown.value = 0;
       _endSearch();
       _read();
-      _loadModels();
+      if (_agent != AgentKind.pi) _loadModels();
     }
     if (_promptId != _watching) _follow();
     // The session went: so did its menu, and the "…" has its glass back.
@@ -912,7 +913,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   bool get _claude => _agent == AgentKind.claude;
 
   /// This agent has a model picker (ADR-0024, ADR-0030).
-  bool get _hasPicker => !widget.record && (_agent == AgentKind.claude || _agent == AgentKind.codex);
+  bool get _hasPicker =>
+      !widget.record && (_agent == AgentKind.claude || _agent == AgentKind.codex || _agent == AgentKind.pi);
   bool get _running => !widget.record && widget.session?.state == SessionState.running;
 
   /// The settings now, as the record says.
@@ -921,7 +923,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   /// /model, and Claude's /effort: in the terminal they raise the agent's
   /// own picker, which the phone cannot read; the phone's opens (§5.4).
   bool _pickerCommand(String text) {
-    final m = RegExp(r'^/(model|effort)(?:s|$)').firstMatch(text);
+    final m = RegExp(r'^/(model|effort)(?:\s|$)').firstMatch(text);
     if (m == null || !_hasPicker) return false;
     return _claude || m[1] == 'model';
   }
@@ -929,13 +931,14 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   /// The effort bar in the input's place; the keyboard stays (§5.4).
   Future<void> _openPicker() async {
     if (!_hasPicker || _switch.busy || _picker != _Picker.none || _loadingModels) return;
+    final handle = widget.handle;
     final l = L10n.of(context);
     setState(() {
       _menu = false;
       _loadingModels = true;
     });
     final catalog = await _loadModels();
-    if (!mounted) return;
+    if (!mounted || widget.handle != handle) return;
     setState(() => _loadingModels = false);
     if (catalog.isEmpty) return _say(l.modelUnavailable);
     final from = ModelPick.of(_now, catalog, claude: _claude);
@@ -950,7 +953,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
 
   /// The picker went: what changed goes now, unless the agent works.
   void _commit() {
-    final changes = _picked.changesFrom(_pickedFrom, claude: _claude);
+    final changes = _picked.changesFrom(_pickedFrom, claude: _claude, binding: _catalog.binding);
     if (changes.isNotEmpty && !_running) unawaited(_switch.run(changes));
   }
 
@@ -992,6 +995,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     setState(() {
       if (_claude) {
         _picked = _picked.copyWith(model: m.id);
+      } else if (_agent == AgentKind.pi) {
+        if (_picked.model != m.id) {
+          _picked = ModelPick(model: m.id, effort: m.id == _pickedFrom.model ? _pickedFrom.effort : null);
+        }
       } else {
         final keep = _picked.effort != null && m.efforts.contains(_picked.effort)
             ? _picked.effort
@@ -1959,6 +1966,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                   },
                   child: ModelSheet(
                     claude: _claude,
+                    note: _claude ? l.modelNoteClaude : l.modelNoteSession(agent),
                     modelName: _pickName(l) ?? '',
                     ultracode: _picked.ultracode,
                     listOpen: _listOpen,

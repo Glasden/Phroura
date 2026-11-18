@@ -2144,10 +2144,12 @@ const (
 	// DoChatCommand sends Name, a command of the Chat's model picker (ChatCommandValid),
 	// to Session's agent as DoChatSend would, and waits for its result (ADR-0024).
 	DoChatCommand
-	// DoChatModels loads the available Codex model choices for Session's picker.
+	// DoChatModels loads the available model choices for Session's picker.
 	DoChatModels
-	// DoChatModelChoose applies the model ID and reasoning effort in Name to Codex.
+	// DoChatModelChoose applies the model ID and reasoning effort in Name.
 	DoChatModelChoose
+	// DoChatModelMenu opens the native model menu on OpenCode's home screen.
+	DoChatModelMenu
 	// DoAgentModels reads Agent's models on the server for the preset editor
 	// (ADR-0073), unless they were read on this connection; On reads them
 	// again.

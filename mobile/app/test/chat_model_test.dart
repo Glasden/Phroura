@@ -344,6 +344,14 @@ void main() {
   });
 
   test('a picked change becomes its commands', () {
+    const fromPi = ModelPick(model: 'local/plain', effort: 'off');
+    const smart = ModelPick(model: 'local/smart');
+    expect(smart.changesFrom(fromPi, claude: false, binding: 'selection'), [
+      const ModelChange.live('local/smart', null, 'selection'),
+    ]);
+    expect(smart.copyWith(effort: 'high').changesFrom(fromPi, claude: false, binding: 'selection'), [
+      const ModelChange.live('local/smart', 'high', 'selection'),
+    ]);
     const from = ModelPick(model: 'opus', effort: 'high');
     expect(const ModelPick(model: 'sonnet', effort: 'max', ultracode: true).changesFrom(from, claude: true), const [
       ModelChange.model('sonnet'),

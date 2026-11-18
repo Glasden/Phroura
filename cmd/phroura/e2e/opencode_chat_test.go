@@ -29,6 +29,83 @@ type openCodeE2EState struct {
 	PromptCount       int      `json:"promptCount"`
 }
 
+// TestOpenCodeHomeModelPicker uses the native TUI for OpenCode's home model
+// menu and returns to the same Chat draft to select a custom variant.
+func TestOpenCodeHomeModelPicker(t *testing.T) {
+	control := os.Getenv("PHROURA_OPENCODE_E2E_CONTROL")
+	if control == "" {
+		t.Skip("set PHROURA_OPENCODE_E2E_CONTROL to the fixture on the dedicated host")
+	}
+	if !path.IsAbs(control) {
+		t.Fatal("PHROURA_OPENCODE_E2E_CONTROL must be an absolute server path")
+	}
+	r := newRig(t)
+	r.quietRight()
+	s := r.srv
+	w := r.connect(session)
+	fixture := func(action string) string { return shellQuote(control) + " " + action + " " + shellQuote(session) }
+	t.Cleanup(func() { s.must(fixture("stop")) })
+	s.must(fixture("start-home") + " " + paneDir)
+
+	picker := drive.ByLabel(tx.ChatModelPicker()).Role("button")
+	model := func(want string) {
+		t.Helper()
+		w.WaitFor("active OpenCode model "+want, func(tree *drive.Tree) bool {
+			nodes := tree.Find(picker)
+			return len(nodes) == 1 && nodes[0].Description == want
+		})
+	}
+	chat := drive.ByLabel(tx.ChatViewChat())
+	openChat := func() {
+		t.Helper()
+		w.Shown("OpenCode home Chat", chat)
+		w.Click(chat)
+		w.showsNone(session)
+	}
+	openChat()
+	draft := "Keep this OpenCode home draft"
+	w.FocusOn("Chat composer", func(n drive.Node) bool { return n.Label == tx.ChatComposer() })
+	if err := w.C.Type(draft); err != nil {
+		t.Fatal(err)
+	}
+	w.Click(picker)
+	native := drive.ByLabel(tx.ChatModelNativeMenu()).Role("button")
+	w.Shown("native model menu action", native)
+	model("Spike Model")
+	w.Click(native)
+	w.showsAll(session)
+	s.until("native menu with both fixture models", func() bool {
+		screen := s.screen(session)
+		return strings.Contains(screen, "Spike Model") && strings.Contains(screen, "Second Model")
+	})
+	w.snap("opencode-home-model-menu")
+	w.FocusOn("OpenCode native model picker", isTerm(session))
+	if err := w.C.Type("Second Model"); err != nil {
+		t.Fatal(err)
+	}
+	w.Key("Enter")
+	// A model with variants can enter a second native picker. Select the
+	// default there, leaving the custom variant to the Chat control below.
+	s.until("selected native model or its variant picker", func() bool {
+		screen := s.screen(session)
+		return strings.Contains(screen, "Second Model") && !strings.Contains(screen, "Spike Model")
+	})
+	if strings.Contains(s.screen(session), "review-deep") {
+		w.Key("Enter")
+	}
+	openChat()
+	w.Click(picker)
+	variant := drive.ByLabel("review-deep").Role("button")
+	w.Shown("the chosen model's custom variant", variant)
+	model("Second Model")
+	w.Click(variant)
+	model("Second Model · review-deep")
+	if got := w.One(drive.ByLabel(tx.ChatComposer())).Value; got != draft {
+		t.Fatalf("Chat draft after native menu and variant: %q", got)
+	}
+	w.snap("opencode-home-model-variant")
+}
+
 // TestOpenCodeChatReconnect switches the Windows window between the real
 // OpenCode TUI and Chat during the same turn. The mock model waits at known
 // response chunks so the relay drops and restores SSH before the turn ends.

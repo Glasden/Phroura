@@ -131,6 +131,39 @@ func openCodeTestSocketName(home string, pid int) string {
 	return path.Join(home, ".phroura", "run", "opencode", strconv.Itoa(pid)+".sock")
 }
 
+func TestOpenCodeModelSnapshotRequiresAgreement(t *testing.T) {
+	home, pid := t.TempDir(), os.Getpid()
+	state := &serveState{cli: &cli{env: Env{HomeDir: func() (string, error) { return home, nil }, Getuid: os.Getuid}}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/session/ses_test" {
+			t.Errorf("unexpected resource %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"data":{"id":"ses_test","model":{"providerID":"local","id":"one","variant":"default"}}}`)
+	}))
+	t.Cleanup(server.Close)
+	client, err := newOpenCodeClient(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pane := openCodePane{client: client, tuiPID: pid, modelBridge: true}
+	for _, tc := range []struct{ name, current, reason string }{
+		{"same default", `{"id":"local/one"}`, ""},
+		{"native staged variant", `{"id":"local/one","effort":"deep"}`, proto.ChatReasonModelConflict},
+		{"native staged model", `{"id":"local/two"}`, proto.ChatReasonModelConflict},
+		{"malformed id", `{"id":"local/invalid id"}`, proto.ChatReasonUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reply := fmt.Sprintf(`{"version":1,"binding":%q,"models":[],"current":%s}`, strings.Repeat("a", 64), tc.current)
+			stop := serveTestSocket(t, openCodeTestSocketName(home, pid), reply)
+			defer stop()
+			got := state.openCodeModelSnapshot(t.Context(), pane, "ses_test", true)
+			if !got.ValidLive() || got.Reason != tc.reason || (got.Current == nil) != (tc.reason != "") {
+				t.Fatalf("current snapshot = %+v", got)
+			}
+		})
+	}
+}
+
 func TestReadOpenCodeHomeRoute(t *testing.T) {
 	home := t.TempDir()
 	env := Env{HomeDir: func() (string, error) { return home, nil }, Getuid: os.Getuid}
@@ -151,7 +184,7 @@ func TestReadOpenCodeHomeRoute(t *testing.T) {
 				reply += fmt.Sprintf(`,"state":%q`, tc.state)
 			}
 			serveTestSocket(t, openCodeTestSocketName(home, pid), reply+"}")
-			route, ok := readOpenCodeRoute(t.Context(), env, pid, "%3", tmux, false)
+			route, ok := readOpenCodeRoute(t.Context(), env, pid, "%3", tmux, false, openCodeRouteTimeout)
 			if ok != tc.ok || ok && (route.State != tc.state || route.SessionID != "") {
 				t.Fatalf("home route: state=%q session=%q ok=%t", route.State, route.SessionID, ok)
 			}

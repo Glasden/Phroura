@@ -7,6 +7,9 @@ import (
 )
 
 func (s *serveState) chatModel(ctx context.Context, p proto.ChatModelParams) (proto.ChatModelResult, error) {
+	if picker, ok := lookupAdapter(p.Agent).(liveChatPicker); ok {
+		return picker.liveChatModel(ctx, s, p)
+	}
 	var result proto.ChatModelResult
 	spec, ok := proto.LookupAgent(p.Agent)
 	if !ok || !spec.ChatModel {

@@ -181,6 +181,40 @@ void main() {
     expect(await h.models(), same(ModelCatalog.empty));
   });
 
+  test('Pi switches the bound live model and accepts its effective level before a transcript row', () async {
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'pi')]);
+    final binding = 'a' * 64;
+    backend.onLiveModels = (request) async {
+      expect(request.transcriptPath, '/records/main.jsonl');
+      return ChatModelsResult(
+        current: const ChatModelSelection('local/plain', effort: 'off'),
+        binding: binding,
+        models: request.currentOnly
+            ? []
+            : const [
+                ChatModelOption(id: 'local/smart', efforts: ['off', 'high']),
+              ],
+      );
+    };
+    final h = chats.open(r'$1');
+    final catalog = await h.models();
+    expect(catalog.binding, binding);
+    expect(h.state.model?['id'], 'local/plain');
+    backend.onModel = (change) async {
+      expect(change.binding, binding);
+      expect(change.effort, isNull);
+      return const ChatModelResult(sent: true, current: ChatModelSelection('local/smart', effort: 'high'));
+    };
+    expect((await h.switchModel(ModelChange.live('local/smart', null, catalog.binding!))).sent.sent, isTrue);
+    expect(h.state.model?['effort'], 'high');
+    backend.feeds.single.add(const ChatUpdate(reset: true));
+    expect(h.state.model?['id'], 'local/smart');
+    backend.onModel = (_) async =>
+        const ChatModelResult(sent: true, current: ChatModelSelection('local/smart', effort: 'off'));
+    expect((await h.switchModel(ModelChange.live('local/smart', 'high', binding))).sent.sent, isFalse);
+    h.close();
+  });
+
   test('Codex reads this session catalog, cleans names and keeps levels/defaults', () async {
     backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'codex')]);
     final h = chats.open(r'$1');

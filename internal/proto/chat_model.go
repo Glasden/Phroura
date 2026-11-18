@@ -30,6 +30,10 @@ type ChatModelParams struct {
 	Session        string `json:"session"`
 	Agent          string `json:"agent"`
 	TranscriptPath string `json:"transcriptPath,omitempty"`
+	AgentSessionID string `json:"agentSessionId,omitempty"`
+	AgentPID       int    `json:"agentPid,omitempty"`
+	Binding        string `json:"binding,omitempty"`
+	NativeMenu     bool   `json:"nativeMenu,omitempty"`
 	Model          string `json:"model,omitempty"`
 	Effort         string `json:"effort,omitempty"`
 	Ultracode      *bool  `json:"ultracode,omitempty"`
@@ -42,7 +46,24 @@ func (p *ChatModelParams) Validate() *Error {
 	if p.TranscriptPath != "" && (!validAbsolutePath(p.TranscriptPath) || path.Clean(p.TranscriptPath) != p.TranscriptPath) {
 		return Errorf(CodeInvalidParams, "invalid chat transcript path")
 	}
-	if spec, ok := LookupAgent(p.Agent); ok && spec.ChatModel {
+	spec, known := LookupAgent(p.Agent)
+	if spec.ChatModelLive {
+		if !validLiveModelTarget(p.Agent, p.TranscriptPath, p.AgentSessionID, p.AgentPID) || !ValidChatModelBinding(p.Binding) || p.Ultracode != nil {
+			return Errorf(CodeInvalidParams, "invalid live chat model target")
+		}
+		if p.NativeMenu {
+			if !spec.ChatAPI || p.AgentPID <= 0 || p.Model != "" || p.Effort != "" {
+				return Errorf(CodeInvalidParams, "invalid native model menu")
+			}
+		} else if !ValidLiveChatModelID(p.Model) || (p.Effort != "" && !ValidLiveChatEffort(p.Effort)) {
+			return Errorf(CodeInvalidParams, "invalid live chat model selection")
+		}
+		return nil
+	}
+	if p.Binding != "" || p.NativeMenu || p.AgentSessionID != "" || p.AgentPID != 0 {
+		return Errorf(CodeInvalidParams, "unexpected live chat model fields")
+	}
+	if known && spec.ChatModel {
 		if _, valid := ChatModelCommand(spec, *p); !valid {
 			return Errorf(CodeInvalidParams, "invalid chat model selection")
 		}
@@ -51,16 +72,17 @@ func (p *ChatModelParams) Validate() *Error {
 }
 
 type ChatModelResult struct {
-	Sent    bool   `json:"sent"`
-	Reason  string `json:"reason,omitempty"`
-	Pasted  bool   `json:"pasted,omitempty"`
-	Command string `json:"command,omitempty"`
+	Sent    bool                `json:"sent"`
+	Reason  string              `json:"reason,omitempty"`
+	Pasted  bool                `json:"pasted,omitempty"`
+	Command string              `json:"command,omitempty"`
+	Current *ChatModelSelection `json:"current,omitempty"`
 }
 
 // ChatModelCommand builds only a protocol-defined model command. It validates
 // the selection and capability; session and transcript belong to the caller.
 func ChatModelCommand(spec AgentSpec, p ChatModelParams) (string, bool) {
-	if !spec.ChatModel {
+	if !spec.ChatModel || spec.ChatModelLive {
 		return "", false
 	}
 	if spec.ChatModelCatalog {

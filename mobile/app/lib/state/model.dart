@@ -27,7 +27,14 @@ class ModelOption {
 /// What an agent's picker can choose from.
 @immutable
 class ModelCatalog {
-  const ModelCatalog({required this.models, this.efforts = const [], this.auto = false, this.ultracode = false});
+  const ModelCatalog({
+    required this.models,
+    this.efforts = const [],
+    this.auto = false,
+    this.ultracode = false,
+    this.binding,
+  });
+  final String? binding;
 
   /// In the order the list shows them.
   final List<ModelOption> models;
@@ -70,14 +77,16 @@ const claudeCatalog = ModelCatalog(
   ultracode: true,
 );
 
-/// One switch to ask for (protocol §6.23): for Claude exactly one of the
-/// model alias, the level and Ultracode; for Codex the model and its level.
+/// One model switch (protocol §6.23). Claude changes one setting, Codex
+/// sends a model and level together, and Pi applies a bound live selection.
 @immutable
 class ModelChange {
-  const ModelChange.model(String this.model) : effort = null, ultracode = null;
-  const ModelChange.effort(String this.effort) : model = null, ultracode = null;
-  const ModelChange.ultracode(bool this.ultracode) : model = null, effort = null;
-  const ModelChange.codex(String this.model, String this.effort) : ultracode = null;
+  const ModelChange.model(String this.model) : effort = null, ultracode = null, binding = null;
+  const ModelChange.effort(String this.effort) : model = null, ultracode = null, binding = null;
+  const ModelChange.ultracode(bool this.ultracode) : model = null, effort = null, binding = null;
+  const ModelChange.codex(String this.model, String this.effort) : ultracode = null, binding = null;
+  const ModelChange.live(String this.model, this.effort, String this.binding) : ultracode = null;
+  final String? binding;
 
   final String? model;
   final String? effort;
@@ -85,10 +94,14 @@ class ModelChange {
 
   @override
   bool operator ==(Object other) =>
-      other is ModelChange && other.model == model && other.effort == effort && other.ultracode == ultracode;
+      other is ModelChange &&
+      other.model == model &&
+      other.effort == effort &&
+      other.ultracode == ultracode &&
+      other.binding == binding;
 
   @override
-  int get hashCode => Object.hash(model, effort, ultracode);
+  int get hashCode => Object.hash(model, effort, ultracode, binding);
 
   @override
   String toString() => 'ModelChange(model: $model, effort: $effort, ultracode: $ultracode)';

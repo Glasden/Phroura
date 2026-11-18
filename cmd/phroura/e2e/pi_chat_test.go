@@ -48,6 +48,8 @@ func servePiChatModel(s *server) int {
 	}
 	model := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
+			Model    string
+			Effort   string `json:"reasoning_effort"`
 			Messages []struct {
 				Role    string
 				Content json.RawMessage
@@ -65,6 +67,11 @@ func servePiChatModel(s *server) int {
 			}
 			for _, marker := range []string{piFirstPrompt, piNativeTurn, piNewTurn} {
 				if strings.Contains(string(last.Content), marker) {
+					if marker == piFirstPrompt && (request.Model != "smart" || request.Effort != "high") ||
+						marker == piNativeTurn && request.Model != "test" {
+						http.Error(w, "unexpected model selection", http.StatusBadRequest)
+						return
+					}
 					w.Header().Set("Content-Type", "text/event-stream")
 					fmt.Fprintf(w, "data: "+`{"id":"e2e","object":"chat.completion.chunk","created":1,"model":"test","choices":[{"index":0,"delta":{"role":"assistant","content":%q},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n", piReply(marker))
 					return
@@ -105,8 +112,8 @@ func TestPiChatLive(t *testing.T) {
 	write := func(file, contents string) {
 		s.must("printf '%s' " + shellQuote(contents) + " > " + shellQuote(file))
 	}
-	write(path.Join(config, "models.json"), fmt.Sprintf(`{"providers":{"fixture":{"baseUrl":"http://127.0.0.1:%d/v1","api":"openai-completions","apiKey":"e2e-fixture","models":[{"id":"test"}]}}}`, port))
-	write(path.Join(config, "settings.json"), `{"quietStartup":true,"checkForUpdates":false}`)
+	write(path.Join(config, "models.json"), fmt.Sprintf(`{"providers":{"fixture":{"baseUrl":"http://127.0.0.1:%d/v1","api":"openai-completions","apiKey":"e2e-fixture","models":[{"id":"test"},{"id":"smart","name":"Smart","reasoning":true}]}}}`, port))
+	write(path.Join(config, "settings.json"), `{"quietStartup":true,"checkForUpdates":false,"defaultThinkingLevel":"medium"}`)
 	write(path.Join(extensions, "e2e.ts"), piChatFixture)
 	cd := "cd " + shellQuote(work) + " && "
 	start := `env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 TERM="$TERM" TMUX="$TMUX" TMUX_PANE="$TMUX_PANE"` +
@@ -127,7 +134,7 @@ func TestPiChatLive(t *testing.T) {
 		typeInTerminal(line)
 		s.must("tmux send-keys -t " + target + " Enter")
 	}
-	command(cd + "exec " + start + " --model fixture/test")
+	command(cd + "exec " + start + " --model fixture/test --models fixture/test,fixture/smart")
 	pane := func() string {
 		return strings.TrimSpace(s.must("tmux display-message -p -t " + target + ` '#{pane_pid} #{pane_id}'`))
 	}
@@ -173,6 +180,35 @@ func TestPiChatLive(t *testing.T) {
 	typeText(piFirstPrompt)
 	w.Key("Shift+Enter")
 	typeText(piFirstLine)
+	picker := drive.ByLabel(tx.ChatModelPicker()).Role("button")
+	selected := func(name, effort string) {
+		want := name + " · " + effort
+		w.WaitFor("Pi model selection "+want, func(tree *drive.Tree) bool {
+			found := tree.Find(picker)
+			return len(found) == 1 && found[0].Description == want
+		})
+	}
+	choose := func(label string) {
+		w.Click(picker)
+		option := drive.ByLabel(label).Role("button")
+		w.WaitFor("Pi model option "+label, func(tree *drive.Tree) bool {
+			found := tree.Find(option)
+			return len(found) == 1 && !found[0].Has("disabled")
+		})
+		if label == tx.ChatEffortHigh() {
+			w.snap("pi-chat-model-picker")
+		}
+		w.Click(option)
+	}
+	selected("test", tx.ChatEffortOff())
+	choose("Smart")
+	selected("Smart", tx.ChatEffortMedium())
+	choose(tx.ChatEffortHigh())
+	selected("Smart", tx.ChatEffortHigh())
+	if got := w.One(box).Value; got != piFirstPrompt+"\n"+piFirstLine {
+		t.Fatal("switching Pi's model or effort lost the draft")
+	}
+	w.snap("pi-chat-model-before-first-send")
 	submit(piFirstPrompt)
 	record := strings.TrimSpace(s.must(records))
 	s.must("grep -Fq -- " + shellQuote(strconv.Quote(piFirstPrompt+"\n"+piFirstLine)) + " " + shellQuote(record))
@@ -184,8 +220,13 @@ func TestPiChatLive(t *testing.T) {
 		t.Fatal("switching to Terminal did not show the same Pi and its Chat reply")
 	}
 	w.snap("pi-chat-3-original-terminal")
+	s.must("tmux send-keys -t " + target + " C-p")
+	s.until("Pi's terminal switched to the test model", func() bool {
+		return strings.Contains(s.screen(session), "test") && !strings.Contains(s.screen(session), "smart • high")
+	})
 	command(piNativeTurn)
 	w.Click(chat)
+	selected("test", tx.ChatEffortOff())
 	w.chatShows(piReply(piNativeTurn))
 	before := s.must("sha256sum " + shellQuote(record))
 	command("/e2e-tree")

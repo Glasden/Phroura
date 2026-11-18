@@ -63,11 +63,17 @@ func chatPickerCommand(spec proto.AgentSpec, text string) bool {
 }
 
 func chatOpenPicker(m *Model, p *ChatPane, name string) {
-	if !p.pickerOpen && p.chatSpec().ChatModelCatalog {
-		m.do(Action{Kind: DoChatModels, Session: name})
+	if p.pickerOpen {
+		return
 	}
 	p.pickerOpen = true
+	if p.chatSpec().ChatModelCatalog {
+		m.do(Action{Kind: DoChatModels, Session: name})
+	}
 }
+
+// ModelPickerOpen reports whether the user is still looking at the model catalog.
+func (p *ChatPane) ModelPickerOpen() bool { return p.pickerOpen }
 
 // chatCanSwitch says that the picker's commands can go now, as far as the view knows:
 // as a send can, and the app checks again.
@@ -164,8 +170,24 @@ func chatEffortWord(tx locales.Messages, level string) string {
 		return tx.ChatEffortUltra()
 	case "persistent":
 		return tx.ChatEffortPersistent()
+	case "off":
+		return tx.ChatEffortOff()
 	}
 	return ""
+}
+
+func chatChoiceWord(tx locales.Messages, spec proto.AgentSpec, value string) string {
+	if spec.ChatAPI && spec.ChatModelLive {
+		if value == "" {
+			return tx.ChatModelDefault()
+		}
+		// A variant is a user-defined name, not necessarily a reasoning level.
+		return textsafe.Line(value, 64)
+	}
+	if word := chatEffortWord(tx, value); word != "" || !spec.ChatModelLive {
+		return word
+	}
+	return textsafe.Line(value, 64)
 }
 
 // chatPicker builds the picker's button on the box's bar, the model and the level of
@@ -173,7 +195,8 @@ func chatEffortWord(tx locales.Messages, level string) string {
 func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string) {
 	tx := locales.In(c.Locale())
 	am := p.AgentModel
-	catalog := p.chatSpec().ChatModelCatalog
+	spec := p.chatSpec()
+	catalog := spec.ChatModelCatalog
 	if catalog {
 		if i := slices.IndexFunc(p.ModelOptions, func(o proto.ChatModelOption) bool { return o.ID == am.ID }); i >= 0 {
 			am.Name = p.ModelOptions[i].Name
@@ -183,7 +206,7 @@ func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	if label == "" {
 		label = tx.ChatModel()
 	}
-	if w := chatEffortWord(tx, am.Effort); w != "" {
+	if w := chatChoiceWord(tx, spec, am.Effort); am.Effort != "" && w != "" {
 		label += " · " + w
 	}
 	if !catalog && am.Ultracode {
@@ -245,7 +268,7 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		}
 		heading(tx.ChatModel())
 		if p.chatSpec().ChatModelCatalog {
-			chatCodexPicker(c, t, m, p, name, can, inset, heading, line)
+			chatCatalogPicker(c, t, m, p, name, can, inset, heading, line)
 			return
 		}
 		for _, alias := range chatModels {
@@ -309,13 +332,26 @@ func chatPickerRow(c *ui.Context, t *theme.Tokens, id, label, note string, can, 
 	return row.Clicked() && can
 }
 
-func chatCodexPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, can bool, inset float32, heading func(string), line func()) {
+func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, can bool, inset float32, heading func(string), line func()) {
 	tx := locales.In(c.Locale())
 	am := p.AgentModel
-	if p.ModelsLoading || len(p.ModelOptions) == 0 {
+	spec := p.chatSpec()
+	live := spec.ChatModelLive
+	if p.ModelsLoading || len(p.ModelOptions) == 0 && !p.ModelMenuReady {
 		status := tx.ChatCodexModelsUnavailable()
+		if live {
+			status = tx.ChatLiveModelsUnavailable()
+		}
 		if p.ModelsLoading {
 			status = tx.ChatCodexModelsLoading()
+			if live {
+				status = tx.ChatLiveModelsLoading()
+			}
+		} else if p.ModelConflict {
+			if !can && p.Send == ChatModelConflict {
+				return // The reason already heads the panel.
+			}
+			status = tx.ChatModelConflict()
 		}
 		para(c, status, t.Type.Small, t.Color.TextMuted).Margin(t.Space(1), inset, t.Space(2), inset)
 		return
@@ -325,30 +361,48 @@ func chatCodexPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		m.do(Action{Kind: DoChatModelChoose, Session: name, ID: id, Name: effort})
 	}
 	var efforts []string
-	ui.Scroll(c.Key("codex-models")).MaxHeight(5 * t.Height.MenuRow).Children(func() {
+	ui.Scroll(c.Key("chat-models")).MaxHeight(5 * t.Height.MenuRow).Children(func() {
 		for _, option := range p.ModelOptions {
 			current := am.ID == option.ID
 			if current {
 				efforts = option.Efforts
 			}
 			label := chatModelName(ChatModelState{ID: option.ID, Name: option.Name})
-			if chatPickerRow(c, t, option.ID, label, "", can, current, inset) && !current {
+			provider := ""
+			if live {
+				provider, _, _ = strings.Cut(option.ID, "/")
+				provider = textsafe.Line(provider, chatModelMost)
+			}
+			if chatPickerRow(c, t, option.ID, label, provider, can && !p.ModelConflict, current, inset) && !current {
 				effort := option.DefaultEffort
-				if effort == "" {
+				if live {
+					effort = ""
+				} else if effort == "" {
 					effort = option.Efforts[0]
 				}
 				choose(option.ID, effort)
 			}
 		}
 	})
+	if p.ModelMenuReady && chatPickerRow(c, t, "native-menu", tx.ChatModelNativeMenu(), "", can, false, inset) {
+		p.pickerOpen = false
+		m.do(Action{Kind: DoChatModelMenu, Session: name})
+	}
 	if len(efforts) != 0 {
 		line()
-		heading(tx.ChatEffort())
+		if spec.ChatAPI && live {
+			heading(tx.ChatModelVariant())
+			if !slices.Contains(efforts, "") {
+				efforts = append([]string{""}, efforts...)
+			}
+		} else {
+			heading(tx.ChatEffort())
+		}
 		ui.Row(c).Wrap().Gap(t.Space(1)).Margin(0, inset, t.Space(1.5), inset).Children(func() {
 			for _, effort := range efforts {
-				label := chatEffortWord(tx, effort)
-				b := ui.ButtonBase(c.Key(effort)).Height(t.Segmented.ItemHeight).Radius(t.Radius.Md).
-					Padding(0, t.Space(2.5)).AlignItems(ui.Center).Label(label).Disabled(!can)
+				label := chatChoiceWord(tx, spec, effort)
+				b := ui.ButtonBase(c.Key("effort-"+effort)).Height(t.Segmented.ItemHeight).Radius(t.Radius.Md).
+					Padding(0, t.Space(2.5)).AlignItems(ui.Center).Label(label).Disabled(!can || p.ModelConflict)
 				fg := t.Color.TextSecondary
 				if effort == am.Effort {
 					b.Background(t.Color.StateActive)
@@ -360,12 +414,14 @@ func chatCodexPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 					b.Opacity(t.Opacity.Disabled)
 				}
 				b.Children(func() { text(c, label, t.Type.Label, fg) })
-				if b.Clicked() && can && effort != am.Effort {
+				if b.Clicked() && can && !p.ModelConflict && effort != am.Effort {
 					choose(am.ID, effort)
 				}
 			}
 		})
 	}
-	line()
-	para(c, tx.ChatCodexModelSession(), t.Type.Small, t.Color.TextMuted).Margin(t.Space(1.5), inset, t.Space(2), inset)
+	if !live {
+		line()
+		para(c, tx.ChatCodexModelSession(), t.Type.Small, t.Color.TextMuted).Margin(t.Space(1.5), inset, t.Space(2), inset)
+	}
 }

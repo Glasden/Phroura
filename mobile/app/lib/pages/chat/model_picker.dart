@@ -168,7 +168,11 @@ class ModelPick {
 
   /// The commands from [from] to this (protocol §6.23): Claude's one by one,
   /// model, level, Ultracode; Codex's one, the model with its level.
-  List<ModelChange> changesFrom(ModelPick from, {required bool claude}) {
+  List<ModelChange> changesFrom(ModelPick from, {required bool claude, String? binding}) {
+    if (binding != null) {
+      if (model == null || this == from) return const [];
+      return [ModelChange.live(model!, effort, binding)];
+    }
     if (claude) {
       return [
         if (model != null && model != from.model) ModelChange.model(model!),
@@ -191,7 +195,7 @@ class ModelPick {
 /// A level in words: the desktop's names, and Codex's own beyond them.
 String levelWord(L10n l, String level) => switch (level) {
   'minimal' => l.chatEffortMinimal,
-  'none' => l.chatEffortNone,
+  'none' || 'off' => l.chatEffortNone,
   'ultra' => l.chatEffortUltra,
   'persistent' => l.chatEffortPersistent,
   _ => effortWord(l, level),
@@ -582,6 +586,7 @@ class ModelSheet extends StatelessWidget {
   const ModelSheet({
     super.key,
     required this.claude,
+    required this.note,
     required this.modelName,
     required this.ultracode,
     required this.listOpen,
@@ -592,7 +597,7 @@ class ModelSheet extends StatelessWidget {
   });
 
   final bool claude;
-  final String modelName;
+  final String modelName, note;
   final bool ultracode;
   final bool listOpen;
   final VoidCallback onList;
@@ -736,7 +741,7 @@ class ModelSheet extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                claude ? l.modelNoteClaude : l.modelNoteCodex,
+                note,
                 style: t.caption.copyWith(height: 18 / 12.5, color: t.color.textMuted),
               ),
               const SizedBox(height: 16),
@@ -837,6 +842,13 @@ class ModelList extends StatelessWidget {
                               if (claude && m.id == 'default')
                                 Text(
                                   l.modelDefaultNote,
+                                  style: t.caption.copyWith(height: 1.35, color: t.color.textMuted),
+                                ),
+                              if (catalog.binding != null && m.name != m.id)
+                                Text(
+                                  m.id,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
                                   style: t.caption.copyWith(height: 1.35, color: t.color.textMuted),
                                 ),
                             ],
@@ -963,6 +975,7 @@ class ModelSwitch extends ChangeNotifier {
       final r = await handle.switchModel(c);
       if (_disposed || run != _run) return;
       if (!r.sent.sent) return _end(SwitchPhase.failed, r.sent.reason);
+      if (c.binding != null) continue; // Live switches already checked the agent's reply.
       final took = await _took(c, r.command, from == null ? null : (from.offset, from.index));
       if (_disposed || run != _run) return;
       if (!took) return _end(SwitchPhase.lost);

@@ -115,6 +115,9 @@ const (
 	ChatSendImages
 	// ChatSendUnconfirmed: the extension did not confirm receipt of the message.
 	ChatSendUnconfirmed
+	// ChatModelConflict: OpenCode's TUI and its session disagree on the model.
+	ChatModelConflict
+	ChatModelChanged
 )
 
 // ChatModelState is the agent's model settings as its record last said them (protocol
@@ -258,9 +261,11 @@ type ChatPane struct {
 	// Compaction is the plugin's report, kept apart from Context: the
 	// record's rows don't carry it, so a reset of the rows keeps it.
 	Compaction ChatCompaction
-	// ModelOptions is the catalog for the live Codex pane. nil means it is unavailable.
-	ModelOptions  []proto.ChatModelOption
-	ModelsLoading bool
+	// ModelOptions is the catalog for the active pane. nil means it is unavailable.
+	ModelOptions   []proto.ChatModelOption
+	ModelMenuReady bool
+	ModelConflict  bool
+	ModelsLoading  bool
 	// Prompt is the agent's prompt on the screen, while the session waits.
 	Prompt ChatPrompt
 	// Images are the images of tools' results the app took for the list's tiles
@@ -394,6 +399,14 @@ type ChatPane struct {
 	// linkOpen: the link linkURL, to linkHost, waits for the user's word (§3.2 rule 7).
 	linkURL, linkHost string
 	linkOpen          bool
+}
+
+// ForgetLiveModel drops the selection and menu that belonged to a previous
+// pane, connection or conversation, including a picker that is still open.
+func (p *ChatPane) ForgetLiveModel() {
+	p.AgentModel = ChatModelState{}
+	p.ModelOptions = nil
+	p.ModelsLoading, p.ModelMenuReady, p.ModelConflict, p.pickerOpen = false, false, false, false
 }
 
 // Items are the rows the list shows, for tests and the app.

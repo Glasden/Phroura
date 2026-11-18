@@ -15,6 +15,7 @@ const (
 	ChatReasonCommand          = "command"
 	ChatReasonPaste            = "paste"
 	ChatReasonChanged          = "changed"
+	ChatReasonModelConflict    = "modelConflict"
 	MaxChatAttachmentPathBytes = 4096
 	// MaxChatKeys lets one call move across a whole form and confirm:
 	// MaxChatFormOptions-1 arrow keys and Enter.

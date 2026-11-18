@@ -34,6 +34,7 @@ abstract class Backend {
   Future<ChatReadyResult> chatReady(ChatReadyParams params);
   Future<ChatSendResult> chatSend(ChatSendParams params);
   Future<ChatModelResult> chatModel(ChatModelParams params);
+  Future<ChatModelsResult> liveModels(ChatModelsParams params);
   Future<ChatActionResult> chatInterrupt(ChatInterruptParams params);
   Future<ChatActionResult> chatKeys(ChatKeysParams params);
 

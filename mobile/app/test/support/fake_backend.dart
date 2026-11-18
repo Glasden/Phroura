@@ -15,6 +15,10 @@ class FakeBackend implements Backend {
   final promptRequests = <ChatPromptParams>[];
   final sendRequests = <ChatSendParams>[];
   final modelRequests = <ChatModelParams>[];
+  Future<ChatModelsResult> Function(ChatModelsParams)? onLiveModels;
+  @override
+  Future<ChatModelsResult> liveModels(ChatModelsParams p) async =>
+      await onLiveModels?.call(p) ?? const ChatModelsResult();
   final keysRequests = <ChatKeysParams>[];
   final listRequests = <SessionsListParams>[];
   final sessionsSearchRequests = <SessionsSearchParams>[];

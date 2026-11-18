@@ -78,6 +78,7 @@ type chatServe struct {
 	send    func(proto.ChatSendParams) (proto.ChatSendResult, error)
 	sends   []proto.ChatSendParams
 	models  func(proto.ChatModelsParams) (proto.ChatModelsResult, error)
+	model   func(proto.ChatModelParams) (proto.ChatModelResult, error)
 	// agentModels answers agent.models, nothing listed without it; agentModelAsks are
 	// the kinds asked for.
 	agentModels    func(proto.AgentModelsParams) (proto.AgentModelsResult, error)
@@ -248,6 +249,17 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			}
 			f.mu.Lock()
 			answer := f.models
+			f.mu.Unlock()
+			if answer != nil {
+				return answer(p)
+			}
+		case proto.MethodChatModel:
+			var p proto.ChatModelParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			answer := f.model
 			f.mu.Unlock()
 			if answer != nil {
 				return answer(p)

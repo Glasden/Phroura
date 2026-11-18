@@ -119,6 +119,11 @@ func (s *serveState) openCodeAction(ctx context.Context, tmuxSession, id, text s
 	if active {
 		return false, proto.ChatReadyRunning, nil
 	}
+	if pane.modelBridge {
+		if current := s.openCodeModelSnapshot(ctx, pane, id, true); current.Reason != "" {
+			return false, current.Reason, nil
+		}
+	}
 	if err := pane.client.prompt(ctx, id, text); err != nil {
 		return false, proto.ChatReasonUnknown, nil
 	}

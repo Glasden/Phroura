@@ -7,6 +7,12 @@ import (
 )
 
 func (s *serveState) chatModels(ctx context.Context, p proto.ChatModelsParams) (proto.ChatModelsResult, error) {
+	if p.Agent != "" {
+		if picker, ok := lookupAdapter(p.Agent).(liveChatPicker); ok {
+			return picker.liveChatModels(ctx, s, p)
+		}
+		return proto.ChatModelsResult{}, proto.Errorf(proto.CodeUnsupported, "agent live model catalog is unavailable")
+	}
 	result := proto.ChatModelsResult{Models: []proto.ChatModelOption{}}
 	s.pruneChats()
 	chat := s.chats[p.SubscriptionID]

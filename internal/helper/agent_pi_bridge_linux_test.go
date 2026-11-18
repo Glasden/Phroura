@@ -2,17 +2,73 @@ package helper
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"path"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"phroura/internal/proto"
 )
+
+func TestPiModelBridge(t *testing.T) {
+	f := newChatActionFixture(t)
+	env := &f.s.cli.env
+	home := os.Getenv("HOME")
+	env.Getuid, env.ProcRoot = os.Getuid, t.TempDir()
+	pid := os.Getpid()
+	writeChatReadyProcs(t, env.ProcRoot, []chatReadyProc{{pid, 1, pid, pid, "pi", nil}})
+	writeTestFile(t, f.interrupt, fmt.Sprintf("%d 0 0 %%2 1\n", pid))
+	writeTestFile(t, f.identity, fmt.Sprintf("%%2 %d 1\n", pid))
+	socket := path.Join(home, ".phroura", "run", "pi", strconv.Itoa(pid)+".sock")
+	binding := strings.Repeat("a", 64)
+	p := proto.ChatModelsParams{Agent: proto.AgentPi, Session: "pi", TranscriptPath: "/cfg/sessions/proj/one.jsonl"}
+	current := proto.ChatModelSelection{ID: "test/plain", Effort: "off"}
+	option := proto.ChatModelOption{ID: current.ID, Efforts: []string{"off"}}
+	ctx := context.Background()
+	stop := serveTestSocketWith(t, socket, func(conn net.Conn) {
+		var request piBridgeRequest
+		if json.NewDecoder(conn).Decode(&request) != nil || request.Pane != "%2" || request.TranscriptPath != p.TranscriptPath {
+			t.Error("missing model target")
+			return
+		}
+		reply := piBridgeResponse{Version: 1, Current: &current, Binding: binding}
+		switch request.Op {
+		case "models":
+			reply.Models = []proto.ChatModelOption{option, option, {ID: "bad id"}}
+		case "model":
+			reply.Sent = true // A stale/mismatched acknowledgement must fail closed.
+		default:
+			t.Error("unexpected bridge operation")
+		}
+		_ = json.NewEncoder(conn).Encode(reply)
+	})
+	res, err := f.s.chatModels(ctx, p)
+	if err != nil || !res.ValidLive() || len(res.Models) != 1 || *res.Current != current || res.Binding != binding {
+		t.Fatalf("catalog %+v, %v", res, err)
+	}
+	p.CurrentOnly = true
+	res, err = f.s.chatModels(ctx, p)
+	if err != nil || !res.ValidLive() || len(res.Models) != 0 || *res.Current != current {
+		t.Fatalf("current %+v, %v", res, err)
+	}
+	set := proto.ChatModelParams{Agent: p.Agent, Session: p.Session, TranscriptPath: p.TranscriptPath, Binding: binding, Model: "test/other"}
+	got, err := f.s.chatModel(ctx, set)
+	if err != nil || got.Sent || got.Reason != proto.ChatReasonUnknown {
+		t.Fatalf("mismatched acknowledgement %+v, %v", got, err)
+	}
+	stop()
+	serveTestSocket(t, socket, `{"version":1,"reason":"unknown"}`)
+	res, err = f.s.chatModels(ctx, p)
+	if err != nil || !res.ValidLive() || res.Current != nil || res.Binding != "" || res.Reason != proto.ChatReasonUnknown {
+		t.Fatalf("old extension %+v, %v", res, err)
+	}
+}
 
 func TestPiSelfStateWaitingIsQuestion(t *testing.T) {
 	home := t.TempDir()

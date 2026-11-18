@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 typedef JsonMap = Map<String, Object?>;
 JsonMap jsonMap(Object? value) => Map<String, Object?>.from(value as Map);
 JsonMap? optionalMap(Object? value) => value is Map ? jsonMap(value) : null;
@@ -616,10 +618,17 @@ class ChatModelParams {
     this.model,
     this.effort,
     this.ultracode,
+    this.binding,
+    this.agentSessionId,
+    this.agentPid,
+    this.nativeMenu = false,
   });
   final String session, agent;
   final String? transcriptPath, model, effort;
   final bool? ultracode;
+  final String? binding, agentSessionId;
+  final int? agentPid;
+  final bool nativeMenu;
   factory ChatModelParams.fromJson(JsonMap j) => ChatModelParams(
     session: j['session'] as String,
     agent: j['agent'] as String,
@@ -627,6 +636,10 @@ class ChatModelParams {
     model: j['model'] as String?,
     effort: j['effort'] as String?,
     ultracode: j['ultracode'] as bool?,
+    binding: j['binding'] as String?,
+    agentSessionId: j['agentSessionId'] as String?,
+    agentPid: j['agentPid'] as int?,
+    nativeMenu: j['nativeMenu'] == true,
   );
   JsonMap toJson() => {
     'session': session,
@@ -635,37 +648,92 @@ class ChatModelParams {
     if (model != null) 'model': model,
     if (effort != null) 'effort': effort,
     if (ultracode != null) 'ultracode': ultracode,
+    if (binding != null) 'binding': binding,
+    if (agentSessionId != null) 'agentSessionId': agentSessionId,
+    if (agentPid != null) 'agentPid': agentPid,
+    if (nativeMenu) 'nativeMenu': true,
   };
 }
 
 class ChatModelResult {
-  const ChatModelResult({this.sent = false, this.reason, this.pasted = false, this.command});
+  const ChatModelResult({this.sent = false, this.reason, this.pasted = false, this.command, this.current});
   final bool sent, pasted;
   final String? reason, command;
+  final ChatModelSelection? current;
   bool get accepted => sent && reason == null;
   factory ChatModelResult.fromJson(JsonMap j) => ChatModelResult(
     sent: j['sent'] as bool? ?? false,
     reason: j['reason'] as String?,
     pasted: j['pasted'] as bool? ?? false,
     command: j['command'] as String?,
+    current: ChatModelSelection.parse(j['current']),
   );
   JsonMap toJson() => {
     'sent': sent,
     if (reason != null) 'reason': reason,
     if (pasted) 'pasted': pasted,
     if (command != null) 'command': command,
+    if (current != null) 'current': current!.toJson(),
   };
 }
 
 class ChatModelsParams {
-  const ChatModelsParams({required this.subscriptionId, required this.session});
-  final String subscriptionId, session;
-  factory ChatModelsParams.fromJson(JsonMap j) =>
-      ChatModelsParams(subscriptionId: j['subscriptionId'] as String, session: j['session'] as String);
-  JsonMap toJson() => {'subscriptionId': subscriptionId, 'session': session};
+  const ChatModelsParams({
+    this.subscriptionId,
+    required this.session,
+    this.agent,
+    this.transcriptPath,
+    this.agentPid,
+    this.agentSessionId,
+    this.currentOnly = false,
+  });
+  final String session;
+  final String? subscriptionId, agent, transcriptPath, agentSessionId;
+  final int? agentPid;
+  final bool currentOnly;
+  factory ChatModelsParams.fromJson(JsonMap j) => ChatModelsParams(
+    subscriptionId: j['subscriptionId'] as String?,
+    session: j['session'] as String,
+    agent: j['agent'] as String?,
+    transcriptPath: j['transcriptPath'] as String?,
+    agentPid: j['agentPid'] as int?,
+    agentSessionId: j['agentSessionId'] as String?,
+    currentOnly: j['currentOnly'] == true,
+  );
+  JsonMap toJson() => {
+    if (subscriptionId != null) 'subscriptionId': subscriptionId,
+    'session': session,
+    if (agent != null) 'agent': agent,
+    if (transcriptPath != null) 'transcriptPath': transcriptPath,
+    if (agentPid != null) 'agentPid': agentPid,
+    if (agentSessionId != null) 'agentSessionId': agentSessionId,
+    if (currentOnly) 'currentOnly': true,
+  };
 }
 
-/// A Codex catalog entry (§6.16). Display names still need TextSafe at the UI.
+class ChatModelSelection {
+  const ChatModelSelection(this.id, {this.name, this.effort});
+  final String id;
+  final String? name, effort;
+  static final _forbidden = RegExp(r'[\s\p{Cc}\p{Cf}]', unicode: true);
+  static bool validToken(String s, int limit) =>
+      s.isNotEmpty && utf8.encode(s).length <= limit && !_forbidden.hasMatch(s);
+  static bool validId(String id) => validToken(id, 256) && id.indexOf('/') > 0 && id.indexOf('/') < id.length - 1;
+  static ChatModelSelection? parse(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['id'], name = raw['name'], effort = raw['effort'];
+    if (id is! String ||
+        !validId(id) ||
+        (name != null && (name is! String || utf8.encode(name).length > 64)) ||
+        (effort != null && (effort is! String || !validToken(effort, 64))))
+      return null;
+    return ChatModelSelection(id, name: name as String?, effort: effort as String?);
+  }
+
+  JsonMap toJson() => {'id': id, if (name != null) 'name': name, if (effort != null) 'effort': effort};
+}
+
+/// A model catalog entry (§6.16). Display names still need TextSafe at the UI.
 class ChatModelOption {
   const ChatModelOption({required this.id, this.name, required this.efforts, this.defaultEffort});
   final String id;
@@ -674,15 +742,15 @@ class ChatModelOption {
   static final _id = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$');
   static const _efforts = {'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'};
   bool get valid => _id.stringMatch(id) == id && efforts.isNotEmpty;
-  factory ChatModelOption.fromJson(JsonMap j) {
+  factory ChatModelOption.fromJson(JsonMap j, {bool live = false}) {
     final efforts = <String>[
       for (final value in j['efforts'] is List ? j['efforts'] as List : const [])
-        if (value is String && _efforts.contains(value)) value,
+        if (value is String && (live ? ChatModelSelection.validToken(value, 64) : _efforts.contains(value))) value,
     ].toSet().toList();
     return ChatModelOption(
       id: j['id'] is String ? j['id'] as String : '',
       name: j['name'] is String ? j['name'] as String : null,
-      efforts: List.unmodifiable(efforts),
+      efforts: List.unmodifiable(efforts.take(live ? 32 : _efforts.length)),
       defaultEffort: efforts.contains(j['defaultEffort']) ? j['defaultEffort'] as String : null,
     );
   }
@@ -695,17 +763,33 @@ class ChatModelOption {
 }
 
 class ChatModelsResult {
-  const ChatModelsResult({this.models = const []});
+  const ChatModelsResult({this.models = const [], this.binding, this.current, this.reason});
   final List<ChatModelOption> models;
-  factory ChatModelsResult.fromJson(JsonMap j) => ChatModelsResult(
-    models: List.unmodifiable(
-      [
-        for (final value in j['models'] is List ? j['models'] as List : const [])
-          if (value is Map) ChatModelOption.fromJson(jsonMap(value)),
-      ].where((model) => model.valid).take(64),
-    ),
-  );
-  JsonMap toJson() => {'models': models.map((m) => m.toJson()).toList()};
+  final String? binding, reason;
+  final ChatModelSelection? current;
+  factory ChatModelsResult.fromJson(JsonMap j) {
+    final current = ChatModelSelection.parse(j['current']);
+    final binding = j['binding'];
+    final live =
+        current != null && binding is String && binding.length == 64 && RegExp(r'^[0-9a-f]+$').hasMatch(binding);
+    return ChatModelsResult(
+      binding: live ? binding : null,
+      current: current,
+      reason: j['reason'] as String?,
+      models: List.unmodifiable(
+        [
+          for (final value in j['models'] is List ? j['models'] as List : const [])
+            if (value is Map) ChatModelOption.fromJson(jsonMap(value), live: live),
+        ].where((model) => live ? ChatModelSelection.validId(model.id) : model.valid).take(live ? 512 : 64),
+      ),
+    );
+  }
+  JsonMap toJson() => {
+    'models': models.map((m) => m.toJson()).toList(),
+    if (binding != null) 'binding': binding,
+    if (current != null) 'current': current!.toJson(),
+    if (reason != null) 'reason': reason,
+  };
 }
 
 class ChatInterruptParams {

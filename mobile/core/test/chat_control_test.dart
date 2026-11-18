@@ -111,7 +111,7 @@ void main() {
         expect(output, j, reason: '$section: $j');
       }
     }
-    expect(total, 43);
+    expect(total, 49);
   });
   test('styles, empty lines, cut and optional fields roundtrip', () {
     final j = {

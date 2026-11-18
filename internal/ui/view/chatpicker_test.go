@@ -1,12 +1,14 @@
 package view
 
 import (
+	"os"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/locales"
+	"phroura/internal/ui/uitest"
 )
 
 // TestChatCommandValid: the app sends for the picker only what the picker offers.
@@ -31,6 +33,65 @@ func TestChatCommandValid(t *testing.T) {
 		if ChatCommandValid(s) {
 			t.Errorf("%q taken", s)
 		}
+	}
+}
+
+func TestLiveChatPicker(t *testing.T) {
+	for _, agent := range []string{proto.AgentPi, proto.AgentOpenCode} {
+		t.Run(agent, func(t *testing.T) {
+			tx := locales.In("en")
+			isHome := agent == proto.AgentOpenCode
+			levels := []string{"off", "high"}
+			if isHome {
+				levels = []string{"small-budget", "deep-review"}
+			}
+			tt, m, actions := chatRun(t, func(m *Model) {
+				chatIdle(m)
+				p := m.Chats[m.Shown]
+				p.Agent, p.Draft = agent, "Check the migration plan"
+				p.AgentModel = ChatModelState{ID: "local/reasoner", Name: "Reasoner", Effort: levels[1]}
+				p.ModelOptions = []proto.ChatModelOption{{ID: p.AgentModel.ID, Name: "Reasoner", Efforts: levels}}
+				p.ModelMenuReady = isHome
+				if !isHome {
+					p.ModelOptions = append(p.ModelOptions, proto.ChatModelOption{ID: "local/quick", Name: "Quick"})
+				}
+			})
+			chatPickerOpen(t, tt)
+			if os.Getenv("PHROURA_SHOTS") != "" {
+				tt.SetLocale("zh-Hans")
+				tt.Frame()
+				uitest.Save(t, tt, agent+"-chat-model-picker")
+				tt.SetLocale("en")
+				tt.Frame()
+			}
+			p := m.Chats[m.Shown]
+			choice, id := "Quick", "local/quick"
+			if isHome {
+				choice, id = tx.ChatModelDefault(), p.AgentModel.ID
+				if !tt.HasText("small-budget") || !tt.HasText(tx.ChatModelVariant()) {
+					t.Fatalf("OpenCode variants missing in %q", tt.Texts())
+				}
+			} else if !tt.HasText(tx.ChatEffortOff()) {
+				t.Fatalf("Pi's off level missing in %q", tt.Texts())
+			}
+			if err := tt.Click(choice); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if got := chatActed(actions, DoChatModelChoose); len(got) != 1 || got[0].ID != id || got[0].Name != "" || p.Draft != "Check the migration plan" {
+				t.Fatalf("choice %+v draft %q", got, p.Draft)
+			}
+			if isHome {
+				chatPickerOpen(t, tt)
+				if err := tt.Click(tx.ChatModelNativeMenu()); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if len(chatActed(actions, DoChatModelMenu)) != 1 || len(chatActed(actions, DoChatShow)) != 0 {
+					t.Fatalf("native menu actions: %+v", *actions)
+				}
+			}
+		})
 	}
 }
 

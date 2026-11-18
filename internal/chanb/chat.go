@@ -59,10 +59,17 @@ func (s *ChatCalls) Ready(ctx context.Context, p proto.ChatReadyParams) (proto.C
 	return result, err
 }
 
-// Models reads the model choices for the Chat's current Codex pane.
+// Models reads the model choices or current selection for the Chat's pane.
 func (s *ChatCalls) Models(ctx context.Context, p proto.ChatModelsParams) (proto.ChatModelsResult, error) {
 	var result proto.ChatModelsResult
 	err := call(ctx, s.conn, proto.MethodChatModels, p, &result)
+	return result, err
+}
+
+// Model changes the selection in the running agent.
+func (s *ChatCalls) Model(ctx context.Context, p proto.ChatModelParams) (proto.ChatModelResult, error) {
+	var result proto.ChatModelResult
+	err := call(ctx, s.conn, proto.MethodChatModel, p, &result)
 	return result, err
 }
 

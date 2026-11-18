@@ -1,26 +1,115 @@
 package proto
 
 import (
+	"path"
 	"regexp"
 	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 const MaxChatModels = 64
+const MaxLiveChatModels = 512
 
 type ChatModelsParams struct {
-	SubscriptionID string `json:"subscriptionId"`
+	SubscriptionID string `json:"subscriptionId,omitempty"`
 	Session        string `json:"session"`
+	Agent          string `json:"agent,omitempty"`
+	TranscriptPath string `json:"transcriptPath,omitempty"`
+	AgentSessionID string `json:"agentSessionId,omitempty"`
+	AgentPID       int    `json:"agentPid,omitempty"`
+	CurrentOnly    bool   `json:"currentOnly,omitempty"`
 }
 
 func (p *ChatModelsParams) Validate() *Error {
-	if !chatID.MatchString(p.SubscriptionID) || !validTarget(p.Session) {
+	if !validTarget(p.Session) {
+		return Errorf(CodeInvalidParams, "invalid chat model catalog session")
+	}
+	if p.Agent != "" {
+		if p.SubscriptionID != "" || !validLiveModelTarget(p.Agent, p.TranscriptPath, p.AgentSessionID, p.AgentPID) {
+			return Errorf(CodeInvalidParams, "invalid live chat model target")
+		}
+	} else if !chatID.MatchString(p.SubscriptionID) || p.TranscriptPath != "" || p.AgentSessionID != "" || p.AgentPID != 0 || p.CurrentOnly {
 		return Errorf(CodeInvalidParams, "invalid chat model catalog parameters")
 	}
 	return nil
 }
 
 type ChatModelsResult struct {
-	Models []ChatModelOption `json:"models"`
+	Models  []ChatModelOption   `json:"models"`
+	Current *ChatModelSelection `json:"current,omitempty"`
+	Binding string              `json:"binding,omitempty"`
+	Reason  string              `json:"reason,omitempty"`
+}
+
+func validLiveModelTarget(agent, file, id string, pid int) bool {
+	spec, ok := LookupAgent(agent)
+	if !ok || !spec.ChatModelLive {
+		return false
+	}
+	if spec.ChatAPI {
+		return file == "" && ((id == "" && pid > 0) || (ValidOpenCodeSessionID(id) && pid == 0))
+	}
+	return validAbsolutePath(file) && path.Clean(file) == file && id == "" && pid == 0
+}
+
+// ChatModelSelection is a complete snapshot from the live agent. An empty
+// OpenCode effort selects the model default and clears any earlier variant.
+type ChatModelSelection struct {
+	ID     string `json:"id"`
+	Name   string `json:"name,omitempty"`
+	Effort string `json:"effort,omitempty"`
+}
+
+func validModelToken(s string, limit int) bool {
+	return s != "" && len(s) <= limit && utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
+	})
+}
+
+func ValidLiveChatModelID(id string) bool {
+	provider, model, ok := strings.Cut(id, "/")
+	return ok && provider != "" && model != "" && validModelToken(id, 256)
+}
+
+func ValidLiveChatEffort(effort string) bool { return validModelToken(effort, 64) }
+
+var chatModelBinding = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func ValidChatModelBinding(s string) bool { return chatModelBinding.MatchString(s) }
+
+func (m *ChatModelSelection) Valid() bool {
+	return m != nil && ValidLiveChatModelID(m.ID) && ValidChatModelName(m.Name) && (m.Effort == "" || ValidLiveChatEffort(m.Effort))
+}
+
+func (m ChatModelOption) ValidLive() bool {
+	if !ValidLiveChatModelID(m.ID) || !ValidChatModelName(m.Name) || len(m.Efforts) > 32 {
+		return false
+	}
+	for i, effort := range m.Efforts {
+		if !ValidLiveChatEffort(effort) || slices.Contains(m.Efforts[:i], effort) {
+			return false
+		}
+	}
+	return m.DefaultEffort == "" || slices.Contains(m.Efforts, m.DefaultEffort)
+}
+
+func (r ChatModelsResult) ValidLive() bool {
+	if r.Models == nil || len(r.Models) > MaxLiveChatModels || (r.Current != nil && !r.Current.Valid()) {
+		return false
+	}
+	if r.Reason == "" && (r.Current == nil || !ValidChatModelBinding(r.Binding)) {
+		return false
+	}
+	seen := make(map[string]bool, len(r.Models))
+	for _, m := range r.Models {
+		if seen[m.ID] || !m.ValidLive() {
+			return false
+		}
+		seen[m.ID] = true
+	}
+	return true
 }
 
 type ChatModelOption struct {

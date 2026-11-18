@@ -2,7 +2,7 @@
 // Tells the Phroura terminal what this pi session is doing (protocol appendix B).
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { homedir } from "node:os";
@@ -50,10 +50,56 @@ type PiContext = {
   isIdle(): boolean;
   hasPendingMessages(): boolean;
   ui: { getEditorText(): string };
+  model?: PiModel;
+  scopedModels: readonly { model: PiModel }[];
+  modelRegistry: { getAvailable(): PiModel[] };
 };
 
-type Refusal = "running" | "waiting" | "draft" | "busy" | "conversation" | "unknown";
+type PiModel = { provider: string; id: string; name?: string };
+type ModelLevels = (model: PiModel) => string[];
+type Refusal = "running" | "waiting" | "draft" | "busy" | "conversation" | "changed" | "unknown";
 type Reply = (result: Record<string, unknown>) => void;
+
+// Some older Pi releases can send messages but lack the model API. Resolve
+// the optional module only when the picker is used so the bridge still loads.
+let levelAPI: Promise<ModelLevels | undefined> | undefined;
+function modelLevels(): Promise<ModelLevels | undefined> {
+  return levelAPI ??= import("@earendil-works/pi-ai/models")
+    .then(api => api.getSupportedThinkingLevels as ModelLevels).catch(() => undefined);
+}
+
+function modelKey(model: PiModel | undefined): string | undefined {
+  if (!model?.provider || !model.id || model.provider.includes("/")) return;
+  const id = model.provider + "/" + model.id;
+  if (Buffer.byteLength(id) <= 256 && !/[\s\p{Cc}\p{Cf}\p{Cs}]/u.test(id)) return id;
+}
+
+function modelName(model: PiModel): string | undefined {
+  const name = model.name;
+  if (name && Buffer.byteLength(name) <= 64 && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(name)) return name;
+}
+
+function modelOptions(ctx: PiContext, levels: ModelLevels) {
+  const options = new Map<string, { model: PiModel; option: { id: string; name?: string; efforts: string[] } }>();
+  let bytes = 0;
+  const add = (model: PiModel | undefined) => {
+    const id = modelKey(model);
+    if (!model || !id || options.has(id)) return;
+    const efforts = levels(model);
+    const option = { id, name: modelName(model), efforts };
+    bytes += Buffer.byteLength(JSON.stringify(option)) + 1;
+    if (bytes <= 192 * 1024) options.set(id, { model, option });
+  };
+  // Keep the active choice visible even outside a scope or a truncated list.
+  add(ctx.model);
+  const scoped = ctx.scopedModels;
+  const available = scoped.length > 0 ? scoped : ctx.modelRegistry.getAvailable();
+  for (const item of available) {
+    if (options.size >= 512 || bytes >= 192 * 1024) break;
+    add("model" in item ? item.model : item);
+  }
+  return options;
+}
 
 // Validate existing directories before creating anything underneath them. In
 // particular, never follow a symlink under the home directory.
@@ -141,8 +187,71 @@ function chatBridge(pi: any, ctx: PiContext, pane: string) {
   const origin = new AsyncLocalStorage<symbol>();
   let waiting = false;
   let closed = false;
+  let changingModel = false;
   let pending: { key: symbol; text: string; finish: (sent: boolean) => void } | undefined;
   const sockets = new Set<Socket>();
+
+  function activity(): "running" | "waiting" | "idle" {
+    return waiting ? "waiting" : ctx.isIdle() && !ctx.hasPendingMessages() ? "idle" : "running";
+  }
+
+  function modelGuard(): Refusal | undefined {
+    const state = activity();
+    if (state !== "idle") return state;
+    if (pending) return "busy";
+    if (ctx.ui.getEditorText() !== "") return "draft";
+  }
+
+  async function picker(request: Record<string, unknown>, reply: Reply, socket: Socket) {
+    const deadline = Date.now() + sendTimeoutMs;
+    const expired = () => socket.destroyed || Date.now() >= deadline;
+    const levels = await modelLevels();
+    if (closed || expired() || !levels || typeof pi.setModel !== "function" || typeof pi.setThinkingLevel !== "function" ||
+        typeof pi.getThinkingLevel !== "function" || !Array.isArray(ctx.scopedModels)) return reply({ reason: "unknown" });
+    const manager = ctx.sessionManager;
+    const sessionId = manager.getSessionId();
+    if (manager.getSessionFile() !== request.transcriptPath || !sessionId) return reply({ reason: "conversation" });
+    const current = () => {
+      const id = modelKey(ctx.model);
+      return id && ctx.model ? { id, name: modelName(ctx.model), effort: pi.getThinkingLevel() } : undefined;
+    };
+    const selection = current();
+    const binding = createHash("sha256").update(JSON.stringify([
+      process.pid, pane, sessionId, request.transcriptPath, generation, manager.getLeafId(), selection?.id, selection?.effort,
+    ])).digest("hex");
+    if (request.op === "models") {
+      const models = request.currentOnly === true ? [] : Array.from(modelOptions(ctx, levels).values(), x => x.option);
+      return reply({ current: selection, models, binding });
+    }
+    if (changingModel) return reply({ reason: "busy" });
+    const reason = modelGuard();
+    if (reason) return reply({ reason });
+    if (request.binding !== binding) return reply({ reason: "changed" });
+    const choice = typeof request.model === "string" && modelOptions(ctx, levels).get(request.model);
+    if (!choice || request.effort !== undefined && !choice.option.efforts.includes(request.effort as string)) {
+      return reply({ reason: "changed" });
+    }
+    if (expired()) return reply({ reason: "unknown" });
+    changingModel = true;
+    try {
+      if (selection?.id !== choice.option.id) {
+        if (!await pi.setModel(choice.model)) return reply({ reason: "unknown" });
+        // Auth and other extensions can run while setModel awaits. Its own
+        // model_change advances the leaf. Re-read this session before setting effort.
+        if (closed || expired() || manager.getSessionId() !== sessionId || modelKey(ctx.model) !== choice.option.id || modelGuard()) {
+          return reply({ reason: "unknown" });
+        }
+      }
+      if (request.effort !== undefined) pi.setThinkingLevel(request.effort);
+      const actual = current();
+      if (!actual || actual.id !== choice.option.id || request.effort !== undefined && actual.effort !== request.effort) {
+        return reply({ reason: "unknown" });
+      }
+      reply({ sent: true, current: actual });
+    } finally {
+      changingModel = false;
+    }
+  }
 
   const server = createServer({ allowHalfOpen: true }, socket => {
     sockets.add(socket);
@@ -158,7 +267,7 @@ function chatBridge(pi: any, ctx: PiContext, pane: string) {
       const transcriptPath = manager.getSessionFile();
       if (!sessionId || !transcriptPath) return refuse("conversation");
       const leaf = manager.getLeafId() ?? "";
-      const state = waiting ? "waiting" : ctx.isIdle() && !ctx.hasPendingMessages() ? "idle" : "running";
+      const state = activity();
       const draft = state === "idle" && ctx.ui.getEditorText() !== "";
       if (request.op === "state") {
         return reply({
@@ -166,12 +275,16 @@ function chatBridge(pi: any, ctx: PiContext, pane: string) {
           ...(draft ? { draft: true } : {}),
         });
       }
+      if (request.op === "models" || request.op === "model") {
+        void picker(request, reply, socket).catch(() => refuse("unknown"));
+        return;
+      }
       if (request.op !== "send" || !validText(request.text)) return refuse("unknown");
       if (request.sessionId !== sessionId || request.generation !== generation || request.leaf !== leaf) {
         return refuse("conversation");
       }
       if (state !== "idle") return refuse(state);
-      if (pending) return refuse("busy");
+      if (pending || changingModel) return refuse("busy");
       if (draft) return refuse("draft");
 
       const key = Symbol();

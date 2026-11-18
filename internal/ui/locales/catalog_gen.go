@@ -18086,6 +18086,106 @@ func (msgs Messages) ChatModelPicker() string {
 	return Catalog.Format(msgs.locale, "chatModelPicker", nil)
 }
 
+// ChatLiveModelsLoading says "Loading models…"
+// in the language the app shows.
+//
+// Fetching the model choices from the running agent.
+func ChatLiveModelsLoading() string { return In(i18n.Locale()).ChatLiveModelsLoading() }
+
+// ChatLiveModelsLoading says "Loading models…"
+// in the language of msgs.
+//
+// Fetching the model choices from the running agent.
+func (msgs Messages) ChatLiveModelsLoading() string {
+	return Catalog.Format(msgs.locale, "chatLiveModelsLoading", nil)
+}
+
+// ChatLiveModelsUnavailable says "Model choices unavailable. Check the agent in Terminal."
+// in the language the app shows.
+//
+// The live model picker could not read the running agent's model choices.
+func ChatLiveModelsUnavailable() string { return In(i18n.Locale()).ChatLiveModelsUnavailable() }
+
+// ChatLiveModelsUnavailable says "Model choices unavailable. Check the agent in Terminal."
+// in the language of msgs.
+//
+// The live model picker could not read the running agent's model choices.
+func (msgs Messages) ChatLiveModelsUnavailable() string {
+	return Catalog.Format(msgs.locale, "chatLiveModelsUnavailable", nil)
+}
+
+// ChatModelNativeMenu says "Choose model in Terminal…"
+// in the language the app shows.
+//
+// Open OpenCode's native model picker on its home screen.
+func ChatModelNativeMenu() string { return In(i18n.Locale()).ChatModelNativeMenu() }
+
+// ChatModelNativeMenu says "Choose model in Terminal…"
+// in the language of msgs.
+//
+// Open OpenCode's native model picker on its home screen.
+func (msgs Messages) ChatModelNativeMenu() string {
+	return Catalog.Format(msgs.locale, "chatModelNativeMenu", nil)
+}
+
+// ChatModelVariant says "Model variant"
+// in the language the app shows.
+//
+// OpenCode model variants, including custom names.
+func ChatModelVariant() string { return In(i18n.Locale()).ChatModelVariant() }
+
+// ChatModelVariant says "Model variant"
+// in the language of msgs.
+//
+// OpenCode model variants, including custom names.
+func (msgs Messages) ChatModelVariant() string {
+	return Catalog.Format(msgs.locale, "chatModelVariant", nil)
+}
+
+// ChatModelConflict says "The model settings in OpenCode differ from this session. Confirm the selection in Terminal."
+// in the language the app shows.
+//
+// Chat cannot apply a model selection or send until OpenCode's TUI and its
+// session agree.
+func ChatModelConflict() string { return In(i18n.Locale()).ChatModelConflict() }
+
+// ChatModelConflict says "The model settings in OpenCode differ from this session. Confirm the selection in Terminal."
+// in the language of msgs.
+//
+// Chat cannot apply a model selection or send until OpenCode's TUI and its
+// session agree.
+func (msgs Messages) ChatModelConflict() string {
+	return Catalog.Format(msgs.locale, "chatModelConflict", nil)
+}
+
+// ChatEffortOff says "Off"
+// in the language the app shows.
+//
+// Pi thinking level that disables reasoning.
+func ChatEffortOff() string { return In(i18n.Locale()).ChatEffortOff() }
+
+// ChatEffortOff says "Off"
+// in the language of msgs.
+//
+// Pi thinking level that disables reasoning.
+func (msgs Messages) ChatEffortOff() string {
+	return Catalog.Format(msgs.locale, "chatEffortOff", nil)
+}
+
+// ChatModelChanged says "The conversation or its model settings changed. Open the picker again."
+// in the language the app shows.
+//
+// The model picker was opened on settings that have since changed.
+func ChatModelChanged() string { return In(i18n.Locale()).ChatModelChanged() }
+
+// ChatModelChanged says "The conversation or its model settings changed. Open the picker again."
+// in the language of msgs.
+//
+// The model picker was opened on settings that have since changed.
+func (msgs Messages) ChatModelChanged() string {
+	return Catalog.Format(msgs.locale, "chatModelChanged", nil)
+}
+
 // ChatModelDefault says "Default"
 // in the language the app shows.
 //

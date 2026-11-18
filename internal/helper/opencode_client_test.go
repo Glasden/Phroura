@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"phroura/internal/proto"
 )
 
 func TestOpenCodeClientEndpoints(t *testing.T) {
@@ -29,7 +31,13 @@ func TestOpenCodeClientEndpoints(t *testing.T) {
 		case "GET /api/info":
 			fmt.Fprint(w, `{"version":"2.3.0","pid":4321}`)
 		case "GET /api/session/" + sessionID:
-			fmt.Fprint(w, `{"data":{"id":"ses_test","title":"Example","location":{"directory":"/home/u/project"}}}`)
+			fmt.Fprint(w, `{"data":{"id":"ses_test","title":"Example","location":{"directory":"/home/u/project"},"model":{"providerID":"mock","id":"test","variant":"default"}}}`)
+		case "POST /api/session/" + sessionID + "/model":
+			var body struct{ Model map[string]string }
+			if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Model) != 2 || body.Model["id"] != "test" || body.Model["providerID"] != "mock" {
+				t.Error("expected a structured model reference with the default variant omitted")
+			}
+			w.WriteHeader(http.StatusNoContent)
 		case "GET /api/session/active":
 			fmt.Fprint(w, `{"data":{"ses_test":{"type":"running"}}}`)
 		case "GET /api/session/" + sessionID + "/message":
@@ -85,6 +93,13 @@ func TestOpenCodeClientEndpoints(t *testing.T) {
 	session, err := client.session(ctx, sessionID)
 	if err != nil || session.ID != sessionID || session.Location.Directory != "/home/u/project" {
 		t.Fatalf("session = %+v, %v", session, err)
+	}
+	if !session.Model.matches(&proto.ChatModelSelection{ID: "mock/test"}) ||
+		session.Model.matches(&proto.ChatModelSelection{ID: "mock/test", Effort: "review-deep"}) {
+		t.Fatal("OpenCode's stored default variant must match the TUI's empty selection")
+	}
+	if err := client.switchModel(ctx, sessionID, openCodeModelRef{ProviderID: "mock", ID: "test"}); err != nil {
+		t.Fatal(err)
 	}
 	page, err := client.messages(ctx, sessionID, "", 2)
 	if err != nil || page.NextCursor != nextCursor || len(page.Messages) != 2 ||

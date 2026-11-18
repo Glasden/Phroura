@@ -15,27 +15,35 @@ const (
 )
 
 type piBridgeRequest struct {
-	Version    int     `json:"version"`
-	Op         string  `json:"op"`
-	Pane       string  `json:"pane,omitempty"`
-	SessionID  string  `json:"sessionId,omitempty"`
-	Generation string  `json:"generation,omitempty"`
-	Leaf       *string `json:"leaf,omitempty"`
-	Text       string  `json:"text,omitempty"`
+	Version        int     `json:"version"`
+	Op             string  `json:"op"`
+	Pane           string  `json:"pane,omitempty"`
+	SessionID      string  `json:"sessionId,omitempty"`
+	Generation     string  `json:"generation,omitempty"`
+	Leaf           *string `json:"leaf,omitempty"`
+	Text           string  `json:"text,omitempty"`
+	TranscriptPath string  `json:"transcriptPath,omitempty"`
+	CurrentOnly    bool    `json:"currentOnly,omitempty"`
+	Binding        string  `json:"binding,omitempty"`
+	Model          string  `json:"model,omitempty"`
+	Effort         string  `json:"effort,omitempty"`
 }
 
 type piBridgeResponse struct {
-	Version        int     `json:"version"`
-	PID            int     `json:"pid"`
-	Pane           string  `json:"pane"`
-	State          string  `json:"state"`
-	SessionID      string  `json:"sessionId"`
-	TranscriptPath string  `json:"transcriptPath"`
-	Leaf           *string `json:"leaf"`
-	Generation     string  `json:"generation"`
-	Draft          bool    `json:"draft"`
-	Sent           bool    `json:"sent"`
-	Reason         string  `json:"reason"`
+	Version        int                       `json:"version"`
+	PID            int                       `json:"pid"`
+	Pane           string                    `json:"pane"`
+	State          string                    `json:"state"`
+	SessionID      string                    `json:"sessionId"`
+	TranscriptPath string                    `json:"transcriptPath"`
+	Leaf           *string                   `json:"leaf"`
+	Generation     string                    `json:"generation"`
+	Draft          bool                      `json:"draft"`
+	Sent           bool                      `json:"sent"`
+	Reason         string                    `json:"reason"`
+	Models         []proto.ChatModelOption   `json:"models"`
+	Current        *proto.ChatModelSelection `json:"current"`
+	Binding        string                    `json:"binding"`
 }
 
 func piState(ctx context.Context, env Env, pid int, pane string) (piBridgeResponse, bool) {

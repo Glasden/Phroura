@@ -53,8 +53,9 @@ type chatInput struct {
 type chatSendState struct {
 	// busy says that a send is on its way, and gen goes up as one starts or the Chat
 	// changes record, for what comes back of an earlier one.
-	busy bool
-	gen  int
+	busy          bool
+	gen           int
+	modelApplying bool
 	// unsent is the box's text that the send on its way has not pasted yet, which goes
 	// back to the box if the send ends before it does (chatSendRestore).
 	unsent string
@@ -98,6 +99,9 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 		}
 		switch state {
 		case proto.StateIdle:
+			if cs.pane.ModelConflict {
+				return view.ChatModelConflict
+			}
 			return view.ChatSendReady
 		case proto.StateRunning:
 			return view.ChatSendRunning
@@ -204,7 +208,9 @@ func (a *App) chatSetup(cs *chatState) view.ChatSend {
 func (a *App) chatSendSync(name string, cs *chatState) {
 	p := cs.pane
 	send := a.chatSendBlock(name, cs)
-	if (send == view.ChatSendReady || send == view.ChatSendRunning) && cs.send.refused != view.ChatSendReady {
+	if cs.send.modelApplying {
+		send = view.ChatSendSwitching
+	} else if (send == view.ChatSendReady || send == view.ChatSendRunning) && cs.send.refused != view.ChatSendReady {
 		send = cs.send.refused
 	}
 	if p.Send != send || p.Sending != cs.send.busy {
@@ -239,7 +245,7 @@ func (a *App) chatSendForget(cs *chatState) {
 	a.chatSendRestore(cs)
 	a.chatSendClear(cs)
 	a.chatSwitchEnd(cs)
-	cs.send.busy = false
+	cs.send.busy, cs.send.modelApplying = false, false
 	cs.send.gen++
 }
 
@@ -636,6 +642,8 @@ func chatAPIRefusal(reason string, err error, interrupt bool) view.ChatSend {
 		return view.ChatSendUnconfirmed
 	}
 	switch reason {
+	case proto.ChatReasonModelConflict:
+		return view.ChatModelConflict
 	case proto.ChatReadyNoAgent, proto.ChatReadyBackground:
 		return view.ChatSendAway
 	case proto.ChatReadyInMode:

@@ -11,6 +11,14 @@ import (
 // optional interfaces asserted where used. All adapters are compiled in.
 type agentAdapter interface{ Kind() string }
 
+// liveChatPicker changes the selection of the foreground agent through its
+// own API and returns the effective setting, including before a first turn.
+type liveChatPicker interface {
+	agentAdapter
+	liveChatModels(context.Context, *serveState, proto.ChatModelsParams) (proto.ChatModelsResult, error)
+	liveChatModel(context.Context, *serveState, proto.ChatModelParams) (proto.ChatModelResult, error)
+}
+
 // paneStateReader reads an agent's state in a specific tmux pane when
 // conversation selection belongs to its frontend.
 type paneStateReader interface {
