@@ -353,6 +353,40 @@ func TestClaudeSelfStateTranscriptCache(t *testing.T) {
 	workers.Wait()
 }
 
+// Claude Code moves a conversation's record into the project directory of a
+// worktree it enters, and its state file names the new cwd. A serve that
+// looked the record up before kept naming the old place, where nothing comes
+// any more: the phone's Chat waited on it till the connection was made again.
+func TestClaudeSelfStateTranscriptMoves(t *testing.T) {
+	env, config := claudeSelfStateEnv(t)
+	cache := &agentStateCache{}
+	before := path.Join(config, "projects/-workspace-app", selfStateSessionID+".jsonl")
+	if got := selfStateAgent(env, cache); got.TranscriptPath != before {
+		t.Fatalf("new conversation: %q, want %q", got.TranscriptPath, before)
+	}
+	// The first message makes the record where it was named.
+	writeTestFile(t, before, "")
+	if got := selfStateAgent(env, cache); got.TranscriptPath != before {
+		t.Fatalf("first message: %q, want %q", got.TranscriptPath, before)
+	}
+	// EnterWorktree: the record and the cwd move together.
+	worktree := path.Join(config, "projects/-workspace-app--claude-worktrees-search", selfStateSessionID+".jsonl")
+	writeTestFile(t, worktree, "")
+	mustRemoveSelfState(t, before)
+	writeClaudeSelfState(t, config, "waiting", selfStateSessionID, "/workspace/app/.claude/worktrees/search")
+	if got := selfStateAgent(env, cache); got.TranscriptPath != worktree {
+		t.Fatalf("after entering the worktree: %q, want %q", got.TranscriptPath, worktree)
+	}
+	// A record that was there and went is looked for again, even if the state
+	// file has not told of a new cwd yet.
+	restored := path.Join(config, "projects/restored", selfStateSessionID+".jsonl")
+	writeTestFile(t, restored, "")
+	mustRemoveSelfState(t, worktree)
+	if got := selfStateAgent(env, cache); got.TranscriptPath != restored {
+		t.Fatalf("after the record moved: %q, want %q", got.TranscriptPath, restored)
+	}
+}
+
 func TestSnapshotClaudeSelfState(t *testing.T) {
 	env, config := claudeSelfStateEnv(t)
 	rows := path.Join(t.TempDir(), "snapshot")

@@ -27,7 +27,12 @@ type agentStateKey struct {
 }
 
 type agentStatePath struct {
-	config, start, transcript string
+	config, start, cwd, transcript string
+	// existed: the record was there when last looked at. One that went after
+	// that has moved, as Claude Code moves a conversation's record into a
+	// worktree it enters, and is looked for again; one not there yet (a new
+	// conversation's, before its first message) keeps its place.
+	existed bool
 }
 
 // One cache belongs to a serve connection, shared by snapshots and Chat calls.
@@ -239,8 +244,17 @@ func claudeStateTranscript(env Env, cache *agentStateCache, config, start string
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
 		key := agentStateKey{pid, id}
-		if old, ok := cache.paths[key]; ok && old.config == config && old.start == start {
-			return old.transcript
+		if old, ok := cache.paths[key]; ok && old.config == config && old.start == start && old.cwd == cwd {
+			switch {
+			case selfStateTranscriptExists(env, old.transcript):
+				if !old.existed {
+					old.existed = true
+					cache.paths[key] = old
+				}
+				return old.transcript
+			case !old.existed:
+				return old.transcript
+			}
 		}
 	}
 	project := strings.Map(func(r rune) rune {
@@ -254,10 +268,11 @@ func claudeStateTranscript(env Env, cache *agentStateCache, config, start string
 	if len(project) <= 200 {
 		computed = path.Join(root, project, id+".jsonl")
 	}
+	existed := true
 	if computed != "" && selfStateTranscriptExists(env, computed) {
 		found = computed
 	} else if found = claudeFindTranscript(env, root, id); found == "" {
-		found = computed
+		found, existed = computed, false
 	}
 	// A record not found is looked for again: it can be made after this.
 	if cache != nil && found != "" {
@@ -267,7 +282,7 @@ func claudeStateTranscript(env Env, cache *agentStateCache, config, start string
 		if cache.paths == nil {
 			cache.paths = map[agentStateKey]agentStatePath{}
 		}
-		cache.paths[agentStateKey{pid, id}] = agentStatePath{config, start, found}
+		cache.paths[agentStateKey{pid, id}] = agentStatePath{config, start, cwd, found, existed}
 	}
 	return found
 }
