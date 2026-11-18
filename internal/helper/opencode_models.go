@@ -99,7 +99,8 @@ func (s *serveState) openCodeModelSnapshot(ctx context.Context, pane openCodePan
 			return openCodeModelsUnavailable(proto.ChatReasonUnknown)
 		}
 		if !session.Model.matches(reply.Current) {
-			return openCodeModelsUnavailable(proto.ChatReasonModelConflict)
+			// Still tell the TUI's selection: a client can adopt it (ADR-0080).
+			reply.Reason = proto.ChatReasonModelConflict
 		}
 	}
 	return reply.ChatModelsResult
@@ -145,11 +146,25 @@ func (openCodeAgent) liveChatModel(ctx context.Context, s *serveState, p proto.C
 	if active {
 		return proto.ChatModelResult{Reason: proto.ChatReadyRunning}, nil
 	}
-	before := s.openCodeModelSnapshot(ctx, pane, p.AgentSessionID, false)
-	if before.Reason != "" {
+	// The light read first: adopting needs no catalog, which can still be
+	// loading in the TUI.
+	before := s.openCodeModelSnapshot(ctx, pane, p.AgentSessionID, true)
+	adopt := before.Reason == proto.ChatReasonModelConflict
+	if !adopt && before.Reason == "" {
+		before = s.openCodeModelSnapshot(ctx, pane, p.AgentSessionID, false)
+	}
+	if adopt {
+		// The TUI's staged selection is the one target both sides can reach:
+		// writing it to the session adopts the choice made in the terminal.
+		if before.Current == nil || before.Current.ID != p.Model || before.Current.Effort != p.Effort {
+			return proto.ChatModelResult{Reason: proto.ChatReasonModelConflict}, nil
+		}
+	} else if before.Reason != "" {
 		return proto.ChatModelResult{Reason: before.Reason}, nil
 	}
-	if before.Binding != p.Binding || !slices.ContainsFunc(before.Models, func(m proto.ChatModelOption) bool {
+	// The TUI's own selection needs no place in the catalog, which tells at
+	// most 32 variants a model.
+	if before.Binding != p.Binding || !adopt && !slices.ContainsFunc(before.Models, func(m proto.ChatModelOption) bool {
 		return m.ID == p.Model && (p.Effort == "" || slices.Contains(m.Efforts, p.Effort))
 	}) {
 		return proto.ChatModelResult{Reason: proto.ChatReasonChanged}, nil

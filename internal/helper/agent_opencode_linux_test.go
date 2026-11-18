@@ -157,7 +157,9 @@ func TestOpenCodeModelSnapshotRequiresAgreement(t *testing.T) {
 			stop := serveTestSocket(t, openCodeTestSocketName(home, pid), reply)
 			defer stop()
 			got := state.openCodeModelSnapshot(t.Context(), pane, "ses_test", true)
-			if !got.ValidLive() || got.Reason != tc.reason || (got.Current == nil) != (tc.reason != "") {
+			// A disagreement still tells the TUI's selection, for adopting it (ADR-0080).
+			told := tc.reason == "" || tc.reason == proto.ChatReasonModelConflict
+			if !got.ValidLive() || got.Reason != tc.reason || (got.Current != nil) != told || told && got.Binding == "" {
 				t.Fatalf("current snapshot = %+v", got)
 			}
 		})
