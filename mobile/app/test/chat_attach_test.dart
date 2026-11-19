@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura/pages/chat/attach.dart';
 import 'package:phroura/pages/chat/conversation.dart';
+import 'package:phroura/pages/chat/picture_flight.dart';
+import 'package:phroura/pages/chat/viewer.dart';
 import 'package:phroura/state/attachments.dart';
 import 'package:phroura/state/fake/fake_attachments.dart';
 import 'package:phroura/state/fake/scenario.dart';
@@ -300,6 +302,80 @@ void main() {
       find.descendant(of: find.byType(UserBubble), matching: find.byType(Image)).first,
     );
     expect(shown.image, isA<ResizeImage>(), reason: 'decoded for its cell, not whole');
+  });
+
+  testWidgets('from "+n" the picture under it grows out; one folded fades, the cells all back', (tester) async {
+    _freshImageCache();
+    final store = chatStore();
+    await _open(tester, store);
+    await decodeImages(tester);
+    final cells = find.byType(PictureSpotBox, skipOffstage: false);
+    expect(cells, findsNWidgets(5));
+    await tester.tap(find.text('+3'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    // Its "+3" goes along over the picture as it leaves the cell.
+    expect(find.text('+3', skipOffstage: false), findsNWidgets(2));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.text('+3', skipOffstage: false), findsOneWidget, reason: 'gone from the picture in flight');
+    await settle(tester);
+    expect(find.text('3 / 5'), findsOneWidget);
+
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1000);
+    await settle(tester);
+    expect(find.text('4 / 5'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('关闭'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 100));
+    // No cell of its own: it fades where it is, a little smaller.
+    final layer = find.descendant(of: find.byKey(PictureRoute.clipKey), matching: find.byType(Opacity)).first;
+    expect(tester.widget<Opacity>(layer).opacity, lessThan(1));
+    for (var i = 0; i < 5; i++) {
+      expect(
+        tester.widget<Opacity>(find.descendant(of: cells.at(i), matching: find.byType(Opacity)).first).opacity,
+        1,
+        reason: 'cell $i is there under it',
+      );
+    }
+    await settle(tester);
+    expect(find.byType(ImageViewer), findsNothing);
+  });
+
+  testWidgets('an attached picture grows out of its card and goes back into it', (tester) async {
+    final pics = await _pictures(tester, 2);
+    final store = chatStore();
+    await _open(tester, store);
+    await _precache(tester, pics);
+    chatOf(store, 'attach').attachments.set([
+      Attachment(id: 'a', file: _file(pics[0], 'IMG_1.jpg', 480000), phase: AttachPhase.done, uploaded: 480000),
+      Attachment(id: 'b', file: _file(pics[1], 'IMG_2.jpg', 520000), phase: AttachPhase.done, uploaded: 520000),
+    ]);
+    await tester.enterText(find.byType(TextField), '登录页的两张截图');
+    await settle(tester);
+    final card = find.descendant(of: find.byType(AttachmentCard).first, matching: find.byType(PictureSpotBox));
+    final rect = tester.getRect(card);
+    // Away from the remove button over its top right.
+    await tester.tapAt(rect.bottomLeft + const Offset(12, -12));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    final clip = tester.widget<ClipRRect>(find.byKey(PictureRoute.clipKey)).clipper!.getClip(Size.zero).outerRect;
+    expect(clip.center.dx, closeTo(rect.center.dx, 12));
+    expect(clip.center.dy, closeTo(rect.center.dy, 12));
+    await settle(tester);
+    expect(find.text('IMG_1.jpg'), findsOneWidget);
+    final picture = tester.getRect(find.descendant(of: find.byType(ImageViewer), matching: find.byType(Image)).first);
+    expect(picture.width / picture.height, closeTo(300 / 400, .01), reason: 'its own shape, from the card at once');
+
+    await tester.tap(find.bySemanticsLabel('关闭'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 270));
+    final back = tester.widget<ClipRRect>(find.byKey(PictureRoute.clipKey)).clipper!.getClip(Size.zero).outerRect;
+    expect(back.center.dx, closeTo(rect.center.dx, 2));
+    expect(back.center.dy, closeTo(rect.center.dy, 2));
+    expect(back.width, closeTo(rect.width, 2));
+    await settle(tester);
+    expect(find.byType(ImageViewer), findsNothing);
   });
 
   test('file sizes read short', () {

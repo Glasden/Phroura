@@ -15,6 +15,7 @@ import 'follow_list.dart';
 import 'format.dart';
 import 'markdown.dart';
 import 'marks.dart';
+import 'picture_flight.dart';
 import 'scope.dart';
 import 'turns.dart';
 import 'viewer.dart';
@@ -261,13 +262,29 @@ class UserBubble extends StatelessWidget {
 /// the rest folded into "+n" on the last (ADR-0041, ADR-0055 §5). Their
 /// bytes come from the transcript; not under the setting for what the agent
 /// read.
-class _SentPictures extends StatelessWidget {
+class _SentPictures extends StatefulWidget {
   const _SentPictures({required this.row, required this.width});
   final ChatRow row;
   final double width;
 
   @override
+  State<_SentPictures> createState() => _SentPicturesState();
+}
+
+class _SentPicturesState extends State<_SentPictures> {
+  final _spots = <PictureSpot>[];
+
+  @override
+  void dispose() {
+    for (final s in _spots) {
+      s.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final row = widget.row, width = widget.width;
     final l = L10n.of(context);
     final scope = ChatScope.of(context);
     final refs = [
@@ -287,7 +304,14 @@ class _SentPictures extends StatelessWidget {
             height: cell,
             radius: ChatSize.bubbleRadius - 6,
             more: i == shown - 1 && refs.length > shown ? refs.length - shown + 1 : 0,
-            onTap: () => openViewer(context, images: refs, initial: i, load: scope.image),
+            spot: spotAt(_spots, i),
+            onTap: () => openViewer(
+              context,
+              images: refs,
+              initial: i,
+              load: scope.image,
+              spots: [for (var k = 0; k < shown; k++) spotAt(_spots, k)],
+            ),
           ),
         ],
       ],
@@ -650,12 +674,28 @@ class ChangesCard extends StatelessWidget {
 }
 
 /// The pictures the agent read this turn, small; tapped, whole (§5.2).
-class ShotStrip extends StatelessWidget {
+class ShotStrip extends StatefulWidget {
   const ShotStrip({super.key, required this.images});
   final List<ImageRef> images;
 
   @override
+  State<ShotStrip> createState() => _ShotStripState();
+}
+
+class _ShotStripState extends State<ShotStrip> {
+  final _spots = <PictureSpot>[];
+
+  @override
+  void dispose() {
+    for (final s in _spots) {
+      s.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final images = widget.images;
     final scope = ChatScope.of(context);
     final shown = images.length > ChatSize.shotsShown ? ChatSize.shotsShown : images.length;
     return SizedBox(
@@ -670,7 +710,14 @@ class ShotStrip extends StatelessWidget {
           return Thumb(
             image: images[i],
             more: more,
-            onTap: () => openViewer(context, images: images, initial: i, load: scope.image),
+            spot: spotAt(_spots, i),
+            onTap: () => openViewer(
+              context,
+              images: images,
+              initial: i,
+              load: scope.image,
+              spots: [for (var k = 0; k < shown; k++) spotAt(_spots, k)],
+            ),
           );
         },
       ),
@@ -678,7 +725,16 @@ class ShotStrip extends StatelessWidget {
   }
 }
 
+/// The [i]th of [spots], made when first asked for.
+PictureSpot spotAt(List<PictureSpot> spots, int i) {
+  while (spots.length <= i) {
+    spots.add(PictureSpot());
+  }
+  return spots[i];
+}
+
 /// One picture, cut to the thumbnail's shape; with [more], "+n" over it.
+/// [spot]: the viewer grows the picture out of it and puts it back (§12).
 class Thumb extends StatelessWidget {
   const Thumb({
     super.key,
@@ -688,16 +744,29 @@ class Thumb extends StatelessWidget {
     this.width = ChatSize.shotWidth,
     this.height = ChatSize.shotHeight,
     this.radius = ChatSize.shotRadius,
+    this.spot,
   });
   final ImageRef image;
   final int more;
   final VoidCallback? onTap;
   final double width, height, radius;
+  final PictureSpot? spot;
 
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final l = L10n.of(context);
+    final veil = more > 0
+        ? ColoredBox(
+            color: t.veil,
+            child: Center(
+              child: Text(l.chatMoreImages(more), style: t.control.copyWith(color: t.onVeil)),
+            ),
+          )
+        : null;
+    spot
+      ?..radius = radius
+      ..cover = veil;
     return Semantics(
       button: true,
       image: true,
@@ -705,28 +774,25 @@ class Thumb extends StatelessWidget {
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
-        child: Container(
-          width: width,
-          height: height,
-          decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(radius)),
-          foregroundDecoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: t.color.hairline),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Covering its cell, a picture up to 3:1 stays sharp.
-              _SettledShot(image: image, bound: math.max(width, height) * 3),
-              if (more > 0)
-                ColoredBox(
-                  color: t.veil,
-                  child: Center(
-                    child: Text(l.chatMoreImages(more), style: t.control.copyWith(color: t.onVeil)),
-                  ),
-                ),
-            ],
+        child: PictureSpotBox(
+          spot: spot,
+          child: Container(
+            width: width,
+            height: height,
+            decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(radius)),
+            foregroundDecoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(color: t.color.hairline),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Covering its cell, a picture up to 3:1 stays sharp.
+                _SettledShot(image: image, bound: math.max(width, height) * 3, spot: spot),
+                ?veil,
+              ],
+            ),
           ),
         ),
       ),
@@ -743,9 +809,10 @@ class Thumb extends StatelessWidget {
 /// the screen faster than their pictures arrive. Asked for at once, each of
 /// those was fetched to be thrown away, and the list stalled while they came.
 class _SettledShot extends StatefulWidget {
-  const _SettledShot({required this.image, required this.bound});
+  const _SettledShot({required this.image, required this.bound, this.spot});
   final ImageRef image;
   final double bound;
+  final PictureSpot? spot;
 
   @override
   State<_SettledShot> createState() => _SettledShotState();
@@ -803,16 +870,22 @@ class _SettledShotState extends State<_SettledShot> {
   @override
   Widget build(BuildContext context) {
     final future = _future;
-    if (future == null) return const SizedBox.expand();
-    return ShotImage(future: future, fit: BoxFit.cover, bound: widget.bound);
+    if (future == null) {
+      widget.spot?.shown = null;
+      return const SizedBox.expand();
+    }
+    return ShotImage(future: future, fit: BoxFit.cover, bound: widget.bound, spot: widget.spot);
   }
 }
 
 /// A picture's bytes once they come; "cannot be shown" when they do not.
 class ShotImage extends StatelessWidget {
-  const ShotImage({super.key, required this.future, this.fit = BoxFit.contain, this.bound});
+  const ShotImage({super.key, required this.future, this.fit = BoxFit.contain, this.bound, this.spot});
   final Future<Uint8List?> future;
   final BoxFit fit;
+
+  /// The thumbnail this draws, told what it shows.
+  final PictureSpot? spot;
 
   /// Decoded to fit this many points a side, at the screen's density; null
   /// decodes it whole. A phone's screenshot decoded whole for a thumbnail
@@ -826,16 +899,14 @@ class ShotImage extends StatelessWidget {
       future: future,
       builder: (context, snap) {
         final bytes = snap.data;
+        if (bytes == null) spot?.shown = null;
         if (bytes != null) {
           final side = bound == null ? null : (bound! * MediaQuery.devicePixelRatioOf(context)).round();
-          return Image(
-            image: side == null
-                ? MemoryImage(bytes)
-                : ResizeImage(MemoryImage(bytes), width: side, height: side, policy: ResizeImagePolicy.fit),
-            fit: fit,
-            gaplessPlayback: true,
-            errorBuilder: (_, _, _) => _failed(context, t),
-          );
+          final ImageProvider image = side == null
+              ? MemoryImage(bytes)
+              : ResizeImage(MemoryImage(bytes), width: side, height: side, policy: ResizeImagePolicy.fit);
+          spot?.shown = image;
+          return Image(image: image, fit: fit, gaplessPlayback: true, errorBuilder: (_, _, _) => _failed(context, t));
         }
         if (snap.connectionState == ConnectionState.done) return _failed(context, t);
         return const SizedBox.expand();

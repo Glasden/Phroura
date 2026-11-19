@@ -10,6 +10,7 @@ import '../../theme/tokens.dart';
 import '../../ui/glass_menu.dart';
 import '../../ui/icons.dart';
 import 'format.dart';
+import 'picture_flight.dart';
 import 'viewer.dart';
 
 /// The menu's and the cards' measures (DESIGN-mobile §5.4); the menu's
@@ -127,7 +128,7 @@ class _Rows extends StatelessWidget {
 
 /// The cards in the input, above the words (§5.4): pictures as thumbnails,
 /// other files by name and size; one row that scrolls sideways.
-class AttachmentStrip extends StatelessWidget {
+class AttachmentStrip extends StatefulWidget {
   const AttachmentStrip({
     super.key,
     required this.attachments,
@@ -143,7 +144,44 @@ class AttachmentStrip extends StatelessWidget {
   final ValueChanged<String> onRetry;
 
   @override
+  State<AttachmentStrip> createState() => _AttachmentStripState();
+}
+
+class _AttachmentStripState extends State<AttachmentStrip> {
+  /// The pictures' cards, which the viewer grows out of (§12), by id.
+  final _spots = <String, PictureSpot>{};
+
+  PictureSpot _spot(String id) => _spots.putIfAbsent(id, PictureSpot.new);
+
+  @override
+  void didUpdateWidget(AttachmentStrip old) {
+    super.didUpdateWidget(old);
+    final ids = {for (final a in widget.attachments) a.id};
+    final gone = [
+      for (final id in _spots.keys)
+        if (!ids.contains(id)) id,
+    ];
+    if (gone.isEmpty) return;
+    final spots = [for (final id in gone) _spots.remove(id)!];
+    // Once their cards have gone with this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final s in spots) {
+        s.dispose();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final s in _spots.values) {
+      s.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final attachments = widget.attachments;
     final pictures = [
       for (final a in attachments)
         if (a.file.image && a.phase == AttachPhase.done) a,
@@ -159,7 +197,7 @@ class AttachmentStrip extends StatelessWidget {
           final a = attachments[i];
           VoidCallback? onTap;
           if (a.phase == AttachPhase.failed) {
-            onTap = () => onRetry(a.id);
+            onTap = () => widget.onRetry(a.id);
           } else if (a.file.image && a.phase == AttachPhase.done) {
             onTap = () => _view(context, pictures, pictures.indexOf(a));
           }
@@ -167,14 +205,15 @@ class AttachmentStrip extends StatelessWidget {
             key: ValueKey(a.id),
             attachment: a,
             onTap: onTap,
-            onRemove: locked ? null : () => onRemove(a.id),
+            onRemove: widget.locked ? null : () => widget.onRemove(a.id),
+            spot: a.file.image ? _spot(a.id) : null,
           );
         },
       ),
     );
   }
 
-  static void _view(BuildContext context, List<Attachment> pictures, int initial) => openPictures(
+  void _view(BuildContext context, List<Attachment> pictures, int initial) => openPictures(
     context,
     initial: initial,
     pictures: [
@@ -183,6 +222,7 @@ class AttachmentStrip extends StatelessWidget {
           title: p.file.name,
           description: L10n.of(context).chatAttachImage(p.file.name),
           load: () => _read(p.file.path),
+          spot: _spot(p.id),
         ),
     ],
   );
@@ -200,10 +240,13 @@ class AttachmentStrip extends StatelessWidget {
 /// its name and its size. Uploading, a ring or a percentage; failed, a
 /// retry mark or a line in Danger. The remove button sits at the top right.
 class AttachmentCard extends StatelessWidget {
-  const AttachmentCard({super.key, required this.attachment, this.onTap, this.onRemove});
+  const AttachmentCard({super.key, required this.attachment, this.onTap, this.onRemove, this.spot});
   final Attachment attachment;
   final VoidCallback? onTap;
   final VoidCallback? onRemove;
+
+  /// A picture's card: the viewer grows the picture out of it (§12).
+  final PictureSpot? spot;
 
   @override
   Widget build(BuildContext context) {
@@ -217,52 +260,56 @@ class AttachmentCard extends StatelessWidget {
       AttachPhase.done => fileSize(a.file.size),
     };
     final card = a.file.image ? _picture(context, t) : _file(context, t, l, percent);
+    spot?.radius = AttachSize.cardRadius;
     return Semantics(
       container: true,
-      child: SizedBox(
-        width: a.file.image ? AttachSize.card : AttachSize.fileWidth,
-        height: AttachSize.card,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: Semantics(
-                container: true,
-                button: onTap != null,
-                image: a.file.image,
-                label: [a.file.image ? l.chatAttachImage(a.file.name) : a.file.name, state].join(', '),
-                excludeSemantics: true,
-                child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: card),
-              ),
-            ),
-            if (onRemove != null)
-              Positioned(
-                top: 0,
-                right: 0,
+      child: PictureSpotBox(
+        spot: spot,
+        child: SizedBox(
+          width: a.file.image ? AttachSize.card : AttachSize.fileWidth,
+          height: AttachSize.card,
+          child: Stack(
+            children: [
+              Positioned.fill(
                 child: Semantics(
                   container: true,
-                  button: true,
-                  label: l.chatAttachRemove(a.file.name),
+                  button: onTap != null,
+                  image: a.file.image,
+                  label: [a.file.image ? l.chatAttachImage(a.file.name) : a.file.name, state].join(', '),
                   excludeSemantics: true,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onRemove,
-                    child: SizedBox.square(
-                      dimension: AttachSize.removeTarget,
-                      child: Align(
-                        alignment: const Alignment(.55, -.55),
-                        child: Container(
-                          width: AttachSize.remove,
-                          height: AttachSize.remove,
-                          decoration: BoxDecoration(color: t.color.inverse, shape: BoxShape.circle),
-                          alignment: Alignment.center,
-                          child: PhIconView(PhIcon.x, size: 13, color: t.color.onInverse),
+                  child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: card),
+                ),
+              ),
+              if (onRemove != null)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: Semantics(
+                    container: true,
+                    button: true,
+                    label: l.chatAttachRemove(a.file.name),
+                    excludeSemantics: true,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onRemove,
+                      child: SizedBox.square(
+                        dimension: AttachSize.removeTarget,
+                        child: Align(
+                          alignment: const Alignment(.55, -.55),
+                          child: Container(
+                            width: AttachSize.remove,
+                            height: AttachSize.remove,
+                            decoration: BoxDecoration(color: t.color.inverse, shape: BoxShape.circle),
+                            alignment: Alignment.center,
+                            child: PhIconView(PhIcon.x, size: 13, color: t.color.onInverse),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -271,6 +318,8 @@ class AttachmentCard extends StatelessWidget {
   Widget _picture(BuildContext context, Tokens t) {
     final a = attachment;
     final dpr = MediaQuery.devicePixelRatioOf(context);
+    final shown = ResizeImage(FileImage(File(a.file.path)), width: (AttachSize.card * dpr).round());
+    spot?.shown = shown;
     return Container(
       decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(AttachSize.cardRadius)),
       foregroundDecoration: BoxDecoration(
@@ -282,7 +331,7 @@ class AttachmentCard extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           Image(
-            image: ResizeImage(FileImage(File(a.file.path)), width: (AttachSize.card * dpr).round()),
+            image: shown,
             fit: BoxFit.cover,
             gaplessPlayback: true,
             errorBuilder: (_, _, _) => Center(child: PhIconView(PhIcon.image, size: 20, color: t.color.textMuted)),

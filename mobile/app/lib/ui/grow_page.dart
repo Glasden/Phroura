@@ -1,12 +1,13 @@
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart' show PredictiveBackEvent, SwipeEdge;
+import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:material_ui/material_ui.dart';
 
 import '../glass/glass.dart';
 import '../theme/glass_style.dart';
 import '../theme/tokens.dart';
+import 'back_motion.dart';
 import 'widgets.dart';
 
 /// Where a page that grows out of a control sets out from (DESIGN-mobile
@@ -108,7 +109,7 @@ class GrowPageGlass extends StatelessWidget {
 /// it shrinks from there into the control; cancelled, it grows back.
 ///
 /// [still] (reduced motion): there at once, and gone at once (§12).
-class GrowPageRoute<T> extends PageRoute<T> {
+class GrowPageRoute<T> extends PageRoute<T> with OwnBackGesture<T> {
   GrowPageRoute({required this.builder, required this.source, this.still = false});
 
   final WidgetBuilder builder;
@@ -153,28 +154,6 @@ class GrowPageRoute<T> extends PageRoute<T> {
     final source = this.source;
     SchedulerBinding.instance.addPostFrameCallback((_) => source._setAway(false));
     super.dispose();
-  }
-
-  // Predictive back, driven here rather than through TransitionRoute's
-  // handleStartBackGesture and the rest: those mark a user gesture on the
-  // whole navigator (didStartUserGesture) until the shrink has finished. The
-  // home under this page, a MaterialPageRoute, reads that as its own pop
-  // gesture whenever it rebuilds, and the first frame after letting go it
-  // does (it is the current route again): it swaps its transition for the
-  // predictive back one and rebuilds everything, and Android 16 shows a white
-  // frame. Nothing here needs the mark: the sheet takes every tap.
-
-  void _dragTo(double progress) => controller!.value = 1 - progress;
-
-  void _settleBack() {
-    if (!controller!.isCompleted) controller!.forward();
-  }
-
-  void _letGo() {
-    navigator?.pop();
-    // From the top, as TransitionRoute does: the transition shrinks from
-    // where the gesture left the page, not from the animation's value.
-    if (controller!.isAnimating) controller!.reverse(from: controller!.upperBound);
   }
 
   @override
@@ -253,15 +232,6 @@ class _GrowTransitionState extends State<_GrowTransition> with WidgetsBindingObs
   /// (§12).
   static const _growCurve = Curves.fastOutSlowIn;
   static const _shrinkCurve = Curves.easeOutCubic;
-
-  /// Android's predictive back (developer.android.com, predictive back's
-  /// motion specs): the page shrinks to 90 %, moves toward the side the
-  /// swipe came from and with the finger's height, and rounds its corners
-  /// to the screen's.
-  static const _minScale = .9;
-  static const _margin = 8.0;
-  static const _division = 20.0;
-  static const _corner = 32.0;
 
   final _page = GlobalKey(debugLabel: 'grow page');
   final _landing = _Landing();
@@ -358,7 +328,7 @@ class _GrowTransitionState extends State<_GrowTransition> with WidgetsBindingObs
       _held = true;
       _start = _now = backEvent;
     });
-    widget.route._dragTo(backEvent.progress);
+    widget.route.followBack(backEvent.progress);
     return true;
   }
 
@@ -366,14 +336,14 @@ class _GrowTransitionState extends State<_GrowTransition> with WidgetsBindingObs
   void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
     if (_phase != _Phase.drag) return;
     setState(() => _now = backEvent);
-    widget.route._dragTo(backEvent.progress);
+    widget.route.followBack(backEvent.progress);
   }
 
   @override
   void handleCancelBackGesture() {
     if (_phase != _Phase.drag) return;
     _held = false;
-    widget.route._settleBack();
+    widget.route.settleBack();
     // Already all there (it never moved): no animation will say so.
     if (widget.animation.isCompleted) setState(() => _phase = _Phase.idle);
   }
@@ -385,21 +355,10 @@ class _GrowTransitionState extends State<_GrowTransition> with WidgetsBindingObs
     _held = false;
     setState(() {
       _p0 = (1 - widget.animation.value).clamp(0.0, 1.0);
-      _shift0 = _dragShift(size, _p0);
+      _shift0 = BackMotion.shift(size, _p0, _start, _now);
       _phase = _Phase.commit;
     });
-    widget.route._letGo();
-  }
-
-  /// How far the gesture has moved the page: toward the side it came from,
-  /// and with the finger's height, eased.
-  Offset _dragShift(Size size, double p) {
-    final side = _now?.swipeEdge == SwipeEdge.right ? -1.0 : 1.0;
-    final x = (size.width / _division - _margin) * p * side;
-    final most = size.height / _division - _margin;
-    final dy = (_now?.touchOffset?.dy ?? 0) - (_start?.touchOffset?.dy ?? 0);
-    final y = Curves.easeOut.transform((dy.abs() / size.height).clamp(0.0, 1.0)) * dy.sign * most;
-    return Offset(x, y.clamp(-most, most));
+    widget.route.leaveFromTop();
   }
 
   /// Where [key]'s render box is in this transition, from the last layout.
@@ -469,7 +428,7 @@ class _GrowTransitionState extends State<_GrowTransition> with WidgetsBindingObs
     final page = t.page;
     // The control's look: its glass over the page, or the opaque pane.
     final pane = GlassScope.of(context).shader ? Color.alphaBlend(GlassStyle.of(context).slab, page) : t.color.overlay;
-    final corner = MediaQuery.displayCornerRadiiOf(context)?.topLeft.x ?? _corner;
+    final corner = BackMotion.corner(context);
     final v = widget.animation.value;
     final pad = MediaQuery.paddingOf(context);
     final origin =
@@ -481,9 +440,9 @@ class _GrowTransitionState extends State<_GrowTransition> with WidgetsBindingObs
 
     if (_phase == _Phase.drag) {
       final p = (1 - v).clamp(0.0, 1.0);
-      final s = 1 - (1 - _minScale) * p;
+      final s = BackMotion.scale(p);
       final rect = Rect.fromCenter(
-        center: full.center + _dragShift(size, p),
+        center: full.center + BackMotion.shift(size, p, _start, _now),
         width: size.width * s,
         height: size.height * s,
       );
@@ -505,7 +464,7 @@ class _GrowTransitionState extends State<_GrowTransition> with WidgetsBindingObs
       final q = (1 - v).clamp(0.0, 1.0);
       final g = _shrinkCurve.transform(q);
       final p0 = _phase == _Phase.commit ? _p0 : 0.0;
-      final s0 = 1 - (1 - _minScale) * p0;
+      final s0 = BackMotion.scale(p0);
       final from = Rect.fromCenter(
         center: full.center + (_phase == _Phase.commit ? _shift0 : Offset.zero),
         width: size.width * s0,
