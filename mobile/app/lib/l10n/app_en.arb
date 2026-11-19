@@ -342,6 +342,38 @@
   "@answerReopen": {
     "description": "Screen-reader label of the capsule the panel folds into (§6.1)."
   },
+  "answerWithWords": "Answer with this",
+  "@answerWithWords": {
+    "description": "The panel's button once another answer is written, for a question whose box has its own input: the words are this question's answer (§6.3, ADR-0083)."
+  },
+  "answerDenyWithWords": "Deny with this",
+  "@answerDenyWithWords": {
+    "description": "The same button for a permission: the words go with No, as what to do instead (§6.3, ADR-0083)."
+  },
+  "answerReviseWithWords": "Ask for these changes",
+  "@answerReviseWithWords": {
+    "description": "The same button for a plan: the words say what to change in it (§6.3, ADR-0083)."
+  },
+  "answerDraftTitle": "The box's input in the terminal already has words; nothing was pressed",
+  "@answerDraftTitle": {
+    "description": "Notice when the input of the box already holds words (§6.5)."
+  },
+  "answerFocusTitle": "Couldn't reach the box's input; nothing was typed",
+  "@answerFocusTitle": {
+    "description": "Notice when the cursor did not get to the box's input (§6.5)."
+  },
+  "answerFocusBody": "The cursor in the terminal may have moved. Check, then tap again.",
+  "@answerFocusBody": {
+    "description": "Body of the notice above."
+  },
+  "answerUnconfirmedTitle": "The words may be in the terminal's input, not submitted",
+  "@answerUnconfirmedTitle": {
+    "description": "Notice when the words went in but did not show (§6.5)."
+  },
+  "answerInTerminalBody": "Look at them in the terminal: submit them there, or delete them and send from here.",
+  "@answerInTerminalBody": {
+    "description": "Body of the notices about words already in the input (§6.5)."
+  },
   "answerSendWords": "Send this",
   "@answerSendWords": {
     "description": "The panel's button once another answer is written: closes the box and sends it as a message (§6.3)."

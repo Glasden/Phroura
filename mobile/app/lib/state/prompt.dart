@@ -5,9 +5,9 @@ import 'package:phroura_core/phroura_core.dart'
 // The Messages page's card (§3.3) reads PromptView too.
 //
 // The live PromptSource sits on phroura_core: chat.prompt with content for
-// the screen (protocol §6.14), chat.keys to answer (§6.21), chat.send for
-// "write another answer" (§6.20, ADR-0050 §3). Interrupting belongs to the
-// chat page's input (§5.4), not to prompts.
+// the screen (protocol §6.14), chat.keys to choose an option (§6.21), and
+// chat.fill to write an answer (§6.29). The fallback closes the box before
+// chat.send (§6.20).
 
 /// What the agent waits for (protocol §6.5 `agent.waiting`).
 enum WaitKind {
@@ -107,6 +107,35 @@ class PromptOption {
   int get hashCode => Object.hash(label, description, Object.hashAll(keys), current, checked);
 }
 
+enum InputKind { answer, deny, revise }
+
+@immutable
+class PromptInput {
+  const PromptInput(this.kind, {this.submit = true, this.text, this.checked});
+  final InputKind kind;
+
+  /// Fill submits the page; false for multiple choice, where form.next follows.
+  final bool submit;
+
+  /// What the box's own input already holds; null when empty. Untrusted text.
+  final String? text;
+
+  /// Multiple choice: whether the input's item is ticked; words in an
+  /// unticked input do not go with "next". Null elsewhere.
+  final bool? checked;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PromptInput &&
+      kind == other.kind &&
+      submit == other.submit &&
+      text == other.text &&
+      checked == other.checked;
+
+  @override
+  int get hashCode => Object.hash(kind, submit, text, checked);
+}
+
 /// Where a question of several stands (§6.4). The form does not carry these
 /// yet (§15): without them the row is not drawn.
 enum TabState { done, current, todo }
@@ -133,6 +162,7 @@ class PromptView {
     required this.question,
     this.options = const [],
     this.multi = false,
+    this.input,
     this.frame = const [],
     this.plan,
     this.token,
@@ -149,6 +179,7 @@ class PromptView {
   final String question;
   final List<PromptOption> options;
   final bool multi;
+  final PromptInput? input;
 
   /// The box's upper part: what is to be approved (a command, a diff), as
   /// plain lines. Untrusted text.
@@ -195,12 +226,14 @@ class PromptView {
       o.kind == kind &&
       o.question == question &&
       o.multi == multi &&
+      o.input?.kind == input?.kind &&
       o.options.length == options.length &&
       [for (var i = 0; i < options.length; i++) o.options[i].label == options[i].label].every((x) => x);
 
   /// Nothing on the screen changed: same rows, same choices.
   bool sameScreen(PromptView o) =>
       sameForm(o) &&
+      o.input == input &&
       listEquals(o.options, options) &&
       o.lines.length == lines.length &&
       [for (var i = 0; i < lines.length; i++) sameLine(o.lines[i], lines[i])].every((x) => x) &&
@@ -208,11 +241,12 @@ class PromptView {
       o.plan == plan &&
       listEquals(o.tabs, tabs);
 
-  PromptView copyWith({String? token, List<PromptOption>? options}) => PromptView(
+  PromptView copyWith({String? token, List<PromptOption>? options, PromptInput? input}) => PromptView(
     kind: kind,
     question: question,
     options: options ?? this.options,
     multi: multi,
+    input: input ?? this.input,
     frame: frame,
     plan: plan,
     token: token ?? this.token,
@@ -233,6 +267,13 @@ class PromptView {
     final kind = WaitKind.of(result.agent?.waiting);
     final lines = [for (final l in screen.lines) List<ChatSpan>.unmodifiable(l)];
     final form = screen.form;
+    final input = form?.input;
+    final inputKind = switch (input?.kind) {
+      'answer' => InputKind.answer,
+      'deny' => InputKind.deny,
+      'revise' => InputKind.revise,
+      _ => null,
+    };
     final options = <PromptOption>[
       for (final o in form?.options ?? const [])
         if (o.label != chatAboutThis)
@@ -254,6 +295,9 @@ class PromptView {
       question: question,
       options: options,
       multi: form?.multi ?? false,
+      input: input == null || inputKind == null
+          ? null
+          : PromptInput(inputKind, submit: input.submit, text: input.text, checked: input.checked),
       frame: plainLines(upper),
       plan: shown,
       token: screen.token,
@@ -359,7 +403,7 @@ bool planMatches(String plan, List<TermLine> upper) {
   return false;
 }
 
-/// Why chat.keys or chat.send pressed nothing (protocol §6.15, §6.20, §6.21).
+/// Why a chat action did not complete.
 enum NotSent {
   /// The screen is no longer the one the token names.
   changed,
@@ -381,6 +425,9 @@ enum NotSent {
   composer,
   draft,
   images,
+  noInput,
+  focus,
+  unconfirmed,
 
   /// OpenCode's TUI and its session disagree on the model (ADR-0080).
   modelConflict,
@@ -395,7 +442,7 @@ enum NotSent {
       values.firstWhere((v) => v.name == reason && v != offline && v != other, orElse: () => other);
 }
 
-/// What chat.keys did.
+/// The outcome of a chat action.
 @immutable
 class Sent {
   const Sent.ok() : reason = null, pasted = false;
@@ -409,9 +456,11 @@ class Sent {
   factory Sent.send(ChatSendResult r) =>
       r.accepted ? const Sent.ok() : Sent.not(NotSent.of(r.reason), pasted: r.pasted);
 
+  factory Sent.fill(ChatSendResult r) => Sent.send(r);
+
   final NotSent? reason;
 
-  /// chat.send: something already sits in the agent's input.
+  /// chat.send or chat.fill: something already sits in the agent's input.
   final bool pasted;
 
   bool get sent => reason == null;
@@ -445,6 +494,11 @@ abstract class PromptSource {
 
   /// Presses [keys] on the box, if its screen is still [token]'s (chat.keys).
   Future<Sent> sendKeys(String sessionId, {required String token, required List<String> keys});
+
+  /// Fills the box's own input with [text] and submits it (chat.fill), if its
+  /// screen is still [token]'s. NotSent.noInput: this box or helper has no
+  /// such input; answer in words the old way.
+  Future<Sent> fill(String sessionId, {required String token, required String text});
 
   /// Presses [cancel] on [token]'s box, waits for the agent to be idle, and
   /// sends [text] as a new message (chat.keys, then chat.send).

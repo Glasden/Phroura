@@ -114,6 +114,14 @@ class PromptPanel extends StatefulWidget {
   State<PromptPanel> createState() => _PromptPanelState();
 }
 
+/// The same ticks on two reads of one page ([PromptView.sameForm]).
+bool _sameTicks(PromptView a, PromptView b) {
+  for (var i = 0; i < a.options.length && i < b.options.length; i++) {
+    if (a.options[i].checked != b.options[i].checked) return false;
+  }
+  return true;
+}
+
 /// What is under way.
 enum _Doing { nothing, answering, ticking, next, words, moving, closing }
 
@@ -126,6 +134,15 @@ enum _Notice {
   inMode,
   noAgent,
   unknown,
+
+  /// chat.fill (ADR-0083): the box's own input already holds words.
+  draft,
+
+  /// chat.fill: the cursor did not reach the input; nothing was typed.
+  focus,
+
+  /// chat.fill: the words went in but did not show; nothing was submitted.
+  unconfirmed,
   other;
 
   static _Notice of(NotSent r) => switch (r) {
@@ -135,6 +152,9 @@ enum _Notice {
     NotSent.inMode => inMode,
     NotSent.noAgent || NotSent.background => noAgent,
     NotSent.unknown => unknown,
+    NotSent.draft => draft,
+    NotSent.focus => focus,
+    NotSent.unconfirmed => unconfirmed,
     _ => other,
   };
 }
@@ -161,9 +181,15 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
   bool _ended = false;
   bool _all = false, _raw = false;
 
+  /// The words this panel put into this page's own input (§6.4).
+  String? _filled;
+
   PromptSource get _source => _store!.prompts;
   String get _id => widget.sessionId;
-  bool get _wordsMode => _words.text.trim().isNotEmpty && _selected == null;
+
+  /// Another answer is written and takes the button. A multiple choice page
+  /// with its own input keeps its "next": the words go in with it (§6.4).
+  bool _wordsMode(PromptView v) => _words.text.trim().isNotEmpty && _selected == null && !(v.multi && v.input != null);
 
   @override
   void initState() {
@@ -237,6 +263,7 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     final same = old != null && v.sameForm(old);
     if (!same) {
       _selected = null;
+      _filled = null;
       _all = _raw = false;
     }
     _view = v;
@@ -296,18 +323,21 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
   });
 
   /// Presses [keys]. [answer] says whether the box should go (an answer, a
-  /// page's end) or only move (a tick, a cursor key).
-  Future<void> _press(List<String> keys, _Doing doing, {bool answer = true, String? answered, int? tick}) async {
+  /// page's end) or only move (a tick, a cursor key). True when they went.
+  Future<bool> _press(List<String> keys, _Doing doing, {bool answer = true, String? answered, int? tick}) async {
     final v = _view!;
     final token = v.token;
-    if (token == null) return;
+    if (token == null) return false;
     _start(doing);
     if (tick != null) setState(() => _ticking = tick);
     final r = await _source.sendKeys(_id, token: token, keys: keys);
-    if (!mounted) return;
-    if (!r.sent) return _failed(r.reason!, v);
+    if (!mounted) return false;
+    if (!r.sent) {
+      await _failed(r.reason!, v);
+      return false;
+    }
     final now = await _watch!.reread(after: token);
-    if (!mounted) return;
+    if (!mounted) return true;
     setState(() {
       _doing = _Doing.nothing;
       _ticking = null;
@@ -318,14 +348,39 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
             ? PromptEnd(PromptEndKind.answered, question: v.question, answer: answered)
             : const PromptEnd(PromptEndKind.elsewhere),
       );
-      return;
+      return true;
     }
     // Another box (the next question, the next request) starts the 500 ms
     // again; a tick or a cursor moving does not.
     setState(() => _show(now, expected: !answer && now.sameForm(v), arm: answer));
+    return true;
+  }
+
+  /// The box went while nothing was answered here: words written for it go
+  /// back to the chat's input (§6.5); otherwise it was answered elsewhere.
+  void _gone(NotSent reason) {
+    final words = _words.text.trim();
+    _end(
+      words.isEmpty
+          ? const PromptEnd(PromptEndKind.elsewhere)
+          : PromptEnd(PromptEndKind.wordsUnsent, words: words, reason: reason),
+    );
   }
 
   Future<void> _failed(NotSent reason, PromptView before) async {
+    if (reason == NotSent.draft || reason == NotSent.focus || reason == NotSent.unconfirmed) {
+      // The box's input may hold something now, or its cursor moved: show
+      // what is there, and say why (§6.5).
+      final now = await _watch!.reread();
+      if (!mounted) return;
+      setState(() => _doing = _Doing.nothing);
+      if (now == null) {
+        _gone(reason);
+        return;
+      }
+      setState(() => _show(now, arm: true, notice: _Notice.of(reason)));
+      return;
+    }
     if (reason == NotSent.changed || reason == NotSent.idle || reason == NotSent.running) {
       // The box changed or went: read what is there now.
       final now = await _watch!.reread();
@@ -335,7 +390,7 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
         _ticking = null;
       });
       if (now == null) {
-        _end(const PromptEnd(PromptEndKind.elsewhere));
+        _gone(reason);
         return;
       }
       final redrawn = now.sameForm(before);
@@ -349,12 +404,38 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     });
   }
 
+  /// "Write another answer" (§6.3): into the box's own input when it has one
+  /// (chat.fill, ADR-0083), as this box's answer; otherwise the box is closed
+  /// and the words go as a message.
   Future<void> _sendWords() async {
     final v = _view!;
     final token = v.token;
     final text = _words.text.trim();
     if (token == null || text.isEmpty) return;
     _start(_Doing.words);
+    if (v.input != null) {
+      final r = await _source.fill(_id, token: token, text: text);
+      if (!mounted) return;
+      if (r.sent) {
+        final now = await _watch!.reread(after: token);
+        if (!mounted) return;
+        setState(() => _doing = _Doing.nothing);
+        if (now == null) {
+          _end(PromptEnd(PromptEndKind.answered, question: v.question, answer: text));
+          return;
+        }
+        _words.clear();
+        setState(() => _show(now, arm: true));
+        return;
+      }
+      // An older helper, or a box it does not fill: the old way.
+      if (r.reason != NotSent.noInput) return _failed(r.reason!, v);
+    }
+    await _closeAndSend(v, token, text);
+  }
+
+  /// The old way (ADR-0050 §3): close the box, then send the words.
+  Future<void> _closeAndSend(PromptView v, String token, String text) async {
     final r = await _source.answerInWords(
       _id,
       token: token,
@@ -369,6 +450,53 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
           ? PromptEnd(PromptEndKind.words, words: text)
           : PromptEnd(PromptEndKind.wordsUnsent, words: text, reason: r.sending, pasted: r.pasted),
     );
+  }
+
+  /// A multiple choice page's "next" (§6.4). Written words go into the box's
+  /// own input first, then [PromptView.next] goes on the screen read after
+  /// it. Words this panel already put into this page's input (a "next" that
+  /// did not go) are not filled again.
+  Future<void> _next(PromptView v) async {
+    final text = _words.text.trim();
+    final input = v.input;
+    final filled = input != null && _filled == text && input.text != null && input.checked != false;
+    if (text.isEmpty || input == null || filled) {
+      if (await _press(v.next, _Doing.next) && filled) _afterNext(v);
+      return;
+    }
+    final token = v.token;
+    if (token == null) return;
+    _start(_Doing.next);
+    final r = await _source.fill(_id, token: token, text: text);
+    if (!mounted) return;
+    if (!r.sent) {
+      if (r.reason == NotSent.noInput) return _closeAndSend(v, token, text);
+      return _failed(r.reason!, v);
+    }
+    _filled = text;
+    final now = await _watch!.reread(after: token);
+    if (!mounted) return;
+    setState(() => _doing = _Doing.nothing);
+    if (now == null) {
+      _gone(NotSent.changed);
+      return;
+    }
+    // Go on only with the page the user saw, its ticks too, and the words in
+    // its ticked input; otherwise show it, and they tap again.
+    final same = now.sameForm(v) && _sameTicks(now, v);
+    final words = now.input?.text != null && now.input?.checked != false;
+    if (!same || !words || now.next.isEmpty) {
+      setState(() => _show(now, arm: true, notice: now.sameForm(v) ? _Notice.redrawn : _Notice.changed));
+      return;
+    }
+    setState(() => _show(now, expected: true));
+    if (await _press(now.next, _Doing.next)) _afterNext(now);
+  }
+
+  /// After a page's "next" went: the words that answered it leave the field
+  /// once another page shows.
+  void _afterNext(PromptView page) {
+    if (mounted && !_ended && _view != null && !_view!.sameForm(page)) _words.clear();
   }
 
   @override
@@ -799,6 +927,17 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
         title: l.answerUnknownStateTitle,
         body: l.answerOtherReasonBody,
       ),
+      _Notice.draft => PanelNotice(
+        icon: PhIcon.squareTerminal,
+        title: l.answerDraftTitle,
+        body: l.answerInTerminalBody,
+      ),
+      _Notice.focus => PanelNotice(icon: PhIcon.rotateCw, title: l.answerFocusTitle, body: l.answerFocusBody),
+      _Notice.unconfirmed => PanelNotice(
+        icon: PhIcon.squareTerminal,
+        title: l.answerUnconfirmedTitle,
+        body: l.answerInTerminalBody,
+      ),
       _Notice.other => PanelNotice(icon: PhIcon.info, title: l.answerOtherReasonTitle, body: l.answerOtherReasonBody),
     };
   }
@@ -822,7 +961,7 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
   Widget _field(PromptView v) {
     final t = Tokens.of(context);
     final l = L10n.of(context);
-    final plan = v.plan != null || v.planCut;
+    final plan = v.plan != null || v.planCut || v.input?.kind == InputKind.revise;
     return Semantics(
       textField: true,
       label: l.answerOther,
@@ -868,16 +1007,28 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
   Widget _answerButton(PromptView v) {
     final l = L10n.of(context);
     if (!_online) return _button(l.answerWaitingLink, null, filled: false, busy: true);
-    if (_wordsMode || _doing == _Doing.words) {
-      return _doing == _Doing.words
-          ? _button(l.answerSendingWords, null, busy: true)
-          : _button(l.answerSendWords, _sendWords, icon: PhIcon.arrowUp);
+    if (_wordsMode(v) || _doing == _Doing.words) {
+      if (_doing == _Doing.words) {
+        return _button(v.input != null ? l.answerSending : l.answerSendingWords, null, busy: true);
+      }
+      final label = switch (v.input?.kind) {
+        InputKind.answer => l.answerWithWords,
+        InputKind.deny => l.answerDenyWithWords,
+        InputKind.revise => l.answerReviseWithWords,
+        null => l.answerSendWords,
+      };
+      return _button(label, _sendWords, icon: PhIcon.arrowUp);
     }
     if (v.multi) {
       if (_doing == _Doing.ticking || _doing == _Doing.next) {
         return _button(l.answerSyncing, null, filled: false, busy: true);
       }
-      final any = v.options.any((o) => o.checked == true);
+      // Words for the box's own input are an answer too (§6.4).
+      final input = v.input;
+      final words =
+          input != null &&
+          (_words.text.trim().isNotEmpty || ((input.text ?? '').trim().isNotEmpty && input.checked != false));
+      final any = words || v.options.any((o) => o.checked == true);
       if (!any) return _button(l.answerCheckFirst, null, filled: false);
       final last = v.tabs.isEmpty ? null : v.tabs.indexWhere((t) => t.state == TabState.current) == v.tabs.length - 2;
       final label = switch (last) {
@@ -885,7 +1036,7 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
         true => l.answerNextReview,
         false => l.answerNext,
       };
-      return _button(label, v.next.isEmpty ? null : () => _press(v.next, _Doing.next), icon: PhIcon.arrowRight);
+      return _button(label, v.next.isEmpty ? null : () => _next(v), icon: PhIcon.arrowRight);
     }
     if (_doing == _Doing.answering) return _button(l.answerSending, null, busy: true);
     final i = _selected;

@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:phroura_core/phroura_core.dart'
-    show ChatColor, ChatForm, ChatFormOption, ChatPromptResult, ChatScreen, ChatSpan, PaneAgent;
+    show ChatColor, ChatForm, ChatFormInput, ChatFormOption, ChatPromptResult, ChatScreen, ChatSpan, PaneAgent;
 
 import '../prompt.dart';
 import '../sessions.dart';
@@ -25,6 +25,21 @@ class FakeKeys {
   final bool replace;
 }
 
+/// What the next chat.fill does in [FakePrompts], instead of its default.
+class FakeFill {
+  /// Sent; the screen then shows [next], or no box when null.
+  FakeFill.answered([this.next]) : outcome = const Sent.ok(), replace = true;
+
+  FakeFill.failed(NotSent reason, {bool pasted = false, PromptView? screen, bool gone = false})
+    : outcome = Sent.not(reason, pasted: pasted),
+      next = screen,
+      replace = gone || screen != null;
+
+  final Sent outcome;
+  final PromptView? next;
+  final bool replace;
+}
+
 /// The fixtures' source. Answers after [latency]; unscripted, a choice closes
 /// the box, a tick toggles, an arrow moves the cursor.
 class FakePrompts implements PromptSource {
@@ -40,11 +55,15 @@ class FakePrompts implements PromptSource {
   /// Scripted replies to chat.keys, per session, used in order.
   final keyReplies = <String, List<FakeKeys>>{};
 
-  /// Scripted replies to "write another answer", per session, used in order.
+  /// Scripted replies to chat.fill, per session, used in order.
+  final fillReplies = <String, List<FakeFill>>{};
+
+  /// Scripted replies to Esc followed by chat.send, per session, used in order.
   final wordReplies = <String, List<WordsSent>>{};
 
   /// What was pressed and said, for the tests.
   final pressed = <(String, List<String>)>[];
+  final filled = <(String, String, String)>[];
   final said = <(String, String)>[];
 
   final _screens = <String, PromptView?>{};
@@ -117,6 +136,33 @@ class FakePrompts implements PromptSource {
     current: o.current,
     checked: !(o.checked ?? false),
   );
+
+  @override
+  Future<Sent> fill(String sessionId, {required String token, required String text}) async {
+    filled.add((sessionId, token, text));
+    await Future<void>.delayed(latency);
+    final script = fillReplies[sessionId];
+    if (script != null && script.isNotEmpty) {
+      final r = script.removeAt(0);
+      if (r.replace) show(sessionId, r.next);
+      return r.outcome;
+    }
+    final screen = _screen(sessionId);
+    if (screen == null || screen.token != token) return const Sent.not(NotSent.changed);
+    final input = screen.input;
+    if (input == null) return const Sent.not(NotSent.noInput);
+    if (input.text != null) return const Sent.not(NotSent.draft);
+    show(
+      sessionId,
+      input.submit
+          ? null
+          : screen.copyWith(
+              token: _token(sessionId),
+              input: PromptInput(input.kind, submit: false, text: text, checked: true),
+            ),
+    );
+    return const Sent.ok();
+  }
 
   @override
   Future<WordsSent> answerInWords(
@@ -194,6 +240,7 @@ PromptView _view(
   String question = '',
   List<PromptOption> options = const [],
   bool multi = false,
+  PromptInput? input,
   List<String> next = const [],
   List<PromptTab> tabs = const [],
   String? plan,
@@ -203,6 +250,7 @@ PromptView _view(
   question: question,
   options: options,
   multi: multi,
+  input: input,
   frame: plainLines(upperPart(lines, question)),
   plan: plan,
   lines: lines,
@@ -235,11 +283,15 @@ PromptView promptQuestion() {
         _row(i == 0 ? '❯ 1. ${labels[i]}' : '  ${i + 1}. ${labels[i]}', fg: i == 0 ? _blue : null),
         _row('     ${details[i]}'),
       ],
+      _row('  4. Type something.'),
+      _edge,
+      _row('  5. Chat about this'),
       [],
       _row('Enter to select · Tab/Arrow keys to navigate · Esc to cancel', fg: _gray),
     ],
     question: '分页用哪种方式？',
     options: _choices(labels, details: details),
+    input: const PromptInput(InputKind.answer),
   );
 }
 
@@ -267,6 +319,7 @@ PromptView promptBash() => _view(
   ],
   question: 'Do you want to proceed?',
   options: _choices(_bashLabels),
+  input: const PromptInput(InputKind.deny),
 );
 
 /// I7: the box that replaced the one the user chose on.
@@ -288,6 +341,7 @@ PromptView promptMigrate() {
     ],
     question: 'Do you want to proceed?',
     options: _choices(labels),
+    input: const PromptInput(InputKind.deny),
   );
 }
 
@@ -323,10 +377,11 @@ PromptView promptEdit() {
       _row(' Do you want to make this edit to list.ts?'),
       ..._choiceRows(labels),
       [],
-      _row(' Esc to cancel', fg: _gray),
+      _row(' Esc to cancel · Tab to amend', fg: _gray),
     ],
     question: 'Do you want to make this edit to list.ts?',
     options: _choices(labels),
+    input: const PromptInput(InputKind.deny),
   );
 }
 
@@ -345,10 +400,12 @@ PromptView promptMulti({List<bool> checked = const [true, false, true]}) {
         _row('${i == 0 ? '❯' : ' '} ${i + 1}. [${checked[i] ? '✔' : ' '}] ${labels[i]}'),
         _row('         ${details[i]}'),
       ],
+      _row('  4. [ ] Type something'),
       _row('     Submit'),
     ],
     question: '这次要做哪些功能？',
     multi: true,
+    input: const PromptInput(InputKind.answer, submit: false),
     next: const ['Tab'],
     options: [
       for (var i = 0; i < labels.length; i++)
@@ -453,6 +510,7 @@ PromptView promptPlan({bool cut = false}) {
             for (var i = 0; i < labels.length; i++)
               ChatFormOption(label: labels[i], keys: ['${i + 1}'], current: i == 0),
           ],
+          input: const ChatFormInput(kind: 'revise', submit: true),
           cancel: const ['Escape'],
         ),
       ),

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phroura_core/phroura_core.dart';
 import 'package:phroura/state/fake/fake_prompts.dart';
+import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/prompt.dart';
 
 // PromptView's reading of chat.prompt (protocol §6.14) and the rules the
@@ -112,6 +113,29 @@ void main() {
       expect(v.upper.map(lineText), [' Bash command', '', '   echo s10 > bash.txt', '   Write a marker']);
       // Plain and without the terminal's margin, for the Messages card.
       expect(v.frame, ['Bash command', '', '  echo s10 > bash.txt', '  Write a marker']);
+    });
+
+    test('reads known input kinds, submit and existing text; ignores future kinds', () {
+      PromptInput? readInput(Map<String, Object?> input) {
+        final r = _bashResult();
+        final screen = jsonMap(r['screen']);
+        final form = jsonMap(screen['form']);
+        r['screen'] = {
+          ...screen,
+          'form': {...form, 'input': input},
+        };
+        return _read(r)?.input;
+      }
+
+      for (final kind in InputKind.values) {
+        expect(readInput({'kind': kind.name, 'submit': true}), PromptInput(kind));
+      }
+      expect(
+        readInput({'kind': 'answer', 'submit': false, 'text': 'Exports\nReports'}),
+        const PromptInput(InputKind.answer, submit: false, text: 'Exports\nReports'),
+      );
+      expect(readInput({'kind': 'futureKind', 'submit': true}), isNull);
+      expect(_read(_bashResult())!.input, isNull);
     });
 
     test('reads a multiple choice form, without "Chat about this"', () {
@@ -233,6 +257,8 @@ void main() {
       expect(NotSent.of('busy'), NotSent.busy);
       expect(NotSent.of('inMode'), NotSent.inMode);
       expect(NotSent.of('noAgent'), NotSent.noAgent);
+      expect(NotSent.of('noInput'), NotSent.noInput);
+      expect(NotSent.of('focus'), NotSent.focus);
       // Not the server's to say; unknown values are not sent all the same.
       expect(NotSent.of('offline'), NotSent.other);
       expect(NotSent.of('other'), NotSent.other);
@@ -249,6 +275,9 @@ void main() {
       expect(busy.reason, NotSent.changed);
       expect(send({'sent': false, 'reason': 'paste', 'pasted': true}).pasted, isTrue);
       expect(send({'sent': true}).sent, isTrue);
+      final fill = Sent.fill(ChatSendResult.fromJson({'sent': false, 'reason': 'unconfirmed', 'pasted': true}));
+      expect(fill.reason, NotSent.unconfirmed);
+      expect(fill.pasted, isTrue);
       // Neither sent nor a reason, or sent with one: not sent.
       expect(keys(const {}).sent, isFalse);
       expect(keys({'sent': true, 'reason': 'busy'}).reason, NotSent.busy);
@@ -269,5 +298,48 @@ void main() {
       expect(promptBash().sameForm(promptBash()), isTrue);
       expect(promptBash().sameScreen(promptBash()), isTrue);
     });
+
+    test('editing input changes the screen; adding or changing the input kind changes the form', () {
+      final original = promptMulti();
+      expect(original.copyWith(token: 'next').input, original.input);
+      final edited = original.copyWith(input: const PromptInput(InputKind.answer, submit: false, text: 'Exports'));
+      expect(edited.sameForm(original), isTrue);
+      expect(edited.sameScreen(original), isFalse);
+      expect(original.copyWith(input: const PromptInput(InputKind.deny)).sameForm(original), isFalse);
+      const withoutInput = PromptView(kind: WaitKind.question, question: 'Continue?');
+      expect(withoutInput.copyWith(input: const PromptInput(InputKind.answer)).sameForm(withoutInput), isFalse);
+    });
+  });
+
+  test('fake fill closes submitted pages and keeps multiple choice open with a new token and text', () async {
+    final sessions = FakeSessions(const []);
+    addTearDown(sessions.dispose);
+    const id = 'session';
+    const text = 'Exports';
+    final fake = FakePrompts(sessions, latency: Duration.zero);
+
+    for (final screen in [promptQuestion(), promptBash(), promptEdit(), promptPlan()]) {
+      fake.show(id, screen);
+      final token = fake.current(id)!.token!;
+      expect((await fake.fill(id, token: token, text: text)).sent, isTrue);
+      expect(fake.filled.last, (id, token, text));
+      expect(fake.current(id), isNull);
+    }
+
+    fake.show(id, promptMulti());
+    final before = fake.current(id)!;
+    final token = before.token!;
+    expect((await fake.fill(id, token: token, text: text)).sent, isTrue);
+    final after = fake.current(id)!;
+    expect(after.token, isNot(token));
+    expect(after.input?.text, text);
+    expect(after.sameForm(before), isTrue);
+    expect((await fake.fill(id, token: token, text: text)).reason, NotSent.changed);
+    expect((await fake.fill(id, token: after.token!, text: text)).reason, NotSent.draft);
+
+    fake.fillReplies[id] = [FakeFill.failed(NotSent.unconfirmed, pasted: true)];
+    final scripted = await fake.fill(id, token: after.token!, text: text);
+    expect(scripted.reason, NotSent.unconfirmed);
+    expect(scripted.pasted, isTrue);
   });
 }

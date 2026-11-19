@@ -188,6 +188,29 @@ class LivePrompts extends ChangeNotifier implements PromptSource {
   });
 
   @override
+  Future<Sent> fill(String sessionId, {required String token, required String text}) async {
+    if (backend.status.value.phase != LinkPhase.online) return const Sent.not(NotSent.offline);
+    final s = backendSession(backend, sessionId);
+    final a = s == null ? null : sessionAgentPane(s)?.agent;
+    if (_disposed || s == null || a == null) return const Sent.not(NotSent.noAgent);
+    try {
+      return Sent.fill(
+        await backend.chatFill(ChatFillParams(session: s.name, agent: a.kind, token: token, text: text)),
+      );
+    } on RpcError catch (e) {
+      // An older helper has no chat.fill: answer in words the old way.
+      final missing = e.code == -32601 || e.reason == 'method_not_found';
+      return Sent.not(missing ? NotSent.noInput : NotSent.other);
+    } on LinkFailure catch (e) {
+      // No reply in time: the words may sit in the box's input, unsent.
+      if (e.reason == 'request timed out') return const Sent.not(NotSent.unconfirmed, pasted: true);
+      return Sent.not(e.reason == 'service unavailable' ? NotSent.other : NotSent.offline);
+    } catch (_) {
+      return const Sent.not(NotSent.other);
+    }
+  }
+
+  @override
   Future<WordsSent> answerInWords(
     String sessionId, {
     required String token,
@@ -221,7 +244,7 @@ class LivePrompts extends ChangeNotifier implements PromptSource {
     _idleChecks.add(check);
     backend.snapshot.addListener(check);
     backend.status.addListener(check);
-    final timer = Timer(const Duration(seconds: 5), () {
+    final timer = Timer(const Duration(seconds: 30), () {
       if (!idle.isCompleted) idle.complete(NotSent.waiting);
     });
     check();

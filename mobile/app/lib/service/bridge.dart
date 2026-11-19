@@ -228,6 +228,9 @@ class BridgeBackend implements Backend {
   Future<ChatActionResult> chatKeys(ChatKeysParams p) async =>
       ChatActionResult.fromJson(await request('chat.keys', p.toJson()));
   @override
+  Future<ChatSendResult> chatFill(ChatFillParams p) async =>
+      ChatSendResult.fromJson(await request('chat.fill', p.toJson()));
+  @override
   Future<List<SessionRecord>> sessionsList(SessionsListParams p) async =>
       jsonList((await request('sessions.list', p.toJson()))['sessions'], SessionRecord.fromJson);
 
@@ -573,6 +576,8 @@ class LinkBridge {
           result = (await link.chatInterrupt(ChatInterruptParams.fromJson(p))).toJson();
         case 'chat.keys':
           result = (await link.chatKeys(ChatKeysParams.fromJson(p))).toJson();
+        case 'chat.fill':
+          result = (await link.chatFill(ChatFillParams.fromJson(p))).toJson();
         case 'launch.get':
           result = (await link.launchGet()).toJson();
         case 'launch.start':

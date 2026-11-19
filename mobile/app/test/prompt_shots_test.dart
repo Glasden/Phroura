@@ -111,6 +111,24 @@ void main() {
         await shot(tester, 'prompt-words-$look');
       });
 
+      testWidgets('words deny', (tester) async {
+        await _open(tester, theme, material, promptBash());
+        await tester.enterText(find.byType(EditableText), '先别跑测试，先把 lint 修了');
+        await tester.pump();
+        await shot(tester, 'prompt-words-deny-$look');
+      });
+
+      testWidgets('draft', (tester) async {
+        final fake = await _open(tester, theme, material, promptQuestion());
+        fake.fillReplies[_id] = [FakeFill.failed(NotSent.draft)];
+        await tester.enterText(find.byType(EditableText), '先只做游标');
+        await tester.pump();
+        await _tapText(tester, '用这句话回答');
+        await settle(tester);
+        await settle(tester);
+        await shot(tester, 'prompt-draft-$look');
+      });
+
       testWidgets('changed', (tester) async {
         final fake = await _open(tester, theme, material, promptBash(), preselect: 0);
         fake.keyReplies[_id] = [FakeKeys.failed(NotSent.changed, screen: promptMigrate())];

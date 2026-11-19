@@ -25,6 +25,7 @@ class FakeBackend implements Backend {
   }
 
   final keysRequests = <ChatKeysParams>[];
+  final fillRequests = <ChatFillParams>[];
   final listRequests = <SessionsListParams>[];
   final sessionsSearchRequests = <SessionsSearchParams>[];
   final launchRequests = <LaunchStartParams>[];
@@ -37,6 +38,7 @@ class FakeBackend implements Backend {
   Future<ChatSendResult> Function(ChatSendParams)? onSend;
   Future<ChatModelResult> Function(ChatModelParams)? onModel;
   Future<ChatActionResult> Function(ChatKeysParams)? onKeys;
+  Future<ChatSendResult> Function(ChatFillParams)? onFill;
   Future<ChatActionResult> Function(ChatInterruptParams)? onInterrupt;
   Future<List<SessionRecord>> Function(SessionsListParams)? onList;
   Future<SessionsSearchResult> Function(SessionsSearchParams)? onSessionsSearch;
@@ -89,6 +91,13 @@ class FakeBackend implements Backend {
     calls.add('keys');
     keysRequests.add(params);
     return onKeys == null ? const ChatActionResult(sent: true) : await onKeys!(params);
+  }
+
+  @override
+  Future<ChatSendResult> chatFill(ChatFillParams params) async {
+    calls.add('fill');
+    fillRequests.add(params);
+    return onFill == null ? const ChatSendResult(sent: true) : await onFill!(params);
   }
 
   @override

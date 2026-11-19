@@ -6,7 +6,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phroura/service/bridge.dart';
+import 'package:phroura/service/live_prompts.dart';
 import 'package:phroura/service/local_backend.dart';
+import 'package:phroura/state/prompt.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 class _Log implements EventSink {
@@ -70,6 +72,8 @@ class _Transport extends ServeTransport {
   final chatIds = <String>[];
   bool ignore = false, closed = false, failUnsubscribe = false;
   JsonMap modelResult = {'sent': true, 'command': '/effort max'};
+  JsonMap fillResult = {'sent': true};
+  JsonMap? fillError;
   @override
   Stream<List<int>> get stdout => output.stream;
   @override
@@ -165,6 +169,13 @@ class _Transport extends ServeTransport {
         });
       case 'chat.send':
         result(j, {'sent': true});
+      case 'chat.fill':
+        final error = fillError;
+        if (error == null) {
+          result(j, fillResult);
+        } else {
+          emit({'jsonrpc': '2.0', 'id': j['id'], 'error': error});
+        }
       case 'chat.model':
         result(j, modelResult);
       case 'chat.models':
@@ -237,6 +248,67 @@ LocalBackend _local(_Connector connector) => LocalBackend(
 );
 
 void main() {
+  test('prompt fill crosses both bridge halves and preserves replies and fallback reasons', () async {
+    final connector = _Connector();
+    final backend = _local(connector);
+    addTearDown(backend.dispose);
+    await _until(() => backend.status.value.phase == LinkPhase.online);
+    backend.receive({
+      'type': 'snapshot',
+      'snapshot': const TmuxSnapshot(
+        sessions: [
+          TmuxSession(
+            id: r'$1',
+            name: 'ph-web-1',
+            windows: [
+              TmuxWindow(
+                panes: [TmuxPane(agent: PaneAgent(kind: 'claude'))],
+              ),
+            ],
+          ),
+        ],
+      ).toJson(),
+    });
+    final prompts = LivePrompts(backend: backend);
+    addTearDown(prompts.dispose);
+    final t = connector.transports.single;
+    final token = 'a' * 64;
+    const text = '自定义回答\n第二行';
+    Future<Sent> fill() => prompts.fill(r'$1', token: token, text: text);
+
+    expect((await fill()).sent, isTrue);
+    expect(t.calls.singleWhere((j) => j['method'] == 'chat.fill')['params'], {
+      'session': 'ph-web-1',
+      'agent': 'claude',
+      'token': token,
+      'text': text,
+    });
+    t.fillResult = {'sent': false, 'reason': 'unconfirmed', 'pasted': true};
+    final unconfirmed = await fill();
+    expect(unconfirmed.reason, NotSent.unconfirmed);
+    expect(unconfirmed.pasted, isTrue);
+    t.fillResult = {'sent': false, 'reason': 'noInput'};
+    expect((await fill()).reason, NotSent.noInput);
+
+    t.fillError = {'code': -32601, 'message': 'unknown method'};
+    expect((await fill()).reason, NotSent.noInput);
+    t.fillError = {
+      'code': 4001,
+      'message': 'unsupported',
+      'data': {'reason': 'unsupported'},
+    };
+    // A failed tmux read, not a box without input.
+    expect((await fill()).reason, NotSent.other);
+    t.fillError = {'code': -32603, 'message': 'internal'};
+    expect((await fill()).reason, NotSent.other);
+    expect(t.calls.where((j) => j['method'] == 'chat.keys' || j['method'] == 'chat.send'), isEmpty);
+
+    await t.close();
+    await _until(() => backend.status.value.phase == LinkPhase.retrying);
+    expect((await fill()).reason, NotSent.offline);
+    expect(t.calls.where((j) => j['method'] == 'chat.fill'), hasLength(6));
+  });
+
   test('launch and close preserve typed requests and errors over both bridge halves', () async {
     final connector = _Connector();
     final live = _local(connector);

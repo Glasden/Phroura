@@ -225,15 +225,53 @@ void main() {
     expect(find.text('先勾至少一项'), findsOneWidget);
   });
 
-  testWidgets('another answer in words closes the box and goes as a message', (tester) async {
+  testWidgets("another answer in words goes into the box's own input", (tester) async {
     final o = await _open(tester, promptQuestion(), preselect: 0);
+    final token = o.fake.current(_id)!.token;
     await tester.enterText(find.byType(EditableText), '先只做游标');
     await tester.pump();
-    expect(find.text('发送这句话'), findsOneWidget);
+    expect(find.text('用这句话回答'), findsOneWidget);
     // Writing takes the place of the choice.
     expect(find.text('回答“游标（推荐）”'), findsNothing);
-    await _tapText(tester, '发送这句话');
-    expect(find.text('正在发送…'), findsOneWidget);
+    await _tapText(tester, '用这句话回答');
+    expect(find.text('正在回答…'), findsOneWidget);
+    await _reply(tester);
+    expect(o.fake.filled, [(_id, token, '先只做游标')]);
+    expect(o.fake.said, isEmpty);
+    expect(o.fake.pressed, isEmpty);
+    expect(o.ends.single.kind, PromptEndKind.answered);
+    expect(o.ends.single.answer, '先只做游标');
+  });
+
+  testWidgets('a permission is denied with words', (tester) async {
+    final o = await _open(tester, promptBash());
+    await tester.enterText(find.byType(EditableText), '先别跑测试');
+    await tester.pump();
+    await _tapText(tester, '不批准，发这句话');
+    await _reply(tester);
+    expect(o.fake.filled.single.$3, '先别跑测试');
+    expect(o.ends.single.kind, PromptEndKind.answered);
+  });
+
+  testWidgets('a plan is sent back with words', (tester) async {
+    final p = await _open(tester, promptPlan());
+    expect(find.text('要改计划？写下要改的地方…'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), '第二步先写测试');
+    await tester.pump();
+    await _tapText(tester, '按这句话改计划');
+    await _reply(tester);
+    expect(p.fake.filled.single.$3, '第二步先写测试');
+    expect(p.ends.single.kind, PromptEndKind.answered);
+  });
+
+  testWidgets('without an input to fill, the words close the box and go as a message', (tester) async {
+    final o = await _open(tester, promptQuestion());
+    // An older helper: chat.fill is not there.
+    o.fake.fillReplies[_id] = [FakeFill.failed(NotSent.noInput)];
+    await tester.enterText(find.byType(EditableText), '先只做游标');
+    await tester.pump();
+    await _tapText(tester, '用这句话回答');
+    await _reply(tester);
     await _reply(tester);
     expect(o.fake.said, [(_id, '先只做游标')]);
     expect(o.ends.single.kind, PromptEndKind.words);
@@ -242,14 +280,121 @@ void main() {
 
   testWidgets('words that did not go come back to the input', (tester) async {
     final o = await _open(tester, promptQuestion());
+    o.fake.fillReplies[_id] = [FakeFill.failed(NotSent.noInput)];
     o.fake.wordReplies[_id] = [const WordsSent(sending: NotSent.running)];
     await tester.enterText(find.byType(EditableText), '先只做游标');
     await tester.pump();
-    await _tapText(tester, '发送这句话');
+    await _tapText(tester, '用这句话回答');
+    await _reply(tester);
     await _reply(tester);
     expect(o.ends.single.kind, PromptEndKind.wordsUnsent);
     expect(o.ends.single.reason, NotSent.running);
     expect(find.text('先只做游标'), findsOneWidget);
+  });
+
+  testWidgets('the box went while the words were not taken: they come back to the input', (tester) async {
+    final o = await _open(tester, promptQuestion());
+    o.fake.fillReplies[_id] = [FakeFill.failed(NotSent.changed, gone: true)];
+    await tester.enterText(find.byType(EditableText), '先只做游标');
+    await tester.pump();
+    await _tapText(tester, '用这句话回答');
+    await _reply(tester);
+    expect(o.ends.single.kind, PromptEndKind.wordsUnsent);
+    expect(o.ends.single.words, '先只做游标');
+  });
+
+  testWidgets("words already in the box's input: nothing pressed, the words stay", (tester) async {
+    for (final (reason, title) in [
+      (NotSent.draft, '终端里这个框的输入栏已经有字，什么都没按'),
+      (NotSent.unconfirmed, '字可能留在了终端的输入栏里，没有提交'),
+      (NotSent.focus, '没能移到框的输入栏，什么都没填'),
+    ]) {
+      final o = await _open(tester, promptQuestion());
+      o.fake.fillReplies[_id] = [FakeFill.failed(reason, pasted: reason == NotSent.unconfirmed)];
+      await tester.enterText(find.byType(EditableText), '先只做游标');
+      await tester.pump();
+      await _tapText(tester, '用这句话回答');
+      await _reply(tester);
+      expect(_shows(title), isTrue, reason: reason.name);
+      expect(o.ends, isEmpty);
+      expect(o.fake.said, isEmpty);
+      expect(find.text('先只做游标'), findsOneWidget);
+    }
+  });
+
+  testWidgets('on a multiple choice page the words are an answer and go in before next', (tester) async {
+    final o = await _open(tester, promptMulti(checked: const [false, false, false]));
+    expect(find.text('先勾至少一项'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), '导出');
+    await tester.pump();
+    // Not "send this": the page's own button takes the words with it.
+    expect(find.text('发送这句话'), findsNothing);
+    await _tapText(tester, '下一步：核对回答');
+    expect(find.text('正在同步到终端…'), findsOneWidget);
+    await _reply(tester);
+    await _reply(tester);
+    expect(o.fake.filled.single.$3, '导出');
+    expect(_keys(o), ['Tab']);
+  });
+
+  testWidgets('words already in the input from elsewhere are not taken for these', (tester) async {
+    final view = promptMulti(checked: const [false, false, false]);
+    final o = await _open(
+      tester,
+      view.copyWith(input: const PromptInput(InputKind.answer, submit: false, text: '导出', checked: true)),
+    );
+    await tester.enterText(find.byType(EditableText), '导出');
+    await tester.pump();
+    await _tapText(tester, '下一步：核对回答');
+    await _reply(tester);
+    expect(o.fake.filled.single.$3, '导出');
+    expect(_keys(o), isEmpty);
+    expect(_shows('终端里这个框的输入栏已经有字，什么都没按'), isTrue);
+  });
+
+  testWidgets('a next that did not go does not fill the words again', (tester) async {
+    final view = promptMulti(checked: const [false, false, false]);
+    final o = await _open(tester, view);
+    final filled = view.copyWith(input: const PromptInput(InputKind.answer, submit: false, text: '导出', checked: true));
+    o.fake.keyReplies[_id] = [FakeKeys.failed(NotSent.changed, screen: filled)];
+    await tester.enterText(find.byType(EditableText), '导出');
+    await tester.pump();
+    await _tapText(tester, '下一步：核对回答');
+    await _reply(tester);
+    await _reply(tester);
+    expect(o.fake.filled, hasLength(1));
+    expect(_keys(o), ['Tab']);
+    expect(find.text('导出'), findsOneWidget);
+    await tester.pump(PromptPanel.arming);
+    await settle(tester);
+    await _tapText(tester, '下一步：核对回答');
+    await _reply(tester);
+    expect(o.fake.filled, hasLength(1));
+    expect(_keys(o), ['Tab', 'Tab']);
+  });
+
+  testWidgets('ticks changed in the terminal after the fill: the page does not go on', (tester) async {
+    final view = promptMulti(checked: const [false, false, false]);
+    final o = await _open(tester, view);
+    final ticked = promptMulti(checked: const [true, false, false])
+        .copyWith(input: const PromptInput(InputKind.answer, submit: false, text: '导出', checked: true));
+    o.fake.fillReplies[_id] = [FakeFill.answered(ticked)];
+    await tester.enterText(find.byType(EditableText), '导出');
+    await tester.pump();
+    await _tapText(tester, '下一步：核对回答');
+    await _reply(tester);
+    expect(o.fake.filled, hasLength(1));
+    expect(_keys(o), isEmpty);
+    expect(_shows('框刚重画了一下'), isTrue);
+  });
+
+  testWidgets('words in an unticked input are not an answer', (tester) async {
+    final view = promptMulti(checked: const [false, false, false]);
+    await _open(
+      tester,
+      view.copyWith(input: const PromptInput(InputKind.answer, submit: false, text: '导出', checked: false)),
+    );
+    expect(find.text('先勾至少一项'), findsOneWidget);
   });
 
   testWidgets('later folds it into a capsule that opens it again', (tester) async {

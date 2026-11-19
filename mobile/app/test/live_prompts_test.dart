@@ -251,6 +251,78 @@ void main() {
     expect(prompts.current(r'$1'), isNull);
   });
 
+  group('fill', () {
+    const text = '用 Redis 吧，\n先只存会话';
+    Future<Sent> fill() => prompts.fill(r'$1', token: 'one', text: text);
+
+    setUp(() {
+      backend.snapshot.value = TmuxSnapshot(sessions: [testSession(state: 'waiting')]);
+    });
+
+    test('sends the session name, agent, screen token and text', () async {
+      final result = await fill();
+      expect(result.sent, isTrue);
+      expect(result.pasted, isFalse);
+      expect(backend.calls.where((c) => c == 'fill' || c == 'keys' || c == 'send'), ['fill']);
+      expect(backend.fillRequests.single.toJson(), {
+        'session': 'ph-test-1',
+        'agent': 'claude',
+        'token': 'one',
+        'text': text,
+      });
+    });
+
+    for (final reason in [NotSent.changed, NotSent.draft, NotSent.focus, NotSent.unconfirmed]) {
+      test('preserves ${reason.name} and pasted', () async {
+        final pasted = reason == NotSent.unconfirmed;
+        backend.onFill = (_) async => ChatSendResult(reason: reason.name, pasted: pasted);
+        final result = await fill();
+        expect(result.sent, isFalse);
+        expect(result.reason, reason);
+        expect(result.pasted, pasted);
+      });
+    }
+
+    test('maps method_not_found (an older helper) to noInput for the panel fallback', () async {
+      backend.onFill = (_) async => throw const RpcError(-32601, 'method_not_found');
+      final result = await fill();
+      expect(result.reason, NotSent.noInput);
+      expect(result.pasted, isFalse);
+      expect(backend.calls.where((c) => c == 'fill' || c == 'keys' || c == 'send'), ['fill']);
+    });
+
+    test('a request with no reply in time may have pasted', () async {
+      backend.onFill = (_) async => throw const LinkFailure('request timed out');
+      final result = await fill();
+      expect(result.reason, NotSent.unconfirmed);
+      expect(result.pasted, isTrue);
+    });
+
+    test('reports offline before dispatch and when a request loses its link', () async {
+      backend.onFill = (_) async => throw const LinkFailure('connection lost');
+      expect((await fill()).reason, NotSent.offline);
+      expect(backend.fillRequests, hasLength(1));
+      backend.status.value = const LinkStatus(phase: LinkPhase.retrying);
+      expect((await fill()).reason, NotSent.offline);
+      expect(backend.fillRequests, hasLength(1));
+    });
+
+    test('maps other errors to other', () async {
+      // unsupported here is a failed tmux read, not a box without input:
+      // the panel does not fall back to closing it.
+      for (final error in [
+        const RpcError(-32603, 'internal_error'),
+        const RpcError(4001, 'unsupported'),
+        StateError('unexpected'),
+      ]) {
+        backend.onFill = (_) async => throw error;
+        final result = await fill();
+        expect(result.reason, NotSent.other);
+        expect(result.pasted, isFalse);
+      }
+    });
+  });
+
   testWidgets('answer closes, waits for snapshot idle, then sends with transcript', (tester) async {
     backend.snapshot.value = TmuxSnapshot(sessions: [testSession(state: 'waiting')]);
     await tester.pump();
@@ -272,9 +344,16 @@ void main() {
     final rejected = await prompts.answerInWords(r'$1', token: 'one', cancel: ['Escape'], text: 'text');
     expect(rejected.closing, NotSent.changed);
     backend.onKeys = null;
-    final timeout = prompts.answerInWords(r'$1', token: 'one', cancel: ['Escape'], text: 'text');
+    var completed = false;
+    final timeout = prompts.answerInWords(r'$1', token: 'one', cancel: ['Escape'], text: 'text').then((result) {
+      completed = true;
+      return result;
+    });
     await tester.pump();
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 29));
+    expect(completed, isFalse);
+    await tester.pump(const Duration(seconds: 1));
+    expect(completed, isTrue);
     expect((await timeout).sending, NotSent.waiting);
     final switched = prompts.answerInWords(r'$1', token: 'one', cancel: ['Escape'], text: 'text');
     await tester.pump();

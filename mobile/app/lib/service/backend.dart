@@ -37,6 +37,7 @@ abstract class Backend {
   Future<ChatModelsResult> liveModels(ChatModelsParams params);
   Future<ChatActionResult> chatInterrupt(ChatInterruptParams params);
   Future<ChatActionResult> chatKeys(ChatKeysParams params);
+  Future<ChatSendResult> chatFill(ChatFillParams params);
 
   /// Agent conversations (protocol §6.7), for the projects' history and the
   /// rows' titles.
