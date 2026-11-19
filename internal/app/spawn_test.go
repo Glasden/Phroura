@@ -312,18 +312,22 @@ func TestSpawnEventActivity(t *testing.T) {
 	}
 }
 
-// A child that finishes in front of the user is no news; one elsewhere is.
+func spawnChildrenSnapshot(state string) proto.TmuxSnapshot {
+	s := appSpawnSnapshot()
+	for i, name := range []string{"ph-child-1", "ph-child-2"} {
+		s.Sessions = append(s.Sessions, proto.TmuxSession{Name: name, ID: "$" + string(rune('7'+i)), Path: "/srv/parent",
+			Spawn: &proto.TmuxSpawn{ID: "sp_0123456789abcde" + string(rune('0'+i)), Parent: "$3", Name: name, State: state}})
+	}
+	return s
+}
+
+// A child that finishes in front of the user is no news; one elsewhere is,
+// with children's turns asked for (ADR-0084).
 func TestSpawnFinishedInFrontIsNoNews(t *testing.T) {
 	h := newHarness(t)
 	h.p.focused = true
-	snapshot := func(state string) proto.TmuxSnapshot {
-		s := appSpawnSnapshot()
-		for i, name := range []string{"ph-child-1", "ph-child-2"} {
-			s.Sessions = append(s.Sessions, proto.TmuxSession{Name: name, ID: "$" + string(rune('7'+i)), Path: "/srv/parent",
-				Spawn: &proto.TmuxSpawn{ID: "sp_0123456789abcde" + string(rune('0'+i)), Parent: "$3", Name: name, State: state}})
-		}
-		return s
-	}
+	h.a.m.Settings.NotifySubagents = true
+	snapshot := spawnChildrenSnapshot
 	row := func(name string) widget.Session {
 		t.Helper()
 		for _, g := range h.a.m.Groups {
@@ -344,6 +348,47 @@ func TestSpawnFinishedInFrontIsNoNews(t *testing.T) {
 	}
 	if !row("ph-child-2").Updated {
 		t.Fatal("a child finishing elsewhere is not marked")
+	}
+}
+
+// TestSpawnFinishedQuietByDefault: a child's own finished turn marks nothing,
+// in the left column or on the taskbar, until the user asks for children's
+// turns; turned off again, it takes back what they marked (ADR-0084).
+func TestSpawnFinishedQuietByDefault(t *testing.T) {
+	h := newHarness(t)
+	h.p.focused = false
+	updated := func() bool {
+		t.Helper()
+		for _, g := range h.a.m.Groups {
+			for _, s := range g.Sessions {
+				if s.Name == "ph-child-2" {
+					return s.Updated
+				}
+			}
+		}
+		t.Fatalf("no child row in %+v", h.a.m.Groups)
+		return false
+	}
+	h.a.applyTmux(spawnChildrenSnapshot(proto.SpawnStateRunning))
+	h.a.applyTmux(spawnChildrenSnapshot(proto.SpawnStateIdle))
+	if updated() || h.a.iconState() != IconIdle {
+		t.Fatal("a child's finished turn marked its row or the taskbar by default")
+	}
+	h.a.m.Settings.NotifySubagents = true
+	h.a.AfterFrame()
+	h.a.applyTmux(spawnChildrenSnapshot(proto.SpawnStateIdle))
+	if updated() {
+		t.Fatal("turning the switch on marked a turn that ended before it")
+	}
+	h.a.applyTmux(spawnChildrenSnapshot(proto.SpawnStateRunning))
+	h.a.applyTmux(spawnChildrenSnapshot(proto.SpawnStateExited))
+	if !updated() || h.a.iconState() != IconUpdated {
+		t.Fatal("the sub-agent switch was ignored")
+	}
+	h.a.m.Settings.NotifySubagents = false
+	h.a.AfterFrame()
+	if updated() || h.a.iconState() != IconIdle {
+		t.Fatal("turning the switch off left what children marked")
 	}
 }
 

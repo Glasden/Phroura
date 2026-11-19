@@ -13256,6 +13256,38 @@ func (msgs Messages) SettingsNotifyTurnEndNote() string {
 	return Catalog.Format(msgs.locale, "settingsNotifyTurnEndNote", nil)
 }
 
+// SettingsNotifySubagents says "When a sub-agent's turn ends"
+// in the language the app shows.
+//
+// Settings, Notifications: switch. A sub-agent is a session an agent
+// spawned or delegated work to; it shows under its parent in the left
+// column. Off by default.
+func SettingsNotifySubagents() string { return In(i18n.Locale()).SettingsNotifySubagents() }
+
+// SettingsNotifySubagents says "When a sub-agent's turn ends"
+// in the language of msgs.
+//
+// Settings, Notifications: switch. A sub-agent is a session an agent
+// spawned or delegated work to; it shows under its parent in the left
+// column. Off by default.
+func (msgs Messages) SettingsNotifySubagents() string {
+	return Catalog.Format(msgs.locale, "settingsNotifySubagents", nil)
+}
+
+// SettingsNotifySubagentsNote says "Sessions agents spawn or delegate to notify too, and show as updated in the left column and on the taskbar. Off, thei…"
+// in the language the app shows.
+//
+// Settings, Notifications: note under When a sub-agent's turn ends.
+func SettingsNotifySubagentsNote() string { return In(i18n.Locale()).SettingsNotifySubagentsNote() }
+
+// SettingsNotifySubagentsNote says "Sessions agents spawn or delegate to notify too, and show as updated in the left column and on the taskbar. Off, thei…"
+// in the language of msgs.
+//
+// Settings, Notifications: note under When a sub-agent's turn ends.
+func (msgs Messages) SettingsNotifySubagentsNote() string {
+	return Catalog.Format(msgs.locale, "settingsNotifySubagentsNote", nil)
+}
+
 // SettingsNotifyRequests says "When a request needs you"
 // in the language the app shows.
 //

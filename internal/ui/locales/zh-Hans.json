@@ -858,6 +858,8 @@
   "settingsNotifyWaitingNote": "agent 弹出提问或权限框，而这个会话不在眼前。",
   "settingsNotifyTurnEnd": "回合结束时",
   "settingsNotifyTurnEndNote": "agent 回复完一轮，而这个会话不在眼前。",
+  "settingsNotifySubagents": "子代理回合结束时",
+  "settingsNotifySubagentsNote": "派发、委派出的子会话也发通知，并在左栏和任务栏标出有更新。关着时它的回复由主会话带回。",
   "settingsNotifyRequests": "有请求要你处理时",
   "settingsNotifyRequestsNote": "确认或填写的卡片来了，而它所属的会话不在眼前。",
   "settingsNotifyMerge": "合并通知",

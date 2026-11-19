@@ -162,7 +162,8 @@ func TestTurnEndNotificationSwitches(t *testing.T) {
 	}
 }
 
-// TestTurnEndNotificationSkipsChildren: a child's reply goes to its parent.
+// TestTurnEndNotificationSkipsChildren: a child's reply goes to its parent,
+// unless the user asked for children's turns too (ADR-0084).
 func TestTurnEndNotificationSkipsChildren(t *testing.T) {
 	h := newHarness(t)
 	a, p := h.a, h.p
@@ -170,9 +171,22 @@ func TestTurnEndNotificationSkipsChildren(t *testing.T) {
 	a.addSession(name)
 	a.editSession(name, func(row *widget.Session) { row.Child = "ph-app-1" })
 	p.focused = false
+	if a.m.Settings.NotifySubagents {
+		t.Fatal("children's turns notify by default")
+	}
 	a.applyStatus(status(name, proto.StateRunning, "", ""))
 	if a.applyStatus(turnEnd(name)); len(p.notifications) != 0 {
 		t.Fatal("a child's turn end notified")
+	}
+	a.m.Settings.NotifySubagents = true
+	a.applyStatus(status(name, proto.StateRunning, "", ""))
+	if a.applyStatus(turnEnd(name)); len(p.notifications) != 1 {
+		t.Fatal("the sub-agent switch was ignored")
+	}
+	a.m.Settings.NotifyTurnEnd = false
+	a.applyStatus(status(name, proto.StateRunning, "", ""))
+	if a.applyStatus(turnEnd(name)); len(p.notifications) != 1 {
+		t.Fatal("the sub-agent switch overrode the turn end switch")
 	}
 }
 

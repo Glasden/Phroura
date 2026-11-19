@@ -1553,6 +1553,10 @@ type Settings struct {
 	// waits, as its agent ends a turn and as a request comes, and merging a
 	// session's notifications.
 	NotifyWaiting, NotifyTurnEnd, NotifyRequests, NotifyMerge bool
+	// NotifySubagents: a child session's own finished turn is news too, a
+	// notification as NotifyTurnEnd says and "updated" on its row and the
+	// taskbar; off, its parent brings the reply back (ADR-0084).
+	NotifySubagents bool
 	// The Ports group (§9.11.6): PromptPorts offers a new port's preview;
 	// IgnoredPorts are neither shown nor forwarded, MutedPorts not
 	// offered. Both sorted.

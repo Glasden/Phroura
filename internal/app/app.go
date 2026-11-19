@@ -202,6 +202,7 @@ type App struct {
 	permissionCards              map[string]*permissionCard
 	icon                         IconState // what SetIcon last showed
 	iconDue                      bool      // iconSoon posted a sync not yet run
+	childNews                    bool      // NotifySubagents as syncChildNews last applied it
 	o                            Options
 	m                            view.Model
 	ctx                          context.Context

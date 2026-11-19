@@ -354,7 +354,7 @@ func TestNewTerminalUsesSelectedCursor(t *testing.T) {
 func TestSettingsNewGroupsRoundTrip(t *testing.T) {
 	def := defaultSettings()
 	if !def.ConnectLast || def.CloseAction != view.CloseAsk || def.AutoCollapseRight || def.AutoSplit != view.AutoSplitOff || !def.AutoReconnect || def.MaxRetry != 30 || def.GiveUp != 1 ||
-		!def.NotifyWaiting || !def.NotifyTurnEnd || !def.NotifyRequests || !def.NotifyMerge || !def.PromptPorts || def.Version == "" || def.Protocol != proto.Version {
+		!def.NotifyWaiting || !def.NotifyTurnEnd || !def.NotifyRequests || !def.NotifyMerge || def.NotifySubagents || !def.PromptPorts || def.Version == "" || def.Protocol != proto.Version {
 		t.Fatal("new defaults differ")
 	}
 	p := settingsProjection(def)
@@ -384,6 +384,7 @@ func TestSettingsNewGroupsRoundTrip(t *testing.T) {
 			s.AutoSplit = view.AutoSplitOverview
 			s.MaxRetry, s.GiveUp = retry, giveUp
 			s.NotifyWaiting, s.NotifyTurnEnd, s.NotifyRequests, s.NotifyMerge, s.PromptPorts = false, false, false, false, false
+			s.NotifySubagents = true
 			s.AutoBrowse, s.AutoChanges, s.PreviewWrap, s.AutoZoomImage = false, false, true, true
 			s.BrowseTree, s.DiffTree = false, false
 			s.IgnoredPorts, s.MutedPorts = []int{22, 3000, 65535}, []int{8080}

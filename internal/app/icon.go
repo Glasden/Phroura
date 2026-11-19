@@ -77,3 +77,35 @@ func (a *App) seeShown() {
 		})
 	}
 }
+
+// quietChildren takes back the "updated" a child session's own finished turn
+// gave its row (DESIGN §9.2): its parent brings the reply back, and a row
+// the user never opens would keep the taskbar's gray dot (ADR-0084). The
+// user can ask for it with NotifySubagents. It reports whether a row
+// changed. UI thread.
+func (a *App) quietChildren() bool {
+	if a.m.Settings.NotifySubagents {
+		return false
+	}
+	changed := false
+	for gi := range a.m.Groups {
+		for si := range a.m.Groups[gi].Sessions {
+			if s := &a.m.Groups[gi].Sessions[si]; s.Child != "" && s.Updated {
+				s.Updated, changed = false, true
+			}
+		}
+	}
+	return changed
+}
+
+// syncChildNews applies NotifySubagents as it changes: off clears what
+// children already marked; on marks only the turns that end after it, as a
+// child's row that stays idle is no news again. UI thread.
+func (a *App) syncChildNews() {
+	if on := a.m.Settings.NotifySubagents; on != a.childNews {
+		a.childNews = on
+		if a.quietChildren() {
+			a.iconSoon()
+		}
+	}
+}

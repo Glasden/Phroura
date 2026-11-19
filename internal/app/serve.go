@@ -319,6 +319,7 @@ func (a *App) regroup() {
 	a.importStarted()
 	a.m.Groups = groupSessions(*a.tmux, a.serverHome, a.m.Groups, a.m.Host.State != view.ConnConnected,
 		func(name string) bool { return a.terminals[name] != nil || a.creating[name] }, a.projects, a.sessionDirs)
+	a.quietChildren()
 	a.m.Groups = a.withResumable(a.m.Groups)
 	a.m.Groups = attachHistory(a.m.Groups, a.history)
 	a.projectCandidates()

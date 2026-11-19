@@ -243,6 +243,9 @@ func notificationSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 				settingsItem(c, t, false, tx.SettingsNotifyTurnEnd(), tx.SettingsNotifyTurnEndNote(), func() {
 					widget.Switch(c, &s.NotifyTurnEnd, "").Label(tx.SettingsNotifyTurnEnd())
 				})
+				settingsItem(c, t, false, tx.SettingsNotifySubagents(), tx.SettingsNotifySubagentsNote(), func() {
+					widget.Switch(c, &s.NotifySubagents, "").Label(tx.SettingsNotifySubagents())
+				})
 				settingsItem(c, t, false, tx.SettingsNotifyRequests(), tx.SettingsNotifyRequestsNote(), func() {
 					widget.Switch(c, &s.NotifyRequests, "").Label(tx.SettingsNotifyRequests())
 				})

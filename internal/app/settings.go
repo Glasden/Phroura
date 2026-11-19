@@ -103,6 +103,7 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 		{v.General.AutoReconnect, &s.AutoReconnect}, {v.Notifications.SessionWaiting, &s.NotifyWaiting},
 		{v.Notifications.TurnEnd, &s.NotifyTurnEnd},
 		{v.Notifications.PendingRequests, &s.NotifyRequests}, {v.Notifications.Merge, &s.NotifyMerge},
+		{v.Notifications.SubagentTurnEnd, &s.NotifySubagents},
 		{v.Ports.Prompt, &s.PromptPorts}, {v.Preview.AutoBrowse, &s.AutoBrowse},
 		{v.Preview.AutoChanges, &s.AutoChanges}, {v.Preview.Wrap, &s.PreviewWrap},
 		{v.Preview.AutoZoomImage, &s.AutoZoomImage}, {v.Preview.BrowserControl, &s.BrowserControl},
@@ -377,7 +378,7 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 		}
 	}
 	v.Notifications = localsettings.Notifications{SessionWaiting: override(s.NotifyWaiting, true), TurnEnd: override(s.NotifyTurnEnd, true),
-		PendingRequests: override(s.NotifyRequests, true), Merge: override(s.NotifyMerge, true)}
+		PendingRequests: override(s.NotifyRequests, true), Merge: override(s.NotifyMerge, true), SubagentTurnEnd: override(s.NotifySubagents, false)}
 	v.Ports = localsettings.Ports{AgentTunnelCloseSeconds: override(int(s.AgentTunnelCloseAfter/time.Second), int(view.DefaultAgentTunnelCloseAfter/time.Second)), Prompt: override(s.PromptPorts, true), Ignored: normalizedPorts(s.IgnoredPorts), Muted: normalizedPorts(s.MutedPorts)}
 	def := view.DefaultShortcuts()
 	v.Shortcuts = map[string]localsettings.Value[string]{}
@@ -461,6 +462,7 @@ func (a *App) syncSettings() {
 		}
 		a.appliedPermissions = slices.Clone(a.m.Settings.Permissions)
 	}
+	a.syncChildNews()
 	a.syncGrants()
 	a.syncPortSettings()
 	a.syncTunnelSettings()
