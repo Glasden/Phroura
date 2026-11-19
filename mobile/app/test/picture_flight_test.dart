@@ -190,6 +190,119 @@ void main() {
     expect(_thumbShown(tester, 0), 1);
   });
 
+  testWidgets('it pinches anywhere, again and again: in the empty band beside it, and grown past its box', (
+    tester,
+  ) async {
+    await _open(tester);
+    tester.view.gestureSettings = ui.GestureSettings(physicalTouchSlop: 8 * tester.view.devicePixelRatio);
+    addTearDown(tester.view.resetGestureSettings);
+    await tester.tap(_thumbs.first);
+    await settle(tester);
+    double scale() => tester
+        .widget<InteractiveViewer>(find.ancestor(of: _picture, matching: find.byType(InteractiveViewer)))
+        .transformationController!
+        .value
+        .getMaxScaleOnAxis();
+    final box = tester.getRect(_picture);
+    final c = box.center;
+    var pointer = 20;
+    Future<void> pinch(Offset axis, double from, double by) async {
+      final a = await tester.startGesture(c - axis * from, pointer: pointer++);
+      await tester.pump(const Duration(milliseconds: 30));
+      final b = await tester.startGesture(c + axis * from, pointer: pointer++);
+      for (var i = 0; i < 10; i++) {
+        await a.moveBy(-axis * by / 10);
+        await b.moveBy(axis * by / 10);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await b.up();
+      await a.up();
+      await tester.pump();
+    }
+
+    // Fingers above and below the picture, in the band it leaves empty.
+    final band = box.height / 2 + 30;
+    var was = scale();
+    for (final (what, axis, from, by, gap) in [
+      ('on the picture', const Offset(.6, .8), 50.0, 40.0, 500),
+      ('in the empty band', const Offset(0, 1), band, 40.0, 500),
+      ('a while after', const Offset(1, 0), 50.0, 40.0, 2000),
+      ('grown past its box', const Offset(0, 1), band, 40.0, 500),
+      ('smaller again', const Offset(.6, .8), band, -band + 10, 500),
+    ]) {
+      await pinch(axis, from, by);
+      await tester.pump(Duration(milliseconds: gap));
+      final now = scale();
+      expect(by > 0 ? now > was + .1 : now < was - .1, isTrue, reason: '$what: $was -> $now');
+      expect(find.byType(ImageViewer), findsOneWidget, reason: what);
+      was = now;
+    }
+    expect(scale(), closeTo(1, .01));
+
+    // And a swipe down from the empty band takes it home.
+    final g = await tester.startGesture(c + Offset(0, band));
+    for (var i = 0; i < 8; i++) {
+      await g.moveBy(const Offset(0, 25));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    await g.up();
+    await settle(tester);
+    expect(find.byType(ImageViewer), findsNothing);
+  });
+
+  testWidgets('a page just turned takes a pinch as soon as it is in place', (tester) async {
+    await _open(tester);
+    tester.view.gestureSettings = ui.GestureSettings(physicalTouchSlop: 8 * tester.view.devicePixelRatio);
+    addTearDown(tester.view.resetGestureSettings);
+    await tester.tap(_thumbs.first);
+    await settle(tester);
+    // Let go past the middle, and flicked.
+    for (final (dx, ms) in [(-240.0, 400), (-120.0, 100)]) {
+      // Anew each time: zoomed, the pages take other physics, and a new
+      // position.
+      final pos = tester.widget<PageView>(find.byType(PageView)).controller!.position;
+      final width = pos.viewportDimension;
+      final from = (pos.pixels / width).round();
+      final g = await tester.startGesture(tester.getCenter(find.byType(PageView)));
+      const steps = 24;
+      for (var i = 0; i < steps; i++) {
+        await g.moveBy(Offset(dx / steps, 0), timeStamp: Duration(milliseconds: ms * (i + 1) ~/ steps));
+        await tester.pump(Duration(milliseconds: ms ~/ steps));
+      }
+      await g.up(timeStamp: Duration(milliseconds: ms + 1));
+      // The scroll view keeps touches from the pictures while it settles.
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      bool settling() => (pos as dynamic).activity?.shouldIgnorePointer as bool? ?? false;
+      var t = 0;
+      while (settling() && t < 2000) {
+        await tester.pump(const Duration(milliseconds: 8));
+        t += 8;
+      }
+      expect(pos.pixels / width, from + 1, reason: 'turned by $dx');
+      expect(t, lessThanOrEqualTo(350), reason: 'turned by $dx, it took $t ms to settle');
+      // A pinch right then zooms the picture turned to.
+      final scale = tester
+          .widget<InteractiveViewer>(find.byType(InteractiveViewer).hitTestable().first)
+          .transformationController!;
+      final c = tester.getCenter(find.byType(PageView));
+      final a = await tester.startGesture(c - const Offset(0, 50), pointer: 40 + t);
+      final b = await tester.startGesture(c + const Offset(0, 50), pointer: 41 + t);
+      for (var i = 0; i < 10; i++) {
+        await a.moveBy(const Offset(0, -4));
+        await b.moveBy(const Offset(0, 4));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await a.up();
+      await b.up();
+      await tester.pump();
+      expect(scale.value.getMaxScaleOnAxis(), greaterThan(1.2), reason: 'pinched after turning by $dx');
+      scale.value = Matrix4.identity();
+      await settle(tester);
+      tester.widget<PageView>(find.byType(PageView)).controller!.jumpToPage(0);
+      await settle(tester);
+    }
+  });
+
   testWidgets('pinched larger, one finger moves it about and does not take it away', (tester) async {
     await _open(tester);
     await tester.tap(_thumbs.first);
@@ -202,6 +315,15 @@ void main() {
     await settle(tester);
     expect(find.byType(ImageViewer), findsOneWidget);
     expect(_chat, findsNothing);
+    // Nor does it turn the page.
+    final h = await tester.startGesture(tester.getCenter(find.byType(PageView)));
+    for (var i = 0; i < 8; i++) {
+      await h.moveBy(const Offset(-30, 0));
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await h.up();
+    await settle(tester);
+    expect(tester.widget<PageView>(find.byType(PageView)).controller!.page, 0);
   });
 
   testWidgets('predictive back: the page shrinks with the finger; let go, the picture goes home', (tester) async {

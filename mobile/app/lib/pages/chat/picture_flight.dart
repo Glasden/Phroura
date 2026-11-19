@@ -169,10 +169,12 @@ class PictureFlightLayer extends StatelessWidget {
     if (scope == null) return child;
     final f = scope.frame;
     // One shape every frame: the layer's key never moves, the pages keep
-    // their place.
+    // their place. At rest it has no clipper: a clipper also bounds where a
+    // touch can land, and the picture, pinched larger, outgrows the box it
+    // was laid out in (as the empty band beside it is outside that box).
     return ClipRRect(
       key: PictureRoute.clipKey,
-      clipper: _Clip(f.clip, f.clipRadius),
+      clipper: f.done ? null : _Clip(f.clip, f.clipRadius),
       clipBehavior: f.done ? Clip.none : Clip.antiAlias,
       child: Transform(
         transform: scope.picture,

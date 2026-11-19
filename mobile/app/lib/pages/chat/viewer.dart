@@ -151,6 +151,11 @@ class _ImageViewerState extends State<ImageViewer> {
                 padding: EdgeInsets.only(top: pad.top + Floating.top + Floating.control, bottom: pad.bottom),
                 child: PageView.builder(
                   controller: _pages,
+                  // Pinched larger, one finger moves the picture about and
+                  // two pinch it; neither turns the page.
+                  physics: _zoomed
+                      ? const NeverScrollableScrollPhysics()
+                      : _QuickPages(parent: ScrollConfiguration.of(context).getScrollPhysics(context)),
                   itemCount: widget.pictures.length,
                   onPageChanged: _turned,
                   itemBuilder: (context, i) => InteractiveViewer(
@@ -208,6 +213,27 @@ class _ImageViewerState extends State<ImageViewer> {
     // In its flight the page under the picture is the flight's.
     return flight == null ? ColoredBox(color: t.page, child: body) : body;
   }
+}
+
+/// Pages that are done settling when they look it. While a page settles the
+/// pictures take no touch (a scroll view keeps pointers from its children as
+/// it moves), and the stock spring crept on for most of a second, the last
+/// of it unseen: a pinch on the picture just turned to did nothing.
+class _QuickPages extends ScrollPhysics {
+  const _QuickPages({super.parent});
+
+  @override
+  _QuickPages applyTo(ScrollPhysics? ancestor) => _QuickPages(parent: buildParent(ancestor));
+
+  // Critically damped: there in about 0.3 s from half a page, no bounce.
+  static final _spring = SpringDescription.withDampingRatio(mass: .5, stiffness: 450, ratio: 1);
+
+  @override
+  SpringDescription get spring => _spring;
+
+  // Done within half a pixel; the spring lands exactly on the page then.
+  @override
+  Tolerance toleranceFor(ScrollMetrics metrics) => const Tolerance(distance: .5, velocity: 20);
 }
 
 /// A swipe down that takes the picture along: one finger. A second finger
