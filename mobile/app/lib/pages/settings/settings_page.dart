@@ -8,6 +8,7 @@ import '../../state/connection.dart';
 import '../../state/settings.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
+import '../../ui/grow_page.dart';
 import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
 import '../messages/first_run.dart';
@@ -19,7 +20,7 @@ import 'parts.dart';
 
 /// Settings (DESIGN-mobile §14, canvas G1): only this phone's. The server
 /// card, then four groups: connection, notifications, appearance and chat,
-/// about. Pushed from the server capsule (§14.1).
+/// about. It grows out of the server capsule (§14.1).
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -319,7 +320,8 @@ class ServerCard extends StatelessWidget {
 
 /// How the connection is, with the capsule's mark (§10.3): connected and for
 /// how long; connecting or reconnecting; can't connect; stopped by the user,
-/// who is told it will not come back by itself (§14.3).
+/// who is told it will not come back by itself (§14.3). The capsule's dot
+/// flies to the mark as settings grows out of the capsule, and back (§14.1).
 class _LinkLine extends StatelessWidget {
   const _LinkLine({required this.view});
   final ConnectionView view;
@@ -370,7 +372,7 @@ class _LinkLine extends StatelessWidget {
     };
     return Row(
       children: [
-        mark,
+        GrowLanding(child: mark),
         const SizedBox(width: 8),
         Expanded(child: words),
       ],

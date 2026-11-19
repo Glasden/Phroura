@@ -6,6 +6,7 @@ import '../pages/chat/search.dart' show SearchTarget;
 import '../pages/search/search_page.dart';
 import '../pages/settings/settings_page.dart';
 import '../state/sessions.dart' show HistoryEntry;
+import '../ui/grow_page.dart';
 
 /// Opens a session's conversation: it pushes in from the right and covers the
 /// navigation (DESIGN-mobile §2.1). [preselect]: an option tapped on a
@@ -35,9 +36,17 @@ Future<void> openSearch(BuildContext context) =>
 Future<void> replaceChat(BuildContext context, String sessionId) =>
     Navigator.of(context).pushReplacement(_PushRoute<void>(builder: (_) => ChatPage(sessionId: sessionId)));
 
-/// Opens settings from the server capsule (§14.1).
-Future<void> openSettings(BuildContext context) =>
-    Navigator.of(context).push(_PushRoute(builder: (_) => const SettingsPage()));
+/// Opens settings (§14.1): it grows out of the server capsule [from], and
+/// shrinks back into it; pushed from the right without one.
+Future<void> openSettings(BuildContext context, {GrowSource? from}) => Navigator.of(context).push(
+  from == null
+      ? _PushRoute(builder: (_) => const SettingsPage())
+      : GrowPageRoute(
+          source: from,
+          still: MediaQuery.disableAnimationsOf(context),
+          builder: (_) => const SettingsPage(),
+        ),
+);
 
 /// Pushes a page of the tabs' (a project's history) the way the others are.
 Future<void> pushPage(BuildContext context, WidgetBuilder builder) =>

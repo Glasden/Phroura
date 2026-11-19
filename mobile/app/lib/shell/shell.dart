@@ -13,6 +13,7 @@ import '../state/connection.dart';
 import '../state/sessions.dart';
 import '../state/store.dart';
 import '../theme/tokens.dart';
+import '../ui/grow_page.dart';
 import '../ui/icons.dart';
 import '../ui/widgets.dart';
 import 'insets.dart';
@@ -39,6 +40,9 @@ class _ShellState extends State<Shell> {
   late int _tab = widget.initialTab;
   late final _drive = ValueNotifier(widget.initialTab);
 
+  /// The server capsule, which settings grows out of (§14.1).
+  final _capsule = GrowSource();
+
   void _select(int i) {
     if (i == _tab) return;
     setState(() => _tab = i);
@@ -48,6 +52,7 @@ class _ShellState extends State<Shell> {
   @override
   void dispose() {
     _drive.dispose();
+    _capsule.dispose();
     super.dispose();
   }
 
@@ -111,7 +116,7 @@ class _ShellState extends State<Shell> {
           left: Floating.edge,
           right: Floating.edge,
           height: Floating.control,
-          child: _TopBar(link: link, tab: _tab),
+          child: _TopBar(link: link, tab: _tab, capsule: _capsule),
         ),
         Positioned(
           left: Floating.edge,
@@ -152,11 +157,13 @@ class ShellScope extends InheritedWidget {
 
 /// The server capsule and search (§2.1, §10.3). The capsule's dot is the
 /// connection: Success when connected; a spinner and "· connecting" or
-/// "· reconnecting"; Danger and "· can't connect".
+/// "· reconnecting"; Danger and "· can't connect". Settings grows out of the
+/// capsule, and the dot flies over to the server card (§14.1).
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.link, required this.tab});
+  const _TopBar({required this.link, required this.tab, required this.capsule});
   final ConnectionView link;
   final int tab;
+  final GrowSource capsule;
 
   @override
   Widget build(BuildContext context) {
@@ -179,8 +186,9 @@ class _TopBar extends StatelessWidget {
             value: suffix == null ? server : '$server · $suffix',
             excludeSemantics: true,
             child: Pressable(
-              onTap: () => openSettings(context),
+              onTap: () => openSettings(context, from: capsule),
               builder: (context, lift) => Glass(
+                key: capsule.pane,
                 radius: Floating.control / 2,
                 lift: lift,
                 child: SizedBox(
@@ -190,12 +198,15 @@ class _TopBar extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        switch (link.state) {
-                          LinkState.connecting || LinkState.reconnecting => const Spinner(size: 12),
-                          LinkState.failed => Dot(t.color.danger),
-                          LinkState.online => Dot(t.color.success),
-                          _ => Dot(t.color.idle),
-                        },
+                        GrowSourceMark(
+                          source: capsule,
+                          child: switch (link.state) {
+                            LinkState.connecting || LinkState.reconnecting => const Spinner(size: 12),
+                            LinkState.failed => Dot(t.color.danger),
+                            LinkState.online => Dot(t.color.success),
+                            _ => Dot(t.color.idle),
+                          },
+                        ),
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text.rich(
