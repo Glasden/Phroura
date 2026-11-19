@@ -12,7 +12,16 @@ void main() {
   test('frozen protocol vectors remain verbatim in protocol.md', () {
     final doc = File('../../docs/protocol.md').readAsStringSync();
     for (final entry in copies.entries) {
-      expect(doc, contains(entry.value as String), reason: entry.key);
+      final block = entry.value as String;
+      // chat_control_test also parses the updated blocks with Codex pane examples.
+      final excerpts = switch (entry.key) {
+        '6.16.0' => block.split('\n// Pi：'),
+        '6.23.0' => block.split(RegExp(r'\n// Codex：型号和等级一起\n[^\n]+\n')),
+        _ => [block],
+      };
+      for (final excerpt in excerpts) {
+        expect(doc, contains(excerpt), reason: entry.key);
+      }
     }
   });
   test('hello and tmux session examples', () {

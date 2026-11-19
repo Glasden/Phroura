@@ -694,7 +694,7 @@ class ChatModelResult {
     reason: j['reason'] as String?,
     pasted: j['pasted'] as bool? ?? false,
     command: j['command'] as String?,
-    current: ChatModelSelection.parse(j['current']),
+    current: ChatModelSelection.parse(j['current']) ?? ChatModelSelection.parse(j['current'], live: false),
   );
   JsonMap toJson() => {
     'sent': sent,
@@ -744,17 +744,26 @@ class ChatModelSelection {
   final String id;
   final String? name, effort;
   static final _forbidden = RegExp(r'[\s\p{Cc}\p{Cf}]', unicode: true);
+  // As Go's hasControl: control and format characters, and the replacement character.
+  static final _control = RegExp(r'[\p{Cc}\p{Cf}\uFFFD]', unicode: true);
   static bool validToken(String s, int limit) =>
       s.isNotEmpty && utf8.encode(s).length <= limit && !_forbidden.hasMatch(s);
   static bool validId(String id) => validToken(id, 256) && id.indexOf('/') > 0 && id.indexOf('/') < id.length - 1;
-  static ChatModelSelection? parse(Object? raw) {
+  static ChatModelSelection? parse(Object? raw, {bool live = true}) {
     if (raw is! Map) return null;
     final id = raw['id'], name = raw['name'], effort = raw['effort'];
     if (id is! String ||
-        !validId(id) ||
         (name != null && (name is! String || utf8.encode(name).length > 64)) ||
-        (effort != null && (effort is! String || !validToken(effort, 64))))
+        (effort != null && effort is! String)) {
       return null;
+    }
+    if (live) {
+      if (!validId(id) || (effort is String && !validToken(effort, 64))) return null;
+    } else if (!ChatModelOption._validId(id) ||
+        !ChatModelOption._efforts.contains(effort) ||
+        (name is String && _control.hasMatch(name))) {
+      return null;
+    }
     return ChatModelSelection(id, name: name as String?, effort: effort as String?);
   }
 
@@ -769,7 +778,8 @@ class ChatModelOption {
   final List<String> efforts;
   static final _id = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$');
   static const _efforts = {'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'};
-  bool get valid => _id.stringMatch(id) == id && efforts.isNotEmpty;
+  static bool _validId(String id) => _id.stringMatch(id) == id;
+  bool get valid => _validId(id) && efforts.isNotEmpty;
   factory ChatModelOption.fromJson(JsonMap j, {bool live = false}) {
     final efforts = <String>[
       for (final value in j['efforts'] is List ? j['efforts'] as List : const [])
@@ -796,8 +806,8 @@ class ChatModelsResult {
   final String? binding, reason;
   final ChatModelSelection? current;
   factory ChatModelsResult.fromJson(JsonMap j) {
-    final current = ChatModelSelection.parse(j['current']);
     final binding = j['binding'];
+    final current = ChatModelSelection.parse(j['current'], live: binding != null);
     final live =
         current != null && binding is String && binding.length == 64 && RegExp(r'^[0-9a-f]+$').hasMatch(binding);
     return ChatModelsResult(

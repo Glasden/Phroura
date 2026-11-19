@@ -29,7 +29,7 @@ func TestChatModelsProtocolVectors(t *testing.T) {
 		}
 		if strings.HasPrefix(line, `{"models":`) {
 			var r ChatModelsResult
-			if err := json.Unmarshal([]byte(line), &r); err != nil || (r.Current == nil && !r.Valid() || r.Current != nil && !r.ValidLive()) {
+			if err := json.Unmarshal([]byte(line), &r); err != nil || !r.Valid() && !r.ValidLive() {
 				t.Fatalf("invalid catalog result: %v", err)
 			}
 			result = true
@@ -93,5 +93,52 @@ func TestLiveChatModelTargetsAndSelections(t *testing.T) {
 	pi, _ := LookupAgent(AgentPi)
 	if _, ok := ChatModelCommand(pi, ChatModelParams{Model: "provider/model", Effort: "high"}); ok {
 		t.Fatal("generated a PTY command for Pi")
+	}
+}
+
+// TestCodexPaneCatalog: before its first message Codex's catalog is read by pane, and
+// may tell the model its status line shows; nothing else goes with it (ADR-0082).
+func TestCodexPaneCatalog(t *testing.T) {
+	pane := ChatModelsParams{Session: "ph-web-2", Agent: AgentCodex, CurrentOnly: true}
+	if pane.Validate() != nil {
+		t.Fatal("pane target rejected")
+	}
+	for _, bad := range []ChatModelsParams{
+		{Session: "ph-web-2", Agent: AgentCodex, SubscriptionID: "cs_1"},
+		{Session: "ph-web-2", Agent: AgentCodex, TranscriptPath: "/home/u/.codex/sessions/2026/11/18/rollout-x.jsonl"},
+		{Session: "ph-web-2", Agent: AgentCodex, AgentPID: 12},
+		{Session: "ph-web-2", Agent: AgentCodex, AgentSessionID: "ses_1"},
+		{Session: "ph-web-2", Agent: AgentClaude},
+	} {
+		if bad.Validate() == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+	option := ChatModelOption{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Efforts: []string{ChatEffortHigh}}
+	good := ChatModelsResult{Models: []ChatModelOption{option}, Current: &ChatModelSelection{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Effort: ChatEffortHigh}}
+	if !good.Valid() || !(ChatModelsResult{Models: []ChatModelOption{}, Current: good.Current}).Valid() {
+		t.Fatal("rejected a pane catalog with its current model")
+	}
+	for _, current := range []*ChatModelSelection{
+		{ID: "gpt-6.1-sol"},
+		{ID: "gpt-6.1-sol", Effort: ChatEffortAuto},
+		{ID: "--reasoning=ultra", Effort: ChatEffortHigh},
+		{ID: "gpt-6.1-sol", Name: "GPT\x1b[2J", Effort: ChatEffortHigh},
+	} {
+		r := good
+		r.Current = current
+		if r.Valid() {
+			t.Errorf("accepted current %+v", current)
+		}
+	}
+	for _, mutate := range []func(*ChatModelsResult){
+		func(r *ChatModelsResult) { r.Binding = strings.Repeat("a", 64) },
+		func(r *ChatModelsResult) { r.Reason = "modelConflict" },
+	} {
+		r := good
+		mutate(&r)
+		if r.Valid() {
+			t.Errorf("accepted a live field: %+v", r)
+		}
 	}
 }

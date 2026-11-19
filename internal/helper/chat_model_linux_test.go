@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -137,8 +138,7 @@ func TestChatModelDraftAndSharedInterval(t *testing.T) {
 func TestChatModelCodexCommand(t *testing.T) {
 	f := newChatActionFixture(t)
 	writeChatReadyProcs(t, f.s.cli.env.ProcRoot, []chatReadyProc{{200, 100, 200, 200, "codex", nil}})
-	composer := "\n\n\n\n\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m\n\n\n\n"
-	writeTestFile(t, f.capture, "100 0 0 80 8 2 4 1 %1 1\n"+composer)
+	writeTestFile(t, f.capture, codexTestCapture("", true))
 	p := proto.ChatModelParams{Session: "ph-app-1", Agent: proto.AgentCodex, Model: "gpt-6.1-sol", Effort: "xhigh"}
 	ordinary, err := f.s.chatSend(context.Background(), proto.ChatSendParams{Session: p.Session, Agent: p.Agent, Text: "/model gpt-6.1-sol --reasoning=xhigh"})
 	if err != nil || ordinary.Reason != proto.ChatReasonCommand || f.invoked(t) != "" {
@@ -151,6 +151,91 @@ func TestChatModelCodexCommand(t *testing.T) {
 	pasted, _ := os.ReadFile(f.pasted)
 	if string(pasted) != got.Command {
 		t.Fatalf("pasted %q", pasted)
+	}
+}
+
+func TestChatModelCodexStatus(t *testing.T) {
+	const before = "GPT-6.1-Sol high · /project"
+	const after = "GPT-6.2-Sol xhigh · /project"
+	old := &proto.ChatModelSelection{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Effort: "high"}
+	changed := &proto.ChatModelSelection{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", Effort: "xhigh"}
+	const allPolls = 20
+	for _, tc := range []struct {
+		name, initial, status string
+		changeAt, polls       int
+		cancel                bool
+		want                  *proto.ChatModelSelection
+	}{
+		{"changed", before, after, 2, 2, false, changed},
+		{"first readable status", "", after, 1, 1, false, changed},
+		{"unchanged", before, before, 0, allPolls, false, old},
+		{"unreadable", "", "", 0, allPolls, false, nil},
+		{"status disappears", before, "", 2, allPolls, false, nil},
+		{"canceled", before, after, 1, 1, true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChatActionFixture(t)
+			proc := f.s.cli.env.ProcRoot
+			writeChatReadyProcs(t, proc, []chatReadyProc{{200, 100, 200, 200, "codex", nil}})
+			config := t.TempDir()
+			writeTestFile(t, path.Join(proc, "200/environ"), "CODEX_HOME="+config+"\x00")
+			writeTestFile(t, path.Join(config, "models_cache.json"), codexPaneCatalogFixture)
+			writeTestFile(t, f.capture, codexTestCapture(tc.initial, true))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			advance := f.s.chatDelay
+			f.s.chatDelay = func(ctx context.Context, d time.Duration) error {
+				if len(f.waits) == 0 && !strings.Contains(f.invoked(t), "\nEnter\n") {
+					t.Fatal("started polling before Enter")
+				}
+				if len(f.waits)+1 == tc.changeAt {
+					writeTestFile(t, f.capture, codexTestCapture(tc.status, true))
+				}
+				if tc.cancel {
+					cancel()
+				}
+				return advance(ctx, d)
+			}
+			p := proto.ChatModelParams{Session: "ph-app-1", Agent: proto.AgentCodex, Model: "gpt-6.2-sol", Effort: "xhigh"}
+			got, err := f.s.chatModel(ctx, p)
+			want := proto.ChatModelResult{Sent: true, Command: "/model gpt-6.2-sol --reasoning=xhigh", Current: tc.want}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("result = %+v, current = %+v, want current %+v, err = %v", got, got.Current, want.Current, err)
+			}
+			if len(f.waits) != tc.polls {
+				t.Fatalf("poll count = %d, want %d", len(f.waits), tc.polls)
+			}
+			for _, wait := range f.waits {
+				if wait != 100*time.Millisecond {
+					t.Fatalf("poll wait = %v, want 100ms", wait)
+				}
+			}
+		})
+	}
+}
+
+func TestChatModelCodexWithTranscriptSkipsStatus(t *testing.T) {
+	f := newChatActionFixture(t)
+	proc := f.s.cli.env.ProcRoot
+	writeChatReadyProcs(t, proc, []chatReadyProc{{200, 100, 200, 200, "codex", nil}})
+	writeTestFile(t, path.Join(proc, "200/exe"), "")
+	f.s.cli.env.LookPath = func(name string) (string, error) {
+		if name == "codex" {
+			t.Error("looked up a bundled catalog with a transcript")
+		}
+		return f.s.tmux.env.LookPath(name)
+	}
+	writeTestFile(t, f.capture, codexTestCapture("GPT-6.1-Sol high · /project", true))
+	p := proto.ChatModelParams{
+		Session: "ph-app-1", Agent: proto.AgentCodex, Model: "gpt-6.2-sol", Effort: "xhigh",
+		TranscriptPath: "/home/u/.codex/sessions/rollout.jsonl",
+	}
+	got, err := f.s.chatModel(context.Background(), p)
+	if err != nil || got != (proto.ChatModelResult{Sent: true, Command: "/model gpt-6.2-sol --reasoning=xhigh"}) {
+		t.Fatalf("result = %+v, err = %v", got, err)
+	}
+	if len(f.waits) != 0 || strings.Count(f.invoked(t), "#{cursor_x}") != 2 {
+		t.Fatalf("read status with a transcript: waits = %v", f.waits)
 	}
 }
 

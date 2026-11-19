@@ -66,6 +66,30 @@ func (codexAgent) ChatModelOptions(ctx context.Context, env Env, pid int, root s
 	return parseCodexModelCatalog(bundledCodexModelCatalog(ctx, env, pid))
 }
 
+func codexProcessConfig(env Env, pid int) string {
+	data := readSelfStateFile(env, path.Join(env.ProcRoot, strconv.Itoa(pid), "environ"), maxCmdlineSize)
+	if len(data) == 0 || data[len(data)-1] != 0 {
+		return ""
+	}
+	var config, home string
+	for field := range strings.SplitSeq(string(data), "\x00") {
+		key, value, _ := strings.Cut(field, "=")
+		switch key {
+		case "CODEX_HOME":
+			config = value
+		case "HOME":
+			home = value
+		}
+	}
+	if path.IsAbs(config) {
+		return config
+	}
+	if path.IsAbs(home) {
+		return path.Join(home, ".codex")
+	}
+	return ""
+}
+
 func readCodexModelCache(env Env, root string) []byte {
 	if root == "" {
 		return nil

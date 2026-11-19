@@ -94,7 +94,8 @@ func TestHookCodexSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, file := range files {
-		if !used[file.Name()] {
+		// screens/ holds the TUI's screens, which the status line tests read.
+		if !file.IsDir() && !used[file.Name()] {
 			t.Errorf("unused sample %s", file.Name())
 		}
 	}

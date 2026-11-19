@@ -27,7 +27,16 @@ func (p *ChatModelsParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "invalid chat model catalog session")
 	}
 	if p.Agent != "" {
-		if p.SubscriptionID != "" || !validLiveModelTarget(p.Agent, p.TranscriptPath, p.AgentSessionID, p.AgentPID) {
+		if p.SubscriptionID != "" {
+			return Errorf(CodeInvalidParams, "invalid live chat model target")
+		}
+		if spec, _ := LookupAgent(p.Agent); spec.ChatModelCatalog && !spec.ChatModelLive {
+			// Codex before its first message has no record to subscribe to: its pane
+			// is the target (ADR-0082).
+			if p.TranscriptPath != "" || p.AgentSessionID != "" || p.AgentPID != 0 {
+				return Errorf(CodeInvalidParams, "invalid chat model catalog pane target")
+			}
+		} else if !validLiveModelTarget(p.Agent, p.TranscriptPath, p.AgentSessionID, p.AgentPID) {
 			return Errorf(CodeInvalidParams, "invalid live chat model target")
 		}
 	} else if !chatID.MatchString(p.SubscriptionID) || p.TranscriptPath != "" || p.AgentSessionID != "" || p.AgentPID != 0 || p.CurrentOnly {
@@ -81,6 +90,12 @@ func ValidChatModelBinding(s string) bool { return chatModelBinding.MatchString(
 
 func (m *ChatModelSelection) Valid() bool {
 	return m != nil && ValidLiveChatModelID(m.ID) && ValidChatModelName(m.Name) && (m.Effort == "" || ValidLiveChatEffort(m.Effort))
+}
+
+// ValidCodex validates the model Codex's status line shows (ADR-0082): one of its
+// catalog's IDs, maybe that one's name, and the level it shows.
+func (m *ChatModelSelection) ValidCodex() bool {
+	return m != nil && ValidCodexChatModelID(m.ID) && ValidChatModelName(m.Name) && ValidCodexChatEffort(m.Effort)
 }
 
 func (m ChatModelOption) ValidLive() bool {
@@ -143,8 +158,10 @@ func (m ChatModelOption) Valid() bool {
 	return m.DefaultEffort == "" || slices.Contains(m.Efforts, m.DefaultEffort)
 }
 
+// Valid validates a Codex catalog: by subscription, or by pane before the first
+// message, when it may tell the current model its status line shows (ADR-0082).
 func (r ChatModelsResult) Valid() bool {
-	if r.Models == nil || len(r.Models) > MaxChatModels {
+	if r.Models == nil || len(r.Models) > MaxChatModels || r.Binding != "" || r.Reason != "" || r.Current != nil && !r.Current.ValidCodex() {
 		return false
 	}
 	seen := make(map[string]bool, len(r.Models))

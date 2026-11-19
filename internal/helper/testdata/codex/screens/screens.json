@@ -1,0 +1,10 @@
+[
+ {"name":"01-start-idle","cols":120,"rows":30,"cursorX":2,"cursorY":26,"cursorVisible":true,"note":"started, empty composer, status line from config","emptyComposer":true,"status":{"name":"GPT-6.1-Sol","effort":"high"}},
+ {"name":"02-switched","cols":120,"rows":30,"cursorX":2,"cursorY":26,"cursorVisible":true,"note":"after /model gpt-6.2-sol --reasoning=xhigh before the first message","emptyComposer":true,"status":{"name":"GPT-6.2-Sol","effort":"xhigh"}},
+ {"name":"03-rejected","cols":120,"rows":30,"cursorX":2,"cursorY":26,"cursorVisible":true,"note":"after /model with an effort the model lacks: status line unchanged","emptyComposer":true,"status":{"name":"GPT-6.2-Sol","effort":"xhigh"}},
+ {"name":"04-draft","cols":120,"rows":30,"cursorX":13,"cursorY":27,"cursorVisible":true,"note":"a typed draft in the composer","emptyComposer":false,"status":null},
+ {"name":"05-after-turn","cols":120,"rows":30,"cursorX":2,"cursorY":26,"cursorVisible":true,"note":"after the first turn: the title joins the status line","emptyComposer":true,"status":{"name":"GPT-6.2-Sol","effort":"xhigh"}},
+ {"name":"06-narrow","cols":48,"rows":30,"cursorX":2,"cursorY":26,"cursorVisible":true,"note":"a 48-column pane: the status line is cut at its end","emptyComposer":true,"status":{"name":"GPT-6.1-Sol","effort":"high"}},
+ {"name":"07-no-model-item","cols":120,"rows":30,"cursorX":2,"cursorY":26,"cursorVisible":true,"note":"status_line without model-with-reasoning","emptyComposer":true,"status":null},
+ {"name":"08-user-items","cols":120,"rows":30,"cursorX":2,"cursorY":26,"cursorVisible":true,"note":"the user's status_line items","emptyComposer":true,"status":{"name":"GPT-6.1-Sol","effort":"high"}}
+]

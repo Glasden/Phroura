@@ -22,6 +22,82 @@ const codexModelCatalogFixture = `{"fetched_at":"2026-11-09T05:12:32Z","models":
  {"slug":42,"visibility":"list","supported_reasoning_levels":[{"effort":"ultra"}]}
 ]}`
 
+const codexPaneCatalogFixture = `{"models":[
+ {"slug":"gpt-6.1-sol","display_name":"GPT-6.1-Sol","visibility":"list","supported_reasoning_levels":[{"effort":"high"},{"effort":"xhigh"}]},
+ {"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list","supported_reasoning_levels":[{"effort":"high"},{"effort":"xhigh"}]}
+]}`
+
+func codexTestCapture(status string, identity bool) string {
+	header := "100 0 0 80 8 2 4 1"
+	if identity {
+		header += " %1 1"
+	}
+	composer := "\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m"
+	return header + "\n\n\n\n\n" + composer + "\n\n" + status + "\n\n"
+}
+
+func TestCodexChatModelsFromPane(t *testing.T) {
+	dir := t.TempDir()
+	config, home := path.Join(dir, "custom"), path.Join(dir, "home")
+	writeTestFile(t, path.Join(config, "models_cache.json"), codexPaneCatalogFixture)
+	writeTestFile(t, path.Join(home, ".codex/models_cache.json"), codexPaneCatalogFixture)
+	wantModels := []proto.ChatModelOption{
+		{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Efforts: []string{"high", "xhigh"}},
+		{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", Efforts: []string{"high", "xhigh"}},
+	}
+	wantCurrent := &proto.ChatModelSelection{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Effort: "high"}
+	for _, tc := range []struct {
+		name, agent, environ string
+		currentOnly          bool
+		wantCatalog          bool
+	}{
+		{"CODEX_HOME takes precedence", "codex", "CODEX_HOME=" + config + "\x00HOME=" + path.Join(dir, "absent") + "\x00", false, true},
+		{"current only", "codex", "CODEX_HOME=" + config + "\x00", true, true},
+		{"HOME fallback", "codex", "CODEX_HOME=relative\x00HOME=" + home + "\x00", false, true},
+		{"different foreground agent", "claude", "CODEX_HOME=" + config + "\x00", false, false},
+		{"relative paths", "codex", "CODEX_HOME=relative\x00HOME=relative\x00", false, false},
+		{"truncated environ", "codex", "CODEX_HOME=" + config + "\x00HOME=/truncated", false, false},
+		{"missing environ", "codex", "", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := testMethodEnv(t)
+			helperHome, err := env.homeDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, path.Join(helperHome, ".codex/models_cache.json"), codexModelCatalogFixture)
+			env.ProcRoot = t.TempDir()
+			writeChatReadyProcs(t, env.ProcRoot, []chatReadyProc{{100, 1, 100, 200, "bash", nil}, {200, 100, 200, 200, tc.agent, nil}})
+			if tc.environ != "" {
+				writeTestFile(t, path.Join(env.ProcRoot, "200/environ"), tc.environ)
+			}
+			capture := path.Join(t.TempDir(), "capture")
+			writeTestFile(t, capture, codexTestCapture("\x1b[2m  GPT-6.1-Sol high · /project\x1b[0m", false))
+			runner := searchFakeRunner(t, "case \"$4\" in\n-V) echo 'tmux 3.4';;\ndisplay-message) /bin/cat "+shellQuote(capture)+";;\n*) exit 2;;\nesac\n")
+			env.LookPath = func(name string) (string, error) {
+				if name == "tmux" {
+					return runner.env.LookPath(name)
+				}
+				return "", exec.ErrNotFound
+			}
+			peer := newServePeer(t, env, "--tmux-socket", runner.socket)
+			peer.hello(t)
+			params := proto.ChatModelsParams{Session: "ph-app-1", Agent: proto.AgentCodex, CurrentOnly: tc.currentOnly}
+			want := proto.ChatModelsResult{Models: []proto.ChatModelOption{}}
+			if tc.wantCatalog {
+				want.Current = wantCurrent
+				if !tc.currentOnly {
+					want.Models = wantModels
+				}
+			}
+			var got proto.ChatModelsResult
+			if err := peer.call(proto.MethodChatModels, params, &got); err != nil || !got.Valid() || !reflect.DeepEqual(got, want) {
+				t.Fatalf("catalog = %+v, current = %+v, want current %+v, err = %v", got, got.Current, want.Current, err)
+			}
+		})
+	}
+}
+
 func TestCodexChatModelsFromSubscriptionCache(t *testing.T) {
 	env := testMethodEnv(t)
 	env.ProcRoot = t.TempDir()

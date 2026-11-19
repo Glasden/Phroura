@@ -47,6 +47,8 @@ List<JsonMap> objects(String text) {
   return result;
 }
 
+String firstExample(String doc, String heading) => doc.split(heading)[1].split('```jsonc\n')[1].split('\n```').first;
+
 const prompt = ChatPromptParams(session: 'ph-web-1', agent: 'claude', content: true);
 const ready = ChatReadyParams(session: 'ph-web-1', agent: 'claude', images: 2);
 const send = ChatSendParams(
@@ -68,8 +70,10 @@ final keys = ChatKeysParams(session: 'ph-web-1', agent: 'claude', token: 'a' * 6
 
 void main() {
   final vectors = jsonMap(jsonDecode(File('test/fixtures/protocol_vectors.json').readAsStringSync()));
+  final doc = File('../../docs/protocol.md').readAsStringSync();
+  final codexReads = firstExample(doc, '### 6.16 `chat.models`');
+  final codexWrites = firstExample(doc, '### 6.23 `chat.model`');
   test('control vectors remain verbatim in protocol.md before parsing', () {
-    final doc = File('../../docs/protocol.md').readAsStringSync();
     var total = 0;
     for (final section in [
       '6.14.0',
@@ -84,7 +88,11 @@ void main() {
       '6.23.0',
       '6.23.1',
     ]) {
-      final block = vectors[section] as String;
+      final block = switch (section) {
+        '6.16.0' => codexReads,
+        '6.23.0' => codexWrites,
+        _ => vectors[section] as String,
+      };
       expect(doc, contains(block), reason: section);
       final examples = objects(block);
       total += examples.length;
@@ -123,7 +131,50 @@ void main() {
         expect(output, j, reason: '$section: $j');
       }
     }
-    expect(total, 59);
+    expect(total, 63);
+  });
+  test('the Codex pane examples roundtrip the model read from its status line', () {
+    final reads = objects(codexReads);
+    final read = reads.indexWhere((j) => j['agent'] == 'codex');
+    final params = ChatModelsParams.fromJson(reads[read]);
+    expect(params.toJson(), {'session': 'ph-web-2', 'agent': 'codex'});
+    final models = ChatModelsResult.fromJson(reads[read + 1]);
+    expect(models.binding, isNull);
+    expect(models.current?.toJson(), {'id': 'gpt-6.1-sol', 'name': 'GPT-6.1-Sol', 'effort': 'high'});
+
+    final writes = objects(codexWrites);
+    final write = writes.indexWhere((j) => j['agent'] == 'codex' && !j.containsKey('transcriptPath'));
+    final target = ChatModelParams.fromJson(writes[write]);
+    final result = ChatModelResult.fromJson(writes[write + 1]);
+    expect(result.accepted, isTrue);
+    expect(result.current?.toJson(), {'id': target.model, 'name': 'GPT-6.2-Sol', 'effort': target.effort});
+  });
+  test('Codex status line selections require a valid id, effort and optional name', () {
+    ChatModelSelection? read(JsonMap current) => ChatModelsResult.fromJson({'current': current}).current;
+    ChatModelSelection? write(JsonMap current) => ChatModelResult.fromJson({'current': current}).current;
+    const valid = {'id': 'gpt-6.1-sol', 'effort': 'persistent'};
+    final named = {...valid, 'name': 'é' * 32};
+    expect(read(named)?.toJson(), named);
+    expect(write(valid)?.toJson(), valid);
+    for (final invalid in <JsonMap>[
+      {...valid, 'id': '-bad'},
+      {...valid, 'id': 'a' * 129},
+      {...valid, 'id': 'bad\n'},
+      {...valid, 'effort': 'fast'},
+      {...valid, 'effort': null},
+      {...valid, 'effort': 1},
+      {...valid, 'name': 'é' * 33},
+      // As Go's hasControl.
+      {...valid, 'name': 'GPT\u0007'},
+      {...valid, 'name': 'GPT\u200b'},
+    ]) {
+      expect(read(invalid), isNull, reason: '$invalid');
+      expect(write(invalid), isNull, reason: '$invalid');
+    }
+    const live = {'id': 'local/smart', 'effort': 'fast'};
+    expect(read(live), isNull);
+    expect(write(live)?.toJson(), live);
+    expect(ChatModelsResult.fromJson({'binding': 'a' * 64, 'current': live}).current?.toJson(), live);
   });
   test('OpenCode model reads expose the TUI selection and conflict binding for adoption', () {
     final reads = objects(vectors['6.16.1'] as String);

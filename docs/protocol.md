@@ -702,6 +702,7 @@ agent 识别规则（实现可扩展，至少包含）：
   - 自述状态只改状态标记，**不发系统通知、不标"有更新"、不算回合结束**，这些仍只由 hook 或 agy 的状态栏上报触发。自述先到、hook 后到时照常通知：`waiting` 的通知看的是上一条状态是不是 hook 报的 `waiting`。
   - 有状态的自述带 `transcriptPath` 时和 hook 一样提供 Chat 的入口，所以重启终端、SSH 重连之后不用等下一个 hook；没有状态的自述仍只更新已有条目。
   - 有状态、不带 `sessionId` 和 `transcriptPath` 的自述，对声明了 `ChatBeforeRecord` 的 agent（agy、OpenCode）表示对话还没开始：它的对话从第一条消息开始，之前没有记录（ADR-0062、ADR-0076）。这个 agent 进程（kind 和 pid）没报过记录时，终端提供一个还没有记录的 Chat，不订阅，可以发第一条；之后 hook 或快照报出的记录由同一个 Chat 接着读。同一个进程报过记录之后，读不到会话不算回到没有对话：Chat 留在原来的记录上，读不到本身也不收回发送的授权（授权照这一节别的规则：CLI 的状态、重连之后，要这条记录由 hook 或自述再报一次）；换了进程才算。OpenCode 例外：它的"有状态、没有会话"是插件明确答的首页（§6.5），同一个进程报过会话之后也算回到没有对话，开着的 Chat 换成还没有记录的 Chat（ADR-0076）。还没有记录时没有记录可绑，发送的授权绑在报出状态的这个进程上，不是它的自述带来的状态（比如 CLI 报的、不带路径的 hook）会解开它，等下一次自述。没有状态的自述照旧不提供入口。
+  - Codex 也声明 `ChatBeforeRecord`，但它没有自述状态（声明 `HookState`），判定不同：快照里窗格认出了 Codex 进程（kind 和 pid），这个进程没报过记录（它的 hook 没报过带路径的状态，快照里它的落盘也没给过路径），就表示对话还没开始（ADR-0082）。入口、接着读记录、换进程的规则同上。还没有记录时 Codex 的发送不等状态，只靠 serve 的检查放行（§6.15：前台是 Codex、输入框是空的，`ChatComposer`）；终端不知道它的配置目录，不查 hook 的安装。从终端的历史列表恢复出的会话，里面第一个 Codex 进程报出记录之前，Chat 读被恢复的那份记录，不显示空会话。
   - 自述状态和 hook 一样可以授权 Chat 的发送和中断，并且不再要求这个配置目录的 hook 是装好的最新版：那个要求是为了保证提示框一来就知道，自述已经保证了。`phroura status` 报的状态仍然不行。
   - 判断同一条记录的不同路径写法时，先确认 kind 相同；两边都取得到记录身份段就比身份段（Claude、Codex、pi 是文件名，agy 是 `brain/<id>`），否则比整条路径，不能只比 agy 共用的文件基名。
   - 自述说的是当前窗格的 agent 进程；快照里这个 agent 没有了，状态按原来的规则在宽限后清掉。
@@ -2229,13 +2230,16 @@ Pi 的前台检查相同，随后读取扩展的状态和草稿，读不到回 `
 
 ### 6.16 `chat.models`
 
-Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex 绑定订阅。Pi、OpenCode 读取当前前台窗格，见 ADR-0079。
+Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex 绑定订阅；第一条消息之前没有订阅，按窗格读（ADR-0082）。Pi、OpenCode 读取当前前台窗格，见 ADR-0079。
 
 ```jsonc
 // chat.models params
 {"subscriptionId": "cs_1", "session": "ph-web-1"}
 // chat.models result
 {"models": [{"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low"}]}
+// Codex 第一条消息之前：按窗格读，带状态行上的当前型号
+{"session": "ph-web-2", "agent": "codex"}
+{"models": [{"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low"}], "current": {"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "effort": "high"}}
 // Pi：活动记录可以尚未落盘
 {"session": "ph-web-1", "agent": "pi", "transcriptPath": "/home/u/.pi/agent/sessions/proj/one.jsonl"}
 {"models": [{"id": "local/smart", "name": "Smart", "efforts": ["off", "high"]}], "current": {"id": "local/smart", "name": "Smart", "effort": "high"}, "binding": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
@@ -2246,6 +2250,8 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 - Pi 和 OpenCode 给 `agent` 并省略 `subscriptionId`。Pi 带活动记录的绝对路径。OpenCode 在已有会话带 `agentSessionId`，首页带 `agentPid`。成功时给完整的 `current` 和 由 64 个小写十六进制字符组成的 `binding`，后者绑定本次读到的窗格、对话和选择。Pi 还绑定扩展代次与叶节点。`currentOnly: true` 只要当前值，`models` 为空数组。无法验证时可以带 `reason`。已有 OpenCode 会话里 TUI 有尚未提交的模型选择，与服务端持久值不同时用 `modelConflict`，这时仍给 TUI 当前的选择作 `current`，连同 `binding` 和（不是 `currentOnly` 时）目录，客户端可以按 §6.23 采用它（ADR-0080）。
 - 进程内目录只投影 `provider/model` 标识、名称和该模型的档位。标识至多 256 字节，显示名最多 64 字节，档位最多 32 个，每项至多 64 字节。标识和档位不得有空白、控制字符或格式控制符。最多返回 512 个模型，在预算内优先保留当前项。Pi 优先列出当前 scope，未设 scope 时读取可用目录。OpenCode 按 location 取目录，变体使用项目定义的 ID。首页在插件能换型号时（附录 B）列出完整目录，否则只列当前型号（ADR-0080）。当前值缺少 effort 表示 OpenCode 的默认变体。
 - Codex 的 `subscriptionId` 必须是存在的 Chat 订阅。不存在或已结束回 `not_found`，其它 agent 回 `unsupported`。`session` 按 `chat.ready` 的格式校验，serve 只查这个 tmux 会话当前窗格，按 §6.15 确认前台是 Codex。没有可用的前台 Codex 时返回空 `models`。
+- Codex 第一条消息之前没有记录和订阅，可以给 `agent: "codex"` 并省略 `subscriptionId`（ADR-0082），不能带 `transcriptPath`、`agentSessionId`、`agentPid`，可以带 `currentOnly`。serve 同样只查当前窗格、确认前台是 Codex，没有就返回空 `models`、不带 `current`。配置目录取这个 Codex 进程环境（`/proc/<pid>/environ`）里的 `CODEX_HOME`，必须是绝对路径；没有就是它环境里 `HOME` 下的 `.codex`；两者都没有时只试下面的内置目录。目录的来源和规则同订阅的形式。
+- 按窗格读时结果可以带 `current`，取自屏幕上的状态行：光标可见、输入框是空的（§6.15 的 `ChatComposer`）时，输入框那一行下面 3 行之内第一行非空的文字，去掉行首空格，取第一个 ` · ` 之前的部分（没有就是整行），以最后一个空格分开名字和等级。等级是 §6.13 的 Codex 等级之一、名字等于目录里某一项的 `name` 或 `id` 时，`current` 是那一项的 `id`、`name`（目录有的话）和这个等级。读不出来（状态行里没有型号、输入框不空、目录读不到、对不上）就省略。不给 `binding`、`reason`：切换由前台的 Codex 判断，不需要绑定。`currentOnly` 时照样读目录来对名字，只是 `models` 为空数组。状态行的写法见附录 B。
 - 首选订阅记录对应的 Codex 配置目录下的 `models_cache.json`。它必须是当前用户拥有的常规文件，末段不得是符号链接。缓存不可用时，如果服务器 PATH 中的 `codex` 或 `$HOME/.local/bin/codex` 与前台进程的可执行文件是同一个文件，就在隔离目录里运行 `debug models --bundled`，限时 2 秒。该调用只取内置目录。找不到目录时返回空 `models`。使用自定义目录 `model_catalog_json` 的会话由前台 Codex 判断选择是否可用。
 - 目录最多读取 4 MiB。只返回 `visibility` 为 `list` 的项目，按 `priority` 从小到大排序，相同优先级保留目录顺序，最多 64 项。`id` 为 1–128 字节的 ASCII 字母、数字及 `._:/-`，首字节必须是字母或数字，作为 `/model` 的单个参数使用。`name` 是最多 64 字节的不可信显示文字，可省略。`efforts` 按目录顺序返回受支持的等级，去重且至少有一项；`defaultEffort` 只有在 `efforts` 里时才返回。`ultra` 在列表里和其它等级并列。
 - 不把目录的其它字段、外部命令输出或路径写进日志和错误。终端显示前清洗 `name`，按协议验证模型 ID 和等级后再生成 `/model` 命令。
@@ -2391,7 +2397,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 **参数。**
 
 - `session`、`agent`：按 `chat.ready` 的规则，作用于 `=<session>:`，即这个会话当前窗口的当前窗格。`agent` 必须有 `proto.Agents` 的 `ChatSend`（`chat.interrupt` 是 `ChatInterrupt`），带附件还要 `ChatAttachments`，否则回 `unsupported`。
-- `text`：可选，合法 UTF-8，不超过 256 KiB。serve 先按 proto 的发送文字规则整理（桌面换到 `chat.send` 之前也用同一个函数）：`\r\n`、`\r` 换成 `\n`；去掉 `\n`、`\t` 以外的控制字符（C0、DEL、C1），尤其是 ESC，它能提前结束括号粘贴，后面的字就当按键执行了；去掉末尾的空白。整理后跳过开头的空白，第一个字符在 agent 的 `ChatTerminalPrefixes` 里时报 `command`，什么都不做（Codex 的 `/`、`!` 留给终端，S16；Claude 的 `!`：粘贴进空输入框就切到 shell 模式，回车即执行，S24）；最后一个词以 `ChatCompletionPrefixes` 里的字符开头时末尾加一个空格，关掉补全（S16）。声明了行尾反斜杠补空格标志的 agent，正文整理后以反斜杠结尾时补一个空格（agy 否则把回车当成换行，不提交）。agy 的保留前缀是 `/`，补全前缀是 `@`，不清草稿。agy 在第一条消息前没有会话和记录，客户端发第一条时不带 `transcriptPath`，serve 照常只发给空闲的空输入框（ADR-0062）。Codex 在第一回合之前也没有记录（它的 hook 到第一回合才发，落盘也就要等到那时），手机发第一条时同样不带，serve 靠 `ChatComposer` 只发给空的输入框（ADR-0069）。
+- `text`：可选，合法 UTF-8，不超过 256 KiB。serve 先按 proto 的发送文字规则整理（桌面换到 `chat.send` 之前也用同一个函数）：`\r\n`、`\r` 换成 `\n`；去掉 `\n`、`\t` 以外的控制字符（C0、DEL、C1），尤其是 ESC，它能提前结束括号粘贴，后面的字就当按键执行了；去掉末尾的空白。整理后跳过开头的空白，第一个字符在 agent 的 `ChatTerminalPrefixes` 里时报 `command`，什么都不做（Codex 的 `/`、`!` 留给终端，S16；Claude 的 `!`：粘贴进空输入框就切到 shell 模式，回车即执行，S24）；最后一个词以 `ChatCompletionPrefixes` 里的字符开头时末尾加一个空格，关掉补全（S16）。声明了行尾反斜杠补空格标志的 agent，正文整理后以反斜杠结尾时补一个空格（agy 否则把回车当成换行，不提交）。agy 的保留前缀是 `/`，补全前缀是 `@`，不清草稿。agy 在第一条消息前没有会话和记录，客户端发第一条时不带 `transcriptPath`，serve 照常只发给空闲的空输入框（ADR-0062）。Codex 在第一回合之前也没有记录（它的 hook 到第一回合才发，落盘也就要等到那时），手机发第一条时同样不带，serve 靠 `ChatComposer` 只发给空的输入框（ADR-0069）；桌面照旧走 `chat.ready` 加自己粘贴，参数里本来就没有记录（ADR-0082）。
 - `attachments`：可选，0–20 个服务器上的绝对路径（ADR-0025 的上限），每个 1–4096 字节、合法 UTF-8、不含控制字符，必须是当前用户能读的常规文件（跟随符号链接）。通常是客户端经 SFTP 传到 `uploads/` 下的文件，serve 不限目录：用户自己在文字里也能写任何路径。
 - `text` 整理后为空、又没有附件时回 `invalid_params`。agent 有 `ChatAttachmentsNeedText`（agy：只有附件时按回车什么都不发，附件留在它的输入框上方）时，带附件而 `text` 整理后为空也回 `invalid_params`，什么都不粘贴（ADR-0063）。
 - `transcriptPath`：可选，客户端正在显示的记录。agent 自己记的 `transcriptPath`（§6.5）和它不同时报 `conversation`：`/clear`、`/resume` 之后，发出去的话会落在用户没在看的对话里。agent 不记、读不到时不比较。
@@ -2503,7 +2509,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 ### 6.23 `chat.model`
 
-在服务器上替客户端切换 agent 的模型和思考强度。Claude 和 Codex 由 serve 按 proto 的固定表生成命令（ADR-0056）。Claude 使用 ADR-0024 的 `/model <别名>`、`/effort <级别>`、`/effort ultracode on`、`/effort ultracode off`，Codex 使用 ADR-0030 的 `/model <id> --reasoning=<等级>`。桌面对这两种 agent 仍往自己的 PTY 粘贴同一张表里的命令。Pi 和 OpenCode 的桌面选择器以及 Pi 的手机选择器通过本方法操作当前 TUI（ADR-0079）。该方法只开放给终端客户端。
+在服务器上替客户端切换 agent 的模型和思考强度。Claude 和 Codex 由 serve 按 proto 的固定表生成命令（ADR-0056）。Claude 使用 ADR-0024 的 `/model <别名>`、`/effort <级别>`、`/effort ultracode on`、`/effort ultracode off`，Codex 使用 ADR-0030 的 `/model <id> --reasoning=<等级>`。桌面对这两种 agent 仍往自己的 PTY 粘贴同一张表里的命令，只有第一条消息之前的 Codex 经本方法（要靠结果里的 `current` 知道换没换成，ADR-0082）。Pi 和 OpenCode 的桌面选择器以及 Pi 的手机选择器通过本方法操作当前 TUI（ADR-0079）。该方法只开放给终端客户端。
 
 ```jsonc
 // chat.model params：Claude 换模型，一次只换一项
@@ -2514,7 +2520,11 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 // Claude 开 Ultracode
 {"session": "ph-web-1", "agent": "claude", "ultracode": true}
 // Codex：型号和等级一起
-{"session": "ph-web-2", "agent": "codex", "model": "gpt-6.1-sol", "effort": "xhigh"}
+{"session": "ph-web-2", "agent": "codex", "model": "gpt-6.1-sol", "effort": "xhigh",
+ "transcriptPath": "/home/u/.codex/sessions/2026/11/18/rollout-2026-11-18T15-53-28-01a1ef5c-f423-7dc2-abe1-509822df0464.jsonl"}
+// Codex 第一条消息之前：没有记录，结果带状态行上读到的当前型号
+{"session": "ph-web-2", "agent": "codex", "model": "gpt-6.2-sol", "effort": "xhigh"}
+{"sent": true, "command": "/model gpt-6.2-sol --reasoning=xhigh", "current": {"id": "gpt-6.2-sol", "name": "GPT-6.2-Sol", "effort": "xhigh"}}
 // Pi 按打开选择器时的绑定修改，成功回当前值
 {"session": "ph-web-1", "agent": "pi", "transcriptPath": "/home/u/.pi/agent/sessions/proj/one.jsonl", "binding": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "model": "local/smart", "effort": "high"}
 {"sent": true, "current": {"id": "local/smart", "name": "Smart", "effort": "high"}}
@@ -2536,13 +2546,13 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - Pi、OpenCode 带 §6.16 的窗格目标和 `binding`，写之前重新核对。选择用完整模型 ID 和可选的 `effort`，省略时 Pi 由模型决定，OpenCode 恢复模型默认。OpenCode 首页可以换成 §6.16 首页目录里的任何型号，由插件借 TUI 的最近模型列表完成（附录 B，ADR-0080）；首页目录只有当前型号时，桌面可以单独给 `nativeMenu: true` 打开原生菜单。成功回 `sent: true` 和实际 `current`（打开原生菜单可省略），不生成命令。客户端丢弃已换目标的响应。两端的选择有分歧时，已有会话的文字发送回 `modelConflict`；切换的目标正好是 TUI 当前的选择（`binding` 相符）时，serve 把它写进服务端，两边读回一致回 `sent: true`，即采用终端的选择，别的目标仍回 `modelConflict`。操作结果不明时保留草稿并重读，不自动重试。
 - 不合规则回 `invalid_params`。
 
-**Claude、Codex 的命令序列。** 同 `chat.send` 的第 1 到第 4 步和第 6 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），再查 `conversation`、`composer`、`draft`，清草稿的规则也一样。生成的命令不查 `ChatTerminalPrefixes`，不加关补全的空格；它只有一行，不查 `paste`。粘贴命令，重查前台、模式和 agent 自己记的状态后 `send-keys -t =<session>: Enter`，立即返回：斜杠命令不开始回合，Claude 可能一直是 `idle`，也可能弹出确认框改成 `waiting`，所以不等它离开 `idle`。
+**Claude、Codex 的命令序列。** 同 `chat.send` 的第 1 到第 4 步和第 6 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），再查 `conversation`、`composer`、`draft`，清草稿的规则也一样。生成的命令不查 `ChatTerminalPrefixes`，不加关补全的空格；它只有一行，不查 `paste`。粘贴命令，重查前台、模式和 agent 自己记的状态后 `send-keys -t =<session>: Enter`，立即返回：斜杠命令不开始回合，Claude 可能一直是 `idle`，也可能弹出确认框改成 `waiting`，所以不等它离开 `idle`。Codex 不带 `transcriptPath` 时（第一条消息之前，ADR-0082）例外：按回车之后每 100 毫秒重读一次窗格，直到状态行读出的当前型号（§6.16 按窗格读的读法和目录）和粘贴之前读到的不同，2 秒后不再发起新的读（已经开始的那一次读完为止）；最后一次读得出时结果带 `current`。
 
 **结果。**
 
 - `sent`、`reason`、`pasted` 同 `chat.send`，`reason` 不会是 `command`、`images`、`paste`。
-- `command`：Claude、Codex 成功粘贴时给出命令原文。Claude 客户端等记录里出现文字和它相同的用户行（ADR-0024 的结束条件：确认、Esc 取消、直接生效都会写这一条）；Codex 等 §6.13 的 `model` 变成目标型号和等级。
-- `current`：Pi、OpenCode 切换成功时给出 agent 实际采用的模型和强度。
+- `command`：Claude、Codex 成功粘贴时给出命令原文。Claude 客户端等记录里出现文字和它相同的用户行（ADR-0024 的结束条件：确认、Esc 取消、直接生效都会写这一条）；Codex 带 `transcriptPath` 时等 §6.13 的 `model` 变成目标型号和等级，不带时看 `current`。
+- `current`：Pi、OpenCode 切换成功时给出 agent 实际采用的模型和强度。Codex 不带 `transcriptPath` 时给状态行上读到的当前型号，格式同 §6.16 按窗格读的 `current`；和目标不同说明 Codex 拒绝了这次切换（型号不可用、等级不适用）。读不出来时省略，客户端当作已经换成，第一回合的记录（§6.13）会给出实际的值。
 
 ```jsonc
 // OpenCode 首页换成目录里的另一个型号（ADR-0080），省略 effort 用模型默认
@@ -3679,6 +3689,8 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 | `Stop` | `idle` | 带 `turnEnd: true`，`message` 取 `last_assistant_message` |
 | `Interrupt` | `idle` | 按 Esc 或拒绝批准时只有它，没有 `Stop`。回合因 API 错误结束时它和 `Stop` 都没有，只有会话记录里的 `task_complete` 带 `error` |
 | `SessionEnd` | `ended` | |
+
+第一回合之前（0.170.0 实测，S30）：没有记录文件，也没有 hook，屏幕是唯一知道当前型号的地方。`/model <id> --reasoning=<等级>` 照样生效，TUI 在对话区写一行 `• Model changed to <id> <等级> for this session only`，下一回合的请求和记录（`turn_context`、`thread_settings_applied`）用新的值；型号不可用、等级不适用时写一行 `■ …`，什么都不变。输入框下面隔一个空行是状态行，默认是 `<显示名> <等级> · <目录>`（`[tui] status_line` 的 `model-with-reasoning` 加目录，第一回合之后末尾多一段对话标题），显示名是模型目录的 `display_name`，切换后立刻跟着变。用户可以从 `status_line` 里去掉 `model-with-reasoning`，这时屏幕上没有型号。serve 在第一条消息之前从这一行读当前型号（§6.16）。
 
 带 `agent_id` 的是子代理的事件，`session_id` 是父会话的：除 `PermissionRequest`、`PreToolUse` 外都不发，否则父会话会在子代理跑完后停在 running。这两个等待事件省略 `agent.transcriptPath`，因为原路径指向子代理的记录，父会话的 Chat 应继续读取父会话的记录。`SubagentStart`、`SubagentStop` 不发，只写进派发的结果目录（§6.12）。其他事件不发。加了这两个事件之后，已批准七个事件的用户要在 `/hooks` 里再批准一次，批准之前 setup 报 `untrusted`；已有的七个处理器位置不变，信任不受影响。`PreToolUse` 同样要再批准一次，原有九个的信任不变。
 

@@ -94,7 +94,7 @@ func (s *serveState) checkChatSend(ctx context.Context, p proto.ChatSendParams, 
 	if reason != "" || err != nil {
 		return pane, reason, chatActionMaybeError(err)
 	}
-	if pane.pid != initial.pid || pane.paneID != initial.paneID {
+	if pane.pid != initial.pid || pane.paneID != initial.paneID || initial.agentPID != 0 && pid != initial.agentPID {
 		return pane, proto.ChatReadyNoAgent, nil
 	}
 	pane.agentPID = pid
@@ -201,7 +201,7 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		}
 		return sender.ChatDirectSend(ctx, s.cli.env, pid, pane.paneID, p.TranscriptPath, text), nil
 	}
-	reason, err = s.checkChatSendDraft(ctx, p, initial, lock, text, spec)
+	_, reason, err = s.checkChatSendDraft(ctx, p, initial, lock, text, spec)
 	if err != nil {
 		return result, err
 	}
@@ -277,38 +277,32 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 
 // checkChatSendDraft applies the initial send/model checks and clears a draft
 // at most once, using the same persisted interval across both methods and serves.
-func (s *serveState) checkChatSendDraft(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, lock *chatPaneLock, text string, spec proto.AgentSpec) (string, error) {
-	_, reason, err := s.checkChatSend(ctx, p, initial, true, text)
-	if err != nil {
-		return "", err
-	}
-	if reason == proto.ChatReadyDraft && spec.ChatClear != "" && s.chatTime().Sub(lock.lastClear()) > chatClearInterval {
+func (s *serveState) checkChatSendDraft(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, lock *chatPaneLock, text string, spec proto.AgentSpec) (chatReadyPane, string, error) {
+	pane, reason, err := s.checkChatSend(ctx, p, initial, true, text)
+	if err == nil && reason == proto.ChatReadyDraft && spec.ChatClear != "" && s.chatTime().Sub(lock.lastClear()) > chatClearInterval {
 		// Persist before pressing: an interrupted/failed command must never allow a
 		// second serve to send a rapid second Ctrl+C after a possibly delivered first.
 		if err := lock.recordClear(s.chatTime()); err != nil {
-			return "", chatActionError(err)
+			return pane, "", chatActionError(err)
 		}
 		key := spec.ChatClear
 		if key == "\x03" {
 			key = "C-c"
 		}
 		if err := s.sendChatKey(ctx, p.Session, key); err != nil {
-			return "", err
+			return pane, "", err
 		}
 		// And again once pressed: the press may come well after the first record,
 		// and the next serve counts its 3 seconds from here.
 		if err := lock.recordClear(s.chatTime()); err != nil {
-			return "", chatActionError(err)
+			return pane, "", chatActionError(err)
 		}
 		if err := s.waitChat(ctx, chatClearWait); err != nil {
-			return "", chatActionError(err)
+			return pane, "", chatActionError(err)
 		}
-		_, reason, err = s.checkChatSend(ctx, p, initial, true, text)
-		if err != nil {
-			return "", err
-		}
+		return s.checkChatSend(ctx, p, initial, true, text)
 	}
-	return reason, nil
+	return pane, reason, err
 }
 
 // enterChatSend rechecks the foreground and self-state after pasting, then presses
