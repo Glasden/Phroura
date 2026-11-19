@@ -135,6 +135,28 @@ func TestProjectsCandidatesAggregateExcludeAndLimitRecent(t *testing.T) {
 	}
 }
 
+// TestProjectsCandidatesSkipTempDirs checks that the folders of recent agent
+// conversations in a temporary directory are not offered (ADR-0085),
+// comparing whole segments, while a session's folder there still is.
+func TestProjectsCandidatesSkipTempDirs(t *testing.T) {
+	a := projectApp(t)
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	a.now = func() time.Time { return now }
+	a.history = []proto.AgentSession{
+		conversation("claude", "scratch", "/tmp/claude-1001/run/scratchpad/ws", "", now),
+		conversation("codex", "tmp", "/tmp", "", now),
+		conversation("claude", "var-tmp", "/var/tmp/build", "", now),
+		conversation("claude", "shm", "/dev/shm/x/", "", now),
+		conversation("codex", "tmpdir", "/tmpdir/app", "", now.Add(-time.Hour)),
+		conversation("claude", "var", "/var/www", "", now.Add(-2*time.Hour)),
+	}
+	a.applyTmux(proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("try", "/tmp/try", 0)}})
+	want := []view.ProjectCandidate{{Dir: "/tmp/try", Project: "try", Sessions: 1}, {Dir: "/tmpdir/app", Project: "app"}, {Dir: "/var/www", Project: "www"}}
+	if !slices.Equal(a.m.ProjectCandidates, want) {
+		t.Fatalf("candidates %+v, want %+v", a.m.ProjectCandidates, want)
+	}
+}
+
 func TestProjectsHistoryAttachesDeepestAndPreservesEmpty(t *testing.T) {
 	a := projectApp(t, localstate.Project{Dir: "/app"}, localstate.Project{Dir: "/app/deep"}, localstate.Project{Dir: "/empty"})
 	now := time.Now()
@@ -162,7 +184,8 @@ func TestProjectsMigrationWaitsForRecordSnapshotAndListReleaseOnce(t *testing.T)
 			t.Cleanup(func() { a.Shutdown(); a.Teardown(time.Second) })
 			a.holdList()
 			now := time.Now()
-			a.history = []proto.AgentSession{conversation("claude", "recent", "/history", "", now), conversation("codex", "stale", "/stale", "", now.Add(-historyRecent))}
+			a.history = []proto.AgentSession{conversation("claude", "recent", "/history", "", now), conversation("codex", "stale", "/stale", "", now.Add(-historyRecent)),
+				conversation("claude", "scratch", "/tmp/run/ws", "", now)}
 			if order == "record-first" {
 				loaded(localstate.Projects{}, false)
 			}

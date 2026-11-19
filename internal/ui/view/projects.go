@@ -110,6 +110,10 @@ func addButton(c *ui.Context, m *Model) ui.Element {
 	return b
 }
 
+// addCandidateRows is how many folders the add-project popover shows
+// before its list scrolls, half of the next one peeking out (ADR-0085).
+const addCandidateRows = 8
+
 // addProjectPopover builds the add-project popover (ADR-0032) below anchor
 // while it shows from from: the folders of the sessions in Other, those of
 // recent agent conversations, and Choose folder…, a click on any of which
@@ -120,8 +124,9 @@ func addProjectPopover(c *ui.Context, t *theme.Tokens, m *Model, anchor ui.Eleme
 	opening := *open && !p.addWas[from]
 	var first ui.Element
 	widget.Popover(c, anchor, open, func(panel ui.Element) {
-		// As wide as the new-session popover: the same paths fit.
-		panel.Width(t.Layout.NewSession).Padding(theme.Space(4)).Children(func() {
+		// As wide as the new-session popover: the same paths fit. No taller
+		// than the window has room for: the folders scroll (ADR-0085).
+		panel.Width(t.Layout.NewSession).MaxHeight(popoverRoom(c, t, anchor)).Padding(theme.Space(4)).Children(func() {
 			first = addProjectForm(c, t, m, from)
 		})
 	})
@@ -129,6 +134,22 @@ func addProjectPopover(c *ui.Context, t *theme.Tokens, m *Model, anchor ui.Eleme
 		first.Focus()
 	}
 	p.addWas[from] = *open
+}
+
+// popoverRoom is the most height a popover below anchor may take: the
+// window's room below it or, where that is less, above it, which is where
+// mygo shows a popover with no room below. The anchor is where it was in
+// the last frame, before which it takes the whole window's.
+func popoverRoom(c *ui.Context, t *theme.Tokens, anchor ui.Element) float32 {
+	_, wh := c.Size()
+	// The panel's margin from the anchor (popoverPanel), and a gap from
+	// the window's edge.
+	edge := t.Space(1) + t.Layout.Gap
+	b := anchor.Bounds()
+	if b.H <= 0 {
+		return max(0, wh-2*t.Layout.Gap)
+	}
+	return max(0, wh-b.Y-b.H-edge, b.Y-edge)
 }
 
 // addProjectForm builds the add-project popover's content, and returns
@@ -145,40 +166,50 @@ func addProjectForm(c *ui.Context, t *theme.Tokens, m *Model, from addFrom) ui.E
 		}
 	}
 	var first, choose ui.Element
-	ui.Column(c).Gap(theme.Space(3)).Children(func() {
-		text(c, tx.SidebarAddProject(), t.Type.Body, t.Color.Text).FontWeight(theme.Semibold)
+	room := t.Focus.Room()
+	// The title and the button stay; the folders between them scroll,
+	// and give way first when the window is short (ADR-0085).
+	ui.Column(c).Gap(theme.Space(3)).Shrink(1).MinHeight(0).Children(func() {
+		text(c, tx.SidebarAddProject(), t.Type.Body, t.Color.Text).FontWeight(theme.Semibold).Shrink(0)
 		if full {
-			para(c, tx.ProjectsFull(MaxProjects), t.Type.Small, t.Color.TextMuted)
+			para(c, tx.ProjectsFull(MaxProjects), t.Type.Small, t.Color.TextMuted).Shrink(0)
 		}
 		if len(sessions)+len(recent) > 0 {
+			most := (addCandidateRows + .5) * (t.Height.Row + theme.Space(.5))
+			// The scroll pads its rows by the focus ring's room, which
+			// would cut it off, and reaches out by as much to keep them
+			// lined up with the title.
+			scroll := ui.Scroll(c.Key("project-candidates")).MaxHeight(most).Shrink(1).MinHeight(0).Margin(-room)
 			// The rows are one stop of Tab, Up and Down going along them.
-			ui.Column(c).Gap(theme.Space(3)).FocusGroup(ui.Vertical).Children(func() {
-				section := func(title string, list []ProjectCandidate) {
-					if len(list) == 0 {
-						return
-					}
-					ui.Column(c).Gap(theme.Space(.5)).Children(func() {
-						fieldName(c, t, title).Padding(0, theme.Space(2), theme.Space(.5), theme.Space(2))
-						for _, pc := range list {
-							r := candidateRow(c.Key("cand-"+pc.Dir), t, pc, full)
-							if !first.Valid() {
-								first = r
-							}
-							if r.Clicked() && !full {
-								m.forms.project.addOpen[from] = false
-								m.forms.project.reveal = pc.Dir
-								m.do(Action{Kind: DoAddProject, Dir: pc.Dir})
-							}
+			scroll.Children(func() {
+				ui.Column(c).Padding(room).Gap(theme.Space(3)).FocusGroup(ui.Vertical).Children(func() {
+					section := func(title string, list []ProjectCandidate) {
+						if len(list) == 0 {
+							return
 						}
-					})
-				}
-				section(tx.ProjectsWithSessions(), sessions)
-				section(tx.ProjectsRecent(), recent)
+						ui.Column(c).Gap(theme.Space(.5)).Children(func() {
+							fieldName(c, t, title).Padding(0, theme.Space(2), theme.Space(.5), theme.Space(2))
+							for _, pc := range list {
+								r := candidateRow(c.Key("cand-"+pc.Dir), t, pc, full)
+								if !first.Valid() {
+									first = r
+								}
+								if r.Clicked() && !full {
+									m.forms.project.addOpen[from] = false
+									m.forms.project.reveal = pc.Dir
+									m.do(Action{Kind: DoAddProject, Dir: pc.Dir})
+								}
+							}
+						})
+					}
+					section(tx.ProjectsWithSessions(), sessions)
+					section(tx.ProjectsRecent(), recent)
+				})
 			})
 		} else {
-			para(c, tx.ProjectsNoCandidates(), t.Type.Small, t.Color.TextMuted)
+			para(c, tx.ProjectsNoCandidates(), t.Type.Small, t.Color.TextMuted).Shrink(0)
 		}
-		ui.Row(c).Children(func() {
+		ui.Row(c).Shrink(0).Children(func() {
 			choose = widget.Button(c, widget.Secondary, tx.ProjectsChooseFolder(), widget.Icon(icons.FolderOpen),
 				widget.Disabled(full))
 		})
@@ -198,7 +229,8 @@ func addProjectForm(c *ui.Context, t *theme.Tokens, m *Model, from addFrom) ui.E
 func candidateRow(c *ui.Context, t *theme.Tokens, pc ProjectCandidate, full bool) ui.Element {
 	tx := locales.In(c.Locale())
 	name := textsafe.Line(pc.Project, 64)
-	row := ui.ButtonBase(c).Disabled(full).Radius(t.Radius.Md).Padding(theme.Space(1.5), theme.Space(2)).
+	// A fixed height (§6), which the list's most height counts in.
+	row := ui.ButtonBase(c).Disabled(full).Radius(t.Radius.Md).Height(t.Height.Row).Shrink(0).Padding(0, theme.Space(2)).
 		Gap(theme.Space(2.5)).AlignItems(ui.Center).Label(tx.ProjectsAddFolder(name)).
 		Tooltip(textsafe.Line(pc.Dir, 0)).Transition(t.Motion.Colors())
 	if row.Hovered() {

@@ -244,6 +244,79 @@ func TestAddProjectPopover(t *testing.T) {
 	}
 }
 
+// TestAddProjectScrolls checks the add-project popover with more folders
+// than it shows (ADR-0085): it stays in the window, a short one too, its
+// title and Choose folder… in sight, and its folders scroll as far as the
+// last, with the wheel and with Down.
+func TestAddProjectScrolls(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m := projectsForms(t, &got)
+	for i := range 30 {
+		m.ProjectCandidates = append(m.ProjectCandidates, ProjectCandidate{Dir: fmt.Sprintf("/home/dev/r%02d", i), Project: fmt.Sprintf("r%02d", i)})
+	}
+	last := tx.ProjectsAddFolder("r29")
+	groups := m.Groups
+	for _, tc := range []struct {
+		h    int
+		from addFrom
+	}{{900, addFromSidebar}, {600, addFromSidebar}, {600, addFromEmpty}} {
+		// The empty left column's button is halfway down it: the room
+		// above and below it is less than the popover's height.
+		t.Run(fmt.Sprint(tc.h, "-", tc.from), func(t *testing.T) {
+			h := tc.h
+			tt.SetSize(1440, h)
+			m.Groups = groups
+			if tc.from == addFromEmpty {
+				m.Groups, m.Shown = nil, ""
+			}
+			m.forms.project.addOpen = [addFroms]bool{}
+			tt.Frame()
+			toggleAdd(m, tc.from)
+			tt.Frame()
+			tt.Frame()
+			choose, ok := tt.Find(tx.ProjectsChooseFolder())
+			first, ok2 := tt.Find(tx.ProjectsAddFolder("scratch"))
+			if !ok || !ok2 || choose.Y+choose.H > float32(h) || first.Y < 0 {
+				t.Fatalf("out of the window %d: first %+v, choose %+v", h, first, choose)
+			}
+			if !tt.Focused(tx.ProjectsAddFolder("scratch")) {
+				t.Fatal("the first folder lost the focus")
+			}
+			// A row is in sight above the button: the list ends a gap above it.
+			shows := func(label string) bool {
+				r, ok := tt.Find(label)
+				return ok && r.H > 0 && r.Y >= first.Y && r.Y+r.H <= choose.Y
+			}
+			if shows(last) {
+				t.Fatal("all the folders show")
+			}
+			tt.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, 5000)
+			tt.Frame()
+			tt.Frame()
+			if !shows(last) {
+				r, _ := tt.Find(last)
+				t.Fatalf("scrolled: last at %+v, list from %v to %v", r, first.Y, choose.Y)
+			}
+			tt.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, -5000)
+			tt.Frame()
+			tt.Frame()
+			if !shows(tx.ProjectsAddFolder("scratch")) || shows(last) {
+				t.Fatal("did not scroll back")
+			}
+			for range len(m.ProjectCandidates) - 1 {
+				tt.Key(0, ui.KeyDown)
+				tt.Frame()
+			}
+			tt.Frame()
+			if !tt.Focused(last) || !shows(last) {
+				r, _ := tt.Find(last)
+				t.Fatalf("Down to the last: focused %v at %+v", tt.Focused(last), r)
+			}
+		})
+	}
+}
+
 // TestAddProjectFull checks the popover at MaxProjects: it says so, and
 // its folders and Choose folder… are off.
 func TestAddProjectFull(t *testing.T) {

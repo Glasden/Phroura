@@ -328,6 +328,21 @@ func (a *App) importStarted() {
 	}
 }
 
+// tempDirs are where a server keeps temporary files. Agents run there for
+// scratch work and tests, a folder per run, which are not projects
+// (ADR-0085).
+var tempDirs = []string{"/tmp", "/var/tmp", "/dev/shm"}
+
+// inTempDir reports whether dir, absolute and clean, is a temporary
+// directory or in one, comparing whole path segments.
+func inTempDir(dir string) bool {
+	return slices.ContainsFunc(tempDirs, func(t string) bool { return dir == t || strings.HasPrefix(dir, t+"/") })
+}
+
+// recentHistoryDirs are the folders of the agent conversations of the last
+// historyRecent, with the latest update in each, which the add-project
+// popover offers and the first connection imports (ADR-0032); temporary
+// directories are left out (ADR-0085).
 func recentHistoryDirs(list []proto.AgentSession, now time.Time) map[string]time.Time {
 	dirs := map[string]time.Time{}
 	for _, s := range list {
@@ -339,6 +354,9 @@ func recentHistoryDirs(list []proto.AgentSession, now time.Time) map[string]time
 			continue
 		}
 		dir := path.Clean(s.CWD)
+		if inTempDir(dir) {
+			continue
+		}
 		if updated.After(dirs[dir]) {
 			dirs[dir] = updated
 		}
