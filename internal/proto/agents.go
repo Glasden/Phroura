@@ -113,9 +113,10 @@ type AgentSpec struct {
 	// ChatTrailingBackslashSpace prevents a final backslash from making Enter insert a newline.
 	ChatTrailingBackslashSpace bool
 	// ChatBeforeRecord says that its conversation starts with the first message sent
-	// to it, and that before that its own record (§6.5) tells a state and no
-	// conversation: a Chat with no record yet is on offer, to send that message from
-	// (ADR-0062). It needs ChatSend.
+	// to it, and that a Chat with no record yet is on offer before that, to send that
+	// message from (ADR-0062). Its own record (§6.5) tells a state and no conversation;
+	// one with HookState has none of its own, and its process in the pane, never having
+	// named a record, is what tells it (ADR-0082). It needs ChatSend.
 	ChatBeforeRecord bool
 	// ChatModel says that its chat.rows tell the model settings, and that the Chat's
 	// model picker can change them in the TUI (§6.13).
@@ -261,6 +262,7 @@ var Agents = []AgentSpec{
 		ChatAttachments:        true,
 		ChatModel:              true,
 		ChatModelCatalog:       true,
+		ChatBeforeRecord:       true,
 		ModelCatalog:           true,
 		ChatTerminalPrefixes:   "/!",
 		ChatCompletionPrefixes: "@$",

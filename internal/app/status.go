@@ -174,6 +174,11 @@ func (a *App) applyStatus(s chana.Status) {
 			}
 		}
 		a.addHookRoot(st.kind, p.Agent.TranscriptPath)
+		if p.Agent.TranscriptPath != "" {
+			// The agent names its record: the one a session was made to resume is
+			// no longer what its Chat goes by (ADR-0082).
+			delete(a.resumed, name)
+		}
 		a.chatNote(name, st.kind, p.Agent.TranscriptPath, proc, had && proc.pid != 0 && proc == prev.chatProcess, p.Agent.Model)
 		if dir := cleanServerPath(p.Agent.CWD); dir != "" {
 			st.cwd = dir
@@ -257,7 +262,8 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	case proto.StateIdle, proto.StateRunning, proto.StateWaiting:
 	case "":
 		if ag.SessionID == "" && ag.TranscriptPath == "" {
-			return false
+			// Codex tells nothing of its own: its process in the pane is all (ADR-0082).
+			return a.chatPaneBeforeRecord(name, kind, agentProcess{ag.Kind, ag.PID})
 		}
 	default:
 		return false
@@ -316,7 +322,7 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 		if st.chatRecord != record || st.chatProcess != proc {
 			st.chatRecord, st.chatProcess, changed = record, proc, true
 		}
-	} else if hasState && ag.SessionID == "" && agentChatsBeforeRecord(kind) {
+	} else if hasState && ag.SessionID == "" && agentChatsBeforeRecord(kind) && !paneOffered(kind) {
 		// agy keeps the record it last named when a read misses it (ADR-0062).
 		// OpenCode can return to its home screen in the same process (ADR-0076).
 		if st.chatProcess != proc || api && st.chatRecord != "" {
@@ -360,11 +366,22 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 // the agent in the pane a Chat would send to (protocol §6.5). UI thread.
 func (a *App) applySelfSnapshot(s proto.TmuxSnapshot) {
 	now := a.now()
+	agents := map[string]*proto.PaneAgent{}
 	for i := range s.Sessions {
-		if pane, _ := sessionPanes(s.Sessions[i]); pane != nil && pane.Agent != nil {
-			a.applySelf(s.Sessions[i].Name, *pane.Agent, now)
+		name := s.Sessions[i].Name
+		var ag *proto.PaneAgent
+		if pane, _ := sessionPanes(s.Sessions[i]); pane != nil {
+			ag = pane.Agent
 		}
+		a.resumedCheck(s.Sessions[i], ag)
+		if ag == nil {
+			continue
+		}
+		agents[name] = ag
+		a.paneMoved(name, agentProcess{ag.Kind, ag.PID}, now)
+		a.applySelf(name, *ag, now)
 	}
+	a.chatPaneSweep(s, agents)
 }
 
 // regroupAfterGrace builds the left column again once a status of a session the
@@ -469,6 +486,7 @@ func (a *App) showStatuses() {
 	// after that one, read as the agent was going (applySelf).
 	for _, name := range ended {
 		a.chatAgentGone(name)
+		a.chatPaneAgain(name)
 	}
 	if young {
 		a.regroupAfterGrace()

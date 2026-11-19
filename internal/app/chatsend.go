@@ -139,13 +139,16 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 		// from it, as one of the CLI's, unbinds it (ADR-0062).
 		return view.ChatSendUnknown
 	}
+	// Codex tells nothing of its own, and before its first message no hook tells either:
+	// the server's check of its empty composer is all a send goes by (ADR-0082).
+	byComposer := cs.path == "" && !told && spec.HookState
 	// An agent whose record tells of its prompts needs no hook for them.
-	if cs.path == "" && (!told || !st.self) {
+	if cs.path == "" && (!told || !st.self) && !byComposer {
 		// A conversation that hasn't begun has no configuration directory to look at
 		// the hooks of: only the agent's own record lets a send to it through (ADR-0062).
 		return view.ChatSendUnknown
 	}
-	if !told || !st.self {
+	if (!told || !st.self) && !byComposer {
 		if s := a.chatSetup(cs); s != view.ChatSendReady {
 			return s
 		}

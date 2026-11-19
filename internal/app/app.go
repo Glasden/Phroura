@@ -248,6 +248,8 @@ type App struct {
 	serverHome          string                      // UI thread: from channel B's hello
 	tmuxAvailable       bool                        // UI thread: from channel B's hello
 	creating            map[string]bool             // UI thread: sessions asked for, not yet in a snapshot
+	resumed             map[string]resumedRecord    // UI thread: records of conversations resumed in sessions, by name (ADR-0082)
+	panes               map[string]paneSeen         // UI thread: the agent process snapshots last showed in each session's pane (ADR-0082)
 	plainShell          bool                        // UI thread: no tmux on the server; terminals run the login shell
 	history             []proto.AgentSession        // UI thread: sessions.list's last
 	historyBusy         bool                        // UI thread: a sessions.list in flight

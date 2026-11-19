@@ -365,7 +365,9 @@ func (a *App) resume(act view.Action) {
 		a.notify(view.NoticeError, view.NoticeResumeCommand)
 		return
 	}
-	a.makeSession(act, input, false)
+	if name := a.makeSession(act, input, false); name != "" {
+		a.noteResumed(name, act.Agent, act.ID)
+	}
 }
 
 // agent returns the settings of the agent of kind, nil for none.
@@ -379,13 +381,14 @@ func (a *App) agent(kind string) *view.Agent {
 }
 
 // makeSession makes the session act asks for, typing input into its shell
-// once it starts, and shows it once it is made. UI thread.
-func (a *App) makeSession(act view.Action, input string, userProject bool) {
+// once it starts, and shows it once it is made. It returns the name asked for,
+// "" when it asked for none. UI thread.
+func (a *App) makeSession(act view.Action, input string, userProject bool) string {
 	c := a.current
 	if c == nil || !a.live(c) || c.serveClient() == nil || !a.tmuxAvailable {
 		a.logf("new session: channel B or tmux is not available")
 		a.notify(view.NoticeError, view.NoticeNewUnavailable)
-		return
+		return ""
 	}
 	serve := c.serveClient()
 	project, dir := act.Project, act.Dir
@@ -425,6 +428,7 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) {
 		a.o.Platform.Post(func() {
 			if err != nil {
 				delete(a.creating, name)
+				delete(a.resumed, name)
 				if a.live(c) {
 					a.notify(view.NoticeError, view.NoticeNewFailed)
 				}
@@ -442,6 +446,7 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) {
 			}
 		})
 	})
+	return name
 }
 
 // sessionCallTimeout bounds tmux.killSession and tmux.renameSession.

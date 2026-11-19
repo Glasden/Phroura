@@ -104,6 +104,12 @@ func (a *App) chatModels(name string) {
 		}
 		return
 	}
+	if paneModels(cs) {
+		if c != nil && a.live(c) && c.chatQueue != nil {
+			a.readPaneModel(c, name, cs, false)
+		}
+		return
+	}
 	if c == nil || !a.live(c) || c.chatQueue == nil || cs.id == "" {
 		return
 	}
@@ -136,6 +142,10 @@ func (a *App) chatModelChoose(name, id, effort string) {
 	spec, _ := proto.LookupAgent(cs.agent)
 	if spec.ChatModelLive {
 		a.chooseLiveModel(name, id, effort, false)
+		return
+	}
+	if paneModels(cs) {
+		a.choosePaneModel(name, cs, id, effort)
 		return
 	}
 	if cs.id == "" || cs.pane.ModelsLoading {

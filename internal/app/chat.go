@@ -57,7 +57,10 @@ type chatState struct {
 	// send is the user's sending from the Chat (chatsend.go).
 	send       chatSendState
 	modelWatch *chatModelWatch
-	attach     chatAttachState
+	// paneModel reads the model settings from the pane while no record tells them
+	// (ADR-0082).
+	paneModel chatPaneModelState
+	attach    chatAttachState
 	// meta is what the record last said of the session, nil while not known
 	// (protocol §6.13): where the agent works and the git branch there.
 	meta *proto.ChatMeta
@@ -187,12 +190,22 @@ func (a *App) chatNote(name, kind, file string, proc agentProcess, same bool, mo
 	cs.pane.Available = true
 	agentChanged := cs.agent != kind
 	apiProcessChanged := proto.AgentChatAPI(kind) && cs.proc.pid != 0 && proc.pid != 0 && cs.proc != proc
-	if cs.path == "" && !agentChanged && (proc.pid == 0 || proc == cs.proc) {
+	// A Codex is the pane's: its hook names the agent process nearest it and a snapshot
+	// the one nearest the pane, which a wrapper between makes two (ADR-0069). The pane
+	// still showing the process the Chat was offered for, this is its record; a snapshot
+	// showing another, another's (ADR-0082).
+	paneSame := paneOffered(kind) && cs.proc.pid != 0 && a.panes[name].proc == cs.proc
+	if cs.path == "" && !agentChanged && (proc.pid == 0 || proc == cs.proc || paneSame) {
 		// The conversation the Chat was on offer for has begun, and this is its record:
 		// the Chat goes on into it as it is, with its box where it is and a send on its
 		// way still going (ADR-0062). Nothing was subscribed, nor read. Another process's
 		// record starts it over, as any other record does, and what was on its way to the
 		// one before goes: agy runs its hooks itself, so a hook's process is the pane's.
+		// What Codex's pane showed of the model is where its record begins (ADR-0082).
+		if paneModels(cs) {
+			cs.base = cs.pane.AgentModel
+			a.paneModelStop(cs, false)
+		}
 		cs.path = file
 		a.chatLiveFor(name, cs)
 		a.chatModelTake(cs, cs.live, false)
@@ -256,6 +269,7 @@ func (a *App) chatBeforeRecord(name, kind string, proc agentProcess) {
 // the model settings the new one begins with. UI thread.
 func (a *App) chatFollow(name string, cs *chatState, kind, file string, base view.ChatModelState) {
 	agentChanged := cs.agent != kind
+	a.paneModelStop(cs, true)
 	cs.base = base
 	a.chatEndSubscription(cs)
 	cs.agent, cs.path, cs.pane.Agent = kind, file, kind
@@ -419,7 +433,10 @@ func (a *App) chatShow(name string, on bool) {
 	}
 	cs.pane.On = on
 	spec, _ := proto.LookupAgent(cs.agent)
-	if !on && cs.send.busy && !spec.ChatDirectSend && !spec.ChatAPI {
+	// serve pastes a switch of the pane's model itself, holding the pane till it's done
+	// (ADR-0082): the terminal shown doesn't stop it.
+	serveSwitch := cs.paneModel.switching != 0 && cs.paneModel.switching == cs.send.gen
+	if !on && cs.send.busy && !spec.ChatDirectSend && !spec.ChatAPI && !serveSwitch {
 		// The user may type into the terminal as soon as it shows. Leave any
 		// text already pasted there for the user to review.
 		a.chatSendForget(cs)
@@ -542,6 +559,7 @@ func (a *App) syncChats() {
 		a.chatWhere(name, cs)
 		a.chatPromptSync(c, name, cs, shows && ready)
 		a.syncChatModel(c, name, cs, shows && ready && cs.pane.Available && !a.shutdown)
+		a.syncPaneModel(c, name, cs, shows && ready && cs.pane.Available && !a.shutdown)
 		a.chatSendSync(name, cs)
 		a.chatImagesPump(cs)
 	}
