@@ -137,6 +137,54 @@ func TestChatKeysProtocolVectors(t *testing.T) {
 	}
 }
 
+func TestChatFillProtocolVectors(t *testing.T) {
+	counts := map[string]int{}
+	for _, raw := range chatSectionVectors(t, "### 6.29 ", "## 7. ") {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		var v any = &ChatSendResult{}
+		kind := "result"
+		if fields["session"] != nil {
+			v, kind = &ChatFillParams{}, "params"
+		}
+		counts[kind]++
+		checkChatVector(t, raw, v)
+	}
+	if want := map[string]int{"params": 1, "result": 3}; !reflect.DeepEqual(counts, want) {
+		t.Fatalf("got %v vectors, want %v; review section coverage", counts, want)
+	}
+}
+
+func TestChatFillValidation(t *testing.T) {
+	valid := ChatFillParams{Session: "external session", Agent: "future", Token: strings.Repeat("a", ChatTokenHexChars)}
+	for _, text := range []string{"!test", "/test", "@", "行\r\nline", strings.Repeat("字", MaxChatFillTextBytes/3) + "x"} {
+		p := valid
+		p.Text = text
+		if err := p.Validate(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, change := range map[string]func(*ChatFillParams){
+		"empty":      func(p *ChatFillParams) { p.Text = "" },
+		"blank":      func(p *ChatFillParams) { p.Text = "\r\n\t\x1b " },
+		"too long":   func(p *ChatFillParams) { p.Text = strings.Repeat("x", MaxChatFillTextBytes+1) },
+		"bad utf8":   func(p *ChatFillParams) { p.Text = "\xff" },
+		"bad token":  func(p *ChatFillParams) { p.Token = strings.Repeat("A", ChatTokenHexChars) },
+		"bad target": func(p *ChatFillParams) { p.Session = "x:y" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := valid
+			p.Text = "answer"
+			change(&p)
+			if err := p.Validate(); err == nil || err.Code != CodeInvalidParams {
+				t.Fatalf("validation = %v", err)
+			}
+		})
+	}
+}
+
 func TestChatSendValidation(t *testing.T) {
 	valid := []ChatSendParams{
 		{Session: "ph-web-1", Agent: AgentClaude, Text: "hello"},
@@ -304,8 +352,11 @@ func TestChatActionCapabilitiesAndMethods(t *testing.T) {
 		if spec.ChatKeys != (spec.Kind == AgentClaude) || spec.ChatKeys && !spec.ChatPrompt {
 			t.Errorf("inconsistent ChatKeys capability: %s", spec.Kind)
 		}
+		if spec.ChatFill != (spec.Kind == AgentClaude) || spec.ChatFill && !spec.ChatKeys {
+			t.Errorf("inconsistent ChatFill capability: %s", spec.Kind)
+		}
 	}
-	for _, method := range []string{MethodChatSend, MethodChatInterrupt, MethodChatKeys} {
+	for _, method := range []string{MethodChatSend, MethodChatInterrupt, MethodChatKeys, MethodChatFill} {
 		if !slices.Contains(ChannelBMethods, method) {
 			t.Errorf("missing channel B method %s", method)
 		}

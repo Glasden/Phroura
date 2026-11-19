@@ -26,6 +26,7 @@ const (
 	MethodChatModel        = "chat.model"
 	MethodChatInterrupt    = "chat.interrupt"
 	MethodChatKeys         = "chat.keys"
+	MethodChatFill         = "chat.fill"
 	MethodChatModels       = "chat.models"
 	NotifyChatRows         = "chat.rows"
 	MethodPortsSubscribe   = "ports.subscribe"
@@ -57,7 +58,7 @@ var ChannelBMethods = []string{
 	MethodFSWatch, MethodFSUnwatch, MethodFSRun, MethodFSCancel, MethodSecretStore, MethodSecretDelete, MethodSecretList,
 	MethodAgentCheckCwd, MethodAgentLaunch,
 	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady,
-	MethodChatSend, MethodChatInterrupt, MethodChatKeys, MethodChatModel, MethodChatModels, MethodChatImage,
+	MethodChatSend, MethodChatInterrupt, MethodChatKeys, MethodChatFill, MethodChatModel, MethodChatModels, MethodChatImage,
 	MethodChatTurnChanges, MethodChatTurnFile, MethodUsageRead,
 	MethodTurnsSubscribe, MethodTurnsUnsubscribe,
 	MethodSubagentsSubscribe, MethodSubagentsUnsubscribe,

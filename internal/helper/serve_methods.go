@@ -3,6 +3,7 @@ package helper
 import (
 	"context"
 	"time"
+	"unicode/utf8"
 
 	"phroura/internal/proto"
 )
@@ -86,6 +87,13 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		var p proto.ChatKeysParams
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.chatKeys(ctx, p)
+		}
+	case proto.MethodChatFill:
+		var p proto.ChatFillParams
+		if !utf8.Valid(req.Params) {
+			err = proto.Errorf(proto.CodeInvalidParams, "invalid method parameters")
+		} else if err = decodeMethod(req, &p); err == nil {
+			result, err = s.chatFill(ctx, p)
 		}
 	case proto.MethodChatModels:
 		var p proto.ChatModelsParams

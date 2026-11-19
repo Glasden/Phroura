@@ -874,6 +874,21 @@ class ChatKeysParams {
   JsonMap toJson() => {'session': session, 'agent': agent, 'token': token, 'keys': keys};
 }
 
+class ChatFillParams {
+  const ChatFillParams({required this.session, required this.agent, required this.token, required this.text});
+  final String session;
+  final String agent;
+  final String token;
+  final String text;
+  factory ChatFillParams.fromJson(JsonMap j) => ChatFillParams(
+    session: j['session'] as String,
+    agent: j['agent'] as String,
+    token: j['token'] as String,
+    text: j['text'] as String,
+  );
+  JsonMap toJson() => {'session': session, 'agent': agent, 'token': token, 'text': text};
+}
+
 class ChatScreen {
   const ChatScreen({required this.token, this.lines = const [], this.cut = 0, this.form});
   final String token;
@@ -940,18 +955,22 @@ class ChatForm {
     this.question,
     this.options = const [],
     this.multi = false,
+    this.input,
     this.next = const [],
     this.cancel = const [],
   });
   final String? question;
   final List<ChatFormOption> options;
   final bool multi;
+  final ChatFormInput? input;
   final List<String> next;
   final List<String> cancel;
   factory ChatForm.fromJson(JsonMap j) => ChatForm(
     question: j['question'] as String?,
     options: jsonList(j['options'], ChatFormOption.fromJson),
     multi: j['multi'] as bool? ?? false,
+    // A malformed input costs only the input, not the box's form.
+    input: j['input'] is Map ? ChatFormInput.fromJson(jsonMap(j['input'])) : null,
     next: List<String>.from(j['next'] as List? ?? const []),
     cancel: List<String>.from(j['cancel'] as List? ?? const []),
   );
@@ -959,8 +978,35 @@ class ChatForm {
     if (question != null) 'question': question,
     'options': options.map((option) => option.toJson()).toList(),
     if (multi) 'multi': multi,
+    if (input != null) 'input': input?.toJson(),
     if (next.isNotEmpty) 'next': next,
     if (cancel.isNotEmpty) 'cancel': cancel,
+  };
+}
+
+class ChatFormInput {
+  const ChatFormInput({required this.kind, required this.submit, this.text, this.checked});
+  final String kind;
+  final bool submit;
+
+  /// The input's existing draft. Untrusted text.
+  final String? text;
+
+  /// Multiple choice only: whether the input's item is ticked.
+  final bool? checked;
+  // Lenient: a malformed input must not cost the whole box its form; an
+  // empty kind is one the app does not know.
+  factory ChatFormInput.fromJson(JsonMap j) => ChatFormInput(
+    kind: j['kind'] is String ? j['kind'] as String : '',
+    submit: j['submit'] is bool ? j['submit'] as bool : true,
+    text: j['text'] is String ? j['text'] as String : null,
+    checked: j['checked'] is bool ? j['checked'] as bool : null,
+  );
+  JsonMap toJson() => {
+    'kind': kind,
+    'submit': submit,
+    if (text != null) 'text': text,
+    if (checked != null) 'checked': checked,
   };
 }
 

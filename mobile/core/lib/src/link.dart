@@ -544,6 +544,10 @@ class Link {
   Future<ChatActionResult> chatKeys(ChatKeysParams params) async =>
       ChatActionResult.fromJson(await _chatCall('chat.keys', params.toJson()));
 
+  /// Fill a prompt's own input once, with no replay on reconnect.
+  Future<ChatSendResult> chatFill(ChatFillParams params) async =>
+      ChatSendResult.fromJson(await _chatCall('chat.fill', params.toJson()));
+
   Future<List<SessionRecord>> sessionsList(SessionsListParams params) async =>
       jsonList((await _chatCall('sessions.list', params.toJson()))['sessions'], SessionRecord.fromJson);
 

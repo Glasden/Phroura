@@ -56,6 +56,9 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		if _, prompts := a.(promptLocator); prompts != spec.ChatPrompt {
 			t.Errorf("%s prompt capability = %v, specification = %v", kind, prompts, spec.ChatPrompt)
 		}
+		if _, fill := a.(promptFillReader); fill != spec.ChatFill {
+			t.Errorf("%s prompt fill capability = %v, specification = %v", kind, fill, spec.ChatFill)
+		}
 		if _, chips := a.(chatImageChips); chips != spec.ChatImageWait {
 			t.Errorf("%s image placeholder capability = %v, specification = %v", kind, chips, spec.ChatImageWait)
 		}

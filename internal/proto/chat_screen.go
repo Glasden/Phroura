@@ -17,6 +17,9 @@ const (
 	MaxChatFormTextChars   = 2000
 	MaxChatScreenBytes     = 512 << 10
 	ChatTokenHexChars      = 64
+	ChatFormInputAnswer    = "answer"
+	ChatFormInputDeny      = "deny"
+	ChatFormInputRevise    = "revise"
 )
 
 // ValidChatToken checks the opaque screen digest's wire format (§6.14).
@@ -106,10 +109,19 @@ type ChatFormOption struct {
 	Keys    []string `json:"keys"`
 }
 
+// ChatFormInput describes the prompt's own text field (§6.14).
+type ChatFormInput struct {
+	Kind    string `json:"kind"`
+	Submit  bool   `json:"submit"`
+	Text    string `json:"text,omitempty"`
+	Checked *bool  `json:"checked,omitempty"`
+}
+
 type ChatForm struct {
 	Question string           `json:"question,omitempty"`
 	Options  []ChatFormOption `json:"options"`
 	Multi    bool             `json:"multi,omitempty"`
+	Input    *ChatFormInput   `json:"input,omitempty"`
 	// Next finishes this page and goes on, for a page whose options do not submit (§6.14).
 	Next   []string `json:"next,omitempty"`
 	Cancel []string `json:"cancel,omitempty"`
@@ -159,6 +171,19 @@ func (s ChatScreen) Validate() *Error {
 		optionalKeys := func(keys []string) bool { return len(keys) <= MaxChatKeys && validChatKeys(keys) }
 		if len(f.Options) < 1 || len(f.Options) > MaxChatFormOptions || !validText(f.Question) || !optionalKeys(f.Next) || !optionalKeys(f.Cancel) {
 			return Errorf(CodeInvalidParams, "invalid chat screen form")
+		}
+		if input := f.Input; input != nil {
+			switch input.Kind {
+			case ChatFormInputAnswer, ChatFormInputDeny, ChatFormInputRevise:
+			default:
+				return Errorf(CodeInvalidParams, "invalid chat screen input kind")
+			}
+			if !validText(input.Text) {
+				return Errorf(CodeInvalidParams, "invalid chat screen input text")
+			}
+			if input.Checked != nil && !f.Multi {
+				return Errorf(CodeInvalidParams, "invalid chat screen input checkbox")
+			}
 		}
 		for _, option := range f.Options {
 			if !validText(option.Label) || !validText(option.Detail) || len(option.Keys) < 1 || len(option.Keys) > MaxChatKeys || !validChatKeys(option.Keys) || option.Checked != nil && !f.Multi {

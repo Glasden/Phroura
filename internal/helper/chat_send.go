@@ -221,7 +221,7 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 				return result, nil
 			}
 		}
-		if err := s.pasteChat(ctx, p.Session, input); err != nil {
+		if err := s.pasteChat(ctx, p.Session, input, false); err != nil {
 			return result, err
 		}
 		result.Pasted = true
@@ -339,7 +339,11 @@ func (s *serveState) waitChatTurn(ctx context.Context, kind string, pid int, pan
 	}
 }
 
-func (s *serveState) pasteChat(ctx context.Context, session, text string) error {
+func (s *serveState) pasteChat(ctx context.Context, session, text string, preserveLF bool) error {
+	return s.pasteChatTo(ctx, "="+session+":", text, preserveLF)
+}
+
+func (s *serveState) pasteChatTo(ctx context.Context, target, text string, preserveLF bool) error {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return chatActionError(err)
@@ -361,17 +365,26 @@ func (s *serveState) pasteChat(ctx context.Context, session, text string) error 
 	if err := ctx.Err(); err != nil {
 		return chatActionError(err)
 	}
-	if _, err := s.tmux.run(ctx, "paste-buffer", "-p", "-d", "-b", buffer, "-t", "="+session+":"); err != nil {
+	args := []string{"paste-buffer", "-p"}
+	if preserveLF {
+		args = append(args, "-r")
+	}
+	args = append(args, "-d", "-b", buffer, "-t", target)
+	if _, err := s.tmux.run(ctx, args...); err != nil {
 		return chatActionError(err)
 	}
 	return nil
 }
 
 func (s *serveState) sendChatKey(ctx context.Context, session, key string) error {
+	return s.sendChatKeyTo(ctx, "="+session+":", key)
+}
+
+func (s *serveState) sendChatKeyTo(ctx context.Context, target, key string) error {
 	if err := ctx.Err(); err != nil {
 		return chatActionError(err)
 	}
-	if _, err := s.tmux.run(ctx, "send-keys", "-t", "="+session+":", key); err != nil {
+	if _, err := s.tmux.run(ctx, "send-keys", "-t", target, key); err != nil {
 		return chatActionError(err)
 	}
 	return nil
@@ -447,42 +460,57 @@ func (s *serveState) chatKeys(ctx context.Context, p proto.ChatKeysParams) (prot
 	if err != nil {
 		return zero, chatActionError(err)
 	}
-	pid, reason, err := chatReadyForeground(s.cli.env.ProcRoot, capture.pane, p.Agent)
+	reason, err := s.chatPromptActionReason(capture, p.Agent)
 	if err != nil {
 		return zero, chatActionError(err)
 	}
 	if reason != "" {
 		return proto.ChatActionResult{Reason: reason}, nil
 	}
-	agent := capture.result.Agent
-	if agent == nil || agent.PID != pid {
-		reason = proto.ChatReasonUnknown
-	} else {
-		switch agent.State {
-		case proto.StateIdle:
-			reason = proto.ChatReadyIdle
-		case proto.StateRunning:
-			reason = proto.ChatReadyRunning
-		case proto.StateWaiting:
-		default:
-			reason = proto.ChatReasonUnknown
-		}
-	}
-	if reason != "" {
-		return proto.ChatActionResult{Reason: reason}, nil
-	}
-	if capture.pane.pid != initial.pid || capture.paneID != initial.paneID || !capture.result.Open || capture.result.Screen == nil || capture.result.Screen.Token != p.Token {
+	if !capture.matchesPane(initial) || capture.result.Screen == nil || capture.result.Screen.Token != p.Token {
 		return proto.ChatActionResult{Reason: proto.ChatReasonChanged}, nil
 	}
-	for i, key := range p.Keys {
-		if i > 0 {
-			if err := s.waitChat(ctx, chatKeyInterval); err != nil {
-				return zero, chatActionError(err)
-			}
-		}
-		if err := s.sendChatKey(ctx, p.Session, key); err != nil {
-			return zero, err
-		}
+	if err := s.sendChatKeys(ctx, "="+p.Session+":", p.Keys); err != nil {
+		return zero, err
 	}
 	return proto.ChatActionResult{Sent: true}, nil
+}
+
+func (capture chatPromptCapture) matchesPane(pane chatReadyPane) bool {
+	return capture.pane.pid == pane.pid && capture.pane.paneID == pane.paneID
+}
+
+func (s *serveState) chatPromptActionReason(capture chatPromptCapture, kind string) (string, error) {
+	pid, reason, err := chatReadyForeground(s.cli.env.ProcRoot, capture.pane, kind)
+	if err != nil || reason != "" {
+		return reason, err
+	}
+	agent := capture.result.Agent
+	if agent == nil || agent.PID != pid {
+		return proto.ChatReasonUnknown, nil
+	}
+	switch agent.State {
+	case proto.StateIdle:
+		return proto.ChatReadyIdle, nil
+	case proto.StateRunning:
+		return proto.ChatReadyRunning, nil
+	case proto.StateWaiting:
+		return "", nil
+	default:
+		return proto.ChatReasonUnknown, nil
+	}
+}
+
+func (s *serveState) sendChatKeys(ctx context.Context, target string, keys []string) error {
+	for i, key := range keys {
+		if i > 0 {
+			if err := s.waitChat(ctx, chatKeyInterval); err != nil {
+				return chatActionError(err)
+			}
+		}
+		if err := s.sendChatKeyTo(ctx, target, key); err != nil {
+			return err
+		}
+	}
+	return nil
 }

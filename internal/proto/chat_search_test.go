@@ -18,7 +18,7 @@ func TestChatSearchProtocolVectors(t *testing.T) {
 	if !ok {
 		t.Fatal("missing search section")
 	}
-	section, _, _ = strings.Cut(section, "## 7. ")
+	section, _, _ = strings.Cut(section, "### 6.29 ")
 	for _, method := range []string{MethodChatSearch, MethodSessionsSearch} {
 		if !slices.Contains(ChannelBMethods, method) || !strings.Contains(section, "`"+method+"`") {
 			t.Fatal("missing method", method)

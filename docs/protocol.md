@@ -1014,6 +1014,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `chat.ready` | Chat 发送和中断前确认窗格的前台是这个 agent、不在模式里、agent 自己记的状态允许（§6.15，ADR-0023、0034） | — |
 | `chat.send` / `chat.interrupt` | 在服务器上完成检查、粘贴和回车；在服务器上打断（§6.20，ADR-0050） | — |
 | `chat.keys` | 屏幕还是令牌说的那一屏时，往提示框发白名单里的键（§6.21，ADR-0050） | — |
+| `chat.fill` | 屏幕还是令牌说的那一屏时，把一句话填进提示框自带的输入栏并提交（§6.29，ADR-0083） | — |
 | `chat.model` | 切换目标 agent 的模型和思考强度，或打开 OpenCode 首页的原生模型菜单（§6.23） | — |
 | `chat.models` | 读取 Codex 模型目录，或读取当前 Pi、OpenCode TUI 的选择和可选项（§6.16） | — |
 | `chat.image` | 取 Chat 里一条工具结果或用户消息带的图片，分块（§6.17，ADR-0039、0041） | — |
@@ -2164,7 +2165,39 @@ Chat 视图用它做两件事（ADR-0023、0034）：定位 agent 的提示框�
 - `form`（可选）：适配器从 `lines` 认出的选择列表。认不出就省略，客户端只能显示 `lines`。
   - `question`：选项上面最近的一段问话，可省略。`options`：1–20 项，按屏幕上的顺序。`label` 是去掉编号和光标标记的文字；`detail` 是这一项下面缩进的说明，几行用 `\n` 接起来，可省略；`current` 为真表示光标在这一项上；`checked` 只在多选时出现，表示勾没勾；`keys` 是在这一屏上选中这一项要按的键（§6.21 的键名），1–20 个，能整个交给一次 `chat.keys`。`multi` 为真表示多选：按键是勾选或取消，不提交。`next` 是做完这一页、往下走的键（下一题或确认页），可省略，多选时才有。`cancel` 是关掉这个框的键，可省略。`next`、`cancel` 各 1–20 个键。
   - 文字都是 agent 和屏幕给的不可信文本，长度各不超过 2000 个字符，超过截断加 `…`。批准的是什么（命令、文件、差异）写在框的上半截，不在 `form` 里，客户端要让用户能看到 `lines`。
-- **Claude 的 `form`**（2.1.319–2.1.323 的夹具，S24 在 2.1.323 上用假模型和真实模型实测）：从 `lines` 里找编号连续、从 1 开始、数字在同一列的选项行（`❯ ` 占两个空格的位置）：去掉开头空白后是可选的 `❯` 加空格，再是数字、`.`、空格和文字；`❯` 所在的那一项是 `current`。后面又从 1 开始的列表取代前面的（退出计划框上面的计划正文），但新列表的数字缩进到前一个列表的标签列或更深时不给 `form`：那可能是某一项的说明（模型给的文字）里的编号，按数字选中的是屏幕上的另一项。文字以 `[` 开头、有 `]` 的项是多选，`checked` 按方括号里有没有字（勾上是 `[✔]`），`label` 去掉这一截；文字开始的那一列叫标签列。一项下面、缩进不浅于标签列、本身没有编号的行是它的 `detail`，遇到空行、分隔线、编号行或更浅的行为止：多选最后那个没有编号的 `Submit` 比标签列浅，不算。Ink 折行：一行的宽度（宽字符按 2 算）够到 `cols - 1`，下一行就是它的续行，接在后面；断开处的最后一个词是不超过 15 个字符的窄字符词时补一个空格（按词折行丢了空格），否则直接接上（路径、URL 这类比一行还长的词，或者中文）。中间隔着一条整行的 `─` 的选项（提问框最后的 `Chat about this`）照样算在列表里。`Type something`、`Type something.`、`Tell Claude what to change`（退出计划框）这几项不列：它们是 Claude 自己的输入栏，按数字只把光标移过去，`chat.keys` 填不了（§6.21）。其余项的 `keys` 仍按自己在屏幕上的编号。`question` 是第一项上面最近的一个非空、不是分隔线的行。`keys`（S24 的 A1）：前 9 项是 `["<编号>"]`，单选按了就选中并确认，多选按了只切换勾选、不移光标；第 10 项起没有一键的数字，给从 `current` 移过去的 `Up`、`Down` 再加 `Enter`（回车做数字键做的事），不知道光标在哪就不给 `form`。多选给 `next: ["Tab"]`：进下一题，最后一题之后是 "Review your answers" 页，它是普通的单选（`Submit answers`、`Cancel`）。`cancel` 是 `["Escape"]`。认不出（没有编号行、编号不连续或不在同一列、超过 20 项、除掉输入栏后没有项）就不给 `form`。
+  - `input`（可选，ADR-0083）：框自带的输入栏，用户写的一句话经 `chat.fill`（§6.29）填进去，作为这个框的回答。`kind`：`answer` 是提问的回答，`deny` 是拒绝并说明（权限框的 `No`），`revise` 是否掉计划并说要改什么；客户端按它写按钮上的字，不认识的值当作没有 `input`。`submit` 为真表示填完就提交这一页，为假（多选）表示填完还要照 `next` 往下走，总是给出。`text` 是输入栏里已经有的字（终端里有人打过，或者上一次填了没提交），空的时候省略，规则同 `label`，字里的空行照样保留；有 `text` 时 `chat.fill` 报 `draft`。`checked` 只在多选时给出：输入栏那一项有没有勾上，有字却没勾时 `next` 不会把字交上去。输入栏本身不在 `options` 里；`deny` 对应的 `No` 照常是一项。
+
+```jsonc
+// 认得出的单选提问（screen.form）：输入栏不在 options 里
+{"question": "Which database should I use?",
+ "options": [
+   {"label": "Postgres", "detail": "relational", "current": true, "keys": ["1"]},
+   {"label": "SQLite", "detail": "embedded", "keys": ["2"]},
+   {"label": "DuckDB", "detail": "analytics", "keys": ["3"]},
+   {"label": "Chat about this", "keys": ["5"]}
+ ],
+ "input": {"kind": "answer", "submit": true},
+ "cancel": ["Escape"]}
+// 权限框：No 照常是一项，另有补充说明的输入栏
+{"question": "Do you want to proceed?",
+ "options": [
+   {"label": "Yes", "current": true, "keys": ["1"]},
+   {"label": "Yes, and always allow access to /home/u/proj from this project", "keys": ["2"]},
+   {"label": "No", "keys": ["3"]}
+ ],
+ "input": {"kind": "deny", "submit": true},
+ "cancel": ["Escape"]}
+// 多选：终端里有人在输入栏打过字
+{"question": "Which features do you want?",
+ "options": [
+   {"label": "Auth", "detail": "logins", "current": true, "checked": false, "keys": ["1"]},
+   {"label": "Search", "detail": "full text", "checked": false, "keys": ["2"]},
+   {"label": "Chat about this", "keys": ["5"]}
+ ],
+ "multi": true, "input": {"kind": "answer", "submit": false, "text": "Exports", "checked": true},
+ "next": ["Tab"], "cancel": ["Escape"]}
+```
+- **Claude 的 `form`**（2.1.319–2.1.323 的夹具，S24 在 2.1.323 上用假模型和真实模型实测；输入栏是 2.1.328，S31）：从 `lines` 里找编号连续、从 1 开始、数字在同一列的选项行（`❯ ` 占两个空格的位置）：去掉开头空白后是可选的 `❯` 加空格，再是数字、`.`、空格和文字；`❯` 所在的那一项是 `current`。后面又从 1 开始的列表取代前面的（退出计划框上面的计划正文），但新列表的数字缩进到前一个列表的标签列或更深时不给 `form`：那可能是某一项的说明（模型给的文字）里的编号，按数字选中的是屏幕上的另一项。分隔线上面的每一项都以 `[ ]` 或 `[✔]` 开头时是多选，`checked` 按方括号里有没有勾，`label` 去掉这一截；只有一部分项这样开头时是单选，方括号算标签的字；文字开始的那一列叫标签列。一项下面、缩进不浅于标签列、本身没有编号的行是它的 `detail`，遇到空行、分隔线、编号行或更浅的行为止：多选最后那个没有编号的 `Submit` 比标签列浅，不算。Ink 折行：一行的宽度（宽字符按 2 算）够到 `cols - 1`，下一行就是它的续行，接在后面；断开处的最后一个词是不超过 15 个字符的窄字符词时补一个空格（按词折行丢了空格），否则直接接上（路径、URL 这类比一行还长的词，或者中文）。中间隔着一条整行的 `─` 的选项（提问框最后的 `Chat about this`）照样算在列表里。框自带的输入栏（2.1.328，S31）给成 `input`，不列在 `options` 里：（a）单选里，后面隔着一条整行的 `─` 还有编号项（`Chat about this`）的那一项，`kind` 是 `answer`，`submit` 为真；（b）多选里最后一个编号项，它下面是比标签列浅、没有编号的 `Submit` 或 `Next` 行，`answer`，`submit` 为假；（c）最后一个编号项、说明的最后一行是 `shift+tab to approve with this feedback` 时（退出计划框的 `Tell Claude what to change`），`revise`，`submit` 为真；（d）选项下面的第一个非空行（底栏，按 ` · ` 分段）里有一段恰好是 `Tab to amend` 时，标签恰好是 `No` 的那一项另给 `deny`，`submit` 为真，这一项照常列在 `options` 里；光标停在不能补充说明的项上（如 `Yes, and always allow…`）时底栏没有这一段，不给 `input`。（e）底栏恰好是 `Esc to cancel`，`current` 是第一项、标签以 `Yes, ` 开头，或者是最后一项、标签以 `No, ` 开头而不恰好是旧版本的 `No, and tell Claude what to do differently (esc)` 时，是权限框按过 Tab、补充说明正在编辑（`Yes, and tell Claude what to do next`、`No, and tell Claude what to do differently` 是空的，其余是已经打的字）：不给 `form`。（f）`current` 就是（a）到（c）的输入栏时，它有焦点，按数字会把数字打进去：单选和计划框里其余各项的 `keys` 从输入栏用 `Up`、`Down` 移过去再按 `Enter`，没有 `current`；多选不给 `form`（`Tab` 也只把光标移到 `Submit` 行）。（e）（f）的框客户端只显示屏幕。（a）到（c）的标签是占位文字（`Type something.`、`Type something`、`Tell Claude what to change`）时输入栏是空的，否则标签和续行（用 `\n` 接，（c）去掉那行提示）就是 `text`。输入栏的续行可以隔着空行：空行后面还有缩进到标签列、又不是编号行、分隔线、`Submit`/`Next` 行的行时，空行算字里的空行，末尾的空行不算。只有分隔线上面的每一个编号项都带 `[ ]`、`[✔]` 才算多选，否则方括号只是标签的字。按 §6.29 的规则要用方向键到达、而 `current` 不知道时不给 `input`。认不出的（2.1.319–2.1.323 的权限框写成 `No, and tell Claude what to do differently (esc)` 的一项、只调用 `ExitPlanMode` 没写计划文件的计划框）不给 `input`，客户端退回 Esc 加 `chat.send`。没有认出输入栏时（旧版本），标签恰好是 `Type something`、`Type something.`、`Tell Claude what to change` 的项照旧不列；认出了就只按位置去掉输入栏，别的项照常列出。除了（f），其余项的 `keys` 仍按自己在屏幕上的编号。`question` 是第一项上面最近的一个非空、不是分隔线的行。`keys`（S24 的 A1）：前 9 项是 `["<编号>"]`，单选按了就选中并确认，多选按了只切换勾选、不移光标；第 10 项起没有一键的数字，给从 `current` 移过去的 `Up`、`Down` 再加 `Enter`（回车做数字键做的事），不知道光标在哪就不给 `form`。多选给 `next: ["Tab"]`：进下一题，最后一题之后是 "Review your answers" 页，它是普通的单选（`Submit answers`、`Cancel`）。`cancel` 是 `["Escape"]`。认不出（没有编号行、编号不连续或不在同一列、超过 20 项、除掉输入栏后没有项）就不给 `form`。
 - 这些是屏幕的长相，没有文档，Claude Code 升级后和定位一起回归。认错的后果是 `form` 缺失或不全；`chat.keys` 只在令牌对上时按键，不会按到用户没看到的框上。
 
 ### 6.15 `chat.ready`
@@ -2443,7 +2476,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 - `session`、`agent`：按 `chat.ready` 的规则。`agent` 必须有 `proto.Agents` 的 `ChatKeys`（目前只有 Claude：要能读它自己记的状态、定位它的提示框），否则回 `unsupported`。
 - `token`：64 个小写十六进制字符，否则 `invalid_params`。
-- `keys`：1–20 个键名（20 项的列表从一头移到另一头再回车），只能是 `Enter`、`Escape`、`Tab`、`BTab`、`Up`、`Down`、`Left`、`Right`、`Space`、`0`–`9`，其余回 `invalid_params`。键名和 tmux `send-keys` 的写法相同。不收文字：选择框上打的字就是选项的快捷键，而认不出输入栏有没有焦点。要回一句别的话，先发 `Escape` 关掉框，等 agent 回到 `idle`，再用 `chat.send`。
+- `keys`：1–20 个键名（20 项的列表从一头移到另一头再回车），只能是 `Enter`、`Escape`、`Tab`、`BTab`、`Up`、`Down`、`Left`、`Right`、`Space`、`0`–`9`，其余回 `invalid_params`。键名和 tmux `send-keys` 的写法相同。不收文字：选择框上打的字就是选项的快捷键，而认不出输入栏有没有焦点。要回一句别的话用 `chat.fill`（§6.29，ADR-0083），填进框自带的输入栏；`form` 没有 `input` 时退回：先发 `Escape` 关掉框，等 agent 回到 `idle`，再用 `chat.send`。
 - **判断**：拿锁同 §6.20 第 1 步，拿不到报 `busy`。一次 tmux 调用读窗格的元数据和带样式的屏幕（同 `chat.prompt` 带 `content`）。在模式里报 `inMode`；按 §6.15 确认前台，报 `noAgent`、`background`；agent 自己记的状态要是 `waiting`，否则报 `idle`、`running`，读不到报 `unknown`。然后按 `chat.prompt` 的规则定位、算令牌：提示框没开，或者算出的令牌和参数不同，报 `changed`，什么都不按。
 - **按键**：每个键一次 `send-keys -t =<session>: <键名>`，键之间隔 50 ms（S24 的 A3 验证），按完返回 `{"sent": true}`。几个键之间不再重查：它们是同一个动作（比如移到第 3 项再回车）。按完屏幕会变，下一步要重新读屏拿新的令牌，多选、几个问题、Submit 页都是这样一步一步走。
 - `reason` 只在 `sent` 为 `false` 时给，客户端不认识的值按没发处理。报 `changed` 时客户端应该重新读屏，把新的内容给用户看，让用户再确认一次，不能自动重发。
@@ -2896,6 +2929,43 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 **回复的顺序**：两个方法都同 §6.27 `agent.models`：serve 收下后马上接着处理后面的请求，搜完才回复，回复可能排在后来请求的回复之后。客户端按请求 id 对回复。
 
 **旧的 helper**：不认这两个方法时回 `method_not_found`；客户端据此说明要先用桌面端连一次服务器（ADR-0047：手机不部署 helper）。
+
+### 6.29 `chat.fill`
+
+把用户写的一句话填进提示框自带的输入栏，作为这个框的回答（ADR-0083）：提问框的 "Type something"、权限框 `No` 的补充说明、计划框的 "Tell Claude what to change"。模型收到的是这一次调用的结果，没有单独的"用户拒绝"，Claude 的 Code Mode 下也一样（Esc 加 `chat.send` 在 Code Mode 下只拒绝代码里的那次调用，模型会先对拒绝回话）。客户端先用 `chat.prompt` 带 `content` 读到 `form.input` 和令牌，用户写好之后带着令牌来；serve 在窗格锁里做完到达、确认、粘贴和提交。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// chat.fill params
+{"session": "ph-web-1", "agent": "claude",
+ "token": "e209c419d4b9019715b5a95764d10abc9a354fd0edab96fd7ea278c5691af1e0",
+ "text": "用 Redis 吧，\n先只存会话"}
+// chat.fill result：填好了，提交了这一页（多选：填好了，离开了输入栏）
+{"sent": true}
+// 输入栏里已经有字，什么都没按
+{"sent": false, "reason": "draft"}
+// 字粘贴进去了，没在输入栏里看到，没有提交
+{"sent": false, "reason": "unconfirmed", "pasted": true}
+```
+
+- `session`、`agent`：按 `chat.ready` 的规则。`agent` 必须有 `proto.Agents` 的 `ChatFill`（目前只有 Claude），否则回 `unsupported`。
+- `token`：同 §6.21。
+- `text`：合法 UTF-8，不超过 16 KiB；按 §6.20 的发送文字规则整理（换行统一成 LF，去掉 LF、Tab 以外的控制字符，去掉末尾空白），不查 `ChatTerminalPrefixes`，也不补 `ChatCompletionPrefixes` 的空格：输入栏里的 `!`、`/`、`@` 只是字。整理后为空回 `invalid_params`：空的输入栏上按回车等于取消，什么都没回答（S31）。
+- **判断**：同 §6.21：拿锁，报 `busy`；模式、前台、agent 自己记的 `waiting`；定位，算令牌，对不上报 `changed`。令牌对上之后，`form` 没有 `input` 报 `noInput`，`input` 有 `text` 报 `draft`，都什么都没按。
+- **序列**，每一步对不上就停，报对应的 `reason`。按键和粘贴都发给核对过的那个窗格（`%<id>`），不按会话名寻址：中途切了活动窗格也不会落到别处。
+  1. 按到达输入栏的键（见下面 Claude 的规则），键之间隔 50 ms。
+  2. 每 20 ms 读一次屏，最多 1 秒，直到输入栏有焦点、是空的，并且框里第一项上面的行（命令、计划正文、问题）和其余各项的文字、勾选与按键之前一样（只有光标和输入栏变了）：权限框换了一条命令，问题和选项可能一字不差。上面的行比的是去掉空行之后的样子，多问题页签上的 `☐`、`☒` 算同一个字（勾上输入栏时 Claude 会把这一页标成答过）；输入栏变高时上面的行会从顶上滚走，所以按键之后的上面的行可以只是按键之前的末尾那一截，少掉的行数不超过第一项往下多出来的行数。等不到报 `focus`：光标可能已经动了，什么都没填。
+  3. 括号粘贴：同 §6.20 第 4 步，但 `paste-buffer` 加 `-r`，保留 LF。不加时 tmux 把 LF 换成 CR，答案里是 `\r`（S31）。
+  4. 每 20 ms 读一次屏，最多 1 秒，直到输入栏有焦点、不再是占位文字、显示的字是这句话的开头，框的其余部分仍和按键之前一样；多选还要输入栏那一项勾着。等不到报 `unconfirmed`，`pasted` 为真：字可能留在输入栏里，没有提交。粘贴之后读屏出错也报 `unconfirmed` 加 `pasted`，不回错误。
+  5. `input.submit` 为真按 `Enter`；为假（多选）按 `Up` 离开输入栏，那一项仍勾着、字还在，客户端重读后照 `form.next` 往下走。返回 `{"sent": true}`。
+- 读屏用和 `chat.prompt` 带 `content` 相同的那一次 tmux 调用，另读 `#{cursor_x} #{cursor_y}`：Claude 隐藏了终端光标，但它停在插入点。
+- `reason` 除了 §6.21 的那些，还有 `noInput`、`draft`、`focus`、`unconfirmed`；`pasted` 同 §6.20。客户端不认识的值按没发处理；`changed` 时重读、把新的内容给用户看，不自动重发。
+- 错误同 §6.20。文字、屏幕和键名不进日志和错误信息；日志只记发了还是没发和 `reason`。
+- **Claude**（2.1.328，S31）：
+  - **到达**：`answer` 的单选和 `revise` 在前 9 项里按输入栏自己的数字（空的输入栏上数字只移光标、给焦点）；第 10 项起，以及多选的 `answer`，从 `current` 用 `Up`、`Down` 移过去（多选的数字只切换勾选，光标不动）；`deny` 从 `current` 用 `Up`、`Down` 移到 `No` 那一项，再按 `Tab`。`current` 已经是输入栏那一项时不按键（它已经有焦点，数字会打进去）。不按 `Enter`，也不在有字的输入栏上按数字（那会直接提交那段字，S31）。
+  - **焦点**：输入栏那一项的几行（编号行和续行）里有反显（`reverse`）的段，终端光标所在的行也在这几行里。没有焦点时没有反显，光标在 `❯` 那一列。
+  - **空**：编号行的标签是占位文字。`answer` 单选是 `Type something.`，多选是 `Type something`；`revise` 是 `Tell Claude what to change`；`deny` 是 `No, and tell Claude what to do differently`（按 Tab 之后 `No` 这一项变成它）。
+  - **文字出现**：编号行的标签不是占位文字（`deny` 先去掉开头的 `No, `），把它和续行接起来、去掉所有空白之后，是这句话去掉所有空白之后的前缀，至少一个字。长的话在框里折行，开头还在屏幕上。
+- 这些是屏幕的长相，没有文档，Claude Code 升级后和定位、`form` 一起回归。认错的后果是不给 `input`（客户端退回 Esc 加 `chat.send`），或者在 `focus`、`unconfirmed` 停下：不会提交空的回答，也不会在没有焦点时粘贴。
 
 ## 7. CLI 规范
 

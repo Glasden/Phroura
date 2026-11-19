@@ -58,12 +58,14 @@ func testChatScreen() ChatScreen {
 }
 
 func TestChatScreenValidation(t *testing.T) {
+	input := &ChatFormInput{Kind: ChatFormInputAnswer, Text: strings.Repeat("字", MaxChatFormTextChars)}
 	for _, mutate := range []func(*ChatScreen){
 		func(s *ChatScreen) {},
 		func(s *ChatScreen) { s.Form = nil },
 		func(s *ChatScreen) { s.Form.Question = strings.Repeat("字", MaxChatFormTextChars) },
 		func(s *ChatScreen) { s.Form.Options[0].Label = strings.Repeat("字", MaxChatFormTextChars) },
 		func(s *ChatScreen) { s.Form.Options[0].Detail = strings.Repeat("字", MaxChatFormTextChars) },
+		func(s *ChatScreen) { s.Form.Input = input },
 		func(s *ChatScreen) { s.Form.Options = slices.Repeat(s.Form.Options, MaxChatFormOptions) },
 		func(s *ChatScreen) { s.Form.Multi, s.Form.Options[0].Checked = false, nil },
 		func(s *ChatScreen) { s.Form.Cancel = nil },
@@ -77,22 +79,27 @@ func TestChatScreenValidation(t *testing.T) {
 		}
 	}
 	for name, mutate := range map[string]func(*ChatScreen){
-		"bad token":             func(s *ChatScreen) { s.Token = "wrong" },
-		"negative cut":          func(s *ChatScreen) { s.Cut = -1 },
-		"empty span":            func(s *ChatScreen) { s.Lines[0][0].Text = "" },
-		"control span":          func(s *ChatScreen) { s.Lines[0][0].Text = "a\x1bb" },
-		"tab span":              func(s *ChatScreen) { s.Lines[0][0].Text = "a\tb" },
-		"C1 span":               func(s *ChatScreen) { s.Lines[0][0].Text = "a\u0085b" },
-		"bad utf8 span":         func(s *ChatScreen) { s.Lines[0][0].Text = string([]byte{0xff}) },
-		"bad color":             func(s *ChatScreen) { s.Lines[0][0].FG = &ChatColor{Index: 256} },
-		"no options":            func(s *ChatScreen) { s.Form.Options = nil },
-		"too many options":      func(s *ChatScreen) { s.Form.Options = slices.Repeat(s.Form.Options, MaxChatFormOptions+1) },
-		"long question":         func(s *ChatScreen) { s.Form.Question = strings.Repeat("字", MaxChatFormTextChars+1) },
-		"long label":            func(s *ChatScreen) { s.Form.Options[0].Label = strings.Repeat("字", MaxChatFormTextChars+1) },
-		"long detail":           func(s *ChatScreen) { s.Form.Options[0].Detail = strings.Repeat("字", MaxChatFormTextChars+1) },
-		"bad utf8 question":     func(s *ChatScreen) { s.Form.Question = string([]byte{0xff}) },
-		"bad utf8 label":        func(s *ChatScreen) { s.Form.Options[0].Label = string([]byte{0xff}) },
-		"bad utf8 detail":       func(s *ChatScreen) { s.Form.Options[0].Detail = string([]byte{0xff}) },
+		"bad token":          func(s *ChatScreen) { s.Token = "wrong" },
+		"negative cut":       func(s *ChatScreen) { s.Cut = -1 },
+		"empty span":         func(s *ChatScreen) { s.Lines[0][0].Text = "" },
+		"control span":       func(s *ChatScreen) { s.Lines[0][0].Text = "a\x1bb" },
+		"tab span":           func(s *ChatScreen) { s.Lines[0][0].Text = "a\tb" },
+		"C1 span":            func(s *ChatScreen) { s.Lines[0][0].Text = "a\u0085b" },
+		"bad utf8 span":      func(s *ChatScreen) { s.Lines[0][0].Text = string([]byte{0xff}) },
+		"bad color":          func(s *ChatScreen) { s.Lines[0][0].FG = &ChatColor{Index: 256} },
+		"no options":         func(s *ChatScreen) { s.Form.Options = nil },
+		"too many options":   func(s *ChatScreen) { s.Form.Options = slices.Repeat(s.Form.Options, MaxChatFormOptions+1) },
+		"long question":      func(s *ChatScreen) { s.Form.Question = strings.Repeat("字", MaxChatFormTextChars+1) },
+		"long label":         func(s *ChatScreen) { s.Form.Options[0].Label = strings.Repeat("字", MaxChatFormTextChars+1) },
+		"long detail":        func(s *ChatScreen) { s.Form.Options[0].Detail = strings.Repeat("字", MaxChatFormTextChars+1) },
+		"bad utf8 question":  func(s *ChatScreen) { s.Form.Question = string([]byte{0xff}) },
+		"bad utf8 label":     func(s *ChatScreen) { s.Form.Options[0].Label = string([]byte{0xff}) },
+		"bad utf8 detail":    func(s *ChatScreen) { s.Form.Options[0].Detail = string([]byte{0xff}) },
+		"unknown input kind": func(s *ChatScreen) { s.Form.Input = &ChatFormInput{Kind: "future"} },
+		"long input text": func(s *ChatScreen) {
+			s.Form.Input = &ChatFormInput{Kind: ChatFormInputAnswer, Text: input.Text + "字"}
+		},
+		"bad utf8 input text":   func(s *ChatScreen) { s.Form.Input = &ChatFormInput{Kind: ChatFormInputDeny, Text: "\xff"} },
 		"no keys":               func(s *ChatScreen) { s.Form.Options[0].Keys = nil },
 		"too many keys":         func(s *ChatScreen) { s.Form.Options[0].Keys = slices.Repeat([]string{"Down"}, MaxChatKeys+1) },
 		"invalid option key":    func(s *ChatScreen) { s.Form.Options[0].Keys = []string{"C-c"} },
@@ -101,6 +108,10 @@ func TestChatScreenValidation(t *testing.T) {
 		"invalid next key":      func(s *ChatScreen) { s.Form.Next = []string{"C-i"} },
 		"too many next keys":    func(s *ChatScreen) { s.Form.Next = slices.Repeat([]string{"Tab"}, MaxChatKeys+1) },
 		"checked single select": func(s *ChatScreen) { s.Form.Multi = false },
+		"checked single input": func(s *ChatScreen) {
+			s.Form.Multi, s.Form.Options[0].Checked = false, nil
+			s.Form.Input = &ChatFormInput{Kind: ChatFormInputAnswer, Submit: true, Checked: new(false)}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := testChatScreen()
@@ -109,6 +120,16 @@ func TestChatScreenValidation(t *testing.T) {
 				t.Fatal("invalid screen accepted", err)
 			}
 		})
+	}
+}
+
+func TestChatFormInputCheckedJSON(t *testing.T) {
+	for _, raw := range []string{
+		`{"kind":"answer","submit":false,"checked":true}`,
+		`{"kind":"answer","submit":false,"checked":false}`,
+		`{"kind":"answer","submit":true}`,
+	} {
+		checkChatVector(t, json.RawMessage(raw), &ChatFormInput{})
 	}
 }
 

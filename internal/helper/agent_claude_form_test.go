@@ -94,7 +94,7 @@ func TestClaudePromptFormEdges(t *testing.T) {
 		}
 	}
 	// cols 0: no row counts as wrapped, so the second row is the detail.
-	form := (claudeAgent{}).ChatPromptForm([]string{"Question", "❯ 1. [x] " + strings.Repeat("界", 2100), "         " + strings.Repeat("x", 2100), "  2. [ ] other"}, 0)
+	form := (claudeAgent{}).ChatPromptForm([]string{"Question", "❯ 1. [✔] " + strings.Repeat("界", 2100), "         " + strings.Repeat("x", 2100), "  2. [ ] other"}, 0)
 	if form == nil || !form.Multi || form.Options[0].Checked == nil || !*form.Options[0].Checked {
 		t.Fatal("checked option missing")
 	}
@@ -152,7 +152,7 @@ func TestClaudePromptFormWrapped(t *testing.T) {
 		{"detail", []string{"  1. Postgres", "     relational, needs a server", "     and a user", "  2. No"},
 			"Postgres", "relational, needs a server and a user"},
 		// The Submit row of a multiple choice is not as deep as the label.
-		{"submit", []string{"❯ 1. [ ] Auth", "         logins", "  2. [ ] Type something", "     Submit", "  3. Chat about this"},
+		{"submit", []string{"❯ 1. [ ] Auth", "         logins", "  2. [ ] Type something", "     Submit", strings.Repeat("─", cols), "  3. Chat about this"},
 			"Auth", "logins"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

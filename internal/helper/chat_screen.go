@@ -17,6 +17,18 @@ import (
 // parseChatScreen discards all terminal controls except the supported SGR state.
 // State carries across rows, just as it does in the captured terminal.
 func parseChatScreen(rows []string) ([][]proto.ChatSpan, []string) {
+	return parseChatScreenRecordingReverse(rows, nil)
+}
+
+type chatScreenReverse struct {
+	present  bool
+	trailing bool
+	clipped  bool
+}
+
+// The fake cursor is often a reversed space. Record it before canonical screen
+// trimming so chat.fill sees it without changing the chat.prompt token or spans.
+func parseChatScreenRecordingReverse(rows []string, reverse []chatScreenReverse) ([][]proto.ChatSpan, []string) {
 	lines := make([][]proto.ChatSpan, len(rows))
 	plain := make([]string, len(rows))
 	var style proto.ChatSpan
@@ -107,6 +119,26 @@ func parseChatScreen(rows []string) ([][]proto.ChatSpan, []string) {
 			}
 		}
 		flush()
+		if reverse != nil {
+			// A capture ending at a wide glyph can retain the SGR for the
+			// cursor cell without printing a character for that cell (S31 q-emoji).
+			reverse[i].clipped = style.Reverse && len(line) > 0 && !line[len(line)-1].Reverse
+			for j := len(line) - 1; j >= 0; j-- {
+				span := line[j]
+				blank := strings.TrimSpace(span.Text) == ""
+				if span.Reverse {
+					reverse[i].present = true
+					reverse[i].trailing = blank
+					break
+				}
+				if !blank {
+					break
+				}
+			}
+			for _, span := range line {
+				reverse[i].present = reverse[i].present || span.Reverse
+			}
+		}
 		for len(line) > 0 && line[len(line)-1].BG == nil {
 			last := &line[len(line)-1]
 			last.Text = strings.TrimRightFunc(last.Text, unicode.IsSpace)

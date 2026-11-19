@@ -37,11 +37,15 @@ func (s *serveState) chatPrompt(ctx context.Context, p proto.ChatPromptParams) (
 type chatPromptCapture struct {
 	result proto.ChatPromptResult
 	pane   chatReadyPane
-	paneID string
+	fill   chatFillScreen
 }
 
 // One tmux command supplies both metadata and the exact screen used by the token.
 func (s *serveState) captureChatPrompt(ctx context.Context, session, kind string, content bool) (chatPromptCapture, error) {
+	return s.captureChatPromptWithCursor(ctx, session, kind, content, false)
+}
+
+func (s *serveState) captureChatPromptWithCursor(ctx context.Context, session, kind string, content, cursor bool) (chatPromptCapture, error) {
 	var zero chatPromptCapture
 	locator := lookupAdapter(kind).(promptLocator)
 	target := tmuxArg("=" + session + ":")
@@ -50,6 +54,9 @@ func (s *serveState) captureChatPrompt(ctx context.Context, session, kind string
 	if content {
 		format += " #{pane_id} #{pane_dead}"
 		captureArgs = []string{"capture-pane", "-e", "-p", "-t", target}
+	}
+	if cursor {
+		format += " #{cursor_x} #{cursor_y} #{bracket_paste_flag}"
 	}
 	args := append([]string{"display-message", "-p", "-t", target, format, ";"}, captureArgs...)
 	out, err := s.tmux.runEscapedInLimit(ctx, "", maxChatPromptBytes, args...)
@@ -64,6 +71,9 @@ func (s *serveState) captureChatPrompt(ctx context.Context, session, kind string
 	wantFields := 4
 	if content {
 		wantFields = 6
+	}
+	if cursor {
+		wantFields += 3
 	}
 	if len(fields) != wantFields {
 		return zero, chatPromptError(nil)
@@ -87,8 +97,22 @@ func (s *serveState) captureChatPrompt(ctx context.Context, session, kind string
 		return zero, chatPromptError(nil)
 	}
 	var styled [][]proto.ChatSpan
+	var reverse []chatScreenReverse
+	fill := chatFillScreen{}
+	bracket := ""
+	if cursor {
+		reverse = make([]chatScreenReverse, len(lines))
+		x, validX := chatReadyDecimal(fields[6])
+		y, validY := chatReadyDecimal(fields[7])
+		bracket = fields[8]
+		// tmux may report the column just past the rightmost cell after a wrap.
+		if !validX || !validY || x > numbers[0] || y >= numbers[1] || bracket != "" && bracket != "0" && bracket != "1" {
+			return zero, chatPromptError(nil)
+		}
+		fill.cursorColumn, fill.cursorRow = x, y
+	}
 	if content {
-		styled, lines = parseChatScreen(lines)
+		styled, lines = parseChatScreenRecordingReverse(lines, reverse)
 	}
 	result := proto.ChatPromptResult{Last: -1, Cols: numbers[0], Rows: numbers[1], InMode: numbers[2] == 1}
 	if root := s.cli.env.ProcRoot; root != "" {
@@ -135,9 +159,18 @@ func (s *serveState) captureChatPrompt(ctx context.Context, session, kind string
 		dead = fields[5] == "1"
 		if result.Open {
 			result.Screen = makeChatScreen(paneID, numbers[3], result, styled, lines, lookupAdapter(kind))
+			if cursor {
+				first, end := *result.First, result.Last+1
+				fill.lines = lines[first:end]
+				fill.styled = styled[first:end]
+				fill.reverse = reverse[first:end]
+				fill.cursorRow -= first
+				fill.cols = result.Cols
+			}
 		}
 	}
-	return chatPromptCapture{result: result, paneID: paneID, pane: chatReadyPane{pid: numbers[3], inMode: result.InMode, dead: dead}}, nil
+	pane := chatReadyPane{pid: numbers[3], paneID: paneID, inMode: result.InMode, dead: dead, bracket: bracket}
+	return chatPromptCapture{result: result, pane: pane, fill: fill}, nil
 }
 
 func chatPromptError(err error) error {

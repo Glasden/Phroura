@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-// Additional refusal reasons for the server-side chat actions (§6.20–6.21).
+// Additional refusal reasons and limits for the server-side chat actions.
 const (
 	ChatReasonBusy             = "busy"
 	ChatReasonUnknown          = "unknown"
@@ -15,8 +15,12 @@ const (
 	ChatReasonCommand          = "command"
 	ChatReasonPaste            = "paste"
 	ChatReasonChanged          = "changed"
+	ChatReasonNoInput          = "noInput"
+	ChatReasonFocus            = "focus"
+	ChatReasonUnconfirmed      = "unconfirmed"
 	ChatReasonModelConflict    = "modelConflict"
 	MaxChatAttachmentPathBytes = 4096
+	MaxChatFillTextBytes       = 16 << 10
 	// MaxChatKeys lets one call move across a whole form and confirm:
 	// MaxChatFormOptions-1 arrow keys and Enter.
 	MaxChatKeys = MaxChatFormOptions
@@ -101,6 +105,22 @@ type ChatKeysParams struct {
 func (p *ChatKeysParams) Validate() *Error {
 	if !validTarget(p.Session) || !ValidChatToken(p.Token) || len(p.Keys) < 1 || len(p.Keys) > MaxChatKeys || !validChatKeys(p.Keys) {
 		return Errorf(CodeInvalidParams, "invalid chat keys parameters")
+	}
+	return nil
+}
+
+// ChatFillParams fills the prompt's own text field on the identified screen (§6.29).
+type ChatFillParams struct {
+	Session string `json:"session"`
+	Agent   string `json:"agent"`
+	Token   string `json:"token"`
+	Text    string `json:"text"`
+}
+
+func (p *ChatFillParams) Validate() *Error {
+	if !validTarget(p.Session) || !ValidChatToken(p.Token) || !utf8.ValidString(p.Text) ||
+		len(p.Text) > MaxChatFillTextBytes || NormalizeChatText(p.Text) == "" {
+		return Errorf(CodeInvalidParams, "invalid chat fill parameters")
 	}
 	return nil
 }

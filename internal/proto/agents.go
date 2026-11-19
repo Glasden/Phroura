@@ -86,6 +86,7 @@ type AgentSpec struct {
 	// ChatKeys can answer prompts (§6.21): it needs the agent's own state
 	// and an adapter that locates its prompt.
 	ChatKeys      bool
+	ChatFill      bool // fill a prompt's own text field (§6.29); requires ChatKeys
 	ChatInterrupt bool // send the TUI's interrupt key (§6.15)
 	// ChatComposer says that chat.ready lets a send through only to the TUI's empty
 	// composer (§6.15): with no state told, the screen is what a send goes by (ADR-0034).
@@ -222,6 +223,7 @@ var Agents = []AgentSpec{
 		ChatSend:         true,
 		ChatPrompt:       true,
 		ChatKeys:         true,
+		ChatFill:         true,
 		ChatInterrupt:    true,
 		ChatClear:        "\x03",
 		ChatAttachments:  true,

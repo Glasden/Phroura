@@ -1,0 +1,326 @@
+[
+ {
+  "name": "q-start",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 0,
+   "y": 12
+  },
+  "state": "waiting",
+  "from": "S31 case-q-digit step 0",
+  "note": "single choice, cursor on 1, input empty and not focused"
+ },
+ {
+  "name": "q-focus",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 5,
+   "y": 18
+  },
+  "state": "waiting",
+  "from": "S31 case-q-digit step 1 (k)",
+  "note": "after key 4: input focused, placeholder shown"
+ },
+ {
+  "name": "q-typed",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 22,
+   "y": 18
+  },
+  "state": "waiting",
+  "from": "S31 case-q-digit step 2 (l)",
+  "note": "text typed into the focused input"
+ },
+ {
+  "name": "q-emoji",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 24,
+   "y": 18
+  },
+  "state": "waiting",
+  "from": "S31 case-q-paste step 2 (p)",
+  "note": "bracketed paste with an emoji, focused"
+ },
+ {
+  "name": "q-lines",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 16,
+   "y": 19
+  },
+  "state": "waiting",
+  "from": "S31 case-q-paste-lines-r step 3 (w)",
+  "note": "two-line bracketed paste (-r), focused"
+ },
+ {
+  "name": "q-long",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 30,
+   "y": 25
+  },
+  "state": "waiting",
+  "from": "S31 case-q-long step 3 (w)",
+  "note": "long pasted text wrapped in the box, focused"
+ },
+ {
+  "name": "q-away",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 0,
+   "y": 16
+  },
+  "state": "waiting",
+  "from": "S31 case-q-away-back step 3 (k)",
+  "note": "input holds \"abc\", cursor moved up to option 3, input not focused"
+ },
+ {
+  "name": "q-back",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 5,
+   "y": 18
+  },
+  "state": "waiting",
+  "from": "S31 case-q-away-back step 4 (k)",
+  "note": "cursor back on the input holding \"abc\", focused"
+ },
+ {
+  "name": "q-unfocused-paste",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 12,
+   "y": 18
+  },
+  "state": "waiting",
+  "from": "S31 case-q-unfocused-paste step 1 (p)",
+  "note": "pasted \"2 hello\" with no focus: the box moved to the input and took the text"
+ },
+ {
+  "name": "q2-start",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 0,
+   "y": 12
+  },
+  "state": "waiting",
+  "from": "S31 case-q2-first-custom step 0",
+  "note": "first of two questions (tab header)"
+ },
+ {
+  "name": "m-start",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 0,
+   "y": 12
+  },
+  "state": "waiting",
+  "from": "S31 case-m-submit step 0",
+  "note": "multiple choice, cursor on 1, input empty"
+ },
+ {
+  "name": "m-focus",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 9,
+   "y": 18
+  },
+  "state": "waiting",
+  "from": "S31 case-m-submit step 3 (k)",
+  "note": "cursor moved down to the input: focused, placeholder"
+ },
+ {
+  "name": "m-typed",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 19,
+   "y": 18
+  },
+  "state": "waiting",
+  "from": "S31 case-m-submit step 4 (l)",
+  "note": "text typed into the focused input (auto-checked)"
+ },
+ {
+  "name": "m-away",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 0,
+   "y": 16
+  },
+  "state": "waiting",
+  "from": "S31 case-m-fill-up-tab step 5 (k)",
+  "note": "after Up: input keeps text and its check, cursor on option 3"
+ },
+ {
+  "name": "mq-start",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 0,
+   "y": 12
+  },
+  "state": "waiting",
+  "from": "S31 case-mq-fill-next-row step 0",
+  "note": "multiple choice, first of two questions: Next row instead of Submit"
+ },
+ {
+  "name": "mq-typed",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 19,
+   "y": 18
+  },
+  "state": "waiting",
+  "from": "S31 case-mq-fill-next-row step 4 (l)",
+  "note": "text typed into the focused input"
+ },
+ {
+  "name": "mq-away",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 0,
+   "y": 16
+  },
+  "state": "waiting",
+  "from": "S31 case-mq-fill-up-tab step 5 (k)",
+  "note": "after Up: input keeps text, cursor on option 3"
+ },
+ {
+  "name": "b-start",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 1,
+   "y": 18
+  },
+  "state": "waiting",
+  "from": "S31 case-b-no-amend step 0",
+  "note": "permission box, cursor on Yes, footer has Tab to amend"
+ },
+ {
+  "name": "b-middle",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 1,
+   "y": 19
+  },
+  "state": "waiting",
+  "from": "S31 case-b-no-amend step 1 (k)",
+  "note": "cursor on option 2: footer has no Tab to amend"
+ },
+ {
+  "name": "b-no",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 1,
+   "y": 21
+  },
+  "state": "waiting",
+  "from": "S31 case-b-no-amend step 2 (k)",
+  "note": "cursor on No, footer has Tab to amend"
+ },
+ {
+  "name": "b-tab",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 10,
+   "y": 21
+  },
+  "state": "waiting",
+  "from": "S31 case-b-no-amend step 3 (k)",
+  "note": "after Tab on No: amend input focused, placeholder"
+ },
+ {
+  "name": "b-filled",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 21,
+   "y": 22
+  },
+  "state": "waiting",
+  "from": "S31 case-b-no-amend step 4 (r)",
+  "note": "two-line text pasted into the No amend input"
+ },
+ {
+  "name": "b-yes-tab",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 11,
+   "y": 18
+  },
+  "state": "waiting",
+  "from": "S31 case-b-yes-amend step 1 (k)",
+  "note": "after Tab on Yes: Yes amend input focused, placeholder"
+ },
+ {
+  "name": "b-yes-typed",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 21,
+   "y": 18
+  },
+  "state": "waiting",
+  "from": "S31 case-b-yes-amend step 2 (l)",
+  "note": "text typed into the Yes amend input"
+ },
+ {
+  "name": "plan-start",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 3,
+   "y": 23
+  },
+  "state": "waiting",
+  "from": "S31 case-plan-change step 0",
+  "note": "exit-plan box with a plan file, cursor on 1"
+ },
+ {
+  "name": "plan-focus",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 8,
+   "y": 25
+  },
+  "state": "waiting",
+  "from": "S31 case-plan-change step 1 (k)",
+  "note": "after key 3: change input focused, placeholder"
+ },
+ {
+  "name": "plan-filled",
+  "cols": 100,
+  "rows": 30,
+  "cursor": {
+   "x": 20,
+   "y": 25
+  },
+  "state": "waiting",
+  "from": "S31 case-plan-change step 2 (r)",
+  "note": "two-line text pasted into the change input"
+ }
+]

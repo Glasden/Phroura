@@ -17,6 +17,7 @@ import (
 type chatActionFixture struct {
 	s                                                                           *serveState
 	config, calls, pasted, capture, identity, prompt, plain, interrupt, failure string
+	fill                                                                        string
 	// busy holds a "busy" self-state that Enter copies over the idle one, as Claude
 	// starts a turn; while noTurn exists, Enter leaves the state alone.
 	busy, noTurn string
@@ -34,7 +35,7 @@ func newChatActionFixture(t *testing.T) *chatActionFixture {
 		name string
 		out  *string
 	}{
-		{"calls", &f.calls}, {"pasted", &f.pasted}, {"capture", &f.capture}, {"identity", &f.identity}, {"prompt", &f.prompt}, {"plain", &f.plain}, {"interrupt", &f.interrupt}, {"failure", &f.failure},
+		{"calls", &f.calls}, {"pasted", &f.pasted}, {"capture", &f.capture}, {"identity", &f.identity}, {"prompt", &f.prompt}, {"plain", &f.plain}, {"interrupt", &f.interrupt}, {"failure", &f.failure}, {"fill", &f.fill},
 		{"busy", &f.busy}, {"noturn", &f.noTurn},
 	} {
 		*entry.out = path.Join(dir, entry.name)
@@ -65,6 +66,7 @@ case "$4" in
 -V) echo 'tmux 3.4';;
 has-session) exit 0;;
 display-message) case "$8" in
+*pane_width*pane_id*cursor_x*) /bin/cat ` + shellQuote(f.fill) + `;;
 *cursor_x*) /bin/cat ` + shellQuote(f.capture) + `;;
 *pane_width*pane_id*) /bin/cat ` + shellQuote(f.prompt) + `;;
 *pane_width*) /bin/cat ` + shellQuote(f.plain) + `;;

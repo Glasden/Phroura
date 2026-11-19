@@ -67,6 +67,8 @@ const model = ChatModelParams(
 const models = ChatModelsParams(subscriptionId: 'cs_1', session: 'ph-web-2');
 const interrupt = ChatInterruptParams(session: 'ph-web-1', agent: 'claude');
 final keys = ChatKeysParams(session: 'ph-web-1', agent: 'claude', token: 'a' * 64, keys: const ['Down', 'Enter']);
+const fillText = 'sentinel-prompt-input-text';
+final fill = ChatFillParams(session: 'ph-web-1', agent: 'claude', token: 'a' * 64, text: fillText);
 
 void main() {
   final vectors = jsonMap(jsonDecode(File('test/fixtures/protocol_vectors.json').readAsStringSync()));
@@ -78,6 +80,7 @@ void main() {
     for (final section in [
       '6.14.0',
       '6.14.1',
+      '6.14.2',
       '6.15.0',
       '6.16.0',
       '6.16.1',
@@ -87,6 +90,7 @@ void main() {
       '6.21.0',
       '6.23.0',
       '6.23.1',
+      '6.29.0',
     ]) {
       final block = switch (section) {
         '6.16.0' => codexReads,
@@ -123,6 +127,8 @@ void main() {
                     : ChatInterruptParams.fromJson(j).toJson()
               : ChatSendResult.fromJson(j).toJson();
           if (j.containsKey('sent') && !j.containsKey('pasted')) expect(ChatActionResult.fromJson(j).toJson(), j);
+        } else if (section.startsWith('6.29')) {
+          output = j.containsKey('session') ? ChatFillParams.fromJson(j).toJson() : ChatSendResult.fromJson(j).toJson();
         } else {
           output = j.containsKey('session')
               ? ChatKeysParams.fromJson(j).toJson()
@@ -131,7 +137,7 @@ void main() {
         expect(output, j, reason: '$section: $j');
       }
     }
-    expect(total, 63);
+    expect(total, 70);
   });
   test('the Codex pane examples roundtrip the model read from its status line', () {
     final reads = objects(codexReads);
@@ -250,6 +256,20 @@ void main() {
       'session': 's',
       'agent': 'claude',
     });
+  });
+  test('form inputs retain future kinds and ignore unknown fields', () {
+    final form = ChatForm.fromJson({
+      'options': [],
+      'input': {'kind': 'futureKind', 'submit': false, 'text': 'draft', 'future': true},
+      'future': true,
+    });
+    expect(form.input?.kind, 'futureKind');
+    expect(form.toJson(), {
+      'options': [],
+      'input': {'kind': 'futureKind', 'submit': false, 'text': 'draft'},
+    });
+    expect(ChatForm.fromJson({'options': []}).input, isNull);
+    expect(ChatFillParams.fromJson({...fill.toJson(), 'future': true}).toJson(), fill.toJson());
   });
   test('unknown and contradictory reasons fail closed', () {
     for (final reason in ['changed', 'busy', 'futureReason', '']) {
@@ -370,6 +390,7 @@ void main() {
     'chat.send': (l) => l.chatSend(send),
     'chat.interrupt': (l) => l.chatInterrupt(interrupt),
     'chat.keys': (l) => l.chatKeys(keys),
+    'chat.fill': (l) => l.chatFill(fill),
     'chat.model': (l) => l.chatModel(model),
     'chat.models': (l) => l.chatModels(models),
   };
@@ -379,6 +400,7 @@ void main() {
     'chat.send': send.toJson(),
     'chat.interrupt': interrupt.toJson(),
     'chat.keys': keys.toJson(),
+    'chat.fill': fill.toJson(),
     'chat.model': model.toJson(),
     'chat.models': models.toJson(),
   };
@@ -388,6 +410,7 @@ void main() {
     'chat.send': {'sent': false, 'reason': 'images', 'pasted': true},
     'chat.interrupt': {'sent': false, 'reason': 'busy'},
     'chat.keys': {'sent': false, 'reason': 'changed'},
+    'chat.fill': {'sent': false, 'reason': 'unconfirmed', 'pasted': true},
     'chat.model': {'sent': true, 'command': '/model opus'},
     'chat.models': {'models': <Object>[]},
   };
@@ -407,9 +430,11 @@ void main() {
       final req = t.calls.singleWhere((r) => r['method'] == method);
       expect(req, {'jsonrpc': '2.0', 'id': isA<int>(), 'method': method, 'params': params[method]});
       expect(jsonEncode(log.entries), isNot(contains('sentinel-user-text')));
+      expect(jsonEncode(log.entries), isNot(contains(fillText)));
       expect(jsonEncode(log.entries), isNot(contains('/fixture/')));
     });
-    for (final error in const {
+    for (final error in {
+      if (method == 'chat.fill') -32601: 'method_not_found',
       -32602: 'invalid_params',
       3001: 'not_found',
       4001: 'unsupported',

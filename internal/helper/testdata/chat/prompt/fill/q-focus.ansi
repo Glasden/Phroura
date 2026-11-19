@@ -1,0 +1,30 @@
+
+[38;5;174m ▐[48;5;16m▛███▛█[39m[49m   [1mClaude Code[0m [38;5;246mv2.1.328[39m
+[38;5;174m▝▜[48;5;16m█████[49m█▀[39m  [38;5;246mSonnet 4.5 · API Usage Billing[39m
+[38;5;174m ▝▝   ▝▝ [39m  [38;5;246m/…/scratchpad/s31/root/runs/s31-case-q-digit/work/proj[39m
+
+
+[38;5;246m[48;5;237m❯ [38;5;231mSCRIPT askq go[39m
+[38;5;246m[49m────────────────────────────────────────────────────────────────────────────────────────────────────
+[38;5;16m[48;5;153m ☐ Database [39m[49m
+
+[1m[38;5;231mWhich database should I use?[0m
+
+  [38;5;246m1.[39m Postgres
+     [38;5;246mrelational[39m
+  [38;5;246m2.[39m SQLite
+     [38;5;246membedded[39m
+  [38;5;246m3.[39m DuckDB
+     [38;5;246manalytics[39m
+[38;5;153m❯[39m [38;5;246m4. [7m[39mT[0;2mype something.[0m
+[38;5;246m────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  5. Chat about this
+
+[38;5;246mEnter to select · ↑/↓ to navigate · ctrl+g to edit in nano · Esc to cancel[39m
+
+
+
+
+
+
+
