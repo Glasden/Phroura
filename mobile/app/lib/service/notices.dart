@@ -65,6 +65,8 @@ AgentNotice? agentNotice(
   final waiting = event.kind == AgentEventKind.needsYou;
   if (waiting ? !settings.notifyWaiting : !settings.notifyTurnEnded) return null;
   final session = snapshot?.sessions.where((s) => s.name == event.sessionName).firstOrNull;
+  // A spawned or delegated child's reply goes to its parent, unless asked for (ADR-0084).
+  if (!waiting && session?.spawn != null && !settings.notifySubagents) return null;
   final pane = session?.windows.expand((w) => w.panes).where((p) => p.id == event.paneId).firstOrNull;
   final kind = pane?.agent?.waiting;
   if (waiting && kind == 'dialog') return null;

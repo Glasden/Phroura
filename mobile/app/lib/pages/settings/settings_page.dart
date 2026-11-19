@@ -117,6 +117,13 @@ class _SettingsPageState extends State<SettingsPage> {
                     value: s.notifyTurnEnded,
                     onChanged: (on) => s.notifyTurnEnded = on,
                   ),
+                  SwitchRow(
+                    icon: PhIcon.bot,
+                    title: l.settingsNotifySubagents,
+                    subtitle: l.settingsNotifySubagentsNote,
+                    value: s.notifySubagents,
+                    onChanged: (on) => s.notifySubagents = on,
+                  ),
                   SettingsRow(
                     icon: PhIcon.smartphone,
                     title: l.settingsKeepAlive,

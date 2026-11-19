@@ -340,6 +340,7 @@ void main() {
       showImages: false,
       notifyWaiting: false,
       notifyTurnEnded: false,
+      notifySubagents: true,
     );
     await repo.saveSettings(s);
     final restored = await PhoneRepository(storage, keys).loadSettings();

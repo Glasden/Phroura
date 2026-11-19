@@ -13,9 +13,11 @@ class AppSettings extends ChangeNotifier {
     bool showImages = true,
     bool notifyWaiting = true,
     bool notifyTurnEnded = true,
+    bool notifySubagents = false,
   }) {
     _notifyWaiting = notifyWaiting;
     _notifyTurnEnded = notifyTurnEnded;
+    _notifySubagents = notifySubagents;
     _theme = theme;
     _material = material;
     _fullCards = fullCards;
@@ -28,6 +30,7 @@ class AppSettings extends ChangeNotifier {
   late bool _showImages;
   late bool _notifyWaiting;
   late bool _notifyTurnEnded;
+  late bool _notifySubagents;
 
   /// "在等你时" (§14.1, ADR-0047 §3): a notice when an agent starts to wait
   /// for the user.
@@ -43,6 +46,15 @@ class AppSettings extends ChangeNotifier {
   set notifyTurnEnded(bool v) {
     if (v == _notifyTurnEnded) return;
     _notifyTurnEnded = v;
+    notifyListeners();
+  }
+
+  /// "子代理一轮结束时" (ADR-0084): a spawned or delegated child's turn ends
+  /// notify too. Off by default: its parent brings the reply back.
+  bool get notifySubagents => _notifySubagents;
+  set notifySubagents(bool v) {
+    if (v == _notifySubagents) return;
+    _notifySubagents = v;
     notifyListeners();
   }
 

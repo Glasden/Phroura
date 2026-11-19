@@ -473,6 +473,8 @@
   "settingsNotifyWaitingNote": "agent 停下来问你、要你批准",
   "settingsNotifyTurn": "一轮结束时",
   "settingsNotifyTurnNote": "正文是回复的开头几句",
+  "settingsNotifySubagents": "子代理一轮结束时",
+  "settingsNotifySubagentsNote": "派发、委派出的子会话也通知",
   "settingsKeepAlive": "锁屏后保持连接",
   "settingsKeepAliveFine": "系统开关都放行了",
   "settingsKeepAliveWanting": "有 {count} 项要你去系统设置里确认",

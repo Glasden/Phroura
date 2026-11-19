@@ -2098,6 +2098,8 @@
   "settingsNotifyWaitingNote": "The agent stops to ask you or wants approval",
   "settingsNotifyTurn": "When a turn ends",
   "settingsNotifyTurnNote": "The body is the reply's first sentences",
+  "settingsNotifySubagents": "When a sub-agent's turn ends",
+  "settingsNotifySubagentsNote": "Sessions agents spawn or delegate notify too",
   "settingsKeepAlive": "Stay connected when locked",
   "settingsKeepAliveFine": "The system lets it run",
   "settingsKeepAliveWanting": "{count, plural, =1{1 thing to check in system settings} other{{count} things to check in system settings}}",

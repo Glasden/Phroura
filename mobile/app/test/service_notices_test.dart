@@ -187,6 +187,38 @@ void main() {
     expect(agentNotice(event(AgentEventKind.needsYou), null, s, zh, stopped: true), null);
     expect(turnEndedBody(en), 'Replied');
   });
+  test('a spawned child ends its turns quietly unless sub-agents are asked for (ADR-0084)', () {
+    final s = AppSettings();
+    addTearDown(s.dispose);
+    final child = TmuxSnapshot(
+      sessions: [
+        TmuxSession(
+          name: 'ph-project-1',
+          spawn: const {'name': 'auth'},
+          windows: [
+            TmuxWindow(
+              panes: [
+                TmuxPane(
+                  id: '%1',
+                  agent: PaneAgent(kind: 'codex', state: 'waiting', waiting: 'permission'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    expect(s.notifySubagents, isFalse);
+    expect(agentNotice(event(AgentEventKind.turnEnded), child, s, zh), null);
+    // Waiting is the user's to answer, child or not.
+    expect(agentNotice(event(AgentEventKind.needsYou), child, s, zh), isNotNull);
+    // Not a child: as before.
+    expect(agentNotice(event(AgentEventKind.turnEnded), snapshot('permission'), s, zh), isNotNull);
+    s.notifySubagents = true;
+    expect(agentNotice(event(AgentEventKind.turnEnded), child, s, zh)!.title, 'auth');
+    s.notifyTurnEnded = false;
+    expect(agentNotice(event(AgentEventKind.turnEnded), child, s, zh), null);
+  });
   test('replacement ID stable per session and kind and distinct from service ID', () {
     final a = noticeId('ph-project-1', AgentEventKind.needsYou);
     expect(noticeId('ph-project-1', AgentEventKind.needsYou), a);

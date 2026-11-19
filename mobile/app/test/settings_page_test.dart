@@ -87,6 +87,10 @@ void main() {
       await tester.tap(find.byType(PhSwitch).at(1));
       await settle(tester);
       expect(s.notifyTurnEnded, isFalse);
+      expect(s.notifySubagents, isFalse);
+      await tester.tap(find.text('子代理一轮结束时'));
+      await settle(tester);
+      expect(s.notifySubagents, isTrue);
 
       await _reach(tester, find.text('显示读到的图片'));
       await tester.tap(find.text('完整显示卡片'));

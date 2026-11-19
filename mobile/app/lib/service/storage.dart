@@ -119,6 +119,7 @@ JsonMap settingsJson(AppSettings s) => {
   'showImages': s.showImages,
   'notifyWaiting': s.notifyWaiting,
   'notifyTurnEnded': s.notifyTurnEnded,
+  'notifySubagents': s.notifySubagents,
 };
 
 AppSettings settingsFromJson(JsonMap j) => AppSettings(
@@ -128,4 +129,5 @@ AppSettings settingsFromJson(JsonMap j) => AppSettings(
   showImages: j['showImages'] != false,
   notifyWaiting: j['notifyWaiting'] != false,
   notifyTurnEnded: j['notifyTurnEnded'] != false,
+  notifySubagents: j['notifySubagents'] == true,
 );
