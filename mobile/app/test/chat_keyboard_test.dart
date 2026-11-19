@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura/pages/chat/composer.dart';
 import 'package:phroura/pages/chat/conversation.dart';
+import 'package:phroura/pages/chat/format.dart';
+import 'package:phroura/pages/chat/model_picker.dart';
 import 'package:phroura/state/fake/scenario.dart';
 
 import 'chat_support.dart';
@@ -77,13 +79,33 @@ void main() {
     }
     final open = width();
     expect(open, greaterThan(folded + 40));
+    final words = find.descendant(of: find.byType(ModelButton), matching: find.byType(Text));
+    expect(words, findsOneWidget, reason: 'open, the words in the gauge\'s place');
+    expect(find.byType(EffortGauge), findsNothing);
+    // From the input's right edge: past send, the gauge's middle and the words' end.
+    const gaugeIn = ChatSize.inputPadding + ChatSize.inputButton + 4 + ChatSize.inputButton / 2;
+    const wordsIn = ChatSize.inputPadding + ChatSize.inputButton + 4 + 8;
+    double right() => tester.getRect(find.byType(Composer)).right;
 
     // The back gesture: the keyboard goes down, and the input folds with it.
-    for (final k in [270.0, 200.0, 120.0, 40.0]) {
+    // The gauge comes back where it stands folded and the words go where they
+    // stood, each moving only with the input's edge, never along the row.
+    for (final k in [270.0, 200.0, 160.0, 120.0, 80.0, 40.0, 10.0]) {
       keyboard(tester, k);
       await tester.pump(const Duration(milliseconds: 16));
       expect(width(), moreOrLessEquals(folded + (open - folded) * k / 300, epsilon: 1), reason: 'falling, at $k');
+      if (find.byType(EffortGauge).evaluate().isNotEmpty) {
+        expect(
+          right() - tester.getCenter(find.byType(EffortGauge)).dx,
+          moreOrLessEquals(gaugeIn),
+          reason: 'gauge at $k',
+        );
+      }
+      if (words.evaluate().isNotEmpty) {
+        expect(right() - tester.getRect(words).right, moreOrLessEquals(wordsIn), reason: 'words at $k');
+      }
     }
+    expect(find.byType(EffortGauge), findsOneWidget);
     keyboard(tester, 0);
     await tester.pump(const Duration(milliseconds: 16));
     expect(width(), moreOrLessEquals(folded, epsilon: .5));

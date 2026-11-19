@@ -99,7 +99,7 @@ void main() {
     expect(catalogReads, isNotEmpty);
     expect(catalogReads.every((p) => p.currentOnly), isTrue);
 
-    await tester.tap(find.byType(EffortGauge));
+    await tester.tap(find.byType(ModelButton));
     await settle(tester);
     await tester.tap(find.text('Plain 关闭').hitTestable());
     await settle(tester);
@@ -128,7 +128,7 @@ void main() {
     expect(find.text('Smart 中'), findsOneWidget);
     expect(composerText(tester), draft);
 
-    await tester.tap(find.byType(EffortGauge));
+    await tester.tap(find.byType(ModelButton));
     await settle(tester);
     final bar = tester.getRect(find.byType(EffortSlider));
     await tester.tapAt(Offset(bar.right - 30, bar.center.dy)); // Last of Smart's three stops.
@@ -331,7 +331,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '看看这个仓库的结构');
     await settle(tester);
     expect(find.text('Smart'), findsOneWidget);
-    await tester.tap(find.byType(EffortGauge));
+    await tester.tap(find.byType(ModelButton));
     await settle(tester);
     expect(find.text('Smart 默认'), findsOneWidget);
     await tester.tap(find.text('Smart 默认').hitTestable());
@@ -410,7 +410,7 @@ void main() {
     );
     await pumpChat(tester, store, session);
     await settle(tester);
-    await tester.tap(find.byType(EffortGauge));
+    await tester.tap(find.byType(ModelButton));
     await settle(tester);
     await tester.tap(find.text('GPT-6.2 Sol Ultrafast 默认').hitTestable());
     await settle(tester);

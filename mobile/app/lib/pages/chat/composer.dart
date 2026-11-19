@@ -86,8 +86,8 @@ class Composer extends StatefulWidget {
   /// The agent works: an empty input offers to interrupt it.
   final bool running;
 
-  /// The model and level in words ("Opus 5.5 很高"), beside the gauge when
-  /// open; null when the record has not said.
+  /// The model and level in words ("Opus 5.5 很高"), in the gauge's place
+  /// when open; null when the record has not said, and the gauge stays.
   final String? model;
 
   /// Where the gauge's needle points (gaugeAt); null: straight up.
@@ -259,7 +259,7 @@ class _ComposerState extends State<Composer> {
                         constraints: BoxConstraints(
                           maxWidth: math.max(button, box.maxWidth - edge * 2 - button * 2 - 8),
                         ),
-                        child: _ModelButton(
+                        child: ModelButton(
                           open: o,
                           words: widget.model,
                           gauge: widget.gauge,
@@ -279,9 +279,16 @@ class _ComposerState extends State<Composer> {
   }
 }
 
-/// The gauge, and when open the model and level beside it (§5.4).
-class _ModelButton extends StatelessWidget {
-  const _ModelButton({required this.open, required this.words, required this.gauge, required this.dim, this.onTap});
+/// The gauge, and when open the model and level in its place (§5.4).
+class ModelButton extends StatelessWidget {
+  const ModelButton({
+    super.key,
+    required this.open,
+    required this.words,
+    required this.gauge,
+    required this.dim,
+    this.onTap,
+  });
   final double open;
   final String? words;
   final double? gauge;
@@ -293,11 +300,18 @@ class _ModelButton extends StatelessWidget {
     final t = Tokens.of(context);
     final l = L10n.of(context);
     final o = open;
-    double at(double folded, double opened) => folded + (opened - folded) * o;
     // Faded by its color, not an Opacity: an Opacity inside the glass is a
     // layer of its own (glass.dart, Lens).
     final ink = t.color.textSecondary.withValues(alpha: t.color.textSecondary.a * (dim ? .45 : 1));
     final w = words;
+    // Open, the words take the gauge's place: they come in where they will
+    // stand, at its right, as it fades and shrinks a little where it stands.
+    // Neither moves: what moves with the words' width only follows the input
+    // a little behind, and shows (the keyboard's tail of motion became a
+    // crawl). With no words yet the gauge stays, to be tapped.
+    final gone = w == null ? 0.0 : o;
+    final gaugeInk = ink.withValues(alpha: ink.a * (1 - gone * 1.6).clamp(0.0, 1.0));
+    final wordsInk = ink.withValues(alpha: ink.a * ((o - .35) / .65).clamp(0.0, 1.0));
     return Semantics(
       button: true,
       enabled: onTap != null,
@@ -308,29 +322,39 @@ class _ModelButton extends StatelessWidget {
         onTap: onTap,
         child: SizedBox(
           height: ChatSize.inputButton,
-          child: Padding(
-            padding: EdgeInsets.only(left: at(9, 6), right: at(9, 8)),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                EffortGauge(size: at(22, 17), at: gauge, color: ink),
-                if (w != null && o > 0) ...[
-                  SizedBox(width: 6 * o),
-                  Flexible(
+          // As wide as the gauge's square, or as the words as far as the input
+          // has opened: the words draw past it while it grows, only taps keep
+          // to it.
+          child: Stack(
+            alignment: Alignment.centerRight,
+            clipBehavior: Clip.none,
+            children: [
+              if (w != null && o > 0)
+                Align(
+                  alignment: Alignment.centerRight,
+                  widthFactor: o,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: 220 * o),
+                      constraints: const BoxConstraints(maxWidth: 220),
                       child: Text(
                         w,
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.fade,
-                        style: t.callout.copyWith(height: 1.3, color: ink.withValues(alpha: ink.a * o)),
+                        style: t.callout.copyWith(height: 1.3, color: wordsInk),
                       ),
                     ),
                   ),
-                ],
-              ],
-            ),
+                ),
+              if (gone < 1)
+                SizedBox.square(
+                  dimension: ChatSize.inputButton,
+                  child: Center(
+                    child: EffortGauge(size: ChatSize.inputGauge * (1 - gone * .3), at: gauge, color: gaugeInk),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

@@ -260,9 +260,9 @@ double? gaugeAt(List<String> levels, String? effort) {
   return levels.length > 1 ? i / (levels.length - 1) : 1;
 }
 
-/// The model button's mark (§5.4): a 240° arc and a needle that turns with
-/// the level, from lower left to lower right; straight up and unlit for auto
-/// or unknown.
+/// The model button's mark (§5.4): a 270° arc open at the bottom, and a
+/// needle on a small ring that turns with the level from left to right, the
+/// arc lit up to it; straight up and unlit for auto or unknown.
 class EffortGauge extends StatelessWidget {
   const EffortGauge({super.key, required this.size, required this.color, this.at});
   final double size;
@@ -280,9 +280,9 @@ class _GaugePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Drawn on a 24 grid around (12, 14), as the canvas's icon.
+    // Drawn on a 24 grid, the arc's box centered on it.
     canvas.scale(size.width / 24);
-    const c = Offset(12, 14);
+    const c = Offset(12, 13.2);
     final rect = Rect.fromCircle(center: c, radius: 9);
     double rad(double d) => d * math.pi / 180;
     final stroke = Paint()
@@ -290,19 +290,19 @@ class _GaugePainter extends CustomPainter {
       ..strokeWidth = 1.7
       ..strokeCap = StrokeCap.round
       ..color = color.withValues(alpha: color.a * .38);
-    canvas.drawArc(rect, rad(150), rad(240), false, stroke);
+    // From 135° on the canvas (lower left, clockwise) over the top to 45°.
+    canvas.drawArc(rect, rad(135), rad(270), false, stroke);
     stroke.color = color;
     final f = at;
-    if (f == null) {
-      canvas.drawLine(c, const Offset(12, 8.5), stroke);
-    } else {
-      // From 165° (low) to 15° (high), counterclockwise as on paper.
-      final deg = 165 - f.clamp(0.0, 1.0) * 150;
-      canvas.drawArc(rect, rad(150), rad(210 - deg), false, stroke);
-      final a = rad(deg);
-      canvas.drawLine(c, c + Offset(5.5 * math.cos(a), -5.5 * math.sin(a)), stroke);
-    }
-    canvas.drawCircle(c, 1.6, Paint()..color = color);
+    // The needle from 180° (low) to 0° (high), counterclockwise as on paper;
+    // auto straight up.
+    final deg = f == null ? 90.0 : 180 - f.clamp(0.0, 1.0) * 180;
+    if (f != null) canvas.drawArc(rect, rad(135), rad(225 - deg), false, stroke);
+    final a = rad(deg);
+    final toward = Offset(math.cos(a), -math.sin(a));
+    const hub = 2.1;
+    canvas.drawCircle(c, hub, stroke);
+    canvas.drawLine(c + toward * hub, c + toward * 6.3, stroke);
   }
 
   @override

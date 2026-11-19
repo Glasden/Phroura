@@ -33,6 +33,10 @@ abstract final class ChatSize {
   static const inputButton = 40.0;
   static const inputLines = 5;
 
+  /// The model button's gauge in the short capsule; open, it gives way to the
+  /// words (§5.4).
+  static const inputGauge = 30.0;
+
   /// Folded (ADR-0056): the short capsule's inset from the screen's edges
   /// and its words' top. Open: least height, corner, the words' top and side
   /// insets, the gap between them and the buttons' row, and the motion

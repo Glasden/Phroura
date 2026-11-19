@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura/glass/glass.dart';
 import 'package:phroura/pages/chat/composer.dart';
+import 'package:phroura/pages/chat/format.dart';
 import 'package:phroura/pages/chat/model_picker.dart';
 import 'package:phroura/pages/prompt/prompt_panel.dart';
 import 'package:phroura/service/live_chats.dart';
@@ -51,7 +52,7 @@ List<String> _userRows(FakeChat chat) => [
 ];
 
 Future<void> _openBar(WidgetTester tester) async {
-  await tester.tap(find.byType(EffortGauge));
+  await tester.tap(find.byType(ModelButton));
   await tester.pump();
   await settle(tester);
 }
@@ -76,6 +77,12 @@ void main() {
     expect(r.width, 390 - 88);
     expect(r.height, 56);
     expect(find.text('发给 Claude Code'), findsOneWidget);
+    expect(tester.getSize(find.byType(EffortGauge)), const Size.square(ChatSize.inputGauge));
+    expect(
+      tester.getSize(find.byType(ModelButton)).width,
+      ChatSize.inputButton,
+      reason: 'the room the placeholder leaves it',
+    );
 
     await tester.tap(find.byType(TextField));
     await tester.pump();
@@ -84,8 +91,9 @@ void main() {
     expect(r.left, 12);
     expect(r.width, 390 - 24);
     expect(r.height, 96);
-    // Open, the model and level sit by the gauge.
+    // Open, the model and level take the gauge's place.
     expect(find.text('Opus 5.5 高'), findsOneWidget);
+    expect(find.byType(EffortGauge), findsNothing);
 
     await tester.enterText(find.byType(TextField), '再看一下');
     FocusManager.instance.primaryFocus?.unfocus();
@@ -139,7 +147,7 @@ void main() {
       }
     }
 
-    await tester.tap(find.byType(EffortGauge));
+    await tester.tap(find.byType(ModelButton));
     await frames('the bar coming');
     await tester.tap(find.text('Opus 5.5 高'));
     await frames('the sheet coming');
@@ -159,7 +167,7 @@ void main() {
     Glass inputGlass() =>
         tester.widget<Glass>(find.descendant(of: find.byType(Composer), matching: find.byType(Glass)));
     expect(inputGlass().fade, 1);
-    await tester.tap(find.byType(EffortGauge));
+    await tester.tap(find.byType(ModelButton));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1));
     final bar = find.descendant(of: find.byType(EffortSlider), matching: find.byType(Glass));
