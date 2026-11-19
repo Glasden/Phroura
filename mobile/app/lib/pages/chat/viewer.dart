@@ -83,6 +83,17 @@ class _ImageViewerState extends State<ImageViewer> {
   /// does not take it away.
   bool _zoomed = false;
 
+  /// Pinched larger and moved all the way to a side: the next drag past that
+  /// side turns to the picture there.
+  ({bool left, bool right}) _edge = (left: false, right: false);
+
+  /// Such a drag, moving the pages: from which page, at what zoom (its
+  /// recognizer sees the zoomed picture's coordinates), where it last was.
+  Drag? _pageDrag;
+  int? _pageDragFrom;
+  double _pageDragScale = 1;
+  Offset _pageDragAt = Offset.zero;
+
   GlobalKey _box(int i) => _boxes.putIfAbsent(i, () => GlobalKey(debugLabel: 'picture $i'));
 
   TransformationController _zoomOf(int i) =>
@@ -90,37 +101,123 @@ class _ImageViewerState extends State<ImageViewer> {
 
   void _zoomChanged(int i) {
     if (i != _index) return;
-    final zoomed = _zoom[i]!.value.getMaxScaleOnAxis() > 1.01;
-    if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+    final (zoomed, edge) = _zoomOfShowing();
+    if (zoomed != _zoomed || edge != _edge) {
+      setState(() {
+        _zoomed = zoomed;
+        _edge = edge;
+      });
+    }
+  }
+
+  /// Whether the picture showing is pinched larger, and which of its sides
+  /// it has been moved all the way to (the zoom stops it there).
+  (bool, ({bool left, bool right})) _zoomOfShowing() {
+    final m = _zoom[_index]?.value;
+    final box = context.findRenderObject();
+    final scale = m?.getMaxScaleOnAxis() ?? 1;
+    if (m == null || scale <= 1.01 || box is! RenderBox || !box.hasSize) return (false, (left: false, right: false));
+    final x = m.getTranslation().x, width = box.size.width;
+    return (true, (left: x >= -1, right: x <= width * (1 - scale) + 1));
   }
 
   void _turned(int i) {
-    // The one left is whole again the next time it shows.
-    _zoom[_index]?.value = Matrix4.identity();
+    _index = i;
+    final (zoomed, edge) = _zoomOfShowing();
     setState(() {
-      _index = i;
-      _zoomed = false;
+      _zoomed = zoomed;
+      _edge = edge;
     });
   }
 
-  /// A swipe down on the picture (§12). In the page, under the zoom: its
-  /// recognizer sees each move first, and a move far enough for both at once
-  /// is the swipe's.
-  Map<Type, GestureRecognizerFactory> _swipeGestures(PictureFlight? flight) => {
-    if (flight != null && !_zoomed)
-      _SwipeDown: GestureRecognizerFactoryWithHandlers<_SwipeDown>(
-        _SwipeDown.new,
-        (r) => r
-          // The phone's own slop, as the zoom and the pages have: with the
-          // default one their pans (twice the phone's) would win every swipe
-          // on Android.
-          ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
-          ..onStart = ((d) => flight.swipeStart(d.globalPosition))
-          ..onUpdate = ((d) => flight.swipeUpdate(d.globalPosition))
-          ..onEnd = ((d) => flight.swipeEnd(d.velocity.pixelsPerSecond.dy))
-          ..onCancel = flight.swipeCancel,
+  /// The pages have stopped: the ones turned away from are whole again the
+  /// next time they show. Not before: one dragged away zoomed stays as it
+  /// was while it goes.
+  bool _stopped(ScrollEndNotification _) {
+    for (final MapEntry(:key, :value) in _zoom.entries) {
+      if (key != _index) value.value = Matrix4.identity();
+    }
+    return false;
+  }
+
+  /// Picture [i]'s gestures: a swipe down (§12), and a drag past the side
+  /// the zoomed picture has been moved to. In the page, under the zoom:
+  /// their recognizers see each move first, and a move far enough for both
+  /// them and the zoom at once is theirs.
+  Map<Type, GestureRecognizerFactory> _pictureGestures(PictureFlight? flight, int i) {
+    // The phone's own slop, as the zoom and the pages have: with the default
+    // one their pans (twice the phone's) would win every drag on Android.
+    final settings = MediaQuery.maybeGestureSettingsOf(context);
+    final back = i == _index && _zoomed && _edge.left && i > 0;
+    final on = i == _index && _zoomed && _edge.right && i < widget.pictures.length - 1;
+    return {
+      if (flight != null && !_zoomed)
+        _SwipeDown: GestureRecognizerFactoryWithHandlers<_SwipeDown>(
+          _SwipeDown.new,
+          (r) => r
+            ..gestureSettings = settings
+            ..onStart = ((d) => flight.swipeStart(d.globalPosition))
+            ..onUpdate = ((d) => flight.swipeUpdate(d.globalPosition))
+            ..onEnd = ((d) => flight.swipeEnd(d.velocity.pixelsPerSecond.dy))
+            ..onCancel = flight.swipeCancel,
+        ),
+      // Kept while its drag goes on, the page turned or not.
+      if (back || on || _pageDragFrom == i)
+        _EdgePage: GestureRecognizerFactoryWithHandlers<_EdgePage>(
+          _EdgePage.new,
+          (r) => r
+            ..gestureSettings = settings
+            ..back = back
+            ..on = on
+            ..onStart = ((d) => _pageDragStart(i, d))
+            ..onUpdate = _pageDragUpdate
+            ..onEnd = ((d) => _pageDragEnd(d.velocity.pixelsPerSecond.dx * _pageDragScale))
+            ..onCancel = _pageDragCancel
+            // Dragged farther than a page, the page it began on goes, and
+            // its recognizer with it: the pages settle where they are.
+            ..onGone = (() => Future.microtask(() {
+              if (mounted) _pageDragEnd(0);
+            })),
+        ),
+    };
+  }
+
+  void _pageDragStart(int i, DragStartDetails d) {
+    _pageDragFrom = i;
+    _pageDragScale = _zoom[i]?.value.getMaxScaleOnAxis() ?? 1;
+    _pageDragAt = d.globalPosition;
+    _pageDrag = _pages.position.drag(d, () => _pageDrag = null);
+  }
+
+  void _pageDragUpdate(DragUpdateDetails d) {
+    final dx = d.globalPosition.dx - _pageDragAt.dx;
+    _pageDragAt = d.globalPosition;
+    _pageDrag?.update(
+      DragUpdateDetails(
+        sourceTimeStamp: d.sourceTimeStamp,
+        globalPosition: d.globalPosition,
+        delta: Offset(dx, 0),
+        primaryDelta: dx,
       ),
-  };
+    );
+  }
+
+  void _pageDragEnd(double velocity) {
+    _pageDrag?.end(
+      DragEndDetails(
+        velocity: Velocity(pixelsPerSecond: Offset(velocity, 0)),
+        primaryVelocity: velocity,
+      ),
+    );
+    _pageDrag = null;
+    _pageDragFrom = null;
+  }
+
+  void _pageDragCancel() {
+    _pageDrag?.cancel();
+    _pageDrag = null;
+    _pageDragFrom = null;
+  }
 
   @override
   void dispose() {
@@ -141,6 +238,7 @@ class _ImageViewerState extends State<ImageViewer> {
     flight
       ?..index = _index
       ..box = _box(_index);
+    final pages = _QuickPages(parent: ScrollConfiguration.of(context).getScrollPhysics(context));
     final body = Material(
       type: MaterialType.transparency,
       child: Stack(
@@ -149,26 +247,28 @@ class _ImageViewerState extends State<ImageViewer> {
             child: PictureFlightLayer(
               child: Padding(
                 padding: EdgeInsets.only(top: pad.top + Floating.top + Floating.control, bottom: pad.bottom),
-                child: PageView.builder(
-                  controller: _pages,
-                  // Pinched larger, one finger moves the picture about and
-                  // two pinch it; neither turns the page.
-                  physics: _zoomed
-                      ? const NeverScrollableScrollPhysics()
-                      : _QuickPages(parent: ScrollConfiguration.of(context).getScrollPhysics(context)),
-                  itemCount: widget.pictures.length,
-                  onPageChanged: _turned,
-                  itemBuilder: (context, i) => InteractiveViewer(
-                    transformationController: _zoomOf(i),
-                    maxScale: 4,
-                    child: RawGestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      gestures: _swipeGestures(flight),
-                      child: _PictureView(
-                        box: _box(i),
-                        bytes: _bytes[i] ??= widget.pictures[i].load(),
-                        preview: widget.pictures[i].spot?.shown,
-                        description: widget.pictures[i].description,
+                child: NotificationListener<ScrollEndNotification>(
+                  onNotification: _stopped,
+                  child: PageView.builder(
+                    controller: _pages,
+                    // Pinched larger, one finger moves the picture about
+                    // and two pinch it; neither turns the page (but a drag
+                    // past the side it was moved to, see _EdgePage).
+                    physics: _zoomed ? NeverScrollableScrollPhysics(parent: pages) : pages,
+                    itemCount: widget.pictures.length,
+                    onPageChanged: _turned,
+                    itemBuilder: (context, i) => InteractiveViewer(
+                      transformationController: _zoomOf(i),
+                      maxScale: 4,
+                      child: RawGestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        gestures: _pictureGestures(flight, i),
+                        child: _PictureView(
+                          box: _box(i),
+                          bytes: _bytes[i] ??= widget.pictures[i].load(),
+                          preview: widget.pictures[i].spot?.shown,
+                          description: widget.pictures[i].description,
+                        ),
                       ),
                     ),
                   ),
@@ -236,11 +336,9 @@ class _QuickPages extends ScrollPhysics {
   Tolerance toleranceFor(ScrollMetrics metrics) => const Tolerance(distance: .5, velocity: 20);
 }
 
-/// A swipe down that takes the picture along: one finger. A second finger
-/// before it has taken over makes it a pinch, left to the zoom.
-class _SwipeDown extends VerticalDragGestureRecognizer {
-  _SwipeDown();
-
+/// One finger: a second before it has taken over makes it a pinch, left to
+/// the zoom.
+mixin _OneFinger on OneSequenceGestureRecognizer {
   int _fingers = 0;
   bool _won = false;
 
@@ -262,6 +360,51 @@ class _SwipeDown extends VerticalDragGestureRecognizer {
     _fingers = 0;
     _won = false;
     super.didStopTrackingLastPointer(pointer);
+  }
+}
+
+/// A swipe down that takes the picture along.
+class _SwipeDown extends VerticalDragGestureRecognizer with _OneFinger {
+  _SwipeDown();
+}
+
+/// A drag past the side of the zoomed picture it was moved all the way to:
+/// it turns to the picture there. Any other way, back into the picture or up
+/// and down, it is the zoom's, which moves the picture about.
+class _EdgePage extends HorizontalDragGestureRecognizer with _OneFinger {
+  _EdgePage();
+
+  /// It may go to the picture before (a finger going right) and the one
+  /// after (going left).
+  bool back = false, on = false;
+
+  /// Disposed while it has the drag.
+  VoidCallback? onGone;
+
+  Offset _moved = Offset.zero;
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerMoveEvent && !_won) {
+      _moved += event.delta;
+      if (_moved.distance > computeHitSlop(event.kind, gestureSettings)) {
+        final mine = _moved.dx.abs() > _moved.dy.abs() && (_moved.dx < 0 ? on : back);
+        if (!mine) return resolve(GestureDisposition.rejected);
+      }
+    }
+    super.handleEvent(event);
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _moved = Offset.zero;
+    super.didStopTrackingLastPointer(pointer);
+  }
+
+  @override
+  void dispose() {
+    if (_won) onGone?.call();
+    super.dispose();
   }
 }
 

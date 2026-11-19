@@ -303,6 +303,72 @@ void main() {
     }
   });
 
+  testWidgets('pinched larger and moved all the way to a side, the next drag past it turns the page', (tester) async {
+    await _open(tester);
+    tester.view.gestureSettings = ui.GestureSettings(physicalTouchSlop: 8 * tester.view.devicePixelRatio);
+    addTearDown(tester.view.resetGestureSettings);
+    await tester.tap(_thumbs.first);
+    await settle(tester);
+    final view = find.byType(PageView);
+    final size = tester.getSize(view);
+    PageController pages() => tester.widget<PageView>(view).controller!;
+    TransformationController zoom() =>
+        tester.widget<InteractiveViewer>(find.byType(InteractiveViewer).hitTestable().first).transformationController!;
+    Offset moved() {
+      final t = zoom().value.getTranslation();
+      return Offset(t.x, t.y);
+    }
+
+    Future<void> drag(Offset by) async {
+      final g = await tester.startGesture(tester.getCenter(view));
+      const steps = 24;
+      for (var i = 0; i < steps; i++) {
+        await g.moveBy(by / steps.toDouble(), timeStamp: Duration(milliseconds: 16 * (i + 1)));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await g.up(timeStamp: const Duration(milliseconds: 16 * steps + 1));
+      await settle(tester);
+    }
+
+    // Twice as large, about its middle; moved to its right side, the drag
+    // stops there, the page with it.
+    zoom().value = Matrix4.diagonal3Values(2, 2, 1)..setTranslationRaw(-size.width / 2, -size.height / 2, 0);
+    await tester.pump();
+    await drag(Offset(-size.width, 0));
+    expect(moved().dx, closeTo(-size.width, 1));
+    expect(pages().page, 0);
+
+    // Back into it, or up and down: the picture moves, the page stays.
+    await drag(const Offset(80, 0));
+    expect(moved().dx, greaterThan(-size.width + 40));
+    await drag(const Offset(-120, 0));
+    expect(moved().dx, closeTo(-size.width, 1));
+    final y = moved().dy;
+    await drag(const Offset(-10, 100));
+    expect(moved().dy, greaterThan(y + 40));
+    expect(pages().page, 0);
+
+    // Past it, even a short flick: the next picture.
+    await drag(const Offset(-80, 0));
+    expect(pages().page, 1);
+    expect(find.text('2 / 2'), findsOneWidget);
+
+    // And from its left side, back to the one before; the one turned away
+    // from is whole again.
+    zoom().value = Matrix4.diagonal3Values(2, 2, 1)..setTranslationRaw(0, -size.height / 2, 0);
+    await tester.pump();
+    // (Farther than a page: the page it started on is gone from under it.)
+    await drag(Offset(size.width + 40, 0));
+    expect(pages().page, 0);
+    expect(find.text('1 / 2'), findsOneWidget);
+    pages().jumpToPage(1);
+    await settle(tester);
+    expect(zoom().value.getMaxScaleOnAxis(), closeTo(1, .01));
+    // Whole, the pages turn as ever.
+    await drag(const Offset(240, 0));
+    expect(pages().page, 0);
+  });
+
   testWidgets('pinched larger, one finger moves it about and does not take it away', (tester) async {
     await _open(tester);
     await tester.tap(_thumbs.first);
