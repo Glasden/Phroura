@@ -106,12 +106,27 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   Timer? _modelTimer;
   int _modelRead = 0;
 
-  /// Pi's and OpenCode's selection, read from the TUI (ADR-0079).
+  /// The TUI's selection for Pi, OpenCode, or Codex before its first record.
   ChatModelSelection? _liveModel;
   ModelConflict? _conflict;
   @override
   ModelConflict? get modelConflict => _conflict;
   bool get _liveModels => agent != null && AgentKind.of(agent!).liveModels;
+  bool get _codexBeforeRecord => agent == 'codex' && _beforeRecord;
+
+  /// The generation the catalog of Codex's pane was last read in, null once a
+  /// record's was, and its models: a choice from it is for that process only, and
+  /// only of those (ADR-0082).
+  int? _paneCatalog;
+  List<ChatModelOption> _paneOptions = const [];
+
+  /// What a read of Codex's pane tells of its model, by Codex's rules: a reply
+  /// with a binding or a reason is no read of a pane (protocol §6.16).
+  static ChatModelSelection? _paneCurrent(ChatModelsResult r) {
+    final current = r.current;
+    if (r.reason != null || r.binding != null || current == null) return null;
+    return ChatModelSelection.parse(current.toJson(), live: false);
+  }
 
   /// The subscription's rows: the latest ones, and the earlier pages joined
   /// to them.
@@ -258,8 +273,8 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         error = e;
       }
     }
-    if (_liveModels && !readOnly && session != null && _modelsParams(session.name) != null) {
-      unawaited(_pollLiveModel(generation, session.name));
+    if (!readOnly && session != null && (_liveModels || _codexBeforeRecord)) {
+      unawaited(_readLiveModel(generation, session.name));
     }
     notifyListeners();
   }
@@ -273,6 +288,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   }
 
   ChatModelsParams? _modelsParams(String session, {bool currentOnly = false}) {
+    if (_codexBeforeRecord) return ChatModelsParams(session: session, agent: 'codex', currentOnly: currentOnly);
     if (agent == 'pi') {
       return path == null
           ? null
@@ -293,6 +309,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   /// session, which still tells the TUI's selection (ADR-0080).
   (ChatModelSelection?, ModelConflict?) _currentOf(ChatModelsResult reply) {
     final binding = reply.binding, current = reply.current;
+    if (_codexBeforeRecord) return (_paneCurrent(reply), null);
     if (binding == null || current == null) return (null, null);
     if (reply.reason == null) return (current, null);
     if (agent != 'opencode' || reply.reason != 'modelConflict') return (null, null);
@@ -301,10 +318,9 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     return (current, ModelConflict(model: current.id, name: name, effort: current.effort, binding: binding));
   }
 
-  // Only a watched live Pi or OpenCode handle polls. Keep one lightweight read
-  // in flight and discard answers overtaken by a picker read, write or record
-  // change.
-  Future<void> _pollLiveModel(int generation, String session) async {
+  // Pi and OpenCode poll; Codex reads once on entering its empty chat.
+  // Discard answers overtaken by a picker read, write or record change.
+  Future<void> _readLiveModel(int generation, String session) async {
     final params = _modelsParams(session, currentOnly: true);
     if (params == null) return;
     final read = ++_modelRead;
@@ -317,7 +333,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     }
     if (closed || generation != _generation) return;
     if (read == _modelRead) _takeLiveModel(current, conflict: conflict);
-    _modelTimer = Timer(const Duration(seconds: 3), () => _pollLiveModel(generation, session));
+    if (_liveModels) _modelTimer = Timer(const Duration(seconds: 3), () => _readLiveModel(generation, session));
   }
 
   void _takeLiveModel(ChatModelSelection? m, {ModelConflict? conflict}) {
@@ -543,12 +559,14 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     if (closed || readOnly || agent == null) return ModelCatalog.empty;
     if (agent == 'claude') return claudeCatalog;
     final session = backendSession(backend, sessionId), feed = _feed;
+    if (session == null) return ModelCatalog.empty;
     final live = _liveModels, openCode = agent == 'opencode';
-    final params = live && session != null ? _modelsParams(session.name) : null;
-    if (session == null || (live ? params == null : agent != 'codex' || feed == null)) return ModelCatalog.empty;
+    final params = _modelsParams(session.name);
+    if (params == null && (agent != 'codex' || feed == null)) return ModelCatalog.empty;
     final generation = _generation;
+    final read = _codexBeforeRecord ? _modelRead : null;
     try {
-      final catalog = live ? await backend.liveModels(params!) : await feed!.models(session: session.name);
+      final catalog = params != null ? await backend.liveModels(params) : await feed!.models(session: session.name);
       if (closed || generation != _generation) return ModelCatalog.empty;
       if (live) {
         final (current, conflict) = _currentOf(catalog);
@@ -560,6 +578,16 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         // While OpenCode's two sides disagree, nothing but the TUI's own
         // selection can go: the page offers that one (ADR-0080).
         if (current == null || conflict != null) return ModelCatalog.empty;
+      } else if (read != null) {
+        _paneCatalog = generation;
+        _paneOptions = catalog.models;
+        final current = _paneCurrent(catalog);
+        if (read == _modelRead && current != null) {
+          ++_modelRead;
+          _takeLiveModel(current);
+        }
+      } else if (agent == 'codex') {
+        _paneCatalog = null;
       }
       if (catalog.models.isEmpty) return ModelCatalog.empty;
       return ModelCatalog(
@@ -585,12 +613,20 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     String? command;
     final generation = _generation;
     final live = _liveModels, openCode = agent == 'opencode';
+    final codexBeforeRecord = _codexBeforeRecord;
     final sent = await sentResult(() async {
       final session = backendSession(backend, sessionId);
       if (closed || readOnly || session == null || agent == null) return const Sent.not(NotSent.noAgent);
       final target = openCode ? _openCodeTarget : null;
       if (live && (change.binding == null || (openCode ? target == null : path == null))) {
         return const Sent.not(NotSent.changed);
+      }
+      // A choice from the catalog of the process before, or not of the catalog:
+      // serve would send it to whichever Codex is the pane's now, with a record of
+      // its own or not.
+      if (agent == 'codex' && (codexBeforeRecord || _paneCatalog != null)) {
+        final listed = _paneOptions.any((o) => o.id == change.model && o.efforts.contains(change.effort));
+        if (_paneCatalog != generation || !listed) return const Sent.not(NotSent.changed);
       }
       // OpenCode's default stop sends no variant (protocol §6.23).
       final effort = openCode && change.effort == openCodeDefault ? null : change.effort;
@@ -608,6 +644,18 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         ),
       );
       if (!result.accepted) return Sent.not(NotSent.of(result.reason), pasted: result.pasted);
+      if (codexBeforeRecord) {
+        if (closed || generation != _generation) return const Sent.not(NotSent.changed);
+        final model = change.model;
+        if (model == null || effort == null) return const Sent.not(NotSent.other);
+        // chat.model's result doesn't say whose rules its current follows: Codex's here.
+        final told = result.current == null ? null : ChatModelSelection.parse(result.current!.toJson(), live: false);
+        final current = told ?? ChatModelSelection(model, effort: effort);
+        ++_modelRead;
+        _takeLiveModel(current);
+        // ModelSwitch can confirm immediately from state.model.
+        return current.id == model && current.effort == effort ? const Sent.ok() : const Sent.not(NotSent.other);
+      }
       if (live) {
         final current = result.current;
         if (closed ||

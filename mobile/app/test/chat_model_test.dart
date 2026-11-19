@@ -5,13 +5,16 @@ import 'package:phroura/glass/glass.dart';
 import 'package:phroura/pages/chat/composer.dart';
 import 'package:phroura/pages/chat/model_picker.dart';
 import 'package:phroura/pages/prompt/prompt_panel.dart';
+import 'package:phroura/service/live_chats.dart';
 import 'package:phroura/state/chat.dart';
 import 'package:phroura/state/fake/fake_chat.dart';
 import 'package:phroura/state/fake/fake_prompts.dart';
 import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/settings.dart';
+import 'package:phroura_core/phroura_core.dart';
 
 import 'chat_support.dart';
+import 'support/fake_backend.dart';
 import 'support/prompt_host.dart';
 import 'support/shots.dart';
 
@@ -283,6 +286,53 @@ void main() {
     expect(chat.state.model?['id'], 'gpt-6.1-terra');
     expect(chat.state.model?['effort'], 'medium');
     expect(find.text('正在切换…'), findsNothing);
+  });
+
+  testWidgets('Codex before a record shows its status line model and finishes a picker switch immediately', (
+    tester,
+  ) async {
+    const id = r'$7';
+    final backend = FakeBackend();
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(id: id, kind: 'codex', state: null, sessionId: null, transcript: null)],
+    );
+    backend.onLiveModels = (request) async => ChatModelsResult(
+      current: const ChatModelSelection('gpt-6.1-sol', name: 'GPT-6.1-Sol', effort: 'high'),
+      models: request.currentOnly
+          ? const []
+          : const [
+              ChatModelOption(id: 'gpt-6.1-sol', name: 'GPT-6.1-Sol', efforts: ['high']),
+              ChatModelOption(id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol', efforts: ['xhigh']),
+            ],
+    );
+    backend.onModel = (_) async => const ChatModelResult(
+      sent: true,
+      command: '/model gpt-6.2-sol --reasoning=xhigh',
+      current: ChatModelSelection('gpt-6.2-sol', name: 'GPT-6.2-Sol', effort: 'xhigh'),
+    );
+    final chats = LiveChats(backend: backend);
+    addTearDown(backend.dispose);
+    addTearDown(chats.dispose);
+    await pumpChat(tester, chatStore(chats: chats), id);
+    await tester.tap(find.byType(TextField));
+    await settle(tester);
+    expect(find.text('GPT-6.1-Sol 高'), findsOneWidget);
+
+    await _openBar(tester);
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('picker')), matching: find.text('GPT-6.1-Sol 高')));
+    await settle(tester);
+    await tester.tap(find.text('模型'));
+    await settle(tester);
+    await tester.tap(find.text('GPT-6.2-Sol'));
+    await settle(tester);
+    await tester.tap(find.text('完成'));
+    await settle(tester);
+    expect(backend.modelRequests.single.model, 'gpt-6.2-sol');
+    expect(backend.feeds, isEmpty);
+    expect(find.text('正在切换…'), findsNothing);
+    await tester.tap(find.byType(TextField));
+    await settle(tester);
+    expect(find.text('GPT-6.2-Sol 很高'), findsOneWidget);
   });
 
   testWidgets('/model typed in the input opens the bar instead of going', (tester) async {

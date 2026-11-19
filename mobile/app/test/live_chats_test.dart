@@ -10,6 +10,10 @@ import 'package:phroura_core/phroura_core.dart';
 
 import 'support/fake_backend.dart';
 
+TmuxSnapshot _codexBeforeRecord({int pid = 10}) => TmuxSnapshot(
+  sessions: [testSession(kind: 'codex', pid: pid, state: null, sessionId: null, transcript: null)],
+);
+
 void main() {
   late FakeBackend backend;
   late LiveChats chats;
@@ -424,6 +428,205 @@ void main() {
     }
     feed.onModels = (_) async => const ChatModelsResult();
     expect(await h.models(), same(ModelCatalog.empty));
+  });
+
+  test(
+    'Codex before a record reads once on entry, refreshes the model with the catalog, then follows the feed',
+    () async {
+      backend.snapshot.value = _codexBeforeRecord();
+      backend.onLiveModels = (p) async => p.currentOnly
+          ? const ChatModelsResult(
+              current: ChatModelSelection('gpt-6.1-sol', name: 'Sol', effort: 'high'),
+            )
+          : const ChatModelsResult(
+              current: ChatModelSelection('gpt-6.2-sol', name: 'Sol 6.2', effort: 'medium'),
+              models: [
+                ChatModelOption(
+                  id: 'gpt-6.2-sol',
+                  name: ' Sol 6.2 ',
+                  efforts: ['medium', 'xhigh'],
+                  defaultEffort: 'xhigh',
+                ),
+              ],
+            );
+      final h = chats.open(r'$1');
+      await flush();
+      expect(backend.liveModelRequests.single.toJson(), {
+        'session': 'ph-test-1',
+        'agent': 'codex',
+        'currentOnly': true,
+      });
+      expect(h.state.model, {'id': 'gpt-6.1-sol', 'name': 'Sol', 'effort': 'high'});
+      backend.snapshot.value = _codexBeforeRecord();
+      expect(backend.liveModelRequests, hasLength(1));
+      expect(backend.feeds, isEmpty);
+
+      final catalog = await h.models();
+      expect(backend.liveModelRequests.last.toJson(), {'session': 'ph-test-1', 'agent': 'codex'});
+      expect(catalog.binding, isNull);
+      final option = catalog.models.single;
+      expect((option.id, option.name, option.defaultEffort), ('gpt-6.2-sol', 'Sol 6.2', 'xhigh'));
+      expect(option.efforts, ['medium', 'xhigh']);
+      expect(h.state.model, {'id': 'gpt-6.2-sol', 'name': 'Sol 6.2', 'effort': 'medium'});
+
+      backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'codex')]);
+      expect(h.state.model, isNull);
+      const recorded = {'id': 'gpt-6.1-sol', 'effort': 'low'};
+      backend.feeds.single.add(const ChatUpdate(reset: true, model: recorded));
+      expect(h.state.model, recorded);
+      expect(backend.liveModelRequests, hasLength(2));
+    },
+  );
+
+  test('Codex starts a new model read on process change and silently drops obsolete or failed reads', () async {
+    backend.snapshot.value = _codexBeforeRecord();
+    final pending = Completer<ChatModelsResult>();
+    backend.onLiveModels = (_) => pending.future;
+    final h = chats.open(r'$1');
+    backend.onLiveModels = (_) async => throw const LinkFailure('offline');
+    backend.snapshot.value = _codexBeforeRecord(pid: 11);
+    expect(backend.liveModelRequests.map((p) => p.toJson()), [
+      {'session': 'ph-test-1', 'agent': 'codex', 'currentOnly': true},
+      {'session': 'ph-test-1', 'agent': 'codex', 'currentOnly': true},
+    ]);
+    pending.complete(const ChatModelsResult(current: ChatModelSelection('old', effort: 'high')));
+    await flush();
+    expect(h.state.model, isNull);
+    expect(h.error, isNull);
+  });
+
+  test('Codex before a record applies switch replies immediately and checks both id and effort', () async {
+    backend.snapshot.value = _codexBeforeRecord();
+    backend.onLiveModels = (_) async => const ChatModelsResult(
+      models: [
+        ChatModelOption(id: 'gpt-6.2-sol', efforts: ['high', 'xhigh']),
+      ],
+    );
+    final h = chats.open(r'$1');
+    // The picker reads its catalog before a choice goes.
+    await h.models();
+    const target = ChatModelSelection('gpt-6.2-sol', name: 'GPT-6.2-Sol', effort: 'xhigh');
+    for (final (current, accepted) in <(ChatModelSelection?, bool)>[
+      (target, true),
+      (const ChatModelSelection('gpt-6.2-sol', effort: 'high'), false),
+      (const ChatModelSelection('gpt-6.1-sol', effort: 'xhigh'), false),
+      (null, true),
+      // Not a Codex selection: as none.
+      (const ChatModelSelection('local/smart', effort: 'fast'), true),
+    ]) {
+      backend.onModel = (_) async =>
+          ChatModelResult(sent: true, command: '/model gpt-6.2-sol --reasoning=xhigh', current: current);
+      final result = await h.switchModel(const ModelChange.codex('gpt-6.2-sol', 'xhigh'));
+      expect(backend.modelRequests.last.toJson(), {
+        'session': 'ph-test-1',
+        'agent': 'codex',
+        'model': 'gpt-6.2-sol',
+        'effort': 'xhigh',
+      });
+      expect(result.sent.reason, accepted ? isNull : NotSent.other);
+      expect(result.command, isNull);
+      final shown = current == null || current.id == 'local/smart' ? target : current;
+      expect((h.state.model?['id'], h.state.model?['effort']), (shown.id, shown.effort));
+      expect(h.state.rows, isEmpty);
+    }
+  });
+
+  test('Codex before a record does not switch another process by the catalog of the one before', () async {
+    backend.snapshot.value = _codexBeforeRecord();
+    backend.onLiveModels = (_) async => const ChatModelsResult(
+      models: [
+        ChatModelOption(id: 'gpt-6.2-sol', efforts: ['xhigh']),
+      ],
+    );
+    final h = chats.open(r'$1');
+    await h.models();
+    // Not of the catalog.
+    expect((await h.switchModel(const ModelChange.codex('gpt-6.2-sol', 'high'))).sent.reason, NotSent.changed);
+    // Another Codex in the pane while the picker is open.
+    backend.snapshot.value = _codexBeforeRecord(pid: 11);
+    await flush();
+    final result = await h.switchModel(const ModelChange.codex('gpt-6.2-sol', 'xhigh'));
+    expect(result.sent.reason, NotSent.changed);
+    expect(backend.modelRequests, isEmpty);
+    // Its own catalog read, it goes.
+    await h.models();
+    backend.onModel = (_) async => const ChatModelResult(sent: true, command: '/model gpt-6.2-sol --reasoning=xhigh');
+    expect((await h.switchModel(const ModelChange.codex('gpt-6.2-sol', 'xhigh'))).sent.sent, true);
+    expect(backend.modelRequests, hasLength(1));
+    // Another Codex with a record of its own already: the choice was not for it.
+    await h.models();
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'codex', pid: 12)]);
+    await flush();
+    expect((await h.switchModel(const ModelChange.codex('gpt-6.2-sol', 'xhigh'))).sent.reason, NotSent.changed);
+    expect(backend.modelRequests, hasLength(1));
+  });
+
+  test('Codex before a record takes no model from a reply with a binding', () async {
+    backend.snapshot.value = _codexBeforeRecord();
+    backend.onLiveModels = (_) async => ChatModelsResult(
+      binding: 'a' * 64,
+      current: const ChatModelSelection('local/smart', effort: 'fast'),
+    );
+    final h = chats.open(r'$1');
+    await flush();
+    await h.models();
+    expect(h.state.model, isNull);
+  });
+
+  test(
+    'Codex keeps its current-only read if the picker cannot read the screen and ignores reads overtaken by a switch',
+    () async {
+      backend.snapshot.value = _codexBeforeRecord();
+      final initial = Completer<ChatModelsResult>(), lateCatalog = Completer<ChatModelsResult>();
+      backend.onLiveModels = (p) async => p.currentOnly
+          ? initial.future
+          : const ChatModelsResult(
+              models: [
+                ChatModelOption(id: 'gpt-6.2-sol', efforts: ['xhigh']),
+              ],
+            );
+      final h = chats.open(r'$1');
+      expect((await h.models()).models.single.id, 'gpt-6.2-sol');
+      const old = ChatModelSelection('gpt-6.1-sol', effort: 'high');
+      initial.complete(const ChatModelsResult(current: old));
+      await flush();
+      expect(h.state.model, old.toJson());
+
+      backend.onLiveModels = (_) => lateCatalog.future;
+      final reading = h.models();
+      expect((await h.switchModel(const ModelChange.codex('gpt-6.2-sol', 'xhigh'))).sent.sent, true);
+      lateCatalog.complete(const ChatModelsResult(current: old));
+      await reading;
+      expect(h.state.model, {'id': 'gpt-6.2-sol', 'effort': 'xhigh'});
+    },
+  );
+
+  test('Codex with a resumed record reads its feed model and switches with the existing command behavior', () async {
+    backend.snapshot.value = _codexBeforeRecord();
+    chats = LiveChats(backend: backend, resumedCodexPath: (_) => '/saved/rollout.jsonl');
+    final h = chats.open(r'$1');
+    final feed = backend.feeds.single;
+    expect(feed.path, '/saved/rollout.jsonl');
+    const recorded = {'id': 'gpt-6.1-sol', 'effort': 'high'};
+    feed.add(const ChatUpdate(reset: true, model: recorded));
+    feed.onModels = (_) async => const ChatModelsResult(
+      models: [
+        ChatModelOption(id: 'gpt-6.2-sol', efforts: ['xhigh']),
+      ],
+    );
+    expect((await h.models()).models.single.id, 'gpt-6.2-sol');
+    expect(feed.modelSessions, ['ph-test-1']);
+    expect(backend.liveModelRequests, isEmpty);
+    backend.onModel = (_) async => const ChatModelResult(
+      sent: true,
+      command: '/model gpt-6.2-sol --reasoning=xhigh',
+      current: ChatModelSelection('gpt-6.2-sol', effort: 'xhigh'),
+    );
+    final result = await h.switchModel(const ModelChange.codex('gpt-6.2-sol', 'xhigh'));
+    expect(result.sent.sent, true);
+    expect(result.command, '/model gpt-6.2-sol --reasoning=xhigh');
+    expect(backend.modelRequests.single.transcriptPath, isNull);
+    expect(h.state.model, recorded);
   });
 
   test('catalog result from an obsolete transcript is discarded', () async {
