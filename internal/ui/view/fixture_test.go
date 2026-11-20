@@ -440,8 +440,8 @@ func settingsModel(t testing.TB, l lang, now time.Time) *Model {
 	m := mainModel(t, l, now, false)
 	m.Page = PageSettings
 	m.Settings = Settings{
-		AutoSplit: AutoSplitOff,
-		Group:     setAppearance, File: `%AppData%\Phroura\settings.json`, ColorMode: 0, Motion: 0, Language: 0,
+		AutoSplit: AutoSplitOff, Server: m.Host.Alias,
+		Group: setAppearance, File: `%AppData%\Phroura\settings.json`, ColorMode: 0, Motion: 0, Language: 0,
 		UIFont: theme.SansFamily, UIFontSize: 14, MonoFont: theme.MonoFamily, MonoFontSize: 13, LineHeight: 1,
 		UIFonts: []widget.FontChoice{
 			{Family: theme.SansFamily, Label: tx.FontBuiltIn("Inter")},

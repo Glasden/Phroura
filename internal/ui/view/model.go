@@ -299,6 +299,9 @@ type Model struct {
 	NoTmux bool
 
 	Setup Setup
+	// ServerCard asks which settings the server takes, while it has no
+	// layer of its own and others have (ADR-0086 §6); nil otherwise.
+	ServerCard *ServerCard
 
 	// AgentModels are what the server said of each kind's models on this
 	// connection, for the preset editor (ADR-0073); the app clears them at
@@ -1509,6 +1512,17 @@ type Settings struct {
 	// Reveal is the block the first setup card's "Open settings" asked
 	// for, scrolled into view once drawn and then cleared (§9.13).
 	Reveal string
+	// Server names the server whose layer of the settings (ADR-0086) the
+	// page shows and changes, as the host list writes it; "" while it is the
+	// top level's, which the first server connected takes. Servers are the
+	// other servers with a layer of their own, for "Copy from another
+	// server…". Neither is saved.
+	Server  string
+	Servers []ServerChoice
+	// serverMenu is the copy's menu open; serverCopy the server it asks to
+	// copy from, while serverAsk shows the confirmation.
+	serverMenu, serverAsk bool
+	serverCopy            ServerChoice
 	// Cursor is the terminal cursor's shape (§11.3): 0 block, 1 bar, 2
 	// underline. New sessions and reconnected ones take it.
 	Cursor int
@@ -1940,6 +1954,11 @@ const (
 	DoSetupDismiss      // Shell remembers "Do not show again" for the whole card
 	DoSetupRecheck      // read-only; also refreshes Settings when the card is dismissed
 	DoSetupRestore      // Shell forgets "Do not show again" for this host
+	// DoServerSettingsCopy gives the window's server the layer of the
+	// settings of the server keyed Name (ADR-0086); DoServerSettingsDefault
+	// the defaults. Both decide the server card's question.
+	DoServerSettingsCopy
+	DoServerSettingsDefault
 	// DoSetupStatusline wraps Agent's status line command in its directories
 	// shown (ADR-0037); DoSetupStatuslineRemove undoes it.
 	DoSetupStatusline

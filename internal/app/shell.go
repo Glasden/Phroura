@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -35,6 +36,7 @@ type ShellOptions struct {
 
 	// Test hooks keep startup races and cleanup deadlines controllable.
 	openState       func(string) (*localstate.State, error)
+	readHosts       func(string) ([]localstate.Host, []string, error)
 	loadConfig      func(string) (*sshx.Config, error)
 	now             func() time.Time
 	teardownTimeout time.Duration
@@ -81,6 +83,19 @@ type Shell struct {
 	// tabsWaiting load the tabs of connections made before the state
 	// was read, once it is.
 	tabsWaiting []func()
+	// serverKey is the host whose layer of the settings (ADR-0086) the
+	// window's settings hold, "" for the top level's. serverOpen says the
+	// layer is not decided: the server has the defaults, and nothing is saved
+	// for it until the user picks on the card or changes one. UI thread.
+	serverKey  string
+	serverOpen bool
+	// firstServer is the host that takes the top level's layer when it
+	// connects, no server having one yet (ADR-0086 §6); till then the
+	// window's layer is the top level's. UI thread.
+	firstServer string
+	// peekRecent are the recent hosts read as the window was made, which
+	// recent gives until the state is open (ADR-0086).
+	peekRecent []localstate.Host
 }
 
 func NewShell(o ShellOptions) *Shell {
@@ -89,6 +104,9 @@ func NewShell(o ShellOptions) *Shell {
 	}
 	if o.openState == nil {
 		o.openState = localstate.Open
+	}
+	if o.readHosts == nil {
+		o.readHosts = localstate.ReadHosts
 	}
 	if o.loadConfig == nil {
 		o.loadConfig = sshx.LoadConfig
@@ -103,11 +121,32 @@ func NewShell(o ShellOptions) *Shell {
 		o.fontFamilies = installedFonts
 	}
 	s := &Shell{o: o, idle: defaultModel(), stateOpened: make(chan struct{}), teardownDone: make(chan struct{})}
+	var disk localsettings.Snapshot
 	if o.Settings != nil {
-		s.idle.Settings = settingsFromDisk(o.Settings.Snapshot())
+		disk = o.Settings.Snapshot()
+		s.idle.Settings = settingsFromDisk(disk)
 		s.idle.Settings.File = o.SettingsFile
 	}
 	s.savedSettings = settingsProjection(s.idle.Settings)
+	s.savedSettings.Servers, s.savedSettings.ServersRead = canonicalServers(disk.Servers), disk.ServersRead
+	for k, layer := range s.savedSettings.Servers {
+		s.savedSettings.Servers[k] = normalServer(layer)
+	}
+	// Before App.Run, like settings.json: which hosts there are, so the
+	// first run's copy and the host whose settings the window shows are
+	// settled before anything can be changed (ADR-0086 §5, §7).
+	var known []string
+	if o.StatePath != "" {
+		recent, hosts, err := o.readHosts(o.StatePath)
+		if err != nil {
+			s.logf("local state read failed (%T)", err)
+		}
+		s.peekRecent, known = recent, hosts
+	}
+	s.copyServers(known)
+	if key := s.lastServer(); key != "" {
+		s.showServer(&s.idle, key)
+	}
 	s.idle.Do = s.do
 	// Before App.Run: settings.json wins over mygo's saved language and
 	// appearance without drawing a frame in the old language or mode.
@@ -190,6 +229,7 @@ func (s *Shell) loadHosts(initial bool) {
 					}
 				}
 				s.pending = nil
+				s.stateServers()
 				if s.app != nil {
 					s.applySetupMemory(s.app)
 				}
@@ -287,6 +327,8 @@ func (s *Shell) Connect(target string) {
 	if s.app != nil && !s.app.UnsavedAsk(func() { s.Connect(target) }) {
 		return
 	}
+	// So are the settings of this one, before the other's replace them.
+	s.saveSettings()
 	previous := s.Model()
 	if old := s.app; old != nil {
 		old.Shutdown()
@@ -310,6 +352,9 @@ func (s *Shell) Connect(target string) {
 	o.Connected = func() {
 		now := s.o.now()
 		s.changeState(func(state *localstate.State) { state.Touch(target, now) })
+		if key := localstate.HostKey(target); s.firstServer == key && len(s.savedSettings.Servers) == 0 {
+			s.takeTopLevel(key)
+		}
 		if s.o.App.Connected != nil {
 			s.o.App.Connected()
 		}
@@ -366,7 +411,195 @@ func (s *Shell) Connect(target string) {
 	a.m.Closing = previous.Closing
 	a.m.Do, a.m.Hosts = s.do, s.hosts
 	s.app = a
+	s.showServer(&a.m, localstate.HostKey(target))
 	a.Start()
+}
+
+// showServer puts the layer of the settings of the host keyed key in m
+// (ADR-0086): its own; the top level's while no server has one; else the
+// defaults, with the card asking which it takes.
+func (s *Shell) showServer(m *view.Model, key string) {
+	saved := s.savedSettings
+	s.serverKey, s.serverOpen, s.firstServer = key, false, ""
+	m.ServerCard = nil
+	layer, ok := saved.Servers[key]
+	switch {
+	case key == "" || !saved.ServersRead:
+		layer = saved.TopServer()
+	case ok:
+	case len(saved.Servers) == 0:
+		// The first server to connect takes what was set before there was
+		// any (§6): one that does not connect takes nothing.
+		layer = saved.TopServer()
+		s.serverKey, s.firstServer = "", key
+	default:
+		layer = localsettings.Server{}
+		if from, ok := s.serverFrom(key); ok {
+			s.serverOpen = true
+			m.ServerCard = &view.ServerCard{From: from}
+		}
+	}
+	applyServerLayer(&m.Settings, layer)
+	s.syncServerNames(m)
+}
+
+// takeTopLevel makes the window's layer, the top level's, the first
+// connected server's (§6): saved under its key from the next frame. What it
+// carries of the top level's presets is their known fields.
+func (s *Shell) takeTopLevel(key string) {
+	s.saveSettings()
+	m := s.Model()
+	layer := serverLayerOf(m.Settings)
+	layer.Presets = localsettings.RebasePresets(layer.Presets, nil)
+	applyServerLayer(&m.Settings, layer)
+	s.serverKey, s.firstServer = key, ""
+	s.syncServerNames(m)
+}
+
+// decideServer ends the card's question: what the window's settings hold
+// is the server's from now on, saved under its key.
+func (s *Shell) decideServer() {
+	s.serverOpen = false
+	s.Model().ServerCard = nil
+}
+
+// copyServers gives every host known before this build kept settings per
+// server the top level's layer, which all of them used (ADR-0086 §5): once,
+// as the window is made, marked by "servers" in the file. With no state
+// read, none are known: the first to connect takes the top level's, and the
+// others ask (§6).
+func (s *Shell) copyServers(known []string) {
+	if s.savedSettings.ServersRead {
+		return
+	}
+	v := s.savedSettings
+	top := v.TopServer()
+	top.Presets = localsettings.RebasePresets(top.Presets, nil)
+	v.Servers, v.ServersRead = map[string]localsettings.Server{}, true
+	for _, k := range known {
+		if localsettings.ValidServerKey(k) {
+			v.Servers[k] = top
+		}
+	}
+	s.savedSettings = v
+	if s.o.Settings != nil {
+		s.o.Settings.Set(v)
+	}
+}
+
+// stateServers brings, once the state is open, what goes by the recent
+// hosts up to date with this run's connections: which server the card
+// offers, the names on the settings page. UI thread.
+func (s *Shell) stateServers() {
+	m := s.Model()
+	if s.serverOpen {
+		if from, ok := s.serverFrom(s.serverKey); ok {
+			m.ServerCard = &view.ServerCard{From: from}
+		}
+	}
+	s.syncServerNames(m)
+}
+
+// recent is the recent hosts: the state's once the UI thread has it, as
+// read when the window was made before.
+func (s *Shell) recent() []localstate.Host {
+	if !s.stateLoaded || s.state == nil {
+		return s.peekRecent
+	}
+	return s.state.Recent()
+}
+
+// lastServer is whose settings a window that has chosen no host shows
+// (ADR-0086 §7): "" while no server has settings, for then they are the top
+// level's, which the first server takes; else the host used last, or with
+// none used the first by key of those with settings.
+func (s *Shell) lastServer() string {
+	if len(s.savedSettings.Servers) == 0 {
+		return ""
+	}
+	for _, h := range s.recent() {
+		if key := localstate.HostKey(h.Target); localsettings.ValidServerKey(key) {
+			return key
+		}
+	}
+	if keys := slices.Sorted(maps.Keys(s.savedSettings.Servers)); len(keys) > 0 {
+		return keys[0]
+	}
+	return ""
+}
+
+func (s *Shell) hasServer(key string) bool {
+	_, ok := s.savedSettings.Servers[key]
+	return ok
+}
+
+// serverFrom is the other server the card offers the settings of: the one
+// used last with settings of its own, else the first by key.
+func (s *Shell) serverFrom(key string) (view.ServerChoice, bool) {
+	for _, h := range s.recent() {
+		if k := localstate.HostKey(h.Target); k != key && s.hasServer(k) {
+			return view.ServerChoice{Key: k, Name: h.Target}, true
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(s.savedSettings.Servers)) {
+		if k != key {
+			return view.ServerChoice{Key: k, Name: s.serverName(k)}, true
+		}
+	}
+	return view.ServerChoice{}, false
+}
+
+// serverName is how the host list writes the host keyed key: as connected,
+// as last used, else the key itself.
+func (s *Shell) serverName(key string) string {
+	if s.app != nil && localstate.HostKey(s.app.o.Host) == key {
+		return s.app.o.Host
+	}
+	for _, h := range s.recent() {
+		if localstate.HostKey(h.Target) == key {
+			return h.Target
+		}
+	}
+	return key
+}
+
+// syncServerNames names, for the settings page, the server whose layer m
+// shows and the others with settings of their own, used last first.
+func (s *Shell) syncServerNames(m *view.Model) {
+	m.Settings.Server = ""
+	if s.serverKey != "" {
+		m.Settings.Server = s.serverName(s.serverKey)
+	}
+	m.Settings.Servers = nil
+	seen := map[string]bool{s.serverKey: true}
+	add := func(key string) {
+		if !seen[key] && s.hasServer(key) {
+			seen[key] = true
+			m.Settings.Servers = append(m.Settings.Servers, view.ServerChoice{Key: key, Name: s.serverName(key)})
+		}
+	}
+	for _, h := range s.recent() {
+		add(localstate.HostKey(h.Target))
+	}
+	for _, k := range slices.Sorted(maps.Keys(s.savedSettings.Servers)) {
+		add(k)
+	}
+}
+
+// canonicalServers are the servers' layers read from the file whose keys
+// are written as the local state keys hosts (localstate.HostKey). Others,
+// written by hand, are no server's here; the file keeps them as they are.
+func canonicalServers(m map[string]localsettings.Server) map[string]localsettings.Server {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]localsettings.Server, len(m))
+	for k, v := range m {
+		if localstate.HostKey(k) == k {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // restoreLayout shows the panes as the user left them last run, unless
@@ -467,6 +700,23 @@ func (s *Shell) do(action view.Action) {
 			memory.Dismissed = action.Kind == view.DoSetupDismiss
 			state.SetSetup(target, memory)
 		})
+	case view.DoServerSettingsCopy:
+		layer, ok := s.savedSettings.Servers[action.Name]
+		if !ok || s.serverKey == "" || localstate.HostKey(action.Name) == s.serverKey || !s.savedSettings.ServersRead {
+			return
+		}
+		s.decideServer()
+		// The copy's presets are this server's own where it has them under
+		// the same names: what the file has on them stays theirs.
+		layer.Presets = localsettings.RebasePresets(layer.Presets, s.savedSettings.Servers[s.serverKey].Presets)
+		applyServerLayer(&s.Model().Settings, layer)
+	case view.DoServerSettingsDefault:
+		// Only the card offers it, while the question is open.
+		if !s.serverOpen {
+			return
+		}
+		s.decideServer()
+		applyServerLayer(&s.Model().Settings, localsettings.Server{})
 	case view.DoConnect:
 		s.Connect(action.Name)
 	case view.DoSwitchHost:

@@ -207,7 +207,13 @@ func barLine(c *ui.Context, t *theme.Tokens, m *Model) {
 			return
 		}
 		offer := m.barOffer()
-		// The first setup waits for the user, though no agent asks (§9.13).
+		// The server's settings wait for the user, though no agent asks
+		// (ADR-0086), and so does the first setup (§9.13).
+		if offer < 0 && m.ServerCard != nil {
+			icon(c, icons.Server, t.Icon.Small, t.Color.TextMuted)
+			text(c, tx.ServerCardTitle(), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+			return
+		}
 		if n := m.Setup.setupLeft(); offer < 0 && m.Setup.Visible && n > 0 {
 			icon(c, icons.Settings, t.Icon.Small, t.Color.TextMuted)
 			text(c, tx.SetupBar(n), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
@@ -382,8 +388,9 @@ type streamKey struct{}
 // A row keeps its state as rows above it come and go, and the list keeps
 // its place.
 type (
-	streamSetup struct{}
-	streamEntry struct {
+	streamSetup  struct{}
+	streamServer struct{}
+	streamEntry  struct {
 		at int64
 		n  int
 	}
@@ -419,7 +426,7 @@ func activityPane(c *ui.Context, t *theme.Tokens, m *Model, full bool) {
 			pending = append(pending, r)
 		}
 	}
-	if len(acts) == 0 && len(pending) == 0 && !m.Setup.Visible {
+	if len(acts) == 0 && len(pending) == 0 && !m.Setup.Visible && m.ServerCard == nil {
 		// The island with nothing in it says what will come (§9.15).
 		title := tx.DrawerEmpty()
 		if full && len(m.Right.Tabs) == 0 {
@@ -444,8 +451,12 @@ func activityPane(c *ui.Context, t *theme.Tokens, m *Model, full bool) {
 		st.list.ScrollToEnd()
 	}
 	st.seen, st.shown = true, shown
-	// The host's first setup heads every session's stream (§9.13).
-	keys := make([]any, 0, len(acts)+len(pending)+1)
+	// The host's cards head every session's stream: its settings (ADR-0086),
+	// then its first setup (§9.13).
+	keys := make([]any, 0, len(acts)+len(pending)+2)
+	if m.ServerCard != nil {
+		keys = append(keys, streamServer{})
+	}
 	if m.Setup.Visible {
 		keys = append(keys, streamSetup{})
 	}
@@ -472,7 +483,13 @@ func activityPane(c *ui.Context, t *theme.Tokens, m *Model, full bool) {
 		ui.List(c, &st.list, len(keys), func(i int) {
 			switch {
 			case i < first:
-				ui.Box(c).Padding(0, 0, theme.Space(1.5), 0).Children(func() { setupCard(c, t, m) })
+				ui.Box(c).Padding(0, 0, theme.Space(1.5), 0).Children(func() {
+					if _, ok := keys[i].(streamServer); ok {
+						serverCard(c, t, m)
+					} else {
+						setupCard(c, t, m)
+					}
+				})
 			case i < cards && acts[i-first].Card != nil:
 				// Built as the pending card is, for its element to carry over.
 				ui.Box(c).Padding(theme.Space(1.5), 0, 0, 0).Children(func() {

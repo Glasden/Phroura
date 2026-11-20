@@ -71,7 +71,7 @@ func TestSubagentsSettingsRoundTrip(t *testing.T) {
 func TestSubagentsShellBaselineAndCurrentSettings(t *testing.T) {
 	o := shellOptions(t)
 	store := &settingsRecorder{value: localsettings.Snapshot{Presets: []localsettings.SpawnPreset{{Kind: proto.AgentCodex, Name: "custom", Mode: proto.SpawnModeExec, Command: "original"}},
-		Subagents: localsettings.Subagents{Visibility: map[string][]string{"claude": {}}, AutoClose: localsettings.Of("off")}}}
+		Subagents: localsettings.Subagents{Visibility: map[string][]string{"claude": {}}, AutoClose: localsettings.Of("off")}, ServersRead: true}}
 	o.Settings = store
 	s, _ := testShell(t, o)
 	s.AfterFrame()

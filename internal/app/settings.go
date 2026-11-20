@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"phroura/internal/chana"
@@ -221,6 +222,37 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	return s
 }
 
+// applyServerLayer puts layer, a server's settings (ADR-0086), in s in place
+// of the ones there, the defaults where layer has nothing. A preset being
+// edited was the other layer's: the page lets it go.
+func applyServerLayer(s *view.Settings, layer localsettings.Server) {
+	var v localsettings.Snapshot
+	v.SetTopServer(layer)
+	from := settingsFromDisk(v)
+	s.Agents, s.Quick = from.Agents, from.Quick
+	s.Subagents.Presets = from.Subagents.Presets
+	s.Subagents.Visibility, s.Subagents.VisibilityKept = from.Subagents.Visibility, from.Subagents.VisibilityKept
+	s.IgnoredPorts, s.MutedPorts = from.IgnoredPorts, from.MutedPorts
+	s.SubagentsPage = view.Settings{}.SubagentsPage
+}
+
+// normalServer is layer as the window saves it: put in the settings page
+// and projected back (ADR-0086). Layers read from the file are kept so, for
+// a comparison with what the window saves to see no change where there is
+// none.
+func normalServer(layer localsettings.Server) localsettings.Server {
+	s := defaultSettings()
+	applyServerLayer(&s, layer)
+	return serverLayerOf(s)
+}
+
+// serverLayerOf is the server's layer of the settings s holds (ADR-0086).
+func serverLayerOf(s view.Settings) localsettings.Server { return settingsProjection(s).TopServer() }
+
+// defaultServerLayer is serverLayerOf the defaults: what a server given
+// them saves.
+var defaultServerLayer = sync.OnceValue(func() localsettings.Server { return serverLayerOf(defaultSettings()) })
+
 func override[T comparable](value, def T) localsettings.Value[T] {
 	if value == def {
 		return localsettings.Value[T]{}
@@ -391,15 +423,63 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	return v
 }
 
+// saveSettings keeps what the window's settings say: the server's layer
+// under its key once its question is decided, the top level's while the
+// window has no host, which is while no server has a layer (ADR-0086). The
+// other servers' layers stay as saved.
 func (s *Shell) saveSettings() {
-	if s.o.Settings == nil {
+	saved := s.savedSettings
+	v := settingsProjection(s.Model().Settings)
+	v.Servers, v.ServersRead = saved.Servers, saved.ServersRead
+	if s.serverKey != "" && saved.ServersRead {
+		layer := v.TopServer()
+		v.SetTopServer(saved.TopServer())
+		if s.serverOpen && !layer.Equal(defaultServerLayer()) {
+			// Changing one of them decides the card's question (§6).
+			s.decideServer()
+		}
+		if !s.serverOpen {
+			v.Servers = maps.Clone(saved.Servers)
+			if v.Servers == nil {
+				v.Servers = map[string]localsettings.Server{}
+			}
+			v.Servers[s.serverKey] = layer
+		}
+	}
+	if v.Equal(saved) && sameOrigins(v.Presets, saved.Presets) && serversSame(v.Servers, saved.Servers) {
 		return
 	}
-	v := settingsProjection(s.Model().Settings)
-	if !v.Equal(s.savedSettings) {
-		s.o.Settings.Set(v)
-		s.savedSettings = v
+	s.savedSettings = v
+	if s.o.Settings != nil {
+		// Only the servers whose layer changed: the store keeps the others
+		// as the file has them.
+		send := v
+		if v.Servers != nil {
+			send.Servers = map[string]localsettings.Server{}
+			for k, layer := range v.Servers {
+				if old, ok := saved.Servers[k]; !ok || !old.Equal(layer) || !sameOrigins(old.Presets, layer.Presets) {
+					send.Servers[k] = layer
+				}
+			}
+		}
+		s.o.Settings.Set(send)
 	}
+}
+
+// sameOrigins says that presets equal in their values are the same presets
+// of the file: Equal leaves which one each is aside, and a swap of two
+// alike changes only that.
+func sameOrigins(a, b []localsettings.SpawnPreset) bool {
+	return slices.EqualFunc(a, b, func(x, y localsettings.SpawnPreset) bool { return x.Origin == y.Origin })
+}
+
+func serversSame(a, b map[string]localsettings.Server) bool {
+	for k, x := range a {
+		if !sameOrigins(x.Presets, b[k].Presets) {
+			return false
+		}
+	}
+	return true
 }
 
 func normalizedPorts(ports []int) []int {

@@ -33,7 +33,9 @@ func launchSettings(s view.Settings) proto.LaunchSetParams {
 // older command cannot overwrite an edit made while its publication was in flight.
 func (a *App) syncLaunchSettings() {
 	c := a.current
-	if c == nil || !a.live(c) || !c.launchReady || c.launchBusy {
+	// A server whose settings are not decided yet keeps what its launch.json
+	// has until they are (ADR-0086 §6).
+	if c == nil || !a.live(c) || !c.launchReady || c.launchBusy || a.m.ServerCard != nil {
 		return
 	}
 	p := launchSettings(a.m.Settings)

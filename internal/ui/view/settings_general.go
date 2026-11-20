@@ -311,7 +311,7 @@ func portSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 			})
 		})
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
-			sectionTitle(c, t, tx.SettingsIgnoredPorts(), tx.SettingsEveryServer(), nil)
+			sectionTitle(c, t, tx.SettingsIgnoredPorts(), serverScope(tx, s), nil)
 			para(c, tx.SettingsIgnoredPortsNote(), t.Type.Small, t.Color.TextMuted)
 			ui.Row(c).GapX(theme.Space(2)).GapY(theme.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
 				for _, p := range s.IgnoredPorts {
@@ -327,7 +327,7 @@ func portSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 			para(c, tx.SettingsPortDefaults(portList(DefaultIgnoredPorts)), t.Type.Small, t.Color.TextMuted)
 		})
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
-			sectionTitle(c, t, tx.SettingsMutedPorts(), tx.SettingsEveryServer(), nil)
+			sectionTitle(c, t, tx.SettingsMutedPorts(), serverScope(tx, s), nil)
 			if len(s.MutedPorts) == 0 {
 				para(c, tx.SettingsMutedPortsEmpty(), t.Type.Small, t.Color.TextMuted)
 				return

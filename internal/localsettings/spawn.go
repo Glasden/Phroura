@@ -79,14 +79,126 @@ func decodePresets(raw json.RawMessage) []SpawnPreset {
 	return out
 }
 
+func presetsEqual(a, b []SpawnPreset) bool {
+	return (a == nil) == (b == nil) && slices.EqualFunc(a, b, func(a, b SpawnPreset) bool {
+		a.Origin, b.Origin = "", ""
+		return a == b
+	})
+}
+
+// A preset's Origin, once Set has settled it, is its identity in the file
+// as it was opened: the key of the entry whose unknown fields it carries,
+// or "" for a new one, which carries none. A caller may leave it "" for a
+// preset it edits under the same key: it keeps the identity that preset
+// had. A rename must give it, or the renamed preset is a new one.
+
+// presetKeys are the keys of the presets the file has in raw.
+func presetKeys(raw json.RawMessage) map[string]bool {
+	keys := map[string]bool{}
+	for _, p := range decodePresets(raw) {
+		keys[presetKey(p)] = true
+	}
+	return keys
+}
+
+// resolveOrigins is updates with each preset's identity settled: the one
+// given; for one given none, the one the preset under its key had before,
+// unless a preset in updates gives that identity itself. Only presets that
+// will be written have one; it is one of opened, the keys the list had in
+// the file as it was opened; and it goes to one preset at most, the first
+// that has it.
+func resolveOrigins(updates, previous []SpawnPreset, opened map[string]bool) []SpawnPreset {
+	if updates == nil {
+		return nil
+	}
+	out := slices.Clone(updates)
+	given := map[string]bool{}
+	for i, p := range out {
+		switch {
+		case !p.valid() || !opened[p.Origin]:
+			out[i].Origin = ""
+		case p.Origin != "":
+			given[p.Origin] = true
+		}
+	}
+	before := map[string]string{}
+	for _, p := range previous {
+		if p.valid() {
+			before[presetKey(p)] = p.Origin
+		}
+	}
+	for i, p := range out {
+		if o := before[presetKey(p)]; p.Origin == "" && p.valid() && !given[o] {
+			out[i].Origin = o
+		}
+	}
+	held := map[string]bool{}
+	for i, p := range out {
+		if p.Origin != "" && held[p.Origin] {
+			out[i].Origin = ""
+		}
+		held[p.Origin] = true
+	}
+	return out
+}
+
+// RebasePresets is presets taken from another server's layer, or the top
+// level's, to be one server's: each takes the identity of own's preset under
+// the same key, or none. Identities name entries of one list in the file;
+// what is copied is the known fields (ADR-0086).
+func RebasePresets(presets, own []SpawnPreset) []SpawnPreset {
+	if presets == nil {
+		return nil
+	}
+	origins := map[string]string{}
+	for _, p := range own {
+		origins[presetKey(p)] = p.Origin
+	}
+	out := slices.Clone(presets)
+	for i, p := range out {
+		out[i].Origin = origins[presetKey(p)]
+	}
+	return out
+}
+
+// samePresets compares presets with their identities, an absent list apart
+// from an empty one.
+func samePresets(a, b []SpawnPreset) bool { return (a == nil) == (b == nil) && slices.Equal(a, b) }
+
+// setOrigins gives the presets read back from what is written the
+// identities resolved settled for them.
+func setOrigins(saved, resolved []SpawnPreset) {
+	origins := map[string]string{}
+	for _, p := range resolved {
+		if p.valid() {
+			origins[presetKey(p)] = p.Origin
+		}
+	}
+	for i, p := range saved {
+		if o, ok := origins[presetKey(p)]; ok {
+			saved[i].Origin = o
+		}
+	}
+}
+
 // mergePresets keeps unknown fields on matching entries and preserves invalid
 // or future entries verbatim. An absent list means no edits to local presets.
-func mergePresets(fields object, presets []SpawnPreset) {
-	if presets == nil {
+// current are the presets as written now, with their identities: the same
+// values under the same identities need no writing.
+func mergePresets(fields object, presets []SpawnPreset, original json.RawMessage, current []SpawnPreset) {
+	if presets == nil || samePresets(presets, current) {
 		return
 	}
+	out := mergePresetEntries(original, presets, 2)
+	delete(fields, "presets")
+	if len(out) > 0 {
+		fields["presets"] = rawArray(out, 1)
+	}
+}
+
+func mergePresetEntries(data json.RawMessage, presets []SpawnPreset, depth int) []json.RawMessage {
 	var original []json.RawMessage
-	_ = json.Unmarshal(fields["presets"], &original)
+	_ = json.Unmarshal(data, &original)
 	byKey := map[string]object{}
 	out := []json.RawMessage{}
 	for _, entry := range original {
@@ -97,25 +209,15 @@ func mergePresets(fields object, presets []SpawnPreset) {
 		}
 		byKey[presetKey(p)] = obj(entry)
 	}
-	// An entry takes what was read under its origin; a new one under a key another
-	// has left takes nothing of it.
-	moved := map[string]bool{}
-	for _, p := range presets {
-		if p.Origin != "" && p.Origin != presetKey(p) {
-			moved[p.Origin] = true
-		}
-	}
+	// An entry takes what was read under its identity, settled by Set; a
+	// new one ("") takes nothing, whatever the file had under its key.
 	for _, p := range presets {
 		if !p.valid() {
 			continue
 		}
-		from := p.Origin
-		if from == "" && !moved[presetKey(p)] {
-			from = presetKey(p)
-		}
-		m := byKey[from]
-		if m == nil {
-			m = object{}
+		m := object{}
+		if p.Origin != "" && byKey[p.Origin] != nil {
+			m = byKey[p.Origin]
 		}
 		for _, k := range []string{"command", "resume", "description", "level", "base", "model", "effort", "tier", "permission", "system", "args", "disabled", "split"} {
 			delete(m, k)
@@ -123,10 +225,7 @@ func mergePresets(fields object, presets []SpawnPreset) {
 		for k, v := range obj(raw(p)) {
 			m[k] = v
 		}
-		out = append(out, raw(m))
+		out = append(out, rawObject(m, depth))
 	}
-	delete(fields, "presets")
-	if len(out) > 0 {
-		fields["presets"] = raw(out)
-	}
+	return out
 }

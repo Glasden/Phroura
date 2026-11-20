@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -106,6 +107,11 @@ type Snapshot struct {
 	Notifications Notifications
 	Ports         Ports
 	Shortcuts     map[string]Value[string]
+	// Servers are the servers' layers by host key (ADR-0086). ServersRead says
+	// the file has "servers": a build that knows them copies the top level's
+	// layer to the hosts known before, once, while it is false.
+	Servers     map[string]Server
+	ServersRead bool
 }
 
 func (v Snapshot) clone() Snapshot {
@@ -121,18 +127,20 @@ func (v Snapshot) clone() Snapshot {
 		a.Roots = slices.Clone(a.Roots)
 		v.Agents[k] = a
 	}
+	v.Servers = cloneServers(v.Servers)
 	return v
 }
 
 // Equal compares persistent values, including absent versus empty arrays.
+// Preset origins are edit metadata.
 func (v Snapshot) Equal(b Snapshot) bool {
-	if (v.Presets == nil) != (b.Presets == nil) || !slices.Equal(v.Presets, b.Presets) {
+	if !presetsEqual(v.Presets, b.Presets) {
 		return false
 	}
-	if !v.Subagents.Equal(b.Subagents) {
+	if !v.Subagents.Equal(b.Subagents) || v.ServersRead != b.ServersRead || !maps.EqualFunc(v.Servers, b.Servers, Server.Equal) {
 		return false
 	}
-	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || v.Chat != b.Chat || v.Preview != b.Preview || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || len(v.Agents) != len(b.Agents) {
+	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || v.Chat != b.Chat || v.Preview != b.Preview || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || !agentsEqual(v.Agents, b.Agents) {
 		return false
 	}
 	if v.General != b.General || v.Notifications != b.Notifications || v.Ports.Prompt != b.Ports.Prompt || v.Ports.AgentTunnelCloseSeconds != b.Ports.AgentTunnelCloseSeconds ||
@@ -140,12 +148,6 @@ func (v Snapshot) Equal(b Snapshot) bool {
 		(v.Ports.Muted == nil) != (b.Ports.Muted == nil) || !slices.Equal(v.Ports.Muted, b.Ports.Muted) ||
 		!maps.Equal(v.Permissions, b.Permissions) || !maps.Equal(v.Shortcuts, b.Shortcuts) {
 		return false
-	}
-	for k, a := range v.Agents {
-		z, ok := b.Agents[k]
-		if !ok || a.Command != z.Command || a.Resume != z.Resume || (a.Roots == nil) != (z.Roots == nil) || !slices.Equal(a.Roots, z.Roots) {
-			return false
-		}
 	}
 	return true
 }
@@ -156,13 +158,14 @@ type object = map[string]json.RawMessage
 // Use Open and close it when the window exits. Methods are safe for concurrent use.
 type Store struct {
 	mu                sync.Mutex
-	current, pending  Snapshot
+	current           Snapshot
+	fields, pending   object // immutable once published to the writer
 	dirty, closing    bool
 	changed           time.Time
 	saveErr           error
 	wake, done        chan struct{}
 	path              string
-	original          object // immutable after Open
+	original          object // the file's preset origins stay valid until reopened
 	writable, corrupt bool
 }
 
@@ -181,12 +184,16 @@ func open(path string, write func(string, []byte) error, debounce time.Duration)
 		s.writable = false
 		err = fmt.Errorf("read settings failed (%T)", err)
 	default:
-		if !json.Valid(data) || json.Unmarshal(data, &s.original) != nil || s.original == nil {
-			s.original = nil
+		if !json.Valid(data) || json.Unmarshal(data, &s.fields) != nil || s.fields == nil {
+			s.fields = nil
 			s.corrupt = true
 			err = errors.New("decode settings: expected a JSON object")
 		} else {
-			s.decode()
+			s.original = s.fields
+			// ParseFloat also identifies future versions too large for float64 (+Inf).
+			version, _ := strconv.ParseFloat(string(s.fields["version"]), 64)
+			s.writable = version <= 1
+			s.current = decode(s.fields)
 		}
 	}
 	go s.run(write, debounce)
@@ -194,10 +201,17 @@ func open(path string, write func(string, []byte) error, debounce time.Duration)
 }
 
 func obj(raw json.RawMessage) object {
-	var v object
-	_ = json.Unmarshal(raw, &v)
+	v := readObject(raw)
 	if v == nil {
 		v = object{}
+	}
+	return v
+}
+
+func readObject(raw json.RawMessage) object {
+	var v object
+	if json.Unmarshal(raw, &v) != nil {
+		return nil
 	}
 	return v
 }
@@ -261,12 +275,10 @@ func portArray(m object, key string) []int {
 // zoomValid says that v is a zoom mygo takes, in percent.
 func zoomValid(v int) bool { return v >= 25 && v <= 500 }
 
-func (s *Store) decode() {
-	// ParseFloat also identifies future versions too large for float64 (+Inf).
-	version, _ := strconv.ParseFloat(string(s.original["version"]), 64)
-	s.writable = version <= 1
-	a := obj(s.original["appearance"])
-	s.current.Appearance = Appearance{
+func decode(fields object) Snapshot {
+	var v Snapshot
+	a := obj(fields["appearance"])
+	v.Appearance = Appearance{
 		ColorMode: read(a, "colorMode", oneOf("light", "dark")), Motion: read(a, "motion", oneOf("full", "reduced")), Language: read(a, "language", oneOf("zh-Hans", "en")),
 		UIFont: read[string](a, "uiFont", nil), MonoFont: read[string](a, "monoFont", nil), ChatFont: read[string](a, "chatFont", nil),
 		SystemAccent: read[bool](a, "systemAccent", nil), Ligatures: read[bool](a, "ligatures", nil), AllMonoFonts: read[bool](a, "allMonoFonts", nil),
@@ -280,31 +292,29 @@ func (s *Store) decode() {
 		if _, t := a["terminalZoom"]; !t {
 			if _, c := a["chatZoom"]; !c {
 				z := read(a, "zoom", zoomValid)
-				s.current.Appearance.Zoom, s.current.Appearance.TerminalZoom, s.current.Appearance.ChatZoom = z, z, z
+				v.Appearance.Zoom, v.Appearance.TerminalZoom, v.Appearance.ChatZoom = z, z, z
 			}
 		}
 	}
-	terminal := obj(s.original["terminal"])
-	s.current.Terminal = Terminal{Cursor: read(terminal, "cursor", oneOf("block", "bar", "underline")), HoverHints: read[bool](terminal, "hoverHints", nil)}
-	chat := obj(s.original["chat"])
-	s.current.Chat = Chat{ContextRing: read(chat, "contextRing", oneOf("model", "compact")),
+	terminal := obj(fields["terminal"])
+	v.Terminal = Terminal{Cursor: read(terminal, "cursor", oneOf("block", "bar", "underline")), HoverHints: read[bool](terminal, "hoverHints", nil)}
+	chat := obj(fields["chat"])
+	v.Chat = Chat{ContextRing: read(chat, "contextRing", oneOf("model", "compact")),
 		ChangeSummary: read[bool](chat, "changeSummary", nil), ReadImages: read[bool](chat, "readImages", nil),
 		OpenInChat:      read[bool](chat, "openInChat", nil),
 		AgentCards:      read(chat, "agentCards", oneOf("hidden", "line", "compact", "full")),
 		DelegationCards: read(chat, "delegationCards", oneOf("line", "compact", "full"))}
-	preview := obj(s.original["preview"])
-	s.current.Preview = Preview{read[bool](preview, "autoBrowse", nil), read[bool](preview, "autoChanges", nil), read[bool](preview, "wrap", nil), read[bool](preview, "autoZoomImage", nil), read[bool](preview, "browseTree", nil), read[bool](preview, "diffTree", nil), read[bool](preview, "browserControl", nil)}
-	s.current.Agents = map[string]Agent{}
-	for k, raw := range obj(s.original["agents"]) {
-		a := obj(raw)
-		s.current.Agents[k] = Agent{read[string](a, "command", nil), read[string](a, "resume", nil), array(a, "roots")}
-	}
-	s.current.Presets = decodePresets(s.original["presets"])
-	s.current.Subagents = decodeSubagents(s.original["subagents"])
-	s.current.Quick = array(s.original, "quick")
-	g := obj(s.original["general"])
+	preview := obj(fields["preview"])
+	v.Preview = Preview{read[bool](preview, "autoBrowse", nil), read[bool](preview, "autoChanges", nil), read[bool](preview, "wrap", nil), read[bool](preview, "autoZoomImage", nil), read[bool](preview, "browseTree", nil), read[bool](preview, "diffTree", nil), read[bool](preview, "browserControl", nil)}
+	v.Agents = decodeAgents(fields["agents"])
+	servers, present := fields["servers"]
+	v.Servers, v.ServersRead = decodeServers(servers, present)
+	v.Presets = decodePresets(fields["presets"])
+	v.Subagents = decodeSubagents(fields["subagents"])
+	v.Quick = array(fields, "quick")
+	g := obj(fields["general"])
 	r := obj(g["reconnect"])
-	s.current.General = General{
+	v.General = General{
 		ConnectLastHost:   read[bool](g, "connectLastHost", nil),
 		CloseAction:       read(g, "closeAction", oneOf("ask", "quit", "tray")),
 		AutoCollapseRight: read[bool](g, "autoCollapseRight", nil),
@@ -313,12 +323,13 @@ func (s *Store) decode() {
 		AutoReconnect:     read[bool](r, "auto", nil), MaxIntervalSeconds: read(r, "maxIntervalSeconds", func(v int) bool { return v >= 5 && v <= 300 }),
 		GiveUp: read(r, "giveUp", oneOf("5m", "30m", "2h", "never")),
 	}
-	s.current.Permissions = stringMap(obj(s.original["permissions"]), permissionKey.MatchString, oneOf("auto", "confirm", "disabled"))
-	n := obj(s.original["notifications"])
-	s.current.Notifications = Notifications{read[bool](n, "sessionWaiting", nil), read[bool](n, "turnEnd", nil), read[bool](n, "pendingRequests", nil), read[bool](n, "merge", nil), read[bool](n, "subagentTurnEnd", nil)}
-	ports := obj(s.original["ports"])
-	s.current.Ports = Ports{Prompt: read[bool](ports, "prompt", nil), Ignored: portArray(ports, "ignored"), Muted: portArray(ports, "muted"), AgentTunnelCloseSeconds: read(ports, "agentTunnelCloseSeconds", func(v int) bool { return v >= 0 && int64(v) <= int64((1<<63-1)/time.Second) })}
-	s.current.Shortcuts = stringMap(obj(s.original["shortcuts"]), shortcutKey.MatchString, func(v string) bool { n := utf8.RuneCountInString(v); return n >= 1 && n <= 64 })
+	v.Permissions = stringMap(obj(fields["permissions"]), permissionKey.MatchString, oneOf("auto", "confirm", "disabled"))
+	n := obj(fields["notifications"])
+	v.Notifications = Notifications{read[bool](n, "sessionWaiting", nil), read[bool](n, "turnEnd", nil), read[bool](n, "pendingRequests", nil), read[bool](n, "merge", nil), read[bool](n, "subagentTurnEnd", nil)}
+	ports := obj(fields["ports"])
+	v.Ports = Ports{Prompt: read[bool](ports, "prompt", nil), Ignored: portArray(ports, "ignored"), Muted: portArray(ports, "muted"), AgentTunnelCloseSeconds: read(ports, "agentTunnelCloseSeconds", func(v int) bool { return v >= 0 && int64(v) <= int64((1<<63-1)/time.Second) })}
+	v.Shortcuts = stringMap(obj(fields["shortcuts"]), shortcutKey.MatchString, func(v string) bool { n := utf8.RuneCountInString(v); return n >= 1 && n <= 64 })
+	return v
 }
 
 // Writable reports whether this file can be saved, as determined by Open.
@@ -329,31 +340,50 @@ func (s *Store) Snapshot() Snapshot { s.mu.Lock(); defer s.mu.Unlock(); return s
 // Set replaces known preferences. Agent kinds supplied here replace only their
 // command/resume/roots; omitted kinds and all unknown fields survive unchanged.
 // Permissions and shortcuts update only supplied keys; absent Values reset them.
+// Servers supplied replace their layers; omitted servers survive unchanged,
+// for nothing removes a server's layer (ADR-0086).
 func (s *Store) Set(v Snapshot) {
-	v = v.clone()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if v.Presets == nil {
-		v.Presets = slices.Clone(s.current.Presets)
+	// Which preset each one was read as is settled once, for what is
+	// written and for the snapshot alike, against the entries each list had
+	// in the file as it was opened.
+	v.Presets = resolveOrigins(v.Presets, s.current.Presets, presetKeys(s.original["presets"]))
+	if v.Servers != nil {
+		opened := obj(s.original["servers"])
+		servers := make(map[string]Server, len(v.Servers))
+		for k, layer := range v.Servers {
+			layer.Presets = resolveOrigins(layer.Presets, s.current.Servers[k].Presets, presetKeys(obj(opened[k])["presets"]))
+			servers[k] = layer
+		}
+		v.Servers = servers
 	}
-	v.Permissions = mergeValues(s.current.Permissions, v.Permissions)
-	v.Shortcuts = mergeValues(s.current.Shortcuts, v.Shortcuts)
-	s.current = v
-	if s.closing || !s.writable {
+	// Read back the same fields the writer will save, so preserved values and
+	// values normalized by the file format are visible immediately.
+	fields := updateFields(s.fields, s.original, v, s.current)
+	same := maps.EqualFunc(fields, s.fields, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
+	s.fields = fields
+	next := decode(s.fields)
+	given := func(updates, previous []SpawnPreset) []SpawnPreset {
+		if updates != nil {
+			return updates
+		}
+		return previous
+	}
+	setOrigins(next.Presets, given(v.Presets, s.current.Presets))
+	for key, layer := range next.Servers {
+		setOrigins(layer.Presets, given(v.Servers[key].Presets, s.current.Servers[key].Presets))
+	}
+	s.current = next
+	// Nothing to write: a write already waiting stays as it is. The fields,
+	// not the snapshot, say so: not all of the file is in it.
+	if same || s.closing || !s.writable {
 		return
 	}
-	s.pending, s.dirty, s.changed = v, true, time.Now()
+	s.pending, s.dirty, s.changed = s.fields, true, time.Now()
 	s.notify()
 }
 
-func mergeValues(current, updates map[string]Value[string]) map[string]Value[string] {
-	if len(current) == 0 {
-		return updates
-	}
-	merged := maps.Clone(current)
-	maps.Copy(merged, updates)
-	return merged
-}
 func (s *Store) notify() {
 	select {
 	case s.wake <- struct{}{}:
@@ -417,24 +447,56 @@ func (s *Store) run(write func(string, []byte) error, debounce time.Duration) {
 	}
 }
 
-// encode writes JSON without HTML escaping: the file is for people to read,
+// raw writes JSON without HTML escaping: the file is for people to read,
 // and commands like `claude 2>&1` should stay as typed.
-func encode(v any, indent bool) ([]byte, error) {
+func raw(v any) json.RawMessage {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	if indent {
-		enc.SetIndent("", "  ")
-	}
 	if err := enc.Encode(v); err != nil {
-		return nil, err
+		return json.RawMessage("null")
 	}
-	return b.Bytes(), nil
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
 }
 
-func raw(v any) json.RawMessage {
-	data, _ := encode(v, false)
-	return bytes.TrimSuffix(data, []byte("\n"))
+// Assemble containers without passing their values through encoding/json,
+// which would reformat even untouched json.RawMessages.
+func rawObject(m object, depth int) json.RawMessage {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	indent := strings.Repeat("  ", depth)
+	for i, k := range slices.Sorted(maps.Keys(m)) {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString("\n" + indent + "  ")
+		b.Write(raw(k))
+		b.WriteString(": ")
+		b.Write(m[k])
+	}
+	if len(m) > 0 {
+		b.WriteString("\n" + indent)
+	}
+	b.WriteByte('}')
+	return b.Bytes()
+}
+
+func rawArray(values []json.RawMessage, depth int) json.RawMessage {
+	var b bytes.Buffer
+	b.WriteByte('[')
+	indent := strings.Repeat("  ", depth)
+	for i, value := range values {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString("\n" + indent + "  ")
+		b.Write(value)
+	}
+	if len(values) > 0 {
+		b.WriteString("\n" + indent)
+	}
+	b.WriteByte(']')
+	return b.Bytes()
 }
 
 func put[T comparable](m object, k string, v Value[T]) {
@@ -457,16 +519,16 @@ func putStringMap(fields object, key string, values map[string]Value[string], va
 			put(m, k, v)
 		}
 	}
-	putObject(fields, key, m)
+	putObject(fields, key, m, 1)
 }
-func putObject(m object, k string, v object) {
+func putObject(m object, k string, v object, depth int) {
 	delete(m, k)
 	if len(v) > 0 {
-		m[k] = raw(v)
+		m[k] = rawObject(v, depth)
 	}
 }
-func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
-	fields := maps.Clone(s.original)
+func updateFields(current, original object, v Snapshot, cur Snapshot) object {
+	fields := maps.Clone(current)
 	if fields == nil {
 		fields = object{}
 	}
@@ -489,11 +551,11 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(a, "systemAccent", p.SystemAccent)
 	put(a, "ligatures", p.Ligatures)
 	put(a, "allMonoFonts", p.AllMonoFonts)
-	putObject(fields, "appearance", a)
+	putObject(fields, "appearance", a, 1)
 	terminal := obj(fields["terminal"])
 	put(terminal, "cursor", v.Terminal.Cursor)
 	put(terminal, "hoverHints", v.Terminal.HoverHints)
-	putObject(fields, "terminal", terminal)
+	putObject(fields, "terminal", terminal, 1)
 	chat := obj(fields["chat"])
 	put(chat, "contextRing", v.Chat.ContextRing)
 	put(chat, "changeSummary", v.Chat.ChangeSummary)
@@ -501,7 +563,7 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(chat, "openInChat", v.Chat.OpenInChat)
 	put(chat, "agentCards", v.Chat.AgentCards)
 	put(chat, "delegationCards", v.Chat.DelegationCards)
-	putObject(fields, "chat", chat)
+	putObject(fields, "chat", chat, 1)
 	preview := obj(fields["preview"])
 	put(preview, "autoBrowse", v.Preview.AutoBrowse)
 	put(preview, "autoChanges", v.Preview.AutoChanges)
@@ -510,17 +572,12 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(preview, "browseTree", v.Preview.BrowseTree)
 	put(preview, "diffTree", v.Preview.DiffTree)
 	put(preview, "browserControl", v.Preview.BrowserControl)
-	putObject(fields, "preview", preview)
-	agents := obj(fields["agents"])
-	for k, agent := range v.Agents {
-		a := obj(agents[k])
-		put(a, "command", agent.Command)
-		put(a, "resume", agent.Resume)
-		putArray(a, "roots", agent.Roots)
-		putObject(agents, k, a)
+	putObject(fields, "preview", preview, 1)
+	putAgents(fields, v.Agents, 1)
+	if v.Servers != nil || v.ServersRead {
+		putServers(fields, original["servers"], v.Servers, cur.Servers)
 	}
-	putObject(fields, "agents", agents)
-	mergePresets(fields, v.Presets)
+	mergePresets(fields, v.Presets, original["presets"], cur.Presets)
 	putSubagents(fields, v.Subagents)
 	putArray(fields, "quick", v.Quick)
 	g := obj(fields["general"])
@@ -536,8 +593,8 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(r, "auto", v.General.AutoReconnect)
 	put(r, "maxIntervalSeconds", v.General.MaxIntervalSeconds)
 	put(r, "giveUp", v.General.GiveUp)
-	putObject(g, "reconnect", r)
-	putObject(fields, "general", g)
+	putObject(g, "reconnect", r, 2)
+	putObject(fields, "general", g, 1)
 	putStringMap(fields, "permissions", v.Permissions, permissionKey.MatchString)
 	n := obj(fields["notifications"])
 	put(n, "sessionWaiting", v.Notifications.SessionWaiting)
@@ -545,16 +602,26 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(n, "pendingRequests", v.Notifications.PendingRequests)
 	put(n, "merge", v.Notifications.Merge)
 	put(n, "subagentTurnEnd", v.Notifications.SubagentTurnEnd)
-	putObject(fields, "notifications", n)
+	putObject(fields, "notifications", n, 1)
 	ports := obj(fields["ports"])
 	put(ports, "prompt", v.Ports.Prompt)
 	put(ports, "agentTunnelCloseSeconds", v.Ports.AgentTunnelCloseSeconds)
 	putArray(ports, "ignored", v.Ports.Ignored)
 	putArray(ports, "muted", v.Ports.Muted)
-	putObject(fields, "ports", ports)
+	putObject(fields, "ports", ports, 1)
 	putStringMap(fields, "shortcuts", v.Shortcuts, shortcutKey.MatchString)
-	data, err := encode(fields, true)
-	if err == nil && s.corrupt {
+	return fields
+}
+
+func (s *Store) save(fields object, write func(string, []byte) error) error {
+	data := append(rawObject(fields, 0), '\n')
+	// The file is put together from raw values: one that is no JSON would
+	// make the whole file corrupt on the next start, so nothing is written.
+	if !json.Valid(data) {
+		return errors.New("save settings failed: the assembled file is not JSON")
+	}
+	var err error
+	if s.corrupt {
 		err = os.Rename(s.path, s.path+".corrupt")
 		if err == nil {
 			s.corrupt = false

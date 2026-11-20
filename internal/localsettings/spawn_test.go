@@ -126,7 +126,7 @@ func TestSpawnStructuredAndClearedFields(t *testing.T) {
 		t.Fatal("invalid entry not retained on clearing")
 	}
 	fields = object{}
-	mergePresets(fields, []SpawnPreset{})
+	mergePresets(fields, []SpawnPreset{}, nil, nil)
 	if fields["presets"] != nil {
 		t.Fatal("empty presets key written")
 	}
@@ -172,7 +172,7 @@ func TestSpawnStructuredValidation(t *testing.T) {
 			}
 			if tc.valid {
 				fields := object{}
-				mergePresets(fields, []SpawnPreset{p})
+				mergePresets(fields, []SpawnPreset{p}, nil, nil)
 				p.Origin = presetKey(p)
 				if got := decodePresets(fields["presets"]); len(got) != 1 || got[0] != p {
 					t.Fatal("structured round trip changed fields")

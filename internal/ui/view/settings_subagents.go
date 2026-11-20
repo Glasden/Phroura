@@ -240,9 +240,9 @@ func subagentStat(c *ui.Context, t *theme.Tokens, value, label string, first boo
 	})
 }
 
-// subagentHeading heads a section: its title, where it applies, a warning
-// while the main switch is off, and what it is for.
-func subagentHeading(c *ui.Context, t *theme.Tokens, sub *Subagents, title, note string) {
+// subagentHeading heads a section: its title, where it applies (scope), a
+// warning while the main switch is off, and what it is for.
+func subagentHeading(c *ui.Context, t *theme.Tokens, sub *Subagents, title, scope, note string) {
 	tx := locales.In(c.Locale())
 	ui.Column(c).Gap(theme.Space(1)).Children(func() {
 		var right func()
@@ -254,7 +254,7 @@ func subagentHeading(c *ui.Context, t *theme.Tokens, sub *Subagents, title, note
 				})
 			}
 		}
-		sectionTitle(c, t, title, tx.SettingsEveryServer(), right)
+		sectionTitle(c, t, title, scope, right)
 		if note != "" {
 			para(c, note, t.Type.Small, t.Color.TextMuted)
 		}
@@ -299,7 +299,7 @@ func presetSection(c *ui.Context, t *theme.Tokens, m *Model, rs []ResolvedPreset
 	tx := locales.In(c.Locale())
 	s := &m.Settings
 	page := &s.SubagentsPage
-	subagentHeading(c, t, &s.Subagents, tx.SettingsSubPresets(), tx.SettingsSubPresetsNote())
+	subagentHeading(c, t, &s.Subagents, tx.SettingsSubPresets(), serverScope(tx, s), tx.SettingsSubPresetsNote())
 	kinds := presetKinds(rs)
 	if len(kinds) == 0 {
 		return
@@ -933,7 +933,7 @@ func visibilitySection(c *ui.Context, t *theme.Tokens, s *Settings, rs []Resolve
 	tx := locales.In(c.Locale())
 	sub := &s.Subagents
 	page := &s.SubagentsPage
-	subagentHeading(c, t, sub, tx.SettingsSubVisibility(), tx.SettingsSubVisibilityNote())
+	subagentHeading(c, t, sub, tx.SettingsSubVisibility(), serverScope(tx, s), tx.SettingsSubVisibilityNote())
 	if len(s.Agents) == 0 {
 		return
 	}
@@ -1036,7 +1036,7 @@ func dispatchSection(c *ui.Context, t *theme.Tokens, s *Settings) {
 	tx := locales.In(c.Locale())
 	sub := &s.Subagents
 	page := &s.SubagentsPage
-	subagentHeading(c, t, sub, tx.SettingsSubDispatch(), "")
+	subagentHeading(c, t, sub, tx.SettingsSubDispatch(), tx.SettingsEveryServer(), "")
 	settingsList(c, t, func() {
 		first := true
 		if p := spawnPermission(s); p != nil {

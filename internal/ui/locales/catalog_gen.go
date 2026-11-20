@@ -10770,22 +10770,6 @@ func (msgs Messages) SettingsAgentLaunch() string {
 	return Catalog.Format(msgs.locale, "settingsAgentLaunch", nil)
 }
 
-// SettingsAgentLaunchScope says "This computer · every server"
-// in the language the app shows.
-//
-// Settings, Agents group: beside 'Launch and resume': these settings are
-// kept on this computer and used with every server.
-func SettingsAgentLaunchScope() string { return In(i18n.Locale()).SettingsAgentLaunchScope() }
-
-// SettingsAgentLaunchScope says "This computer · every server"
-// in the language of msgs.
-//
-// Settings, Agents group: beside 'Launch and resume': these settings are
-// kept on this computer and used with every server.
-func (msgs Messages) SettingsAgentLaunchScope() string {
-	return Catalog.Format(msgs.locale, "settingsAgentLaunchScope", nil)
-}
-
 // SidebarMoreShortcuts says "More ways to start a session"
 // in the language the app shows.
 //
@@ -11608,6 +11592,156 @@ func SettingsEveryServer() string { return In(i18n.Locale()).SettingsEveryServer
 // Settings, Terminal: beside 'This computer'.
 func (msgs Messages) SettingsEveryServer() string {
 	return Catalog.Format(msgs.locale, "settingsEveryServer", nil)
+}
+
+// SettingsFirstServer says "The first server you connect"
+// in the language the app shows.
+//
+// Settings: where a section of the settings kept per server applies while
+// no server has its own yet: the first server connected takes them
+// (ADR-0086).
+func SettingsFirstServer() string { return In(i18n.Locale()).SettingsFirstServer() }
+
+// SettingsFirstServer says "The first server you connect"
+// in the language of msgs.
+//
+// Settings: where a section of the settings kept per server applies while
+// no server has its own yet: the first server connected takes them
+// (ADR-0086).
+func (msgs Messages) SettingsFirstServer() string {
+	return Catalog.Format(msgs.locale, "settingsFirstServer", nil)
+}
+
+// SettingsServerCopy says "Copy from another server…"
+// in the language the app shows.
+//
+// Settings, Agents: button at the top; a menu of the other servers with
+// settings of their own, to copy one's settings kept per server to this
+// server.
+func SettingsServerCopy() string { return In(i18n.Locale()).SettingsServerCopy() }
+
+// SettingsServerCopy says "Copy from another server…"
+// in the language of msgs.
+//
+// Settings, Agents: button at the top; a menu of the other servers with
+// settings of their own, to copy one's settings kept per server to this
+// server.
+func (msgs Messages) SettingsServerCopy() string {
+	return Catalog.Format(msgs.locale, "settingsServerCopy", nil)
+}
+
+// SettingsServerCopyTitle says "Replace {host}'s settings with {from}'s?"
+// in the language the app shows.
+//
+// Settings: title of the confirmation of Copy from another server. from is
+// the server copied from, host this one, both as the host list writes them.
+func SettingsServerCopyTitle(from string, host string) string {
+	return In(i18n.Locale()).SettingsServerCopyTitle(from, host)
+}
+
+// SettingsServerCopyTitle says "Replace {host}'s settings with {from}'s?"
+// in the language of msgs.
+//
+// Settings: title of the confirmation of Copy from another server. from is
+// the server copied from, host this one, both as the host list writes them.
+func (msgs Messages) SettingsServerCopyTitle(from string, host string) string {
+	return Catalog.Format(msgs.locale, "settingsServerCopyTitle", map[string]any{"from": from, "host": host})
+}
+
+// SettingsServerCopyBody says "What is kept per server is replaced as a whole: launch and resume commands, conversation folders, the shortcut button…"
+// in the language the app shows.
+//
+// Settings: body of the confirmation of Copy from another server, listing
+// the settings kept per server.
+func SettingsServerCopyBody() string { return In(i18n.Locale()).SettingsServerCopyBody() }
+
+// SettingsServerCopyBody says "What is kept per server is replaced as a whole: launch and resume commands, conversation folders, the shortcut button…"
+// in the language of msgs.
+//
+// Settings: body of the confirmation of Copy from another server, listing
+// the settings kept per server.
+func (msgs Messages) SettingsServerCopyBody() string {
+	return Catalog.Format(msgs.locale, "settingsServerCopyBody", nil)
+}
+
+// SettingsServerCopyAction says "Replace"
+// in the language the app shows.
+//
+// Settings: the confirming button of Copy from another server.
+func SettingsServerCopyAction() string { return In(i18n.Locale()).SettingsServerCopyAction() }
+
+// SettingsServerCopyAction says "Replace"
+// in the language of msgs.
+//
+// Settings: the confirming button of Copy from another server.
+func (msgs Messages) SettingsServerCopyAction() string {
+	return Catalog.Format(msgs.locale, "settingsServerCopyAction", nil)
+}
+
+// ServerCardTitle says "This server has no settings of its own yet"
+// in the language the app shows.
+//
+// Activity stream: title of the card shown after connecting to a server
+// with no settings of its own while other servers have them (ADR-0086);
+// also the collapsed drawer's line while it waits. Not an agent's request.
+func ServerCardTitle() string { return In(i18n.Locale()).ServerCardTitle() }
+
+// ServerCardTitle says "This server has no settings of its own yet"
+// in the language of msgs.
+//
+// Activity stream: title of the card shown after connecting to a server
+// with no settings of its own while other servers have them (ADR-0086);
+// also the collapsed drawer's line while it waits. Not an agent's request.
+func (msgs Messages) ServerCardTitle() string {
+	return Catalog.Format(msgs.locale, "serverCardTitle", nil)
+}
+
+// ServerCardBody says "Launch commands, sub-agent presets and ports are kept per server. Take {from}'s, or start from the defaults; either c…"
+// in the language the app shows.
+//
+// Server settings card: body. from is the other server used last, as the
+// host list writes it.
+func ServerCardBody(from string) string { return In(i18n.Locale()).ServerCardBody(from) }
+
+// ServerCardBody says "Launch commands, sub-agent presets and ports are kept per server. Take {from}'s, or start from the defaults; either c…"
+// in the language of msgs.
+//
+// Server settings card: body. from is the other server used last, as the
+// host list writes it.
+func (msgs Messages) ServerCardBody(from string) string {
+	return Catalog.Format(msgs.locale, "serverCardBody", map[string]any{"from": from})
+}
+
+// ServerCardCopy says "Use {from}'s"
+// in the language the app shows.
+//
+// Server settings card: button copying the other server's settings kept per
+// server to this one.
+func ServerCardCopy(from string) string { return In(i18n.Locale()).ServerCardCopy(from) }
+
+// ServerCardCopy says "Use {from}'s"
+// in the language of msgs.
+//
+// Server settings card: button copying the other server's settings kept per
+// server to this one.
+func (msgs Messages) ServerCardCopy(from string) string {
+	return Catalog.Format(msgs.locale, "serverCardCopy", map[string]any{"from": from})
+}
+
+// ServerCardDefaults says "Use the defaults"
+// in the language the app shows.
+//
+// Server settings card: button starting this server from the default
+// settings.
+func ServerCardDefaults() string { return In(i18n.Locale()).ServerCardDefaults() }
+
+// ServerCardDefaults says "Use the defaults"
+// in the language of msgs.
+//
+// Server settings card: button starting this server from the default
+// settings.
+func (msgs Messages) ServerCardDefaults() string {
+	return Catalog.Format(msgs.locale, "serverCardDefaults", nil)
 }
 
 // SettingsCursor says "Cursor"

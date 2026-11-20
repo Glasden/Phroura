@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -29,8 +30,21 @@ type settingsRecorder struct {
 }
 
 func (r *settingsRecorder) Snapshot() localsettings.Snapshot { return r.value }
-func (r *settingsRecorder) Set(v localsettings.Snapshot)     { r.value = v; r.sets++ }
-func (r *settingsRecorder) Close(context.Context) error      { r.closed = true; return nil }
+
+// Set keeps, as the store does, the servers it is not given (ADR-0086).
+func (r *settingsRecorder) Set(v localsettings.Snapshot) {
+	if v.Servers != nil || v.ServersRead || r.value.ServersRead {
+		servers := maps.Clone(r.value.Servers)
+		if servers == nil {
+			servers = map[string]localsettings.Server{}
+		}
+		maps.Copy(servers, v.Servers)
+		v.Servers, v.ServersRead = servers, true
+	}
+	r.value = v
+	r.sets++
+}
+func (r *settingsRecorder) Close(context.Context) error { r.closed = true; return nil }
 
 func TestSettingsDefaultsAndProjection(t *testing.T) {
 	s := defaultSettings()
@@ -85,6 +99,9 @@ func TestSettingsDefaultsAndProjection(t *testing.T) {
 func TestShellSettingsLoadedBeforeStartupAndCarriedToConnect(t *testing.T) {
 	o := shellOptions(t)
 	store := &settingsRecorder{value: localsettings.Snapshot{Appearance: localsettings.Appearance{Language: localsettings.Of("en"), UIFontSize: localsettings.Of(16)}, Agents: map[string]localsettings.Agent{proto.AgentClaude: {Command: localsettings.Of("custom")}}, Quick: []string{view.QuickShell, proto.AgentCodex}}}
+	// Both hosts have the same settings of their own (ADR-0086).
+	store.value.ServersRead = true
+	store.value.Servers = map[string]localsettings.Server{"explicit": store.value.TopServer(), "another": store.value.TopServer()}
 	o.Settings = store
 	o.SettingsFile = "display/settings.json"
 	o.Host = "explicit"
@@ -93,8 +110,19 @@ func TestShellSettingsLoadedBeforeStartupAndCarriedToConnect(t *testing.T) {
 	if want.UIFontSize != 16 || want.Language != 2 || want.File != o.SettingsFile || want.Agents[0].Command != "custom" || want.Quick[0] != view.QuickShell {
 		t.Fatal("idle model did not load settings")
 	}
+	// Which server the page names differs; the settings do not.
+	want.Server, want.Servers = "", nil
 	s.Start()
-	if s.app == nil || !reflect.DeepEqual(s.app.Model().Settings, want) {
+	if s.app == nil {
+		t.Fatal("no startup connection")
+	}
+	// The page names the host.
+	got := s.app.Model().Settings
+	if got.Server != "explicit" {
+		t.Fatalf("settings name %q", got.Server)
+	}
+	got.Server, got.Servers = "", nil
+	if !reflect.DeepEqual(got, want) {
 		t.Fatal("explicit startup connection lost settings")
 	}
 	s.AfterFrame()
@@ -102,14 +130,17 @@ func TestShellSettingsLoadedBeforeStartupAndCarriedToConnect(t *testing.T) {
 		t.Fatal("loading settings caused a rewrite")
 	}
 	s.Connect("another")
-	if !reflect.DeepEqual(s.Model().Settings, want) {
+	got = s.Model().Settings
+	got.Server, got.Servers = "", nil
+	if !reflect.DeepEqual(got, want) {
 		t.Fatal("host switch lost settings")
 	}
 }
 
 func TestShellIdleSettingsSaveAndPageStateIgnored(t *testing.T) {
 	o := shellOptions(t)
-	store := &settingsRecorder{}
+	// No server has settings yet: the window's are the top level's.
+	store := &settingsRecorder{value: localsettings.Snapshot{ServersRead: true}}
 	o.Settings = store
 	s, _ := testShell(t, o)
 	s.Model().Settings.Agents[0].Command = "custom"
@@ -160,7 +191,8 @@ func TestShellSettingsDiskContainsOnlyOverridesAndTeardownCapturesLastEdit(t *te
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"version": float64(1), "appearance": map[string]any{"language": "zh-Hans"}, "agents": map[string]any{"claude": map[string]any{"command": "custom-command"}}}
+	// "servers": the first run's copy, with no host known (ADR-0086 §5).
+	want := map[string]any{"version": float64(1), "appearance": map[string]any{"language": "zh-Hans"}, "agents": map[string]any{"claude": map[string]any{"command": "custom-command"}}, "servers": map[string]any{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("disk contains defaults, page state, or lost the last edit")
 	}
@@ -172,7 +204,7 @@ func TestShellSettingsDiskContainsOnlyOverridesAndTeardownCapturesLastEdit(t *te
 // newer build stays.
 func TestSettingsBackToDefaultLeavesTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(`{"version":1,"permissions":{"future.method":"disabled"},"shortcuts":{"launchRocket":"Ctrl+Alt+P"}}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"version":1,"permissions":{"future.method":"disabled"},"servers":{},"shortcuts":{"launchRocket":"Ctrl+Alt+P"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	store, err := localsettings.Open(path)
@@ -202,7 +234,7 @@ func TestSettingsBackToDefaultLeavesTheFile(t *testing.T) {
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"version": float64(1), "permissions": map[string]any{"future.method": "disabled"}, "shortcuts": map[string]any{"launchRocket": "Ctrl+Alt+P"}}
+	want := map[string]any{"version": float64(1), "permissions": map[string]any{"future.method": "disabled"}, "servers": map[string]any{}, "shortcuts": map[string]any{"launchRocket": "Ctrl+Alt+P"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("file %s", data)
 	}

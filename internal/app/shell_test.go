@@ -128,6 +128,7 @@ func TestShellSwitchAndSameTarget(t *testing.T) {
 	s.Start()
 	until(t, p.drain, func() bool { return s.Model().Hosts.Loaded })
 	s.Connect("first")
+	s.app.o.Connected()
 	old := s.app
 	old.m.Panes.Left, old.m.Panes.Right = 200, 300
 	old.m.Panes.LeftHidden = true
@@ -150,8 +151,16 @@ func TestShellSwitchAndSameTarget(t *testing.T) {
 	if s.app == old || !old.shutdown || page.destroyed != 1 || old.m.Terminal != nil {
 		t.Fatal("old App was not shut down on the UI thread")
 	}
-	if s.app.m.Panes != panes || s.app.m.Page != view.PageSettings || !reflect.DeepEqual(s.app.m.Settings, settings) {
+	// The window's preferences go along; the server's layer of the settings
+	// does not (ADR-0086): second has none of its own yet, and first has.
+	want := settings
+	applyServerLayer(&want, localsettings.Server{})
+	want.Server, want.Servers = "second", []view.ServerChoice{{Key: "first", Name: "first"}}
+	if s.app.m.Panes != panes || s.app.m.Page != view.PageSettings || !reflect.DeepEqual(s.app.m.Settings, want) {
 		t.Fatal("UI preferences were lost")
+	}
+	if c := s.app.m.ServerCard; c == nil || c.From.Key != "first" {
+		t.Fatal("second did not ask which settings it takes")
 	}
 	if p.title != "second" {
 		t.Fatalf("window title=%q", p.title)

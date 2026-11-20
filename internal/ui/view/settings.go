@@ -329,9 +329,12 @@ func chatSample(c *ui.Context, t *theme.Tokens, m *Model) {
 func agentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	s := &m.Settings
-	ui.Column(c).Gap(theme.Space(1)).Children(func() {
-		text(c, tx.SettingsAgents(), t.Type.Display, t.Color.Text)
-		text(c, tx.SettingsAutoSave(), t.Type.Small, t.Color.TextMuted)
+	ui.Row(c).MaxWidth(880).Gap(theme.Space(4)).AlignItems(ui.End).Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(1)).Children(func() {
+			text(c, tx.SettingsAgents(), t.Type.Display, t.Color.Text)
+			text(c, tx.SettingsAutoSave(), t.Type.Small, t.Color.TextMuted)
+		})
+		serverCopyButton(c, m)
 	})
 	quickPalette(c, t, m)
 	// For every agent, so above their tabs (ADR-0043).
@@ -365,8 +368,8 @@ func agentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 }
 
 // agentLaunch is an agent's launch and resume settings, kept on this
-// computer for every server: its commands beside its conversations'
-// folders.
+// computer for each server (ADR-0086): its commands beside its
+// conversations' folders.
 func agentLaunch(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 	tx := locales.In(c.Locale())
 	// The fields left empty show what is used in their place.
@@ -376,7 +379,7 @@ func agentLaunch(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 		ui.Column(c).Gap(theme.Space(1)).Children(func() {
 			ui.Row(c).Gap(theme.Space(3)).AlignItems(ui.Baseline).Wrap().Children(func() {
 				text(c, tx.SettingsAgentLaunch(), t.Type.Heading, t.Color.Text)
-				text(c, tx.SettingsAgentLaunchScope(), t.Type.Caption, t.Color.TextMuted)
+				text(c, serverScope(tx, &m.Settings), t.Type.Caption, t.Color.TextMuted)
 			})
 			para(c, tx.SettingsAgentsNote(), t.Type.Small, t.Color.TextMuted)
 			ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Wrap().Children(func() {

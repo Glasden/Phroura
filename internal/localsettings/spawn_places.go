@@ -92,12 +92,12 @@ func mergeSpawnPlaces(fields object, places []SpawnPlace) {
 	var seen []SpawnPlace
 	for _, p := range places {
 		if p.valid() && !slices.Contains(seen, p) {
-			out = append(out, raw(p))
+			out = append(out, rawObject(obj(raw(p)), 3))
 			seen = append(seen, p)
 		}
 	}
 	delete(fields, "allowedPlaces")
 	if len(out) > 0 {
-		fields["allowedPlaces"] = raw(out)
+		fields["allowedPlaces"] = rawArray(out, 2)
 	}
 }

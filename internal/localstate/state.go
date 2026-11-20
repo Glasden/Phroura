@@ -300,6 +300,52 @@ func (s *State) Forget(target string) {
 // setupKey is the key of a target's setup memory: the host and port
 // without case, as the recent hosts match, but the user as typed. Two
 // users differing in case are two accounts, with homes of their own.
+// HostKey is the key a target's records have, here and under settings.json's
+// "servers" (ADR-0086): setupKey's.
+func HostKey(target string) string { return setupKey(target) }
+
+// Hosts returns the keys (HostKey) of every host with a record: recent, setup
+// memory, tabs or projects. Sorted.
+// ReadHosts reads the hosts the state at path knows, without opening it for
+// writing: the recent ones, most recently used first, and every host's key
+// (Hosts). For what has to be known before the window opens (ADR-0086); a
+// missing file knows none.
+func ReadHosts(path string) ([]Host, []string, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	s := &State{}
+	if err := s.decode(data); err != nil {
+		return nil, nil, fmt.Errorf("decode local state: %w", err)
+	}
+	return s.Recent(), s.Hosts(), nil
+}
+
+func (s *State) Hosts() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seen := map[string]bool{}
+	for _, h := range s.recent {
+		seen[setupKey(h.Target)] = true
+	}
+	for _, m := range []map[string]bool{keysOf(s.setup), keysOf(s.tabs), keysOf(s.projects)} {
+		maps.Copy(seen, m)
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
+func keysOf[V any](m map[string]V) map[string]bool {
+	out := make(map[string]bool, len(m))
+	for k := range m {
+		out[k] = true
+	}
+	return out
+}
+
 func setupKey(target string) string {
 	if i := strings.LastIndex(target, "@"); i >= 0 {
 		return target[:i+1] + strings.ToLower(target[i+1:])

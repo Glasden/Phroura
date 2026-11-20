@@ -93,7 +93,7 @@ func decodeVisibility(data json.RawMessage) map[string][]string {
 
 // putVisibility writes rules under key, keeping the entries decodeVisibility
 // skipped.
-func putVisibility(fields object, key string, rules map[string][]string) {
+func putVisibility(fields object, key string, rules map[string][]string, depth int) {
 	m := obj(fields[key])
 	for k := range m {
 		if subagentKind.MatchString(k) && array(m, k) != nil {
@@ -105,7 +105,7 @@ func putVisibility(fields object, key string, rules map[string][]string) {
 			putArray(m, k, v)
 		}
 	}
-	putObject(fields, key, m)
+	putObject(fields, key, m, depth)
 }
 
 func putSubagents(fields object, s Subagents) {
@@ -133,8 +133,8 @@ func putSubagents(fields object, s Subagents) {
 	put(m, "maxRunning", maxRunning)
 	put(m, "autoClose", autoClose)
 	put(m, "closeEndedTabs", closeEnded)
-	putVisibility(m, "visibility", s.Visibility)
-	putVisibility(m, "visibilityKept", s.VisibilityKept)
+	putVisibility(m, "visibility", s.Visibility, 2)
+	putVisibility(m, "visibilityKept", s.VisibilityKept, 2)
 	footer := obj(m["hideFooter"])
 	for k := range footer {
 		if subagentKind.MatchString(k) && read[bool](footer, k, nil).Present {
@@ -146,6 +146,6 @@ func putSubagents(fields object, s Subagents) {
 			footer[k] = raw(true)
 		}
 	}
-	putObject(m, "hideFooter", footer)
-	putObject(fields, "subagents", m)
+	putObject(m, "hideFooter", footer, 2)
+	putObject(fields, "subagents", m, 1)
 }

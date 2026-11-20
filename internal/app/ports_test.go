@@ -302,14 +302,17 @@ func TestPortForwardFailureDoesNotOpenPreview(t *testing.T) {
 	}
 }
 
-func TestPortPreferencesSurviveHostSwitch(t *testing.T) {
+// Ignored and muted ports are the server's (ADR-0086): another does not
+// take them, and its own come back with it, whatever the host's case.
+func TestPortPreferencesFollowTheServer(t *testing.T) {
 	s, _ := testShell(t, shellOptions(t))
 	s.Connect("first")
+	s.app.o.Connected()
 	s.app.do(view.Action{Kind: view.DoPortIgnore, Port: 30151})
 	s.app.do(view.Action{Kind: view.DoPortMute, Port: 30152})
 	s.Connect("second")
-	if !reflect.DeepEqual(s.app.m.Settings.IgnoredPorts, []int{30151}) || !reflect.DeepEqual(s.app.m.Settings.MutedPorts, []int{30152}) {
-		t.Fatal("global port preferences lost on host switch")
+	if len(s.app.m.Settings.IgnoredPorts) != 0 || len(s.app.m.Settings.MutedPorts) != 0 {
+		t.Fatal("another server took first's ports")
 	}
 	s.Connect("FIRST")
 	if !reflect.DeepEqual(s.app.m.Settings.IgnoredPorts, []int{30151}) || !reflect.DeepEqual(s.app.m.Settings.MutedPorts, []int{30152}) {
