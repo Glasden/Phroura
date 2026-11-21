@@ -20,6 +20,7 @@ import (
 	"phroura/internal/chanb"
 	"phroura/internal/conn"
 	"phroura/internal/fsx"
+	"phroura/internal/localstate"
 	"phroura/internal/proto"
 	"phroura/internal/pty"
 	"phroura/internal/sshx"
@@ -166,6 +167,11 @@ func (a *App) Start() {
 	a.manager = conn.New(conn.Options{
 		Settings: &settings,
 		Dial: func(ctx context.Context, _ bool) (*ssh.Client, error) {
+			// Disconnected by the user (ADR-0088): no dial till Teardown
+			// closes the manager, after its own cleanup.
+			if a.refusing() {
+				return nil, errStopping
+			}
 			// sshx bounds each hop using ConnectTimeout. A whole-dial
 			// deadline would cut ProxyJump short and be terminal to Retryable.
 			if a.o.Dial != nil {
@@ -516,7 +522,7 @@ func (a *App) channelOptions(c *connection) chana.Options {
 			}
 			return a.permissionSession(o)
 		},
-		RunDir: a.o.RunDir, Logf: a.o.Logf,
+		RunDir: a.o.RunDir, Server: localstate.HostKey(a.o.Host), Logf: a.o.Logf,
 		OnStatus: func(s chana.Status) {
 			a.o.Platform.Post(func() {
 				if a.live(c) {

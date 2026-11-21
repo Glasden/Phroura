@@ -54,7 +54,7 @@ func TestWindowFocusRetriesWaiting(t *testing.T) {
 	a.do(view.Action{Kind: view.DoRetryConnection})
 	until(t, p.drain, func() bool { return a.m.Host.State == view.ConnReconnecting && a.m.Host.RetryIn > 0 })
 	tick := ticks[len(ticks)-1]
-	s := &Shell{app: a}
+	s := shellOf(a)
 	for range 10 {
 		s.WindowFocused()
 	}
@@ -99,7 +99,9 @@ func TestWindowFocusIgnoresOtherStates(t *testing.T) {
 	(&App{}).WindowFocused()
 	(&Shell{}).WindowFocused()
 	a.m.Host.State, a.m.Host.RetryIn = view.ConnReconnecting, time.Second
-	(&Shell{app: a, shutdown: true}).WindowFocused()
+	down := shellOf(a)
+	down.shutdown = true
+	down.WindowFocused()
 	a.Shutdown()
 	a.WindowFocused()
 	time.Sleep(25 * time.Millisecond)

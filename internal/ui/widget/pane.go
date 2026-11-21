@@ -32,6 +32,16 @@ type Panes struct {
 // pane is still built, keeping its state; the right island's content fades
 // in as it shows again. Hiding and showing are the user's to do (§2.2).
 func ThreePane(c *ui.Context, st *Panes, left, center, right func(slot ui.Element)) ui.Element {
+	return ThreePaneIn(c, st, "", left, center, right)
+}
+
+// ThreePaneIn is ThreePane with the center and the right island scope's:
+// built anew, none of their elements' state kept, as scope changes.
+func ThreePaneIn(c *ui.Context, st *Panes, scope string, left, center, right func(slot ui.Element)) ui.Element {
+	suffix := ""
+	if scope != "" {
+		suffix = "\x00" + scope
+	}
 	t := theme.Of(c)
 	l := t.Layout
 	w, _ := c.Size()
@@ -50,7 +60,7 @@ func ThreePane(c *ui.Context, st *Panes, left, center, right func(slot ui.Elemen
 			changed = splitter(c, t, "split-left", lw, 1, fit, &st.Left) || changed
 		}
 
-		center(ui.Box(c.Key("pane-center")).Grow(1).Shrink(1).MinWidth(0))
+		center(ui.Box(c.Key("pane-center" + suffix)).Grow(1).Shrink(1).MinWidth(0))
 
 		if !st.RightHidden {
 			fit := func(v float32) float32 {
@@ -63,7 +73,7 @@ func ThreePane(c *ui.Context, st *Panes, left, center, right func(slot ui.Elemen
 		if st.RightHidden {
 			fade = 1
 		}
-		r := ui.Box(c.Key("pane-right")).Width(rw).Shrink(0).Hidden(st.RightHidden).
+		r := ui.Box(c.Key("pane-right"+suffix)).Width(rw).Shrink(0).Hidden(st.RightHidden).
 			AnimatePose(ui.Pose{Fade: fade}, ui.Animation{Duration: t.Motion.Base.Duration, Ease: t.Motion.Base.Ease})
 		right(r)
 		ui.Box(c.Key("gap-right")).Width(l.Gap).Shrink(0)

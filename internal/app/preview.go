@@ -216,7 +216,7 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 			a.agentSeq++
 			tab.agentOpened, tab.agentSeq, tab.agentID, tab.agentOrigin = true, a.agentSeq, p.ID, pageOrigin(p.URL)
 		}
-		if owner != a.m.Shown && owner != unownedOwner {
+		if !a.inFront(owner) && owner != unownedOwner {
 			// Content for a session not in front: its row says so until
 			// the user shows it (protocol §5.6 rule 1, DESIGN §9.2).
 			a.editSession(owner, func(s *widget.Session) { s.Unread++ })

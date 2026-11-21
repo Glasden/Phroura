@@ -87,6 +87,9 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 		if back.Clicked() {
 			m.Page = PageMain
 		}
+		if len(m.Servers) > 1 {
+			settingsServerPick(c, t, m)
+		}
 		names := settingsGroupNames(tx)
 		for i, n := range names[:setAbout] {
 			if navItem(c.Key(i), t, n, m.Settings.Group == i, nil, nil).Clicked() {

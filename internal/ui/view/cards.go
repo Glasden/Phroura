@@ -197,7 +197,7 @@ func cardHead(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place cardPl
 				m.refocus(c)
 			}
 		})
-		text(c, origin(r), small, t.Color.TextMuted).MinWidth(0)
+		text(c, m.origin(r), small, t.Color.TextMuted).MinWidth(0)
 	})
 }
 
@@ -217,10 +217,16 @@ func clockTick(d time.Duration) time.Duration {
 
 // origin is where a request comes from: the session, the agent and the
 // directory, made safe; the directory elided in its middle (§3.2 rule 7).
-func origin(r *Request) string {
+// With two or more servers in the window the server comes first (§9.3),
+// lest the user tell one server's request for another's.
+func (m *Model) origin(r *Request) string {
+	server := ""
+	if len(m.Servers) > 1 {
+		server = m.Host.Alias
+	}
 	var parts []string
-	for i, s := range []string{r.Session, r.Agent, r.Dir} {
-		if i == 2 {
+	for i, s := range []string{server, r.Session, r.Agent, r.Dir} {
+		if i == 3 {
 			s = textsafe.MiddlePath(s, 48)
 		} else {
 			s = textsafe.Line(s, 48)

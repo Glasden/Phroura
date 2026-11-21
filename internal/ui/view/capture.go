@@ -27,7 +27,7 @@ type Capture struct {
 // failure in its place.
 func (m *Model) previewShows(tab string) bool {
 	rp := &m.Right
-	if m.Page != PageMain || m.Panes.RightHidden || rp.Inbox || rp.Chosen < 0 || rp.Chosen >= len(rp.Tabs) {
+	if m.behind || m.Page != PageMain || m.Panes.RightHidden || rp.Inbox || rp.Chosen < 0 || rp.Chosen >= len(rp.Tabs) {
 		return false
 	}
 	tb := rp.Tabs[rp.Chosen]

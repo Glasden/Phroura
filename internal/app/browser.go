@@ -165,7 +165,10 @@ func (b *connBrowser) Attach(ctx context.Context, c chana.BrowserCaller) (proto.
 			Created: true,
 		}}
 	b.mu.Lock()
-	if b.closed {
+	// The switch again, under the lock closeEndpoints lists them by: turned
+	// off while the forward was being set up, no endpoint outlives it
+	// (§5.3).
+	if b.closed || !b.a.browserOn.Load() {
 		b.mu.Unlock()
 		ep.Close()
 		return proto.BrowserAttachResult{}, proto.ErrClosed
@@ -513,7 +516,7 @@ func (a *App) newBrowserTab(e *browserEndpoint, marker string) (*previewTab, err
 		a.destroyRightTab(tab.id)
 		return nil, err
 	}
-	if owner != a.m.Shown && owner != unownedOwner {
+	if !a.inFront(owner) && owner != unownedOwner {
 		a.editSession(owner, func(s *widget.Session) { s.Unread++ })
 	}
 	a.syncBrowserMounts()
@@ -682,6 +685,8 @@ func (a *App) syncBrowserState() {
 		return
 	}
 	if c := a.current; c != nil && c.browser != nil {
+		// At once, without waiting for the connections they close
+		// (cdpgate's Endpoint.Close).
 		c.browser.closeEndpoints()
 	}
 	a.dropBrowserKeeper()

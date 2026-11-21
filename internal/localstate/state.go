@@ -59,6 +59,17 @@ type Tabs struct {
 	Chat map[string]ChatRef `json:"chat,omitempty"`
 }
 
+// OpenHosts are the hosts the window had when it closed last (ADR-0088 §6), in
+// the left column's order, and the one that was current: "connect to the last
+// host" connects them all.
+type OpenHosts struct {
+	Hosts   []string `json:"hosts"`
+	Current string   `json:"current,omitempty"`
+}
+
+// MaxOpen bounds the hosts OpenHosts keeps.
+const MaxOpen = 16
+
 // ChatRef is the agent record a session's Chat reads.
 type ChatRef struct {
 	Agent          string `json:"agent"`
@@ -93,6 +104,7 @@ type snapshot struct {
 	tabs     map[string]Tabs
 	projects map[string]Projects
 	layout   *Layout
+	open     *OpenHosts
 }
 
 // State owns connection history and its background writer. Use Open to create it.
@@ -103,6 +115,7 @@ type State struct {
 	tabs     map[string]Tabs
 	projects map[string]Projects
 	layout   *Layout
+	open     *OpenHosts
 	pending  snapshot
 	dirty    bool
 	closing  bool
@@ -139,7 +152,7 @@ func open(path string, write func(string, []byte) error) (*State, error) {
 	default:
 		err = s.decode(data)
 		if err != nil {
-			s.recent, s.extra, s.setup, s.tabs, s.projects, s.layout = nil, nil, nil, nil, nil, nil
+			s.recent, s.extra, s.setup, s.tabs, s.projects, s.layout, s.open = nil, nil, nil, nil, nil, nil, nil
 			s.corrupt = true
 			err = fmt.Errorf("decode local state: %w", err)
 		}
@@ -245,7 +258,15 @@ func (s *State) decode(data []byte) error {
 	if raw, ok := fields["hostProjects"]; ok {
 		s.decodeProjects(raw)
 	}
-	for _, k := range []string{"hostProjects", "hostSetup", "layout", "hostTabs", "version", "recentHosts"} {
+	if raw, ok := fields["openHosts"]; ok {
+		var o OpenHosts
+		if json.Unmarshal(raw, &o) == nil {
+			if o = cleanOpen(o); len(o.Hosts) > 0 {
+				s.open = &o
+			}
+		}
+	}
+	for _, k := range []string{"hostProjects", "hostSetup", "layout", "hostTabs", "openHosts", "version", "recentHosts"} {
 		delete(fields, k)
 	}
 	s.extra = fields
@@ -255,6 +276,13 @@ func (s *State) decode(data []byte) error {
 func validTarget(target string) bool {
 	return strings.TrimSpace(target) != "" && len(target) <= 255 &&
 		!strings.ContainsFunc(target, unicode.IsControl)
+}
+
+// openTarget reports whether target can name a host the window connects
+// as sshx.Config.Target takes one: 1-255 bytes, one host, no space or
+// control character. The recent hosts keep any spelling the user typed.
+func openTarget(target string) bool {
+	return validTarget(target) && !strings.Contains(target, ",") && !strings.ContainsFunc(target, unicode.IsSpace)
 }
 
 // Recent returns a copy of the hosts, most recently used first.
@@ -295,6 +323,54 @@ func (s *State) Forget(target string) {
 	// A new slice: the writer may hold the old one as its snapshot.
 	s.recent = slices.DeleteFunc(slices.Clone(s.recent), func(h Host) bool { return strings.EqualFold(h.Target, target) })
 	s.schedule()
+}
+
+// Open returns the hosts the window had open when it closed last, none when
+// it kept none.
+func (s *State) Open() OpenHosts {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.open == nil {
+		return OpenHosts{}
+	}
+	return OpenHosts{Hosts: slices.Clone(s.open.Hosts), Current: s.open.Current}
+}
+
+// SetOpen keeps o as the hosts the window has open, and schedules a save when
+// it differs. Hosts that are no target, or the same host again, are left
+// out, and a Current not among them is dropped.
+func (s *State) SetOpen(o OpenHosts) {
+	o = cleanOpen(o)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if old := s.open; old == nil && len(o.Hosts) == 0 || old != nil && slices.Equal(old.Hosts, o.Hosts) && old.Current == o.Current {
+		return
+	}
+	s.open = nil
+	if len(o.Hosts) > 0 {
+		s.open = &o
+	}
+	s.schedule()
+}
+
+// cleanOpen keeps o's valid targets once each, by HostKey, at most MaxOpen,
+// and its Current in the list's spelling when the list has it.
+func cleanOpen(o OpenHosts) OpenHosts {
+	var out OpenHosts
+	seen := map[string]bool{}
+	for _, h := range o.Hosts {
+		if !openTarget(h) || seen[setupKey(h)] || len(out.Hosts) == MaxOpen {
+			continue
+		}
+		seen[setupKey(h)] = true
+		out.Hosts = append(out.Hosts, h)
+	}
+	for _, h := range out.Hosts {
+		if openTarget(o.Current) && setupKey(h) == setupKey(o.Current) {
+			out.Current = h
+		}
+	}
+	return out
 }
 
 // setupKey is the key of a target's setup memory: the host and port
@@ -523,7 +599,7 @@ func (s *State) schedule() {
 	if s.closing || !s.writable {
 		return
 	}
-	s.pending, s.dirty = snapshot{recent: s.recent, setup: s.setup, tabs: s.tabs, projects: s.projects, layout: s.layout}, true
+	s.pending, s.dirty = snapshot{recent: s.recent, setup: s.setup, tabs: s.tabs, projects: s.projects, layout: s.layout, open: s.open}, true
 	s.notify()
 }
 
@@ -609,6 +685,11 @@ func (s *State) save(snap snapshot, write func(string, []byte) error) error {
 	}
 	if snap.layout != nil {
 		if fields["layout"], err = json.Marshal(snap.layout); err != nil {
+			return err
+		}
+	}
+	if snap.open != nil {
+		if fields["openHosts"], err = json.Marshal(snap.open); err != nil {
 			return err
 		}
 	}

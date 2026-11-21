@@ -236,6 +236,17 @@ func applyServerLayer(s *view.Settings, layer localsettings.Server) {
 	s.SubagentsPage = view.Settings{}.SubagentsPage
 }
 
+// keepServerLayer gives dst src's server layer (ADR-0086), the fields
+// applyServerLayer sets, as they are: the editor's page with them, as it
+// edits them.
+func keepServerLayer(dst *view.Settings, src view.Settings) {
+	dst.Agents, dst.Quick = src.Agents, src.Quick
+	dst.Subagents.Presets = src.Subagents.Presets
+	dst.Subagents.Visibility, dst.Subagents.VisibilityKept = src.Subagents.Visibility, src.Subagents.VisibilityKept
+	dst.IgnoredPorts, dst.MutedPorts = src.IgnoredPorts, src.MutedPorts
+	dst.SubagentsPage = src.SubagentsPage
+}
+
 // normalServer is layer as the window saves it: put in the settings page
 // and projected back (ADR-0086). Layers read from the file are kept so, for
 // a comparison with what the window saves to see no change where there is
@@ -431,19 +442,19 @@ func (s *Shell) saveSettings() {
 	saved := s.savedSettings
 	v := settingsProjection(s.Model().Settings)
 	v.Servers, v.ServersRead = saved.Servers, saved.ServersRead
-	if s.serverKey != "" && saved.ServersRead {
+	if s.layer.key != "" && saved.ServersRead {
 		layer := v.TopServer()
 		v.SetTopServer(saved.TopServer())
-		if s.serverOpen && !layer.Equal(defaultServerLayer()) {
+		if s.layer.open && !layer.Equal(defaultServerLayer()) {
 			// Changing one of them decides the card's question (§6).
 			s.decideServer()
 		}
-		if !s.serverOpen {
+		if !s.layer.open {
 			v.Servers = maps.Clone(saved.Servers)
 			if v.Servers == nil {
 				v.Servers = map[string]localsettings.Server{}
 			}
-			v.Servers[s.serverKey] = layer
+			v.Servers[s.layer.key] = layer
 		}
 	}
 	if v.Equal(saved) && sameOrigins(v.Presets, saved.Presets) && serversSame(v.Servers, saved.Servers) {

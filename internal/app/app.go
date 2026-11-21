@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -459,18 +460,19 @@ func (a *App) AfterFrame() {
 	var s *proto.SessionInfo
 	var routes *sessionRoutes
 	if !a.shutdown {
+		visible := a.paneSessions()
 		tabs := map[string]string{}
 		for _, name := range a.m.Mounted {
 			if tab := a.terminals[name]; tab != nil {
 				tabs[name] = tab.id
 				if name == a.m.Shown {
 					id := tab.id
-					s = &proto.SessionInfo{Name: name, Tab: &id, Visible: slices.Contains(a.m.VisibleSessions(), name)}
+					s = &proto.SessionInfo{Name: name, Tab: &id, Visible: slices.Contains(visible, name)}
 				}
 			}
 		}
 		if a.tmux != nil {
-			routes = newRoutes(*a.tmux, tabs, a.m.VisibleSessions()...)
+			routes = newRoutes(*a.tmux, tabs, visible...)
 		}
 	}
 	a.mu.Lock()
@@ -636,6 +638,24 @@ func (a *App) logf(format string, args ...any) {
 }
 
 // worker prevents startup work from being added after teardown begins.
+// refuseWork makes worker and onConnected refuse what comes from now on,
+// as Teardown does, before it runs. Any thread.
+func (a *App) refuseWork() {
+	a.mu.Lock()
+	a.stopping = true
+	a.mu.Unlock()
+}
+
+// refusing reports that refuseWork or Teardown ran. Any thread.
+func (a *App) refusing() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.stopping
+}
+
+// errStopping is the dial's error once the App refuses work.
+var errStopping = errors.New("app: stopping")
+
 func (a *App) worker(fn func()) {
 	a.mu.Lock()
 	if a.stopping {

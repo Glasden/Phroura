@@ -43,12 +43,19 @@ type ShellOptions struct {
 	fontFamilies    func() []ui.FontFamily // worker-only; defaults to the process cache
 }
 
-// Shell owns the window's host selection. Its public methods except Teardown
-// belong to the UI thread, just like App's methods.
+// Shell owns the window's servers (ADR-0088): an App for each, connected side
+// by side, and which of them the window shows. Its public methods except
+// Teardown belong to the UI thread, just like App's methods.
 type Shell struct {
-	o                           ShellOptions
-	idle                        view.Model
+	o    ShellOptions
+	idle view.Model
+	// app is the current server's App, whose model the window builds; nil
+	// while the window has none. apps are all of the window's, in the order
+	// they came, the left column's (§9.13), each with what the Shell keeps of
+	// it in hosted.
 	app                         *App
+	apps                        []*App
+	hosted                      map[*App]*hosted
 	hosts                       view.HostList
 	cfg                         *sshx.Config
 	started, shutdown, selected bool
@@ -83,19 +90,41 @@ type Shell struct {
 	// tabsWaiting load the tabs of connections made before the state
 	// was read, once it is.
 	tabsWaiting []func()
-	// serverKey is the host whose layer of the settings (ADR-0086) the
-	// window's settings hold, "" for the top level's. serverOpen says the
-	// layer is not decided: the server has the defaults, and nothing is saved
-	// for it until the user picks on the card or changes one. UI thread.
-	serverKey  string
-	serverOpen bool
-	// firstServer is the host that takes the top level's layer when it
-	// connects, no server having one yet (ADR-0086 §6); till then the
-	// window's layer is the top level's. UI thread.
-	firstServer string
+	// layer is whose layer of the settings (ADR-0086) the window's settings
+	// hold: the current App's, or with none idleLayer, the idle window's.
+	layer     *serverLayer
+	idleLayer serverLayer
+	// icon is what the window's icon shows, the most any App asks of the
+	// user (ADR-0088 §4).
+	icon IconState
+	// shared is the local layer of the settings (ADR-0086) as last given to
+	// every App (ADR-0088 §5).
+	shared    localsettings.Snapshot
+	sharedSet bool
 	// peekRecent are the recent hosts read as the window was made, which
 	// recent gives until the state is open (ADR-0086).
 	peekRecent []localstate.Host
+}
+
+// hosted is what the Shell keeps of one of its Apps.
+type hosted struct {
+	layer serverLayer
+	// title and icon are what the App last said the window's title and icon
+	// are: shown while it is the current one, and the icon with the others'.
+	title string
+	icon  IconState
+}
+
+// serverLayer says whose layer of the settings (ADR-0086) a model holds.
+type serverLayer struct {
+	// key is the host whose layer it is, "" for the top level's. open says
+	// the layer is not decided: the server has the defaults, and nothing is
+	// saved for it until the user picks on the card or changes one.
+	key  string
+	open bool
+	// first is the host that takes the top level's layer when it connects,
+	// no server having one yet (§6); till then the layer is the top level's.
+	first string
 }
 
 func NewShell(o ShellOptions) *Shell {
@@ -120,7 +149,8 @@ func NewShell(o ShellOptions) *Shell {
 	if o.fontFamilies == nil {
 		o.fontFamilies = installedFonts
 	}
-	s := &Shell{o: o, idle: defaultModel(), stateOpened: make(chan struct{}), teardownDone: make(chan struct{})}
+	s := &Shell{o: o, idle: defaultModel(), stateOpened: make(chan struct{}), teardownDone: make(chan struct{}), hosted: map[*App]*hosted{}}
+	s.layer = &s.idleLayer
 	var disk localsettings.Snapshot
 	if o.Settings != nil {
 		disk = o.Settings.Snapshot()
@@ -145,7 +175,7 @@ func NewShell(o ShellOptions) *Shell {
 	}
 	s.copyServers(known)
 	if key := s.lastServer(); key != "" {
-		s.showServer(&s.idle, key)
+		s.showServer(&s.idleLayer, &s.idle, key)
 	}
 	s.idle.Do = s.do
 	// Before App.Run: settings.json wins over mygo's saved language and
@@ -157,9 +187,24 @@ func NewShell(o ShellOptions) *Shell {
 
 func (s *Shell) Model() *view.Model {
 	if s.app != nil {
-		return s.app.Model()
+		m := s.app.Model()
+		s.syncSections(m)
+		return m
 	}
 	return &s.idle
+}
+
+// syncSections gives m, the current model, the window's servers while it has
+// two or more, for the left column's sections (§9.13).
+func (s *Shell) syncSections(m *view.Model) {
+	if len(s.apps) < 2 {
+		m.Servers = nil
+		return
+	}
+	m.Servers = m.Servers[:0]
+	for _, a := range s.apps {
+		m.Servers = append(m.Servers, view.ServerSection{Key: localstate.HostKey(a.o.Host), Name: a.o.Host, Model: &a.m, Current: a == s.app})
+	}
 }
 
 func (s *Shell) Start() {
@@ -182,7 +227,17 @@ func (s *Shell) AfterFrame() {
 		s.saveLayout()
 	}
 	if s.app != nil && !s.shutdown {
+		// The local settings first: a permission's level the user changed
+		// holds every server's agents to it before the current one's too.
+		s.shareSettings()
 		s.app.AfterFrame()
+		// The others go on behind it (ADR-0088): their routes, Chats,
+		// mounts and rows follow their servers as the current one's do.
+		for _, a := range slices.Clone(s.apps) {
+			if a != s.app && s.hosted[a] != nil {
+				a.AfterFrame()
+			}
+		}
 	}
 }
 
@@ -230,8 +285,8 @@ func (s *Shell) loadHosts(initial bool) {
 				}
 				s.pending = nil
 				s.stateServers()
-				if s.app != nil {
-					s.applySetupMemory(s.app)
+				for _, a := range s.apps {
+					s.applySetupMemory(a)
 				}
 				s.restoreLayout()
 				waiting := s.tabsWaiting
@@ -246,7 +301,12 @@ func (s *Shell) loadHosts(initial bool) {
 			}
 			s.updateHosts()
 			if initial && !s.selected && s.o.Host == "" && s.state != nil && s.Model().Settings.ConnectLast {
-				if recent := s.state.Recent(); len(recent) > 0 {
+				// The hosts the window had when it closed, the current one
+				// as it was (ADR-0088 §6); a state from before that knows
+				// only the last one.
+				if open := s.state.Open(); len(open.Hosts) > 0 {
+					s.restoreOpen(open)
+				} else if recent := s.state.Recent(); len(recent) > 0 {
 					s.Connect(recent[0].Target)
 				}
 			}
@@ -261,7 +321,10 @@ func (s *Shell) updateHosts() {
 	}
 	s.hosts.Entries = mergeHosts(s.cfg, recent)
 	s.hosts.Loaded = s.stateLoaded && s.configLoaded
-	s.Model().Hosts = s.hosts
+	s.idle.Hosts = s.hosts
+	for _, a := range s.apps {
+		a.m.Hosts = s.hosts
+	}
 }
 
 func mergeHosts(cfg *sshx.Config, recent []localstate.Host) []view.HostEntry {
@@ -306,7 +369,9 @@ func mergeHosts(cfg *sshx.Config, recent []localstate.Host) []view.HostEntry {
 	return entries
 }
 
-// Connect replaces the App, preserving only the window's UI preferences.
+// Connect connects the window to target as well as to its other servers
+// (ADR-0088 §6), and makes it the current one: a host already in the window
+// is shown, or made again in its place while it is down.
 func (s *Shell) Connect(target string) {
 	if s.shutdown {
 		return
@@ -317,43 +382,125 @@ func (s *Shell) Connect(target string) {
 		return
 	}
 	s.selected = true
-	if s.app != nil && strings.EqualFold(s.app.o.Host, target) {
-		switch s.app.m.Host.State {
-		case view.ConnConnecting, view.ConnConnected, view.ConnReconnecting:
-			return
-		}
-	}
-	// Another host takes the window: the files of this one go with it.
-	if s.app != nil && !s.app.UnsavedAsk(func() { s.Connect(target) }) {
+	a := s.find(target)
+	if a == nil {
+		s.add(target, true)
 		return
 	}
-	// So are the settings of this one, before the other's replace them.
-	s.saveSettings()
-	previous := s.Model()
-	if old := s.app; old != nil {
-		old.Shutdown()
-		s.retired.Add(1)
-		go func() {
-			defer s.retired.Done()
-			// Past its own deadline it forces its connection closed; the
-			// window's Teardown still waits for what is left.
-			old.Teardown(s.o.teardownTimeout)
-			<-old.teardownDone
-		}()
+	s.makeCurrent(a)
+	switch a.m.Host.State {
+	case view.ConnConnecting, view.ConnConnected, view.ConnReconnecting:
+		return
 	}
+	// Made again, its files go with the one it replaces: asked about first,
+	// where they show.
+	if !a.UnsavedAsk(func() { s.Connect(target) }) {
+		return
+	}
+	s.replace(a, target)
+}
+
+// find is the window's App of target's host, nil for none: the host as the
+// local state keys it, whose user in another case is another account
+// (localstate.HostKey). Another name of the same account is another server
+// (ADR-0088 §1): what a name reaches, through which jump and as which key,
+// is ssh_config's to say, and it can change while the App is connected.
+func (s *Shell) find(target string) *App {
+	key := localstate.HostKey(target)
+	for _, a := range s.apps {
+		if localstate.HostKey(a.o.Host) == key {
+			return a
+		}
+	}
+	return nil
+}
+
+// add connects the window to target, a host it has no App of, at the end
+// of the left column; current makes it the current one.
+func (s *Shell) add(target string, current bool) {
+	a := s.newApp(target)
+	s.apps = append(s.apps, a)
+	if current || s.app == nil {
+		s.install(a, s.Model())
+	} else {
+		s.placeBehind(a)
+	}
+	a.Start()
+	s.saveOpen()
+}
+
+// replace makes the App of old's host, which is down, again, in its place
+// in the left column, the current one if old was.
+func (s *Shell) replace(old *App, target string) {
+	i := slices.Index(s.apps, old)
+	if i < 0 {
+		return
+	}
+	a := s.newApp(target)
+	s.apps[i] = a
+	if s.app == old {
+		s.install(a, &old.m)
+	} else {
+		s.placeBehind(a)
+	}
+	s.retire(old)
+	a.Start()
+	s.saveOpen()
+}
+
+// placeBehind gives a, a new App behind the current one, the window's local
+// settings and its own server's layer of the settings (ADR-0086).
+func (s *Shell) placeBehind(a *App) {
+	s.saveSettings()
+	shareLocalSettings(&a.m.Settings, s.Model().Settings)
+	s.showServer(&s.hosted[a].layer, &a.m, localstate.HostKey(a.o.Host))
+}
+
+// install makes a, a new App, the current one, with the window's
+// preferences as previous held them, and its own server's layer of the
+// settings (ADR-0086).
+func (s *Shell) install(a *App, previous *view.Model) {
+	// What the window's settings hold is saved first, the layer they show
+	// with it: the new server's layer is read back from what was saved.
+	s.saveSettings()
+	if s.app != nil {
+		s.app.m.Servers = nil
+	}
+	a.m.Panes, a.m.Page, a.m.Settings = previous.Panes, previous.Page, previous.Settings
+	// "Copy from another server…" asked about the server before it.
+	a.m.Settings.KeepServerForms(view.Settings{})
+	a.m.Settings.Secrets = view.Secrets{State: view.SecretsIdle}
+	a.m.Settings.Grants = nil
+	a.m.Closing = previous.Closing
+	s.app, s.layer = a, &s.hosted[a].layer
+	s.showServer(s.layer, &a.m, localstate.HostKey(a.o.Host))
+	s.o.App.Platform.SetTitle(s.hosted[a].title)
+}
+
+// newApp makes the App of target, not yet started, with what the window
+// keeps of the host.
+func (s *Shell) newApp(target string) *App {
 	o := s.o.App
 	o.Host = target
+	if logf := s.o.App.Logf; logf != nil {
+		// The window's log has every server's lines: each says its own
+		// (ADR-0088).
+		o.Logf = func(format string, args ...any) { logf("%s: "+format, append([]any{target}, args...)...) }
+	}
 	o.SetupMemory = view.SetupMemory{}
 	o.SetupMemoryPending = !s.stateLoaded && s.o.StatePath != ""
 	if s.stateLoaded && s.state != nil {
 		memory := s.state.Setup(target)
 		o.SetupMemory = view.SetupMemory{Dismissed: memory.Dismissed}
 	}
+	var a *App
 	o.Connected = func() {
 		now := s.o.now()
 		s.changeState(func(state *localstate.State) { state.Touch(target, now) })
-		if key := localstate.HostKey(target); s.firstServer == key && len(s.savedSettings.Servers) == 0 {
-			s.takeTopLevel(key)
+		if h := s.hosted[a]; h != nil {
+			if key := localstate.HostKey(target); h.layer.first == key && len(s.savedSettings.Servers) == 0 {
+				s.takeTopLevel(a, key)
+			}
 		}
 		if s.o.App.Connected != nil {
 			s.o.App.Connected()
@@ -399,28 +546,244 @@ func (s *Shell) Connect(target string) {
 	o.ProjectsChanged = func(p localstate.Projects) {
 		s.changeState(func(state *localstate.State) { state.SetProjects(target, p) })
 	}
-	var a *App
 	o.Reconnect = func() {
-		if s.app == a {
-			s.Connect(target)
+		if s.hosted[a] != nil {
+			s.replace(a, target)
 		}
 	}
+	p := &appPlatform{Platform: s.o.App.Platform, s: s}
+	o.Platform = p
 	a = New(o)
-	a.m.Panes, a.m.Page, a.m.Settings = previous.Panes, previous.Page, previous.Settings
-	a.m.Settings.Secrets = view.Secrets{State: view.SecretsIdle}
-	a.m.Closing = previous.Closing
-	a.m.Do, a.m.Hosts = s.do, s.hosts
-	s.app = a
-	s.showServer(&a.m, localstate.HostKey(target))
-	a.Start()
+	p.a = a
+	a.m.Do = func(action view.Action) { s.doFrom(a, action) }
+	a.m.Hosts = s.hosts
+	s.hosted[a] = &hosted{}
+	return a
+}
+
+// makeCurrent makes a the window's current server's App (ADR-0088 §2): the
+// window's preferences go along to it, its own server's layer of the
+// settings, sessions, tabs and right island are its own. Only the user's
+// doing calls it, never an agent's (invariant 4).
+func (s *Shell) makeCurrent(a *App) {
+	h := s.hosted[a]
+	if s.shutdown || h == nil || s.app == a {
+		return
+	}
+	s.saveSettings()
+	previous := s.Model()
+	if s.app != nil {
+		s.app.m.Servers = nil
+	}
+	a.m.Panes, a.m.Page, a.m.Closing = previous.Panes, previous.Page, previous.Closing
+	previous.Closing = false
+	shareLocalSettings(&a.m.Settings, previous.Settings)
+	a.m.Hosts = s.hosts
+	s.app, s.layer = a, &h.layer
+	if h.layer.key == "" {
+		// The top level's layer, which the others show too before their first
+		// connection (ADR-0086 §6): as saved, with what they changed in it.
+		applyServerLayer(&a.m.Settings, s.savedSettings.TopServer())
+	}
+	s.syncServerNames(s.layer, &a.m)
+	if s.layer.open {
+		if from, ok := s.serverFrom(s.layer.key); ok {
+			a.m.ServerCard = &view.ServerCard{From: from}
+		}
+	}
+	s.o.App.Platform.SetTitle(h.title)
+	s.saveOpen()
+	// In front now: what shows in it is seen while the window has the
+	// keyboard.
+	a.seeShown()
+	a.syncIcon()
+}
+
+// disconnect takes a out of the window (§9.13), once its files with unsaved
+// changes are asked about where they show: its connection closes, its
+// sessions go on on the server. The server next to it becomes the current
+// one, or with none the window goes back to the start page.
+func (s *Shell) disconnect(a *App) {
+	i := slices.Index(s.apps, a)
+	if s.shutdown || i < 0 {
+		return
+	}
+	if !a.unsavedOK && len(a.dirtyFiles(nil)) > 0 {
+		s.makeCurrent(a)
+	}
+	if !a.UnsavedAsk(func() { s.disconnect(a) }) {
+		return
+	}
+	if s.app == a {
+		if next := s.neighbor(i); next != nil {
+			s.makeCurrent(next)
+		} else {
+			s.saveSettings()
+			s.idle.Panes, s.idle.Page = a.m.Panes, a.m.Page
+			shareLocalSettings(&s.idle.Settings, a.m.Settings)
+			s.app, s.layer = nil, &s.idleLayer
+			s.idleLayer = serverLayer{}
+			if key := s.lastServer(); key != "" {
+				s.showServer(&s.idleLayer, &s.idle, key)
+			} else {
+				applyServerLayer(&s.idle.Settings, s.savedSettings.TopServer())
+				s.syncServerNames(&s.idleLayer, &s.idle)
+			}
+			s.idle.Hosts = s.hosts
+			s.o.App.Platform.SetTitle("")
+		}
+	}
+	s.retire(a)
+	s.syncIcon()
+	s.saveOpen()
+}
+
+// neighbor is the App the window shows once the one at i goes: the one
+// before it in the left column, else the one after, nil for none.
+func (s *Shell) neighbor(i int) *App {
+	switch {
+	case i > 0:
+		return s.apps[i-1]
+	case i+1 < len(s.apps):
+		return s.apps[i+1]
+	}
+	return nil
+}
+
+// retire takes a out of the window and shuts it down, its network cleanup
+// going on off the UI thread, which Teardown still waits for.
+func (s *Shell) retire(a *App) {
+	s.apps = slices.DeleteFunc(s.apps, func(x *App) bool { return x == a })
+	delete(s.hosted, a)
+	a.Shutdown()
+	// No network work starts from now on, as a dial that ends meanwhile
+	// would: Teardown, which says so too, runs apart.
+	a.refuseWork()
+	s.syncIcon()
+	s.retired.Add(1)
+	go func() {
+		defer s.retired.Done()
+		// Past its own deadline it forces its connection closed; the
+		// window's Teardown still waits for what is left.
+		a.Teardown(s.o.teardownTimeout)
+		<-a.teardownDone
+	}()
+}
+
+// restoreOpen connects the hosts the window had when it closed last, the
+// current one as it was (ADR-0088 §6).
+func (s *Shell) restoreOpen(open localstate.OpenHosts) {
+	for _, h := range open.Hosts {
+		if _, err := (*sshx.Config)(nil).Target(h); err == nil && s.find(h) == nil {
+			s.add(h, false)
+		}
+	}
+	if a := s.find(open.Current); a != nil {
+		s.makeCurrent(a)
+	}
+}
+
+// saveOpen keeps the window's hosts and the current one, for the next start.
+func (s *Shell) saveOpen() {
+	if s.shutdown {
+		return
+	}
+	var open localstate.OpenHosts
+	for _, a := range s.apps {
+		open.Hosts = append(open.Hosts, a.o.Host)
+	}
+	if s.app != nil {
+		open.Current = s.app.o.Host
+	}
+	s.changeState(func(state *localstate.State) { state.SetOpen(open) })
+}
+
+// shareLocalSettings gives dst, an App's settings, src's local layer and
+// page state (ADR-0088 §5): dst keeps its own server's layer, and what its
+// App keeps of its own, the run's grants, the secrets and the servers named.
+func shareLocalSettings(dst *view.Settings, src view.Settings) {
+	own := *dst
+	*dst = src
+	keepServerLayer(dst, own)
+	dst.Grants, dst.Secrets = own.Grants, own.Secrets
+	dst.Server, dst.Servers = own.Server, own.Servers
+	dst.KeepServerForms(own)
+}
+
+// shareSettings gives the other Apps the window's local settings as the
+// current one's changed (ADR-0088 §5): a permission's level, the
+// notifications, reconnecting, apply to every server at once.
+func (s *Shell) shareSettings() {
+	if s.app == nil {
+		return
+	}
+	v := settingsProjection(s.app.m.Settings)
+	v.SetTopServer(localsettings.Server{})
+	if s.sharedSet && v.Equal(s.shared) {
+		return
+	}
+	s.shared, s.sharedSet = v, true
+	for _, a := range s.apps {
+		if a != s.app {
+			shareLocalSettings(&a.m.Settings, s.app.m.Settings)
+			a.syncSettings()
+		}
+	}
+}
+
+// syncIcon shows the most any App asks of the user on the window's icon
+// (ADR-0088 §4).
+func (s *Shell) syncIcon() {
+	state := IconIdle
+	for _, a := range s.apps {
+		if h := s.hosted[a]; h != nil {
+			state = max(state, h.icon)
+		}
+	}
+	if state != s.icon {
+		s.icon = state
+		s.o.App.Platform.SetIcon(state)
+	}
+}
+
+// doFrom carries out what the user did in a's model (ADR-0088): the window's
+// actions as the window's, the others as a's. Seeing a session of another
+// server makes it the current one.
+func (s *Shell) doFrom(a *App, action view.Action) {
+	if s.shutdown || s.hosted[a] == nil {
+		return
+	}
+	switch action.Kind {
+	case view.DoChooseServer:
+		s.makeCurrent(a)
+		return
+	case view.DoDisconnectServer:
+		s.disconnect(a)
+		return
+	case view.DoOpenSession, view.DoNewSession, view.DoResume, view.DoBrowseProject:
+		// What shows in the center or the right island: the server's
+		// becomes the window's.
+		s.makeCurrent(a)
+	}
+	if a == s.app {
+		s.do(action)
+		return
+	}
+	switch action.Kind {
+	case view.DoCloseWindow, view.DoHideToTray, view.DoTestNotification, view.DoConnect, view.DoSwitchHost,
+		view.DoLayoutChanged, view.DoForgetHost:
+		s.do(action)
+	default:
+		a.do(action)
+	}
 }
 
 // showServer puts the layer of the settings of the host keyed key in m
-// (ADR-0086): its own; the top level's while no server has one; else the
-// defaults, with the card asking which it takes.
-func (s *Shell) showServer(m *view.Model, key string) {
+// (ADR-0086), which l then says: its own; the top level's while no server
+// has one; else the defaults, with the card asking which it takes.
+func (s *Shell) showServer(l *serverLayer, m *view.Model, key string) {
 	saved := s.savedSettings
-	s.serverKey, s.serverOpen, s.firstServer = key, false, ""
+	*l = serverLayer{key: key}
 	m.ServerCard = nil
 	layer, ok := saved.Servers[key]
 	switch {
@@ -431,35 +794,65 @@ func (s *Shell) showServer(m *view.Model, key string) {
 		// The first server to connect takes what was set before there was
 		// any (§6): one that does not connect takes nothing.
 		layer = saved.TopServer()
-		s.serverKey, s.firstServer = "", key
+		l.key, l.first = "", key
 	default:
 		layer = localsettings.Server{}
 		if from, ok := s.serverFrom(key); ok {
-			s.serverOpen = true
+			l.open = true
 			m.ServerCard = &view.ServerCard{From: from}
 		}
 	}
 	applyServerLayer(&m.Settings, layer)
-	s.syncServerNames(m)
+	s.syncServerNames(l, m)
 }
 
-// takeTopLevel makes the window's layer, the top level's, the first
-// connected server's (§6): saved under its key from the next frame. What it
-// carries of the top level's presets is their known fields.
-func (s *Shell) takeTopLevel(key string) {
+// takeTopLevel makes the top level's layer the first connected server's,
+// a's (§6): saved under its key at once. What it carries of the top level's
+// presets is their known fields. The other servers waiting for it ask which
+// settings they take from then on.
+func (s *Shell) takeTopLevel(a *App, key string) {
+	h := s.hosted[a]
+	// What the window's settings hold first: the top level's, while the
+	// current server waits for its first connection too.
 	s.saveSettings()
-	m := s.Model()
-	layer := serverLayerOf(m.Settings)
+	layer := s.savedSettings.TopServer()
 	layer.Presets = localsettings.RebasePresets(layer.Presets, nil)
-	applyServerLayer(&m.Settings, layer)
-	s.serverKey, s.firstServer = key, ""
-	s.syncServerNames(m)
+	applyServerLayer(&a.m.Settings, layer)
+	h.layer.key, h.layer.first = key, ""
+	s.syncServerNames(&h.layer, &a.m)
+	if a == s.app {
+		s.saveSettings()
+	} else {
+		s.storeLayer(key, layer)
+	}
+	for _, b := range s.apps {
+		if hb := s.hosted[b]; hb != nil && b != a && hb.layer.first != "" {
+			s.showServer(&hb.layer, &b.m, hb.layer.first)
+		}
+	}
+}
+
+// storeLayer saves layer as the server keyed key's, which the window does
+// not show.
+func (s *Shell) storeLayer(key string, layer localsettings.Server) {
+	v := s.savedSettings
+	v.Servers = maps.Clone(v.Servers)
+	if v.Servers == nil {
+		v.Servers = map[string]localsettings.Server{}
+	}
+	v.Servers[key] = layer
+	s.savedSettings = v
+	if s.o.Settings != nil {
+		send := v
+		send.Servers = map[string]localsettings.Server{key: layer}
+		s.o.Settings.Set(send)
+	}
 }
 
 // decideServer ends the card's question: what the window's settings hold
 // is the server's from now on, saved under its key.
 func (s *Shell) decideServer() {
-	s.serverOpen = false
+	s.layer.open = false
 	s.Model().ServerCard = nil
 }
 
@@ -491,13 +884,18 @@ func (s *Shell) copyServers(known []string) {
 // hosts up to date with this run's connections: which server the card
 // offers, the names on the settings page. UI thread.
 func (s *Shell) stateServers() {
-	m := s.Model()
-	if s.serverOpen {
-		if from, ok := s.serverFrom(s.serverKey); ok {
-			m.ServerCard = &view.ServerCard{From: from}
+	sync := func(l *serverLayer, m *view.Model) {
+		if l.open {
+			if from, ok := s.serverFrom(l.key); ok {
+				m.ServerCard = &view.ServerCard{From: from}
+			}
 		}
+		s.syncServerNames(l, m)
 	}
-	s.syncServerNames(m)
+	sync(&s.idleLayer, &s.idle)
+	for _, a := range s.apps {
+		sync(&s.hosted[a].layer, &a.m)
+	}
 }
 
 // recent is the recent hosts: the state's once the UI thread has it, as
@@ -552,8 +950,10 @@ func (s *Shell) serverFrom(key string) (view.ServerChoice, bool) {
 // serverName is how the host list writes the host keyed key: as connected,
 // as last used, else the key itself.
 func (s *Shell) serverName(key string) string {
-	if s.app != nil && localstate.HostKey(s.app.o.Host) == key {
-		return s.app.o.Host
+	for _, a := range s.apps {
+		if localstate.HostKey(a.o.Host) == key {
+			return a.o.Host
+		}
 	}
 	for _, h := range s.recent() {
 		if localstate.HostKey(h.Target) == key {
@@ -564,14 +964,15 @@ func (s *Shell) serverName(key string) string {
 }
 
 // syncServerNames names, for the settings page, the server whose layer m
-// shows and the others with settings of their own, used last first.
-func (s *Shell) syncServerNames(m *view.Model) {
+// shows, as l says, and the others with settings of their own, used last
+// first.
+func (s *Shell) syncServerNames(l *serverLayer, m *view.Model) {
 	m.Settings.Server = ""
-	if s.serverKey != "" {
-		m.Settings.Server = s.serverName(s.serverKey)
+	if l.key != "" {
+		m.Settings.Server = s.serverName(l.key)
 	}
 	m.Settings.Servers = nil
-	seen := map[string]bool{s.serverKey: true}
+	seen := map[string]bool{l.key: true}
 	add := func(key string) {
 		if !seen[key] && s.hasServer(key) {
 			seen[key] = true
@@ -702,17 +1103,17 @@ func (s *Shell) do(action view.Action) {
 		})
 	case view.DoServerSettingsCopy:
 		layer, ok := s.savedSettings.Servers[action.Name]
-		if !ok || s.serverKey == "" || localstate.HostKey(action.Name) == s.serverKey || !s.savedSettings.ServersRead {
+		if !ok || s.layer.key == "" || localstate.HostKey(action.Name) == s.layer.key || !s.savedSettings.ServersRead {
 			return
 		}
 		s.decideServer()
 		// The copy's presets are this server's own where it has them under
 		// the same names: what the file has on them stays theirs.
-		layer.Presets = localsettings.RebasePresets(layer.Presets, s.savedSettings.Servers[s.serverKey].Presets)
+		layer.Presets = localsettings.RebasePresets(layer.Presets, s.savedSettings.Servers[s.layer.key].Presets)
 		applyServerLayer(&s.Model().Settings, layer)
 	case view.DoServerSettingsDefault:
 		// Only the card offers it, while the question is open.
-		if !s.serverOpen {
+		if !s.layer.open {
 			return
 		}
 		s.decideServer()
@@ -742,8 +1143,8 @@ func (s *Shell) Shutdown() {
 		return
 	}
 	s.shutdown = true
-	if s.app != nil {
-		s.app.Shutdown()
+	for _, a := range s.apps {
+		a.Shutdown()
 	}
 }
 
@@ -753,7 +1154,7 @@ func (s *Shell) Teardown(timeout time.Duration) {
 	s.teardownOnce.Do(func() {
 		s.saveSettings()
 		ctx, cancel := context.WithTimeout(context.Background(), max(0, timeout))
-		pending, started, current := s.pending, s.started, s.app
+		pending, started, apps := s.pending, s.started, slices.Clone(s.apps)
 		go func() {
 			defer close(s.teardownDone)
 			defer cancel()
@@ -767,12 +1168,12 @@ func (s *Shell) Teardown(timeout time.Duration) {
 					}
 				}()
 			}
-			if current != nil {
+			for _, a := range apps {
 				cleanup.Add(1)
 				go func() {
 					defer cleanup.Done()
-					current.Teardown(timeout)
-					<-current.teardownDone
+					a.Teardown(timeout)
+					<-a.teardownDone
 				}()
 			}
 			cleanup.Add(1)
@@ -821,7 +1222,7 @@ func (s *Shell) BeforeClose() bool {
 	case view.CloseQuit:
 		// Unless files have unsaved changes: then the user is asked first,
 		// and their answer closes the window (ADR-0059).
-		return s.app == nil || s.app.UnsavedAsk(s.closeWindow)
+		return s.unsavedAsk(s.closeWindow)
 	case view.CloseToTray:
 		s.o.App.Platform.Post(s.o.App.Platform.HideToTray)
 	default:
@@ -833,7 +1234,7 @@ func (s *Shell) BeforeClose() bool {
 // closeWindow closes the native window, as the user chose, once no unsaved
 // changes are in its way.
 func (s *Shell) closeWindow() {
-	if s.app != nil && !s.app.UnsavedAsk(s.closeWindow) {
+	if !s.unsavedAsk(s.closeWindow) {
 		return
 	}
 	// After the frame that asked: closing destroys the window that frame
@@ -846,10 +1247,24 @@ func (s *Shell) closeWindow() {
 // not while files have unsaved changes. Then it asks, the caller shows the
 // window, and the user's answer closes it.
 func (s *Shell) BeforeQuit() bool {
-	if s.closeConfirmed || s.shutdown || s.app == nil {
+	if s.closeConfirmed || s.shutdown {
 		return true
 	}
-	return s.app.UnsavedAsk(s.closeWindow)
+	return s.unsavedAsk(s.closeWindow)
+}
+
+// unsavedAsk asks about the files with unsaved changes of the window's
+// servers (ADR-0059), the first server's that has any, made the current one
+// to ask where they show; then goes on as the user chose. It reports whether
+// there were none to ask about.
+func (s *Shell) unsavedAsk(then func()) bool {
+	for _, a := range s.apps {
+		if !a.unsavedOK && len(a.dirtyFiles(nil)) > 0 {
+			s.makeCurrent(a)
+			return a.UnsavedAsk(then)
+		}
+	}
+	return true
 }
 
 // AllowClose lets the window close from now on, whatever the setting says:

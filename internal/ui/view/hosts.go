@@ -153,19 +153,26 @@ const (
 	hostFailed
 )
 
-// rowState tells how the connection to e stands: only the host the
-// window connects to, Host.Alias, has one.
+// rowState tells how the connection to e stands: only the hosts in the
+// window have one, the current one's Host.Alias and the others' in Servers
+// (ADR-0088).
 func (m *Model) rowState(e HostEntry) hostRowState {
-	if !strings.EqualFold(e.Target, m.Host.Alias) {
+	host, in := m.Host, strings.EqualFold(e.Target, m.Host.Alias)
+	for _, s := range m.Servers {
+		if s.Model != nil && !in && strings.EqualFold(e.Target, s.Model.Host.Alias) {
+			host, in = s.Model.Host, true
+		}
+	}
+	if !in {
 		return hostIdle
 	}
-	switch m.Host.State {
+	switch host.State {
 	case ConnConnecting, ConnReconnecting:
 		return hostConnecting
 	case ConnConnected:
 		return hostConnected
 	case ConnDisconnected:
-		if m.Host.Problem != ProblemNone {
+		if host.Problem != ProblemNone {
 			return hostFailed
 		}
 	}

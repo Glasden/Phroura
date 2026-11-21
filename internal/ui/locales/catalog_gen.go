@@ -2360,6 +2360,168 @@ func (msgs Messages) GroupExpand(name string) string {
 	return Catalog.Format(msgs.locale, "groupExpand", map[string]any{"name": name})
 }
 
+// SidebarServers says "Servers"
+// in the language the app shows.
+//
+// Left column: heading above the servers while the window has two or more
+// (ADR-0088); each server's projects and sessions are listed under its own
+// header.
+func SidebarServers() string { return In(i18n.Locale()).SidebarServers() }
+
+// SidebarServers says "Servers"
+// in the language of msgs.
+//
+// Left column: heading above the servers while the window has two or more
+// (ADR-0088); each server's projects and sessions are listed under its own
+// header.
+func (msgs Messages) SidebarServers() string {
+	return Catalog.Format(msgs.locale, "sidebarServers", nil)
+}
+
+// ServerStateConnecting says "connecting"
+// in the language the app shows.
+//
+// Left column: one word after a server's name in its header while its
+// connection is being made. Lowercase, quiet.
+func ServerStateConnecting() string { return In(i18n.Locale()).ServerStateConnecting() }
+
+// ServerStateConnecting says "connecting"
+// in the language of msgs.
+//
+// Left column: one word after a server's name in its header while its
+// connection is being made. Lowercase, quiet.
+func (msgs Messages) ServerStateConnecting() string {
+	return Catalog.Format(msgs.locale, "serverStateConnecting", nil)
+}
+
+// ServerStateReconnecting says "reconnecting"
+// in the language the app shows.
+//
+// Left column: one word after a server's name in its header while its lost
+// connection is being made again.
+func ServerStateReconnecting() string { return In(i18n.Locale()).ServerStateReconnecting() }
+
+// ServerStateReconnecting says "reconnecting"
+// in the language of msgs.
+//
+// Left column: one word after a server's name in its header while its lost
+// connection is being made again.
+func (msgs Messages) ServerStateReconnecting() string {
+	return Catalog.Format(msgs.locale, "serverStateReconnecting", nil)
+}
+
+// ServerStateUnreachable says "unreachable"
+// in the language the app shows.
+//
+// Left column: one word after a server's name in its header when it could
+// not be connected to at all.
+func ServerStateUnreachable() string { return In(i18n.Locale()).ServerStateUnreachable() }
+
+// ServerStateUnreachable says "unreachable"
+// in the language of msgs.
+//
+// Left column: one word after a server's name in its header when it could
+// not be connected to at all.
+func (msgs Messages) ServerStateUnreachable() string {
+	return Catalog.Format(msgs.locale, "serverStateUnreachable", nil)
+}
+
+// ServerStateDisconnected says "disconnected"
+// in the language the app shows.
+//
+// Left column: one word after a server's name in its header once its
+// connection was lost and is no longer retried.
+func ServerStateDisconnected() string { return In(i18n.Locale()).ServerStateDisconnected() }
+
+// ServerStateDisconnected says "disconnected"
+// in the language of msgs.
+//
+// Left column: one word after a server's name in its header once its
+// connection was lost and is no longer retried.
+func (msgs Messages) ServerStateDisconnected() string {
+	return Catalog.Format(msgs.locale, "serverStateDisconnected", nil)
+}
+
+// ServerConnectingLine says "Connecting…"
+// in the language the app shows.
+//
+// Left column: the one line in a server's section while it has never been
+// connected yet.
+func ServerConnectingLine() string { return In(i18n.Locale()).ServerConnectingLine() }
+
+// ServerConnectingLine says "Connecting…"
+// in the language of msgs.
+//
+// Left column: the one line in a server's section while it has never been
+// connected yet.
+func (msgs Messages) ServerConnectingLine() string {
+	return Catalog.Format(msgs.locale, "serverConnectingLine", nil)
+}
+
+// ServerAddProject says "Add a project on {server}"
+// in the language the app shows.
+//
+// Left column: tooltip and accessible name of the + button in a server's
+// header, which adds a folder on that server as a project.
+func ServerAddProject(server string) string { return In(i18n.Locale()).ServerAddProject(server) }
+
+// ServerAddProject says "Add a project on {server}"
+// in the language of msgs.
+//
+// Left column: tooltip and accessible name of the + button in a server's
+// header, which adds a folder on that server as a project.
+func (msgs Messages) ServerAddProject(server string) string {
+	return Catalog.Format(msgs.locale, "serverAddProject", map[string]any{"server": server})
+}
+
+// ServerMore says "More actions for {server}"
+// in the language the app shows.
+//
+// Left column: tooltip and accessible name of the … button in a server's
+// header, which opens its menu (retry, server settings, disconnect).
+func ServerMore(server string) string { return In(i18n.Locale()).ServerMore(server) }
+
+// ServerMore says "More actions for {server}"
+// in the language of msgs.
+//
+// Left column: tooltip and accessible name of the … button in a server's
+// header, which opens its menu (retry, server settings, disconnect).
+func (msgs Messages) ServerMore(server string) string {
+	return Catalog.Format(msgs.locale, "serverMore", map[string]any{"server": server})
+}
+
+// ServerMenuSettings says "Server settings"
+// in the language the app shows.
+//
+// Menu of a server's header in the left column: shows that server and opens
+// the settings page, where the settings kept for each server are its own.
+func ServerMenuSettings() string { return In(i18n.Locale()).ServerMenuSettings() }
+
+// ServerMenuSettings says "Server settings"
+// in the language of msgs.
+//
+// Menu of a server's header in the left column: shows that server and opens
+// the settings page, where the settings kept for each server are its own.
+func (msgs Messages) ServerMenuSettings() string {
+	return Catalog.Format(msgs.locale, "serverMenuSettings", nil)
+}
+
+// ServerMenuDisconnect says "Disconnect this server"
+// in the language the app shows.
+//
+// Menu of a server's header in the left column: closes the connection to it
+// and takes it out of the window. Its tmux sessions go on on the server.
+func ServerMenuDisconnect() string { return In(i18n.Locale()).ServerMenuDisconnect() }
+
+// ServerMenuDisconnect says "Disconnect this server"
+// in the language of msgs.
+//
+// Menu of a server's header in the left column: closes the connection to it
+// and takes it out of the window. Its tmux sessions go on on the server.
+func (msgs Messages) ServerMenuDisconnect() string {
+	return Catalog.Format(msgs.locale, "serverMenuDisconnect", nil)
+}
+
 // ProjectsEmptyTitle says "No projects yet"
 // in the language the app shows.
 //

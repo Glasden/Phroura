@@ -29,7 +29,9 @@ func Window(c *ui.Context, m *Model) {
 	c.SetZoom(float32(m.zoomShown()) / 100)
 	// What has the keyboard says so as it builds, for the zoom keys at the end.
 	m.zoomFocus = ZoomUI
-	showNotices(c, m)
+	markBehind(m)
+	showNotices(c, m, noticeScope(m))
+	behindNotices(c, m)
 	m.syncPaneGeometry(c, t)
 	// A tab chosen past the last is none: kept as -1, lest the first tab an
 	// agent opens make it a tab, changing the layout (§3.2 rule 4).
@@ -45,13 +47,16 @@ func Window(c *ui.Context, m *Model) {
 		titleBar(c, t, m)
 		captureMount(c, t, m)
 		browserMounts(c, t, m)
+		behindMounts(c, t, m)
 		// Opaque: a page mounted for a screenshot lies under it.
 		ui.Row(c.Key(m.Page)).Grow(1).Shrink(1).MinHeight(0).AlignItems(ui.Stretch).Background(t.Color.Base).Children(func() {
 			if m.Page == PageSettings {
 				settingsPage(c, t, m)
 				return
 			}
-			panes := widget.ThreePane(c, &m.Panes,
+			// The center and the right island are the current server's: each
+			// server's its own elements, lest one's state go to another's.
+			panes := widget.ThreePaneIn(c, &m.Panes, m.Host.Alias,
 				func(slot ui.Element) { sidebar(c, t, m, slot) },
 				func(slot ui.Element) {
 					slot.Draw(func(p *ui.Painter, _ ui.Rect) {
@@ -79,6 +84,7 @@ func Window(c *ui.Context, m *Model) {
 	closeDialog(c, m)
 	fileLeaveDialog(c, m, &m.Right)
 	unsavedDialog(c, m)
+	behindDialogs(c, t, m)
 	m.noteAbout()
 }
 
@@ -418,14 +424,15 @@ func problemText(tx locales.Messages, p ConnProblem, alias string) string {
 // showNotices shows the app's notices as toasts and clears them. A notice
 // shown again while its toast is up shows that toast anew instead of
 // stacking another; a download's notices share one toast by their Key,
-// "saved" taking the place of "downloading".
-func showNotices(c *ui.Context, m *Model) {
+// "saved" taking the place of "downloading". scope comes first in the
+// toasts' IDs: another server's (ADR-0088).
+func showNotices(c *ui.Context, m *Model, scope string) {
 	if len(m.Notices) == 0 {
 		return
 	}
 	tx := locales.In(c.Locale())
 	for _, n := range m.Notices {
-		ts := ui.Toast{ID: "notice-" + strconv.Itoa(int(n.Text)), Title: noticeText(tx, n), Type: widget.ToastInfo}
+		ts := ui.Toast{ID: scope + "notice-" + strconv.Itoa(int(n.Text)), Title: noticeText(tx, n), Type: widget.ToastInfo}
 		switch n.Level {
 		case NoticeError:
 			ts.Type = widget.ToastError
@@ -438,13 +445,13 @@ func showNotices(c *ui.Context, m *Model) {
 			// Under the agent's name, its words quoted (§3.2 rule 7).
 			ts.Title = agentName(tx, m.SessionTitle(n.Session))
 			ts.Description = agentNotice(tx, n)
-			ts.ID = "agent-" + strconv.Itoa(int(n.Text)) + "-" + n.Key
+			ts.ID = scope + "agent-" + strconv.Itoa(int(n.Text)) + "-" + n.Key
 			ts.Timeout = 6 * time.Second
 			c.AddToast(ts)
 			continue
 		}
 		if n.Key != "" {
-			ts.ID = "download-" + n.Key
+			ts.ID = scope + "download-" + n.Key
 		}
 		switch n.Text {
 		case NoticeDownloading:

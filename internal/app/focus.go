@@ -27,9 +27,34 @@ func (a *App) WindowFocused() {
 	a.manager.RetryWaiting()
 }
 
-// WindowFocused forwards focus to the window's current host. UI thread.
+// behind reports that the window shows another server's App (ADR-0088 §2):
+// none of this one's sessions shows in a pane then.
+func (a *App) behind() bool {
+	b, ok := a.o.Platform.(interface{ Behind() bool })
+	return ok && b.Behind()
+}
+
+// paneSessions are the sessions in the window's panes (protocol §5.6): the
+// visible ones, none while the window shows another server.
+func (a *App) paneSessions() []string {
+	if a.behind() {
+		return nil
+	}
+	return a.m.VisibleSessions()
+}
+
+// inFront reports whether session is the one the window shows, its content
+// no news: not while the window shows another server.
+func (a *App) inFront(session string) bool { return session == a.m.Shown && !a.behind() }
+
+// WindowFocused forwards focus to the window's servers: the current one's
+// session in front is seen, and every server's reconnect waiting retries at
+// once (ADR-0088). UI thread.
 func (s *Shell) WindowFocused() {
-	if !s.shutdown && s.app != nil {
-		s.app.WindowFocused()
+	if s.shutdown {
+		return
+	}
+	for _, a := range s.apps {
+		a.WindowFocused()
 	}
 }

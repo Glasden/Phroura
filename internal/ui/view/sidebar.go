@@ -31,16 +31,12 @@ const (
 // sidebar builds the left column (§2.1, §9.13, ADR-0032): add project and
 // settings on top, then the projects with their sessions, then Other.
 func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
-	tx := locales.In(c.Locale())
-	// Without tmux, a session cannot be renamed or closed apart from the
-	// connection (§9.13).
-	menu := []widget.MenuItem{
-		{Icon: icons.SquareTerminal, Label: tx.SessionMenuOpen()},
-		{Icon: icons.Pencil, Label: tx.SessionMenuRename(), Disabled: m.NoTmux},
-		{Icon: icons.Copy, Label: tx.SessionMenuCopyName()},
-		{Separator: true},
-		{Icon: icons.Trash2, Label: tx.SessionMenuClose(), Danger: true, Disabled: m.NoTmux},
+	if len(m.Servers) > 1 {
+		serversSidebar(c, t, m, slot)
+		return
 	}
+	tx := locales.In(c.Locale())
+	menu := sessionMenu(tx, m)
 	room := t.Focus.Room()
 	// The rows line up with the islands' gap from the window's edge, the
 	// focus ring's room inside the scroll included.
@@ -90,6 +86,18 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 			toggleAdd(m, addFromSidebar)
 		}
 	})
+}
+
+// sessionMenu is a session row's menu. Without tmux, a session cannot be
+// renamed or closed apart from the connection (§9.13).
+func sessionMenu(tx locales.Messages, m *Model) []widget.MenuItem {
+	return []widget.MenuItem{
+		{Icon: icons.SquareTerminal, Label: tx.SessionMenuOpen()},
+		{Icon: icons.Pencil, Label: tx.SessionMenuRename(), Disabled: m.NoTmux},
+		{Icon: icons.Copy, Label: tx.SessionMenuCopyName()},
+		{Separator: true},
+		{Icon: icons.Trash2, Label: tx.SessionMenuClose(), Danger: true, Disabled: m.NoTmux},
+	}
 }
 
 // sidebarGroups builds the left column's groups (ADR-0032). Projects are
@@ -195,7 +203,7 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, h head
 			if cv, ok := g.Resumes[s.Name]; ok && s.State == widget.SessionResumable {
 				// Like a history row, the whole row resumes (§9.13): there is
 				// no session left to show.
-				r := widget.SessionRow(c, s, s.Name == m.Shown, resumable)
+				r := widget.SessionRow(c, s, m.selected(s.Name), resumable)
 				nav.row(r.Row)
 				switch {
 				case (r.Row.Clicked() || r.Resume || r.Menu == resumableResume) && !m.NoTmux:
@@ -205,7 +213,7 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, h head
 				}
 				return
 			}
-			r := widget.SessionRow(c, s, s.Name == m.Shown, menu)
+			r := widget.SessionRow(c, s, m.selected(s.Name), menu)
 			nav.row(r.Row)
 			switch {
 			case r.Row.Clicked() || r.Menu == menuOpen:
@@ -295,7 +303,7 @@ func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, 
 	// last frame, which then show Browse files as the pointer does.
 	keys := ui.Local(row, groupHead{}, func() bool { return false })
 	hovered := row.Hovered()
-	chosen := collapsed && hasSession(g, m.Shown)
+	chosen := collapsed && !m.behind && hasSession(g, m.Shown)
 	nameCol := t.Color.TextMuted
 	switch {
 	case chosen:
@@ -581,15 +589,23 @@ func noTmux(c *ui.Context, t *theme.Tokens) {
 	})
 }
 
-// show shows session name in the center, giving it a tab if it has none.
+// show shows session name in the center, giving it a tab if it has none;
+// another server's makes that server the current one (ADR-0088).
 func show(m *Model, name string) {
 	mounted := contains(m.Mounted, name)
 	m.ShowForUser(name)
-	if mounted {
-		return
+	switch {
+	case !mounted:
+		m.do(Action{Kind: DoOpenSession, Session: name})
+	case m.behind:
+		m.do(Action{Kind: DoChooseServer})
 	}
-	m.do(Action{Kind: DoOpenSession, Session: name})
 }
+
+// selected reports whether the row of the session named name shows as
+// chosen: the shown session's, in the current server's section only, as
+// another server's shown one has no one looking at it (§9.13).
+func (m *Model) selected(name string) bool { return !m.behind && name == m.Shown }
 
 // session returns the session named name.
 func (m *Model) session(name string) (widget.Session, bool) {

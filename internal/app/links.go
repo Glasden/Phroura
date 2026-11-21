@@ -150,7 +150,7 @@ func (a *App) showLinkToasts(c *ui.Context) {
 	tx := locales.In(c.Locale())
 	for _, n := range a.linkToasts {
 		if n.close {
-			c.CloseToast("path-link")
+			c.CloseToast(a.linkToastID())
 			continue
 		}
 		title := tx.LinkNotFoundNoDir()
@@ -159,10 +159,14 @@ func (a *App) showLinkToasts(c *ui.Context) {
 		} else if n.dir != "" {
 			title = tx.LinkNotFound(textsafe.MiddlePath(n.dir, 64))
 		}
-		c.AddToast(ui.Toast{ID: "path-link", Title: title, Type: widget.ToastInfo, Timeout: 2500 * time.Millisecond})
+		c.AddToast(ui.Toast{ID: a.linkToastID(), Title: title, Type: widget.ToastInfo, Timeout: 2500 * time.Millisecond})
 	}
 	a.linkToasts = nil
 }
+
+// linkToastID is the ID of the server's path toast: one at a time each,
+// another server's apart (ADR-0088).
+func (a *App) linkToastID() string { return "path-link\x00" + a.o.Host }
 
 func (a *App) openPathLink(tab *terminalTab, text string) {
 	owner := ""

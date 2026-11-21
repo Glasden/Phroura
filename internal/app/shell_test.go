@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -148,8 +149,10 @@ func TestShellSwitchAndSameTarget(t *testing.T) {
 	page := &fakePage{}
 	old.rightTabs["preview"] = &previewTab{rightTabState: rightTabState{id: "preview"}, page: page, model: &view.Preview{}}
 	s.Connect("second")
-	if s.app == old || !old.shutdown || page.destroyed != 1 || old.m.Terminal != nil {
-		t.Fatal("old App was not shut down on the UI thread")
+	// second joins first in the window and is shown (ADR-0088); first goes on
+	// behind it.
+	if s.app == old || old.shutdown || !slices.Equal(s.apps, []*App{old, s.app}) {
+		t.Fatal("second did not join first")
 	}
 	// The window's preferences go along; the server's layer of the settings
 	// does not (ADR-0086): second has none of its own yet, and first has.
@@ -165,6 +168,17 @@ func TestShellSwitchAndSameTarget(t *testing.T) {
 	if p.title != "second" {
 		t.Fatalf("window title=%q", p.title)
 	}
+	second := s.app
+	// Choosing first in the host list shows it again, connected as it is.
+	s.Model().Do(view.Action{Kind: view.DoConnect, Name: "first"})
+	if s.app != old || old.shutdown || p.title != "first" || old.m.Page != view.PageSettings {
+		t.Fatalf("first was not shown again: title %q", p.title)
+	}
+	// Disconnecting it shuts it down on the UI thread, and shows second.
+	old.m.Do(view.Action{Kind: view.DoDisconnectServer})
+	if s.app != second || !old.shutdown || page.destroyed != 1 || old.m.Terminal != nil || len(s.apps) != 1 || p.title != "second" {
+		t.Fatal("first was not shut down on the UI thread")
+	}
 	until(t, p.drain, func() bool {
 		select {
 		case <-workerCanceled:
@@ -173,10 +187,9 @@ func TestShellSwitchAndSameTarget(t *testing.T) {
 			return false
 		}
 	})
-	current := s.app
-	current.onState(conn.State{Kind: conn.Disconnected, Err: errors.New("failed")})
+	second.onState(conn.State{Kind: conn.Disconnected, Err: errors.New("failed")})
 	s.Connect("SECOND")
-	if s.app == current || !current.shutdown || s.app.o.Host != "SECOND" {
+	if s.app == second || !second.shutdown || s.app.o.Host != "SECOND" || len(s.apps) != 1 {
 		t.Fatal("failed host was not rebuilt")
 	}
 }
@@ -492,6 +505,7 @@ func TestRetiredAppPostsCannotUseWindow(t *testing.T) {
 		return len(p.queue) > queued
 	})
 	s.Connect("new")
+	old.m.Do(view.Action{Kind: view.DoDisconnectServer})
 	p.drain()
 	if len(p.pages) != 0 || p.title != "new" || tab.title != "" {
 		t.Fatalf("old Post touched window: pages=%d title=%q", len(p.pages), p.title)

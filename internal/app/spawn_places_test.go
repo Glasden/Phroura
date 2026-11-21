@@ -112,7 +112,7 @@ func TestSpawnAlwaysAllowsPlacesOnlyAfterAcceptedDecision(t *testing.T) {
 			// Shell projects the active App's model on its next frame, as for
 			// preferences edited in Settings. Verify this exact save path.
 			store := &settingsRecorder{}
-			shell := &Shell{app: h.a}
+			shell := shellOf(h.a)
 			shell.o.Settings = store
 			shell.saveSettings()
 			if store.sets != 1 || !slices.Equal(settingsFromDisk(store.value).Subagents.Places, want) {

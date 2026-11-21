@@ -162,6 +162,11 @@ type Model struct {
 	// Hosts is the host list of the start page and of the title bar's
 	// switcher (§9.14).
 	Hosts HostList
+	// Servers are the window's servers while it has two or more (ADR-0088,
+	// §9.13), in the left column's order, each with the model its App keeps:
+	// this one is the current server's among them. The app sets them before
+	// each frame; nil while the window has one server or none.
+	Servers []ServerSection
 
 	// Groups are the left column's groups (§9.13, ADR-0032): the projects,
 	// the pinned first in the user's order and the others by name, then
@@ -344,6 +349,16 @@ type Model struct {
 	switcher switcherState
 	// history: the groups whose history is open, by directory.
 	history map[string]bool
+	// behind is set while the window builds this model as another server's
+	// than the current one (ADR-0088): its left column's section, and what
+	// goes on behind the shown one. Window sets it in each frame.
+	behind bool
+	// serverFolded is that this model's server's section of the left column
+	// is folded (§9.13): in memory only.
+	serverFolded bool
+	// serverPick is the server the settings navigation's list shows chosen
+	// (§11), the current one's key as of each frame.
+	serverPick string
 	// open is the right island's "+" menu (§9.11.1).
 	open openState
 	// about is what About shows open.
@@ -402,6 +417,18 @@ type focusState struct {
 	session string
 	handle  *ui.Handle
 	quiet   string
+}
+
+// ServerSection is one of the window's servers, as the left column shows it
+// (§9.13).
+type ServerSection struct {
+	// Key is the server's key in the local state and the settings
+	// (localstate.HostKey), Name the host as the host list writes it.
+	Key, Name string
+	// Model is the model the server's App keeps; Current marks the window's
+	// current server, whose model is the one the window builds.
+	Model   *Model
+	Current bool
 }
 
 // Host is the server and the connection to it (§9.10).
@@ -2190,6 +2217,12 @@ const (
 	// DoChatAttachCopy puts the attachment Item of Session's Chat, an image, on the
 	// clipboard, from its file on this machine (ADR-0041).
 	DoChatAttachCopy
+	// DoChooseServer makes the server whose model sends it the window's current
+	// one (ADR-0088): the center and the right island show its sessions.
+	DoChooseServer
+	// DoDisconnectServer takes the server whose model sends it out of the
+	// window, closing its connection; its tmux sessions go on (§9.13).
+	DoDisconnectServer
 )
 
 // do sends a to m.Do.

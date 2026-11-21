@@ -27,7 +27,10 @@ func connDialogsView(c *ui.Context, t *theme.Tokens, m *Model) {
 	detail := m.Host.Detail
 	if detail == nil || m.Host.State != ConnDisconnected {
 		d.details = false
-	} else if detail.Key != nil && detail.Key.Ask {
+	} else if detail.Key != nil && detail.Key.Ask && (!m.behind || d.details) {
+		// Another server's question waits till the user shows it, or
+		// opens its details from its section (ADR-0088): no dialog comes
+		// up over what they are doing. Asked once either way.
 		detail.Key.Ask = false
 		d.details = true
 	}
@@ -39,6 +42,10 @@ func connDialogsView(c *ui.Context, t *theme.Tokens, m *Model) {
 	})
 
 	p := m.Host.Passphrase
+	if m.behind {
+		// Its section says it waits; showing the server asks (§9.13).
+		return
+	}
 	d.pass = p != nil
 	tx := locales.In(c.Locale())
 	widget.Dialog(c, &d.pass, tx.PassphraseTitle(), func() ui.Element {

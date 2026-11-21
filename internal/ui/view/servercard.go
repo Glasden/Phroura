@@ -15,6 +15,13 @@ import (
 // writes it.
 type ServerChoice struct{ Key, Name string }
 
+// KeepServerForms gives s own's state of "Copy from another server…", its
+// menu and its confirmation (ADR-0086 §7), as the window's local settings
+// go to another server's (ADR-0088 §5): each asks about its own layer.
+func (s *Settings) KeepServerForms(own Settings) {
+	s.serverMenu, s.serverAsk, s.serverCopy = own.serverMenu, own.serverAsk, own.serverCopy
+}
+
 // ServerCard asks which settings a server with no layer of its own takes
 // (ADR-0086 §6): From's, the other server used last, or the defaults.
 type ServerCard struct{ From ServerChoice }

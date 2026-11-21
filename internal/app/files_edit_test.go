@@ -318,7 +318,7 @@ func TestShellUnsavedClose(t *testing.T) {
 	a, _, _, tab, _ := editFixture(t, "text\n")
 	// The shell's window is the fixture's app's.
 	a.o.Platform = p
-	s.app = a
+	adopt(s, a)
 	s.Model().Settings.CloseAction = view.CloseQuit
 	a.do(view.Action{Kind: view.DoFileEdit, Tab: tab.id})
 	typed(tab, "unsaved\n")

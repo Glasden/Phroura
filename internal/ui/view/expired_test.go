@@ -62,7 +62,7 @@ func TestExpiredCardStaysInTheStream(t *testing.T) {
 	}, uitest.Animated())
 	tt.Advance(time.Second)
 	r := m.Pending[0]
-	at, ok := tt.Find(origin(&r))
+	at, ok := tt.Find(m.origin(&r))
 	if !ok || !tt.HasText(tx.CardAllow()) {
 		t.Fatalf("no pending card in %v", tt.Texts())
 	}
@@ -74,7 +74,7 @@ func TestExpiredCardStaysInTheStream(t *testing.T) {
 	tt.Frame()
 	tok := theme.Resolve(false, ui.Preferences{TextScale: 1}, theme.Settings{})
 	tt.Advance(tok.Motion.Base.Duration / 2)
-	if moved, ok := tt.Find(origin(&r)); !ok || moved != at {
+	if moved, ok := tt.Find(m.origin(&r)); !ok || moved != at {
 		t.Fatalf("the expiring card moved from %v to %v", at, moved)
 	}
 	half := ink(tt, at, bg)
@@ -107,7 +107,7 @@ func TestExpiredCardStaysInTheStream(t *testing.T) {
 		Window(c, again)
 	}, uitest.Animated())
 	tt2.Advance(tok.Motion.Base.Duration / 4)
-	at2, ok := tt2.Find(origin(&r))
+	at2, ok := tt2.Find(again.origin(&r))
 	if !ok {
 		t.Fatalf("no expired card in %v", tt2.Texts())
 	}

@@ -90,7 +90,7 @@ func (a *App) agentFileSource(tab rightTab, origin proto.Origin) {
 	}
 	if state.owner == unownedOwner {
 		a.syncUnowned()
-	} else if state.owner != a.m.Shown {
+	} else if !a.inFront(state.owner) {
 		a.editSession(state.owner, func(s *widget.Session) { s.Unread++ })
 	}
 }
