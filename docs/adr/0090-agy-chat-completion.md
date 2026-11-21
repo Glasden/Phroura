@@ -1,6 +1,6 @@
 # ADR-0090 补齐 agy 的 Chat：提示框内嵌与作答、模型与模式、中断与排队回显、上下文与额度、原生子代理与产物卡片、回退与上一轮
 
-- 状态：提议（S33 已实测通过，见 `spikes/33-agy-chat/README.md`）
+- 状态：已采纳（S33 已实测通过，见 `spikes/33-agy-chat/README.md`）
 - 日期：2026-11-21
 
 ## 背景
@@ -117,7 +117,7 @@ ADR-0061、0062、0063、0065 把 agy（Antigravity CLI）接进了 Phroura：�
 3. **第三批（状态栏与阅读细节）**：`ChatMeta` 分支 + `ChatContext` 圆环与 `StatuslineWindow` + `Usage` 额度条 + `/rewind` 分支裁剪 + 工具读图 `ChatImage` + "上一轮" `ChatTurnBefore`。
 4. **第四批（子代理与产物）**：`file://` 与 `conversation://` 链接 + Artifact 卡片与变更隔离 + `invoke_subagent` / `run_workflow` 的 `ChatAgents` 与右栏子代理面板。
 
-### 取代（采纳后生效）
+### 取代
 
 - ADR-0061 §6 的"工具结果图片不显示"、"不实现的 Chat 能力：模型选择器、读图、上一轮、提示框内嵌、子 agent 的记录"、"`/rewind` 之后被回退的那几步仍然在上面"，以及 §7 的"不做：回答批准框和提问、中断"。
 - ADR-0061 §4 的"自述状态不发通知"（对无等待 hook 的 agent 改为已知会话转移到 `waiting` 时发桌面通知）。
