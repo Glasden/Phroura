@@ -198,6 +198,7 @@ func (s *serveState) captureChatPromptWithCursor(ctx context.Context, session, k
 					result.Last = end
 				}
 			}
+			result.ID = chatPromptID(numbers[3], result.Agent, lines, result.Cols, first, result.Last, adapter)
 		}
 	}
 	if content && result.Open {

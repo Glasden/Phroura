@@ -64,12 +64,20 @@ func agyPromptFooter(line string) bool {
 }
 
 func agyFooterSegment(seg string) bool {
-	low := strings.ToLower(seg)
-	for _, prefix := range []string{"↑/↓ ", "tab ", "ctrl+g ", "enter ", "esc ", "← ", "→ ", "space "} {
-		if strings.HasPrefix(low, prefix) && len(low) > len(prefix) {
-			c := low[len(prefix)]
-			return c >= 'a' && c <= 'z'
-		}
+	switch strings.ToLower(strings.TrimSpace(seg)) {
+	case "↑/↓ navigate", "tab amend", "ctrl+g edit/expand command",
+		"→ next", "← back", "space toggle",
+		"enter select", "enter submit", "enter submit all", "enter write-in", "enter confirm",
+		"esc skip", "esc back", "esc cancel":
+		return true
+	}
+	return false
+}
+
+func agyEditingFooter(footer string) bool {
+	switch strings.ToLower(strings.TrimSpace(footer)) {
+	case "enter submit", "enter submit · esc back":
+		return true
 	}
 	return false
 }
@@ -79,11 +87,11 @@ func agyScrolledWaitingState(lines []string, cols int) (string, string) {
 	if rows == nil || rows.footer == "" || rows.footerRow >= len(lines) || !agyPromptFooter(lines[rows.footerRow]) {
 		return "", ""
 	}
-	if rows.isQuestion() {
-		return proto.StateWaiting, proto.AgentWaitingQuestion
-	}
 	if rows.isPermission() {
 		return proto.StateWaiting, proto.AgentWaitingPermission
+	}
+	if rows.isQuestion() {
+		return proto.StateWaiting, proto.AgentWaitingQuestion
 	}
 	return "", ""
 }
@@ -149,6 +157,7 @@ func (agyAgent) LocatePromptEnd(lines []string, cols, first int) int {
 
 type agyFormRow struct {
 	row         int
+	endRow      int
 	number      int
 	digitColumn int
 	labelColumn int
@@ -160,14 +169,17 @@ type agyFormRow struct {
 }
 
 type agyFormRows struct {
-	options   []agyFormRow
-	question  string
-	footer    string
-	footerRow int
-	current   int
-	writeIn   int
-	multi     bool
-	editing   bool
+	options        []agyFormRow
+	question       string
+	footer         string
+	footerRow      int
+	current        int
+	writeIn        int
+	multi          bool
+	editing        bool
+	permHeader     bool
+	questionHeader bool
+	hasYourAnswer  bool
 }
 
 func agyCheckboxPrefix(label string) (checked bool, rest string, width int, ok bool) {
@@ -196,36 +208,67 @@ func agyCheckboxPrefix(label string) (checked bool, rest string, width int, ok b
 }
 
 func parseAgyForm(lines []string, cols int) *agyFormRows {
+	footerRow := len(lines)
+	footer := ""
+	for i := len(lines) - 1; i >= 0; i-- {
+		if agyPromptFooter(lines[i]) {
+			footer = strings.TrimSpace(lines[i])
+			footerRow = i
+			break
+		}
+	}
+	editingFooter := agyEditingFooter(footer)
+
 	var options []agyFormRow
 	valid := true
-	for row, line := range lines {
+	hasYourAnswer := false
+	inYesAmend := false
+	for row := range footerRow {
+		line := lines[row]
 		trimmed := strings.TrimSpace(line)
-		if len(options) > 0 && (trimmed == agyYourAnswerHeader || strings.HasPrefix(line, "    >") || agyPromptFooter(line)) {
-			break
+		if editingFooter && len(options) > 0 {
+			last := options[len(options)-1]
+			if last.current && last.firstLabel == agyWriteInLabel && trimmed == agyYourAnswerHeader {
+				hasYourAnswer = true
+				break
+			}
+			if last.current && strings.HasPrefix(last.firstLabel, "No, and tell Antigravity CLI") && strings.HasPrefix(line, "    >") {
+				break
+			}
+			if last.current && last.number == 1 && strings.HasPrefix(last.firstLabel, "Yes, and tell Antigravity CLI") && strings.HasPrefix(line, "    >") {
+				inYesAmend = true
+				continue
+			}
 		}
 		match := agyFormOption.FindStringSubmatchIndex(line)
 		if match == nil {
 			continue
 		}
+		digitCol := utf8.RuneCountInString(line[:match[6]])
+		if digitCol != 2 {
+			continue
+		}
 		number, _ := strconv.Atoi(line[match[6]:match[7]])
+		if inYesAmend {
+			// Inside option 1's Tab-amend block, only accept the real option 2 ("Yes, and always allow...").
+			if number != 2 || match[4] >= 0 || !strings.HasPrefix(line[match[8]:match[9]], "Yes, ") {
+				continue
+			}
+			inYesAmend = false
+		}
 		option := agyFormRow{
 			row:         row,
 			number:      number,
-			digitColumn: utf8.RuneCountInString(line[:match[6]]),
+			digitColumn: digitCol,
 			labelColumn: utf8.RuneCountInString(line[:match[8]]),
 			firstLabel:  strings.TrimRight(line[match[8]:match[9]], " "),
 			current:     match[4] >= 0,
 		}
 		if number == 1 {
-			for _, earlier := range options {
-				if option.digitColumn >= earlier.labelColumn {
-					return nil
-				}
-			}
 			options = nil
 			valid = true
 		}
-		if number != len(options)+1 || len(options) > 0 && option.digitColumn != options[0].digitColumn {
+		if number != len(options)+1 {
 			valid = false
 		}
 		options = append(options, option)
@@ -233,7 +276,14 @@ func parseAgyForm(lines []string, cols int) *agyFormRows {
 	if !valid || len(options) == 0 || len(options) > proto.MaxChatFormOptions {
 		return nil
 	}
-	form := &agyFormRows{options: options, current: -1, writeIn: -1, footerRow: len(lines)}
+	form := &agyFormRows{
+		options:       options,
+		footer:        footer,
+		footerRow:     footerRow,
+		current:       -1,
+		writeIn:       -1,
+		hasYourAnswer: hasYourAnswer,
+	}
 	for i := range options {
 		if options[i].current {
 			if form.current >= 0 {
@@ -242,17 +292,23 @@ func parseAgyForm(lines []string, cols int) *agyFormRows {
 			form.current = i
 		}
 	}
+	if form.current < 0 {
+		return nil
+	}
+	for i := range options[0].row {
+		trimmedRight := strings.TrimRightFunc(lines[i], unicode.IsSpace)
+		text := strings.TrimSpace(trimmedRight)
+		if strings.HasPrefix(trimmedRight, "Requesting permission for:") || text == "Run this command?" {
+			form.permHeader = true
+		}
+		if agyQuestion.MatchString(trimmedRight) {
+			form.questionHeader = true
+		}
+	}
 	for i := options[0].row - 1; i >= 0; i-- {
 		text := strings.TrimSpace(lines[i])
 		if text != "" && !claudeFormRule(text) {
 			form.question = text
-			break
-		}
-	}
-	for i := len(lines) - 1; i > options[len(options)-1].row; i-- {
-		if agyPromptFooter(lines[i]) {
-			form.footer = strings.TrimSpace(lines[i])
-			form.footerRow = i
 			break
 		}
 	}
@@ -284,17 +340,15 @@ func parseAgyForm(lines []string, cols int) *agyFormRows {
 		}
 		option.readContinuation(lines, cols, nextLimit)
 	}
-	if form.footer == "" {
-		lastEnd := options[len(options)-1].row + 1
-		for i := lastEnd; i < len(lines); i++ {
-			if text := strings.TrimSpace(lines[i]); text != "" {
-				form.footer = text
-				form.footerRow = i
-				break
+	form.editing = form.detectEditing(lines)
+	if !form.editing {
+		lastEnd := options[len(options)-1].endRow
+		for row := lastEnd; row < form.footerRow; row++ {
+			if strings.TrimSpace(lines[row]) != "" {
+				return nil
 			}
 		}
 	}
-	form.editing = form.detectEditing(lines)
 	return form
 }
 
@@ -302,6 +356,7 @@ func (option *agyFormRow) readContinuation(lines []string, cols, limit int) {
 	label := option.firstLabel
 	full := claudeFormFull(lines[option.row], cols)
 	var detail []string
+	end := option.row + 1
 	for row := option.row + 1; row < limit; row++ {
 		line := lines[row]
 		text := strings.TrimSpace(line)
@@ -317,8 +372,10 @@ func (option *agyFormRow) readContinuation(lines []string, cols, limit int) {
 		default:
 			detail = append(detail, text)
 		}
+		end = row + 1
 		full = claudeFormFull(line, cols)
 	}
+	option.endRow = end
 	option.label = label
 	option.detail = strings.Join(detail, "\n")
 }
@@ -328,26 +385,25 @@ func agyNormalizedOptionText(opt agyFormRow) string {
 }
 
 func (form *agyFormRows) detectEditing(lines []string) bool {
-	lowFooter := strings.ToLower(form.footer)
-	if strings.HasPrefix(lowFooter, "enter submit") && !strings.Contains(lowFooter, "navigate") {
+	if agyEditingFooter(form.footer) || form.hasYourAnswer {
 		return true
 	}
-	if form.current < 0 {
+	lowFooter := strings.ToLower(form.footer)
+	if strings.Contains(lowFooter, "navigate") || form.current < 0 {
 		return false
 	}
 	cur := form.options[form.current]
-	curText := agyNormalizedOptionText(cur)
-	if strings.HasPrefix(cur.firstLabel, "No, and tell ") || strings.HasPrefix(cur.firstLabel, "Yes, and tell ") ||
-		strings.HasPrefix(curText, "No, and tell ") || strings.HasPrefix(curText, "Yes, and tell ") {
-		return true
-	}
 	limit := form.footerRow
 	if form.current+1 < len(form.options) {
 		limit = form.options[form.current+1].row
 	}
 	for row := cur.row + 1; row < limit; row++ {
 		line := lines[row]
-		if strings.TrimSpace(line) == agyYourAnswerHeader || strings.HasPrefix(line, "    >") {
+		if strings.TrimSpace(line) == agyYourAnswerHeader {
+			form.hasYourAnswer = true
+			return true
+		}
+		if strings.HasPrefix(line, "    >") {
 			return true
 		}
 	}
@@ -364,26 +420,27 @@ func (form *agyFormRows) hasAmendFooter() bool {
 }
 
 func (form *agyFormRows) isQuestion() bool {
-	if agyQuestion.MatchString(form.question) || form.writeIn >= 0 || form.multi {
+	if form.permHeader || form.hasAmendFooter() || strings.Contains(strings.ToLower(form.footer), "ctrl+g ") {
+		return false
+	}
+	if form.questionHeader || agyQuestion.MatchString(form.question) || form.writeIn >= 0 || form.multi || form.hasYourAnswer {
 		return true
 	}
 	low := strings.ToLower(form.footer)
-	return strings.Contains(low, "esc skip") || strings.Contains(low, "esc back") ||
-		strings.Contains(low, "space toggle") || strings.Contains(low, "enter select")
+	return strings.Contains(low, "esc skip") || strings.Contains(low, "esc back") || strings.Contains(low, "space toggle")
 }
 
 func (form *agyFormRows) isPermission() bool {
+	if form.permHeader || form.hasAmendFooter() || strings.Contains(strings.ToLower(form.footer), "ctrl+g ") || form.question == "Run this command?" {
+		return true
+	}
 	if form.isQuestion() {
 		return false
-	}
-	low := strings.ToLower(form.footer)
-	if form.hasAmendFooter() || strings.Contains(low, "ctrl+g ") || form.question == "Run this command?" {
-		return true
 	}
 	for _, opt := range form.options {
 		text := agyNormalizedOptionText(opt)
 		if agyPersistsSettings(opt) || opt.label == agyDenyCancelLabel ||
-			strings.HasPrefix(text, "No, and tell ") || strings.HasPrefix(text, "Yes, and tell ") {
+			strings.HasPrefix(text, "No, and tell Antigravity CLI ") || strings.HasPrefix(text, "Yes, and tell Antigravity CLI ") {
 			return true
 		}
 	}
@@ -409,9 +466,17 @@ func agyPersistsSettings(opt agyFormRow) bool {
 	return strings.Contains(low, "persist to settings") || strings.Contains(low, "(persist to ")
 }
 
-func agyLinesMentionPersist(lines []string) bool {
+func agyLinesHavePermissionMarkers(lines []string) bool {
+	for _, line := range lines {
+		trimmed := strings.TrimRightFunc(line, unicode.IsSpace)
+		text := strings.TrimSpace(trimmed)
+		if strings.HasPrefix(trimmed, "Requesting permission for:") || text == "Run this command?" {
+			return true
+		}
+	}
 	low := strings.Join(strings.Fields(strings.ToLower(strings.Join(lines, " "))), " ")
-	return strings.Contains(low, "persist to settings") || strings.Contains(low, "(persist to ")
+	return strings.Contains(low, "persist to settings") || strings.Contains(low, "(persist to ") ||
+		strings.Contains(low, "tab amend") || strings.Contains(low, "ctrl+g edit/expand command")
 }
 
 func (a agyAgent) AllowPromptKeys(lines []string, cols int, keys []string) bool {
@@ -432,23 +497,26 @@ func (a agyAgent) AllowPromptKeys(lines []string, cols int, keys []string) bool 
 		}
 		return false
 	}
+	// Without a structured form (including inline editing states), never execute multi-key
+	// sequences across a potential screen transition without a fresh prompt read and token.
+	if len(keys) != 1 {
+		return false
+	}
+	key := keys[0]
 	rows := parseAgyForm(lines, cols)
-	if rows != nil && rows.isQuestion() {
+	if !agyLinesHavePermissionMarkers(lines) && (rows == nil || rows.isQuestion()) {
 		return true
 	}
-	if !agyLinesMentionPersist(lines) {
-		return true
-	}
-	if slices.Equal(keys, []string{"Escape"}) {
+	if key == "Escape" {
 		return true
 	}
 	if rows != nil && rows.editing {
-		return rows.current >= 0 && !agyPersistsSettings(rows.options[rows.current]) && slices.Equal(keys, []string{"Enter"})
+		return key == "Enter" && rows.current >= 0 && !agyPersistsSettings(rows.options[rows.current])
 	}
-	if len(keys) == 1 && (keys[0] == "Up" || keys[0] == "Down") {
+	if key == "Up" || key == "Down" {
 		return true
 	}
-	if slices.Equal(keys, []string{"Enter"}) && rows != nil && rows.current >= 0 {
+	if key == "Enter" && rows != nil && rows.current >= 0 {
 		return !agyPersistsSettings(rows.options[rows.current])
 	}
 	return false
@@ -677,4 +745,24 @@ func agyFillTextMatches(screen chatFillScreen, start, end int, shown, text strin
 	}
 	compact := claudeFillCompact(shown)
 	return compact != "" && strings.HasPrefix(claudeFillCompact(text), compact)
+}
+
+func agyPromptSkeleton(lines []string, cols int) ([]string, bool) {
+	rows := parseAgyForm(lines, cols)
+	if rows == nil {
+		return nil, false
+	}
+	out := promptHeaderTail(lines[:rows.options[0].row], 6)
+	out = append(out, "q:"+rows.question, "m:"+strconv.FormatBool(rows.multi))
+	for i, opt := range rows.options {
+		norm := agyNormalizedOptionText(opt)
+		switch {
+		case i == 0 && strings.HasPrefix(norm, "Yes, "):
+			norm = "Yes"
+		case i == len(rows.options)-1 && strings.HasPrefix(norm, "No, and tell Antigravity CLI "):
+			norm = agyDenyCancelLabel
+		}
+		out = append(out, "o:"+norm)
+	}
+	return out, true
 }

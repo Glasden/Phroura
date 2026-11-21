@@ -277,3 +277,42 @@ func TestChatPromptRenameDropsTheRead(t *testing.T) {
 		t.Fatalf("the old name's read shows: %+v", pane.Prompt)
 	}
 }
+
+func TestChatPromptReplacementUpdatesSinceWhenIDChanges(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	h.p.drain()
+
+	idA := "1111111111111111111111111111111111111111111111111111111111111111"
+	idB := "2222222222222222222222222222222222222222222222222222222222222222"
+	p1 := chatPromptAt(12, 24)
+	p1.ID = idA
+	p1Redraw := chatPromptAt(12, 25)
+	p1Redraw.ID = idA
+	p2 := chatPromptAt(12, 24)
+	p2.ID = idB
+
+	h.f.answerPrompt(p1, p1Redraw, p2)
+	t0 := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
+	h.waiting(t, t0)
+	if !pane.Prompt.Since.Equal(t0) {
+		t.Fatalf("initial Since = %v, want %v", pane.Prompt.Since, t0)
+	}
+
+	// Same prompt ID on next poll keeps Since unchanged (so user focus in embedded prompt stays).
+	t1 := t0.Add(600 * time.Millisecond)
+	h.a.now = func() time.Time { return t1 }
+	h.nextRead(t)
+	if !pane.Prompt.Since.Equal(t0) || pane.Prompt.Last != 25 {
+		t.Fatalf("redraw with same ID mutated Since: %+v", pane.Prompt)
+	}
+
+	// Independent second prompt replacing the first between polls (both Open: true) resets Since,
+	// triggering view/chat.go's 500ms re-arming guard and releasing terminal focus.
+	t2 := t0.Add(1200 * time.Millisecond)
+	h.a.now = func() time.Time { return t2 }
+	h.nextRead(t)
+	if !pane.Prompt.Since.Equal(t2) {
+		t.Fatalf("replacement prompt kept stale Since %v, want %v", pane.Prompt.Since, t2)
+	}
+}

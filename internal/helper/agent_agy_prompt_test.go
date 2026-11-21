@@ -389,4 +389,160 @@ func TestAgyPromptFormEdgeCases(t *testing.T) {
 			t.Fatal("custom status bar clock changed prompt token")
 		}
 	})
+
+	t.Run("multiline command with numbered list and indented quote does not hijack permission options", func(t *testing.T) {
+		const cols = 100
+		lines := []string{
+			"Command",
+			strings.Repeat("─", cols),
+			"",
+			"Requesting permission for:",
+			"   cat <<'EOF'",
+			"  1. Fake step one",
+			"  2. Fake step two",
+			"  3. Fake step three",
+			"    > quoted line inside command",
+			"  Your answer:",
+			"   EOF",
+			"",
+			"Run this command?",
+			"> 1. Yes, run command",
+			"  2. Yes, and always allow in this conversation for commands that start with 'cat'",
+			"  3. Yes, and always allow for commands that start with 'cat' (Persist to settings.json)",
+			"  4. No, cancel",
+			"",
+			"  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command",
+		}
+		form := adapter.ChatPromptForm(lines, cols)
+		if form == nil || len(form.Options) != 3 {
+			t.Fatalf("got form = %+v, want 3 real options", form)
+		}
+		if form.Options[0].Label != "Yes, run command" || form.Options[2].Label != "No, cancel" {
+			t.Fatalf("command body hijacked options: %+v", form.Options)
+		}
+		if adapter.AllowPromptKeys(lines, cols, []string{"3"}) || adapter.AllowPromptKeys(lines, cols, []string{"Down", "Down", "Enter"}) {
+			t.Fatal("AllowPromptKeys allowed option 3 on multiline command")
+		}
+		if !adapter.AllowPromptKeys(lines, cols, []string{"1"}) || !adapter.AllowPromptKeys(lines, cols, []string{"4"}) {
+			t.Fatal("AllowPromptKeys rejected valid options 1 or 4")
+		}
+	})
+
+	t.Run("custom two-segment status bar is excluded from footer and cannot flip permission into question", func(t *testing.T) {
+		raw := agyPromptRaw(t, "perm-open")
+		ansiLines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
+		ansiLines[25] = "  tab editor · space left 50%"
+		_, plain := parseChatScreen(ansiLines)
+		first, open := adapter.LocatePrompt(plain[:26], 120)
+		if !open {
+			t.Fatal("perm-open not located")
+		}
+		end := adapter.LocatePromptEnd(plain[:26], 120, first)
+		if end != 24 {
+			t.Fatalf("LocatePromptEnd included two-segment status bar: got %d, want 24", end)
+		}
+		// Even if a caller passes a slice ending with question-like words under Requesting permission for:,
+		// permission header takes precedence and Persist to settings.json stays filtered and blocked.
+		tampered := slices.Clone(plain[first : end+1])
+		tampered[len(tampered)-1] = "  ↑/↓ Navigate · space Toggle · esc Skip"
+		form := adapter.ChatPromptForm(tampered, 120)
+		if form == nil || len(form.Options) != 3 {
+			t.Fatalf("permission form corrupted: %+v", form)
+		}
+		if adapter.AllowPromptKeys(tampered, 120, []string{"3"}) {
+			t.Fatal("AllowPromptKeys allowed Persist to settings.json")
+		}
+	})
+
+	t.Run("unrecognized or editing screen rejects multi-key combos across screen transitions", func(t *testing.T) {
+		raw := agyPromptRaw(t, "q-single-focus")
+		_, plain := parseChatScreen(strings.Split(strings.TrimSuffix(raw, "\n"), "\n"))
+		slice := plain[24:39]
+		if adapter.ChatPromptForm(slice, 120) != nil {
+			t.Fatal("expected nil form in Your answer: editing state")
+		}
+		if !adapter.AllowPromptKeys(slice, 120, []string{"Escape"}) || !adapter.AllowPromptKeys(slice, 120, []string{"Enter"}) {
+			t.Fatal("single key should be allowed in editing state")
+		}
+		for _, combo := range [][]string{{"Escape", "1"}, {"Enter", "3"}, {"Escape", "Down", "Enter"}} {
+			if adapter.AllowPromptKeys(slice, 120, combo) {
+				t.Fatalf("multi-key combo %v allowed on form==nil screen", combo)
+			}
+		}
+	})
+
+	t.Run("generic numbered menu without top rule or question markers is not reported as waiting", func(t *testing.T) {
+		const cols = 80
+		lines := []string{
+			"Select theme",
+			"",
+			"> 1. Dark",
+			"  2. Light",
+			"",
+			"  ↑/↓ Navigate · enter Select",
+		}
+		state, waiting := adapter.ReadScreenState(lines, cols, 0, 5, false)
+		if state != "" || waiting != "" {
+			t.Fatalf("generic menu misclassified as %q/%q", state, waiting)
+		}
+		if _, open := adapter.LocatePrompt(lines, cols); open {
+			t.Fatal("generic menu opened prompt without state")
+		}
+	})
+
+	t.Run("question option starting with No, and tell keeps structured form", func(t *testing.T) {
+		const cols = 80
+		lines := []string{
+			"Question",
+			strings.Repeat("─", cols),
+			"",
+			"Question 1/1: Should we migrate now?",
+			"",
+			"> 1. No, and tell me why",
+			"  2. Yes, proceed",
+			"  3. Write-in...",
+			"",
+			"  ↑/↓ Navigate · enter Select · esc Skip",
+		}
+		form := adapter.ChatPromptForm(lines, cols)
+		if form == nil || len(form.Options) != 2 || form.Options[0].Label != "No, and tell me why" {
+			t.Fatalf("question form lost: %+v", form)
+		}
+	})
+
+	t.Run("chatPromptID stays constant within one prompt and changes across distinct prompts", func(t *testing.T) {
+		idOf := func(name string) string {
+			raw := agyPromptRaw(t, name)
+			ansi := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
+			_, plain := parseChatScreen(ansi)
+			last := len(plain) - 1
+			for last >= 0 && strings.TrimSpace(plain[last]) == "" {
+				last--
+			}
+			first, open := adapter.LocateStatePrompt(plain[:last+1], 120, proto.StateWaiting)
+			if !open {
+				t.Fatalf("%s not open", name)
+			}
+			end := adapter.LocatePromptEnd(plain[:last+1], 120, first)
+			_, waiting := adapter.ReadScreenState(plain, 120, 0, 0, false)
+			ag := &proto.PaneAgent{Kind: proto.AgentAgy, PID: 200, State: proto.StateWaiting, Waiting: waiting}
+			return chatPromptID(100, ag, ansi, 120, first, end, adapter)
+		}
+		if idOf("perm-open") != idOf("perm-tab-yes") {
+			t.Fatal("Tab amend on Yes changed prompt ID for same command")
+		}
+		if idOf("perm-no") != idOf("perm-tab-no") || idOf("perm-no") != idOf("perm-tab-filled") {
+			t.Fatal("Tab amend on No changed prompt ID for same command")
+		}
+		if idOf("perm-open") == idOf("perm-no") {
+			t.Fatal("distinct commands (touch fx-alpha vs touch fx-beta) produced identical prompt ID")
+		}
+		if idOf("q-multi-open") != idOf("q-multi-ticked") || idOf("q-multi-open") != idOf("q-multi-on-writein") ||
+			idOf("q-multi-open") != idOf("q-multi-focus") || idOf("q-multi-open") != idOf("q-multi-filled") {
+			t.Fatal("navigating, ticking, or opening Write-in changed prompt ID on Question 1/2")
+		}
+		if idOf("q-multi-open") == idOf("q-multi-q2") {
+			t.Fatal("Question 1/2 and Question 2/2 produced identical prompt ID")
+		}
+	})
 }

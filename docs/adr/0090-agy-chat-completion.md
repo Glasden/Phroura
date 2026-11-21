@@ -35,7 +35,7 @@ ADR-0061、0062、0063、0065 把 agy（Antigravity CLI）接进了 Phroura：�
   - **权限框**：解析编号项（`> 1. ...`、`  2. ...`）。**凡含 `Persist to settings.json`（或写配置文件永久放行，即第 3 项）的选项一律不放进 `form.options`，也不生成按键**（守 ADR-0061 §7 和不变量 4）。其余项的按键就是对应的单个数字键（`1`、`2`、`4`，agy 权限框按数字键立即生效，不补 `Enter`），取消键为 `Escape`。已按过 `Tab` 处于补充说明编辑态时不给 `form`。
   - **提问框（`ask_question`）**：
     - 单选：解析编号项；末项 `Write-in...` 不列进 `options`，改为产出 `form.input`（`kind: "answer"`，`submit: true`）。普通选项按其数字键（第 10 项起用方向键加 `Enter`），跳过键为 `Escape`。
-    - 多选：所有普通项都带 `[ ]` 或 `[x]` 时判为多选，解析 `checked`；切换键为数字键（前 9 项）或方向键移过去按 `Space`；`next` 统一为 `["Enter"]`（S33 实测：非最后一题按 `Enter` 直接提交本题并翻到下一题，最后一题按 `Enter` 提交全部）；末项 `Write-in...` 同样产出 `form.input`（`kind: "answer"`，`submit: true`）。已进入 `Your answer:` 编辑态时不给 `form`。
+    - 多选：所有普通项都带 `[ ]` 或 `[x]` 时判为多选，解析 `checked`；切换键为数字键（前 9 项）或方向键移过去按 `Space`；`next` 在光标停在 `Write-in...` 上时为 `["Up", "Enter"]`（此时直接按 `Enter` 会打开编辑栏而不提交），其余位置为 `["Enter"]`（S33 实测：普通项上按 `Enter` 直接提交本题并翻到下一题，最后一题按 `Enter` 提交全部）；末项 `Write-in...` 同样产出 `form.input`（`kind: "answer"`，`submit: true`）。已进入 `Your answer:` 编辑态时不给 `form`。
 - **填框自带输入栏（`chat.fill`）**：
   - S33 实测确认两类框都有自带输入栏，且填完按一次 `Enter` 即提交：
     1. **提问框 `Write-in...`（单选与多选相同，`kind: "answer"`，`submit: true`）**：单选前 9 项按对应数字键（多选或第 10 项起用 `Down` 加 `Enter`）打开 `Your answer:` → 轮询确认出现 `Your answer:` 且下一行有反显假光标（`\x1b[7m`）且为空 → `paste-buffer -p -r -d` 括号粘贴 → 核对文字与反显光标 → 按 `Enter` 提交（多选下已勾选的 `[x]` 项与粘贴文字一并提交并自动进下一题或结束）。

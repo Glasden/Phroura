@@ -437,7 +437,7 @@ func (s *serveState) chatInterrupt(ctx context.Context, p proto.ChatInterruptPar
 	if reason != "" {
 		return proto.ChatActionResult{Reason: reason}, nil
 	}
-	if err := s.sendChatKey(ctx, p.Session, "Escape"); err != nil {
+	if err := s.sendChatKeyTo(ctx, pane.paneID, "Escape"); err != nil {
 		return zero, err
 	}
 	return proto.ChatActionResult{Sent: true}, nil

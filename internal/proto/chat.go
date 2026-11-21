@@ -325,12 +325,13 @@ func (p *ChatPromptParams) Validate() *Error {
 }
 
 type ChatPromptResult struct {
-	Open   bool `json:"open"`
-	First  *int `json:"first,omitempty"`
-	Last   int  `json:"last"`
-	Cols   int  `json:"cols"`
-	Rows   int  `json:"rows"`
-	InMode bool `json:"inMode,omitempty"`
+	Open   bool   `json:"open"`
+	ID     string `json:"id,omitempty"`
+	First  *int   `json:"first,omitempty"`
+	Last   int    `json:"last"`
+	Cols   int    `json:"cols"`
+	Rows   int    `json:"rows"`
+	InMode bool   `json:"inMode,omitempty"`
 	// Agent is the pane's agent when it is of the kind asked for, with what its own
 	// record says (ADR-0034): nil when the pane runs none of that kind.
 	Agent  *PaneAgent  `json:"agent,omitempty"`

@@ -5,7 +5,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:phroura_core/phroura_core.dart' show ChatRow, ChatSearchHit, SearchScope;
+import 'package:phroura_core/phroura_core.dart' show ChatRow, ChatSearchHit, ChatState, SearchScope;
 
 import '../../glass/controls.dart';
 import '../../glass/glass.dart';
@@ -116,9 +116,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   late Transcript _tr;
   Transcript? _was;
   SessionState? _seenSessionState;
-  (Object, int)? _interruptedStateKey;
+  Object? _interruptConvKey;
+  int _interruptResets = 0;
+  bool _hadLiveRows = false;
   String? _pendingAfterTurnId;
-  bool _pendingWindowedInterrupt = false;
   final _interruptedTurns = <String>{};
   final _folds = Folds();
   final _chat = FollowController(), _steps = FollowController();
@@ -445,9 +446,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       widget.handle.attachments.addListener(_syncOpen);
       _was = null;
       _interruptedTurns.clear();
-      _interruptedStateKey = null;
+      _interruptConvKey = null;
+      _interruptResets = 0;
+      _hadLiveRows = false;
       _pendingAfterTurnId = null;
-      _pendingWindowedInterrupt = false;
       _seenSessionState = _knownSessionState;
       _sides.clear();
       _images.clear();
@@ -583,27 +585,59 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     (r) => (r.kind == 'text' && (r.text ?? '').trim().isNotEmpty) || (r.kind == 'notice' && r.notice == 'apiError'),
   );
 
+  void _syncLiveInterruptScope(ChatState live) {
+    final conv = widget.handle.conversationKey;
+    if (!identical(_interruptConvKey, conv)) {
+      _interruptConvKey = conv;
+      _interruptResets = live.resets;
+      _hadLiveRows = live.rows.isNotEmpty;
+      _interruptedTurns.clear();
+      _pendingAfterTurnId = null;
+      return;
+    }
+    if (_interruptResets != live.resets) {
+      _interruptResets = live.resets;
+      _interruptedTurns.clear();
+      if (_hadLiveRows || _pendingAfterTurnId != '') {
+        _pendingAfterTurnId = null;
+      }
+    } else if (live.rows.isEmpty) {
+      _interruptedTurns.clear();
+    }
+    if (live.rows.isNotEmpty) {
+      _hadLiveRows = true;
+    }
+  }
+
+  bool _consumePendingLiveInterrupt(ChatState live) {
+    if (_pendingAfterTurnId == null) return false;
+    final liveTurns = Transcript(live.rows).turns;
+    if (liveTurns.isEmpty) return false;
+    final last = liveTurns.last;
+    if (last.id == _pendingAfterTurnId) return false;
+    _pendingAfterTurnId = null;
+    return last.user != null && !last.ended && !_turnHasReply(last) && _interruptedTurns.add(last.id);
+  }
+
   bool _noteSessionInterrupt() {
+    final live = widget.handle.liveState;
+    _syncLiveInterruptScope(live);
     final next = _knownSessionState;
     if (next == null) return false;
     final prev = _seenSessionState;
     _seenSessionState = next;
     if (next == SessionState.running || next == SessionState.waiting) {
       _pendingAfterTurnId = null;
-      _pendingWindowedInterrupt = false;
       return false;
     }
     if (!(_agent?.inferInterrupted ?? false) || prev != SessionState.running || next != SessionState.idle) {
       return false;
     }
-    if (widget.handle.windowed) {
-      _pendingWindowedInterrupt = true;
-      return false;
-    }
-    final last = _tr.turns.lastOrNull;
+    final last = Transcript(live.rows).turns.lastOrNull;
     if (last != null && !last.ended) {
       _pendingAfterTurnId = null;
-      return last.user != null && !_turnHasReply(last) && _interruptedTurns.add(last.id);
+      final added = last.user != null && !_turnHasReply(last) && _interruptedTurns.add(last.id);
+      return added && !widget.handle.windowed;
     }
     _pendingAfterTurnId = last?.id ?? '';
     return false;
@@ -612,63 +646,19 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   /// Reads the rows as turns; those that show the same stay the objects
   /// they were, so the lists build only what changed.
   void _read() {
+    final live = widget.handle.liveState;
+    _syncLiveInterruptScope(live);
+    _consumePendingLiveInterrupt(live);
     final s = widget.handle.state;
     final windowed = widget.handle.windowed;
-    if (!windowed) {
-      final key = (s, s.resets);
-      if (_interruptedStateKey != key) {
-        _interruptedTurns.clear();
-        _pendingWindowedInterrupt = false;
-        if (_pendingAfterTurnId != null && _pendingAfterTurnId!.isNotEmpty) {
-          _pendingAfterTurnId = null;
-        }
-        _interruptedStateKey = key;
-      } else if (s.rows.isEmpty) {
-        _interruptedTurns.clear();
-      }
-    }
     final was = _was;
-    var tr = Transcript(
+    final tr = Transcript(
       s.rows,
       agents: s.agents,
       delegations: s.delegations,
       interrupted: windowed ? const {} : _interruptedTurns,
       previous: was,
     );
-    if (!windowed) {
-      if (_pendingWindowedInterrupt) {
-        _pendingWindowedInterrupt = false;
-        final last = tr.turns.lastOrNull;
-        if (last != null && !last.ended) {
-          if (last.user != null && !_turnHasReply(last) && _interruptedTurns.add(last.id)) {
-            tr = Transcript(
-              s.rows,
-              agents: s.agents,
-              delegations: s.delegations,
-              interrupted: _interruptedTurns,
-              previous: was,
-            );
-          }
-        } else {
-          _pendingAfterTurnId = last?.id ?? '';
-        }
-      }
-      if (_pendingAfterTurnId != null && tr.turns.isNotEmpty) {
-        final last = tr.turns.last;
-        if (last.id != _pendingAfterTurnId) {
-          _pendingAfterTurnId = null;
-          if (last.user != null && !last.ended && !_turnHasReply(last) && _interruptedTurns.add(last.id)) {
-            tr = Transcript(
-              s.rows,
-              agents: s.agents,
-              delegations: s.delegations,
-              interrupted: _interruptedTurns,
-              previous: was,
-            );
-          }
-        }
-      }
-    }
     _tr = tr;
     _was = _tr;
     final turns = _tr.turns;

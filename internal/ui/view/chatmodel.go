@@ -348,11 +348,15 @@ type ChatPane struct {
 	// its last turn ended, and overAs how that turn ended (setOver).
 	over   bool
 	overAs chatTurnState
-	// interrupted holds turns started by the user or a wake/task notice that returned
-	// from running to idle without turnEnd or a reply, for agents whose record writes
-	// neither (ADR-0090 §3); tailInterrupted remembers one seen before the first row.
-	interrupted     map[ChatKey]bool
-	tailInterrupted bool
+	// interrupted holds turns started by the user that returned from running to idle
+	// without turnEnd or a reply, for agents whose record writes neither (ADR-0090 §3);
+	// tailInterrupted remembers one seen before its USER_INPUT row arrived, and
+	// recentInterrupted tracks the turn marked in the latest idle transition so a late
+	// Stop hook for a subsequent turn never unmarks an earlier interrupted turn.
+	interrupted          map[ChatKey]bool
+	tailInterrupted      bool
+	recentInterrupted    ChatKey
+	hasRecentInterrupted bool
 	// agents is what the agent's own subagents and workflows are doing, as the
 	// server last told (ADR-0044), and agentsMore the lists of them the user opened
 	// past their first rows.
@@ -423,6 +427,12 @@ func (p *ChatPane) Items() []ChatItem { return p.items }
 
 // Rows are what is loaded, as the record has it.
 func (p *ChatPane) Rows() []proto.ChatRow { return p.rows }
+
+// TurnInterrupted reports whether turn i currently stands interrupted.
+func (p *ChatPane) TurnInterrupted(i int) bool {
+	p.laidOut()
+	return i >= 0 && i < len(p.turns) && p.turns[i].state == chatTurnInterrupted
+}
 
 // LastTurnInterrupted reports whether the last turn currently stands interrupted.
 func (p *ChatPane) LastTurnInterrupted() bool {
@@ -520,7 +530,7 @@ func (p *ChatPane) Reset(rows []proto.ChatRow) {
 		p.rows[i] = chatRowClean(r)
 	}
 	p.items, p.replies, p.results, p.reset = nil, nil, nil, true
-	p.interrupted, p.tailInterrupted = nil, false
+	p.interrupted, p.tailInterrupted, p.recentInterrupted, p.hasRecentInterrupted = nil, false, ChatKey{}, false
 	p.rebuild()
 }
 
@@ -562,6 +572,9 @@ func (p *ChatPane) Append(rows []proto.ChatRow) {
 		}
 		p.rows = append(p.rows, c)
 		p.add(&c)
+	}
+	if started {
+		p.hasRecentInterrupted = false
 	}
 	if p.tailInterrupted && started {
 		p.tailInterrupted = false

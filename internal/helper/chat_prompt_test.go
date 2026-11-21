@@ -165,8 +165,15 @@ func TestChatPromptServe(t *testing.T) {
 					t.Fatal("capture error disclosed command data")
 				}
 			} else {
-				if err != nil || !reflect.DeepEqual(got, tc.want) {
-					t.Fatalf("got %+v, err=%v, want %+v", got, err, tc.want)
+				want := tc.want
+				if want.Open {
+					if !proto.ValidChatToken(got.ID) {
+						t.Fatalf("expected valid prompt ID when open, got %q", got.ID)
+					}
+					want.ID = got.ID
+				}
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("got %+v, err=%v, want %+v", got, err, want)
 				}
 				raw, _ := json.Marshal(got)
 				if strings.Contains(string(raw), sentinel) || strings.Contains(string(raw), "Do you want") {

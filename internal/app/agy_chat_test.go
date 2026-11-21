@@ -139,3 +139,75 @@ func TestAgyChatInfersInterruptOnUnfinishedTurnAndClearsOnReplyOrStopHook(t *tes
 		t.Fatal("Stop hook turnEnd should not mark turn interrupted")
 	}
 }
+
+func TestAgyInterruptFirstTurnBeforeInitialResetAndPreservesEarlierTurnOnNextStop(t *testing.T) {
+	h := chatApp(t)
+	h.term(t, "one")
+	now := time.Date(2026, 11, 21, 12, 20, 0, 0, time.UTC)
+	h.a.now = func() time.Time { return now }
+
+	// 1. Empty pre-record agy Chat: running -> idle arrives BEFORE transcript path / initial Reset.
+	emptyRun := proto.PaneAgent{Kind: proto.AgentAgy, PID: 4712, State: proto.StateRunning}
+	emptyIdle := proto.PaneAgent{Kind: proto.AgentAgy, PID: 4712, State: proto.StateIdle}
+	h.a.applyTmux(agySnapshot(emptyRun))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	h.a.AfterFrame()
+	h.p.drain()
+
+	now = now.Add(500 * time.Millisecond)
+	h.a.applySelf("one", emptyIdle, now)
+
+	// Record path appears; initial subscription delivers empty reset first, then non-empty reset with Turn A.
+	now = now.Add(200 * time.Millisecond)
+	h.a.applySelf("one", agySelfWithWaiting(proto.StateIdle, ""), now)
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	sub := h.f.subscribes()[0]
+
+	h.f.rows(t, proto.ChatRowsParams{
+		SubscriptionID: sub.SubscriptionID,
+		Reset:          true,
+		Rows:           []proto.ChatRow{},
+	})
+	h.p.drain()
+	h.f.rows(t, proto.ChatRowsParams{
+		SubscriptionID: sub.SubscriptionID,
+		Reset:          true,
+		File:           "1:9",
+		Start:          0,
+		End:            1,
+		Rows:           []proto.ChatRow{{Offset: 0, Kind: proto.ChatKindUser, Text: "turn A interrupted early"}},
+	})
+	pane := h.a.m.Chats["one"]
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 1 })
+	if !pane.LastTurnInterrupted() {
+		t.Fatal("first turn interrupted before initial Reset lost its Interrupted mark")
+	}
+
+	// 2. Turn B runs and its Stop hook (TurnEnd: true) arrives BEFORE Turn B's rows:
+	// Turn A must NOT lose its Interrupted mark.
+	now = now.Add(time.Second)
+	h.a.applySelf("one", agySelfWithWaiting(proto.StateRunning, ""), now)
+	now = now.Add(time.Second)
+	h.a.applyStatus(agyHook("one", proto.StateIdle, true))
+	if !pane.LastTurnInterrupted() {
+		t.Fatal("Turn B Stop hook arriving before Turn B rows erased Turn A's Interrupted mark")
+	}
+
+	h.f.rows(t, proto.ChatRowsParams{
+		SubscriptionID: sub.SubscriptionID,
+		Start:          1,
+		End:            3,
+		Rows: []proto.ChatRow{
+			{Offset: 1, Kind: proto.ChatKindUser, Text: "turn B normal"},
+			{Offset: 2, Kind: proto.ChatKindText, Text: "turn B reply"},
+		},
+	})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 3 })
+	if pane.LastTurnInterrupted() {
+		t.Fatal("Turn B with reply should not be marked interrupted")
+	}
+	if !pane.TurnInterrupted(0) {
+		t.Fatal("Turn A lost its Interrupted state after Turn B arrived")
+	}
+}

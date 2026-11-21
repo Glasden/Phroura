@@ -117,6 +117,12 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   final state = ChatState();
 
   @override
+  ChatState get liveState => state;
+
+  @override
+  Object get conversationKey => this;
+
+  @override
   Object? error;
 
   @override

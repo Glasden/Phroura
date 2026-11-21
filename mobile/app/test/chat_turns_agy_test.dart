@@ -159,11 +159,13 @@ void main() {
   });
 
   testWidgets(
-    'agy ignores stateKnown=false, handles state before USER_INPUT, clears on reset, and isolates search window',
+    'agy ignores stateKnown=false, handles state before USER_INPUT, clears on reset, isolates search window across next turn, and isolates conversation switches',
     (tester) async {
       const id = r'$1';
-      const record =
+      const recordA =
           '/home/u/.gemini/antigravity-cli/brain/8f3c2a00-0000-4000-8000-000000000001/.system_generated/logs/transcript_full.jsonl';
+      const recordB =
+          '/home/u/.gemini/antigravity-cli/brain/8f3c2a00-0000-4000-8000-000000000002/.system_generated/logs/transcript_full.jsonl';
       SessionView sessionOf(SessionState st, {bool known = true}) => SessionView(
         id: id,
         name: 'ph-atlas-agy-2',
@@ -178,7 +180,16 @@ void main() {
 
       final backend = FakeBackend()
         ..snapshot.value = TmuxSnapshot(
-          sessions: [testSession(id: id, name: 'ph-atlas-agy-2', kind: 'agy', transcript: record)],
+          sessions: [
+            testSession(
+              id: id,
+              name: 'ph-atlas-agy-2',
+              kind: 'agy',
+              state: 'running',
+              sessionId: null,
+              transcript: null,
+            ),
+          ],
         );
       final chats = LiveChats(backend: backend);
       addTearDown(() {
@@ -189,7 +200,30 @@ void main() {
       final store = chatStore(chats: chats, sessions: [sessionOf(SessionState.running)]);
       await pumpChat(tester, store, id);
       final sessions = store.sessions as FakeSessions;
-      final feed = backend.feeds.single;
+
+      // 0. Empty pre-record Chat: running -> idle arrives before recordA exists and before initial empty + non-empty resets.
+      sessions.sessions = [sessionOf(SessionState.idle)];
+      await settle(tester);
+      backend.snapshot.value = TmuxSnapshot(
+        sessions: [testSession(id: id, name: 'ph-atlas-agy-2', kind: 'agy', state: 'idle', transcript: recordA)],
+      );
+      await settle(tester);
+      var feed = backend.feeds.last;
+      feed.add(const ChatUpdate(reset: true, rows: []));
+      await settle(tester);
+      feed.add(
+        const ChatUpdate(
+          reset: true,
+          start: 1000,
+          rows: [ChatRow(offset: 1000, kind: 'user', text: 'pre-record first turn')],
+        ),
+      );
+      await settle(tester);
+      expect(find.text('已中断'), findsOneWidget);
+
+      // Configure search/history on feed for recordA so the historical stretch stays genuinely windowed (s.end < _start).
+      sessions.sessions = [sessionOf(SessionState.running)];
+      await settle(tester);
       feed.onSearch = (text, scope, before) async => ChatSearchResult(
         hits: [
           ChatSearchHit.fromJson(const {'offset': 5, 'index': 0, 'kind': 'user', 'match': 'old'}),
@@ -202,7 +236,7 @@ void main() {
         start: after,
         end: after + 50,
         rows: [
-          for (var i = 0; i < 20; i++)
+          for (var i = 0; i < 40; i++)
             ChatRow(offset: after + i, kind: 'user', text: 'old unanswered stretch row ${after + i}'),
         ],
       );
@@ -256,8 +290,8 @@ void main() {
       await settle(tester);
       expect(find.text('已中断'), findsOneWidget);
 
-      // 4. While viewing a search stretch (windowed == true), running -> idle does NOT mark the historical slice,
-      // and returning toLatest() marks the live unfinished turn.
+      // 4. While viewing a search stretch (windowed == true), Turn 3 interrupts AND Turn 4 starts before
+      // returning to latest: historical slice shows 0 已中断, and returning to latest preserves Turn 3's 已中断!
       sessions.sessions = [sessionOf(SessionState.running)];
       feed.add(
         const ChatUpdate(
@@ -280,18 +314,53 @@ void main() {
       await settle(tester);
       expect(find.text('old unanswered stretch row 5'), findsOneWidget);
 
-      // Live session transitions running -> idle while viewing the historical stretch.
+      // Live Turn 3 transitions running -> idle while viewing the historical stretch, then Turn 4 starts!
       sessions.sessions = [sessionOf(SessionState.idle)];
       await settle(tester);
       expect(find.text('已中断'), findsNothing);
 
-      // Exit search and return to latest live rows -> live turn three is marked 已中断!
+      sessions.sessions = [sessionOf(SessionState.running)];
+      feed.add(
+        const ChatUpdate(
+          start: 1000,
+          end: 1040,
+          rows: [ChatRow(offset: 1040, kind: 'user', text: 'live turn four')],
+        ),
+      );
+      await settle(tester);
+      expect(find.text('已中断'), findsNothing);
+
+      // Exit search and return to latest live rows -> BOTH Turn 3 and Turn 4 are visible, and Turn 3 is marked 已中断!
       await tester.tap(find.text('取消'));
       await settle(tester);
+      expect(find.byType(ToLatestButton), findsOneWidget);
       await tester.tap(find.byType(ToLatestButton));
       await settle(tester);
       expect(find.text('live turn three'), findsOneWidget);
+      expect(find.text('live turn four'), findsOneWidget);
       expect(find.text('已中断'), findsOneWidget);
+
+      // 5. Pending interrupt on an empty record must NOT leak when switching to another conversation (recordB).
+      feed.add(const ChatUpdate(reset: true, rows: []));
+      await settle(tester);
+      sessions.sessions = [sessionOf(SessionState.idle)];
+      await settle(tester);
+
+      backend.snapshot.value = TmuxSnapshot(
+        sessions: [testSession(id: id, name: 'ph-atlas-agy-2', kind: 'agy', state: 'idle', transcript: recordB)],
+      );
+      await settle(tester);
+      final feedB = backend.feeds.last;
+      feedB.add(
+        const ChatUpdate(
+          reset: true,
+          start: 0,
+          rows: [ChatRow(offset: 0, kind: 'user', text: 'unanswered in record B')],
+        ),
+      );
+      await settle(tester);
+      expect(find.text('unanswered in record B'), findsOneWidget);
+      expect(find.text('已中断'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
     },

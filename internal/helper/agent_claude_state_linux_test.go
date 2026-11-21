@@ -468,6 +468,10 @@ func TestChatPromptClaudeSelfState(t *testing.T) {
 				first := 1
 				want.Open = true
 				want.First = &first
+				if !proto.ValidChatToken(got.ID) {
+					t.Fatalf("expected valid prompt ID when open, got %q", got.ID)
+				}
+				want.ID = got.ID
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("got %+v agent=%+v, want %+v agent=%+v", got, got.Agent, want, want.Agent)

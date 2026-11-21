@@ -418,17 +418,37 @@ func (p *ChatPane) markOpenUserTurnInterrupted() {
 		p.interrupted = map[ChatKey]bool{}
 	}
 	key := p.items[last.start].Key()
+	p.recentInterrupted, p.hasRecentInterrupted = key, true
 	if !p.interrupted[key] {
 		p.interrupted[key] = true
 		p.laid = false
 	}
 }
 
+// HasPendingInterrupt reports whether an idle transition without turnEnd is waiting
+// for the turn's first row to arrive, as on the initial subscription reset of a new
+// conversation (ADR-0062, ADR-0090 §3).
+func (p *ChatPane) HasPendingInterrupt() bool {
+	return p.tailInterrupted
+}
+
+// RestorePendingInterrupt carries a pre-record pending interrupt across the initial
+// subscription reset: if rows are already present it marks the open trailing user
+// turn immediately, otherwise it keeps waiting for Append.
+func (p *ChatPane) RestorePendingInterrupt() {
+	if len(p.rows) == 0 {
+		p.tailInterrupted = true
+		return
+	}
+	p.tailInterrupted = false
+	p.markOpenUserTurnInterrupted()
+}
+
 // NoteTurnInterrupted marks an unfinished trailing user turn as interrupted when an
 // agent whose record writes neither turnEnd nor interrupted returns from running to
 // idle without turnEnd (ADR-0090 §3). If no running turn is in the record yet (for
 // example, running -> idle arrived ahead of the new turn's USER_INPUT row), it waits
-// for the next turn-starting row in Append.
+// for the next turn-starting row in Append or the initial subscription Reset.
 func (p *ChatPane) NoteTurnInterrupted() {
 	p.laidOut()
 	if len(p.turns) > 0 && p.turns[len(p.turns)-1].state == chatTurnRunning {
@@ -436,26 +456,28 @@ func (p *ChatPane) NoteTurnInterrupted() {
 		p.markOpenUserTurnInterrupted()
 		return
 	}
+	p.hasRecentInterrupted = false
 	p.tailInterrupted = true
 }
 
-// ClearTurnInterrupted drops a pending interrupt mark, and on turnEnd also unmarks
-// the trailing turn so a late Stop hook overrides an earlier idle read.
+// ClearTurnInterrupted drops a pending interrupt mark. When a new turn starts
+// (turnEnd == false), it also retires recentInterrupted so a future Stop hook cannot
+// unmark an earlier interrupted turn. When a Stop hook arrives (turnEnd == true), it
+// unmarks only the turn interrupted in the same idle transition.
 func (p *ChatPane) ClearTurnInterrupted(turnEnd bool) {
 	p.tailInterrupted = false
-	if !turnEnd || len(p.interrupted) == 0 {
+	if !turnEnd {
+		p.hasRecentInterrupted = false
 		return
 	}
-	p.laidOut()
-	if len(p.turns) == 0 {
+	if !p.hasRecentInterrupted {
 		return
 	}
-	if start := p.turns[len(p.turns)-1].start; start >= 0 {
-		key := p.items[start].Key()
-		if p.interrupted[key] {
-			delete(p.interrupted, key)
-			p.laid = false
-		}
+	key := p.recentInterrupted
+	p.recentInterrupted, p.hasRecentInterrupted = ChatKey{}, false
+	if p.interrupted[key] {
+		delete(p.interrupted, key)
+		p.laid = false
 	}
 }
 

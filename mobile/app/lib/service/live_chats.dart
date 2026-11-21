@@ -137,10 +137,15 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   /// The stretch around a search hit shown instead (DESIGN-mobile §5.7).
   _Stretch? _stretch;
   late Object _liveEpoch = this;
+  Object _conversationKey = Object();
   final _loadedWaiters = <Completer<void>>[];
 
   @override
   ChatState get state => _stretch?.state ?? _live;
+  @override
+  ChatState get liveState => _live;
+  @override
+  Object get conversationKey => _conversationKey;
   @override
   Object get epoch => _stretch ?? _liveEpoch;
   @override
@@ -212,12 +217,16 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         (loaded || _feed != null || error != null || beforeRecord)) {
       return;
     }
+    final enteringFirstRecord = _beforeRecord && sameProcess && nextAgent == agent && nextPath != null;
     _process = nextProcess;
     _target = nextTarget;
     _beforeRecord = beforeRecord;
     _resumedRecord = resumedRecord;
     agent = nextAgent;
     path = nextPath;
+    if (!enteringFirstRecord) {
+      _conversationKey = Object();
+    }
     final generation = ++_generation;
     _modelTimer?.cancel();
     _liveModel = null;

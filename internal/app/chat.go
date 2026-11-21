@@ -683,6 +683,8 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.pane.Context = view.ChatContext{}
 		cs.pane.Phase = view.ChatGone
 	case p.Reset:
+		wasKnown := cs.known
+		keepPendingInterrupt := !wasKnown && cs.pane.HasPendingInterrupt()
 		cs.generation++
 		if p.File != cs.file {
 			a.chatImagesDrop(cs)
@@ -699,6 +701,9 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		a.chatModelTake(cs, p.Model, true)
 		a.chatSwitchResult(cs, p)
 		cs.pane.Reset(p.Rows)
+		if keepPendingInterrupt {
+			cs.pane.RestorePendingInterrupt()
+		}
 		// The whole of it, as the rows: none here is none (protocol §6.13).
 		cs.pane.SetAgents(p.Agents)
 		cs.pane.SetDelegations(p.Delegations)

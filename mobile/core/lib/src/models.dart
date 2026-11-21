@@ -516,6 +516,7 @@ class ChatPromptParams {
 class ChatPromptResult {
   const ChatPromptResult({
     this.open = false,
+    this.id,
     this.first,
     this.last = -1,
     this.cols = 0,
@@ -525,6 +526,7 @@ class ChatPromptResult {
     this.screen,
   });
   final bool open;
+  final String? id;
   final int? first;
   final int last;
   final int cols;
@@ -534,6 +536,7 @@ class ChatPromptResult {
   final ChatScreen? screen;
   factory ChatPromptResult.fromJson(JsonMap j) => ChatPromptResult(
     open: j['open'] as bool? ?? false,
+    id: j['id'] as String?,
     first: j['first'] as int?,
     last: j['last'] as int? ?? -1,
     cols: j['cols'] as int? ?? 0,
@@ -544,6 +547,7 @@ class ChatPromptResult {
   );
   JsonMap toJson() => {
     'open': open,
+    if (id != null && id!.isNotEmpty) 'id': id,
     if (first != null) 'first': first,
     'last': last,
     'cols': cols,

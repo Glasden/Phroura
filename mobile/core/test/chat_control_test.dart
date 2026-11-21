@@ -531,11 +531,15 @@ void main() {
     );
     expect(result.accepted, isTrue);
   });
-  test('agy permission and multi-select form examples in protocol.md roundtrip', () {
+  test('agy prompt result and form examples in protocol.md roundtrip', () {
     final section614 = doc.split('### 6.14 `chat.prompt`')[1].split('### 6.15 ')[0];
     final agyBlock = section614.split('**agy 的 `form`**')[1].split('```jsonc\n')[1].split('\n```').first;
-    final forms = objects(agyBlock);
-    expect(forms, hasLength(2));
+    final items = objects(agyBlock);
+    expect(items, hasLength(3));
+    final promptRes = ChatPromptResult.fromJson(items[0]);
+    expect(promptRes.toJson(), items[0]);
+    expect(promptRes.id, hasLength(64));
+    final forms = items.sublist(1);
     for (final j in forms) {
       expect(ChatForm.fromJson(j).toJson(), j);
     }

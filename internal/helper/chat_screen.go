@@ -272,6 +272,82 @@ func chatScreenToken(paneID string, panePID, agentPID, cols, rows, first int, li
 	return hex.EncodeToString(sum[:])
 }
 
+func promptHeaderTail(lines []string, limit int) []string {
+	var header []string
+	for _, line := range lines {
+		text := strings.TrimSpace(line)
+		if text != "" && !claudeFormRule(text) {
+			header = append(header, text)
+		}
+	}
+	if len(header) > limit {
+		header = header[len(header)-limit:]
+	}
+	return header
+}
+
+func claudePromptSkeleton(lines []string, cols int) ([]string, bool) {
+	rows := parseClaudeForm(lines, cols)
+	if rows == nil {
+		return nil, false
+	}
+	inputIdx, kind := rows.input(lines, cols)
+	out := promptHeaderTail(lines[:rows.options[0].row], 6)
+	out = append(out, "q:"+rows.question, "m:"+strconv.FormatBool(rows.multi))
+	for i, opt := range rows.options {
+		norm := strings.Join(strings.Fields(opt.label+" "+opt.detail), " ")
+		switch {
+		case i == inputIdx && kind != proto.ChatFormInputDeny:
+			norm = claudeInputPlaceholder(kind, rows.multi)
+		case i == 0 && (opt.label == "Yes" || strings.HasPrefix(opt.label, "Yes, ")):
+			norm = "Yes"
+		case i == len(rows.options)-1 && (opt.label == "No" || strings.HasPrefix(opt.label, "No, ")):
+			norm = "No"
+		}
+		out = append(out, "o:"+norm)
+	}
+	return out, true
+}
+
+// chatPromptID hashes a prompt's identity without exposing screen text, staying constant
+// across cursor moves, checkbox toggles, and inline input edits within the same prompt.
+func chatPromptID(panePID int, agent *proto.PaneAgent, rawLines []string, cols, first, last int, adapter agentAdapter) string {
+	_, pLines := parseChatScreen(rawLines[first : last+1])
+	var skeleton []string
+	var ok bool
+	switch adapter.(type) {
+	case agyAgent:
+		skeleton, ok = agyPromptSkeleton(pLines, cols)
+	case claudeAgent:
+		skeleton, ok = claudePromptSkeleton(pLines, cols)
+	}
+	if !ok {
+		for _, line := range pLines {
+			text := strings.TrimSpace(line)
+			if text == "" || claudeFormRule(text) {
+				continue
+			}
+			text = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(text, ">"), "❯"))
+			if text != "" && !agyPromptFooter(line) {
+				skeleton = append(skeleton, text)
+			}
+		}
+	}
+	var kind, waiting string
+	agentPID := 0
+	if agent != nil {
+		kind, agentPID, waiting = agent.Kind, agent.PID, agent.Waiting
+	}
+	value := struct {
+		PanePID, AgentPID int
+		Kind, Waiting     string
+		Skeleton          []string
+	}{panePID, agentPID, kind, waiting, skeleton}
+	encoded, _ := json.Marshal(value)
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:])
+}
+
 func makeChatScreen(paneID string, panePID int, result proto.ChatPromptResult, styled [][]proto.ChatSpan, plain []string, adapter agentAdapter) *proto.ChatScreen {
 	first := *result.First
 	lines := styled[first : result.Last+1]

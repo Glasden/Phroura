@@ -47,6 +47,7 @@ type chatPromptState struct {
 	since  time.Time
 	seen   bool
 	misses int
+	id     string
 	// soon is until when the reads stay frequent (chatProbeSoonFor).
 	soon time.Time
 	// busy says that a read is on its way, and timer cancels the next. gen goes up as
@@ -94,7 +95,7 @@ func (a *App) chatPromptSync(c *connection, name string, cs *chatState, shows bo
 		*ps = chatPromptState{on: true, gen: ps.gen + 1, stopped: new(atomic.Bool), soon: ps.soon}
 	}
 	if waits := a.chatAwaits(name, cs); waits != ps.waits {
-		ps.waits, ps.since, ps.seen, ps.misses = waits, a.now(), false, 0
+		ps.waits, ps.since, ps.seen, ps.misses, ps.id = waits, a.now(), false, 0, ""
 		if !waits {
 			cs.pane.Prompt = view.ChatPrompt{}
 		}
@@ -196,11 +197,12 @@ func (a *App) chatPromptFound(c *connection, cs *chatState, gen int, asked time.
 	waiting := a.statuses[name].state == proto.StateWaiting
 	if waits := a.chatAwaits(name, cs); waits != ps.waits {
 		// What the agent's record just said began a wait, or ended one.
-		ps.waits, ps.since, ps.seen, ps.misses = waits, a.now(), false, 0
+		ps.waits, ps.since, ps.seen, ps.misses, ps.id = waits, a.now(), false, 0, ""
 	}
 	if ps.waits {
 		a.chatPromptPlace(cs, name, waiting, res, err)
 	} else {
+		ps.id = ""
 		cs.pane.Prompt = view.ChatPrompt{}
 		if err != nil && !ps.failed {
 			a.logf("chat prompt failed (%s)", codeReason(err))
@@ -249,36 +251,41 @@ func (a *App) chatPromptPlace(cs *chatState, name string, waiting bool, res prot
 			ps.failed = true
 		}
 		if unknown && !cs.pane.Prompt.Open {
-			a.chatPromptShow(cs, 0, rows-1)
+			a.chatPromptShow(cs, 0, rows-1, "")
 		}
 	case (res.InMode || res.Cols != cols || res.Rows != rows) && (waiting || res.Open):
 		// What shows is not what the agent drew, or not at these rows: all of it.
-		a.chatPromptShow(cs, 0, rows-1)
+		a.chatPromptShow(cs, 0, rows-1, res.ID)
 	case res.Open && res.First != nil:
 		ps.seen, ps.misses = true, 0
-		a.chatPromptShow(cs, *res.First, res.Last)
+		a.chatPromptShow(cs, *res.First, res.Last, res.ID)
 	default:
 		ps.misses++
 		switch {
 		case ps.seen && ps.misses >= chatPromptGone:
+			ps.id = ""
 			cs.pane.Prompt = view.ChatPrompt{}
 		case unknown && res.Last >= 0:
-			a.chatPromptShow(cs, 0, res.Last)
+			a.chatPromptShow(cs, 0, res.Last, "")
 		case unknown:
-			a.chatPromptShow(cs, 0, rows-1)
+			a.chatPromptShow(cs, 0, rows-1, "")
 		}
 	}
 }
 
-// chatPromptShow shows the rows first to last, from now if none showed: a click on a
-// prompt that comes under the pointer waits as long as one on a card (§3.2 rule 8).
-func (a *App) chatPromptShow(cs *chatState, first, last int) {
+// chatPromptShow shows the rows first to last, from now if none showed or if another
+// prompt replaced the one on screen between reads: a click or Enter on a prompt that
+// comes under the pointer or focused terminal waits 500 ms (§3.2 rule 8, §9.20).
+func (a *App) chatPromptShow(cs *chatState, first, last int, id string) {
 	p := &cs.pane.Prompt
 	if last < first {
 		return
 	}
-	if !p.Open {
+	if !p.Open || id != "" && cs.prompt.id != "" && id != cs.prompt.id {
 		p.Since = a.now()
+	}
+	if id != "" {
+		cs.prompt.id = id
 	}
 	p.Open, p.First, p.Last = true, first, last
 }

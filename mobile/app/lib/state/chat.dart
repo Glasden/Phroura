@@ -17,6 +17,15 @@ abstract class ChatHandle implements Listenable {
   /// [ChatState.apply]; earlier rows from [loadOlder] go in front.
   ChatState get state;
 
+  /// The live subscription's state, unaffected while [windowed] shows a
+  /// historical search stretch.
+  ChatState get liveState;
+
+  /// Identifies the current conversation: stays the same when an empty
+  /// pre-record chat enters its first record in the same process (ADR-0062),
+  /// and becomes a new object when switching to another conversation.
+  Object get conversationKey;
+
   /// The transcript could not be read (§5.6).
   Object? get error;
 
@@ -121,6 +130,10 @@ abstract class ChatHandle implements Listenable {
 /// A handle that cannot be searched and is never a stretch: read-only
 /// placeholders.
 mixin Unsearchable implements ChatHandle {
+  @override
+  ChatState get liveState => state;
+  @override
+  Object get conversationKey => this;
   @override
   Object get epoch => this;
   @override

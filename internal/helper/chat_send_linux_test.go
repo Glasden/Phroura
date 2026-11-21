@@ -359,6 +359,9 @@ func TestChatActionInterruptAndKeys(t *testing.T) {
 			if strings.Contains(f.invoked(t), "\nEscape\n") != (status == "busy") {
 				t.Fatal("wrong interrupt input")
 			}
+			if status == "busy" && (!strings.Contains(f.invoked(t), "\nsend-keys\n-t\n%1\nEscape\n") || strings.Contains(f.invoked(t), "\nsend-keys\n-t\n=ph-app-1:\n")) {
+				t.Fatalf("interrupt did not target verified pane %%1: %s", f.invoked(t))
+			}
 		})
 	}
 	for _, mode := range []string{"same", "changed", "closed", "color", "resize", "pane", "idle", "running", "unknown", "inMode"} {
