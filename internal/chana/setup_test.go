@@ -247,7 +247,7 @@ func TestClaimRunDir(t *testing.T) {
 			t.Errorf("temporary file %s left behind", e.Name())
 		}
 	}
-	checkUnlocked(t, p.rel)
+	checkUnlocked(t, p.lockKey())
 }
 
 func TestClaimRunDirListenFails(t *testing.T) {
@@ -262,14 +262,14 @@ func TestClaimRunDirListenFails(t *testing.T) {
 		t.Fatalf("claimRunDir: %v, want the listen error", err)
 	}
 	checkGone(t, p.token)
-	checkUnlocked(t, p.rel)
+	checkUnlocked(t, p.lockKey())
 }
 
 func TestClaimRunDirWaitsForLock(t *testing.T) {
 	home := testHome(t)
 	sc := sftpClient(t, home)
 	p := testPaths(t, sc, ".phroura-wait/run")
-	holdLock(t, p.rel)
+	holdLock(t, p.lockKey())
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	_, err := claimRunDir(ctx, sc, p, mustToken(t), func() (net.Listener, error) {
@@ -303,7 +303,7 @@ func TestReleaseRunDir(t *testing.T) {
 		}
 		checkGone(t, p.socket)
 		checkGone(t, p.token)
-		checkUnlocked(t, p.rel)
+		checkUnlocked(t, p.lockKey())
 	})
 
 	t.Run("newer channel's", func(t *testing.T) {
@@ -327,7 +327,7 @@ func TestReleaseRunDir(t *testing.T) {
 		p := testPaths(t, sc, ".phroura-release/held")
 		tok := mustToken(t)
 		claim(t, p, tok)
-		holdLock(t, p.rel)
+		holdLock(t, p.lockKey())
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		defer cancel()
 		if err := releaseRunDir(ctx, sc, p, tok); !errors.Is(err, context.DeadlineExceeded) {
@@ -410,5 +410,20 @@ func TestReleaseRacesNewerClaim(t *testing.T) {
 		t.Fatalf("the newer channel's socket: %v", err)
 	}
 	c.Close()
-	checkUnlocked(t, p.rel)
+	checkUnlocked(t, p.lockKey())
+}
+
+// TestRunDirLockIsPerServer checks that the run directory's lock is the
+// server's (ADR-0088): one server's channel A held up in its setup leaves
+// another's of the same run directory to go on.
+func TestRunDirLockIsPerServer(t *testing.T) {
+	a := serverPaths{server: "dev@10.0.0.1:22", rel: ".phroura/run"}
+	b := serverPaths{server: "dev@10.0.0.2:22", rel: ".phroura/run"}
+	holdLock(t, a.lockKey())
+	checkUnlocked(t, b.lockKey())
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := lockRunDir(ctx, serverPaths{server: a.server, rel: a.rel}.lockKey()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the same server's lock was not held: %v", err)
+	}
 }

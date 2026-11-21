@@ -654,6 +654,21 @@ func TestEndpointClose(t *testing.T) {
 	}
 }
 
+// TestEndpointCloseStopsCommands checks a closed endpoint lets no command
+// through from a client still connected, while its connection closes apart
+// (protocol §5.3: the endpoints end at once).
+func TestEndpointCloseStopsCommands(t *testing.T) {
+	s := newSetup(t)
+	cl, _ := dialClient(t, s.addr, s.e.Path())
+	_, sid := s.tab(t, cl)
+	s.e.Close()
+	_ = cl.c.Write([]byte(`{"id":98,"sessionId":"` + sid + `","method":"Page.reload"}`))
+	time.Sleep(100 * time.Millisecond)
+	if got := s.b.sent("Page.reload"); len(got) != 0 {
+		t.Fatalf("a closed endpoint forwarded %+v", got)
+	}
+}
+
 func TestConnLimit(t *testing.T) {
 	s := newSetup(t)
 	for i := 0; i < MaxConns; i++ {

@@ -24,7 +24,10 @@ import (
 
 // serverPaths are the paths of channel A on the server.
 type serverPaths struct {
-	rel    string // the run directory relative to home; keys its lock
+	rel string // the run directory relative to home; keys its lock
+	// server is Options.Server, which keys the lock with rel: another
+	// server's channel A is set up apart (ADR-0088).
+	server string
 	home   string
 	runDir string
 	socket string
@@ -80,6 +83,11 @@ var (
 	runDirLocksMu sync.Mutex
 	runDirLocks   = map[string]chan struct{}{} // RunDir -> a one-slot semaphore
 )
+
+// lockKey is the key of p's lock in runDirLocks: its run directory on its
+// server. A connection's cleanup and the next one's setup, whatever
+// address each reached, share it.
+func (p serverPaths) lockKey() string { return p.server + "\x00" + p.rel }
 
 // lockRunDir takes the lock of the run directory rel, waiting until ctx ends
 // at most, and returns the function that releases it.
@@ -142,7 +150,7 @@ func reserveListen(client *ssh.Client, socket string) (release func(), ok bool) 
 // and removes a stale socket. After a failure it removes the token again,
 // while it is still token. The lock wait ends with ctx.
 func claimRunDir(ctx context.Context, sc *sftp.Client, p serverPaths, token string, listen func() (net.Listener, error)) (net.Listener, error) {
-	unlock, err := lockRunDir(ctx, p.rel)
+	unlock, err := lockRunDir(ctx, p.lockKey())
 	if err != nil {
 		return nil, fmt.Errorf("channel A is unavailable: another channel A for %s is still being set up or cleaned up: %w", p.runDir, err)
 	}
@@ -254,7 +262,7 @@ func removeOurs(ctx context.Context, client *ssh.Client, p serverPaths, token st
 // holding the run directory's lock (see runDirLocks). It gives up, removing
 // nothing, when ctx ends before it gets the lock.
 func releaseRunDir(ctx context.Context, sc *sftp.Client, p serverPaths, token string) error {
-	unlock, err := lockRunDir(ctx, p.rel)
+	unlock, err := lockRunDir(ctx, p.lockKey())
 	if err != nil {
 		return fmt.Errorf("wait for %s: %w", p.runDir, err)
 	}

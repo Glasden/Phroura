@@ -272,8 +272,11 @@ func (e *Endpoint) Close() {
 	}
 	e.mu.Unlock()
 	e.g.remove(e)
+	// Its relays take no command from now on (fromClient); closing their
+	// connections writes to them, which can stall, so it runs apart and
+	// Close returns at once (protocol §5.3).
 	for _, r := range conns {
-		r.close()
+		go r.close()
 	}
 }
 

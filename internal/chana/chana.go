@@ -73,6 +73,11 @@ type Options struct {
 	Browser Browser
 	Session func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
 	RunDir  string                                  // relative to the remote home; proto.RunDir when empty
+	// Server names the server in this process (ADR-0088), the same for
+	// each of its connections whatever address it reached: with RunDir it
+	// keys the lock that holds a connection's setup apart from the last
+	// one's cleanup. Another server's set up meanwhile does not wait.
+	Server string
 	// OnStatus takes a session.status whose origin resolved to a session
 	// (§5.5); without it the method is not offered.
 	OnStatus func(Status)
@@ -257,6 +262,7 @@ func Start(client *ssh.Client, opts Options) (*Channel, error) {
 	if err != nil {
 		return nil, fmt.Errorf("channel A setup: %w", err)
 	}
+	paths.server = opts.Server
 	a.logf("channel A: home %s, run directory %s", paths.home, paths.runDir)
 	unreserve, ok := reserveListen(client, paths.socket)
 	if !ok {

@@ -77,17 +77,18 @@ func (r *relay) run() {
 	<-done
 }
 
-// close disconnects both sides; run returns soon after.
+// close disconnects both sides; run returns soon after. The browser's
+// first: it is local, while the client's goes over SSH and can stall.
 func (r *relay) close() {
 	r.mu.Lock()
 	r.closing = true
 	client, browser := r.client, r.browser
 	r.mu.Unlock()
-	if client != nil {
-		client.Close()
-	}
 	if browser != nil {
 		browser.Close()
+	}
+	if client != nil {
+		client.Close()
 	}
 }
 
@@ -115,6 +116,13 @@ func (r *relay) refuse(m *message, text string) { r.fail(m, -32000, text) }
 
 // send forwards a command to the browser under a new ID.
 func (r *relay) send(m *message, k *call) error {
+	select {
+	case <-r.e.done:
+		// A command read before the endpoint closed, as a navigation
+		// waiting for its address, does not go out after (§5.3).
+		return ErrClosed
+	default:
+	}
 	r.mu.Lock()
 	r.nextID++
 	id := r.nextID
@@ -163,6 +171,13 @@ func (r *relay) fromClient() {
 		var m message
 		if err := json.Unmarshal(b, &m); err != nil || m.ID == nil || m.Method == "" {
 			continue
+		}
+		select {
+		case <-r.e.done:
+			// The endpoint is closed: no command goes through it any
+			// more, while its connections close (Endpoint.Close).
+			return
+		default:
 		}
 		if m.SessionID == "" {
 			r.browserCommand(&m, browserMethods[m.Method])
