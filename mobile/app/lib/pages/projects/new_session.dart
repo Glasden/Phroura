@@ -5,6 +5,7 @@ import '../../l10n/app_localizations.dart';
 import '../../shell/routes.dart';
 import '../../state/connection.dart';
 import '../../state/models.dart';
+import '../../state/servers.dart';
 import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
@@ -59,8 +60,8 @@ class _NewSessionSheetState extends State<NewSessionSheet> {
   NotStarted? _problem;
 
   Future<void> _start(AgentKind agent) async {
-    final store = StoreScope.of(context);
-    if (store.connection.value.state != LinkState.online) {
+    final server = StoreScope.of(context).servers.of(widget.project.server);
+    if (server == null || server.connection.value.state != LinkState.online) {
       setState(() => _problem = NotStarted.offline);
       return;
     }
@@ -68,7 +69,7 @@ class _NewSessionSheetState extends State<NewSessionSheet> {
       _starting = agent;
       _problem = null;
     });
-    final started = await store.sessions.start(agent, widget.project.path);
+    final started = await server.sessions.start(agent, widget.project.path);
     if (!mounted) return;
     if (started.sessionId != null) {
       Navigator.of(context).pop(started.sessionId);
@@ -85,14 +86,17 @@ class _NewSessionSheetState extends State<NewSessionSheet> {
     final t = Tokens.of(context);
     final l = L10n.of(context);
     final store = StoreScope.of(context);
-    final home = store.connection.value.home;
+    // The project's own server (§16.4).
+    final server = store.servers.of(widget.project.server);
+    final home = server?.connection.value.home;
     final hairline = BoxDecoration(
       border: Border(top: BorderSide(color: t.color.hairline)),
     );
     return ListenableBuilder(
-      listenable: store.sessions,
+      listenable: server?.sessions ?? store.servers,
       builder: (context, _) {
-        final launchers = store.sessions.launchers;
+        // Gone, it has nothing to start.
+        final launchers = server?.sessions.launchers ?? const <Launcher>[];
         final defaults = launchers.any((x) => !x.fromDesktop);
         return SafeArea(
           child: Container(

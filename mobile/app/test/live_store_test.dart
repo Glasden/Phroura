@@ -3,34 +3,76 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:phroura/l10n/app_localizations.dart';
 import 'package:phroura/service/backend.dart';
 import 'package:phroura/service/device_picker.dart';
+import 'package:phroura/service/live_connection.dart';
 import 'package:phroura/service/live_root.dart';
-import 'package:phroura/state/connection.dart';
-import 'package:phroura/state/fake/fake_connection.dart';
+import 'package:phroura/service/storage.dart';
 import 'package:phroura/state/fake/fake_device.dart';
-import 'package:phroura/state/settings.dart';
 import 'package:phroura/state/models.dart';
+import 'package:phroura/state/servers.dart';
+import 'package:phroura/state/settings.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 import 'support/fake_backend.dart';
 
+class _Keys implements KeyStorage {
+  String? value;
+  @override
+  Future<String?> read() async => value;
+  @override
+  Future<void> write(String privatePem) async => value = privatePem;
+}
+
+class _Driver implements ConnectionDriver {
+  final cancelled = <String>[];
+  @override
+  void cancelNotices(String server) => cancelled.add(server);
+  @override
+  Future<void> reload({String? server}) async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  void retry(String server) {}
+  @override
+  void rename(String server, String name) {}
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final now = DateTime.utc(2026, 11, 14, 12);
-  late FakeBackend backend;
-  late FakeConnection connection;
+  final online = ValueNotifier(const LinkStatus(phase: LinkPhase.online));
+  late Map<String, FakeBackend> backends;
   late MemoryStorage storage;
+  late LiveServers servers;
   late LiveStore live;
 
-  ConnectionView at(String address) => ConnectionView(state: LinkState.online, server: 'dev', address: address);
   Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
 
-  setUp(() {
-    backend = FakeBackend();
-    connection = FakeConnection(at('u@a.example:22'));
+  /// Sets [c] up on [host] and connects it.
+  Future<void> connectOn(LiveConnection c, String host) async {
+    c.setServer(host: host, port: 22, user: 'u');
+    await servers.settled;
+    c.trustHostKey('SHA256:k');
+    c.connect();
+    await servers.settled;
+  }
+
+  FakeBackend backendOf(int i) => backends[live.all[i].id]!;
+
+  setUp(() async {
+    backends = {};
     storage = MemoryStorage();
+    servers = await LiveServers.load(
+      repository: PhoneRepository(storage, _Keys()),
+      driver: _Driver(),
+      statusOf: (_) => online,
+      appVersion: '1',
+      clock: () => now,
+      probe: (_, _) async => const HostKeyProbe('SHA256:k'),
+    );
+    await connectOn(servers.adding!, 'a.example');
     live = LiveStore(
-      backend: backend,
-      connection: connection,
+      backendOf: (id) => backends.putIfAbsent(id, FakeBackend.new),
+      servers: servers,
       settings: AppSettings(),
       storage: storage,
       device: FakeDevice(now),
@@ -39,35 +81,74 @@ void main() {
     );
   });
 
-  tearDown(() => live.dispose());
+  tearDown(() {
+    live.dispose();
+    servers.dispose();
+  });
 
   test('live store provides the system picker', () {
     expect(live.store.picker, isA<DevicePicker>());
   });
 
-  test('each server keeps its own projects; another server gets new sources', () async {
-    final first = live.store;
+  test('each server keeps its own projects; another address gets new sources', () async {
     await settle();
-    first.sessions.addProject('/srv/app');
+    final store = live.store;
+    store.sessions.addProject('/srv/app');
     await settle();
     expect(storage.values.keys.where((k) => k.startsWith('server[u@a.example:22].')), isNotEmpty);
 
-    var rebuilt = 0;
-    live.addListener(() => rebuilt++);
-    connection.value = at('u@a.example:22'); // the same server: nothing changes
-    expect(rebuilt, 0);
-    connection.value = at('u@b.example:22');
-    expect(rebuilt, 1);
-    expect(identical(live.store, first), isFalse);
+    // A second server: its own, empty; the list of all of them has the first's.
+    await connectOn(servers.add(), 'b.example');
     await settle();
-    expect(live.store.sessions.projects, isEmpty);
-    // Back on the first server, its projects are there again.
-    connection.value = at('u@a.example:22');
+    expect(live.all, hasLength(2));
+    expect(identical(live.store, store), isTrue);
+    expect(live.all[0].sessions.projects.single.path, '/srv/app');
+    expect(live.all[1].sessions.projects, isEmpty);
+    expect(store.sessions.projects.single.server, live.all[0].id);
+
+    // The first one at another address keeps nothing of the old one; back
+    // there, its projects are there again.
+    final first = servers.byId(live.all[0].id)!;
+    await connectOn(first, 'c.example');
     await settle();
-    expect(live.store.sessions.projects.single.path, '/srv/app');
+    expect(live.all.map((s) => s.connection), [servers.all[0], servers.all[1]]);
+    expect(live.byId(first.id)!.sessions.projects, isEmpty);
+    await connectOn(first, 'a.example');
+    await settle();
+    expect(live.byId(first.id)!.sessions.projects.single.path, '/srv/app');
+  });
+
+  test('with several servers, sessions are on one list, named by their server, each over its own bridge', () async {
+    await connectOn(servers.add(), 'b.example');
+    await settle();
+    backendOf(0).snapshot.value = TmuxSnapshot(
+      sessions: [testSession(name: 'ph-a-1', path: '/a')],
+    );
+    backendOf(1).snapshot.value = TmuxSnapshot(
+      sessions: [testSession(name: 'ph-b-1', path: '/b')],
+    );
+    await settle();
+    final sessions = live.store.sessions.sessions;
+    expect(sessions.map((s) => s.id).toSet(), {sessionKey(live.all[0].id, r'$1'), sessionKey(live.all[1].id, r'$1')});
+    expect(sessions.map((s) => s.serverName).toSet(), {'a', 'b'});
+    expect(live.store.servers.ofSession(sessionKey(live.all[1].id, r'$1'))!.name, 'b');
+
+    // The second's goes to the second's bridge.
+    final second = sessions.firstWhere((s) => s.server == live.all[1].id);
+    final chat = live.store.chats.open(second.id);
+    await settle();
+    expect(backendOf(1).feeds, isNotEmpty);
+    expect(backendOf(0).feeds, isEmpty);
+    chat.close();
+
+    // Back to one: no names.
+    live.remove(live.all[1].id);
+    await settle();
+    expect(live.store.sessions.sessions.single.serverName, isNull);
   });
 
   test('assembled chats read the rollout selected by a phone Codex resume', () async {
+    final backend = backendOf(0);
     backend.onList = (_) async => [
       SessionRecord(agent: 'codex', id: 'record', transcriptPath: '/saved/rollout.jsonl', updatedAt: now),
     ];
@@ -89,12 +170,12 @@ void main() {
 
   test('a tapped notice waits for its session to be there', () async {
     await settle();
-    final found = live.sessionNamed('ph-atlas-1');
+    final found = live.sessionNamed('', 'ph-atlas-1');
     await settle();
-    backend.snapshot.value = TmuxSnapshot(
+    backendOf(0).snapshot.value = TmuxSnapshot(
       sessions: [TmuxSession(id: r'$7', name: 'ph-atlas-1', path: '/srv/atlas', windows: const [])],
     );
-    expect(await found, r'$7');
-    expect(await live.sessionNamed('ph-none', within: const Duration(milliseconds: 50)), isNull);
+    expect(await found, sessionKey(live.all[0].id, r'$7'));
+    expect(await live.sessionNamed('', 'ph-none', within: const Duration(milliseconds: 50)), isNull);
   });
 }

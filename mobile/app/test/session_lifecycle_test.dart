@@ -7,7 +7,7 @@ import 'package:phroura/glass/glass.dart';
 import 'package:phroura/pages/chat/chat_page.dart';
 import 'package:phroura/pages/chat/close_session.dart';
 import 'package:phroura/pages/projects/new_session.dart';
-import 'package:phroura/state/fake/fake_connection.dart';
+import 'package:phroura/state/fake/fake_servers.dart';
 import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/models.dart';
@@ -331,7 +331,7 @@ void main() {
   testWidgets('offline, the dialog cannot close', (tester) async {
     final store = fakeStore(Scenario.typical);
     await _askToClose(tester, store, r'$3');
-    (store.connection as FakeConnection).value = fakeConnection(Scenario.reconnecting, fixedNow);
+    fakeLink(store).value = fakeConnection(Scenario.reconnecting, fixedNow);
     await tester.pump(const Duration(seconds: 6));
     expect(find.text('没连上服务器'), findsOneWidget);
     expect(find.text('关闭'), findsNothing);

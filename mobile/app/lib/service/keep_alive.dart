@@ -5,6 +5,7 @@ import 'package:phroura_core/phroura_core.dart';
 
 import '../state/device.dart';
 import 'backend.dart';
+import 'storage.dart' show legacyServerId;
 
 DateTime? recordTime(Object? value) =>
     value is num ? DateTime.fromMillisecondsSinceEpoch(value.toInt(), isUtc: true) : jsonTime(value);
@@ -103,20 +104,31 @@ KeepAliveView keepAliveView({
   );
 }
 
+/// Where each server's connection history is kept (DESIGN-mobile §16.5).
+String historyKey(String server) => '${ConnectionHistory.key}[$server]';
+
+/// A server's history as stored: the one-server record from before ADR-0087
+/// is [legacyServerId]'s until its own key is written.
+Future<String?> readHistory(PhoneStorage storage, String server) async =>
+    await storage.read(historyKey(server)) ??
+    (server == legacyServerId ? await storage.read(ConnectionHistory.key) : null);
+
 /// Only the foreground isolate writes connection history. Coalesced transition
 /// writes and minute checkpoints; no paths, names, reasons or agent text.
 class ConnectionHistory {
-  ConnectionHistory(this.storage, {DateTime Function()? clock}) : clock = clock ?? DateTime.now;
+  ConnectionHistory(this.storage, this.server, {DateTime Function()? clock}) : clock = clock ?? DateTime.now;
   static const key = 'keepAlive.connection.v1';
   final PhoneStorage storage;
+  final String server;
   final DateTime Function() clock;
   DateTime? since, observedAt, manualAt;
   final events = <KeepAliveEvent>[];
   Timer? _timer;
   Future<void> _writes = Future.value();
+  bool _discarded = false;
   String get mode => events.where((e) => e.kind != 'manual').lastOrNull?.kind ?? 'stopped';
   Future<void> load() async {
-    final j = decodeHistory(await storage.read(key));
+    final j = decodeHistory(await readHistory(storage, server));
     since = recordTime(j['since']) ?? clock();
     observedAt = recordTime(j['observedAt']);
     manualAt = recordTime(j['manualAt']);
@@ -155,13 +167,15 @@ class ConnectionHistory {
   }
 
   void _schedule() {
+    if (_discarded) return;
     _timer ??= Timer(const Duration(seconds: 1), () {
       _timer = null;
-      unawaited(flush());
+      unawaited(flush().catchError((Object _) {}));
     });
   }
 
   Future<void> flush() {
+    if (_discarded) return Future.value();
     _timer?.cancel();
     _timer = null;
     observedAt = clock();
@@ -175,7 +189,17 @@ class ConnectionHistory {
       'manualAt': manualAt?.toUtc().toIso8601String(),
       'events': events.map((e) => e.toJson()).toList(),
     });
-    return _writes = _writes.catchError((Object _) {}).then((_) => storage.write(key, encoded));
+    return _writes = _writes.catchError((Object _) {}).then((_) {
+      if (!_discarded) return storage.write(historyKey(server), encoded);
+    });
+  }
+
+  /// Wait out a write already in progress so it cannot restore a deleted key.
+  Future<void> discard() {
+    _discarded = true;
+    _timer?.cancel();
+    _timer = null;
+    return _writes.catchError((Object _) {});
   }
 }
 

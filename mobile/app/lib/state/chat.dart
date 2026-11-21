@@ -4,7 +4,7 @@ import 'package:phroura_core/phroura_core.dart';
 import 'attachments.dart';
 import 'model.dart';
 import 'models.dart' show AgentKind;
-import 'prompt.dart' show Sent;
+import 'prompt.dart' show NotSent, Sent;
 
 export 'attachments.dart';
 export 'model.dart';
@@ -151,6 +151,43 @@ abstract class ChatSource {
   ChatHandle open(String sessionId);
 
   /// A conversation by its record alone, read-only: one no session has open
-  /// (DESIGN-mobile §5.8).
-  ChatHandle openRecord({required AgentKind agent, required String path});
+  /// (DESIGN-mobile §5.8), on [server] ([HistoryEntry.server]).
+  ChatHandle openRecord({required AgentKind agent, required String path, String server = ''});
+}
+
+/// A conversation that cannot be opened (a record that cannot be read, a
+/// session whose server is gone): it reads, sends and uploads nothing.
+class UnavailableChat extends ChangeNotifier with Unsearchable implements ChatHandle {
+  @override
+  final state = ChatState();
+  @override
+  Object? get error => 'unavailable';
+  @override
+  bool get opening => false;
+  @override
+  bool get hasOlder => false;
+  @override
+  bool get loadingOlder => false;
+  @override
+  Object? get olderError => null;
+  @override
+  void loadOlder() {}
+  @override
+  Future<Uint8List?> image({required int offset, String? toolId, required int index}) async => null;
+  @override
+  Future<Sent> send(String text, {List<String> attachments = const []}) async => const Sent.not(NotSent.other);
+  @override
+  final Attachments attachments = NoAttachments();
+  @override
+  Future<Sent> interrupt() async => const Sent.not(NotSent.other);
+  @override
+  Future<ModelCatalog> models() async => ModelCatalog.empty;
+  @override
+  Future<ModelSent> switchModel(ModelChange change) async => const ModelSent(Sent.not(NotSent.other));
+  @override
+  ModelConflict? get modelConflict => null;
+  @override
+  ChatHandle? openAgent(String agentId) => null;
+  @override
+  void close() {}
 }

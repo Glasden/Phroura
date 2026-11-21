@@ -8,6 +8,7 @@ import 'package:phroura/pages/chat/markdown.dart';
 import 'package:phroura/shell/routes.dart';
 import 'package:phroura/state/chat.dart';
 import 'package:phroura/state/fake/fake_chat.dart';
+import 'package:phroura/state/fake/fake_servers.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
 import 'package:phroura/state/fake/fake_device.dart';
 import 'package:phroura/state/fake/fake_prompts.dart';
@@ -31,7 +32,7 @@ class _OneChat implements ChatSource {
   _OneChat(this.chat);
   final FakeChat chat;
   @override
-  ChatHandle openRecord({required agent, required path}) => chat;
+  ChatHandle openRecord({required agent, required path, server = ''}) => chat;
   @override
   ChatHandle open(String sessionId) => chat;
 }
@@ -107,7 +108,7 @@ Future<_Page> _open(
   final chat = FakeChat(rows, older: older, earlier: earlier, olderAfter: null);
   final sessions = FakeSessions([_session()]);
   final store = PhoneStore(
-    connection: FakeConnection(fakeConnection(Scenario.typical, fixedNow)),
+    servers: FakeServers.one(FakeConnection(fakeConnection(Scenario.typical, fixedNow)), sessions),
     sessions: sessions,
     chats: _OneChat(chat),
     prompts: FakePrompts(sessions),

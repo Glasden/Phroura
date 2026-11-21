@@ -128,7 +128,7 @@ class _Preview extends StatelessWidget {
     final s = session;
     final muted = t.callout.copyWith(color: t.color.textMuted);
     final mono = t.monoText(12.5).copyWith(color: t.color.textMuted, height: 1.35);
-    final lead = '${TextSafe.line(s.project, rowTextMost)} · ';
+    final lead = '${placeOf(s)} · ';
     Widget line(String text, [TextStyle? style]) => Text.rich(
       TextSpan(children: searchMatched(lead + TextSafe.line(text, rowTextMost), mark ?? '', t)),
       style: style ?? muted,

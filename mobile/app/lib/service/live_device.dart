@@ -9,6 +9,7 @@ import '../state/device.dart';
 import 'backend.dart';
 import 'keep_alive.dart';
 import 'notices.dart';
+import 'storage.dart' show legacyServerId;
 
 abstract class DevicePlatform {
   Future<JsonMap> read();
@@ -24,10 +25,16 @@ class AndroidDevicePlatform implements DevicePlatform {
 }
 
 class LiveDevice extends ValueNotifier<KeepAliveView> with WidgetsBindingObserver implements DeviceSource {
-  LiveDevice(this.storage, {DevicePlatform? platform, DateTime Function()? clock, bool periodic = true})
-    : platform = platform ?? AndroidDevicePlatform(),
-      clock = clock ?? DateTime.now,
-      super(KeepAliveView(since: (clock ?? DateTime.now)(), until: (clock ?? DateTime.now)())) {
+  LiveDevice(
+    this.storage, {
+    DevicePlatform? platform,
+    DateTime Function()? clock,
+    bool periodic = true,
+    List<({String id, String name})> Function()? servers,
+  }) : platform = platform ?? AndroidDevicePlatform(),
+       servers = servers ?? _legacyOnly,
+       clock = clock ?? DateTime.now,
+       super(KeepAliveView(since: (clock ?? DateTime.now)(), until: (clock ?? DateTime.now)())) {
     if (periodic) {
       _timer = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(refresh()));
       WidgetsBinding.instance.addObserver(this);
@@ -35,7 +42,11 @@ class LiveDevice extends ValueNotifier<KeepAliveView> with WidgetsBindingObserve
     }
   }
   static const confirmationsKey = 'device.confirmations.v1';
+  static List<({String id, String name})> _legacyOnly() => const [(id: legacyServerId, name: '')];
   final PhoneStorage storage;
+
+  /// The servers set up, in their order: each has its own connection history.
+  final List<({String id, String name})> Function() servers;
   final DevicePlatform platform;
   final DateTime Function() clock;
   Timer? _timer;
@@ -51,27 +62,60 @@ class LiveDevice extends ValueNotifier<KeepAliveView> with WidgetsBindingObserve
     try {
       system = await platform.read();
     } catch (_) {}
-    final connection = decodeHistory(await _read(ConnectionHistory.key));
+    final servers = this.servers();
+    final histories = [for (final s in servers) decodeHistory(await _readWith(() => readHistory(storage, s.id)))];
     final confirmed = decodeHistory(await _read(confirmationsKey));
     for (final key in confirmed.keys) {
       _confirmations.putIfAbsent(key, () => confirmed[key] == true);
     }
     final switches = [for (final kind in SystemSwitch.values) _switch(kind, system)];
     final screen = optionalMap(system['screen']) ?? {};
-    if (!_disposed) {
-      value = keepAliveView(
-        now: clock(),
-        startedAt: recordTime(connection['since']),
-        events: readEvents(connection),
-        screen: readEvents(screen),
-        switches: switches,
-      );
-    }
+    if (_disposed) return;
+    final now = clock();
+    final views = [
+      for (final h in histories.isEmpty ? [<String, Object?>{}] : histories)
+        keepAliveView(
+          now: now,
+          startedAt: recordTime(h['since']),
+          events: readEvents(h),
+          screen: readEvents(screen),
+          switches: switches,
+        ),
+    ];
+    final first = views.first;
+    // The window starts when the earliest record does.
+    final since = views.map((v) => v.since).reduce((a, b) => a.isBefore(b) ? a : b);
+    value = KeepAliveView(
+      switches: first.switches,
+      since: views.length > 1 ? since : first.since,
+      until: first.until,
+      online: first.online,
+      drops: first.drops,
+      longestDrop: first.longestDrop,
+      allRecovered: first.allRecovered,
+      longestScreenOff: first.longestScreenOff,
+      servers: views.length > 1
+          ? [
+              for (var i = 0; i < views.length; i++)
+                ServerTrack(
+                  id: servers[i].id,
+                  name: servers[i].name,
+                  since: views[i].since,
+                  online: views[i].online,
+                  drops: views[i].drops,
+                  longestDrop: views[i].longestDrop,
+                  allRecovered: views[i].allRecovered,
+                ),
+            ]
+          : const [],
+    );
   }
 
-  Future<String?> _read(String key) async {
+  Future<String?> _read(String key) => _readWith(() => storage.read(key));
+
+  Future<String?> _readWith(Future<String?> Function() read) async {
     try {
-      return await storage.read(key);
+      return await read();
     } catch (_) {
       return null;
     }

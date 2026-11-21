@@ -5,6 +5,7 @@ import 'package:phroura_core/phroura_core.dart' show TextSafe;
 import '../../glass/glass.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/connection.dart';
+import '../../state/servers.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
@@ -40,16 +41,35 @@ abstract final class FirstRunSize {
 /// [editing]: the same form pushed from settings to change or rename the
 /// server (§14.3), under a back button and a title. A changed address is
 /// checked again before it connects; unchanged, the form just closes.
+///
+/// [adding]: pushed from settings to add another server (DESIGN-mobile
+/// §16.5): the steps of the first run under a back button, the key's step
+/// says the line is the same one, and an address the phone has already
+/// cannot connect. Once connected it goes back. Left before that, the
+/// server goes away unless [keep] (a server set up before, its setup
+/// continued).
 class FirstRunPage extends StatefulWidget {
-  const FirstRunPage({super.key, this.editing = false});
-  final bool editing;
+  const FirstRunPage({super.key, required this.source, this.editing = false, this.adding = false, this.keep = false});
+
+  /// The server it sets up.
+  final ConnectionSource source;
+  final bool editing, adding, keep;
 
   @override
   State<FirstRunPage> createState() => _FirstRunPageState();
 }
 
 class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
-  late final ConnectionSource _source = StoreScope.of(context).connection;
+  ConnectionSource get _source => widget.source;
+  late ServersSource _servers;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _servers = StoreScope.of(context).servers;
+  }
+
+  bool _connected = false;
   late final _host = TextEditingController(text: _source.value.host)..addListener(_typed);
   late final _port = TextEditingController(text: '${_source.value.port}')..addListener(_typed);
   late final _user = TextEditingController(text: _source.value.user)..addListener(_typed);
@@ -108,8 +128,22 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
     }
   });
 
+  /// Adding: what is typed is a server the phone has already (§16.5).
+  bool _taken((String, int, String)? typed) =>
+      widget.adding &&
+      typed != null &&
+      _servers.all.any((s) => (s.connection.value.host, s.connection.value.port, s.connection.value.user) == typed);
+
   @override
   void dispose() {
+    // Left before it connected: not half a server in the list.
+    if (widget.adding && !widget.keep && !_connected) {
+      final servers = _servers, source = widget.source;
+      // Only this page's: not one another page has taken up since.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (identical(servers.adding, source)) servers.cancelAdd();
+      });
+    }
     _host.dispose();
     _port.dispose();
     _user.dispose();
@@ -125,6 +159,8 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
     final pad = MediaQuery.paddingOf(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final editing = widget.editing;
+    // Under a back button and a title, from settings.
+    final sub = editing || widget.adding;
     final barBottom = pad.bottom + FirstRunSize.barBottom + keyboard;
     return ValueListenableBuilder(
       valueListenable: _source,
@@ -134,6 +170,7 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
         final trusted = !dirty && v.hostKeyTrusted;
         final reading = !dirty && v.hostKeyRead == HostKeyRead.reading;
         final changed = editing && _changed(v);
+        final taken = _taken(typed);
         if (_reveal && keyboard == 0) {
           _bringStep3();
           if (!reading) _reveal = false;
@@ -144,12 +181,12 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
               controller: _scroll,
               padding: EdgeInsets.fromLTRB(
                 Space.card,
-                pad.top + (editing ? SubPageTop.contentTop : FirstRunSize.top),
+                pad.top + (sub ? SubPageTop.contentTop : FirstRunSize.top),
                 Space.card,
                 barBottom + FirstRunSize.button + 2 * FirstRunSize.barPadding + Floating.gap,
               ),
               children: [
-                if (!editing) ...[
+                if (!sub) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
                     child: Column(
@@ -202,6 +239,17 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
                       most: serverNameMost,
                       onDone: _try,
                     ),
+                    if (taken)
+                      Row(
+                        children: [
+                          Dot(t.color.danger, size: 6),
+                          const SizedBox(width: 8),
+                          Text(
+                            l.settingsServerTaken,
+                            style: t.callout.copyWith(fontSize: 13, color: t.color.textSecondary),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
                 const SizedBox(height: Floating.gap),
@@ -226,9 +274,12 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
                           child: Text.rich(
                             TextSpan(
                               style: t.callout.copyWith(fontSize: 13, height: 1.45, color: t.color.textSecondary),
-                              children: spansWith(l.messagesFirstRunKeyWhere(authorizedKeys), {
-                                authorizedKeys: t.monoText(12, height: 1.45).copyWith(color: t.color.textSecondary),
-                              }),
+                              children: spansWith(
+                                widget.adding
+                                    ? l.settingsAddServerKey(authorizedKeys)
+                                    : l.messagesFirstRunKeyWhere(authorizedKeys),
+                                {authorizedKeys: t.monoText(12, height: 1.45).copyWith(color: t.color.textSecondary)},
+                              ),
                             ),
                           ),
                         ),
@@ -278,19 +329,27 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
                           label: editing && !changed ? l.settingsEditDone : l.messagesConnect,
                           onTap: () {
                             _source.rename(_name.text);
+                            if (taken) return;
                             if (!editing || changed) _source.connect();
-                            if (editing) Navigator.of(context).maybePop();
+                            _connected = true;
+                            if (sub) Navigator.of(context).maybePop();
                           },
                         )
                       : reading
                       ? _BarButton(label: l.messagesFirstRunTrying)
                       : dirty || v.seenHostKey == null
-                      ? _BarButton(label: l.messagesFirstRunTry, onTap: typed == null ? null : _try)
+                      ? _BarButton(label: l.messagesFirstRunTry, onTap: typed == null || taken ? null : _try)
                       : _BarButton(label: l.messagesFirstRunConnectLocked),
                 ),
               ),
             ),
-            if (editing) Positioned(top: 0, left: 0, right: 0, child: SubPageTop(title: l.settingsEditServerTitle)),
+            if (sub)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: SubPageTop(title: editing ? l.settingsEditServerTitle : l.settingsAddServer),
+              ),
           ],
         );
       },

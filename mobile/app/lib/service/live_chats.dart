@@ -70,7 +70,7 @@ class LiveChats implements ChatSource {
   }
 
   @override
-  ChatHandle openRecord({required AgentKind agent, required String path}) {
+  ChatHandle openRecord({required AgentKind agent, required String path, String server = ''}) {
     final handle = _LiveChat(this, '', fixedAgent: agent.name, fixedPath: path);
     _handles.add(handle);
     handle.follow();

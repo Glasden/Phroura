@@ -6,6 +6,7 @@ import '../../shell/routes.dart';
 import '../../state/chat.dart';
 import '../../state/connection.dart';
 import '../../state/models.dart';
+import '../../state/servers.dart';
 import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../ui/icons.dart';
@@ -47,7 +48,11 @@ class _RecordPageState extends State<RecordPage> {
     _store?.sessions.removeListener(_sessionsChanged);
     _handle?.close();
     _store = store;
-    _handle = store.chats.openRecord(agent: widget.entry.agent ?? AgentKind.other, path: widget.entry.path);
+    _handle = store.chats.openRecord(
+      agent: widget.entry.agent ?? AgentKind.other,
+      path: widget.entry.path,
+      server: widget.entry.server,
+    );
     store.sessions.addListener(_sessionsChanged);
     _look();
   }
@@ -63,9 +68,14 @@ class _RecordPageState extends State<RecordPage> {
     if (_look()) setState(() {});
   }
 
-  /// Reads the sessions; whether what the page shows of them changed.
+  /// The server the record is on, and its own sessions (§16.4).
+  PhoneServer? get _server => _store!.servers.of(widget.entry.server);
+
+  /// Reads the sessions; whether what the page shows of them changed. Its
+  /// server gone, the page keeps what it showed.
   bool _look() {
-    final sessions = _store!.sessions;
+    final sessions = _server?.sessions;
+    if (sessions == null) return false;
     final e = sessions.history.where(widget.entry.same).firstOrNull ?? widget.entry;
     final resumable =
         sessions.launching == Launching.ready &&
@@ -93,16 +103,16 @@ class _RecordPageState extends State<RecordPage> {
   }
 
   Future<void> _resume() async {
-    final store = _store!;
     final l = L10n.of(context);
     final e = _entry;
     if (_resuming) return;
-    if (store.connection.value.state != LinkState.online) {
+    final server = _server;
+    if (server == null || server.connection.value.state != LinkState.online) {
       showToast(context, l.newSessionOffline);
       return;
     }
     _resuming = true;
-    final started = await store.sessions.start(e.agent!, e.cwd, resume: e.id);
+    final started = await server.sessions.start(e.agent!, e.cwd, resume: e.id);
     _resuming = false;
     if (!mounted) return;
     if (started.sessionId != null) {

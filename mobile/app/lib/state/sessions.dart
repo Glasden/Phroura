@@ -62,10 +62,19 @@ class SessionView {
     this.spawned = false,
     this.launching,
     this.stalled = false,
+    this.server = '',
+    this.serverName,
   });
 
-  /// tmux's session id (`$3`): stable while the session lives.
+  /// tmux's session id (`$3`): stable while the session lives. In the
+  /// interface's lists, with its server's in front ([sessionKey]).
   final String id;
+
+  /// The server's id; empty within one server's own source.
+  final String server;
+
+  /// What the rows call the server: only with several (DESIGN-mobile §16.2).
+  final String? serverName;
 
   /// tmux's session name (`ph-web-1`).
   final String name;
@@ -127,6 +136,47 @@ class SessionView {
   final bool stalled;
 
   bool get waiting => state == SessionState.waiting;
+
+  /// This view in the list of all the servers' sessions: [id] with the
+  /// server's in front.
+  SessionView onServer(String server, String? name) => SessionView(
+    id: sessionKey(server, id),
+    name: this.name,
+    title: title,
+    project: project,
+    path: path,
+    created: created,
+    agent: agent,
+    state: state,
+    stateKnown: stateKnown,
+    lastEventAt: lastEventAt,
+    waitingSince: waitingSince,
+    turnStartedAt: turnStartedAt,
+    preview: preview,
+    step: step,
+    stepAt: stepAt,
+    steps: steps,
+    filesChanged: filesChanged,
+    unread: unread,
+    prompt: prompt,
+    attached: attached,
+    spawned: spawned,
+    launching: launching,
+    stalled: stalled,
+    server: server,
+    serverName: name,
+  );
+}
+
+/// A session's id among all the servers' (DESIGN-mobile §16): the server's
+/// id, then tmux's.
+String sessionKey(String server, String tmuxId) => '$server/$tmuxId';
+
+/// [sessionKey]'s parts. An id without a server's is of the only server (the
+/// fixed sources of the tests and the demo).
+({String server, String id}) sessionKeyParts(String key) {
+  final at = key.indexOf('/');
+  return at < 0 ? (server: '', id: key) : (server: key.substring(0, at), id: key.substring(at + 1));
 }
 
 /// The Messages page's order (DESIGN-mobile §3.1): who waits first, by when
@@ -180,6 +230,17 @@ class ActivityEvent {
   /// changed.
   final Duration? took;
   final int? added, removed, files;
+
+  ActivityEvent onServer(String server) => ActivityEvent(
+    sessionId: sessionKey(server, sessionId),
+    kind: kind,
+    at: at,
+    text: text,
+    took: took,
+    added: added,
+    removed: removed,
+    files: files,
+  );
 }
 
 /// A resumable agent conversation under a project (DESIGN §9.13).
@@ -193,6 +254,7 @@ class HistoryEntry {
     this.cwd = '',
     this.openIn,
     this.path = '',
+    this.server = '',
   });
 
   /// Untrusted text.
@@ -213,9 +275,24 @@ class HistoryEntry {
   /// Its record on the server, which reading it names; empty when not known.
   final String path;
 
-  /// The same conversation: the agent's kind and id, or its record when it
-  /// has no id.
-  bool same(HistoryEntry other) => agent == other.agent && (id.isNotEmpty ? id == other.id : path == other.path);
+  /// The server's id; empty within one server's own source.
+  final String server;
+
+  /// The same conversation: on the same server, the agent's kind and id, or
+  /// its record when it has no id.
+  bool same(HistoryEntry other) =>
+      server == other.server && agent == other.agent && (id.isNotEmpty ? id == other.id : path == other.path);
+
+  HistoryEntry onServer(String server) => HistoryEntry(
+    title: title,
+    at: at,
+    agent: agent,
+    id: id,
+    cwd: cwd,
+    openIn: openIn == null ? null : sessionKey(server, openIn!),
+    path: path,
+    server: server,
+  );
 }
 
 /// A conversation the server's search found words in (protocol §6.28,
@@ -226,6 +303,9 @@ class ContentConversation {
   final HistoryEntry entry;
   final List<ChatSearchHit> hits;
   final bool more;
+
+  ContentConversation onServer(String server) =>
+      ContentConversation(entry: entry.onServer(server), hits: hits, more: more);
 }
 
 /// A page of the server's search over the conversations: [next] continues
@@ -233,10 +313,17 @@ class ContentConversation {
 /// span is searched down to this time (null from older helpers).
 @immutable
 class ContentPage {
-  const ContentPage({this.conversations = const [], this.next, this.reached});
+  const ContentPage({this.conversations = const [], this.next, this.reached, this.skipped = const []});
   final List<ContentConversation> conversations;
   final String? next;
   final DateTime? reached;
+
+  /// With several servers: the ones not searched, by name, and whether
+  /// because they were not connected (DESIGN-mobile §16.3).
+  final List<({String name, bool offline})> skipped;
+
+  ContentPage onServer(String server) =>
+      ContentPage(conversations: [for (final c in conversations) c.onServer(server)], next: next, reached: reached);
 }
 
 /// An agent the phone can start in a folder (ADR-0068 §3): what the server
@@ -285,6 +372,8 @@ class Started {
   const Started.not(NotStarted this.why) : sessionId = null;
   final String? sessionId;
   final NotStarted? why;
+
+  Started onServer(String server) => sessionId == null ? this : Started(sessionKey(server, sessionId!));
 }
 
 /// How closing a session went (ADR-0068 §5).
@@ -300,7 +389,14 @@ enum Closed {
 /// A server folder the user added as a project (ADR-0032).
 @immutable
 class ProjectView {
-  const ProjectView({required this.name, required this.path, this.branch, this.pinned, this.history = const []});
+  const ProjectView({
+    required this.name,
+    required this.path,
+    this.branch,
+    this.pinned,
+    this.history = const [],
+    this.server = '',
+  });
 
   /// The display name.
   final String name;
@@ -314,6 +410,18 @@ class ProjectView {
 
   /// Its agent conversations of the last 30 days.
   final List<HistoryEntry> history;
+
+  /// The server's id; empty within one server's own source.
+  final String server;
+
+  ProjectView onServer(String server) => ProjectView(
+    name: name,
+    path: path,
+    branch: branch,
+    pinned: pinned,
+    history: [for (final h in history) h.onServer(server)],
+    server: server,
+  );
 }
 
 /// The desktop's order of projects (DESIGN §9.13): the pinned first, in their

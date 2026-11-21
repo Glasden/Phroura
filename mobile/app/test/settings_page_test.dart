@@ -9,6 +9,7 @@ import 'package:phroura/pages/settings/settings_page.dart';
 import 'package:phroura/state/connection.dart';
 import 'package:phroura/state/device.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
+import 'package:phroura/state/fake/fake_servers.dart';
 import 'package:phroura/state/fake/fake_device.dart';
 import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/settings.dart';
@@ -32,19 +33,22 @@ PhoneStore _store({
     settings: AppSettings(theme: theme, material: material),
   );
   return PhoneStore(
-    connection: FakeConnection(
-      ConnectionView(
-        state: state,
-        server: 'dev-hk',
-        address: 'ubuntu@dev-hk.example:22',
-        onlineSince: state == LinkState.online
-            ? fixedNow.subtract(const Duration(hours: 2, minutes: 14, seconds: 8))
-            : null,
-        downSince: state == LinkState.online ? null : fixedNow.subtract(const Duration(minutes: 4)),
-        publicKeyLine: _key,
-        trustedHostKey: fakeHostKey,
-        seenHostKey: fakeHostKey,
+    servers: FakeServers.one(
+      FakeConnection(
+        ConnectionView(
+          state: state,
+          server: 'dev-hk',
+          address: 'ubuntu@dev-hk.example:22',
+          onlineSince: state == LinkState.online
+              ? fixedNow.subtract(const Duration(hours: 2, minutes: 14, seconds: 8))
+              : null,
+          downSince: state == LinkState.online ? null : fixedNow.subtract(const Duration(minutes: 4)),
+          publicKeyLine: _key,
+          trustedHostKey: fakeHostKey,
+          seenHostKey: fakeHostKey,
+        ),
       ),
+      base.sessions,
     ),
     sessions: base.sessions,
     chats: base.chats,
@@ -55,7 +59,7 @@ PhoneStore _store({
   );
 }
 
-FakeConnection _link(PhoneStore s) => s.connection as FakeConnection;
+FakeConnection _link(PhoneStore s) => fakeLink(s);
 FakeDevice _device(PhoneStore s) => s.device as FakeDevice;
 
 Finder _button(String label) => find.widgetWithText(SettingsButton, label);

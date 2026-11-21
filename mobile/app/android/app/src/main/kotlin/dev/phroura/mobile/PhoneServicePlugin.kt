@@ -52,12 +52,14 @@ class PhoneServicePlugin : FlutterPlugin {
                         val data = call.arguments as Map<*, *>
                         val id = (data["id"] as Number).toInt()
                         val kind = data["channel"] as String
+                        val server = data["server"] as String
                         val session = data["session"] as String
-                        // URI identity is stable and collision-free across sessions and kinds.
+                        // PendingIntent compares the URI, so include all parts of the notice identity.
                         val intent = Intent(context, MainActivity::class.java)
                             .setAction(Intent.ACTION_VIEW)
                             .setData(Uri.Builder().scheme("phroura").authority("notice")
-                                .appendPath(kind).appendPath(session).build())
+                                .appendPath(kind).appendPath(server).appendPath(session).build())
+                            .putExtra("phroura.server", server)
                             .putExtra("phroura.session", session)
                             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         val tap = PendingIntent.getActivity(context, 0, intent,
@@ -68,16 +70,20 @@ class PhoneServicePlugin : FlutterPlugin {
                             .setContentText(data["body"] as String).setContentIntent(tap)
                             .setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE)
                             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
+                        (data["subText"] as? String)?.let { notice.setSubText(it) }
                         @Suppress("DEPRECATION")
                         notice.setPriority(if (kind == "needs_you") Notification.PRIORITY_HIGH else Notification.PRIORITY_DEFAULT)
-                        manager.notify("$kind:$session", id, notice.build())
+                        manager.notify("$kind:$server:$session", id, notice.build())
                         result.success(null)
                     }
                     "cancelNotices" -> {
-                        // Keep the foreground service notification under its owner's control.
+                        // Match the kind prefix across all servers, including older notices;
+                        // given a server, only its own ("kind:server:session").
+                        val server = call.argument<String>("server")
+                        val prefixes = listOf("needs_you:", "turn_ended:").map { if (server == null) it else "$it$server:" }
                         if (Build.VERSION.SDK_INT >= 23) {
                             for (n in manager.activeNotifications) {
-                                if (n.tag?.startsWith("needs_you:") == true || n.tag?.startsWith("turn_ended:") == true) {
+                                if (prefixes.any { n.tag?.startsWith(it) == true }) {
                                     manager.cancel(n.tag, n.id)
                                 }
                             }
@@ -87,8 +93,9 @@ class PhoneServicePlugin : FlutterPlugin {
                     "consumeOpened" -> {
                         val prefs = context.getSharedPreferences("phroura-notices", Context.MODE_PRIVATE)
                         val session = prefs.getString("opened", null)
-                        prefs.edit().remove("opened").apply()
-                        result.success(session)
+                        val server = prefs.getString("openedServer", "") ?: ""
+                        prefs.edit().remove("opened").remove("openedServer").apply()
+                        result.success(session?.let { mapOf("server" to server, "session" to it) })
                     }
                     else -> result.notImplemented()
                 }
@@ -104,7 +111,10 @@ class PhoneServicePlugin : FlutterPlugin {
 
     fun opened(intent: Intent?) {
         val session = intent?.getStringExtra("phroura.session") ?: return
-        context.getSharedPreferences("phroura-notices", Context.MODE_PRIVATE).edit().putString("opened", session).apply()
+        val server = intent.getStringExtra("phroura.server") ?: ""
+        context.getSharedPreferences("phroura-notices", Context.MODE_PRIVATE).edit()
+            .putString("opened", session).putString("openedServer", server).apply()
+        intent.removeExtra("phroura.server")
         intent.removeExtra("phroura.session")
         channel.invokeMethod("opened", null)
     }

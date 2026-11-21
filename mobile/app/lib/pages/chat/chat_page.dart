@@ -74,9 +74,13 @@ class _ChatPageState extends State<ChatPage> {
       for (final s in messagesOrder(sessions))
         if (s.waiting && s.id != widget.sessionId) s,
     ];
-    final names = {for (final s in sessions) s.name};
+    // A name a record gives is of this session's server (ADR-0087 §10).
+    final names = {
+      for (final s in sessions)
+        if (_mine(s)) s.name,
+    };
     if (_same(session, _session) &&
-        listEquals([for (final s in others) s.name], [for (final s in _others) s.name]) &&
+        listEquals([for (final s in others) s.id], [for (final s in _others) s.id]) &&
         setEquals(names, _names)) {
       return false;
     }
@@ -116,19 +120,27 @@ class _ChatPageState extends State<ChatPage> {
       sessionNames: _names,
       // Whoever opens a session marks it seen, as the lists do.
       onOpenSession: (name) {
-        final s = store.sessions.sessions.where((s) => s.name == name).firstOrNull;
-        if (s == null) return;
-        store.sessions.markSeen(s.id);
-        openChat(context, s.id);
+        final s = store.sessions.sessions.where((s) => _mine(s) && s.name == name).firstOrNull;
+        if (s != null) _openOther(s.id);
       },
+      onOpenOther: _openOther,
     );
+  }
+
+  /// On the same server as this one.
+  bool _mine(SessionView s) => sessionKeyParts(s.id).server == sessionKeyParts(widget.sessionId).server;
+
+  void _openOther(String id) {
+    _store!.sessions.markSeen(id);
+    openChat(context, id);
   }
 
   /// "title · project"; a session without an agent shows its name and
   /// folder (§5.1).
   static String _subtitle(SessionView? s) {
     if (s == null) return '';
-    if (s.agent == null) return '${s.name} · ${homePath(s.path)}';
-    return '${s.title} · ${s.project}';
+    final server = s.serverName == null ? '' : '${s.serverName} · ';
+    if (s.agent == null) return '$server${s.name} · ${homePath(s.path)}';
+    return '${s.title} · $server${s.project}';
   }
 }

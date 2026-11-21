@@ -1,6 +1,4 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:phroura_core/phroura_core.dart';
 
 import '../../state/chat.dart';
 import 'chat_view.dart';
@@ -37,7 +35,7 @@ class AgentPage extends StatefulWidget {
 }
 
 class _AgentPageState extends State<AgentPage> {
-  late final ChatHandle _handle = widget.parent.openAgent(widget.agentId) ?? _Unavailable();
+  late final ChatHandle _handle = widget.parent.openAgent(widget.agentId) ?? UnavailableChat();
 
   @override
   void dispose() {
@@ -48,42 +46,6 @@ class _AgentPageState extends State<AgentPage> {
   @override
   Widget build(BuildContext context) =>
       ChatView(handle: _handle, subtitle: widget.subtitle, record: true, live: widget.live);
-}
-
-/// A record that cannot be opened: the page says it cannot be read.
-class _Unavailable extends ChangeNotifier with Unsearchable implements ChatHandle {
-  @override
-  final state = ChatState();
-  @override
-  Object? get error => 'unavailable';
-  @override
-  bool get opening => false;
-  @override
-  bool get hasOlder => false;
-  @override
-  bool get loadingOlder => false;
-  @override
-  Object? get olderError => null;
-  @override
-  void loadOlder() {}
-  @override
-  Future<Uint8List?> image({required int offset, String? toolId, required int index}) async => null;
-  @override
-  Future<Sent> send(String text, {List<String> attachments = const []}) async => const Sent.not(NotSent.other);
-  @override
-  final Attachments attachments = NoAttachments();
-  @override
-  Future<Sent> interrupt() async => const Sent.not(NotSent.other);
-  @override
-  Future<ModelCatalog> models() async => ModelCatalog.empty;
-  @override
-  Future<ModelSent> switchModel(ModelChange change) async => const ModelSent(Sent.not(NotSent.other));
-  @override
-  ModelConflict? get modelConflict => null;
-  @override
-  ChatHandle? openAgent(String agentId) => null;
-  @override
-  void close() {}
 }
 
 /// From the right, as the shell's pushed pages; at once with reduced motion

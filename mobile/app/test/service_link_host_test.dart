@@ -151,20 +151,25 @@ class _Connector extends ServeConnector {
   }
 }
 
-JsonMap _configure({bool link = true, String lang = 'en'}) => {
-  'op': 'configure',
-  'lang': lang,
-  'server': 'dev',
-  'configured': link,
+JsonMap _server(String id, {String? name, bool link = true, String? host}) => {
+  'id': id,
+  'name': name ?? id,
   if (link)
     'link': {
-      'host': 'fixture.invalid',
+      'host': host ?? '$id.invalid',
       'port': 22,
       'user': 'fixture',
       'key': _key,
       'hostKey': 'SHA256:fixture',
       'terminal': 'mobile test',
     },
+};
+
+JsonMap _configure({bool link = true, String lang = 'en', List<JsonMap>? servers}) => {
+  'op': 'configure',
+  'lang': lang,
+  'configured': link,
+  'servers': servers ?? [_server('dev', link: link)],
 };
 
 Future<void> _until(bool Function() test) async {
@@ -208,6 +213,7 @@ void main() {
     // The interface asks through the same bridge as before.
     host.receive({
       'op': 'chat.ready',
+      'server': 'dev',
       'id': 'c:1',
       'params': const ChatReadyParams(agent: 'claude', session: 's').toJson(),
     });
@@ -219,6 +225,10 @@ void main() {
     await _until(() => service.any((j) => j['type'] == 'notice'));
     final notice = jsonMap(service.firstWhere((j) => j['type'] == 'notice')['notice']);
     expect(notice['session'], 'ph-a-1');
+    expect(notice['server'], 'dev');
+    expect(notice.containsKey('subText'), false);
+    expect(ui.every((j) => j['server'] == 'dev'), true);
+    expect(service.where((j) => j['type'] == 'phase').every((j) => j['server'] == 'dev'), true);
     expect(notice['body'], noticeL10n('en').noticeQuestion);
     expect(service.lastWhere((j) => j['type'] == 'ongoing')['body'], noticeL10n('en').noticeWaitingCount('dev', 1));
 
@@ -260,7 +270,7 @@ void main() {
     String? body() => service.where((j) => j['type'] == 'ongoing').lastOrNull?['body'] as String?;
     host.receive({..._configure(), 'id': 1});
     await _until(() => body() == l.noticeWorkingCount('dev', 1));
-    host.receive({'op': 'server', 'server': 'hk box'});
+    host.receive({'op': 'server', 'server': 'dev', 'name': 'hk box'});
     expect(body(), l.noticeWorkingCount('hk box', 1));
     host.receive({'op': 'shutdown', 'id': 2});
     await host.closed;
@@ -275,6 +285,7 @@ void main() {
     // A filtered listing says nothing of the conversations it leaves out.
     host.receive({
       'op': 'sessions.list',
+      'server': 'dev',
       'id': 'l:1',
       'params': SessionsListParams(agents: const ['codex']).toJson(),
     });
@@ -286,6 +297,7 @@ void main() {
     // The interface lists the conversations through the host, as it does every few minutes.
     host.receive({
       'op': 'sessions.list',
+      'server': 'dev',
       'id': 'l:2',
       'params': SessionsListParams(since: DateTime.utc(2026)).toJson(),
     });
@@ -305,7 +317,14 @@ void main() {
     final host = LinkHost(toUi: ui.add, toService: service.add, connector: () => connector);
     host.receive(_configure());
     await _until(() => ui.any((j) => _phase(j) == 'online'));
-    host.receive({'op': 'openChat', 'chat': 'chat_a', 'agent': 'claude', 'path': '/a', 'maxRows': 200});
+    host.receive({
+      'op': 'openChat',
+      'server': 'dev',
+      'chat': 'chat_a',
+      'agent': 'claude',
+      'path': '/a',
+      'maxRows': 200,
+    });
     await _until(() => _subscribed(connector.transports.single).length == 1);
 
     // While the service reads what comes next, the old connection is closed:
@@ -315,9 +334,10 @@ void main() {
     expect(connector.transports.single.closed, true);
     expect(_phase(ui.last), 'stopped');
     final phases = service.where((j) => j['type'] == 'phase').length;
-    host.receive({'op': 'retry'});
+    host.receive({'op': 'retry', 'server': 'dev'});
     host.receive({
       'op': 'chat.ready',
+      'server': 'dev',
       'id': 'c:1',
       'params': const ChatReadyParams(agent: 'claude', session: 's').toJson(),
     });
@@ -352,6 +372,16 @@ void main() {
     await host.closed;
   });
 
+  test('a server not kept answers an upload: failed, under its server and upload', () {
+    final out = <Map<String, Object?>>[];
+    sendUnavailableServer({'op': 'upload', 'server': 'gone', 'upload': 'u1'}, out.add);
+    expect(out, hasLength(1));
+    expect(out.single['type'], 'uploadFailed');
+    expect(out.single['server'], 'gone');
+    expect(out.single['upload'], 'u1');
+    expect(out.single['error'], isNotNull);
+  });
+
   test('LinkHost: drop closes the link and leaves the notification alone', () async {
     final ui = <JsonMap>[], service = <JsonMap>[];
     final connector = _Connector();
@@ -367,6 +397,131 @@ void main() {
     expect(service.where((j) => j['type'] == 'ongoing').length, ongoing);
     host.receive({'op': 'shutdown'});
     await host.closed;
+  });
+
+  test('LinkHost: routes same-session traffic and only replaces the server that was halted', () async {
+    final ui = <JsonMap>[], service = <JsonMap>[];
+    final connector = _Connector();
+    final host = LinkHost(toUi: ui.add, toService: service.add, connector: () => connector);
+    addTearDown(() async {
+      host.receive({'op': 'shutdown'});
+      await host.closed;
+    });
+    const dev = 'dev', box = 'box';
+    const id = 'request:1';
+    Future<void> control(JsonMap command, int id) async {
+      host.receive({...command, 'id': id});
+      await _until(() => service.any((j) => j['type'] == 'done' && j['id'] == id && j['ok'] == true));
+    }
+
+    bool online(String id) => ui.any((j) => j['server'] == id && _phase(j) == 'online');
+    List<JsonMap> notices() => service.where((j) => j['type'] == 'notice').map((j) => jsonMap(j['notice'])).toList();
+
+    await control(_configure(servers: [_server(dev), _server(box)]), 1);
+    await _until(() => online(dev) && online(box));
+    expect(
+      service.where((j) => j['type'] == 'phase' && j['phase'] == 'online').map((j) => j['server']),
+      unorderedEquals([dev, box]),
+    );
+    final first = connector.transports.first, second = connector.transports.last;
+    List<Object?> stepRequests(_Transport transport) => transport.calls
+        .where((j) => j['method'] == 'turns.subscribe')
+        .map((j) => jsonMap(j['params'])['steps'])
+        .toList();
+    host.receive({'op': 'uiLease', 'on': true});
+    await _until(() => stepRequests(first).last == true && stepRequests(second).last == true);
+    host.receive({'op': 'steps', 'server': dev, 'on': false});
+    await _until(() => stepRequests(first).last == false);
+    expect(stepRequests(second), [false, true]);
+    host.receive({'op': 'steps', 'on': false});
+    await _until(() => stepRequests(second).last == false);
+
+    host.receive({'op': 'sessions.list', 'server': dev, 'id': id});
+    host.receive({
+      'op': 'sessions.list',
+      'server': box,
+      'id': id,
+      'params': {'limit': 1},
+    });
+    await _until(() => ui.where((j) => j['type'] == 'result' && j['id'] == id).length == 2);
+    expect(
+      ui.where((j) => j['type'] == 'result' && j['id'] == id).map((j) => j['server']),
+      unorderedEquals([dev, box]),
+    );
+    first.notify('tmux.changed', _snapshot('waiting', 'question', 'conv-1'));
+    second.notify('tmux.changed', _snapshot('waiting', 'question', 'conv-1'));
+    await _until(() => notices().length == 2);
+    final devNotice = notices().singleWhere((j) => j['server'] == dev);
+    final boxNotice = notices().singleWhere((j) => j['server'] == box);
+    expect(devNotice['title'], 'Fix the login page');
+    expect(boxNotice['title'], 'ph-a-1');
+    expect(devNotice['subText'], dev);
+    expect(boxNotice['subText'], box);
+    expect(devNotice['id'], isNot(boxNotice['id']));
+
+    host.receive({'op': 'openChat', 'server': box, 'chat': 'chat_a', 'agent': 'claude', 'path': '/a'});
+    await _until(() => _subscribed(second).isNotEmpty);
+    final boxPhases = service.where((j) => j['type'] == 'phase' && j['server'] == box).length;
+    await control({
+      'op': 'halt',
+      'servers': [dev],
+    }, 2);
+    expect(first.closed, true);
+    expect(second.closed, false);
+    await control(
+      _configure(
+        servers: [
+          _server(box),
+          _server(dev, name: 'Dev box'),
+        ],
+      ),
+      3,
+    );
+    await _until(() => connector.transports.length == 3 && _phase(ui.last) == 'online');
+    expect(connector.targets.map((t) => t.host), ['dev.invalid', 'box.invalid', 'dev.invalid']);
+    expect(service.where((j) => j['type'] == 'phase' && j['server'] == box).length, boxPhases);
+    expect(second.closed, false);
+    expect(_subscribed(second), ['/a']);
+    expect(second.calls.map((j) => j['method']), isNot(contains('chat.unsubscribe')));
+    host.receive({
+      'op': 'chat.ready',
+      'server': box,
+      'id': 'retained:1',
+      'params': const ChatReadyParams(agent: 'claude', session: 's').toJson(),
+    });
+    await _until(() => second.calls.any((j) => j['method'] == 'chat.ready'));
+    await _until(() => ui.any((j) => j['id'] == 'retained:1' && j['server'] == box && j['result'] != null));
+    host.receive({'op': 'tick', 'lang': 'en'});
+    expect(ui.sublist(ui.length - 2).map((j) => j['server']), [box, dev]);
+    connector.transports.last.notify('tmux.changed', _snapshot('waiting', 'question', 'conv-1'));
+    await _until(() => notices().length == 3);
+    expect(notices().last['title'], 'Fix the login page');
+    expect(notices().last['subText'], 'Dev box');
+
+    final removedTransport = connector.transports.last;
+    await control(_configure(servers: [_server(box)]), 4);
+    expect(removedTransport.closed, true);
+    expect(second.closed, false);
+    expect(ui.lastWhere((j) => j['server'] == dev && j['type'] == 'state')['status'], containsPair('phase', 'stopped'));
+    final error = bridgeError(const LinkFailure('chat unavailable'));
+    host.receive({'op': 'chat.ready', 'server': dev, 'id': id});
+    expect(ui.last, {'type': 'result', 'id': id, 'server': dev, 'error': error});
+    host.receive({'op': 'sync', 'server': dev});
+    host.receive({'op': 'openChat', 'server': dev, 'chat': 'missing'});
+    await _until(() => ui.last['type'] == 'chatError');
+    expect(ui[ui.length - 2], {
+      'type': 'state',
+      'server': dev,
+      'status': const LinkStatus(phase: LinkPhase.stopped).toJson(),
+    });
+    expect(ui.last, {'type': 'chatError', 'server': dev, 'chat': 'missing', 'error': error});
+
+    await control(_configure(servers: [_server(box), _server(dev)]), 5);
+    await _until(() => connector.transports.length == 4 && _phase(ui.last) == 'online');
+    connector.transports.last.notify('tmux.changed', _snapshot('waiting', 'question', 'conv-1'));
+    await _until(() => notices().length == 4);
+    expect(notices().last['title'], 'ph-a-1');
+    expect(ui.every((j) => j['server'] == dev || j['server'] == box), true);
   });
 
   group('link isolate', () {
@@ -392,11 +547,14 @@ void main() {
     test('runs the host in another isolate, acknowledges and closes', () async {
       final service = <JsonMap>[];
       final worker = await LinkWorker.spawn(service.add, entry: _linkEntry);
-      expect(await worker.request(_configure()), true);
-      await _until(() => ui.any((j) => _phase(j) == 'online'));
-      await _until(() => service.any((j) => j['type'] == 'phase' && j['phase'] == 'online'));
+      addTearDown(worker.close);
+      expect(await worker.request(_configure(servers: [_server('dev'), _server('box')])), true);
+      await _until(() => ui.where((j) => _phase(j) == 'online').length == 2);
+      await _until(() => service.where((j) => j['type'] == 'phase' && j['phase'] == 'online').length == 2);
+      expect(ui.where((j) => _phase(j) == 'online').map((j) => j['server']), unorderedEquals(['dev', 'box']));
       worker.send({
         'op': 'chat.ready',
+        'server': 'dev',
         'id': 'c:1',
         'params': const ChatReadyParams(agent: 'claude', session: 's').toJson(),
       });
@@ -404,7 +562,7 @@ void main() {
       expect(jsonMap(ui.firstWhere((j) => j['id'] == 'c:1')['result'])['ready'], true);
       await worker.close();
       await worker.exited;
-      expect(_phase(ui.last), 'stopped');
+      await _until(() => ['dev', 'box'].every((id) => _phase(ui.lastWhere((j) => j['server'] == id)) == 'stopped'));
       expect(await worker.request({'op': 'drop'}), false);
       expect(jsonEncode([ui, service]), isNot(contains(_key)));
     });
@@ -412,7 +570,7 @@ void main() {
     test('search and forward history cross the link isolate with typed results and RPC errors', () async {
       final worker = await LinkWorker.spawn((_) {}, entry: _linkEntry);
       addTearDown(worker.close);
-      final backend = uiBackend = BridgeBackend(send: worker.send);
+      final backend = uiBackend = BridgeBackend(send: (j) => worker.send({...j, 'server': 'dev'}));
       addTearDown(backend.dispose);
       expect(await worker.request(_configure()), true);
       await _until(() => backend.status.value.phase == LinkPhase.online);

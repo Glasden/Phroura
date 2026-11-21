@@ -194,6 +194,7 @@ class SettingsRow extends StatelessWidget {
     super.key,
     required this.title,
     this.icon,
+    this.leading,
     this.subtitle,
     this.trailing,
     this.onTap,
@@ -203,6 +204,9 @@ class SettingsRow extends StatelessWidget {
   });
 
   final PhIcon? icon;
+
+  /// In the icon's place, as wide: a server's mark (§16.5).
+  final Widget? leading;
   final String title;
 
   /// At large text sizes [trailing] goes under the words instead of
@@ -222,7 +226,7 @@ class SettingsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
-    final gap = icon == null ? 12.0 : 14.0;
+    final gap = icon == null && leading == null ? 12.0 : 14.0;
     final sub = subtitle;
     final below = stackWhenLarge && trailing != null && largeText(context);
     final row = ConstrainedBox(
@@ -233,6 +237,12 @@ class SettingsRow extends StatelessWidget {
           children: [
             if (icon != null) ...[
               PhIconView(icon!, size: SettingsSize.rowIcon, color: t.color.textSecondary),
+              SizedBox(width: gap),
+            ] else if (leading != null) ...[
+              SizedBox(
+                width: SettingsSize.rowIcon,
+                child: Center(child: leading),
+              ),
               SizedBox(width: gap),
             ],
             Expanded(

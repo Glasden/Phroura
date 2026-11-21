@@ -110,12 +110,16 @@ class _ActivityPageState extends State<ActivityPage> {
     final insets = FloatingInsets.of(context);
     final l = L10n.of(context);
     final t = Tokens.of(context);
-    return ValueListenableBuilder(
-      valueListenable: store.connection,
-      builder: (context, link, _) => ListenableBuilder(
-        listenable: store.sessions,
+    return ListenableBuilder(
+      listenable: store.servers,
+      builder: (context, _) => ListenableBuilder(
+        listenable: Listenable.merge([store.sessions, for (final s in store.servers.all) s.connection]),
         builder: (context, _) {
-          final live = link.state == LinkState.online;
+          final servers = store.servers.all;
+          final views = {for (final s in servers) s.id: s.connection.value};
+          final link = servers.first.connection.value;
+          // With several servers, each session is live as its own server is (§16.3).
+          bool liveOf(SessionView s) => (servers.length > 1 ? views[s.server]?.state : link.state) == LinkState.online;
           final sessions = store.sessions.sessions;
           final all = _blocks(sessions, store.sessions.activity);
           final shown = [
@@ -133,9 +137,16 @@ class _ActivityPageState extends State<ActivityPage> {
           for (final b in all) {
             if (b.kind == _Kind.ended) latestEnded.putIfAbsent(b.session.id, () => b);
           }
-          final note = switch (link.state) {
-            LinkState.connecting || LinkState.firstRun => l.messagesConnecting(TextSafe.line(link.server, rowTextMost)),
-            LinkState.failed => l.messagesFailedElsewhere(TextSafe.line(link.server, rowTextMost)),
+          // Several: what the first one that can't connect says, while none is connected.
+          final noted = servers.length == 1
+              ? link
+              : views.values.any((v) => v.state == LinkState.online)
+              ? null
+              : views.values.where((v) => v.state == LinkState.failed).firstOrNull ?? link;
+          final note = switch (noted?.state) {
+            LinkState.connecting ||
+            LinkState.firstRun => l.messagesConnecting(TextSafe.line(noted!.server, rowTextMost)),
+            LinkState.failed => l.messagesFailedElsewhere(TextSafe.line(noted!.server, rowTextMost)),
             _ => l.activitySubtitle,
           };
           return CustomScrollView(
@@ -154,8 +165,8 @@ class _ActivityPageState extends State<ActivityPage> {
                     SliverToBoxAdapter(
                       child: _Filters(
                         selected: _filter,
-                        waiting: live ? sessions.where((s) => s.waiting).length : 0,
-                        running: live ? sessions.where((s) => s.state == SessionState.running).length : 0,
+                        waiting: sessions.where((s) => liveOf(s) && s.waiting).length,
+                        running: sessions.where((s) => liveOf(s) && s.state == SessionState.running).length,
                         onSelect: (f) => setState(() => _filter = f),
                       ),
                     ),
@@ -184,7 +195,7 @@ class _ActivityPageState extends State<ActivityPage> {
                                   _BlockView(
                                     key: ValueKey('${shown[i].kind} ${shown[i].session.id} ${shown[i].at}'),
                                     block: shown[i],
-                                    live: live,
+                                    live: liveOf(shown[i].session),
                                     first: i == 0,
                                     last: i == shown.length - 1,
                                     unread:
@@ -328,7 +339,7 @@ class _BlockView extends StatelessWidget {
     final b = block;
     final s = b.session;
     final e = b.event;
-    final project = TextSafe.line(s.project, rowTextMost);
+    final project = placeOf(s);
     final muted = t.caption.copyWith(color: t.color.textMuted);
     final title = Text(
       TextSafe.line(s.title, rowTextMost),

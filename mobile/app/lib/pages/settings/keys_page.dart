@@ -4,6 +4,7 @@ import 'package:phroura_core/phroura_core.dart' show TextSafe;
 import '../../l10n/app_localizations.dart';
 import '../../shell/routes.dart';
 import '../../state/connection.dart';
+import '../../state/servers.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
@@ -26,57 +27,65 @@ class KeysPage extends StatefulWidget {
 }
 
 class _KeysPageState extends State<KeysPage> with CopyFeedback {
-  late final ConnectionSource _source = StoreScope.of(context).connection;
+  late final ServersSource _servers = StoreScope.of(context).servers;
+
+  /// Each server's connection; the only one back to being set up stands in
+  /// until it connects again.
+  List<ConnectionSource> get _links =>
+      _servers.all.isEmpty ? [?_servers.adding] : [for (final s in _servers.all) s.connection];
+
+  /// The phone's one key, as any server's connection has it (§16.5).
+  ConnectionSource get _source => _links.first;
 
   Future<void> _newKey(ConnectionView v) async {
     final l = L10n.of(context);
     final ok = await confirmDanger(
       context,
       title: l.settingsNewKeyTitle,
-      body: l.settingsNewKeyBody(TextSafe.line(v.server, rowTextMost)),
+      body: _servers.several ? l.settingsNewKeyBodyMany : l.settingsNewKeyBody(TextSafe.line(v.server, rowTextMost)),
       confirm: l.settingsNewKeyConfirm,
     );
     if (ok) await _source.newKey();
   }
 
-  Future<void> _forget(ConnectionView v) async {
-    final l = L10n.of(context);
-    final t = Tokens.of(context);
-    final ok = await confirmDanger(
-      context,
-      title: l.settingsForgetTitle(TextSafe.line(v.server, rowTextMost)),
-      body: l.settingsForgetBody,
-      confirm: l.settingsForgetConfirm,
-      detail: SettingsWell(
-        child: Text(
-          TextSafe.line(v.trustedHostKey ?? '', pathTextMost),
-          style: t.monoText(12, height: 1.55).copyWith(color: t.color.textSecondary),
-        ),
-      ),
-    );
-    if (ok) _source.forgetHostKey();
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = L10n.of(context);
-    return ValueListenableBuilder(
-      valueListenable: _source,
-      builder: (context, v, _) => SettingsScaffold(
-        title: l.settingsKeysTitle,
-        children: [
-          GroupLabel(l.settingsKey, top: 0),
-          _keyCard(context, v),
-          if (v.publicKeyLine != null) ...[
-            _lostCard(context, v),
-            DangerAction(label: l.settingsNewKey, note: l.settingsNewKeyNote, onTap: () => _newKey(v)),
-          ],
-          GroupLabel(l.settingsHostKey, top: v.publicKeyLine == null ? SettingsSize.labelTop : 26),
-          _hostKeyCard(context, v),
-          if (v.trustedHostKey != null)
-            DangerAction(label: l.settingsForget, note: l.settingsForgetNote, onTap: () => _forget(v)),
-        ],
-      ),
+    return ListenableBuilder(
+      listenable: _servers,
+      builder: (context, _) {
+        if (_links.isEmpty) return const SizedBox.shrink();
+        // With several, the fingerprints are in each server's detail (§16.5).
+        final several = _servers.several;
+        return ListenableBuilder(
+          listenable: Listenable.merge(_links),
+          builder: (context, _) {
+            final v = _source.value;
+            return SettingsScaffold(
+              title: several ? l.settingsKey : l.settingsKeysTitle,
+              children: [
+                // With several, the page is the key's alone: its title names it.
+                if (!several) GroupLabel(l.settingsKey, top: 0),
+                _keyCard(context, v),
+                if (v.publicKeyLine != null) ...[
+                  _lostCard(context, v),
+                  DangerAction(label: l.settingsNewKey, note: l.settingsNewKeyNote, onTap: () => _newKey(v)),
+                ],
+                if (!several) ...[
+                  GroupLabel(l.settingsHostKey, top: v.publicKeyLine == null ? SettingsSize.labelTop : 26),
+                  HostKeyCard(view: v),
+                  if (v.trustedHostKey != null)
+                    DangerAction(
+                      label: l.settingsForget,
+                      note: l.settingsForgetNote,
+                      onTap: () => confirmForgetHostKey(context, v, _source),
+                    ),
+                ],
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -150,18 +159,36 @@ class _KeysPageState extends State<KeysPage> with CopyFeedback {
       ],
     );
   }
+}
 
-  Widget _hostKeyCard(BuildContext context, ConnectionView v) {
+/// A server's fingerprint (§14.4): its name, the day it was checked and
+/// trusted, the algorithm and the fingerprint; that a change will be refused.
+class HostKeyCard extends StatelessWidget {
+  const HostKeyCard({super.key, required this.view, this.top = 0, this.named = true});
+  final ConnectionView view;
+  final double top;
+
+  /// Under the server's own name, in its detail (§16.5), the card leads
+  /// with when it was trusted instead.
+  final bool named;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = view;
     final t = Tokens.of(context);
     final l = L10n.of(context);
     final note = t.callout.copyWith(fontSize: 13, height: 1.5, color: t.color.textMuted);
     final trusted = v.trustedHostKey;
     if (trusted == null) {
-      return SettingsCard(children: [Text(l.settingsHostKeyNoneNote, style: note)]);
+      return SettingsCard(
+        top: top,
+        children: [Text(l.settingsHostKeyNoneNote, style: note)],
+      );
     }
     final at = v.hostKeyTrustedAt;
     final mono = t.monoText(12.5, height: 1.5);
     return SettingsCard(
+      top: top,
       children: [
         Row(
           children: [
@@ -171,13 +198,21 @@ class _KeysPageState extends State<KeysPage> with CopyFeedback {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    TextSafe.line(v.server, rowTextMost),
-                    style: t.body,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (at != null) ...[
+                  if (!named)
+                    Text(
+                      at == null
+                          ? l.settingsHostKeyChecked
+                          : l.settingsHostKeyTrustedAt('${at.month}', '${at.day}', hhmm(at)),
+                      style: t.body,
+                    )
+                  else
+                    Text(
+                      TextSafe.line(v.server, rowTextMost),
+                      style: t.body,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  if (named && at != null) ...[
                     const SizedBox(height: 1),
                     Text(
                       l.settingsHostKeyTrustedAt('${at.month}', '${at.day}', hhmm(at)),
@@ -208,6 +243,25 @@ class _KeysPageState extends State<KeysPage> with CopyFeedback {
       ],
     );
   }
+}
+
+/// "忘掉这个指纹…": asked once more, with the fingerprint (§14.2).
+Future<void> confirmForgetHostKey(BuildContext context, ConnectionView v, ConnectionSource source) async {
+  final l = L10n.of(context);
+  final t = Tokens.of(context);
+  final ok = await confirmDanger(
+    context,
+    title: l.settingsForgetTitle(TextSafe.line(v.server, rowTextMost)),
+    body: l.settingsForgetBody,
+    confirm: l.settingsForgetConfirm,
+    detail: SettingsWell(
+      child: Text(
+        TextSafe.line(v.trustedHostKey ?? '', pathTextMost),
+        style: t.monoText(12, height: 1.55).copyWith(color: t.color.textSecondary),
+      ),
+    ),
+  );
+  if (ok) source.forgetHostKey();
 }
 
 /// The line for authorized_keys in its well: its options (`restrict`) in

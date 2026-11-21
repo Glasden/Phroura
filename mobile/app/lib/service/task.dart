@@ -7,6 +7,7 @@ import 'package:phroura_core/phroura_core.dart';
 
 import 'android_platform.dart';
 import 'keep_alive.dart';
+import 'link_host.dart' show sendUnavailableServer;
 import 'link_isolate.dart';
 import 'notices.dart';
 import 'storage.dart';
@@ -17,18 +18,45 @@ void startCallback() {
   FlutterForegroundTask.setTaskHandler(LinkTask());
 }
 
-/// The foreground service's isolate keeps what needs a plugin: it reads the
-/// configuration and the key, posts the notices, writes the connection
-/// history, and passes the interface's messages on. The Link is in the
-/// isolate this one spawns (ADR-0058), because this one runs on the thread
-/// that draws the interface. The private key goes to that isolate and nowhere
-/// else: not into preferences, not to the interface.
+/// Configuration for the link isolate in settings order. The private key is
+/// carried only in this command and is shared by all live targets.
+JsonMap configureServers(PhoneServers saved, String? privateKey, {required String lang, required String terminal}) {
+  final activated = saved.activated;
+  return {
+    'op': 'configure',
+    'lang': lang,
+    'configured': privateKey != null && activated.any((s) => s.complete),
+    'servers': [
+      for (final server in activated)
+        {
+          'id': server.id,
+          'name': server.server,
+          if (privateKey != null && server.live)
+            'link': {
+              'host': server.host,
+              'port': server.port,
+              'user': server.user,
+              'key': privateKey,
+              'hostKey': server.trustedKey,
+              'terminal': terminal,
+            },
+        },
+    ],
+  };
+}
+
+Set<String> removedHistoryIds(PhoneServers saved, Iterable<String> ids) =>
+    ids.toSet().difference(saved.servers.map((server) => server.id).toSet());
+
+/// The foreground task reads storage, posts notifications, records connection
+/// history and forwards the interface's messages. It spawns one isolate
+/// (ADR-0058) to run all SSH connections off the thread that draws.
 class LinkTask extends TaskHandler {
   final _repository = PhoneRepository(PreferencesStorage(), SecureKeyStorage());
   final _platform = AndroidPlatform();
   LinkWorker? _worker;
-  late final _history = ConnectionHistory(_repository.storage);
-  PhoneConfig _config = PhoneConfig();
+  final _histories = <String, ConnectionHistory>{};
+  PhoneServers _servers = PhoneServers();
   StreamSubscription<List<ConnectivityResult>>? _network;
   Future<void> _controls = Future.value();
   bool _destroyed = false;
@@ -40,13 +68,11 @@ class LinkTask extends TaskHandler {
     } catch (_) {
       /* SSH still works without notices. */
     }
+    if (_destroyed) return;
     try {
       _network = Connectivity().onConnectivityChanged.listen((_) => _worker?.send({'op': 'poke'}));
     } catch (_) {}
-    await _history.load();
-    await _history.flush();
-    // On the same chain as a reload that came while this was starting: two
-    // at once would each spawn a link isolate.
+    // Use the same chain as reloads received during startup.
     _control(_reload);
     await _controls;
   }
@@ -59,75 +85,99 @@ class LinkTask extends TaskHandler {
       if (identical(_worker, made)) _fromLink(j);
     });
     if (_destroyed) {
-      unawaited(worker.close());
+      await worker.close();
       throw const LinkFailure('service unavailable');
     }
     _worker = worker;
     unawaited(
       worker.exited.then((_) {
         if (_destroyed || !identical(_worker, worker)) return;
-        // Not asked to. The next tick, or the user's retry, starts another.
+        // The next tick or the user's retry starts another.
         _worker = null;
-        _history.status(const LinkStatus(phase: LinkPhase.failed));
         _failed();
       }),
     );
     return worker;
   }
 
-  Future<void> _reload() async {
+  Future<void> _reload([String? id]) async {
     if (_destroyed) return;
     final worker = await _ensureWorker();
-    // stop first: nothing acts on the old connection, or reports its phase,
-    // while what comes next is being read.
-    if (!await worker.request({'op': 'halt'})) throw const LinkFailure('service unavailable');
-    final JsonMap command;
+    // Stop the affected connections before reading the new targets.
+    if (!await worker.request({
+      'op': 'halt',
+      if (id != null) 'servers': [id],
+    })) {
+      throw const LinkFailure('service unavailable');
+    }
     try {
-      _config = await _repository.loadConfig();
-      if (_config.stopped || !_config.activated || !_config.complete) {
-        _history.status(const LinkStatus(phase: LinkPhase.stopped), intentional: true);
-      } else {
-        _history.status(const LinkStatus(phase: LinkPhase.connecting));
-        _history.manual(_config.manualConnectAt);
-      }
+      _servers = await _repository.loadServers();
+      await _reconcileHistories(removed: id);
       final settings = await _repository.loadSettings();
-      // Before the key is read, and not with configure: a setting the user
-      // changes during that read comes after this one and stays.
+      // Send these before reading the key so UI settings received during
+      // that read can take precedence over the saved settings.
       worker.send({'op': 'settings', 'settings': settingsJson(settings)});
       settings.dispose();
       final privateKey = await _repository.keys.read();
-      final configured = _config.complete && _config.activated && privateKey != null;
-      command = {
-        'op': 'configure',
-        'lang': AndroidPlatform.language,
-        'server': _config.server,
-        'configured': configured,
-        if (configured && !_config.stopped)
-          'link': {
-            'host': _config.host,
-            'port': _config.port,
-            'user': _config.user,
-            'key': privateKey,
-            'hostKey': _config.trustedKey,
-            'terminal': 'mobile ${await _platform.version()}',
-          },
-      };
+      if (privateKey == null) {
+        for (final history in _histories.values) {
+          history.status(const LinkStatus(phase: LinkPhase.stopped));
+        }
+      }
+      final terminal = privateKey != null && _servers.activated.any((s) => s.live)
+          ? 'mobile ${await _platform.version()}'
+          : 'mobile';
+      final command = configureServers(_servers, privateKey, lang: AndroidPlatform.language, terminal: terminal);
+      if (!await worker.request(command)) throw const LinkFailure('service unavailable');
     } catch (_) {
-      // What it was connected with may no longer be what the user set.
+      // The previous targets may no longer match what the user set.
       await worker.request({'op': 'drop'});
       rethrow;
     }
-    if (!await worker.request(command)) throw const LinkFailure('service unavailable');
-    if (_config.stopped) await FlutterForegroundTask.stopService();
+    final activated = _servers.activated;
+    if (!_destroyed && activated.isNotEmpty && activated.every((s) => s.stopped)) {
+      await FlutterForegroundTask.stopService();
+    }
   }
 
-  /// What LinkHost leaves to this isolate. Small on purpose: every message
-  /// here is read on the thread that draws.
+  Future<void> _reconcileHistories({String? removed}) async {
+    final ids = removedHistoryIds(_servers, [..._histories.keys, ?removed]);
+    for (final id in ids) {
+      await _histories[id]?.discard();
+      await _repository.storage.write(historyKey(id), null);
+      // Removing the migrated server also removes the record read as its fallback.
+      if (id == legacyServerId) await _repository.storage.write(ConnectionHistory.key, null);
+      _histories.remove(id);
+    }
+    final activated = _servers.activated;
+    for (final server in activated) {
+      var history = _histories[server.id];
+      if (history == null) {
+        history = ConnectionHistory(_repository.storage, server.id);
+        await history.load();
+        _histories[server.id] = history;
+        await history.flush();
+      }
+      if (!server.live) {
+        history.status(const LinkStatus(phase: LinkPhase.stopped), intentional: true);
+      }
+    }
+    final activeIds = activated.map((s) => s.id).toSet();
+    for (final id in _histories.keys.where((id) => !activeIds.contains(id)).toList()) {
+      await _histories.remove(id)?.discard();
+    }
+  }
+
+  /// The link isolate sends only small messages here on the drawing thread.
   void _fromLink(JsonMap j) {
     if (_destroyed) return;
     switch (j['type']) {
       case 'phase':
-        _history.status(LinkStatus(phase: LinkPhase.values.byName(j['phase'] as String)));
+        final id = j['server'] as String;
+        final phase = LinkPhase.values.byName(j['phase'] as String);
+        final history = _histories[id];
+        history?.status(LinkStatus(phase: phase));
+        if (phase == LinkPhase.connecting) history?.manual(_servers.byId(id)?.manualConnectAt);
       case 'ongoing':
         unawaited(
           FlutterForegroundTask.updateService(
@@ -142,17 +192,30 @@ class LinkTask extends TaskHandler {
 
   void _failed() {
     if (_destroyed) return;
-    // Fixed reason only: storage/plugin exceptions can carry sensitive values.
-    FlutterForegroundTask.sendDataToMain({
-      'type': 'status',
-      'status': const LinkStatus(phase: LinkPhase.failed, permanent: true, reason: 'service unavailable').toJson(),
-    });
-    final text = ongoingNotice(const LinkStatus(phase: LinkPhase.failed), null, _config.server, AndroidPlatform.l10n);
+    // Storage and plugin exception text can contain sensitive values.
+    const failure = LinkStatus(phase: LinkPhase.failed, permanent: true, reason: 'service unavailable');
+    for (final history in _histories.values) {
+      history.status(failure);
+    }
+    FlutterForegroundTask.sendDataToMain({'type': 'status', 'status': failure.toJson()});
+    final text = ongoingNotice([
+      for (final server in _servers.activated)
+        (name: server.server, status: failure, snapshot: null, stopped: server.stopped),
+    ], AndroidPlatform.l10n);
     unawaited(FlutterForegroundTask.updateService(notificationTitle: text.title, notificationText: text.body));
   }
 
   void _control(Future<void> Function() work) {
     _controls = _controls.then((_) => work()).catchError((Object _) => _failed());
+  }
+
+  void _forward(JsonMap j) {
+    final worker = _worker;
+    if (worker == null) {
+      sendUnavailableServer(j, FlutterForegroundTask.sendDataToMain);
+    } else {
+      worker.send(j);
+    }
   }
 
   @override
@@ -161,9 +224,9 @@ class LinkTask extends TaskHandler {
     final j = jsonMap(data);
     switch (j['op']) {
       case 'reload':
-        _control(_reload);
+        _control(() => _reload(j['server'] as String?));
       case 'retry':
-        _history.manualRetry();
+        _histories[j['server']]?.manualRetry();
         final worker = _worker;
         if (worker == null) {
           _control(_reload);
@@ -171,19 +234,16 @@ class LinkTask extends TaskHandler {
           worker.send(j);
         }
       case 'sync' || 'openChat' || 'closeChat':
-        // After a reload that is under way, as when the bridge was here.
-        _control(() async => _worker?.send(j));
+        _control(() async => _forward(j));
       case 'rename':
-        // After a reload under way too: it reads the config the name was
-        // saved in before this was sent.
         _control(() async {
-          _config.name = j['name'] as String? ?? '';
-          _worker?.send({'op': 'server', 'server': _config.server});
+          final server = _servers.byId(j['server'] as String);
+          if (server == null) return;
+          server.name = j['name'] as String;
+          _worker?.send({'op': 'server', 'server': server.id, 'name': server.server});
         });
       default:
-        // Nothing waits for a link isolate that is not there: an action that
-        // arrived late would be an action the user no longer expects.
-        _worker?.send(j);
+        _forward(j);
     }
   }
 
@@ -195,11 +255,14 @@ class LinkTask extends TaskHandler {
     } else {
       worker.send({'op': 'tick', 'lang': AndroidPlatform.language});
     }
-    unawaited(_history.flush().catchError((Object _) {}));
+    for (final history in _histories.values) {
+      unawaited(history.flush().catchError((Object _) {}));
+    }
   }
 
   @override
   void onNotificationPressed() => FlutterForegroundTask.launchApp();
+
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
     _destroyed = true;
@@ -208,11 +271,20 @@ class LinkTask extends TaskHandler {
     _worker = null;
     await worker?.close();
     await _controls;
-    final saved = await _repository.loadConfig();
-    _history.status(
-      const LinkStatus(phase: LinkPhase.stopped),
-      intentional: saved.stopped || !saved.activated || !saved.complete,
+    try {
+      _servers = await _repository.loadServers();
+      await _reconcileHistories();
+    } catch (_) {
+      /* Flush the histories already in memory if storage is unavailable. */
+    }
+    await Future.wait(
+      _histories.entries.map((entry) async {
+        entry.value.status(
+          const LinkStatus(phase: LinkPhase.stopped),
+          intentional: _servers.byId(entry.key)?.live != true,
+        );
+        await entry.value.flush().catchError((Object _) {});
+      }),
     );
-    await _history.flush();
   }
 }

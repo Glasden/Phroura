@@ -21,7 +21,7 @@ class _OneChat implements ChatSource {
   _OneChat(this.chat);
   final FakeChat chat;
   @override
-  ChatHandle openRecord({required agent, required path}) => chat;
+  ChatHandle openRecord({required agent, required path, server = ''}) => chat;
   @override
   ChatHandle open(String sessionId) => chat;
 }

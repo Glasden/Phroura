@@ -8,6 +8,7 @@ import 'android_platform.dart';
 import 'backend.dart';
 import 'live_connection.dart';
 import 'live_device.dart';
+import 'live_sessions.dart';
 import 'service_backend.dart';
 import 'storage.dart';
 
@@ -18,30 +19,34 @@ Future<LiveParts> startLive() async {
   WidgetsFlutterBinding.ensureInitialized();
   final storage = PreferencesStorage();
   final repository = PhoneRepository(storage, SecureKeyStorage());
-  final config = await repository.loadConfig();
+  final data = await repository.loadServers();
   final settings = await repository.loadSettings();
   final platform = AndroidPlatform();
+  final stopped = data.activated.isNotEmpty && data.activated.every((c) => c.stopped);
   // Make/read the key before the service starts: a cold service may otherwise
   // read incomplete preferences while the first-run key is being generated.
-  final backend = await ServiceBackend.create(stopped: config.stopped, platform: platform, start: false);
-  final connection = await LiveConnection.load(
+  final backend = await ServiceBackend.create(stopped: stopped, platform: platform, start: false);
+  final servers = await LiveServers.load(
     repository: repository,
     driver: backend,
-    status: backend.status,
+    data: data,
+    statusOf: (server) => backend.backend(server).status,
     appVersion: await platform.version(),
+    forget: backend.forget,
   );
-  final parts = LiveParts._(backend, connection, settings, storage, LiveDevice(storage));
-  if (!connection.config.stopped) await backend.activate();
+  final device = LiveDevice(storage, servers: () => [for (final c in servers.all) (id: c.id, name: c.value.server)]);
+  final parts = LiveParts._(backend, servers, settings, storage, device);
+  if (!servers.allStopped) await backend.activate();
   await parts.device.refresh();
   return parts;
 }
 
 class LiveParts {
-  LiveParts._(this.backend, this.connection, this.settings, this.storage, this.device) {
+  LiveParts._(this.backend, this.servers, this.settings, this.storage, this.device) {
     settings.addListener(_saveSettings);
   }
   final ServiceBackend backend;
-  final LiveConnection connection;
+  final LiveServers servers;
   final AppSettings settings;
   final PhoneStorage storage;
   final LiveDevice device;
@@ -56,6 +61,10 @@ class LiveParts {
     });
   }
 
+  /// Forgets a server and what this phone kept of it (DESIGN-mobile §16.5).
+  void remove(String id, Future<void> Function() drained) =>
+      servers.remove(id, perServerKeys: LiveSessions.storageKeys, drained: drained);
+
   /// Disposes the UI end only. Explicit ConnectionSource.disconnect stops SSH
   /// and the service; closing the activity leaves the foreground owner alive.
   Future<void> dispose() async {
@@ -63,8 +72,8 @@ class LiveParts {
     await device.saved;
     settings.removeListener(_saveSettings);
     await _writes;
-    await connection.settled;
-    connection.dispose();
+    await servers.settled;
+    servers.dispose();
     settings.dispose();
     await backend.dispose();
   }

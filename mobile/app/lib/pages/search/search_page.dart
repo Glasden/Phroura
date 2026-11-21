@@ -8,6 +8,7 @@ import '../../glass/glass.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shell/routes.dart';
 import '../../state/connection.dart';
+import '../../state/servers.dart';
 import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
@@ -74,6 +75,9 @@ class _Content {
   bool unable = false;
   Object? error;
 
+  /// With several servers, the ones not searched (§16.3).
+  List<({String name, bool offline})> skipped = const [];
+
   bool get settled => !loading && !offline && !unable && error == null;
 }
 
@@ -123,7 +127,7 @@ class _SearchPageState extends State<SearchPage> {
     final c = _content;
     if (!mounted || c == null || generation != _generation) return;
     final store = StoreScope.of(context);
-    if (store.connection.value.state != LinkState.online) {
+    if (!store.servers.all.any((s) => s.connection.value.state == LinkState.online)) {
       setState(() {
         c.loading = false;
         c.offline = true;
@@ -153,7 +157,15 @@ class _SearchPageState extends State<SearchPage> {
         for (final f in page.conversations) {
           if (!c.found.any((x) => x.entry.same(f.entry))) c.found.add(f);
         }
+        // Several servers' pages: one in time order (§16.3).
+        if (store.servers.several) c.found.sort((a, b) => b.entry.at.compareTo(a.entry.at));
         c.next = page.next;
+        // A server not searched is not asked again in the span: said once.
+        c.skipped = [
+          ...c.skipped,
+          for (final s in page.skipped)
+            if (!c.skipped.any((x) => x.name == s.name)) s,
+        ];
         c.reached = page.next == null ? null : page.reached;
         c.done = page.next == null;
         if (c.found.isNotEmpty) shown++;
@@ -187,6 +199,7 @@ class _SearchPageState extends State<SearchPage> {
       ..earlier = true
       ..next = null
       ..reached = null
+      ..skipped = const []
       ..done = false;
     unawaited(_fetch(_generation));
   }
@@ -221,7 +234,11 @@ class _SearchPageState extends State<SearchPage> {
           children: [
             Positioned.fill(
               child: ListenableBuilder(
-                listenable: Listenable.merge([store.sessions, store.connection]),
+                listenable: Listenable.merge([
+                  store.sessions,
+                  store.servers,
+                  for (final s in store.servers.all) s.connection,
+                ]),
                 builder: (context, _) => _results(context, fade + 4),
               ),
             ),
@@ -313,17 +330,17 @@ class _SearchPageState extends State<SearchPage> {
     final q = _query;
     if (q.isEmpty) return _middle(Text(l.searchEmpty, style: t.callout.copyWith(color: t.color.textMuted)));
 
-    final link = store.connection.value;
-    final live = link.state == LinkState.online;
     final sessions = store.sessions;
-    final projects = sessions.projects;
+    // A path is a project of the server it is on (§16.3).
+    List<ProjectView> projectsOn(String server) => store.servers.of(server)?.sessions.projects ?? sessions.projects;
+    final several = store.servers.several;
     final open = messagesOrder(
       sessions.sessions.where(
         (s) =>
             searchHolds(s.title, q) ||
             searchHolds(s.project, q) ||
             searchHolds(s.preview, q) ||
-            searchHolds(projectOf(s.path, projects)?.branch, q),
+            searchHolds(projectOf(s.path, projectsOn(s.server))?.branch, q),
       ),
     );
     final history = [
@@ -332,7 +349,13 @@ class _SearchPageState extends State<SearchPage> {
     ];
     final c = _content!;
     final now = store.now();
-    String project(HistoryEntry e) => TextSafe.line(projectOf(e.cwd, projects)?.name ?? _folder(e.cwd), rowTextMost);
+    String project(HistoryEntry e) => TextSafe.line(
+      [
+        if (several) ?store.servers.of(e.server)?.name,
+        projectOf(e.cwd, projectsOn(e.server))?.name ?? _folder(e.cwd),
+      ].join(' · '),
+      rowTextMost,
+    );
 
     // Nothing anywhere, and the server has finished looking (§2.3).
     if (open.isEmpty && history.isEmpty && c.found.isEmpty && c.settled && c.done) {
@@ -351,6 +374,17 @@ class _SearchPageState extends State<SearchPage> {
               textAlign: TextAlign.center,
               style: t.callout.copyWith(color: t.color.textMuted),
             ),
+            // Nothing here, but a server was not searched (§16.3).
+            for (final s in c.skipped) ...[
+              const SizedBox(height: 6),
+              Text(
+                s.offline
+                    ? l.searchSkippedOffline(TextSafe.line(s.name, rowTextMost))
+                    : l.searchSkippedOther(TextSafe.line(s.name, rowTextMost)),
+                textAlign: TextAlign.center,
+                style: t.callout.copyWith(color: t.color.textMuted),
+              ),
+            ],
             if (!c.earlier) ...[const SizedBox(height: 16), _Pill(label: l.searchEarlier, onTap: _earlier)],
           ],
         ),
@@ -369,8 +403,8 @@ class _SearchPageState extends State<SearchPage> {
               for (var i = 0; i < open.length; i++)
                 SessionRow(
                   session: open[i],
-                  live: live,
-                  home: link.home,
+                  live: store.onlineFor(open[i].id),
+                  home: store.linkOf(open[i].id)?.value.home,
                   mark: q,
                   rule: i < open.length - 1,
                   onTap: () => _openSession(open[i].id),
@@ -480,7 +514,16 @@ class _SearchPageState extends State<SearchPage> {
               child: note(Text(l.searchFailed, style: t.callout.copyWith(color: t.color.textSecondary))),
             ),
           )
-        else
+        else ...[
+          for (final s in c.skipped)
+            note(
+              Text(
+                s.offline
+                    ? l.searchSkippedOffline(TextSafe.line(s.name, rowTextMost))
+                    : l.searchSkippedOther(TextSafe.line(s.name, rowTextMost)),
+                style: muted,
+              ),
+            ),
           footer(
             Row(
               children: [
@@ -492,6 +535,7 @@ class _SearchPageState extends State<SearchPage> {
               ],
             ),
           ),
+        ],
       ],
     ];
   }

@@ -103,7 +103,7 @@ class WaitingCard extends StatelessWidget {
         ? _BoxExcerpt(boxLines(p))
         : null;
     final sub = [
-      TextSafe.line(s.project, rowTextMost),
+      placeOf(s),
       if (p?.kind == WaitKind.permission) l.messagesNeedsApproval,
       waited(l, s.waitingSince, now),
     ].join(' · ');

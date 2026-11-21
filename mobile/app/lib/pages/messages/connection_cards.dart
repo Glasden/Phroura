@@ -6,9 +6,13 @@ import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../l10n/app_localizations.dart';
 import '../../state/connection.dart';
+import '../../state/servers.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
+import '../../ui/servers.dart';
+import '../../ui/widgets.dart';
+import '../settings/server_page.dart' show openServer;
 import 'session_bits.dart';
 
 /// The command that prints the server's host key fingerprint, to check it
@@ -99,6 +103,115 @@ class LinkBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+/// With several servers, one line over the list for each that is not well
+/// (DESIGN-mobile §16.2): connecting, reconnecting with "retry now", can't
+/// connect with "view", disconnected with "connect". The others go on.
+class ServerBanner extends StatelessWidget {
+  const ServerBanner({super.key, required this.server});
+  final PhoneServer server;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final store = StoreScope.of(context);
+    final source = server.connection;
+    final v = source.value;
+    final name = TextSafe.line(v.server, serverNameShown);
+    final muted = t.callout.copyWith(fontSize: 13.5, color: t.color.textSecondary);
+    final strong = t.callout.copyWith(fontSize: 13.5, fontWeight: FontWeight.w500, color: t.color.text);
+    final figure = t.monoText(12.5, height: 1.35).copyWith(color: t.color.textSecondary);
+    final (Widget mark, Widget words, Widget? action) = switch (v.state) {
+      LinkState.reconnecting => (
+        const Spinner(size: 12),
+        Ticking(
+          builder: (context) {
+            final left = v.nextRetryAt == null
+                ? 0
+                : (v.nextRetryAt!.difference(store.now()).inMilliseconds / 1000).ceil();
+            final rest = [
+              l.connReconnecting,
+              l.messagesReconnectAttempt('${v.attempt}'),
+              if (left > 0) l.messagesReconnectIn('$left'),
+            ].join(' · ');
+            return Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: name, style: strong),
+                  TextSpan(text: ' · ', style: muted),
+                  TextSpan(
+                    style: muted,
+                    children: spansWith(rest, {' ${v.attempt} ': figure, if (left > 0) '$left ': figure}),
+                  ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            );
+          },
+        ),
+        _BannerPill(label: l.messagesRetryNow, onTap: source.retryNow),
+      ),
+      LinkState.failed => (
+        Dot(t.color.danger),
+        _line(name, [l.connFailed, ?problemWords(l, v.problem)].join(' · '), strong, muted),
+        _BannerPill(label: l.serverView, onTap: () => openServer(context, server)),
+      ),
+      LinkState.stopped => (
+        Dot(t.color.textMuted),
+        _line(name, l.serverStopped, strong, muted),
+        _BannerPill(label: l.messagesConnect, filled: true, onTap: source.connect),
+      ),
+      _ => (
+        const Spinner(size: 12),
+        Text(l.messagesConnecting(name), style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+        null,
+      ),
+    };
+    return Container(
+      margin: const EdgeInsets.fromLTRB(Space.card, 0, Space.card, 8),
+      padding: EdgeInsets.fromLTRB(16, action == null ? 13 : 7, action == null ? 16 : 7, action == null ? 13 : 7),
+      decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(20)),
+      child: Row(
+        children: [
+          SizedBox(width: 12, child: Center(child: mark)),
+          const SizedBox(width: 10),
+          Expanded(child: words),
+          if (action != null) ...[const SizedBox(width: 10), action],
+        ],
+      ),
+    );
+  }
+
+  static Widget _line(String name, String rest, TextStyle strong, TextStyle muted) => Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(text: name, style: strong),
+        TextSpan(text: ' · $rest', style: muted),
+      ],
+    ),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+  );
+}
+
+class _BannerPill extends StatelessWidget {
+  const _BannerPill({required this.label, required this.onTap, this.filled = false});
+  final String label;
+  final VoidCallback onTap;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) => PillButton(
+    label: label,
+    kind: filled ? PillKind.filled : PillKind.outlined,
+    height: 34,
+    fontSize: 13,
+    side: 13,
+    onTap: onTap,
+  );
 }
 
 /// In place of the list when the link failed and is not retried (§3.5):

@@ -10,6 +10,7 @@ import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
+import '../../ui/servers.dart';
 import '../messages/session_bits.dart';
 import 'parts.dart';
 
@@ -66,7 +67,7 @@ class _KeepAlivePageState extends State<KeepAlivePage> {
               style: t.body.copyWith(fontSize: 14, height: 1.55, color: t.color.textSecondary),
             ),
           ),
-          _Day(view: k),
+          DayCard(view: k),
           GroupLabel(l.settingsKeepSwitches),
           SettingsGroup(
             children: [for (final s in k.switches) _SwitchLine(view: s, device: device)],
@@ -111,29 +112,38 @@ class _KeepAlivePageState extends State<KeepAlivePage> {
 /// The last 24 hours (§14.5): a timeline, Success while connected, a gap
 /// at least 3 px wide where it dropped; how many drops, the longest, and
 /// whether they all came back by themselves; the longest the screen was off.
-class _Day extends StatelessWidget {
-  const _Day({required this.view});
+class DayCard extends StatelessWidget {
+  const DayCard({super.key, required this.view, this.server, this.top = 0});
   final KeepAliveView view;
+
+  /// One server's track alone, without the screen's line: its detail
+  /// (§16.5). Nothing while the record has no track of it.
+  final String? server;
+  final double top;
 
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final l = L10n.of(context);
     final k = view;
-    final since = k.since;
-    final now = k.until;
-    final edge = t.monoText(11.5, height: 1.3).copyWith(color: t.color.textMuted);
-    final from = DateTime(since.year, since.month, since.day) == DateTime(now.year, now.month, now.day)
-        ? hhmm(since)
-        : l.settingsKeepYesterdayAt(hhmm(since));
-    final summary = k.drops == 0
-        ? l.settingsKeepNoDrops
-        : (k.allRecovered ? l.settingsKeepDrops : l.settingsKeepDropsManual)(
-            k.drops,
-            took(l, k.longestDrop ?? Duration.zero),
-          );
+    final List<Widget> tracks;
+    if (server != null) {
+      final s = k.servers.where((s) => s.id == server).firstOrNull;
+      if (s == null) return const SizedBox.shrink();
+      tracks = [_track(context, null, s.since, k.until, s.online, s.drops, s.longestDrop, s.allRecovered)];
+    } else {
+      // With several servers, a track each under its name (§16.5).
+      tracks = k.servers.isEmpty
+          ? [_track(context, null, k.since, k.until, k.online, k.drops, k.longestDrop, k.allRecovered)]
+          : [
+              for (final s in k.servers)
+                _track(context, s.name, s.since, k.until, s.online, s.drops, s.longestDrop, s.allRecovered),
+            ];
+    }
+    final screenOff = server == null ? k.longestScreenOff : null;
     return SettingsCard(
       semanticLabel: l.settingsKeepDay,
+      top: top,
       children: [
         // The longest screen-off goes to its own line when the two do not
         // fit on one (large text, §11).
@@ -144,30 +154,70 @@ class _Day extends StatelessWidget {
           runSpacing: 2,
           children: [
             Text(l.settingsKeepDay, style: t.body.copyWith(fontWeight: FontWeight.w600)),
-            if (k.longestScreenOff != null)
-              Text(
-                l.settingsKeepScreenOff(took(l, k.longestScreenOff!)),
-                style: t.caption.copyWith(color: t.color.textMuted),
-              ),
+            if (screenOff != null)
+              Text(l.settingsKeepScreenOff(took(l, screenOff)), style: t.caption.copyWith(color: t.color.textMuted)),
           ],
         ),
+        for (final (i, track) in tracks.indexed) ...[if (i > 0) const SizedBox(height: 6), track],
+      ],
+    );
+  }
+
+  /// One timeline, its ends, and its drops; under [name] when there are
+  /// several.
+  Widget _track(
+    BuildContext context,
+    String? name,
+    DateTime since,
+    DateTime now,
+    List<Span> online,
+    int drops,
+    Duration? longestDrop,
+    bool allRecovered,
+  ) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final edge = t.monoText(11.5, height: 1.3).copyWith(color: t.color.textMuted);
+    final from = DateTime(since.year, since.month, since.day) == DateTime(now.year, now.month, now.day)
+        ? hhmm(since)
+        : l.settingsKeepYesterdayAt(hhmm(since));
+    final summary = drops == 0
+        ? l.settingsKeepNoDrops
+        : (allRecovered ? l.settingsKeepDrops : l.settingsKeepDropsManual)(
+            drops,
+            took(l, longestDrop ?? Duration.zero),
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (name != null) ...[
+          Text(
+            TextSafe.line(name, serverNameShown),
+            style: t.callout.copyWith(fontWeight: FontWeight.w500, color: t.color.text),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 8),
+        ],
         Semantics(
-          label: l.settingsKeepTimeline(k.drops),
+          label: l.settingsKeepTimeline(drops),
           image: true,
           child: SizedBox(
             height: 10,
             width: double.infinity,
             child: CustomPaint(
-              painter: _Timeline(k, on: t.color.success, gap: t.surface),
+              painter: _Timeline(since: since, until: now, online: online, on: t.color.success, gap: t.surface),
             ),
           ),
         ),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(child: Text(from, style: edge)),
             Text(l.settingsKeepNow, style: edge),
           ],
         ),
+        const SizedBox(height: 10),
         Text(summary, style: t.callout.copyWith(height: 1.5, color: t.color.textSecondary)),
       ],
     );
@@ -178,21 +228,22 @@ class _Day extends StatelessWidget {
 /// each drop cut out in the card's color, at least [least] px wide however
 /// short it was, so a six-second drop still shows.
 class _Timeline extends CustomPainter {
-  _Timeline(this.view, {required this.on, required this.gap});
-  final KeepAliveView view;
+  _Timeline({required this.since, required this.until, required this.online, required this.on, required this.gap});
+  final DateTime since, until;
+  final List<Span> online;
   final Color on, gap;
   static const least = 3.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final total = view.until.difference(view.since).inMilliseconds;
+    final total = until.difference(since).inMilliseconds;
     if (total <= 0) return;
     final w = size.width, h = size.height;
-    double x(DateTime at) => (at.difference(view.since).inMilliseconds / total).clamp(0.0, 1.0) * w;
+    double x(DateTime at) => (at.difference(since).inMilliseconds / total).clamp(0.0, 1.0) * w;
     canvas.save();
     canvas.clipRRect(RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(h / 2)));
     final up = Paint()..color = on;
-    for (final s in view.online) {
+    for (final s in online) {
       canvas.drawRect(Rect.fromLTRB(x(s.from), 0, x(s.to), h), up);
     }
     final cut = Paint()..color = gap;
@@ -205,17 +256,18 @@ class _Timeline extends CustomPainter {
       canvas.drawRect(Rect.fromLTRB(a, 0, b, h), cut);
     }
 
-    var prev = view.since;
-    for (final s in view.online) {
+    var prev = since;
+    for (final s in online) {
       if (s.from.isAfter(prev)) drop(x(prev), x(s.from));
       if (s.to.isAfter(prev)) prev = s.to;
     }
-    if (view.online.isNotEmpty && view.until.isAfter(prev)) drop(x(prev), w);
+    if (online.isNotEmpty && until.isAfter(prev)) drop(x(prev), w);
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_Timeline old) => old.view != view || old.on != on || old.gap != gap;
+  bool shouldRepaint(_Timeline old) =>
+      old.since != since || old.until != until || old.online != online || old.on != on || old.gap != gap;
 }
 
 /// A system switch (§14.5). What the system tells shows as a state with a
@@ -342,53 +394,94 @@ class _NoticePreview extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(color: t.page, borderRadius: BorderRadius.circular(16)),
-        child: ValueListenableBuilder(
-          valueListenable: store.connection,
-          builder: (context, v, _) => ListenableBuilder(
-            listenable: store.sessions,
-            builder: (context, _) {
-              final server = TextSafe.line(v.server, rowTextMost);
-              final working = store.sessions.sessions.where((s) => s.state == SessionState.running).length;
-              final state = switch (v.state) {
-                LinkState.online => l.settingsPersistentConnected,
-                LinkState.connecting || LinkState.firstRun => l.connConnecting,
-                LinkState.reconnecting => l.connReconnecting,
-                LinkState.failed => l.connFailed,
-                LinkState.stopped => l.settingsPersistentStopped,
-              };
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(padding: EdgeInsets.only(top: 1), child: AppMark(size: 20)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${l.settingsAboutApp} · $state',
-                          style: t.caption.copyWith(fontSize: 12, color: t.color.textMuted),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          working == 0
-                              ? l.settingsPersistentIdle(server)
-                              : l.settingsPersistentWorking(server, working),
-                          style: t.body.copyWith(fontSize: 14),
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
+        child: ListenableBuilder(
+          listenable: Listenable.merge([
+            store.servers,
+            store.sessions,
+            for (final s in store.servers.all) s.connection,
+          ]),
+          builder: (context, _) {
+            final views = store.servers.all.isEmpty
+                ? [?store.servers.adding?.value]
+                : [for (final s in store.servers.all) s.connection.value];
+            if (views.isEmpty) return const SizedBox.shrink();
+            final v = views.first;
+            final server = TextSafe.line(v.server, rowTextMost);
+            final working = store.sessions.sessions.where((s) => s.state == SessionState.running).length;
+            final state = switch (v.state) {
+              LinkState.online => l.settingsPersistentConnected,
+              LinkState.connecting || LinkState.firstRun => l.connConnecting,
+              LinkState.reconnecting => l.connReconnecting,
+              LinkState.failed => l.connFailed,
+              LinkState.stopped => l.settingsPersistentStopped,
+            };
+            // Several: as the notice says them (§16.6).
+            final several = views.length > 1 && views.any((v) => v.state != LinkState.stopped)
+                ? _several(l, views, store.sessions.sessions)
+                : null;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(padding: EdgeInsets.only(top: 1), child: AppMark(size: 20)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        several?.title ?? '${l.settingsAboutApp} · $state',
+                        style: t.caption.copyWith(fontSize: 12, color: t.color.textMuted),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        several?.body ??
+                            (working == 0
+                                ? l.settingsPersistentIdle(server)
+                                : l.settingsPersistentWorking(server, working)),
+                        style: t.body.copyWith(fontSize: 14),
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
-                ],
-              );
-            },
-          ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
+  }
+
+  /// The persistent notice's words with several servers (§16.6): the server
+  /// that most wants knowing, and what the connected ones' sessions do.
+  static ({String title, String body}) _several(L10n l, List<ConnectionView> views, List<SessionView> sessions) {
+    final active = views.where((v) => v.state != LinkState.stopped).toList();
+    final online = active.where((v) => v.state == LinkState.online).toList();
+    String name(ConnectionView v) => TextSafe.line(v.server, rowTextMost);
+    var title = l.noticeServersConnected(online.length);
+    for (final (states, format) in [
+      ({LinkState.failed}, l.noticeServerFailed),
+      ({LinkState.connecting, LinkState.firstRun}, l.noticeServerConnecting),
+      ({LinkState.reconnecting}, l.noticeServerRetrying),
+    ]) {
+      final matching = active.where((v) => states.contains(v.state)).toList();
+      if (matching.isEmpty) continue;
+      final first = name(matching.first);
+      title = format(matching.length == 1 ? first : l.noticeServersAnd(first, matching.length));
+      break;
+    }
+    final names = {for (final v in online) v.server};
+    final shown = sessions.where((s) => names.contains(s.serverName));
+    final waiting = shown.where((s) => s.waiting).length;
+    final working = shown.where((s) => s.state == SessionState.running).length;
+    final body = online.isEmpty
+        ? active.map(name).where((s) => s.isNotEmpty).join(' · ')
+        : waiting > 0
+        ? l.noticeWaitingTotal(waiting)
+        : l.noticeWorkingTotal(working);
+    return (title: title, body: body);
   }
 }
 

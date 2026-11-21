@@ -14,86 +14,159 @@ class _QuietLog implements EventSink {
   void add(String kind, [Map<String, Object?> data = const {}]) {}
 }
 
-/// The Link and everything around it that needs no plugin: the bridge to the
-/// interface, when a notice is due and what it says, the text of the ongoing
-/// notification. It lives in the link isolate (ADR-0058, link_isolate.dart),
-/// off the thread that draws; tests run it in their own isolate.
-///
-/// [toUi] carries the bridge's wire format, straight to the interface.
-/// [toService] carries only what the service isolate must do with a plugin
-/// or write down: `phase`, `ongoing`, `notice`, and `done` for a command that
-/// came with an `id`. No diagnostic uploads, no chat content logs; the private
-/// key comes in with `configure` and goes nowhere but the Link.
-///
-/// A reload is `halt`, then `settings` as the service read them, then
-/// `configure` (or `drop` when reading failed): the settings are not part of
-/// configure, so one the user changed meanwhile is not put back.
+typedef _Target = ({String host, int port, String user, String key, String? hostKey, String terminal});
+
+class _ServerLink {
+  _ServerLink(this.id, this.name, void Function(JsonMap) toUi) {
+    bridge = LinkBridge((j) => toUi({...j, 'server': id}), onSessions: titles.learn);
+  }
+
+  final String id;
+  String name;
+  final titles = ConversationTitles();
+  late final LinkBridge bridge;
+  _Target? target;
+  Link? link;
+
+  /// Stopped for reload and still attached to the bridge until configure or drop.
+  Link? halted;
+  NoticeCoordinator? notices;
+  final subscriptions = <StreamSubscription<Object?>>[];
+
+  NoticeServer get notice => (
+    name: name,
+    status: link?.status ?? LinkStatus(phase: halted == null ? LinkPhase.stopped : LinkPhase.connecting),
+    snapshot: link?.snapshot,
+    stopped: target == null,
+  );
+
+  Future<void> halt() async {
+    notices?.dispose();
+    notices = null;
+    final old = link;
+    link = null;
+    if (old != null) halted = old;
+    await Future.wait(subscriptions.map((sub) => sub.cancel()));
+    subscriptions.clear();
+    // Stop first so that later Chat cleanup need not wait on dead SSH.
+    await old?.stop();
+  }
+
+  Future<Link?> detach() async {
+    await halt();
+    final old = halted;
+    halted = null;
+    target = null;
+    return old;
+  }
+
+  Future<void> disconnect({bool remove = false}) async {
+    final old = await detach();
+    try {
+      if (remove) {
+        await bridge.dispose();
+      } else {
+        await bridge.attach(null);
+      }
+    } finally {
+      await old?.dispose();
+    }
+  }
+}
+
+/// Replies immediately when a tagged request has no server to run on.
+void sendUnavailableServer(JsonMap j, void Function(JsonMap) send) {
+  final server = j['server'];
+  if (server is! String) return;
+  final id = j['id'];
+  final error = bridgeError(const LinkFailure('chat unavailable'));
+  if (id != null) send({'type': 'result', 'id': id, 'server': server, 'error': error});
+  switch (j['op']) {
+    case 'sync':
+      send({'type': 'state', 'server': server, 'status': const LinkStatus(phase: LinkPhase.stopped).toJson()});
+    case 'openChat':
+      send({'type': 'chatError', 'server': server, 'chat': j['chat'], 'error': error});
+    case 'upload':
+      send({'type': 'uploadFailed', 'server': server, 'upload': j['upload'], 'error': error});
+  }
+}
+
+/// Keeps each server's connection, bridge and notices in the same link isolate
+/// (ADR-0058), off the thread that draws. [toUi] carries tagged bridge messages.
+/// [toService] carries only the phase, notices and control acknowledgements.
+/// The private key comes in with configure and stays in this isolate.
 class LinkHost {
   LinkHost({required this.toUi, required this.toService, this.connector});
   final void Function(JsonMap) toUi, toService;
 
   /// Tests give a fake; null is SSH.
   final ServeConnector Function()? connector;
-  // Kept across reloads: a listing of another server names none of its sessions,
-  // and the next listing takes its place.
-  final _titles = ConversationTitles();
-  late final _bridge = LinkBridge(toUi, onSessions: _titles.learn);
-  Link? _link;
-
-  /// Stopped for a reload and still what the bridge is attached to, until
-  /// configure or drop says what comes next.
-  Link? _halted;
-  NoticeCoordinator? _notices;
+  var _servers = <String, _ServerLink>{};
   AppSettings _settings = AppSettings();
   String _language = 'en';
   L10n _l10n = noticeL10n('en');
-  String _server = '', _shown = '';
-  bool _configured = false, _closing = false;
-  final _subscriptions = <StreamSubscription<Object?>>[];
+  String? _shown;
+  bool _configured = false, _showOngoing = false, _closing = false;
   Future<void> _controls = Future.value();
   final _closed = Completer<void>();
 
-  /// Completes after `shutdown`: the Link is disposed and nothing more is sent.
+  /// Completes after shutdown has disposed all the links and bridges.
   Future<void> get closed => _closed.future;
 
   void receive(JsonMap j) {
     if (_closing) return;
+    final server = _servers[j['server']];
     switch (j['op']) {
       case 'halt':
-        _control(_halt, j['id']);
+        _control(() => _halt((j['servers'] as List?)?.toSet()), j['id']);
       case 'configure':
         _control(() => _configure(j), j['id']);
       case 'drop':
         _control(_drop, j['id']);
       case 'shutdown':
         _closing = true;
-        // stop first: a control waiting on a dead SSH must not hold this up.
-        final stopping = _link?.stop();
+        // Interrupt SSH before waiting for controls that may be using it.
+        final stopping = Future.wait(_servers.values.map((s) async => s.link?.stop()));
         _control(() async {
           await stopping;
           await _shutdown();
         }, j['id']);
       case 'retry':
-        _link?.retryNow();
+        server?.link?.retryNow();
       case 'poke':
-        _link?.poke();
+        for (final s in _servers.values) {
+          s.link?.poke();
+        }
       case 'settings':
         _setSettings(j['settings']);
       case 'server':
-        // Renamed on the phone: only the ongoing notification says it.
-        _server = j['server'] as String? ?? '';
-        _refresh();
+        if (server != null) {
+          server.name = j['name'] as String;
+          _refresh();
+        }
       case 'tick':
-        // Sync is also an acknowledged readiness handshake. If the activity's
-        // first sync preceded the link isolate, later ticks bring it up to date.
         if (_setLanguage(j['lang'])) _refresh();
-        _bridge.state();
+        for (final s in _servers.values) {
+          s.bridge.state();
+        }
       case 'sync' || 'openChat' || 'closeChat':
-        _control(() => _bridge.receive(j));
+        _control(() => _forward(j));
       default:
-        // Do not serialize RPCs behind one another: a hung request cannot block
-        // a newer one, sync, shutdown or a network-change heartbeat.
-        unawaited(_bridge.receive(j));
+        // A hung RPC cannot block a newer one, shutdown or a heartbeat.
+        unawaited(_forward(j));
+    }
+  }
+
+  Future<void> _forward(JsonMap j) async {
+    if (!j.containsKey('server') && (j['op'] == 'steps' || j['op'] == 'uiLease')) {
+      await Future.wait(_servers.values.map((s) => s.bridge.receive(j)));
+      return;
+    }
+    final server = _servers[j['server']];
+    if (server == null) {
+      sendUnavailableServer(j, toUi);
+    } else {
+      await server.bridge.receive(j);
     }
   }
 
@@ -119,97 +192,105 @@ class LinkHost {
     return true;
   }
 
-  /// Stops the link before the service reads what to connect to next. Until
-  /// configure, no request acts on the old connection (the bridge answers
-  /// that it is not online) and a retry finds nothing to start again.
-  Future<void> _halt() async {
-    _notices?.dispose();
-    _notices = null;
-    final old = _link;
-    _link = null;
-    for (final sub in _subscriptions) {
-      await sub.cancel();
-    }
-    _subscriptions.clear();
-    if (old == null) return;
-    _halted = old;
-    // stop first: Chat unsubscribe must not keep teardown waiting on a dead SSH.
-    await old.stop();
+  Future<void> _halt(Set<Object?>? ids) async {
+    await Future.wait(_servers.values.where((s) => ids == null || ids.contains(s.id)).map((s) => s.halt()));
   }
 
-  /// The link to dispose once the bridge has let go of it.
-  Future<Link?> _detach() async {
-    await _halt();
-    final old = _halted;
-    _halted = null;
-    return old;
-  }
-
-  /// The service could not read what to connect to: no link, and nothing said
-  /// about it here (the service reports the failure itself).
   Future<void> _drop() async {
-    final old = await _detach();
-    await _bridge.attach(null);
-    await old?.dispose();
+    // The task publishes the error after it fails to read the configuration.
+    _showOngoing = false;
+    await Future.wait(_servers.values.map((s) => s.disconnect()));
   }
 
   Future<void> _configure(JsonMap j) async {
     if (_closing) return;
-    final old = await _detach();
     _setLanguage(j['lang']);
-    _server = j['server'] as String? ?? '';
     _configured = j['configured'] == true;
-    // Whatever the service showed meanwhile, the next text is sent.
-    _shown = '';
-    final t = optionalMap(j['link']);
-    if (t == null) {
-      await _bridge.attach(null);
-      await old?.dispose();
-      _refresh();
+    _showOngoing = false;
+    _shown = null;
+
+    final configs = jsonList(j['servers'], (v) => v);
+    final previous = _servers;
+    _servers = {
+      for (final config in configs)
+        (config['id'] as String):
+            previous[config['id']] ?? _ServerLink(config['id'] as String, config['name'] as String, toUi),
+    };
+    await Future.wait([
+      for (final s in previous.values)
+        if (!_servers.containsKey(s.id)) s.disconnect(remove: true),
+      for (final config in configs) _configureServer(_servers[config['id']]!, config),
+    ]);
+
+    _showOngoing = true;
+    _refresh();
+  }
+
+  Future<void> _configureServer(_ServerLink server, JsonMap config) async {
+    server.name = config['name'] as String;
+    final t = optionalMap(config['link']);
+    final target = t == null
+        ? null
+        : (
+            host: t['host'] as String,
+            port: t['port'] as int,
+            user: t['user'] as String,
+            key: t['key'] as String,
+            hostKey: t['hostKey'] as String?,
+            terminal: t['terminal'] as String,
+          );
+    if (server.link != null && target == server.target) return;
+    if (target == null) {
+      await server.disconnect();
       return;
     }
-    final link = _link = Link(
+
+    final old = await server.detach();
+    server.target = target;
+    final link = server.link = Link(
       target: SshTarget(
-        host: t['host'] as String,
-        port: t['port'] as int,
-        user: t['user'] as String,
-        privateKeyPem: t['key'] as String,
-        hostKey: t['hostKey'] as String?,
+        host: target.host,
+        port: target.port,
+        user: target.user,
+        privateKeyPem: target.key,
+        hostKey: target.hostKey,
       ),
       log: _QuietLog(),
-      options: LinkOptions(terminal: t['terminal'] as String),
+      options: LinkOptions(terminal: target.terminal),
       connector: connector?.call(),
     );
-    await _bridge.attach(link);
-    await old?.dispose();
-    _subscriptions.add(
-      link.statuses.listen((s) {
-        toService({'type': 'phase', 'phase': s.phase.name});
-        _refresh();
-      }),
-    );
-    _subscriptions.add(link.snapshots.listen((_) => _refresh()));
-    final coordinator = _notices = NoticeCoordinator(
+    try {
+      await server.bridge.attach(link);
+    } finally {
+      await old?.dispose();
+    }
+    if (_closing) return;
+    final coordinator = server.notices = NoticeCoordinator(
+      server: server.id,
+      subText: () => _servers.length > 1 ? server.name : null,
       snapshot: () => link.snapshot,
       turns: () => link.turns,
       settings: () => _settings,
       l10n: () => _l10n,
       emit: (notice) => toService({'type': 'notice', 'notice': notice.toJson()}),
-      titles: _titles,
+      titles: server.titles,
     );
-    _subscriptions.add(link.agentEvents.listen(coordinator.event));
-    _subscriptions.add(link.turnsChanges.listen((_) => coordinator.changed()));
-    if (_closing) {
-      await link.stop();
-      return;
-    }
+    server.subscriptions.addAll([
+      link.statuses.listen((s) {
+        toService({'type': 'phase', 'server': server.id, 'phase': s.phase.name});
+        _refresh();
+      }),
+      link.snapshots.listen((_) => _refresh()),
+      link.agentEvents.listen(coordinator.event),
+      link.turnsChanges.listen((_) => coordinator.changed()),
+    ]);
     unawaited(link.start());
   }
 
-  /// The ongoing notification's text, sent when it changes: the service
-  /// isolate shares the interface's thread and is not told about each snapshot.
+  /// The task shares the interface's thread, so send only changes in text.
   void _refresh() {
-    final text = ongoingNotice(_link?.status, _link?.snapshot, _server, _l10n, configured: _configured);
+    if (!_showOngoing || _closing) return;
+    final text = ongoingNotice(_servers.values.map((s) => s.notice).toList(), _l10n, configured: _configured);
     final shown = '${text.title}\n${text.body}';
     if (shown == _shown) return;
     _shown = shown;
@@ -217,9 +298,8 @@ class LinkHost {
   }
 
   Future<void> _shutdown() async {
-    final old = await _detach();
-    await _bridge.dispose();
-    await old?.dispose();
+    await Future.wait(_servers.values.map((s) => s.disconnect(remove: true)));
+    _servers.clear();
     _settings.dispose();
     _closed.complete();
   }

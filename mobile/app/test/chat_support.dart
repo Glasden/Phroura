@@ -7,6 +7,7 @@ import 'package:phroura/pages/chat/turns.dart';
 import 'package:phroura/shell/routes.dart';
 import 'package:phroura/state/chat.dart';
 import 'package:phroura/state/fake/fake_chat.dart';
+import 'package:phroura/state/fake/fake_servers.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
 import 'package:phroura/state/fake/fake_device.dart';
 import 'package:phroura/state/fake/fake_prompts.dart';
@@ -81,7 +82,7 @@ PhoneStore chatStore({
   final now = fixedNow;
   final s = FakeSessions(sessions ?? chatSessions(now));
   return PhoneStore(
-    connection: FakeConnection(fakeConnection(Scenario.typical, now)),
+    servers: FakeServers.one(FakeConnection(fakeConnection(Scenario.typical, now)), s),
     sessions: s,
     chats: chats ?? FakeChats(now, olderAfter: olderAfter),
     prompts: FakePrompts(s),

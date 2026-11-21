@@ -5,6 +5,7 @@ import 'package:phroura_core/phroura_core.dart' show TextSafe;
 import '../../glass/glass.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shell/routes.dart';
+import '../../state/servers.dart';
 import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
@@ -16,8 +17,9 @@ import '../messages/session_bits.dart';
 // one from the folders it has seen or from a typed path, and a project's
 // actions.
 
-/// Opens "添加项目" (§8).
-Future<void> openAddProject(BuildContext context) => pushPage(context, (_) => const AddProjectPage());
+/// Opens "添加项目" (§8), on [server] with several (§16.4).
+Future<void> openAddProject(BuildContext context, {String server = ''}) =>
+    pushPage(context, (_) => AddProjectPage(server: server));
 
 /// Why a typed path is not taken.
 enum PathProblem { relative, dots, noHome }
@@ -134,7 +136,10 @@ class CandidateRow extends StatelessWidget {
 /// "添加项目" (§8): the folders the phone has seen, then a path to type. Adding
 /// stays on the page, so several can be added in a row.
 class AddProjectPage extends StatefulWidget {
-  const AddProjectPage({super.key});
+  const AddProjectPage({super.key, this.server = ''});
+
+  /// The server the projects go on; empty, the only one.
+  final String server;
 
   @override
   State<AddProjectPage> createState() => _AddProjectPageState();
@@ -168,25 +173,32 @@ class _AddProjectPageState extends State<AddProjectPage> {
     super.dispose();
   }
 
+  /// The server's own sessions and connection (§16.4); null once it is gone,
+  /// and nothing is added anywhere.
+  PhoneServer? get _server => StoreScope.of(context).servers.of(widget.server);
+
   void _addCandidate(ProjectCandidate c) {
-    StoreScope.of(context).sessions.addProject(c.path);
+    final server = _server;
+    if (server == null) return;
+    server.sessions.addProject(c.path);
     setState(() => _added.add(c.path));
   }
 
   void _addTyped() {
-    final store = StoreScope.of(context);
-    final got = projectPath(_path.text, store.connection.value.home);
+    final server = _server;
+    if (server == null) return;
+    final got = projectPath(_path.text, server.connection.value.home);
     if (got.path == null) {
       setState(() => _problem = got.problem);
       return;
     }
     final path = got.path!;
-    final have = store.sessions.projects.where((p) => p.path == path).firstOrNull;
+    final have = server.sessions.projects.where((p) => p.path == path).firstOrNull;
     if (have != null) {
       setState(() => _exists = have.name);
       return;
     }
-    store.sessions.addProject(path);
+    server.sessions.addProject(path);
     _path.clear();
     setState(() {
       _added.add(path);
@@ -198,10 +210,9 @@ class _AddProjectPageState extends State<AddProjectPage> {
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final l = L10n.of(context);
-    final store = StoreScope.of(context);
     final pad = MediaQuery.paddingOf(context);
-    final home = store.connection.value.home;
-    final shown = _shown ??= store.sessions.candidates;
+    final home = _server?.connection.value.home;
+    final shown = _shown ??= _server?.sessions.candidates ?? const [];
     Widget label(String text) => Padding(
       padding: const EdgeInsets.fromLTRB(Space.titleSide, 18, Space.titleSide, 8),
       child: Text(text, style: t.caption.copyWith(color: t.color.textMuted)),
@@ -341,7 +352,9 @@ class _AddProjectPageState extends State<AddProjectPage> {
 Future<void> showProjectActions(BuildContext context, ProjectView project) async {
   final l = L10n.of(context);
   final store = StoreScope.of(context);
-  final home = store.connection.value.home;
+  // The project's own server (§16.4); asked again once the user has chosen.
+  final home = store.servers.of(project.server)?.connection.value.home;
+  SessionsSource? sessions() => store.servers.of(project.server)?.sessions;
   final picked = await showModalBottomSheet<String>(
     context: context,
     backgroundColor: Colors.transparent,
@@ -423,13 +436,13 @@ Future<void> showProjectActions(BuildContext context, ProjectView project) async
   switch (picked) {
     case 'rename':
       final name = await _askName(context, project);
-      if (name != null) store.sessions.renameProject(project.path, name);
+      if (name != null) sessions()?.renameProject(project.path, name);
     case 'pin':
-      store.sessions.pinProject(project.path, true);
+      sessions()?.pinProject(project.path, true);
     case 'unpin':
-      store.sessions.pinProject(project.path, false);
+      sessions()?.pinProject(project.path, false);
     case 'remove':
-      if (await _confirmRemove(context, project)) store.sessions.removeProject(project.path);
+      if (await _confirmRemove(context, project)) sessions()?.removeProject(project.path);
   }
 }
 

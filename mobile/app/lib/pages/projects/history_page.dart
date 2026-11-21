@@ -5,6 +5,7 @@ import '../../glass/glass.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shell/routes.dart';
 import '../../state/connection.dart';
+import '../../state/servers.dart';
 import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
@@ -41,14 +42,14 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Future<void> _resume(ProjectView project, HistoryEntry e) async {
-    final store = StoreScope.of(context);
+    final server = StoreScope.of(context).servers.of(widget.project.server);
     final l = L10n.of(context);
-    if (store.connection.value.state != LinkState.online) {
+    if (server == null || server.connection.value.state != LinkState.online) {
       showToast(context, l.newSessionOffline);
       return;
     }
     setState(() => _resuming = e.id);
-    final started = await store.sessions.start(e.agent!, e.cwd.isNotEmpty ? e.cwd : project.path, resume: e.id);
+    final started = await server.sessions.start(e.agent!, e.cwd.isNotEmpty ? e.cwd : project.path, resume: e.id);
     if (!mounted) return;
     setState(() => _resuming = null);
     if (started.sessionId != null) {
@@ -65,15 +66,17 @@ class _HistoryPageState extends State<HistoryPage> {
     final store = StoreScope.of(context);
     final now = store.now();
     final pad = MediaQuery.paddingOf(context);
+    // The project's own server (§16.4); once it is gone, what the page had,
+    // and nothing to resume.
+    final sessions = store.servers.of(widget.project.server)?.sessions;
     return ListenableBuilder(
-      listenable: store.sessions,
+      listenable: sessions ?? store.servers,
       builder: (context, _) {
-        final sessions = store.sessions;
-        final project = sessions.projects.where((p) => p.path == widget.project.path).firstOrNull ?? widget.project;
+        final project = sessions?.projects.where((p) => p.path == widget.project.path).firstOrNull ?? widget.project;
         final entries = [...project.history]..sort((a, b) => b.at.compareTo(a.at));
-        final ready = sessions.launching == Launching.ready;
+        final ready = sessions?.launching == Launching.ready;
         final resumable = {
-          for (final x in sessions.launchers)
+          for (final x in sessions?.launchers ?? const <Launcher>[])
             if (x.resumable) x.agent,
         };
         Widget? action(HistoryEntry e) {
@@ -103,7 +106,7 @@ class _HistoryPageState extends State<HistoryPage> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(Space.titleSide, 4, Space.titleSide, 14),
                       child: Text(
-                        sessions.launching == Launching.oldHelper ? l.projectsOldHelper : l.projectsHistoryNote,
+                        sessions?.launching == Launching.oldHelper ? l.projectsOldHelper : l.projectsHistoryNote,
                         style: t.callout.copyWith(color: t.color.textMuted),
                       ),
                     ),

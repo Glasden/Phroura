@@ -31,6 +31,7 @@ class FakeDevice extends ValueNotifier<KeepAliveView> implements DeviceSource {
       longestDrop: value.longestDrop,
       allRecovered: value.allRecovered,
       longestScreenOff: value.longestScreenOff,
+      servers: value.servers,
     );
   }
 

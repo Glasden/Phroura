@@ -21,26 +21,31 @@ class AgentNotice {
     required this.title,
     required this.body,
     required this.publicBody,
+    required this.server,
     required this.session,
+    this.subText,
   });
   final int id;
-  final String channel, title, body, publicBody, session;
+  final String channel, title, body, publicBody, server, session;
+  final String? subText;
   JsonMap toJson() => {
     'id': id,
     'channel': channel,
     'title': title,
     'body': body,
     'publicBody': publicBody,
+    'server': server,
     'session': session,
+    if (subText != null) 'subText': subText,
   };
 }
 
 /// Stable across isolates, restarts and Dart versions. The low bit is the kind;
-/// disjoint from the foreground service ID. Android also tags by full session
-/// and kind, so a hash collision cannot replace another session's notice.
-int noticeId(String session, AgentEventKind kind) {
+/// disjoint from the foreground service ID. Android also tags by server,
+/// session and kind, so a hash collision cannot replace another notice.
+int noticeId(String server, String session, AgentEventKind kind) {
   var hash = 0x811c9dc5;
-  for (final unit in session.codeUnits) {
+  for (final unit in '${server.length}:$server$session'.codeUnits) {
     hash = ((hash ^ unit) * 0x01000193) & 0x1fffffff;
   }
   return 0x40000000 | (hash << 1) | kind.index;
@@ -57,6 +62,8 @@ AgentNotice? agentNotice(
   TmuxSnapshot? snapshot,
   AppSettings settings,
   L10n l10n, {
+  required String server,
+  String? subText,
   bool stopped = false,
   TurnSummary? summary,
   ConversationTitles? titles,
@@ -77,24 +84,49 @@ AgentNotice? agentNotice(
   // The session's name alone, as its row calls it (DESIGN §9.6): its conversation's title once it has one.
   final title = TextSafe.line(session == null ? event.sessionName : sessionTitle(session, titles), 120);
   return AgentNotice(
-    id: noticeId(event.sessionName, event.kind),
+    id: noticeId(server, event.sessionName, event.kind),
     channel: waiting ? waitingChannel : endedChannel,
     title: title.isEmpty ? 'Phroura' : title,
     body: body,
     publicBody: l10n.noticePublic,
+    server: server,
     session: event.sessionName,
+    subText: subText == null ? null : TextSafe.line(subText, 120),
   );
 }
 
-({String title, String body}) ongoingNotice(
-  LinkStatus? status,
-  TmuxSnapshot? snapshot,
-  String server,
-  L10n l10n, {
-  bool configured = true,
-}) {
+typedef NoticeServer = ({String name, LinkStatus status, TmuxSnapshot? snapshot, bool stopped});
+
+({String title, String body}) ongoingNotice(List<NoticeServer> servers, L10n l10n, {bool configured = true}) {
   if (!configured) return (title: l10n.noticeUnconfigured, body: l10n.noticeSetupBody);
-  final phase = status?.phase ?? LinkPhase.stopped;
+  final active = servers.where((s) => !s.stopped).toList();
+  String name(NoticeServer s) => TextSafe.line(s.name, 120);
+  // Several set up: their names, even with one of them disconnected (§16.6).
+  if (servers.length > 1 && active.isNotEmpty) {
+    final online = active.where((s) => s.status.phase == LinkPhase.online).toList();
+    String title = l10n.noticeServersConnected(online.length);
+    for (final (phase, format) in [
+      (LinkPhase.failed, l10n.noticeServerFailed),
+      (LinkPhase.connecting, l10n.noticeServerConnecting),
+      (LinkPhase.retrying, l10n.noticeServerRetrying),
+    ]) {
+      final matching = active.where((s) => s.status.phase == phase).toList();
+      if (matching.isEmpty) continue;
+      final first = name(matching.first);
+      title = format(matching.length == 1 ? first : l10n.noticeServersAnd(first, matching.length));
+      break;
+    }
+    final (waiting, working) = _sessionCounts(online);
+    final body = online.isEmpty
+        ? active.map(name).where((s) => s.isNotEmpty).join(' · ')
+        : waiting > 0
+        ? l10n.noticeWaitingTotal(waiting)
+        : l10n.noticeWorkingTotal(working);
+    return (title: title, body: body);
+  }
+
+  final single = active.firstOrNull ?? servers.firstOrNull;
+  final phase = active.firstOrNull?.status.phase ?? LinkPhase.stopped;
   final title = switch (phase) {
     LinkPhase.online => l10n.noticeConnected,
     LinkPhase.connecting => l10n.noticeConnecting,
@@ -102,20 +134,26 @@ AgentNotice? agentNotice(
     LinkPhase.failed => l10n.noticeFailed,
     LinkPhase.stopped => l10n.noticeStopped,
   };
-  var waiting = 0, working = 0;
-  for (final session in snapshot?.sessions ?? <TmuxSession>[]) {
-    final agents = session.windows.expand((w) => w.panes).map((p) => p.agent).nonNulls;
-    if (agents.any((a) => a.state == 'waiting' && a.waiting != 'dialog')) waiting++;
-    if (agents.any((a) => a.state == 'running')) working++;
-  }
-  // The user's own name for it can be anything typed.
-  final name = TextSafe.line(server, 120);
+  final server = single == null ? '' : name(single);
+  final (waiting, working) = _sessionCounts(active);
   return (
     title: title,
     body: phase == LinkPhase.online
-        ? (waiting > 0 ? l10n.noticeWaitingCount(name, waiting) : l10n.noticeWorkingCount(name, working))
-        : name,
+        ? (waiting > 0 ? l10n.noticeWaitingCount(server, waiting) : l10n.noticeWorkingCount(server, working))
+        : server,
   );
+}
+
+(int waiting, int working) _sessionCounts(Iterable<NoticeServer> servers) {
+  var waiting = 0, working = 0;
+  for (final server in servers) {
+    for (final session in server.snapshot?.sessions ?? const <TmuxSession>[]) {
+      final agents = session.windows.expand((w) => w.panes).map((p) => p.agent).nonNulls;
+      if (agents.any((a) => a.state == 'waiting' && a.waiting != 'dialog')) waiting++;
+      if (agents.any((a) => a.state == 'running')) working++;
+    }
+  }
+  return (waiting, working);
 }
 
 /// Holds a turnEnded until its turn's summary is there, at most [wait]: the
@@ -126,6 +164,7 @@ AgentNotice? agentNotice(
 /// agent prose; there is no logging.
 class NoticeCoordinator {
   NoticeCoordinator({
+    required this.server,
     required this.snapshot,
     required this.turns,
     required this.settings,
@@ -133,7 +172,10 @@ class NoticeCoordinator {
     required this.emit,
     this.wait = const Duration(seconds: 2),
     this.titles,
+    this.subText,
   });
+  final String server;
+  final String? Function()? subText;
   final TmuxSnapshot? Function() snapshot;
   final Map<String, PaneTurns> Function() turns;
   final AppSettings Function() settings;
@@ -223,7 +265,16 @@ class NoticeCoordinator {
   void _post(AgentEvent event, TurnSummary? summary) {
     if (_closed) return;
     if (summary != null) _known[event.paneId] = _key(summary);
-    final notice = agentNotice(event, snapshot(), settings(), l10n(), summary: summary, titles: titles);
+    final notice = agentNotice(
+      event,
+      snapshot(),
+      settings(),
+      l10n(),
+      server: server,
+      subText: subText?.call(),
+      summary: summary,
+      titles: titles,
+    );
     if (notice != null) emit(notice);
   }
 

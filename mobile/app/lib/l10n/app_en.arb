@@ -1881,6 +1881,62 @@
   },
   "noticeTurnError": "Error: {error}",
   "@noticeTurnError": {"description": "Agent turn ended with an error; the text is untrusted.", "placeholders": {"error": {"type": "String"}}},
+  "noticeServersConnected": "Phroura · Connected to {count} servers",
+  "@noticeServersConnected": {"description":"Android service notification text with several servers (DESIGN-mobile §16.6).","placeholders":{"count":{"type":"int"}}},
+  "noticeServerConnecting": "Phroura · Connecting to {server}",
+  "@noticeServerConnecting": {"description":"Android service notification text with several servers (DESIGN-mobile §16.6).","placeholders":{"server":{"type":"String"}}},
+  "noticeServerRetrying": "Phroura · Reconnecting to {server}",
+  "@noticeServerRetrying": {"description":"Android service notification text with several servers (DESIGN-mobile §16.6).","placeholders":{"server":{"type":"String"}}},
+  "noticeServerFailed": "Phroura · Cannot connect to {server}",
+  "@noticeServerFailed": {"description":"Android service notification text with several servers (DESIGN-mobile §16.6).","placeholders":{"server":{"type":"String"}}},
+  "noticeServersAnd": "{server} and others ({count})",
+  "@noticeServersAnd": {"description":"Android service notification text with several servers (DESIGN-mobile §16.6).","placeholders":{"server":{"type":"String"},"count":{"type":"int"}}},
+  "noticeWaitingTotal": "{count} sessions waiting for you",
+  "@noticeWaitingTotal": {"description":"Android service notification text with several servers (DESIGN-mobile §16.6).","placeholders":{"count":{"type":"int"}}},
+  "noticeWorkingTotal": "{count} sessions working",
+  "@noticeWorkingTotal": {"description":"Android service notification text with several servers (DESIGN-mobile §16.6).","placeholders":{"count":{"type":"int"}}},
+  "serversCount": "{count} servers",
+  "@serversCount": {"description":"Several servers (DESIGN-mobile §16).","placeholders":{"count":{"type":"int"}}},
+  "serversAnd": "{server} and others ({count})",
+  "@serversAnd": {"description":"Several servers (DESIGN-mobile §16).","placeholders":{"server":{"type":"String"},"count":{"type":"int"}}},
+  "serverStopped": "disconnected",
+  "@serverStopped": {"description":"Several servers (DESIGN-mobile §16)."},
+  "serverProblemAuth": "key not accepted",
+  "@serverProblemAuth": {"description":"Several servers (DESIGN-mobile §16)."},
+  "serverProblemHostKey": "host fingerprint changed",
+  "@serverProblemHostKey": {"description":"Several servers (DESIGN-mobile §16)."},
+  "serverProblemHelper": "helper doesn't match",
+  "@serverProblemHelper": {"description":"Several servers (DESIGN-mobile §16)."},
+  "serverView": "View",
+  "@serverView": {"description":"Several servers (DESIGN-mobile §16)."},
+  "messagesEmptyServers": "No open sessions on these servers",
+  "@messagesEmptyServers": {"description":"Several servers (DESIGN-mobile §16)."},
+  "searchSkippedOffline": "{server} isn't connected and wasn't searched",
+  "@searchSkippedOffline": {"description":"Several servers (DESIGN-mobile §16).","placeholders":{"server":{"type":"String"}}},
+  "searchSkippedOther": "{server} couldn't be searched",
+  "@searchSkippedOther": {"description":"Several servers (DESIGN-mobile §16).","placeholders":{"server":{"type":"String"}}},
+  "settingsAddServer": "Add server",
+  "@settingsAddServer": {"description":"Several servers (DESIGN-mobile §16)."},
+  "settingsAddServerKey": "This phone has one key: add the same line to this server's {file}",
+  "@settingsAddServerKey": {"description":"Several servers (DESIGN-mobile §16).","placeholders":{"file":{"type":"String"}}},
+  "settingsServerTaken": "This server is already added",
+  "@settingsServerTaken": {"description":"Several servers (DESIGN-mobile §16)."},
+  "settingsRemoveServer": "Remove this server…",
+  "@settingsRemoveServer": {"description":"Several servers (DESIGN-mobile §16)."},
+  "settingsRemoveServerNote": "Its projects, unread marks, activity and trusted fingerprint on this phone are deleted.",
+  "@settingsRemoveServerNote": {"description":"Several servers (DESIGN-mobile §16)."},
+  "settingsRemoveServerTitle": "Remove {server}?",
+  "@settingsRemoveServerTitle": {"description":"Several servers (DESIGN-mobile §16).","placeholders":{"server":{"type":"String"}}},
+  "settingsRemoveServerBody": "Its projects, unread marks, activity and trusted fingerprint on this phone are deleted. The line in {file} on the server stays: delete it yourself if this phone shouldn't connect again.",
+  "@settingsRemoveServerBody": {"description":"Several servers (DESIGN-mobile §16).","placeholders":{"file":{"type":"String"}}},
+  "settingsRemoveServerConfirm": "Remove",
+  "@settingsRemoveServerConfirm": {"description":"Several servers (DESIGN-mobile §16)."},
+  "settingsNewKeyBodyMany": "This phone's key stops working at once, on every server. Add the new line to each server before it connects again.",
+  "@settingsNewKeyBodyMany": {"description":"Several servers (DESIGN-mobile §16)."},
+  "settingsServerUnfinished": "Not set up yet",
+  "@settingsServerUnfinished": {"description":"Several servers (DESIGN-mobile §16)."},
+  "settingsContinueSetup": "Continue setup",
+  "@settingsContinueSetup": {"description":"Several servers (DESIGN-mobile §16)."},
   "projectsTitle": "Projects",
   "@projectsTitle": {
     "description": "Title of the Projects tab page (DESIGN-mobile §8)."
@@ -2131,6 +2187,14 @@
         "type": "String"
       },
       "protocol": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAboutHelperOn": "Helper on {server}",
+  "@settingsAboutHelperOn": {
+    "placeholders": {
+      "server": {
         "type": "String"
       }
     }

@@ -75,6 +75,7 @@ class ConnectionView {
     this.helperVersion,
     this.appVersion,
     this.hostKeyRead = HostKeyRead.idle,
+    this.taken = false,
   });
 
   final LinkState state;
@@ -138,6 +139,10 @@ class ConnectionView {
   /// How reading the fingerprint goes while there is none to show
   /// ([seenHostKey] null); [HostKeyRead.idle] once there is.
   final HostKeyRead hostKeyRead;
+
+  /// Being added: another server the phone keeps has this address already
+  /// (DESIGN-mobile §16.5), and it cannot connect as a second one.
+  final bool taken;
 
   /// First run: the server showed a fingerprint and the user trusted it.
   bool get hostKeyTrusted => seenHostKey != null && trustedHostKey == seenHostKey;

@@ -6,10 +6,12 @@ import '../../shell/insets.dart';
 import '../../shell/routes.dart';
 import '../../state/connection.dart';
 import '../../state/prompt.dart';
+import '../../state/servers.dart';
 import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
+import '../../ui/servers.dart';
 import '../../ui/widgets.dart';
 import '../messages/session_bits.dart';
 import 'history_page.dart';
@@ -69,8 +71,8 @@ class ProjectsPage extends StatefulWidget {
 
 class _ProjectsPageState extends State<ProjectsPage> {
   /// "Other sessions" is folded until opened (DESIGN §9.13); with no
-  /// projects yet it is all there is, and open (§8).
-  bool? _otherOpen;
+  /// projects yet it is all there is, and open (§8). By server.
+  final _otherOpen = <String, bool>{};
 
   void _open(SessionView s) {
     StoreScope.of(context).sessions.markSeen(s.id);
@@ -83,49 +85,107 @@ class _ProjectsPageState extends State<ProjectsPage> {
     final insets = FloatingInsets.of(context);
     final l = L10n.of(context);
     final t = Tokens.of(context);
-    return ValueListenableBuilder(
-      valueListenable: store.connection,
-      builder: (context, link, _) => ListenableBuilder(
-        listenable: store.sessions,
-        builder: (context, _) {
-          final sessions = store.sessions.sessions;
-          final projects = store.sessions.projects;
-          final groups = _groups(projects, sessions);
-          final live = link.state == LinkState.online;
-          final otherOpen = _otherOpen ?? projects.isEmpty;
-          final listed = link.state != LinkState.failed && link.state != LinkState.connecting;
-          final summary = switch (link.state) {
-            LinkState.connecting || LinkState.firstRun => l.messagesConnecting(TextSafe.line(link.server, rowTextMost)),
-            LinkState.failed => l.messagesFailedElsewhere(TextSafe.line(link.server, rowTextMost)),
-            _ => '${l.projectsCount(store.sessions.projects.length)} · ${l.projectsSessionsOpen(sessions.length)}',
-          };
-          return ListView(
-            padding: EdgeInsets.only(top: insets.top, bottom: insets.bottom),
-            children: [
-              LargeTitle(
-                l.projectsTitle,
-                subtitle: Text(summary, style: t.callout.copyWith(color: t.color.textMuted)),
-              ),
-              if (listed && store.sessions.launching == Launching.oldHelper) const _OldHelperCard(),
-              if (listed && projects.isEmpty) _StartCard(home: link.home),
-              if (listed)
-                for (final g in groups)
-                  _GroupCard(
-                    group: g,
-                    live: live,
-                    home: link.home,
-                    open: g.project != null || otherOpen,
-                    onToggle: g.project == null ? () => setState(() => _otherOpen = !otherOpen) : null,
-                    onMore: g.project == null ? null : () => showProjectActions(context, g.project!),
-                    onNew: g.project == null || store.sessions.launching != Launching.ready
-                        ? null
-                        : () => showNewSession(context, g.project!),
-                    onSession: _open,
-                  ),
-              if (listed && projects.isNotEmpty) const _AddButton(),
-            ],
-          );
-        },
+    return ListenableBuilder(
+      listenable: store.servers,
+      builder: (context, _) {
+        final servers = store.servers.all;
+        return ListenableBuilder(
+          listenable: Listenable.merge([store.sessions, for (final s in servers) s.connection]),
+          builder: (context, _) {
+            final several = servers.length > 1;
+            final link = servers.first.connection.value;
+            final summary = switch (several ? LinkState.online : link.state) {
+              LinkState.connecting ||
+              LinkState.firstRun => l.messagesConnecting(TextSafe.line(link.server, rowTextMost)),
+              LinkState.failed => l.messagesFailedElsewhere(TextSafe.line(link.server, rowTextMost)),
+              _ =>
+                '${l.projectsCount(store.sessions.projects.length)} · ${l.projectsSessionsOpen(store.sessions.sessions.length)}',
+            };
+            return ListView(
+              padding: EdgeInsets.only(top: insets.top, bottom: insets.bottom),
+              children: [
+                LargeTitle(
+                  l.projectsTitle,
+                  subtitle: Text(summary, style: t.callout.copyWith(color: t.color.textMuted)),
+                ),
+                for (final s in servers) ..._section(context, s, several: several),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /// A server's projects (§8); with several, under a header of its own, and
+  /// shown whether it is connected or not (§16.4).
+  List<Widget> _section(BuildContext context, PhoneServer server, {required bool several}) {
+    final sessions = server.sessions;
+    final link = server.connection.value;
+    final projects = sessions.projects;
+    final groups = _groups(projects, sessions.sessions);
+    final live = link.state == LinkState.online;
+    final otherOpen = _otherOpen[server.id] ?? projects.isEmpty;
+    final listed = several || (link.state != LinkState.failed && link.state != LinkState.connecting);
+    if (!listed) return const [];
+    return [
+      if (several) _ServerHeader(view: link),
+      if (sessions.launching == Launching.oldHelper) const _OldHelperCard(),
+      if (projects.isEmpty) _StartCard(server: server, home: link.home),
+      for (final g in groups)
+        _GroupCard(
+          group: g,
+          live: live,
+          home: link.home,
+          open: g.project != null || otherOpen,
+          onToggle: g.project == null ? () => setState(() => _otherOpen[server.id] = !otherOpen) : null,
+          onMore: g.project == null ? null : () => showProjectActions(context, g.project!),
+          onNew: g.project == null || sessions.launching != Launching.ready
+              ? null
+              : () => showNewSession(context, g.project!),
+          onSession: _open,
+        ),
+      if (projects.isNotEmpty) _AddButton(server: server.id),
+    ];
+  }
+}
+
+/// A server's section header (§16.4): its name, its mark as on the capsule,
+/// its address in small mono.
+class _ServerHeader extends StatelessWidget {
+  const _ServerHeader({required this.view});
+  final ConnectionView view;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.titleSide, 14, Space.titleSide, 10),
+      child: Row(
+        children: [
+          // The name as long as it is, up to half the row; the address takes the rest.
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width / 2),
+            child: Text(
+              TextSafe.line(view.server, serverNameShown),
+              style: t.body.copyWith(fontWeight: FontWeight.w600, color: t.color.text),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          ServerMark(view.state),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              TextSafe.line(view.address, pathTextMost),
+              style: t.monoText(12, height: 1.3).copyWith(color: t.color.textMuted),
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -448,7 +508,8 @@ class _Mark extends StatelessWidget {
 /// With no projects yet (§8, ADR-0053 §3): what they are, and the first few
 /// folders to make into one.
 class _StartCard extends StatelessWidget {
-  const _StartCard({this.home});
+  const _StartCard({required this.server, this.home});
+  final PhoneServer server;
   final String? home;
 
   static const _shown = 3;
@@ -457,7 +518,7 @@ class _StartCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final l = L10n.of(context);
-    final sessions = StoreScope.of(context).sessions;
+    final sessions = server.sessions;
     final candidates = sessions.candidates.take(_shown).toList();
     final hairline = BoxDecoration(
       border: Border(top: BorderSide(color: t.color.hairline)),
@@ -490,7 +551,7 @@ class _StartCard extends StatelessWidget {
             DecoratedBox(
               decoration: hairline,
               child: InkWell(
-                onTap: () => openAddProject(context),
+                onTap: () => openAddProject(context, server: server.id),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: ProjectsSize.footer),
                   child: Padding(
@@ -555,7 +616,10 @@ class _OldHelperCard extends StatelessWidget {
 /// Under the groups: a dashed pill, like the "n more" chip (§3.3), for one
 /// more project.
 class _AddButton extends StatelessWidget {
-  const _AddButton();
+  const _AddButton({required this.server});
+
+  /// The server the project goes on.
+  final String server;
 
   @override
   Widget build(BuildContext context) {
@@ -572,7 +636,7 @@ class _AddButton extends StatelessWidget {
             shape: DashedBorder(color: t.color.border),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: () => openAddProject(context),
+              onTap: () => openAddProject(context, server: server),
               child: SizedBox(
                 height: Floating.target,
                 child: Padding(

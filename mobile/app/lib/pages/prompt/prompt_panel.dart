@@ -211,8 +211,8 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     _detach();
     _store = store;
     _watch = store.prompts.watch(_id)..addListener(_onScreen);
-    _link = store.connection..addListener(_onLink);
-    _online = store.connection.value.state == LinkState.online;
+    _link = store.linkOf(_id)?..addListener(_onLink);
+    _online = _link?.value.state == LinkState.online;
     _show(_watch!.value, arm: true);
   }
 

@@ -36,6 +36,9 @@ TmuxSnapshot snapshot(String waiting) => TmuxSnapshot(
     ),
   ],
 );
+NoticeServer server(String name, LinkPhase phase, [TmuxSnapshot? snapshot]) =>
+    (name: name, status: LinkStatus(phase: phase), snapshot: snapshot, stopped: phase == LinkPhase.stopped);
+
 void main() {
   final zh = lookupL10n(const Locale('zh')), en = lookupL10n(const Locale('en'));
   testWidgets('Codex and pi snapshot transitions notify with summary or generic reply', (tester) async {
@@ -63,6 +66,7 @@ void main() {
       '%1': const PaneTurns(path: '/codex.jsonl', turns: [TurnSummary()]),
     };
     final coordinator = NoticeCoordinator(
+      server: 'dev',
       snapshot: () => current,
       turns: () => turns,
       settings: () => settings,
@@ -119,17 +123,17 @@ void main() {
   test('title, question, approval, generic public body, dialog suppression and sanitization', () {
     final s = AppSettings();
     addTearDown(s.dispose);
-    final n = agentNotice(event(AgentEventKind.needsYou), snapshot('question'), s, zh)!;
+    final n = agentNotice(event(AgentEventKind.needsYou), snapshot('question'), s, zh, server: 'dev')!;
     expect(n.title, 'ph-project-1');
     expect(n.body, '在等你回答');
     expect(n.channel, waitingChannel);
     expect(n.publicBody, '有会话在等你');
     expect(n.publicBody, isNot(contains('ph-project')));
     expect(n.session, 'ph-project-1');
-    expect(agentNotice(event(AgentEventKind.needsYou), snapshot('permission'), s, zh)!.body, '在等你批准');
-    expect(agentNotice(event(AgentEventKind.needsYou), null, s, en)!.body, 'Waiting for your approval');
-    expect(agentNotice(event(AgentEventKind.needsYou), snapshot('dialog'), s, zh), null);
-    final cleaned = agentNotice(event(AgentEventKind.needsYou, 'bad\nname\u001b[31m'), null, s, zh)!;
+    expect(agentNotice(event(AgentEventKind.needsYou), snapshot('permission'), s, zh, server: 'dev')!.body, '在等你批准');
+    expect(agentNotice(event(AgentEventKind.needsYou), null, s, en, server: 'dev')!.body, 'Waiting for your approval');
+    expect(agentNotice(event(AgentEventKind.needsYou), snapshot('dialog'), s, zh, server: 'dev'), null);
+    final cleaned = agentNotice(event(AgentEventKind.needsYou, 'bad\nname\u001b[31m'), null, s, zh, server: 'dev')!;
     expect(cleaned.title, isNot(contains('\n')));
     expect(cleaned.title, isNot(contains('\u001b')));
   });
@@ -155,36 +159,53 @@ void main() {
       ],
     );
     final titles = ConversationTitles(), waiting = event(AgentEventKind.needsYou);
-    expect(agentNotice(waiting, snap(), s, zh, titles: titles)!.title, 'ph-project-1');
-    expect(agentNotice(waiting, snap(spawn: {'name': 'Child'}), s, zh, titles: titles)!.title, 'Child');
+    expect(agentNotice(waiting, snap(), s, zh, server: 'dev', titles: titles)!.title, 'ph-project-1');
+    expect(
+      agentNotice(
+        waiting,
+        snap(spawn: {'name': 'Child'}),
+        s,
+        zh,
+        server: 'dev',
+        titles: titles,
+      )!.title,
+      'Child',
+    );
     titles.learn(const [
       SessionRecord(agent: 'codex', id: 'conv-1', title: 'Another agent'),
       SessionRecord(agent: 'claude', id: 'conv-1', title: 'Fix the\nlogin\u202e page'),
       SessionRecord(agent: 'claude', id: 'conv-1', title: 'Older listing'),
     ]);
-    final named = agentNotice(waiting, snap(spawn: {'name': 'Child'}), s, zh, titles: titles)!;
+    final named = agentNotice(
+      waiting,
+      snap(spawn: {'name': 'Child'}),
+      s,
+      zh,
+      server: 'dev',
+      titles: titles,
+    )!;
     expect(named.title, TextSafe.line('Fix the\nlogin\u202e page', 120));
     expect(named.title, isNot(contains('\n')));
     expect(named.title, isNot(contains('\u202e')));
     expect(named.session, 'ph-project-1');
     // Without the session in the snapshot, tmux's name as the event gives it.
-    expect(agentNotice(waiting, null, s, zh, titles: titles)!.title, 'ph-project-1');
+    expect(agentNotice(waiting, null, s, zh, server: 'dev', titles: titles)!.title, 'ph-project-1');
     // A listing that no longer gives the title takes it away.
     titles.learn(const [SessionRecord(agent: 'claude', id: 'conv-1')]);
-    expect(agentNotice(waiting, snap(), s, zh, titles: titles)!.title, 'ph-project-1');
+    expect(agentNotice(waiting, snap(), s, zh, server: 'dev', titles: titles)!.title, 'ph-project-1');
   });
   test('independent switches, stopped silence and turnEndedBody fallback', () {
     final s = AppSettings(notifyWaiting: false);
     addTearDown(s.dispose);
-    expect(agentNotice(event(AgentEventKind.needsYou), null, s, zh), null);
-    final ended = agentNotice(event(AgentEventKind.turnEnded), null, s, zh)!;
+    expect(agentNotice(event(AgentEventKind.needsYou), null, s, zh, server: 'dev'), null);
+    final ended = agentNotice(event(AgentEventKind.turnEnded), null, s, zh, server: 'dev')!;
     expect(ended.body, '已回复');
     expect(ended.channel, endedChannel);
     s.notifyWaiting = true;
     s.notifyTurnEnded = false;
-    expect(agentNotice(event(AgentEventKind.turnEnded), null, s, zh), null);
-    expect(agentNotice(event(AgentEventKind.needsYou), null, s, zh), isNotNull);
-    expect(agentNotice(event(AgentEventKind.needsYou), null, s, zh, stopped: true), null);
+    expect(agentNotice(event(AgentEventKind.turnEnded), null, s, zh, server: 'dev'), null);
+    expect(agentNotice(event(AgentEventKind.needsYou), null, s, zh, server: 'dev'), isNotNull);
+    expect(agentNotice(event(AgentEventKind.needsYou), null, s, zh, server: 'dev', stopped: true), null);
     expect(turnEndedBody(en), 'Replied');
   });
   test('a spawned child ends its turns quietly unless sub-agents are asked for (ADR-0084)', () {
@@ -209,21 +230,22 @@ void main() {
       ],
     );
     expect(s.notifySubagents, isFalse);
-    expect(agentNotice(event(AgentEventKind.turnEnded), child, s, zh), null);
+    expect(agentNotice(event(AgentEventKind.turnEnded), child, s, zh, server: 'dev'), null);
     // Waiting is the user's to answer, child or not.
-    expect(agentNotice(event(AgentEventKind.needsYou), child, s, zh), isNotNull);
+    expect(agentNotice(event(AgentEventKind.needsYou), child, s, zh, server: 'dev'), isNotNull);
     // Not a child: as before.
-    expect(agentNotice(event(AgentEventKind.turnEnded), snapshot('permission'), s, zh), isNotNull);
+    expect(agentNotice(event(AgentEventKind.turnEnded), snapshot('permission'), s, zh, server: 'dev'), isNotNull);
     s.notifySubagents = true;
-    expect(agentNotice(event(AgentEventKind.turnEnded), child, s, zh)!.title, 'auth');
+    expect(agentNotice(event(AgentEventKind.turnEnded), child, s, zh, server: 'dev')!.title, 'auth');
     s.notifyTurnEnded = false;
-    expect(agentNotice(event(AgentEventKind.turnEnded), child, s, zh), null);
+    expect(agentNotice(event(AgentEventKind.turnEnded), child, s, zh, server: 'dev'), null);
   });
   test('replacement ID stable per session and kind and distinct from service ID', () {
-    final a = noticeId('ph-project-1', AgentEventKind.needsYou);
-    expect(noticeId('ph-project-1', AgentEventKind.needsYou), a);
-    expect(noticeId('ph-project-2', AgentEventKind.needsYou), isNot(a));
-    expect(noticeId('ph-project-1', AgentEventKind.turnEnded), isNot(a));
+    final a = noticeId('dev', 'ph-project-1', AgentEventKind.needsYou);
+    expect(noticeId('dev', 'ph-project-1', AgentEventKind.needsYou), a);
+    expect(noticeId('dev', 'ph-project-2', AgentEventKind.needsYou), isNot(a));
+    expect(noticeId('dev', 'ph-project-1', AgentEventKind.turnEnded), isNot(a));
+    expect(noticeId('other', 'ph-project-1', AgentEventKind.needsYou), isNot(a));
     expect(a, isNot(linkServiceId));
   });
   test('turn body uses Markdown reply opening, sanitized error and interrupted suppression', () {
@@ -275,6 +297,7 @@ void main() {
       e.paneId: PaneTurns(path: transcript, turns: [old]),
     };
     final coordinator = NoticeCoordinator(
+      server: 'dev',
       snapshot: () => snap,
       turns: () => turns,
       settings: () => settings,
@@ -355,6 +378,7 @@ void main() {
     var turns = <String, PaneTurns>{};
     final snap = idleSnapshot(e);
     final coordinator = NoticeCoordinator(
+      server: 'dev',
       snapshot: () => snap,
       turns: () => turns,
       settings: () => settings,
@@ -379,7 +403,7 @@ void main() {
     settings.dispose();
   });
   test('ongoing counts sessions once, ignores dialog and gives setup instructions', () {
-    final s = ongoingNotice(const LinkStatus(phase: LinkPhase.online), snapshot('question'), 'cloud', zh);
+    final s = ongoingNotice([server('cloud', LinkPhase.online, snapshot('question'))], zh);
     expect(s.title, 'Phroura · 已连接');
     expect(s.body, 'cloud · 1 个会话在等你');
     final run = TmuxSnapshot(
@@ -407,11 +431,54 @@ void main() {
         ),
       ],
     );
-    expect(ongoingNotice(const LinkStatus(phase: LinkPhase.online), run, 'cloud', zh).body, 'cloud · 1 个会话在工作');
-    expect(ongoingNotice(null, null, '', zh, configured: false).body, '打开应用，填写服务器并信任主机指纹');
+    expect(ongoingNotice([server('cloud', LinkPhase.online, run)], zh).body, 'cloud · 1 个会话在工作');
+    expect(ongoingNotice([], zh, configured: false).body, '打开应用，填写服务器并信任主机指纹');
+    expect(ongoingNotice([server('cloud', LinkPhase.retrying)], en).title, 'Phroura · Reconnecting');
+  });
+
+  test('ongoing combines the online counts and prioritizes failed, connecting and retrying servers', () {
+    final dev = server('dev-hk', LinkPhase.online, snapshot('question'));
+    final box = server('box', LinkPhase.online, snapshot('question'));
+    expect(ongoingNotice([dev, box], zh), (title: 'Phroura · 已连接 2 台服务器', body: '2 个会话在等你'));
+    const run = TmuxSnapshot(
+      sessions: [
+        TmuxSession(
+          windows: [
+            TmuxWindow(
+              panes: [TmuxPane(agent: PaneAgent(state: 'running'))],
+            ),
+          ],
+        ),
+      ],
+    );
     expect(
-      ongoingNotice(const LinkStatus(phase: LinkPhase.retrying), null, 'cloud', en).title,
-      'Phroura · Reconnecting',
+      ongoingNotice([server('dev-hk', LinkPhase.online, run), server('box', LinkPhase.online, run)], zh).body,
+      '2 个会话在工作',
+    );
+    final failed = server('bad\nbox', LinkPhase.failed, snapshot('question'));
+    final retry = server('dev-hk', LinkPhase.retrying);
+    final connecting = server('box', LinkPhase.connecting);
+    expect(ongoingNotice([dev, failed], zh), (
+      title: 'Phroura · ${TextSafe.line('bad\nbox', 120)} 连不上',
+      body: '1 个会话在等你',
+    ));
+    expect(ongoingNotice([retry, connecting, failed], zh).title, 'Phroura · ${TextSafe.line('bad\nbox', 120)} 连不上');
+    expect(ongoingNotice([retry, connecting], zh).title, 'Phroura · 正在连接 box');
+    expect(ongoingNotice([retry, server('box', LinkPhase.retrying)], zh), (
+      title: 'Phroura · dev-hk 等 2 台 正在重连',
+      body: 'dev-hk · box',
+    ));
+    // Two set up, one disconnected: named as several still, as the capsule
+    // does (§16.6); the one that wants knowing keeps its name in the title.
+    expect(ongoingNotice([server('off', LinkPhase.stopped), dev], zh), (
+      title: 'Phroura · 已连接 1 台服务器',
+      body: '1 个会话在等你',
+    ));
+    expect(ongoingNotice([server('off', LinkPhase.stopped), retry], zh).title, startsWith('Phroura · dev-hk '));
+    // All disconnected: as one.
+    expect(
+      ongoingNotice([server('off', LinkPhase.stopped), server('dev-hk', LinkPhase.stopped)], zh).title,
+      'Phroura · 已断开',
     );
   });
 }

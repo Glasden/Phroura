@@ -5,6 +5,7 @@ import 'fake_chat.dart';
 import 'fake_connection.dart';
 import 'fake_device.dart';
 import 'fake_prompts.dart';
+import 'fake_servers.dart';
 import 'fake_sessions.dart';
 
 /// The fixed states the tests and the demo show (DESIGN-mobile §3.5, canvas
@@ -47,7 +48,7 @@ PhoneStore fakeStore(Scenario s, {DateTime? now, AppSettings? settings}) {
   final at = now ?? fixedNow;
   final sessions = FakeSessions.scenario(s, at);
   return PhoneStore(
-    connection: FakeConnection(fakeConnection(s, at)),
+    servers: FakeServers.one(FakeConnection(fakeConnection(s, at)), sessions),
     sessions: sessions,
     chats: FakeChats(at),
     prompts: FakePrompts(sessions),
@@ -57,8 +58,7 @@ PhoneStore fakeStore(Scenario s, {DateTime? now, AppSettings? settings}) {
   );
 }
 
-const _key =
-    'restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTheFixturesOnly00000000000000 phroura-phone-2026-11-14';
+const _key = fakePublicLine;
 
 const _hostKey = 'SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8';
 

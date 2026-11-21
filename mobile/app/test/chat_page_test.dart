@@ -15,6 +15,7 @@ import 'package:phroura/pages/prompt/prompt_panel.dart';
 import 'package:phroura/service/live_chats.dart';
 import 'package:phroura/state/chat.dart';
 import 'package:phroura/state/fake/fake_chat.dart';
+import 'package:phroura/state/fake/fake_servers.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
 import 'package:phroura/state/fake/fake_device.dart';
 import 'package:phroura/state/fake/fake_prompts.dart';
@@ -703,7 +704,7 @@ void main() {
       ChatRow.fromJson({'offset': 10, 'kind': 'user', 'text': '把测试全跑一遍', 'at': now.toUtc().toIso8601String()}),
     ]);
     final store = PhoneStore(
-      connection: FakeConnection(fakeConnection(Scenario.typical, now)),
+      servers: FakeServers.one(FakeConnection(fakeConnection(Scenario.typical, now)), s),
       sessions: s,
       chats: _One(chat),
       prompts: FakePrompts(s),
@@ -1145,7 +1146,7 @@ class _One implements ChatSource {
   _One(this.chat);
   final ChatHandle chat;
   @override
-  ChatHandle openRecord({required agent, required path}) => chat;
+  ChatHandle openRecord({required agent, required path, server = ''}) => chat;
   @override
   ChatHandle open(String sessionId) => chat;
 }

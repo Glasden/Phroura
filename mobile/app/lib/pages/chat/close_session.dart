@@ -58,6 +58,9 @@ class CloseDialog extends StatefulWidget {
 class _CloseDialogState extends State<CloseDialog> with WidgetsBindingObserver {
   PhoneStore? _store;
   SessionView? _session;
+
+  /// The connection of the session's server.
+  ConnectionSource? _link;
   Animation<double>? _entrance;
   Timer? _tick;
   int _left = CloseDialog.wait;
@@ -75,11 +78,11 @@ class _CloseDialogState extends State<CloseDialog> with WidgetsBindingObserver {
     final store = StoreScope.of(context);
     if (store != _store) {
       _store?.sessions.removeListener(_sessionsChanged);
-      _store?.connection.removeListener(_linkChanged);
+      _link?.removeListener(_linkChanged);
       _store = store;
       _session ??= store.sessions.sessions.where((s) => s.id == widget.sessionId).firstOrNull;
       store.sessions.addListener(_sessionsChanged);
-      store.connection.addListener(_linkChanged);
+      _link = store.linkOf(widget.sessionId)?..addListener(_linkChanged);
       WidgetsBinding.instance.addPostFrameCallback((_) => _sessionsChanged());
     }
     final entrance = ModalRoute.of(context)?.animation;
@@ -95,7 +98,7 @@ class _CloseDialogState extends State<CloseDialog> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _store?.sessions.removeListener(_sessionsChanged);
-    _store?.connection.removeListener(_linkChanged);
+    _link?.removeListener(_linkChanged);
     _entrance?.removeStatusListener(_entered);
     _tick?.cancel();
     super.dispose();
@@ -171,7 +174,7 @@ class _CloseDialogState extends State<CloseDialog> with WidgetsBindingObserver {
     final l = L10n.of(context);
     final s = _session;
     if (s == null) return const SizedBox.shrink();
-    final online = _store!.connection.value.state == LinkState.online;
+    final online = _link?.value.state == LinkState.online;
     final notes = [
       if (s.state == SessionState.running) l.closeWorking(agentName(l, s.agent)),
       if (s.attached) l.closeAttached,

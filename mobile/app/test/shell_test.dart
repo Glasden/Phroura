@@ -4,6 +4,7 @@ import 'package:phroura/glass/glass.dart';
 import 'package:phroura/pages/chat/chat_page.dart';
 import 'package:phroura/shell/strip.dart';
 import 'package:phroura/state/fake/fake_sessions.dart';
+import 'package:phroura/state/fake/fake_servers.dart';
 import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/sessions.dart';
 import 'package:phroura/state/settings.dart';
@@ -43,7 +44,7 @@ void main() {
 
   testWidgets('the capsule calls the server by the name the user gave it', (tester) async {
     final store = storeFor(Scenario.typical, ThemeChoice.dark, GlassMaterial.solid);
-    store.connection.rename('香港开发机');
+    fakeLink(store).rename('香港开发机');
     await pumpApp(tester, store);
     expect(find.text('香港开发机'), findsOneWidget);
     expect(find.text('dev-hk'), findsNothing);

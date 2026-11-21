@@ -56,7 +56,7 @@ class FakeChats implements ChatSource {
   final records = <String, FakeChat>{};
 
   @override
-  ChatHandle openRecord({required AgentKind agent, required String path}) {
+  ChatHandle openRecord({required AgentKind agent, required String path, String server = ''}) {
     final f = _Fixture(now);
     final chat = agent == AgentKind.codex
         ? FakeChat(f.codexRunning(), model: f.codex, readOnly: true)

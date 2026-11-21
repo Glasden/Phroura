@@ -7,6 +7,7 @@ import 'package:phroura/pages/messages/session_bits.dart';
 import 'package:phroura/pages/messages/waiting_card.dart';
 import 'package:phroura/state/connection.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
+import 'package:phroura/state/fake/fake_servers.dart';
 import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/prompt.dart';
@@ -20,7 +21,7 @@ PhoneStore _store(Scenario s, {ThemeChoice theme = ThemeChoice.dark, GlassMateri
     storeFor(s, theme, m);
 
 FakeSessions _sessions(PhoneStore s) => s.sessions as FakeSessions;
-FakeConnection _link(PhoneStore s) => s.connection as FakeConnection;
+FakeConnection _link(PhoneStore s) => fakeLink(s);
 
 /// The titles on screen, top to bottom.
 List<String> _order(WidgetTester tester, List<String> titles) {

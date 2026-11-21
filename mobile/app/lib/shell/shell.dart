@@ -10,11 +10,13 @@ import '../pages/messages/messages_page.dart';
 import '../pages/messages/session_bits.dart';
 import '../pages/projects/projects_page.dart';
 import '../state/connection.dart';
+import '../state/servers.dart';
 import '../state/sessions.dart';
 import '../state/store.dart';
 import '../theme/tokens.dart';
 import '../ui/grow_page.dart';
 import '../ui/icons.dart';
+import '../ui/servers.dart';
 import '../ui/widgets.dart';
 import 'insets.dart';
 import 'routes.dart';
@@ -64,24 +66,39 @@ class _ShellState extends State<Shell> {
       select: _select,
       child: GlassPage(
         child: BackdropGroup(
-          child: ValueListenableBuilder(
-            valueListenable: store.connection,
-            builder: (context, link, _) => link.state == LinkState.firstRun
-                ? const FirstRunPage()
-                : ListenableBuilder(
-                    listenable: store.sessions,
-                    builder: (context, _) => _tabs(context, link, store.sessions.sessions),
-                  ),
+          child: ListenableBuilder(
+            listenable: store.servers,
+            builder: (context, _) {
+              final servers = store.servers.all;
+              final adding = store.servers.adding;
+              if (servers.isEmpty && adding != null) return FirstRunPage(key: ObjectKey(adding), source: adding);
+              return ListenableBuilder(
+                listenable: Listenable.merge([store.sessions, for (final s in servers) s.connection]),
+                builder: (context, _) => _tabs(context, servers, store.sessions.sessions),
+              );
+            },
           ),
         ),
       ),
     );
   }
 
-  Widget _tabs(BuildContext context, ConnectionView link, List<SessionView> sessions) {
+  Widget _tabs(BuildContext context, List<PhoneServer> servers, List<SessionView> all) {
     final pad = MediaQuery.paddingOf(context);
     final width = MediaQuery.sizeOf(context).width;
-    final online = link.state == LinkState.online;
+    final links = [for (final s in servers) s.connection.value];
+    final online = links.any((v) => v.state == LinkState.online);
+    // With several, what a server not connected had is not running now.
+    final connected = {
+      for (var i = 0; i < servers.length; i++)
+        if (links[i].state == LinkState.online) servers[i].id,
+    };
+    final sessions = servers.length > 1
+        ? [
+            for (final s in all)
+              if (connected.contains(s.server)) s,
+          ]
+        : all;
     final navTop = pad.bottom + Floating.navBottom + Floating.navHeight;
     const pages = [MessagesPage(), ActivityPage(), ProjectsPage()];
     StripMode mode(int tab) => stripMode(online: online, tab: tab, sessions: sessions);
@@ -116,7 +133,7 @@ class _ShellState extends State<Shell> {
           left: Floating.edge,
           right: Floating.edge,
           height: Floating.control,
-          child: _TopBar(link: link, tab: _tab, capsule: _capsule),
+          child: _TopBar(links: links, tab: _tab, capsule: _capsule),
         ),
         Positioned(
           left: Floating.edge,
@@ -159,9 +176,12 @@ class ShellScope extends InheritedWidget {
 /// connection: Success when connected; a spinner and "· connecting" or
 /// "· reconnecting"; Danger and "· can't connect". Settings grows out of the
 /// capsule, and the dot flies over to the server card (§14.1).
+///
+/// With several servers (§16.1) a still mark for each, and the server to know
+/// about; the marks do not fly.
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.link, required this.tab, required this.capsule});
-  final ConnectionView link;
+  const _TopBar({required this.links, required this.tab, required this.capsule});
+  final List<ConnectionView> links;
   final int tab;
   final GrowSource capsule;
 
@@ -169,13 +189,20 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = L10n.of(context);
     final t = Tokens.of(context);
-    final suffix = switch (link.state) {
-      LinkState.connecting => l.connConnecting,
-      LinkState.reconnecting => l.connReconnecting,
-      LinkState.failed => l.connFailed,
-      _ => null,
-    };
-    final server = TextSafe.line(link.server, rowTextMost);
+    final link = links.first;
+    final several = links.length > 1;
+    final line = several ? serversLine(l, links) : null;
+    final suffix =
+        line?.suffix ??
+        (several
+            ? null
+            : switch (link.state) {
+                LinkState.connecting => l.connConnecting,
+                LinkState.reconnecting => l.connReconnecting,
+                LinkState.failed => l.connFailed,
+                _ => null,
+              });
+    final server = line?.name ?? TextSafe.line(link.server, rowTextMost);
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -198,15 +225,18 @@ class _TopBar extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        GrowSourceMark(
-                          source: capsule,
-                          child: switch (link.state) {
-                            LinkState.connecting || LinkState.reconnecting => const Spinner(size: 12),
-                            LinkState.failed => Dot(t.color.danger),
-                            LinkState.online => Dot(t.color.success),
-                            _ => Dot(t.color.idle),
-                          },
-                        ),
+                        if (several)
+                          ServerMarks([for (final v in links) v.state])
+                        else
+                          GrowSourceMark(
+                            source: capsule,
+                            child: switch (link.state) {
+                              LinkState.connecting || LinkState.reconnecting => const Spinner(size: 12),
+                              LinkState.failed => Dot(t.color.danger),
+                              LinkState.online => Dot(t.color.success),
+                              _ => Dot(t.color.idle),
+                            },
+                          ),
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text.rich(

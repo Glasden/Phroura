@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phroura/service/backend.dart';
 import 'package:phroura/service/keep_alive.dart';
+import 'package:phroura/service/storage.dart' show legacyServerId;
 import 'package:phroura/service/live_device.dart';
 import 'package:phroura/state/device.dart';
 import 'package:phroura_core/phroura_core.dart';
@@ -94,7 +95,7 @@ void main() {
   test('recorder coalesces transitions and preserves manual recovery across service restart', () async {
     final storage = MemoryStorage();
     var time = ago(5);
-    final history = ConnectionHistory(storage, clock: () => time);
+    final history = ConnectionHistory(storage, legacyServerId, clock: () => time);
     await history.load();
     history.status(const LinkStatus(phase: LinkPhase.online));
     await history.flush();
@@ -103,12 +104,12 @@ void main() {
     time = ago(3);
     history.manual(time);
     await history.flush();
-    final restored = ConnectionHistory(storage, clock: () => time);
+    final restored = ConnectionHistory(storage, legacyServerId, clock: () => time);
     await restored.load();
     time = ago(1);
     restored.status(const LinkStatus(phase: LinkPhase.online));
     await restored.flush();
-    final j = decodeHistory(await storage.read(ConnectionHistory.key));
+    final j = decodeHistory(await storage.read(historyKey(legacyServerId)));
     expect(keepAliveView(now: now, startedAt: recordTime(j['since']), events: readEvents(j)).allRecovered, false);
     expect(jsonEncode(j), isNot(contains('reason')));
     history.status(const LinkStatus(phase: LinkPhase.stopped), intentional: true);
@@ -117,19 +118,19 @@ void main() {
   test('retryNow is a manual recovery and a crash resumes from the last checkpoint', () async {
     final storage = MemoryStorage();
     var time = ago(5);
-    final history = ConnectionHistory(storage, clock: () => time);
+    final history = ConnectionHistory(storage, legacyServerId, clock: () => time);
     await history.load();
     history.status(const LinkStatus(phase: LinkPhase.online));
     await history.flush();
     time = ago(2);
-    final restarted = ConnectionHistory(storage, clock: () => time);
+    final restarted = ConnectionHistory(storage, legacyServerId, clock: () => time);
     await restarted.load();
     expect(restarted.events.last.at, ago(5));
     restarted.manualRetry();
     time = ago(1);
     restarted.status(const LinkStatus(phase: LinkPhase.online));
     await restarted.flush();
-    final j = decodeHistory(await storage.read(ConnectionHistory.key));
+    final j = decodeHistory(await storage.read(historyKey(legacyServerId)));
     final view = keepAliveView(now: now, startedAt: recordTime(j['since']), events: readEvents(j));
     expect(view.drops, 1);
     expect(view.allRecovered, false);

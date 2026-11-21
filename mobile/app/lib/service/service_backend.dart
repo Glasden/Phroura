@@ -10,10 +10,17 @@ import 'live_connection.dart';
 import 'notices.dart';
 import 'task.dart';
 
-/// Activity-isolate endpoint. Construction attaches the message port before a
-/// service can publish its first state; resume performs a full reconciliation.
-class ServiceBackend extends BridgeBackend with WidgetsBindingObserver implements ConnectionDriver {
-  ServiceBackend._(this.platform) : super(send: FlutterForegroundTask.sendDataToTask) {
+/// A tapped notice: the session (tmux's name) and its server's id; an empty
+/// id from before ADR-0087 is the first server's.
+typedef OpenedNotice = ({String server, String session});
+
+/// Activity-isolate endpoint of the foreground service. Each server has its
+/// own [BridgeBackend] over the one port, its messages tagged with the
+/// server's id both ways (ADR-0087 §10). Construction attaches the message
+/// port before a service can publish its first state; resume performs a full
+/// reconciliation.
+class ServiceBackend with WidgetsBindingObserver implements ConnectionDriver {
+  ServiceBackend._(this.platform) {
     FlutterForegroundTask.initCommunicationPort();
     FlutterForegroundTask.addTaskDataCallback(receive);
     WidgetsBinding.instance.addObserver(this);
@@ -22,9 +29,25 @@ class ServiceBackend extends BridgeBackend with WidgetsBindingObserver implement
     });
   }
   final AndroidPlatform platform;
-  bool _stopped = false;
+  final _backends = <String, BridgeBackend>{};
+  bool _stopped = false, _disposed = false, _steps = false;
   Future<void> _controls = Future.value();
   Timer? _lease;
+  final _unopened = <OpenedNotice>[];
+  late final StreamController<OpenedNotice> _opened = StreamController<OpenedNotice>.broadcast(
+    onListen: () {
+      scheduleMicrotask(() {
+        if (_disposed || !_opened.hasListener) return;
+        for (final notice in _unopened) {
+          _opened.add(notice);
+        }
+        _unopened.clear();
+      });
+    },
+  );
+
+  /// Notices the user tapped: the interface opens that conversation.
+  Stream<OpenedNotice> get opened => _opened.stream;
 
   static Future<ServiceBackend> create({required bool stopped, AndroidPlatform? platform, bool start = true}) async {
     final backend = ServiceBackend._(platform ?? AndroidPlatform()).._stopped = stopped;
@@ -34,17 +57,46 @@ class ServiceBackend extends BridgeBackend with WidgetsBindingObserver implement
     return backend;
   }
 
+  /// A server's end of the bridge, made the first time it is asked for.
+  BridgeBackend backend(String server) => _backends.putIfAbsent(server, () {
+    final made = BridgeBackend(send: (j) => FlutterForegroundTask.sendDataToTask({...j, 'server': server}));
+    if (_steps) made.steps = true;
+    made.sync();
+    return made;
+  });
+
+  /// A server the phone no longer keeps.
+  Future<void> forget(String server) async => _backends.remove(server)?.dispose();
+
   Future<void> activate() async {
     await platform.bootEnabled(!_stopped);
     await _ensureStarted();
     sync();
   }
 
-  @override
   void receive(Object data) {
-    final before = status.value.phase;
-    super.receive(data);
-    if (before != LinkPhase.online && status.value.phase == LinkPhase.online) sync();
+    if (_disposed || data is! Map) return;
+    final server = data['server'];
+    // The service's own failure is every server's.
+    final to = server is String ? [?_backends[server]] : _backends.values.toList();
+    for (final backend in to) {
+      final before = backend.status.value.phase;
+      backend.receive(data);
+      if (before != LinkPhase.online && backend.status.value.phase == LinkPhase.online) backend.sync();
+    }
+  }
+
+  void sync() {
+    for (final backend in _backends.values) {
+      backend.sync();
+    }
+  }
+
+  void _setSteps(bool on) {
+    _steps = on;
+    for (final backend in _backends.values) {
+      backend.setSteps(on);
+    }
   }
 
   void _configure() {
@@ -82,21 +134,31 @@ class ServiceBackend extends BridgeBackend with WidgetsBindingObserver implement
   }
 
   @override
-  Future<void> reload() {
+  Future<void> reload({String? server}) {
     _stopped = false;
     return _controls = _controls.catchError((Object _) {}).then((_) async {
       _configure();
       await platform.bootEnabled(true);
       await _ensureStarted();
-      send({'op': 'reload'});
-      sync();
+      FlutterForegroundTask.sendDataToTask({'op': 'reload', 'server': ?server});
+      // One server's: the others' open conversations are left alone.
+      if (server == null) {
+        sync();
+      } else {
+        _backends[server]?.sync();
+      }
     });
   }
 
   @override
+  void cancelNotices(String server) => unawaited(platform.cancelNotices(server: server).catchError((Object _) {}));
+
+  @override
   Future<void> stop() {
     _stopped = true;
-    failPending(const LinkFailure('stopped'));
+    for (final backend in _backends.values) {
+      backend.failPending(const LinkFailure('stopped'));
+    }
     return _controls = _controls.catchError((Object _) {}).then((_) async {
       _configure();
       await platform.bootEnabled(false);
@@ -111,27 +173,39 @@ class ServiceBackend extends BridgeBackend with WidgetsBindingObserver implement
   }
 
   @override
-  void retry() {
-    if (!_stopped) send({'op': 'retry'});
+  void retry(String server) {
+    if (!_stopped) FlutterForegroundTask.sendDataToTask({'op': 'retry', 'server': server});
   }
 
   @override
-  void rename(String name) {
-    if (!_stopped) send({'op': 'rename', 'name': name});
+  void rename(String server, String name) {
+    if (!_stopped) FlutterForegroundTask.sendDataToTask({'op': 'rename', 'server': server, 'name': name});
   }
 
-  void settingsChanged(JsonMap settings) => send({'op': 'settings', 'settings': settings});
+  void settingsChanged(JsonMap settings) =>
+      FlutterForegroundTask.sendDataToTask({'op': 'settings', 'settings': settings});
+
   Future<void> _openedNotice() async {
-    final session = await platform.consumeOpened();
-    if (session != null) receive({'type': 'opened', 'session': session});
+    final notice = await platform.consumeOpened();
+    if (notice == null || _disposed) return;
+    if (_opened.hasListener) {
+      _opened.add(notice);
+    } else {
+      _unopened
+        ..clear()
+        ..add(notice);
+    }
   }
 
   /// Call after live sources subscribe to opened; also called on every resume.
   Future<void> foreground() async {
     await _ensureStarted();
-    setSteps(true);
+    _setSteps(true);
     _lease?.cancel();
-    _lease = Timer.periodic(const Duration(seconds: 20), (_) => send({'op': 'uiLease', 'on': true}));
+    _lease = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => FlutterForegroundTask.sendDataToTask({'op': 'uiLease', 'on': true}),
+    );
     sync();
     await _openedNotice();
   }
@@ -142,18 +216,22 @@ class ServiceBackend extends BridgeBackend with WidgetsBindingObserver implement
       unawaited(foreground().catchError((Object _) {}));
     } else {
       _lease?.cancel();
-      setSteps(false);
+      _setSteps(false);
     }
   }
 
-  @override
   Future<void> dispose() async {
     _lease?.cancel();
-    setSteps(false);
+    _setSteps(false);
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     FlutterForegroundTask.removeTaskDataCallback(receive);
     AndroidPlatform.channel.setMethodCallHandler(null);
-    await super.dispose();
+    for (final backend in _backends.values.toList()) {
+      await backend.dispose();
+    }
+    _backends.clear();
+    await _opened.close();
   }
 }
 

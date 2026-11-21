@@ -57,6 +57,36 @@ class Span {
   Duration get length => to.difference(from);
 }
 
+/// One server's connection over the window, with several (DESIGN-mobile
+/// §16.5).
+@immutable
+class ServerTrack {
+  const ServerTrack({
+    this.id = '',
+    required this.name,
+    required this.since,
+    this.online = const [],
+    this.drops = 0,
+    this.longestDrop,
+    this.allRecovered = true,
+  });
+
+  /// The server's id (its detail finds its track by it).
+  final String id;
+
+  /// What the interface calls the server.
+  final String name;
+
+  /// When its record starts: a server added later has none before.
+  final DateTime since;
+
+  /// As [KeepAliveView]'s.
+  final List<Span> online;
+  final int drops;
+  final Duration? longestDrop;
+  final bool allRecovered;
+}
+
 /// The connection over the last 24 hours, kept on the phone only, and the
 /// switches (§14.5).
 @immutable
@@ -70,6 +100,7 @@ class KeepAliveView {
     this.longestDrop,
     this.allRecovered = true,
     this.longestScreenOff,
+    this.servers = const [],
   });
 
   /// In the order §14.5 lists them.
@@ -91,6 +122,10 @@ class KeepAliveView {
 
   /// The longest the screen stayed off in the window.
   final Duration? longestScreenOff;
+
+  /// With several servers, each one's track in the order the user added
+  /// them; empty with one, whose track is [online] and the rest.
+  final List<ServerTrack> servers;
 
   /// How many switches the user should go and see to (§14.5: the settings
   /// row's warning).

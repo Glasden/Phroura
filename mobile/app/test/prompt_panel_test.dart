@@ -4,6 +4,7 @@ import 'package:phroura/glass/glass.dart';
 import 'package:phroura/pages/prompt/prompt_panel.dart';
 import 'package:phroura/state/connection.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
+import 'package:phroura/state/fake/fake_servers.dart';
 import 'package:phroura/state/fake/fake_prompts.dart';
 import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/prompt.dart';
@@ -23,7 +24,7 @@ class _Opened {
   final PhoneStore store;
   final List<PromptEnd> ends;
   FakePrompts get fake => store.prompts as FakePrompts;
-  FakeConnection get link => store.connection as FakeConnection;
+  FakeConnection get link => fakeLink(store);
 }
 
 Future<_Opened> _open(WidgetTester tester, PromptView view, {int? preselect, bool folded = false}) async {

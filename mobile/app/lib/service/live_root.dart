@@ -10,14 +10,18 @@ import '../l10n/app_localizations.dart';
 import '../shell/routes.dart';
 import '../state/connection.dart';
 import '../state/device.dart';
+import '../state/merged.dart';
+import '../state/servers.dart';
 import '../state/settings.dart';
 import '../state/store.dart';
 import 'backend.dart';
 import 'device_picker.dart';
 import 'live.dart';
 import 'live_chats.dart';
+import 'live_connection.dart';
 import 'live_prompts.dart';
 import 'live_sessions.dart';
+import 'service_backend.dart' show OpenedNotice;
 
 /// The phone's small values (projects, unread marks, activity) of one server:
 /// another server's are apart.
@@ -37,91 +41,188 @@ class ServerStorage implements PhoneStorage {
   Future<void> write(String key, String? value) => inner.write(_key(key), value);
 }
 
-/// The live store (ADR-0053 §4): the sources over the foreground service's
-/// backend, made again for another server.
-class LiveStore extends ChangeNotifier {
+class _ServerParts {
+  _ServerParts(this.address, this.sessions, this.chats, this.prompts, this.name)
+    : wrapped = ServerSessions('', sessions, name: name);
+  _ServerParts.of(String server, this.address, this.sessions, this.chats, this.prompts, this.name)
+    : wrapped = ServerSessions(server, sessions, name: name);
+  final String address;
+  final LiveSessions sessions;
+  final LiveChats chats;
+  final LivePrompts prompts;
+  final ValueNotifier<String?> name;
+  final ServerSessions wrapped;
+
+  void dispose() {
+    wrapped.dispose();
+    sessions.dispose();
+    prompts.dispose();
+    chats.dispose();
+    name.dispose();
+  }
+}
+
+/// The live store (ADR-0053 §4): each server's sources over its own end of
+/// the foreground service's bridge, kept apart by [ServerStorage], and the
+/// lists of all of them (ADR-0087 §10). It is the store's [ServersSource].
+class LiveStore extends ChangeNotifier implements ServersSource {
   LiveStore({
-    required this.backend,
-    required this.connection,
+    required this.backendOf,
+    required this.servers,
     required this.settings,
     required this.storage,
     required this.device,
     required this.l,
+    this.removeServer,
     DateTime Function()? now,
   }) : now = now ?? DateTime.now {
-    _build();
-    connection.addListener(_connection);
+    store = PhoneStore(
+      servers: this,
+      sessions: _merged,
+      chats: MergedChats(() => {for (final e in _parts.entries) e.key: e.value.chats}),
+      prompts: MergedPrompts(() => {for (final e in _parts.entries) e.key: e.value.prompts}),
+      settings: settings,
+      device: device,
+      now: this.now,
+      picker: DevicePicker(),
+    );
+    _sync();
+    servers.addListener(_sync);
   }
 
-  final Backend backend;
-  final ConnectionSource connection;
+  /// A server's end of the bridge.
+  final Backend Function(String server) backendOf;
+  final LiveServers servers;
   final AppSettings settings;
   final PhoneStorage storage;
   final DeviceSource device;
   final L10n l;
   final DateTime Function() now;
 
-  late PhoneStore _store;
-  PhoneStore get store => _store;
-  late String _server;
-  late LiveSessions _sessions;
-  late LiveChats _chats;
-  late LivePrompts _prompts;
+  /// Forgets a server with what the phone kept of it; [LiveServers.remove]
+  /// when not given.
+  final void Function(String id, Future<void> Function() drained)? removeServer;
 
-  void _build() {
-    _server = connection.value.address;
+  late final PhoneStore store;
+  final _merged = MergedSessions();
+  final _parts = <String, _ServerParts>{};
+  final _watched = <LiveConnection>{};
+  List<PhoneServer> _all = const [];
+  bool _disposed = false;
+
+  _ServerParts _build(LiveConnection c) {
     late final LiveSessions sessions;
-    _chats = LiveChats(backend: backend, resumedCodexPath: (id) => sessions.resumedCodexPath(id));
-    _prompts = LivePrompts(backend: backend, chats: _chats);
-    sessions = _sessions = LiveSessions(
+    final backend = backendOf(c.id);
+    final chats = LiveChats(backend: backend, resumedCodexPath: (id) => sessions.resumedCodexPath(id));
+    final prompts = LivePrompts(backend: backend, chats: chats);
+    sessions = LiveSessions(
       backend: backend,
-      storage: ServerStorage(storage, _server),
+      storage: ServerStorage(storage, c.config.address),
       l: l,
       now: now,
-      prompts: _prompts,
+      prompts: prompts,
     );
-    _store = PhoneStore(
-      connection: connection,
-      sessions: _sessions,
-      chats: _chats,
-      prompts: _prompts,
-      settings: settings,
-      device: device,
-      now: now,
-      picker: DevicePicker(),
-    );
+    return _ServerParts.of(c.id, c.config.address, sessions, chats, prompts, ValueNotifier(null));
   }
 
-  void _connection() {
-    final server = connection.value.address;
-    if (server.isEmpty || server == _server) return;
-    final (sessions, chats, prompts) = (_sessions, _chats, _prompts);
-    _build();
+  void _sync() {
+    if (_disposed) return;
+    final all = servers.all;
+    final several = all.length > 1;
+    final next = <String, _ServerParts>{};
+    final dropped = <_ServerParts>[];
+    for (final c in all) {
+      var parts = _parts[c.id];
+      // The same server at another address keeps nothing of the old one.
+      if (parts != null && parts.address != c.config.address) {
+        dropped.add(parts);
+        parts = null;
+      }
+      parts ??= _build(c);
+      parts.name.value = several ? c.value.server : null;
+      next[c.id] = parts;
+      if (_watched.add(c)) c.addListener(_renamed);
+    }
+    for (final e in _parts.entries) {
+      if (next[e.key] != e.value) dropped.add(e.value);
+    }
+    for (final c in _watched.where((c) => !all.contains(c)).toList()) {
+      c.removeListener(_renamed);
+      _watched.remove(c);
+    }
+    _parts
+      ..clear()
+      ..addAll(next);
+    _all = List.unmodifiable([
+      for (final c in all) PhoneServer(id: c.id, connection: c, sessions: next[c.id]!.wrapped),
+    ]);
+    _merged.parts = [for (final c in all) next[c.id]!.wrapped];
     notifyListeners();
-    // The pages let go of the old ones as they rebuild with the new store.
-    SchedulerBinding.instance.addPostFrameCallback((_) => _dispose(sessions, chats, prompts));
+    if (dropped.isEmpty) return;
+    // The pages let go of the old ones as they rebuild.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      for (final parts in dropped) {
+        parts.dispose();
+      }
+    });
   }
 
-  static void _dispose(LiveSessions sessions, LiveChats chats, LivePrompts prompts) {
-    sessions.dispose();
-    prompts.dispose();
-    chats.dispose();
+  void _renamed() {
+    if (_disposed) return;
+    final several = _all.length > 1;
+    for (final s in _all) {
+      _parts[s.id]?.name.value = several ? s.connection.value.server : null;
+    }
   }
 
-  /// Where a tapped notice leads: its session's id, once the sessions have
-  /// it (a cold start waits for the first snapshot), or null after [within].
-  Future<String?> sessionNamed(String name, {Duration within = const Duration(seconds: 15)}) async {
-    String? find() => store.sessions.sessions.where((s) => s.name == name).firstOrNull?.id;
+  @override
+  List<PhoneServer> get all => _all;
+  @override
+  ConnectionSource? get adding => servers.adding;
+  @override
+  ConnectionSource add() => servers.add();
+  @override
+  void cancelAdd() => servers.cancelAdd();
+
+  @override
+  void removeAdding() {
+    final id = servers.adding?.config.id;
+    if (id != null && servers.all.isNotEmpty) remove(id);
+  }
+
+  @override
+  void remove(String id) {
+    final sessions = _parts[id]?.sessions;
+    Future<void> drained() async {
+      sessions?.closeWrites();
+      await sessions?.persisted;
+    }
+
+    if (removeServer != null) {
+      removeServer!(id, drained);
+    } else {
+      servers.remove(id, perServerKeys: LiveSessions.storageKeys, drained: drained);
+    }
+    // Taken off the list: from now on it writes nothing (removal is refused
+    // for the last one, which keeps writing).
+    if (!servers.all.any((c) => c.id == id) && servers.adding?.id != id) sessions?.closeWrites();
+  }
+
+  /// Where a tapped notice leads: its session's id, once its server's
+  /// sessions have it (a cold start waits for the first snapshot), or null
+  /// after [within]. An empty [server] is the first one's.
+  Future<String?> sessionNamed(String server, String name, {Duration within = const Duration(seconds: 15)}) async {
+    String? find() => store.servers.of(server)?.sessions.sessions.where((s) => s.name == name).firstOrNull?.id;
     final found = find();
     if (found != null) return found;
-    final sessions = store.sessions;
     final done = Completer<String?>();
     void check() {
       final id = find();
       if (id != null && !done.isCompleted) done.complete(id);
     }
 
-    sessions.addListener(check);
+    _merged.addListener(check);
+    addListener(check);
     final timer = Timer(within, () {
       if (!done.isCompleted) done.complete(null);
     });
@@ -129,14 +230,22 @@ class LiveStore extends ChangeNotifier {
       return await done.future;
     } finally {
       timer.cancel();
-      sessions.removeListener(check);
+      _merged.removeListener(check);
+      removeListener(check);
     }
   }
 
   @override
   void dispose() {
-    connection.removeListener(_connection);
-    _dispose(_sessions, _chats, _prompts);
+    _disposed = true;
+    servers.removeListener(_sync);
+    for (final c in _watched) {
+      c.removeListener(_renamed);
+    }
+    _merged.dispose();
+    for (final parts in _parts.values) {
+      parts.dispose();
+    }
     super.dispose();
   }
 }
@@ -156,7 +265,7 @@ class LiveRoot extends StatefulWidget {
 class _LiveRootState extends State<LiveRoot> {
   final _navigator = GlobalKey<NavigatorState>();
   late final LiveStore _live;
-  StreamSubscription<String>? _opened;
+  StreamSubscription<OpenedNotice>? _opened;
 
   @override
   void initState() {
@@ -164,20 +273,21 @@ class _LiveRootState extends State<LiveRoot> {
     final parts = widget.parts;
     final locale = basicLocaleListResolution(WidgetsBinding.instance.platformDispatcher.locales, L10n.supportedLocales);
     _live = LiveStore(
-      backend: parts.backend,
-      connection: parts.connection,
+      backendOf: parts.backend.backend,
+      servers: parts.servers,
       settings: parts.settings,
       storage: parts.storage,
       device: parts.device,
       l: lookupL10n(locale),
+      removeServer: parts.remove,
     );
-    _opened = parts.backend.opened.listen((name) => unawaited(_open(name)));
+    _opened = parts.backend.opened.listen((notice) => unawaited(_open(notice)));
     // A notice tapped while the app was not running: now that it is heard.
     unawaited(parts.backend.foreground().catchError((Object _) {}));
   }
 
-  Future<void> _open(String name) async {
-    final id = await _live.sessionNamed(name);
+  Future<void> _open(OpenedNotice notice) async {
+    final id = await _live.sessionNamed(notice.server, notice.session);
     final navigator = _navigator.currentState;
     if (id == null || navigator == null || !mounted) return;
     navigator.popUntil((route) => route.isFirst);
@@ -193,9 +303,6 @@ class _LiveRootState extends State<LiveRoot> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _live,
-    builder: (context, _) =>
-        PhrouraApp(store: _live.store, program: widget.program, light: widget.light, navigatorKey: _navigator),
-  );
+  Widget build(BuildContext context) =>
+      PhrouraApp(store: _live.store, program: widget.program, light: widget.light, navigatorKey: _navigator);
 }

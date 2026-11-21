@@ -13,6 +13,7 @@ import '../../l10n/app_localizations.dart';
 import '../../state/chat.dart';
 import '../../state/models.dart';
 import '../../state/prompt.dart';
+import '../../state/servers.dart';
 import '../../state/sessions.dart';
 import '../../state/settings.dart';
 import '../../state/store.dart';
@@ -61,6 +62,7 @@ class ChatView extends StatefulWidget {
     this.preselect,
     this.others = const [],
     this.onOpenSession,
+    this.onOpenOther,
     this.sessionNames = const {},
     this.search,
     this.recordActions,
@@ -95,6 +97,10 @@ class ChatView extends StatefulWidget {
   /// Other sessions that wait for the user.
   final List<SessionView> others;
   final ValueChanged<String>? onOpenSession;
+
+  /// Opens another session by its id: the capsule of others waiting, whose
+  /// server may be another (DESIGN-mobile §16.2).
+  final ValueChanged<String>? onOpenOther;
 
   /// The tmux names of the sessions there are.
   final Set<String> sessionNames;
@@ -1137,7 +1143,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   /// when the server starts sessions for the phone. None for a session in no
   /// project, as the Projects page has no "+" for "other sessions".
   ProjectView? _newSessionProject(SessionView session) {
-    final sessions = _store?.sessions;
+    // The session's own server's projects (§16.4).
+    final sessions = _store?.servers.ofSession(session.id)?.sessions;
     if (sessions == null || sessions.launching != Launching.ready) return null;
     return projectOf(session.path, sessions.projects);
   }
@@ -1806,7 +1813,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                         const SizedBox(width: 8),
                         OthersWaitingCapsule(
                           count: others.length,
-                          onTap: () => widget.onOpenSession?.call(others.first.name),
+                          onTap: () => widget.onOpenOther?.call(others.first.id),
                         ),
                       ],
                     ],

@@ -88,6 +88,10 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
   static const _seenKey = 'live.seen.v1';
   static const _activityKey = 'live.activity.v1';
 
+  /// What it keeps of its server, under [ServerStorage]'s prefix: gone with
+  /// the server (DESIGN-mobile §16.5).
+  static const storageKeys = [_projectsKey, _seenKey, _activityKey];
+
   Future<Object?> _read(String key) async {
     try {
       final value = await storage.read(key);
@@ -151,7 +155,12 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
     }
   }
 
+  /// The server is being forgotten: nothing more is written (ADR-0087 §10).
+  void closeWrites() => _writesClosed = true;
+  bool _writesClosed = false;
+
   void _save(String key, Object value) {
+    if (_writesClosed) return;
     final encoded = jsonEncode(value);
     // Serialize writes so an older slow write cannot replace a newer mark.
     _writes = _writes.then((_) => storage.write(key, encoded)).catchError((Object _) {});

@@ -7,6 +7,7 @@ import '../../shell/insets.dart';
 import '../../shell/routes.dart';
 import '../../shell/shell.dart';
 import '../../state/connection.dart';
+import '../../state/servers.dart';
 import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
@@ -88,79 +89,152 @@ class _MessagesPageState extends State<MessagesPage> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
-    final insets = FloatingInsets.of(context);
+    return ListenableBuilder(
+      listenable: store.servers,
+      builder: (context, _) {
+        final servers = store.servers.all;
+        return ListenableBuilder(
+          listenable: Listenable.merge([store.sessions, for (final s in servers) s.connection]),
+          builder: (context, _) =>
+              _page(context, servers.length > 1 ? _several(context, servers) : _one(context, servers.first.connection)),
+        );
+      },
+    );
+  }
+
+  /// One server (§3).
+  List<Widget> _one(BuildContext context, ConnectionSource source) {
+    final store = StoreScope.of(context);
     final l = L10n.of(context);
-    return ValueListenableBuilder(
-      valueListenable: store.connection,
-      builder: (context, link, _) => ListenableBuilder(
-        listenable: store.sessions,
-        builder: (context, _) {
-          final sessions = store.sessions.sessions;
-          final kept = link.state == LinkState.reconnecting || link.state == LinkState.stopped;
-          final live = link.state == LinkState.online;
-          final slivers = <Widget>[
-            SliverToBoxAdapter(child: LargeTitle(l.messagesTitle, subtitle: _count(context, link, sessions))),
-          ];
-          if (link.state == LinkState.failed) {
-            slivers.add(
-              SliverToBoxAdapter(
-                child: FailureCard(view: link, source: store.connection),
-              ),
-            );
-          } else if (link.state == LinkState.connecting || link.state == LinkState.firstRun) {
-            slivers.add(const SliverToBoxAdapter(child: _Placeholder()));
-          } else if (live && sessions.isEmpty) {
-            slivers.add(const SliverFillRemaining(hasScrollBody: false, child: _Empty()));
-          } else {
-            if (kept) {
-              slivers.add(
-                SliverToBoxAdapter(
-                  child: LinkBanner(view: link, source: store.connection),
-                ),
-              );
-            }
-            slivers.add(SliverToBoxAdapter(child: _list(context, _arrange(sessions), live, link.home)));
-          }
-          return Listener(
-            onPointerDown: (_) => _pointers++,
-            onPointerUp: (_) {
-              _pointers--;
-              _release();
-            },
-            onPointerCancel: (_) {
-              _pointers--;
-              _release();
-            },
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (n) {
-                if (n is ScrollStartNotification) {
-                  _scrolling = true;
-                } else if (n is ScrollEndNotification) {
-                  _scrolling = false;
-                  _release();
-                }
-                return false;
-              },
-              child: CustomScrollView(
-                controller: _scroll,
-                slivers: [
-                  SliverPadding(
-                    padding: EdgeInsets.only(top: insets.top, bottom: insets.bottom),
-                    sliver: SliverMainAxisGroup(slivers: slivers),
-                  ),
-                ],
-              ),
+    final link = source.value;
+    final sessions = store.sessions.sessions;
+    final kept = link.state == LinkState.reconnecting || link.state == LinkState.stopped;
+    final live = link.state == LinkState.online;
+    final slivers = <Widget>[
+      SliverToBoxAdapter(child: LargeTitle(l.messagesTitle, subtitle: _count(context, link, sessions))),
+    ];
+    if (link.state == LinkState.failed) {
+      slivers.add(
+        SliverToBoxAdapter(
+          child: FailureCard(view: link, source: source),
+        ),
+      );
+    } else if (link.state == LinkState.connecting || link.state == LinkState.firstRun) {
+      slivers.add(const SliverToBoxAdapter(child: _Placeholder()));
+    } else if (live && sessions.isEmpty) {
+      slivers.add(const SliverFillRemaining(hasScrollBody: false, child: _Empty()));
+    } else {
+      if (kept) {
+        slivers.add(
+          SliverToBoxAdapter(
+            child: LinkBanner(view: link, source: source),
+          ),
+        );
+      }
+      slivers.add(SliverToBoxAdapter(child: _list(context, _arrange(sessions), (_) => live, (_) => link.home)));
+    }
+    return slivers;
+  }
+
+  /// Several servers (§16.2): one list; a line for each server not well,
+  /// whose rows stay only while it reconnects.
+  List<Widget> _several(BuildContext context, List<PhoneServer> servers) {
+    final store = StoreScope.of(context);
+    final l = L10n.of(context);
+    final views = {for (final s in servers) s.id: s.connection.value};
+    bool on(String id, LinkState state) => views[id]?.state == state;
+    final shown = [
+      for (final s in store.sessions.sessions)
+        if (on(s.server, LinkState.online) || on(s.server, LinkState.reconnecting)) s,
+    ];
+    final online = [
+      for (final s in shown)
+        if (on(s.server, LinkState.online)) s,
+    ];
+    final anyOnline = views.values.any((v) => v.state == LinkState.online);
+    final slivers = <Widget>[
+      SliverToBoxAdapter(child: LargeTitle(l.messagesTitle, subtitle: anyOnline ? _counts(context, online) : null)),
+    ];
+    final states = views.values.map((v) => v.state).toSet();
+    if (states.every((s) => s == LinkState.connecting)) {
+      slivers.add(const SliverToBoxAdapter(child: _Placeholder()));
+      return slivers;
+    }
+    if (states.every((s) => s == LinkState.failed || s == LinkState.stopped)) {
+      for (final s in servers) {
+        final v = s.connection.value;
+        slivers.add(
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: Space.card),
+              child: v.state == LinkState.failed
+                  ? FailureCard(view: v, source: s.connection)
+                  : LinkBanner(view: v, source: s.connection),
             ),
-          );
+          ),
+        );
+      }
+      return slivers;
+    }
+    for (final s in servers) {
+      if (s.connection.value.state != LinkState.online) slivers.add(SliverToBoxAdapter(child: ServerBanner(server: s)));
+    }
+    if (anyOnline && shown.isEmpty) {
+      slivers.add(const SliverFillRemaining(hasScrollBody: false, child: _Empty(several: true)));
+    } else {
+      slivers.add(
+        SliverToBoxAdapter(
+          child: _list(context, _arrange(shown), (s) => on(s.server, LinkState.online), (s) => views[s.server]?.home),
+        ),
+      );
+    }
+    return slivers;
+  }
+
+  Widget _page(BuildContext context, List<Widget> slivers) {
+    final insets = FloatingInsets.of(context);
+    return Listener(
+      onPointerDown: (_) => _pointers++,
+      onPointerUp: (_) {
+        _pointers--;
+        _release();
+      },
+      onPointerCancel: (_) {
+        _pointers--;
+        _release();
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          if (n is ScrollStartNotification) {
+            _scrolling = true;
+          } else if (n is ScrollEndNotification) {
+            _scrolling = false;
+            _release();
+          }
+          return false;
         },
+        child: CustomScrollView(
+          controller: _scroll,
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.only(top: insets.top, bottom: insets.bottom),
+              sliver: SliverMainAxisGroup(slivers: slivers),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _list(BuildContext context, List<SessionView> sessions, bool live, String? home) {
+  Widget _list(
+    BuildContext context,
+    List<SessionView> sessions,
+    bool Function(SessionView) liveOf,
+    String? Function(SessionView) homeOf,
+  ) {
     final waiting = [
       for (final s in sessions)
-        if (s.waiting && live) s.id,
+        if (s.waiting && liveOf(s)) s.id,
     ];
     if (_open != null && !waiting.contains(_open)) _open = null;
     final open = _open ?? (waiting.isEmpty ? null : waiting.first);
@@ -173,8 +247,8 @@ class _MessagesPageState extends State<MessagesPage> {
             Mover(
               key: ValueKey(s.id),
               area: _area,
-              child: !(live && s.waiting)
-                  ? SessionRow(session: s, live: live, home: home, onTap: () => _openChat(s))
+              child: !(liveOf(s) && s.waiting)
+                  ? SessionRow(session: s, live: liveOf(s), home: homeOf(s), onTap: () => _openChat(s))
                   : Padding(
                       padding: const EdgeInsets.fromLTRB(Space.card, 0, Space.card, CardSize.below),
                       child: s.id == open
@@ -200,32 +274,40 @@ class _MessagesPageState extends State<MessagesPage> {
       case LinkState.connecting || LinkState.firstRun:
         return Text(l.messagesConnecting(TextSafe.line(link.server, rowTextMost)), style: muted);
       case LinkState.online:
-        if (sessions.isEmpty) return Text(l.messagesNoSessions, style: muted);
-        final waiting = sessions.where((s) => s.waiting).length;
-        final running = sessions.where((s) => s.state == SessionState.running).length;
-        final errors = sessions.where((s) => s.state == SessionState.error).length;
-        final rest = [if (running > 0) l.messagesCountRunning(running), if (errors > 0) l.messagesCountError(errors)];
-        return Row(
-          children: [
-            if (waiting > 0) ...[Dot(t.color.accentDot), const SizedBox(width: 7)],
-            Flexible(
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(
-                      text: waiting > 0 ? l.messagesCountWaiting(waiting) : l.messagesNoneWaiting,
-                      style: t.callout.copyWith(fontWeight: FontWeight.w500),
-                    ),
-                    if (rest.isNotEmpty) TextSpan(text: ' · ${rest.join(' · ')}', style: muted),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        );
+        return _counts(context, sessions);
       case LinkState.reconnecting || LinkState.stopped || LinkState.failed:
         return null;
     }
+  }
+
+  /// What the connected servers' sessions are doing (§3.4).
+  Widget _counts(BuildContext context, List<SessionView> sessions) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final muted = t.callout.copyWith(color: t.color.textMuted);
+    if (sessions.isEmpty) return Text(l.messagesNoSessions, style: muted);
+    final waiting = sessions.where((s) => s.waiting).length;
+    final running = sessions.where((s) => s.state == SessionState.running).length;
+    final errors = sessions.where((s) => s.state == SessionState.error).length;
+    final rest = [if (running > 0) l.messagesCountRunning(running), if (errors > 0) l.messagesCountError(errors)];
+    return Row(
+      children: [
+        if (waiting > 0) ...[Dot(t.color.accentDot), const SizedBox(width: 7)],
+        Flexible(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: waiting > 0 ? l.messagesCountWaiting(waiting) : l.messagesNoneWaiting,
+                  style: t.callout.copyWith(fontWeight: FontWeight.w500),
+                ),
+                if (rest.isNotEmpty) TextSpan(text: ' · ${rest.join(' · ')}', style: muted),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -285,7 +367,10 @@ class _Placeholder extends StatelessWidget {
 
 /// No sessions on the server (§3.5): start one from Projects (ADR-0068 §3).
 class _Empty extends StatelessWidget {
-  const _Empty();
+  const _Empty({this.several = false});
+
+  /// With several servers, it says none of them has one (§16.2).
+  final bool several;
 
   @override
   Widget build(BuildContext context) {
@@ -305,7 +390,7 @@ class _Empty extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
-            l.messagesEmptyTitle,
+            several ? l.messagesEmptyServers : l.messagesEmptyTitle,
             style: t.title.copyWith(fontSize: 18, fontWeight: FontWeight.w500),
             textAlign: TextAlign.center,
           ),

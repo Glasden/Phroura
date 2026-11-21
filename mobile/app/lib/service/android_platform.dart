@@ -19,6 +19,16 @@ class AndroidPlatform {
 
   /// [notice] is an AgentNotice's toJson, as the link isolate sent it.
   Future<void> post(JsonMap notice) => channel.invokeMethod('notice', notice);
-  Future<void> cancelNotices() => channel.invokeMethod('cancelNotices');
-  Future<String?> consumeOpened() => channel.invokeMethod<String>('consumeOpened');
+
+  /// Every session notice, or [server]'s alone.
+  Future<void> cancelNotices({String? server}) =>
+      channel.invokeMethod('cancelNotices', server == null ? null : {'server': server});
+  Future<({String server, String session})?> consumeOpened() async {
+    final opened = await channel.invokeMethod<Object>('consumeOpened');
+    return switch (opened) {
+      {'server': String server, 'session': String session} => (server: server, session: session),
+      String session => (server: '', session: session),
+      _ => null,
+    };
+  }
 }

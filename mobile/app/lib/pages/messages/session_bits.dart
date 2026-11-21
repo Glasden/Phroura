@@ -6,6 +6,7 @@ import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../l10n/app_localizations.dart';
 import '../../state/models.dart';
+import '../../state/sessions.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
@@ -640,3 +641,8 @@ class _MoverState extends State<Mover> with SingleTickerProviderStateMixin {
     );
   }
 }
+
+/// Where a session is: its project, after its server's name when there are
+/// several (DESIGN-mobile §16.2).
+String placeOf(SessionView s) =>
+    TextSafe.line(s.serverName == null ? s.project : '${s.serverName} · ${s.project}', rowTextMost);
