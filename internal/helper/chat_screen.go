@@ -272,18 +272,45 @@ func chatScreenToken(paneID string, panePID, agentPID, cols, rows, first int, li
 	return hex.EncodeToString(sum[:])
 }
 
-func promptHeaderTail(lines []string, limit int) []string {
+// promptHeaderLines are the rows above a prompt's choices, for its id: with the
+// spaces they start with, and the blank and ruled rows between them, which can be part
+// of what is asked (a command's text).
+func promptHeaderLines(lines []string) []string {
 	var header []string
+	blank := 0
 	for _, line := range lines {
-		text := strings.TrimSpace(line)
-		if text != "" && !claudeFormRule(text) {
-			header = append(header, text)
+		switch text := strings.TrimSpace(line); {
+		case text == "":
+			if len(header) > 0 {
+				blank++
+			}
+		default:
+			for ; blank > 0; blank-- {
+				header = append(header, "")
+			}
+			header = append(header, strings.TrimRightFunc(line, unicode.IsSpace))
 		}
 	}
-	if len(header) > limit {
-		header = header[len(header)-limit:]
-	}
 	return header
+}
+
+// claudeTabTicks reads the questions' tabs over Claude's form alike whether answered:
+// on their row only, the box's first, as a command's text below can have the same
+// marks.
+var claudeTabTicks = strings.NewReplacer("☒", "☐", "☑", "☐", "✔", "☐")
+
+func claudeTabRow(header []string) int {
+	for i, line := range header {
+		text := strings.TrimSpace(line)
+		if text == "" || claudeFormRule(text) {
+			continue
+		}
+		if strings.HasPrefix(text, "←") && strings.HasSuffix(text, "→") {
+			return i
+		}
+		break
+	}
+	return -1
 }
 
 func claudePromptSkeleton(lines []string, cols int) ([]string, bool) {
@@ -292,16 +319,20 @@ func claudePromptSkeleton(lines []string, cols int) ([]string, bool) {
 		return nil, false
 	}
 	inputIdx, kind := rows.input(lines, cols)
-	out := promptHeaderTail(lines[:rows.options[0].row], 6)
+	canAmendPerm := rows.editing() || strings.Contains(rows.footer, "Tab to amend")
+	out := promptHeaderLines(lines[:rows.options[0].row])
+	if i := claudeTabRow(out); i >= 0 {
+		out[i] = claudeTabTicks.Replace(out[i])
+	}
 	out = append(out, "q:"+rows.question, "m:"+strconv.FormatBool(rows.multi))
 	for i, opt := range rows.options {
 		norm := strings.Join(strings.Fields(opt.label+" "+opt.detail), " ")
 		switch {
 		case i == inputIdx && kind != proto.ChatFormInputDeny:
 			norm = claudeInputPlaceholder(kind, rows.multi)
-		case i == 0 && (opt.label == "Yes" || strings.HasPrefix(opt.label, "Yes, ")):
+		case canAmendPerm && i == 0 && (opt.label == "Yes" || strings.HasPrefix(opt.label, "Yes, ")):
 			norm = "Yes"
-		case i == len(rows.options)-1 && (opt.label == "No" || strings.HasPrefix(opt.label, "No, ")):
+		case canAmendPerm && i == len(rows.options)-1 && (opt.label == "No" || strings.HasPrefix(opt.label, "No, ")):
 			norm = "No"
 		}
 		out = append(out, "o:"+norm)
@@ -310,27 +341,50 @@ func claudePromptSkeleton(lines []string, cols int) ([]string, bool) {
 }
 
 // chatPromptID hashes a prompt's identity without exposing screen text, staying constant
-// across cursor moves, checkbox toggles, and inline input edits within the same prompt.
+// across cursor moves, checkbox toggles, dialog search edits, and inline input edits.
 func chatPromptID(panePID int, agent *proto.PaneAgent, rawLines []string, cols, first, last int, adapter agentAdapter) string {
 	_, pLines := parseChatScreen(rawLines[first : last+1])
 	var skeleton []string
 	var ok bool
-	switch adapter.(type) {
-	case agyAgent:
-		skeleton, ok = agyPromptSkeleton(pLines, cols)
-	case claudeAgent:
-		skeleton, ok = claudePromptSkeleton(pLines, cols)
-	}
-	if !ok {
+	switch _, isAgy := adapter.(agyAgent); {
+	case agent != nil && agent.Waiting == proto.AgentWaitingDialog:
+		// The agent's own dialogs (/resume, /model, /config) redraw what is typed in
+		// their search and what it finds, which can read as numbered choices: the
+		// dialog is its title row.
 		for _, line := range pLines {
 			text := strings.TrimSpace(line)
-			if text == "" || claudeFormRule(text) {
+			if text == "" || claudeFormRule(text) || strings.HasSuffix(text, "▔") {
 				continue
 			}
-			text = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(text, ">"), "❯"))
-			if text != "" && !agyPromptFooter(line) {
-				skeleton = append(skeleton, text)
+			skeleton, ok = []string{"dialog:" + text}, true
+			break
+		}
+	case isAgy:
+		skeleton, ok = agyPromptSkeleton(pLines, cols)
+	default:
+		if _, isClaude := adapter.(claudeAgent); isClaude {
+			skeleton, ok = claudePromptSkeleton(pLines, cols)
+		}
+	}
+	if !ok {
+		// Every row as drawn, from the first to the last that is not blank: what a
+		// row means (a footer, a hint, the cursor) is the adapter's to tell, and none
+		// did. Spaces they start with, blank and ruled rows inside, the cursor's mark:
+		// on rows alone no mark tells the cursor from a row like a choice in what is
+		// asked, so the cursor moving makes it another prompt (§6.14).
+		blank := 0
+		for _, raw := range pLines {
+			line := strings.TrimRightFunc(raw, unicode.IsSpace)
+			if line == "" {
+				if len(skeleton) > 0 {
+					blank++
+				}
+				continue
 			}
+			for ; blank > 0; blank-- {
+				skeleton = append(skeleton, "")
+			}
+			skeleton = append(skeleton, line)
 		}
 	}
 	var kind, waiting string

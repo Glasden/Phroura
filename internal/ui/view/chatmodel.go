@@ -48,8 +48,10 @@ type ChatPrompt struct {
 	First, Last int
 	// Since is when it came: the pointer does nothing on it before Since and
 	// chatPromptArm (DESIGN §3.2 rule 8), as a click there answers. Another Since is
-	// another prompt, which the user has not gone into.
+	// another prompt, which the user has not gone into. Hold says that the keys are held
+	// after Enter or Escape, till a read tells what came of it.
 	Since time.Time
+	Hold  bool
 }
 
 // ChatSend is what stands in the way of sending from a Chat, as the app last found it
@@ -350,11 +352,13 @@ type ChatPane struct {
 	overAs chatTurnState
 	// interrupted holds turns started by the user that returned from running to idle
 	// without turnEnd or a reply, for agents whose record writes neither (ADR-0090 §3);
-	// tailInterrupted remembers one seen before its USER_INPUT row arrived, and
-	// recentInterrupted tracks the turn marked in the latest idle transition so a late
-	// Stop hook for a subsequent turn never unmarks an earlier interrupted turn.
+	// tailInterrupted remembers one seen before its USER_INPUT row arrived, the first
+	// turn after the tailAfter there were then, and recentInterrupted tracks the turn
+	// marked in the latest idle transition so a late Stop hook for a subsequent turn
+	// never unmarks an earlier interrupted turn.
 	interrupted          map[ChatKey]bool
 	tailInterrupted      bool
+	tailAfter            int
 	recentInterrupted    ChatKey
 	hasRecentInterrupted bool
 	// agents is what the agent's own subagents and workflows are doing, as the
@@ -450,6 +454,18 @@ func (p *ChatPane) ReadOnly() bool {
 	return !p.chatSpec().ChatSend
 }
 
+// EnterPrompt records that the user went into the prompt that shows now, armed, by
+// Enter or a click (§3.2 rule 8): keys the terminal takes are for it till another is
+// armed in its place (PromptEntered).
+func (p *ChatPane) EnterPrompt() { p.promptIn, p.promptAt = true, p.Prompt.Since }
+
+// PromptEntered says that the user went into the prompt that shows now. One armed
+// anew since, as another in place, is not gone into, even before a frame takes the
+// keyboard back from the one before (DESIGN §9.20).
+func (p *ChatPane) PromptEntered() bool {
+	return p.promptIn && p.promptAt.Equal(p.Prompt.Since)
+}
+
 func (p *ChatPane) promptOpen() bool {
 	return p.Prompt.Open && p.chatSpec().ChatPrompt
 }
@@ -531,6 +547,7 @@ func (p *ChatPane) Reset(rows []proto.ChatRow) {
 	}
 	p.items, p.replies, p.results, p.reset = nil, nil, nil, true
 	p.interrupted, p.tailInterrupted, p.recentInterrupted, p.hasRecentInterrupted = nil, false, ChatKey{}, false
+	p.tailAfter = 0
 	p.rebuild()
 }
 
@@ -578,7 +595,7 @@ func (p *ChatPane) Append(rows []proto.ChatRow) {
 	}
 	if p.tailInterrupted && started {
 		p.tailInterrupted = false
-		p.markOpenUserTurnInterrupted()
+		p.markTailTurnInterrupted()
 	}
 }
 
@@ -624,6 +641,17 @@ func (p *ChatPane) Prepend(rows []proto.ChatRow) {
 			merged = append(merged, chatRowClean(r))
 		}
 	}
+	// An interrupt still to come is of the first turn after as many as there were:
+	// the older ones come ahead of them.
+	before := 0
+	if p.tailInterrupted {
+		p.laidOut()
+		before = len(p.turns)
+	}
 	p.rows = append(merged, p.rows...)
 	p.rebuild()
+	if p.tailInterrupted {
+		p.laidOut()
+		p.tailAfter += len(p.turns) - before
+	}
 }

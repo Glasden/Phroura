@@ -210,4 +210,34 @@ func TestAgyInterruptFirstTurnBeforeInitialResetAndPreservesEarlierTurnOnNextSto
 	if !pane.TurnInterrupted(0) {
 		t.Fatal("Turn A lost its Interrupted state after Turn B arrived")
 	}
+
+	// 3. Switching from running Conversation A to idle Conversation B in the same tmux session
+	// must NOT mark Conversation B's unanswered user turn as Interrupted.
+	now = now.Add(time.Second)
+	h.a.applySelf("one", agySelfWithWaiting(proto.StateRunning, ""), now)
+	const agyRecordB = "/home/u/.gemini/antigravity-cli/brain/bbbbbbb0-0000-4000-8000-000000000000/.system_generated/logs/transcript_full.jsonl"
+	agB := proto.PaneAgent{
+		Kind:           proto.AgentAgy,
+		PID:            4712,
+		State:          proto.StateIdle,
+		SessionID:      "bbbbbbb0-0000-4000-8000-000000000000",
+		TranscriptPath: agyRecordB,
+	}
+	now = now.Add(time.Second)
+	h.a.applySelf("one", agB, now)
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+	subB := h.f.subscribes()[1]
+	h.f.rows(t, proto.ChatRowsParams{
+		SubscriptionID: subB.SubscriptionID,
+		Reset:          true,
+		File:           "1:10",
+		Start:          0,
+		End:            1,
+		Rows:           []proto.ChatRow{{Offset: 0, Kind: proto.ChatKindUser, Text: "unanswered in record B"}},
+	})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 1 })
+	if pane.LastTurnInterrupted() {
+		t.Fatal("switching from running record A to idle record B falsely marked record B interrupted")
+	}
 }

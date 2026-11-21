@@ -17,7 +17,7 @@ func chatOpenApp(t *testing.T, on bool) *chatHarness {
 	return h
 }
 
-func (h *chatHarness) chatOn(name string) bool {
+func (h *chatHarness) ChatOn(name string) bool {
 	p := h.a.m.Chats[name]
 	return p != nil && p.On
 }
@@ -29,8 +29,8 @@ func TestChatOpenDefaultShowsAChatOnOffer(t *testing.T) {
 		h := chatOpenApp(t, on)
 		h.a.applyStatus(chatHook("two", proto.StateIdle, chatOther))
 		h.a.do(view.Action{Kind: view.DoOpenSession, Session: "two"})
-		if h.chatOn("two") != on {
-			t.Fatalf("setting %v: Chat on %v", on, h.chatOn("two"))
+		if h.ChatOn("two") != on {
+			t.Fatalf("setting %v: Chat on %v", on, h.ChatOn("two"))
 		}
 		if len(h.a.chatWant) != 0 {
 			t.Fatalf("setting %v: still waits for %v", on, h.a.chatWant)
@@ -44,21 +44,21 @@ func TestChatOpenDefaultShowsAChatOnOffer(t *testing.T) {
 func TestChatOpenDefaultWaitsForTheRecord(t *testing.T) {
 	h := chatOpenApp(t, true)
 	h.a.do(view.Action{Kind: view.DoOpenSession, Session: "two"})
-	if h.chatOn("two") {
+	if h.ChatOn("two") {
 		t.Fatal("showed a Chat with no record")
 	}
 	h.a.applyStatus(chatHook("one", proto.StateIdle, chatRecord))
-	if h.chatOn("one") {
+	if h.ChatOn("one") {
 		t.Fatal("a hook of a session not opened showed its Chat")
 	}
 	h.a.applyStatus(chatHook("two", proto.StateRunning, chatOther))
-	if !h.chatOn("two") {
+	if !h.ChatOn("two") {
 		t.Fatal("the record named didn't show the Chat")
 	}
 	// Only once: back on the terminal, the next record stays there.
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "two", On: false})
 	h.a.applyStatus(chatHook("two", proto.StateIdle, chatRecord))
-	if h.chatOn("two") {
+	if h.ChatOn("two") {
 		t.Fatal("showed the Chat again")
 	}
 }
@@ -92,7 +92,7 @@ func TestChatOpenDefaultDoNotTakeOver(t *testing.T) {
 			h.a.do(view.Action{Kind: view.DoOpenSession, Session: "two"})
 			tc.before(h)
 			h.a.applyStatus(chatHook("two", proto.StateIdle, chatOther))
-			if h.chatOn("two") {
+			if h.ChatOn("two") {
 				t.Fatal("showed the Chat")
 			}
 		})
@@ -106,7 +106,7 @@ func TestChatOpenDefaultKeepsAnOpenTab(t *testing.T) {
 	h.a.applyStatus(chatHook("two", proto.StateIdle, chatOther))
 	h.a.terminals["two"] = &terminalTab{id: "t9"}
 	h.a.do(view.Action{Kind: view.DoOpenSession, Session: "two"})
-	if h.chatOn("two") || len(h.a.chatWant) != 0 {
+	if h.ChatOn("two") || len(h.a.chatWant) != 0 {
 		t.Fatal("an open tab changed its view")
 	}
 

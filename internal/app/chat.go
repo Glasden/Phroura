@@ -32,8 +32,10 @@ const (
 type chatState struct {
 	pane  *view.ChatPane
 	agent string
-	// path is the record key: a transcript path or OpenCode's session ID.
-	path string
+	// path is the record key: a transcript path or OpenCode's session ID. follows
+	// counts the records followed, for a read that comes back after another.
+	path    string
+	follows int
 	// proc is the agent process whose conversation the Chat shows: the one that named
 	// its record last, or offered it with none yet. Zero while not known.
 	proc agentProcess
@@ -269,6 +271,10 @@ func (a *App) chatBeforeRecord(name, kind string, proc agentProcess) {
 // the model settings the new one begins with. UI thread.
 func (a *App) chatFollow(name string, cs *chatState, kind, file string, base view.ChatModelState) {
 	agentChanged := cs.agent != kind
+	switched := !agentChanged && cs.path != "" && file != cs.path
+	if agentChanged || file != cs.path {
+		cs.follows++
+	}
 	a.paneModelStop(cs, true)
 	cs.base = base
 	a.chatEndSubscription(cs)
@@ -280,6 +286,8 @@ func (a *App) chatFollow(name string, cs *chatState, kind, file string, base vie
 			a.chatAttachDrop(cs)
 		}
 		a.chatPromptStop(cs)
+	} else if switched {
+		a.chatPromptForget(cs)
 	}
 	a.chatForget(cs)
 }

@@ -47,6 +47,66 @@ func TestChatNoteTurnInterruptedAndUI(t *testing.T) {
 		}
 	})
 
+	t.Run("an idle ahead of its turn's rows marks that turn, not a later one in the same batch", func(t *testing.T) {
+		_, m, _ := chatRunWith(t, func(m *Model) {
+			m.Groups = groups("en", widget.SessionRunning)
+			p := m.Chats[m.Shown]
+			p.Agent = proto.AgentAgy
+			p.Reset([]proto.ChatRow{
+				{Offset: 1, Kind: proto.ChatKindUser, Text: "earlier"},
+				{Offset: 2, Kind: proto.ChatKindText, Text: "done"},
+				{Offset: 3, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd},
+			})
+			p.NoteTurnInterrupted()
+			p.Append([]proto.ChatRow{
+				{Offset: 4, Kind: proto.ChatKindUser, Text: "stopped"},
+				{Offset: 5, Kind: proto.ChatKindUser, Text: "next, still to start"},
+			})
+		})
+		p := m.Chats[m.Shown]
+		if len(p.turns) != 3 || p.turns[1].state != chatTurnInterrupted || p.turns[2].state != chatTurnRunning {
+			t.Fatalf("turns = %+v", p.turns)
+		}
+
+		// A Stop from the turn after it (whose running never came) leaves it marked.
+		p.ClearTurnInterrupted(true)
+		p.laidOut()
+		if p.turns[1].state != chatTurnInterrupted {
+			t.Fatalf("a later turn's Stop unmarked it: %+v", p.turns)
+		}
+
+		// Older turns loaded from history before its rows come do not move it.
+		p.Reset([]proto.ChatRow{
+			{Offset: 10, Kind: proto.ChatKindUser, Text: "earlier"},
+			{Offset: 11, Kind: proto.ChatKindText, Text: "done"},
+			{Offset: 12, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd},
+		})
+		p.NoteTurnInterrupted()
+		p.Prepend([]proto.ChatRow{
+			{Offset: 1, Kind: proto.ChatKindUser, Text: "oldest"},
+			{Offset: 2, Kind: proto.ChatKindText, Text: "old reply"},
+			{Offset: 3, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd},
+		})
+		p.Append([]proto.ChatRow{{Offset: 13, Kind: proto.ChatKindUser, Text: "stopped"}})
+		p.laidOut()
+		if len(p.turns) != 3 || p.turns[2].state != chatTurnInterrupted {
+			t.Fatalf("after history: %+v", p.turns)
+		}
+
+		// The first record of a Chat that had none, with two turns in it.
+		p.Reset(nil)
+		p.NoteTurnInterrupted()
+		p.Reset([]proto.ChatRow{
+			{Offset: 1, Kind: proto.ChatKindUser, Text: "stopped"},
+			{Offset: 2, Kind: proto.ChatKindUser, Text: "next"},
+		})
+		p.RestorePendingInterrupt()
+		p.laidOut()
+		if len(p.turns) != 2 || p.turns[0].state != chatTurnInterrupted || p.turns[1].state != chatTurnRunning {
+			t.Fatalf("first record turns = %+v", p.turns)
+		}
+	})
+
 	t.Run("interrupted work turn stays interrupted when next turn starts", func(t *testing.T) {
 		tt, m, _ := chatRunWith(t, func(m *Model) {
 			m.Groups = groups("en", widget.SessionRunning)

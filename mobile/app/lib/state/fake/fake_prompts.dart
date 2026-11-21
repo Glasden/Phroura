@@ -245,19 +245,25 @@ PromptView _view(
   List<PromptTab> tabs = const [],
   String? plan,
   bool planCut = false,
-}) => PromptView(
-  kind: kind,
-  question: question,
-  options: options,
-  multi: multi,
-  input: input,
-  frame: plainLines(upperPart(lines, question)),
-  plan: plan,
-  lines: lines,
-  next: next,
-  tabs: tabs,
-  planCut: planCut,
-);
+}) {
+  final frame = plainLines(upperPart(lines, question));
+  return PromptView(
+    kind: kind,
+    question: question,
+    options: options,
+    multi: multi,
+    input: input,
+    frame: frame,
+    plan: plan,
+    lines: lines,
+    next: next,
+    tabs: tabs,
+    planCut: planCut,
+    // As the helper gives it (protocol §6.14): the box's words, not its cursor nor
+    // its ticks.
+    id: [kind.name, question, ...options.map((o) => o.label), ...frame].join('\n'),
+  );
+}
 
 List<PromptOption> _choices(List<String> labels, {List<String?> details = const []}) => [
   for (var i = 0; i < labels.length; i++)

@@ -327,9 +327,9 @@ func (w *Center) noTerminal(key string) bool {
 }
 
 // chatOn reports whether a member shows its Chat.
-func (w *Center) chatOn(key string) bool {
+func (w *Center) ChatOn(key string) bool {
 	m, name := w.member(key)
-	return m != nil && !w.held[key] && m.chatOn(name)
+	return m != nil && !w.held[key] && m.ChatOn(name)
 }
 
 // plainShell reports whether a member's server has no tmux, where nothing

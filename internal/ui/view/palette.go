@@ -87,7 +87,7 @@ func paletteItems(c *ui.Context, t *theme.Tokens, m *Model) []paletteItem {
 	}
 	if m.chatEntry(m.Watched()) {
 		name := m.Shown
-		if m.chatOn(name) {
+		if m.ChatOn(name) {
 			add(icons.SquareTerminal, tx.PaletteShowTerminal(), en.PaletteShowTerminal(), "", func() { m.setChat(name, false) })
 		} else {
 			add(icons.MessageSquareText, tx.PaletteShowChat(), en.PaletteShowChat(), "", func() { m.setChat(name, true) })

@@ -873,7 +873,7 @@ func (m *Model) holdKeyboard(c *ui.Context) {
 		w.focus.quiet = front
 	}
 	w.focus.session, w.focus.handle = "", m.termFocus()
-	if (!w.noTerminal(front) || w.chatOn(front)) && !m.focusOverview() {
+	if (!w.noTerminal(front) || w.ChatOn(front)) && !m.focusOverview() {
 		w.focus.session = front
 	}
 }
@@ -889,7 +889,7 @@ func (m *Model) activeOf(stackID string) string {
 
 // noTerminal reports whether a tab shows what stands for its terminal instead.
 func (m *Model) noTerminal(session string) bool {
-	return m.chatOn(session) || m.Ended[session] || m.NoSlot[session]
+	return m.ChatOn(session) || m.Ended[session] || m.NoSlot[session]
 }
 
 // VisibleSessions are this server's sessions whose terminals show (ADR-0017,

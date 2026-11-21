@@ -186,11 +186,11 @@ func TestOpenCodeChatBeforeRecordOpensInChat(t *testing.T) {
 	h := chatOpenApp(t, true)
 	h.a.do(view.Action{Kind: view.DoOpenSession, Session: "one"})
 	h.openCode("", "")
-	if h.chatOn("one") {
+	if h.ChatOn("one") {
 		t.Fatal("showed Chat before the TUI offered it")
 	}
 	h.openCode(proto.StateIdle, "")
-	if !h.chatOn("one") {
+	if !h.ChatOn("one") {
 		t.Fatal("home Chat did not open when it became available")
 	}
 }

@@ -201,10 +201,15 @@ func (a *App) applyStatus(s chana.Status) {
 	switch {
 	case p.State == proto.StateIdle && p.TurnEnd:
 		a.chatClearInterrupted(name, true)
-	case p.State == proto.StateIdle && had && prev.kind == st.kind && prev.state == proto.StateRunning:
+	case p.State == proto.StateIdle && had && prev.state == proto.StateRunning && sameInterruptedConversation(prev, st):
 		a.chatNoteInterrupted(name, st.kind)
 	case p.State == proto.StateRunning || p.State == proto.StateWaiting:
 		a.chatClearInterrupted(name, false)
+	}
+	if p.State == proto.StateWaiting && st.hook {
+		if cs := a.chats[name]; cs != nil && cs.prompt.on {
+			a.chatProbeSoon(cs)
+		}
 	}
 	a.gitAgentsChanged()
 	// The usage that turn's requests used (ADR-0043).
@@ -364,7 +369,7 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	if !hasState || !changed {
 		return true
 	}
-	if state == proto.StateIdle && had && prev.kind == kind && prev.state == proto.StateRunning {
+	if state == proto.StateIdle && had && prev.state == proto.StateRunning && sameInterruptedConversation(prev, st) {
 		a.chatNoteInterrupted(name, kind)
 	} else if state == proto.StateRunning || state == proto.StateWaiting {
 		a.chatClearInterrupted(name, false)
@@ -379,6 +384,22 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	}
 	a.requestAutoCheck(name)
 	return true
+}
+
+func sameInterruptedConversation(prev, cur agentStatus) bool {
+	if prev.kind != cur.kind {
+		return false
+	}
+	if prev.chatProcess.pid != 0 && cur.chatProcess.pid != 0 && prev.chatProcess != cur.chatProcess {
+		return false
+	}
+	if prev.chatRecord == cur.chatRecord {
+		return true
+	}
+	// An empty pre-record Chat entering its first record in the same process is one
+	// conversation (ADR-0062); switching between two records is not.
+	return prev.chatRecord == "" && cur.chatRecord != "" &&
+		prev.chatProcess.pid != 0 && prev.chatProcess == cur.chatProcess
 }
 
 // applySelfSnapshot takes the agents' own records of a tmux snapshot: of each session,

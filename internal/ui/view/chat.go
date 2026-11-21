@@ -32,8 +32,8 @@ const (
 	chatCopiedFor = 1200 * time.Millisecond
 )
 
-// chatOn says that a session shows its Chat in place of its terminal.
-func (m *Model) chatOn(name string) bool {
+// ChatOn says that a session shows its Chat in place of its terminal.
+func (m *Model) ChatOn(name string) bool {
 	p := m.Chats[name]
 	return p != nil && p.On && !m.NoTmux
 }
@@ -69,7 +69,7 @@ func chatSwitch(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, row ui.El
 	name, _ := m.win().own(m, s.active)
 	now := ui.Local(row, "chat", func() int { return 0 })
 	*now = 0
-	if m.chatOn(name) {
+	if m.ChatOn(name) {
 		*now = 1
 	}
 	segs := []widget.IconSegment{
@@ -329,21 +329,24 @@ func chatPrompt(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 				Height(float32(rows*pm.CellH+2*pm.PadY) / pm.Scale)
 			term = m.Terminal(c, slot, name)
 		})
-		enter := p.promptEnter && armed
+		held := p.Prompt.Hold
+		enter := !held && p.promptEnter && armed
 		if in {
 			ui.Box(c).Absolute().Fill().PassThrough().BorderWidth(t.Focus.Width).BorderColor(t.Color.FocusRing)
 		}
-		if !p.promptIn {
+		if !p.promptIn || held {
 			guard := ui.Box(c.Key("chat-prompt-guard")).Absolute().Fill().Label(tx.ChatPromptEnter()).Tooltip(tx.ChatPromptEnter())
-			enter = enter || guard.Clicked() && armed
+			enter = enter || !held && guard.Clicked() && armed
 		}
 		if enter {
-			p.promptIn, p.promptAt = true, p.Prompt.Since
+			p.EnterPrompt()
 		}
 		// Till the user goes in, the terminal takes no input: Tab passes it by, and
 		// nothing that asks it to take the focus gives it, as the guard keeps the pointer
 		// from it (§3.2 rule 8, AGENTS.md invariant 4). Set once the guard is built, as
-		// a click on it goes in: mygo works out what takes input after the build.
+		// a click on it goes in: mygo works out what takes input after the build. While
+		// held, after Enter or Escape, the guard is back over it and the app drops the
+		// keys; the focus stays, as ignoring input would take it.
 		screen.IgnoreInput(!p.promptIn)
 		if enter {
 			term.Focus()

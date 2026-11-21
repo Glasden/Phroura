@@ -410,14 +410,44 @@ func (p *ChatPane) markOpenUserTurnInterrupted() {
 	if len(p.turns) == 0 {
 		return
 	}
-	last := &p.turns[len(p.turns)-1]
-	if !chatUserTurn(p, last) || last.state != chatTurnRunning || chatHasReply(p.items[last.tail:last.end]) {
+	p.markTurnInterrupted(len(p.turns) - 1)
+}
+
+// markTailTurnInterrupted marks the first turn that started after the idle transition
+// that came ahead of it (NoteTurnInterrupted): rows of a later turn can come with its
+// own, whose state has not come yet.
+func (p *ChatPane) markTailTurnInterrupted() {
+	p.laidOut()
+	if len(p.turns) == 0 {
 		return
+	}
+	p.markTurnInterrupted(min(p.tailAfter, len(p.turns)-1))
+}
+
+// markTurnInterrupted marks turn i, which the user started and nothing in the record
+// says ended: the last one still running, or one before it with no reply nor word of
+// how it ended.
+func (p *ChatPane) markTurnInterrupted(i int) {
+	t := &p.turns[i]
+	if !chatUserTurn(p, t) || chatHasReply(p.items[t.tail:t.end]) {
+		return
+	}
+	if i == len(p.turns)-1 {
+		if t.state != chatTurnRunning {
+			return
+		}
+	} else {
+		for k := t.from; k < t.end; k++ {
+			if it := &p.items[k]; it.Kind == proto.ChatKindNotice &&
+				(it.Notice == proto.ChatNoticeTurnEnd || it.Notice == proto.ChatNoticeInterrupted || it.Notice == proto.ChatNoticeAPIError) {
+				return
+			}
+		}
 	}
 	if p.interrupted == nil {
 		p.interrupted = map[ChatKey]bool{}
 	}
-	key := p.items[last.start].Key()
+	key := p.items[t.start].Key()
 	p.recentInterrupted, p.hasRecentInterrupted = key, true
 	if !p.interrupted[key] {
 		p.interrupted[key] = true
@@ -441,7 +471,7 @@ func (p *ChatPane) RestorePendingInterrupt() {
 		return
 	}
 	p.tailInterrupted = false
-	p.markOpenUserTurnInterrupted()
+	p.markTailTurnInterrupted()
 }
 
 // NoteTurnInterrupted marks an unfinished trailing user turn as interrupted when an
@@ -457,7 +487,7 @@ func (p *ChatPane) NoteTurnInterrupted() {
 		return
 	}
 	p.hasRecentInterrupted = false
-	p.tailInterrupted = true
+	p.tailInterrupted, p.tailAfter = true, len(p.turns)
 }
 
 // ClearTurnInterrupted drops a pending interrupt mark. When a new turn starts
@@ -475,6 +505,11 @@ func (p *ChatPane) ClearTurnInterrupted(turnEnd bool) {
 	}
 	key := p.recentInterrupted
 	p.recentInterrupted, p.hasRecentInterrupted = ChatKey{}, false
+	p.laidOut()
+	if n := len(p.turns); n == 0 || p.turns[n-1].start < 0 || p.items[p.turns[n-1].start].Key() != key {
+		// A turn began after it, whose state did not come: the Stop is that one's.
+		return
+	}
 	if p.interrupted[key] {
 		delete(p.interrupted, key)
 		p.laid = false

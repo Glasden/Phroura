@@ -171,9 +171,15 @@ class PromptView {
     this.cancel = const ['Escape'],
     this.tabs = const [],
     this.planCut = false,
+    this.id,
   });
 
   final WaitKind kind;
+
+  /// The box's identity from the read (protocol §6.14), when the helper gives
+  /// one: another box can show the same words, as a second command's
+  /// permission. Opaque.
+  final String? id;
 
   /// The line above the choices; empty when the box is not recognized.
   final String question;
@@ -221,8 +227,13 @@ class PromptView {
           for (final l in frame) [ChatSpan(text: l)],
         ];
 
-  /// The same choices, ticks aside: a redraw, not another box (§6.5).
+  /// The same choices, ticks aside: a redraw, not another box (§6.5). Two
+  /// boxes the helper tells apart are two, whatever their words. From a helper
+  /// that gives no id a permission is the same only while nothing in it
+  /// changed (the token covers the rows cut off too): its words can be the
+  /// same for another command, out of sight.
   bool sameForm(PromptView o) =>
+      (id != null && o.id != null ? id == o.id : kind != WaitKind.permission || token == o.token) &&
       o.kind == kind &&
       o.question == question &&
       o.multi == multi &&
@@ -255,16 +266,19 @@ class PromptView {
     cancel: cancel,
     tabs: tabs,
     planCut: planCut,
+    id: id,
   );
 
   /// Reads a chat.prompt result with content (protocol §6.14), as
   /// phroura_core decoded it. [plan] is the `plan` of the transcript's last
   /// ExitPlanMode without a result, when there is one: shown only if it
   /// matches the screen (§6.2). Null when no box is open.
-  static PromptView? fromPrompt(ChatPromptResult result, {String? plan}) {
+  /// [agent] and [waiting] are the session's as the snapshot has them, for a
+  /// read that leaves its `agent` out.
+  static PromptView? fromPrompt(ChatPromptResult result, {String? plan, String? agent, String? waiting}) {
     final screen = result.screen;
     if (!result.open || screen == null) return null;
-    final kind = WaitKind.of(result.agent?.waiting);
+    final kind = WaitKind.of(result.agent?.waiting ?? waiting);
     final lines = [for (final l in screen.lines) List<ChatSpan>.unmodifiable(l)];
     final form = screen.form;
     final input = form?.input;
@@ -274,9 +288,12 @@ class PromptView {
       'revise' => InputKind.revise,
       _ => null,
     };
+    // agy's "Chat about this" is an answer the model wrote (ADR-0090 §1). The
+    // agent asked for says whose box it is where the read leaves it out.
+    final hideChatAbout = (result.agent?.kind ?? agent) != 'agy';
     final options = <PromptOption>[
       for (final o in form?.options ?? const [])
-        if (o.label != chatAboutThis)
+        if (!hideChatAbout || o.label != chatAboutThis)
           PromptOption(o.label, description: o.detail, keys: o.keys, current: o.current, checked: o.checked),
     ];
     final question = form?.question ?? '';
@@ -306,11 +323,12 @@ class PromptView {
       // `cancel` may be left out: Esc is what closes Claude's boxes.
       cancel: form == null || form.cancel.isEmpty ? const ['Escape'] : form.cancel,
       planCut: cut,
+      id: result.id == null || result.id!.isEmpty ? null : result.id,
     );
   }
 
-  /// `form`'s "Chat about this" is not shown: it does what "write another
-  /// answer" does (§6.1).
+  /// Claude's "Chat about this" in `form` is not shown: it does what "write
+  /// another answer" does (§6.1).
   static const chatAboutThis = 'Chat about this';
 }
 

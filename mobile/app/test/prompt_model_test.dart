@@ -180,6 +180,74 @@ void main() {
       expect(v.options.map((o) => o.description), ['logins', 'full text']);
     });
 
+    test('agy\'s "Chat about this" is an answer like any (ADR-0090 §1)', () {
+      final v = _read({
+        'open': true,
+        'agent': {'kind': 'agy', 'state': 'waiting'},
+        'screen': {
+          'token': 't',
+          'lines': [],
+          'form': {
+            'question': 'Question 1/1: What next?',
+            'options': [
+              {
+                'label': 'Ship it',
+                'current': true,
+                'keys': ['1'],
+              },
+              {
+                'label': 'Chat about this',
+                'keys': ['2'],
+              },
+            ],
+            'cancel': ['Escape'],
+          },
+        },
+      })!;
+      expect(v.options.map((o) => o.label), ['Ship it', 'Chat about this']);
+      expect(v.options.last.keys, ['2']);
+    });
+
+    test('two boxes the helper tells apart are two, whatever their words', () {
+      Map<String, Object?> perm(String? id) => {..._bashResult(), 'id': ?id};
+      final a = _read(perm('a' * 64))!;
+      final b = _read(perm('b' * 64))!;
+      expect(a.id, 'a' * 64);
+      expect(a.sameForm(b), isFalse);
+      expect(a.sameForm(_read(perm('a' * 64))!), isTrue);
+      // A helper that gives no id leaves it to the words, and a permission's
+      // command is among them.
+      expect(_read(perm(null))!.sameForm(b), isTrue);
+      Map<String, Object?> other() {
+        final r = _bashResult();
+        final screen = Map<String, Object?>.of(r['screen']! as Map<String, Object?>);
+        final lines = List<Object?>.of(screen['lines']! as List<Object?>);
+        lines[3] = [
+          {'text': '   echo s11 > other.txt'},
+        ];
+        screen['lines'] = lines;
+        screen['token'] = 'f' * 64;
+        return {...r, 'screen': screen};
+      }
+
+      expect(_read(perm(null))!.sameForm(_read(other())!), isFalse);
+      // Nor when what differs is cut off, or out of the rows above the question.
+      Map<String, Object?> cut() {
+        final r = _bashResult();
+        final screen = Map<String, Object?>.of(r['screen']! as Map<String, Object?>);
+        screen['token'] = 'f' * 64;
+        return {...r, 'screen': screen};
+      }
+
+      expect(_read(perm(null))!.sameForm(_read(cut())!), isFalse);
+    });
+
+    test('a read that leaves its agent out takes the wait the session has', () {
+      final json = {..._bashResult()}..remove('agent');
+      final v = PromptView.fromPrompt(ChatPromptResult.fromJson(json), agent: 'agy', waiting: 'question')!;
+      expect(v.kind, WaitKind.question);
+    });
+
     test('an unrecognized box has rows and no choices', () {
       final r = _bashResult();
       (r['screen']! as Map<String, Object?>).remove('form');

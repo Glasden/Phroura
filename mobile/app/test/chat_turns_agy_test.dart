@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura/pages/chat/chat_view.dart';
 import 'package:phroura/pages/chat/composer.dart';
 import 'package:phroura/pages/chat/turns.dart';
 import 'package:phroura/service/live_chats.dart';
+import 'package:phroura/state/chat.dart';
 import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/models.dart';
@@ -158,6 +160,114 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('an idle ahead of its turn\'s rows marks that turn, not a later one in the same batch', (tester) async {
+    const id = 'agy-batch';
+    SessionView sessionOf(SessionState st) => SessionView(
+      id: id,
+      name: 'ph-atlas-agy-1',
+      title: '中断测试',
+      project: 'atlas',
+      path: '/home/u/atlas',
+      created: fixedNow,
+      agent: AgentKind.agy,
+      state: st,
+    );
+    final store = chatStore(sessions: [sessionOf(SessionState.running)]);
+    await pumpChat(tester, store, id);
+    final chat = chatOf(store, id);
+    chat.state.apply(
+      const ChatUpdate(
+        reset: true,
+        rows: [
+          ChatRow(offset: 1, kind: 'user', text: 'earlier'),
+          ChatRow(offset: 2, kind: 'text', text: 'done'),
+          ChatRow(offset: 3, kind: 'notice', notice: 'turnEnd'),
+        ],
+      ),
+    );
+    chat.notifyListeners();
+    await settle(tester);
+    (store.sessions as FakeSessions).sessions = [sessionOf(SessionState.idle)];
+    await settle(tester);
+    expect(find.text('已中断'), findsNothing);
+    chat.state.apply(
+      const ChatUpdate(
+        start: 3,
+        end: 3,
+        rows: [
+          ChatRow(offset: 4, kind: 'user', text: 'stopped'),
+          ChatRow(offset: 5, kind: 'user', text: 'next, still to start'),
+        ],
+      ),
+    );
+    chat.notifyListeners();
+    await settle(tester);
+    expect(find.text('已中断'), findsOneWidget);
+    final mark = tester.getTopLeft(find.text('已中断')).dy;
+    expect(mark, greaterThan(tester.getTopLeft(find.text('stopped')).dy));
+    expect(mark, lessThan(tester.getTopLeft(find.text('next, still to start')).dy));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('after switching between two running records, the new one\'s own interrupt still shows', (tester) async {
+    const id = r'$1';
+    const recordA =
+        '/home/u/.gemini/antigravity-cli/brain/8f3c2a00-0000-4000-8000-00000000000a/.system_generated/logs/transcript_full.jsonl';
+    const recordB =
+        '/home/u/.gemini/antigravity-cli/brain/8f3c2a00-0000-4000-8000-00000000000b/.system_generated/logs/transcript_full.jsonl';
+    SessionView sessionOf(SessionState st) => SessionView(
+      id: id,
+      name: 'ph-atlas-agy-2',
+      title: '切换测试',
+      project: 'atlas',
+      path: '/home/u/atlas',
+      created: fixedNow,
+      agent: AgentKind.agy,
+      state: st,
+    );
+    final backend = FakeBackend()
+      ..snapshot.value = TmuxSnapshot(
+        sessions: [testSession(id: id, name: 'ph-atlas-agy-2', kind: 'agy', state: 'running', transcript: recordA)],
+      );
+    final chats = LiveChats(backend: backend);
+    addTearDown(() {
+      chats.dispose();
+      backend.dispose();
+    });
+    final store = chatStore(chats: chats, sessions: [sessionOf(SessionState.running)]);
+    await pumpChat(tester, store, id);
+    backend.feeds.last.add(
+      const ChatUpdate(
+        reset: true,
+        rows: [ChatRow(offset: 0, kind: 'user', text: 'in record A')],
+      ),
+    );
+    await settle(tester);
+
+    // B runs too: nothing in the session's row changes.
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(id: id, name: 'ph-atlas-agy-2', kind: 'agy', state: 'running', transcript: recordB)],
+    );
+    await settle(tester);
+    backend.feeds.last.add(
+      const ChatUpdate(
+        reset: true,
+        rows: [ChatRow(offset: 0, kind: 'user', text: 'in record B')],
+      ),
+    );
+    await settle(tester);
+    expect(find.text('in record B'), findsOneWidget);
+    expect(find.text('已中断'), findsNothing);
+
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(id: id, name: 'ph-atlas-agy-2', kind: 'agy', state: 'idle', transcript: recordB)],
+    );
+    (store.sessions as FakeSessions).sessions = [sessionOf(SessionState.idle)];
+    await settle(tester);
+    expect(find.text('已中断'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'agy ignores stateKnown=false, handles state before USER_INPUT, clears on reset, isolates search window across next turn, and isolates conversation switches',
     (tester) async {
@@ -200,6 +310,7 @@ void main() {
       final store = chatStore(chats: chats, sessions: [sessionOf(SessionState.running)]);
       await pumpChat(tester, store, id);
       final sessions = store.sessions as FakeSessions;
+      ChatHandle viewHandle() => tester.widget<ChatView>(find.byType(ChatView)).handle;
 
       // 0. Empty pre-record Chat: running -> idle arrives before recordA exists and before initial empty + non-empty resets.
       sessions.sessions = [sessionOf(SessionState.idle)];
@@ -214,8 +325,8 @@ void main() {
       feed.add(
         const ChatUpdate(
           reset: true,
-          start: 1000,
-          rows: [ChatRow(offset: 1000, kind: 'user', text: 'pre-record first turn')],
+          start: 10000,
+          rows: [ChatRow(offset: 10000, kind: 'user', text: 'pre-record first turn')],
         ),
       );
       await settle(tester);
@@ -229,15 +340,19 @@ void main() {
           ChatSearchHit.fromJson(const {'offset': 5, 'index': 0, 'kind': 'user', 'match': 'old'}),
         ],
         start: 0,
-        end: 1500,
+        end: 15000,
       );
-      feed.onHistory = (before) async => const ChatHistoryPage(start: 0, rows: []);
+      feed.onHistory = (before) async => ChatHistoryPage(start: before > 10 ? before - 5 : 0, rows: const []);
       feed.onHistoryAfter = (after) async => ChatHistoryPage(
         start: after,
-        end: after + 50,
+        end: after + 60,
         rows: [
-          for (var i = 0; i < 40; i++)
-            ChatRow(offset: after + i, kind: 'user', text: 'old unanswered stretch row ${after + i}'),
+          for (var i = 0; i < 60; i++)
+            ChatRow(
+              offset: after + i,
+              kind: 'user',
+              text: 'old unanswered stretch row ${after + i}\nline two\nline three\nline four',
+            ),
         ],
       );
 
@@ -245,8 +360,8 @@ void main() {
       feed.add(
         const ChatUpdate(
           reset: true,
-          start: 1000,
-          rows: [ChatRow(offset: 1000, kind: 'user', text: 'turn one')],
+          start: 10000,
+          rows: [ChatRow(offset: 10000, kind: 'user', text: 'turn one')],
         ),
       );
       await settle(tester);
@@ -259,17 +374,33 @@ void main() {
       await settle(tester);
       expect(find.text('已中断'), findsOneWidget);
 
-      // 2. Non-empty reset reusing offset 1000 clears stale interrupted turn IDs.
+      // 1b. Consecutive interrupt where Turn 2 running -> idle precedes Turn 2's USER_INPUT row:
+      // BOTH Turn 1 and Turn 2 must show 已中断.
+      sessions.sessions = [sessionOf(SessionState.running)];
+      await settle(tester);
+      sessions.sessions = [sessionOf(SessionState.idle)];
+      await settle(tester);
+      feed.add(
+        const ChatUpdate(
+          start: 10000,
+          end: 10010,
+          rows: [ChatRow(offset: 10010, kind: 'user', text: 'turn one-b consecutive esc')],
+        ),
+      );
+      await settle(tester);
+      expect(find.text('已中断'), findsNWidgets(2));
+
+      // 2. Non-empty reset reusing offset 10000 clears stale interrupted turn IDs.
       sessions.sessions = [sessionOf(SessionState.running)];
       await settle(tester);
       feed.add(
         const ChatUpdate(
           reset: true,
-          start: 1000,
+          start: 10000,
           rows: [
-            ChatRow(offset: 1000, kind: 'user', text: 'new conversation turn one'),
-            ChatRow(offset: 1010, kind: 'text', text: 'first reply'),
-            ChatRow(offset: 1020, kind: 'notice', notice: 'turnEnd'),
+            ChatRow(offset: 10000, kind: 'user', text: 'new conversation turn one'),
+            ChatRow(offset: 10010, kind: 'text', text: 'first reply'),
+            ChatRow(offset: 10020, kind: 'notice', notice: 'turnEnd'),
           ],
         ),
       );
@@ -282,22 +413,22 @@ void main() {
       expect(find.text('已中断'), findsNothing);
       feed.add(
         const ChatUpdate(
-          start: 1020,
-          end: 1030,
-          rows: [ChatRow(offset: 1030, kind: 'user', text: 'turn two esc')],
+          start: 10020,
+          end: 10030,
+          rows: [ChatRow(offset: 10030, kind: 'user', text: 'turn two esc')],
         ),
       );
       await settle(tester);
       expect(find.text('已中断'), findsOneWidget);
 
-      // 4. While viewing a search stretch (windowed == true), Turn 3 interrupts AND Turn 4 starts before
+      // 4. While viewing a search stretch (verified windowed == true), Turn 3 interrupts AND Turn 4 starts before
       // returning to latest: historical slice shows 0 已中断, and returning to latest preserves Turn 3's 已中断!
       sessions.sessions = [sessionOf(SessionState.running)];
       feed.add(
         const ChatUpdate(
           reset: true,
-          start: 1000,
-          rows: [ChatRow(offset: 1000, kind: 'user', text: 'live turn three')],
+          start: 10000,
+          rows: [ChatRow(offset: 10000, kind: 'user', text: 'live turn three')],
         ),
       );
       await settle(tester);
@@ -312,43 +443,45 @@ void main() {
       await settle(tester);
       await tester.tap(find.bySemanticsLabel('更早的一个'));
       await settle(tester);
-      expect(find.text('old unanswered stretch row 5'), findsOneWidget);
+      expect(viewHandle().windowed, isTrue);
+      expect(find.textContaining('old unanswered stretch row 5'), findsOneWidget);
 
       // Live Turn 3 transitions running -> idle while viewing the historical stretch, then Turn 4 starts!
       sessions.sessions = [sessionOf(SessionState.idle)];
       await settle(tester);
+      expect(viewHandle().windowed, isTrue);
       expect(find.text('已中断'), findsNothing);
 
       sessions.sessions = [sessionOf(SessionState.running)];
       feed.add(
         const ChatUpdate(
-          start: 1000,
-          end: 1040,
-          rows: [ChatRow(offset: 1040, kind: 'user', text: 'live turn four')],
+          start: 10000,
+          end: 10040,
+          rows: [ChatRow(offset: 10040, kind: 'user', text: 'live turn four')],
         ),
       );
       await settle(tester);
+      expect(viewHandle().windowed, isTrue);
       expect(find.text('已中断'), findsNothing);
 
       // Exit search and return to latest live rows -> BOTH Turn 3 and Turn 4 are visible, and Turn 3 is marked 已中断!
       await tester.tap(find.text('取消'));
       await settle(tester);
+      expect(viewHandle().windowed, isTrue);
       expect(find.byType(ToLatestButton), findsOneWidget);
       await tester.tap(find.byType(ToLatestButton));
       await settle(tester);
+      expect(viewHandle().windowed, isFalse);
       expect(find.text('live turn three'), findsOneWidget);
       expect(find.text('live turn four'), findsOneWidget);
       expect(find.text('已中断'), findsOneWidget);
 
-      // 5. Pending interrupt on an empty record must NOT leak when switching to another conversation (recordB).
-      feed.add(const ChatUpdate(reset: true, rows: []));
-      await settle(tester);
-      sessions.sessions = [sessionOf(SessionState.idle)];
-      await settle(tester);
-
+      // 5. Switching from running recordA directly to idle recordB must NOT mark recordB's unanswered user turn!
+      expect(sessions.sessions.single.state, SessionState.running);
       backend.snapshot.value = TmuxSnapshot(
         sessions: [testSession(id: id, name: 'ph-atlas-agy-2', kind: 'agy', state: 'idle', transcript: recordB)],
       );
+      sessions.sessions = [sessionOf(SessionState.idle)];
       await settle(tester);
       final feedB = backend.feeds.last;
       feedB.add(

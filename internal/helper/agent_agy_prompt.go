@@ -17,7 +17,10 @@ const (
 	agyWriteInLabel     = "Write-in..."
 	agyYourAnswerHeader = "Your answer:"
 	agyDenyCancelLabel  = "No, cancel"
-	agyDenyAmendLabel   = "No, and tell Antigravity CLI what to do differently"
+	// agyPersistNumber is the choice of a command's permission prompt that allows it
+	// for good, writing settings.json (ADR-0061 §7).
+	agyPersistNumber  = 3
+	agyDenyAmendLabel = "No, and tell Antigravity CLI what to do differently"
 )
 
 func agyPromptRule(line string, cols int) bool {
@@ -44,18 +47,22 @@ func agyPromptFooter(line string) bool {
 	if !strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "   ") {
 		return false
 	}
-	trimmed := strings.TrimSpace(line)
+	return agyMatchFooterText(strings.TrimSpace(line))
+}
+
+func agyMatchFooterText(trimmed string) bool {
 	if trimmed == "" {
 		return false
 	}
-	if !strings.Contains(trimmed, " · ") {
-		switch strings.ToLower(trimmed) {
+	normalized := strings.Join(strings.Fields(trimmed), " ")
+	if !strings.Contains(normalized, " · ") {
+		switch strings.ToLower(normalized) {
 		case "enter submit", "esc cancel", "esc back":
 			return true
 		}
 		return false
 	}
-	for seg := range strings.SplitSeq(trimmed, " · ") {
+	for seg := range strings.SplitSeq(normalized, " · ") {
 		if !agyFooterSegment(seg) {
 			return false
 		}
@@ -63,15 +70,83 @@ func agyPromptFooter(line string) bool {
 	return true
 }
 
-func agyFooterSegment(seg string) bool {
-	switch strings.ToLower(strings.TrimSpace(seg)) {
-	case "↑/↓ navigate", "tab amend", "ctrl+g edit/expand command",
-		"→ next", "← back", "space toggle",
-		"enter select", "enter submit", "enter submit all", "enter write-in", "enter confirm",
-		"esc skip", "esc back", "esc cancel":
-		return true
+// agyFooterSpanAt checks whether row bottom is an agy prompt footer, returning the row
+// and its text. agy draws the footer on one row, two columns in, and cuts what does not
+// fit at the pane's edge, in a word or not (1.5.14, measured at 60, 44, 30 and 24
+// columns): a row under it is the status bar, never more of it.
+func agyFooterSpanAt(lines []string, cols, bottom int) (start int, text string, ok bool) {
+	if bottom < 0 || bottom >= len(lines) {
+		return 0, "", false
 	}
-	return false
+	row := lines[bottom]
+	if !strings.HasPrefix(row, "  ") || strings.HasPrefix(row, "   ") {
+		return 0, "", false
+	}
+	text = strings.Join(strings.Fields(row), " ")
+	if agyMatchFooterText(text) || agyFooterCut(row, cols) && agyMatchFooterCut(text) {
+		return bottom, text, true
+	}
+	return 0, "", false
+}
+
+// agyFooterCut says whether the footer row reaches the pane's edge, so hints after it
+// may be cut off.
+func agyFooterCut(row string, cols int) bool { return claudeFormFull(row, cols) }
+
+// agyMatchFooterCut is agyMatchFooterText for a footer cut at the pane's edge: hints
+// whole but the last, which is the start of one (or none, after a "·").
+func agyMatchFooterCut(text string) bool {
+	whole := strings.TrimSpace(strings.TrimSuffix(text, "·"))
+	segs := strings.Split(whole, " · ")
+	if len(segs) < 2 {
+		// One hint and the "·" after it: the rest was cut.
+		return whole != strings.TrimSpace(text) && agyFooterSegment(whole)
+	}
+	for _, seg := range segs[:len(segs)-1] {
+		if !agyFooterSegment(seg) {
+			return false
+		}
+	}
+	last := strings.ToLower(segs[len(segs)-1])
+	return last != "" && slices.ContainsFunc(agyFooterHints, func(hint string) bool { return strings.HasPrefix(hint, last) })
+}
+
+func agyLocateFooter(lines []string, cols, minRow int) (start, end int, text string, ok bool) {
+	for i := len(lines) - 1; i >= minRow; i-- {
+		s, joined, match := agyFooterSpanAt(lines, cols, i)
+		if !match || s < minRow {
+			continue
+		}
+		// If the row immediately above also ends an independent prompt footer (that did
+		// not merge into [s..i]), row i is a custom status bar matching a single hint.
+		if s > minRow {
+			if s2, joined2, match2 := agyFooterSpanAt(lines, cols, s-1); match2 && s2 >= minRow {
+				return s2, s - 1, joined2, true
+			}
+		}
+		return s, i, joined, true
+	}
+	return 0, 0, "", false
+}
+
+// agyFooterHints are the hints an agy prompt's footer is made of.
+var agyFooterHints = []string{
+	"↑/↓ navigate", "tab amend", "ctrl+g edit/expand command",
+	"→ next", "← back", "space toggle",
+	"enter select", "enter submit", "enter submit all", "enter write-in", "enter confirm",
+	"esc skip", "esc back", "esc cancel",
+}
+
+func agyFooterSegment(seg string) bool {
+	return slices.Contains(agyFooterHints, strings.ToLower(strings.TrimSpace(seg)))
+}
+
+// agyEditingFooterCut is agyEditingFooter for a footer cut at the pane's edge: what is
+// left of "enter Submit · esc Back", "enter Submit" whole. Single and multiple choices
+// edit their Write-in... alike, so the cut loses nothing the form needs.
+func agyEditingFooterCut(footer string) bool {
+	low := strings.ToLower(strings.Join(strings.Fields(footer), " "))
+	return strings.HasPrefix(low, "enter submit") && strings.HasPrefix("enter submit · esc back", low)
 }
 
 func agyEditingFooter(footer string) bool {
@@ -84,7 +159,7 @@ func agyEditingFooter(footer string) bool {
 
 func agyScrolledWaitingState(lines []string, cols int) (string, string) {
 	rows := parseAgyForm(lines, cols)
-	if rows == nil || rows.footer == "" || rows.footerRow >= len(lines) || !agyPromptFooter(lines[rows.footerRow]) {
+	if rows == nil || rows.footer == "" {
 		return "", ""
 	}
 	if rows.isPermission() {
@@ -138,19 +213,15 @@ func (a agyAgent) LocateStatePrompt(lines []string, cols int, state string) (int
 			return 0, false
 		}
 	}
-	for _, line := range lines {
-		if agyPromptFooter(line) {
-			return 0, true
-		}
+	if _, _, _, ok := agyLocateFooter(lines, cols, 0); ok {
+		return 0, true
 	}
 	return 0, false
 }
 
 func (agyAgent) LocatePromptEnd(lines []string, cols, first int) int {
-	for i := len(lines) - 1; i > first; i-- {
-		if agyPromptFooter(lines[i]) {
-			return i
-		}
+	if _, end, _, ok := agyLocateFooter(lines, cols, first+1); ok {
+		return end
 	}
 	return len(lines) - 1
 }
@@ -173,6 +244,7 @@ type agyFormRows struct {
 	question       string
 	footer         string
 	footerRow      int
+	footerCut      bool
 	current        int
 	writeIn        int
 	multi          bool
@@ -208,16 +280,19 @@ func agyCheckboxPrefix(label string) (checked bool, rest string, width int, ok b
 }
 
 func parseAgyForm(lines []string, cols int) *agyFormRows {
-	footerRow := len(lines)
-	footer := ""
-	for i := len(lines) - 1; i >= 0; i-- {
-		if agyPromptFooter(lines[i]) {
-			footer = strings.TrimSpace(lines[i])
-			footerRow = i
-			break
-		}
+	return parseAgyFormAs(lines, cols, nil)
+}
+
+// parseAgyFormAs reads the form, with multi saying whether the choices are multiple
+// where the screen can't: the footer of an open Write-in... is the same for both, and
+// a single choice's own words can begin with "[ ]".
+func parseAgyFormAs(lines []string, cols int, multi *bool) *agyFormRows {
+	footerRow, _, footer, ok := agyLocateFooter(lines, cols, 0)
+	if !ok {
+		return nil
 	}
-	editingFooter := agyEditingFooter(footer)
+	footerCut := agyFooterCut(lines[footerRow], cols)
+	editingFooter := agyEditingFooter(footer) || footerCut && agyEditingFooterCut(footer)
 
 	var options []agyFormRow
 	valid := true
@@ -280,6 +355,7 @@ func parseAgyForm(lines []string, cols int) *agyFormRows {
 		options:       options,
 		footer:        footer,
 		footerRow:     footerRow,
+		footerCut:     footerCut,
 		current:       -1,
 		writeIn:       -1,
 		hasYourAnswer: hasYourAnswer,
@@ -295,15 +371,21 @@ func parseAgyForm(lines []string, cols int) *agyFormRows {
 	if form.current < 0 {
 		return nil
 	}
+	runCommand := false
 	for i := range options[0].row {
 		trimmedRight := strings.TrimRightFunc(lines[i], unicode.IsSpace)
 		text := strings.TrimSpace(trimmedRight)
-		if strings.HasPrefix(trimmedRight, "Requesting permission for:") || text == "Run this command?" {
+		if strings.HasPrefix(trimmedRight, "Requesting permission for:") {
 			form.permHeader = true
 		}
+		runCommand = runCommand || text == "Run this command?"
 		if agyQuestion.MatchString(trimmedRight) {
 			form.questionHeader = true
 		}
+	}
+	// Under a "Question N/M:" those words are what the question asks.
+	if runCommand && !form.questionHeader {
+		form.permHeader = true
 	}
 	for i := options[0].row - 1; i >= 0; i-- {
 		text := strings.TrimSpace(lines[i])
@@ -319,7 +401,12 @@ func parseAgyForm(lines []string, cols int) *agyFormRows {
 	if form.writeIn >= 0 {
 		regularEnd = form.writeIn
 	}
-	form.multi = regularEnd > 0
+	// Multi-select requires agy's "space Toggle" key hint (or editing mode after opening
+	// Write-in... on a checkbox list); single-select prompts with literal "[ ]" labels use
+	// "enter Select" and submit immediately on a digit press.
+	lowFooter := strings.ToLower(form.footer)
+	canMulti := strings.Contains(lowFooter, "space toggle") || editingFooter && form.writeIn >= 0 && (multi == nil || *multi)
+	form.multi = regularEnd > 0 && canMulti
 	for i := range regularEnd {
 		if _, _, _, ok := agyCheckboxPrefix(options[i].firstLabel); !ok {
 			form.multi = false
@@ -349,7 +436,24 @@ func parseAgyForm(lines []string, cols int) *agyFormRows {
 			}
 		}
 	}
+	if form.mixed() {
+		return nil
+	}
 	return form
+}
+
+// mixed says that the rows are of two prompts: a permission's top over a question's
+// rest, still on screen as the one is drawn over the other. Its numbers are not the
+// keys of what is drawn, nor of what is next.
+func (form *agyFormRows) mixed() bool {
+	low := strings.ToLower(form.footer)
+	permission := form.permHeader || form.hasAmendFooter() || strings.Contains(low, "ctrl+g ")
+	for _, opt := range form.options {
+		permission = permission || agyPermissionLike(opt)
+	}
+	question := form.questionHeader || form.writeIn >= 0 || form.hasYourAnswer ||
+		strings.Contains(low, "esc skip") || strings.Contains(low, "space toggle") || strings.Contains(low, "enter select")
+	return permission && question
 }
 
 func (option *agyFormRow) readContinuation(lines []string, cols, limit int) {
@@ -385,7 +489,7 @@ func agyNormalizedOptionText(opt agyFormRow) string {
 }
 
 func (form *agyFormRows) detectEditing(lines []string) bool {
-	if agyEditingFooter(form.footer) || form.hasYourAnswer {
+	if agyEditingFooter(form.footer) || form.footerCut && agyEditingFooterCut(form.footer) || form.hasYourAnswer {
 		return true
 	}
 	lowFooter := strings.ToLower(form.footer)
@@ -431,7 +535,8 @@ func (form *agyFormRows) isQuestion() bool {
 }
 
 func (form *agyFormRows) isPermission() bool {
-	if form.permHeader || form.hasAmendFooter() || strings.Contains(strings.ToLower(form.footer), "ctrl+g ") || form.question == "Run this command?" {
+	if form.permHeader || form.hasAmendFooter() || strings.Contains(strings.ToLower(form.footer), "ctrl+g ") ||
+		form.question == "Run this command?" && !form.questionHeader {
 		return true
 	}
 	if form.isQuestion() {
@@ -453,7 +558,7 @@ func (form *agyFormRows) input() (index int, kind string) {
 	}
 	if !form.multi && form.hasAmendFooter() {
 		for i, opt := range form.options {
-			if opt.label == agyDenyCancelLabel && opt.detail == "" {
+			if opt.label == agyDenyCancelLabel && opt.detail == "" && opt.number != agyPersistNumber {
 				return i, proto.ChatFormInputDeny
 			}
 		}
@@ -461,22 +566,70 @@ func (form *agyFormRows) input() (index int, kind string) {
 	return -1, ""
 }
 
+// agyPermissionLike says that a choice is worded as a permission prompt's that allows
+// for longer than once, not as an answer a question offers.
+func agyPermissionLike(opt agyFormRow) bool {
+	text := agyNormalizedOptionText(opt)
+	return strings.HasPrefix(text, "Yes, and always allow") || agyPersistNote.MatchString(strings.ToLower(text))
+}
+
+// agyPersistNote is the start of a choice's "(Persist to settings.json)", drawn so far:
+// not a word that begins so, as "(persistent".
+var agyPersistNote = regexp.MustCompile(`\(persist(?:[^a-z]|$)`)
+
 func agyPersistsSettings(opt agyFormRow) bool {
 	low := strings.Join(strings.Fields(strings.ToLower(opt.label+" "+opt.detail)), " ")
-	return strings.Contains(low, "persist to settings") || strings.Contains(low, "(persist to ")
+	return strings.Contains(low, "persist to settings") || agyPersistNote.MatchString(low)
+}
+
+// agyPermissionChoiceSafe says whether a permission prompt's choice may be offered and
+// pressed: a refusal, one that allows for this conversation only, or the first, which
+// allows once. Any other is not, as one that writes the settings file and so allows for
+// good (ADR-0061 §7), or one cut off or not all drawn yet before it says which it is.
+// Only how a choice begins tells: the command it names comes after, and its words can
+// be any. Nor is the third, whatever it reads: it is the one for good in a command's
+// prompt, and a row of a screen drawn half over another can show other words there.
+func agyPermissionChoiceSafe(opt agyFormRow) bool {
+	if agyPersistsSettings(opt) || opt.number == agyPersistNumber {
+		return false
+	}
+	text := agyNormalizedOptionText(opt)
+	low := strings.ToLower(text)
+	switch {
+	case text == agyDenyCancelLabel || strings.HasPrefix(text, "No, and tell Antigravity CLI "):
+		return true
+	case strings.HasPrefix(low, "yes, and always allow in this conversation "):
+		return true
+	case opt.number == 1 && strings.HasPrefix(text, "Yes") && !strings.Contains(low, "always"):
+		return true
+	}
+	return false
 }
 
 func agyLinesHavePermissionMarkers(lines []string) bool {
-	for _, line := range lines {
+	// A question's own rows, its header scrolled off or not.
+	question := slices.ContainsFunc(lines, func(line string) bool {
 		trimmed := strings.TrimRightFunc(line, unicode.IsSpace)
 		text := strings.TrimSpace(trimmed)
-		if strings.HasPrefix(trimmed, "Requesting permission for:") || text == "Run this command?" {
+		if m := agyFormOption.FindStringSubmatch(trimmed); m != nil && m[4] == agyWriteInLabel {
 			return true
 		}
+		return agyQuestion.MatchString(trimmed) || text == agyYourAnswerHeader
+	})
+	// Without spaces: a narrow pane breaks these words anywhere, in a word too.
+	squashed := strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, strings.Join(lines, ""))
+	if strings.Contains(squashed, "requestingpermissionfor:") || strings.Contains(squashed, "yes,andalwaysallow") ||
+		strings.Contains(squashed, "tabamend") || strings.Contains(squashed, "ctrl+gedit/expandcommand") ||
+		strings.Contains(squashed, "(persistto") || agyPersistNote.MatchString(squashed) {
+		return true
 	}
-	low := strings.Join(strings.Fields(strings.ToLower(strings.Join(lines, " "))), " ")
-	return strings.Contains(low, "persist to settings") || strings.Contains(low, "(persist to ") ||
-		strings.Contains(low, "tab amend") || strings.Contains(low, "ctrl+g edit/expand command")
+	// Under a "Question N/M:" these can be what is asked, or an answer.
+	return !question && (strings.Contains(squashed, "runthiscommand?") || strings.Contains(squashed, "persisttosettings"))
 }
 
 func (a agyAgent) AllowPromptKeys(lines []string, cols int, keys []string) bool {
@@ -503,6 +656,17 @@ func (a agyAgent) AllowPromptKeys(lines []string, cols int, keys []string) bool 
 		return false
 	}
 	key := keys[0]
+	_, _, _, hasFooter := agyLocateFooter(lines, cols, 0)
+	if !hasFooter {
+		// On a half-rendered screen whose footer has not appeared yet, allow only safe
+		// cancel/navigation keys — never Enter, digits, Tab, or Space.
+		return key == "Escape" || key == "Up" || key == "Down"
+	}
+	if len(key) == 1 && key[0] >= '0' && key[0] <= '9' {
+		// Without a form no digit: one can answer at once, and a permission's third
+		// allows for good (the phone gives none for such a prompt, DESIGN-mobile §6.6).
+		return false
+	}
 	rows := parseAgyForm(lines, cols)
 	if !agyLinesHavePermissionMarkers(lines) && (rows == nil || rows.isQuestion()) {
 		return true
@@ -511,20 +675,22 @@ func (a agyAgent) AllowPromptKeys(lines []string, cols int, keys []string) bool 
 		return true
 	}
 	if rows != nil && rows.editing {
-		return key == "Enter" && rows.current >= 0 && !agyPersistsSettings(rows.options[rows.current])
+		return key == "Enter" && rows.current >= 0 && agyPermissionChoiceSafe(rows.options[rows.current])
 	}
 	if key == "Up" || key == "Down" {
 		return true
 	}
 	if key == "Enter" && rows != nil && rows.current >= 0 {
-		return !agyPersistsSettings(rows.options[rows.current])
+		return agyPermissionChoiceSafe(rows.options[rows.current])
 	}
 	return false
 }
 
 func (agyAgent) ChatPromptForm(lines []string, cols int) *proto.ChatForm {
 	rows := parseAgyForm(lines, cols)
-	if rows == nil || rows.editing {
+	// A footer cut at the pane's edge may have lost the hint that tells single from
+	// multiple choices ("space Toggle"): no form, the prompt shown as it is.
+	if rows == nil || rows.editing || agyFooterCut(lines[rows.footerRow], cols) {
 		return nil
 	}
 	form := &proto.ChatForm{Question: chatFormText(rows.question), Multi: rows.multi, Cancel: []string{"Escape"}}
@@ -537,7 +703,8 @@ func (agyAgent) ChatPromptForm(lines []string, cols int) *proto.ChatForm {
 	}
 	question := rows.isQuestion()
 	for i, opt := range rows.options {
-		if i == rows.writeIn || !question && agyPersistsSettings(opt) {
+		// A permission's one for good is never offered, whatever the rows read as.
+		if i == rows.writeIn || agyPermissionLike(opt) && agyPersistsSettings(opt) || !question && !agyPermissionChoiceSafe(opt) {
 			continue
 		}
 		var keys []string
@@ -635,7 +802,7 @@ func (check agyFillCheck) headerMatches(lines []string, first int) bool {
 }
 
 func (check agyFillCheck) confirmed(screen chatFillScreen, text string) bool {
-	after := parseAgyForm(screen.lines, screen.cols)
+	after := parseAgyFormAs(screen.lines, screen.cols, &check.before.multi)
 	before, target := check.before, check.target
 	if after == nil || !after.editing || len(after.options) != len(before.options) ||
 		after.multi != before.multi || after.current != target ||
@@ -749,18 +916,30 @@ func agyFillTextMatches(screen chatFillScreen, start, end int, shown, text strin
 
 func agyPromptSkeleton(lines []string, cols int) ([]string, bool) {
 	rows := parseAgyForm(lines, cols)
-	if rows == nil {
+	// A footer cut at the pane's edge may have lost what tells single from multiple
+	// choices: the id is the screen's, as for a prompt not recognized (protocol §6.14).
+	// Not while a Write-in... is edited, which reads the same for both.
+	if rows == nil || rows.footerCut && !rows.editing {
 		return nil, false
 	}
-	out := promptHeaderTail(lines[:rows.options[0].row], 6)
+	perm := rows.isPermission()
+	out := promptHeaderLines(lines[:rows.options[0].row])
 	out = append(out, "q:"+rows.question, "m:"+strconv.FormatBool(rows.multi))
 	for i, opt := range rows.options {
+		// The same with its tick or without. A single choice's own "[x]" is its text:
+		// once its Write-in... opens, the page reads as multiple and the id changes
+		// (protocol §6.14).
 		norm := agyNormalizedOptionText(opt)
-		switch {
-		case i == 0 && strings.HasPrefix(norm, "Yes, "):
-			norm = "Yes"
-		case i == len(rows.options)-1 && strings.HasPrefix(norm, "No, and tell Antigravity CLI "):
-			norm = agyDenyCancelLabel
+		if opt.checked != nil {
+			norm = "[ ] " + norm
+		}
+		if perm {
+			switch {
+			case i == 0 && strings.HasPrefix(norm, "Yes, "):
+				norm = "Yes"
+			case i == len(rows.options)-1 && strings.HasPrefix(norm, "No, and tell Antigravity CLI "):
+				norm = agyDenyCancelLabel
+			}
 		}
 		out = append(out, "o:"+norm)
 	}

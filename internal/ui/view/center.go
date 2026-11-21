@@ -338,7 +338,7 @@ func memberView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, key strin
 				om.do(Action{Kind: DoOpenSession, Session: name})
 			}))
 		})
-	case name != "" && om.chatOn(name):
+	case name != "" && om.ChatOn(name):
 		chatView(c, t, om, s, name, own)
 		veil()
 	case om.Terminal != nil && name != "":

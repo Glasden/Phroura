@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/chana"
 	"phroura/internal/proto"
@@ -33,10 +34,23 @@ func (ct *chatTerm) input() string {
 func (h *chatHarness) term(t *testing.T, name string) *chatTerm {
 	t.Helper()
 	client, server := net.Pipe()
-	term, err := terminal.New(terminal.Options{Conn: client})
+	tab := &terminalTab{id: "t_" + name}
+	sessionName := name
+	tab.session.Store(&sessionName)
+	term, err := terminal.New(terminal.Options{
+		Conn: client,
+		OnKey: func(mods ui.Modifiers, key ui.Key) bool {
+			h.a.noteInput(h.a.tabName(tab))
+			if h.a.terminalPromptKey(tab, mods, key) {
+				return true
+			}
+			return h.a.terminalSearchKey(tab, mods, key)
+		},
+	})
 	if err != nil {
 		t.Skipf("libghostty-vt unavailable: %v", err)
 	}
+	tab.term = term
 	ct := &chatTerm{term: term}
 	go func() {
 		buf := make([]byte, 4096)
@@ -55,7 +69,7 @@ func (h *chatHarness) term(t *testing.T, name string) *chatTerm {
 		server.Close()
 	})
 	term.Feed([]byte("\x1b[?2004h"))
-	h.a.terminals[name] = &terminalTab{id: "t_" + name, term: term}
+	h.a.terminals[name] = tab
 	return ct
 }
 

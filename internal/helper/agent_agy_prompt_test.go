@@ -442,12 +442,12 @@ func TestAgyPromptFormEdgeCases(t *testing.T) {
 			t.Fatalf("LocatePromptEnd included two-segment status bar: got %d, want 24", end)
 		}
 		// Even if a caller passes a slice ending with question-like words under Requesting permission for:,
-		// permission header takes precedence and Persist to settings.json stays filtered and blocked.
+		// it is not read as a question: rows of two prompts give no form at all, and
+		// Persist to settings.json stays blocked.
 		tampered := slices.Clone(plain[first : end+1])
 		tampered[len(tampered)-1] = "  ↑/↓ Navigate · space Toggle · esc Skip"
-		form := adapter.ChatPromptForm(tampered, 120)
-		if form == nil || len(form.Options) != 3 {
-			t.Fatalf("permission form corrupted: %+v", form)
+		if form := adapter.ChatPromptForm(tampered, 120); form != nil {
+			t.Fatalf("a form for a permission under a question's footer: %+v", form)
 		}
 		if adapter.AllowPromptKeys(tampered, 120, []string{"3"}) {
 			t.Fatal("AllowPromptKeys allowed Persist to settings.json")
@@ -543,6 +543,197 @@ func TestAgyPromptFormEdgeCases(t *testing.T) {
 		}
 		if idOf("q-multi-open") == idOf("q-multi-q2") {
 			t.Fatal("Question 1/2 and Question 2/2 produced identical prompt ID")
+		}
+
+		// Long multiline commands differing in an early line (>6 lines above options) must produce distinct IDs.
+		longPerm := func(report string) []string {
+			return []string{
+				"Command",
+				strings.Repeat("─", 80),
+				"Requesting permission for:",
+				"   python3 generate_report.py --period=" + report + " \\",
+				"     --flag-1 --flag-2 \\",
+				"     --flag-3 --flag-4 \\",
+				"     --flag-5 --flag-6 \\",
+				"     --flag-7 --flag-8 \\",
+				"     --flag-9 --flag-10",
+				"Run this command?",
+				"> 1. Yes, run command",
+				"  2. Yes, and always allow in this conversation",
+				"  4. No, cancel",
+				"",
+				"  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command",
+			}
+		}
+		agPerm := &proto.PaneAgent{Kind: proto.AgentAgy, PID: 200, State: proto.StateWaiting, Waiting: proto.AgentWaitingPermission}
+		wLines, mLines := longPerm("weekly"), longPerm("monthly")
+		if chatPromptID(100, agPerm, wLines, 80, 0, len(wLines)-1, adapter) == chatPromptID(100, agPerm, mLines, 80, 0, len(mLines)-1, adapter) {
+			t.Fatal("long multiline commands differing above the last 6 header lines produced identical ID")
+		}
+
+		// Question prompts whose first option starts with "Yes, " must keep distinct IDs for distinct labels.
+		yesQuestion := func(choice string) []string {
+			return []string{
+				"Question",
+				strings.Repeat("─", 80),
+				"Question 1/1: Schedule?",
+				"> 1. Yes, " + choice,
+				"  2. No",
+				"  3. Write-in...",
+				"",
+				"  ↑/↓ Navigate · enter Select · esc Skip",
+			}
+		}
+		agQ := &proto.PaneAgent{Kind: proto.AgentAgy, PID: 200, State: proto.StateWaiting, Waiting: proto.AgentWaitingQuestion}
+		qW, qD := yesQuestion("weekly"), yesQuestion("daily")
+		if chatPromptID(100, agQ, qW, 80, 0, len(qW)-1, adapter) == chatPromptID(100, agQ, qD, 80, 0, len(qD)-1, adapter) {
+			t.Fatal("distinct Yes,* question options produced identical ID")
+		}
+
+		// Claude /resume interactive dialog keeps the same ID while typing search queries.
+		resumeData, err := os.ReadFile("testdata/chat/prompt/self-state/resume-100x30-waiting-open-18-29.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resumeA := strings.Split(strings.TrimSuffix(string(resumeData), "\n"), "\n")
+		resumeB := strings.Split(strings.Replace(strings.TrimSuffix(string(resumeData), "\n"), "Search…", "auth   ", 1), "\n")
+		agDialog := &proto.PaneAgent{Kind: proto.AgentClaude, PID: 200, State: proto.StateWaiting, Waiting: proto.AgentWaitingDialog}
+		if chatPromptID(100, agDialog, resumeA, 100, 18, 29, claudeAgent{}) != chatPromptID(100, agDialog, resumeB, 100, 18, 29, claudeAgent{}) {
+			t.Fatal("typing into Claude /resume search box mutated prompt ID")
+		}
+	})
+
+	t.Run("half-drawn screen without footer omits form and blocks Enter and digits", func(t *testing.T) {
+		const cols = 80
+		lines := []string{
+			"Command",
+			strings.Repeat("─", cols),
+			"",
+			"Requesting permission for:",
+			"   touch secret",
+			"",
+			"Run this command?",
+			"> 1. Yes, run command",
+			"  2. Yes, and always allow in this conversation",
+			"  3. Yes, and always allow for commands that start with 'touch'",
+		}
+		if form := adapter.ChatPromptForm(lines, cols); form != nil {
+			t.Fatalf("half-drawn screen without footer produced form: %+v", form)
+		}
+		for _, blocked := range [][]string{{"1"}, {"3"}, {"Enter"}, {"Tab"}, {"Space"}} {
+			if adapter.AllowPromptKeys(lines, cols, blocked) {
+				t.Fatalf("half-drawn screen allowed %v", blocked)
+			}
+		}
+		if !adapter.AllowPromptKeys(lines, cols, []string{"Escape"}) {
+			t.Fatal("Escape should remain allowed on half-drawn screen")
+		}
+	})
+
+	t.Run("narrow 44-col cut footer and custom enter Submit status bar exclude status bar", func(t *testing.T) {
+		const cols = 44
+		// agy cuts the footer at the pane's edge, on one row (1.5.14): the box ends
+		// there, with no form, as the cut may have lost "space Toggle".
+		cut := []string{
+			"Question",
+			strings.Repeat("─", cols),
+			"Question 1/2: Which features?",
+			"> 1. [ ] Auth",
+			"  2. [ ] Export",
+			"  3. Write-in...",
+			"",
+			"  ↑/↓ Navigate · → Next · space Toggle · en",
+			"accept-edits · Gemini 3.8 Flash · low",
+		}
+		first, open := adapter.LocatePrompt(cut, cols)
+		if !open || first != 0 {
+			t.Fatalf("LocatePrompt = %d, %v", first, open)
+		}
+		end := adapter.LocatePromptEnd(cut, cols, first)
+		if end != 7 {
+			t.Fatalf("LocatePromptEnd on 44-col cut footer = %d, want 7", end)
+		}
+		if form := adapter.ChatPromptForm(cut[first:end+1], cols); form != nil {
+			t.Fatalf("cut 44-col footer gave a form: %+v", form)
+		}
+
+		// Custom status bar literally equal to "  enter Submit" beneath a normal question footer:
+		withSubmitStatus := []string{
+			"Question",
+			strings.Repeat("─", 80),
+			"Question 1/1: Pick one?",
+			"> 1. Apple",
+			"  2. Banana",
+			"  3. Write-in...",
+			"",
+			"  ↑/↓ Navigate · enter Select · esc Skip",
+			"  enter Submit",
+		}
+		endStatus := adapter.LocatePromptEnd(withSubmitStatus, 80, 0)
+		if endStatus != 7 {
+			t.Fatalf("LocatePromptEnd picked custom enter Submit status bar: got %d, want 7", endStatus)
+		}
+		formStatus := adapter.ChatPromptForm(withSubmitStatus[:endStatus+1], 80)
+		if formStatus == nil || len(formStatus.Options) != 2 {
+			t.Fatalf("custom enter Submit status bar broke form: %+v", formStatus)
+		}
+	})
+
+	t.Run("always-allow option whose persist note is not on screen is left out", func(t *testing.T) {
+		const cols = 80
+		// Option 3's "(Persist to settings.json)" would be on the next row: not drawn yet,
+		// with the footer of the prompt before still below.
+		lines := []string{
+			"Command",
+			strings.Repeat("─", cols),
+			"Requesting permission for:",
+			"   touch secret",
+			"Run this command?",
+			"> 1. Yes, run command",
+			"  2. Yes, and always allow in this conversation for commands that start with",
+			"     'touch'",
+			"  3. Yes, and always allow for commands that start with 'touch'",
+			"  4. No, cancel",
+			"",
+			"  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command",
+		}
+		form := adapter.ChatPromptForm(lines, cols)
+		if form == nil {
+			t.Fatal("no form")
+		}
+		var labels []string
+		for _, opt := range form.Options {
+			labels = append(labels, opt.Label)
+		}
+		if len(form.Options) != 3 || slices.ContainsFunc(form.Options, func(o proto.ChatFormOption) bool { return slices.Equal(o.Keys, []string{"3"}) }) {
+			t.Fatalf("options %q", labels)
+		}
+		if adapter.AllowPromptKeys(lines, cols, []string{"3"}) {
+			t.Fatal("key 3 allowed")
+		}
+		if !adapter.AllowPromptKeys(lines, cols, []string{"2"}) {
+			t.Fatal("key 2 (this conversation only) refused")
+		}
+	})
+
+	t.Run("single-select question with literal bracketed option labels stays single-select", func(t *testing.T) {
+		const cols = 80
+		lines := []string{
+			"Question",
+			strings.Repeat("─", cols),
+			"Question 1/1: Which marker style?",
+			"> 1. [ ] Unchecked",
+			"  2. [x] Checked",
+			"  3. Write-in...",
+			"",
+			"  ↑/↓ Navigate · enter Select · esc Skip",
+		}
+		form := adapter.ChatPromptForm(lines, cols)
+		if form == nil || form.Multi || len(form.Options) != 2 {
+			t.Fatalf("expected single-select form, got %+v", form)
+		}
+		if form.Options[0].Label != "[ ] Unchecked" || form.Options[0].Checked != nil {
+			t.Fatalf("single-select option 0 stripped brackets: %+v", form.Options[0])
 		}
 	})
 }

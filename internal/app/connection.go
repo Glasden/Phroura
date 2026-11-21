@@ -729,6 +729,9 @@ func (a *App) prepareTerminal(c *connection, name, id string, attachOnly bool) f
 			OnSearch: func(s terminal.SearchStatus) { a.terminalSearchStatus(tab, s) },
 			OnKey: func(mods ui.Modifiers, key ui.Key) bool {
 				a.noteInput(a.tabName(tab))
+				if a.terminalPromptKey(tab, mods, key) {
+					return true
+				}
 				return a.terminalSearchKey(tab, mods, key)
 			},
 			OnExit: func(_ int) {

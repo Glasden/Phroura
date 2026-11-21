@@ -218,11 +218,11 @@ func TestChatBeforeRecordSendsOnlyByItsOwnRecord(t *testing.T) {
 func TestChatBeforeRecordOpensInChat(t *testing.T) {
 	h := chatOpenApp(t, true)
 	h.a.do(view.Action{Kind: view.DoOpenSession, Session: "one"})
-	if h.chatOn("one") {
+	if h.ChatOn("one") {
 		t.Fatal("showed a Chat with nothing on offer")
 	}
 	h.agy(agySelf(4712, proto.StateIdle, ""))
-	if !h.chatOn("one") {
+	if !h.ChatOn("one") {
 		t.Fatal("the Chat on offer didn't show")
 	}
 }

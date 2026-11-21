@@ -119,7 +119,7 @@ class LivePrompts extends ChangeNotifier implements PromptSource {
         }
       }
       if (!_disposed && _identity(id) == identity && (_epochs[id] ?? 0) == epoch) {
-        _set(id, PromptView.fromPrompt(result, plan: plan));
+        _set(id, PromptView.fromPrompt(result, plan: plan, agent: a.kind, waiting: a.waiting));
       }
     } catch (_) {
       // A transient read failure keeps the last screen, including its token.

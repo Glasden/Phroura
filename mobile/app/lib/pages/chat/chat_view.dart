@@ -588,11 +588,24 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   void _syncLiveInterruptScope(ChatState live) {
     final conv = widget.handle.conversationKey;
     if (!identical(_interruptConvKey, conv)) {
+      final switched = _interruptConvKey != null;
       _interruptConvKey = conv;
       _interruptResets = live.resets;
       _hadLiveRows = live.rows.isNotEmpty;
       _interruptedTurns.clear();
       _pendingAfterTurnId = null;
+      // The state seen was the other conversation's, and so can the session's be
+      // still: the snapshot that switched the record may reach the session list a
+      // rebuild later. Once that frame is drawn the session's is this one's, even
+      // if nothing in its row changed and the page did not rebuild.
+      _seenSessionState = switched ? null : _knownSessionState;
+      if (switched) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && identical(_interruptConvKey, conv) && _seenSessionState == null) {
+            _seenSessionState = _knownSessionState;
+          }
+        });
+      }
       return;
     }
     if (_interruptResets != live.resets) {
@@ -609,14 +622,27 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     }
   }
 
+  /// The turn the idle transition that came ahead of its rows was of: the
+  /// first after the one that was last then (none: the first). Rows of a later
+  /// turn can come with its own, before that turn's state does.
   bool _consumePendingLiveInterrupt(ChatState live) {
-    if (_pendingAfterTurnId == null) return false;
-    final liveTurns = Transcript(live.rows).turns;
-    if (liveTurns.isEmpty) return false;
-    final last = liveTurns.last;
-    if (last.id == _pendingAfterTurnId) return false;
+    final anchor = _pendingAfterTurnId;
+    if (anchor == null) return false;
+    final liveTurns = Transcript(live.rows, interrupted: _interruptedTurns).turns;
+    final at = anchor.isEmpty ? 0 : liveTurns.indexWhere((t) => t.id == anchor) + 1;
+    if (at <= 0 && anchor.isNotEmpty || at >= liveTurns.length) {
+      // The turn it was after is gone (another conversation), or none came yet.
+      if (at <= 0 && anchor.isNotEmpty) _pendingAfterTurnId = null;
+      return false;
+    }
     _pendingAfterTurnId = null;
-    return last.user != null && !last.ended && !_turnHasReply(last) && _interruptedTurns.add(last.id);
+    final turn = liveTurns[at];
+    final last = at == liveTurns.length - 1;
+    final told = turn.rows.any(
+      (r) => r.kind == 'notice' && (r.notice == 'turnEnd' || r.notice == 'interrupted' || r.notice == 'apiError'),
+    );
+    final open = last ? !turn.ended : !told;
+    return turn.user != null && open && !_turnHasReply(turn) && _interruptedTurns.add(turn.id);
   }
 
   bool _noteSessionInterrupt() {
@@ -633,7 +659,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     if (!(_agent?.inferInterrupted ?? false) || prev != SessionState.running || next != SessionState.idle) {
       return false;
     }
-    final last = Transcript(live.rows).turns.lastOrNull;
+    final last = Transcript(live.rows, interrupted: _interruptedTurns).turns.lastOrNull;
     if (last != null && !last.ended) {
       _pendingAfterTurnId = null;
       final added = last.user != null && !_turnHasReply(last) && _interruptedTurns.add(last.id);
