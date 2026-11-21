@@ -41,18 +41,21 @@ ADR-0061、0062、0063、0065 把 agy（Antigravity CLI）接进了 Phroura：�
     1. **提问框 `Write-in...`（单选与多选相同，`kind: "answer"`，`submit: true`）**：单选前 9 项按对应数字键（多选或第 10 项起用 `Down` 加 `Enter`）打开 `Your answer:` → 轮询确认出现 `Your answer:` 且下一行有反显假光标（`\x1b[7m`）且为空 → `paste-buffer -p -r -d` 括号粘贴 → 核对文字与反显光标 → 按 `Enter` 提交（多选下已勾选的 `[x]` 项与粘贴文字一并提交并自动进下一题或结束）。
     2. **权限框拒绝附言（`kind: "deny"`，`submit: true`）**：底栏有 `tab Amend` 时，用 `Up`/`Down` 移到 `No, cancel` 那一项按 `Tab` → 轮询确认该项变为 `No, and tell Antigravity CLI what to do differently` 且下一行 `    > ` 后有反显假光标 → `paste-buffer -p -r -d` 粘贴 → 核对回显 → 按 `Enter` 提交（命令被拒绝，附言立即作为用户指令送达模型）。`Yes` 的 `Tab` 附言不做，同 ADR-0083。
 
-### 2. 模型与思考强度选择器（`ChatModel`、`ChatModelLive`）及 TUI 模式指示
+### 2. 模型与思考强度选择器（普通单模型 + `Orchestrator` 双角色）及 TUI 模式指示
 
-- **单行 `/model <id>` 实时切换**：S33 实测 `agy 1.5.14` 原生支持单行 `/model <完整id>`（如 `/model gemini-4-neon-xhigh`、`/model gemini-pro-orchestrator-neon`、`/model gpt-oss-120b-medium`），不弹交互面板、不出斜杠补全层、0.2 秒内静默生效，不需要驱动 `Switch Model` 面板。
 - agy 声明 `ChatModel`、`ChatModelCatalog`、`ChatModelLive`（实现 `liveChatPicker`），有记录的会话与第一条消息之前的空会话走同一套 `chat.models` / `chat.model`，桌面和手机共用；输入框里的 `/model`、`/effort` 拦截为打开选择器（ADR-0024）。`ChatEfforts` 设为 `low`、`medium`、`high`、`xhigh`、`max`。
-- **目录读取、缓存与完整 ID 还原**：
-  - 复用 ADR-0073 的 `agy models` 解析（按系列合并五档强度，剥掉显示名末尾的强度括号；无强度后缀的型号 `efforts` 为空列表，允许在实时目录里存在无强度档的型号如 `Orchestrator (Neon)`），可执行文件只取 `PATH` 或 `~/.local/bin/agy` 中与窗格前台 `agy` 进程 `/proc/<pid>/exe` 同一文件的二进制，限时 15 秒。
-  - `agy models` 联网约 3 秒，`serve` 按（配置根，二进制文件身份）在内存里缓存非空目录 10 分钟；`currentOnly` 只读屏幕不跑命令。列表超过 8 项时两端自动带搜索框（ADR-0081）。
-  - 切换时在窗格锁内拼出完整命令：`effort` 非空时发 `/model <id>-<effort>`，为空时发 `/model <id>`；按回车后轮询屏幕底栏（最多 2 秒），确认底栏变成目标型号即返回最新 `current`。
-- **当前模型与强度的合并，以及顺带修 `agyStatuslineBar`**：
-  1. **记录**：`ChatRecord` 同时解析 `USER_INPUT` 的 `<USER_SETTINGS_CHANGE>`（`Model Selection` 变更行，拆显示名与括号内强度）和 `PLANNER_RESPONSE.model`（拆系列 ID 与后缀强度），按记录顺序覆盖。
-  2. **状态栏**：`phroura statusline agy` 从输入的 `model.display_name`、`model.effort`、`context_window.context_window_size` 拼出 `ChatModel`，变化时经通道 A 发 `agent.model`（不读 `email`）。同时修 `agyStatuslineBar`：S33 发现 `Orchestrator` 和 `GPT-OSS 120B (Medium)` 在 `statusLine` 里没有 `effort` 字段，改为 `effort` 为空时输出 `[<mode> · ]<name>` 而不是空行。
-  3. **屏幕底栏**：输入框为空时，输入框下边线紧下方一行的右端给出当前生效的选择——多档模型形如 `[<mode> · ]<名称> · <effort>`，无档/单档模型形如 `[<mode> · ]<显示名>`，两种都在目录里匹配出 `current`。
+- **目录结构与 `Orchestrator` 合并**：
+  - 复用 ADR-0073 的 `agy models` 解析（只执行 `PATH` 或 `~/.local/bin/agy` 中与窗格前台 `agy` 进程 `/proc/<pid>/exe` 同一文件的二进制，限时 15 秒；`serve` 按配置根 + 二进制文件身份内存缓存非空目录 10 分钟，`currentOnly` 只读屏幕与配置文件不跑命令）。列表超过 8 项时两端自动带搜索框（ADR-0081）。
+  - `agy models` 里的三条 `gemini-pro-orchestrator*` 在 Chat 目录中合并为单一的 **`orchestrator`（显示名 `Orchestrator`）** 项，同时在 `ChatModelsResult` 带出可选的 `orchestrator: {planners, executors}` 两组候选（每项为带 `efforts` 的 `ChatModelOption`：初始按目录里的旗舰规划系列 `Orchestrator (<X>)` + `claude-opus*` 与执行系列 `*-hydrogen` + `claude-sonnet*` 派生并包含当前已配项，打开过一次面板后缓存面板实测列表，读取目录时绝不向终端发键）。
+  - 桌面与手机选择器中：选普通单模型时底部显示单条强度选择并直接提交；选 **`Orchestrator`** 时底部切换为 **Planner（模型 + 强度）** 和 **Executor（模型 + 强度）** 两行控件加确认按钮（`ChatModelSelection` 与 `ChatModelParams` 增加可选的 `planner`、`executor` 子字段）。
+- **两套切换路径（均在窗格锁内执行）**：
+  1. **普通单模型**：S33 实测 `/model <完整id>`（带强度为 `<id>-<effort>`，单档/无档为 `<id>`）原生静默直切（约 0.2 秒），不弹面板也不出补全层；回车后轮询底栏确认生效（最多 2 秒）。
+  2. **`Orchestrator`（Planner + Executor 四格联选）**：S33 实测单行 `/model` 无法修改 `orchestrator` 双角色，改由锁内面板驱动（全程约 0.8～1.0 秒）：确认空闲空输入框 → 发 `/model` 回车等 `Switch Model` → `send-keys -l Orchestrator` 定位 `> Orchestrator` → 用 `Left`/`Right` 扫 `1 of M` 对准 `▸ Planner ◂ [<Planner名>] ▸` → `Tab` 用 `Left`/`Right` 对准 Planner 强度 → `Tab` 扫 `1 of K` 对准 `▸ Executor ◂ [<Executor名>] ▸` → `Tab` 对准 Executor 强度 → 全部核对无误后按 `Enter`，重读底栏与 `settings.json` 确认；**任何一步屏幕核对不上，立即连发两次 `Escape`（第一次清搜索框、第二次关面板）无损退回主界面并报未换成，绝不盲按回车**。
+- **当前值的多源读取（防记录冲掉协调者状态）与 `agyStatuslineBar` 修复**：
+  1. **屏幕底栏与 `statusLine` 优先识别协调者**：内置底栏形如 `[<mode> · ]Orchestrator · <Planner名称> · <Planner强度>`，`statusLine` 的 `model.display_name` 以 `Orchestrator` 开头。任一命中时当前模型即为 `id: "orchestrator"`，再只读 `~/.gemini/antigravity-cli/settings.json`（常规文件、不跟符号链接、≤256 KiB）的 `orchestrator.{planner, executor}`（缺省为 `Gemini 4 Neon (XHigh)` + `Gemini 4 Hydrogen (XHigh)`）补全 `planner` 与 `executor` 两个子字段。
+  2. **记录不冲掉协调者**：S33 实测协调者模式下 `transcript_full.jsonl` 的 `<USER_SETTINGS_CHANGE>` 和 `PLANNER_RESPONSE.model` 只写 Planner 的单模型名（如 `gemini-4-carbon-medium`）。当会话已知处于 `orchestrator` 时，记录里的单模型只可核对 Planner，**不把会话的 `id: "orchestrator"` 覆盖回普通单模型**；仅在普通单模型模式下按记录顺序覆盖。
+  3. **修 `agyStatuslineBar`**：S33 发现 `Orchestrator` 与 `GPT-OSS 120B (Medium)` 在 `statusLine` 中没有 `effort` 字段，现有代码返回空行。改为：`model.display_name` 为 `Orchestrator...` 时顺手读 `settings.json` 的 `orchestrator.planner` 打出和内置底栏一致的 `[<mode> · ]Orchestrator · <Planner> · <强度>`；其余无 `effort` 的型号打出 `[<mode> · ]<display_name>`。
+  4. **胶囊展示**：处于 `Orchestrator` 时，输入框模型按钮显示 `Orchestrator · <Planner名称>`（桌面悬停或点开选择器看完整的 Planner + Executor）。
 - **TUI 模式（`cycle_mode`）显示**：
   - 来源：空输入框里的有色占位提示（`Auto mode:`、`Plan mode:`、`Accept-edits mode:`，不受自定义 `statusLine` 影响）以及底栏/`statusLine` 的 `cycle_mode`（`auto`、`plan`、`accept-edits`，空为 `default`；注意 agy 不传 `--mode` 启动时默认是 `auto`）。
   - 快照与 `chat.models` 带上可选的只读 `mode`。处于 `plan`（或非默认模式）时，桌面和手机在模型胶囊旁显示中性色只读标签（不用窑红）；`plan` 模式下空输入框占位提示写明"按计划模式发给 Antigravity"，提醒用户这句话会被当作 `/plan` 提交。不从 Chat 发 `Shift+Tab` 切模式。
@@ -74,7 +77,7 @@ ADR-0061、0062、0063、0065 把 agy（Antigravity CLI）接进了 Phroura：�
   - agy 实现 `chatContextReader`：取最后一个 `CHECKPOINT` 之后最后一条 `PLANNER_RESPONSE` 的 `input_tokens + cache_read_tokens + output_tokens` 作为 `context.used`（S33 实测该和值与 `statusLine` 的 `current_usage` 完全相等，与含工具声明开销的 `total_input_tokens` 在 1M 窗口下相差不到 0.4%）；遇到 `CHECKPOINT` 产出的 `compacted` 行时清零。
   - agy 声明 `StatuslineWindow: true`：`phroura statusline agy` 读取 `context_window.context_window_size`（如 Gemini `1048576`、Claude `1000000`、GPT-OSS `131072`）随 `agent.model` 的 `window` 上报。未开状态栏时只显示已用 token 数，悬停说明可在设置页启用状态栏获取窗口大小；不画压缩阈值刻度。
 - **状态条额度（ADR-0043）**：
-  - agy 声明 `Usage: true`（`UsageRecords: false`）。`phroura statusline agy` 从输入读取 `quota` 对象（如 `gemini-5h`：窗口 300 分钟，`used` 取 `(1 - remaining_fraction) * 100`，重置时刻取 `reset_time`），**绝不解析 `email`、`plan_tier` 等账号字段**（不变量 3），按 ADR-0043 的同窗口单调合并规则写入 `~/.phroura/run/usage/agy-<配置根摘要>`，底部状态条经 `usage.read` 自动显示。
+  - agy 声明 `Usage: true`（`UsageRecords: false`）。`phroura statusline agy` 从输入读取 `quota` 对象（S33 实测含 `gemini-5h`、`gemini-weekly` 以及第三方模型的 `3p-5h`、`3p-weekly`；主窗口取 `gemini-5h` 300 分钟与 `gemini-weekly` 10080 分钟，`used` 取 `(1 - remaining_fraction) * 100`，重置时刻取 `reset_time`），**绝不解析 `email`、`plan_tier` 等账号字段**（不变量 3），按 ADR-0043 的同窗口单调合并规则写入 `~/.phroura/run/usage/agy-<配置根摘要>`，底部状态条经 `usage.read` 自动显示。
 - **未启用 `statusLine` 时的桌面等待通知**：对没有等待类 hook 的 agent（agy），桌面 `applySelf` 在**已知会话发生状态转移**（`had && prev.kind == kind && prev.state != StateWaiting && state == StateWaiting`）时触发一次"等待你处理"的系统通知；首次连接收到的首份快照（`!had`）仍保持静默，与手机端相邻快照做差一致。
 
 ### 5. 原生子代理与工作流（`ChatAgents`、右栏子代理面板）
@@ -124,13 +127,13 @@ ADR-0061、0062、0063、0065 把 agy（Antigravity CLI）接进了 Phroura：�
 
 ## 后果
 
-- **协议**：新增可选字段（`ChatRow.artifact`、快照/`chat.models` 的可选 `mode`）和 `AgentSpec` 的能力标志（`ChatSendWhileRunning` 等），允许 `ChatModelLive` 目录项 `efforts` 为空列表；复用现有的全部通道 A/B 方法，协议版本不升（不变量 2）。`docs/protocol.md` 先改，Go `proto` 和 `mobile/core` 补齐测试向量。
+- **协议**：新增可选字段（`ChatModelsResult.orchestrator`、`ChatModelSelection`/`ChatModelParams` 的 `planner` 与 `executor`、`ChatRow.artifact`、快照/`chat.models` 的可选 `mode`）和 `AgentSpec` 的能力标志（`ChatSendWhileRunning` 等），允许 `ChatModelLive` 目录项 `efforts` 为空列表；复用现有的全部通道 A/B 方法，协议版本不升（不变量 2）。`docs/protocol.md` 先改，Go `proto` 和 `mobile/core` 补齐测试向量。
 - **不变量**：服务器路径一律用 `path`（不变量 1）；`statusline` 绝不解码 `email` 等身份字段，屏幕、提示框文字、文件内容不进日志（不变量 3）；权限框第 3 项永不进 `form`，产物卡片、`file://`、`conversation://` 和子代理面板只由用户点击打开（不变量 4）；helper 保持纯标准库静态编译（不变量 7）；模式胶囊与产物提示不用窑红（不变量 9）。
 - **版本回归**：单行 `/model <id>`、权限框 `Tab` 附言、提问框 `Write-in...`、`.system_generated/subagents/*.json` 与 `tasks/task-N.log` 格式均随 agy 版本演进，回归脚本固定在 `spikes/33-agy-chat/probe.py`。
 
 ## 考虑过的其他方案
 
-- **驱动 `Switch Model` 交互面板换模型**：S33 实测面板的 `Search:` 忽略括号粘贴，只能逐字发键且有模糊匹配选错风险；而单行 `/model <完整id>` 原生支持所有型号且不弹面板，直接弃用面板方案。
+- **对普通单模型也驱动 `Switch Model` 面板，或直接由 helper 改写 `settings.json` 切协调者**：普通单模型用 `/model <完整id>` 只需 0.2 秒且不弹面板；协调者模式若由 helper 在外面直接改 `settings.json` 会跳过 `agy` 自己的候选校验、在多开会话时还会串改别的窗口（而且原子 `rename` 会打断 `agy` 的单文件 `fsnotify` 监听），所以在锁内驱动 `Switch Model` 的 `Orchestrator` 四格由 `agy` 自己校验并落盘最稳。
 - **把 SQLite 只读 WAL 原型搬进来做流式半成品**：WAL 重放边界和无 schema 的 protobuf 字段号随版本漂移风险高，明确不做。
 - **在 Chat 里点模式胶囊发 `Shift+Tab` 切换 TUI 模式**：按键循环和用户同时按键容易错位成 `auto` 放宽执行权限，只读显示最稳妥。
 - **写产物时自动在右栏弹出预览标签**：连写多个草稿文件会频繁抢切右栏标签，保留手动点击打开。
