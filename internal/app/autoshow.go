@@ -427,6 +427,7 @@ func isNotFound(err error) bool {
 
 func (a *App) autoChecked(s *sessionAuto, c *connection, r proto.GitWorktreesResult) {
 	s.current = r.Current
+	a.noteRepoWorktrees(c, s.workDir, r)
 	s.branch, s.sync = "", view.GitSync{}
 	for _, w := range r.Worktrees {
 		if w.Path == r.Current {

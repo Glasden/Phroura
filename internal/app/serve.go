@@ -175,6 +175,7 @@ func (a *App) startServe(c *connection, helper string) {
 				// Calls wait for Ready, which comes after OnHello and the
 				// first snapshot; a serve started again lists again.
 				a.loadHistory(c)
+				a.worktreesReady(c)
 				a.usageReady(c)
 				a.loadSecrets()
 				a.watchesReady(c)
@@ -317,11 +318,12 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 func (a *App) regroup() {
 	a.migrateProjects()
 	a.importStarted()
-	a.m.Groups = groupSessions(*a.tmux, a.serverHome, a.m.Groups, a.m.Host.State != view.ConnConnected,
-		func(name string) bool { return a.terminals[name] != nil || a.creating[name] }, a.projects, a.sessionDirs)
+	a.m.Groups = groupSessionsWithIndex(*a.tmux, a.serverHome, a.m.Groups, a.m.Host.State != view.ConnConnected,
+		func(name string) bool { return a.terminals[name] != nil || a.creating[name] }, a.projects, a.sessionDirs, a.matchProjectIndex)
 	a.quietChildren()
 	a.m.Groups = a.withResumable(a.m.Groups)
-	a.m.Groups = attachHistory(a.m.Groups, a.history)
+	a.m.Groups = a.attachHistory(a.m.Groups, a.history)
+	a.m.Groups = a.decorateGroups(a.m.Groups)
 	a.projectCandidates()
 	// A child that finished in front of the user is no news (DESIGN §9.2).
 	a.seeShown()
@@ -401,7 +403,11 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) strin
 	}
 	if expanded := a.projectPath(dir); expanded != "" {
 		dir = expanded
-		project = proto.SessionFolder(dir, a.serverHome)
+		if owner := a.worktreeOwnerProject(dir); owner != "" {
+			project = owner
+		} else if project == "" || !strings.Contains(dir, "/.phroura/worktrees/") {
+			project = proto.SessionFolder(dir, a.serverHome)
+		}
 	}
 	name := proto.SessionName(project, a.sessionTaken)
 	a.creating[name] = true

@@ -201,6 +201,9 @@ func (a *App) runGit(tab *diffTab, p proto.GitRunParams) {
 // gitJobEnded is a git.job: the tab of the job shows how it went and lists
 // its changes anew. UI thread.
 func (a *App) gitJobEnded(c *connection, j proto.GitJob) {
+	if a.worktreeJobEnded(c, j) {
+		return
+	}
 	tab := a.gitJobs[j.Job]
 	if tab == nil || tab.write.jobConn != c {
 		// Before git.run's answer: they race (chanb). Kept until it comes,
@@ -275,6 +278,7 @@ func (a *App) gitJobEnded(c *connection, j proto.GitJob) {
 // they went is not known. UI thread.
 func (a *App) gitJobsLost(c *connection) {
 	c.gitLost++
+	a.worktreeJobsLost(c)
 	for id, tab := range a.gitJobs {
 		if tab.write.jobConn != c {
 			continue

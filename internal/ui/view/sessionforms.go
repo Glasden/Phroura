@@ -33,6 +33,7 @@ type sessionForms struct {
 	form            newForm
 	pick            dirPick
 	project         projectForms
+	worktree        worktreeForms
 }
 
 // newFrom is a button that opens the new-session popover. The left
@@ -171,6 +172,7 @@ func sessionDialogs(c *ui.Context, t *theme.Tokens, m *Model) {
 		return in
 	})
 	projectDialogs(c, t, m)
+	worktreeDialogs(c, t, m)
 	dirPickerDialog(c, t, m)
 }
 
@@ -212,7 +214,32 @@ func newSessionForm(c *ui.Context, t *theme.Tokens, m *Model, from newFrom) ui.E
 				c.Invalidate()
 			}
 		})
-		widget.Select(c, &f.dir, m.dirOptions(f)).Label(tx.NewSessionProject())
+		projDir := f.dir
+		grp := m.groupForSessionDir(f.dir)
+		if grp != nil {
+			projDir = grp.Dir
+		}
+		chosenProj := projDir
+		widget.Select(c, &chosenProj, m.dirOptions(f)).Label(tx.NewSessionProject())
+		if chosenProj != projDir {
+			f.dir = chosenProj
+			grp = m.groupForSessionDir(f.dir)
+		}
+		if grp != nil && (grp.CanWorktree || len(grp.Worktrees) > 1) {
+			ui.Row(c).AlignItems(ui.Center).Margin(theme.Space(1.5), 0, 0, 0).Children(func() {
+				fieldName(c, t, tx.WorktreeLabel())
+				grow(c)
+				if !m.NoTmux && widget.Button(c, widget.Ghost, tx.WorktreeNew(), widget.Compact(), widget.Icon(icons.Plus)).
+					Shrink(0).Clicked() {
+					m.forms.newOpen[from] = false
+					askNewWorktree(m, mainPathOfGroup(*grp), grp.Project, grp.DefaultBranch, "", true)
+					c.Invalidate()
+				}
+			})
+			if len(grp.Worktrees) > 1 {
+				widget.Select(c, &f.dir, worktreeOptions(tx, grp.Worktrees)).Label(tx.WorktreeLabel())
+			}
+		}
 		// A click on a card makes the session, with nothing to confirm after
 		// it: the path says where, which a project's name may not.
 		where := textsafe.MiddlePath(f.dir, 40)
@@ -569,8 +596,11 @@ func (m *Model) dirOptions(f *newForm) []widget.Option[string] {
 		add("~", "~")
 	}
 	add(f.picked, dirProject(f.picked))
-	// Its project may have gone while the popover showed.
-	add(f.dir, dirProject(f.dir))
+	// Its project may have gone while the popover showed; don't emit a
+	// duplicate option when f.dir is a linked worktree of an existing group.
+	if m.groupForSessionDir(f.dir) == nil {
+		add(f.dir, dirProject(f.dir))
+	}
 	opts := make([]widget.Option[string], len(places))
 	for i, pl := range places {
 		label := textsafe.Line(pl.project, 64)
@@ -583,13 +613,32 @@ func (m *Model) dirOptions(f *newForm) []widget.Option[string] {
 	return opts
 }
 
+func (m *Model) groupForSessionDir(dir string) *Group {
+	if dir == "" {
+		return nil
+	}
+	for i := range m.Groups {
+		g := &m.Groups[i]
+		if g.Other {
+			continue
+		}
+		if g.Dir == dir {
+			return g
+		}
+		for _, w := range g.Worktrees {
+			if w.Path == dir {
+				return g
+			}
+		}
+	}
+	return nil
+}
+
 // project is the name of the folder of the project the form's directory
 // is, which names the session.
 func (f *newForm) project(m *Model) string {
-	for _, g := range m.Groups {
-		if !g.Other && g.Dir == f.dir {
-			return g.Project
-		}
+	if g := m.groupForSessionDir(f.dir); g != nil {
+		return g.Project
 	}
 	return dirProject(f.dir)
 }

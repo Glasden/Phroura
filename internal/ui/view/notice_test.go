@@ -55,6 +55,11 @@ func TestNoticeTexts(t *testing.T) {
 				t.Errorf("%s: notice %d has no text", env, n)
 			}
 		}
+		for n := NoticeWorktreeCreated; n <= NoticeWorktreeBusy; n++ {
+			if noticeText(tx, Notice{Text: n, Arg: "feat-auth"}) == "" {
+				t.Errorf("%s: notice %d has no text", env, n)
+			}
+		}
 	}
 }
 

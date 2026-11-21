@@ -125,6 +125,17 @@ func sessionRoots(setting string, extra []string) []string {
 // attachHistory only attaches conversations to user-maintained projects. A
 // directory with history alone is offered as a candidate, never made a group.
 func attachHistory(groups []view.Group, list []proto.AgentSession) []view.Group {
+	return attachHistoryWithIndex(groups, list, projectIndex)
+}
+
+func (a *App) attachHistory(groups []view.Group, list []proto.AgentSession) []view.Group {
+	return attachHistoryWithIndex(groups, list, a.matchProjectIndex)
+}
+
+func attachHistoryWithIndex(groups []view.Group, list []proto.AgentSession, indexOf func([]localstate.Project, string) int) []view.Group {
+	if indexOf == nil {
+		indexOf = projectIndex
+	}
 	projects := make([]localstate.Project, len(groups))
 	out := slices.Clone(groups)
 	for i, g := range out {
@@ -139,7 +150,7 @@ func attachHistory(groups []view.Group, list []proto.AgentSession) []view.Group 
 		if err != nil {
 			continue
 		}
-		i := projectIndex(projects, path.Clean(s.CWD))
+		i := indexOf(projects, path.Clean(s.CWD))
 		if i < 0 || out[i].Other {
 			continue
 		}

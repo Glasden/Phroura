@@ -220,11 +220,19 @@ func (a *App) newDiffTab(owner, dir, target, base string, staged, agent bool) (*
 func (a *App) changesAction(act view.Action) {
 	switch act.Kind {
 	case view.DoOpenChanges:
-		if a.m.Shown == "" {
-			return
+		owner := a.m.Shown
+		if owner == "" {
+			if act.Dir != "" && serverPath(act.Dir) {
+				owner = unownedOwner
+			} else {
+				return
+			}
 		}
-		group := a.sessionDir(a.m.Shown)
-		dir := a.sessionWorkDir(a.m.Shown)
+		var group, dir string
+		if owner != unownedOwner {
+			group = a.sessionDir(owner)
+			dir = a.sessionWorkDir(owner)
+		}
 		// Chat's branch names the directory its agent works in.
 		if act.Dir != "" && serverPath(act.Dir) {
 			dir = path.Clean(act.Dir)
@@ -238,7 +246,7 @@ func (a *App) changesAction(act view.Action) {
 				dir = path.Dir(target)
 			}
 		}
-		tab, err := a.openDiff(a.m.Shown, dir, target)
+		tab, err := a.openDiff(owner, dir, target)
 		if err != nil {
 			return
 		}
@@ -576,13 +584,14 @@ func (a *App) startDiff(tab *diffTab) {
 			defer cancelTurn()
 			turnEntries, turnErr = listTurn(listed, serve, turn, path.Clean(result.Root))
 		}
-		var worktrees []view.DiffWorktree
+		var rawWorktrees *proto.GitWorktreesResult
 		if err == nil {
 			// The chooser's; without it the head shows the branch as before.
 			listed, cancelList := context.WithTimeout(c.ctx, chanb.CallTimeout)
 			defer cancelList()
 			if r, listErr := serve.GitWorktrees(listed, proto.GitWorktreesParams{Repo: result.Root}); listErr == nil {
-				worktrees = diffWorktrees(cleanWorktrees(r))
+				cleaned := cleanWorktrees(r)
+				rawWorktrees = &cleaned
 			}
 		}
 		a.o.Platform.Post(func() {
@@ -643,8 +652,9 @@ func (a *App) startDiff(tab *diffTab) {
 				tab.diff.Repo, tab.diff.Branch, tab.diff.Truncated, tab.diff.State = result.Root, result.Branch, result.Truncated, view.DiffReady
 				diffStatus(tab.diff, result)
 				a.diffWritable(tab, serve, result.Head)
-				if worktrees != nil {
-					tab.diff.Worktrees = worktrees
+				if rawWorktrees != nil {
+					a.noteRepoWorktrees(c, result.Root, *rawWorktrees)
+					tab.diff.Worktrees = a.enrichDiffWorktrees(*rawWorktrees)
 				}
 				for i := range a.rightPane(tab.owner).Tabs {
 					model := &a.rightPane(tab.owner).Tabs[i]
@@ -723,12 +733,24 @@ func diffWorktrees(r proto.GitWorktreesResult) []view.DiffWorktree {
 }
 
 func diffWorktree(w proto.GitWorktree) view.DiffWorktree {
-	entry := view.DiffWorktree{Path: w.Path, Branch: w.Branch, Changes: -1}
+	entry := view.DiffWorktree{
+		Path:     w.Path,
+		Branch:   w.Branch,
+		Main:     w.Main,
+		Upstream: w.Upstream,
+		Base:     w.Base,
+		Changes:  -1,
+	}
 	if w.Head != nil {
 		entry.Head = *w.Head
 	}
 	if w.Changes != nil {
 		entry.Changes = max(0, *w.Changes)
+	}
+	if w.BaseAhead != nil && w.BaseBehind != nil {
+		entry.BaseKnown = true
+		entry.BaseAhead = max(0, *w.BaseAhead)
+		entry.BaseBehind = max(0, *w.BaseBehind)
 	}
 	return entry
 }

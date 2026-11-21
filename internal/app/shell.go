@@ -779,10 +779,14 @@ func (s *Shell) doFrom(a *App, action view.Action) {
 	case view.DoDisconnectServer:
 		s.disconnect(a)
 		return
-	case view.DoOpenSession, view.DoNewSession, view.DoResume, view.DoBrowseProject:
+	case view.DoOpenSession, view.DoNewSession, view.DoResume, view.DoBrowseProject, view.DoOpenChanges:
 		// What shows in the center or the right island: the server's
 		// becomes the window's.
 		s.makeCurrent(a)
+	case view.DoNewWorktree:
+		if action.On {
+			s.makeCurrent(a)
+		}
 	}
 	if a == s.app {
 		s.do(action)

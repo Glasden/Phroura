@@ -198,34 +198,35 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, h head
 		{Icon: icons.X, Label: tx.SessionForget()},
 	}
 	// Each row is an item keyed by its session's name (widget.SessionRow).
-	for _, s := range g.Sessions {
-		item(c, t, s.Name, func() {
-			if cv, ok := g.Resumes[s.Name]; ok && s.State == widget.SessionResumable {
-				// Like a history row, the whole row resumes (§9.13): there is
-				// no session left to show.
-				r := widget.SessionRow(c, s, m.selected(s.Name), resumable)
-				nav.row(r.Row)
-				switch {
-				case (r.Row.Clicked() || r.Resume || r.Menu == resumableResume) && !m.NoTmux:
-					m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: g.Dir, Agent: cv.Agent, ID: cv.ID})
-				case r.Menu == resumableForget:
-					m.do(Action{Kind: DoForgetSession, Session: s.Name})
+	if len(g.Worktrees) == 0 {
+		for _, s := range g.Sessions {
+			groupSessionRow(c, t, m, g, s, g.Dir, menu, resumable, nav)
+		}
+	} else {
+		shown := make(map[string]bool, len(g.Sessions))
+		for _, wt := range g.Worktrees {
+			worktreeSubHeader(c, t, m, g, wt)
+			count := 0
+			for _, s := range g.Sessions {
+				if g.SessionWorktrees[s.Name] != wt.Path {
+					continue
 				}
-				return
+				shown[s.Name] = true
+				count++
+				groupSessionRow(c, t, m, g, s, wt.Path, menu, resumable, nav)
 			}
-			r := widget.SessionRow(c, s, m.selected(s.Name), menu)
-			nav.row(r.Row)
-			switch {
-			case r.Row.Clicked() || r.Menu == menuOpen:
-				show(m, s.Name)
-			case r.Menu == menuRename:
-				askRename(m, s.Name)
-			case r.Menu == menuCopyName:
-				c.WriteClipboard(s.Name)
-			case r.Menu == menuClose:
-				askClose(m, s.Name)
+			if count == 0 {
+				item(c, t, "wt-empty-"+wt.Path, func() {
+					text(c, tx.WorktreeNoSessions(), t.Type.Caption, t.Color.TextMuted).
+						Padding(theme.Space(.25), theme.Space(2), theme.Space(.75), theme.Space(7))
+				})
 			}
-		})
+		}
+		for _, s := range g.Sessions {
+			if !shown[s.Name] {
+				groupSessionRow(c, t, m, g, s, g.Dir, menu, resumable, nav)
+			}
+		}
 	}
 	n := len(g.History)
 	if n == 0 {
@@ -279,6 +280,36 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, h head
 				Padding(theme.Space(1), theme.Space(2), theme.Space(1), theme.Space(7))
 		})
 	}
+}
+
+func groupSessionRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, s widget.Session, resumeDir string, menu, resumable []widget.MenuItem, nav *listNav) {
+	item(c, t, s.Name, func() {
+		if cv, ok := g.Resumes[s.Name]; ok && s.State == widget.SessionResumable {
+			// Like a history row, the whole row resumes (§9.13): there is
+			// no session left to show.
+			r := widget.SessionRow(c, s, m.selected(s.Name), resumable)
+			nav.row(r.Row)
+			switch {
+			case (r.Row.Clicked() || r.Resume || r.Menu == resumableResume) && !m.NoTmux:
+				m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: resumeDir, Agent: cv.Agent, ID: cv.ID})
+			case r.Menu == resumableForget:
+				m.do(Action{Kind: DoForgetSession, Session: s.Name})
+			}
+			return
+		}
+		r := widget.SessionRow(c, s, m.selected(s.Name), menu)
+		nav.row(r.Row)
+		switch {
+		case r.Row.Clicked() || r.Menu == menuOpen:
+			show(m, s.Name)
+		case r.Menu == menuRename:
+			askRename(m, s.Name)
+		case r.Menu == menuCopyName:
+			c.WriteClipboard(s.Name)
+		case r.Menu == menuClose:
+			askClose(m, s.Name)
+		}
+	})
 }
 
 // groupHeader builds a group's header (ADR-0032): its name, which collapses

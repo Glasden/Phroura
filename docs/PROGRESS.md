@@ -24,7 +24,7 @@
   - `chat.rows` 的事件没有整体上限：`delegations` 的简报和验收输出、`agents` 合起来没有预算（ADR-0077 只管住了文件列表），reset 带满 768 KiB 的 `rows` 时可能超过 §4.1 的 1 MiB，writer 拒发，订阅就此结束。reset 时把 `agents`、`delegations` 拆到下一条事件并给它们一个整体上限，算完。
   - Phroura 会话里父 Claude 的 Bash 在 PATH 里找不到 `phroura`，原因未查。
 - **文件浏览的写**（ADR-0059）：还差保存冲突时并排比较。重命名的输入框没有预先选中扩展名之前的部分，要 mygo 的输入框能设选区。移动跨文件系统时只报失败（SFTP 的改名不跨），要做就得走 serve 的复制加删除。
-- **Git 面板**（ADR-0031）：阶段 3 先定 worktree 里的会话归哪个项目（ADR-0032 按路径前缀归入，项目外的会落进"其他会话"）、默认建在哪；阶段 4 先过 G-auth（`spikes/17-git-write/README.md`）。按块操作没有键盘和读屏入口（mygo 的按钮条 Tab 走不到，要么给正文加快捷键，要么等 mygo 让它进焦点顺序）。serve 的 git 配置视图：facts 和 `split` 只中和开始时已配置的过滤器，途中改配置会和枚举竞争（protocol §6.12），换成只读系统、全局、仓库三层白名单键的受控视图算完，不分组的旧比较的 clean 过滤器一起改。
+- **Git 面板**（ADR-0031）：worktree 归属、受控存放位置与 `worktree.add`、`worktree.remove` 已按 [ADR-0091](adr/0091-worktree-management.md) 落地；阶段 3 还差分支切换和分支增删（`switch`、`branch.create`、`branch.delete`）；阶段 4 先过 G-auth（`spikes/17-git-write/README.md`）。按块操作没有键盘和读屏入口（mygo 的按钮条 Tab 走不到，要么给正文加快捷键，要么等 mygo 让它进焦点顺序）。serve 的 git 配置视图：facts 和 `split` 只中和开始时已配置的过滤器，途中改配置会和枚举竞争（protocol §6.12），换成只读系统、全局、仓库三层白名单键的受控视图算完，不分组的旧比较的 clean 过滤器一起改。
 - **浏览器控制**（ADR-0035）：agent-browser 的守护进程总在服务器回环上开一个流媒体端口，状态条会冒出"新端口"，helper 认出来不报算完。
 - **拖放的漏网情况**（DESIGN §9.12）：拖得极快、上传层还没画出来就松手时，文件不上传，Windows 路径（含本机用户名）会进输入行；要等 mygo 补上 DESIGN §13 列的接口。
 - **Ctrl+点击的其余部分**（DESIGN §9.12）：不按 Ctrl 的悬停提示（连同设置"终端"分组里的开关）、中文相对路径的识别，都要 mygo 先提供接口（DESIGN §13）。

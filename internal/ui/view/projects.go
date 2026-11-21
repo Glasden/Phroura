@@ -42,6 +42,7 @@ const (
 	projectMenuDown
 	projectMenuRename
 	projectMenuBrowse
+	projectMenuNewWorktree
 	projectMenuCopyPath
 	_ // the separator
 	projectMenuRemove
@@ -279,6 +280,7 @@ func projectMenu(tx locales.Messages, g Group, at, pinned int) []widget.MenuItem
 		{Icon: icons.ChevronDown, Label: tx.ProjectMoveDown(), Disabled: !g.Pinned || at >= pinned-1},
 		{Icon: icons.Pencil, Label: tx.SessionMenuRename()},
 		{Icon: icons.FolderOpen, Label: tx.ProjectBrowse()},
+		{Icon: icons.Plus, Label: tx.WorktreeNew(), Disabled: !g.CanWorktree && len(g.Worktrees) == 0},
 		{Icon: icons.Copy, Label: tx.ProjectCopyPath()},
 		{Separator: true},
 		{Icon: icons.X, Label: tx.ProjectRemove()},
@@ -300,6 +302,8 @@ func projectChosen(c *ui.Context, m *Model, g Group, item, at int) {
 		p.renaming, p.rename, p.renameOpen = g.Dir, cmp.Or(g.Label, g.Project), true
 	case projectMenuBrowse:
 		m.do(Action{Kind: DoBrowseProject, Project: g.Project, Dir: g.Dir})
+	case projectMenuNewWorktree:
+		askNewWorktree(m, mainPathOfGroup(g), g.Project, g.DefaultBranch, "", !m.NoTmux)
 	case projectMenuCopyPath:
 		c.WriteClipboard(g.Dir)
 	case projectMenuRemove:

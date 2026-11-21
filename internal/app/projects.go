@@ -35,6 +35,13 @@ func projectIndex(list []localstate.Project, dir string) int {
 }
 
 func projectGroups(prev []view.Group, projects localstate.Projects, home string, dirOf func(widget.Session, view.Group) string) []view.Group {
+	return projectGroupsWithIndex(prev, projects, home, dirOf, projectIndex)
+}
+
+func projectGroupsWithIndex(prev []view.Group, projects localstate.Projects, home string, dirOf func(widget.Session, view.Group) string, indexOf func([]localstate.Project, string) int) []view.Group {
+	if indexOf == nil {
+		indexOf = projectIndex
+	}
 	out := make([]view.Group, 0, len(projects.List)+1)
 	for _, p := range projects.List {
 		g := view.Group{Dir: p.Dir, Project: proto.SessionFolder(p.Dir, home), Label: p.Label, Pinned: p.Pinned, Collapsed: p.Collapsed}
@@ -50,7 +57,7 @@ func projectGroups(prev []view.Group, projects localstate.Projects, home string,
 	for _, old := range prev {
 		for _, row := range old.Sessions {
 			dir := dirOf(row, old)
-			index := projectIndex(projects.List, dir)
+			index := indexOf(projects.List, dir)
 			g := &other
 			if index >= 0 {
 				g = &out[index]
@@ -103,12 +110,12 @@ func fillOtherFolders(groups []view.Group, home string, dirOf func(string) strin
 }
 
 func (a *App) reorderProjects(groups []view.Group) []view.Group {
-	out := projectGroups(groups, a.projects, a.serverHome, func(row widget.Session, old view.Group) string {
+	out := projectGroupsWithIndex(groups, a.projects, a.serverHome, func(row widget.Session, old view.Group) string {
 		if row.Parent != "" {
 			return a.sessionDir(row.Parent)
 		}
 		return a.sessionDir(row.Name)
-	})
+	}, a.matchProjectIndex)
 	fillOtherFolders(out, a.serverHome, a.sessionDir)
 	if n := len(out); a.m.NoTmux && n > 0 && out[n-1].Other {
 		// Without tmux, Other holds the one plain shell, which stays on top
@@ -123,7 +130,8 @@ func (a *App) refreshProjects() {
 		a.regroup()
 	} else {
 		a.m.Groups = a.reorderProjects(a.m.Groups)
-		a.m.Groups = attachHistory(a.m.Groups, a.history)
+		a.m.Groups = a.attachHistory(a.m.Groups, a.history)
+		a.m.Groups = a.decorateGroups(a.m.Groups)
 		a.projectCandidates()
 	}
 }
@@ -180,7 +188,7 @@ func (a *App) ensureProject(dir string, containing bool) bool {
 	}
 	i := slices.IndexFunc(a.projects.List, func(p localstate.Project) bool { return p.Dir == dir })
 	if containing {
-		i = projectIndex(a.projects.List, dir)
+		i = a.matchProjectIndex(a.projects.List, dir)
 	}
 	if i >= 0 {
 		if !a.projects.List[i].Collapsed {
@@ -208,6 +216,9 @@ func (a *App) editProject(act view.Action) {
 	switch act.Kind {
 	case view.DoAddProject:
 		a.ensureProject(act.Dir, false)
+		if dir != "" && a.current != nil {
+			a.refreshProjectWorktrees(a.current, dir, true)
+		}
 	case view.DoNewSession:
 		a.ensureProject(act.Dir, true)
 	case view.DoCollapseProject:
@@ -318,7 +329,7 @@ func (a *App) importStarted() {
 		}
 		delete(a.projectsStart, name)
 		dir := a.groupingDir(name)
-		if path.IsAbs(dir) && projectIndex(a.projects.List, dir) < 0 && len(a.projects.List) < view.MaxProjects {
+		if path.IsAbs(dir) && a.matchProjectIndex(a.projects.List, dir) < 0 && len(a.projects.List) < view.MaxProjects {
 			a.projects.List = append(a.projects.List, localstate.Project{Dir: dir})
 			changed = true
 		}
@@ -375,7 +386,7 @@ func (a *App) projectCandidates() {
 				continue
 			}
 			dir := a.sessionDir(row.Name)
-			if path.IsAbs(dir) && projectIndex(a.projects.List, dir) < 0 {
+			if path.IsAbs(dir) && a.matchProjectIndex(a.projects.List, dir) < 0 {
 				counts[dir]++
 			}
 		}
@@ -390,7 +401,7 @@ func (a *App) projectCandidates() {
 	recent := recentHistoryDirs(a.history, a.now())
 	var dirs []string
 	for dir := range recent {
-		if counts[dir] == 0 && projectIndex(a.projects.List, dir) < 0 {
+		if counts[dir] == 0 && a.matchProjectIndex(a.projects.List, dir) < 0 {
 			dirs = append(dirs, dir)
 		}
 	}
@@ -452,7 +463,7 @@ func (a *App) projectDirOf(name string) (string, string) {
 		}
 	}
 	dir := a.groupingDir(name)
-	if i := projectIndex(a.projects.List, dir); i >= 0 {
+	if i := a.matchProjectIndex(a.projects.List, dir); i >= 0 {
 		dir = a.projects.List[i].Dir
 	} else {
 		dir = a.sessionDir(name)

@@ -82,7 +82,7 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 			empty(c, t, icons.TriangleAlert, tx.DiffFailed(), "", tx.FileRetry(), func() { act(DoDiffRetry) })
 			return
 		}
-		gitHead(c, t, d, act, setWorktree)
+		gitHead(c, t, m, id, d, act, setWorktree)
 		open := func(hash string) { m.do(Action{Kind: DoHistoryOpen, Tab: id, Name: hash}) }
 		// What lies over the list of files, which leaves the code its room.
 		above := float32(2 * diffHeadHeight)
@@ -232,7 +232,7 @@ type diffWorktreeKey struct{}
 // (§9.8), in the branch's place: the branch checked out where the tab
 // looks, and a popover of them all, each with its branch, its changes and
 // its path.
-func diffWorktree(c *ui.Context, t *theme.Tokens, d *Diff, choose func(string)) {
+func diffWorktree(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff, choose func(string)) {
 	tx := locales.In(c.Locale())
 	name := textsafe.Line(d.Branch, 48)
 	for _, w := range d.Worktrees {
@@ -255,18 +255,49 @@ func diffWorktree(c *ui.Context, t *theme.Tokens, d *Diff, choose func(string)) 
 		mono(c, t, name, t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 		icon(c, icons.ChevronDown, t.Icon.Small-2, t.Color.TextMuted).Shrink(0)
 	})
+	mainRoot := worktreeMainPath(d)
 	widget.Popover(c, b, open, func(panel ui.Element) {
 		panel.Width(t.Layout.DiffWorktree).Padding(theme.Space(1.5))
-		ui.Row(c).Padding(theme.Space(2), theme.Space(2.5)).Children(func() {
+		ui.Row(c).Padding(theme.Space(2), theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
 			text(c, tx.DiffWorktreeTitle(), t.Type.BodyStrong, t.Color.Text)
+			grow(c)
+			if d.Write && widget.Button(c, widget.Ghost, tx.WorktreeNew(), widget.Compact(), widget.Icon(icons.Plus)).
+				Shrink(0).Clicked() {
+				*open = false
+				askNewWorktree(m, mainRoot, projectOfRepo(m, mainRoot), worktreeDefaultBase(d), id, false)
+				c.Invalidate()
+			}
 		})
 		ui.Scroll(c.Key("worktrees")).MaxHeight(diffWorktreeRows * diffWorktreeRowHeight(t)).Children(func() {
 			ui.Column(c).Children(func() {
 				for _, w := range d.Worktrees {
-					if diffWorktreeRow(c.Key(w.Path), t, w, w.Path == d.Repo) {
+					clicked, menuItem := diffWorktreeRow(c.Key(w.Path), t, tx, m, d.Write, w, w.Path == d.Repo)
+					if clicked {
 						*open = false
 						if w.Path != d.Repo {
 							choose(w.Path)
+						}
+					}
+					if menuItem >= 0 {
+						*open = false
+						switch menuItem {
+						case 0:
+							if !m.NoTmux {
+								kind := quickFirst(&m.Settings)
+								agent := ""
+								if kind != QuickShell {
+									agent = kind
+								}
+								m.do(Action{Kind: DoNewSession, Project: projectOfRepo(m, mainRoot), Dir: w.Path, Agent: agent})
+							}
+						case 1:
+							m.do(Action{Kind: DoBrowseProject, Project: projectOfRepo(m, mainRoot), Dir: w.Path})
+						case 2:
+							c.WriteClipboard(w.Path)
+						case 4:
+							if !w.Main {
+								askRemoveWorktree(m, mainRoot, id, w)
+							}
 						}
 					}
 				}
@@ -281,37 +312,65 @@ func diffWorktreeRowHeight(t *theme.Tokens) float32 {
 }
 
 // diffWorktreeRow is one worktree in the popover: the check of the one
-// shown, its branch and its changes over its path. It reports a click.
-func diffWorktreeRow(c *ui.Context, t *theme.Tokens, w DiffWorktree, on bool) bool {
-	tx := locales.In(c.Locale())
+// shown, its branch, merge/session/change cues over its path, and an optional
+// actions menu when writes are allowed. It returns whether the row was clicked
+// and the menu index chosen (-1 for none).
+func diffWorktreeRow(c *ui.Context, t *theme.Tokens, tx locales.Messages, m *Model, writable bool, w DiffWorktree, on bool) (bool, int) {
 	name := diffWorktreeName(w)
 	shown := textsafe.MiddlePath(w.Path, 64)
-	row := ui.ButtonBase(c).Height(diffWorktreeRowHeight(t)).Shrink(0).Padding(0, theme.Space(2.5)).Gap(theme.Space(2)).
-		AlignItems(ui.Center).Justify(ui.Start).Radius(t.Radius.Md).Label(name + " " + shown)
-	if row.Hovered() {
-		row.Background(t.Color.StateHover)
+	holder := ui.Row(c).Height(diffWorktreeRowHeight(t)).Shrink(0).AlignItems(ui.Center).
+		Padding(0, theme.Space(1.5), 0, 0).Radius(t.Radius.Md)
+	if holder.Hovered() {
+		holder.Background(t.Color.StateHover)
 	}
-	row.Children(func() {
-		check := t.Color.Text
-		if !on {
-			check = ui.Transparent
+	clicked := false
+	menuChosen := -1
+	holder.Children(func() {
+		row := ui.ButtonBase(c.Key("pick")).Grow(1).Shrink(1).MinWidth(0).Height(diffWorktreeRowHeight(t)).
+			Padding(0, theme.Space(2), 0, theme.Space(2.5)).Gap(theme.Space(2)).
+			AlignItems(ui.Center).Justify(ui.Start).Radius(t.Radius.Md).Label(name + " " + shown)
+		if row.Hovered() {
+			row.Background(t.Color.StateHover)
 		}
-		icon(c, icons.Check, t.Icon.Small, check).Shrink(0)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(.5)).Children(func() {
-			ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-				mono(c, t, name, t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
-				grow(c)
-				switch {
-				case w.Changes > 0:
-					text(c, tx.DiffWorktreeChanges(w.Changes), t.Type.Caption, t.Color.TextSecondary).Shrink(0)
-				case w.Changes == 0:
-					text(c, tx.DiffWorktreeClean(), t.Type.Caption, t.Color.TextSecondary).Shrink(0)
-				}
+		row.Children(func() {
+			check := t.Color.Text
+			if !on {
+				check = ui.Transparent
+			}
+			icon(c, icons.Check, t.Icon.Small, check).Shrink(0)
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(.5)).Children(func() {
+				ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+					mono(c, t, name, t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
+					if w.Main && !strings.EqualFold(name, tx.WorktreeMainBadge()) {
+						text(c, tx.WorktreeMainBadge(), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+					} else if !w.Main && w.BaseKnown && w.Base != "" && w.Branch != "" && w.Branch != w.Base && w.BaseAhead == 0 {
+						text(c, tx.WorktreeMerged(textsafe.Line(w.Base, 16)), t.Type.Caption, t.Color.Success).Shrink(0)
+					}
+					grow(c)
+					if sessions := worktreeSessionCount(m, w.Path, w.Sessions); sessions > 0 {
+						text(c, tx.WorktreeSessionsCount(sessions), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+					}
+					switch {
+					case w.Changes > 0:
+						text(c, tx.DiffWorktreeChanges(w.Changes), t.Type.Caption, t.Color.TextSecondary).Shrink(0)
+					case w.Changes == 0:
+						text(c, tx.DiffWorktreeClean(), t.Type.Caption, t.Color.TextSecondary).Shrink(0)
+					}
+				})
+				mono(c, t, shown, t.Type.Caption, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 			})
-			mono(c, t, shown, t.Type.Caption, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 		})
+		clicked = row.Clicked()
+		if writable {
+			moreBtn := widget.IconButton(c.Key("more"), icons.Ellipsis, tx.WorktreeMenuMore(), widget.Compact()).Shrink(0)
+			menuOpen := ui.Local(moreBtn, moreKey{}, func() bool { return false })
+			if moreBtn.Clicked() {
+				*menuOpen = !*menuOpen
+			}
+			menuChosen = widget.Menu(c, moreBtn, menuOpen, worktreeDiffMenuItems(tx, m, w.Main))
+		}
 	})
-	return row.Clicked()
+	return clicked, menuChosen
 }
 
 // diffFilter is the header's chip of the path an agent's diff.open

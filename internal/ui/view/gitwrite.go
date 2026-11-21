@@ -392,7 +392,8 @@ func gitJobLine(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
 	switch j.State {
 	case GitJobRunning:
 		what = map[string]string{proto.GitRunStage: tx.GitJobStage(), proto.GitRunUnstage: tx.GitJobUnstage(),
-			proto.GitRunDiscard: tx.GitJobDiscard(), proto.GitRunCommit: tx.GitJobCommit()}[j.Op]
+			proto.GitRunDiscard: tx.GitJobDiscard(), proto.GitRunCommit: tx.GitJobCommit(),
+			proto.GitRunWorktreeAdd: tx.GitJobWorktreeAdd(), proto.GitRunWorktreeRemove: tx.GitJobWorktreeRemove()}[j.Op]
 	case GitJobDone:
 		what, col, ic = tx.GitJobCommitted(textsafe.Line(j.Hash[:min(7, len(j.Hash))], 7), j.Files), t.Color.Success, icons.CircleCheck
 	case GitJobCanceled:
@@ -401,7 +402,8 @@ func gitJobLine(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
 		what, col, ic = tx.GitJobLost(), t.Color.Warning, icons.TriangleAlert
 	default:
 		what = map[string]string{proto.GitRunStage: tx.GitJobStageFailed(), proto.GitRunUnstage: tx.GitJobUnstageFailed(),
-			proto.GitRunDiscard: tx.GitJobDiscardFailed(), proto.GitRunCommit: tx.GitJobCommitFailed()}[j.Op]
+			proto.GitRunDiscard: tx.GitJobDiscardFailed(), proto.GitRunCommit: tx.GitJobCommitFailed(),
+			proto.GitRunWorktreeAdd: tx.GitJobWorktreeAddFailed(), proto.GitRunWorktreeRemove: tx.GitJobWorktreeRemoveFailed()}[j.Op]
 		col, ic = t.Color.Danger, icons.CircleX
 		switch {
 		case j.Reason == proto.GitJobSign:
@@ -410,6 +412,10 @@ func gitJobLine(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
 			why = tx.GitJobChanged()
 		case j.Reason == proto.GitJobPushed:
 			why = tx.GitJobPushed()
+		case j.Reason == proto.GitJobDirty:
+			why = tx.GitJobDirty()
+		case j.Reason == proto.GitJobUnmerged:
+			why = tx.GitJobUnmerged()
 		case j.Reason == proto.GitJobTimeout:
 			why = tx.GitJobTimeout()
 		case j.Reason == "busy":

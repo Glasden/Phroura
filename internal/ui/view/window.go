@@ -595,6 +595,18 @@ func noticeText(tx locales.Messages, notice Notice) string {
 			return tx.NoticeCopiedLabel(tx.SessionQuote(label), notice.Count)
 		}
 		return tx.NoticeCopied(notice.Count)
+	case NoticeWorktreeCreated:
+		return tx.NoticeWorktreeCreated(textsafe.Line(notice.Arg, 64))
+	case NoticeWorktreeRemoved:
+		return tx.NoticeWorktreeRemoved(textsafe.Line(notice.Arg, 64))
+	case NoticeWorktreeFailed:
+		return tx.NoticeWorktreeFailed()
+	case NoticeWorktreeDirty:
+		return tx.NoticeWorktreeDirty()
+	case NoticeWorktreeUnmerged:
+		return tx.NoticeWorktreeUnmerged()
+	case NoticeWorktreeBusy:
+		return tx.NoticeWorktreeBusy()
 	}
 	return ""
 }

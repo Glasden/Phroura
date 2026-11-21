@@ -42,13 +42,13 @@ const (
 // the branch, or the worktree chooser while the repository has several;
 // how the branch stands to its upstream; what the working tree is in the
 // middle of; and which of the tab's two views shows.
-func gitHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), setWorktree func(string)) {
+func gitHead(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff, act func(ActionKind), setWorktree func(string)) {
 	tx := locales.In(c.Locale())
 	ui.Row(c).Height(diffHeadHeight).Shrink(0).Padding(theme.Space(1), theme.Space(2), 0, theme.Space(3.5)).Gap(theme.Space(2)).
 		AlignItems(ui.Center).Children(func() {
 		switch {
-		case len(d.Worktrees) > 1:
-			diffWorktree(c, t, d, setWorktree)
+		case len(d.Worktrees) > 1 || (d.Write && len(d.Worktrees) > 0):
+			diffWorktree(c, t, m, id, d, setWorktree)
 		case d.Branch != "":
 			icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
 			mono(c, t, textsafe.Line(d.Branch, 48), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)

@@ -522,6 +522,7 @@ func (a *App) startBrowseGit(tab *browseTab) {
 		var changes map[string]proto.GitChange
 		var summary *view.BrowseGit
 		var other *view.DiffWorktree
+		var rawWorktrees *proto.GitWorktreesResult
 		listed := false
 		if err == nil {
 			changes, summary = browseGitChanges(result)
@@ -529,7 +530,9 @@ func (a *App) startBrowseGit(tab *browseTab) {
 			worktrees, cancelList := context.WithTimeout(c.ctx, chanb.CallTimeout)
 			defer cancelList()
 			if r, listErr := serve.GitWorktrees(worktrees, proto.GitWorktreesParams{Repo: dir}); listErr == nil {
-				other, listed = otherWorktree(cleanWorktrees(r)), true
+				cleaned := cleanWorktrees(r)
+				rawWorktrees = &cleaned
+				other, listed = otherWorktree(cleaned), true
 			}
 		}
 		a.o.Platform.Post(func() {
@@ -538,6 +541,9 @@ func (a *App) startBrowseGit(tab *browseTab) {
 				return
 			}
 			if a.live(c) && tab.generation == generation {
+				if rawWorktrees != nil {
+					a.noteRepoWorktrees(c, dir, *rawWorktrees)
+				}
 				missing := false
 				if pe, ok := proto.AsError(err); ok {
 					missing = pe.Code == proto.CodeNotFound || pe.Code == proto.CodeUnsupported

@@ -26281,3 +26281,771 @@ func BrowseProblemLostCopy() string { return In(i18n.Locale()).BrowseProblemLost
 func (msgs Messages) BrowseProblemLostCopy() string {
 	return Catalog.Format(msgs.locale, "browseProblemLostCopy", nil)
 }
+
+// WorktreeNew says "New worktree…"
+// in the language the app shows.
+//
+// Button or menu item opening the dialog to create a new Git worktree.
+func WorktreeNew() string { return In(i18n.Locale()).WorktreeNew() }
+
+// WorktreeNew says "New worktree…"
+// in the language of msgs.
+//
+// Button or menu item opening the dialog to create a new Git worktree.
+func (msgs Messages) WorktreeNew() string {
+	return Catalog.Format(msgs.locale, "worktreeNew", nil)
+}
+
+// WorktreeNewTitle says "New worktree"
+// in the language the app shows.
+//
+// Title of the dialog creating a Git worktree under .phroura/worktrees.
+func WorktreeNewTitle() string { return In(i18n.Locale()).WorktreeNewTitle() }
+
+// WorktreeNewTitle says "New worktree"
+// in the language of msgs.
+//
+// Title of the dialog creating a Git worktree under .phroura/worktrees.
+func (msgs Messages) WorktreeNewTitle() string {
+	return Catalog.Format(msgs.locale, "worktreeNewTitle", nil)
+}
+
+// WorktreeNameLabel says "Name"
+// in the language the app shows.
+//
+// New worktree dialog: label of the worktree and branch name input.
+func WorktreeNameLabel() string { return In(i18n.Locale()).WorktreeNameLabel() }
+
+// WorktreeNameLabel says "Name"
+// in the language of msgs.
+//
+// New worktree dialog: label of the worktree and branch name input.
+func (msgs Messages) WorktreeNameLabel() string {
+	return Catalog.Format(msgs.locale, "worktreeNameLabel", nil)
+}
+
+// WorktreeNamePlaceholder says "feat-auth"
+// in the language the app shows.
+//
+// New worktree dialog: example placeholder for the worktree name input.
+func WorktreeNamePlaceholder() string { return In(i18n.Locale()).WorktreeNamePlaceholder() }
+
+// WorktreeNamePlaceholder says "feat-auth"
+// in the language of msgs.
+//
+// New worktree dialog: example placeholder for the worktree name input.
+func (msgs Messages) WorktreeNamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "worktreeNamePlaceholder", nil)
+}
+
+// WorktreeNameInvalid says "Start with a letter or digit; use letters, digits, ., _, or - (max 64)."
+// in the language the app shows.
+//
+// New worktree dialog: inline validation error when the worktree name does
+// not match allowed characters.
+func WorktreeNameInvalid() string { return In(i18n.Locale()).WorktreeNameInvalid() }
+
+// WorktreeNameInvalid says "Start with a letter or digit; use letters, digits, ., _, or - (max 64)."
+// in the language of msgs.
+//
+// New worktree dialog: inline validation error when the worktree name does
+// not match allowed characters.
+func (msgs Messages) WorktreeNameInvalid() string {
+	return Catalog.Format(msgs.locale, "worktreeNameInvalid", nil)
+}
+
+// WorktreeNameTaken says "A worktree named {name} already exists."
+// in the language the app shows.
+//
+// New worktree dialog: inline validation error when a worktree with the
+// same name already exists.
+func WorktreeNameTaken(name string) string { return In(i18n.Locale()).WorktreeNameTaken(name) }
+
+// WorktreeNameTaken says "A worktree named {name} already exists."
+// in the language of msgs.
+//
+// New worktree dialog: inline validation error when a worktree with the
+// same name already exists.
+func (msgs Messages) WorktreeNameTaken(name string) string {
+	return Catalog.Format(msgs.locale, "worktreeNameTaken", map[string]any{"name": name})
+}
+
+// WorktreeBaseLabel says "Start from (optional)"
+// in the language the app shows.
+//
+// New worktree dialog: label of the optional base branch or ref input.
+func WorktreeBaseLabel() string { return In(i18n.Locale()).WorktreeBaseLabel() }
+
+// WorktreeBaseLabel says "Start from (optional)"
+// in the language of msgs.
+//
+// New worktree dialog: label of the optional base branch or ref input.
+func (msgs Messages) WorktreeBaseLabel() string {
+	return Catalog.Format(msgs.locale, "worktreeBaseLabel", nil)
+}
+
+// WorktreeBasePlaceholder says "HEAD (default)"
+// in the language the app shows.
+//
+// New worktree dialog: placeholder explaining that leaving base empty
+// starts from HEAD.
+func WorktreeBasePlaceholder() string { return In(i18n.Locale()).WorktreeBasePlaceholder() }
+
+// WorktreeBasePlaceholder says "HEAD (default)"
+// in the language of msgs.
+//
+// New worktree dialog: placeholder explaining that leaving base empty
+// starts from HEAD.
+func (msgs Messages) WorktreeBasePlaceholder() string {
+	return Catalog.Format(msgs.locale, "worktreeBasePlaceholder", nil)
+}
+
+// WorktreeBaseInvalid says "Enter a valid branch or ref name."
+// in the language the app shows.
+//
+// New worktree dialog: inline validation error when the base ref looks
+// invalid or starts with '-'.
+func WorktreeBaseInvalid() string { return In(i18n.Locale()).WorktreeBaseInvalid() }
+
+// WorktreeBaseInvalid says "Enter a valid branch or ref name."
+// in the language of msgs.
+//
+// New worktree dialog: inline validation error when the base ref looks
+// invalid or starts with '-'.
+func (msgs Messages) WorktreeBaseInvalid() string {
+	return Catalog.Format(msgs.locale, "worktreeBaseInvalid", nil)
+}
+
+// WorktreePathPreview says "Creates {path}"
+// in the language the app shows.
+//
+// New worktree dialog: monospace caption showing the directory path that
+// will be created.
+func WorktreePathPreview(path string) string { return In(i18n.Locale()).WorktreePathPreview(path) }
+
+// WorktreePathPreview says "Creates {path}"
+// in the language of msgs.
+//
+// New worktree dialog: monospace caption showing the directory path that
+// will be created.
+func (msgs Messages) WorktreePathPreview(path string) string {
+	return Catalog.Format(msgs.locale, "worktreePathPreview", map[string]any{"path": path})
+}
+
+// WorktreeOpenWithLabel says "After creation"
+// in the language the app shows.
+//
+// New worktree dialog: label for choosing whether to start a session or
+// agent right after creating the worktree.
+func WorktreeOpenWithLabel() string { return In(i18n.Locale()).WorktreeOpenWithLabel() }
+
+// WorktreeOpenWithLabel says "After creation"
+// in the language of msgs.
+//
+// New worktree dialog: label for choosing whether to start a session or
+// agent right after creating the worktree.
+func (msgs Messages) WorktreeOpenWithLabel() string {
+	return Catalog.Format(msgs.locale, "worktreeOpenWithLabel", nil)
+}
+
+// WorktreeOpenNone says "Create only"
+// in the language the app shows.
+//
+// New worktree dialog: option not to open a session immediately after
+// creation.
+func WorktreeOpenNone() string { return In(i18n.Locale()).WorktreeOpenNone() }
+
+// WorktreeOpenNone says "Create only"
+// in the language of msgs.
+//
+// New worktree dialog: option not to open a session immediately after
+// creation.
+func (msgs Messages) WorktreeOpenNone() string {
+	return Catalog.Format(msgs.locale, "worktreeOpenNone", nil)
+}
+
+// WorktreeCreateAction says "Create worktree"
+// in the language the app shows.
+//
+// New worktree dialog: primary button creating the worktree.
+func WorktreeCreateAction() string { return In(i18n.Locale()).WorktreeCreateAction() }
+
+// WorktreeCreateAction says "Create worktree"
+// in the language of msgs.
+//
+// New worktree dialog: primary button creating the worktree.
+func (msgs Messages) WorktreeCreateAction() string {
+	return Catalog.Format(msgs.locale, "worktreeCreateAction", nil)
+}
+
+// WorktreeLabel says "Worktree"
+// in the language the app shows.
+//
+// New session popover: label for the Git worktree selector.
+func WorktreeLabel() string { return In(i18n.Locale()).WorktreeLabel() }
+
+// WorktreeLabel says "Worktree"
+// in the language of msgs.
+//
+// New session popover: label for the Git worktree selector.
+func (msgs Messages) WorktreeLabel() string {
+	return Catalog.Format(msgs.locale, "worktreeLabel", nil)
+}
+
+// WorktreeMainOption says "{branch} (main)"
+// in the language the app shows.
+//
+// Selector option label for the repository's primary worktree.
+func WorktreeMainOption(branch string) string { return In(i18n.Locale()).WorktreeMainOption(branch) }
+
+// WorktreeMainOption says "{branch} (main)"
+// in the language of msgs.
+//
+// Selector option label for the repository's primary worktree.
+func (msgs Messages) WorktreeMainOption(branch string) string {
+	return Catalog.Format(msgs.locale, "worktreeMainOption", map[string]any{"branch": branch})
+}
+
+// WorktreeMainBadge says "main"
+// in the language the app shows.
+//
+// Compact badge on a worktree row indicating the repository's main
+// worktree.
+func WorktreeMainBadge() string { return In(i18n.Locale()).WorktreeMainBadge() }
+
+// WorktreeMainBadge says "main"
+// in the language of msgs.
+//
+// Compact badge on a worktree row indicating the repository's main
+// worktree.
+func (msgs Messages) WorktreeMainBadge() string {
+	return Catalog.Format(msgs.locale, "worktreeMainBadge", nil)
+}
+
+// WorktreeDetached says "Detached HEAD"
+// in the language the app shows.
+//
+// Shown instead of a branch name when a worktree has a detached HEAD.
+func WorktreeDetached() string { return In(i18n.Locale()).WorktreeDetached() }
+
+// WorktreeDetached says "Detached HEAD"
+// in the language of msgs.
+//
+// Shown instead of a branch name when a worktree has a detached HEAD.
+func (msgs Messages) WorktreeDetached() string {
+	return Catalog.Format(msgs.locale, "worktreeDetached", nil)
+}
+
+// WorktreeMerged says "merged in {base}"
+// in the language the app shows.
+//
+// Badge indicating the worktree's branch is merged into the default branch.
+func WorktreeMerged(base string) string { return In(i18n.Locale()).WorktreeMerged(base) }
+
+// WorktreeMerged says "merged in {base}"
+// in the language of msgs.
+//
+// Badge indicating the worktree's branch is merged into the default branch.
+func (msgs Messages) WorktreeMerged(base string) string {
+	return Catalog.Format(msgs.locale, "worktreeMerged", map[string]any{"base": base})
+}
+
+// WorktreeAheadOfBase says "{count, plural, one {# commit ahead of {base}} other {# commits ahead of {base}}}"
+// in the language the app shows.
+//
+// Short summary telling how many commits on a worktree branch are not yet
+// in the base branch.
+func WorktreeAheadOfBase(count int, base string) string {
+	return In(i18n.Locale()).WorktreeAheadOfBase(count, base)
+}
+
+// WorktreeAheadOfBase says "{count, plural, one {# commit ahead of {base}} other {# commits ahead of {base}}}"
+// in the language of msgs.
+//
+// Short summary telling how many commits on a worktree branch are not yet
+// in the base branch.
+func (msgs Messages) WorktreeAheadOfBase(count int, base string) string {
+	return Catalog.Format(msgs.locale, "worktreeAheadOfBase", map[string]any{"count": count, "base": base})
+}
+
+// WorktreeSessionsCount says "{count, plural, one {# session} other {# sessions}}"
+// in the language the app shows.
+//
+// Count of open terminal sessions using a worktree directory.
+func WorktreeSessionsCount(count int) string { return In(i18n.Locale()).WorktreeSessionsCount(count) }
+
+// WorktreeSessionsCount says "{count, plural, one {# session} other {# sessions}}"
+// in the language of msgs.
+//
+// Count of open terminal sessions using a worktree directory.
+func (msgs Messages) WorktreeSessionsCount(count int) string {
+	return Catalog.Format(msgs.locale, "worktreeSessionsCount", map[string]any{"count": count})
+}
+
+// WorktreeNoSessions says "No open sessions"
+// in the language the app shows.
+//
+// Muted caption inside an idle worktree group that has zero active
+// sessions.
+func WorktreeNoSessions() string { return In(i18n.Locale()).WorktreeNoSessions() }
+
+// WorktreeNoSessions says "No open sessions"
+// in the language of msgs.
+//
+// Muted caption inside an idle worktree group that has zero active
+// sessions.
+func (msgs Messages) WorktreeNoSessions() string {
+	return Catalog.Format(msgs.locale, "worktreeNoSessions", nil)
+}
+
+// WorktreeDirtyCount says "{count, plural, one {# change} other {# changes}}"
+// in the language the app shows.
+//
+// Count of uncommitted changes inside a worktree row.
+func WorktreeDirtyCount(count int) string { return In(i18n.Locale()).WorktreeDirtyCount(count) }
+
+// WorktreeDirtyCount says "{count, plural, one {# change} other {# changes}}"
+// in the language of msgs.
+//
+// Count of uncommitted changes inside a worktree row.
+func (msgs Messages) WorktreeDirtyCount(count int) string {
+	return Catalog.Format(msgs.locale, "worktreeDirtyCount", map[string]any{"count": count})
+}
+
+// WorktreeMenuMore says "Worktree actions"
+// in the language the app shows.
+//
+// Tooltip on a worktree header's more-actions button.
+func WorktreeMenuMore() string { return In(i18n.Locale()).WorktreeMenuMore() }
+
+// WorktreeMenuMore says "Worktree actions"
+// in the language of msgs.
+//
+// Tooltip on a worktree header's more-actions button.
+func (msgs Messages) WorktreeMenuMore() string {
+	return Catalog.Format(msgs.locale, "worktreeMenuMore", nil)
+}
+
+// WorktreeMenuNewSession says "New session here"
+// in the language the app shows.
+//
+// Worktree action opening a new session in this worktree directory.
+func WorktreeMenuNewSession() string { return In(i18n.Locale()).WorktreeMenuNewSession() }
+
+// WorktreeMenuNewSession says "New session here"
+// in the language of msgs.
+//
+// Worktree action opening a new session in this worktree directory.
+func (msgs Messages) WorktreeMenuNewSession() string {
+	return Catalog.Format(msgs.locale, "worktreeMenuNewSession", nil)
+}
+
+// WorktreeMenuChanges says "View changes"
+// in the language the app shows.
+//
+// Worktree action opening the Git changes tab on this worktree.
+func WorktreeMenuChanges() string { return In(i18n.Locale()).WorktreeMenuChanges() }
+
+// WorktreeMenuChanges says "View changes"
+// in the language of msgs.
+//
+// Worktree action opening the Git changes tab on this worktree.
+func (msgs Messages) WorktreeMenuChanges() string {
+	return Catalog.Format(msgs.locale, "worktreeMenuChanges", nil)
+}
+
+// WorktreeMenuBrowse says "Browse files"
+// in the language the app shows.
+//
+// Worktree action opening the file browser at this worktree.
+func WorktreeMenuBrowse() string { return In(i18n.Locale()).WorktreeMenuBrowse() }
+
+// WorktreeMenuBrowse says "Browse files"
+// in the language of msgs.
+//
+// Worktree action opening the file browser at this worktree.
+func (msgs Messages) WorktreeMenuBrowse() string {
+	return Catalog.Format(msgs.locale, "worktreeMenuBrowse", nil)
+}
+
+// WorktreeMenuCopyPath says "Copy path"
+// in the language the app shows.
+//
+// Worktree action copying the worktree directory path to the clipboard.
+func WorktreeMenuCopyPath() string { return In(i18n.Locale()).WorktreeMenuCopyPath() }
+
+// WorktreeMenuCopyPath says "Copy path"
+// in the language of msgs.
+//
+// Worktree action copying the worktree directory path to the clipboard.
+func (msgs Messages) WorktreeMenuCopyPath() string {
+	return Catalog.Format(msgs.locale, "worktreeMenuCopyPath", nil)
+}
+
+// WorktreeMenuRemove says "Remove worktree…"
+// in the language the app shows.
+//
+// Worktree action opening the confirmation dialog to remove a linked
+// worktree.
+func WorktreeMenuRemove() string { return In(i18n.Locale()).WorktreeMenuRemove() }
+
+// WorktreeMenuRemove says "Remove worktree…"
+// in the language of msgs.
+//
+// Worktree action opening the confirmation dialog to remove a linked
+// worktree.
+func (msgs Messages) WorktreeMenuRemove() string {
+	return Catalog.Format(msgs.locale, "worktreeMenuRemove", nil)
+}
+
+// WorktreeRemoveTitle says "Remove worktree {name}?"
+// in the language the app shows.
+//
+// Title of the dialog confirming removal of a linked worktree.
+func WorktreeRemoveTitle(name string) string { return In(i18n.Locale()).WorktreeRemoveTitle(name) }
+
+// WorktreeRemoveTitle says "Remove worktree {name}?"
+// in the language of msgs.
+//
+// Title of the dialog confirming removal of a linked worktree.
+func (msgs Messages) WorktreeRemoveTitle(name string) string {
+	return Catalog.Format(msgs.locale, "worktreeRemoveTitle", map[string]any{"name": name})
+}
+
+// WorktreeRemoveBody says "Removes the worktree checkout at {path}."
+// in the language the app shows.
+//
+// Remove worktree dialog: explanation showing which directory will be
+// removed.
+func WorktreeRemoveBody(path string) string { return In(i18n.Locale()).WorktreeRemoveBody(path) }
+
+// WorktreeRemoveBody says "Removes the worktree checkout at {path}."
+// in the language of msgs.
+//
+// Remove worktree dialog: explanation showing which directory will be
+// removed.
+func (msgs Messages) WorktreeRemoveBody(path string) string {
+	return Catalog.Format(msgs.locale, "worktreeRemoveBody", map[string]any{"path": path})
+}
+
+// WorktreeRemoveForceHint says "Removing it now requires force and cannot be undone."
+// in the language the app shows.
+//
+// Remove worktree dialog: warning shown above risks when unsafe removal
+// requires forcing.
+func WorktreeRemoveForceHint() string { return In(i18n.Locale()).WorktreeRemoveForceHint() }
+
+// WorktreeRemoveForceHint says "Removing it now requires force and cannot be undone."
+// in the language of msgs.
+//
+// Remove worktree dialog: warning shown above risks when unsafe removal
+// requires forcing.
+func (msgs Messages) WorktreeRemoveForceHint() string {
+	return Catalog.Format(msgs.locale, "worktreeRemoveForceHint", nil)
+}
+
+// WorktreeRemoveDeleteBranch says "Also delete local branch {branch}"
+// in the language the app shows.
+//
+// Remove worktree dialog: checkbox to also delete the checked-out branch.
+func WorktreeRemoveDeleteBranch(branch string) string {
+	return In(i18n.Locale()).WorktreeRemoveDeleteBranch(branch)
+}
+
+// WorktreeRemoveDeleteBranch says "Also delete local branch {branch}"
+// in the language of msgs.
+//
+// Remove worktree dialog: checkbox to also delete the checked-out branch.
+func (msgs Messages) WorktreeRemoveDeleteBranch(branch string) string {
+	return Catalog.Format(msgs.locale, "worktreeRemoveDeleteBranch", map[string]any{"branch": branch})
+}
+
+// WorktreeRemoveAction says "Remove"
+// in the language the app shows.
+//
+// Remove worktree dialog: confirm button when no safety risks are present.
+func WorktreeRemoveAction() string { return In(i18n.Locale()).WorktreeRemoveAction() }
+
+// WorktreeRemoveAction says "Remove"
+// in the language of msgs.
+//
+// Remove worktree dialog: confirm button when no safety risks are present.
+func (msgs Messages) WorktreeRemoveAction() string {
+	return Catalog.Format(msgs.locale, "worktreeRemoveAction", nil)
+}
+
+// WorktreeRemoveForceAction says "Force remove"
+// in the language the app shows.
+//
+// Remove worktree dialog: destructive confirm button when risks must be
+// overridden.
+func WorktreeRemoveForceAction() string { return In(i18n.Locale()).WorktreeRemoveForceAction() }
+
+// WorktreeRemoveForceAction says "Force remove"
+// in the language of msgs.
+//
+// Remove worktree dialog: destructive confirm button when risks must be
+// overridden.
+func (msgs Messages) WorktreeRemoveForceAction() string {
+	return Catalog.Format(msgs.locale, "worktreeRemoveForceAction", nil)
+}
+
+// WorktreeRiskDirty says "{count, plural, one {# uncommitted change will be lost.} other {# uncommitted changes will be lost.}}"
+// in the language the app shows.
+//
+// Remove worktree dialog: risk bullet when uncommitted modifications exist.
+func WorktreeRiskDirty(count int) string { return In(i18n.Locale()).WorktreeRiskDirty(count) }
+
+// WorktreeRiskDirty says "{count, plural, one {# uncommitted change will be lost.} other {# uncommitted changes will be lost.}}"
+// in the language of msgs.
+//
+// Remove worktree dialog: risk bullet when uncommitted modifications exist.
+func (msgs Messages) WorktreeRiskDirty(count int) string {
+	return Catalog.Format(msgs.locale, "worktreeRiskDirty", map[string]any{"count": count})
+}
+
+// WorktreeRiskUnknownDirty says "Could not verify whether the worktree is clean; uncommitted changes may be lost."
+// in the language the app shows.
+//
+// Remove worktree dialog: risk bullet when dirty file count could not be
+// inspected.
+func WorktreeRiskUnknownDirty() string { return In(i18n.Locale()).WorktreeRiskUnknownDirty() }
+
+// WorktreeRiskUnknownDirty says "Could not verify whether the worktree is clean; uncommitted changes may be lost."
+// in the language of msgs.
+//
+// Remove worktree dialog: risk bullet when dirty file count could not be
+// inspected.
+func (msgs Messages) WorktreeRiskUnknownDirty() string {
+	return Catalog.Format(msgs.locale, "worktreeRiskUnknownDirty", nil)
+}
+
+// WorktreeRiskUnmerged says "Branch {branch} is not merged into {base}."
+// in the language the app shows.
+//
+// Remove worktree dialog: risk bullet when the branch has unmerged commits
+// without a known count.
+func WorktreeRiskUnmerged(branch string, base string) string {
+	return In(i18n.Locale()).WorktreeRiskUnmerged(branch, base)
+}
+
+// WorktreeRiskUnmerged says "Branch {branch} is not merged into {base}."
+// in the language of msgs.
+//
+// Remove worktree dialog: risk bullet when the branch has unmerged commits
+// without a known count.
+func (msgs Messages) WorktreeRiskUnmerged(branch string, base string) string {
+	return Catalog.Format(msgs.locale, "worktreeRiskUnmerged", map[string]any{"branch": branch, "base": base})
+}
+
+// WorktreeRiskUnmergedCommits says "Branch {branch} has {count, plural, one {# commit} other {# commits}} not merged into {base}."
+// in the language the app shows.
+//
+// Remove worktree dialog: risk bullet telling how many commits on the
+// branch are not in the default branch.
+func WorktreeRiskUnmergedCommits(branch string, count int, base string) string {
+	return In(i18n.Locale()).WorktreeRiskUnmergedCommits(branch, count, base)
+}
+
+// WorktreeRiskUnmergedCommits says "Branch {branch} has {count, plural, one {# commit} other {# commits}} not merged into {base}."
+// in the language of msgs.
+//
+// Remove worktree dialog: risk bullet telling how many commits on the
+// branch are not in the default branch.
+func (msgs Messages) WorktreeRiskUnmergedCommits(branch string, count int, base string) string {
+	return Catalog.Format(msgs.locale, "worktreeRiskUnmergedCommits", map[string]any{"branch": branch, "count": count, "base": base})
+}
+
+// WorktreeRiskSessions says "{count, plural, one {# open session is} other {# open sessions are}} still using this directory."
+// in the language the app shows.
+//
+// Remove worktree dialog: risk bullet when live terminal sessions are in
+// this worktree.
+func WorktreeRiskSessions(count int) string { return In(i18n.Locale()).WorktreeRiskSessions(count) }
+
+// WorktreeRiskSessions says "{count, plural, one {# open session is} other {# open sessions are}} still using this directory."
+// in the language of msgs.
+//
+// Remove worktree dialog: risk bullet when live terminal sessions are in
+// this worktree.
+func (msgs Messages) WorktreeRiskSessions(count int) string {
+	return Catalog.Format(msgs.locale, "worktreeRiskSessions", map[string]any{"count": count})
+}
+
+// GitJobWorktreeAdd says "Creating worktree…"
+// in the language the app shows.
+//
+// Git status banner: a worktree creation job is running.
+func GitJobWorktreeAdd() string { return In(i18n.Locale()).GitJobWorktreeAdd() }
+
+// GitJobWorktreeAdd says "Creating worktree…"
+// in the language of msgs.
+//
+// Git status banner: a worktree creation job is running.
+func (msgs Messages) GitJobWorktreeAdd() string {
+	return Catalog.Format(msgs.locale, "gitJobWorktreeAdd", nil)
+}
+
+// GitJobWorktreeAddFailed says "Couldn't create worktree"
+// in the language the app shows.
+//
+// Git status banner: creating a worktree failed.
+func GitJobWorktreeAddFailed() string { return In(i18n.Locale()).GitJobWorktreeAddFailed() }
+
+// GitJobWorktreeAddFailed says "Couldn't create worktree"
+// in the language of msgs.
+//
+// Git status banner: creating a worktree failed.
+func (msgs Messages) GitJobWorktreeAddFailed() string {
+	return Catalog.Format(msgs.locale, "gitJobWorktreeAddFailed", nil)
+}
+
+// GitJobWorktreeRemove says "Removing worktree…"
+// in the language the app shows.
+//
+// Git status banner: a worktree removal job is running.
+func GitJobWorktreeRemove() string { return In(i18n.Locale()).GitJobWorktreeRemove() }
+
+// GitJobWorktreeRemove says "Removing worktree…"
+// in the language of msgs.
+//
+// Git status banner: a worktree removal job is running.
+func (msgs Messages) GitJobWorktreeRemove() string {
+	return Catalog.Format(msgs.locale, "gitJobWorktreeRemove", nil)
+}
+
+// GitJobWorktreeRemoveFailed says "Couldn't remove worktree"
+// in the language the app shows.
+//
+// Git status banner: removing a worktree failed.
+func GitJobWorktreeRemoveFailed() string { return In(i18n.Locale()).GitJobWorktreeRemoveFailed() }
+
+// GitJobWorktreeRemoveFailed says "Couldn't remove worktree"
+// in the language of msgs.
+//
+// Git status banner: removing a worktree failed.
+func (msgs Messages) GitJobWorktreeRemoveFailed() string {
+	return Catalog.Format(msgs.locale, "gitJobWorktreeRemoveFailed", nil)
+}
+
+// GitJobDirty says "It has uncommitted changes."
+// in the language the app shows.
+//
+// Git status banner: worktree removal refused because of uncommitted
+// changes.
+func GitJobDirty() string { return In(i18n.Locale()).GitJobDirty() }
+
+// GitJobDirty says "It has uncommitted changes."
+// in the language of msgs.
+//
+// Git status banner: worktree removal refused because of uncommitted
+// changes.
+func (msgs Messages) GitJobDirty() string {
+	return Catalog.Format(msgs.locale, "gitJobDirty", nil)
+}
+
+// GitJobUnmerged says "Its branch is not merged into the default branch."
+// in the language the app shows.
+//
+// Git status banner: worktree removal with branch deletion refused because
+// the branch is unmerged.
+func GitJobUnmerged() string { return In(i18n.Locale()).GitJobUnmerged() }
+
+// GitJobUnmerged says "Its branch is not merged into the default branch."
+// in the language of msgs.
+//
+// Git status banner: worktree removal with branch deletion refused because
+// the branch is unmerged.
+func (msgs Messages) GitJobUnmerged() string {
+	return Catalog.Format(msgs.locale, "gitJobUnmerged", nil)
+}
+
+// NoticeWorktreeCreated says "Created worktree {name}"
+// in the language the app shows.
+//
+// Toast notice when a worktree was created.
+func NoticeWorktreeCreated(name string) string { return In(i18n.Locale()).NoticeWorktreeCreated(name) }
+
+// NoticeWorktreeCreated says "Created worktree {name}"
+// in the language of msgs.
+//
+// Toast notice when a worktree was created.
+func (msgs Messages) NoticeWorktreeCreated(name string) string {
+	return Catalog.Format(msgs.locale, "noticeWorktreeCreated", map[string]any{"name": name})
+}
+
+// NoticeWorktreeRemoved says "Removed worktree {name}"
+// in the language the app shows.
+//
+// Toast notice when a worktree was removed.
+func NoticeWorktreeRemoved(name string) string { return In(i18n.Locale()).NoticeWorktreeRemoved(name) }
+
+// NoticeWorktreeRemoved says "Removed worktree {name}"
+// in the language of msgs.
+//
+// Toast notice when a worktree was removed.
+func (msgs Messages) NoticeWorktreeRemoved(name string) string {
+	return Catalog.Format(msgs.locale, "noticeWorktreeRemoved", map[string]any{"name": name})
+}
+
+// NoticeWorktreeFailed says "Worktree action failed"
+// in the language the app shows.
+//
+// Toast notice when creating or removing a worktree failed.
+func NoticeWorktreeFailed() string { return In(i18n.Locale()).NoticeWorktreeFailed() }
+
+// NoticeWorktreeFailed says "Worktree action failed"
+// in the language of msgs.
+//
+// Toast notice when creating or removing a worktree failed.
+func (msgs Messages) NoticeWorktreeFailed() string {
+	return Catalog.Format(msgs.locale, "noticeWorktreeFailed", nil)
+}
+
+// NoticeWorktreeDirty says "Worktree has uncommitted changes; use Force remove to discard them."
+// in the language the app shows.
+//
+// Toast notice when a worktree removal failed because the worktree has
+// uncommitted changes.
+func NoticeWorktreeDirty() string { return In(i18n.Locale()).NoticeWorktreeDirty() }
+
+// NoticeWorktreeDirty says "Worktree has uncommitted changes; use Force remove to discard them."
+// in the language of msgs.
+//
+// Toast notice when a worktree removal failed because the worktree has
+// uncommitted changes.
+func (msgs Messages) NoticeWorktreeDirty() string {
+	return Catalog.Format(msgs.locale, "noticeWorktreeDirty", nil)
+}
+
+// NoticeWorktreeUnmerged says "Branch has unmerged commits; force remove to delete it anyway."
+// in the language the app shows.
+//
+// Toast notice when branch deletion on remove failed because commits are
+// not yet merged.
+func NoticeWorktreeUnmerged() string { return In(i18n.Locale()).NoticeWorktreeUnmerged() }
+
+// NoticeWorktreeUnmerged says "Branch has unmerged commits; force remove to delete it anyway."
+// in the language of msgs.
+//
+// Toast notice when branch deletion on remove failed because commits are
+// not yet merged.
+func (msgs Messages) NoticeWorktreeUnmerged() string {
+	return Catalog.Format(msgs.locale, "noticeWorktreeUnmerged", nil)
+}
+
+// NoticeWorktreeBusy says "Another Git write is already running in this repository."
+// in the language the app shows.
+//
+// Toast notice when a worktree command was rejected because the repository
+// already has an active Git job.
+func NoticeWorktreeBusy() string { return In(i18n.Locale()).NoticeWorktreeBusy() }
+
+// NoticeWorktreeBusy says "Another Git write is already running in this repository."
+// in the language of msgs.
+//
+// Toast notice when a worktree command was rejected because the repository
+// already has an active Git job.
+func (msgs Messages) NoticeWorktreeBusy() string {
+	return Catalog.Format(msgs.locale, "noticeWorktreeBusy", nil)
+}

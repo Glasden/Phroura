@@ -108,6 +108,18 @@ const (
 	NoticeChatAttachMost
 	// The window zoomed to Count percent, by a key (ADR-0026).
 	NoticeZoom
+	// Creating a Git worktree finished (Arg is its name).
+	NoticeWorktreeCreated
+	// Removing a Git worktree finished (Arg is its name).
+	NoticeWorktreeRemoved
+	// Creating or removing a Git worktree failed.
+	NoticeWorktreeFailed
+	// Removing a Git worktree failed because uncommitted changes exist.
+	NoticeWorktreeDirty
+	// Deleting a removed worktree's branch failed because commits are unmerged.
+	NoticeWorktreeUnmerged
+	// A worktree write was rejected because another Git write is running in the repo.
+	NoticeWorktreeBusy
 )
 
 // Notice is a toast the app asks the view to show (§9.6).
@@ -649,6 +661,35 @@ type Group struct {
 	// sessions in widget.SessionResumable resumes: its tmux session is
 	// gone, the agent's conversation in it remembered (§9.2).
 	Resumes map[string]Conversation
+	// CanWorktree is true when the project directory resolves to a Git
+	// repository so "+ New worktree…" can be offered even while only the main
+	// worktree exists.
+	CanWorktree bool
+	// DefaultBranch is the repository's default branch (e.g. main), when known.
+	DefaultBranch string
+	// Worktrees holds the repository's worktrees when there is more than one
+	// (zero-noise: empty when the project only has a single working tree).
+	Worktrees []ProjectWorktree
+	// SessionWorktrees maps session names in Sessions to the root Path of the
+	// worktree they belong to, precomputed by app via longest prefix match.
+	SessionWorktrees map[string]string
+}
+
+// ProjectWorktree describes one Git worktree under a project group in the
+// left sidebar (§9.13). The branch, base and head come from the server and
+// are untrusted.
+type ProjectWorktree struct {
+	Path       string // worktree root path on the server
+	Name       string // display name (basename of Path or branch)
+	Branch     string // checked-out branch, "" while HEAD is detached
+	Head       string // abbreviated commit hash while HEAD is detached
+	Main       bool   // repository's primary working tree
+	Managed    bool   // lives under <repo>/.phroura/worktrees/
+	Changes    int    // uncommitted change count, <0 when unknown
+	Base       string // repository default branch when known
+	BaseKnown  bool   // BaseAhead and BaseBehind were measured against Base
+	BaseAhead  int    // commits ahead of Base when BaseKnown
+	BaseBehind int    // commits behind Base when BaseKnown
 }
 
 // MaxProjects bounds a host's projects (ADR-0032): past it, adding one
@@ -1066,12 +1107,21 @@ const (
 // DiffWorktree is one of a repository's worktrees (§9.8), the server's:
 // its text is untrusted.
 type DiffWorktree struct {
-	Path   string // its root, absolute
-	Branch string // the branch checked out, "" while HEAD is detached
-	Head   string // the commit, shown while HEAD is detached; "" before the first
+	Path       string // its root, absolute
+	Branch     string // the branch checked out, "" while HEAD is detached
+	Head       string // the commit, shown while HEAD is detached; "" before the first
+	Main       bool   // primary worktree of the repository
+	Managed    bool   // under <repo>/.phroura/worktrees/
+	Upstream   string // upstream branch when configured
+	Base       string // repository default branch when known
+	BaseKnown  bool   // BaseAhead and BaseBehind were measured against Base
+	BaseAhead  int    // commits ahead of Base when BaseKnown
+	BaseBehind int    // commits behind Base when BaseKnown
 	// Changes counts the paths changed in it, negative when it could not
 	// be read.
 	Changes int
+	// Sessions counts live sessions in this worktree.
+	Sessions int
 }
 
 // DiffState is the state of a diff tab as a whole.
@@ -1869,6 +1919,12 @@ type Action struct {
 	Items *[]BrowseItem
 	// Perm is the permission bits DoBrowseChmod sets, as 0o644.
 	Perm uint32
+	// Base is the optional start ref for DoNewWorktree.
+	Base string
+	// Branch is the worktree branch shown in DoRemoveWorktree.
+	Branch string
+	// DeleteBranch tells DoRemoveWorktree to also delete Branch after removal.
+	DeleteBranch bool
 }
 
 // ActionKind is the kind of an Action.
@@ -2209,6 +2265,12 @@ const (
 	// DoDisconnectServer takes the server whose model sends it out of the
 	// window, closing its connection; its tmux sessions go on (§9.13).
 	DoDisconnectServer
+	// DoNewWorktree creates a managed Git worktree at <main>/.phroura/worktrees/<Name>
+	// (or from Repo/Dir). When On is true, opens a new session (with Command) in it.
+	DoNewWorktree
+	// DoRemoveWorktree removes the linked Git worktree at Path (forcing when On
+	// is true, and deleting Branch when DeleteBranch is true).
+	DoRemoveWorktree
 )
 
 // do sends a to m.Do.

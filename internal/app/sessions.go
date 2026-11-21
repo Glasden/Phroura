@@ -21,6 +21,10 @@ import (
 // session the snapshot lacks stays where keep says so (a session with a
 // tab, whose terminal tells what became of it).
 func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offline bool, keep func(name string) bool, projects localstate.Projects, dirs map[string]string) []view.Group {
+	return groupSessionsWithIndex(snap, home, prev, offline, keep, projects, dirs, projectIndex)
+}
+
+func groupSessionsWithIndex(snap proto.TmuxSnapshot, home string, prev []view.Group, offline bool, keep func(name string) bool, projects localstate.Projects, dirs map[string]string, indexOf func([]localstate.Project, string) int) []view.Group {
 	before := map[string]widget.Session{}
 	for _, g := range prev {
 		for _, s := range g.Sessions {
@@ -88,7 +92,7 @@ func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offl
 			add(dir, s)
 		}
 	}
-	out := projectGroups(groups, projects, home, func(_ widget.Session, g view.Group) string { return g.Dir })
+	out := projectGroupsWithIndex(groups, projects, home, func(_ widget.Session, g view.Group) string { return g.Dir }, indexOf)
 	fillOtherFolders(out, home, func(name string) string {
 		for _, ts := range snap.Sessions {
 			if ts.Name == name {

@@ -123,6 +123,12 @@ func (a *App) withResumable(groups []view.Group) []view.Group {
 		} else {
 			gi = slices.IndexFunc(out, func(g view.Group) bool { return g.Dir == r.dir })
 			if gi < 0 {
+				if pi := a.matchProjectIndex(a.projects.List, r.dir); pi >= 0 {
+					pdir := a.projects.List[pi].Dir
+					gi = slices.IndexFunc(out, func(g view.Group) bool { return g.Dir == pdir })
+				}
+			}
+			if gi < 0 {
 				out = append(out, view.Group{Project: r.project, Dir: r.dir})
 				gi = len(out) - 1
 			}

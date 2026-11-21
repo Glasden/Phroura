@@ -8,7 +8,7 @@
 
 1. **创建与清理分散且不跨 harness**：并行开发或委派任务需要 worktree 时，依赖用户手敲命令或各家 harness 的私有机制（如 Claude Code 的 `.claude/worktrees/`），Codex、pi、agy、OpenCode 各自没有通用方案；通过 `phroura delegate` 跨 harness 派活时也无法统一声明并制备隔离工作树。
 2. **左栏归属断层与不可见**：左栏项目只按字面路径前缀归入会话与历史对话（ADR-0032）。建在项目文件夹外的 worktree 会话和历史会掉进默认折叠的"其他会话"；同时项目里展开不出目前有哪些 worktree、哪些还没开会话、是否已经合入默认分支、有没有活跃会话占用。
-3. **ADR-0031 阶段 3 的前置待决事项**：[ADR-0031](0031-git-panel.md) 已将 `worktree.add`、`worktree.remove` 列入阶段 3，并在阶段 3 前置里要求定下"worktree 里开的会话在左栏归到哪个分组，新 worktree 默认建在哪里"（[PROGRESS.md](file:///workspace/phroura/docs/PROGRESS.md)）。
+3. **ADR-0031 阶段 3 的前置待决事项**：[ADR-0031](0031-git-panel.md) 已将 `worktree.add`、`worktree.remove` 列入阶段 3，并在阶段 3 前置里要求定下"worktree 里开的会话在左栏归到哪个分组，新 worktree 默认建在哪里"（[PROGRESS.md](../PROGRESS.md)）。
 
 ## 决定
 
