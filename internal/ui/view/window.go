@@ -50,8 +50,10 @@ func Window(c *ui.Context, m *Model) {
 	// Whether the keyboard has been in the window: until then a server's own
 	// doing is the window opening, which gives it to the focus cell; from
 	// then on it leaves the keyboard where it is (quietly). A popover is not
-	// within the root, but the keyboard was there before it opened.
-	if root.FocusWithin() || m.win().dialogOpen() || m.win().searching() {
+	// within the root, but the keyboard was there before it opened. Only with
+	// a cell open: the start page's field has it as the window comes up, and
+	// the frame the window's tree comes back in still finds it there.
+	if root.FocusWithin() && len(m.win().visible()) > 0 || m.win().dialogOpen() || m.win().searching() {
 		m.win().kbEver = true
 	}
 	root.Children(func() {

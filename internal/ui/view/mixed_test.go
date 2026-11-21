@@ -827,3 +827,31 @@ func TestMixedPressTerminal(t *testing.T) {
 		t.Fatalf("cur a %v, did %v", e.cur == e.a, e.did)
 	}
 }
+
+// TestMixedOpeningAfterStartPage checks the focus cell its server opens takes the
+// keyboard as the window opens, though the start page's field had it before the
+// window's tree came back (ADR-0089, window opening).
+func TestMixedOpeningAfterStartPage(t *testing.T) {
+	e := mixedWindow(t, nil, func(e *mixedEnv) {
+		e.a.Start, e.b.Start = true, true
+	})
+	e.cur = e.b
+	e.Frame()
+	e.Frame()
+	l := twoStacks()
+	l.SetFocus(l.Stacks()[1].ID)
+	e.w.Hold(l)
+	e.b.FocusOwn()
+	e.Frame()
+	e.Frame()
+	e.a.RestoreTabs(nil, []string{"a1"}, "a1")
+	e.a.ShowRestored("a1")
+	e.Frame()
+	e.b.RestoreTabs(nil, []string{"b1"}, "b1")
+	e.b.ShowRestored("b1")
+	e.Frame()
+	e.Frame()
+	if !e.Focused("term b/b1") {
+		t.Fatalf("b1 has no keyboard: kbEver %v, quiet %q", e.w.kbEver, e.w.focus.quiet)
+	}
+}
