@@ -41,7 +41,7 @@ type worktreeCreateOptions struct {
 	Detach         bool
 	Reuse          bool
 	PickFreeBranch bool
-	CustomExec     func(argv []string) error
+	CustomExec     func(repoDir string, argv []string) error
 }
 
 type worktreeCreateResult struct {
@@ -53,9 +53,10 @@ type worktreeCreateResult struct {
 }
 
 type worktreeRemoveOptions struct {
-	Force        bool
-	DeleteBranch bool
-	CustomExec   func(argv []string) error
+	Force          bool
+	DeleteBranch   bool
+	IgnoreSessions bool
+	CustomExec     func(repoDir string, argv []string) error
 }
 
 type worktreeRemoveResult struct {
@@ -539,11 +540,11 @@ func createManagedWorktree(ctx context.Context, env Env, cwd string, opts worktr
 
 	execFn := opts.CustomExec
 	if execFn == nil {
-		execFn = func(a []string) error {
-			return runWorktreeGitCLI(ctx, env, repo.g.executable, repo.mainRoot, a...)
+		execFn = func(repoDir string, a []string) error {
+			return runWorktreeGitCLI(ctx, env, repo.g.executable, repoDir, a...)
 		}
 	}
-	if err := execFn(argv); err != nil {
+	if err := execFn(repo.mainRoot, argv); err != nil {
 		return worktreeCreateResult{}, err
 	}
 	wtRunner := gitRunner{executable: repo.g.executable, repo: targetPath, env: env}
@@ -622,11 +623,13 @@ func removeManagedWorktree(ctx context.Context, env Env, cwd, target string, opt
 		return worktreeRemoveResult{}, &exitError{"cannot remove the main worktree", 1}
 	}
 	if !opts.Force {
-		sessions := worktreeActiveSessions(ctx, env, repo.worktrees)[wt.Path]
-		if len(sessions) > 0 {
-			return worktreeRemoveResult{}, &worktreeConflictError{
-				reason: "busy",
-				msg:    fmt.Sprintf("worktree has active session(s): %s (close them or pass --force)", strings.Join(sessions, ", ")),
+		if !opts.IgnoreSessions {
+			sessions := worktreeActiveSessions(ctx, env, repo.worktrees)[wt.Path]
+			if len(sessions) > 0 {
+				return worktreeRemoveResult{}, &worktreeConflictError{
+					reason: "busy",
+					msg:    fmt.Sprintf("worktree has active session(s): %s (close them or pass --force)", strings.Join(sessions, ", ")),
+				}
 			}
 		}
 		dirty, err := repo.g.worktreeDirtyCount(ctx, wt.Path)
@@ -635,7 +638,7 @@ func removeManagedWorktree(ctx context.Context, env Env, cwd, target string, opt
 		}
 		if dirty > 0 {
 			return worktreeRemoveResult{}, &worktreeConflictError{
-				reason: "dirty",
+				reason: proto.GitJobDirty,
 				msg:    fmt.Sprintf("worktree has %d uncommitted change(s) (pass --force to remove)", dirty),
 			}
 		}
@@ -652,7 +655,7 @@ func removeManagedWorktree(ctx context.Context, env Env, cwd, target string, opt
 			}
 			if unmerged > 0 {
 				return worktreeRemoveResult{}, &worktreeConflictError{
-					reason: "unmerged",
+					reason: proto.GitJobUnmerged,
 					msg:    fmt.Sprintf("worktree has %d unmerged and unpushed commit(s) (pass --force to remove)", unmerged),
 				}
 			}
@@ -665,11 +668,11 @@ func removeManagedWorktree(ctx context.Context, env Env, cwd, target string, opt
 	argv = append(argv, "--", wt.Path)
 	execFn := opts.CustomExec
 	if execFn == nil {
-		execFn = func(a []string) error {
-			return runWorktreeGitCLI(ctx, env, repo.g.executable, repo.mainRoot, a...)
+		execFn = func(repoDir string, a []string) error {
+			return runWorktreeGitCLI(ctx, env, repo.g.executable, repoDir, a...)
 		}
 	}
-	if err := execFn(argv); err != nil {
+	if err := execFn(repo.mainRoot, argv); err != nil {
 		return worktreeRemoveResult{}, err
 	}
 	res := worktreeRemoveResult{Path: wt.Path, Branch: wt.Branch}
@@ -685,7 +688,7 @@ func removeManagedWorktree(ctx context.Context, env Env, cwd, target string, opt
 			if opts.Force {
 				flag = "-D"
 			}
-			if err := execFn([]string{"branch", flag, "--", wt.Branch}); err != nil {
+			if err := execFn(repo.mainRoot, []string{"branch", flag, "--", wt.Branch}); err != nil {
 				res.Warning = fmt.Sprintf("worktree removed, but branch %s was not deleted (%s)", wt.Branch, err)
 			} else {
 				res.BranchDeleted = true

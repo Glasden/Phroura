@@ -69,6 +69,12 @@ type GitWorktree struct {
 	Upstream string `json:"upstream,omitempty"`
 	Ahead    *int   `json:"ahead,omitempty"`
 	Behind   *int   `json:"behind,omitempty"`
+	// Base, BaseAhead and BaseBehind describe how this worktree's HEAD stands
+	// against the repository default branch; omitted when no default branch
+	// can be resolved, while HEAD is unborn, or if rev-list fails (ADR-0091).
+	Base       string `json:"base,omitempty"`
+	BaseAhead  *int   `json:"baseAhead,omitempty"`
+	BaseBehind *int   `json:"baseBehind,omitempty"`
 	// CreatedAt is RFC 3339, UTC; a linked worktree's, when it can be told.
 	CreatedAt string `json:"createdAt,omitempty"`
 }

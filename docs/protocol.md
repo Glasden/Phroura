@@ -1002,10 +1002,10 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `path.resolve` | 把终端输出里点到的文本解析成文件路径 | — |
 | `sessions.list` | 读取 agent 的会话记录 | — |
 | `git.changes` / `git.fileVersions` | git 变更列表和单文件新旧内容 | — |
-| `git.worktrees` | 仓库的 worktree 列表，以及各自有没有改动 | — |
+| `git.worktrees` | 仓库的 worktree 列表，各自改动与相对默认分支合入状态 | — |
 | `git.log` / `git.refs` | 提交历史；分支列表（ADR-0031） | — |
 | `git.ignored` | 判断当前目录下被 git 忽略的条目 | — |
-| `git.run` / `git.cancel` | 暂存、取消暂存、丢弃、提交，作为后台作业执行；取消作业（ADR-0031） | `git.job` |
+| `git.run` / `git.cancel` | 暂存、取消暂存、丢弃、提交与 worktree 增删，作为后台作业执行；取消作业（ADR-0031、0091） | `git.job` |
 | `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
 | `fs.run` / `fs.cancel` | 递归删除文件浏览里选中的条目，作为后台作业执行；取消作业（§6.24，ADR-0059） | `fs.job` |
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
@@ -1338,9 +1338,9 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 {
   "current": "/home/u/proj-feat",   // repo 所在 worktree 的根目录
   "worktrees": [
-    {"path": "/home/u/proj", "branch": "main", "head": "a1b2c3d…", "main": true, "changes": 0, "state": "9f86d081…"},
+    {"path": "/home/u/proj", "branch": "main", "head": "a1b2c3d…", "main": true, "changes": 0, "state": "9f86d081…", "base": "main", "baseAhead": 0, "baseBehind": 0},
     {"path": "/home/u/proj-feat", "branch": "feat", "head": "c3d4e5f…", "main": false, "changes": 3, "state": "2c26b46b…", "createdAt": "2026-10-30T08:00:00Z",
-     "upstream": "origin/feat", "ahead": 1, "behind": 0},
+     "upstream": "origin/feat", "ahead": 1, "behind": 0, "base": "main", "baseAhead": 1, "baseBehind": 0},
     {"path": "/home/u/proj-old", "branch": "", "head": "e5f6a7b…", "main": false, "changes": null, "state": null}
   ]
 }
@@ -1352,6 +1352,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `changes` 是这个工作区里改动的路径数（`git status --porcelain=v1 -z --untracked-files=all` 的条数，重命名算一条，不含上面 §6.8 说的嵌套 linked worktree）。`state` 是这些改动的不透明指纹：对每条状态记录加上该路径的 lstat 结果（大小和 mtime，最多 2000 条，取不到就只算记录）求 SHA-256 的十六进制。终端只比较它是否相等，不解析。同一文件被再次修改时 `state` 也会变，被 git 忽略的文件变化不影响它。没有改动时 `changes` 为 0，`state` 是空输入的指纹。
 - 某个 worktree 的状态在时限内读不出来时，那一条的 `changes` 和 `state` 都为 null，其余照常返回，不让整个调用失败。
 - `upstream`、`ahead`、`behind` 是这个 worktree 检出的分支相对上游的状态，含义和省略规则同 `git.changes`（ADR-0031）。它们取自同一次 `git status` 的分支行（`-b`），不多跑进程；状态读不出来时和 HEAD 游离时省略。
+- `base`、`baseAhead`、`baseBehind`（都可选，ADR-0091）：相对仓库默认分支（按 `git.refs` 的 `default` 规则取 `origin/HEAD`、唯一远端 `HEAD`、本地 `main` 或本地 `master`）的状态。`base` 为默认分支短名；`baseAhead`、`baseBehind` 是 `git rev-list --left-right --count <默认分支>...<head>` 算出的当前提交领先、落后默认分支的提交数。没有默认分支、`head` 为 null（还没有提交）或时限内算不出时省略。
 - `createdAt` 是 linked worktree 的创建时间：它的 git 目录（工作区的 `.git` 文件指出）里 `commondir` 文件的 mtime。这个文件只有 `git worktree add` 写，`git worktree move`、`repair` 和平常的提交都不碰它。主 worktree 和取不到时省略。
 - 同时最多跑 4 个 `git status`；整个请求最多 5 秒。git 的环境隔离和输出上限同 `git.changes`。路径来自服务器，终端按不可信文本显示。
 
@@ -1448,6 +1449,9 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 {"repo": "/home/u/proj", "op": "stage", "path": "src/app.ts",
  "hunk": {"oldStart": 3, "oldEnd": 5, "newStart": 3, "newEnd": 7},
  "versions": {"old": "9f86d081…", "new": "2c26b46b…"}}
+// worktree 增删（ADR-0091）
+{"repo": "/home/u/proj", "op": "worktree.add", "worktree": "feat-auth", "base": "main"}
+{"repo": "/home/u/proj", "op": "worktree.remove", "worktree": "/home/u/proj/.phroura/worktrees/feat-auth", "deleteBranch": true}
 // git.run result：作业已经接下，在后台执行
 {"job": "gj_1"}
 
@@ -1468,15 +1472,22 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
   "exit": 128, "reason": "sign", "env": "login", "elapsedMs": 1032,
   "output": "error: gpg failed to sign the data:\n…\nfatal: failed to write commit object\n"
 }}
+{"jsonrpc":"2.0","method":"git.job","params":{
+  "job": "gj_3", "repo": "/home/u/proj", "op": "worktree.add", "state": "done",
+  "exit": 0, "env": "login", "elapsedMs": 140,
+  "worktree": {"path": "/home/u/proj/.phroura/worktrees/feat-auth", "branch": "wt/feat-auth"}
+}}
 ```
 
 **参数**
 
-- `repo`：绝对路径，worktree 里的任何目录；不是 git 仓库 → `not_found`。命令在它所在 worktree 的根目录里执行，路径都相对这个根。
-- `op`：`stage`、`unstage`、`discard`、`commit` 之一，其它值返回 `invalid_params`；阶段 3、4 的 `op`（ADR-0031）这一版返回 `unsupported`。
+- `repo`：绝对路径，worktree 里的任何目录；不是 git 仓库 → `not_found`。文件级、提交与 hunk 命令在它所在 worktree 的根目录里执行，路径都相对这个根；`worktree.add` 与 `worktree.remove` 在仓库主工作树里执行。
+- `op`：`stage`、`unstage`、`discard`、`commit`、`worktree.add`、`worktree.remove` 之一，其它值返回 `invalid_params`；阶段 3、4 其余的 `op`（`switch`、`branch.create`、`branch.delete`、`fetch`、`pull`、`push`）这一版返回 `unsupported`。
 - `paths`、`untracked`：每项是一个文件的路径，规则同 `git.fileVersions` 的 `path`（相对、不含 `..` 段、不含 NUL），两个合起来 1–2000 项，按字面匹配，不是通配。终端传的是用户点击那一刻列出的文件，文件夹的按钮展开成它下面列出的文件，不传目录：丢弃的确认对话框列出的就是要动的全部。重命名要连旧路径一起给。
 - `path`、`hunk`、`versions`：hunk 级操作，和 `paths` 互斥，只有 `stage`、`unstage`、`discard` 有。`hunk` 是 `split` 比较（§6.8）里 `old`、`new` 两段文本的行范围：行按 `\n` 切开（所以以 `\n` 结尾的文本末尾多一个空行，空文本是 0 行），从 0 起、左闭右开，`0 ≤ start ≤ end ≤ 行数`。`versions` 是终端显示这块时 `git.fileVersions` 给的 `oldId`、`newId`，两个都要有。
 - `message`：提交信息，去掉首尾空白后不能为空，最多 65536 个字符，不含 NUL；只有 `commit` 有，`commit` 必须有。`amend`：可选，`true` 时修改上一次提交。`commit` 的 `paths` 可选，`untracked`、hunk 不能给。
+- **新增 worktree**（`worktree.add`，ADR-0091）：`worktree` 必填，合法的名称（匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`，不含 `..`，不以 `.` 或 `.lock` 结尾），先幂等确保 `<common-dir>/info/exclude` 含 `/.phroura/`，在 `<主工作树>/.phroura/worktrees/<worktree>` 建树；`branch` 可选（合法的本地分支名，默认 `wt/<worktree>`，和 `detach` 互斥）；`base` 可选（同 `git.changes` 的提交名，建分支或 `detach` 时省略取 `HEAD`）；`detach` 可选布尔。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`force`、`deleteBranch` 同给。
+- **移除 worktree**（`worktree.remove`，ADR-0091）：`worktree` 必填，可以是仓库某个 linked worktree 的绝对路径或托管名；不能移除主工作树。`force` 可选布尔，忽略未提交改动和未合入提交；未传 `force` 时，若有未提交或未跟踪改动以 `reason: "dirty"` 拒绝，若有未合入默认分支且未推送到远端的本地提交以 `reason: "unmerged"` 拒绝。`deleteBranch` 可选布尔，移除 worktree 后顺带删除它检出的本地分支（`force` 时用 `-D`，否则 `-d`；主工作树所在分支和默认分支不删），并清理空的 `.phroura/worktrees` 与 `.phroura`。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`branch`、`base`、`detach` 同给。
 - 不合规则返回 `invalid_params`，不建作业。
 
 **命令表**。`op` 和参数决定 argv，终端传不了别的参数。每条都是 `git --no-pager --literal-pathspecs -c core.quotePath=false -C <根目录>` 加下表：
@@ -1492,6 +1503,8 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 | `stage` | hunk | `apply --cached --whitespace=nowarn -` | serve 拼的补丁 |
 | `unstage` | hunk | `apply --cached --whitespace=nowarn -` | 补丁 |
 | `discard` | hunk | `apply --whitespace=nowarn -` | 补丁 |
+| `worktree.add` | | `worktree add -b <分支> -- <路径> <基准>`；已有分支省去 `-b`；`detach` 时换 `--detach` | |
+| `worktree.remove` | | `worktree remove [--force] -- <路径>`；`deleteBranch` 时再跑 `branch -d`（`force` 时 `-D`）`-- <分支>` | |
 
 - 表和 helper 里的命令表由测试绑定，改一边另一边就失败（做法同 ADR-0011）。
 - **丢弃未跟踪的文件**：serve 先用只读的 `ls-files -z --others --exclude-standard` 确认每一项现在仍是未跟踪、没被忽略的普通文件或符号链接，有一项不是就整个不做（`reason: "changed"`）；然后在根目录里逐个删掉，不跟随符号链接。删空的目录留着。
@@ -1526,15 +1539,18 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 **事件 `git.job`**
 
 - 每个作业结束时发一次，不发进行中的。`state`：`done`（git 以 0 退出）、`failed`、`canceled`。
-- `exit` 是 git 的退出码，没运行到 git（`changed`、`pushed`）或被杀时省略。`commit` 带 `paths` 时，暂存那一步失败就以它的退出码结束，不再提交。
+- `exit` 是 git 的退出码，没运行到 git（`changed`、`pushed`、`dirty`、`unmerged`）或被杀时省略。`commit` 带 `paths` 时，暂存那一步失败就以它的退出码结束，不再提交。
 - `reason`：只在 `failed` 时可能有，终端据它给提示，没有就只显示输出。
   - `changed`：校验时发现要动的东西变了，什么都没做。
   - `pushed`：要修改的提交已经推送了。
+  - `dirty`：移除 worktree 时工作区有未提交或未跟踪改动，且未传 `force`。
+  - `unmerged`：移除 worktree 时有未合入默认分支且未推送到远端的本地提交，且未传 `force`。
   - `timeout`：超过 10 分钟被杀。
   - `sign`：提交时签名要口令而失败。serve 按输出判断：有 `[GNUPG:] FAILURE sign`、`gpg failed to sign the data` 或 `incorrect passphrase supplied to decrypt private key`（ssh 格式的签名）。前一个是 gpg 的状态行、后一个是 ssh-keygen 的话，都不随语言变。终端提示签名要输入口令，并给"在终端里运行"（ADR-0031 的退路）。
 - `env`：`login` 或 `serve`，这个作业用的环境（见上）；没运行到 git 时省略。`elapsedMs`：从开始执行（取环境之后）到结束。
 - `output`：stdout 和 stderr 按到达的顺序合在一起，只留末尾 64 KiB，在 UTF-8 字符边界截断，无效的字节换成 U+FFFD；截掉了前面的带 `"outputTruncated": true`。它来自 hook 和 git，是不可信文本，也可能带凭据：终端清洗后只显示在面板里，不进活动日志；serve 不把它写进日志，日志只记 `op`、`state`、退出码和耗时。没有输出时省略。
 - `commit`：提交成功时才有。`hash` 是新提交的完整哈希；`files` 是它相对第一个父提交改了几个路径（根提交相对空树）。提交的是执行那一刻的暂存区，agent 可能同时在动它，所以终端显示这两个数，不显示点击时算的。
+- `worktree`：`worktree.add` 或 `worktree.remove` 成功时可有。`path` 是该 worktree 的规范绝对路径，`branch` 是当时检出的分支短名（游离或无分支时省略）。
 
 ### 6.9 `fs.watch` / `fs.unwatch`
 

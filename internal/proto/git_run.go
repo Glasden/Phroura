@@ -18,15 +18,17 @@ const (
 
 // The ops of git.run.
 const (
-	GitRunStage   = "stage"
-	GitRunUnstage = "unstage"
-	GitRunDiscard = "discard"
-	GitRunCommit  = "commit"
+	GitRunStage          = "stage"
+	GitRunUnstage        = "unstage"
+	GitRunDiscard        = "discard"
+	GitRunCommit         = "commit"
+	GitRunWorktreeAdd    = "worktree.add"
+	GitRunWorktreeRemove = "worktree.remove"
 )
 
 // gitRunLater are the ops of ADR-0031's later stages, answered with
 // unsupported by this version.
-var gitRunLater = []string{"switch", "branch.create", "branch.delete", "worktree.add", "worktree.remove", "fetch", "pull", "push"}
+var gitRunLater = []string{"switch", "branch.create", "branch.delete", "fetch", "pull", "push"}
 
 // Limits of git.run (§6.8).
 const (
@@ -54,10 +56,12 @@ const (
 
 // The reasons a job failed, when serve knows one.
 const (
-	GitJobChanged = "changed" // what was to change changed; nothing ran
-	GitJobPushed  = "pushed"  // the commit to amend is on a remote branch
-	GitJobTimeout = "timeout" // killed after GitJobTimeoutSecs
-	GitJobSign    = "sign"    // signing the commit needed a passphrase
+	GitJobChanged  = "changed"  // what was to change changed; nothing ran
+	GitJobPushed   = "pushed"   // the commit to amend is on a remote branch
+	GitJobDirty    = "dirty"    // worktree to remove has uncommitted changes
+	GitJobUnmerged = "unmerged" // worktree to remove has unmerged local commits
+	GitJobTimeout  = "timeout"  // killed after GitJobTimeoutSecs
+	GitJobSign     = "sign"     // signing the commit needed a passphrase
 )
 
 // The environments a job ran in.
@@ -113,17 +117,24 @@ type GitVersions struct {
 
 // GitRunParams ask for one write. File ops give Paths (and Untracked, for
 // discard); a hunk op gives Path, Hunk and Versions; commit gives Message,
-// and Paths to stage first while nothing is staged.
+// and Paths to stage first while nothing is staged; worktree ops give
+// Worktree and their options (ADR-0091).
 type GitRunParams struct {
-	Repo      string       `json:"repo"`
-	Op        string       `json:"op"`
-	Paths     []string     `json:"paths,omitempty"`
-	Untracked []string     `json:"untracked,omitempty"`
-	Path      string       `json:"path,omitempty"`
-	Hunk      *GitHunk     `json:"hunk,omitempty"`
-	Versions  *GitVersions `json:"versions,omitempty"`
-	Message   string       `json:"message,omitempty"`
-	Amend     bool         `json:"amend,omitempty"`
+	Repo         string       `json:"repo"`
+	Op           string       `json:"op"`
+	Paths        []string     `json:"paths,omitempty"`
+	Untracked    []string     `json:"untracked,omitempty"`
+	Path         string       `json:"path,omitempty"`
+	Hunk         *GitHunk     `json:"hunk,omitempty"`
+	Versions     *GitVersions `json:"versions,omitempty"`
+	Message      string       `json:"message,omitempty"`
+	Amend        bool         `json:"amend,omitempty"`
+	Worktree     string       `json:"worktree,omitempty"`
+	Branch       string       `json:"branch,omitempty"`
+	Base         string       `json:"base,omitempty"`
+	Detach       bool         `json:"detach,omitempty"`
+	Force        bool         `json:"force,omitempty"`
+	DeleteBranch bool         `json:"deleteBranch,omitempty"`
 }
 
 // IsHunk reports whether p asks for a hunk op.
@@ -136,7 +147,7 @@ func (p *GitRunParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "invalid repo")
 	}
 	switch p.Op {
-	case GitRunStage, GitRunUnstage, GitRunDiscard, GitRunCommit:
+	case GitRunStage, GitRunUnstage, GitRunDiscard, GitRunCommit, GitRunWorktreeAdd, GitRunWorktreeRemove:
 	default:
 		for _, later := range gitRunLater {
 			if p.Op == later {
@@ -144,6 +155,39 @@ func (p *GitRunParams) Validate() *Error {
 			}
 		}
 		return Errorf(CodeInvalidParams, "unknown git op")
+	}
+	if p.Op == GitRunWorktreeAdd || p.Op == GitRunWorktreeRemove {
+		if len(p.Paths) != 0 || len(p.Untracked) != 0 || p.IsHunk() || p.Message != "" || p.Amend {
+			return Errorf(CodeInvalidParams, "worktree op takes worktree parameters alone")
+		}
+		if p.Op == GitRunWorktreeAdd {
+			if p.Force || p.DeleteBranch {
+				return Errorf(CodeInvalidParams, "force and deleteBranch belong to worktree.remove")
+			}
+			if !ValidWorktreeName(p.Worktree) {
+				return Errorf(CodeInvalidParams, "invalid worktree name")
+			}
+			if p.Detach && p.Branch != "" {
+				return Errorf(CodeInvalidParams, "detach and branch are mutually exclusive")
+			}
+			if p.Branch != "" && !ValidGitBranch(p.Branch) {
+				return Errorf(CodeInvalidParams, "invalid branch name")
+			}
+			if p.Base != "" && !ValidGitRevision(p.Base) {
+				return Errorf(CodeInvalidParams, "invalid base revision")
+			}
+			return nil
+		}
+		if p.Branch != "" || p.Base != "" || p.Detach {
+			return Errorf(CodeInvalidParams, "branch, base and detach belong to worktree.add")
+		}
+		if p.Worktree == "" || (!validAbsolutePath(p.Worktree) && !ValidWorktreeName(p.Worktree)) {
+			return Errorf(CodeInvalidParams, "invalid worktree target")
+		}
+		return nil
+	}
+	if p.Worktree != "" || p.Branch != "" || p.Base != "" || p.Detach || p.Force || p.DeleteBranch {
+		return Errorf(CodeInvalidParams, "worktree parameters belong to worktree ops")
 	}
 	if p.Op != GitRunCommit && (p.Message != "" || p.Amend) {
 		return Errorf(CodeInvalidParams, "message and amend belong to commit")
@@ -227,17 +271,18 @@ type GitCancelResult struct{}
 // GitJob is git.job: a job's end. Output is untrusted and may hold
 // credentials: shown in the panel alone, never logged.
 type GitJob struct {
-	Job             string        `json:"job"`
-	Repo            string        `json:"repo"`
-	Op              string        `json:"op"`
-	State           string        `json:"state"`
-	Exit            *int          `json:"exit,omitempty"`
-	Reason          string        `json:"reason,omitempty"`
-	Env             string        `json:"env,omitempty"`
-	ElapsedMs       int64         `json:"elapsedMs"`
-	Output          string        `json:"output,omitempty"`
-	OutputTruncated bool          `json:"outputTruncated,omitempty"`
-	Commit          *GitJobCommit `json:"commit,omitempty"`
+	Job             string          `json:"job"`
+	Repo            string          `json:"repo"`
+	Op              string          `json:"op"`
+	State           string          `json:"state"`
+	Exit            *int            `json:"exit,omitempty"`
+	Reason          string          `json:"reason,omitempty"`
+	Env             string          `json:"env,omitempty"`
+	ElapsedMs       int64           `json:"elapsedMs"`
+	Output          string          `json:"output,omitempty"`
+	OutputTruncated bool            `json:"outputTruncated,omitempty"`
+	Commit          *GitJobCommit   `json:"commit,omitempty"`
+	Worktree        *GitJobWorktree `json:"worktree,omitempty"`
 }
 
 // GitJobCommit is the commit a commit job made: its hash, and how many
@@ -245,4 +290,10 @@ type GitJob struct {
 type GitJobCommit struct {
 	Hash  string `json:"hash"`
 	Files int    `json:"files"`
+}
+
+// GitJobWorktree is the worktree a worktree job created or removed (ADR-0091).
+type GitJobWorktree struct {
+	Path   string `json:"path"`
+	Branch string `json:"branch,omitempty"`
 }

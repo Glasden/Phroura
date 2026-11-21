@@ -672,3 +672,76 @@ func killTestPID(t *testing.T, pid string) {
 	}
 	_ = syscall.Kill(n, syscall.SIGKILL)
 }
+
+func TestGitRunWorktreeAddAndRemove(t *testing.T) {
+	e, repo, s := gitWriteFixture(t)
+	writeTestFile(t, path.Join(repo, "file"), "base\n")
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunCommit, Paths: []string{"file"}, Message: "base"}))
+
+	// Add a managed worktree via git.run.
+	j := runGitTestJob(t, s, repo, proto.GitRunParams{
+		Op:       proto.GitRunWorktreeAdd,
+		Worktree: "feat-auth",
+		Base:     "main",
+	})
+	gitJobDone(t, j)
+	wantPath := canonicalWorktreePath(path.Join(repo, ".phroura/worktrees/feat-auth"))
+	if j.Worktree == nil || j.Worktree.Path != wantPath || j.Worktree.Branch != "wt/feat-auth" {
+		t.Fatalf("worktree.add result=%+v", j.Worktree)
+	}
+	if !strings.Contains(gitReadFile(t, repo, ".git/info/exclude"), "/.phroura/\n") {
+		t.Fatal("missing /.phroura/ in .git/info/exclude")
+	}
+
+	// Dirty worktree refuses safe remove with reason dirty.
+	writeTestFile(t, path.Join(wantPath, "dirty.txt"), "dirty\n")
+	j = runGitTestJob(t, s, wantPath, proto.GitRunParams{
+		Op:       proto.GitRunWorktreeRemove,
+		Worktree: wantPath,
+	})
+	if j.State != proto.GitJobFailed || j.Reason != proto.GitJobDirty {
+		t.Fatalf("expected dirty failure, got %+v", j)
+	}
+
+	// Commit it: unmerged local commit refuses safe remove with reason unmerged.
+	testGit(t, e, wantPath, "add", "--", "dirty.txt")
+	testGit(t, e, wantPath, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "unmerged")
+	j = runGitTestJob(t, s, wantPath, proto.GitRunParams{
+		Op:       proto.GitRunWorktreeRemove,
+		Worktree: wantPath,
+	})
+	if j.State != proto.GitJobFailed || j.Reason != proto.GitJobUnmerged {
+		t.Fatalf("expected unmerged failure, got %+v", j)
+	}
+
+	// Force remove works even when Repo is the removed worktree itself, and deleteBranch cleans up wt/feat-auth.
+	j = runGitTestJob(t, s, wantPath, proto.GitRunParams{
+		Op:           proto.GitRunWorktreeRemove,
+		Worktree:     wantPath,
+		Force:        true,
+		DeleteBranch: true,
+	})
+	gitJobDone(t, j)
+	if j.Worktree == nil || j.Worktree.Path != wantPath || j.Worktree.Branch != "wt/feat-auth" {
+		t.Fatalf("worktree.remove result=%+v", j.Worktree)
+	}
+	if _, err := os.Stat(wantPath); !os.IsNotExist(err) {
+		t.Fatalf("worktree directory survived force remove: %v", err)
+	}
+	if _, err := os.Stat(path.Join(repo, ".phroura")); !os.IsNotExist(err) {
+		t.Fatalf("empty .phroura dir was not cleaned up: %v", err)
+	}
+	if strings.TrimSpace(testGit(t, e, repo, "branch", "--list", "wt/feat-auth")) != "" {
+		t.Fatal("wt/feat-auth branch was not deleted")
+	}
+
+	// Removing main worktree is refused cleanly.
+	j = runGitTestJob(t, s, repo, proto.GitRunParams{
+		Op:       proto.GitRunWorktreeRemove,
+		Worktree: repo,
+		Force:    true,
+	})
+	if j.State != proto.GitJobFailed {
+		t.Fatalf("expected removing main to fail, got %+v", j)
+	}
+}

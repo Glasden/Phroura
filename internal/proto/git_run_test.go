@@ -24,11 +24,14 @@ func TestGitRunVectors(t *testing.T) {
 		{`{"repo":"/home/u/proj","op":"commit","message":"修复登录跳转","amend":true}`, &GitRunParams{}},
 		{`{"repo":"/home/u/proj","op":"commit","message":"整理","paths":["src/app.ts","src/new.ts"]}`, &GitRunParams{}},
 		{`{"repo":"/home/u/proj","op":"stage","path":"src/app.ts","hunk":{"oldStart":3,"oldEnd":5,"newStart":3,"newEnd":7},"versions":{"old":"9f86d081…","new":"2c26b46b…"}}`, &GitRunParams{}},
+		{`{"repo":"/home/u/proj","op":"worktree.add","worktree":"feat-auth","base":"main"}`, &GitRunParams{}},
+		{`{"repo":"/home/u/proj","op":"worktree.remove","worktree":"/home/u/proj/.phroura/worktrees/feat-auth","deleteBranch":true}`, &GitRunParams{}},
 		{`{"job":"gj_1"}`, &GitRunResult{}},
 		{`{"job":"gj_1"}`, &GitCancelParams{}},
 		{`{}`, &GitCancelResult{}},
 		{`{"job":"gj_1","repo":"/home/u/proj","op":"commit","state":"done","exit":0,"env":"login","elapsedMs":830,"output":"[STARTED] Preparing lint-staged...\n…","commit":{"hash":"c3d4e5f…","files":3}}`, &GitJob{}},
 		{`{"job":"gj_2","repo":"/home/u/proj","op":"commit","state":"failed","exit":128,"reason":"sign","env":"login","elapsedMs":1032,"output":"error: gpg failed to sign the data:\n…\nfatal: failed to write commit object\n"}`, &GitJob{}},
+		{`{"job":"gj_3","repo":"/home/u/proj","op":"worktree.add","state":"done","exit":0,"env":"login","elapsedMs":140,"worktree":{"path":"/home/u/proj/.phroura/worktrees/feat-auth","branch":"wt/feat-auth"}}`, &GitJob{}},
 	}
 	for _, tc := range tests {
 		if err := json.Unmarshal([]byte(tc.raw), tc.value); err != nil {
@@ -85,6 +88,20 @@ func TestGitRunValidation(t *testing.T) {
 		{Repo: "/r", Op: GitRunStage, Path: "a", Hunk: &GitHunk{OldStart: -1}, Versions: versions},
 		{Repo: "/r", Op: GitRunStage, Path: "a", Hunk: hunk, Versions: &GitVersions{Old: "a"}},
 		{Repo: "/r", Op: GitRunStage, Path: "a", Hunk: hunk, Versions: &GitVersions{Old: "a", New: "b\n"}},
+		{Repo: "/r", Op: GitRunStage, Paths: []string{"a"}, Worktree: "feat"},
+		{Repo: "/r", Op: GitRunWorktreeAdd},
+		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "../escape"},
+		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "ok", Paths: []string{"a"}},
+		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "ok", Detach: true, Branch: "wt/ok"},
+		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "ok", Branch: "-bad"},
+		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "ok", Base: "--all"},
+		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "ok", Force: true},
+		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "ok", DeleteBranch: true},
+		{Repo: "/r", Op: GitRunWorktreeRemove},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "relative/path"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Branch: "x"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Base: "main"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Detach: true},
 	}
 	for _, p := range bad {
 		if e := p.Validate(); e == nil || e.Code != CodeInvalidParams {
@@ -99,6 +116,10 @@ func TestGitRunValidation(t *testing.T) {
 		{Repo: "/r", Op: GitRunDiscard, Untracked: []string{"a"}},
 		{Repo: "/r", Op: GitRunCommit, Message: strings.Repeat("字", MaxGitMessage)},
 		{Repo: "/r", Op: GitRunDiscard, Path: "a b/\"c\"", Hunk: &GitHunk{}, Versions: versions},
+		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "feat-1", Branch: "feat/1", Base: "main"},
+		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "detached-1", Detach: true, Base: "HEAD~1"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/.phroura/worktrees/feat-1", Force: true, DeleteBranch: true},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "feat-1"},
 	}
 	for _, p := range good {
 		if e := p.Validate(); e != nil {

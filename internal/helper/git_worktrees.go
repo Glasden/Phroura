@@ -45,6 +45,7 @@ func (s *serveState) gitWorktrees(ctx context.Context, p proto.GitWorktreesParam
 	}
 	worktrees, truncated := parseGitWorktrees(out)
 	result := proto.GitWorktreesResult{Current: root, Worktrees: worktrees, Truncated: truncated}
+	defaultShort, defaultFull := worktreeDefaultBranch(ctx, g)
 	for i := range result.Worktrees {
 		if w := &result.Worktrees[i]; !w.Main {
 			w.CreatedAt = worktreeCreatedAt(w.Path)
@@ -64,6 +65,13 @@ statuses:
 			defer wg.Done()
 			defer func() { <-sem }()
 			w := &result.Worktrees[i]
+			if defaultFull != "" && w.Head != nil {
+				ahead, behind := worktreeBaseDivergence(ctx, g, defaultFull, *w.Head)
+				if ctx.Err() == nil && ahead != nil && behind != nil {
+					w.Base = defaultShort
+					w.BaseAhead, w.BaseBehind = ahead, behind
+				}
+			}
 			runner := gitRunner{executable: g.executable, repo: w.Path, env: g.env}
 			// -b 的头一行顺带给出上游和领先落后，不多跑进程。
 			status, err := runner.run(ctx, "status", "--porcelain=v1", "-b", "-z", "--untracked-files=all", "--")

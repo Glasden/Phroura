@@ -37,6 +37,8 @@ var gitRunCommands = []gitRunCommand{
 	{"stage", "hunk", "apply --cached --whitespace=nowarn -", "serve 拼的补丁", []string{"apply", "--cached", "--whitespace=nowarn", "-"}},
 	{"unstage", "hunk", "apply --cached --whitespace=nowarn -", "补丁", []string{"apply", "--cached", "--whitespace=nowarn", "-"}},
 	{"discard", "hunk", "apply --whitespace=nowarn -", "补丁", []string{"apply", "--whitespace=nowarn", "-"}},
+	{proto.GitRunWorktreeAdd, "", "worktree add -b <分支> -- <路径> <基准>；已有分支省去 -b；detach 时换 --detach", "", nil},
+	{proto.GitRunWorktreeRemove, "", "worktree remove [--force] -- <路径>；deleteBranch 时再跑 branch -d（force 时 -D）-- <分支>", "", nil},
 }
 
 func gitRunArgv(op, form string, amend bool) []string {
@@ -302,11 +304,11 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 	}
 
 	executable := gitWriteExecutable(env, g.executable)
-	run := func(argv []string, input string) bool {
+	runIn := func(repoDir string, argv []string, input string) bool {
 		if ctx.Err() != nil {
 			return false
 		}
-		code, ran, err := gitWriteProcess(ctx, executable, g.repo, env, argv, input, output)
+		code, ran, err := gitWriteProcess(ctx, executable, repoDir, env, argv, input, output)
 		if ran {
 			event.Env = source
 		}
@@ -315,7 +317,62 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 		}
 		return err == nil && code == 0
 	}
+	run := func(argv []string, input string) bool {
+		return runIn(g.repo, argv, input)
+	}
+	execWorktree := func(repoDir string, argv []string) error {
+		if !runIn(repoDir, argv, "") {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if event.Exit != nil && *event.Exit != 0 {
+				return fmt.Errorf("git exited with status %d", *event.Exit)
+			}
+			return errors.New("git command failed")
+		}
+		return nil
+	}
+	failWorktree := func(err error) {
+		var ce *worktreeConflictError
+		if errors.As(err, &ce) {
+			event.Reason = ce.reason
+		}
+		outStr, _ := output.result()
+		if outStr == "" {
+			_, _ = io.WriteString(output, strings.TrimSpace(err.Error())+"\n")
+		}
+	}
 	switch {
+	case p.Op == proto.GitRunWorktreeAdd:
+		res, err := createManagedWorktree(ctx, s.cli.env, g.repo, worktreeCreateOptions{
+			Name:       p.Worktree,
+			Branch:     p.Branch,
+			Base:       p.Base,
+			Detach:     p.Detach,
+			CustomExec: execWorktree,
+		})
+		if err != nil {
+			failWorktree(err)
+			return
+		}
+		event.Worktree = &proto.GitJobWorktree{Path: res.Path, Branch: res.Branch}
+	case p.Op == proto.GitRunWorktreeRemove:
+		res, err := removeManagedWorktree(ctx, s.cli.env, g.repo, p.Worktree, worktreeRemoveOptions{
+			Force:          p.Force,
+			DeleteBranch:   p.DeleteBranch,
+			IgnoreSessions: true,
+			CustomExec:     execWorktree,
+		})
+		if err != nil {
+			failWorktree(err)
+			return
+		}
+		if res.Warning != "" {
+			_, _ = io.WriteString(output, res.Warning+"\n")
+			code := 0
+			event.Exit = &code
+		}
+		event.Worktree = &proto.GitJobWorktree{Path: res.Path, Branch: res.Branch}
 	case p.IsHunk():
 		if !run(gitRunArgv(p.Op, "hunk", false), patch) {
 			return

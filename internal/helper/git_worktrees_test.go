@@ -477,3 +477,37 @@ func TestGitWorktreesTimeouts(t *testing.T) {
 		})
 	}
 }
+
+func TestGitWorktreesBaseDivergence(t *testing.T) {
+	e, repo, _ := worktreeFixture(t)
+	linked := path.Join(repo, ".phroura/worktrees/feat")
+	testGit(t, e, repo, "worktree", "add", "-b", "wt/feat", linked)
+	// Advance main by 1 commit and feat by 2 commits so feat is ahead 2, behind 1.
+	writeTestFile(t, path.Join(repo, "edit"), "main-2\n")
+	testGit(t, e, repo, "add", "--", "edit")
+	testGit(t, e, repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "main-2")
+
+	for _, msg := range []string{"feat-1", "feat-2"} {
+		writeTestFile(t, path.Join(linked, "feat-"+msg), msg+"\n")
+		testGit(t, e, linked, "add", "--", ".")
+		testGit(t, e, linked, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", msg)
+	}
+
+	p := newServePeer(t, e)
+	p.hello(t)
+	var got proto.GitWorktreesResult
+	if err := p.call(proto.MethodGitWorktrees, proto.GitWorktreesParams{Repo: repo}, &got); err != nil {
+		t.Fatal(err)
+	}
+	byPath := map[string]proto.GitWorktree{}
+	for _, w := range got.Worktrees {
+		byPath[w.Path] = w
+	}
+	mainWT, featWT := byPath[repo], byPath[linked]
+	if mainWT.Base != "main" || mainWT.BaseAhead == nil || *mainWT.BaseAhead != 0 || mainWT.BaseBehind == nil || *mainWT.BaseBehind != 0 {
+		t.Fatalf("main base divergence=%+v", mainWT)
+	}
+	if featWT.Base != "main" || featWT.BaseAhead == nil || *featWT.BaseAhead != 2 || featWT.BaseBehind == nil || *featWT.BaseBehind != 1 {
+		t.Fatalf("feat base divergence=%+v", featWT)
+	}
+}
