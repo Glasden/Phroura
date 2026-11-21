@@ -86,6 +86,10 @@ statuses:
 
 // 两种 porcelain 格式共用字段解析；-z 保留路径里的换行和引号。
 func parseGitWorktrees(out []byte) ([]proto.GitWorktree, bool) {
+	return parseGitWorktreesLimit(out, proto.MaxGitWorktrees)
+}
+
+func parseGitWorktreesLimit(out []byte, limit int) ([]proto.GitWorktree, bool) {
 	nul := bytes.ContainsRune(out, 0)
 	separator := "\n"
 	if nul {
@@ -106,7 +110,7 @@ func parseGitWorktrees(out []byte) ([]proto.GitWorktree, bool) {
 			if detached {
 				entry.Branch = ""
 			}
-			if len(result) < proto.MaxGitWorktrees {
+			if limit <= 0 || len(result) < limit {
 				result = append(result, entry)
 			} else {
 				truncated = true

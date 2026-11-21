@@ -51,7 +51,7 @@ prefix_rule(
 		}
 	}
 	// delegate, send and await run the brief's checks where they run (§7.8).
-	for _, command := range []string{"secret", "serve", "setup", "hook", "spawn", "close", "__spawn", "delegate", "send", "await"} {
+	for _, command := range []string{"secret", "serve", "setup", "hook", "spawn", "close", "__spawn", "delegate", "send", "await", "worktree"} {
 		if slices.Contains(codexAllowedCommands, command) {
 			t.Errorf("unsafe allowed command %q", command)
 		}

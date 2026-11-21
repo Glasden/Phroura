@@ -250,3 +250,23 @@ func TestFSWatchSkipsUnreadableDirectory(t *testing.T) {
 		t.Fatalf("event=%+v", event)
 	}
 }
+
+func TestFSWatchDefaultIgnoresPhroura(t *testing.T) {
+	e := testMethodEnv(t)
+	root := t.TempDir()
+	os.MkdirAll(path.Join(root, ".phroura/worktrees/wt1"), 0700)
+	os.Mkdir(path.Join(root, "src"), 0700)
+	p := newServePeer(t, e)
+	p.hello(t)
+	var watch proto.FSWatchResult
+	if err := p.call(proto.MethodFSWatch, proto.FSWatchParams{Path: root, DebounceMs: 50}, &watch); err != nil || watch.Mode != "inotify" {
+		t.Fatalf("watch=%+v %v", watch, err)
+	}
+	writeTestFile(t, path.Join(root, ".phroura/worktrees/wt1/ignored.txt"), "skip")
+	writeTestFile(t, path.Join(root, "src/app.go"), "package main")
+	var event proto.FSChangedParams
+	waitMethodNotification(t, p, proto.NotifyFSChanged, &event)
+	if !reflect.DeepEqual(event.Paths, []string{"src/app.go"}) {
+		t.Fatalf("expected .phroura to be ignored by default, got %+v", event)
+	}
+}

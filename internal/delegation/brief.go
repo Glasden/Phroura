@@ -19,6 +19,7 @@ type Brief struct {
 	WritesSet bool
 	Checks    []string
 	CWD       string
+	Worktree  string
 	Body      string
 	HasHeader bool
 }
@@ -77,7 +78,7 @@ func ParseBrief(data []byte) (Brief, error) {
 		key, val := m[1], strings.TrimSpace(m[2])
 		fail := func(msg string) (Brief, error) { return Brief{}, &BriefError{Line: i + 1, Msg: msg} }
 		switch key {
-		case "preset", "name", "writes", "check", "cwd":
+		case "preset", "name", "writes", "check", "cwd", "worktree":
 		default:
 			return fail(fmt.Sprintf("unknown key %q", key))
 		}
@@ -121,7 +122,18 @@ func ParseBrief(data []byte) (Brief, error) {
 			}
 			b.Checks = append(b.Checks, val)
 		case "cwd":
+			if seen["worktree"] {
+				return fail("cannot set both cwd and worktree")
+			}
 			b.CWD = val
+		case "worktree":
+			if seen["cwd"] {
+				return fail("cannot set both cwd and worktree")
+			}
+			if val != "auto" && !proto.ValidWorktreeName(val) {
+				return fail("invalid worktree name")
+			}
+			b.Worktree = val
 		}
 	}
 	return b, nil

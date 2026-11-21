@@ -530,3 +530,157 @@ func TestDelegateCLISendRetryAcknowledgement(t *testing.T) {
 		})
 	}
 }
+
+func TestDelegateCLIWorktreeSugar(t *testing.T) {
+	delegateCLIFast(t)
+	t.Run("header single and reuse", func(t *testing.T) {
+		e := delegateCLIEnv(t)
+		e.LookPath = exec.LookPath
+		_, repo, _ := worktreeFixture(t)
+		e.Getwd = func() (string, error) { return repo, nil }
+		wantWT := path.Join(repo, ".phroura/worktrees/auth")
+		term := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+			if req.Method == proto.MethodAgentPresets {
+				return delegateCLIPresets(), nil
+			}
+			var p proto.AgentSpawnParams
+			_ = req.Decode(&p)
+			if len(p.Children) != 1 || p.Children[0].CWD != wantWT {
+				t.Fatalf("unexpected child cwd: %+v", p.Children)
+			}
+			m := delegateCLIMeta(e, 901, p.Children[0].Name)
+			m.CWD = p.Children[0].CWD
+			delegateCLIWriteMeta(t, e, m, "STATUS: done\nOk.")
+			return proto.AgentSpawnResult{Wait: proto.WaitPoll, Children: []proto.SpawnedChild{{ID: m.ID, Name: m.Name, Session: m.Session, Mode: m.Mode}}}, nil
+		}})
+		e = delegateCLITerminalEnv(e, term)
+		file := delegateCLIBrief(t, e, "wt.md", "preset: impl\nworktree: auth\n---\n# auth-task\nDo work.")
+		code, out, stderr := runCLI(t, e, "delegate", file, "--json")
+		if code != 0 {
+			t.Fatalf("delegate failed: %d %s %s", code, out, stderr)
+		}
+		if _, err := os.Stat(path.Join(wantWT, ".git")); err != nil {
+			t.Fatalf("worktree was not created: %v", err)
+		}
+		if st := strings.TrimSpace(testGit(t, e, repo, "status", "--porcelain")); st != "" {
+			t.Fatalf("main repo dirtied: %q", st)
+		}
+	})
+
+	t.Run("batch auto and free branch", func(t *testing.T) {
+		e := delegateCLIEnv(t)
+		e.LookPath = exec.LookPath
+		_, repo, _ := worktreeFixture(t)
+		e.Getwd = func() (string, error) { return repo, nil }
+		// Pre-create branch wt/alpha so PickFreeBranch must pick wt/alpha-2.
+		testGit(t, e, repo, "branch", "wt/alpha")
+		var gotCWDs []string
+		term := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+			if req.Method == proto.MethodAgentPresets {
+				return delegateCLIPresets(), nil
+			}
+			var p proto.AgentSpawnParams
+			_ = req.Decode(&p)
+			spawned := make([]proto.SpawnedChild, len(p.Children))
+			for i, ch := range p.Children {
+				gotCWDs = append(gotCWDs, ch.CWD)
+				m := delegateCLIMeta(e, 910+i, ch.Name)
+				m.CWD = ch.CWD
+				delegateCLIWriteMeta(t, e, m, "")
+				spawned[i] = proto.SpawnedChild{ID: m.ID, Name: ch.Name, Session: m.Session, Mode: "exec"}
+			}
+			return proto.AgentSpawnResult{Wait: proto.WaitPoll, Children: spawned}, nil
+		}})
+		e = delegateCLITerminalEnv(e, term)
+		a := delegateCLIBrief(t, e, "a.md", "preset: impl\n---\n# alpha\nTask A.")
+		b := delegateCLIBrief(t, e, "b.md", "preset: impl\n---\n# beta\nTask B.")
+		code, out, stderr := runCLI(t, e, "delegate", a, b, "--worktree", "auto", "--json")
+		if code != 0 {
+			t.Fatalf("batch failed: %d %s %s", code, out, stderr)
+		}
+		wantA := path.Join(repo, ".phroura/worktrees/alpha")
+		wantB := path.Join(repo, ".phroura/worktrees/beta")
+		if len(gotCWDs) == 0 || gotCWDs[0] != wantA {
+			t.Fatalf("gotCWDs=%v", gotCWDs)
+		}
+		if _, err := os.Stat(wantB); err != nil {
+			t.Fatalf("beta worktree missing: %v", err)
+		}
+		if br := strings.TrimSpace(testGit(t, e, wantA, "symbolic-ref", "--short", "HEAD")); br != "wt/alpha-2" {
+			t.Fatalf("alpha branch=%q, want wt/alpha-2", br)
+		}
+	})
+
+	t.Run("rollback on denied but keep on pending", func(t *testing.T) {
+		for _, mode := range []string{"denied", "pending"} {
+			t.Run(mode, func(t *testing.T) {
+				e := delegateCLIEnv(t)
+				e.LookPath = exec.LookPath
+				_, repo, _ := worktreeFixture(t)
+				e.Getwd = func() (string, error) { return repo, nil }
+				term := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+					if req.Method == proto.MethodAgentPresets {
+						return delegateCLIPresets(), nil
+					}
+					if mode == "pending" {
+						return proto.PendingResult{Pending: true, RequestID: "rq_wt"}, nil
+					}
+					return nil, proto.Errorf(proto.CodeDenied, "denied")
+				}})
+				e = delegateCLITerminalEnv(e, term)
+				file := delegateCLIBrief(t, e, "wt.md", "preset: impl\nworktree: cleanme\n---\n# task\nWork.")
+				code, _, _ := runCLI(t, e, "delegate", file)
+				wtPath := path.Join(repo, ".phroura/worktrees/cleanme")
+				if mode == "denied" {
+					if code != 4 {
+						t.Fatalf("denied code=%d", code)
+					}
+					if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
+						t.Fatalf("denied worktree was not rolled back: %v", err)
+					}
+					if _, err := testGitErr(e, repo, "show-ref", "--verify", "--quiet", "refs/heads/wt/cleanme"); err == nil {
+						t.Fatal("denied worktree branch was not rolled back")
+					}
+				} else {
+					if code != 5 {
+						t.Fatalf("pending code=%d", code)
+					}
+					if _, err := os.Stat(wtPath); err != nil {
+						t.Fatalf("pending worktree should remain: %v", err)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("usage errors", func(t *testing.T) {
+		e := delegateCLIEnv(t)
+		file := delegateCLIBrief(t, e, "t.md", "preset: impl\n---\n# task\nBody.")
+		if code, _, _ := runCLI(t, e, "delegate", file, "--cwd", ".", "--worktree", "auth"); code != 2 {
+			t.Fatalf("--cwd and --worktree: code=%d", code)
+		}
+		b2 := delegateCLIBrief(t, e, "t2.md", "preset: impl\n---\n# task2\nBody.")
+		if code, _, _ := runCLI(t, e, "delegate", file, b2, "--worktree", "single"); code != 2 {
+			t.Fatalf("batch non-auto worktree: code=%d", code)
+		}
+		dup1 := delegateCLIBrief(t, e, "d1.md", "preset: impl\nworktree: same\n---\n# one\nBody.")
+		dup2 := delegateCLIBrief(t, e, "d2.md", "preset: impl\nworktree: same\n---\n# two\nBody.")
+		if code, _, _ := runCLI(t, e, "delegate", dup1, dup2); code != 2 {
+			t.Fatalf("duplicate worktree in batch: code=%d", code)
+		}
+		m := delegateCLIMeta(e, 950, "task")
+		delegateCLIWriteMeta(t, e, m, "STATUS: done\nOk.")
+		sendWT := delegateCLIBrief(t, e, "sendwt.md", "worktree: auth\n---\nMore.")
+		if code, _, _ := runCLI(t, e, "send", "task", sendWT); code != 2 {
+			t.Fatalf("send with worktree: code=%d", code)
+		}
+	})
+}
+
+func testGitErr(e Env, repo string, args ...string) ([]byte, error) {
+	g, err := newGitRunner(e, repo)
+	if err != nil {
+		return nil, err
+	}
+	return g.run(context.Background(), args...)
+}

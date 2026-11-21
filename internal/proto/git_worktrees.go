@@ -1,7 +1,50 @@
 package proto
 
+import (
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
 const MethodGitWorktrees = "git.worktrees"
 const MaxGitWorktrees = 32
+
+var worktreeNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// ValidWorktreeName reports whether name may identify a Phroura-managed
+// worktree directory (<repo>/.phroura/worktrees/<name>) and its default wt/<name>
+// branch.
+func ValidWorktreeName(name string) bool {
+	if !worktreeNameRe.MatchString(name) {
+		return false
+	}
+	return !strings.Contains(name, "..") && !strings.HasSuffix(name, ".") && !strings.HasSuffix(name, ".lock")
+}
+
+// ValidGitBranch reports whether name is a valid local branch name suitable for
+// git branch / git worktree add -b after "--".
+func ValidGitBranch(name string) bool {
+	if name == "" || len(name) > 255 || name == "HEAD" || !utf8.ValidString(name) || hasControl(name) {
+		return false
+	}
+	if strings.HasPrefix(name, "-") || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") ||
+		strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, ".lock") {
+		return false
+	}
+	if strings.Contains(name, "//") || strings.Contains(name, "..") || strings.Contains(name, "@{") || strings.Contains(name, "/.") || strings.Contains(name, ".lock/") {
+		return false
+	}
+	if strings.ContainsAny(name, ":*?[\\^~") {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return true
+}
 
 type GitWorktreesParams struct {
 	Repo string `json:"repo"`

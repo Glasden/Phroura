@@ -18,22 +18,22 @@ import (
 )
 
 const (
-	usageDelegate = "usage: phroura delegate <brief>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--wait S] [--timeout S] [--no-check] [--json]"
+	usageDelegate = "usage: phroura delegate <brief>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--worktree W] [--wait S] [--timeout S] [--no-check] [--json]"
 	usageSend     = "usage: phroura send <name> <brief> [--writes G] [--check C]... [--changes] [--wait S] [--timeout S] [--no-check] [--json]"
 	usageAwait    = "usage: phroura await [<name>...] [--timeout S] [--no-check] [--recheck] [--json]"
 	usageShow     = "usage: phroura show [<name>] [--turn N] [--json]"
 	delegateHelp  = `
 
 Start 1 to 8 briefs; --name requires one. Brief: preset (required),
-name/writes/check/cwd, then --- and body. Flags override headers.
+name/writes/check/cwd/worktree, then --- and body. Flags override headers.
 Omit writes for read-only work; repeated --check replaces all brief checks.
---wait waits for approval (default 600 seconds); --cwd sets the directory.
---timeout limits result waiting (omitted: unlimited, 0: one look).
---no-check skips checks, which run as you in cwd and may execute repo code.
---json prints facts and untrusted claims. Text includes up to 16 KiB of reply
-if read-only or question/partial/failed/no_report; full: phroura show <name>.
-Follow next for polling; for background waiting, launch this command in the
-background and end your turn. If killed, recover with phroura await <name>.
+--wait waits for approval (default 600 seconds); --cwd sets the directory;
+--worktree uses .phroura/worktrees/<name> (or auto), never with --cwd.
+--timeout limits waiting (omitted: unlimited, 0: one look); --no-check skips
+checks (which run as you in cwd). --json prints facts and untrusted claims;
+text prints up to 16 KiB if read-only or not done; full: phroura show <name>.
+For background waiting, run in background and end turn; otherwise follow next.
+If killed, recover with phroura await <name>.
 `
 	sendHelp = `
 
@@ -190,6 +190,11 @@ func (c *cli) delegateBrief(file string, f *delegateFlags) (delegation.Brief, er
 	}
 	if v, ok := f.values["cwd"]; ok {
 		b.CWD = v
+		b.Worktree = ""
+	}
+	if v, ok := f.values["worktree"]; ok {
+		b.Worktree = v
+		b.CWD = ""
 	}
 	if v, ok := f.values["writes"]; ok {
 		b.Writes, err = delegation.ParseWrites(v)
@@ -283,9 +288,15 @@ func resolveDelegatePreset(value string, presets []proto.AgentPreset) (proto.Age
 	return found[0], 0
 }
 
+type createdWorktreeRollback struct {
+	repoCWD       string
+	wtPath        string
+	createdBranch bool
+}
+
 func (c *cli) delegate(args []string) int {
 	defer c.captureSensitiveOutput()()
-	f, err := parseDelegateFlags(args, flagSpec{"preset": true, "name": true, "writes": true, "check": true, "cwd": true, "wait": true, "timeout": true, "no-check": false, "json": false})
+	f, err := parseDelegateFlags(args, flagSpec{"preset": true, "name": true, "writes": true, "check": true, "cwd": true, "worktree": true, "wait": true, "timeout": true, "no-check": false, "json": false})
 	if err != nil {
 		return c.usageError(err.Error(), usageDelegate)
 	}
@@ -299,11 +310,27 @@ func (c *cli) delegate(args []string) int {
 	if _, ok := f.values["name"]; ok && len(f.args) > 1 {
 		return c.usageError("--name requires a single brief", usageDelegate)
 	}
+	_, hasCWDFlag := f.values["cwd"]
+	wtFlag, hasWTFlag := f.values["worktree"]
+	if hasCWDFlag && hasWTFlag {
+		return c.usageError("cannot set both --cwd and --worktree", usageDelegate)
+	}
+	if hasWTFlag {
+		if wtFlag != "auto" && !proto.ValidWorktreeName(wtFlag) {
+			return c.usageError("invalid worktree name", usageDelegate)
+		}
+		if len(f.args) > 1 && wtFlag != "auto" {
+			return c.usageError("--worktree requires a single brief unless set to auto", usageDelegate)
+		}
+	}
 	var children []proto.AgentSpawnChild
 	var presetNames []string
+	wtNames := make([]string, len(f.args))
 	used := map[string]bool{}
+	usedWorktrees := map[string]bool{}
 	current := delegationCurrent(c.env)
-	for _, file := range f.args {
+	workDir := ""
+	for i, file := range f.args {
 		b, err := c.delegateBrief(file, f)
 		if err != nil {
 			return c.usageError(err.Error(), usageDelegate)
@@ -325,9 +352,31 @@ func (c *cli) delegate(args []string) int {
 			return c.usageError("prompt is too large", usageDelegate)
 		}
 
-		cwd, err := c.spawnCwd(b.CWD)
-		if err != nil {
-			return c.usageError("cwd is unavailable", usageDelegate)
+		wtName := b.Worktree
+		if wtName == "auto" {
+			wtName = b.Name
+		}
+		cwd := ""
+		if wtName != "" {
+			if !proto.ValidWorktreeName(wtName) {
+				return c.usageError("invalid worktree name", usageDelegate)
+			}
+			if usedWorktrees[wtName] {
+				return c.usageError("duplicate worktree in batch", usageDelegate)
+			}
+			usedWorktrees[wtName] = true
+			wtNames[i] = wtName
+			if workDir == "" {
+				workDir = c.env.getwd()
+				if !path.IsAbs(workDir) {
+					return c.usageError("cwd is unavailable", usageDelegate)
+				}
+			}
+		} else {
+			cwd, err = c.spawnCwd(b.CWD)
+			if err != nil {
+				return c.usageError("cwd is unavailable", usageDelegate)
+			}
 		}
 		if old, ok := current[b.Name]; ok {
 			if !c.delegationClosed(old) {
@@ -364,11 +413,54 @@ func (c *cli) delegate(args []string) int {
 		}
 		children[i].Kind, children[i].Preset = preset.Kind, preset.Name
 	}
+	rollbacks := make([]*createdWorktreeRollback, len(children))
+	rollbackAll := func() {
+		for _, rb := range rollbacks {
+			c.rollbackManagedWorktree(rb)
+		}
+	}
+	for i, wtName := range wtNames {
+		if wtName == "" {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*second)
+		res, err := createManagedWorktree(ctx, c.env, workDir, worktreeCreateOptions{
+			Name:           wtName,
+			Reuse:          true,
+			PickFreeBranch: true,
+		})
+		cancel()
+		if err != nil {
+			rollbackAll()
+			return c.fail(err)
+		}
+		children[i].CWD = res.Path
+		if !res.Reused {
+			rollbacks[i] = &createdWorktreeRollback{
+				repoCWD:       workDir,
+				wtPath:        res.Path,
+				createdBranch: res.CreatedBranch,
+			}
+		}
+	}
 	p := proto.AgentSpawnParams{Children: children, Wait: f.wait}
 	if err := p.Validate(); err != nil {
+		rollbackAll()
 		return c.usageError(err.Message, usageDelegate)
 	}
-	return c.launchDelegations(s, p, f)
+	return c.launchDelegations(s, p, f, rollbacks...)
+}
+
+func (c *cli) rollbackManagedWorktree(rb *createdWorktreeRollback) {
+	if rb == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*second)
+	defer cancel()
+	_, _ = removeManagedWorktree(ctx, c.env, rb.repoCWD, rb.wtPath, worktreeRemoveOptions{
+		Force:        true,
+		DeleteBranch: rb.createdBranch,
+	})
 }
 
 func (c *cli) delegateCallError(err error, name string) int {
@@ -389,7 +481,7 @@ func (c *cli) delegateCallError(err error, name string) int {
 	return c.fail(err)
 }
 
-func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegateFlags) int {
+func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegateFlags, rollbacks ...*createdWorktreeRollback) int {
 	c.delegatePending.set(p.Children)
 	raw, err := s.call(proto.MethodAgentSpawn, p, f.wait+previewBaseTimeout)
 	if busy, ok := proto.AsError(err); ok && busy.Code == proto.CodeBusy {
@@ -399,6 +491,9 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 		}
 	}
 	if err != nil {
+		for _, rb := range rollbacks {
+			c.rollbackManagedWorktree(rb)
+		}
 		return c.delegateCallError(err, p.Children[0].Name)
 	}
 	var pending proto.PendingResult
@@ -429,6 +524,9 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 		}
 		m := proto.SpawnMeta{ID: child.ID, Name: original.Name, Kind: original.Kind, Preset: original.Preset, Mode: child.Mode, CWD: original.CWD, Round: original.Round, Prev: original.Prev, Session: child.Session, PresetFp: child.PresetFp, Model: child.Model, Effort: child.Effort, Writes: original.Writes, Checks: original.Checks, Created: c.env.now().UTC().Format(time.RFC3339Nano)}
 		if child.Error != nil {
+			if i < len(rollbacks) {
+				c.rollbackManagedWorktree(rollbacks[i])
+			}
 			failures = append(failures, c.delegateLaunchFailure(m, child.Error))
 			continue
 		}
@@ -493,8 +591,8 @@ func (c *cli) sendDelegation(args []string) int {
 	if err != nil {
 		return c.usageError(err.Error(), usageSend)
 	}
-	if b.Name != "" || b.CWD != "" || b.Preset != "" && b.Preset != m.Preset && b.Preset != m.Kind+"/"+m.Preset {
-		return c.usageError("send must keep the name, cwd and preset", usageSend)
+	if b.Name != "" || b.CWD != "" || b.Worktree != "" || b.Preset != "" && b.Preset != m.Preset && b.Preset != m.Kind+"/"+m.Preset {
+		return c.usageError("send must keep the name, cwd, worktree and preset", usageSend)
 	}
 	caller := spawnCaller(c.env)
 	// A retry may already see the round it launched as current. Compare its key

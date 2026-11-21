@@ -231,6 +231,7 @@ commands:
   await [name...]    collect delegation results (works offline)
   show [name]        inspect delegation results without running checks
   close <name|id>... close child tmux sessions
+  worktree <subcmd>  manage git worktrees in .phroura/worktrees/; see worktree --help
   setup [options]     install agent hooks and docs locally; see setup --help
   help                print this help
 
@@ -314,6 +315,8 @@ func (c *cli) run(args []string) int {
 		return c.children(rest)
 	case "close":
 		return c.closeSpawn(rest)
+	case "worktree":
+		return c.worktree(rest)
 	case gitEnvCommand:
 		return c.dumpGitEnv()
 	case proto.SpawnCommand:

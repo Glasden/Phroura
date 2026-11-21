@@ -1540,7 +1540,7 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 
 ```jsonc
 // fs.watch params
-{"path": "/home/u/proj", "debounceMs": 300, "ignore": [".git", "node_modules", "dist"]}  // 后两项可选
+{"path": "/home/u/proj", "debounceMs": 300, "ignore": [".git", ".phroura", "node_modules", "dist"]}  // 后两项可选
 // 只监听这一层（文件浏览、文件查看器用，DESIGN §9.11.5）
 {"path": "/home/u/proj/src", "recursive": false}
 // fs.watch result
@@ -1555,7 +1555,7 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 {}
 ```
 
-- `path` 是存在的目录（不跟随符号链接），否则 `not_found`。`debounceMs` 10–10000，默认 300。`ignore` 是文件或目录名，每个最多 255 字节，路径里任何一段等于它就忽略，最多 256 个；省略时为 `[".git", "node_modules", "dist"]`，给了就整个替换默认值。
+- `path` 是存在的目录（不跟随符号链接），否则 `not_found`。`debounceMs` 10–10000，默认 300。`ignore` 是文件或目录名，每个最多 255 字节，路径里任何一段等于它就忽略，最多 256 个；省略时为 `[".git", ".phroura", "node_modules", "dist"]`，给了就整个替换默认值。
 - 同一目录可以有多个监听，互不影响；每个 serve 最多 32 个监听，超出返回 `too_large`。`fs.unwatch` 不存在的 `watchId` → `not_found`。
 - `paths` 相对 `path`，单个事件最多 1000 条，超出时 `overflow: true`，由终端整体刷新。新出现的子目录立即加入监听，并发一条 `overflow: true`：子目录里在加入前出现的文件可能漏报。
 - 符号链接不跟随，指向的目录不监听。没有读权限的子目录跳过，它里面的变化不报告，不让整个监听失败。
@@ -3034,10 +3034,11 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 | `phroura join (<id> \| --name N) [--timeout S] [--turn N] [--json]` | 本地执行（§7.7） | ✗ |
 | `phroura children [--all] [--json]` | 本地执行（§7.7） | ✗ |
 | `phroura close <名字\|id>...` | 本地执行（§7.7、§7.8） | ✗ |
-| `phroura delegate <简报>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--wait S] [--timeout S] [--no-check] [--json]` | `agent.spawn`（§7.8） | ✓ |
+| `phroura delegate <简报>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--worktree W] [--wait S] [--timeout S] [--no-check] [--json]` | `agent.spawn`（§7.8） | ✓ |
 | `phroura send <名字> <简报> [--writes G] [--check C]... [--changes] [--wait S] [--timeout S] [--no-check] [--json]` | `agent.spawn`（§7.8） | ✓ |
 | `phroura await [<名字>...] [--timeout S] [--no-check] [--recheck] [--json]` | 本地执行（§7.8） | ✗ |
 | `phroura show [<名字>] [--turn N] [--json]` | 本地执行（§7.8） | ✗ |
+| `phroura worktree create\|list\|remove\|path ...` | 本地执行（§7.10，ADR-0091） | ✗ |
 | `phroura secret run <NAME>... [--scope S] [--no-redact] -- <cmd> [args…]` | 本地执行 | ✗ |
 | `phroura secret list` | 本地执行 | ✗ |
 | `phroura secret path <NAME> [--scope S]` | 本地执行 | ✗ |
@@ -3456,11 +3457,12 @@ sp_3c4d billing ph-billing-1 running
 | `name` | 默认取正文第一个 `# ` 标题的 slug（转小写，`[a-z0-9._-]` 以外的连续字符换成一个 `-`，去掉两头的 `-`，截到 32 字符），没有标题取文件名去掉扩展名后的 slug；都得不到（stdin 又没有标题）是用法错误。规则同 §5.5 的 `name`，不能以 `sp_` 开头 |
 | `writes` | 可写范围，逗号分隔的 glob，相对委派的工作目录。省略就是只读 |
 | `check` | 验收命令，可以重复，一行一条，`sh -c` 执行 |
-| `cwd` | 委派的工作目录，默认是调用方当前的目录（在 worktree 里就是那个 worktree），相对路径按它解析 |
+| `cwd` | 委派的工作目录，默认是调用方当前的目录（在 worktree 里就是那个 worktree），相对路径按它解析；与 `worktree` 互斥 |
+| `worktree` | 仅 `delegate` 可选（ADR-0091）：托管 worktree 名字，或写 `auto` 取委派的 `name`。连接终端且预设校验通过后自动制备或复用 `<主工作树>/.phroura/worktrees/<name>` 作为 `cwd`（分支名自动避让），与 `cwd` 互斥 |
 
 - glob 按 `/` 分段，每段是 `path.Match` 的模式，`**` 匹配任意多段（含零段），以 `/` 结尾表示整个目录。不能是绝对路径，不能有 `.`、`..` 段，最多 32 条，每条最多 256 字节。
 - `check` 最多 16 条，每条一行、最多 1 KiB、没有控制字符。
-- `send` 的简报可以只有正文。写了 `writes`、`check` 就从这一轮起替换原来的；`preset` 和原来不同、写了 `name` 或 `cwd`，是用法错误。
+- `send` 的简报可以只有正文。写了 `writes`、`check` 就从这一轮起替换原来的；`preset` 和原来不同、写了 `name`、`cwd` 或 `worktree`，是用法错误。
 
 **发给子 agent 的 prompt** 由 CLI 拼好再交给 `agent.spawn`，卡片上看到的就是全文（serve 照旧在最前面加 §6.12 的来源行）。正文之前一行：
 
@@ -3603,9 +3605,10 @@ next: phroura close chat-ready
 - `changed` 的 `status` 是 `A`、`M`、`D`；路径相对工作树的根。`added`、`deleted` 不知道时（二进制文件、启动前就脏的文件）为 `null`。`dirtyAtStart` 是启动前就有未提交改动的路径。
 - 还没结束的一轮（`show` 的 `working`、`needs_user`）`settledAt` 为空，`facts` 是此刻算的，`interim` 为 `true`。
 
-**`delegate <简报>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--wait S] [--timeout S] [--no-check] [--json]`** 开始新的委派。
+**`delegate <简报>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--worktree W] [--wait S] [--timeout S] [--no-check] [--json]`** 开始新的委派。
 
-- 1 到 8 份简报，一次 `agent.spawn`，一张卡片。多于一份时不能用 `--name`，其余 flag 对每一份都生效。`--wait` 是等卡片的秒数，规则同 `spawn`，但 `delegate`、`send` 默认取上限 600：命令多半在后台运行，用户可能一时不在。
+- 1 到 8 份简报，一次 `agent.spawn`，一张卡片。多于一份时不能用 `--name`，`--worktree` 在多份简报时只能为 `auto`；批内各条解析出的 worktree 名字不能重复；`--cwd` 与 `--worktree` 互斥。其余 flag 对每一份都生效。`--wait` 是等卡片的秒数，规则同 `spawn`，但 `delegate`、`send` 默认取上限 600：命令多半在后台运行，用户可能一时不在。
+- 若本次为 `worktree` 新建了托管工作树而 `agent.spawn` 返回错误（拒绝、过期、禁用等，不包括 `pending` 退出码 5），或单个子项启动失败，CLI 自动强删该新建的空 worktree 及对应新分支。
 - 名字被这个父会话里活着的委派（当前一轮的会话还在）占着：退出码 1，`next: phroura send <名字> <brief>`，或者换个名字。被已关闭的委派占着：开始新的委派，`round` 从 1 起，stderr 警告 `replacing closed delegation <名字>`。
 - 一批里某一条启动失败，那一条的结论是 `crashed`，stderr 写原因；全部失败时退出码 1。
 
@@ -3663,6 +3666,15 @@ next: phroura close chat-ready
 5. 成功后设好环境变量 `AGENT_BROWSER_CDP`（`cdpUrl`）和 `AGENT_BROWSER_SESSION`（`session`），以 `exec` 替换自身执行 agent-browser：参数、stdin、stdout、stderr 和退出码都是 agent-browser 的，helper 自己不输出任何内容。环境里原有的这两个变量被覆盖。
 
 agent-browser 的 CLI 和 daemon 之间走 Unix socket，agent 的沙箱开着时它本身就跑不了，所以 `browser` 要在沙箱外执行；它在沙箱外执行 agent 给的内容（比如 `eval`），所以不进 Codex 的放行表（ADR-0011），由用户逐次批准或者自己加规则。`handoff` 只经 socket 和终端对话，进放行表。
+
+### 7.10 `worktree`
+
+（ADR-0091）在服务器上为当前仓库管理托管 Git worktree，本地以调用方身份直接运行 `git`（不走通道 A，不进 Codex 放行表）。
+
+- `phroura worktree create <name> [--base REV] [--branch B] [--detach] [--reuse] [--json]`：经 `git rev-parse --git-common-dir` 定位主工作树（在子 worktree 里调用也不套娃），幂等地将 `/.phroura/` 写入 `<common-dir>/info/exclude`（不改 `.gitignore`），在 `<主工作树>/.phroura/worktrees/<name>` 创建 worktree（默认新分支 `wt/<name>`）。`<name>` 匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` 且不含 `..`、不以 `.` 或 `.lock` 结尾。
+- `phroura worktree list [--json]`：列出所有 worktree、分支与改动数、相对仓库默认分支的 `baseAhead`/`baseBehind`，以及当前工作在各 worktree 的 Phroura tmux 会话（嵌套在 `.phroura/worktrees/` 下的 worktree 不会归到主工作树名下）。
+- `phroura worktree remove <name|path> [--force] [--delete-branch] [--json]`：拒绝移除主工作树；未传 `--force` 时，存在活跃会话（`busy`）、未提交改动（`dirty`）或未合入且未推送到远端的提交（`unmerged`）时拒绝删除（退出码 1）；目标不存在返回退出码 6。`--delete-branch` 删掉原分支（受保护的主/默认分支除外），并清理空的 `.phroura/worktrees` 与 `.phroura` 目录。
+- `phroura worktree path <name> [--json]`：查找并打印已存在 worktree 的路径，不存在返回退出码 6。
 
 ---
 
@@ -3890,6 +3902,7 @@ Gemini CLI（`gemini`）仍只识别，与 agy 是两个产品，不安装这些
 - **长任务完成或失败时**：`phroura notify`。
 - **要操作网页时**（点、填、读页面结构、等结果）：`phroura browser <agent-browser 的命令>`，用法同 agent-browser（`phroura browser open <url>`、`snapshot -i`、`click @e2`……），要先装 agent-browser。命令细节读 `agent-browser skills get core`（只打印文字），但命令一律经 `phroura browser` 执行；指南里讲 `--session`、`agent-browser install`、`close` 和 auth vault 的不照做：会话名和浏览器由 Phroura 管，登录交给用户（`phroura handoff`）。标签开在用户的右栏里，和用户的预览共用登录状态；服务器上的端口照常写（`http://localhost:5173`）。遇到登录、验证码或该由用户决定的步骤，`phroura handoff --why "…"` 请用户接管，返回后接着做；命令报 `the user has control of this tab` 也是在等用户，不要绕开。`phroura browser` 要在沙箱外执行，不在放行表里，由用户批准（§7.9）。浏览器控制默认关，报 `turned off` 时告诉用户可以在终端的设置里打开。
 - **要用户复制一段文本时**（命令、连接串）：`phroura copy` 把它放到终端的复制卡片上，用户点"复制"才进剪贴板；命令立即返回，告诉用户去点卡片即可，不要说"已复制"。
+- **隔离与管理 worktree**：需要隔离、并行或实验性改仓库时用 `phroura worktree`（`create`/`list`/`remove`，ADR-0091），优先于各家 harness 私有目录或 `/tmp`。它自动把 `/.phroura/` 写进 `.git/info/exclude`，不要修改 `.gitignore`。不走通道 A，也不进 Codex 放行表。
 - **委派给别的 agent**：只有用户或 skill 要求时才用 `phroura delegate`，详见 `phroura delegate --help`。语法、退出码和怎么等都在 help 和每个回执的 `next:` 行里，不写进常驻说明（ADR-0016、ADR-0027）。`delegate`、`send` 要连 socket；`await`、`show` 只读文件，在沙箱里跑时 check 也在沙箱里跑。在沙箱外批准 `delegate`、`send`，等于也让简报里的 check 在沙箱外运行，而批准时只看得到命令行（已知的限制，PROGRESS 有后续）。
 - **沙箱配置**（`spikes/03-agent-sandbox`）：沙箱默认拦住通道 A 的 socket，要用户配置，或者每次批准沙箱外执行。
   - Codex 的 `read-only`、`workspace-write` 都连不上（seccomp 对 `connect` 返回 `EPERM`，与路径和可写目录无关）。在设置里为 Codex 启用 Phroura 时，setup 写 `<配置目录>/rules/phroura.rules`（§7.6，ADR-0011），用 `prefix_rule(pattern=["phroura", ["ping", "preview", …]], decision="allow")` 让已实现的 agent 子命令在沙箱外执行（实测在真实会话里生效，Codex 把命令包成 `bash -lc` 也照样命中；项目里的 `.codex/rules/` 只在受信任的项目里加载），以后实现一个命令就加进 helper 的放行表；`secret run` 会在沙箱外执行任意命令，不能放进去。打开沙箱网络（`network.enabled`）也能连上，但整个沙箱随之能联网。规则按命令名匹配，所以 `phroura` 要在 PATH 里（§3 第 5 条），用绝对路径调用不会命中。

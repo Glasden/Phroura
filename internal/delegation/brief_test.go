@@ -23,6 +23,8 @@ func TestParseBrief(t *testing.T) {
 		{name: "no separator", input: "name: x\n", body: "name: x\n"},
 		{name: "broken header is body", input: "name: x\nprose\n---\n", body: "name: x\nprose\n---\n"},
 		{name: "valid", input: "preset: worker/impl\nname: task\nwrites: src/**, docs/\ncheck: echo a\ncheck: echo b\ncwd: sub\n---\n\n# Body\n\n", body: "# Body\n\n", header: true},
+		{name: "valid worktree", input: "preset: impl\nworktree: feat-1\n---\nBody\n", body: "Body\n", header: true},
+		{name: "valid worktree auto", input: "preset: impl\nworktree: auto\n---\nBody\n", body: "Body\n", header: true},
 		{name: "CRLF", input: "name: task\r\n\r\n---\r\n\r\n\r\nBody\r\n", body: "\r\nBody\r\n", header: true},
 		{name: "unknown", input: "preset: impl\nchek: test\n---\n", header: true, line: 2, msg: `unknown key "chek"`},
 		{name: "duplicate", input: "name: one\n\nname: two\n---\n", header: true, line: 3, msg: `duplicate key "name"`},
@@ -32,6 +34,9 @@ func TestParseBrief(t *testing.T) {
 		{name: "invalid preset", input: "preset: a/b/c\n---\n", header: true, line: 1, msg: "invalid preset"},
 		{name: "empty preset part", input: "preset: /b\n---\n", header: true, line: 1, msg: "invalid preset"},
 		{name: "invalid check", input: "check: echo\tx\n---\n", header: true, line: 1, msg: "invalid check command"},
+		{name: "invalid worktree", input: "worktree: ../bad\n---\n", header: true, line: 1, msg: "invalid worktree name"},
+		{name: "cwd and worktree", input: "cwd: sub\nworktree: feat\n---\n", header: true, line: 2, msg: "cannot set both cwd and worktree"},
+		{name: "worktree and cwd", input: "worktree: auto\ncwd: sub\n---\n", header: true, line: 2, msg: "cannot set both cwd and worktree"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			b, err := ParseBrief([]byte(tt.input))
@@ -55,6 +60,12 @@ func TestParseBrief(t *testing.T) {
 				if b.Preset != "worker/impl" || b.Name != "task" || !b.WritesSet || !reflect.DeepEqual(b.Writes, []string{"src/**", "docs/"}) || !reflect.DeepEqual(b.Checks, []string{"echo a", "echo b"}) || b.CWD != "sub" {
 					t.Fatalf("fields = %#v", b)
 				}
+			}
+			if tt.name == "valid worktree" && b.Worktree != "feat-1" {
+				t.Fatalf("worktree = %q", b.Worktree)
+			}
+			if tt.name == "valid worktree auto" && b.Worktree != "auto" {
+				t.Fatalf("worktree = %q", b.Worktree)
 			}
 		})
 	}

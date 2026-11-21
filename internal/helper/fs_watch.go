@@ -43,7 +43,7 @@ func (s *serveState) watch(ctx context.Context, req *proto.Request, p proto.FSWa
 	}
 	p.Path = path.Clean(p.Path)
 	if p.Ignore == nil {
-		p.Ignore = []string{".git", "node_modules", "dist"}
+		p.Ignore = []string{".git", ".phroura", "node_modules", "dist"}
 	}
 	info, err := os.Lstat(p.Path)
 	if err != nil || !info.IsDir() {
