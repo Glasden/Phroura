@@ -25,7 +25,7 @@ func TestGitRunVectors(t *testing.T) {
 		{`{"repo":"/home/u/proj","op":"commit","message":"整理","paths":["src/app.ts","src/new.ts"]}`, &GitRunParams{}},
 		{`{"repo":"/home/u/proj","op":"stage","path":"src/app.ts","hunk":{"oldStart":3,"oldEnd":5,"newStart":3,"newEnd":7},"versions":{"old":"9f86d081…","new":"2c26b46b…"}}`, &GitRunParams{}},
 		{`{"repo":"/home/u/proj","op":"worktree.add","worktree":"feat-auth","base":"main"}`, &GitRunParams{}},
-		{`{"repo":"/home/u/proj","op":"worktree.remove","worktree":"/home/u/proj/.phroura/worktrees/feat-auth","deleteBranch":true}`, &GitRunParams{}},
+		{`{"repo":"/home/u/proj","op":"worktree.remove","worktree":"/home/u/proj/.phroura/worktrees/feat-auth","branch":"wt/feat-auth","head":"9f86d081","deleteBranch":true}`, &GitRunParams{}},
 		{`{"job":"gj_1"}`, &GitRunResult{}},
 		{`{"job":"gj_1"}`, &GitCancelParams{}},
 		{`{}`, &GitCancelResult{}},
@@ -99,9 +99,14 @@ func TestGitRunValidation(t *testing.T) {
 		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "ok", DeleteBranch: true},
 		{Repo: "/r", Op: GitRunWorktreeRemove},
 		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "relative/path"},
-		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Branch: "x"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt\n"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/sub/../wt"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt/"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Branch: "-bad"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Head: "-bad"},
 		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Base: "main"},
 		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Detach: true},
+		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "feat-1", Head: "abc1234"},
 	}
 	for _, p := range bad {
 		if e := p.Validate(); e == nil || e.Code != CodeInvalidParams {
@@ -118,7 +123,7 @@ func TestGitRunValidation(t *testing.T) {
 		{Repo: "/r", Op: GitRunDiscard, Path: "a b/\"c\"", Hunk: &GitHunk{}, Versions: versions},
 		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "feat-1", Branch: "feat/1", Base: "main"},
 		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "detached-1", Detach: true, Base: "HEAD~1"},
-		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/.phroura/worktrees/feat-1", Force: true, DeleteBranch: true},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/.phroura/worktrees/feat-1", Branch: "feat/1", Head: "9f86d081", Force: true, DeleteBranch: true},
 		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "feat-1"},
 	}
 	for _, p := range good {

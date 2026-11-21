@@ -565,7 +565,7 @@ func (a *App) syncAutoWatch(s *sessionAuto, c *connection) {
 		}
 		a.requestAutoCheck(s.name)
 	}
-	s.stop = a.watchDirectory(c, root, true, []string{".git", "node_modules"}, event, nil)
+	s.stop = a.watchDirectory(c, root, true, []string{".git", ".phroura", "node_modules"}, event, nil)
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
 		defer cancel()

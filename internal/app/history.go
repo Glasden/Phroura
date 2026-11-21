@@ -150,11 +150,12 @@ func attachHistoryWithIndex(groups []view.Group, list []proto.AgentSession, inde
 		if err != nil {
 			continue
 		}
-		i := indexOf(projects, path.Clean(s.CWD))
+		cwd := path.Clean(s.CWD)
+		i := indexOf(projects, cwd)
 		if i < 0 || out[i].Other {
 			continue
 		}
-		out[i].History = append(out[i].History, view.Conversation{Agent: s.Agent, Mark: view.AgentInfoOf(s.Agent).Icon, ID: s.ID, Title: s.Title, Updated: updated})
+		out[i].History = append(out[i].History, view.Conversation{Agent: s.Agent, Mark: view.AgentInfoOf(s.Agent).Icon, ID: s.ID, Title: s.Title, CWD: cwd, Updated: updated})
 	}
 	for i := range out {
 		slices.SortStableFunc(out[i].History, func(a, b view.Conversation) int { return b.Updated.Compare(a.Updated) })

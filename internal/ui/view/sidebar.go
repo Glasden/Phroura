@@ -291,7 +291,7 @@ func groupSessionRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, s widget
 			nav.row(r.Row)
 			switch {
 			case (r.Row.Clicked() || r.Resume || r.Menu == resumableResume) && !m.NoTmux:
-				m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: resumeDir, Agent: cv.Agent, ID: cv.ID})
+				m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: cmp.Or(cv.CWD, resumeDir), Agent: cv.Agent, ID: cv.ID})
 			case r.Menu == resumableForget:
 				m.do(Action{Kind: DoForgetSession, Session: s.Name})
 			}
@@ -588,7 +588,7 @@ func historyRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, h Conversatio
 		})
 	})
 	if resume {
-		m.do(Action{Kind: DoResume, Project: g.Project, Dir: g.Dir, Agent: h.Agent, ID: h.ID})
+		m.do(Action{Kind: DoResume, Project: g.Project, Dir: cmp.Or(h.CWD, g.Dir), Agent: h.Agent, ID: h.ID})
 	}
 	return row
 }

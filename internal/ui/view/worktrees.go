@@ -32,6 +32,7 @@ type worktreeForms struct {
 	removePath         string
 	removeName         string
 	removeBranch       string
+	removeHead         string
 	removeBase         string
 	removeMain         bool
 	removeManaged      bool
@@ -87,6 +88,7 @@ func askRemoveWorktree(m *Model, repo, tab string, wt DiffWorktree) {
 	w.removePath = wt.Path
 	w.removeName = cmp.Or(wt.Branch, path.Base(wt.Path))
 	w.removeBranch = wt.Branch
+	w.removeHead = wt.Head
 	w.removeBase = wt.Base
 	w.removeMain = wt.Main
 	w.removeManaged = wt.Managed
@@ -104,6 +106,9 @@ func askRemoveWorktree(m *Model, repo, tab string, wt DiffWorktree) {
 func worktreeSessionCount(m *Model, wtPath string, explicit int) int {
 	if m == nil || wtPath == "" {
 		return explicit
+	}
+	if m.WorktreeSessions != nil {
+		return max(explicit, m.WorktreeSessions[wtPath])
 	}
 	count := 0
 	for _, g := range m.Groups {
@@ -126,16 +131,7 @@ func worktreeSessionCount(m *Model, wtPath string, explicit int) int {
 	return max(explicit, count)
 }
 
-func diffWorktreeFromProject(g Group, wt ProjectWorktree) DiffWorktree {
-	sessions := 0
-	for _, s := range g.Sessions {
-		if _, resuming := g.Resumes[s.Name]; resuming || s.State == widget.SessionResumable {
-			continue
-		}
-		if g.SessionWorktrees[s.Name] == wt.Path {
-			sessions++
-		}
-	}
+func diffWorktreeFromProject(m *Model, g Group, wt ProjectWorktree) DiffWorktree {
 	return DiffWorktree{
 		Path:       wt.Path,
 		Branch:     wt.Branch,
@@ -147,11 +143,14 @@ func diffWorktreeFromProject(g Group, wt ProjectWorktree) DiffWorktree {
 		BaseAhead:  wt.BaseAhead,
 		BaseBehind: wt.BaseBehind,
 		Changes:    wt.Changes,
-		Sessions:   sessions,
+		Sessions:   worktreeSessionCount(m, wt.Path, 0),
 	}
 }
 
 func mainPathOfGroup(g Group) string {
+	if g.MainRoot != "" {
+		return g.MainRoot
+	}
 	for _, w := range g.Worktrees {
 		if w.Main && w.Path != "" {
 			return w.Path
@@ -216,7 +215,7 @@ func worktreeNameTaken(m *Model, repo, name string) bool {
 		if g.Other {
 			continue
 		}
-		matchesGroup := g.Dir == repo
+		matchesGroup := g.Dir == repo || (g.MainRoot != "" && g.MainRoot == repo)
 		for _, w := range g.Worktrees {
 			if w.Path == repo {
 				matchesGroup = true
@@ -226,7 +225,7 @@ func worktreeNameTaken(m *Model, repo, name string) bool {
 			continue
 		}
 		for _, w := range g.Worktrees {
-			if w.Path == targetPath || w.Branch == name {
+			if w.Path == targetPath || w.Branch == name || w.Branch == "wt/"+name {
 				return true
 			}
 		}
@@ -277,9 +276,6 @@ func worktreeDialogs(c *ui.Context, t *theme.Tokens, m *Model) {
 			})
 			ui.Column(c).Gap(theme.Space(1.5)).Children(func() {
 				basePlaceholder := tx.WorktreeBasePlaceholder()
-				if w.newDefaultBase != "" {
-					basePlaceholder = textsafe.Line(w.newDefaultBase, 48)
-				}
 				formField(c, t, tx.WorktreeBaseLabel(), func() {
 					baseInput = textField(c, t, &w.newBase, tx.WorktreeBaseLabel(), basePlaceholder, true)
 				})
@@ -336,11 +332,18 @@ func worktreeDialogs(c *ui.Context, t *theme.Tokens, m *Model) {
 		}
 		branch := textsafe.Line(w.removeBranch, 48)
 		base := textsafe.Line(w.removeBase, 48)
-		if branch != "" && branch != base {
+		if branch == "" {
+			switch {
+			case w.removeBaseKnown && w.removeBaseAhead > 0 && base != "":
+				risks = append(risks, tx.WorktreeRiskDetachedCommits(w.removeBaseAhead, base))
+			case !w.removeBaseKnown || base == "":
+				risks = append(risks, tx.WorktreeRiskDetachedUnknown())
+			}
+		} else if branch != base {
 			switch {
 			case w.removeBaseKnown && w.removeBaseAhead > 0 && base != "":
 				risks = append(risks, tx.WorktreeRiskUnmergedCommits(branch, w.removeBaseAhead, base))
-			case w.removeDeleteBranch && (!w.removeBaseKnown || base == ""):
+			case !w.removeBaseKnown || base == "":
 				if base != "" {
 					risks = append(risks, tx.WorktreeRiskUnmerged(branch, base))
 				} else {
@@ -391,6 +394,7 @@ func worktreeDialogs(c *ui.Context, t *theme.Tokens, m *Model) {
 				Tab:          w.removeTab,
 				Path:         w.removePath,
 				Branch:       w.removeBranch,
+				Head:         w.removeHead,
 				DeleteBranch: w.removeDeleteBranch,
 				On:           needsForce,
 			})
@@ -446,7 +450,7 @@ func worktreeMenuChosen(c *ui.Context, m *Model, g Group, wt ProjectWorktree, ch
 		if wt.Main {
 			return
 		}
-		askRemoveWorktree(m, mainPathOfGroup(g), "", diffWorktreeFromProject(g, wt))
+		askRemoveWorktree(m, mainPathOfGroup(g), "", diffWorktreeFromProject(m, g, wt))
 	}
 }
 
@@ -491,6 +495,15 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 		if info.Clicked() {
 			worktreeMenuChosen(c, m, g, wt, wtMenuChanges)
 		}
+		rowActive := hovered || info.Hovered() || info.FocusVisible()
+		mainCol := t.Color.TextMuted
+		mergedCol := t.Color.Success
+		dirtyCol := t.Color.Warning
+		if rowActive {
+			mainCol = t.Color.TextSecondary
+			mergedCol = t.Color.TextSecondary
+			dirtyCol = t.Color.TextSecondary
+		}
 		info.Children(func() {
 			icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted).Shrink(0)
 			if wt.Branch != "" || wt.Head != "" {
@@ -498,15 +511,15 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 			} else {
 				text(c, title, t.Type.Caption, branchCol).FontWeight(theme.Medium).SingleLine().Shrink(1).MinWidth(0)
 			}
-			switch {
-			case wt.Main:
+			if wt.Main {
 				if !strings.EqualFold(title, tx.WorktreeMainBadge()) {
-					text(c, tx.WorktreeMainBadge(), t.Type.Caption, t.Color.TextMuted).SingleLine().Shrink(0)
+					text(c, tx.WorktreeMainBadge(), t.Type.Caption, mainCol).SingleLine().Shrink(0)
 				}
-			case wt.BaseKnown && wt.Base != "" && wt.Branch != "" && wt.Branch != wt.Base && wt.BaseAhead == 0:
-				text(c, tx.WorktreeMerged(textsafe.Line(wt.Base, 16)), t.Type.Caption, t.Color.Success).SingleLine().Shrink(0)
-			case wt.Changes > 0:
-				text(c, tx.WorktreeDirtyCount(wt.Changes), t.Type.Caption, t.Color.Warning).SingleLine().Shrink(0)
+			} else if wt.BaseKnown && wt.Base != "" && wt.Branch != "" && wt.Branch != wt.Base && wt.BaseAhead == 0 {
+				text(c, tx.WorktreeMerged(textsafe.Line(wt.Base, 16)), t.Type.Caption, mergedCol).SingleLine().Shrink(0)
+			}
+			if wt.Changes > 0 {
+				text(c, tx.WorktreeDirtyCount(wt.Changes), t.Type.Caption, dirtyCol).SingleLine().Shrink(0)
 			}
 		})
 		ui.Row(c).Gap(theme.Space(.5)).Shrink(0).AlignItems(ui.Center).Children(func() {

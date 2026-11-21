@@ -688,7 +688,7 @@ func TestAutoChangesWatchesShownWorktree(t *testing.T) {
 	until(t, p.drain, func() bool {
 		_, _, watches := f.calls()
 		return slices.ContainsFunc(watches, func(w proto.FSWatchParams) bool {
-			return w.Path == "/project" && w.IsRecursive() && reflect.DeepEqual(w.Ignore, []string{".git", "node_modules"})
+			return w.Path == "/project" && w.IsRecursive() && reflect.DeepEqual(w.Ignore, []string{".git", ".phroura", "node_modules"})
 		}) && slices.ContainsFunc(watches, func(w proto.FSWatchParams) bool { return w.Path == "/project/.git" && !w.IsRecursive() })
 	})
 	s := a.autoFor("one")

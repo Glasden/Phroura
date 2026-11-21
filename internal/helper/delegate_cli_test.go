@@ -674,6 +674,100 @@ func TestDelegateCLIWorktreeSugar(t *testing.T) {
 		if code, _, _ := runCLI(t, e, "send", "task", sendWT); code != 2 {
 			t.Fatalf("send with worktree: code=%d", code)
 		}
+		_, repo, _ := worktreeFixture(t)
+		e.Getwd = func() (string, error) { return repo, nil }
+		cwdBrief := delegateCLIBrief(t, e, "cwdbrief.md", "preset: impl\ncwd: "+repo+"\n---\n# task\nBody.")
+		if code, _, _ := runCLI(t, e, "delegate", cwdBrief, "--worktree", "auth"); code != 2 {
+			t.Fatalf("brief cwd + --worktree: code=%d", code)
+		}
+		wtBrief := delegateCLIBrief(t, e, "wtbrief.md", "preset: impl\nworktree: auth\n---\n# task\nBody.")
+		if code, _, _ := runCLI(t, e, "delegate", wtBrief, "--cwd", repo); code != 2 {
+			t.Fatalf("brief worktree + --cwd: code=%d", code)
+		}
+	})
+
+	t.Run("same-field worktree override succeeds", func(t *testing.T) {
+		e := delegateCLIEnv(t)
+		e.LookPath = exec.LookPath
+		_, repo, _ := worktreeFixture(t)
+		e.Getwd = func() (string, error) { return repo, nil }
+		wantWT := path.Join(repo, ".phroura/worktrees/second")
+		term := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+			if req.Method == proto.MethodAgentPresets {
+				return delegateCLIPresets(), nil
+			}
+			var p proto.AgentSpawnParams
+			_ = req.Decode(&p)
+			if p.Children[0].CWD != wantWT {
+				t.Fatalf("cwd=%q want %q", p.Children[0].CWD, wantWT)
+			}
+			m := delegateCLIMeta(e, 920, p.Children[0].Name)
+			m.CWD = wantWT
+			delegateCLIWriteMeta(t, e, m, "STATUS: done\nOk.")
+			return proto.AgentSpawnResult{Wait: proto.WaitPoll, Children: []proto.SpawnedChild{{ID: m.ID, Name: m.Name, Session: m.Session, Mode: m.Mode}}}, nil
+		}})
+		e = delegateCLITerminalEnv(e, term)
+		file := delegateCLIBrief(t, e, "ov.md", "preset: impl\nworktree: first\n---\n# task\nBody.")
+		if code, _, stderr := runCLI(t, e, "delegate", file, "--worktree", "second"); code != 0 {
+			t.Fatalf("override failed: %d %s", code, stderr)
+		}
+	})
+
+	t.Run("rollback preserves untracked files and skips drop or live child", func(t *testing.T) {
+		// 1. Untracked file created during spawn approval keeps worktree even on denied.
+		e := delegateCLIEnv(t)
+		e.LookPath = exec.LookPath
+		_, repo, _ := worktreeFixture(t)
+		e.Getwd = func() (string, error) { return repo, nil }
+		dirtyWT := path.Join(repo, ".phroura/worktrees/dirtyme")
+		term1 := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+			if req.Method == proto.MethodAgentPresets {
+				return delegateCLIPresets(), nil
+			}
+			writeTestFile(t, path.Join(dirtyWT, "notes.txt"), "important\n")
+			return nil, proto.Errorf(proto.CodeDenied, "denied")
+		}})
+		e1 := delegateCLITerminalEnv(e, term1)
+		f1 := delegateCLIBrief(t, e1, "dirty.md", "preset: impl\nworktree: dirtyme\n---\n# dirty\nWork.")
+		_, _, _ = runCLI(t, e1, "delegate", f1)
+		if got, err := os.ReadFile(path.Join(dirtyWT, "notes.txt")); err != nil || string(got) != "important\n" {
+			t.Fatalf("rollback destroyed untracked file during approval: %q err=%v", got, err)
+		}
+
+		// 2. Transport drop (connection closed mid-reply) must NOT roll back.
+		dropWT := path.Join(repo, ".phroura/worktrees/dropme")
+		term2 := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, conn *proto.Conn) (any, error) {
+			if req.Method == proto.MethodAgentPresets {
+				return delegateCLIPresets(), nil
+			}
+			conn.Close()
+			return nil, proto.Errorf(proto.CodeInternalError, "closed")
+		}})
+		e2 := delegateCLITerminalEnv(e, term2)
+		f2 := delegateCLIBrief(t, e2, "drop.md", "preset: impl\nworktree: dropme\n---\n# drop\nWork.")
+		_, _, _ = runCLI(t, e2, "delegate", f2)
+		if _, err := os.Stat(dropWT); err != nil {
+			t.Fatalf("worktree rolled back on transport drop: %v", err)
+		}
+
+		// 3. Partial child error with non-empty Session must NOT roll back.
+		sessWT := path.Join(repo, ".phroura/worktrees/sessme")
+		term3 := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+			if req.Method == proto.MethodAgentPresets {
+				return delegateCLIPresets(), nil
+			}
+			return proto.AgentSpawnResult{Wait: proto.WaitPoll, Children: []proto.SpawnedChild{{
+				Name:    "sess",
+				Session: "ph-live-1",
+				Error:   &proto.SpawnChildError{Reason: "crashed"},
+			}}}, nil
+		}})
+		e3 := delegateCLITerminalEnv(e, term3)
+		f3 := delegateCLIBrief(t, e3, "sess.md", "preset: impl\nworktree: sessme\n---\n# sess\nWork.")
+		_, _, _ = runCLI(t, e3, "delegate", f3)
+		if _, err := os.Stat(sessWT); err != nil {
+			t.Fatalf("worktree rolled back when child already had a session: %v", err)
+		}
 	})
 }
 

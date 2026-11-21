@@ -401,12 +401,18 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) strin
 	if dir == "" {
 		project, dir = "~", "~"
 	}
+	needWorktreeCheck := false
 	if expanded := a.projectPath(dir); expanded != "" {
 		dir = expanded
 		if owner := a.worktreeOwnerProject(dir); owner != "" {
 			project = owner
-		} else if project == "" || !strings.Contains(dir, "/.phroura/worktrees/") {
-			project = proto.SessionFolder(dir, a.serverHome)
+		} else {
+			if project == "" || !strings.Contains(dir, "/.phroura/worktrees/") {
+				project = proto.SessionFolder(dir, a.serverHome)
+			}
+			if userProject && a.matchProjectIndex(a.projects.List, dir) < 0 && a.repoContainingDir(dir) == nil {
+				needWorktreeCheck = true
+			}
 		}
 	}
 	name := proto.SessionName(project, a.sessionTaken)
@@ -427,6 +433,17 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) strin
 		ctx, cancel := context.WithTimeout(c.ctx, newSessionTimeout)
 		defer cancel()
 		_, err := serve.NewSession(ctx, p)
+		var wtRes proto.GitWorktreesResult
+		var wtErr error
+		wtChecked := false
+		if err == nil && needWorktreeCheck {
+			if hello, ok := serve.Hello(); ok && hello.Git.Available {
+				wtCtx, wtCancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+				wtRes, wtErr = serve.GitWorktrees(wtCtx, proto.GitWorktreesParams{Repo: dir})
+				wtCancel()
+				wtChecked = true
+			}
+		}
 		if err != nil {
 			// The code's own reason: the launch command stays out of the
 			// log, and so does any text serve sent (data.reason included).
@@ -442,7 +459,23 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) strin
 				return
 			}
 			if a.live(c) {
-				if userProject {
+				persistProject := userProject
+				if wtChecked {
+					if wtErr == nil {
+						a.noteRepoWorktrees(c, dir, cleanWorktrees(wtRes))
+						if owner := a.worktreeOwnerProject(dir); owner != "" {
+							project = owner
+						}
+					} else if isNotFound(wtErr) {
+						a.noteNonGitDir(c, dir)
+					} else {
+						// Do not persist an unconfirmed directory as an
+						// independent project while git worktree ownership
+						// could not be resolved.
+						persistProject = false
+					}
+				}
+				if persistProject {
 					a.editProject(view.Action{Kind: view.DoNewSession, Dir: dir})
 				}
 				a.placeSession(project, dir, name, act.Agent)
@@ -575,9 +608,7 @@ func (a *App) dropSession(name string) {
 		a.m.Groups[i].Sessions = slices.DeleteFunc(a.m.Groups[i].Sessions, func(s widget.Session) bool { return s.Name == name })
 	}
 	// Maintained projects stay even after their last session closes.
-	a.m.Groups = a.reorderProjects(a.m.Groups)
-	a.m.Groups = attachHistory(a.m.Groups, a.history)
-	a.projectCandidates()
+	a.rebuildGroups(a.m.Groups)
 	a.mu.Lock()
 	a.tmuxStale = false
 	a.mu.Unlock()

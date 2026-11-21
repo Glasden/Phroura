@@ -118,7 +118,7 @@ func (a *App) openBrowseTab(owner, dir, selectName string, user bool) (*browseTa
 
 func (a *App) browseProject(dir string) {
 	owner := a.m.Shown
-	if owner == "" || owner == unownedOwner || !serverPath(dir) {
+	if owner == unownedOwner || !serverPath(dir) {
 		return
 	}
 	a.openBrowse(owner, dir, "")

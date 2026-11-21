@@ -129,7 +129,7 @@ func TestHistory(t *testing.T) {
 	}
 	api, web := a.m.Groups[0], a.m.Groups[1]
 	if api.Project != "api" || api.Dir != "/home/u/api" || len(api.Sessions) != 0 || len(api.History) != 1 ||
-		api.History[0] != (view.Conversation{Agent: "codex", Mark: icons.OpenAI, ID: "x-api", Updated: now.Add(-2 * 24 * time.Hour)}) {
+		api.History[0] != (view.Conversation{Agent: "codex", Mark: icons.OpenAI, ID: "x-api", CWD: "/home/u/api", Updated: now.Add(-2 * 24 * time.Hour)}) {
 		t.Errorf("api group %+v", api)
 	}
 	if web.Dir != "/home/u/web" || len(web.Sessions) != 1 || len(web.History) != 2 ||

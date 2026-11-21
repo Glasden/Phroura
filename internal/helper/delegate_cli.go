@@ -189,12 +189,16 @@ func (c *cli) delegateBrief(file string, f *delegateFlags) (delegation.Brief, er
 		b.Name = v
 	}
 	if v, ok := f.values["cwd"]; ok {
+		if b.Worktree != "" {
+			return b, errors.New("cannot combine --cwd with brief worktree")
+		}
 		b.CWD = v
-		b.Worktree = ""
 	}
 	if v, ok := f.values["worktree"]; ok {
+		if b.CWD != "" {
+			return b, errors.New("cannot combine --worktree with brief cwd")
+		}
 		b.Worktree = v
-		b.CWD = ""
 	}
 	if v, ok := f.values["writes"]; ok {
 		b.Writes, err = delegation.ParseWrites(v)
@@ -291,6 +295,8 @@ func resolveDelegatePreset(value string, presets []proto.AgentPreset) (proto.Age
 type createdWorktreeRollback struct {
 	repoCWD       string
 	wtPath        string
+	initialBranch string
+	initialHead   string
 	createdBranch bool
 }
 
@@ -439,6 +445,8 @@ func (c *cli) delegate(args []string) int {
 			rollbacks[i] = &createdWorktreeRollback{
 				repoCWD:       workDir,
 				wtPath:        res.Path,
+				initialBranch: res.Branch,
+				initialHead:   res.Head,
 				createdBranch: res.CreatedBranch,
 			}
 		}
@@ -457,10 +465,35 @@ func (c *cli) rollbackManagedWorktree(rb *createdWorktreeRollback) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*second)
 	defer cancel()
-	_, _ = removeManagedWorktree(ctx, c.env, rb.repoCWD, rb.wtPath, worktreeRemoveOptions{
-		Force:        true,
-		DeleteBranch: rb.createdBranch,
+	_, err := removeManagedWorktree(ctx, c.env, rb.repoCWD, rb.wtPath, worktreeRemoveOptions{
+		Force:               false,
+		DeleteBranch:        false,
+		IgnoreSessions:      false,
+		ExpectedBranch:      rb.initialBranch,
+		ExpectedHead:        rb.initialHead,
+		CheckExpectedBranch: true,
 	})
+	if err != nil || !rb.createdBranch || rb.initialBranch == "" || rb.initialHead == "" {
+		return
+	}
+	repo, err := resolveWorktreeRepo(ctx, c.env, rb.repoCWD)
+	if err != nil {
+		return
+	}
+	_ = runWorktreeGitCLI(ctx, c.env, repo.g.executable, repo.mainRoot, "update-ref", "-d", "refs/heads/"+rb.initialBranch, rb.initialHead)
+}
+
+func shouldRollbackWorktreeSpawnError(err error) bool {
+	e, ok := proto.AsError(err)
+	if !ok {
+		return false
+	}
+	switch e.Code {
+	case proto.CodeDenied, proto.CodeExpired, proto.CodePolicyDenied, proto.CodeInvalidParams, proto.CodeNotFound, proto.CodeUnsupported, proto.CodeLimitReached:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *cli) delegateCallError(err error, name string) int {
@@ -491,8 +524,10 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 		}
 	}
 	if err != nil {
-		for _, rb := range rollbacks {
-			c.rollbackManagedWorktree(rb)
+		if shouldRollbackWorktreeSpawnError(err) {
+			for _, rb := range rollbacks {
+				c.rollbackManagedWorktree(rb)
+			}
 		}
 		return c.delegateCallError(err, p.Children[0].Name)
 	}
@@ -524,7 +559,7 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 		}
 		m := proto.SpawnMeta{ID: child.ID, Name: original.Name, Kind: original.Kind, Preset: original.Preset, Mode: child.Mode, CWD: original.CWD, Round: original.Round, Prev: original.Prev, Session: child.Session, PresetFp: child.PresetFp, Model: child.Model, Effort: child.Effort, Writes: original.Writes, Checks: original.Checks, Created: c.env.now().UTC().Format(time.RFC3339Nano)}
 		if child.Error != nil {
-			if i < len(rollbacks) {
+			if i < len(rollbacks) && child.Session == "" {
 				c.rollbackManagedWorktree(rollbacks[i])
 			}
 			failures = append(failures, c.delegateLaunchFailure(m, child.Error))

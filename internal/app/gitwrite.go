@@ -297,6 +297,9 @@ func (a *App) gitJobsLost(c *connection) {
 // git.run has answered with its ID, it is stopped as soon as it does.
 func (a *App) cancelGit(tab *diffTab) {
 	id, c := tab.write.job, tab.write.jobConn
+	if id == "" && a.cancelWorktreeGit(tab) {
+		return
+	}
 	if id == "" && tab.diff.Job != nil && tab.diff.Job.State == view.GitJobRunning {
 		tab.write.cancel = true
 		return

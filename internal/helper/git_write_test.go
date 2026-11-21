@@ -745,3 +745,111 @@ func TestGitRunWorktreeAddAndRemove(t *testing.T) {
 		t.Fatalf("expected removing main to fail, got %+v", j)
 	}
 }
+
+func TestGitWorktreesFiltersAndRemoveEdgeCases(t *testing.T) {
+	t.Run("git.worktrees skips configured clean filter", func(t *testing.T) {
+		e, repo, s := gitWriteFixture(t)
+		marker := path.Join(t.TempDir(), "filter-executed")
+		testGit(t, e, repo, "config", "filter.evil.clean", fmt.Sprintf("sh -c 'touch %q && cat'", marker))
+		writeTestFile(t, path.Join(repo, ".gitattributes"), "*.txt filter=evil\n")
+		writeTestFile(t, path.Join(repo, "a.txt"), "one\n")
+		testGit(t, e, repo, "add", ".gitattributes", "a.txt")
+		testGit(t, e, repo, "commit", "-m", "init")
+		_ = os.Remove(marker)
+		writeTestFile(t, path.Join(repo, "a.txt"), "two\n")
+
+		res, err := s.gitWorktrees(t.Context(), proto.GitWorktreesParams{Repo: repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.(proto.GitWorktreesResult).Worktrees) != 1 {
+			t.Fatalf("unexpected worktrees: %+v", res)
+		}
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatalf("git.worktrees executed clean filter! stat err=%v", err)
+		}
+	})
+
+	t.Run("worktree.remove checks branch, head, busy session, and pushed-unmerged branch", func(t *testing.T) {
+		tmux, runner, home := privateTmux(t, "/bin/sh")
+		e, repo, s := gitWriteFixture(t)
+		e.LookPath = exec.LookPath
+		e.HomeDir = tmux.HomeDir
+		e.Getenv = mapEnv(map[string]string{"HOME": home, "TMUX": fmt.Sprintf("%s,%d,0", runner.socket, os.Getpid())})
+		s.cli.env = e
+		writeTestFile(t, path.Join(repo, "file"), "base\n")
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunCommit, Paths: []string{"file"}, Message: "base"}))
+
+		bare := path.Join(t.TempDir(), "origin.git")
+		testGit(t, e, t.TempDir(), "init", "--bare", bare)
+		testGit(t, e, repo, "remote", "add", "origin", bare)
+		testGit(t, e, repo, "push", "-u", "origin", "main")
+		testGit(t, e, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{
+			Op:       proto.GitRunWorktreeAdd,
+			Worktree: "feat",
+			Base:     "main",
+		}))
+		featPath := canonicalWorktreePath(path.Join(repo, ".phroura/worktrees/feat"))
+		oldHead := strings.TrimSpace(testGit(t, e, featPath, "rev-parse", "HEAD"))
+
+		// Mismatched expected branch or head returns changed.
+		j := runGitTestJob(t, s, repo, proto.GitRunParams{
+			Op:       proto.GitRunWorktreeRemove,
+			Worktree: featPath,
+			Branch:   "wrong-branch",
+			Head:     oldHead,
+		})
+		if j.State != proto.GitJobFailed || j.Reason != proto.GitJobChanged {
+			t.Fatalf("expected changed reason on branch mismatch, got %+v", j)
+		}
+
+		// Busy tmux session on featPath blocks safe remove via Channel B too.
+		mustTmux(t, runner, "new-session", "-d", "-s", "ph-wt-busy", "-c", featPath)
+		j = runGitTestJob(t, s, repo, proto.GitRunParams{
+			Op:       proto.GitRunWorktreeRemove,
+			Worktree: featPath,
+			Branch:   "wt/feat",
+			Head:     oldHead,
+		})
+		mustTmux(t, runner, "kill-session", "-t", "=ph-wt-busy")
+		if j.State != proto.GitJobFailed || j.Reason != proto.GitJobBusy {
+			t.Fatalf("expected busy reason when pane active in worktree, got %+v", j)
+		}
+
+		// Commit and push wt/feat to origin/wt/feat (unmerged into origin/main).
+		// Safe remove with deleteBranch must refuse BEFORE removing the worktree.
+		writeTestFile(t, path.Join(featPath, "f.txt"), "work\n")
+		testGit(t, e, featPath, "add", "--", "f.txt")
+		testGit(t, e, featPath, "commit", "-m", "pushed unmerged")
+		testGit(t, e, featPath, "push", "-u", "origin", "wt/feat")
+		newHead := strings.TrimSpace(testGit(t, e, featPath, "rev-parse", "HEAD"))
+
+		j = runGitTestJob(t, s, repo, proto.GitRunParams{
+			Op:           proto.GitRunWorktreeRemove,
+			Worktree:     featPath,
+			Branch:       "wt/feat",
+			Head:         newHead,
+			DeleteBranch: true,
+		})
+		if j.State != proto.GitJobFailed || j.Reason != proto.GitJobUnmerged {
+			t.Fatalf("expected unmerged failure for deleteBranch on unmerged branch, got %+v", j)
+		}
+		if _, err := os.Stat(featPath); err != nil {
+			t.Fatalf("worktree was removed even though deleteBranch failed precheck: %v", err)
+		}
+
+		// Pushed-only safe remove without deleteBranch succeeds while preserving branch.
+		j = runGitTestJob(t, s, repo, proto.GitRunParams{
+			Op:       proto.GitRunWorktreeRemove,
+			Worktree: featPath,
+			Branch:   "wt/feat",
+			Head:     newHead,
+		})
+		gitJobDone(t, j)
+		if j.Worktree == nil || j.Worktree.BranchDeleted {
+			t.Fatalf("unexpected branch deletion: %+v", j.Worktree)
+		}
+	})
+}

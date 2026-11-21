@@ -56,13 +56,14 @@ func (a *App) noteVanished(next proto.TmuxSnapshot, changes map[string]string) {
 			continue
 		}
 		dir := path.Clean(cmp.Or(old.Path, "/"))
+		cwd := cmp.Or(cleanServerPath(a.sessionWorkDir(name)), dir)
 		r := resumableSession{project: proto.SessionFolder(dir, a.serverHome), dir: dir, title: a.conversationTitle(st)}
 		a.editSession(name, func(row *widget.Session) {
 			if row.Title != "" {
 				r.title = row.Title
 			}
 		})
-		r.conversation = view.Conversation{Agent: st.kind, Mark: view.AgentInfoOf(st.kind).Icon, ID: st.id, Title: r.title}
+		r.conversation = view.Conversation{Agent: st.kind, Mark: view.AgentInfoOf(st.kind).Icon, ID: st.id, Title: r.title, CWD: cwd}
 		if a.resumable == nil {
 			a.resumable = map[string]resumableSession{}
 		}
@@ -152,7 +153,6 @@ func (a *App) forgetResumable(name string) {
 		return
 	}
 	delete(a.resumable, name)
-	a.m.Groups = a.withResumable(a.m.Groups)
-	a.projectCandidates()
+	a.rebuildGroups(a.m.Groups)
 	a.AfterFrame()
 }

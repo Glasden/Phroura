@@ -120,6 +120,12 @@ const (
 	NoticeWorktreeUnmerged
 	// A worktree write was rejected because another Git write is running in the repo.
 	NoticeWorktreeBusy
+	// Removing a worktree was rejected because its branch or HEAD changed before running.
+	NoticeWorktreeChanged
+	// Removing a worktree was rejected because an active session or pane uses its directory.
+	NoticeWorktreeInUse
+	// A worktree was removed, but deleting its branch failed and the branch was kept.
+	NoticeWorktreeRemovedBranchKept
 )
 
 // Notice is a toast the app asks the view to show (§9.6).
@@ -184,6 +190,10 @@ type Model struct {
 	// the pinned first in the user's order and the others by name, then
 	// Other while it has sessions.
 	Groups []Group
+	// WorktreeSessions counts live sessions currently occupying each worktree
+	// path based on real pane/agent working directories, independent of
+	// sidebar child-session grouping.
+	WorktreeSessions map[string]int
 	// ProjectCandidates are the folders the add-project popover offers
 	// (ADR-0032): those of Other's sessions, by name, then those of recent
 	// agent conversations in no project, newest first.
@@ -665,6 +675,10 @@ type Group struct {
 	// repository so "+ New worktree…" can be offered even while only the main
 	// worktree exists.
 	CanWorktree bool
+	// MainRoot is the repository's primary worktree root when known, even
+	// while the repository only has a single working tree or the user added a
+	// subdirectory of it.
+	MainRoot string
 	// DefaultBranch is the repository's default branch (e.g. main), when known.
 	DefaultBranch string
 	// Worktrees holds the repository's worktrees when there is more than one
@@ -714,6 +728,7 @@ type Conversation struct {
 	// proto.ValidAgentSessionID before it comes here.
 	ID      string
 	Title   string // the server's, untrusted; "" when it has none
+	CWD     string // original recorded working directory, for DoResume
 	Updated time.Time
 }
 
@@ -1921,8 +1936,10 @@ type Action struct {
 	Perm uint32
 	// Base is the optional start ref for DoNewWorktree.
 	Base string
-	// Branch is the worktree branch shown in DoRemoveWorktree.
+	// Branch is the expected worktree branch shown in DoRemoveWorktree.
 	Branch string
+	// Head is the expected worktree HEAD revision in DoRemoveWorktree.
+	Head string
 	// DeleteBranch tells DoRemoveWorktree to also delete Branch after removal.
 	DeleteBranch bool
 }

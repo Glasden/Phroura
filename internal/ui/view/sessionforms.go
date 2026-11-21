@@ -595,7 +595,9 @@ func (m *Model) dirOptions(f *newForm) []widget.Option[string] {
 	if len(projects) == 0 {
 		add("~", "~")
 	}
-	add(f.picked, dirProject(f.picked))
+	if m.groupForSessionDir(f.picked) == nil {
+		add(f.picked, dirProject(f.picked))
+	}
 	// Its project may have gone while the popover showed; don't emit a
 	// duplicate option when f.dir is a linked worktree of an existing group.
 	if m.groupForSessionDir(f.dir) == nil {
@@ -619,11 +621,14 @@ func (m *Model) groupForSessionDir(dir string) *Group {
 	}
 	for i := range m.Groups {
 		g := &m.Groups[i]
+		if !g.Other && g.Dir == dir {
+			return g
+		}
+	}
+	for i := range m.Groups {
+		g := &m.Groups[i]
 		if g.Other {
 			continue
-		}
-		if g.Dir == dir {
-			return g
 		}
 		for _, w := range g.Worktrees {
 			if w.Path == dir {

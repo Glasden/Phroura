@@ -212,6 +212,9 @@ func (a *App) applyStatus(s chana.Status) {
 		}
 	}
 	a.gitAgentsChanged()
+	if st.cwd != prev.cwd {
+		a.updateWorktreeOccupancy()
+	}
 	// The usage that turn's requests used (ADR-0043).
 	if p.State == proto.StateIdle && (p.TurnEnd || had && prev.state == proto.StateRunning) {
 		a.usageSoon()

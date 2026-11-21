@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,6 +32,7 @@ type worktreeServe struct {
 	jobs       chan proto.GitJob
 	created    []proto.TmuxNewSessionParams
 	runs       []proto.GitRunParams
+	canceled   []string
 	looks      []string
 	conns      []*proto.Conn
 	gitVersion string
@@ -132,6 +135,13 @@ func (f *worktreeServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			}
 			return res, err
 		case proto.MethodGitCancel:
+			var p proto.GitCancelParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.canceled = append(f.canceled, p.Job)
+			f.mu.Unlock()
 			return proto.GitCancelResult{}, nil
 		case proto.MethodFSWatch:
 			return proto.FSWatchResult{WatchID: "w_1", Mode: "poll"}, nil
@@ -172,6 +182,12 @@ func (f *worktreeServe) gitRuns() []proto.GitRunParams {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.runs)
+}
+
+func (f *worktreeServe) gitCanceled() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.canceled)
 }
 
 func (f *worktreeServe) newSessions() []proto.TmuxNewSessionParams {
@@ -267,7 +283,7 @@ func TestWorktreeProjectGroupingAndSessionCreation(t *testing.T) {
 	a.refreshProjectWorktrees(c, mainDir, true)
 	until(t, p.drain, func() bool {
 		g, ok := findGroup(a, mainDir)
-		return ok && len(g.Worktrees) == 3
+		return ok && len(g.Worktrees) == 3 && len(g.History) == 1
 	})
 
 	g := groupAt(t, a, mainDir)
@@ -431,7 +447,7 @@ func TestWorktreeAddAndRemoveLifecycle(t *testing.T) {
 	mu.Unlock()
 	a.do(view.Action{Kind: view.DoRemoveWorktree, Dir: mainDir, Tab: tab.id, Path: featDir, Branch: "feat-ui", DeleteBranch: true, On: true})
 	until(t, p.drain, func() bool { return len(f.gitRuns()) == 3 })
-	wantRem := proto.GitRunParams{Repo: mainDir, Op: proto.GitRunWorktreeRemove, Worktree: featDir, Force: true, DeleteBranch: true}
+	wantRem := proto.GitRunParams{Repo: mainDir, Op: proto.GitRunWorktreeRemove, Worktree: featDir, Branch: "feat-ui", Force: true, DeleteBranch: true}
 	if got := f.gitRuns()[2]; !reflect.DeepEqual(got, wantRem) {
 		t.Fatalf("git.run remove = %+v, want %+v", got, wantRem)
 	}
@@ -440,10 +456,207 @@ func TestWorktreeAddAndRemoveLifecycle(t *testing.T) {
 		Repo:     mainDir,
 		Op:       proto.GitRunWorktreeRemove,
 		State:    proto.GitJobDone,
-		Worktree: &proto.GitJobWorktree{Path: featDir, Branch: "feat-ui"},
+		Worktree: &proto.GitJobWorktree{Path: featDir, Branch: "feat-ui", BranchDeleted: true},
 	}
 	until(t, p.drain, func() bool { return tab.diff.Repo == mainDir && tab.diff.State == view.DiffReady })
 	if !slices.ContainsFunc(a.m.Notices, func(n view.Notice) bool { return n.Text == view.NoticeWorktreeRemoved }) {
 		t.Fatalf("expected NoticeWorktreeRemoved toast, got %+v", a.m.Notices)
+	}
+}
+
+func TestWorktreeOccupancySubrepoHistoryAndResumes(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	recent := now.Add(-time.Hour).UTC().Format(time.RFC3339)
+	const (
+		mainDir  = "/home/u/app"
+		featDir  = "/home/u/app/.phroura/worktrees/feat"
+		subDir   = "/home/u/app/subrepo"
+		extCWD   = "/home/u/app-ext/pkg"
+		extRoot  = "/home/u/app-ext"
+		resName  = "res-1"
+		closeOne = "ph-app-close"
+	)
+
+	var mu sync.Mutex
+	mainTrees := []proto.GitWorktree{
+		{Path: mainDir, Branch: "main", Main: true, Changes: intPtr(0)},
+		{Path: featDir, Branch: "wt/feat", Changes: intPtr(0)},
+		{Path: extRoot, Branch: "ext", Changes: intPtr(0)},
+	}
+	subTrees := []proto.GitWorktree{
+		{Path: subDir, Branch: "sub-main", Main: true, Changes: intPtr(0)},
+	}
+
+	f := &worktreeServe{
+		snapshot: proto.TmuxSnapshot{
+			Sessions: []proto.TmuxSession{
+				{ID: "$1", Name: "ph-app-1", Path: mainDir, Windows: []proto.TmuxWindow{{Active: true, Panes: []proto.TmuxPane{{Active: true, CWD: mainDir}}}}},
+				{ID: "$2", Name: "child-in-feat", Path: featDir, Spawn: &proto.TmuxSpawn{ID: "sp1", Name: "helper", Parent: "$1"}, Windows: []proto.TmuxWindow{{Active: true, Panes: []proto.TmuxPane{{Active: true, CWD: featDir}}}}},
+				{ID: "$3", Name: closeOne, Path: mainDir, Windows: []proto.TmuxWindow{{Active: true, Panes: []proto.TmuxPane{{Active: true, CWD: mainDir}}}}},
+			},
+		},
+		sessions: []proto.AgentSession{
+			{Agent: proto.AgentClaude, ID: "conv-ext", CWD: extCWD, Title: "In external worktree subdir", UpdatedAt: recent},
+		},
+		worktrees: func(repo string) (proto.GitWorktreesResult, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if repo == subDir || strings.HasPrefix(repo, subDir+"/") {
+				return proto.GitWorktreesResult{Current: repo, Worktrees: slices.Clone(subTrees)}, nil
+			}
+			return proto.GitWorktreesResult{Current: repo, Worktrees: slices.Clone(mainTrees)}, nil
+		},
+		changesFor: func(repo string) (proto.GitChangesResult, error) {
+			return proto.GitChangesResult{Root: repo, Branch: "sub-main"}, nil
+		},
+	}
+
+	a, p, c := worktreeApp(t, f, now, []localstate.Project{{Dir: mainDir}})
+	until(t, p.drain, func() bool {
+		g, ok := findGroup(a, mainDir)
+		return ok && len(g.Worktrees) == 3 && len(g.History) == 1
+	})
+
+	// 1. Subagent in featDir is counted in WorktreeSessions even while grouped visually under mainDir.
+	if got := a.m.WorktreeSessions[featDir]; got != 1 {
+		t.Fatalf("WorktreeSessions[%s] = %d, want 1", featDir, got)
+	}
+	g := groupAt(t, a, mainDir)
+	if g.SessionWorktrees["child-in-feat"] != mainDir {
+		t.Fatalf("sidebar grouping moved child-in-feat out of parent worktree: %+v", g.SessionWorktrees)
+	}
+	if len(g.History) != 1 || g.History[0].CWD != extCWD {
+		t.Fatalf("History CWD = %+v, want %q", g.History, extCWD)
+	}
+
+	// 2. Refreshing outer repo must NOT overwrite inner independent subrepo tab's worktrees.
+	a.m.Shown = "ph-app-1"
+	subTab, err := a.openDiff("ph-app-1", subDir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	until(t, p.drain, func() bool { return subTab.diff.Repo == subDir && len(subTab.diff.Worktrees) == 1 })
+	a.refreshProjectWorktrees(c, mainDir, true)
+	p.drain()
+	if len(subTab.diff.Worktrees) != 1 || subTab.diff.Worktrees[0].Path != subDir {
+		t.Fatalf("outer repo refresh corrupted nested subrepo diff tab: %+v", subTab.diff.Worktrees)
+	}
+
+	// 3. forgetResumable and closeSession must preserve Group.Worktrees and CanWorktree.
+	a.resumable = map[string]resumableSession{
+		resName: {project: "app-ext", dir: extRoot, conversation: view.Conversation{Agent: proto.AgentClaude, ID: "conv-res", Title: "R", CWD: extCWD}, title: "R"},
+	}
+	a.refreshProjects()
+	a.forgetResumable(resName)
+	g = groupAt(t, a, mainDir)
+	if !g.CanWorktree || len(g.Worktrees) != 3 {
+		t.Fatalf("forgetResumable wiped worktrees: can=%v len=%d", g.CanWorktree, len(g.Worktrees))
+	}
+	a.dropSession(closeOne)
+	g = groupAt(t, a, mainDir)
+	if !g.CanWorktree || len(g.Worktrees) != 3 || len(g.History) != 1 {
+		t.Fatalf("dropSession wiped worktrees/history: can=%v wt=%d hist=%d", g.CanWorktree, len(g.Worktrees), len(g.History))
+	}
+}
+
+func TestWorktreeCancelRetargetAndNoShownActions(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	const (
+		mainDir = "/home/u/app"
+		featDir = "/home/u/app/.phroura/worktrees/feat"
+	)
+	runGate := make(chan struct{}, 4)
+	var idMu sync.Mutex
+	nextID := 99
+	jobs := make(chan proto.GitJob, 4)
+	f := &worktreeServe{
+		worktrees: func(repo string) (proto.GitWorktreesResult, error) {
+			return proto.GitWorktreesResult{
+				Current: repo,
+				Worktrees: []proto.GitWorktree{
+					{Path: mainDir, Branch: "main", Main: true, Changes: intPtr(0)},
+					{Path: featDir, Branch: "feat", Changes: intPtr(0)},
+				},
+			}, nil
+		},
+		changesFor: func(repo string) (proto.GitChangesResult, error) {
+			return proto.GitChangesResult{Root: repo, Branch: "main"}, nil
+		},
+		gitRun: func(p proto.GitRunParams) (proto.GitRunResult, error) {
+			<-runGate
+			idMu.Lock()
+			id := fmt.Sprintf("gj_%d", nextID)
+			nextID++
+			idMu.Unlock()
+			return proto.GitRunResult{Job: id}, nil
+		},
+		jobs: jobs,
+	}
+
+	a, p, c := worktreeApp(t, f, now, []localstate.Project{{Dir: mainDir}})
+	until(t, p.drain, func() bool {
+		g, ok := findGroup(a, mainDir)
+		return ok && g.CanWorktree
+	})
+
+	// 1. DoOpenChanges and DoBrowseProject when m.Shown == "" open visible tabs in m.Right (not Unowned).
+	a.m.Shown = ""
+	a.m.Panes.RightHidden = true
+	a.do(view.Action{Kind: view.DoBrowseProject, Dir: featDir})
+	if a.m.Panes.RightHidden || len(a.m.Right.Tabs) == 0 || len(a.m.Unowned) != 0 {
+		t.Fatalf("DoBrowseProject without Shown failed: hidden=%v tabs=%d unowned=%d", a.m.Panes.RightHidden, len(a.m.Right.Tabs), len(a.m.Unowned))
+	}
+	a.m.Panes.RightHidden = true
+	a.do(view.Action{Kind: view.DoOpenChanges, Dir: featDir})
+	until(t, p.drain, func() bool { return len(a.m.Right.Tabs) == 2 && !a.m.Panes.RightHidden })
+	if len(a.m.Unowned) != 0 {
+		t.Fatalf("DoOpenChanges without Shown went to Unowned: %+v", a.m.Unowned)
+	}
+	diffTabID := a.m.Right.Tabs[1].ID
+	tab := a.rightTabs[diffTabID].(*diffTab)
+	until(t, p.drain, func() bool { return tab.diff.Repo == featDir && tab.diff.State == view.DiffReady })
+
+	// 2. DoGitCancel pressed while git.run RPC is still in flight cancels once git.run replies,
+	// and retargeting tab during creation prevents completion from yanking it back.
+	a.do(view.Action{Kind: view.DoNewWorktree, Dir: mainDir, Tab: diffTabID, Name: "feat-2", Base: "main"})
+	until(t, p.drain, func() bool { return len(f.gitRuns()) == 1 })
+	a.retargetDiff(tab, mainDir)
+	a.do(view.Action{Kind: view.DoGitCancel, Tab: diffTabID})
+	runGate <- struct{}{}
+	until(t, p.drain, func() bool { return len(f.gitCanceled()) == 1 })
+	if f.gitCanceled()[0] != "gj_99" {
+		t.Fatalf("canceled jobs = %v, want [gj_99]", f.gitCanceled())
+	}
+	jobs <- proto.GitJob{Job: "gj_99", Repo: mainDir, Op: proto.GitRunWorktreeAdd, State: proto.GitJobDone, Worktree: &proto.GitJobWorktree{Path: featDir, Branch: "wt/feat"}}
+	until(t, p.drain, func() bool { return len(a.worktrees.jobs) == 0 })
+	if tab.requestRepo != mainDir && tab.diff.Repo != mainDir {
+		t.Fatalf("late job event yanked retargeted diff tab away from mainDir: req=%s repo=%s", tab.requestRepo, tab.diff.Repo)
+	}
+
+	// 3. DoGitCancel after git.run answered cancels the registered worktree job.
+	until(t, p.drain, func() bool { return tab.diff.Repo == mainDir && tab.diff.State == view.DiffReady })
+	a.do(view.Action{Kind: view.DoRemoveWorktree, Dir: mainDir, Tab: diffTabID, Path: featDir, Branch: "feat"})
+	runGate <- struct{}{}
+	until(t, p.drain, func() bool { return len(a.worktrees.jobs) == 1 })
+	a.do(view.Action{Kind: view.DoGitCancel, Tab: diffTabID})
+	until(t, p.drain, func() bool { return len(f.gitCanceled()) == 2 })
+	if f.gitCanceled()[1] != "gj_100" {
+		t.Fatalf("post-answer canceled = %v, want [..., gj_100]", f.gitCanceled())
+	}
+	jobs <- proto.GitJob{Job: "gj_100", Repo: mainDir, Op: proto.GitRunWorktreeRemove, State: proto.GitJobCanceled}
+	until(t, p.drain, func() bool { return len(a.worktrees.jobs) == 0 && tab.diff.Job.State == view.GitJobCanceled })
+
+	// 4. Stale pre-restart git.run answer arriving after gitLost increments marks its own job Lost
+	// without overwriting or wiping a newer job in the new serve generation.
+	a.do(view.Action{Kind: view.DoNewWorktree, Dir: mainDir, Tab: diffTabID, Name: "feat-3", Base: "main"})
+	until(t, p.drain, func() bool { return len(f.gitRuns()) == 3 })
+	c.gitLost++
+	a.worktreeJobsLost(c)
+	newer := &worktreeJob{conn: c, op: proto.GitRunWorktreeAdd, repo: mainDir, name: "newer"}
+	a.worktrees.jobs["gj_101"] = newer
+	runGate <- struct{}{}
+	until(t, p.drain, func() bool { return tab.diff.Job != nil && tab.diff.Job.State == view.GitJobLost })
+	if a.worktrees.jobs["gj_101"] != newer {
+		t.Fatalf("stale git.run reply overwrote or deleted newer job: %+v", a.worktrees.jobs["gj_101"])
 	}
 }

@@ -26,15 +26,24 @@ type worktreeRepo struct {
 
 // worktreeJob tracks an in-flight worktree.add or worktree.remove git.run job.
 type worktreeJob struct {
-	conn        *connection
-	op          string
-	repo        string
-	name        string
-	removedPath string
-	project     string
-	agent       string
-	openSession bool
-	tab         string
+	conn         *connection
+	op           string
+	repo         string
+	name         string
+	removedPath  string
+	project      string
+	agent        string
+	openSession  bool
+	deleteBranch bool
+	tab          string
+	viewJob      *view.GitJob
+	retargetSeq  uint64
+}
+
+type worktreePending struct {
+	conn    *connection
+	viewJob *view.GitJob
+	cancel  bool
 }
 
 type worktreeState struct {
@@ -43,6 +52,7 @@ type worktreeState struct {
 	checking  map[string]bool
 	checkedAt map[string]time.Time
 	jobs      map[string]*worktreeJob
+	pending   map[string]*worktreePending
 }
 
 func (a *App) initWorktrees() {
@@ -60,6 +70,9 @@ func (a *App) initWorktrees() {
 	}
 	if a.worktrees.jobs == nil {
 		a.worktrees.jobs = map[string]*worktreeJob{}
+	}
+	if a.worktrees.pending == nil {
+		a.worktrees.pending = map[string]*worktreePending{}
 	}
 }
 
@@ -273,6 +286,7 @@ func (a *App) noteRepoWorktrees(c *connection, queriedDir string, r proto.GitWor
 		}
 		a.worktrees.byPath[queriedDir] = mainRoot
 	}
+	a.updateWorktreeOccupancy()
 	a.syncDiffWorktrees(next, r)
 	if changed {
 		a.refreshProjects()
@@ -290,7 +304,7 @@ func (a *App) syncDiffWorktrees(repo *worktreeRepo, r proto.GitWorktreesResult) 
 		if !ok || !tab.listed || tab.diff.Repo == "" {
 			continue
 		}
-		if worktreeOf(repo.worktrees, tab.diff.Repo) != "" {
+		if slices.ContainsFunc(repo.worktrees, func(w proto.GitWorktree) bool { return path.Clean(w.Path) == tab.diff.Repo }) {
 			tab.diff.Worktrees = slices.Clone(list)
 		}
 	}
@@ -301,28 +315,110 @@ func (a *App) enrichDiffWorktrees(r proto.GitWorktreesResult) []view.DiffWorktre
 	mainRoot := worktreeMainRoot(r)
 	for i := range out {
 		out[i].Managed = isManagedWorktree(mainRoot, out[i].Path)
+		if a.m.WorktreeSessions != nil {
+			out[i].Sessions = a.m.WorktreeSessions[out[i].Path]
+		}
 	}
 	return out
+}
+
+func (a *App) worktreeRootForDir(dir string) string {
+	dir = cleanServerPath(dir)
+	if dir == "" {
+		return ""
+	}
+	repo := a.repoContainingDir(dir)
+	if repo == nil {
+		return ""
+	}
+	return worktreeOf(repo.worktrees, dir)
+}
+
+func (a *App) updateWorktreeOccupancy() {
+	a.initWorktrees()
+	counts := map[string]int{}
+	if a.tmux != nil {
+		for _, ts := range a.tmux.Sessions {
+			roots := map[string]bool{}
+			hadDir := false
+			for _, win := range ts.Windows {
+				for _, pane := range win.Panes {
+					if dir := cleanServerPath(pane.CWD); dir != "" {
+						hadDir = true
+						if wt := a.worktreeRootForDir(dir); wt != "" {
+							roots[wt] = true
+						}
+					}
+				}
+			}
+			if st, ok := a.statuses[ts.Name]; ok && st.cwd != "" {
+				if dir := cleanServerPath(st.cwd); dir != "" {
+					hadDir = true
+					if wt := a.worktreeRootForDir(dir); wt != "" {
+						roots[wt] = true
+					}
+				}
+			}
+			if !hadDir {
+				if dir := cleanServerPath(ts.Path); dir != "" {
+					if wt := a.worktreeRootForDir(dir); wt != "" {
+						roots[wt] = true
+					}
+				}
+			}
+			for wt := range roots {
+				counts[wt]++
+			}
+		}
+	}
+	a.m.WorktreeSessions = counts
+	for _, rt := range a.rightTabs {
+		tab, ok := rt.(*diffTab)
+		if !ok {
+			continue
+		}
+		for i := range tab.diff.Worktrees {
+			tab.diff.Worktrees[i].Sessions = counts[tab.diff.Worktrees[i].Path]
+		}
+	}
 }
 
 func (a *App) repoContainingDir(dir string) *worktreeRepo {
 	if dir == "" || len(a.worktrees.repos) == 0 {
 		return nil
 	}
-	dir = path.Clean(dir)
-	if !path.IsAbs(dir) {
+	dir = cleanServerPath(dir)
+	if dir == "" {
 		return nil
-	}
-	if root := a.worktrees.byPath[dir]; root != "" {
-		if repo := a.worktrees.repos[root]; repo != nil {
-			return repo
-		}
 	}
 	var best *worktreeRepo
 	bestLen := -1
 	for _, repo := range a.worktrees.repos {
 		if wt := worktreeOf(repo.worktrees, dir); wt != "" && len(wt) > bestLen {
 			best, bestLen = repo, len(wt)
+		}
+	}
+	for d := dir; ; d = path.Dir(d) {
+		if root, ok := a.worktrees.byPath[d]; ok {
+			if root == "" {
+				if len(d) > bestLen {
+					return nil
+				}
+				break
+			}
+			if r := a.worktrees.repos[root]; r != nil {
+				wt := worktreeOf(r.worktrees, dir)
+				if len(wt) > bestLen || (best == nil && wt == "" && len(d) > bestLen) {
+					return r
+				}
+				if wt != "" && len(wt) == bestLen {
+					best = r
+				}
+			}
+			break
+		}
+		if d == "/" || d == "." {
+			break
 		}
 	}
 	return best
@@ -371,23 +467,26 @@ func (a *App) worktreeOwnerProject(dir string) string {
 }
 
 func (a *App) decorateGroups(groups []view.Group) []view.Group {
+	a.updateWorktreeOccupancy()
 	for i := range groups {
 		g := &groups[i]
 		if g.Other {
 			continue
 		}
 		g.CanWorktree = false
+		g.MainRoot = ""
 		g.DefaultBranch = ""
 		g.Worktrees = nil
 		g.SessionWorktrees = nil
 		repo := a.repoContainingDir(a.projectPath(g.Dir))
+		if c := a.current; c != nil {
+			a.refreshProjectWorktrees(c, g.Dir, false)
+		}
 		if repo == nil {
-			if c := a.current; c != nil {
-				a.refreshProjectWorktrees(c, g.Dir, false)
-			}
 			continue
 		}
 		g.CanWorktree = true
+		g.MainRoot = repo.mainRoot
 		g.DefaultBranch = repo.defaultBranch
 		if len(repo.worktrees) <= 1 {
 			continue
@@ -482,6 +581,8 @@ func (a *App) worktreeAction(act view.Action) {
 			Repo:         repo,
 			Op:           proto.GitRunWorktreeRemove,
 			Worktree:     removedPath,
+			Branch:       strings.TrimSpace(act.Branch),
+			Head:         strings.TrimSpace(act.Head),
 			Force:        act.On,
 			DeleteBranch: act.DeleteBranch,
 		}
@@ -494,7 +595,7 @@ func (a *App) worktreeAction(act view.Action) {
 	}
 	var tab *diffTab
 	if act.Tab != "" {
-		if dt, ok := a.rightTabs[act.Tab].(*diffTab); ok && dt.diff.Repo != "" {
+		if dt, ok := a.rightTabs[act.Tab].(*diffTab); ok && (dt.diff.Repo != "" || dt.requestRepo != "") {
 			tab = dt
 		}
 	}
@@ -503,8 +604,14 @@ func (a *App) worktreeAction(act view.Action) {
 		return
 	}
 	a.initWorktrees()
+	job := &view.GitJob{Op: p.Op, State: view.GitJobRunning, Started: a.now(), Exit: -1}
+	var tabSeq uint64
+	var pend *worktreePending
 	if tab != nil {
-		tab.diff.Job = &view.GitJob{Op: p.Op, State: view.GitJobRunning, Started: a.now(), Exit: -1}
+		tab.diff.Job = job
+		tabSeq = tab.retargetSeq
+		pend = &worktreePending{conn: c, viewJob: job}
+		a.worktrees.pending[tab.id] = pend
 	}
 	lost := c.gitLost
 	a.worker(func() {
@@ -512,10 +619,24 @@ func (a *App) worktreeAction(act view.Action) {
 		defer cancel()
 		r, err := serve.GitRun(ctx, p)
 		a.o.Platform.Post(func() {
+			if tab != nil && a.worktrees.pending[tab.id] == pend {
+				delete(a.worktrees.pending, tab.id)
+			}
+			if !a.live(c) || c.gitLost != lost {
+				if tab != nil && a.rightTabs[tab.id] == tab && tab.diff.Job == job {
+					if err != nil {
+						tab.diff.Job.State = view.GitJobFailed
+					} else {
+						tab.diff.Job.State = view.GitJobLost
+					}
+					a.AfterFrame()
+				}
+				return
+			}
 			if err != nil {
 				pe, ok := proto.AsError(err)
 				busy := ok && pe.Code == proto.CodeBusy
-				if tab != nil && a.rightTabs[tab.id] == tab && tab.diff.Job != nil && tab.diff.Job.Op == p.Op {
+				if tab != nil && a.rightTabs[tab.id] == tab && tab.diff.Job == job {
 					tab.diff.Job.State = view.GitJobFailed
 					if busy {
 						tab.diff.Job.Reason = gitBusyReason
@@ -530,26 +651,60 @@ func (a *App) worktreeAction(act view.Action) {
 				return
 			}
 			a.worktrees.jobs[r.Job] = &worktreeJob{
-				conn:        c,
-				op:          p.Op,
-				repo:        repo,
-				name:        wtName,
-				removedPath: removedPath,
-				project:     act.Project,
-				agent:       act.Agent,
-				openSession: act.Kind == view.DoNewWorktree && act.On,
-				tab:         act.Tab,
-			}
-			if c.gitLost != lost {
-				a.worktreeJobsLost(c)
-				return
+				conn:         c,
+				op:           p.Op,
+				repo:         repo,
+				name:         wtName,
+				removedPath:  removedPath,
+				project:      act.Project,
+				agent:        act.Agent,
+				openSession:  act.Kind == view.DoNewWorktree && act.On,
+				deleteBranch: act.DeleteBranch,
+				tab:          act.Tab,
+				viewJob:      job,
+				retargetSeq:  tabSeq,
 			}
 			if early, ok := a.gitEarly[r.Job]; ok {
 				delete(a.gitEarly, r.Job)
 				a.worktreeJobEnded(c, early)
+				return
+			}
+			if pend != nil && pend.cancel {
+				a.sendWorktreeGitCancel(c, r.Job)
 			}
 		})
 	})
+}
+
+func (a *App) sendWorktreeGitCancel(c *connection, id string) {
+	if c == nil || !a.live(c) || c.serveClient() == nil {
+		return
+	}
+	serve := c.serveClient()
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+		defer cancel()
+		if err := serve.GitCancel(ctx, id); err != nil {
+			a.logf("git cancel failed (%s)", codeReason(err))
+		}
+	})
+}
+
+func (a *App) cancelWorktreeGit(tab *diffTab) bool {
+	if tab == nil || tab.diff.Job == nil || tab.diff.Job.State != view.GitJobRunning {
+		return false
+	}
+	for id, wj := range a.worktrees.jobs {
+		if wj.tab == tab.id && wj.viewJob == tab.diff.Job {
+			a.sendWorktreeGitCancel(wj.conn, id)
+			return true
+		}
+	}
+	if pend := a.worktrees.pending[tab.id]; pend != nil && pend.viewJob == tab.diff.Job {
+		pend.cancel = true
+		return true
+	}
+	return false
 }
 
 func (a *App) worktreeJobEnded(c *connection, j proto.GitJob) bool {
@@ -579,12 +734,16 @@ func (a *App) worktreeJobEnded(c *connection, j proto.GitJob) bool {
 			tab = dt
 		}
 	}
-	if tab != nil && tab.diff.Job != nil && tab.diff.Job.Op == j.Op && tab.diff.Job.State == view.GitJobRunning {
+	if tab != nil && tab.diff.Job == wj.viewJob && tab.diff.Job != nil && tab.diff.Job.State == view.GitJobRunning {
 		if j.State == proto.GitJobDone {
 			tab.diff.Job = nil
 		} else {
 			job := tab.diff.Job
-			job.Reason, job.ServeEnv, job.Output, job.Cut, job.Exit = j.Reason, j.Env == proto.GitEnvServe, j.Output, j.OutputTruncated, -1
+			reason := j.Reason
+			if j.Op == proto.GitRunWorktreeRemove && reason == proto.GitJobBusy {
+				reason = "in_use"
+			}
+			job.Reason, job.ServeEnv, job.Output, job.Cut, job.Exit = reason, j.Env == proto.GitEnvServe, j.Output, j.OutputTruncated, -1
 			if j.Exit != nil {
 				job.Exit = *j.Exit
 			}
@@ -605,14 +764,18 @@ func (a *App) worktreeJobEnded(c *connection, j proto.GitJob) bool {
 				createdPath = cleanServerPath(j.Worktree.Path)
 			}
 			a.notifyWorktree(view.NoticeInfo, view.NoticeWorktreeCreated, wj.name)
-			if tab != nil && serverPath(createdPath) {
+			if tab != nil && a.rightTabs[tab.id] == tab && tab.retargetSeq == wj.retargetSeq && serverPath(createdPath) {
 				a.retargetDiff(tab, createdPath)
 			}
 			if wj.openSession && serverPath(createdPath) {
 				a.newSession(view.Action{Kind: view.DoNewSession, Project: wj.project, Dir: createdPath, Agent: wj.agent})
 			}
 		case proto.GitRunWorktreeRemove:
-			a.notifyWorktree(view.NoticeInfo, view.NoticeWorktreeRemoved, wj.name)
+			if j.Worktree != nil && (j.Worktree.Warning != "" || (wj.deleteBranch && !j.Worktree.BranchDeleted && j.Worktree.Branch != "")) {
+				a.notifyWorktree(view.NoticeWarning, view.NoticeWorktreeRemovedBranchKept, cmp.Or(j.Worktree.Branch, wj.name))
+			} else {
+				a.notifyWorktree(view.NoticeInfo, view.NoticeWorktreeRemoved, wj.name)
+			}
 			fallbackRoot := wj.repo
 			if repo := a.repoContainingDir(wj.repo); repo != nil && repo.mainRoot != "" {
 				fallbackRoot = repo.mainRoot
@@ -631,11 +794,16 @@ func (a *App) worktreeJobEnded(c *connection, j proto.GitJob) bool {
 		}
 	case proto.GitJobCanceled:
 	default:
+		a.refreshProjectWorktrees(c, wj.repo, true)
 		switch j.Reason {
 		case proto.GitJobDirty:
 			a.notifyWorktree(view.NoticeError, view.NoticeWorktreeDirty, wj.name)
 		case proto.GitJobUnmerged:
 			a.notifyWorktree(view.NoticeError, view.NoticeWorktreeUnmerged, wj.name)
+		case proto.GitJobChanged:
+			a.notifyWorktree(view.NoticeError, view.NoticeWorktreeChanged, wj.name)
+		case proto.GitJobBusy:
+			a.notifyWorktree(view.NoticeError, view.NoticeWorktreeInUse, wj.name)
 		default:
 			a.notifyWorktree(view.NoticeError, view.NoticeWorktreeFailed, wj.name)
 		}
@@ -645,6 +813,16 @@ func (a *App) worktreeJobEnded(c *connection, j proto.GitJob) bool {
 }
 
 func (a *App) worktreeJobsLost(c *connection) {
+	for tabID, pend := range a.worktrees.pending {
+		if pend.conn != c {
+			continue
+		}
+		delete(a.worktrees.pending, tabID)
+		if tab, ok := a.rightTabs[tabID].(*diffTab); ok && tab.diff.Job == pend.viewJob &&
+			tab.diff.Job != nil && tab.diff.Job.State == view.GitJobRunning {
+			tab.diff.Job.State = view.GitJobLost
+		}
+	}
 	if len(a.worktrees.jobs) == 0 {
 		return
 	}
@@ -654,8 +832,8 @@ func (a *App) worktreeJobsLost(c *connection) {
 		}
 		delete(a.worktrees.jobs, id)
 		if wj.tab != "" {
-			if tab, ok := a.rightTabs[wj.tab].(*diffTab); ok && tab.diff.Job != nil &&
-				tab.diff.Job.Op == wj.op && tab.diff.Job.State == view.GitJobRunning {
+			if tab, ok := a.rightTabs[wj.tab].(*diffTab); ok && tab.diff.Job == wj.viewJob &&
+				tab.diff.Job != nil && tab.diff.Job.State == view.GitJobRunning {
 				tab.diff.Job.State = view.GitJobLost
 			}
 		}

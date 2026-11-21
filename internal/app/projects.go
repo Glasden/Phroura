@@ -125,14 +125,19 @@ func (a *App) reorderProjects(groups []view.Group) []view.Group {
 	return out
 }
 
+func (a *App) rebuildGroups(groups []view.Group) {
+	a.m.Groups = a.withResumable(groups)
+	a.m.Groups = a.reorderProjects(a.m.Groups)
+	a.m.Groups = a.attachHistory(a.m.Groups, a.history)
+	a.m.Groups = a.decorateGroups(a.m.Groups)
+	a.projectCandidates()
+}
+
 func (a *App) refreshProjects() {
 	if a.tmux != nil {
 		a.regroup()
 	} else {
-		a.m.Groups = a.reorderProjects(a.m.Groups)
-		a.m.Groups = a.attachHistory(a.m.Groups, a.history)
-		a.m.Groups = a.decorateGroups(a.m.Groups)
-		a.projectCandidates()
+		a.rebuildGroups(a.m.Groups)
 	}
 }
 
@@ -376,6 +381,7 @@ func recentHistoryDirs(list []proto.AgentSession, now time.Time) map[string]time
 }
 
 func (a *App) projectCandidates() {
+	a.initWorktrees()
 	counts := map[string]int{}
 	for _, g := range a.m.Groups {
 		if !g.Other {
@@ -387,6 +393,9 @@ func (a *App) projectCandidates() {
 			}
 			dir := a.sessionDir(row.Name)
 			if path.IsAbs(dir) && a.matchProjectIndex(a.projects.List, dir) < 0 {
+				if _, known := a.worktrees.byPath[dir]; !known && a.current != nil {
+					a.refreshProjectWorktrees(a.current, dir, false)
+				}
 				counts[dir]++
 			}
 		}
@@ -402,6 +411,9 @@ func (a *App) projectCandidates() {
 	var dirs []string
 	for dir := range recent {
 		if counts[dir] == 0 && a.matchProjectIndex(a.projects.List, dir) < 0 {
+			if _, known := a.worktrees.byPath[dir]; !known && a.current != nil {
+				a.refreshProjectWorktrees(a.current, dir, false)
+			}
 			dirs = append(dirs, dir)
 		}
 	}

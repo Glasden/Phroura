@@ -58,6 +58,7 @@ const (
 const (
 	GitJobChanged  = "changed"  // what was to change changed; nothing ran
 	GitJobPushed   = "pushed"   // the commit to amend is on a remote branch
+	GitJobBusy     = "busy"     // worktree to remove has an active session using it
 	GitJobDirty    = "dirty"    // worktree to remove has uncommitted changes
 	GitJobUnmerged = "unmerged" // worktree to remove has unmerged local commits
 	GitJobTimeout  = "timeout"  // killed after GitJobTimeoutSecs
@@ -131,10 +132,32 @@ type GitRunParams struct {
 	Amend        bool         `json:"amend,omitempty"`
 	Worktree     string       `json:"worktree,omitempty"`
 	Branch       string       `json:"branch,omitempty"`
+	Head         string       `json:"head,omitempty"`
 	Base         string       `json:"base,omitempty"`
 	Detach       bool         `json:"detach,omitempty"`
 	Force        bool         `json:"force,omitempty"`
 	DeleteBranch bool         `json:"deleteBranch,omitempty"`
+}
+
+// ValidWorktreeTarget reports whether s is a valid worktree.remove target:
+// either a managed worktree name or a clean canonical absolute path without
+// control characters or "." / ".." segments.
+func ValidWorktreeTarget(s string) bool {
+	if s == "" || len(s) > 4096 || !utf8.ValidString(s) || hasControl(s) {
+		return false
+	}
+	if ValidWorktreeName(s) {
+		return true
+	}
+	if !strings.HasPrefix(s, "/") || s == "/" {
+		return false
+	}
+	for _, seg := range strings.Split(s[1:], "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // IsHunk reports whether p asks for a hunk op.
@@ -161,8 +184,8 @@ func (p *GitRunParams) Validate() *Error {
 			return Errorf(CodeInvalidParams, "worktree op takes worktree parameters alone")
 		}
 		if p.Op == GitRunWorktreeAdd {
-			if p.Force || p.DeleteBranch {
-				return Errorf(CodeInvalidParams, "force and deleteBranch belong to worktree.remove")
+			if p.Force || p.DeleteBranch || p.Head != "" {
+				return Errorf(CodeInvalidParams, "force, deleteBranch and head belong to worktree.remove")
 			}
 			if !ValidWorktreeName(p.Worktree) {
 				return Errorf(CodeInvalidParams, "invalid worktree name")
@@ -178,15 +201,21 @@ func (p *GitRunParams) Validate() *Error {
 			}
 			return nil
 		}
-		if p.Branch != "" || p.Base != "" || p.Detach {
-			return Errorf(CodeInvalidParams, "branch, base and detach belong to worktree.add")
+		if p.Base != "" || p.Detach {
+			return Errorf(CodeInvalidParams, "base and detach belong to worktree.add")
 		}
-		if p.Worktree == "" || (!validAbsolutePath(p.Worktree) && !ValidWorktreeName(p.Worktree)) {
+		if p.Branch != "" && !ValidGitBranch(p.Branch) {
+			return Errorf(CodeInvalidParams, "invalid branch name")
+		}
+		if p.Head != "" && !ValidGitRevision(p.Head) {
+			return Errorf(CodeInvalidParams, "invalid head revision")
+		}
+		if !ValidWorktreeTarget(p.Worktree) {
 			return Errorf(CodeInvalidParams, "invalid worktree target")
 		}
 		return nil
 	}
-	if p.Worktree != "" || p.Branch != "" || p.Base != "" || p.Detach || p.Force || p.DeleteBranch {
+	if p.Worktree != "" || p.Branch != "" || p.Head != "" || p.Base != "" || p.Detach || p.Force || p.DeleteBranch {
 		return Errorf(CodeInvalidParams, "worktree parameters belong to worktree ops")
 	}
 	if p.Op != GitRunCommit && (p.Message != "" || p.Amend) {
@@ -294,6 +323,8 @@ type GitJobCommit struct {
 
 // GitJobWorktree is the worktree a worktree job created or removed (ADR-0091).
 type GitJobWorktree struct {
-	Path   string `json:"path"`
-	Branch string `json:"branch,omitempty"`
+	Path          string `json:"path"`
+	Branch        string `json:"branch,omitempty"`
+	BranchDeleted bool   `json:"branchDeleted,omitempty"`
+	Warning       string `json:"warning,omitempty"`
 }

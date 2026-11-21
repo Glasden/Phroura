@@ -362,3 +362,86 @@ func TestWorktreeGitPopoverActions(t *testing.T) {
 		})
 	}
 }
+
+func TestWorktreeDetachedRisksExplicitProjectAndMergedDirtySubheader(t *testing.T) {
+	tx := locales.In("en")
+	now := time.Date(2026, 4, 15, 14, 0, 0, 0, time.UTC)
+
+	// 1. Detached HEAD with ahead commits and unknown merge status both require Force remove and focus Cancel.
+	var got []Action
+	var m *Model
+	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 1180, 740, func(c *ui.Context, _ *theme.Tokens) {
+		if m == nil {
+			m = worktreeTestModel(t, "en", now)
+			m.WorktreeSessions = map[string]int{"/home/dev/atlas-web/.phroura/worktrees/feat-auth": 1}
+			m.Do = func(a Action) { got = append(got, a) }
+		}
+		Window(c, m)
+	})
+	detachedAhead := DiffWorktree{Path: "/home/dev/wt-det", Head: "abcdef12", Base: "main", BaseKnown: true, BaseAhead: 2, Changes: 0}
+	askRemoveWorktree(m, "/home/dev/atlas-web", "", detachedAhead)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText(tx.WorktreeRiskDetachedCommits(2, "main")) || !tt.HasText(tx.WorktreeRemoveForceAction()) {
+		t.Fatalf("detached ahead missing risk/force: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if len(got) != 0 || m.forms.worktree.removeOpen {
+		t.Fatalf("Enter force-removed detached worktree: got=%+v open=%v", got, m.forms.worktree.removeOpen)
+	}
+
+	// Authoritative WorktreeSessions overrides SessionWorktrees on subagents.
+	askRemoveWorktree(m, "/home/dev/atlas-web", "", DiffWorktree{
+		Path: "/home/dev/atlas-web/.phroura/worktrees/feat-auth", Branch: "feat-auth", Head: "beef1234",
+		Base: "main", BaseKnown: true, BaseAhead: 0, Changes: 0,
+	})
+	tt.Frame()
+	if !tt.HasText(tx.WorktreeRiskSessions(1)) || !tt.HasText(tx.WorktreeRemoveForceAction()) {
+		t.Fatalf("missing WorktreeSessions occupancy warning: %v", tt.Texts())
+	}
+	tt.Click(tx.WorktreeRemoveForceAction())
+	tt.Frame()
+	if len(got) != 1 || got[0].Head != "beef1234" {
+		t.Fatalf("DoRemoveWorktree missing Head check: %+v", got)
+	}
+
+	// 2. Explicitly added linked worktree matches its own group first in groupForSessionDir,
+	// subdir project uses MainRoot for path preview and HEAD placeholder, and merged+dirty badges both show.
+	m.Groups = []Group{
+		{
+			Project: "repo", Dir: "/repo/src", MainRoot: "/repo", CanWorktree: true, DefaultBranch: "origin/main",
+			Worktrees: []ProjectWorktree{
+				{Path: "/repo", Branch: "main", Main: true, Base: "origin/main", Changes: 1},
+				{Path: "/repo-wt", Branch: "wt/merged-dirty", Base: "origin/main", BaseKnown: true, BaseAhead: 0, Changes: 3},
+			},
+		},
+		{Project: "repo-wt", Dir: "/repo-wt"},
+	}
+	if grp := m.groupForSessionDir("/repo-wt"); grp == nil || grp.Dir != "/repo-wt" {
+		t.Fatalf("explicit linked-worktree group hijacked: %+v", grp)
+	}
+	f := &newForm{picked: "/repo-wt", dir: "/repo-wt"}
+	if opts := m.dirOptions(f); len(opts) != 2 {
+		t.Fatalf("dirOptions duplicated explicit picked group: %+v", opts)
+	}
+	tt.Frame()
+	if !tt.HasText(tx.WorktreeMerged("origin/main")) || !tt.HasText(tx.WorktreeDirtyCount(3)) {
+		t.Fatalf("merged + dirty worktree lost one badge in %v", tt.Texts())
+	}
+
+	askNewWorktree(m, mainPathOfGroup(m.Groups[0]), m.Groups[0].Project, m.Groups[0].DefaultBranch, "", true)
+	tt.Frame()
+	tt.Frame()
+	if m.forms.worktree.newRepo != "/repo" || m.forms.worktree.newBase != "" {
+		t.Fatalf("new worktree dialog wrong repo/base: repo=%q base=%q", m.forms.worktree.newRepo, m.forms.worktree.newBase)
+	}
+	if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "/repo/.phroura/worktrees/feat-auth") }) {
+		t.Fatalf("missing initial MainRoot preview path: %v", tt.Texts())
+	}
+	tt.Type("sub")
+	tt.Frame()
+	if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "/repo/.phroura/worktrees/sub") }) {
+		t.Fatalf("missing subdir MainRoot preview path: %v", tt.Texts())
+	}
+}

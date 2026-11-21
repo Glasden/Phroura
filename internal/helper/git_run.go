@@ -38,7 +38,7 @@ var gitRunCommands = []gitRunCommand{
 	{"unstage", "hunk", "apply --cached --whitespace=nowarn -", "补丁", []string{"apply", "--cached", "--whitespace=nowarn", "-"}},
 	{"discard", "hunk", "apply --whitespace=nowarn -", "补丁", []string{"apply", "--whitespace=nowarn", "-"}},
 	{proto.GitRunWorktreeAdd, "", "worktree add -b <分支> -- <路径> <基准>；已有分支省去 -b；detach 时换 --detach", "", nil},
-	{proto.GitRunWorktreeRemove, "", "worktree remove [--force] -- <路径>；deleteBranch 时再跑 branch -d（force 时 -D）-- <分支>", "", nil},
+	{proto.GitRunWorktreeRemove, "", "worktree remove [--force] -- <路径>；deleteBranch 时再跑 branch -d/-D -- <分支>", "", nil},
 }
 
 func gitRunArgv(op, form string, amend bool) []string {
@@ -358,10 +358,14 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 		event.Worktree = &proto.GitJobWorktree{Path: res.Path, Branch: res.Branch}
 	case p.Op == proto.GitRunWorktreeRemove:
 		res, err := removeManagedWorktree(ctx, s.cli.env, g.repo, p.Worktree, worktreeRemoveOptions{
-			Force:          p.Force,
-			DeleteBranch:   p.DeleteBranch,
-			IgnoreSessions: true,
-			CustomExec:     execWorktree,
+			Force:               p.Force,
+			DeleteBranch:        p.DeleteBranch,
+			IgnoreSessions:      false,
+			AllowRelative:       false,
+			ExpectedBranch:      p.Branch,
+			ExpectedHead:        p.Head,
+			CheckExpectedBranch: p.Branch != "" || (p.DeleteBranch && p.Head != ""),
+			CustomExec:          execWorktree,
 		})
 		if err != nil {
 			failWorktree(err)
@@ -369,10 +373,13 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 		}
 		if res.Warning != "" {
 			_, _ = io.WriteString(output, res.Warning+"\n")
-			code := 0
-			event.Exit = &code
 		}
-		event.Worktree = &proto.GitJobWorktree{Path: res.Path, Branch: res.Branch}
+		event.Worktree = &proto.GitJobWorktree{
+			Path:          res.Path,
+			Branch:        res.Branch,
+			BranchDeleted: res.BranchDeleted,
+			Warning:       res.Warning,
+		}
 	case p.IsHunk():
 		if !run(gitRunArgv(p.Op, "hunk", false), patch) {
 			return

@@ -3514,6 +3514,10 @@
   "@worktreeRiskUnmerged": {"description": "Remove worktree dialog: risk bullet when the branch has unmerged commits without a known count.", "placeholders": {"branch": {"type": "String", "example": "feat-auth"}, "base": {"type": "String", "example": "main"}}},
   "worktreeRiskUnmergedCommits": "Branch {branch} has {count, plural, one {# commit} other {# commits}} not merged into {base}.",
   "@worktreeRiskUnmergedCommits": {"description": "Remove worktree dialog: risk bullet telling how many commits on the branch are not in the default branch.", "placeholders": {"branch": {"type": "String", "example": "feat-auth"}, "count": {"type": "int", "example": "2"}, "base": {"type": "String", "example": "main"}}},
+  "worktreeRiskDetachedCommits": "{count, plural, one {# commit at detached HEAD is} other {# commits at detached HEAD are}} not merged into {base}.",
+  "@worktreeRiskDetachedCommits": {"description": "Remove worktree dialog: risk bullet telling how many commits at detached HEAD are not in the default branch.", "placeholders": {"count": {"type": "int", "example": "2"}, "base": {"type": "String", "example": "main"}}},
+  "worktreeRiskDetachedUnknown": "Detached HEAD may have commits that are not on any branch.",
+  "@worktreeRiskDetachedUnknown": {"description": "Remove worktree dialog: risk bullet when a detached HEAD worktree has unknown merge status against the default branch."},
   "worktreeRiskSessions": "{count, plural, one {# open session is} other {# open sessions are}} still using this directory.",
   "@worktreeRiskSessions": {"description": "Remove worktree dialog: risk bullet when live terminal sessions are in this worktree.", "placeholders": {"count": {"type": "int", "example": "1"}}},
   "gitJobWorktreeAdd": "Creating worktree…",
@@ -3528,6 +3532,8 @@
   "@gitJobDirty": {"description": "Git status banner: worktree removal refused because of uncommitted changes."},
   "gitJobUnmerged": "Its branch is not merged into the default branch.",
   "@gitJobUnmerged": {"description": "Git status banner: worktree removal with branch deletion refused because the branch is unmerged."},
+  "gitJobWorktreeInUse": "An open session is still using this worktree.",
+  "@gitJobWorktreeInUse": {"description": "Git status banner: worktree removal refused because an open terminal session or pane still sits in that worktree."},
   "noticeWorktreeCreated": "Created worktree {name}",
   "@noticeWorktreeCreated": {"description": "Toast notice when a worktree was created.", "placeholders": {"name": {"type": "String", "example": "feat-auth"}}},
   "noticeWorktreeRemoved": "Removed worktree {name}",
@@ -3539,5 +3545,11 @@
   "noticeWorktreeUnmerged": "Branch has unmerged commits; force remove to delete it anyway.",
   "@noticeWorktreeUnmerged": {"description": "Toast notice when branch deletion on remove failed because commits are not yet merged."},
   "noticeWorktreeBusy": "Another Git write is already running in this repository.",
-  "@noticeWorktreeBusy": {"description": "Toast notice when a worktree command was rejected because the repository already has an active Git job."}
+  "@noticeWorktreeBusy": {"description": "Toast notice when a worktree command was rejected because the repository already has an active Git job."},
+  "noticeWorktreeChanged": "Worktree changed before removal; check its current branch and try again.",
+  "@noticeWorktreeChanged": {"description": "Toast notice when a worktree removal failed because its branch or HEAD changed before execution."},
+  "noticeWorktreeInUse": "Worktree still has an open session; close it or use Force remove.",
+  "@noticeWorktreeInUse": {"description": "Toast notice when a worktree removal failed because a live session or pane still uses that directory."},
+  "noticeWorktreeRemovedBranchKept": "Removed worktree, but kept branch {name}",
+  "@noticeWorktreeRemovedBranchKept": {"description": "Toast warning when a worktree was removed but deleting its branch failed.", "placeholders": {"name": {"type": "String", "example": "wt/feat-auth"}}}
 }

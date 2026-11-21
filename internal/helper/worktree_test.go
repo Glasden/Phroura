@@ -266,3 +266,149 @@ func TestWorktreeCLIRemoveSafetyAndCleanup(t *testing.T) {
 		t.Fatalf("force remove failed: %d %s", code, stderr)
 	}
 }
+
+func TestWorktreeSecurityAndEdgeCases(t *testing.T) {
+	t.Run("symlinked phroura dirs rejected on create and reuse", func(t *testing.T) {
+		e, repo := worktreeCLITestEnv(t)
+		outside := t.TempDir()
+		if err := os.Symlink(outside, path.Join(repo, ".phroura")); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, _ := runCLI(t, e, "worktree", "create", "auth"); code == 0 {
+			t.Fatal("expected symlinked .phroura to fail create")
+		}
+		if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+			t.Fatalf("outside dir mutated via symlink: entries=%v err=%v", entries, err)
+		}
+		_ = os.Remove(path.Join(repo, ".phroura"))
+		if err := os.MkdirAll(path.Join(repo, ".phroura"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, path.Join(repo, ".phroura/worktrees")); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, _ := runCLI(t, e, "worktree", "create", "auth"); code == 0 {
+			t.Fatal("expected symlinked .phroura/worktrees to fail create")
+		}
+		if code, _, _ := runCLI(t, e, "worktree", "create", "auth", "--reuse"); code == 0 {
+			t.Fatal("expected symlinked .phroura/worktrees to fail reuse")
+		}
+	})
+
+	t.Run("external remove preserves regular file .phroura", func(t *testing.T) {
+		e, repo := worktreeCLITestEnv(t)
+		phFile := path.Join(repo, ".phroura")
+		writeTestFile(t, phFile, "keep-regular\n")
+		extPath := path.Join(t.TempDir(), "ext-wt")
+		testGit(t, e, repo, "worktree", "add", "-b", "ext-branch", extPath)
+		if code, _, stderr := runCLI(t, e, "worktree", "remove", extPath, "--force", "--delete-branch"); code != 0 {
+			t.Fatalf("external remove failed: %d %s", code, stderr)
+		}
+		if got, err := os.ReadFile(phFile); err != nil || string(got) != "keep-regular\n" {
+			t.Fatalf("regular .phroura file damaged: %q err=%v", got, err)
+		}
+	})
+
+	t.Run("exclude negation and trailing unescaped spaces", func(t *testing.T) {
+		_, repo := worktreeCLITestEnv(t)
+		common := path.Join(repo, ".git")
+		excludePath := path.Join(common, "info/exclude")
+		writeTestFile(t, excludePath, "/.phroura/\n!/.phroura/\n")
+		if err := ensurePhrouraGitExclude(common); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := os.ReadFile(excludePath)
+		if !gitExcludeIgnoresPhroura(got) || strings.Count(string(got), "/.phroura/") < 3 {
+			t.Fatalf("expected /.phroura/ appended after negation, got %q", got)
+		}
+
+		writeTestFile(t, excludePath, "/.phroura/   \n")
+		if err := ensurePhrouraGitExclude(common); err != nil {
+			t.Fatal(err)
+		}
+		got, _ = os.ReadFile(excludePath)
+		if string(got) != "/.phroura/   \n" {
+			t.Fatalf("trailing unescaped space rule should satisfy idempotence, got %q", got)
+		}
+	})
+
+	t.Run("non-origin remote protection and local origin/main shadow", func(t *testing.T) {
+		e, repo := worktreeCLITestEnv(t)
+		bare := path.Join(t.TempDir(), "upstream.git")
+		testGit(t, e, t.TempDir(), "init", "--bare", bare)
+		testGit(t, e, repo, "branch", "-M", "trunk")
+		testGit(t, e, repo, "remote", "add", "upstream", bare)
+		testGit(t, e, repo, "push", "-u", "upstream", "trunk")
+		testGit(t, e, repo, "remote", "set-head", "upstream", "trunk")
+		testGit(t, e, repo, "checkout", "-b", "release")
+
+		extTrunk := path.Join(t.TempDir(), "wt-trunk")
+		testGit(t, e, repo, "worktree", "add", extTrunk, "trunk")
+		code, out, stderr := runCLI(t, e, "worktree", "remove", extTrunk, "--force", "--delete-branch", "--json")
+		if code != 0 {
+			t.Fatalf("remove failed: %d %s %s", code, out, stderr)
+		}
+		var rem worktreeRemoveResult
+		if err := json.Unmarshal([]byte(out), &rem); err != nil || rem.BranchDeleted {
+			t.Fatalf("protected upstream/trunk local branch was deleted: %+v err=%v", rem, err)
+		}
+		if strings.TrimSpace(testGit(t, e, repo, "branch", "--list", "trunk")) == "" {
+			t.Fatal("local branch trunk should still exist")
+		}
+
+		// Local branch named "origin/main" must not shadow refs/remotes/origin/main.
+		testGit(t, e, repo, "remote", "rename", "upstream", "origin")
+		testGit(t, e, repo, "update-ref", "refs/remotes/origin/main", testGit(t, e, repo, "rev-parse", "trunk")[:40])
+		testGit(t, e, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+		testGit(t, e, repo, "branch", "origin/main", "release")
+		g, err := newGitRunner(e, repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		def := resolveWorktreeDefaultRef(t.Context(), g)
+		if !def.isRemote || def.fullRef != "refs/remotes/origin/main" || def.shortName != "main" {
+			t.Fatalf("default ref shadowed: %+v", def)
+		}
+	})
+
+	t.Run("missing managed name does not match external branch and rejects ..", func(t *testing.T) {
+		e, repo := worktreeCLITestEnv(t)
+		extAuth := path.Join(t.TempDir(), "release-checkout")
+		testGit(t, e, repo, "worktree", "add", "-b", "auth", extAuth)
+		if code, _, _ := runCLI(t, e, "worktree", "remove", "auth"); code != proto.ExitNotFound {
+			t.Fatalf("expected not found for missing managed name matching external branch, got %d", code)
+		}
+		if _, err := os.Stat(extAuth); err != nil {
+			t.Fatalf("external checkout was touched: %v", err)
+		}
+		if code, _, _ := runCLI(t, e, "worktree", "remove", "../linked"); code != proto.ExitUsage {
+			t.Fatalf("expected usage error for ../linked, got %d", code)
+		}
+	})
+
+	t.Run("failed git CLI output does not leak secrets to stderr", func(t *testing.T) {
+		e, _ := worktreeCLITestEnv(t)
+		realGit, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fakeGit := path.Join(t.TempDir(), "git")
+		script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"--no-pager\" ] && echo \"$*\" | grep -q \"worktree add\"; then\n  echo \"STDOUT_SECRET_ABC\"\n  echo \"STDERR_SECRET_XYZ\" >&2\n  exit 1\nfi\nexec %q \"$@\"\n", realGit)
+		if err := os.WriteFile(fakeGit, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		e.LookPath = func(file string) (string, error) {
+			if file == "git" {
+				return fakeGit, nil
+			}
+			return exec.LookPath(file)
+		}
+		code, out, stderr := runCLI(t, e, "worktree", "create", "failme")
+		if code == 0 {
+			t.Fatal("expected worktree create to fail")
+		}
+		if strings.Contains(out+stderr, "STDOUT_SECRET_ABC") || strings.Contains(out+stderr, "STDERR_SECRET_XYZ") {
+			t.Fatalf("git subprocess output leaked: out=%q stderr=%q", out, stderr)
+		}
+	})
+}

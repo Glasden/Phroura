@@ -1778,6 +1778,8 @@
   "worktreeRiskUnknownDirty": "未能确认工作区是否干净，可能有未提交改动丢失。",
   "worktreeRiskUnmerged": "分支 {branch} 尚未合入 {base}。",
   "worktreeRiskUnmergedCommits": "分支 {branch} 仍有 {count} 个提交未合入 {base}。",
+  "worktreeRiskDetachedCommits": "游离 HEAD 上仍有 {count} 个提交未合入 {base}。",
+  "worktreeRiskDetachedUnknown": "当前处于游离 HEAD，可能包含不在任何分支上的提交。",
   "worktreeRiskSessions": "仍有 {count} 个打开的会话正在使用此目录。",
   "gitJobWorktreeAdd": "正在创建 worktree…",
   "gitJobWorktreeAddFailed": "创建 worktree 失败",
@@ -1785,10 +1787,14 @@
   "gitJobWorktreeRemoveFailed": "清理 worktree 失败",
   "gitJobDirty": "工作区存在未提交改动。",
   "gitJobUnmerged": "分支尚未合入默认分支。",
+  "gitJobWorktreeInUse": "仍有打开的会话正在使用此 worktree。",
   "noticeWorktreeCreated": "已创建 worktree {name}",
   "noticeWorktreeRemoved": "已清理 worktree {name}",
   "noticeWorktreeFailed": "worktree 操作失败",
   "noticeWorktreeDirty": "工作区有未提交改动，如需丢弃请使用强制清理。",
   "noticeWorktreeUnmerged": "分支有未合入提交，如需强删请使用强制清理。",
-  "noticeWorktreeBusy": "这个仓库已有正在进行的 Git 操作，请稍后再试。"
+  "noticeWorktreeBusy": "这个仓库已有正在进行的 Git 操作，请稍后再试。",
+  "noticeWorktreeChanged": "该 worktree 状态已变化，请确认当前分支后再试。",
+  "noticeWorktreeInUse": "仍有打开的会话处于该 worktree 中，请先关闭或使用强制清理。",
+  "noticeWorktreeRemovedBranchKept": "已清理 worktree，但保留了本地分支 {name}"
 }

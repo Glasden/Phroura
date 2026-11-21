@@ -332,6 +332,15 @@ func diffWorktreeRow(c *ui.Context, t *theme.Tokens, tx locales.Messages, m *Mod
 		if row.Hovered() {
 			row.Background(t.Color.StateHover)
 		}
+		rowActive := holder.Hovered() || row.Hovered() || row.FocusVisible()
+		mainCol := t.Color.TextMuted
+		mergedCol := t.Color.Success
+		sessionsCol := t.Color.TextMuted
+		if rowActive {
+			mainCol = t.Color.TextSecondary
+			mergedCol = t.Color.TextSecondary
+			sessionsCol = t.Color.TextSecondary
+		}
 		row.Children(func() {
 			check := t.Color.Text
 			if !on {
@@ -342,13 +351,13 @@ func diffWorktreeRow(c *ui.Context, t *theme.Tokens, tx locales.Messages, m *Mod
 				ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
 					mono(c, t, name, t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
 					if w.Main && !strings.EqualFold(name, tx.WorktreeMainBadge()) {
-						text(c, tx.WorktreeMainBadge(), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+						text(c, tx.WorktreeMainBadge(), t.Type.Caption, mainCol).Shrink(0)
 					} else if !w.Main && w.BaseKnown && w.Base != "" && w.Branch != "" && w.Branch != w.Base && w.BaseAhead == 0 {
-						text(c, tx.WorktreeMerged(textsafe.Line(w.Base, 16)), t.Type.Caption, t.Color.Success).Shrink(0)
+						text(c, tx.WorktreeMerged(textsafe.Line(w.Base, 16)), t.Type.Caption, mergedCol).Shrink(0)
 					}
 					grow(c)
 					if sessions := worktreeSessionCount(m, w.Path, w.Sessions); sessions > 0 {
-						text(c, tx.WorktreeSessionsCount(sessions), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+						text(c, tx.WorktreeSessionsCount(sessions), t.Type.Caption, sessionsCol).Shrink(0)
 					}
 					switch {
 					case w.Changes > 0:

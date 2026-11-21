@@ -37,8 +37,8 @@ type diffTab struct {
 	// openSeq is when openDiff made the tab with its target, chosenSeq when
 	// the user last chose in it or opened it on a target (App.diffSeq): a
 	// tab merged late hands over its target only when it is the newer.
-	openSeq, chosenSeq uint64
-	filter             string // repository-relative agent path filter
+	openSeq, chosenSeq, retargetSeq uint64
+	filter                          string // repository-relative agent path filter
 	// fallback is the directory to list instead if requestRepo turns out not
 	// to be in a repository, before anything was listed (ADR-0014).
 	fallback string
@@ -175,6 +175,7 @@ func (a *App) openDiffTab(owner, dir, target, base string, staged, agent, keep b
 			tab.diff.Base, tab.stagedTarget, tab.filter = base, staged, ""
 			a.diffSeq++
 			tab.chosenSeq = a.diffSeq
+			tab.retargetSeq++
 			tab.target, tab.targetPending = target, true
 			if !agent {
 				a.chooseDiffTab(tab)
@@ -221,15 +222,11 @@ func (a *App) changesAction(act view.Action) {
 	switch act.Kind {
 	case view.DoOpenChanges:
 		owner := a.m.Shown
-		if owner == "" {
-			if act.Dir != "" && serverPath(act.Dir) {
-				owner = unownedOwner
-			} else {
-				return
-			}
+		if owner == "" && (act.Dir == "" || !serverPath(act.Dir)) {
+			return
 		}
 		var group, dir string
-		if owner != unownedOwner {
+		if owner != "" && owner != unownedOwner {
 			group = a.sessionDir(owner)
 			dir = a.sessionWorkDir(owner)
 		}
@@ -780,6 +777,7 @@ func (a *App) switchDiffWorktree(tab *diffTab, root string) {
 // it. The worktrees stay for the chooser until the listing replaces them.
 func (a *App) retargetDiff(tab *diffTab, root string) {
 	tab.release(a)
+	tab.retargetSeq++
 	tab.requestRepo, tab.fallback, tab.plain = root, "", false
 	tab.listed, tab.last, tab.lastSplit = false, proto.GitChangesResult{}, false
 	tab.dirty, tab.dirtyAll = nil, false
@@ -964,7 +962,7 @@ func (a *App) subscribeDiff(tab *diffTab, c *connection) {
 		a.requestDiff(tab)
 	}
 	if tab.stop == nil {
-		tab.stop = a.watchDirectory(c, tab.diff.Repo, true, []string{".git", "node_modules"}, func(e chanb.FSEvent) { event(e, false) }, func(mode string) {
+		tab.stop = a.watchDirectory(c, tab.diff.Repo, true, []string{".git", ".phroura", "node_modules"}, func(e chanb.FSEvent) { event(e, false) }, func(mode string) {
 			if a.rightTabs[tab.id] != tab || tab.generation != generation || !a.live(c) {
 				return
 			}

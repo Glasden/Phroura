@@ -26856,6 +26856,40 @@ func (msgs Messages) WorktreeRiskUnmergedCommits(branch string, count int, base 
 	return Catalog.Format(msgs.locale, "worktreeRiskUnmergedCommits", map[string]any{"branch": branch, "count": count, "base": base})
 }
 
+// WorktreeRiskDetachedCommits says "{count, plural, one {# commit at detached HEAD is} other {# commits at detached HEAD are}} not merged into {base}."
+// in the language the app shows.
+//
+// Remove worktree dialog: risk bullet telling how many commits at detached
+// HEAD are not in the default branch.
+func WorktreeRiskDetachedCommits(count int, base string) string {
+	return In(i18n.Locale()).WorktreeRiskDetachedCommits(count, base)
+}
+
+// WorktreeRiskDetachedCommits says "{count, plural, one {# commit at detached HEAD is} other {# commits at detached HEAD are}} not merged into {base}."
+// in the language of msgs.
+//
+// Remove worktree dialog: risk bullet telling how many commits at detached
+// HEAD are not in the default branch.
+func (msgs Messages) WorktreeRiskDetachedCommits(count int, base string) string {
+	return Catalog.Format(msgs.locale, "worktreeRiskDetachedCommits", map[string]any{"count": count, "base": base})
+}
+
+// WorktreeRiskDetachedUnknown says "Detached HEAD may have commits that are not on any branch."
+// in the language the app shows.
+//
+// Remove worktree dialog: risk bullet when a detached HEAD worktree has
+// unknown merge status against the default branch.
+func WorktreeRiskDetachedUnknown() string { return In(i18n.Locale()).WorktreeRiskDetachedUnknown() }
+
+// WorktreeRiskDetachedUnknown says "Detached HEAD may have commits that are not on any branch."
+// in the language of msgs.
+//
+// Remove worktree dialog: risk bullet when a detached HEAD worktree has
+// unknown merge status against the default branch.
+func (msgs Messages) WorktreeRiskDetachedUnknown() string {
+	return Catalog.Format(msgs.locale, "worktreeRiskDetachedUnknown", nil)
+}
+
 // WorktreeRiskSessions says "{count, plural, one {# open session is} other {# open sessions are}} still using this directory."
 // in the language the app shows.
 //
@@ -26960,6 +26994,22 @@ func (msgs Messages) GitJobUnmerged() string {
 	return Catalog.Format(msgs.locale, "gitJobUnmerged", nil)
 }
 
+// GitJobWorktreeInUse says "An open session is still using this worktree."
+// in the language the app shows.
+//
+// Git status banner: worktree removal refused because an open terminal
+// session or pane still sits in that worktree.
+func GitJobWorktreeInUse() string { return In(i18n.Locale()).GitJobWorktreeInUse() }
+
+// GitJobWorktreeInUse says "An open session is still using this worktree."
+// in the language of msgs.
+//
+// Git status banner: worktree removal refused because an open terminal
+// session or pane still sits in that worktree.
+func (msgs Messages) GitJobWorktreeInUse() string {
+	return Catalog.Format(msgs.locale, "gitJobWorktreeInUse", nil)
+}
+
 // NoticeWorktreeCreated says "Created worktree {name}"
 // in the language the app shows.
 //
@@ -27048,4 +27098,52 @@ func NoticeWorktreeBusy() string { return In(i18n.Locale()).NoticeWorktreeBusy()
 // already has an active Git job.
 func (msgs Messages) NoticeWorktreeBusy() string {
 	return Catalog.Format(msgs.locale, "noticeWorktreeBusy", nil)
+}
+
+// NoticeWorktreeChanged says "Worktree changed before removal; check its current branch and try again."
+// in the language the app shows.
+//
+// Toast notice when a worktree removal failed because its branch or HEAD
+// changed before execution.
+func NoticeWorktreeChanged() string { return In(i18n.Locale()).NoticeWorktreeChanged() }
+
+// NoticeWorktreeChanged says "Worktree changed before removal; check its current branch and try again."
+// in the language of msgs.
+//
+// Toast notice when a worktree removal failed because its branch or HEAD
+// changed before execution.
+func (msgs Messages) NoticeWorktreeChanged() string {
+	return Catalog.Format(msgs.locale, "noticeWorktreeChanged", nil)
+}
+
+// NoticeWorktreeInUse says "Worktree still has an open session; close it or use Force remove."
+// in the language the app shows.
+//
+// Toast notice when a worktree removal failed because a live session or
+// pane still uses that directory.
+func NoticeWorktreeInUse() string { return In(i18n.Locale()).NoticeWorktreeInUse() }
+
+// NoticeWorktreeInUse says "Worktree still has an open session; close it or use Force remove."
+// in the language of msgs.
+//
+// Toast notice when a worktree removal failed because a live session or
+// pane still uses that directory.
+func (msgs Messages) NoticeWorktreeInUse() string {
+	return Catalog.Format(msgs.locale, "noticeWorktreeInUse", nil)
+}
+
+// NoticeWorktreeRemovedBranchKept says "Removed worktree, but kept branch {name}"
+// in the language the app shows.
+//
+// Toast warning when a worktree was removed but deleting its branch failed.
+func NoticeWorktreeRemovedBranchKept(name string) string {
+	return In(i18n.Locale()).NoticeWorktreeRemovedBranchKept(name)
+}
+
+// NoticeWorktreeRemovedBranchKept says "Removed worktree, but kept branch {name}"
+// in the language of msgs.
+//
+// Toast warning when a worktree was removed but deleting its branch failed.
+func (msgs Messages) NoticeWorktreeRemovedBranchKept(name string) string {
+	return Catalog.Format(msgs.locale, "noticeWorktreeRemovedBranchKept", map[string]any{"name": name})
 }

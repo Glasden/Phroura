@@ -418,6 +418,8 @@ func gitJobLine(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
 			why = tx.GitJobUnmerged()
 		case j.Reason == proto.GitJobTimeout:
 			why = tx.GitJobTimeout()
+		case j.Reason == "in_use":
+			why = tx.GitJobWorktreeInUse()
 		case j.Reason == "busy":
 			why = tx.GitJobBusy()
 		case j.ServeEnv:

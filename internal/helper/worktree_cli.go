@@ -27,6 +27,7 @@ edit .gitignore. Runs git directly as you (never via the terminal or sandbox rul
 )
 
 func (c *cli) worktree(args []string) int {
+	defer c.captureSensitiveOutput()()
 	if len(args) == 0 {
 		return c.usageError("missing worktree subcommand", usageWorktree)
 	}
@@ -182,6 +183,9 @@ func (c *cli) worktreeRemove(args []string) int {
 	if len(f.args) != 1 {
 		return c.usageError("worktree remove takes one worktree name or path", usageWorktreeRemove)
 	}
+	if !validWorktreeTargetInput(f.args[0], true) {
+		return c.usageError("invalid worktree name or path", usageWorktreeRemove)
+	}
 	cwd := c.env.getwd()
 	if !path.IsAbs(cwd) {
 		return c.fail(proto.Errorf(proto.CodeInvalidParams, "working directory is unavailable"))
@@ -189,8 +193,9 @@ func (c *cli) worktreeRemove(args []string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*second)
 	defer cancel()
 	res, err := removeManagedWorktree(ctx, c.env, cwd, f.args[0], worktreeRemoveOptions{
-		Force:        f.bools["force"],
-		DeleteBranch: f.bools["delete-branch"],
+		Force:         f.bools["force"],
+		DeleteBranch:  f.bools["delete-branch"],
+		AllowRelative: true,
 	})
 	if err != nil {
 		var conflict *worktreeConflictError
@@ -240,7 +245,7 @@ func (c *cli) worktreePath(args []string) int {
 	if err != nil {
 		return c.fail(err)
 	}
-	wt, err := resolveWorktreeTarget(repo, cwd, f.args[0])
+	wt, _, err := resolveWorktreeTarget(repo, cwd, f.args[0], false)
 	if err != nil {
 		return c.fail(err)
 	}

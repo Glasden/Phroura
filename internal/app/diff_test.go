@@ -709,7 +709,7 @@ func TestDiffWatchSharingModeAndThrottle(t *testing.T) {
 		t.Fatal(tab.diff.Poll)
 	}
 	var modes []string
-	stop := a.watchDirectory(c, "/project", true, []string{"node_modules", ".git"}, func(chanb.FSEvent) {}, func(mode string) { modes = append(modes, mode) })
+	stop := a.watchDirectory(c, "/project", true, []string{"node_modules", ".phroura", ".git"}, func(chanb.FSEvent) {}, func(mode string) { modes = append(modes, mode) })
 	defer stop()
 	shallow := a.watchDir(c, "/project", func(chanb.FSEvent) {})
 	defer shallow()
@@ -721,7 +721,7 @@ func TestDiffWatchSharingModeAndThrottle(t *testing.T) {
 	}
 	_, _, watches := f.calls()
 	if !slices.ContainsFunc(watches, func(w proto.FSWatchParams) bool {
-		return w.Path == "/project" && w.IsRecursive() && reflect.DeepEqual(w.Ignore, []string{".git", "node_modules"})
+		return w.Path == "/project" && w.IsRecursive() && reflect.DeepEqual(w.Ignore, []string{".git", ".phroura", "node_modules"})
 	}) {
 		t.Fatal("missing recursive ignores")
 	}
@@ -730,7 +730,7 @@ func TestDiffWatchSharingModeAndThrottle(t *testing.T) {
 	}
 	var root *dirWatch
 	for _, w := range c.watches {
-		if w.dir == "/project" && w.recursive && slices.Equal(w.ignore, []string{".git", "node_modules"}) {
+		if w.dir == "/project" && w.recursive && slices.Equal(w.ignore, []string{".git", ".phroura", "node_modules"}) {
 			root = w
 		}
 	}

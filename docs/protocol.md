@@ -1451,7 +1451,7 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
  "versions": {"old": "9f86d081…", "new": "2c26b46b…"}}
 // worktree 增删（ADR-0091）
 {"repo": "/home/u/proj", "op": "worktree.add", "worktree": "feat-auth", "base": "main"}
-{"repo": "/home/u/proj", "op": "worktree.remove", "worktree": "/home/u/proj/.phroura/worktrees/feat-auth", "deleteBranch": true}
+{"repo": "/home/u/proj", "op": "worktree.remove", "worktree": "/home/u/proj/.phroura/worktrees/feat-auth", "branch": "wt/feat-auth", "head": "9f86d081", "deleteBranch": true}
 // git.run result：作业已经接下，在后台执行
 {"job": "gj_1"}
 
@@ -1487,7 +1487,7 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 - `path`、`hunk`、`versions`：hunk 级操作，和 `paths` 互斥，只有 `stage`、`unstage`、`discard` 有。`hunk` 是 `split` 比较（§6.8）里 `old`、`new` 两段文本的行范围：行按 `\n` 切开（所以以 `\n` 结尾的文本末尾多一个空行，空文本是 0 行），从 0 起、左闭右开，`0 ≤ start ≤ end ≤ 行数`。`versions` 是终端显示这块时 `git.fileVersions` 给的 `oldId`、`newId`，两个都要有。
 - `message`：提交信息，去掉首尾空白后不能为空，最多 65536 个字符，不含 NUL；只有 `commit` 有，`commit` 必须有。`amend`：可选，`true` 时修改上一次提交。`commit` 的 `paths` 可选，`untracked`、hunk 不能给。
 - **新增 worktree**（`worktree.add`，ADR-0091）：`worktree` 必填，合法的名称（匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`，不含 `..`，不以 `.` 或 `.lock` 结尾），先幂等确保 `<common-dir>/info/exclude` 含 `/.phroura/`，在 `<主工作树>/.phroura/worktrees/<worktree>` 建树；`branch` 可选（合法的本地分支名，默认 `wt/<worktree>`，和 `detach` 互斥）；`base` 可选（同 `git.changes` 的提交名，建分支或 `detach` 时省略取 `HEAD`）；`detach` 可选布尔。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`force`、`deleteBranch` 同给。
-- **移除 worktree**（`worktree.remove`，ADR-0091）：`worktree` 必填，可以是仓库某个 linked worktree 的绝对路径或托管名；不能移除主工作树。`force` 可选布尔，忽略未提交改动和未合入提交；未传 `force` 时，若有未提交或未跟踪改动以 `reason: "dirty"` 拒绝，若有未合入默认分支且未推送到远端的本地提交以 `reason: "unmerged"` 拒绝。`deleteBranch` 可选布尔，移除 worktree 后顺带删除它检出的本地分支（`force` 时用 `-D`，否则 `-d`；主工作树所在分支和默认分支不删），并清理空的 `.phroura/worktrees` 与 `.phroura`。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`branch`、`base`、`detach` 同给。
+- **移除 worktree**（`worktree.remove`，ADR-0091）：`worktree` 必填，可以是合法的托管名（仅匹配 `<主工作树>/.phroura/worktrees/<worktree>`，不含控制字符与 `..`）或规范绝对路径（不以 `/` 结尾、不含控制字符、空段、`.`、`..`，匹配仓库登记的某个 linked worktree）；不能移除主工作树。`branch` 可选（期望当时检出的分支名）与 `head` 可选（期望当前 HEAD 提交哈希）；给了任一期望值而实际目标已变化时在移除前拒绝（`reason: "changed"`）。`force` 可选布尔；未传 `force` 时在移除前依次检查：有活跃会话或 pane 工作目录落在该树时以 `reason: "busy"` 拒绝；有未提交或未跟踪改动以 `reason: "dirty"` 拒绝；有未合入默认分支且未推送到远端的本地提交，或勾 `deleteBranch` 时待删分支尚未合入默认分支（无默认分支时回落主工作树 HEAD），均以 `reason: "unmerged"` 拒绝。`deleteBranch` 可选布尔，移除 worktree 后顺带删除它检出的本地分支（已合入默认分支或 `force` 时删之；主工作树所在分支和默认分支不删），并仅在刚移除的是托管 worktree 时清理空的 `.phroura/worktrees` 与 `.phroura`。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`base`、`detach` 同给。
 - 不合规则返回 `invalid_params`，不建作业。
 
 **命令表**。`op` 和参数决定 argv，终端传不了别的参数。每条都是 `git --no-pager --literal-pathspecs -c core.quotePath=false -C <根目录>` 加下表：
@@ -1504,7 +1504,7 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 | `unstage` | hunk | `apply --cached --whitespace=nowarn -` | 补丁 |
 | `discard` | hunk | `apply --whitespace=nowarn -` | 补丁 |
 | `worktree.add` | | `worktree add -b <分支> -- <路径> <基准>`；已有分支省去 `-b`；`detach` 时换 `--detach` | |
-| `worktree.remove` | | `worktree remove [--force] -- <路径>`；`deleteBranch` 时再跑 `branch -d`（`force` 时 `-D`）`-- <分支>` | |
+| `worktree.remove` | | `worktree remove [--force] -- <路径>`；`deleteBranch` 时再跑 `branch -d/-D -- <分支>` | |
 
 - 表和 helper 里的命令表由测试绑定，改一边另一边就失败（做法同 ADR-0011）。
 - **丢弃未跟踪的文件**：serve 先用只读的 `ls-files -z --others --exclude-standard` 确认每一项现在仍是未跟踪、没被忽略的普通文件或符号链接，有一项不是就整个不做（`reason: "changed"`）；然后在根目录里逐个删掉，不跟随符号链接。删空的目录留着。
@@ -1543,14 +1543,15 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 - `reason`：只在 `failed` 时可能有，终端据它给提示，没有就只显示输出。
   - `changed`：校验时发现要动的东西变了，什么都没做。
   - `pushed`：要修改的提交已经推送了。
+  - `busy`：移除 worktree 时仍有活跃会话或 pane 停留在该目录，且未传 `force`。
   - `dirty`：移除 worktree 时工作区有未提交或未跟踪改动，且未传 `force`。
-  - `unmerged`：移除 worktree 时有未合入默认分支且未推送到远端的本地提交，且未传 `force`。
+  - `unmerged`：移除 worktree 时有未合入默认分支且未推送到远端的本地提交，或要求删除的分支尚未合入默认分支，且未传 `force`。
   - `timeout`：超过 10 分钟被杀。
   - `sign`：提交时签名要口令而失败。serve 按输出判断：有 `[GNUPG:] FAILURE sign`、`gpg failed to sign the data` 或 `incorrect passphrase supplied to decrypt private key`（ssh 格式的签名）。前一个是 gpg 的状态行、后一个是 ssh-keygen 的话，都不随语言变。终端提示签名要输入口令，并给"在终端里运行"（ADR-0031 的退路）。
 - `env`：`login` 或 `serve`，这个作业用的环境（见上）；没运行到 git 时省略。`elapsedMs`：从开始执行（取环境之后）到结束。
 - `output`：stdout 和 stderr 按到达的顺序合在一起，只留末尾 64 KiB，在 UTF-8 字符边界截断，无效的字节换成 U+FFFD；截掉了前面的带 `"outputTruncated": true`。它来自 hook 和 git，是不可信文本，也可能带凭据：终端清洗后只显示在面板里，不进活动日志；serve 不把它写进日志，日志只记 `op`、`state`、退出码和耗时。没有输出时省略。
 - `commit`：提交成功时才有。`hash` 是新提交的完整哈希；`files` 是它相对第一个父提交改了几个路径（根提交相对空树）。提交的是执行那一刻的暂存区，agent 可能同时在动它，所以终端显示这两个数，不显示点击时算的。
-- `worktree`：`worktree.add` 或 `worktree.remove` 成功时可有。`path` 是该 worktree 的规范绝对路径，`branch` 是当时检出的分支短名（游离或无分支时省略）。
+- `worktree`：`worktree.add` 或 `worktree.remove` 成功时可有。`path` 是该 worktree 的规范绝对路径，`branch` 是当时检出的分支短名（游离或无分支时省略）；`worktree.remove` 还可在 `deleteBranch` 时带 `branchDeleted`（是否已删分支）及分支删除失败时的提示 `warning`。
 
 ### 6.9 `fs.watch` / `fs.unwatch`
 
