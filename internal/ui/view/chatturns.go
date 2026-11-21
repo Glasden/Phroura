@@ -401,17 +401,17 @@ func chatHasReply(items []ChatItem) bool {
 	return false
 }
 
-// NoteTurnInterrupted marks an unfinished trailing turn as interrupted when an agent
-// whose record writes neither turnEnd nor interrupted returns from running to idle
-// without turnEnd (ADR-0090 §3).
-func (p *ChatPane) NoteTurnInterrupted() {
+func chatUserTurn(p *ChatPane, t *chatTurn) bool {
+	return t.start >= 0 && p.items[t.start].Kind == proto.ChatKindUser
+}
+
+func (p *ChatPane) markOpenUserTurnInterrupted() {
 	p.laidOut()
 	if len(p.turns) == 0 {
-		p.tailInterrupted = true
 		return
 	}
 	last := &p.turns[len(p.turns)-1]
-	if last.start < 0 || last.state != chatTurnRunning || chatHasReply(p.items[last.tail:last.end]) {
+	if !chatUserTurn(p, last) || last.state != chatTurnRunning || chatHasReply(p.items[last.tail:last.end]) {
 		return
 	}
 	if p.interrupted == nil {
@@ -422,6 +422,21 @@ func (p *ChatPane) NoteTurnInterrupted() {
 		p.interrupted[key] = true
 		p.laid = false
 	}
+}
+
+// NoteTurnInterrupted marks an unfinished trailing user turn as interrupted when an
+// agent whose record writes neither turnEnd nor interrupted returns from running to
+// idle without turnEnd (ADR-0090 §3). If no running turn is in the record yet (for
+// example, running -> idle arrived ahead of the new turn's USER_INPUT row), it waits
+// for the next turn-starting row in Append.
+func (p *ChatPane) NoteTurnInterrupted() {
+	p.laidOut()
+	if len(p.turns) > 0 && p.turns[len(p.turns)-1].state == chatTurnRunning {
+		p.tailInterrupted = false
+		p.markOpenUserTurnInterrupted()
+		return
+	}
+	p.tailInterrupted = true
 }
 
 // ClearTurnInterrupted drops a pending interrupt mark, and on turnEnd also unmarks

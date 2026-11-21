@@ -187,6 +187,47 @@ func TestAgyChatKeysServe(t *testing.T) {
 	if !slices.Equal(chatFillSentKeys(f.invoked(t)), []string{"1"}) {
 		t.Fatalf("sent keys = %v", chatFillSentKeys(f.invoked(t)))
 	}
+	if !strings.Contains(f.invoked(t), "\nsend-keys\n-t\n%1\n1\n") || strings.Contains(f.invoked(t), "\nsend-keys\n-t\n=ph-app-1:\n") {
+		t.Fatalf("chat.keys did not target verified pane %%1:\n%s", f.invoked(t))
+	}
+
+	// Execution-side guard: permission option 3 (Persist to settings.json) and
+	// arbitrary arrow+Enter sequences must be rejected by chat.keys even with a valid token.
+	for _, disallowed := range [][]string{
+		{"3"},
+		{"Down", "Down", "Enter"},
+		{"Down", "Down", "Tab"},
+		{"Tab"},
+	} {
+		f = newAgyActionFixture(t)
+		f.setScreen(t, "perm-open", nil)
+		permToken := f.promptToken(t)
+		_, err := f.s.chatKeys(context.Background(), proto.ChatKeysParams{
+			Session: "ph-app-1",
+			Agent:   proto.AgentAgy,
+			Token:   permToken,
+			Keys:    disallowed,
+		})
+		requireCode(t, err, proto.CodeInvalidParams)
+		if strings.Contains(f.invoked(t), "\nsend-keys\n") {
+			t.Fatalf("disallowed keys %v sent to tmux", disallowed)
+		}
+	}
+
+	// Also reject option 3 when the permission box is in inline editing mode (form == nil).
+	f = newAgyActionFixture(t)
+	f.setScreen(t, "perm-tab-yes", nil)
+	editToken := f.promptToken(t)
+	_, err = f.s.chatKeys(context.Background(), proto.ChatKeysParams{
+		Session: "ph-app-1",
+		Agent:   proto.AgentAgy,
+		Token:   editToken,
+		Keys:    []string{"3"},
+	})
+	requireCode(t, err, proto.CodeInvalidParams)
+	if strings.Contains(f.invoked(t), "\nsend-keys\n") {
+		t.Fatal("disallowed key 3 sent on editing permission screen")
+	}
 
 	// Untrusted dialog has unknown agent state: chat.keys must refuse without sending keys.
 	f = newAgyActionFixture(t)
@@ -368,6 +409,105 @@ func TestAgyChatFillRefusalsAndFailures(t *testing.T) {
 		}
 		if sent := chatFillSentKeys(f.invoked(t)); !slices.Equal(sent, []string{"3"}) {
 			t.Fatalf("keys = %v, want [3] without final Enter", sent)
+		}
+	})
+
+	t.Run("numbered free-text answer 1. Feature is confirmed and submitted", func(t *testing.T) {
+		f := newAgyActionFixture(t)
+		f.setScreen(t, "q-single-open", nil)
+		token := f.promptToken(t)
+		wait := f.s.chatDelay
+		f.s.chatDelay = func(ctx context.Context, d time.Duration) error {
+			if d == chatFillPoll {
+				if strings.Contains(f.invoked(t), "\npaste-buffer\n") {
+					f.setScreen(t, "q-single-focus", func(_ *agyPromptFixture, raw *string) {
+						*raw = strings.Replace(*raw, "  \x1b[7m\x1b[37m \x1b[0m", "  1. Feature\x1b[7m\x1b[37m \x1b[0m", 1)
+					})
+				} else {
+					f.setScreen(t, "q-single-focus", nil)
+				}
+			}
+			return wait(ctx, d)
+		}
+		got, err := f.s.chatFill(context.Background(), proto.ChatFillParams{
+			Session: "ph-app-1", Agent: proto.AgentAgy, Token: token, Text: "1. Feature",
+		})
+		if err != nil || got != (proto.ChatSendResult{Sent: true}) {
+			t.Fatalf("numbered text chat.fill: %+v, %v", got, err)
+		}
+	})
+
+	t.Run("narrow 44-col wrapped permission deny label confirms focus and text", func(t *testing.T) {
+		const cols = 44
+		rule := strings.Repeat("─", cols)
+		padRows := func(lines []string) string {
+			for len(lines) < 20 {
+				lines = append(lines, "")
+			}
+			return strings.Join(lines, "\n") + "\n"
+		}
+		openScreen := padRows([]string{
+			"Command",
+			rule,
+			"",
+			"Requesting permission for:",
+			"   touch fx-beta.txt",
+			"",
+			"Run this command?",
+			"  1. Yes, run command",
+			"  2. Yes, allow in this conversation",
+			"  3. Yes, allow (Persist to settings.json)",
+			"> 4. No, cancel",
+			"",
+			"  ↑/↓ Navigate · tab Amend",
+			"accept-edits · Flash · low",
+		})
+		focusedScreen := padRows([]string{
+			"Command",
+			rule,
+			"",
+			"Requesting permission for:",
+			"   touch fx-beta.txt",
+			"",
+			"Run this command?",
+			"  1. Yes, run command",
+			"  2. Yes, allow in this conversation",
+			"  3. Yes, allow (Persist to settings.json)",
+			"> 4. No, and tell Antigravity CLI what to",
+			"  do differently",
+			"    > \x1b[7m \x1b[0m",
+			"",
+			"  enter Submit",
+			"accept-edits · Flash · low",
+		})
+		filledScreen := strings.Replace(focusedScreen, "    > \x1b[7m \x1b[0m", "    > Use printf\x1b[7m \x1b[0m", 1)
+
+		f := newAgyActionFixture(t)
+		writeNarrow := func(raw string) {
+			_, plainLines := parseChatScreen(strings.Split(strings.TrimSuffix(raw, "\n"), "\n"))
+			plain := strings.Join(plainLines, "\n") + "\n"
+			writeTestFile(t, f.promptPlain, fmt.Sprintf("%d 20 0 100 0 14 0\n%s", cols, plain))
+			writeTestFile(t, f.promptContent, fmt.Sprintf("%d 20 0 100 %%1 0 0 14 0\n%s", cols, raw))
+			writeTestFile(t, f.fill, fmt.Sprintf("%d 20 0 100 %%1 0 0 14 1 0\n%s", cols, raw))
+		}
+		writeNarrow(openScreen)
+		token := f.promptToken(t)
+		wait := f.s.chatDelay
+		f.s.chatDelay = func(ctx context.Context, d time.Duration) error {
+			if d == chatFillPoll {
+				if strings.Contains(f.invoked(t), "\npaste-buffer\n") {
+					writeNarrow(filledScreen)
+				} else {
+					writeNarrow(focusedScreen)
+				}
+			}
+			return wait(ctx, d)
+		}
+		got, err := f.s.chatFill(context.Background(), proto.ChatFillParams{
+			Session: "ph-app-1", Agent: proto.AgentAgy, Token: token, Text: "Use printf",
+		})
+		if err != nil || got != (proto.ChatSendResult{Sent: true}) {
+			t.Fatalf("narrow deny chat.fill: %+v, %v", got, err)
 		}
 	})
 }

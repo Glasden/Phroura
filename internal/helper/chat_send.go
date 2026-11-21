@@ -471,7 +471,12 @@ func (s *serveState) chatKeys(ctx context.Context, p proto.ChatKeysParams) (prot
 	if !capture.matchesPane(initial) || capture.result.Screen == nil || capture.result.Screen.Token != p.Token {
 		return proto.ChatActionResult{Reason: proto.ChatReasonChanged}, nil
 	}
-	if err := s.sendChatKeys(ctx, "="+p.Session+":", p.Keys); err != nil {
+	if checker, ok := lookupAdapter(p.Agent).(promptKeyChecker); ok {
+		if !checker.AllowPromptKeys(capture.promptLines, capture.result.Cols, p.Keys) {
+			return zero, proto.Errorf(proto.CodeInvalidParams, "prompt keys are not allowed")
+		}
+	}
+	if err := s.sendChatKeys(ctx, capture.pane.paneID, p.Keys); err != nil {
 		return zero, err
 	}
 	return proto.ChatActionResult{Sent: true}, nil

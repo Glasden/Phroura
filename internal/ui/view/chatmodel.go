@@ -554,14 +554,18 @@ func (p *ChatPane) laidOut() []chatEntry {
 
 // Append adds rows that came after all there is.
 func (p *ChatPane) Append(rows []proto.ChatRow) {
+	started := false
 	for _, r := range rows {
 		c := chatRowClean(r)
+		if chatRowShows(&c) && (c.Kind == proto.ChatKindUser || c.Kind == proto.ChatKindNotice && (c.Notice == proto.ChatNoticeTask || c.Notice == proto.ChatNoticeWake)) {
+			started = true
+		}
 		p.rows = append(p.rows, c)
 		p.add(&c)
 	}
-	if p.tailInterrupted && len(p.items) > 0 {
+	if p.tailInterrupted && started {
 		p.tailInterrupted = false
-		p.NoteTurnInterrupted()
+		p.markOpenUserTurnInterrupted()
 	}
 }
 

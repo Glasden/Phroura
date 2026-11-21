@@ -136,8 +136,12 @@ func TestAgyPromptFixtures(t *testing.T) {
 			if !slices.Equal(screen.Form.Cancel, []string{"Escape"}) {
 				t.Fatalf("cancel = %v", screen.Form.Cancel)
 			}
-			if want.multi && !slices.Equal(screen.Form.Next, []string{"Enter"}) || !want.multi && screen.Form.Next != nil {
-				t.Fatalf("next = %v", screen.Form.Next)
+			wantNext := []string{"Enter"}
+			if f.Name == "q-multi-on-writein" {
+				wantNext = []string{"Up", "Enter"}
+			}
+			if want.multi && !slices.Equal(screen.Form.Next, wantNext) || !want.multi && screen.Form.Next != nil {
+				t.Fatalf("next = %v, want %v", screen.Form.Next, wantNext)
 			}
 			if want.inputKind == "" {
 				if screen.Form.Input != nil {
@@ -299,6 +303,90 @@ func TestAgyPromptFormEdgeCases(t *testing.T) {
 		end := adapter.LocatePromptEnd(plain[:13], 120, first)
 		if end != 11 {
 			t.Fatalf("LocatePromptEnd = %d, want 11", end)
+		}
+	})
+
+	t.Run("long command scrolling top rule off screen still detects waiting and builds form", func(t *testing.T) {
+		const cols = 80
+		lines := []string{
+			"   --flag-alpha --flag-beta --flag-gamma",
+			"",
+			"Run this command?",
+			"> 1. Yes, run command",
+			"  2. Yes, and always allow in this conversation for commands that start with 'run'",
+			"  3. Yes, and always allow for commands that start with 'run' (Persist to settings.json)",
+			"  4. No, cancel",
+			"",
+			"  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command",
+			"accept-edits · Gemini 3.8 Flash · low",
+		}
+		state, waiting := adapter.ReadScreenState(lines, cols, 0, 8, false)
+		if state != proto.StateWaiting || waiting != proto.AgentWaitingPermission {
+			t.Fatalf("ReadScreenState = %q/%q, want waiting/permission", state, waiting)
+		}
+		first, open := adapter.LocateStatePrompt(lines, cols, state)
+		if !open || first != 0 {
+			t.Fatalf("LocateStatePrompt = %d, %v, want 0, true", first, open)
+		}
+		firstPlain, openPlain := adapter.LocatePrompt(lines, cols)
+		if !openPlain || firstPlain != 0 {
+			t.Fatalf("LocatePrompt = %d, %v, want 0, true", firstPlain, openPlain)
+		}
+		end := adapter.LocatePromptEnd(lines, cols, first)
+		if end != 8 {
+			t.Fatalf("LocatePromptEnd = %d, want 8", end)
+		}
+		form := adapter.ChatPromptForm(lines[first:end+1], cols)
+		if form == nil || len(form.Options) != 3 || form.Input == nil || form.Input.Kind != proto.ChatFormInputDeny {
+			t.Fatalf("scrolled form = %+v", form)
+		}
+	})
+
+	t.Run("ask_question option mentioning Persist to settings.json is preserved", func(t *testing.T) {
+		const cols = 80
+		lines := []string{
+			"Question",
+			strings.Repeat("─", cols),
+			"",
+			"Question 1/1: Where should preferences be stored?",
+			"",
+			"> 1. Persist to settings.json",
+			"  2. Keep in memory",
+			"  3. Write-in...",
+			"",
+			"  ↑/↓ Navigate · enter Select · esc Skip",
+		}
+		form := adapter.ChatPromptForm(lines, cols)
+		if form == nil || len(form.Options) != 2 || form.Options[0].Label != "Persist to settings.json" {
+			t.Fatalf("question form filtered valid answer: %+v", form)
+		}
+		if !adapter.AllowPromptKeys(lines, cols, []string{"1"}) {
+			t.Fatal("AllowPromptKeys rejected valid question option 1")
+		}
+	})
+
+	t.Run("custom status bar starting with key prefix does not enter prompt slice", func(t *testing.T) {
+		raw := agyPromptRaw(t, "perm-open")
+		ansiA := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
+		ansiA[25] = "  tab 12:34:56"
+		styledA, plainA := parseChatScreen(ansiA)
+		first, open := adapter.LocatePrompt(plainA[:26], 120)
+		if !open {
+			t.Fatal("perm-open not located")
+		}
+		end := adapter.LocatePromptEnd(plainA[:26], 120, first)
+		if end != 24 {
+			t.Fatalf("LocatePromptEnd included custom status bar: end=%d, want 24", end)
+		}
+		res := proto.ChatPromptResult{Open: true, First: &first, Last: end, Cols: 120, Rows: 40}
+		screenA := makeChatScreen("%1", 100, res, styledA, plainA, adapter)
+
+		ansiB := slices.Clone(ansiA)
+		ansiB[25] = "  tab 12:34:57"
+		styledB, plainB := parseChatScreen(ansiB)
+		screenB := makeChatScreen("%1", 100, res, styledB, plainB, adapter)
+		if screenA.Token != screenB.Token {
+			t.Fatal("custom status bar clock changed prompt token")
 		}
 	})
 }

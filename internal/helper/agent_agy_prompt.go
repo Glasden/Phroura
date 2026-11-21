@@ -48,6 +48,13 @@ func agyPromptFooter(line string) bool {
 	if trimmed == "" {
 		return false
 	}
+	if !strings.Contains(trimmed, " · ") {
+		switch strings.ToLower(trimmed) {
+		case "enter submit", "esc cancel", "esc back":
+			return true
+		}
+		return false
+	}
 	for seg := range strings.SplitSeq(trimmed, " · ") {
 		if !agyFooterSegment(seg) {
 			return false
@@ -60,10 +67,25 @@ func agyFooterSegment(seg string) bool {
 	low := strings.ToLower(seg)
 	for _, prefix := range []string{"↑/↓ ", "tab ", "ctrl+g ", "enter ", "esc ", "← ", "→ ", "space "} {
 		if strings.HasPrefix(low, prefix) && len(low) > len(prefix) {
-			return true
+			c := low[len(prefix)]
+			return c >= 'a' && c <= 'z'
 		}
 	}
 	return false
+}
+
+func agyScrolledWaitingState(lines []string, cols int) (string, string) {
+	rows := parseAgyForm(lines, cols)
+	if rows == nil || rows.footer == "" || rows.footerRow >= len(lines) || !agyPromptFooter(lines[rows.footerRow]) {
+		return "", ""
+	}
+	if rows.isQuestion() {
+		return proto.StateWaiting, proto.AgentWaitingQuestion
+	}
+	if rows.isPermission() {
+		return proto.StateWaiting, proto.AgentWaitingPermission
+	}
+	return "", ""
 }
 
 func (agyAgent) LocatePrompt(lines []string, cols int) (int, bool) {
@@ -74,7 +96,8 @@ func (agyAgent) LocatePrompt(lines []string, cols int) (int, bool) {
 		}
 	}
 	if ruleRow < 0 {
-		return 0, false
+		_, waiting := agyScrolledWaitingState(lines, cols)
+		return 0, waiting != ""
 	}
 	open := false
 	for _, line := range lines[ruleRow+1:] {
@@ -176,6 +199,10 @@ func parseAgyForm(lines []string, cols int) *agyFormRows {
 	var options []agyFormRow
 	valid := true
 	for row, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if len(options) > 0 && (trimmed == agyYourAnswerHeader || strings.HasPrefix(line, "    >") || agyPromptFooter(line)) {
+			break
+		}
 		match := agyFormOption.FindStringSubmatchIndex(line)
 		if match == nil {
 			continue
@@ -296,6 +323,10 @@ func (option *agyFormRow) readContinuation(lines []string, cols, limit int) {
 	option.detail = strings.Join(detail, "\n")
 }
 
+func agyNormalizedOptionText(opt agyFormRow) string {
+	return strings.Join(strings.Fields(opt.label+" "+opt.detail), " ")
+}
+
 func (form *agyFormRows) detectEditing(lines []string) bool {
 	lowFooter := strings.ToLower(form.footer)
 	if strings.HasPrefix(lowFooter, "enter submit") && !strings.Contains(lowFooter, "navigate") {
@@ -305,7 +336,9 @@ func (form *agyFormRows) detectEditing(lines []string) bool {
 		return false
 	}
 	cur := form.options[form.current]
-	if strings.HasPrefix(cur.firstLabel, "No, and tell ") || strings.HasPrefix(cur.firstLabel, "Yes, and tell ") {
+	curText := agyNormalizedOptionText(cur)
+	if strings.HasPrefix(cur.firstLabel, "No, and tell ") || strings.HasPrefix(cur.firstLabel, "Yes, and tell ") ||
+		strings.HasPrefix(curText, "No, and tell ") || strings.HasPrefix(curText, "Yes, and tell ") {
 		return true
 	}
 	limit := form.footerRow
@@ -324,6 +357,33 @@ func (form *agyFormRows) detectEditing(lines []string) bool {
 func (form *agyFormRows) hasAmendFooter() bool {
 	for seg := range strings.SplitSeq(form.footer, " · ") {
 		if strings.EqualFold(seg, "tab Amend") {
+			return true
+		}
+	}
+	return false
+}
+
+func (form *agyFormRows) isQuestion() bool {
+	if agyQuestion.MatchString(form.question) || form.writeIn >= 0 || form.multi {
+		return true
+	}
+	low := strings.ToLower(form.footer)
+	return strings.Contains(low, "esc skip") || strings.Contains(low, "esc back") ||
+		strings.Contains(low, "space toggle") || strings.Contains(low, "enter select")
+}
+
+func (form *agyFormRows) isPermission() bool {
+	if form.isQuestion() {
+		return false
+	}
+	low := strings.ToLower(form.footer)
+	if form.hasAmendFooter() || strings.Contains(low, "ctrl+g ") || form.question == "Run this command?" {
+		return true
+	}
+	for _, opt := range form.options {
+		text := agyNormalizedOptionText(opt)
+		if agyPersistsSettings(opt) || opt.label == agyDenyCancelLabel ||
+			strings.HasPrefix(text, "No, and tell ") || strings.HasPrefix(text, "Yes, and tell ") {
 			return true
 		}
 	}
@@ -349,6 +409,51 @@ func agyPersistsSettings(opt agyFormRow) bool {
 	return strings.Contains(low, "persist to settings") || strings.Contains(low, "(persist to ")
 }
 
+func agyLinesMentionPersist(lines []string) bool {
+	low := strings.Join(strings.Fields(strings.ToLower(strings.Join(lines, " "))), " ")
+	return strings.Contains(low, "persist to settings") || strings.Contains(low, "(persist to ")
+}
+
+func (a agyAgent) AllowPromptKeys(lines []string, cols int, keys []string) bool {
+	if len(keys) == 0 {
+		return false
+	}
+	if form := a.ChatPromptForm(lines, cols); form != nil {
+		for _, opt := range form.Options {
+			if slices.Equal(keys, opt.Keys) {
+				return true
+			}
+		}
+		if len(form.Next) > 0 && slices.Equal(keys, form.Next) {
+			return true
+		}
+		if len(form.Cancel) > 0 && slices.Equal(keys, form.Cancel) {
+			return true
+		}
+		return false
+	}
+	rows := parseAgyForm(lines, cols)
+	if rows != nil && rows.isQuestion() {
+		return true
+	}
+	if !agyLinesMentionPersist(lines) {
+		return true
+	}
+	if slices.Equal(keys, []string{"Escape"}) {
+		return true
+	}
+	if rows != nil && rows.editing {
+		return rows.current >= 0 && !agyPersistsSettings(rows.options[rows.current]) && slices.Equal(keys, []string{"Enter"})
+	}
+	if len(keys) == 1 && (keys[0] == "Up" || keys[0] == "Down") {
+		return true
+	}
+	if slices.Equal(keys, []string{"Enter"}) && rows != nil && rows.current >= 0 {
+		return !agyPersistsSettings(rows.options[rows.current])
+	}
+	return false
+}
+
 func (agyAgent) ChatPromptForm(lines []string, cols int) *proto.ChatForm {
 	rows := parseAgyForm(lines, cols)
 	if rows == nil || rows.editing {
@@ -362,8 +467,9 @@ func (agyAgent) ChatPromptForm(lines []string, cols int) *proto.ChatForm {
 			form.Input = &proto.ChatFormInput{Kind: kind, Submit: true}
 		}
 	}
+	question := rows.isQuestion()
 	for i, opt := range rows.options {
-		if i == rows.writeIn || agyPersistsSettings(opt) {
+		if i == rows.writeIn || !question && agyPersistsSettings(opt) {
 			continue
 		}
 		var keys []string
@@ -391,7 +497,11 @@ func (agyAgent) ChatPromptForm(lines []string, cols int) *proto.ChatForm {
 		return nil
 	}
 	if form.Multi {
-		form.Next = []string{"Enter"}
+		if rows.writeIn > 0 && rows.current == rows.writeIn {
+			form.Next = []string{"Up", "Enter"}
+		} else {
+			form.Next = []string{"Enter"}
+		}
 	}
 	return form
 }
@@ -482,33 +592,43 @@ func (check agyFillCheck) confirmed(screen chatFillScreen, text string) bool {
 	opt := after.options[target]
 	switch check.kind {
 	case proto.ChatFormInputDeny:
-		return check.confirmDeny(screen, opt.row, after.footerRow, opt.firstLabel, text)
+		return check.confirmDeny(screen, opt, after.footerRow, text)
 	case proto.ChatFormInputAnswer:
 		return check.confirmAnswer(screen, opt.row, after.footerRow, opt.firstLabel, text)
 	}
 	return false
 }
 
-func (agyFillCheck) confirmDeny(screen chatFillScreen, optRow, footerRow int, label, text string) bool {
-	if label != agyDenyAmendLabel || optRow+1 >= footerRow {
+func (agyFillCheck) confirmDeny(screen chatFillScreen, opt agyFormRow, footerRow int, text string) bool {
+	if agyNormalizedOptionText(opt) != agyDenyAmendLabel {
 		return false
 	}
-	firstLine := screen.lines[optRow+1]
-	if !strings.HasPrefix(firstLine, "    >") {
+	amendRow := -1
+	for row := opt.row + 1; row < footerRow; row++ {
+		if strings.HasPrefix(screen.lines[row], "    >") {
+			amendRow = row
+			break
+		}
+		if strings.TrimSpace(screen.lines[row]) == "" {
+			return false
+		}
+	}
+	if amendRow < 0 || amendRow >= footerRow {
 		return false
 	}
-	inputEnd := agyFillInputEnd(screen, optRow+1, footerRow)
-	if inputEnd <= optRow+1 {
+	inputEnd := agyFillInputEnd(screen, amendRow, footerRow)
+	if inputEnd <= amendRow {
 		return false
 	}
+	firstLine := screen.lines[amendRow]
 	firstText := strings.TrimPrefix(strings.TrimPrefix(firstLine, "    >"), " ")
 	var b strings.Builder
 	b.WriteString(firstText)
-	for row := optRow + 2; row < inputEnd; row++ {
+	for row := amendRow + 1; row < inputEnd; row++ {
 		b.WriteByte('\n')
 		b.WriteString(screen.lines[row])
 	}
-	return agyFillTextMatches(screen, optRow+1, inputEnd, b.String(), text)
+	return agyFillTextMatches(screen, amendRow, inputEnd, b.String(), text)
 }
 
 func (agyFillCheck) confirmAnswer(screen chatFillScreen, optRow, footerRow int, label, text string) bool {

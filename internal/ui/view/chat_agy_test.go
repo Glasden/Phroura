@@ -96,4 +96,29 @@ func TestChatNoteTurnInterruptedAndUI(t *testing.T) {
 			t.Fatalf("actions = %+v", actions)
 		}
 	})
+
+	t.Run("interrupt arriving before new USER_INPUT marks the arriving user turn, and ignores wake/task turns", func(t *testing.T) {
+		p := &ChatPane{Agent: proto.AgentAgy}
+		p.Reset([]proto.ChatRow{
+			{Offset: 1, Kind: proto.ChatKindUser, Text: "first"},
+			{Offset: 2, Kind: proto.ChatKindText, Text: "done"},
+			{Offset: 3, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd},
+		})
+		// running -> idle arrives before the second turn's USER_INPUT row.
+		p.NoteTurnInterrupted()
+		if p.LastTurnInterrupted() {
+			t.Fatal("completed previous turn was marked interrupted")
+		}
+		p.Append([]proto.ChatRow{{Offset: 4, Kind: proto.ChatKindUser, Text: "second"}})
+		if !p.LastTurnInterrupted() {
+			t.Fatal("pending interrupt was lost when new USER_INPUT arrived after completed turn")
+		}
+
+		// wake/task turns are never marked interrupted by client-side inference.
+		p.Reset([]proto.ChatRow{{Offset: 10, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeWake, Text: "subagent"}})
+		p.NoteTurnInterrupted()
+		if p.LastTurnInterrupted() {
+			t.Fatal("wake turn should not be marked interrupted")
+		}
+	})
 }

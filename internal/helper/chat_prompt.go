@@ -35,9 +35,10 @@ func (s *serveState) chatPrompt(ctx context.Context, p proto.ChatPromptParams) (
 }
 
 type chatPromptCapture struct {
-	result proto.ChatPromptResult
-	pane   chatReadyPane
-	fill   chatFillScreen
+	result      proto.ChatPromptResult
+	pane        chatReadyPane
+	fill        chatFillScreen
+	promptLines []string
 }
 
 // One tmux command supplies both metadata and the exact screen used by the token.
@@ -200,15 +201,16 @@ func (s *serveState) captureChatPromptWithCursor(ctx context.Context, session, k
 		}
 	}
 	if content && result.Open {
+		first, end := *result.First, result.Last+1
 		result.Screen = makeChatScreen(paneID, numbers[3], result, styled, lines, adapter)
 		if cursor {
-			first, end := *result.First, result.Last+1
 			fill.lines = lines[first:end]
 			fill.styled = styled[first:end]
 			fill.reverse = reverse[first:end]
 			fill.cursorRow -= first
 			fill.cols = result.Cols
 		}
+		return chatPromptCapture{result: result, pane: chatReadyPane{pid: numbers[3], paneID: paneID, inMode: result.InMode, dead: dead, bracket: bracket}, fill: fill, promptLines: lines[first:end]}, nil
 	}
 	pane := chatReadyPane{pid: numbers[3], paneID: paneID, inMode: result.InMode, dead: dead, bracket: bracket}
 	return chatPromptCapture{result: result, pane: pane, fill: fill}, nil

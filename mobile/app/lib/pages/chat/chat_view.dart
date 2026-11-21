@@ -116,7 +116,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   late Transcript _tr;
   Transcript? _was;
   SessionState? _seenSessionState;
-  Object? _interruptedEpoch;
+  (Object, int)? _interruptedStateKey;
+  String? _pendingAfterTurnId;
+  bool _pendingWindowedInterrupt = false;
   final _interruptedTurns = <String>{};
   final _folds = Folds();
   final _chat = FollowController(), _steps = FollowController();
@@ -294,7 +296,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     }
     _switch = _newSwitch();
     _searchText.addListener(_searchTyped);
-    _seenSessionState = widget.record ? null : widget.session?.state;
+    _seenSessionState = _knownSessionState;
     _read();
     if (!(_agent?.liveModels ?? false)) _loadModels();
     final from = widget.search;
@@ -443,8 +445,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       widget.handle.attachments.addListener(_syncOpen);
       _was = null;
       _interruptedTurns.clear();
-      _interruptedEpoch = null;
-      _seenSessionState = widget.record ? null : widget.session?.state;
+      _interruptedStateKey = null;
+      _pendingAfterTurnId = null;
+      _pendingWindowedInterrupt = false;
+      _seenSessionState = _knownSessionState;
       _sides.clear();
       _images.clear();
       _dropSpaced();
@@ -569,37 +573,103 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     });
   }
 
+  SessionState? get _knownSessionState {
+    if (widget.record) return null;
+    final s = widget.session;
+    return s != null && s.stateKnown ? s.state : null;
+  }
+
+  static bool _turnHasReply(Turn t) => t.reply.any(
+    (r) => (r.kind == 'text' && (r.text ?? '').trim().isNotEmpty) || (r.kind == 'notice' && r.notice == 'apiError'),
+  );
+
   bool _noteSessionInterrupt() {
-    final next = widget.record ? null : widget.session?.state;
+    final next = _knownSessionState;
+    if (next == null) return false;
     final prev = _seenSessionState;
     _seenSessionState = next;
+    if (next == SessionState.running || next == SessionState.waiting) {
+      _pendingAfterTurnId = null;
+      _pendingWindowedInterrupt = false;
+      return false;
+    }
     if (!(_agent?.inferInterrupted ?? false) || prev != SessionState.running || next != SessionState.idle) {
       return false;
     }
+    if (widget.handle.windowed) {
+      _pendingWindowedInterrupt = true;
+      return false;
+    }
     final last = _tr.turns.lastOrNull;
-    if (last == null || last.user == null || last.ended) return false;
-    final replied = last.reply.any(
-      (r) => (r.kind == 'text' && (r.text ?? '').trim().isNotEmpty) || (r.kind == 'notice' && r.notice == 'apiError'),
-    );
-    return !replied && _interruptedTurns.add(last.id);
+    if (last != null && !last.ended) {
+      _pendingAfterTurnId = null;
+      return last.user != null && !_turnHasReply(last) && _interruptedTurns.add(last.id);
+    }
+    _pendingAfterTurnId = last?.id ?? '';
+    return false;
   }
 
   /// Reads the rows as turns; those that show the same stay the objects
   /// they were, so the lists build only what changed.
   void _read() {
     final s = widget.handle.state;
-    if (_interruptedEpoch != widget.handle.epoch || s.rows.isEmpty) {
-      _interruptedTurns.clear();
-      _interruptedEpoch = widget.handle.epoch;
+    final windowed = widget.handle.windowed;
+    if (!windowed) {
+      final key = (s, s.resets);
+      if (_interruptedStateKey != key) {
+        _interruptedTurns.clear();
+        _pendingWindowedInterrupt = false;
+        if (_pendingAfterTurnId != null && _pendingAfterTurnId!.isNotEmpty) {
+          _pendingAfterTurnId = null;
+        }
+        _interruptedStateKey = key;
+      } else if (s.rows.isEmpty) {
+        _interruptedTurns.clear();
+      }
     }
     final was = _was;
-    _tr = Transcript(
+    var tr = Transcript(
       s.rows,
       agents: s.agents,
       delegations: s.delegations,
-      interrupted: _interruptedTurns,
+      interrupted: windowed ? const {} : _interruptedTurns,
       previous: was,
     );
+    if (!windowed) {
+      if (_pendingWindowedInterrupt) {
+        _pendingWindowedInterrupt = false;
+        final last = tr.turns.lastOrNull;
+        if (last != null && !last.ended) {
+          if (last.user != null && !_turnHasReply(last) && _interruptedTurns.add(last.id)) {
+            tr = Transcript(
+              s.rows,
+              agents: s.agents,
+              delegations: s.delegations,
+              interrupted: _interruptedTurns,
+              previous: was,
+            );
+          }
+        } else {
+          _pendingAfterTurnId = last?.id ?? '';
+        }
+      }
+      if (_pendingAfterTurnId != null && tr.turns.isNotEmpty) {
+        final last = tr.turns.last;
+        if (last.id != _pendingAfterTurnId) {
+          _pendingAfterTurnId = null;
+          if (last.user != null && !last.ended && !_turnHasReply(last) && _interruptedTurns.add(last.id)) {
+            tr = Transcript(
+              s.rows,
+              agents: s.agents,
+              delegations: s.delegations,
+              interrupted: _interruptedTurns,
+              previous: was,
+            );
+          }
+        }
+      }
+    }
+    _tr = tr;
     _was = _tr;
     final turns = _tr.turns;
     final had = was?.turns ?? const <Turn>[];

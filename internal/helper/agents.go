@@ -212,6 +212,10 @@ type promptEndLocator interface {
 	LocatePromptEnd(lines []string, cols, first int) int
 }
 
+type promptKeyChecker interface {
+	AllowPromptKeys(lines []string, cols int, keys []string) bool
+}
+
 // selfStateReader reads an agent's own live state (§6.5). Unavailable or
 // unrecognized data returns empty fields, without diagnostics.
 type selfStateReader interface {

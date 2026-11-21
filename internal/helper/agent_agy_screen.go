@@ -82,7 +82,7 @@ func (agyAgent) ReadScreenState(rows []string, cols, cursorX, cursorY int, curso
 		}
 	}
 	if last < 0 {
-		return "", ""
+		return agyScrolledWaitingState(rows, cols)
 	}
 	for _, row := range rows[last+1:] {
 		if strings.TrimSpace(row) == "" {

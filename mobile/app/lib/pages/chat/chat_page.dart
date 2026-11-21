@@ -100,6 +100,7 @@ class _ChatPageState extends State<ChatPage> {
             a.path == b.path &&
             a.agent == b.agent &&
             a.state == b.state &&
+            a.stateKnown == b.stateKnown &&
             a.launching == b.launching &&
             a.stalled == b.stalled;
 

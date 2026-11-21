@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura/pages/chat/composer.dart';
 import 'package:phroura/pages/chat/turns.dart';
+import 'package:phroura/service/live_chats.dart';
 import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/models.dart';
@@ -8,6 +10,7 @@ import 'package:phroura/state/sessions.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 import 'chat_support.dart';
+import 'support/fake_backend.dart';
 import 'support/shots.dart';
 
 void main() {
@@ -154,4 +157,143 @@ void main() {
     expect(find.text('completed'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'agy ignores stateKnown=false, handles state before USER_INPUT, clears on reset, and isolates search window',
+    (tester) async {
+      const id = r'$1';
+      const record =
+          '/home/u/.gemini/antigravity-cli/brain/8f3c2a00-0000-4000-8000-000000000001/.system_generated/logs/transcript_full.jsonl';
+      SessionView sessionOf(SessionState st, {bool known = true}) => SessionView(
+        id: id,
+        name: 'ph-atlas-agy-2',
+        title: '边界测试',
+        project: 'atlas',
+        path: '/home/u/atlas',
+        created: fixedNow,
+        agent: AgentKind.agy,
+        state: st,
+        stateKnown: known,
+      );
+
+      final backend = FakeBackend()
+        ..snapshot.value = TmuxSnapshot(
+          sessions: [testSession(id: id, name: 'ph-atlas-agy-2', kind: 'agy', transcript: record)],
+        );
+      final chats = LiveChats(backend: backend);
+      addTearDown(() {
+        chats.dispose();
+        backend.dispose();
+      });
+
+      final store = chatStore(chats: chats, sessions: [sessionOf(SessionState.running)]);
+      await pumpChat(tester, store, id);
+      final sessions = store.sessions as FakeSessions;
+      final feed = backend.feeds.single;
+      feed.onSearch = (text, scope, before) async => ChatSearchResult(
+        hits: [
+          ChatSearchHit.fromJson(const {'offset': 5, 'index': 0, 'kind': 'user', 'match': 'old'}),
+        ],
+        start: 0,
+        end: 1500,
+      );
+      feed.onHistory = (before) async => const ChatHistoryPage(start: 0, rows: []);
+      feed.onHistoryAfter = (after) async => ChatHistoryPage(
+        start: after,
+        end: after + 50,
+        rows: [
+          for (var i = 0; i < 20; i++)
+            ChatRow(offset: after + i, kind: 'user', text: 'old unanswered stretch row ${after + i}'),
+        ],
+      );
+
+      // 1. Open user turn + transient stateKnown=false mapped to idle -> must NOT show 已中断.
+      feed.add(
+        const ChatUpdate(
+          reset: true,
+          start: 1000,
+          rows: [ChatRow(offset: 1000, kind: 'user', text: 'turn one')],
+        ),
+      );
+      await settle(tester);
+      sessions.sessions = [sessionOf(SessionState.idle, known: false)];
+      await settle(tester);
+      expect(find.text('已中断'), findsNothing);
+
+      // Real idle (stateKnown=true) after transient unknown -> marks 已中断.
+      sessions.sessions = [sessionOf(SessionState.idle, known: true)];
+      await settle(tester);
+      expect(find.text('已中断'), findsOneWidget);
+
+      // 2. Non-empty reset reusing offset 1000 clears stale interrupted turn IDs.
+      sessions.sessions = [sessionOf(SessionState.running)];
+      await settle(tester);
+      feed.add(
+        const ChatUpdate(
+          reset: true,
+          start: 1000,
+          rows: [
+            ChatRow(offset: 1000, kind: 'user', text: 'new conversation turn one'),
+            ChatRow(offset: 1010, kind: 'text', text: 'first reply'),
+            ChatRow(offset: 1020, kind: 'notice', notice: 'turnEnd'),
+          ],
+        ),
+      );
+      await settle(tester);
+      expect(find.text('已中断'), findsNothing);
+
+      // 3. running -> idle arrives BEFORE second turn's USER_INPUT row.
+      sessions.sessions = [sessionOf(SessionState.idle)];
+      await settle(tester);
+      expect(find.text('已中断'), findsNothing);
+      feed.add(
+        const ChatUpdate(
+          start: 1020,
+          end: 1030,
+          rows: [ChatRow(offset: 1030, kind: 'user', text: 'turn two esc')],
+        ),
+      );
+      await settle(tester);
+      expect(find.text('已中断'), findsOneWidget);
+
+      // 4. While viewing a search stretch (windowed == true), running -> idle does NOT mark the historical slice,
+      // and returning toLatest() marks the live unfinished turn.
+      sessions.sessions = [sessionOf(SessionState.running)];
+      feed.add(
+        const ChatUpdate(
+          reset: true,
+          start: 1000,
+          rows: [ChatRow(offset: 1000, kind: 'user', text: 'live turn three')],
+        ),
+      );
+      await settle(tester);
+      expect(find.text('已中断'), findsNothing);
+
+      await tester.tap(find.bySemanticsLabel('会话菜单'));
+      await settle(tester);
+      await tester.tap(find.text('搜索对话'));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField).last, 'old');
+      await tester.pump(const Duration(milliseconds: 350));
+      await settle(tester);
+      await tester.tap(find.bySemanticsLabel('更早的一个'));
+      await settle(tester);
+      expect(find.text('old unanswered stretch row 5'), findsOneWidget);
+
+      // Live session transitions running -> idle while viewing the historical stretch.
+      sessions.sessions = [sessionOf(SessionState.idle)];
+      await settle(tester);
+      expect(find.text('已中断'), findsNothing);
+
+      // Exit search and return to latest live rows -> live turn three is marked 已中断!
+      await tester.tap(find.text('取消'));
+      await settle(tester);
+      await tester.tap(find.byType(ToLatestButton));
+      await settle(tester);
+      expect(find.text('live turn three'), findsOneWidget);
+      expect(find.text('已中断'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

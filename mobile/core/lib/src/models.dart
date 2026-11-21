@@ -441,8 +441,10 @@ class ChatState {
   JsonMap? meta, model, context, agents, delegations;
   String? state;
   bool ended = false;
+  int resets = 0;
   void apply(ChatUpdate update) {
     if (update.reset) {
+      resets++;
       rows.clear();
       meta = null;
       model = null;
