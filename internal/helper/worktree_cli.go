@@ -183,7 +183,7 @@ func (c *cli) worktreeRemove(args []string) int {
 	if len(f.args) != 1 {
 		return c.usageError("worktree remove takes one worktree name or path", usageWorktreeRemove)
 	}
-	if !validWorktreeTargetInput(f.args[0], true) {
+	if !proto.ValidWorktreePathInput(f.args[0], true) {
 		return c.usageError("invalid worktree name or path", usageWorktreeRemove)
 	}
 	cwd := c.env.getwd()

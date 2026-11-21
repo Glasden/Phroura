@@ -38,7 +38,7 @@ var gitRunCommands = []gitRunCommand{
 	{"unstage", "hunk", "apply --cached --whitespace=nowarn -", "补丁", []string{"apply", "--cached", "--whitespace=nowarn", "-"}},
 	{"discard", "hunk", "apply --whitespace=nowarn -", "补丁", []string{"apply", "--whitespace=nowarn", "-"}},
 	{proto.GitRunWorktreeAdd, "", "worktree add -b <分支> -- <路径> <基准>；已有分支省去 -b；detach 时换 --detach", "", nil},
-	{proto.GitRunWorktreeRemove, "", "worktree remove [--force] -- <路径>；deleteBranch 时再跑 branch -d/-D -- <分支>", "", nil},
+	{proto.GitRunWorktreeRemove, "", "worktree remove [--force] -- <路径>；deleteBranch 时再跑 update-ref -d refs/heads/<分支> <哈希>（无提交且 force 时 branch -D -- <分支>）", "", nil},
 }
 
 func gitRunArgv(op, form string, amend bool) []string {
@@ -227,10 +227,11 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 	ctx, cancel := context.WithTimeout(j.ctx, gitJobTimeout)
 	defer cancel()
 	output := &gitTail{}
+	worktreeRemoved := false
 	defer func() {
 		event.ElapsedMs = time.Since(start).Milliseconds()
 		event.Output, event.OutputTruncated = output.result()
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && !worktreeRemoved {
 			event.Exit = nil
 			event.Commit = nil
 			event.Reason = ""
@@ -332,6 +333,22 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 		}
 		return nil
 	}
+	execWorktreeBranch := func(repoDir string, argv []string) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		code, ran, err := gitWriteProcess(ctx, executable, repoDir, env, argv, "", output)
+		if ran && event.Env == "" {
+			event.Env = source
+		}
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			return fmt.Errorf("git exited with status %d", code)
+		}
+		return nil
+	}
 	failWorktree := func(err error) {
 		var ce *worktreeConflictError
 		if errors.As(err, &ce) {
@@ -364,13 +381,16 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 			AllowRelative:       false,
 			ExpectedBranch:      p.Branch,
 			ExpectedHead:        p.Head,
-			CheckExpectedBranch: p.Branch != "" || (p.DeleteBranch && p.Head != ""),
+			CheckExpectedBranch: p.Branch != "" || p.Detach,
+			Tmux:                &s.tmux,
 			CustomExec:          execWorktree,
+			BranchExec:          execWorktreeBranch,
 		})
 		if err != nil {
 			failWorktree(err)
 			return
 		}
+		worktreeRemoved = true
 		if res.Warning != "" {
 			_, _ = io.WriteString(output, res.Warning+"\n")
 		}

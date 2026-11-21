@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -767,6 +768,84 @@ func TestDelegateCLIWorktreeSugar(t *testing.T) {
 		_, _, _ = runCLI(t, e3, "delegate", f3)
 		if _, err := os.Stat(sessWT); err != nil {
 			t.Fatalf("worktree rolled back when child already had a session: %v", err)
+		}
+
+		// 4. Clean worktree created on top of an ahead local branch IS rolled back on denial without losing local commits.
+		bare := path.Join(t.TempDir(), "remote.git")
+		eAhead := delegateCLIEnv(t)
+		eAhead.LookPath = exec.LookPath
+		_, aheadRepo, _ := worktreeFixture(t)
+		testGit(t, eAhead, t.TempDir(), "init", "--bare", bare)
+		testGit(t, eAhead, aheadRepo, "remote", "add", "origin", bare)
+		testGit(t, eAhead, aheadRepo, "push", "-u", "origin", "main")
+		testGit(t, eAhead, aheadRepo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+		writeTestFile(t, path.Join(aheadRepo, "ahead.txt"), "unpushed local commit\n")
+		testGit(t, eAhead, aheadRepo, "add", "--", "ahead.txt")
+		testGit(t, eAhead, aheadRepo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "local ahead")
+		aheadSHA := strings.TrimSpace(testGit(t, eAhead, aheadRepo, "rev-parse", "HEAD"))
+		eAhead.Getwd = func() (string, error) { return aheadRepo, nil }
+		term4 := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+			if req.Method == proto.MethodAgentPresets {
+				return delegateCLIPresets(), nil
+			}
+			return nil, proto.Errorf(proto.CodeDenied, "denied")
+		}})
+		e4 := delegateCLITerminalEnv(eAhead, term4)
+		f4 := delegateCLIBrief(t, e4, "ahead.md", "preset: impl\nworktree: cleanahead\n---\n# ahead\nWork.")
+		if code, _, _ := runCLI(t, e4, "delegate", f4); code != 4 {
+			t.Fatalf("denied ahead code=%d", code)
+		}
+		if _, err := os.Stat(path.Join(aheadRepo, ".phroura/worktrees/cleanahead")); !os.IsNotExist(err) {
+			t.Fatalf("clean worktree on ahead local branch was not rolled back: %v", err)
+		}
+		if got := strings.TrimSpace(testGit(t, eAhead, aheadRepo, "rev-parse", "HEAD")); got != aheadSHA {
+			t.Fatalf("local ahead commit altered: %q != %q", got, aheadSHA)
+		}
+
+		// 5. Shared worktree reused by a concurrent/pending delegate is NOT rolled back when creator is denied.
+		eShared := delegateCLIEnv(t)
+		eShared.LookPath = exec.LookPath
+		_, sharedRepo, _ := worktreeFixture(t)
+		eShared.Getwd = func() (string, error) { return sharedRepo, nil }
+		sharedWT := path.Join(sharedRepo, ".phroura/worktrees/sharedwt")
+		var spawnedSecond sync.WaitGroup
+		spawnedSecond.Add(1)
+		secondDone := make(chan int, 1)
+		term5 := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+			if req.Method == proto.MethodAgentPresets {
+				return delegateCLIPresets(), nil
+			}
+			var sp proto.AgentSpawnParams
+			_ = req.Decode(&sp)
+			if sp.Children[0].Name == "first" {
+				go func() {
+					defer spawnedSecond.Done()
+					e5b := eShared
+					e5b.Getwd = func() (string, error) { return sharedRepo, nil }
+					term5b := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, r2 *proto.Request, _ *proto.Conn) (any, error) {
+						if r2.Method == proto.MethodAgentPresets {
+							return delegateCLIPresets(), nil
+						}
+						return proto.PendingResult{Pending: true, RequestID: "rq_second"}, nil
+					}})
+					e5b = delegateCLITerminalEnv(e5b, term5b)
+					fb := delegateCLIBrief(t, e5b, "second.md", "preset: impl\nname: second\nworktree: sharedwt\n---\n# second\nWait.")
+					c2, _, _ := runCLI(t, e5b, "delegate", fb)
+					secondDone <- c2
+				}()
+				if code := <-secondDone; code != 5 {
+					t.Errorf("second delegate code=%d", code)
+				}
+				return nil, proto.Errorf(proto.CodeDenied, "denied")
+			}
+			return nil, proto.Errorf(proto.CodeDenied, "unexpected")
+		}})
+		e5 := delegateCLITerminalEnv(eShared, term5)
+		f5 := delegateCLIBrief(t, e5, "first.md", "preset: impl\nname: first\nworktree: sharedwt\n---\n# first\nWork.")
+		_, _, _ = runCLI(t, e5, "delegate", f5)
+		spawnedSecond.Wait()
+		if _, err := os.Stat(sharedWT); err != nil {
+			t.Fatalf("shared worktree with pending co-user was rolled back: %v", err)
 		}
 	})
 }

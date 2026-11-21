@@ -106,6 +106,7 @@ func (c *connection) close() {
 func (a *App) retire(c *connection) {
 	if a.current == c {
 		a.clearSpawnExpiry()
+		a.resetWorktreeQueue()
 		// The models were this connection's; a read still out is dropped.
 		a.resetAgentModels()
 		// Hooks can be missed while SSH is down. Keep the sidebar's last

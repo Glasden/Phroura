@@ -76,7 +76,10 @@ statuses:
 					w.BaseAhead, w.BaseBehind = ahead, behind
 				}
 			}
-			runner := gitRunner{executable: g.executable, repo: w.Path, env: g.env, readFlags: g.readFlags}
+			runner, err := g.forWorktree(ctx, w.Path)
+			if err != nil || ctx.Err() != nil {
+				return
+			}
 			// -b 的头一行顺带给出上游和领先落后，不多跑进程。
 			status, err := runner.run(ctx, "status", "--porcelain=v1", "-b", "-z", "--untracked-files=all", "--")
 			if err != nil || ctx.Err() != nil {

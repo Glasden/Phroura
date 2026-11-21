@@ -229,7 +229,7 @@ func newSessionForm(c *ui.Context, t *theme.Tokens, m *Model, from newFrom) ui.E
 			ui.Row(c).AlignItems(ui.Center).Margin(theme.Space(1.5), 0, 0, 0).Children(func() {
 				fieldName(c, t, tx.WorktreeLabel())
 				grow(c)
-				if !m.NoTmux && widget.Button(c, widget.Ghost, tx.WorktreeNew(), widget.Compact(), widget.Icon(icons.Plus)).
+				if !m.NoTmux && grp.CanWorktree && widget.Button(c, widget.Ghost, tx.WorktreeNew(), widget.Compact(), widget.Icon(icons.Plus)).
 					Shrink(0).Clicked() {
 					m.forms.newOpen[from] = false
 					askNewWorktree(m, mainPathOfGroup(*grp), grp.Project, grp.DefaultBranch, "", true)

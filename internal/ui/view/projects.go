@@ -280,7 +280,7 @@ func projectMenu(tx locales.Messages, g Group, at, pinned int) []widget.MenuItem
 		{Icon: icons.ChevronDown, Label: tx.ProjectMoveDown(), Disabled: !g.Pinned || at >= pinned-1},
 		{Icon: icons.Pencil, Label: tx.SessionMenuRename()},
 		{Icon: icons.FolderOpen, Label: tx.ProjectBrowse()},
-		{Icon: icons.Plus, Label: tx.WorktreeNew(), Disabled: !g.CanWorktree && len(g.Worktrees) == 0},
+		{Icon: icons.Plus, Label: tx.WorktreeNew(), Disabled: !g.CanWorktree},
 		{Icon: icons.Copy, Label: tx.ProjectCopyPath()},
 		{Separator: true},
 		{Icon: icons.X, Label: tx.ProjectRemove()},
@@ -303,6 +303,9 @@ func projectChosen(c *ui.Context, m *Model, g Group, item, at int) {
 	case projectMenuBrowse:
 		m.do(Action{Kind: DoBrowseProject, Project: g.Project, Dir: g.Dir})
 	case projectMenuNewWorktree:
+		if !g.CanWorktree {
+			return
+		}
 		askNewWorktree(m, mainPathOfGroup(g), g.Project, g.DefaultBranch, "", !m.NoTmux)
 	case projectMenuCopyPath:
 		c.WriteClipboard(g.Dir)

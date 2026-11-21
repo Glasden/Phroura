@@ -139,11 +139,26 @@ type GitRunParams struct {
 	DeleteBranch bool         `json:"deleteBranch,omitempty"`
 }
 
+// ValidGitCommitHash reports whether s is a 7–64 character hexadecimal commit
+// hash suitable for worktree.remove's expected head check.
+func ValidGitCommitHash(s string) bool {
+	if len(s) < 7 || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
 // ValidWorktreeTarget reports whether s is a valid worktree.remove target:
 // either a managed worktree name or a clean canonical absolute path without
 // control characters or "." / ".." segments.
 func ValidWorktreeTarget(s string) bool {
-	if s == "" || len(s) > 4096 || !utf8.ValidString(s) || hasControl(s) {
+	if s == "" || len(s) > 4096 || hasControl(s) {
 		return false
 	}
 	if ValidWorktreeName(s) {
@@ -154,6 +169,36 @@ func ValidWorktreeTarget(s string) bool {
 	}
 	for _, seg := range strings.Split(s[1:], "/") {
 		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidWorktreePathInput validates a worktree name or path input, optionally
+// allowing relative paths (such as "." or "./wt") for the server-side CLI.
+func ValidWorktreePathInput(s string, allowRelative bool) bool {
+	if s == "" || len(s) > 4096 || hasControl(s) {
+		return false
+	}
+	if ValidWorktreeTarget(s) {
+		return true
+	}
+	if !allowRelative {
+		return false
+	}
+	if s == "." {
+		return true
+	}
+	if strings.HasPrefix(s, "/") || !strings.Contains(s, "/") {
+		return false
+	}
+	trimmed := strings.TrimSuffix(s, "/")
+	if trimmed == "" {
+		return false
+	}
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == "" || seg == ".." {
 			return false
 		}
 	}
@@ -201,14 +246,17 @@ func (p *GitRunParams) Validate() *Error {
 			}
 			return nil
 		}
-		if p.Base != "" || p.Detach {
-			return Errorf(CodeInvalidParams, "base and detach belong to worktree.add")
+		if p.Base != "" {
+			return Errorf(CodeInvalidParams, "base belongs to worktree.add")
+		}
+		if p.Detach && (p.Branch != "" || p.DeleteBranch) {
+			return Errorf(CodeInvalidParams, "detach conflicts with branch and deleteBranch")
 		}
 		if p.Branch != "" && !ValidGitBranch(p.Branch) {
 			return Errorf(CodeInvalidParams, "invalid branch name")
 		}
-		if p.Head != "" && !ValidGitRevision(p.Head) {
-			return Errorf(CodeInvalidParams, "invalid head revision")
+		if p.Head != "" && !ValidGitCommitHash(p.Head) {
+			return Errorf(CodeInvalidParams, "invalid head commit hash")
 		}
 		if !ValidWorktreeTarget(p.Worktree) {
 			return Errorf(CodeInvalidParams, "invalid worktree target")

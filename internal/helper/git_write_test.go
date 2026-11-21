@@ -777,6 +777,7 @@ func TestGitWorktreesFiltersAndRemoveEdgeCases(t *testing.T) {
 		e.HomeDir = tmux.HomeDir
 		e.Getenv = mapEnv(map[string]string{"HOME": home, "TMUX": fmt.Sprintf("%s,%d,0", runner.socket, os.Getpid())})
 		s.cli.env = e
+		s.tmux = tmuxRunner{env: e, socket: runner.socket}
 		writeTestFile(t, path.Join(repo, "file"), "base\n")
 		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunCommit, Paths: []string{"file"}, Message: "base"}))
 
@@ -850,6 +851,173 @@ func TestGitWorktreesFiltersAndRemoveEdgeCases(t *testing.T) {
 		gitJobDone(t, j)
 		if j.Worktree == nil || j.Worktree.BranchDeleted {
 			t.Fatalf("unexpected branch deletion: %+v", j.Worktree)
+		}
+	})
+
+	t.Run("worktree.remove uses serve s.tmux over env TMUX and aborts on tmux failure", func(t *testing.T) {
+		tmuxEnv, envRunner, envHome := privateTmux(t, "/bin/sh")
+		tmuxServe, serveRunner, _ := privateTmux(t, "/bin/sh")
+		_ = tmuxEnv
+		_ = tmuxServe
+		e, repo, s := gitWriteFixture(t)
+		e.LookPath = exec.LookPath
+		e.HomeDir = func() (string, error) { return envHome, nil }
+		e.Getenv = mapEnv(map[string]string{"HOME": envHome, "TMUX": fmt.Sprintf("%s,%d,0", envRunner.socket, os.Getpid())})
+		s.cli.env = e
+		s.tmux = tmuxRunner{env: e, socket: serveRunner.socket}
+		writeTestFile(t, path.Join(repo, "file"), "base\n")
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunCommit, Paths: []string{"file"}, Message: "base"}))
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunWorktreeAdd, Worktree: "wt1", Base: "main"}))
+		wtPath := canonicalWorktreePath(path.Join(repo, ".phroura/worktrees/wt1"))
+
+		// Active session ONLY on serveRunner's socket must block even though env TMUX points elsewhere.
+		mustTmux(t, serveRunner, "new-session", "-d", "-s", "ph-serve-busy", "-c", wtPath)
+		j := runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunWorktreeRemove, Worktree: wtPath})
+		mustTmux(t, serveRunner, "kill-session", "-t", "=ph-serve-busy")
+		if j.State != proto.GitJobFailed || j.Reason != proto.GitJobBusy {
+			t.Fatalf("expected busy from s.tmux socket, got %+v", j)
+		}
+
+		// Failing tmux query (non-"no server" error) must abort non-force removal instead of assuming 0 sessions.
+		badTmux := path.Join(t.TempDir(), "tmux")
+		writeTestFile(t, badTmux, "#!/bin/sh\necho 'permission denied on socket' >&2\nexit 1\n")
+		if err := os.Chmod(badTmux, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		brokenEnv := e
+		brokenEnv.LookPath = func(name string) (string, error) {
+			if name == "tmux" {
+				return badTmux, nil
+			}
+			return exec.LookPath(name)
+		}
+		s.cli.env = brokenEnv
+		s.tmux = tmuxRunner{env: brokenEnv, socket: serveRunner.socket}
+		j = runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunWorktreeRemove, Worktree: wtPath})
+		if j.State != proto.GitJobFailed {
+			t.Fatalf("expected failure when tmux query fails, got %+v", j)
+		}
+		if _, err := os.Stat(wtPath); err != nil {
+			t.Fatalf("worktree was removed despite tmux query failure: %v", err)
+		}
+	})
+
+	t.Run("extensions.worktreeConfig per-worktree filter is isolated in git.worktrees", func(t *testing.T) {
+		e, repo, s := gitWriteFixture(t)
+		writeTestFile(t, path.Join(repo, "file.txt"), "base\n")
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunCommit, Paths: []string{"file.txt"}, Message: "base"}))
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunWorktreeAdd, Worktree: "cfg", Base: "main"}))
+		wtPath := canonicalWorktreePath(path.Join(repo, ".phroura/worktrees/cfg"))
+
+		marker := path.Join(t.TempDir(), "wt-filter-ran")
+		testGit(t, e, repo, "config", "extensions.worktreeConfig", "true")
+		testGit(t, e, wtPath, "config", "--worktree", "filter.wtevil.clean", fmt.Sprintf("sh -c 'touch %q && cat'", marker))
+		writeTestFile(t, path.Join(wtPath, ".gitattributes"), "*.txt filter=wtevil\n")
+		writeTestFile(t, path.Join(wtPath, "file.txt"), "one\n")
+		testGit(t, e, wtPath, "add", ".gitattributes", "file.txt")
+		testGit(t, e, wtPath, "commit", "-m", "attrs")
+		_ = os.Remove(marker)
+		writeTestFile(t, path.Join(wtPath, "file.txt"), "two\n")
+
+		if _, err := s.gitWorktrees(t.Context(), proto.GitWorktreesParams{Repo: repo}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatalf("git.worktrees executed per-worktree filter! stat=%v", err)
+		}
+	})
+
+	t.Run("head+deleteBranch without branch, concurrent ref advance, and cancel during branch delete", func(t *testing.T) {
+		e, repo, s := gitWriteFixture(t)
+		writeTestFile(t, path.Join(repo, "f"), "v1\n")
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunCommit, Paths: []string{"f"}, Message: "v1"}))
+
+		// 1. head + deleteBranch without branch must succeed on merged attached worktree; detach=true must reject attached.
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunWorktreeAdd, Worktree: "headonly", Base: "main"}))
+		wtHeadOnly := canonicalWorktreePath(path.Join(repo, ".phroura/worktrees/headonly"))
+		headSHA := strings.TrimSpace(testGit(t, e, wtHeadOnly, "rev-parse", "HEAD"))
+		j := runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunWorktreeRemove, Worktree: wtHeadOnly, Head: headSHA, Detach: true})
+		if j.State != proto.GitJobFailed || j.Reason != proto.GitJobChanged {
+			t.Fatalf("expected changed when Detach=true on attached branch, got %+v", j)
+		}
+		j = runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunWorktreeRemove, Worktree: wtHeadOnly, Head: headSHA, DeleteBranch: true})
+		gitJobDone(t, j)
+		if j.Worktree == nil || !j.Worktree.BranchDeleted || j.Exit == nil || *j.Exit != 0 {
+			t.Fatalf("head+deleteBranch without branch failed: %+v", j)
+		}
+
+		// 2. Concurrent branch advance between worktree remove and branch deletion preserves branch & keeps done/exit=0.
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunWorktreeAdd, Worktree: "race", Base: "main"}))
+		wtRace := canonicalWorktreePath(path.Join(repo, ".phroura/worktrees/race"))
+		writeTestFile(t, path.Join(repo, "advance.txt"), "adv\n")
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunCommit, Paths: []string{"advance.txt"}, Message: "advance"}))
+		advSHA := strings.TrimSpace(testGit(t, e, repo, "rev-parse", "HEAD"))
+
+		ranRemove := false
+		res, err := removeManagedWorktree(t.Context(), e, repo, wtRace, worktreeRemoveOptions{
+			DeleteBranch: true,
+			CustomExec: func(repoDir string, argv []string) error {
+				if err := runWorktreeGitCLI(t.Context(), e, "git", repoDir, argv...); err != nil {
+					return err
+				}
+				if !ranRemove && len(argv) > 1 && argv[0] == "worktree" && argv[1] == "remove" {
+					ranRemove = true
+					// Advance wt/race to advSHA right after worktree removal before update-ref -d runs.
+					testGit(t, e, repo, "update-ref", "refs/heads/wt/race", advSHA)
+				}
+				return nil
+			},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.BranchDeleted || res.Warning == "" {
+			t.Fatalf("expected branch preserved with warning on concurrent advance, got %+v", res)
+		}
+		if got := strings.TrimSpace(testGit(t, e, repo, "rev-parse", "wt/race")); got != advSHA {
+			t.Fatalf("advanced branch commit was lost or moved: %q != %q", got, advSHA)
+		}
+
+		// 3. Cancel after worktree remove exited 0 before update-ref still reports done/exit=0/warning in git.job.
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: proto.GitRunWorktreeAdd, Worktree: "cancelafter", Base: "main"}))
+		wtCancel := canonicalWorktreePath(path.Join(repo, ".phroura/worktrees/cancelafter"))
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		g, _ := newGitRunner(e, repo)
+		realGit, _ := exec.LookPath("git")
+		fakeBin := t.TempDir()
+		fakeGit := path.Join(fakeBin, "git")
+		marker := path.Join(t.TempDir(), "in-update-ref")
+		script := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in\n  *\"update-ref\"*)\n    touch %q\n    sleep 10\n    exit 1\n    ;;\nesac\nexec %q \"$@\"\n", marker, realGit)
+		writeTestFile(t, fakeGit, script)
+		if err := os.Chmod(fakeGit, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		jobEnv := append(gitWriteEnv(e.Environ()), "PATH="+fakeBin+":/usr/bin:/bin")
+		g.executable = fakeGit
+		job := &gitJob{id: "gj_9", p: proto.GitRunParams{Repo: repo, Op: proto.GitRunWorktreeRemove, Worktree: wtCancel, Force: true, DeleteBranch: true}, g: g, ctx: ctx, cancel: cancel}
+		go func() {
+			for {
+				if _, err := os.Stat(marker); err == nil {
+					cancel()
+					return
+				}
+				select {
+				case <-t.Context().Done():
+					return
+				case <-time.After(5 * time.Millisecond):
+				}
+			}
+		}()
+		ev := s.executeGitJob(job, jobEnv, proto.GitEnvServe)
+		if ev.State != proto.GitJobDone || ev.Exit == nil || *ev.Exit != 0 || ev.Worktree == nil || ev.Worktree.Path != wtCancel || ev.Worktree.BranchDeleted || ev.Worktree.Warning == "" {
+			t.Fatalf("expected partial done/exit=0 after worktree removal, got %+v", ev)
+		}
+		if _, err := os.Stat(wtCancel); !os.IsNotExist(err) {
+			t.Fatalf("worktree survived removal before branch cancel: %v", err)
+		}
+		if strings.TrimSpace(testGit(t, e, repo, "branch", "--list", "wt/cancelafter")) == "" {
+			t.Fatal("expected branch wt/cancelafter to remain when update-ref was canceled")
 		}
 	})
 }

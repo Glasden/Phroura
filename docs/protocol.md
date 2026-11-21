@@ -1487,7 +1487,7 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 - `path`、`hunk`、`versions`：hunk 级操作，和 `paths` 互斥，只有 `stage`、`unstage`、`discard` 有。`hunk` 是 `split` 比较（§6.8）里 `old`、`new` 两段文本的行范围：行按 `\n` 切开（所以以 `\n` 结尾的文本末尾多一个空行，空文本是 0 行），从 0 起、左闭右开，`0 ≤ start ≤ end ≤ 行数`。`versions` 是终端显示这块时 `git.fileVersions` 给的 `oldId`、`newId`，两个都要有。
 - `message`：提交信息，去掉首尾空白后不能为空，最多 65536 个字符，不含 NUL；只有 `commit` 有，`commit` 必须有。`amend`：可选，`true` 时修改上一次提交。`commit` 的 `paths` 可选，`untracked`、hunk 不能给。
 - **新增 worktree**（`worktree.add`，ADR-0091）：`worktree` 必填，合法的名称（匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`，不含 `..`，不以 `.` 或 `.lock` 结尾），先幂等确保 `<common-dir>/info/exclude` 含 `/.phroura/`，在 `<主工作树>/.phroura/worktrees/<worktree>` 建树；`branch` 可选（合法的本地分支名，默认 `wt/<worktree>`，和 `detach` 互斥）；`base` 可选（同 `git.changes` 的提交名，建分支或 `detach` 时省略取 `HEAD`）；`detach` 可选布尔。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`force`、`deleteBranch` 同给。
-- **移除 worktree**（`worktree.remove`，ADR-0091）：`worktree` 必填，可以是合法的托管名（仅匹配 `<主工作树>/.phroura/worktrees/<worktree>`，不含控制字符与 `..`）或规范绝对路径（不以 `/` 结尾、不含控制字符、空段、`.`、`..`，匹配仓库登记的某个 linked worktree）；不能移除主工作树。`branch` 可选（期望当时检出的分支名）与 `head` 可选（期望当前 HEAD 提交哈希）；给了任一期望值而实际目标已变化时在移除前拒绝（`reason: "changed"`）。`force` 可选布尔；未传 `force` 时在移除前依次检查：有活跃会话或 pane 工作目录落在该树时以 `reason: "busy"` 拒绝；有未提交或未跟踪改动以 `reason: "dirty"` 拒绝；有未合入默认分支且未推送到远端的本地提交，或勾 `deleteBranch` 时待删分支尚未合入默认分支（无默认分支时回落主工作树 HEAD），均以 `reason: "unmerged"` 拒绝。`deleteBranch` 可选布尔，移除 worktree 后顺带删除它检出的本地分支（已合入默认分支或 `force` 时删之；主工作树所在分支和默认分支不删），并仅在刚移除的是托管 worktree 时清理空的 `.phroura/worktrees` 与 `.phroura`。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`base`、`detach` 同给。
+- **移除 worktree**（`worktree.remove`，ADR-0091）：`worktree` 必填，可以是合法的托管名（仅匹配 `<主工作树>/.phroura/worktrees/<worktree>`，不含控制字符与 `..`）或规范绝对路径（不以 `/` 结尾、不含控制字符、空段、`.`、`..`，匹配仓库登记的某个 linked worktree）；不能移除主工作树。`branch` 可选（期望当时检出的分支名）、`detach` 可选布尔（仅在未传 `branch` 且 `deleteBranch` 为假时使用，`true` 表示期望当前为游离 HEAD；两者都省略表示不限制分支身份）与 `head` 可选（期望当前 HEAD 提交哈希，7–64 位十六进制字符）；给了任一期望值而实际目标已变化时在移除前拒绝（`reason: "changed"`）。`force` 可选布尔；未传 `force` 时在移除前依次检查：有活跃会话或 pane 工作目录落在该树时以 `reason: "busy"` 拒绝；有未提交或未跟踪改动以 `reason: "dirty"` 拒绝；有未合入默认分支且未推送到远端的本地提交，或勾 `deleteBranch` 时待删分支尚未合入默认分支（无默认分支时回落主工作树 HEAD），均以 `reason: "unmerged"` 拒绝。`deleteBranch` 可选布尔，移除 worktree 后顺带按预检确认过的提交哈希删除它检出的本地分支（`update-ref -d`；引用在移除途中前进时保留分支并报告警告，主工作树所在分支和默认分支不删），并仅在刚移除的是托管 worktree 时清理空的 `.phroura/worktrees` 与 `.phroura`。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`base` 同给，`detach` 也不能与 `branch` 或 `deleteBranch` 同给。
 - 不合规则返回 `invalid_params`，不建作业。
 
 **命令表**。`op` 和参数决定 argv，终端传不了别的参数。每条都是 `git --no-pager --literal-pathspecs -c core.quotePath=false -C <根目录>` 加下表：
@@ -1504,7 +1504,7 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 | `unstage` | hunk | `apply --cached --whitespace=nowarn -` | 补丁 |
 | `discard` | hunk | `apply --whitespace=nowarn -` | 补丁 |
 | `worktree.add` | | `worktree add -b <分支> -- <路径> <基准>`；已有分支省去 `-b`；`detach` 时换 `--detach` | |
-| `worktree.remove` | | `worktree remove [--force] -- <路径>`；`deleteBranch` 时再跑 `branch -d/-D -- <分支>` | |
+| `worktree.remove` | | `worktree remove [--force] -- <路径>`；`deleteBranch` 时再跑 `update-ref -d refs/heads/<分支> <哈希>`（无提交且 `force` 时 `branch -D -- <分支>`） | |
 
 - 表和 helper 里的命令表由测试绑定，改一边另一边就失败（做法同 ADR-0011）。
 - **丢弃未跟踪的文件**：serve 先用只读的 `ls-files -z --others --exclude-standard` 确认每一项现在仍是未跟踪、没被忽略的普通文件或符号链接，有一项不是就整个不做（`reason: "changed"`）；然后在根目录里逐个删掉，不跟随符号链接。删空的目录留着。
@@ -1538,8 +1538,8 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 
 **事件 `git.job`**
 
-- 每个作业结束时发一次，不发进行中的。`state`：`done`（git 以 0 退出）、`failed`、`canceled`。
-- `exit` 是 git 的退出码，没运行到 git（`changed`、`pushed`、`dirty`、`unmerged`）或被杀时省略。`commit` 带 `paths` 时，暂存那一步失败就以它的退出码结束，不再提交。
+- 每个作业结束时发一次，不发进行中的。`state`：`done`（主 git 操作以 0 退出）、`failed`、`canceled`。
+- `exit` 是 git 的退出码，没运行到 git（`changed`、`pushed`、`dirty`、`unmerged`）或被杀时省略。`commit` 带 `paths` 时，暂存那一步失败就以它的退出码结束，不再提交；`worktree.remove` 一旦主 `worktree remove` 以 0 退出即视为移除完成（`state: "done"`、`exit: 0`、带 `worktree`），若后续可选 `deleteBranch` 失败或在间隙被 `git.cancel` 中断，仍保持 `state: "done"` 与 `exit: 0`，并设 `worktree.branchDeleted: false` 与 `worktree.warning`。
 - `reason`：只在 `failed` 时可能有，终端据它给提示，没有就只显示输出。
   - `changed`：校验时发现要动的东西变了，什么都没做。
   - `pushed`：要修改的提交已经推送了。

@@ -163,6 +163,9 @@ func (a *App) startServe(c *connection, helper string) {
 					// A serve started again knows nothing of the old one's jobs.
 					a.gitJobsLost(c)
 					a.fsJobsLost(c)
+					if a.current == c {
+						a.resetWorktreeQueue()
+					}
 					a.chatsNotReady(c)
 					a.tunnelsUnavailable(c)
 					c.routesReady.Store(false)
@@ -410,11 +413,47 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) strin
 			if project == "" || !strings.Contains(dir, "/.phroura/worktrees/") {
 				project = proto.SessionFolder(dir, a.serverHome)
 			}
-			if userProject && a.matchProjectIndex(a.projects.List, dir) < 0 && a.repoContainingDir(dir) == nil {
-				needWorktreeCheck = true
+			a.initWorktrees()
+			root, known := a.worktrees.byPath[dir]
+			confirmedNonGit := known && root == ""
+			if userProject && a.matchProjectIndex(a.projects.List, dir) < 0 && a.repoContainingDir(dir) == nil && !confirmedNonGit {
+				if hello, ok := serve.Hello(); ok && hello.Git.Available {
+					needWorktreeCheck = true
+				}
 			}
 		}
 	}
+	if !needWorktreeCheck {
+		return a.startTmuxNewSession(c, serve, act, project, dir, input, userProject)
+	}
+	a.worker(func() {
+		wtCtx, wtCancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+		wtRes, wtErr := serve.GitWorktrees(wtCtx, proto.GitWorktreesParams{Repo: dir})
+		wtCancel()
+		a.o.Platform.Post(func() {
+			if !a.live(c) || c.serveClient() != serve || !a.tmuxAvailable {
+				return
+			}
+			persistProject := userProject
+			if wtErr == nil {
+				a.noteRepoWorktrees(c, dir, cleanWorktrees(wtRes))
+				if owner := a.worktreeOwnerProject(dir); owner != "" {
+					project = owner
+				}
+			} else if isNotFound(wtErr) {
+				a.noteNonGitDir(c, dir)
+			} else {
+				// Do not persist an unconfirmed directory as an independent
+				// project while git worktree ownership could not be resolved.
+				persistProject = false
+			}
+			a.startTmuxNewSession(c, serve, act, project, dir, input, persistProject)
+		})
+	})
+	return ""
+}
+
+func (a *App) startTmuxNewSession(c *connection, serve *chanb.Client, act view.Action, project, dir, input string, persistProject bool) string {
 	name := proto.SessionName(project, a.sessionTaken)
 	a.creating[name] = true
 	p := proto.TmuxNewSessionParams{Name: name, CWD: dir, Input: input, Options: map[string]string{"status": "off"}}
@@ -433,17 +472,6 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) strin
 		ctx, cancel := context.WithTimeout(c.ctx, newSessionTimeout)
 		defer cancel()
 		_, err := serve.NewSession(ctx, p)
-		var wtRes proto.GitWorktreesResult
-		var wtErr error
-		wtChecked := false
-		if err == nil && needWorktreeCheck {
-			if hello, ok := serve.Hello(); ok && hello.Git.Available {
-				wtCtx, wtCancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
-				wtRes, wtErr = serve.GitWorktrees(wtCtx, proto.GitWorktreesParams{Repo: dir})
-				wtCancel()
-				wtChecked = true
-			}
-		}
 		if err != nil {
 			// The code's own reason: the launch command stays out of the
 			// log, and so does any text serve sent (data.reason included).
@@ -459,22 +487,6 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) strin
 				return
 			}
 			if a.live(c) {
-				persistProject := userProject
-				if wtChecked {
-					if wtErr == nil {
-						a.noteRepoWorktrees(c, dir, cleanWorktrees(wtRes))
-						if owner := a.worktreeOwnerProject(dir); owner != "" {
-							project = owner
-						}
-					} else if isNotFound(wtErr) {
-						a.noteNonGitDir(c, dir)
-					} else {
-						// Do not persist an unconfirmed directory as an
-						// independent project while git worktree ownership
-						// could not be resolved.
-						persistProject = false
-					}
-				}
 				if persistProject {
 					a.editProject(view.Action{Kind: view.DoNewSession, Dir: dir})
 				}
@@ -840,6 +852,5 @@ func (a *App) placeSession(project, dir, name, agent string) {
 		s.Icon, s.State, s.Status = agentIcon(agent), widget.SessionIdle, agentName(agent)
 	}
 	a.m.Groups = append(a.m.Groups, view.Group{Other: true, Sessions: []widget.Session{s}})
-	a.m.Groups = a.reorderProjects(a.m.Groups)
-	a.projectCandidates()
+	a.rebuildGroups(a.m.Groups)
 }

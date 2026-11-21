@@ -376,7 +376,7 @@ func diffWorktreeRow(c *ui.Context, t *theme.Tokens, tx locales.Messages, m *Mod
 			if moreBtn.Clicked() {
 				*menuOpen = !*menuOpen
 			}
-			menuChosen = widget.Menu(c, moreBtn, menuOpen, worktreeDiffMenuItems(tx, m, w.Main))
+			menuChosen = widget.Menu(c, moreBtn, menuOpen, worktreeDiffMenuItems(tx, m, w.Main, writable))
 		}
 	})
 	return clicked, menuChosen

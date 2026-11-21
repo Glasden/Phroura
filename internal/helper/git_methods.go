@@ -654,3 +654,10 @@ func (g gitRunner) withoutFilters(ctx context.Context) (gitRunner, error) {
 	}
 	return g, nil
 }
+
+// forWorktree returns a filter-isolated runner configured against wtPath so
+// per-worktree extensions.worktreeConfig filters cannot execute on auto reads.
+func (g gitRunner) forWorktree(ctx context.Context, wtPath string) (gitRunner, error) {
+	r := gitRunner{executable: g.executable, repo: wtPath, env: g.env}
+	return r.withoutFilters(ctx)
+}

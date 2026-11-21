@@ -411,4 +411,70 @@ func TestWorktreeSecurityAndEdgeCases(t *testing.T) {
 			t.Fatalf("git subprocess output leaked: out=%q stderr=%q", out, stderr)
 		}
 	})
+
+	t.Run("leaf symlink under managed dir rejected and parent swap pinned", func(t *testing.T) {
+		e, repo := worktreeCLITestEnv(t)
+		extPath := path.Join(t.TempDir(), "ext-wt")
+		testGit(t, e, repo, "worktree", "add", "-b", "ext-br", extPath)
+		if err := os.MkdirAll(path.Join(repo, ".phroura/worktrees"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(extPath, path.Join(repo, ".phroura/worktrees/auth")); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, _ := runCLI(t, e, "worktree", "path", "auth"); code == 0 {
+			t.Fatal("worktree path followed leaf symlink to external worktree")
+		}
+		if code, _, _ := runCLI(t, e, "worktree", "remove", "auth", "--force"); code == 0 {
+			t.Fatal("worktree remove followed leaf symlink to external worktree")
+		}
+		if code, _, _ := runCLI(t, e, "worktree", "create", "auth", "--reuse"); code == 0 {
+			t.Fatal("worktree create --reuse followed leaf symlink to external worktree")
+		}
+		if _, err := os.Stat(extPath); err != nil {
+			t.Fatalf("external worktree damaged: %v", err)
+		}
+
+		// Simulate swapping .phroura -> outside between opening wtRoot/wtFile and running git.
+		_ = os.RemoveAll(path.Join(repo, ".phroura"))
+		outside := t.TempDir()
+		swapped := false
+		_, err := createManagedWorktree(t.Context(), e, repo, worktreeCreateOptions{
+			Name: "pinned",
+			CustomExec: func(repoDir string, argv []string) error {
+				if !swapped {
+					swapped = true
+					_ = os.Rename(path.Join(repo, ".phroura"), path.Join(t.TempDir(), "moved"))
+					_ = os.Symlink(outside, path.Join(repo, ".phroura"))
+				}
+				return runWorktreeGitCLI(t.Context(), e, "git", repoDir, argv...)
+			},
+		})
+		if err == nil {
+			t.Fatal("expected parent swap during create to fail")
+		}
+		if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+			t.Fatalf("pinned create wrote outside swapped symlink: entries=%v err=%v", entries, err)
+		}
+	})
+
+	t.Run("exclude wildcard negation and strict head rev-parse failure", func(t *testing.T) {
+		e, repo := worktreeCLITestEnv(t)
+		common := path.Join(repo, ".git")
+		excludePath := path.Join(common, "info/exclude")
+		writeTestFile(t, excludePath, "/.phroura/\n!/.ph*/\n# keep-user-rule\n")
+		if err := ensurePhrouraGitExclude(common); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := os.ReadFile(excludePath)
+		if !gitExcludeIgnoresPhroura(got) || !strings.Contains(string(got), "# keep-user-rule\n") || !strings.HasSuffix(string(got), "/.phroura/\n") {
+			t.Fatalf("unexpected exclude after wildcard negation: %q", got)
+		}
+
+		// Known non-empty HEAD with failing rev-parse must error instead of reporting 0 unmerged commits.
+		failingRunner := gitRunner{executable: "/nonexistent/git", repo: repo, env: e}
+		if _, err := worktreeUnmergedCommits(t.Context(), failingRunner, "0123456789abcdef", "", "", ""); err == nil {
+			t.Fatal("expected worktreeUnmergedCommits error when knownHead != \"\" and rev-parse fails")
+		}
+	})
 }

@@ -260,6 +260,7 @@ func TestWorktreeProjectGroupingAndSessionCreation(t *testing.T) {
 	}
 
 	a, p, c := worktreeApp(t, f, now, []localstate.Project{{Dir: mainDir}})
+	a.m.Settings.Agents = []view.Agent{{Kind: proto.AgentClaude, Name: "Claude", Command: "claude", Resume: "claude --resume {id}"}}
 	// Phase 1: Single worktree leaves Group.Worktrees nil (zero-noise) with CanWorktree true.
 	until(t, p.drain, func() bool {
 		g, ok := findGroup(a, mainDir)
@@ -512,6 +513,7 @@ func TestWorktreeOccupancySubrepoHistoryAndResumes(t *testing.T) {
 	}
 
 	a, p, c := worktreeApp(t, f, now, []localstate.Project{{Dir: mainDir}})
+	a.m.Settings.Agents = []view.Agent{{Kind: proto.AgentClaude, Name: "Claude", Command: "claude", Resume: "claude --resume {id}"}}
 	until(t, p.drain, func() bool {
 		g, ok := findGroup(a, mainDir)
 		return ok && len(g.Worktrees) == 3 && len(g.History) == 1
@@ -594,6 +596,7 @@ func TestWorktreeCancelRetargetAndNoShownActions(t *testing.T) {
 	}
 
 	a, p, c := worktreeApp(t, f, now, []localstate.Project{{Dir: mainDir}})
+	a.m.Settings.Agents = []view.Agent{{Kind: proto.AgentClaude, Name: "Claude", Command: "claude", Resume: "claude --resume {id}"}}
 	until(t, p.drain, func() bool {
 		g, ok := findGroup(a, mainDir)
 		return ok && g.CanWorktree
@@ -658,5 +661,165 @@ func TestWorktreeCancelRetargetAndNoShownActions(t *testing.T) {
 	until(t, p.drain, func() bool { return tab.diff.Job != nil && tab.diff.Job.State == view.GitJobLost })
 	if a.worktrees.jobs["gj_101"] != newer {
 		t.Fatalf("stale git.run reply overwrote or deleted newer job: %+v", a.worktrees.jobs["gj_101"])
+	}
+}
+
+func TestWorktreeQueueCancellationOwnershipAndStaleInvalidation(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	const (
+		mainDir = "/home/u/app"
+		extDir  = "/home/u/ext-review"
+		extCWD  = "/home/u/ext-review/pkg"
+	)
+
+	var mu sync.Mutex
+	inFlight := 0
+	maxInFlight := 0
+	extLooks := 0
+	gate := make(chan struct{})
+	released := false
+	isNonGit := false
+
+	f := &worktreeServe{
+		snapshot: proto.TmuxSnapshot{
+			Sessions: []proto.TmuxSession{
+				{ID: "$1", Name: "ph-app-1", Path: mainDir, Windows: []proto.TmuxWindow{{Active: true, Panes: []proto.TmuxPane{{Active: true, CWD: mainDir}}}}},
+			},
+		},
+		worktrees: func(repo string) (proto.GitWorktreesResult, error) {
+			mu.Lock()
+			inFlight++
+			if inFlight > maxInFlight {
+				maxInFlight = inFlight
+			}
+			shouldBlock := !released && strings.HasPrefix(repo, "/home/u/cand-")
+			nonGit := isNonGit && repo == mainDir
+			if repo == extDir {
+				extLooks++
+			}
+			mu.Unlock()
+			if shouldBlock {
+				<-gate
+			}
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+			if nonGit {
+				return proto.GitWorktreesResult{}, proto.Errorf(proto.CodeNotFound, "not a repo")
+			}
+			if repo == extDir || repo == mainDir {
+				return proto.GitWorktreesResult{
+					Current: repo,
+					Worktrees: []proto.GitWorktree{
+						{Path: mainDir, Branch: "main", Main: true, Changes: intPtr(0)},
+						{Path: extDir, Branch: "review", Changes: intPtr(0)},
+					},
+				}, nil
+			}
+			return proto.GitWorktreesResult{}, proto.Errorf(proto.CodeNotFound, "not a repo")
+		},
+	}
+
+	// Build 70 recent history directories (> candidate cap 20).
+	for i := range 70 {
+		f.sessions = append(f.sessions, proto.AgentSession{
+			Agent:     proto.AgentClaude,
+			ID:        fmt.Sprintf("conv-%d", i),
+			CWD:       fmt.Sprintf("/home/u/cand-%02d", i),
+			UpdatedAt: now.Add(-time.Duration(i+1) * time.Minute).UTC().Format(time.RFC3339),
+		})
+	}
+
+	a, p, c := worktreeApp(t, f, now, []localstate.Project{{Dir: mainDir}})
+	a.m.Settings.Agents = []view.Agent{{Kind: proto.AgentClaude, Name: "Claude", Command: "claude", Resume: "claude --resume {id}"}}
+	until(t, p.drain, func() bool {
+		g, ok := findGroup(a, mainDir)
+		return ok && len(g.Worktrees) == 2 && len(a.history) == 70
+	})
+	close(gate)
+	mu.Lock()
+	released = true
+	mu.Unlock()
+	until(t, p.drain, func() bool {
+		a.initWorktrees()
+		return a.worktrees.inFlight == 0 && len(a.worktrees.queue) == 0
+	})
+
+	mu.Lock()
+	candLooks := 0
+	for _, dir := range f.looks {
+		if strings.HasPrefix(dir, "/home/u/cand-") {
+			candLooks++
+		}
+	}
+	gotMax := maxInFlight
+	mu.Unlock()
+	if candLooks > 20 {
+		t.Fatalf("probed %d recent candidate dirs (> 20 cap)", candLooks)
+	}
+	if gotMax > maxConcurrentWorktreeChecks {
+		t.Fatalf("concurrent git.worktrees = %d, want <= %d", gotMax, maxConcurrentWorktreeChecks)
+	}
+
+	// Uncached external worktree NewSession resolves ownership BEFORE choosing tmux session name.
+	delete(a.worktrees.repos, mainDir)
+	clear(a.worktrees.byPath)
+	a.rebuildGroups(a.m.Groups)
+	a.do(view.Action{Kind: view.DoNewSession, Dir: extDir})
+	until(t, p.drain, func() bool {
+		return len(f.newSessions()) == 1 && a.tmux != nil &&
+			slices.ContainsFunc(a.tmux.Sessions, func(s proto.TmuxSession) bool { return s.Name == "ph-app-2" })
+	})
+	if got := f.newSessions()[0]; got.Name != "ph-app-2" || got.CWD != extDir {
+		t.Fatalf("uncached external worktree named %+v, want ph-app-2 in %s", got, extDir)
+	}
+	if len(a.projects.List) != 1 || extLooks == 0 {
+		t.Fatalf("expected ext worktree ownership lookup without adding project; projects=%+v extLooks=%d", a.projects.List, extLooks)
+	}
+
+	// placeSession must preserve multi-worktree Group.Worktrees decoration.
+	if g := groupAt(t, a, mainDir); len(g.Worktrees) != 2 {
+		t.Fatalf("placeSession dropped worktree headers: %+v", g)
+	}
+
+	// noteVanished must prefer hook st.cwd over pane ts.Path.
+	if a.statuses == nil {
+		a.statuses = map[string]agentStatus{}
+	}
+	a.statuses["ph-app-2"] = agentStatus{kind: proto.AgentClaude, id: "conv-vanish", cwd: extCWD}
+	a.applyTmux(proto.TmuxSnapshot{})
+	res, ok := a.resumable["ph-app-2"]
+	if !ok || res.conversation.CWD != extCWD {
+		t.Fatalf("noteVanished lost hook cwd: ok=%v res=%+v", ok, res)
+	}
+
+	// GitCancelConn must not cancel gj_900 on a new serve connection after serve restart.
+	conn1 := &proto.Conn{}
+	wj := &worktreeJob{
+		conn:      c,
+		serveConn: conn1, // differs from serveClient's current conn
+		op:        proto.GitRunWorktreeAdd,
+		repo:      mainDir,
+		name:      "x",
+		tab:       "diff-1",
+		viewJob:   &view.GitJob{Op: proto.GitRunWorktreeAdd, State: view.GitJobRunning},
+	}
+	a.worktrees.jobs["gj_900"] = wj
+	a.sendWorktreeGitCancel(c, conn1, "gj_900")
+	a.workers.Wait()
+	if cancels := f.gitCanceled(); len(cancels) != 0 {
+		t.Fatalf("cross-generation GitCancelConn sent cancel %v", cancels)
+	}
+
+	// noteNonGitDir must invalidate previously cached repo mapping.
+	mu.Lock()
+	isNonGit = true
+	mu.Unlock()
+	a2, p2, c2 := worktreeApp(t, f, now, []localstate.Project{{Dir: mainDir}})
+	a2.noteRepoWorktrees(c2, mainDir, proto.GitWorktreesResult{Current: mainDir, Worktrees: []proto.GitWorktree{{Path: mainDir, Branch: "main", Main: true}}})
+	a2.noteNonGitDir(c2, mainDir)
+	p2.drain()
+	if a2.repoContainingDir(mainDir) != nil {
+		t.Fatalf("noteNonGitDir kept stale repo cache")
 	}
 }

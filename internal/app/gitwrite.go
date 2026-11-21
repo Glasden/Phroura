@@ -17,14 +17,16 @@ import (
 
 // gitWriteState is a diff tab's side of its writes.
 type gitWriteState struct {
-	// job is the running job's ID, "" for none; jobConn the connection it
-	// runs on; repo the worktree the last job was started in, which the
-	// tab may have turned from since (retargetDiff). cancel says Stop was
-	// pressed before git.run answered with the ID.
-	job     string
-	jobConn *connection
-	repo    string
-	cancel  bool
+	// job is the running job's ID, "" for none; jobConn and serveConn identify
+	// the app connection and underlying serve instance it runs on; repo is the
+	// worktree the last job was started in, which the tab may have turned from
+	// since (retargetDiff). cancel says Stop was pressed before git.run
+	// answered with the ID.
+	job       string
+	jobConn   *connection
+	serveConn *proto.Conn
+	repo      string
+	cancel    bool
 	// amend says the last commit amends; message is its message, which
 	// "Run in terminal" commits again; paths are the files it staged
 	// first, nil for none, which the terminal stages again too.
@@ -161,7 +163,7 @@ func (a *App) runGit(tab *diffTab, p proto.GitRunParams) {
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
-		r, err := serve.GitRun(ctx, p)
+		r, serveConn, err := serve.GitRunConn(ctx, p)
 		a.o.Platform.Post(func() {
 			if a.rightTabs[tab.id] != tab || tab.diff.Job != job {
 				return
@@ -181,7 +183,7 @@ func (a *App) runGit(tab *diffTab, p proto.GitRunParams) {
 				tab.dirtyAll = true
 				return
 			}
-			tab.write.job, tab.write.jobConn = r.Job, c
+			tab.write.job, tab.write.jobConn, tab.write.serveConn = r.Job, c, serveConn
 			if a.gitJobs == nil {
 				a.gitJobs = map[string]*diffTab{}
 			}
@@ -219,7 +221,7 @@ func (a *App) gitJobEnded(c *connection, j proto.GitJob) {
 		return
 	}
 	delete(a.gitJobs, j.Job)
-	tab.write.job, tab.write.jobConn, tab.write.cancel = "", nil, false
+	tab.write.job, tab.write.jobConn, tab.write.serveConn, tab.write.cancel = "", nil, nil, false
 	if a.rightTabs[tab.id] != tab {
 		return
 	}
@@ -284,7 +286,7 @@ func (a *App) gitJobsLost(c *connection) {
 			continue
 		}
 		delete(a.gitJobs, id)
-		tab.write.job, tab.write.jobConn, tab.write.cancel = "", nil, false
+		tab.write.job, tab.write.jobConn, tab.write.serveConn, tab.write.cancel = "", nil, nil, false
 		if j := tab.diff.Job; j != nil && j.State == view.GitJobRunning {
 			j.State = view.GitJobLost
 		}
@@ -296,7 +298,7 @@ func (a *App) gitJobsLost(c *connection) {
 // cancelGit stops the tab's running job; it then ends as canceled. Before
 // git.run has answered with its ID, it is stopped as soon as it does.
 func (a *App) cancelGit(tab *diffTab) {
-	id, c := tab.write.job, tab.write.jobConn
+	id, c, serveConn := tab.write.job, tab.write.jobConn, tab.write.serveConn
 	if id == "" && a.cancelWorktreeGit(tab) {
 		return
 	}
@@ -311,7 +313,7 @@ func (a *App) cancelGit(tab *diffTab) {
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
-		if err := serve.GitCancel(ctx, id); err != nil {
+		if err := serve.GitCancelConn(ctx, serveConn, id); err != nil {
 			a.logf("git cancel failed (%s)", codeReason(err))
 		}
 	})

@@ -298,6 +298,144 @@ type createdWorktreeRollback struct {
 	initialBranch string
 	initialHead   string
 	createdBranch bool
+	claimID       string
+}
+
+const (
+	worktreeClaimDir    = "worktree-claims"
+	worktreeClaimMaxAge = 2 * time.Hour
+)
+
+type worktreeClaim struct {
+	ID        string `json:"id"`
+	CWD       string `json:"cwd"`
+	PID       int    `json:"pid"`
+	ProcStart string `json:"procStart,omitempty"`
+	Created   string `json:"created"`
+}
+
+func openWorktreeClaims(e Env, create bool) (*os.Root, error) {
+	base, err := spawnBase(e, create)
+	if err != nil {
+		return nil, err
+	}
+	defer base.Close()
+	if create {
+		if err := base.Mkdir(worktreeClaimDir, 0o700); err != nil && !os.IsExist(err) {
+			return nil, err
+		}
+	}
+	return openCleanupRoot(base, worktreeClaimDir)
+}
+
+func acquireWorktreeClaimLock(root *os.Root) (func(), error) {
+	if root == nil {
+		return func() {}, nil
+	}
+	for range 200 {
+		f, err := root.OpenFile("lock", os.O_WRONLY|os.O_CREATE|os.O_EXCL|spawnNoFollow, 0o600)
+		if err == nil {
+			_ = f.Close()
+			return func() { _ = root.Remove("lock") }, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+		if info, statErr := root.Lstat("lock"); statErr == nil && time.Since(info.ModTime()) > 30*time.Second {
+			_ = root.Remove("lock")
+			continue
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return nil, errors.New("timed out waiting for worktree claim lock")
+}
+
+func worktreeClaimFilename(id string) string {
+	return "claim-" + id + ".json"
+}
+
+func (c *cli) releaseWorktreeClaims(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	root, err := openWorktreeClaims(c.env, false)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	for _, id := range ids {
+		if id != "" {
+			_ = root.Remove(worktreeClaimFilename(id))
+		}
+	}
+}
+
+func (c *cli) hasOtherWorktreeUsers(wtPath, selfClaimID string) bool {
+	if wtPath == "" {
+		return false
+	}
+	if root, err := openWorktreeClaims(c.env, false); err == nil {
+		defer root.Close()
+		if dir, err := root.Open("."); err == nil {
+			names, _ := dir.Readdirnames(-1)
+			_ = dir.Close()
+			for _, name := range names {
+				if !strings.HasPrefix(name, "claim-") || !strings.HasSuffix(name, ".json") {
+					continue
+				}
+				var cl worktreeClaim
+				if !spawnJSON(root, name, &cl) || cl.ID == "" || cl.ID == selfClaimID {
+					continue
+				}
+				if ts, err := time.Parse(time.RFC3339Nano, cl.Created); err == nil && c.env.now().Sub(ts) > worktreeClaimMaxAge {
+					_ = root.Remove(name)
+					continue
+				}
+				if c.env.ProcRoot != "" && cl.PID > 0 {
+					if p, err := spawnStat(c.env, cl.PID); errors.Is(err, os.ErrNotExist) ||
+						(err == nil && (p.State == "Z" || (cl.ProcStart != "" && p.Start != cl.ProcStart))) {
+						_ = root.Remove(name)
+						continue
+					}
+				}
+				if sameWorktreePath(cl.CWD, wtPath) {
+					return true
+				}
+			}
+		}
+	}
+	if hRoot, err := openDelegateHandoffs(c.env, false); err == nil {
+		defer hRoot.Close()
+		if dir, err := hRoot.Open("."); err == nil {
+			names, _ := dir.Readdirnames(-1)
+			_ = dir.Close()
+			oldest := c.env.now().Add(-delegateHandoffMaxAge)
+			for _, name := range names {
+				if !strings.HasSuffix(name, ".json") {
+					continue
+				}
+				data, info, err := readDelegateHandoff(hRoot, name)
+				if err != nil || info.ModTime().Before(oldest) {
+					continue
+				}
+				var handoff delegateHandoff
+				if json.Unmarshal(data, &handoff) != nil {
+					continue
+				}
+				for _, b := range handoff.Briefs {
+					if b.CWD != "" && sameWorktreePath(b.CWD, wtPath) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	for _, m := range spawnMetas(c.env) {
+		if m.CWD != "" && sameWorktreePath(m.CWD, wtPath) && !c.delegationClosed(m) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *cli) delegate(args []string) int {
@@ -420,14 +558,28 @@ func (c *cli) delegate(args []string) int {
 		children[i].Kind, children[i].Preset = preset.Kind, preset.Name
 	}
 	rollbacks := make([]*createdWorktreeRollback, len(children))
+	var claimIDs []string
+	defer func() {
+		c.releaseWorktreeClaims(claimIDs)
+	}()
 	rollbackAll := func() {
 		for _, rb := range rollbacks {
 			c.rollbackManagedWorktree(rb)
 		}
 	}
+	claimRoot, _ := openWorktreeClaims(c.env, true)
+	if claimRoot != nil {
+		defer claimRoot.Close()
+	}
 	for i, wtName := range wtNames {
 		if wtName == "" {
 			continue
+		}
+		unlockClaim := func() {}
+		if claimRoot != nil {
+			if ul, lockErr := acquireWorktreeClaimLock(claimRoot); lockErr == nil {
+				unlockClaim = ul
+			}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*second)
 		res, err := createManagedWorktree(ctx, c.env, workDir, worktreeCreateOptions{
@@ -436,6 +588,30 @@ func (c *cli) delegate(args []string) int {
 			PickFreeBranch: true,
 		})
 		cancel()
+		claimID := ""
+		if err == nil && claimRoot != nil {
+			claimID = spawnEventID()
+			if claimID == "" {
+				claimID = fmt.Sprintf("%d-%d-%d", os.Getpid(), i, c.env.now().UnixNano())
+			}
+			procStart := ""
+			if sp, spErr := spawnStat(c.env, os.Getpid()); spErr == nil {
+				procStart = sp.Start
+			}
+			cl := worktreeClaim{
+				ID:        claimID,
+				CWD:       res.Path,
+				PID:       os.Getpid(),
+				ProcStart: procStart,
+				Created:   c.env.now().UTC().Format(time.RFC3339Nano),
+			}
+			if spawnWriteJSON(claimRoot, worktreeClaimFilename(claimID), cl) == nil {
+				claimIDs = append(claimIDs, claimID)
+			} else {
+				claimID = ""
+			}
+		}
+		unlockClaim()
 		if err != nil {
 			rollbackAll()
 			return c.fail(err)
@@ -448,6 +624,7 @@ func (c *cli) delegate(args []string) int {
 				initialBranch: res.Branch,
 				initialHead:   res.Head,
 				createdBranch: res.CreatedBranch,
+				claimID:       claimID,
 			}
 		}
 	}
@@ -463,6 +640,15 @@ func (c *cli) rollbackManagedWorktree(rb *createdWorktreeRollback) {
 	if rb == nil {
 		return
 	}
+	if claimRoot, err := openWorktreeClaims(c.env, false); err == nil {
+		if unlock, lockErr := acquireWorktreeClaimLock(claimRoot); lockErr == nil {
+			defer unlock()
+		}
+		defer claimRoot.Close()
+	}
+	if c.hasOtherWorktreeUsers(rb.wtPath, rb.claimID) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*second)
 	defer cancel()
 	_, err := removeManagedWorktree(ctx, c.env, rb.repoCWD, rb.wtPath, worktreeRemoveOptions{
@@ -472,6 +658,7 @@ func (c *cli) rollbackManagedWorktree(rb *createdWorktreeRollback) {
 		ExpectedBranch:      rb.initialBranch,
 		ExpectedHead:        rb.initialHead,
 		CheckExpectedBranch: true,
+		RollbackBaseHead:    rb.initialHead,
 	})
 	if err != nil || !rb.createdBranch || rb.initialBranch == "" || rb.initialHead == "" {
 		return

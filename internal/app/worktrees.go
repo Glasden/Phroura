@@ -14,7 +14,10 @@ import (
 	"phroura/internal/ui/view"
 )
 
-const worktreeRefreshInterval = 15 * time.Second
+const (
+	worktreeRefreshInterval     = 15 * time.Second
+	maxConcurrentWorktreeChecks = 2
+)
 
 // worktreeRepo caches git.worktrees for one repository keyed by its primary
 // working tree root.
@@ -27,6 +30,7 @@ type worktreeRepo struct {
 // worktreeJob tracks an in-flight worktree.add or worktree.remove git.run job.
 type worktreeJob struct {
 	conn         *connection
+	serveConn    *proto.Conn
 	op           string
 	repo         string
 	name         string
@@ -47,12 +51,20 @@ type worktreePending struct {
 }
 
 type worktreeState struct {
-	repos     map[string]*worktreeRepo
-	byPath    map[string]string // clean dir -> mainRoot, or "" when confirmed non-git
-	checking  map[string]bool
-	checkedAt map[string]time.Time
-	jobs      map[string]*worktreeJob
-	pending   map[string]*worktreePending
+	repos       map[string]*worktreeRepo
+	byPath      map[string]string // clean dir -> mainRoot, or "" when confirmed non-git
+	checking    map[string]bool
+	checkedAt   map[string]time.Time
+	inFlight    int
+	queue       []string
+	queued      map[string]bool
+	forceQueued map[string]bool
+	rerun       map[string]bool
+	rerunForce  map[string]bool
+	pollTimer   func()
+	gen         uint64
+	jobs        map[string]*worktreeJob
+	pending     map[string]*worktreePending
 }
 
 func (a *App) initWorktrees() {
@@ -67,6 +79,18 @@ func (a *App) initWorktrees() {
 	}
 	if a.worktrees.checkedAt == nil {
 		a.worktrees.checkedAt = map[string]time.Time{}
+	}
+	if a.worktrees.queued == nil {
+		a.worktrees.queued = map[string]bool{}
+	}
+	if a.worktrees.forceQueued == nil {
+		a.worktrees.forceQueued = map[string]bool{}
+	}
+	if a.worktrees.rerun == nil {
+		a.worktrees.rerun = map[string]bool{}
+	}
+	if a.worktrees.rerunForce == nil {
+		a.worktrees.rerunForce = map[string]bool{}
 	}
 	if a.worktrees.jobs == nil {
 		a.worktrees.jobs = map[string]*worktreeJob{}
@@ -157,9 +181,62 @@ func sameWorktreeRepo(a, b *worktreeRepo) bool {
 	return true
 }
 
-func (a *App) worktreesReady(c *connection) {
+func (a *App) stopWorktreePoll() {
+	if a.worktrees.pollTimer != nil {
+		a.worktrees.pollTimer()
+		a.worktrees.pollTimer = nil
+	}
+}
+
+func (a *App) resetWorktreeQueue() {
 	a.initWorktrees()
+	a.stopWorktreePoll()
+	a.worktrees.gen++
+	a.worktrees.inFlight = 0
+	a.worktrees.queue = nil
 	clear(a.worktrees.checking)
+	clear(a.worktrees.queued)
+	clear(a.worktrees.forceQueued)
+	clear(a.worktrees.rerun)
+	clear(a.worktrees.rerunForce)
+}
+
+func (a *App) syncWorktreePoll() {
+	a.initWorktrees()
+	c := a.current
+	want := len(a.worktrees.repos) > 0 && c != nil && a.live(c) && !a.refusing() && !a.shutdown && c.serveClient() != nil
+	if !want {
+		a.stopWorktreePoll()
+		return
+	}
+	if a.worktrees.pollTimer != nil {
+		return
+	}
+	a.worktrees.pollTimer = a.after(worktreeRefreshInterval, func() {
+		a.worktrees.pollTimer = nil
+		cur := a.current
+		if cur == nil || !a.live(cur) || len(a.worktrees.repos) == 0 || a.shutdown {
+			return
+		}
+		a.refreshAllProjectWorktrees(cur, false)
+		a.syncWorktreePoll()
+	})
+}
+
+func (a *App) gitRunSupported(c *connection) bool {
+	if c == nil || !a.live(c) {
+		return false
+	}
+	serve := c.serveClient()
+	if serve == nil {
+		return false
+	}
+	hello, ok := serve.Hello()
+	return ok && proto.GitRunSupported(hello.Git)
+}
+
+func (a *App) worktreesReady(c *connection) {
+	a.resetWorktreeQueue()
 	clear(a.worktrees.checkedAt)
 	for dir, root := range a.worktrees.byPath {
 		if root == "" {
@@ -167,6 +244,7 @@ func (a *App) worktreesReady(c *connection) {
 		}
 	}
 	a.refreshAllProjectWorktrees(c, true)
+	a.syncWorktreePoll()
 }
 
 func (a *App) refreshAllProjectWorktrees(c *connection, force bool) {
@@ -207,6 +285,16 @@ func (a *App) refreshProjectWorktrees(c *connection, dir string, force bool) {
 		return
 	}
 	if a.worktrees.checking[dir] {
+		if force {
+			a.worktrees.rerun[dir] = true
+			a.worktrees.rerunForce[dir] = true
+		}
+		return
+	}
+	if a.worktrees.queued[dir] {
+		if force {
+			a.worktrees.forceQueued[dir] = true
+		}
 		return
 	}
 	if !force {
@@ -217,24 +305,76 @@ func (a *App) refreshProjectWorktrees(c *connection, dir string, force bool) {
 			return
 		}
 	}
-	a.worktrees.checking[dir] = true
-	a.worktrees.checkedAt[dir] = a.now()
-	a.worker(func() {
-		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
-		defer cancel()
-		r, err := serve.GitWorktrees(ctx, proto.GitWorktreesParams{Repo: dir})
-		a.o.Platform.Post(func() {
-			delete(a.worktrees.checking, dir)
-			if !a.live(c) {
-				return
+	a.worktrees.queue = append(a.worktrees.queue, dir)
+	a.worktrees.queued[dir] = true
+	if force {
+		a.worktrees.forceQueued[dir] = true
+	}
+	a.pumpWorktreeChecks(c)
+}
+
+func (a *App) pumpWorktreeChecks(c *connection) {
+	if c == nil || !a.live(c) {
+		return
+	}
+	serve := c.serveClient()
+	if serve == nil {
+		return
+	}
+	hello, ready := serve.Hello()
+	if !ready || !hello.Git.Available {
+		return
+	}
+	for a.worktrees.inFlight < maxConcurrentWorktreeChecks && len(a.worktrees.queue) > 0 {
+		dir := a.worktrees.queue[0]
+		a.worktrees.queue = a.worktrees.queue[1:]
+		force := a.worktrees.forceQueued[dir]
+		delete(a.worktrees.queued, dir)
+		delete(a.worktrees.forceQueued, dir)
+		if a.worktrees.checking[dir] {
+			if force {
+				a.worktrees.rerun[dir] = true
+				a.worktrees.rerunForce[dir] = true
 			}
-			if err == nil {
-				a.noteRepoWorktrees(c, dir, cleanWorktrees(r))
-			} else if isNotFound(err) {
-				a.noteNonGitDir(c, dir)
+			continue
+		}
+		if !force {
+			if root, ok := a.worktrees.byPath[dir]; ok && root == "" {
+				continue
 			}
+			if last, ok := a.worktrees.checkedAt[dir]; ok && a.now().Sub(last) < worktreeRefreshInterval {
+				continue
+			}
+		}
+		gen := a.worktrees.gen
+		a.worktrees.inFlight++
+		a.worktrees.checking[dir] = true
+		a.worktrees.checkedAt[dir] = a.now()
+		a.worker(func() {
+			ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+			defer cancel()
+			r, err := serve.GitWorktrees(ctx, proto.GitWorktreesParams{Repo: dir})
+			a.o.Platform.Post(func() {
+				if a.worktrees.gen != gen || !a.live(c) {
+					return
+				}
+				a.worktrees.inFlight = max(0, a.worktrees.inFlight-1)
+				delete(a.worktrees.checking, dir)
+				if err == nil {
+					a.noteRepoWorktrees(c, dir, cleanWorktrees(r))
+				} else if isNotFound(err) {
+					a.noteNonGitDir(c, dir)
+				}
+				if a.worktrees.rerun[dir] {
+					rf := a.worktrees.rerunForce[dir]
+					delete(a.worktrees.rerun, dir)
+					delete(a.worktrees.rerunForce, dir)
+					a.refreshProjectWorktrees(c, dir, rf)
+				}
+				a.pumpWorktreeChecks(c)
+			})
 		})
-	})
+	}
 }
 
 func (a *App) noteNonGitDir(c *connection, dir string) {
@@ -246,6 +386,23 @@ func (a *App) noteNonGitDir(c *connection, dir string) {
 	prev, had := a.worktrees.byPath[dir]
 	a.worktrees.byPath[dir] = ""
 	if had && prev != "" {
+		if dir == prev {
+			delete(a.worktrees.repos, prev)
+			for k, v := range a.worktrees.byPath {
+				if v == prev && k != dir {
+					delete(a.worktrees.byPath, k)
+				}
+			}
+		} else if repo := a.worktrees.repos[prev]; repo != nil {
+			repo.worktrees = slices.DeleteFunc(repo.worktrees, func(w proto.GitWorktree) bool {
+				return w.Path == dir
+			})
+			if len(repo.worktrees) == 0 {
+				delete(a.worktrees.repos, prev)
+			}
+		}
+		a.updateWorktreeOccupancy()
+		a.syncWorktreePoll()
 		a.refreshProjects()
 		a.AfterFrame()
 	}
@@ -288,6 +445,7 @@ func (a *App) noteRepoWorktrees(c *connection, queriedDir string, r proto.GitWor
 	}
 	a.updateWorktreeOccupancy()
 	a.syncDiffWorktrees(next, r)
+	a.syncWorktreePoll()
 	if changed {
 		a.refreshProjects()
 		a.AfterFrame()
@@ -485,7 +643,7 @@ func (a *App) decorateGroups(groups []view.Group) []view.Group {
 		if repo == nil {
 			continue
 		}
-		g.CanWorktree = true
+		g.CanWorktree = a.gitRunSupported(a.current)
 		g.MainRoot = repo.mainRoot
 		g.DefaultBranch = repo.defaultBranch
 		if len(repo.worktrees) <= 1 {
@@ -576,13 +734,16 @@ func (a *App) worktreeAction(act view.Action) {
 		}
 	case view.DoRemoveWorktree:
 		removedPath = cleanServerPath(act.Path)
-		wtName = cmp.Or(strings.TrimSpace(act.Branch), path.Base(removedPath))
+		branch := strings.TrimSpace(act.Branch)
+		head := strings.TrimSpace(act.Head)
+		wtName = cmp.Or(branch, path.Base(removedPath))
 		p = proto.GitRunParams{
 			Repo:         repo,
 			Op:           proto.GitRunWorktreeRemove,
 			Worktree:     removedPath,
-			Branch:       strings.TrimSpace(act.Branch),
-			Head:         strings.TrimSpace(act.Head),
+			Branch:       branch,
+			Head:         head,
+			Detach:       branch == "" && head != "" && !act.DeleteBranch,
 			Force:        act.On,
 			DeleteBranch: act.DeleteBranch,
 		}
@@ -617,7 +778,7 @@ func (a *App) worktreeAction(act view.Action) {
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
-		r, err := serve.GitRun(ctx, p)
+		r, serveConn, err := serve.GitRunConn(ctx, p)
 		a.o.Platform.Post(func() {
 			if tab != nil && a.worktrees.pending[tab.id] == pend {
 				delete(a.worktrees.pending, tab.id)
@@ -652,6 +813,7 @@ func (a *App) worktreeAction(act view.Action) {
 			}
 			a.worktrees.jobs[r.Job] = &worktreeJob{
 				conn:         c,
+				serveConn:    serveConn,
 				op:           p.Op,
 				repo:         repo,
 				name:         wtName,
@@ -670,13 +832,13 @@ func (a *App) worktreeAction(act view.Action) {
 				return
 			}
 			if pend != nil && pend.cancel {
-				a.sendWorktreeGitCancel(c, r.Job)
+				a.sendWorktreeGitCancel(c, serveConn, r.Job)
 			}
 		})
 	})
 }
 
-func (a *App) sendWorktreeGitCancel(c *connection, id string) {
+func (a *App) sendWorktreeGitCancel(c *connection, serveConn *proto.Conn, id string) {
 	if c == nil || !a.live(c) || c.serveClient() == nil {
 		return
 	}
@@ -684,7 +846,7 @@ func (a *App) sendWorktreeGitCancel(c *connection, id string) {
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
-		if err := serve.GitCancel(ctx, id); err != nil {
+		if err := serve.GitCancelConn(ctx, serveConn, id); err != nil {
 			a.logf("git cancel failed (%s)", codeReason(err))
 		}
 	})
@@ -696,7 +858,7 @@ func (a *App) cancelWorktreeGit(tab *diffTab) bool {
 	}
 	for id, wj := range a.worktrees.jobs {
 		if wj.tab == tab.id && wj.viewJob == tab.diff.Job {
-			a.sendWorktreeGitCancel(wj.conn, id)
+			a.sendWorktreeGitCancel(wj.conn, wj.serveConn, id)
 			return true
 		}
 	}
@@ -793,6 +955,29 @@ func (a *App) worktreeJobEnded(c *connection, j proto.GitJob) bool {
 			}
 		}
 	case proto.GitJobCanceled:
+		if j.Worktree != nil {
+			a.refreshProjectWorktrees(c, wj.repo, true)
+			if j.Op == proto.GitRunWorktreeRemove {
+				if j.Worktree.Warning != "" || (wj.deleteBranch && !j.Worktree.BranchDeleted && j.Worktree.Branch != "") {
+					a.notifyWorktree(view.NoticeWarning, view.NoticeWorktreeRemovedBranchKept, cmp.Or(j.Worktree.Branch, wj.name))
+				}
+				fallbackRoot := wj.repo
+				if repo := a.repoContainingDir(wj.repo); repo != nil && repo.mainRoot != "" {
+					fallbackRoot = repo.mainRoot
+				}
+				for _, rt := range a.rightTabs {
+					dt, ok := rt.(*diffTab)
+					if !ok {
+						continue
+					}
+					if wj.removedPath != "" && (dt.diff.Repo == wj.removedPath || dt.requestRepo == wj.removedPath) {
+						if serverPath(fallbackRoot) && fallbackRoot != wj.removedPath {
+							a.retargetDiff(dt, fallbackRoot)
+						}
+					}
+				}
+			}
+		}
 	default:
 		a.refreshProjectWorktrees(c, wj.repo, true)
 		switch j.Reason {

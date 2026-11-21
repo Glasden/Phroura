@@ -616,6 +616,7 @@ func (a *App) Shutdown() {
 	a.dropPastes(nil, nil, false)
 	a.shutdown = true
 	a.clearSpawnExpiry()
+	a.stopWorktreePoll()
 	a.syncIcon()
 	a.dropPassphrase()
 	if c := a.current; c != nil {

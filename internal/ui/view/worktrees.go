@@ -330,21 +330,25 @@ func worktreeDialogs(c *ui.Context, t *theme.Tokens, m *Model) {
 		case w.removeChanges < 0:
 			risks = append(risks, tx.WorktreeRiskUnknownDirty())
 		}
-		branch := textsafe.Line(w.removeBranch, 48)
-		base := textsafe.Line(w.removeBase, 48)
-		if branch == "" {
+		rawBranch := w.removeBranch
+		rawBase := w.removeBase
+		branch := textsafe.Line(rawBranch, 48)
+		base := textsafe.Line(rawBase, 48)
+		if rawBranch == "" {
 			switch {
-			case w.removeBaseKnown && w.removeBaseAhead > 0 && base != "":
+			case w.removeBaseKnown && w.removeBaseAhead > 0 && rawBase != "":
 				risks = append(risks, tx.WorktreeRiskDetachedCommits(w.removeBaseAhead, base))
-			case !w.removeBaseKnown || base == "":
+			case !w.removeBaseKnown || rawBase == "":
 				risks = append(risks, tx.WorktreeRiskDetachedUnknown())
 			}
-		} else if branch != base {
+		} else {
 			switch {
-			case w.removeBaseKnown && w.removeBaseAhead > 0 && base != "":
+			case w.removeBaseKnown && w.removeBaseAhead > 0 && rawBase != "":
 				risks = append(risks, tx.WorktreeRiskUnmergedCommits(branch, w.removeBaseAhead, base))
-			case !w.removeBaseKnown || base == "":
-				if base != "" {
+			case w.removeBaseKnown && w.removeBaseAhead > 0:
+				risks = append(risks, tx.GitJobUnmerged())
+			case rawBranch != rawBase && (!w.removeBaseKnown || rawBase == ""):
+				if rawBase != "" {
 					risks = append(risks, tx.WorktreeRiskUnmerged(branch, base))
 				} else {
 					risks = append(risks, tx.GitJobUnmerged())
@@ -359,7 +363,7 @@ func worktreeDialogs(c *ui.Context, t *theme.Tokens, m *Model) {
 		var cancel, ok ui.Element
 		ui.Column(c).Gap(theme.Space(2.5)).Children(func() {
 			para(c, tx.WorktreeRemoveBody(textsafe.MiddlePath(w.removePath, 64)), t.Type.Body, t.Color.TextSecondary)
-			if branch != "" && branch != base {
+			if rawBranch != "" && (rawBranch != rawBase || w.removeBaseAhead > 0) {
 				widget.Checkbox(c, &w.removeDeleteBranch, tx.WorktreeRemoveDeleteBranch(branch))
 			}
 			if needsForce {
@@ -417,14 +421,14 @@ func projectWorktreeTitle(tx locales.Messages, wt ProjectWorktree) string {
 	return tx.WorktreeDetached()
 }
 
-func worktreeMenuItems(tx locales.Messages, m *Model, wt ProjectWorktree) []widget.MenuItem {
+func worktreeMenuItems(tx locales.Messages, m *Model, wt ProjectWorktree, canWrite bool) []widget.MenuItem {
 	return []widget.MenuItem{
 		{Icon: icons.Plus, Label: tx.WorktreeMenuNewSession(), Disabled: m.NoTmux},
 		{Icon: icons.GitCompare, Label: tx.WorktreeMenuChanges()},
 		{Icon: icons.FolderOpen, Label: tx.WorktreeMenuBrowse()},
 		{Icon: icons.Copy, Label: tx.WorktreeMenuCopyPath()},
 		{Separator: true},
-		{Icon: icons.Trash2, Label: tx.WorktreeMenuRemove(), Danger: true, Disabled: wt.Main},
+		{Icon: icons.Trash2, Label: tx.WorktreeMenuRemove(), Danger: true, Disabled: wt.Main || !canWrite},
 	}
 }
 
@@ -447,20 +451,20 @@ func worktreeMenuChosen(c *ui.Context, m *Model, g Group, wt ProjectWorktree, ch
 	case wtMenuCopyPath:
 		c.WriteClipboard(wt.Path)
 	case wtMenuRemove:
-		if wt.Main {
+		if wt.Main || !g.CanWorktree {
 			return
 		}
 		askRemoveWorktree(m, mainPathOfGroup(g), "", diffWorktreeFromProject(m, g, wt))
 	}
 }
 
-func worktreeDiffMenuItems(tx locales.Messages, m *Model, gMain bool) []widget.MenuItem {
+func worktreeDiffMenuItems(tx locales.Messages, m *Model, gMain, canWrite bool) []widget.MenuItem {
 	return []widget.MenuItem{
 		{Icon: icons.Plus, Label: tx.WorktreeMenuNewSession(), Disabled: m.NoTmux},
 		{Icon: icons.FolderOpen, Label: tx.WorktreeMenuBrowse()},
 		{Icon: icons.Copy, Label: tx.WorktreeMenuCopyPath()},
 		{Separator: true},
-		{Icon: icons.Trash2, Label: tx.WorktreeMenuRemove(), Danger: true, Disabled: gMain},
+		{Icon: icons.Trash2, Label: tx.WorktreeMenuRemove(), Danger: true, Disabled: gMain || !canWrite},
 	}
 }
 
@@ -481,7 +485,7 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 		row.Background(t.Color.StateHover)
 		branchCol = t.Color.Text
 	}
-	items := worktreeMenuItems(tx, m, wt)
+	items := worktreeMenuItems(tx, m, wt, g.CanWorktree)
 	title := projectWorktreeTitle(tx, wt)
 	var info ui.Element
 	row.Children(func() {

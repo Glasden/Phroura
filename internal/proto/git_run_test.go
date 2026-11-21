@@ -104,8 +104,12 @@ func TestGitRunValidation(t *testing.T) {
 		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt/"},
 		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Branch: "-bad"},
 		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Head: "-bad"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Head: "HEAD"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Head: "abc123"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt\u0085"},
 		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Base: "main"},
-		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Detach: true},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Detach: true, Branch: "wt/a"},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Detach: true, DeleteBranch: true},
 		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "feat-1", Head: "abc1234"},
 	}
 	for _, p := range bad {
@@ -124,11 +128,22 @@ func TestGitRunValidation(t *testing.T) {
 		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "feat-1", Branch: "feat/1", Base: "main"},
 		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "detached-1", Detach: true, Base: "HEAD~1"},
 		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/.phroura/worktrees/feat-1", Branch: "feat/1", Head: "9f86d081", Force: true, DeleteBranch: true},
+		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Detach: true, Head: "9f86d081abcdef"},
 		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "feat-1"},
 	}
 	for _, p := range good {
 		if e := p.Validate(); e != nil {
 			t.Errorf("%+v: %v", p, e)
+		}
+	}
+	for _, badPath := range []string{"", "/r/wt\u0085", "/r/wt\u202e", "/r/wt/", "/r/./wt", "/r/../wt", "../wt", "sub//wt", ".."} {
+		if ValidWorktreePathInput(badPath, true) {
+			t.Errorf("ValidWorktreePathInput(%q, true) = true, want false", badPath)
+		}
+	}
+	for _, okRel := range []string{".", "./wt", ".phroura/worktrees/feat", "feat"} {
+		if !ValidWorktreePathInput(okRel, true) {
+			t.Errorf("ValidWorktreePathInput(%q, true) = false, want true", okRel)
 		}
 	}
 	for _, job := range []string{"", "gj_", "gj_x", "j_1", "gj_1 ", "gj_" + strings.Repeat("1", 40)} {

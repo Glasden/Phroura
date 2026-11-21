@@ -445,3 +445,69 @@ func TestWorktreeDetachedRisksExplicitProjectAndMergedDirtySubheader(t *testing.
 		t.Fatalf("missing subdir MainRoot preview path: %v", tt.Texts())
 	}
 }
+
+func TestWorktreeShadowBranchCollisionAndReadOnlyCapability(t *testing.T) {
+	tx := locales.In("en")
+	now := time.Date(2026, 4, 15, 14, 0, 0, 0, time.UTC)
+
+	var m *Model
+	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 1180, 740, func(c *ui.Context, _ *theme.Tokens) {
+		if m == nil {
+			m = worktreeTestModel(t, "en", now)
+			m.Groups[0].CanWorktree = false
+			for i := range m.Right.Tabs {
+				if m.Right.Tabs[i].Diff != nil {
+					m.Right.Tabs[i].Diff.Write = false
+				}
+			}
+		}
+		Window(c, m)
+	})
+
+	// 1. Read-only mode (Git < 2.25): worktree subheaders remain visible, but Remove is disabled and + New worktree… absent.
+	if !tt.HasText("feat-auth") || !tt.HasText(tx.WorktreeMerged("main")) {
+		t.Fatalf("read-only mode hid worktree subheaders: %v", tt.Texts())
+	}
+	if err := tt.RightClick("feat-auth"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	_ = tt.Click(tx.WorktreeMenuRemove())
+	tt.Frame()
+	if m.forms.worktree.removeOpen {
+		t.Fatal("disabled Remove worktree action opened dialog when CanWorktree is false")
+	}
+
+	// 2. Local branch named "origin/main" ahead of remote "origin/main" must trigger Force remove.
+	askRemoveWorktree(m, "/repo", "", DiffWorktree{
+		Path:      "/repo/.phroura/worktrees/shadow",
+		Branch:    "origin/main",
+		Head:      "abc1234",
+		Base:      "origin/main",
+		BaseKnown: true,
+		BaseAhead: 2,
+		Changes:   0,
+	})
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText(tx.WorktreeRemoveForceAction()) {
+		t.Fatalf("shadowed origin/main branch ahead by 2 skipped Force remove: %v", tt.Texts())
+	}
+
+	// 3. Long branch/base sharing a 48-char prefix must not collide via truncation before unmerged check.
+	prefix := strings.Repeat("a", 50)
+	askRemoveWorktree(m, "/repo", "", DiffWorktree{
+		Path:      "/repo/.phroura/worktrees/long",
+		Branch:    prefix + "-feature",
+		Head:      "def5678",
+		Base:      prefix + "-main",
+		BaseKnown: false,
+		Changes:   0,
+	})
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText(tx.WorktreeRemoveForceAction()) {
+		t.Fatalf("long prefix-colliding branch skipped Force remove: %v", tt.Texts())
+	}
+}
