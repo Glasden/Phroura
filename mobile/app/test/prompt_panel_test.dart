@@ -453,4 +453,47 @@ void main() {
     expect(find.text('展开计划全文'), findsOneWidget);
     expect(find.text('要改计划？写下要改的地方…'), findsOneWidget);
   });
+
+  testWidgets('agy multiple choice write-in with submit=true fills and finishes or advances without extra Enter', (
+    tester,
+  ) async {
+    final agyMulti = PromptView(
+      kind: WaitKind.question,
+      question: 'Question 1/2: Which features?',
+      multi: true,
+      input: const PromptInput(InputKind.answer, submit: true),
+      next: const ['Enter'],
+      options: const [
+        PromptOption('Auth', keys: ['1'], current: true, checked: true),
+        PromptOption('Export', keys: ['2'], checked: false),
+      ],
+    );
+
+    // Case 1: last question — fill submits and closes the prompt immediately.
+    final o1 = await _open(tester, agyMulti);
+    final token1 = o1.fake.current(_id)!.token;
+    await tester.enterText(find.byType(EditableText), 'CustomFeat');
+    await tester.pump();
+    expect(find.text('下一步'), findsOneWidget);
+    await _tapText(tester, '下一步');
+    await _reply(tester);
+    expect(o1.fake.filled, [(_id, token1, 'CustomFeat')]);
+    expect(o1.fake.pressed, isEmpty);
+    expect(o1.ends.single.kind, PromptEndKind.answered);
+    expect(o1.ends.single.answer, 'CustomFeat');
+
+    // Case 2: multi-question — fill submits Question 1/2 and screen shows Question 2/2.
+    await tester.pumpWidget(const SizedBox.shrink());
+    final o2 = await _open(tester, agyMulti);
+    o2.fake.fillReplies[_id] = [FakeFill.answered(promptQuestion())];
+    await tester.enterText(find.byType(EditableText), 'CustomFeat');
+    await tester.pump();
+    await _tapText(tester, '下一步');
+    await _reply(tester);
+    expect(o2.fake.pressed, isEmpty);
+    expect(o2.ends, isEmpty);
+    expect(find.text('分页用哪种方式？'), findsOneWidget);
+    expect(find.text('框刚刚变了，什么都没按'), findsNothing);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, isEmpty);
+  });
 }

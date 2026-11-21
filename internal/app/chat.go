@@ -873,3 +873,18 @@ func (a *App) chatContextFor(name string, cs *chatState) {
 	}
 	cs.pane.Compaction = view.ChatCompaction{Known: true, Window: c.Window, CompactWindow: c.CompactWindow, AutoCompact: c.AutoCompact, Threshold: threshold}
 }
+
+func (a *App) chatNoteInterrupted(name, kind string) {
+	spec, _ := proto.LookupAgent(kind)
+	cs := a.chats[name]
+	if !spec.ChatInferInterrupt || cs == nil || cs.agent != kind {
+		return
+	}
+	cs.pane.NoteTurnInterrupted()
+}
+
+func (a *App) chatClearInterrupted(name string, turnEnd bool) {
+	if cs := a.chats[name]; cs != nil {
+		cs.pane.ClearTurnInterrupted(turnEnd)
+	}
+}

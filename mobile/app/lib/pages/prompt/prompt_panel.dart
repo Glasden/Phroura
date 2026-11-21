@@ -477,6 +477,15 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     final now = await _watch!.reread(after: token);
     if (!mounted) return;
     setState(() => _doing = _Doing.nothing);
+    if (input.submit) {
+      if (now == null) {
+        _end(PromptEnd(PromptEndKind.answered, question: v.question, answer: text));
+        return;
+      }
+      _words.clear();
+      setState(() => _show(now, arm: true));
+      return;
+    }
     if (now == null) {
       _gone(NotSent.changed);
       return;

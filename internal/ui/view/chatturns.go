@@ -84,8 +84,14 @@ type chatTurn struct {
 	changes []chatFileChange
 }
 
-// key is the key of the turn's work, its first item's.
-func (t *chatTurn) key(items []ChatItem) ChatKey { return items[t.from].Key() }
+// key is the key of the turn's work: its first item's, or what started it when it has
+// no items of its own.
+func (t *chatTurn) key(items []ChatItem) ChatKey {
+	if t.from < t.end {
+		return items[t.from].Key()
+	}
+	return items[t.start].Key()
+}
 
 // hasWork says that the turn did something between its start and its reply.
 func (t *chatTurn) hasWork() bool { return t.from < t.tail }
@@ -189,6 +195,13 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 		t.state = chatTurnFailed
 		if items[last].DurationMs != nil {
 			took = items[last].DurationMs
+		}
+	}
+	if start >= 0 && p.interrupted[items[start].Key()] {
+		if chatHasReply(items[tail:end]) {
+			delete(p.interrupted, items[start].Key())
+		} else if t.state == chatTurnRunning {
+			t.state = chatTurnInterrupted
 		}
 	}
 	switch {
@@ -376,6 +389,58 @@ func (p *ChatPane) SetCards(on bool) {
 func (p *ChatPane) setOver(over bool, as chatTurnState) {
 	if p.over != over || p.overAs != as {
 		p.over, p.overAs, p.laid = over, as, false
+	}
+}
+
+func chatHasReply(items []ChatItem) bool {
+	for i := range items {
+		if items[i].Kind == proto.ChatKindText || items[i].Kind == proto.ChatKindNotice && items[i].Notice == proto.ChatNoticeAPIError {
+			return true
+		}
+	}
+	return false
+}
+
+// NoteTurnInterrupted marks an unfinished trailing turn as interrupted when an agent
+// whose record writes neither turnEnd nor interrupted returns from running to idle
+// without turnEnd (ADR-0090 §3).
+func (p *ChatPane) NoteTurnInterrupted() {
+	p.laidOut()
+	if len(p.turns) == 0 {
+		p.tailInterrupted = true
+		return
+	}
+	last := &p.turns[len(p.turns)-1]
+	if last.start < 0 || last.state != chatTurnRunning || chatHasReply(p.items[last.tail:last.end]) {
+		return
+	}
+	if p.interrupted == nil {
+		p.interrupted = map[ChatKey]bool{}
+	}
+	key := p.items[last.start].Key()
+	if !p.interrupted[key] {
+		p.interrupted[key] = true
+		p.laid = false
+	}
+}
+
+// ClearTurnInterrupted drops a pending interrupt mark, and on turnEnd also unmarks
+// the trailing turn so a late Stop hook overrides an earlier idle read.
+func (p *ChatPane) ClearTurnInterrupted(turnEnd bool) {
+	p.tailInterrupted = false
+	if !turnEnd || len(p.interrupted) == 0 {
+		return
+	}
+	p.laidOut()
+	if len(p.turns) == 0 {
+		return
+	}
+	if start := p.turns[len(p.turns)-1].start; start >= 0 {
+		key := p.items[start].Key()
+		if p.interrupted[key] {
+			delete(p.interrupted, key)
+			p.laid = false
+		}
 	}
 }
 

@@ -1,6 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:phroura/pages/chat/turns.dart';
+import 'package:phroura/state/fake/fake_sessions.dart';
+import 'package:phroura/state/fake/scenario.dart';
+import 'package:phroura/state/models.dart';
+import 'package:phroura/state/sessions.dart';
 import 'package:phroura_core/phroura_core.dart';
+
+import 'chat_support.dart';
+import 'support/shots.dart';
 
 void main() {
   test('wake begins a turn; info remains in that turn', () {
@@ -72,5 +80,78 @@ void main() {
         }
       }
     }
+  });
+
+  test('inferred interrupted turn ids mark open turns without overriding replies', () {
+    const user1 = ChatRow(offset: 10, kind: 'user', text: 'first');
+    const user2 = ChatRow(offset: 20, kind: 'user', text: 'second');
+    const reply2 = ChatRow(offset: 30, kind: 'text', text: 'answered');
+    const end2 = ChatRow(offset: 40, kind: 'notice', notice: 'turnEnd');
+    final openId = Transcript(const [user1]).turns.single.id;
+    final answeredId = Transcript(const [user1, user2, reply2]).turns.last.id;
+    final trOpenReply = Transcript(const [user1, user2, reply2], interrupted: {openId, answeredId});
+    expect(trOpenReply.turns[0].end, TurnEnd.interrupted);
+    expect(trOpenReply.turns[1].end, TurnEnd.open);
+    final trDoneReply = Transcript(const [user1, user2, reply2, end2], interrupted: {openId, answeredId});
+    expect(trDoneReply.turns[1].end, TurnEnd.done);
+  });
+
+  testWidgets('agy unfinished turn shows 已中断 on running -> idle even without tool steps, and clears on reply', (
+    tester,
+  ) async {
+    const id = 'agy-run';
+    final store = chatStore(
+      sessions: [
+        SessionView(
+          id: id,
+          name: 'ph-atlas-agy-1',
+          title: '中断测试',
+          project: 'atlas',
+          path: '/home/u/atlas',
+          created: fixedNow,
+          agent: AgentKind.agy,
+          state: SessionState.running,
+        ),
+      ],
+    );
+    await pumpChat(tester, store, id);
+    final chat = chatOf(store, id);
+    chat.state.apply(
+      const ChatUpdate(
+        reset: true,
+        rows: [ChatRow(offset: 1, kind: 'user', text: 'run long command')],
+      ),
+    );
+    chat.notifyListeners();
+    await settle(tester);
+    expect(find.text('已中断'), findsNothing);
+
+    final sessions = store.sessions as FakeSessions;
+    sessions.sessions = [
+      SessionView(
+        id: id,
+        name: 'ph-atlas-agy-1',
+        title: '中断测试',
+        project: 'atlas',
+        path: '/home/u/atlas',
+        created: fixedNow,
+        agent: AgentKind.agy,
+        state: SessionState.idle,
+      ),
+    ];
+    await settle(tester);
+    expect(find.text('已中断'), findsOneWidget);
+
+    // Late reply arriving from SQLite clears the inferred interrupted line.
+    chat.state.apply(
+      const ChatUpdate(
+        rows: [ChatRow(offset: 2, kind: 'text', text: 'completed')],
+      ),
+    );
+    chat.notifyListeners();
+    await settle(tester);
+    expect(find.text('已中断'), findsNothing);
+    expect(find.text('completed'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

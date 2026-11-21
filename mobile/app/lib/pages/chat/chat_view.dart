@@ -115,6 +115,9 @@ enum _Picker { none, slider, sheet }
 class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, WidgetsBindingObserver {
   late Transcript _tr;
   Transcript? _was;
+  SessionState? _seenSessionState;
+  Object? _interruptedEpoch;
+  final _interruptedTurns = <String>{};
   final _folds = Folds();
   final _chat = FollowController(), _steps = FollowController();
   final _drive = ValueNotifier(0);
@@ -291,6 +294,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     }
     _switch = _newSwitch();
     _searchText.addListener(_searchTyped);
+    _seenSessionState = widget.record ? null : widget.session?.state;
     _read();
     if (!(_agent?.liveModels ?? false)) _loadModels();
     final from = widget.search;
@@ -438,6 +442,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       widget.handle.addListener(_changed);
       widget.handle.attachments.addListener(_syncOpen);
       _was = null;
+      _interruptedTurns.clear();
+      _interruptedEpoch = null;
+      _seenSessionState = widget.record ? null : widget.session?.state;
       _sides.clear();
       _images.clear();
       _dropSpaced();
@@ -453,6 +460,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       if (!(_agent?.liveModels ?? false)) _loadModels();
     }
     if (_promptId != _watching) _follow();
+    if (_noteSessionInterrupt()) _read();
     // The session went: so did its menu, and the "…" has its glass back.
     if (widget.session == null) _sessionMenu = _sessionMenuShown = false;
   }
@@ -561,12 +569,37 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     });
   }
 
+  bool _noteSessionInterrupt() {
+    final next = widget.record ? null : widget.session?.state;
+    final prev = _seenSessionState;
+    _seenSessionState = next;
+    if (!(_agent?.inferInterrupted ?? false) || prev != SessionState.running || next != SessionState.idle) {
+      return false;
+    }
+    final last = _tr.turns.lastOrNull;
+    if (last == null || last.user == null || last.ended) return false;
+    final replied = last.reply.any(
+      (r) => (r.kind == 'text' && (r.text ?? '').trim().isNotEmpty) || (r.kind == 'notice' && r.notice == 'apiError'),
+    );
+    return !replied && _interruptedTurns.add(last.id);
+  }
+
   /// Reads the rows as turns; those that show the same stay the objects
   /// they were, so the lists build only what changed.
   void _read() {
     final s = widget.handle.state;
+    if (_interruptedEpoch != widget.handle.epoch || s.rows.isEmpty) {
+      _interruptedTurns.clear();
+      _interruptedEpoch = widget.handle.epoch;
+    }
     final was = _was;
-    _tr = Transcript(s.rows, agents: s.agents, delegations: s.delegations, previous: was);
+    _tr = Transcript(
+      s.rows,
+      agents: s.agents,
+      delegations: s.delegations,
+      interrupted: _interruptedTurns,
+      previous: was,
+    );
     _was = _tr;
     final turns = _tr.turns;
     final had = was?.turns ?? const <Turn>[];

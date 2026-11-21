@@ -1,0 +1,141 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"phroura/internal/chana"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
+)
+
+func agySelfWithWaiting(state, waiting string) proto.PaneAgent {
+	ag := agySelf(4712, state, agyRecord)
+	ag.Waiting = waiting
+	return ag
+}
+
+func agyHook(name, state string, turnEnd bool) chana.Status {
+	return chana.Status{
+		Session: proto.SessionInfo{Name: name},
+		Origin:  proto.Origin{Via: proto.ViaHook},
+		Params: proto.SessionStatusParams{
+			State:   state,
+			TurnEnd: turnEnd,
+			Agent: &proto.StatusAgent{
+				Kind:           proto.AgentAgy,
+				SessionID:      "aaaaaaa0-0000-4000-8000-000000000000",
+				TranscriptPath: agyRecord,
+			},
+		},
+	}
+}
+
+func TestAgySelfWaitingNotifyWithoutDuplicateHookNotification(t *testing.T) {
+	h := chatApp(t)
+	h.term(t, "one")
+	h.p.focused = false
+	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	h.a.now = func() time.Time { return now }
+
+	// Initial snapshot in StateWaiting (!had) must not fire a notification on connect.
+	h.a.applyTmux(agySnapshot(agySelfWithWaiting(proto.StateWaiting, proto.AgentWaitingPermission)))
+	if got := rowState(h.a, "one"); got != widget.SessionWaiting {
+		t.Fatalf("row = %v, want waiting", got)
+	}
+	if len(h.p.notifications) != 0 {
+		t.Fatalf("initial snapshot notified: %v", h.p.notifications)
+	}
+
+	// Move to running, then transition to waiting via self-state alone (no statusLine): notifies once.
+	now = now.Add(time.Second)
+	h.a.applySelf("one", agySelfWithWaiting(proto.StateRunning, ""), now)
+	now = now.Add(time.Second)
+	h.a.applySelf("one", agySelfWithWaiting(proto.StateWaiting, proto.AgentWaitingPermission), now)
+	if len(h.p.notifications) != 1 {
+		t.Fatalf("self waiting notifications = %d, want 1", len(h.p.notifications))
+	}
+
+	// When statusLine is also enabled and reports the same wait moments later, do not double-notify.
+	now = now.Add(200 * time.Millisecond)
+	h.a.applyStatus(agyHook("one", proto.StateWaiting, false))
+	if len(h.p.notifications) != 1 {
+		t.Fatalf("duplicate notification after statusLine: %d", len(h.p.notifications))
+	}
+
+	// Next distinct wait notifies again.
+	now = now.Add(time.Second)
+	h.a.applySelf("one", agySelfWithWaiting(proto.StateRunning, ""), now)
+	now = now.Add(time.Second)
+	h.a.applySelf("one", agySelfWithWaiting(proto.StateWaiting, proto.AgentWaitingQuestion), now)
+	if len(h.p.notifications) != 2 {
+		t.Fatalf("second wait notifications = %d, want 2", len(h.p.notifications))
+	}
+}
+
+func TestAgyChatInfersInterruptOnUnfinishedTurnAndClearsOnReplyOrStopHook(t *testing.T) {
+	h := chatApp(t)
+	h.term(t, "one")
+	now := time.Date(2026, 11, 21, 12, 10, 0, 0, time.UTC)
+	h.a.now = func() time.Time { return now }
+
+	h.a.applyTmux(agySnapshot(agySelfWithWaiting(proto.StateRunning, "")))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	h.a.AfterFrame()
+	h.p.drain()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	sub := h.f.subscribes()[0]
+
+	h.f.rows(t, proto.ChatRowsParams{
+		SubscriptionID: sub.SubscriptionID,
+		Reset:          true,
+		File:           "1:2",
+		Start:          0,
+		End:            2,
+		Rows: []proto.ChatRow{
+			{Offset: 0, Kind: proto.ChatKindUser, Text: "sleep 10"},
+			{Offset: 1, Kind: proto.ChatKindToolUse, ToolID: "s1", Tool: "run_command", Text: "sleep 10"},
+		},
+	})
+	pane := h.a.m.Chats["one"]
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 2 })
+	if pane.LastTurnInterrupted() {
+		t.Fatal("running turn marked interrupted prematurely")
+	}
+
+	// Screen transitions running -> idle without Stop hook: turn is inferred interrupted.
+	now = now.Add(time.Second)
+	h.a.applySelf("one", agySelfWithWaiting(proto.StateIdle, ""), now)
+	if !pane.LastTurnInterrupted() {
+		t.Fatal("unfinished agy turn was not marked interrupted on running -> idle")
+	}
+
+	// Late text reply arriving from SQLite clears the inferred interrupted mark.
+	h.f.rows(t, proto.ChatRowsParams{
+		SubscriptionID: sub.SubscriptionID,
+		Start:          2,
+		End:            3,
+		Rows:           []proto.ChatRow{{Offset: 2, Kind: proto.ChatKindText, Text: "done"}},
+	})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 3 })
+	if pane.LastTurnInterrupted() {
+		t.Fatal("late reply did not clear interrupted mark")
+	}
+
+	// Next unfinished turn ended by Stop hook (TurnEnd: true) is NOT marked interrupted.
+	now = now.Add(time.Second)
+	h.a.applySelf("one", agySelfWithWaiting(proto.StateRunning, ""), now)
+	h.f.rows(t, proto.ChatRowsParams{
+		SubscriptionID: sub.SubscriptionID,
+		Start:          3,
+		End:            4,
+		Rows:           []proto.ChatRow{{Offset: 3, Kind: proto.ChatKindUser, Text: "second"}},
+	})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 4 })
+	now = now.Add(time.Second)
+	h.a.applyStatus(agyHook("one", proto.StateIdle, true))
+	if pane.LastTurnInterrupted() {
+		t.Fatal("Stop hook turnEnd should not mark turn interrupted")
+	}
+}

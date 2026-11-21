@@ -314,7 +314,7 @@ class PromptView {
   static const chatAboutThis = 'Chat about this';
 }
 
-final _firstChoice = RegExp(r'^[\s ]*(?:❯[\s ]+)?1\.[\s ]');
+final _firstChoice = RegExp(r'^[\s ]*(?:[❯>][\s ]+)?1\.[\s ]');
 
 /// The rows above the question (§6.2): the box's top edge, and blank rows and
 /// rules at either end, dropped. The question is the nearest row above the
@@ -346,6 +346,7 @@ List<TermLine> upperPart(List<TermLine> lines, String question) {
   while (end > start && (texts[end - 1].trim().isEmpty || isRule(texts[end - 1]))) {
     end--;
   }
+  if (start == 0 && end == 1 && q > 1 && isRule(texts[1])) return const [];
   return lines.sublist(start, end);
 }
 

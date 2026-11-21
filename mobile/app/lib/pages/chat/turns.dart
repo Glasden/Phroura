@@ -456,6 +456,7 @@ class Transcript {
     Iterable<ChatRow> rows, {
     Map<String, Object?>? agents,
     Map<String, Object?>? delegations,
+    Set<String> interrupted = const {},
     Transcript? previous,
   }) : _agents = agents,
        _delegations = delegations {
@@ -488,7 +489,7 @@ class Transcript {
               ?RoundInfo.fromJson(r),
           ];
     _beside = sameAgents && sameRounds && _same(_taskRows, previous._taskRows) ? previous._beside : Object();
-    _group();
+    _group(interrupted);
     if (previous != null) _keep(previous);
   }
 
@@ -644,7 +645,7 @@ class Transcript {
     return false;
   }
 
-  void _group() {
+  void _group(Set<String> interrupted) {
     Turn? cur;
     void start(Turn t) {
       turns.add(t);
@@ -668,11 +669,11 @@ class Transcript {
       _turnOf[(r.offset, r.index)] = cur!.index;
     }
     for (final t in turns) {
-      _finish(t, last: identical(t, turns.last));
+      _finish(t, last: identical(t, turns.last), interrupted: interrupted);
     }
   }
 
-  void _finish(Turn t, {required bool last}) {
+  void _finish(Turn t, {required bool last, required Set<String> interrupted}) {
     // The final reply: the text and notices after the last thinking or tool.
     var i = t.process.length;
     while (i > 0 && (t.process[i - 1].kind == 'text' || t.process[i - 1].kind == 'notice')) {
@@ -693,6 +694,8 @@ class Transcript {
       t.end = TurnEnd.interrupted;
     } else if (marker?.notice == 'turnEnd') {
       t.end = TurnEnd.done;
+    } else if (interrupted.contains(t.id) && !t.reply.any(_says)) {
+      t.end = TurnEnd.interrupted;
     } else if (!last) {
       t.end = TurnEnd.done;
     }

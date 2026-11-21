@@ -74,7 +74,9 @@ class TurnView extends StatefulWidget {
   static bool _compacted(ChatRow r) => r.kind == 'notice' && r.notice == 'compacted';
 
   static bool _showProcess(Turn t) =>
-      !t.ended || t.process.any((r) => !(r.kind == 'notice' && r.notice == 'compacted'));
+      !t.ended ||
+      t.end == TurnEnd.interrupted ||
+      t.process.any((r) => !(r.kind == 'notice' && r.notice == 'compacted'));
 
   static String _replyText(Turn t) => t.replyText.map((r) => r.text ?? '').join('\n\n').trim();
 

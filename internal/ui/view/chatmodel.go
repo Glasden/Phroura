@@ -348,6 +348,11 @@ type ChatPane struct {
 	// its last turn ended, and overAs how that turn ended (setOver).
 	over   bool
 	overAs chatTurnState
+	// interrupted holds turns started by the user or a wake/task notice that returned
+	// from running to idle without turnEnd or a reply, for agents whose record writes
+	// neither (ADR-0090 §3); tailInterrupted remembers one seen before the first row.
+	interrupted     map[ChatKey]bool
+	tailInterrupted bool
 	// agents is what the agent's own subagents and workflows are doing, as the
 	// server last told (ADR-0044), and agentsMore the lists of them the user opened
 	// past their first rows.
@@ -418,6 +423,12 @@ func (p *ChatPane) Items() []ChatItem { return p.items }
 
 // Rows are what is loaded, as the record has it.
 func (p *ChatPane) Rows() []proto.ChatRow { return p.rows }
+
+// LastTurnInterrupted reports whether the last turn currently stands interrupted.
+func (p *ChatPane) LastTurnInterrupted() bool {
+	p.laidOut()
+	return len(p.turns) > 0 && p.turns[len(p.turns)-1].state == chatTurnInterrupted
+}
 
 func (p *ChatPane) chatSpec() proto.AgentSpec {
 	spec, _ := proto.LookupAgent(p.Agent)
@@ -509,6 +520,7 @@ func (p *ChatPane) Reset(rows []proto.ChatRow) {
 		p.rows[i] = chatRowClean(r)
 	}
 	p.items, p.replies, p.results, p.reset = nil, nil, nil, true
+	p.interrupted, p.tailInterrupted = nil, false
 	p.rebuild()
 }
 
@@ -546,6 +558,10 @@ func (p *ChatPane) Append(rows []proto.ChatRow) {
 		c := chatRowClean(r)
 		p.rows = append(p.rows, c)
 		p.add(&c)
+	}
+	if p.tailInterrupted && len(p.items) > 0 {
+		p.tailInterrupted = false
+		p.NoteTurnInterrupted()
 	}
 }
 

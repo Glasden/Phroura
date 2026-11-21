@@ -198,6 +198,14 @@ func (a *App) applyStatus(s chana.Status) {
 		a.statuses = map[string]agentStatus{}
 	}
 	a.statuses[name] = st
+	switch {
+	case p.State == proto.StateIdle && p.TurnEnd:
+		a.chatClearInterrupted(name, true)
+	case p.State == proto.StateIdle && had && prev.kind == st.kind && prev.state == proto.StateRunning:
+		a.chatNoteInterrupted(name, st.kind)
+	case p.State == proto.StateRunning || p.State == proto.StateWaiting:
+		a.chatClearInterrupted(name, false)
+	}
 	a.gitAgentsChanged()
 	// The usage that turn's requests used (ADR-0043).
 	if p.State == proto.StateIdle && (p.TurnEnd || had && prev.state == proto.StateRunning) {
@@ -291,8 +299,10 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 		state = proto.StateError
 	}
 	changed := hasState && st.state != state
+	spec, _ := proto.LookupAgent(kind)
+	notifyWait := changed && state == proto.StateWaiting && spec.SelfWaitingNotify && had && prev.kind == kind && prev.state != proto.StateWaiting
 	if changed {
-		st.state, st.message, st.at, st.hook, st.selfSet = state, "", at, false, true
+		st.state, st.message, st.at, st.hook, st.selfSet = state, "", at, false, !notifyWait
 		st.idleSince = time.Time{}
 		// What ran behind a turn that ended says nothing of the agent now: a
 		// turn it started since has no end yet.
@@ -354,8 +364,16 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	if !hasState || !changed {
 		return true
 	}
+	if state == proto.StateIdle && had && prev.kind == kind && prev.state == proto.StateRunning {
+		a.chatNoteInterrupted(name, kind)
+	} else if state == proto.StateRunning || state == proto.StateWaiting {
+		a.chatClearInterrupted(name, false)
+	}
 	a.gitAgentsChanged()
 	a.editSession(name, func(row *widget.Session) { a.showStatus(row, st) })
+	if notifyWait && a.m.Settings.NotifyWaiting && a.outOfSight(name) {
+		a.notifySession(name, locales.In(i18n.Locale()).NotifyWaitingBody())
+	}
 	if st.id != "" && (state == proto.StateIdle || a.conversationTitle(st) == "") {
 		a.historySoon()
 	}

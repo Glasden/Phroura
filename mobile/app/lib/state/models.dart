@@ -40,6 +40,11 @@ enum AgentKind {
   /// Whether its records can be searched (protocol §6.28, ADR-0074).
   bool get searchable => this == claude || this == codex || this == agy;
 
+  /// Whether an interrupted turn leaves no marker in the transcript, so a
+  /// trailing user turn without a reply shows as interrupted on returning from
+  /// running to idle (ADR-0090 §3).
+  bool get inferInterrupted => this == agy;
+
   static AgentKind of(String kind) => switch (kind) {
     'claude' => claude,
     'codex' => codex,

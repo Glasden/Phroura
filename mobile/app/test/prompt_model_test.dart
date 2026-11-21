@@ -216,6 +216,105 @@ void main() {
       expect(promptQuestion().upper, isEmpty);
     });
 
+    test('agy permission keeps Command header and command above > 1. while agy question omits lone Question label', () {
+      final perm = _read({
+        'open': true,
+        'agent': {'kind': 'agy', 'state': 'waiting', 'waiting': 'permission'},
+        'screen': {
+          'token': 'a' * 64,
+          'lines': [
+            [
+              {'text': 'Command', 'bold': true},
+            ],
+            [
+              {'text': _edge},
+            ],
+            [],
+            [
+              {'text': 'Requesting permission for:', 'bold': true},
+            ],
+            [
+              {'text': '   touch fx-alpha.txt'},
+            ],
+            [],
+            [
+              {'text': 'Run this command?', 'bold': true},
+            ],
+            [
+              {'text': '> 1. Yes, run command'},
+            ],
+            [
+              {'text': '  4. No, cancel'},
+            ],
+          ],
+          'form': {
+            'question': 'Run this command?',
+            'options': [
+              {
+                'label': 'Yes, run command',
+                'current': true,
+                'keys': ['1'],
+              },
+              {
+                'label': 'No, cancel',
+                'keys': ['4'],
+              },
+            ],
+            'input': {'kind': 'deny', 'submit': true},
+            'cancel': ['Escape'],
+          },
+        },
+      })!;
+      expect(perm.upper.map(lineText), ['Command', _edge, '', 'Requesting permission for:', '   touch fx-alpha.txt']);
+      expect(perm.options.last.keys, ['4']);
+      expect(perm.input, const PromptInput(InputKind.deny));
+
+      final question = _read({
+        'open': true,
+        'agent': {'kind': 'agy', 'state': 'waiting', 'waiting': 'question'},
+        'screen': {
+          'token': 'b' * 64,
+          'lines': [
+            [
+              {'text': 'Question', 'bold': true},
+            ],
+            [
+              {'text': _edge},
+            ],
+            [],
+            [
+              {'text': 'Question 1/1: Which fruit?', 'bold': true},
+            ],
+            [],
+            [
+              {'text': '> 1. Apple'},
+            ],
+            [
+              {'text': '  2. Banana'},
+            ],
+          ],
+          'form': {
+            'question': 'Question 1/1: Which fruit?',
+            'options': [
+              {
+                'label': 'Apple',
+                'current': true,
+                'keys': ['1'],
+              },
+              {
+                'label': 'Banana',
+                'keys': ['2'],
+              },
+            ],
+            'input': {'kind': 'answer', 'submit': true},
+            'cancel': ['Escape'],
+          },
+        },
+      })!;
+      expect(question.upper, isEmpty);
+      expect(question.question, 'Question 1/1: Which fruit?');
+    });
+
     test('rules and top edges', () {
       expect(isRule('─' * 40), isTrue);
       expect(isRule('╌' * 40), isTrue);
