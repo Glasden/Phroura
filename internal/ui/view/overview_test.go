@@ -544,7 +544,7 @@ func TestGridOfACell(t *testing.T) {
 	p.SetView("s1", panes.ViewGrid)
 	e := wide(t, p)
 	cols, rows, ok := e.m.GridOf("bb")
-	full, _ := e.m.paneMetrics.Grid(e.m.paneArea)
+	full, _ := e.m.win().paneMetrics.Grid(e.m.win().paneArea)
 	if !ok || cols >= full {
 		t.Errorf("a cell of %d×%d in a stack of %d columns", cols, rows, full)
 	}

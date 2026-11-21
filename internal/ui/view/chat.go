@@ -66,7 +66,7 @@ func (m *Model) chatLinkAsking() bool {
 // Chat of the member it shows.
 func chatSwitch(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, row ui.Element) {
 	tx := locales.In(c.Locale())
-	name := s.active
+	name, _ := m.win().own(m, s.active)
 	now := ui.Local(row, "chat", func() int { return 0 })
 	*now = 0
 	if m.chatOn(name) {
@@ -100,12 +100,12 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 	// back out of them (ADR-0029): what it opens takes them too, but the dialog to
 	// open a link, which is the window's, built after it.
 	t := m.chatTokens(wt)
-	root := ui.Themed(c.Key("chat-"+name), &t.UI).Background(ui.Transparent).Grow(1).Shrink(1).MinHeight(0).
+	root := ui.Themed(c.Key("chat-"+m.win().key(m, name)), &t.UI).Background(ui.Transparent).Grow(1).Shrink(1).MinHeight(0).
 		HandleInput(m.zoomGesture(ZoomChat))
 	if root.FocusWithin() {
 		m.zoomFocus = ZoomChat
 	}
-	quiet := *ui.Local(root, "quiet", func() bool { return name == m.focus.quiet })
+	quiet := *ui.Local(root, "quiet", func() bool { return m.win().key(m, name) == m.win().focus.quiet })
 	// box says that the box to write in has been there since the user showed the Chat,
 	// as AutoFocus gives it the keyboard only in the frame it comes. It can come later
 	// in a Chat already there, as a hook names a record that couldn't be read: that is
@@ -281,7 +281,7 @@ const chatPromptArm = 500 * time.Millisecond
 // height it takes.
 func chatPrompt(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string) float32 {
 	tx := locales.In(c.Locale())
-	pm := m.paneMetrics
+	pm := m.win().paneMetrics
 	cols, rows, ok := m.GridOf(name)
 	if !ok || pm.Scale <= 0 || pm.CellH <= 0 {
 		return 0

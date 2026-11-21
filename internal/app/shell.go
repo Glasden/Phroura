@@ -14,6 +14,7 @@ import (
 
 	"phroura/internal/localsettings"
 	"phroura/internal/localstate"
+	"phroura/internal/panes"
 	"phroura/internal/sshx"
 	"phroura/internal/ui/view"
 	"phroura/internal/ui/widget"
@@ -104,6 +105,10 @@ type Shell struct {
 	// peekRecent are the recent hosts read as the window was made, which
 	// recent gives until the state is open (ADR-0086).
 	peekRecent []localstate.Host
+	// center is the window's tree of stacks, which its servers' models share
+	// (ADR-0089), and savedPanes what of it the state keeps.
+	center     *view.Center
+	savedPanes *panes.Layout
 }
 
 // hosted is what the Shell keeps of one of its Apps.
@@ -149,7 +154,8 @@ func NewShell(o ShellOptions) *Shell {
 	if o.fontFamilies == nil {
 		o.fontFamilies = installedFonts
 	}
-	s := &Shell{o: o, idle: defaultModel(), stateOpened: make(chan struct{}), teardownDone: make(chan struct{}), hosted: map[*App]*hosted{}}
+	s := &Shell{o: o, idle: defaultModel(), stateOpened: make(chan struct{}), teardownDone: make(chan struct{}), hosted: map[*App]*hosted{},
+		center: view.NewCenter()}
 	s.layer = &s.idleLayer
 	var disk localsettings.Snapshot
 	if o.Settings != nil {
@@ -238,6 +244,10 @@ func (s *Shell) AfterFrame() {
 				a.AfterFrame()
 			}
 		}
+	}
+	if snap := s.center.Snapshot(); !s.shutdown && !panes.Equal(snap, s.savedPanes) {
+		s.savedPanes = snap
+		s.saveOpen()
 	}
 }
 
@@ -420,6 +430,7 @@ func (s *Shell) find(target string) *App {
 func (s *Shell) add(target string, current bool) {
 	a := s.newApp(target)
 	s.apps = append(s.apps, a)
+	s.center.Add(&a.m, localstate.HostKey(target))
 	if current || s.app == nil {
 		s.install(a, s.Model())
 	} else {
@@ -438,6 +449,7 @@ func (s *Shell) replace(old *App, target string) {
 	}
 	a := s.newApp(target)
 	s.apps[i] = a
+	s.center.Replace(&old.m, &a.m, localstate.HostKey(target))
 	if s.app == old {
 		s.install(a, &old.m)
 	} else {
@@ -580,6 +592,8 @@ func (s *Shell) makeCurrent(a *App) {
 	shareLocalSettings(&a.m.Settings, previous.Settings)
 	a.m.Hosts = s.hosts
 	s.app, s.layer = a, &h.layer
+	// The keyboard goes along to its cell, if it has one (ADR-0089 §3).
+	a.m.FocusOwn()
 	if h.layer.key == "" {
 		// The top level's layer, which the others show too before their first
 		// connection (ADR-0086 §6): as saved, with what they changed in it.
@@ -633,6 +647,7 @@ func (s *Shell) disconnect(a *App) {
 			s.o.App.Platform.SetTitle("")
 		}
 	}
+	s.center.Remove(&a.m)
 	s.retire(a)
 	s.syncIcon()
 	s.saveOpen()
@@ -678,6 +693,9 @@ func (s *Shell) restoreOpen(open localstate.OpenHosts) {
 			s.add(h, false)
 		}
 	}
+	// Several servers' tree comes back whole, each server's cells waiting
+	// for it to open its tabs (ADR-0089 §5).
+	s.center.Hold(open.Panes)
 	if a := s.find(open.Current); a != nil {
 		s.makeCurrent(a)
 	}
@@ -695,6 +713,7 @@ func (s *Shell) saveOpen() {
 	if s.app != nil {
 		open.Current = s.app.o.Host
 	}
+	open.Panes = s.center.Snapshot()
 	s.changeState(func(state *localstate.State) { state.SetOpen(open) })
 }
 

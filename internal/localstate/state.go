@@ -65,7 +65,15 @@ type Tabs struct {
 type OpenHosts struct {
 	Hosts   []string `json:"hosts"`
 	Current string   `json:"current,omitempty"`
+	// Panes is the window's tree while it had several of them (ADR-0089 §5):
+	// its members are WindowMember keys of these hosts' sessions. Each host's
+	// own part is in its Tabs too.
+	Panes *panes.Layout `json:"panes,omitempty"`
 }
+
+// WindowMember is a session's key in OpenHosts.Panes: its host's HostKey and
+// its name, which a unit separator joins, as neither has control characters.
+func WindowMember(host, name string) string { return HostKey(host) + "\x1f" + name }
 
 // MaxOpen bounds the hosts OpenHosts keeps.
 const MaxOpen = 16
@@ -259,9 +267,14 @@ func (s *State) decode(data []byte) error {
 		s.decodeProjects(raw)
 	}
 	if raw, ok := fields["openHosts"]; ok {
-		var o OpenHosts
-		if json.Unmarshal(raw, &o) == nil {
-			if o = cleanOpen(o); len(o.Hosts) > 0 {
+		// The tree on its own: one gone bad leaves the hosts to open.
+		var d struct {
+			Hosts   []string        `json:"hosts"`
+			Current string          `json:"current"`
+			Panes   json.RawMessage `json:"panes"`
+		}
+		if json.Unmarshal(raw, &d) == nil {
+			if o := cleanOpen(OpenHosts{Hosts: d.Hosts, Current: d.Current, Panes: panes.Decode(d.Panes)}); len(o.Hosts) > 0 {
 				s.open = &o
 			}
 		}
@@ -333,7 +346,7 @@ func (s *State) Open() OpenHosts {
 	if s.open == nil {
 		return OpenHosts{}
 	}
-	return OpenHosts{Hosts: slices.Clone(s.open.Hosts), Current: s.open.Current}
+	return OpenHosts{Hosts: slices.Clone(s.open.Hosts), Current: s.open.Current, Panes: s.open.Panes.Clone()}
 }
 
 // SetOpen keeps o as the hosts the window has open, and schedules a save when
@@ -343,7 +356,7 @@ func (s *State) SetOpen(o OpenHosts) {
 	o = cleanOpen(o)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if old := s.open; old == nil && len(o.Hosts) == 0 || old != nil && slices.Equal(old.Hosts, o.Hosts) && old.Current == o.Current {
+	if old := s.open; old == nil && len(o.Hosts) == 0 || old != nil && slices.Equal(old.Hosts, o.Hosts) && old.Current == o.Current && panes.Equal(old.Panes, o.Panes) {
 		return
 	}
 	s.open = nil
@@ -369,6 +382,15 @@ func cleanOpen(o OpenHosts) OpenHosts {
 		if openTarget(o.Current) && setupKey(h) == setupKey(o.Current) {
 			out.Current = h
 		}
+	}
+	// A tree of these hosts' sessions only, each once; one stack in its tabs
+	// stays a tree here, as no host's tabs say the order across hosts.
+	out.Panes = o.Panes.Clean(func(member string) bool {
+		host, name, ok := strings.Cut(member, "\x1f")
+		return ok && seen[host] && validSession(name)
+	})
+	if out.Panes != nil && len(out.Panes.Members()) > MaxOpen*MaxTabs {
+		out.Panes = nil
 	}
 	return out
 }

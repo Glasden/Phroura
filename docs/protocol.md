@@ -247,7 +247,7 @@ origin 由 helper 从自身环境计算，**只在 hello 中发送一次**。会
 }}
 ```
 
-`visible` 和路由用可见集合，所有组显示中的成员都算：标签模式是选中的成员，并排是每个格子，总览没有终端，一个也不算。系统通知和"已读"只算用户看着的：焦点组选中的成员，焦点组是总览时没有。分屏时显示在别的组、并排时没选中的格子里的会话照样发通知（§5.5），宁可多发一条。
+`visible` 和路由用可见集合，所有组显示中的成员都算：标签模式是选中的成员，并排是每个格子，总览没有终端，一个也不算。窗口里有几台服务器时，画在中栏的都算，不管它那台是不是当前那台（ADR-0089）。系统通知和"已读"只算用户看着的：当前那台焦点组选中的成员，焦点组是总览时没有。分屏时显示在别的组、并排时没选中的格子里的会话照样发通知（§5.5），宁可多发一条。
 
 agent 的 kind 包含 `claude`、`codex`、`gemini`、`pi`、`agy`、`other`；上面的既有示例只列原有值。agy 的记录路径是 `<根>/antigravity-cli/brain/<小写 UUID>/.system_generated/logs/transcript_full.jsonl`，根默认 `~/.gemini`。匹配形状为 `^(/.+)/antigravity-cli/(brain/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/\.system_generated/logs/transcript_full\.jsonl$`：第一个捕获组是配置根，第二个是记录的身份段 `brain/<id>`；不接受桌面版的 `antigravity/`、`antigravity-ide/`。
 

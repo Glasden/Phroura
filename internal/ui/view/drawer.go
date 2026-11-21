@@ -312,14 +312,14 @@ func (m *Model) decide(c *ui.Context, a Action) {
 // expired or cancelled, leaves it on nothing: in the terminal, the rest of
 // a secret being typed would go to the agent (AGENTS.md invariants 3, 4).
 func (m *Model) refocus(c *ui.Context) {
-	for _, h := range m.focus.terms {
+	for _, h := range m.win().focus.terms {
 		h.CancelFocus(c)
 	}
-	m.focus.collapse.CancelFocus(c)
+	m.win().focus.collapse.CancelFocus(c)
 	switch {
 	case m.Page != PageMain:
 	case m.drawerMode() == drawerExpanded:
-		m.focus.collapse.Focus(c)
+		m.win().focus.collapse.Focus(c)
 	case m.Terminal != nil && m.Shown != "":
 		m.termFocus().Focus(c)
 	}
@@ -415,7 +415,7 @@ func activityPane(c *ui.Context, t *theme.Tokens, m *Model, full bool) {
 		if full {
 			return
 		}
-		if widget.IconButton(c, icons.ChevronDown, tx.DrawerCollapse()).Bind(&m.focus.collapse).Clicked() {
+		if widget.IconButton(c, icons.ChevronDown, tx.DrawerCollapse()).Bind(&m.win().focus.collapse).Clicked() {
 			m.collapseDrawer(c)
 		}
 	})

@@ -177,7 +177,8 @@ var listTimeout = 5 * time.Second // a variable for tests
 // before they opened leaves it to the next one. UI thread.
 func (a *App) openInitial(c *connection) {
 	if a.o.LoadTabs == nil {
-		a.openSession(a.o.Session)
+		a.m.ReleaseHeld()
+		a.restoreSession(a.o.Session, false)
 		a.tabsReady = true
 		return
 	}
@@ -186,7 +187,8 @@ func (a *App) openInitial(c *connection) {
 			return
 		}
 		if len(tabs.Sessions) == 0 {
-			a.openSession(a.o.Session)
+			a.m.ReleaseHeld()
+			a.restoreSession(a.o.Session, false)
 			a.tabsReady = true
 			return
 		}
@@ -271,7 +273,8 @@ func (a *App) reopenTabs(c *connection, tabs localstate.Tabs, running map[string
 	}
 	a.tabsReady = true
 	if len(keep) == 0 {
-		a.openSession(a.o.Session)
+		a.m.ReleaseHeld()
+		a.restoreSession(a.o.Session, false)
 		return
 	}
 	if a.restoreOnly == nil {
@@ -304,7 +307,7 @@ func (a *App) reopenTabs(c *connection, tabs localstate.Tabs, running map[string
 		a.addSession(name)
 	}
 	a.m.RestoreTabs(layout, mounted, shown)
-	a.openSessionMode(shown, a.restoreOnly[shown])
+	a.restoreSession(shown, a.restoreOnly[shown])
 	if c.helperChecked {
 		a.restoreTabs(c)
 		return

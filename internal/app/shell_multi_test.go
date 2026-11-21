@@ -11,6 +11,7 @@ import (
 	"phroura/internal/chana"
 	"phroura/internal/localsettings"
 	"phroura/internal/localstate"
+	"phroura/internal/panes"
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
 )
@@ -198,6 +199,10 @@ func TestShellRestoresOpenServers(t *testing.T) {
 	if got := s.state.Open(); !reflect.DeepEqual(got, localstate.OpenHosts{Hosts: []string{"first", "second"}, Current: "first"}) {
 		t.Fatalf("open %+v", got)
 	}
+	first.m.ShowTab("ph-a-1")
+	s.apps[1].m.ShowTab("ph-b-1")
+	s.AfterFrame()
+	kept := s.center.Snapshot()
 	s.Shutdown()
 	s.Teardown(time.Second)
 
@@ -208,6 +213,11 @@ func TestShellRestoresOpenServers(t *testing.T) {
 	until(t, p2.drain, func() bool { return len(s2.apps) == 2 })
 	if s2.app == nil || s2.app.o.Host != "first" || s2.apps[1].o.Host != "second" {
 		t.Fatal("the window's servers did not come back as they were")
+	}
+	// Their tree comes back whole, waiting for each to open its tabs
+	// (ADR-0089 §5): no App has its members yet.
+	if got := s2.center.Snapshot(); !panes.Equal(got, kept) || len(s2.apps[0].m.Mounted)+len(s2.apps[1].m.Mounted) != 0 {
+		t.Fatalf("tree %v, want %v; first %v, second %v", got, kept, s2.apps[0].m.Mounted, s2.apps[1].m.Mounted)
 	}
 }
 
@@ -287,16 +297,46 @@ func TestShellBehindIsOutOfPanes(t *testing.T) {
 	s, p := testShell(t, shellOptions(t))
 	p.focused = true
 	first, second := connectTwo(t, s, p)
-	first.m.Mounted, first.m.Shown = []string{"ph-a-1"}, "ph-a-1"
+	first.m.ShowTab("ph-a-1")
+	second.m.ShowTab("ph-a-1")
 	if !first.behind() || second.behind() {
 		t.Fatal("behind is not the server the window does not show")
 	}
-	if len(first.paneSessions()) != 0 || first.inFront("ph-a-1") {
+	// One stack shows the second's: the first's tab is hidden, and its own.
+	if !slices.Equal(first.m.Mounted, []string{"ph-a-1"}) || !slices.Equal(second.m.Mounted, []string{"ph-a-1"}) {
+		t.Fatalf("first %v, second %v", first.m.Mounted, second.m.Mounted)
+	}
+	if len(first.paneSessions()) != 0 || first.inFront("ph-a-1") || first.m.Watched() != "" {
 		t.Fatal("the server behind has a session in front")
 	}
+	first.m.ShowForUser("ph-a-1")
 	first.m.Do(view.Action{Kind: view.DoChooseServer})
-	if first.behind() || !first.inFront("ph-a-1") || len(first.paneSessions()) == 0 {
+	if first.behind() || !first.inFront("ph-a-1") || len(first.paneSessions()) == 0 || len(second.paneSessions()) != 0 {
 		t.Fatal("the server shown has no session in front")
+	}
+}
+
+// TestShellKeepsWindowTree checks the tree several servers share is kept with
+// the open hosts (ADR-0089 §5), its members by host, and comes back held for a
+// window that opens them again; with one server left it is none.
+func TestShellKeepsWindowTree(t *testing.T) {
+	o := shellOptions(t)
+	o.StatePath = writeRecent(t)
+	s, p := testShell(t, o)
+	first, second := connectTwo(t, s, p)
+	first.m.ShowTab("ph-a-1")
+	second.m.ShowTab("ph-b-1")
+	s.AfterFrame()
+	until(t, p.drain, func() bool { return s.state != nil && s.state.Open().Panes != nil })
+	got := s.state.Open().Panes.Members()
+	want := []string{localstate.WindowMember("first", "ph-a-1"), localstate.WindowMember("second", "ph-b-1")}
+	if !slices.Equal(got, want) {
+		t.Fatalf("kept %q, want %q", got, want)
+	}
+	s.disconnect(second)
+	s.AfterFrame()
+	if s.state.Open().Panes != nil || !slices.Equal(first.m.Mounted, []string{"ph-a-1"}) {
+		t.Fatalf("one server left: kept %v, first %v", s.state.Open().Panes, first.m.Mounted)
 	}
 }
 

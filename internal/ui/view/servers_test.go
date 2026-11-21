@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"phroura/internal/panes"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/widget"
@@ -36,7 +37,34 @@ func serversModel(t testing.TB, l lang, now time.Time) *Model {
 	return m
 }
 
+// mixedModel is serversModel with dev-hk and build-sg sharing the window's
+// tree (ADR-0089): a stack of both servers' tabs, the focus on dev-hk's, beside
+// a grid of one session of each; the server's name before every title.
+func mixedModel(t testing.TB, l lang, now time.Time) *Model {
+	m := serversModel(t, l, now)
+	build := m.Servers[1].Model
+	build.Terminal = m.Terminal
+	w := NewCenter()
+	w.Add(m, "dev-hk")
+	w.Add(build, "build-sg")
+	w.Add(m.Servers[2].Model, "gpu-box")
+	tree := panes.New([]string{MemberKey("dev-hk", "ph-atlas-1"), MemberKey("build-sg", "ph-ml-1"), MemberKey("dev-hk", "ph-atlas-2"),
+		MemberKey("dev-hk", "ph-api-1"), MemberKey("build-sg", "ph-ml-2")}, MemberKey("dev-hk", "ph-atlas-1"))
+	right, _ := tree.Split(MemberKey("dev-hk", "ph-api-1"), "s1", panes.Right)
+	tree.Move(MemberKey("build-sg", "ph-ml-2"), right, 1)
+	tree.SetView(right, panes.ViewGrid)
+	tree.SetFocus("s1")
+	w.tree = tree
+	w.syncTabs()
+	m.Panes.RightHidden = true
+	return m
+}
+
 var serverScreens = []screen{
+	{name: "main-servers-mixed", w: 1440, h: 900, model: mixedModel,
+		want: func(tx locales.Messages) []string {
+			return []string{"build-sg · ph-ml-2", "dev-hk · ph-atlas-2"}
+		}},
 	{name: "main-servers", w: 1440, h: 900, model: serversModel,
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SidebarServers(), "build-sg", "ph-ml-2", "gpu-box", tx.ServerStateConnecting(), tx.ServerConnectingLine()}

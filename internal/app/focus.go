@@ -35,13 +35,9 @@ func (a *App) behind() bool {
 }
 
 // paneSessions are the sessions in the window's panes (protocol §5.6): the
-// visible ones, none while the window shows another server.
-func (a *App) paneSessions() []string {
-	if a.behind() {
-		return nil
-	}
-	return a.m.VisibleSessions()
-}
+// visible ones, this server's terminals that show, whether the window's
+// current server is this one or not (ADR-0089 §4).
+func (a *App) paneSessions() []string { return a.m.VisibleSessions() }
 
 // inFront reports whether session is the one the window shows, its content
 // no news: not while the window shows another server.

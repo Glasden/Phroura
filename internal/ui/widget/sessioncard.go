@@ -16,6 +16,9 @@ type SessionCardOptions struct {
 	// Ended says its tmux session is gone, and NoSlot that the server refused
 	// its terminal: the row of the left column cannot say either.
 	Ended, NoSlot bool
+	// Server names its server while the window has several (ADR-0089 §8),
+	// made safe: before the title in TextMuted.
+	Server string
 }
 
 // SessionCard builds a member's card in a stack's overview (docs/DESIGN.md §2.3,
@@ -36,7 +39,11 @@ func SessionCard(c *ui.Context, s Session, o SessionCardOptions) ui.Element {
 	if mark == 0 {
 		mark = icons.SquareTerminal
 	}
-	card := ui.ButtonBase(c).Column().Label(title + " · " + word).Tooltip(sessionTip(msgs, s, c.Now())).
+	label := title + " · " + word
+	if o.Server != "" {
+		label = o.Server + " · " + label
+	}
+	card := ui.ButtonBase(c).Column().Label(label).Tooltip(sessionTip(msgs, s, c.Now())).
 		Padding(sc.Padding).Gap(t.Space(2)).Radius(sc.Radius).AlignItems(ui.Stretch).Justify(ui.SpaceBetween).
 		Transition(t.Motion.Colors())
 	st := ui.Local(card, sessionKey{}, func() sessionRowState { return sessionRowState{} })
@@ -62,7 +69,12 @@ func SessionCard(c *ui.Context, s Session, o SessionCardOptions) ui.Element {
 		ui.Row(c).Gap(t.Space(2.5)).AlignItems(ui.Center).Shrink(0).Opacity(content).Children(func() {
 			icons.Icon(c, mark, sc.Mark).Shrink(0).TextColor(t.Color.Text)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(.5)).Children(func() {
-				ui.Text(c, title).SingleLine().MinWidth(0).FontSize(t.Type.Body.Size).FontWeight(theme.Medium).TextColor(t.Color.Text)
+				ui.Row(c).Gap(t.Space(1.5)).MinWidth(0).Children(func() {
+					if o.Server != "" {
+						ui.Text(c, o.Server).SingleLine().Shrink(0).FontSize(t.Type.Body.Size).TextColor(t.Color.TextMuted)
+					}
+					ui.Text(c, title).SingleLine().Shrink(1).MinWidth(0).FontSize(t.Type.Body.Size).FontWeight(theme.Medium).TextColor(t.Color.Text)
+				})
 				if name != title {
 					ui.Text(c, name).SingleLine().MinWidth(0).Font(t.Font.Mono).FontSize(t.Type.Caption.Size).TextColor(t.Color.TextMuted)
 				}
@@ -84,8 +96,9 @@ type SessionCellOptions struct {
 	// Selected marks the cell with its stack's keyboard, and Inactive that the
 	// keyboard is not in that stack: as a tab of a bar is (§2.3).
 	Selected, Inactive bool
-	// Ended and NoSlot are as for a card.
+	// Ended, NoSlot and Server are as for a card.
 	Ended, NoSlot bool
+	Server        string
 }
 
 // SessionCellBar builds the title line of a member's cell in a stack's grid
@@ -100,7 +113,11 @@ func SessionCellBar(c *ui.Context, s Session, o SessionCellOptions) ui.Element {
 	if mark == 0 {
 		mark = icons.SquareTerminal
 	}
-	bar := ui.ButtonBase(c).Label(title).Tooltip(sessionTip(msgs, s, c.Now())).Height(t.Height.Compact).Shrink(0).
+	label := title
+	if o.Server != "" {
+		label = o.Server + " · " + title
+	}
+	bar := ui.ButtonBase(c).Label(label).Tooltip(sessionTip(msgs, s, c.Now())).Height(t.Height.Compact).Shrink(0).
 		Padding(0, t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline).Transition(t.Motion.Colors())
 	st := ui.Local(bar, sessionKey{}, func() sessionRowState { return sessionRowState{} })
@@ -122,6 +139,9 @@ func SessionCellBar(c *ui.Context, s Session, o SessionCellOptions) ui.Element {
 	}
 	bar.Background(bg).TextColor(fg).Children(func() {
 		icons.Icon(c, mark, t.Icon.Small).Shrink(0).Opacity(content)
+		if o.Server != "" {
+			ui.Text(c, o.Server).SingleLine().Shrink(0).Opacity(content).FontSize(t.Type.Small.Size).TextColor(t.Color.TextMuted)
+		}
 		ui.Text(c, title).SingleLine().Grow(1).Shrink(1).MinWidth(0).Opacity(content).
 			FontSize(t.Type.Small.Size).FontWeight(weight)
 		if o.Ended || o.NoSlot {

@@ -15,9 +15,10 @@ import (
 )
 
 func paneModel() *Model {
-	return &Model{Mounted: []string{"a", "b", "c", "d"}, Shown: "b",
-		paneArea:    panes.Rect{W: 2000, H: 1000},
-		paneMetrics: panes.Metrics{CellW: 8, CellH: 21, Scale: 1, Bar: 32, Gap: 8}}
+	m := &Model{Mounted: []string{"a", "b", "c", "d"}, Shown: "b"}
+	m.win().paneArea = panes.Rect{W: 2000, H: 1000}
+	m.win().paneMetrics = panes.Metrics{CellW: 8, CellH: 21, Scale: 1, Bar: 32, Gap: 8}
+	return m
 }
 
 func TestPaneLegacyTabs(t *testing.T) {
@@ -92,12 +93,12 @@ func TestPaneModelMutations(t *testing.T) {
 
 func TestPaneSplitIsAtomic(t *testing.T) {
 	m := paneModel()
-	m.paneArea.W = 100
+	m.win().paneArea.W = 100
 	before := slices.Clone(m.Mounted)
 	if m.SplitTab("a", "", panes.Left) || m.Layout != nil || !slices.Equal(before, m.Mounted) || m.Shown != "b" {
 		t.Fatal("failed operation changed the single stack")
 	}
-	m.paneArea.W = 2000
+	m.win().paneArea.W = 2000
 	if m.SplitTab("missing", "", panes.Left) || m.Layout != nil {
 		t.Fatal("invalid split changed state")
 	}
@@ -105,7 +106,7 @@ func TestPaneSplitIsAtomic(t *testing.T) {
 		t.Fatal("no split")
 	}
 	saved := m.Layout.Clone()
-	m.paneArea.W = 100
+	m.win().paneArea.W = 100
 	if m.SplitTab("a", m.StackIDOf("b"), panes.Left) || !panes.Equal(saved, m.Layout) {
 		t.Fatal("failed split changed the tree")
 	}
@@ -195,12 +196,12 @@ func TestStackGridMatchesTerminalView(t *testing.T) {
 			tt.Image()
 			tt.Frame()
 			tt.Image()
-			places := m.Layout.Place(m.paneArea, m.paneMetrics)
+			places := m.Layout.Place(m.win().paneArea, m.win().paneMetrics)
 			for name, term := range terms {
-				cols, rows := m.paneMetrics.Grid(places[m.StackIDOf(name)])
+				cols, rows := m.win().paneMetrics.Grid(places[m.StackIDOf(name)])
 				gotCols, gotRows := term.Size()
 				if cols != gotCols || rows != gotRows {
-					t.Errorf("%s: predicted %dx%d, plugin %dx%d; metrics %+v rect %+v", name, cols, rows, gotCols, gotRows, m.paneMetrics, places[m.StackIDOf(name)])
+					t.Errorf("%s: predicted %dx%d, plugin %dx%d; metrics %+v rect %+v", name, cols, rows, gotCols, gotRows, m.win().paneMetrics, places[m.StackIDOf(name)])
 				}
 				if c2, r2, ok := m.GridOf(name); !ok || c2 != cols || r2 != rows {
 					t.Errorf("%s: GridOf %dx%d %v, want %dx%d", name, c2, r2, ok, cols, rows)
@@ -251,11 +252,11 @@ func TestPaneGridMatchesTerminalView(t *testing.T) {
 			tt.Image()
 			tt.Frame()
 			tt.Image()
-			f := m.paneMetrics.Frame
-			cols, rows := m.paneMetrics.Grid(panes.Rect{W: box.W + 2*f, H: box.H + m.paneMetrics.Bar + 2*f})
+			f := m.win().paneMetrics.Frame
+			cols, rows := m.win().paneMetrics.Grid(panes.Rect{W: box.W + 2*f, H: box.H + m.win().paneMetrics.Bar + 2*f})
 			actualCols, actualRows := term.Size()
 			if cols != actualCols || rows != actualRows {
-				t.Fatalf("predicted %dx%d, plugin %dx%d; metrics %+v slot %+v", cols, rows, actualCols, actualRows, m.paneMetrics, box)
+				t.Fatalf("predicted %dx%d, plugin %dx%d; metrics %+v slot %+v", cols, rows, actualCols, actualRows, m.win().paneMetrics, box)
 			}
 		})
 	}

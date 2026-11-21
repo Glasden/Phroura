@@ -29,6 +29,7 @@ func Window(c *ui.Context, m *Model) {
 	c.SetZoom(float32(m.zoomShown()) / 100)
 	// What has the keyboard says so as it builds, for the zoom keys at the end.
 	m.zoomFocus = ZoomUI
+	m.win().built = m
 	markBehind(m)
 	showNotices(c, m, noticeScope(m))
 	behindNotices(c, m)
@@ -39,11 +40,21 @@ func Window(c *ui.Context, m *Model) {
 		m.Right.Chosen = -1
 	}
 	m.noteViewed()
-	syncSearch(c, m)
+	for _, om := range m.win().models {
+		syncSearch(c, om, m.Page)
+	}
 	m.holdKeyboard(c)
 	m.RightFocused, m.RightHovered = false, false // the right island sets them
 	// The wheel with Ctrl held where no terminal or Chat takes it (ADR-0029).
-	ui.Column(c).Fill().Background(t.Color.Base).HandleInput(m.zoomGesture(ZoomUI)).Children(func() {
+	root := ui.Column(c).Fill().Background(t.Color.Base).HandleInput(m.zoomGesture(ZoomUI))
+	// Whether the keyboard has been in the window: until then a server's own
+	// doing is the window opening, which gives it to the focus cell; from
+	// then on it leaves the keyboard where it is (quietly). A popover is not
+	// within the root, but the keyboard was there before it opened.
+	if root.FocusWithin() || m.win().dialogOpen() || m.win().searching() {
+		m.win().kbEver = true
+	}
+	root.Children(func() {
 		titleBar(c, t, m)
 		captureMount(c, t, m)
 		browserMounts(c, t, m)
@@ -54,14 +65,15 @@ func Window(c *ui.Context, m *Model) {
 				settingsPage(c, t, m)
 				return
 			}
-			// The center and the right island are the current server's: each
-			// server's its own elements, lest one's state go to another's.
+			// The right island is the current server's: each server's its own
+			// elements, lest one's state go to another's. The center is the
+			// window's, which its servers share (ADR-0089).
 			panes := widget.ThreePaneIn(c, &m.Panes, m.Host.Alias,
 				func(slot ui.Element) { sidebar(c, t, m, slot) },
 				func(slot ui.Element) {
 					slot.Draw(func(p *ui.Painter, _ ui.Rect) {
-						if m.scale != p.Scale() {
-							m.scale = p.Scale()
+						if m.win().scale != p.Scale() {
+							m.win().scale = p.Scale()
 							p.AnimationFrame()
 						}
 					})

@@ -17,6 +17,10 @@ type Tab struct {
 	// Title is shown as it is: make text from an agent safe and short
 	// first (textsafe.Line, 24 runes for a preview, §9.11.1).
 	Title string
+	// Server names the tab's server while the window has several (ADR-0089
+	// §8), made safe as Title: before the title in TextMuted; a compact tab's
+	// tooltip and label begin with it.
+	Server string
 	// Pending marks a terminal tab whose session waits for you with an
 	// AccentDot before the title (§5.3).
 	Pending bool
@@ -83,6 +87,9 @@ type TabStripResult struct {
 	// Canceled reports the frame Escape gave that tab up. Nothing is
 	// dropped once it is let go, and no HandEnded follows.
 	Canceled bool
+	// Reselected is the chosen tab clicked again, which changes no choice, -1
+	// for none.
+	Reselected int
 	// Boxes are the tabs' boxes as the last frame laid them out, in the
 	// bar's coordinates as Bar.PointerPosition gives them: as scrolled, from
 	// the bar's left and top.
@@ -97,9 +104,10 @@ type TabStripOptions struct {
 	// to its place and the same press drags the value Handoff returns for
 	// it, for ui.Drop to take; mygo draws its copy under the pointer. Handoff
 	// is asked once the tab is that far, and in every frame from then on; nil
-	// keeps the tab in the bar. A tab handed needs an ID: told by its place,
-	// the tab would lose the press as the tabs before it change. Without
-	// Handoff, a tab stays within the bar wherever the pointer goes.
+	// keeps the tab in the bar, and gives up a tab already out. A tab handed
+	// needs an ID: told by its place, the tab would lose the press as the tabs
+	// before it change. Without Handoff, a tab stays within the bar wherever
+	// the pointer goes.
 	Handoff func(i int) any
 	// HandoffAt is how far past the bar in DIPs, 0 for 24 (§9.12).
 	HandoffAt float32
@@ -132,7 +140,7 @@ func TabStrip(c *ui.Context, selected *int, tabs []Tab) TabStripResult {
 // TabStripWith is TabStrip with the options o.
 func TabStripWith(c *ui.Context, selected *int, tabs []Tab, o TabStripOptions) TabStripResult {
 	t := theme.Of(c)
-	res := TabStripResult{Closed: -1, MenuTab: -1, MenuItem: -1, MoveFrom: -1, MoveTo: -1, Handed: -1}
+	res := TabStripResult{Closed: -1, MenuTab: -1, MenuItem: -1, MoveFrom: -1, MoveTo: -1, Handed: -1, Reselected: -1}
 	// TabsBase keeps its choice in range; *selected changes only when the
 	// user chooses.
 	sel := *selected
@@ -279,6 +287,9 @@ func TabStripWith(c *ui.Context, selected *int, tabs []Tab, o TabStripOptions) T
 						tab := p.Tab(i)
 						if *selected < 0 && tab.Clicked() {
 							first = i
+						}
+						if i == *selected && *selected >= 0 && tab.Clicked() {
+							res.Reselected = i
 						}
 						if i == *selected && width > 0 && *shown != (tabShown{i, width}) {
 							if !o.InPage {
@@ -485,15 +496,20 @@ func (b *tabBar) carry(c *ui.Context, bar, tab ui.Element, handoff func(int) any
 	// from then until the value's drag starts, as the pointer next moves.
 	dragging := tab.Dragging()
 	h.started = h.started || dragging && h.moved
-	if !h.canceled && (h.started && !dragging || giveUp && !h.started || handoff == nil) {
+	var v any
+	if handoff != nil {
+		v = handoff(i)
+	}
+	if !h.canceled && (h.started && !dragging || giveUp && !h.started || v == nil) {
 		// Escape. Once the value's drag started mygo takes the key and gives
 		// the drag up, which only Dragging tells. Before, no longer offering
 		// the value keeps it from starting. The caller can stop offering it
-		// too, as the last other tab closes under a tab held out of the bar.
+		// too, as the last other tab closes under a tab held out of the bar,
+		// or offer none for this tab.
 		h.canceled = true
 		res.Canceled = h.told
 		c.AnimationFrame()
-		if handoff == nil {
+		if v == nil {
 			// A drag under way keeps the last value it was given, for the drop,
 			// and only Escape ends it early. No target takes nil.
 			tab.Drag(nil)
@@ -503,7 +519,7 @@ func (b *tabBar) carry(c *ui.Context, bar, tab ui.Element, handoff func(int) any
 		return // until let go
 	}
 	// In every frame: mygo forgets the value, and draws no copy without it.
-	tab.Drag(handoff(i))
+	tab.Drag(v)
 	h.told = true
 	res.Handing, res.Handed = true, i
 }
@@ -733,7 +749,11 @@ func tabItem(c *ui.Context, t *theme.Tokens, tab ui.Element, tb Tab, on bool, li
 	}
 	if o.Compact {
 		left, right = 0, 0
-		tab.Width(t.Height.Control).Justify(ui.Center).Label(tb.Title).Tooltip(tb.Title)
+		label := tb.Title
+		if tb.Server != "" {
+			label = tb.Server + " · " + tb.Title
+		}
+		tab.Width(t.Height.Control).Justify(ui.Center).Label(label).Tooltip(label)
 	}
 	tab.Height(t.Height.Control).Padding(0, right, 0, left).Gap(theme.Space(1.5)).
 		Radius(t.Radius.Md).AlignItems(ui.Center).Background(bg).TextColor(fg)
@@ -756,6 +776,9 @@ func tabItem(c *ui.Context, t *theme.Tokens, tab ui.Element, tb Tab, on bool, li
 		}
 		if tb.Icon != 0 {
 			icons.Icon(c, tb.Icon, t.Icon.Small)
+		}
+		if tb.Server != "" {
+			ui.Text(c, tb.Server).SingleLine().FontSize(t.Type.Label.Size).TextColor(t.Color.TextMuted)
 		}
 		ui.Text(c, tb.Title).SingleLine().FontSize(t.Type.Label.Size).FontWeight(weight)
 		if tb.Agent {

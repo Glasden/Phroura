@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"phroura/internal/panes"
 )
 
 // TestOpenHostsRoundTrip checks the hosts the window had open survive a
@@ -76,4 +78,29 @@ func TestOpenRejectsWhatIsNoTarget(t *testing.T) {
 	if !slices.Equal(got.Hosts, []string{"ok@box:2222", "dev"}) || got.Current != "" {
 		t.Fatalf("kept %+v", got)
 	}
+}
+
+// TestOpenHostsKeepWindowTree checks the window's tree goes with the open hosts
+// (ADR-0089 §5): only those hosts' sessions are kept, and a tree that does not
+// read leaves the hosts to open.
+func TestOpenHostsKeepWindowTree(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "state.json")
+	s := openState(t, name)
+	tree := panes.New([]string{WindowMember("dev", "ph-a-1"), WindowMember("gone", "ph-x-1"), WindowMember("Build", "ph-b-1"), WindowMember("dev", "bad:name")}, WindowMember("dev", "ph-a-1"))
+	s.SetOpen(OpenHosts{Hosts: []string{"dev", "build"}, Current: "dev", Panes: tree})
+	closeState(t, s)
+	r := openState(t, name)
+	got := r.Open()
+	if want := []string{WindowMember("dev", "ph-a-1"), WindowMember("build", "ph-b-1")}; got.Panes == nil || !slices.Equal(got.Panes.Members(), want) {
+		t.Fatalf("tree %v, want %v", got.Panes, want)
+	}
+	closeState(t, r)
+
+	writeFile(t, name, []byte(`{"version":1,"openHosts":{"hosts":["dev","build"],"current":"build","panes":"broken"}}`))
+	b := openState(t, name)
+	if got := b.Open(); !slices.Equal(got.Hosts, []string{"dev", "build"}) || got.Current != "build" || got.Panes != nil {
+		t.Fatalf("open %+v", got)
+	}
+	closeState(t, b)
 }

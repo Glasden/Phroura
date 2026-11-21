@@ -35,8 +35,9 @@ func ThreePane(c *ui.Context, st *Panes, left, center, right func(slot ui.Elemen
 	return ThreePaneIn(c, st, "", left, center, right)
 }
 
-// ThreePaneIn is ThreePane with the center and the right island scope's:
-// built anew, none of their elements' state kept, as scope changes.
+// ThreePaneIn is ThreePane with the right island scope's: built anew, none
+// of its elements' state kept, as scope changes. The center stays: the
+// window's servers share it (ADR-0089).
 func ThreePaneIn(c *ui.Context, st *Panes, scope string, left, center, right func(slot ui.Element)) ui.Element {
 	suffix := ""
 	if scope != "" {
@@ -60,7 +61,7 @@ func ThreePaneIn(c *ui.Context, st *Panes, scope string, left, center, right fun
 			changed = splitter(c, t, "split-left", lw, 1, fit, &st.Left) || changed
 		}
 
-		center(ui.Box(c.Key("pane-center" + suffix)).Grow(1).Shrink(1).MinWidth(0))
+		center(ui.Box(c.Key("pane-center")).Grow(1).Shrink(1).MinWidth(0))
 
 		if !st.RightHidden {
 			fit := func(v float32) float32 {

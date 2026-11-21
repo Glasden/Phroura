@@ -182,27 +182,14 @@ type Model struct {
 	Mounted []string
 	Shown   string
 	// Layout nil preserves the legacy single stack and its element identities.
-	Layout      *panes.Layout
-	TermFont    TerminalFont
-	paneArea    panes.Rect
-	paneMetrics panes.Metrics
-	scale       float32
-	paneFont    paneFontKey
-	// paneOps is what the user did with the stacks while they were being
-	// built, done once all of them are; tabDrag the tab on its way to another
-	// place in them (§9.12), and tabWidths how wide tabs want to be, by title.
-	paneOps []func()
-	// soleStack is the id the window's one stack had in the tree it came out of.
-	soleStack string
-	tabDrag   *tabDrag
-	tabWidths map[tabWidthKey]float32
-	// weighRight asks the next frame whether the right island should give way
-	// to what the user just did with the stacks. autoCollapsed says that it
-	// hides because it did, and keptShape is the tree's Shape as the user showed
-	// it again: until the tree changes form it stays (ADR-0015). None is saved.
-	weighRight    bool
-	autoCollapsed bool
-	keptShape     string
+	Layout   *panes.Layout
+	TermFont TerminalFont
+	// center is the window's center (ADR-0089), which the window's models share:
+	// the tree of stacks and what the view keeps of building it. win makes one of
+	// this model alone till a Shell gives it the window's. server is the key its
+	// server goes by there (localstate.HostKey).
+	center *Center
+	server string
 	// Branch is the git branch of the shown session's directory, "" for
 	// none, and BranchSync how it stands to its upstream: the focus stack's
 	// tab bar shows them (ADR-0031).
@@ -327,7 +314,6 @@ type Model struct {
 	// Do carries out what the user chose; nil drops it.
 	Do func(Action)
 
-	focus focusState
 	// cardsSample is the conversation the Chat settings' sample of the cards shows
 	// (§11.6), kept for what the user opened and folded of it.
 	cardsSample *chatCardsSample

@@ -114,14 +114,14 @@ func paletteItems(c *ui.Context, t *theme.Tokens, m *Model) []paletteItem {
 	// which splitting would leave as it was, for what has no tabs and without
 	// tmux.
 	stack := m.FocusStackID()
-	if !m.Start && m.CanSplitTab(m.Shown, stack, panes.Right) {
+	if !m.Start && m.CanSplitTab(m.win().shown(), stack, panes.Right) {
 		add(icons.Columns2, tx.PaletteSplitRight(), en.PaletteSplitRight(), "", func() { m.SplitShown(panes.Right) })
 	}
-	if !m.Start && m.CanSplitTab(m.Shown, stack, panes.Bottom) {
+	if !m.Start && m.CanSplitTab(m.win().shown(), stack, panes.Bottom) {
 		add(icons.Rows2, tx.PaletteSplitDown(), en.PaletteSplitDown(), "", func() { m.SplitShown(panes.Bottom) })
 	}
 	if !m.Start && m.canSwitchView(m.focusMembers()) {
-		now := m.Layout.FocusStack().Shows()
+		now := m.win().layout().FocusStack().Shows()
 		for _, v := range viewChoices {
 			if v == now || !m.CanStackView(stack, v) {
 				continue

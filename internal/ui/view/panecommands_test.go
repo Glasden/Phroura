@@ -79,7 +79,7 @@ func TestPalettePaneCommands(t *testing.T) {
 				}
 			}
 			if !slices.Equal(got, tc.want) {
-				t.Fatalf("listed %q, want %q (area %+v)", got, tc.want, m.paneArea)
+				t.Fatalf("listed %q, want %q (area %+v)", got, tc.want, m.win().paneArea)
 			}
 		})
 	}
@@ -141,7 +141,7 @@ func TestPalettePaneCommandsMoveTheKeyboard(t *testing.T) {
 		e := stacksWindow(t, 2560, 1392, p)
 		e.runCommand(tx.PaletteSplitDown())
 		settled(e, "split down", e.m.StackIDOf("aa"), "aa")
-		if r := e.body("aa"); r.Y <= e.m.Layout.Place(e.m.paneArea, e.m.paneMetrics)["s1"].Y {
+		if r := e.body("aa"); r.Y <= e.m.Layout.Place(e.m.win().paneArea, e.m.win().paneMetrics)["s1"].Y {
 			t.Fatalf("aa is not below its stack: %+v", r)
 		}
 	})
@@ -184,7 +184,7 @@ func TestCenterTabMenu(t *testing.T) {
 	// sees the text either way.
 	item := func(m *Model, session, label string) *widget.MenuItem {
 		s := m.Layout.StackOf(session)
-		for _, it := range m.centerTabMenu(tx, stackPane{id: s.ID, members: s.Members}) {
+		for _, it := range m.centerTabMenu(tx, stackPane{id: s.ID, members: s.Members}, s.Members[0]) {
 			if it.Label == label {
 				return &it
 			}
@@ -638,8 +638,8 @@ func TestAutoCollapseNumbers(t *testing.T) {
 
 			on := rightOpen(t, 2560, tc.zoom, true, tc.tabs, tc.l.Clone())
 			tc.do(on)
-			if on.m.Panes.RightHidden != tc.collapses || on.m.autoCollapsed != tc.collapses {
-				t.Fatalf("hidden %v, marked %v, want %v; %d columns", on.m.Panes.RightHidden, on.m.autoCollapsed, tc.collapses, on.cols(tc.reads))
+			if on.m.Panes.RightHidden != tc.collapses || on.m.win().autoCollapsed != tc.collapses {
+				t.Fatalf("hidden %v, marked %v, want %v; %d columns", on.m.Panes.RightHidden, on.m.win().autoCollapsed, tc.collapses, on.cols(tc.reads))
 			}
 			on.m.Panes.RightHidden = true
 			on.Frame()
@@ -668,8 +668,8 @@ func TestAutoCollapseFloorComesFirst(t *testing.T) {
 	}
 	e.Frame()
 	e.Frame()
-	if !panes.Equal(e.m.Layout, before) || e.m.Panes.RightHidden || e.m.autoCollapsed {
-		t.Fatalf("hidden %v, marked %v, tree %+v", e.m.Panes.RightHidden, e.m.autoCollapsed, e.m.Layout)
+	if !panes.Equal(e.m.Layout, before) || e.m.Panes.RightHidden || e.m.win().autoCollapsed {
+		t.Fatalf("hidden %v, marked %v, tree %+v", e.m.Panes.RightHidden, e.m.win().autoCollapsed, e.m.Layout)
 	}
 	// And with the island hidden it fits: this was the floor speaking.
 	e.m.Panes.RightHidden = true
@@ -686,14 +686,14 @@ func TestAutoCollapseOnlyOncePerShape(t *testing.T) {
 	e := rightOpen(t, 2560, 1, true, nil, evenColumns("aa", "bb", "cc", "dd"))
 	e.fromMenu("aa", tx.PaneMenuClose())
 	shape := e.m.Layout.Shape()
-	if !e.m.Panes.RightHidden || !e.m.autoCollapsed {
+	if !e.m.Panes.RightHidden || !e.m.win().autoCollapsed {
 		t.Fatal("it did not hide")
 	}
 	// Hiding it was the window's doing; the user shows it again.
 	e.Key(ctrlShift, ui.KeyJ)
 	e.Frame()
-	if e.m.Panes.RightHidden || e.m.autoCollapsed || e.m.keptShape != shape {
-		t.Fatalf("hidden %v, marked %v, kept %q, want %q", e.m.Panes.RightHidden, e.m.autoCollapsed, e.m.keptShape, shape)
+	if e.m.Panes.RightHidden || e.m.win().autoCollapsed || e.m.win().keptShape != shape {
+		t.Fatalf("hidden %v, marked %v, kept %q, want %q", e.m.Panes.RightHidden, e.m.win().autoCollapsed, e.m.win().keptShape, shape)
 	}
 
 	// dd to the right of its neighbor: its own stack goes, one comes in its place:
@@ -702,7 +702,7 @@ func TestAutoCollapseOnlyOncePerShape(t *testing.T) {
 	if e.m.Layout.Shape() != shape || e.cols("bb") >= autoCollapseCols {
 		t.Fatalf("form %q, %d columns", e.m.Layout.Shape(), e.cols("bb"))
 	}
-	if e.m.Panes.RightHidden || e.m.autoCollapsed {
+	if e.m.Panes.RightHidden || e.m.win().autoCollapsed {
 		t.Fatal("it hid again in the same form")
 	}
 
@@ -714,8 +714,8 @@ func TestAutoCollapseOnlyOncePerShape(t *testing.T) {
 		t.Fatal("a tab coming to a stack weighed the island")
 	}
 	e.fromMenu("ee", tx.PaneMenuSplitDown())
-	if e.m.Layout.Shape() == shape || !e.m.Panes.RightHidden || !e.m.autoCollapsed || e.m.keptShape != "" {
-		t.Fatalf("form %q, hidden %v, marked %v, kept %q", e.m.Layout.Shape(), e.m.Panes.RightHidden, e.m.autoCollapsed, e.m.keptShape)
+	if e.m.Layout.Shape() == shape || !e.m.Panes.RightHidden || !e.m.win().autoCollapsed || e.m.win().keptShape != "" {
+		t.Fatalf("form %q, hidden %v, marked %v, kept %q", e.m.Layout.Shape(), e.m.Panes.RightHidden, e.m.win().autoCollapsed, e.m.win().keptShape)
 	}
 }
 
@@ -728,13 +728,13 @@ func TestAutoCollapseMarkers(t *testing.T) {
 		e.Key(ctrlShift, ui.KeyJ)
 		e.Frame()
 		e.fromMenu("aa", tx.PaneMenuClose())
-		if !e.m.Panes.RightHidden || e.m.autoCollapsed {
-			t.Fatalf("hidden %v, marked %v", e.m.Panes.RightHidden, e.m.autoCollapsed)
+		if !e.m.Panes.RightHidden || e.m.win().autoCollapsed {
+			t.Fatalf("hidden %v, marked %v", e.m.Panes.RightHidden, e.m.win().autoCollapsed)
 		}
 		e.Key(ctrlShift, ui.KeyJ)
 		e.Frame()
-		if e.m.keptShape != "" {
-			t.Fatalf("kept %q though nothing hid it by itself", e.m.keptShape)
+		if e.m.win().keptShape != "" {
+			t.Fatalf("kept %q though nothing hid it by itself", e.m.win().keptShape)
 		}
 	})
 	t.Run("back to one stack", func(t *testing.T) {
@@ -742,13 +742,13 @@ func TestAutoCollapseMarkers(t *testing.T) {
 		e.fromMenu("aa", tx.PaneMenuClose())
 		e.fromMenu("bb", tx.PaneMenuClose())
 		e.fromMenu("cc", tx.PaneMenuClose())
-		if e.m.Layout != nil || !e.m.autoCollapsed {
-			t.Fatalf("layout %+v, marked %v", e.m.Layout, e.m.autoCollapsed)
+		if e.m.Layout != nil || !e.m.win().autoCollapsed {
+			t.Fatalf("layout %+v, marked %v", e.m.Layout, e.m.win().autoCollapsed)
 		}
 		e.Key(ctrlShift, ui.KeyJ)
 		e.Frame()
-		if e.m.autoCollapsed || e.m.keptShape != "" {
-			t.Fatalf("marked %v, kept %q", e.m.autoCollapsed, e.m.keptShape)
+		if e.m.win().autoCollapsed || e.m.win().keptShape != "" {
+			t.Fatalf("marked %v, kept %q", e.m.win().autoCollapsed, e.m.win().keptShape)
 		}
 	})
 }
@@ -761,7 +761,7 @@ func TestAutoCollapseOnlyAfterThoseActions(t *testing.T) {
 		t.Helper()
 		e.Frame()
 		e.Frame()
-		if e.m.Panes.RightHidden || e.m.autoCollapsed {
+		if e.m.Panes.RightHidden || e.m.win().autoCollapsed {
 			t.Fatalf("%s hid the island", what)
 		}
 	}
@@ -839,8 +839,8 @@ func TestAutoCollapseAsAStackEmpties(t *testing.T) {
 	e.dropAt(b.X+b.W/2, b.Y+b.H/2)
 	e.Frame()
 	e.Frame()
-	if len(e.m.Layout.Stacks()) != 3 || !e.m.Panes.RightHidden || !e.m.autoCollapsed {
-		t.Fatalf("%d stacks, hidden %v, marked %v", len(e.m.Layout.Stacks()), e.m.Panes.RightHidden, e.m.autoCollapsed)
+	if len(e.m.Layout.Stacks()) != 3 || !e.m.Panes.RightHidden || !e.m.win().autoCollapsed {
+		t.Fatalf("%d stacks, hidden %v, marked %v", len(e.m.Layout.Stacks()), e.m.Panes.RightHidden, e.m.win().autoCollapsed)
 	}
 }
 
@@ -854,7 +854,7 @@ func TestAutoCollapseResizesOnce(t *testing.T) {
 	draw := e.m.Terminal
 	e.m.Terminal = func(c *ui.Context, slot ui.Element, session string) ui.Element {
 		if session == "bb" {
-			w := e.m.Layout.Place(e.m.paneArea, e.m.paneMetrics)[e.m.StackIDOf("bb")].W
+			w := e.m.Layout.Place(e.m.win().paneArea, e.m.win().paneMetrics)[e.m.StackIDOf("bb")].W
 			if len(widths) == 0 || widths[len(widths)-1] != w {
 				widths = append(widths, w)
 			}
@@ -884,8 +884,8 @@ func TestAutoCollapseFromEveryEntry(t *testing.T) {
 			e := rightOpen(t, 2560, 1.25, true, []string{"aa", "bb"}, nil)
 			tc.do(e)
 			e.Frame()
-			if e.m.Layout == nil || !e.m.Panes.RightHidden || !e.m.autoCollapsed {
-				t.Fatalf("tree %+v, hidden %v, marked %v", e.m.Layout, e.m.Panes.RightHidden, e.m.autoCollapsed)
+			if e.m.Layout == nil || !e.m.Panes.RightHidden || !e.m.win().autoCollapsed {
+				t.Fatalf("tree %+v, hidden %v, marked %v", e.m.Layout, e.m.Panes.RightHidden, e.m.win().autoCollapsed)
 			}
 			if !e.Focused("term " + e.m.Shown) {
 				t.Fatalf("the keyboard is not in %s's terminal", e.m.Shown)
@@ -904,8 +904,8 @@ func TestAutoCollapseFromEveryEntry(t *testing.T) {
 		}
 		e.Frame()
 		e.Frame()
-		if len(e.m.Layout.Stacks()) != 2 || !e.m.Panes.RightHidden || !e.m.autoCollapsed {
-			t.Fatalf("%d stacks, hidden %v, marked %v", len(e.m.Layout.Stacks()), e.m.Panes.RightHidden, e.m.autoCollapsed)
+		if len(e.m.Layout.Stacks()) != 2 || !e.m.Panes.RightHidden || !e.m.win().autoCollapsed {
+			t.Fatalf("%d stacks, hidden %v, marked %v", len(e.m.Layout.Stacks()), e.m.Panes.RightHidden, e.m.win().autoCollapsed)
 		}
 	})
 }

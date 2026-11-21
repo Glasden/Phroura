@@ -629,6 +629,21 @@ func (a *App) openSession(name string) {
 
 // openSessionMode distinguishes a remembered tab from an explicit user opening.
 func (a *App) openSessionMode(name string, attachOnly bool) {
+	a.openSessionShow(name, attachOnly, a.m.ShowTab)
+}
+
+// restoreSession is openSessionMode for what the app opens by itself: the
+// remembered tabs, the first session, plain shells. In a window several
+// servers share it moves nothing the user looks at (ADR-0089 §5).
+func (a *App) restoreSession(name string, attachOnly bool) {
+	// One the user closed while it waited stays closed (ADR-0089 §5).
+	if a.m.ClosedWhileHeld(name) {
+		return
+	}
+	a.openSessionShow(name, attachOnly, a.m.ShowRestored)
+}
+
+func (a *App) openSessionShow(name string, attachOnly bool, show func(string)) {
 	if !validSession(name) {
 		a.logf("invalid tmux session name")
 		return
@@ -638,7 +653,7 @@ func (a *App) openSessionMode(name string, attachOnly bool) {
 	}
 	a.addSession(name)
 	if tab := a.terminals[name]; tab != nil && !a.m.Ended[name] && !a.m.NoSlot[name] {
-		a.m.ShowTab(name)
+		show(name)
 		return
 	}
 	c := a.current
@@ -646,7 +661,7 @@ func (a *App) openSessionMode(name string, attachOnly bool) {
 	if c == nil || c.client == nil {
 		return
 	}
-	a.m.ShowTab(name)
+	show(name)
 	if c.ctx.Err() != nil {
 		// The connection is down: the next one opens it (restoreTabs).
 		return

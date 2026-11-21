@@ -21,7 +21,7 @@ func floatingCards(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 	if m.Panes.RightHidden && s.focus {
 		r = m.floating()
 	}
-	up := m.Upload
+	up, um := m.Upload, m
 	cd := t.Card
 	var at uploadSpot
 	if up != nil {
@@ -29,6 +29,41 @@ func floatingCards(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 		if at, ok = m.uploadPlace(s, up.Session); !ok {
 			up = nil
 		}
+	}
+	// Other servers' uploads into this stack show here too, each its own
+	// model's to cancel (ADR-0089 §2): each in its cell, or all over a request
+	// in the stack's corner, which a card in a cell would lie under.
+	type placed struct {
+		m  *Model
+		up *UploadCard
+		at uploadSpot
+	}
+	var more []placed
+	for _, om := range m.win().models {
+		if om == m || om.Upload == nil {
+			continue
+		}
+		if spot, ok := om.uploadPlace(s, om.Upload.Session); ok {
+			if up == nil {
+				up, um, at = om.Upload, om, spot
+			} else {
+				more = append(more, placed{om, om.Upload, spot})
+			}
+		}
+	}
+	cd0 := t.Card
+	for _, p := range more {
+		if r != nil {
+			break
+		}
+		width := cd0.Width
+		if p.at.cell > 0 {
+			width = min(width, p.at.cell-2*cd0.Inset)
+		}
+		ui.Column(c.Key("floating-upload-" + p.m.server)).Absolute().Right(cd0.Inset + p.at.right).Bottom(cd0.Inset + p.at.bottom).
+			Width(width).MaxWidthPercent(90).Children(func() {
+			uploadCard(c.Key("upload-card"), t, p.m, p.up, width)
+		})
 	}
 	if r == nil && up == nil {
 		return
@@ -44,7 +79,13 @@ func floatingCards(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 	ui.Column(c.Key("floating-cards")).Absolute().Right(cd.Inset + at.right).Bottom(cd.Inset + at.bottom).Width(width).MaxWidthPercent(90).
 		Gap(theme.Space(2)).Children(func() {
 		if up != nil {
-			uploadCard(c.Key("upload-card"), t, m, up, width)
+			uploadCard(c.Key("upload-card"), t, um, up, width)
+		}
+		for _, p := range more {
+			if r == nil {
+				break
+			}
+			uploadCard(c.Key("upload-card-"+p.m.server), t, p.m, p.up, width)
 		}
 		if r != nil {
 			ui.Box(c.Key("floating-card")).Children(func() { requestCard(c, t, m, r, cardFloating) })
@@ -59,10 +100,11 @@ type uploadSpot struct{ right, bottom, cell float32 }
 // uploadPlace says whether a stack shows the upload into session, and where: a grid
 // has it in the session's cell (ADR-0017), whichever is selected.
 func (m *Model) uploadPlace(s stackPane, session string) (uploadSpot, bool) {
+	session = m.win().key(m, session)
 	if s.view != panes.ViewGrid {
 		return uploadSpot{}, session == s.active
 	}
-	cells := m.paneMetrics.Cells(s.rect, s.members, s.active).Cells
+	cells := m.win().paneMetrics.Cells(s.rect, s.members, s.active).Cells
 	var w, h float32
 	for _, cell := range cells {
 		w, h = max(w, cell.Rect.X+cell.Rect.W), max(h, cell.Rect.Y+cell.Rect.H)

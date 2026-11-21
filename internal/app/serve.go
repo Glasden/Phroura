@@ -755,7 +755,7 @@ func (a *App) usePlainShell() {
 			if tab.close != nil {
 				go tab.close()
 			}
-			a.openSession(name)
+			a.restoreSession(name, false)
 		}
 	}
 	a.AfterFrame()

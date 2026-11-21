@@ -35,7 +35,7 @@ func canSearchIn(m *Model, session string) bool {
 // searchTerminal is the handle of the terminal the search is over, or, its
 // session gone from every stack, of the focus stack's, where the user works.
 func (m *Model) searchTerminal() *ui.Handle {
-	if s := m.Layout.StackOf(m.Search.Session); s != nil {
+	if s := m.win().layout().StackOf(m.win().key(m, m.Search.Session)); s != nil {
 		return m.termHandle(s.ID)
 	}
 	return m.termFocus()
@@ -53,9 +53,14 @@ func openSearch(c *ui.Context, m *Model) {
 		return
 	}
 	// One search at a time: another stack's goes as this one comes, while the
-	// app still knows it by its session.
-	if m.Search.Open {
-		m.do(Action{Kind: DoSearchEnd, Session: m.Search.Session})
+	// app still knows it by its session, another server's too.
+	for _, om := range m.win().models {
+		if om.Search.Open {
+			om.do(Action{Kind: DoSearchEnd, Session: om.Search.Session})
+			if om != m {
+				om.Search.Open = false
+			}
+		}
 	}
 	m.Search = TermSearch{Open: true, Session: m.Shown}
 	m.searchBar.refocus = true
@@ -75,9 +80,9 @@ func closeSearch(c *ui.Context, m *Model) {
 // syncSearch ends the search as its terminal goes from view, and gives the
 // terminal back the focus the bar had as the app closes it: the user left
 // copy-mode, or the connection dropped (§9.12).
-func syncSearch(c *ui.Context, m *Model) {
+func syncSearch(c *ui.Context, m *Model, page Page) {
 	s, st := &m.Search, &m.searchBar
-	if s.Open && (m.Page != PageMain || !canSearchIn(m, s.Session)) {
+	if s.Open && (page != PageMain || !canSearchIn(m, s.Session)) {
 		s.Open, st.hadFocus = false, false
 		m.do(Action{Kind: DoSearchEnd, Session: s.Session})
 	}

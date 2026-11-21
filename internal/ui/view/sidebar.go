@@ -605,7 +605,9 @@ func show(m *Model, name string) {
 // selected reports whether the row of the session named name shows as
 // chosen: the shown session's, in the current server's section only, as
 // another server's shown one has no one looking at it (§9.13).
-func (m *Model) selected(name string) bool { return !m.behind && name == m.Shown }
+func (m *Model) selected(name string) bool {
+	return !m.behind && name != "" && name == m.win().shownOf(m)
+}
 
 // session returns the session named name.
 func (m *Model) session(name string) (widget.Session, bool) {

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -12,6 +13,10 @@ import (
 // bypass the model's stack synchronization. Comparisons do not match.
 var paneWrite = regexp.MustCompile(`\.(Shown|Mounted)(\[[^\]\n]*\])?(\s*,\s*[a-zA-Z_][a-zA-Z0-9_.]*(\[[^\]\n]*\])?)*\s*=[^=]`)
 
+// paneWriters are the files that keep the tabs in step with the tree: the
+// model's methods and the window's center, which projects it (ADR-0089).
+var paneWriters = []string{"internal/ui/view/panes.go", "internal/ui/view/wincenter.go"}
+
 func TestPaneWritesStayInModel(t *testing.T) {
 	root := moduleRoot(t)
 	for _, dir := range []string{"internal/app", "internal/ui/view"} {
@@ -19,7 +24,10 @@ func TestPaneWritesStayInModel(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || name == filepath.Join(root, "internal/ui/view/panes.go") {
+			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+				return nil
+			}
+			if slices.ContainsFunc(paneWriters, func(f string) bool { return name == filepath.Join(root, f) }) {
 				return nil
 			}
 			data, err := os.ReadFile(name)
@@ -27,7 +35,7 @@ func TestPaneWritesStayInModel(t *testing.T) {
 				return err
 			}
 			for _, loc := range paneWrite.FindAllIndex(data, -1) {
-				t.Errorf("%s:%d: tab writes must go through view/panes.go", name, 1+strings.Count(string(data[:loc[0]]), "\n"))
+				t.Errorf("%s:%d: tab writes must go through view/panes.go or wincenter.go", name, 1+strings.Count(string(data[:loc[0]]), "\n"))
 			}
 			return nil
 		})

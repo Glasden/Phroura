@@ -165,7 +165,7 @@ func (e *stacksEnv) hand(session string) {
 	e.t.Helper()
 	x, y := e.hold(session)
 	e.Move(x+10, y+200)
-	if d := e.m.tabDrag; d == nil || d.Session != session {
+	if d := e.m.win().tabDrag; d == nil || d.Session != session {
 		e.t.Fatalf("%s did not leave its bar: %+v", session, d)
 	}
 	e.Move(x+10, y+210)
@@ -216,8 +216,8 @@ func TestTabReorderStaysInTheBar(t *testing.T) {
 	x, y := e.hold("aa")
 	e.Move(x+30, y)
 	e.Move(x+30, y+10) // down, not past the threshold
-	if e.m.tabDrag != nil || e.HasText(e.tx.PaneDropJoin()) {
-		t.Fatalf("handed over inside the bar: %+v", e.m.tabDrag)
+	if e.m.win().tabDrag != nil || e.HasText(e.tx.PaneDropJoin()) {
+		t.Fatalf("handed over inside the bar: %+v", e.m.win().tabDrag)
 	}
 	if off := e.where("aa").X - home.X; off != 30 {
 		t.Fatalf("the tab moved %v along the bar, want 30", off)
@@ -228,8 +228,8 @@ func TestTabReorderStaysInTheBar(t *testing.T) {
 	if got := e.members("s1"); !slices.Equal(got, []string{"bb", "aa"}) || e.m.Shown != "aa" || e.m.Layout.Focus != "s1" {
 		t.Fatalf("members %q, shown %s, focus %s", got, e.m.Shown, e.m.Layout.Focus)
 	}
-	if e.m.tabDrag != nil {
-		t.Fatalf("a drag left behind: %+v", e.m.tabDrag)
+	if e.m.win().tabDrag != nil {
+		t.Fatalf("a drag left behind: %+v", e.m.win().tabDrag)
 	}
 }
 
@@ -239,12 +239,12 @@ func TestTabHandoffToBody(t *testing.T) {
 	e := stacksWindow(t, 2560, 1392, columns())
 	was := e.bornOf("cc")
 	x, y := e.hold("aa")
-	if e.m.tabDrag != nil {
+	if e.m.win().tabDrag != nil {
 		t.Fatal("handed over at once")
 	}
 	home := e.where("aa")
 	e.Move(x+10, y+100)
-	if d := e.m.tabDrag; d == nil || d.Session != "aa" || d.From != "s1" {
+	if d := e.m.win().tabDrag; d == nil || d.Session != "aa" || d.From != "s1" {
 		t.Fatalf("not handed over past the threshold: %+v", d)
 	}
 	if got := e.where("aa"); got.X != home.X-10 {
@@ -262,8 +262,8 @@ func TestTabHandoffToBody(t *testing.T) {
 		t.Fatalf("shown %q", e.m.Shown)
 	}
 	e.Frame()
-	if e.m.tabDrag != nil || e.HasText(e.tx.PaneDropJoin()) {
-		t.Fatalf("the drag did not end: %+v", e.m.tabDrag)
+	if e.m.win().tabDrag != nil || e.HasText(e.tx.PaneDropJoin()) {
+		t.Fatalf("the drag did not end: %+v", e.m.win().tabDrag)
 	}
 	e.sameBorn("the drop", was)
 	if !e.Focused("term aa") {
@@ -306,7 +306,7 @@ func TestTabHandoffEscape(t *testing.T) {
 	x, y := midOf(e.where("cc"))
 	e.Move(x+100, y)
 	e.KeyDown(ui.KeyEscape) // no key up: its frame would hide a missing one
-	if e.m.tabDrag != nil {
+	if e.m.win().tabDrag != nil {
 		t.Fatal("Escape did not end the drag at once")
 	}
 	if e.HasText(e.tx.PaneDropJoin()) {
@@ -317,7 +317,7 @@ func TestTabHandoffEscape(t *testing.T) {
 	if !panes.Equal(before, e.m.Layout) {
 		t.Fatalf("dropped after Escape: %q %q", e.members("s1"), e.members("s2"))
 	}
-	if e.m.tabDrag != nil {
+	if e.m.win().tabDrag != nil {
 		t.Fatal("the drag came back")
 	}
 }
@@ -348,11 +348,11 @@ func TestTabHandoffThreshold(t *testing.T) {
 			}
 			e.hold("aa")
 			e.Move(in[0], in[1])
-			if e.m.tabDrag != nil {
+			if e.m.win().tabDrag != nil {
 				t.Fatalf("handed over at %v, inside the threshold", in)
 			}
 			e.Move(past[0], past[1])
-			if e.m.tabDrag == nil {
+			if e.m.win().tabDrag == nil {
 				t.Fatalf("not handed over at %v, past the threshold", past)
 			}
 			e.Key(0, ui.KeyEscape)
@@ -368,7 +368,7 @@ func TestTabHandoffSideways(t *testing.T) {
 	cx, _ := midOf(e.where("cc"))
 	_, y := e.hold("aa")
 	e.Move(cx+80, y) // into s2's bar, the same height all the way
-	if e.m.tabDrag == nil {
+	if e.m.win().tabDrag == nil {
 		t.Fatal("not handed over going sideways")
 	}
 	e.Move(cx+90, y)
@@ -587,7 +587,7 @@ func TestDropEdgeThatDoesNotFit(t *testing.T) {
 	if !panes.Equal(before, e.m.Layout) {
 		t.Fatalf("the edge that does not fit took the tab: %q %q", e.members("s1"), e.members("s2"))
 	}
-	if e.m.tabDrag != nil {
+	if e.m.win().tabDrag != nil {
 		t.Fatal("the drag did not end")
 	}
 
@@ -652,8 +652,8 @@ func TestDropEndsTheTree(t *testing.T) {
 			if !e.Focused("term " + tc.from) {
 				t.Fatal("the keyboard did not come with the tab")
 			}
-			if e.m.tabDrag != nil || e.HasText(e.tx.PaneDropTop()) {
-				t.Fatalf("the drag stayed: %+v", e.m.tabDrag)
+			if e.m.win().tabDrag != nil || e.HasText(e.tx.PaneDropTop()) {
+				t.Fatalf("the drag stayed: %+v", e.m.win().tabDrag)
 			}
 		})
 	}
@@ -734,8 +734,8 @@ func TestTabsThatDoNotLeaveTheirBar(t *testing.T) {
 			x, y := e.hold("aa")
 			e.Move(x+10, y+200)
 			e.Move(x+10, y+210)
-			if e.m.tabDrag != nil || e.HasText(e.tx.PaneDropRight()) {
-				t.Fatalf("it left its bar: %+v", e.m.tabDrag)
+			if e.m.win().tabDrag != nil || e.HasText(e.tx.PaneDropRight()) {
+				t.Fatalf("it left its bar: %+v", e.m.win().tabDrag)
 			}
 			b := e.body("aa")
 			e.dropAt(b.X+b.W*.9, b.Y+b.H/2)
@@ -792,12 +792,12 @@ func TestDragEndsWithItsTab(t *testing.T) {
 			e.hand("aa")
 			e.m.CloseTab("aa")
 			e.Frame()
-			if e.m.tabDrag != nil || e.HasText(e.tx.PaneDropJoin()) || e.HasText(e.tx.PaneDropBottom()) {
-				t.Fatalf("the drag stayed: %+v", e.m.tabDrag)
+			if e.m.win().tabDrag != nil || e.HasText(e.tx.PaneDropJoin()) || e.HasText(e.tx.PaneDropBottom()) {
+				t.Fatalf("the drag stayed: %+v", e.m.win().tabDrag)
 			}
 			e.Release(10, 10)
 			e.Frame()
-			if e.m.tabDrag != nil {
+			if e.m.win().tabDrag != nil {
 				t.Fatal("the drag came back")
 			}
 		})
@@ -850,8 +850,8 @@ func TestRightTabsDoNotHandOff(t *testing.T) {
 				f := float32(i) / 8
 				tt.Move(sx+(tx1-sx)*f, sy+(ty1-sy)*f)
 			}
-			if m.tabDrag != nil {
-				t.Fatalf("a right tab is on its way to the center: %+v", m.tabDrag)
+			if m.win().tabDrag != nil {
+				t.Fatalf("a right tab is on its way to the center: %+v", m.win().tabDrag)
 			}
 			for _, s := range []string{tx.PaneDropJoin(), tx.PaneDropLeft(), tx.PaneDropRight(), tx.PaneDropTop(), tx.PaneDropBottom()} {
 				if tt.HasText(s) {
@@ -874,7 +874,7 @@ func TestStackGapDrags(t *testing.T) {
 	e := stacksWindow(t, 1440, 900, sideBySide("aa", "bb"))
 	gap := func() panes.Splitter {
 		t.Helper()
-		s := e.m.Layout.Splitters(e.m.paneArea, e.m.paneMetrics)
+		s := e.m.Layout.Splitters(e.m.win().paneArea, e.m.win().paneMetrics)
 		if len(s) != 1 {
 			t.Fatalf("%d splitters", len(s))
 		}
@@ -1301,8 +1301,8 @@ func TestHandoffWithdrawnInTheDrag(t *testing.T) {
 			tc.edit(e.m)
 			e.Frame()
 			e.Frame()
-			if e.m.tabDrag != nil {
-				t.Errorf("still dragging: %+v", e.m.tabDrag)
+			if e.m.win().tabDrag != nil {
+				t.Errorf("still dragging: %+v", e.m.win().tabDrag)
 			}
 			b := e.body("aa")
 			e.dropAt(b.X+b.W*.9, b.Y+b.H/2)

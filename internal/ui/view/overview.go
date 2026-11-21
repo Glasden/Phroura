@@ -17,14 +17,17 @@ var viewChoices = []panes.View{panes.ViewTabs, panes.ViewOverview, panes.ViewGri
 
 // canSwitchView says whether a stack's members can be shown another way: one member
 // has nothing to lay out, and without tmux nothing splits (ADR-0017).
-func (m *Model) canSwitchView(members int) bool { return members >= 2 && !m.NoTmux }
+func (m *Model) canSwitchView(members []string) bool {
+	return len(members) >= 2 && !m.win().anyPlain(m, members)
+}
 
-// focusMembers is how many members the focus stack has, the window's one too.
-func (m *Model) focusMembers() int {
-	if s := m.Layout.FocusStack(); s != nil {
-		return len(s.Members)
+// focusMembers are the focus stack's members, the window's one's too.
+func (m *Model) focusMembers() []string {
+	w := m.win()
+	if s := w.layout().FocusStack(); s != nil {
+		return s.Members
 	}
-	return len(m.Mounted)
+	return w.mounted()
 }
 
 // viewSwitch is the control at the end of a stack's bar choosing how it shows its
@@ -41,7 +44,7 @@ func viewSwitch(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, row ui.El
 			segs[i] = widget.IconSegment{Icon: icons.LayoutGrid, Label: tx.PaneViewOverview()}
 		case panes.ViewGrid:
 			segs[i] = widget.IconSegment{Icon: icons.Columns2, Label: tx.PaneViewGrid()}
-			if !m.paneMetrics.GridFits(s.rect) {
+			if !m.win().paneMetrics.GridFits(s.rect) {
 				segs[i].Why = tx.PaneGridNoRoom(panes.MinCols, panes.MinRows)
 			}
 		default:
@@ -99,33 +102,33 @@ func (g cardGrid) at(sc theme.SessionCard, i int) (x, y float32) {
 // terminal, so the keyboard comes to it as it would to the terminal (standIn).
 func stackOverview(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 	sc := t.SessionCard
-	frame := m.paneMetrics.Frame
-	w, h := s.rect.W-2*frame, s.rect.H-2*frame-t.Height.TabBar
-	g := layoutCards(sc, w, h, len(s.members))
+	frame := m.win().paneMetrics.Frame
+	bw, bh := s.rect.W-2*frame, s.rect.H-2*frame-t.Height.TabBar
+	g := layoutCards(sc, bw, bh, len(s.members))
+	w := m.win()
 	ui.Scroll(c.Key("overview")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		ui.Box(c).Height(g.height).Shrink(0).Children(func() {
-			for i, name := range s.members {
-				st, ok := m.session(name)
-				if !ok {
-					st = widget.Session{Name: name, State: widget.SessionShell}
-				}
+			for i, key := range s.members {
+				st := w.session(key)
+				om, name := w.member(key)
+				ended, noSlot := om != nil && om.Ended[name], om != nil && om.NoSlot[name]
 				x, y := g.at(sc, i)
-				ui.Box(c.Key("card-"+name)).Absolute().Left(x).Top(y).Size(g.w, sc.Height).Children(func() {
+				ui.Box(c.Key("card-"+key)).Absolute().Left(x).Top(y).Size(g.w, sc.Height).Children(func() {
 					card := widget.SessionCard(c, st, widget.SessionCardOptions{
-						Selected: name == s.active, Ended: m.Ended[name], NoSlot: m.NoSlot[name],
+						Selected: key == s.active, Ended: ended, NoSlot: noSlot, Server: w.serverLabel(key),
 					}).Fill()
-					if name == s.active {
+					if key == s.active {
 						card.Bind(m.termHandle(s.id))
 					}
 					if card.Clicked() {
-						m.later(func() { m.expandMember(s.id, name) })
+						m.later(func() { m.expandMember(s.id, key) })
 					}
 				})
 			}
 		})
 	})
-	if m.isOffline() {
-		offline(c, t)
+	if w.allOffline(m, s.members) {
+		offline(c, t, t.Height.TabBar)
 	}
 }
 
@@ -133,7 +136,8 @@ func stackOverview(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 // flat in one parent and keyed, so that a terminal keeps its element as the others
 // come and go and only changes size. The lines come after the cells, over them.
 func stackGrid(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
-	g := m.paneMetrics.Cells(s.rect, s.members, s.active)
+	w := m.win()
+	g := w.paneMetrics.Cells(s.rect, s.members, s.active)
 	ui.Box(c.Key("grid")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		for _, cell := range g.Cells {
 			gridCell(c, t, m, s, cell)
@@ -143,8 +147,8 @@ func stackGrid(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 				Background(t.Color.Hairline).PassThrough()
 		}
 	})
-	if m.isOffline() {
-		offline(c, t)
+	if w.allOffline(m, s.members) {
+		offline(c, t, t.Height.TabBar)
 	}
 }
 
@@ -153,29 +157,28 @@ func stackGrid(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 // the keyboard into it. A click in the terminal has the keyboard there already: the
 // selection and the focus stack follow it, and nothing moves it again.
 func gridCell(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, cell panes.Cell) {
-	name, r := cell.Member, cell.Rect
-	selected := name == s.active
-	root := ui.Column(c.Key("cell-" + name)).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).Clip()
+	key, r := cell.Member, cell.Rect
+	selected := key == s.active
+	root := ui.Column(c.Key("cell-" + key)).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).Clip()
 	had := ui.Local(root, "hadFocus", func() bool { return false })
 	within := root.FocusWithin()
 	if within && !*had && !(selected && s.focus) {
-		m.paneOps = append(m.paneOps, func() {
-			m.ActivateTab(s.id, name)
-			m.focus.stack = s.id
+		m.win().paneOps = append(m.win().paneOps, func() {
+			m.ActivateTab(s.id, key)
+			m.win().focus.stack = s.id
 		})
 	}
 	*had = within
 	root.Children(func() {
-		st, ok := m.session(name)
-		if !ok {
-			st = widget.Session{Name: name, State: widget.SessionShell}
-		}
-		bar := widget.SessionCellBar(c, st, widget.SessionCellOptions{
-			Selected: selected, Inactive: !s.focus, Ended: m.Ended[name], NoSlot: m.NoSlot[name],
+		w := m.win()
+		om, name := w.member(key)
+		bar := widget.SessionCellBar(c, w.session(key), widget.SessionCellOptions{
+			Selected: selected, Inactive: !s.focus, Ended: om != nil && om.Ended[name], NoSlot: om != nil && om.NoSlot[name],
+			Server: w.serverLabel(key),
 		})
 		if bar.Clicked() {
-			m.later(func() { m.ActivateTab(s.id, name) })
+			m.later(func() { m.ActivateTab(s.id, key) })
 		}
-		memberView(c, t, m, s, name, t.Height.Compact, selected)
+		memberView(c, t, m, s, key, t.Height.Compact, selected)
 	})
 }

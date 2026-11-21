@@ -536,7 +536,10 @@ func agentsChip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, ch agents
 		})
 	})
 	if b.Clicked() {
-		name, id := s.active, s.id
+		// m is the session's server's: the action takes its name, not the
+		// window's key (ADR-0089 §1).
+		name, _ := m.win().own(m, s.active)
+		id := s.id
 		m.later(func() {
 			m.FocusStack(id)
 			m.do(Action{Kind: DoAgentsShow, Session: name})
