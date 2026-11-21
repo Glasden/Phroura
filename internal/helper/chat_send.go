@@ -408,7 +408,8 @@ func (s *serveState) chatInterrupt(ctx context.Context, p proto.ChatInterruptPar
 		return proto.ChatActionResult{Reason: proto.ChatReasonBusy}, nil
 	}
 	defer lock.Close()
-	pane, err := s.captureChatActionPane(ctx, p.Session, false, true)
+	_, screenState := lookupAdapter(p.Agent).(screenStateReader)
+	pane, err := s.captureChatActionPane(ctx, p.Session, screenState, true)
 	if err != nil {
 		return zero, chatActionError(err)
 	}
@@ -423,7 +424,7 @@ func (s *serveState) chatInterrupt(ctx context.Context, p proto.ChatInterruptPar
 		return proto.ChatActionResult{Reason: proto.ChatReadyNoAgent}, nil
 	}
 	agent := &proto.PaneAgent{Kind: p.Agent, PID: pid}
-	readAgentSelfState(s.cli.env, &s.selfStates, agent, nil)
+	readAgentSelfState(s.cli.env, &s.selfStates, agent, pane.plainScreen())
 	switch agent.State {
 	case proto.StateWaiting:
 		reason = proto.ChatReadyWaiting

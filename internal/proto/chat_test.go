@@ -211,8 +211,8 @@ func TestChatPromptProtocolVectors(t *testing.T) {
 		}
 	}
 	// The original seven examples (one params, six results) remain covered,
-	// with an additional content request, result, and four standalone forms.
-	if want := map[string]int{"params": 2, "result": 7, "form": 4}; !reflect.DeepEqual(counts, want) {
+	// with an additional content request, result, and six standalone forms.
+	if want := map[string]int{"params": 2, "result": 7, "form": 6}; !reflect.DeepEqual(counts, want) {
 		t.Fatalf("got %v vectors, want %v; review section coverage", counts, want)
 	}
 }

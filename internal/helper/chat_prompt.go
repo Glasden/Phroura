@@ -47,16 +47,30 @@ func (s *serveState) captureChatPrompt(ctx context.Context, session, kind string
 
 func (s *serveState) captureChatPromptWithCursor(ctx context.Context, session, kind string, content, cursor bool) (chatPromptCapture, error) {
 	var zero chatPromptCapture
-	locator := lookupAdapter(kind).(promptLocator)
+	adapter := lookupAdapter(kind)
+	locator := adapter.(promptLocator)
+	_, screenState := adapter.(screenStateReader)
+	wantCursor := cursor || screenState
 	target := tmuxArg("=" + session + ":")
 	format := "#{pane_width} #{pane_height} #{pane_in_mode} #{pane_pid}"
+	wantFields := 4
 	captureArgs := []string{"capture-pane", "-p", "-t", target}
 	if content {
 		format += " #{pane_id} #{pane_dead}"
+		wantFields += 2
 		captureArgs = []string{"capture-pane", "-e", "-p", "-t", target}
 	}
+	if wantCursor {
+		format += " #{cursor_x} #{cursor_y}"
+		wantFields += 2
+	}
 	if cursor {
-		format += " #{cursor_x} #{cursor_y} #{bracket_paste_flag}"
+		format += " #{bracket_paste_flag}"
+		wantFields++
+	}
+	if screenState {
+		format += " #{cursor_flag}"
+		wantFields++
 	}
 	args := append([]string{"display-message", "-p", "-t", target, format, ";"}, captureArgs...)
 	out, err := s.tmux.runEscapedInLimit(ctx, "", maxChatPromptBytes, args...)
@@ -68,13 +82,6 @@ func (s *serveState) captureChatPromptWithCursor(ctx context.Context, session, k
 		return zero, chatPromptError(nil)
 	}
 	fields := strings.Split(header, " ")
-	wantFields := 4
-	if content {
-		wantFields = 6
-	}
-	if cursor {
-		wantFields += 3
-	}
 	if len(fields) != wantFields {
 		return zero, chatPromptError(nil)
 	}
@@ -92,6 +99,51 @@ func (s *serveState) captureChatPromptWithCursor(ctx context.Context, session, k
 	if numbers[0] <= 0 || numbers[1] <= 0 || numbers[2] > 1 || numbers[3] <= 0 {
 		return zero, chatPromptError(nil)
 	}
+	idx := 4
+	paneID := ""
+	dead := false
+	if content {
+		paneID = fields[idx]
+		deadField := fields[idx+1]
+		idx += 2
+		if !strings.HasPrefix(paneID, "%") {
+			return zero, chatPromptError(nil)
+		}
+		if _, ok := chatReadyDecimal(strings.TrimPrefix(paneID, "%")); !ok {
+			return zero, chatPromptError(nil)
+		}
+		if deadField != "0" && deadField != "1" {
+			return zero, chatPromptError(nil)
+		}
+		dead = deadField == "1"
+	}
+	var cursorX, cursorY int
+	if wantCursor {
+		var validX, validY bool
+		cursorX, validX = chatReadyDecimal(fields[idx])
+		cursorY, validY = chatReadyDecimal(fields[idx+1])
+		idx += 2
+		// tmux may report the column just past the rightmost cell after a wrap.
+		if !validX || !validY || cursorX > numbers[0] || cursorY >= numbers[1] {
+			return zero, chatPromptError(nil)
+		}
+	}
+	bracket := ""
+	if cursor {
+		bracket = fields[idx]
+		idx++
+		if bracket != "" && bracket != "0" && bracket != "1" {
+			return zero, chatPromptError(nil)
+		}
+	}
+	cursorVisible := false
+	if screenState {
+		flag, validFlag := chatReadyDecimal(fields[idx])
+		if !validFlag || flag > 1 {
+			return zero, chatPromptError(nil)
+		}
+		cursorVisible = flag == 1
+	}
 	lines := strings.Split(strings.TrimSuffix(screen, "\n"), "\n")
 	if len(lines) > numbers[1] {
 		return zero, chatPromptError(nil)
@@ -99,17 +151,9 @@ func (s *serveState) captureChatPromptWithCursor(ctx context.Context, session, k
 	var styled [][]proto.ChatSpan
 	var reverse []chatScreenReverse
 	fill := chatFillScreen{}
-	bracket := ""
 	if cursor {
 		reverse = make([]chatScreenReverse, len(lines))
-		x, validX := chatReadyDecimal(fields[6])
-		y, validY := chatReadyDecimal(fields[7])
-		bracket = fields[8]
-		// tmux may report the column just past the rightmost cell after a wrap.
-		if !validX || !validY || x > numbers[0] || y >= numbers[1] || bracket != "" && bracket != "0" && bracket != "1" {
-			return zero, chatPromptError(nil)
-		}
-		fill.cursorColumn, fill.cursorRow = x, y
+		fill.cursorColumn, fill.cursorRow = cursorX, cursorY
 	}
 	if content {
 		styled, lines = parseChatScreenRecordingReverse(lines, reverse)
@@ -118,7 +162,14 @@ func (s *serveState) captureChatPromptWithCursor(ctx context.Context, session, k
 	if root := s.cli.env.ProcRoot; root != "" {
 		if tree, _, err := chatReadyProcesses(root, numbers[3]); err == nil {
 			if agent, err := chatReadyAgent(tree, numbers[3]); err == nil && agent != nil && agent.Kind == kind {
-				readAgentSelfState(s.cli.env, &s.selfStates, agent, nil)
+				var agentScr *agentScreen
+				if screenState && !result.InMode && !dead && len(lines) == numbers[1] {
+					agentScr = &agentScreen{rows: lines, cols: numbers[0], cursorY: -1}
+					if cursorX < numbers[0] && cursorY < numbers[1] {
+						agentScr.cursorX, agentScr.cursorY, agentScr.cursorVisible = cursorX, cursorY, cursorVisible
+					}
+				}
+				readAgentSelfState(s.cli.env, &s.selfStates, agent, agentScr)
 				result.Agent = agent
 			}
 		}
@@ -141,32 +192,22 @@ func (s *serveState) captureChatPromptWithCursor(ctx context.Context, session, k
 		result.Open = open
 		if open {
 			result.First = &first
+			if endLocator, ok := locator.(promptEndLocator); ok {
+				if end := endLocator.LocatePromptEnd(lines[:result.Last+1], result.Cols, first); end >= first && end <= result.Last {
+					result.Last = end
+				}
+			}
 		}
 	}
-	paneID := ""
-	dead := false
-	if content {
-		paneID = fields[4]
-		if !strings.HasPrefix(paneID, "%") {
-			return zero, chatPromptError(nil)
-		}
-		if _, ok := chatReadyDecimal(strings.TrimPrefix(paneID, "%")); !ok {
-			return zero, chatPromptError(nil)
-		}
-		if fields[5] != "0" && fields[5] != "1" {
-			return zero, chatPromptError(nil)
-		}
-		dead = fields[5] == "1"
-		if result.Open {
-			result.Screen = makeChatScreen(paneID, numbers[3], result, styled, lines, lookupAdapter(kind))
-			if cursor {
-				first, end := *result.First, result.Last+1
-				fill.lines = lines[first:end]
-				fill.styled = styled[first:end]
-				fill.reverse = reverse[first:end]
-				fill.cursorRow -= first
-				fill.cols = result.Cols
-			}
+	if content && result.Open {
+		result.Screen = makeChatScreen(paneID, numbers[3], result, styled, lines, adapter)
+		if cursor {
+			first, end := *result.First, result.Last+1
+			fill.lines = lines[first:end]
+			fill.styled = styled[first:end]
+			fill.reverse = reverse[first:end]
+			fill.cursorRow -= first
+			fill.cols = result.Cols
 		}
 	}
 	pane := chatReadyPane{pid: numbers[3], paneID: paneID, inMode: result.InMode, dead: dead, bracket: bracket}

@@ -261,7 +261,8 @@ func TestAgyCoreSpec(t *testing.T) {
 	if !ok || !spec.Hooks || !spec.Chat || !spec.Sessions || !spec.ChatSend || !spec.ChatComposer || !spec.Spawn || !spec.SpawnSystemInPrompt || spec.SetupEnv != "" || spec.SetupRequiredDir != "config" || spec.SetupMaxDirs != 1 || spec.SetupDefault != ".gemini" || spec.CoordinatorWait != WaitBackground || spec.Interrupt != NoInterrupt {
 		t.Fatalf("core capabilities: %+v", spec)
 	}
-	if spec.ChatTerminalPrefixes != "/" || spec.ChatCompletionPrefixes != "@" || !spec.ChatTrailingBackslashSpace || !spec.ChatBeforeRecord || spec.ChatClear != "" || spec.ChatPrompt || spec.ChatInterrupt ||
+	if spec.ChatTerminalPrefixes != "/" || spec.ChatCompletionPrefixes != "@" || !spec.ChatTrailingBackslashSpace || !spec.ChatBeforeRecord || spec.ChatClear != "" ||
+		!spec.ChatPrompt || !spec.ChatKeys || !spec.ChatFill || !spec.ChatInterrupt || !spec.SelfWaitingNotify || !spec.ChatInferInterrupt ||
 		!spec.ChatAttachments || !spec.ChatImageWait || !spec.ChatAttachmentsNeedText {
 		t.Fatal("unexpected chat sending capabilities")
 	}

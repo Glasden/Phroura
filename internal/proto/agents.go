@@ -88,6 +88,13 @@ type AgentSpec struct {
 	ChatKeys      bool
 	ChatFill      bool // fill a prompt's own text field (§6.29); requires ChatKeys
 	ChatInterrupt bool // send the TUI's interrupt key (§6.15)
+	// SelfWaitingNotify says that the agent has no hook for waiting prompts, so an
+	// observed transition of a known session into waiting notifies the user (§5.5, ADR-0090).
+	SelfWaitingNotify bool
+	// ChatInferInterrupt says that an interrupted turn writes neither turnEnd nor
+	// interrupted to the record, so an unfinished user turn returning from running to
+	// idle without turnEnd shows as interrupted (ADR-0090 §3).
+	ChatInferInterrupt bool
 	// ChatComposer says that chat.ready lets a send through only to the TUI's empty
 	// composer (§6.15): with no state told, the screen is what a send goes by (ADR-0034).
 	ChatComposer bool
@@ -313,6 +320,8 @@ var Agents = []AgentSpec{
 		Statusline: StatuslineSpec{Prefix: "{ $HOME/.phroura/bin/phroura statusline agy 2>/dev/null || cat; } | {\n", Suffix: "\n}", Command: "$HOME/.phroura/bin/phroura statusline agy --bar 2>/dev/null || :", EmptyValues: true},
 		Kind:       AgentAgy, Hooks: true, Chat: true, ChatSearch: true, Sessions: true,
 		ChatSend: true, ChatComposer: true, ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
+		ChatPrompt: true, ChatKeys: true, ChatFill: true, ChatInterrupt: true,
+		SelfWaitingNotify: true, ChatInferInterrupt: true,
 		ChatBeforeRecord: true, ModelCatalog: true,
 		ChatAttachments: true, ChatImageWait: true, ChatAttachmentsNeedText: true,
 		Launch: LaunchConfig{Command: "agy", Resume: "agy --conversation {id}", Roots: []string{"~/.gemini"}},

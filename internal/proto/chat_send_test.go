@@ -349,10 +349,11 @@ func TestChatAttachmentInput(t *testing.T) {
 
 func TestChatActionCapabilitiesAndMethods(t *testing.T) {
 	for _, spec := range Agents {
-		if spec.ChatKeys != (spec.Kind == AgentClaude) || spec.ChatKeys && !spec.ChatPrompt {
+		wantPrompt := spec.Kind == AgentClaude || spec.Kind == AgentAgy
+		if spec.ChatKeys != wantPrompt || spec.ChatKeys && !spec.ChatPrompt {
 			t.Errorf("inconsistent ChatKeys capability: %s", spec.Kind)
 		}
-		if spec.ChatFill != (spec.Kind == AgentClaude) || spec.ChatFill && !spec.ChatKeys {
+		if spec.ChatFill != wantPrompt || spec.ChatFill && !spec.ChatKeys {
 			t.Errorf("inconsistent ChatFill capability: %s", spec.Kind)
 		}
 	}

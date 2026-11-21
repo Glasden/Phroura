@@ -1,0 +1,304 @@
+package helper
+
+import (
+	"encoding/json"
+	"os"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+
+	"phroura/internal/proto"
+)
+
+type agyPromptFixture struct {
+	Name                         string
+	Cols, Rows, CursorX, CursorY int
+	CursorVisible                bool
+	BracketPaste                 int
+}
+
+func agyPromptFixtures(t *testing.T) []agyPromptFixture {
+	t.Helper()
+	data, err := os.ReadFile("testdata/agy/prompts/prompts.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixtures []agyPromptFixture
+	if err := json.Unmarshal(data, &fixtures); err != nil {
+		t.Fatal(err)
+	}
+	return fixtures
+}
+
+func agyPromptRaw(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(path.Join("testdata/agy/prompts", name+".ansi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestAgyPromptFixtures(t *testing.T) {
+	type wantPrompt struct {
+		state, waiting string
+		open           bool
+		first, last    int
+		hasForm, multi bool
+		options        int
+		inputKind      string
+	}
+	wants := map[string]wantPrompt{
+		"perm-open":          {proto.StateWaiting, proto.AgentWaitingPermission, true, 12, 24, true, false, 3, proto.ChatFormInputDeny},
+		"perm-tab-yes":       {proto.StateWaiting, proto.AgentWaitingPermission, true, 12, 25, false, false, 0, ""},
+		"perm-no":            {proto.StateWaiting, proto.AgentWaitingPermission, true, 17, 29, true, false, 3, proto.ChatFormInputDeny},
+		"perm-tab-no":        {proto.StateWaiting, proto.AgentWaitingPermission, true, 17, 30, false, false, 0, ""},
+		"perm-tab-filled":    {proto.StateWaiting, proto.AgentWaitingPermission, true, 17, 30, false, false, 0, ""},
+		"idle-after-perm":    {proto.StateIdle, "", false, 0, 28, false, false, 0, ""},
+		"q-single-open":      {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, false, 2, proto.ChatFormInputAnswer},
+		"q-single-focus":     {proto.StateWaiting, proto.AgentWaitingQuestion, true, 24, 38, false, false, 0, ""},
+		"q-single-filled":    {proto.StateWaiting, proto.AgentWaitingQuestion, true, 24, 38, false, false, 0, ""},
+		"q-multi-open":       {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, true, 2, proto.ChatFormInputAnswer},
+		"q-multi-ticked":     {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, true, 2, proto.ChatFormInputAnswer},
+		"q-multi-on-writein": {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, true, 2, proto.ChatFormInputAnswer},
+		"q-multi-focus":      {proto.StateWaiting, proto.AgentWaitingQuestion, true, 24, 38, false, false, 0, ""},
+		"q-multi-filled":     {proto.StateWaiting, proto.AgentWaitingQuestion, true, 24, 38, false, false, 0, ""},
+		"q-multi-q2":         {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, false, 2, proto.ChatFormInputAnswer},
+		"untrusted-dialog":   {"", "", false, 0, 12, false, false, 0, ""},
+		"running-empty":      {proto.StateRunning, "", false, 0, 14, false, false, 0, ""},
+		"running-draft":      {proto.StateRunning, "", false, 0, 29, false, false, 0, ""},
+	}
+	fixtures := agyPromptFixtures(t)
+	if len(fixtures) != len(wants) {
+		t.Fatalf("got %d fixtures, want %d", len(fixtures), len(wants))
+	}
+	adapter := agyAgent{}
+	for _, f := range fixtures {
+		t.Run(f.Name, func(t *testing.T) {
+			want, ok := wants[f.Name]
+			if !ok {
+				t.Fatalf("missing expectation for %s", f.Name)
+			}
+			raw := agyPromptRaw(t, f.Name)
+			ansiLines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
+			if len(ansiLines) != f.Rows {
+				t.Fatalf("got %d rows, want %d", len(ansiLines), f.Rows)
+			}
+			styled, plain := parseChatScreen(ansiLines)
+			state, waiting := adapter.ReadScreenState(plain, f.Cols, f.CursorX, f.CursorY, f.CursorVisible)
+			if state != want.state || waiting != want.waiting {
+				t.Fatalf("state/waiting = %q/%q, want %q/%q", state, waiting, want.state, want.waiting)
+			}
+			last := -1
+			for i, line := range plain {
+				if strings.TrimSpace(line) != "" {
+					last = i
+				}
+			}
+			var first int
+			var open bool
+			if state != "" {
+				first, open = adapter.LocateStatePrompt(plain[:last+1], f.Cols, state)
+			} else {
+				first, open = adapter.LocatePrompt(plain[:last+1], f.Cols)
+			}
+			if open {
+				if end := adapter.LocatePromptEnd(plain[:last+1], f.Cols, first); end >= first && end <= last {
+					last = end
+				}
+			}
+			if open != want.open || first != want.first || last != want.last {
+				t.Fatalf("open/first/last = %v/%d/%d, want %v/%d/%d", open, first, last, want.open, want.first, want.last)
+			}
+			if !open {
+				return
+			}
+			res := proto.ChatPromptResult{Open: true, First: &first, Last: last, Cols: f.Cols, Rows: f.Rows}
+			screen := makeChatScreen("%1", 100, res, styled, plain, adapter)
+			if err := screen.Validate(); err != nil {
+				t.Fatalf("invalid screen: %v", err)
+			}
+			for _, line := range plain[first : last+1] {
+				if strings.Contains(line, "Gemini 3.8 Flash") {
+					t.Fatalf("status bar leaked into prompt slice: %q", line)
+				}
+			}
+			if (screen.Form != nil) != want.hasForm {
+				t.Fatalf("form present = %v, want %v (%+v)", screen.Form != nil, want.hasForm, screen.Form)
+			}
+			if screen.Form == nil {
+				return
+			}
+			if screen.Form.Multi != want.multi || len(screen.Form.Options) != want.options {
+				t.Fatalf("multi=%v options=%d, want multi=%v options=%d", screen.Form.Multi, len(screen.Form.Options), want.multi, want.options)
+			}
+			if !slices.Equal(screen.Form.Cancel, []string{"Escape"}) {
+				t.Fatalf("cancel = %v", screen.Form.Cancel)
+			}
+			if want.multi && !slices.Equal(screen.Form.Next, []string{"Enter"}) || !want.multi && screen.Form.Next != nil {
+				t.Fatalf("next = %v", screen.Form.Next)
+			}
+			if want.inputKind == "" {
+				if screen.Form.Input != nil {
+					t.Fatalf("unexpected input %+v", screen.Form.Input)
+				}
+			} else if screen.Form.Input == nil || screen.Form.Input.Kind != want.inputKind || !screen.Form.Input.Submit {
+				t.Fatalf("input = %+v, want kind=%q submit=true", screen.Form.Input, want.inputKind)
+			}
+			for _, opt := range screen.Form.Options {
+				if strings.Contains(strings.ToLower(opt.Label+"\n"+opt.Detail), "persist to settings") {
+					t.Fatalf("settings persistence option exposed: %+v", opt)
+				}
+			}
+		})
+	}
+}
+
+func TestAgyPermissionStatusBarDoesNotChangeTokenAndKeepsScreenNumbers(t *testing.T) {
+	raw := agyPromptRaw(t, "perm-open")
+	ansiLines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
+	styledA, plainA := parseChatScreen(ansiLines)
+	adapter := agyAgent{}
+	first, open := adapter.LocatePrompt(plainA[:26], 120)
+	if !open {
+		t.Fatal("perm-open not located")
+	}
+	end := adapter.LocatePromptEnd(plainA[:26], 120, first)
+	res := proto.ChatPromptResult{Open: true, First: &first, Last: end, Cols: 120, Rows: 40}
+	screenA := makeChatScreen("%1", 100, res, styledA, plainA, adapter)
+
+	// Mutate the status bar row below the prompt footer (e.g. live clock or model).
+	ansiB := slices.Clone(ansiLines)
+	ansiB[25] = "plan · Claude Opus 4.6 · high · 12:34:56"
+	styledB, plainB := parseChatScreen(ansiB)
+	screenB := makeChatScreen("%1", 100, res, styledB, plainB, adapter)
+	if screenA.Token != screenB.Token {
+		t.Fatalf("status bar mutation changed prompt token: %s vs %s", screenA.Token, screenB.Token)
+	}
+
+	// Option 3 (Persist to settings.json) is omitted; Option 4 keeps its screen number "4".
+	gotKeys := [][]string{
+		screenA.Form.Options[0].Keys,
+		screenA.Form.Options[1].Keys,
+		screenA.Form.Options[2].Keys,
+	}
+	wantKeys := [][]string{{"1"}, {"2"}, {"4"}}
+	for i := range wantKeys {
+		if !slices.Equal(gotKeys[i], wantKeys[i]) {
+			t.Fatalf("option %d keys = %v, want %v", i, gotKeys[i], wantKeys[i])
+		}
+	}
+	if screenA.Form.Options[2].Label != "No, cancel" {
+		t.Fatalf("last option label = %q, want No, cancel", screenA.Form.Options[2].Label)
+	}
+}
+
+func TestAgyPromptFormEdgeCases(t *testing.T) {
+	adapter := agyAgent{}
+
+	t.Run("wrapped persist option at 60 cols omitted while settings.json command kept", func(t *testing.T) {
+		const cols = 60
+		opt2Line1 := "  2. Yes, and always allow in this conversation for command "
+		opt2Line2 := "    'cat settings.json'"
+		opt3Line1 := "  3. Yes, and always allow for commands starting (Persist"
+		opt3Line2 := "to settings.json)"
+		lines := []string{
+			"Command",
+			strings.Repeat("─", cols),
+			"",
+			"Requesting permission for:",
+			"   cat settings.json",
+			"",
+			"Run this command?",
+			"> 1. Yes, run command",
+			opt2Line1,
+			opt2Line2,
+			opt3Line1,
+			opt3Line2,
+			"  4. No, cancel",
+			"",
+			"  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command",
+		}
+		form := adapter.ChatPromptForm(lines, cols)
+		if form == nil {
+			t.Fatal("expected form")
+		}
+		if len(form.Options) != 3 {
+			t.Fatalf("got %d options, want 3: %+v", len(form.Options), form.Options)
+		}
+		if !slices.Equal(form.Options[1].Keys, []string{"2"}) || !strings.Contains(form.Options[1].Label+"\n"+form.Options[1].Detail, "cat settings.json") {
+			t.Fatalf("option 2 lost: %+v", form.Options[1])
+		}
+		if !slices.Equal(form.Options[2].Keys, []string{"4"}) || form.Options[2].Label != "No, cancel" {
+			t.Fatalf("option 4 wrong: %+v", form.Options[2])
+		}
+		for _, opt := range form.Options {
+			if slices.Contains(opt.Keys, "3") || strings.Contains(strings.ToLower(opt.Label+"\n"+opt.Detail), "persist") {
+				t.Fatalf("option 3 leaked: %+v", opt)
+			}
+		}
+	})
+
+	t.Run("ten or more options use arrow navigation", func(t *testing.T) {
+		const cols = 80
+		singleLines := []string{"Question", strings.Repeat("─", cols), "", "Question 1/1: Pick one?", ""}
+		multiLines := []string{"Question", strings.Repeat("─", cols), "", "Question 1/1: Pick several?", ""}
+		for i := 1; i <= 10; i++ {
+			prefix := "  "
+			if i == 1 {
+				prefix = "> "
+			}
+			singleLines = append(singleLines, prefix+strings.Join([]string{string(rune('0' + i/10)), ""}, ""))
+			multiLines = append(multiLines, prefix)
+		}
+		// Rebuild numbered lines cleanly.
+		singleLines = singleLines[:5]
+		multiLines = multiLines[:5]
+		for i := 1; i <= 10; i++ {
+			cur := "  "
+			if i == 1 {
+				cur = "> "
+			}
+			num := "10"
+			if i < 10 {
+				num = string(rune('0' + i))
+			}
+			singleLines = append(singleLines, cur+num+". Item "+num)
+			multiLines = append(multiLines, cur+num+". [ ] Item "+num)
+		}
+		singleLines = append(singleLines, "  11. Write-in...", "", "  ↑/↓ Navigate · enter Select · esc Skip")
+		multiLines = append(multiLines, "  11. Write-in...", "", "  ↑/↓ Navigate · space Toggle · enter Submit · esc Skip")
+
+		sf := adapter.ChatPromptForm(singleLines, cols)
+		if sf == nil || len(sf.Options) != 10 || sf.Input == nil {
+			t.Fatalf("single form = %+v", sf)
+		}
+		wantSingle10 := append(slices.Repeat([]string{"Down"}, 9), "Enter")
+		if !slices.Equal(sf.Options[9].Keys, wantSingle10) {
+			t.Fatalf("single option 10 keys = %v, want %v", sf.Options[9].Keys, wantSingle10)
+		}
+
+		mf := adapter.ChatPromptForm(multiLines, cols)
+		if mf == nil || !mf.Multi || len(mf.Options) != 10 || mf.Input == nil {
+			t.Fatalf("multi form = %+v", mf)
+		}
+		wantMulti10 := append(slices.Repeat([]string{"Down"}, 9), "Space")
+		if !slices.Equal(mf.Options[9].Keys, wantMulti10) {
+			t.Fatalf("multi option 10 keys = %v, want %v", mf.Options[9].Keys, wantMulti10)
+		}
+	})
+
+	t.Run("fallback dialog without horizontal rule locates footer", func(t *testing.T) {
+		raw := agyPromptRaw(t, "untrusted-dialog")
+		_, plain := parseChatScreen(strings.Split(strings.TrimSuffix(raw, "\n"), "\n"))
+		first, open := adapter.LocateStatePrompt(plain[:13], 120, proto.StateWaiting)
+		if !open || first != 0 {
+			t.Fatalf("LocateStatePrompt = %d, %v, want 0, true", first, open)
+		}
+		end := adapter.LocatePromptEnd(plain[:13], 120, first)
+		if end != 11 {
+			t.Fatalf("LocatePromptEnd = %d, want 11", end)
+		}
+	})
+}

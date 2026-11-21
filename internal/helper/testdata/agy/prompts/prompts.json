@@ -1,0 +1,164 @@
+[
+  {
+    "Name": "perm-open",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 0,
+    "CursorY": 25,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "perm-tab-yes",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 0,
+    "CursorY": 26,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "perm-no",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 15,
+    "CursorY": 27,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "perm-tab-no",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 0,
+    "CursorY": 31,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "perm-tab-filled",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 65,
+    "CursorY": 28,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "idle-after-perm",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 2,
+    "CursorY": 26,
+    "CursorVisible": true,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "q-single-open",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 0,
+    "CursorY": 39,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "q-single-focus",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 25,
+    "CursorY": 38,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "q-single-filled",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 5,
+    "CursorY": 35,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "q-multi-open",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 37,
+    "CursorY": 39,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "q-multi-ticked",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 8,
+    "CursorY": 34,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "q-multi-on-writein",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 66,
+    "CursorY": 38,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "q-multi-focus",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 25,
+    "CursorY": 38,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "q-multi-filled",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 13,
+    "CursorY": 34,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "q-multi-q2",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 53,
+    "CursorY": 38,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "untrusted-dialog",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 98,
+    "CursorY": 12,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "running-empty",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 2,
+    "CursorY": 12,
+    "CursorVisible": true,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "running-draft",
+    "Cols": 120,
+    "Rows": 40,
+    "CursorX": 25,
+    "CursorY": 27,
+    "CursorVisible": true,
+    "BracketPaste": 1
+  }
+]

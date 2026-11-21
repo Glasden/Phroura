@@ -695,11 +695,11 @@ agent 识别规则（实现可扩展，至少包含）：
 - 终端更新该会话的状态标记；`waiting` 时，如果用户没看着该会话（§5.2），额外发系统通知（可配置）。带 `turnEnd` 的 `idle` 同样发（单独可配置，子会话不发）；上一条 `turnEnd` 之后一直是 `idle`、又在 5 秒内来的算同一回合，不再发。会话不在前台时，带 `turnEnd` 的 `idle`、或者从 `running` 变成的 `idle`，标出"有更新"（DESIGN §9.2）；终端不按 `agent.kind` 区别对待。终端为每个会话记下报过 `agent.transcriptPath` 的 agent 进程（hello 的 `origin.agent` 的 kind 和 pid）；这些进程之后发来的 `idle`，不带 `transcriptPath`、`agent.sessionId` 又和记下的不同的，整条忽略：hook 都带记录路径，这种状态只会来自 agent 的内部线程（Codex 生成标题的线程也触发 notify，附录 B）。只忽略 `idle`，`running`、`waiting`、`ended` 都照常处理；别的进程、没有 `origin.agent` 的状态也照常处理，所以 agent 没报 `ended` 就退出、同一会话里又起了别的 agent，或者会话的另一个窗格里有别的 agent 时，它们的状态不受影响。
 - 记录 `agent.sessionId` 与 tmux 会话的对应关系，供左栏会话行的标题和"恢复"使用；`ended` 时清除。用来恢复之前按 §6.7 的规则校验。
 - `agent.model`：可选，agent 这段对话开始时用的模型 ID，目前只有 Claude 的 `SessionStart`（`source` 为 `startup`）给（附录 B）。1–128 字节，合法 UTF-8，不含控制字符，否则 `invalid_params`；hook 读到不合格的值就省略这个字段。例：`{"state": "idle", "agent": {"kind": "claude", "sessionId": "8f3c2a", "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "model": "claude-opus-5-5"}}`。终端只拿它给这条记录的 Chat 打底（§6.13 的"新记录开头的模型设置"），和其它字段一样是不可信文本。新增可选字段，不升协议版本。
-- **自述状态**（ADR-0034）：终端还经通道 B 拿到 agent 的自述状态（适配器读内部文件、serve 读屏得出，或者 Codex、pi 的 hook 落在服务器上的最后一条）：快照里会话当前窗口当前窗格的 `agent`（§6.5），和 `chat.prompt` 结果里的 `agent`（§6.14，agy 不支持）。它和 hook（含 agy 的状态栏）报的状态合成一份，后到的为准：
+- **自述状态**（ADR-0034）：终端还经通道 B 拿到 agent 的自述状态（适配器读内部文件、serve 读屏得出，或者 Codex、pi 的 hook 落在服务器上的最后一条）：快照里会话当前窗口当前窗格的 `agent`（§6.5），和 `chat.prompt` 结果里的 `agent`（§6.14）。它和 hook（含 agy 的状态栏）报的状态合成一份，后到的为准：
   - 一次观察的时刻，`chat.prompt` 取终端发出请求的时刻，快照取事件到达的时刻。会话已有一条比这个时刻新的 hook 状态时，这次观察不用：hook 到终端要 250–440 ms（S11），观察可能是它之前读的。
   - 自述没有 `state`、但有 `sessionId`、`transcriptPath` 时，只更新已有条目的会话、记录和进程，不改状态、来源和时间，不新建条目，也不算有人告知过状态。
   - 否则观察到的 `state` 成为会话的状态，种类、对话 ID、记录路径跟着更新。状态没变时保留原来的 `message`，变了就清掉。hook 报的 `error` 不被自述的 `idle` 改掉：出错之后 agent 本来就是空闲的。
-  - 自述状态只改状态标记，**不发系统通知、不标"有更新"、不算回合结束**，这些仍只由 hook 或 agy 的状态栏上报触发。自述先到、hook 后到时照常通知：`waiting` 的通知看的是上一条状态是不是 hook 报的 `waiting`。
+  - 自述状态只改状态标记，**不标"有更新"、不算回合结束**；对有等待类 hook 的 agent（Claude、Codex、pi）也**不发系统通知**，这些仍只由 hook 触发，自述先到、hook 后到时照常通知（`waiting` 的通知看的是上一条状态是不是已通知过的 `waiting`）。没有等待类 hook 的 agent（`SelfWaitingNotify`，agy 在未启用状态栏包装时只有读屏知道 `waiting`）例外：已知会话（不是首次连接收到的第一份快照）由同一类 agent 的自述从别的状态转移到 `waiting` 时，同样按设置和可见性发一次"等待你处理"的系统通知，并记为已通知，随后若状态栏又报同一次 `waiting` 不重复发（ADR-0090 §4）。
   - 有状态的自述带 `transcriptPath` 时和 hook 一样提供 Chat 的入口，所以重启终端、SSH 重连之后不用等下一个 hook；没有状态的自述仍只更新已有条目。
   - 有状态、不带 `sessionId` 和 `transcriptPath` 的自述，对声明了 `ChatBeforeRecord` 的 agent（agy、OpenCode）表示对话还没开始：它的对话从第一条消息开始，之前没有记录（ADR-0062、ADR-0076）。这个 agent 进程（kind 和 pid）没报过记录时，终端提供一个还没有记录的 Chat，不订阅，可以发第一条；之后 hook 或快照报出的记录由同一个 Chat 接着读。同一个进程报过记录之后，读不到会话不算回到没有对话：Chat 留在原来的记录上，读不到本身也不收回发送的授权（授权照这一节别的规则：CLI 的状态、重连之后，要这条记录由 hook 或自述再报一次）；换了进程才算。OpenCode 例外：它的"有状态、没有会话"是插件明确答的首页（§6.5），同一个进程报过会话之后也算回到没有对话，开着的 Chat 换成还没有记录的 Chat（ADR-0076）。还没有记录时没有记录可绑，发送的授权绑在报出状态的这个进程上，不是它的自述带来的状态（比如 CLI 报的、不带路径的 hook）会解开它，等下一次自述。没有状态的自述照旧不提供入口。
   - Codex 也声明 `ChatBeforeRecord`，但它没有自述状态（声明 `HookState`），判定不同：快照里窗格认出了 Codex 进程（kind 和 pid），这个进程没报过记录（它的 hook 没报过带路径的状态，快照里它的落盘也没给过路径），就表示对话还没开始（ADR-0082）。入口、接着读记录、换进程的规则同上。还没有记录时 Codex 的发送不等状态，只靠 serve 的检查放行（§6.15：前台是 Codex、输入框是空的，`ChatComposer`）；终端不知道它的配置目录，不查 hook 的安装。从终端的历史列表恢复出的会话，里面第一个 Codex 进程报出记录之前，Chat 读被恢复的那份记录，不显示空会话。
@@ -1118,7 +1118,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
   | 同上，以 `Question N/M:` 开头 | `waiting`，`question` |
   | 其余（`/help`、`/model`、`/config` 之类的面板、信任框、认不出的对话框） | 不报 |
 
-    这一层只看纯文本和光标，不用颜色。`waiting` 的种类按表给 `permission`、`question`；其余不报。后台任务在跑时，输入框下沿之下还有任务行（`  ● [时:分:秒] <命令> running`）和第三条整行宽的线，再下面才是底栏；取夹着光标所在行的两条线，不受第三条线影响，`idle`、`running` 和空输入框的判断不变。批准框、提问出现时这些任务行不画，表里“最后一条整行宽的线后面没有第二条”的条件照旧成立。转圈行和输入框上沿之间可以隔着 `└ Tip: …` 一行、每条排队消息一行（`▸ <文字>`）；转圈行正上方可以紧贴历史里以 `> ` 开头的用户消息行，中间没有空行，不要求转圈行上方是空行。轮询 tmux 快照时，对声明了按屏幕读状态的能力、不在 copy-mode、没有结束的窗格，按 pane id 各截一次；纯文本、列数、光标位置和可见性一次 tmux 调用取回，有超时，超时当作读不到。只有轮询快照截屏，端口和 spawn 复用的快照不截。`chat.ready`、`chat.send` 每次检查复用本来就截的屏幕，`chat.prompt` 不调用这个能力。
+    这一层只看纯文本和光标，不用颜色。`waiting` 的种类按表给 `permission`、`question`；其余不报。后台任务在跑时，输入框下沿之下还有任务行（`  ● [时:分:秒] <命令> running`）和第三条整行宽的线，再下面才是底栏；取夹着光标所在行的两条线，不受第三条线影响，`idle`、`running` 和空输入框的判断不变。批准框、提问出现时这些任务行不画，表里“最后一条整行宽的线后面没有第二条”的条件照旧成立。转圈行和输入框上沿之间可以隔着 `└ Tip: …` 一行、每条排队消息一行（`▸ <文字>`）；转圈行正上方可以紧贴历史里以 `> ` 开头的用户消息行，中间没有空行，不要求转圈行上方是空行。轮询 tmux 快照时，对声明了按屏幕读状态的能力、不在 copy-mode、没有结束的窗格，按 pane id 各截一次；纯文本、列数、光标位置和可见性一次 tmux 调用取回，有超时，超时当作读不到。只有轮询快照截屏，端口和 spawn 复用的快照不截。`chat.ready`（含 `interrupt`）、`chat.send`、`chat.interrupt`、`chat.prompt`、`chat.keys`、`chat.fill` 每次调用都在同一次 tmux 读取中取光标位置与可见性并复用当次屏幕得出 `agent.state`（ADR-0090 §1、§3）。
   - **Codex、pi**（ADR-0069）：它们不记自己的状态，声明了 `HookState`：serve 读它们的 hook 落在 `run/hookstate/` 的最后一条状态（§7.5）。每次轮询快照时列出这个目录，最多看 64 个名字是 `<数字>.json` 的条目；文件必须是当前用户拥有的常规文件、权限 0600、不超过 4 KiB，目录 0700，都不跟随符号链接，否则当作没有。一份文件用在一个窗格上要同时满足：`kind` 等于窗格 agent 的 kind；`pid` 等于窗格 agent 的 pid 或是它的子孙（hook 往上找到的是离自己最近的 agent 进程，serve 往下找到的是离窗格最近的，Codex 可能是 node 包装加二进制两个进程）；`/proc/<pid>/stat` 的 starttime 等于 `procStart`。几份都满足时用 `at` 最新的。取它的 `state`、`waiting`、`sessionId`、`transcriptPath`，再按 §7.5 的规则校验一次。`pid` 已经不存在、或者 starttime 和 `procStart` 不同的文件，serve 删掉：删之前取同一把目录锁，锁被 hook 占着就留到下一次，不等。
     它和别的自述不同：它就是 hook 报过的最后一条，hook 漏掉的转移（Codex 回合因 API 错误结束、Esc 关掉提示框）照样漏掉，不会比终端从 hook 收到的新。所以 `chat.ready`、`chat.send`、`chat.interrupt` 不读它，Codex 照旧靠 `ChatComposer` 放行。客户端照 §5.5 的自述规则合并它。
   - `state` 可以缺而 `sessionId`、`transcriptPath` 在。终端此时只更新已有条目的会话、记录和进程，不改状态、来源和时间、不新建条目；不影响“有没有人告知过状态”的判断（§5.5）。
@@ -1961,7 +1961,7 @@ serve 依次做：
   正文是参数逐项列出的通用格式。改文件的增删行数写在**结果行**上，取自结果文字里的 `(+a/-r lines)`，两个数同时给。按工具名归类的表有三处（终端的工具分类、helper 的回合摘要、手机端的回合），三处都加上这些名字，记录里的名字不改写。
 
 - 行的 `at` 取 `created_at`（秒精度）；回合摘要也按适配器取这个时间。
-- 工具结果不带图片（`logs/media/` 下的不取）；不提供模型选择器、“上一轮”比较、提示框内嵌、子 agent 的记录。用户行的图片见上表和 §6.17（ADR-0063，取代第一版的“恒为 0”）。
+- 工具结果不带图片（`logs/media/` 下的不取）；不提供模型选择器、“上一轮”比较、子 agent 的记录。用户行的图片见上表和 §6.17（ADR-0063，取代第一版的“恒为 0”）。
 - Esc 中断只留下用户消息，没有中断标记；`/rewind` 不删旧行，新的步骤复用旧下标，旧步骤照实留在上面；`/fork` 的记录只有 fork 之后的步骤，之前历史在父会话。Esc 后才结束的后台任务，`task` 通知可能到下一条用户消息才写，排在消息前面，成为只有通知的回合。桌面、手机和 helper 都按 `user`、`task`、`wake` 三种开头划分回合。
 
 **配对。** 调用和结果可能隔很远，往前翻历史时还可能先拿到结果。serve 逐行解析、不做配对，由终端按 `toolId` 合并。
@@ -2076,9 +2076,7 @@ serve 依次做：
 
 ### 6.14 `chat.prompt`
 
-agy 不声明提示框能力，`chat.prompt` 对它不可用，返回 `unsupported`。
-
-Chat 视图用它做两件事（ADR-0023、0034）：定位 agent 的提示框在屏幕上的哪几行，以及拿到 agent 自己记的状态（§6.5 的 `agent.state`），比 2 秒一次的快照快。serve 读会话窗格当前的屏幕，按 agent 的适配器判断。不带 `content` 时屏幕的文字不出 serve，只回行号：桌面端显示的是自己终端视图里的那几行，不渲染读到的内容。手机没有终端，带 `content` 拿提示框的内容（见本节末尾，ADR-0050）。桌面终端只在 Chat 显示着、并且有事要看时调用：会话在 `waiting`、Chat 刚发出东西或按了中断的 2 秒内、模型切换命令还没有看到结果时（ADR-0024），每 300 ms 一次；认出过的提示框没了而状态还是 `waiting`、或者还没有任何来源说过 agent 在做什么时，每秒一次。其余时候不调用，状态靠 hook 和 2 秒一次的快照。同一个 Chat 同一时间只有一个调用，Chat 收起、没事可看或会话改名时，还没发出的调用不再发。没有对应的 CLI，agent 调不到。
+Chat 视图用它做两件事（ADR-0023、0034、0090）：定位 agent 的提示框在屏幕上的哪几行，以及拿到 agent 自己记或读屏得出的状态（§6.5 的 `agent.state`），比 2 秒一次的快照快。serve 读会话窗格当前的屏幕，按 agent 的适配器判断。不带 `content` 时屏幕的文字不出 serve，只回行号：桌面端显示的是自己终端视图里的那几行，不渲染读到的内容。手机没有终端，带 `content` 拿提示框的内容（见本节末尾，ADR-0050）。桌面终端只在 Chat 显示着、并且有事要看时调用：会话在 `waiting`、Chat 刚发出东西或按了中断的 2 秒内、模型切换命令还没有看到结果时（ADR-0024），每 300 ms 一次；认出过的提示框没了而状态还是 `waiting`、或者还没有任何来源说过 agent 在做什么时，每秒一次。其余时候不调用，状态靠 hook 和 2 秒一次的快照。同一个 Chat 同一时间只有一个调用，Chat 收起、没事可看或会话改名时，还没发出的调用不再发。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // chat.prompt params
@@ -2098,9 +2096,9 @@ Chat 视图用它做两件事（ADR-0023、0034）：定位 agent 的提示框�
 ```
 
 - `session`：按 killSession 的 `name` 规则，不合规则回 `invalid_params`，不存在回 `not_found`。读的是 `=<session>:`，即这个会话当前窗口的当前窗格。
-- `agent`（参数）：要有提示框的适配器（目前只有 `claude`），否则回 `unsupported`。
+- `agent`（参数）：要有提示框的适配器（目前有 `claude`、`agy`），否则回 `unsupported`。
 - `cols`、`rows`：窗格的尺寸，和读屏取自同一次 tmux 调用。终端拿它和自己的终端尺寸比，不一样时（尺寸正在变，或者有别的客户端）行号对不上，按整屏显示。
-- `last`：最后一个有文字的行（去掉空白后不为空），没有时为 `-1`。不论 `open` 都给。
+- `last`：最后一个有文字的行（去掉空白后不为空），没有时为 `-1`；提示框下方还有固定状态栏的 agent（`agy`）在 `open` 为 `true` 时把 `last` 收束到提示框底部的按键说明行，排除最底下的状态栏，避免状态栏内容进内嵌区域或改动 `token`（ADR-0090 §1）。不论 `open` 都给。
 - `open`、`first`：看到了提示框，它从 `first` 到 `last`。`first` 只在 `open` 时给。
 - `inMode`：窗格在 tmux 的某个模式里（`pane_in_mode`），屏幕上显示的不是程序画的内容。这时 `open` 为 `false`，终端按整屏显示。为 `false` 时省略。
 - `agent`（结果，可选）：这个窗格的 agent（§6.5 的规则：从 `pane_pid` 往下最近的一个），种类和参数的 `agent` 相同才给，字段和快照里的一样，带它自己记的 `state`、`sessionId`、`transcriptPath`。窗格里没有这种 agent 时省略。进程扫描失败不算错误，也省略。在模式里时照样给：状态和屏幕无关。
@@ -2112,6 +2110,10 @@ Chat 视图用它做两件事（ADR-0023、0034）：定位 agent 的提示框�
   - **输入框**（只在 `state` 是 `waiting` 时看）：屏幕上最后一条（a）那样的线，和它上面最近的一条（a）那样的线或嵌了标签的线（§6.15 Claude 的输入框，2.1.323 实测），紧接着上面那条的一行以 `❯` 或 `!` 开头。agent 写下 `waiting` 比提示框上屏早约 350 ms（S18），这段时间屏幕上还是输入框，不能把它当提示框嵌进去。提示框开着时 Claude 不画输入框。
   - 没说状态时：从 `first` 到 `last` 之间有 `Do you want`、`Would you like`、`Enter to select`、`Esc to cancel`、`Exit plan mode?`、`Switch model?`、`Change effort level?`、`Ready to submit your answers?` 之一，才算 `open`。空闲时的输入框也夹在两条 `─` 之间，但没有这些字样；它上面的对话里出现这些字也不算。
   - 这些都是屏幕的长相，没有文档，Claude Code 升级后要回归。认错的后果是终端显示得多一些、或者晚一点收起，不会替用户按键。
+- **agy 的定位**（1.5.14，S33 实测，ADR-0090 §1）：
+  - `state` 为 `waiting`（或未拿到 `agent.state`）时：找屏幕上最后一条整行宽（字符数等于 `cols`）的 `─` 线，其下方第一个非空行以 `Requesting permission for:` 或 `Question N/M:` 开头时 `open` 为 `true`。若 `state` 为 `waiting` 而整屏没有整行宽的 `─` 线（超长命令把顶线顶出了屏幕顶），只要看到了提示框底部的按键说明行且没有输入框，则 `first` 为 0、`open` 为 `true`。
+  - 开始（`first`）：取这条整行宽 `─` 线；若紧贴它上面一行是非空的类目头（不以空白、`>`、`●`、`?`、`⎿` 开头，也不是分隔线，如 `Command`、`Question`），把上一行一并算进 `first`。
+  - 结束（`last`）：从屏末往上找提示框底部的按键说明行（两格缩进、按 ` · ` 分段后每段都是提示框按键说明，如 `↑/↓ Navigate`、`tab Amend`、`enter Select`、`enter Submit`、`esc Skip` 等），取这一行为 `last`，排除其下方的一行状态栏。
 - 服务器没有 tmux 时回 `unsupported`，别的 tmux 失败回 `internal_error`，错误信息是固定的英文短句。读回的屏幕超过 1 MiB 回 `internal_error`。
 - 屏幕的内容不进日志和错误信息（不变量 3 的做法）；只有带 `content` 时，提示框那几行才进结果。
 
@@ -2199,6 +2201,29 @@ Chat 视图用它做两件事（ADR-0023、0034）：定位 agent 的提示框�
 ```
 - **Claude 的 `form`**（2.1.319–2.1.323 的夹具，S24 在 2.1.323 上用假模型和真实模型实测；输入栏是 2.1.328，S31）：从 `lines` 里找编号连续、从 1 开始、数字在同一列的选项行（`❯ ` 占两个空格的位置）：去掉开头空白后是可选的 `❯` 加空格，再是数字、`.`、空格和文字；`❯` 所在的那一项是 `current`。后面又从 1 开始的列表取代前面的（退出计划框上面的计划正文），但新列表的数字缩进到前一个列表的标签列或更深时不给 `form`：那可能是某一项的说明（模型给的文字）里的编号，按数字选中的是屏幕上的另一项。分隔线上面的每一项都以 `[ ]` 或 `[✔]` 开头时是多选，`checked` 按方括号里有没有勾，`label` 去掉这一截；只有一部分项这样开头时是单选，方括号算标签的字；文字开始的那一列叫标签列。一项下面、缩进不浅于标签列、本身没有编号的行是它的 `detail`，遇到空行、分隔线、编号行或更浅的行为止：多选最后那个没有编号的 `Submit` 比标签列浅，不算。Ink 折行：一行的宽度（宽字符按 2 算）够到 `cols - 1`，下一行就是它的续行，接在后面；断开处的最后一个词是不超过 15 个字符的窄字符词时补一个空格（按词折行丢了空格），否则直接接上（路径、URL 这类比一行还长的词，或者中文）。中间隔着一条整行的 `─` 的选项（提问框最后的 `Chat about this`）照样算在列表里。框自带的输入栏（2.1.328，S31）给成 `input`，不列在 `options` 里：（a）单选里，后面隔着一条整行的 `─` 还有编号项（`Chat about this`）的那一项，`kind` 是 `answer`，`submit` 为真；（b）多选里最后一个编号项，它下面是比标签列浅、没有编号的 `Submit` 或 `Next` 行，`answer`，`submit` 为假；（c）最后一个编号项、说明的最后一行是 `shift+tab to approve with this feedback` 时（退出计划框的 `Tell Claude what to change`），`revise`，`submit` 为真；（d）选项下面的第一个非空行（底栏，按 ` · ` 分段）里有一段恰好是 `Tab to amend` 时，标签恰好是 `No` 的那一项另给 `deny`，`submit` 为真，这一项照常列在 `options` 里；光标停在不能补充说明的项上（如 `Yes, and always allow…`）时底栏没有这一段，不给 `input`。（e）底栏恰好是 `Esc to cancel`，`current` 是第一项、标签以 `Yes, ` 开头，或者是最后一项、标签以 `No, ` 开头而不恰好是旧版本的 `No, and tell Claude what to do differently (esc)` 时，是权限框按过 Tab、补充说明正在编辑（`Yes, and tell Claude what to do next`、`No, and tell Claude what to do differently` 是空的，其余是已经打的字）：不给 `form`。（f）`current` 就是（a）到（c）的输入栏时，它有焦点，按数字会把数字打进去：单选和计划框里其余各项的 `keys` 从输入栏用 `Up`、`Down` 移过去再按 `Enter`，没有 `current`；多选不给 `form`（`Tab` 也只把光标移到 `Submit` 行）。（e）（f）的框客户端只显示屏幕。（a）到（c）的标签是占位文字（`Type something.`、`Type something`、`Tell Claude what to change`）时输入栏是空的，否则标签和续行（用 `\n` 接，（c）去掉那行提示）就是 `text`。输入栏的续行可以隔着空行：空行后面还有缩进到标签列、又不是编号行、分隔线、`Submit`/`Next` 行的行时，空行算字里的空行，末尾的空行不算。只有分隔线上面的每一个编号项都带 `[ ]`、`[✔]` 才算多选，否则方括号只是标签的字。按 §6.29 的规则要用方向键到达、而 `current` 不知道时不给 `input`。认不出的（2.1.319–2.1.323 的权限框写成 `No, and tell Claude what to do differently (esc)` 的一项、只调用 `ExitPlanMode` 没写计划文件的计划框）不给 `input`，客户端退回 Esc 加 `chat.send`。没有认出输入栏时（旧版本），标签恰好是 `Type something`、`Type something.`、`Tell Claude what to change` 的项照旧不列；认出了就只按位置去掉输入栏，别的项照常列出。除了（f），其余项的 `keys` 仍按自己在屏幕上的编号。`question` 是第一项上面最近的一个非空、不是分隔线的行。`keys`（S24 的 A1）：前 9 项是 `["<编号>"]`，单选按了就选中并确认，多选按了只切换勾选、不移光标；第 10 项起没有一键的数字，给从 `current` 移过去的 `Up`、`Down` 再加 `Enter`（回车做数字键做的事），不知道光标在哪就不给 `form`。多选给 `next: ["Tab"]`：进下一题，最后一题之后是 "Review your answers" 页，它是普通的单选（`Submit answers`、`Cancel`）。`cancel` 是 `["Escape"]`。认不出（没有编号行、编号不连续或不在同一列、超过 20 项、除掉输入栏后没有项）就不给 `form`。
 - 这些是屏幕的长相，没有文档，Claude Code 升级后和定位一起回归。认错的后果是 `form` 缺失或不全；`chat.keys` 只在令牌对上时按键，不会按到用户没看到的框上。
+- **agy 的 `form`**（1.5.14，S33 实测，ADR-0090 §1）：从 `lines` 里找编号连续、从 1 开始、数字在同一列的选项行（选中项前缀 `> ` 占两格空白的位置），续行拼接与截断规则同 Claude。已处于行内输入编辑态时不给 `form`：（a）权限框按过 `Tab`，底栏变为 `enter Submit`，或当前项下方有 `    >` 输入行、标签变为 `Yes, and tell …` / `No, and tell …`；（b）提问框打开了 `Write-in...`，末项下方出现 `Your answer:` 或底栏变为 `enter Submit · esc Back`。其余时候：
+  - **权限框**：**凡标签或续行含 `(Persist to ` 或 `Persist to settings.json`（不区分大小写，即写配置文件永久放行的第 3 项）的选项一律不放进 `options`，也不生成它的按键**（ADR-0061 §7，不变量 4）；保留的各项仍按自己在屏幕上的编号给键（前 9 项是 `["<屏幕编号>"]`，如第 4 项 `No, cancel` 的 `keys` 是 `["4"]`；第 10 项起用 `Up`/`Down` 加 `Enter`）。底栏含 `tab Amend` 且存在标签为 `No, cancel` 的项、知道 `current` 时，另给 `input: {"kind": "deny", "submit": true}`，`No, cancel` 照常留在 `options` 里。`cancel` 为 `["Escape"]`。
+  - **提问框（`ask_question`）**：末项标签恰好为 `Write-in...` 时不列进 `options`，知道 `current`（或单选且编号不超过 9）时改为给出 `input: {"kind": "answer", "submit": true}`。其余每一项都以 `[ ]` 或 `[x]` 开头时判为多选（`multi: true`），`checked` 按方括号内是否为 `x`/`X`/`✔` 给出，`label` 去掉方括号前缀：前 9 项切换键为 `["<屏幕编号>"]`，第 10 项起从 `current` 用 `Up`/`Down` 移过去按 `Space`（agy 多选里 `Enter` 直接提交整题，`Space` 才是切换勾选），`next` 为 `["Enter"]`（非最后一题提交本题并翻到下一题，最后一题提交全部）。不全带方括号时判为单选：前 9 项按键为 `["<屏幕编号>"]`，第 10 项起用 `Up`/`Down` 加 `Enter`。`cancel` 为 `["Escape"]`。
+
+```jsonc
+// agy 权限框（screen.form）：第 3 项 Persist to settings.json 不列出，第 4 项保留原编号键 "4"
+{"question": "Run this command?",
+ "options": [
+   {"label": "Yes, run command", "current": true, "keys": ["1"]},
+   {"label": "Yes, and always allow in this conversation for commands that start with 'touch'", "keys": ["2"]},
+   {"label": "No, cancel", "keys": ["4"]}
+ ],
+ "input": {"kind": "deny", "submit": true},
+ "cancel": ["Escape"]}
+// agy 多选提问（screen.form）：Write-in... 转为 submit 为真的 input，Enter 提交本题
+{"question": "Question 1/2: Which features?",
+ "options": [
+   {"label": "Auth", "current": true, "checked": true, "keys": ["1"]},
+   {"label": "Export", "checked": false, "keys": ["2"]}
+ ],
+ "multi": true, "input": {"kind": "answer", "submit": true},
+ "next": ["Enter"], "cancel": ["Escape"]}
+```
 
 ### 6.15 `chat.ready`
 
@@ -2236,10 +2261,10 @@ Pi 的前台检查相同，随后读取扩展的状态和草稿，读不到回 `
 ```
 
 - `session`：按 `chat.prompt` 的规则，读的也是 `=<session>:`，即这个会话当前窗口的当前窗格：attach 着的客户端粘贴进的就是它。不合规则回 `invalid_params`，不存在回 `not_found`。
-- `interrupt` 省略或为 `false` 时检查发送，为 `true` 时检查中断。`agent` 必须支持对应能力（`proto.Agents` 的 `ChatSend` 或 `ChatInterrupt`），否则回 `unsupported`。Claude 支持两者，Codex、agy 支持纯文本发送。
+- `interrupt` 省略或为 `false` 时检查发送，为 `true` 时检查中断。`agent` 必须支持对应能力（`proto.Agents` 的 `ChatSend` 或 `ChatInterrupt`），否则回 `unsupported`。Claude、agy 支持两者，Codex 支持纯文本发送。
 - `images`（可选）：发送途中用，这次发送已经粘贴进去的图片路径个数，省略或 0 时是发送前的检查。给了就不查 `composer` 和 `draft`（框里本来就是这次贴的东西，GIF 的说明还会把 agy 的光标藏起来；ADR-0063），改为数输入框里的图片占位：至少有这么多个才 `ready`，不够、或者认不出输入框都报 `images`。只有 `proto.Agents` 的 `ChatImageWait` 为真的 agent 能给（Claude、agy），否则回 `unsupported`；和 `interrupt` 一起给、负数或超过 20（一条消息的附件上限，ADR-0025）回 `invalid_params`。
 - `reason`：只在 `ready` 为 `false` 时给。几种情况同时成立时按 `inMode`、`noAgent`、`background`、`waiting`/`running`/`idle`、`composer`、`draft`、`images` 的顺序报第一个。终端不认识的值按不能发处理，`ready` 为 `true` 又带了 `reason` 也一样。
-- **agent 的自述状态**（ADR-0034、0061）：前台确认之后，按 §6.5 读这个 agent 的 `state`；声明按屏幕读状态的 agent 复用这一次的屏幕。读到了才检查：发送要 `idle`，否则报 `waiting` 或 `running`；中断要 `running`，否则报 `waiting` 或 `idle`。读不到（agent 不记、版本不认识）就不检查，照旧只靠终端那边的 hook 状态。这一步在服务器上、紧挨着粘贴之前，比终端手里的状态新：终端的状态最多晚一次轮询，hook 还可能漏。
+- **agent 的自述状态**（ADR-0034、0061、0090）：前台确认之后，按 §6.5 读这个 agent 的 `state`；声明按屏幕读状态的 agent（agy）在发送和中断时都取本次屏幕。读到了才检查：发送要 `idle`，否则报 `waiting` 或 `running`；中断要 `running`，否则报 `waiting` 或 `idle`。按屏幕读状态的 agent 在中断时若屏幕认不出状态（如未信任目录框、`/model` 面板），同样报 `idle`，绝不放行 `Escape`（未信任目录框上按 `Escape` 会让 agy 直接退出，S33）。不按屏幕读状态的 agent 读不到（不记、版本不认识）就不检查，照旧只靠终端那边的 hook 状态。这一步在服务器上、紧挨着粘贴之前，比终端手里的状态新：终端的状态最多晚一次轮询，hook 还可能漏。
 - **判断**：一次 tmux 调用读 `#{pane_pid} #{pane_in_mode} #{pane_dead}`。在模式里报 `inMode`；窗格已退出报 `noAgent`。然后从 `pane_pid` 往下按 §6.5 找最近的 agent（和快照的 `agent` 同一套规则，只扫这个窗格），找不到或种类不是 `agent` 报 `noAgent`。扫描中消失的进程跳过；它前面的进程读不到命令行时，后面找到的 agent 不能确定是最近的，回 `internal_error`。最后比较 `/proc/<pane_pid>/stat` 的 `tpgid`（窗格终端的前台进程组）和 agent 的 `pgrp`，相等才 `ready`，否则报 `background`。agent 经包装器启动时，包装器和 agent 通常在同一个进程组，包装器自己调 `tcsetpgrp` 把 agent 放到前台时也相等。
 - **Codex 的输入框**（0.167.0 实测）：发送时，同一次 tmux 调用取窗格尺寸、光标位置和可见性，以及带样式的当前屏幕。适配器必须认出光标行的加粗输入标记和灰显占位文字才放行。看不到光标、存在草稿、开着菜单或认不出样式都回 `composer`。屏幕不进日志、错误信息和结果。
 - **agy 的输入框**（1.5.9 实测，S25，ADR-0061）：发送只在肯定认出空输入框时放行，使用整屏带 SGR 的行、列数和光标位置、可见性；任一条件不满足回 `composer`：
@@ -2474,7 +2499,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 {"sent": false, "reason": "changed"}
 ```
 
-- `session`、`agent`：按 `chat.ready` 的规则。`agent` 必须有 `proto.Agents` 的 `ChatKeys`（目前只有 Claude：要能读它自己记的状态、定位它的提示框），否则回 `unsupported`。
+- `session`、`agent`：按 `chat.ready` 的规则。`agent` 必须有 `proto.Agents` 的 `ChatKeys`（目前有 Claude、agy：要能得出它自己的状态、定位它的提示框），否则回 `unsupported`。
 - `token`：64 个小写十六进制字符，否则 `invalid_params`。
 - `keys`：1–20 个键名（20 项的列表从一头移到另一头再回车），只能是 `Enter`、`Escape`、`Tab`、`BTab`、`Up`、`Down`、`Left`、`Right`、`Space`、`0`–`9`，其余回 `invalid_params`。键名和 tmux `send-keys` 的写法相同。不收文字：选择框上打的字就是选项的快捷键，而认不出输入栏有没有焦点。要回一句别的话用 `chat.fill`（§6.29，ADR-0083），填进框自带的输入栏；`form` 没有 `input` 时退回：先发 `Escape` 关掉框，等 agent 回到 `idle`，再用 `chat.send`。
 - **判断**：拿锁同 §6.20 第 1 步，拿不到报 `busy`。一次 tmux 调用读窗格的元数据和带样式的屏幕（同 `chat.prompt` 带 `content`）。在模式里报 `inMode`；按 §6.15 确认前台，报 `noAgent`、`background`；agent 自己记的状态要是 `waiting`，否则报 `idle`、`running`，读不到报 `unknown`。然后按 `chat.prompt` 的规则定位、算令牌：提示框没开，或者算出的令牌和参数不同，报 `changed`，什么都不按。
@@ -2947,7 +2972,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 {"sent": false, "reason": "unconfirmed", "pasted": true}
 ```
 
-- `session`、`agent`：按 `chat.ready` 的规则。`agent` 必须有 `proto.Agents` 的 `ChatFill`（目前只有 Claude），否则回 `unsupported`。
+- `session`、`agent`：按 `chat.ready` 的规则。`agent` 必须有 `proto.Agents` 的 `ChatFill`（目前有 Claude、agy），否则回 `unsupported`。
 - `token`：同 §6.21。
 - `text`：合法 UTF-8，不超过 16 KiB；按 §6.20 的发送文字规则整理（换行统一成 LF，去掉 LF、Tab 以外的控制字符，去掉末尾空白），不查 `ChatTerminalPrefixes`，也不补 `ChatCompletionPrefixes` 的空格：输入栏里的 `!`、`/`、`@` 只是字。整理后为空回 `invalid_params`：空的输入栏上按回车等于取消，什么都没回答（S31）。
 - **判断**：同 §6.21：拿锁，报 `busy`；模式、前台、agent 自己记的 `waiting`；定位，算令牌，对不上报 `changed`。令牌对上之后，`form` 没有 `input` 报 `noInput`，`input` 有 `text` 报 `draft`，都什么都没按。
@@ -2965,7 +2990,11 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
   - **焦点**：输入栏那一项的几行（编号行和续行）里有反显（`reverse`）的段，终端光标所在的行也在这几行里。没有焦点时没有反显，光标在 `❯` 那一列。
   - **空**：编号行的标签是占位文字。`answer` 单选是 `Type something.`，多选是 `Type something`；`revise` 是 `Tell Claude what to change`；`deny` 是 `No, and tell Claude what to do differently`（按 Tab 之后 `No` 这一项变成它）。
   - **文字出现**：编号行的标签不是占位文字（`deny` 先去掉开头的 `No, `），把它和续行接起来、去掉所有空白之后，是这句话去掉所有空白之后的前缀，至少一个字。长的话在框里折行，开头还在屏幕上。
-- 这些是屏幕的长相，没有文档，Claude Code 升级后和定位、`form` 一起回归。认错的后果是不给 `input`（客户端退回 Esc 加 `chat.send`），或者在 `focus`、`unconfirmed` 停下：不会提交空的回答，也不会在没有焦点时粘贴。
+- **agy**（1.5.14，S33，ADR-0090 §1）：
+  - **到达**：`answer` 在单选、编号不超过 9 且光标不在 `Write-in...` 上时直接按该项的屏幕编号键（立即打开 `Your answer:`）；多选、第 10 项起或光标已在 `Write-in...` 上时，从 `current` 用 `Up`、`Down` 移到 `Write-in...` 再按 `Enter`；`deny` 从 `current` 用 `Up`、`Down` 移到 `No, cancel` 那一项再按 `Tab`。
+  - **焦点与空**：agy 隐藏的终端硬件光标停在最后重绘行而非输入点，焦点只认反显（`reverse`）假光标。`answer` 要求 `current` 停在 `Write-in...`，下方出现 `Your answer:`、底栏以 `enter Submit` 开头，且 `Your answer:` 紧下一行有反显段并为空白；`deny` 要求 `current` 停在 `No, and tell Antigravity CLI what to do differently`、底栏为 `enter Submit`，且紧下一行以 `    >` 开头、有反显段、去掉 `    >` 后为空白。框上部的说明与其余选项文字、勾选须与按键前一致。
+  - **文字出现与提交**：输入行末尾仍有反显光标，去掉空白后的文字是待填内容去掉空白后的非空前缀；确认后按 `Enter` 提交（单选、多选的 `Write-in...` 与权限框 `deny` 均一次 `Enter` 提交，`submit` 都为真）。
+- 这些是屏幕的长相，没有文档，Claude Code 和 agy 升级后和定位、`form` 一起回归。认错的后果是不给 `input`（客户端退回 Esc 加 `chat.send`），或者在 `focus`、`unconfirmed` 停下：不会提交空的回答，也不会在没有焦点时粘贴。
 
 ## 7. CLI 规范
 

@@ -205,6 +205,13 @@ type promptLocator interface {
 	LocatePrompt(lines []string, cols int) (first int, open bool)
 }
 
+// promptEndLocator narrows the last row of an open prompt when a status bar
+// sits below its footer (§6.14, ADR-0090).
+type promptEndLocator interface {
+	promptLocator
+	LocatePromptEnd(lines []string, cols, first int) int
+}
+
 // selfStateReader reads an agent's own live state (§6.5). Unavailable or
 // unrecognized data returns empty fields, without diagnostics.
 type selfStateReader interface {

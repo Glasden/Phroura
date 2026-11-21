@@ -38,8 +38,9 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 	checkComposer = checkComposer && !p.Interrupt && !checkImages
 	drafts, checkDraft := adapter.(chatDraft)
 	checkDraft = checkDraft && !p.Interrupt && !checkImages
+	_, screenState := adapter.(screenStateReader)
 	direct, directSend := adapter.(chatDirectSender)
-	pane, err := s.captureChatActionPane(ctx, p.Session, checkComposer || checkDraft || checkImages, directSend)
+	pane, err := s.captureChatActionPane(ctx, p.Session, checkComposer || checkDraft || checkImages || screenState, directSend)
 	if err != nil {
 		return zero, err
 	}
@@ -62,6 +63,10 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 		}
 	case proto.StateIdle:
 		if p.Interrupt {
+			return proto.ChatReadyResult{Reason: proto.ChatReadyIdle}, nil
+		}
+	default:
+		if p.Interrupt && screenState {
 			return proto.ChatReadyResult{Reason: proto.ChatReadyIdle}, nil
 		}
 	}
