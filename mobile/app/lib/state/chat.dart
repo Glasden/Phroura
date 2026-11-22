@@ -6,10 +6,28 @@ import 'model.dart';
 import 'models.dart' show AgentKind;
 import 'prompt.dart' show NotSent, Sent;
 
+export 'package:phroura_core/phroura_core.dart' show ChatQueue, ChatQueueItem;
+
 export 'attachments.dart';
 export 'model.dart';
 
 export 'prompt.dart' show NotSent, Sent;
+
+enum Steer { ready, restart, setup }
+
+enum SendWhen { step, turn }
+
+@immutable
+class Withdrawal {
+  const Withdrawal({required this.texts, required this.left, this.reason});
+
+  /// The recovered messages, oldest first.
+  final List<String> texts;
+
+  /// Text remains in the TUI's input, usually the last recovered message.
+  final bool left;
+  final NotSent? reason;
+}
 
 /// A session's conversation, opened while its page is.
 abstract class ChatHandle implements Listenable {
@@ -55,11 +73,27 @@ abstract class ChatHandle implements Listenable {
   /// added. Empty and inert for a read-only transcript.
   Attachments get attachments;
 
+  /// Whether the foreground agent takes the submit chords (protocol §6.5).
+  /// Null when the helper does not say, for another agent, or for read-only chat.
+  Steer? get steer;
+
+  /// The TUI's undelivered messages (protocol §6.13), oldest first. Empty for
+  /// read-only chat and cleared on conversation change, feed end or link loss.
+  ChatQueue get queue;
+
   /// Sends [text] as the user's next message, with the uploaded
   /// [attachments] (server paths, pasted before the words) (protocol §6.20
   /// chat.send): sent, or why not, as the waiting-for-you panel reads it.
   /// The text may be empty when there are attachments.
-  Future<Sent> send(String text, {List<String> attachments = const []});
+  /// Use [when] to steer the running turn or, in Codex, queue a follow-up
+  /// after it. Leave it null for an idle agent.
+  Future<Sent> send(String text, {List<String> attachments = const [], SendWhen? when});
+
+  /// Asks the TUI to deliver its queued messages now (chat.sendNow).
+  Future<Sent> sendNow();
+
+  /// Pulls back the messages the TUI can withdraw (chat.withdraw).
+  Future<Withdrawal> withdraw();
 
   /// Interrupts the running turn (chat.interrupt).
   Future<Sent> interrupt();
@@ -188,7 +222,16 @@ class UnavailableChat extends ChangeNotifier with Unsearchable implements ChatHa
   @override
   Future<Uint8List?> image({required int offset, String? toolId, required int index}) async => null;
   @override
-  Future<Sent> send(String text, {List<String> attachments = const []}) async => const Sent.not(NotSent.other);
+  Future<Sent> send(String text, {List<String> attachments = const [], SendWhen? when}) async =>
+      const Sent.not(NotSent.other);
+  @override
+  Steer? get steer => null;
+  @override
+  ChatQueue get queue => const ChatQueue();
+  @override
+  Future<Sent> sendNow() async => const Sent.not(NotSent.noAgent);
+  @override
+  Future<Withdrawal> withdraw() async => const Withdrawal(texts: [], left: false);
   @override
   final Attachments attachments = NoAttachments();
   @override

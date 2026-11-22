@@ -44,6 +44,9 @@ enum Scenario {
   /// No prompt waits; an agent asks to spawn two children (DESIGN-mobile
   /// §17), and the phone stands in for the desktop.
   spawning,
+
+  /// The running Codex session can steer and holds both queue timings.
+  steer,
 }
 
 /// The tests' clock: Saturday 14 November 2026, 14:20.
@@ -55,7 +58,7 @@ PhoneStore fakeStore(Scenario s, {DateTime? now, AppSettings? settings}) {
   return PhoneStore(
     servers: FakeServers.one(FakeConnection(fakeConnection(s, at)), sessions),
     sessions: sessions,
-    chats: FakeChats(at),
+    chats: FakeChats(at, steerDemo: s == Scenario.steer),
     prompts: FakePrompts(sessions),
     settings: settings ?? AppSettings(),
     device: FakeDevice(at),

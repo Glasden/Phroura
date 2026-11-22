@@ -448,6 +448,15 @@ enum NotSent {
   focus,
   unconfirmed,
 
+  /// The TUI did not take the chord for the requested action (ADR-0098).
+  keys,
+
+  /// Codex was started before the submit chords were installed (ADR-0098).
+  restart,
+
+  /// The TUI has nothing to send immediately or withdraw (ADR-0098).
+  empty,
+
   /// OpenCode's TUI and its session disagree on the model (ADR-0080).
   modelConflict,
 
@@ -464,8 +473,8 @@ enum NotSent {
 /// The outcome of a chat action.
 @immutable
 class Sent {
-  const Sent.ok() : reason = null, pasted = false;
-  const Sent.not(NotSent this.reason, {this.pasted = false});
+  const Sent.ok({this.queued = false}) : reason = null, pasted = false;
+  const Sent.not(NotSent this.reason, {this.pasted = false}) : queued = false;
 
   /// chat.keys' result. Not accepted (not sent, or sent with a reason) is
   /// not sent; a reason this app does not know is [NotSent.other].
@@ -473,7 +482,7 @@ class Sent {
 
   /// chat.send's result, the same way.
   factory Sent.send(ChatSendResult r) =>
-      r.accepted ? const Sent.ok() : Sent.not(NotSent.of(r.reason), pasted: r.pasted);
+      r.accepted ? Sent.ok(queued: r.queued) : Sent.not(NotSent.of(r.reason), pasted: r.pasted);
 
   factory Sent.fill(ChatSendResult r) => Sent.send(r);
 
@@ -481,6 +490,9 @@ class Sent {
 
   /// chat.send or chat.fill: something already sits in the agent's input.
   final bool pasted;
+
+  /// The TUI accepted this message into its pending queue (chat.send).
+  final bool queued;
 
   bool get sent => reason == null;
 }

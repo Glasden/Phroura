@@ -6,12 +6,20 @@ import 'package:phroura/service/live_chats.dart';
 import 'package:phroura/service/live_attachments.dart';
 import 'package:phroura/state/chat.dart';
 import 'package:phroura/state/fake/fake_chat.dart';
+import 'package:phroura/state/fake/scenario.dart';
+import 'package:phroura/state/models.dart';
+import 'package:phroura/state/sessions.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 import 'support/fake_backend.dart';
 
 TmuxSnapshot _codexBeforeRecord({int pid = 10}) => TmuxSnapshot(
   sessions: [testSession(kind: 'codex', pid: pid, state: null, sessionId: null, transcript: null)],
+);
+
+const _queue = ChatQueue(
+  items: [ChatQueueItem(text: 'pending', when: 'step', withdrawable: true)],
+  sendNow: true,
 );
 
 void main() {
@@ -24,6 +32,214 @@ void main() {
   tearDown(() {
     chats.dispose();
     backend.dispose();
+  });
+
+  test('steer follows the foreground agent without reopening its transcript', () {
+    final h = chats.open(r'$1');
+    final feed = backend.feeds.single;
+    expect(h.steer, isNull);
+    var notices = 0;
+    h.addListener(() => notices++);
+    for (final s in Steer.values) {
+      backend.snapshot.value = TmuxSnapshot(sessions: [testSession(steer: s.name)]);
+      expect(h.steer, s);
+    }
+    expect(notices, Steer.values.length);
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(steer: 'unknown')]);
+    expect(h.steer, isNull);
+    expect(backend.feeds.single, same(feed));
+
+    final inactive = testSession(steer: 'ready').windows.single.panes.single;
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [
+        testSession(
+          windows: [
+            TmuxWindow(panes: [inactive]),
+          ],
+        ),
+      ],
+    );
+    expect(h.steer, isNull);
+    expect(backend.feeds.single, same(feed));
+
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'codex', steer: 'restart')],
+    );
+    expect(h.steer, Steer.restart);
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'agy', steer: 'ready')],
+    );
+    expect(h.steer, isNull);
+  });
+
+  test('queue is replaced by feed updates and cleared on end, error, path switch and close', () async {
+    final h = chats.open(r'$1');
+    final feed = backend.feeds.single;
+    expect(feed.session, isNull);
+    feed.add(const ChatUpdate(queue: _queue));
+    feed.add(const ChatUpdate());
+    expect(h.queue.items.single.text, 'pending');
+    expect(h.queue.sendNow, isTrue);
+    feed.add(const ChatUpdate(queue: ChatQueue()));
+    expect(h.queue.items, isEmpty);
+    expect(h.queue.sendNow, isFalse);
+    feed.add(const ChatUpdate(queue: _queue));
+    feed.add(const ChatUpdate(ended: true));
+    expect(h.queue.items, isEmpty);
+    feed.add(const ChatUpdate(reset: true, queue: _queue));
+    feed.controller.addError(const LinkFailure('subscription failed'));
+    expect(h.queue.items, isEmpty);
+    feed.add(const ChatUpdate(reset: true, queue: _queue));
+    await feed.close();
+    expect(h.queue.items, isEmpty);
+
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(transcript: '/records/new.jsonl')]);
+    final next = backend.feeds.last;
+    next.add(const ChatUpdate(queue: _queue));
+    expect(h.queue.items.single.text, 'pending');
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(transcript: '/records/another.jsonl')]);
+    expect(h.queue.items, isEmpty);
+    backend.feeds.last.add(const ChatUpdate(queue: _queue));
+    h.close();
+    expect(h.queue.items, isEmpty);
+  });
+
+  test('link loss clears the queue and reconnect can supply it before going online', () {
+    final h = chats.open(r'$1');
+    final feed = backend.feeds.single;
+    final visible = <List<String>>[];
+    h.addListener(() => visible.add(h.queue.items.map((item) => item.text).toList()));
+    feed.add(const ChatUpdate(queue: _queue));
+    expect(visible.last, ['pending']);
+    backend.status.value = const LinkStatus(phase: LinkPhase.retrying);
+    expect(visible.last, isEmpty);
+    feed.add(const ChatUpdate(queue: _queue));
+    backend.status.value = const LinkStatus(phase: LinkPhase.connecting);
+    backend.status.value = const LinkStatus(phase: LinkPhase.online);
+    expect(h.queue.items, isEmpty);
+
+    backend.status.value = const LinkStatus(phase: LinkPhase.connecting);
+    feed.add(const ChatUpdate(queue: _queue));
+    expect(visible.last, isEmpty);
+    backend.status.value = const LinkStatus(phase: LinkPhase.online);
+    expect(visible.last, ['pending']);
+    expect(backend.feeds.single, same(feed));
+  });
+
+  test('Codex subscribes by tmux name and follows a rename without losing its conversation identity', () {
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'codex')]);
+    final h = chats.open(r'$1');
+    final key = h.conversationKey;
+    final old = backend.feeds.single;
+    expect(old.session, 'ph-test-1');
+    old.add(const ChatUpdate(queue: _queue));
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'codex', name: 'ph-renamed')],
+    );
+    expect(old.closed, isTrue);
+    expect(h.queue.items, isEmpty);
+    expect(h.conversationKey, same(key));
+    final next = backend.feeds.last;
+    expect(next.session, 'ph-renamed');
+    expect(next.path, old.path);
+    next.add(const ChatUpdate(queue: _queue));
+    expect(h.queue.items.single.text, 'pending');
+  });
+
+  test('a running send forwards timing, queued and refusal fields and rejects attachments locally', () async {
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'codex', state: 'running', steer: 'ready')],
+    );
+    final h = chats.open(r'$1');
+    backend.onSend = (_) async => const ChatSendResult(sent: true, queued: true);
+    expect((await h.send('steer', when: SendWhen.step)).queued, isTrue);
+    expect(backend.sendRequests.last.running, 'step');
+    expect((await h.send('follow up', when: SendWhen.turn)).sent, isTrue);
+    expect(backend.sendRequests.last.running, 'turn');
+    expect((await h.send('next', attachments: ['/file'], when: SendWhen.step)).reason, NotSent.other);
+    expect(backend.sendRequests, hasLength(2));
+    backend.onSend = (_) async => const ChatSendResult(reason: 'keys', pasted: true);
+    final keys = await h.send('target', when: SendWhen.step);
+    expect((keys.reason, keys.pasted, keys.queued), (NotSent.keys, true, false));
+    backend.onSend = (_) async => const ChatSendResult(reason: 'restart');
+    expect((await h.send('target', when: SendWhen.step)).reason, NotSent.restart);
+    await h.send('idle send');
+    expect(backend.sendRequests.last.toJson(), isNot(contains('running')));
+  });
+
+  test('queue actions forward the current target and preserve partial withdrawals and refusals', () async {
+    final h = chats.open(r'$1');
+    final feed = backend.feeds.single;
+    feed.add(const ChatUpdate(queue: _queue));
+    expect((await h.sendNow()).sent, isTrue);
+    expect(backend.sendNowRequests.single.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'claude',
+      'transcriptPath': '/records/main.jsonl',
+    });
+    expect(h.queue.items.single.text, 'pending', reason: 'the feed owns the queue');
+    backend.onSendNow = (_) async => const ChatActionResult(reason: 'empty');
+    expect((await h.sendNow()).reason, NotSent.empty);
+    backend.onSendNow = (_) async => throw const LinkFailure('link lost');
+    expect((await h.sendNow()).reason, NotSent.offline);
+
+    backend.onWithdraw = (_) async =>
+        const ChatWithdrawResult(withdrawn: ['first', 'second\nline'], left: true, reason: 'waiting');
+    final pulled = await h.withdraw();
+    expect(pulled.texts, ['first', 'second\nline']);
+    expect((pulled.left, pulled.reason), (true, NotSent.waiting));
+    expect(backend.withdrawRequests.single.toJson(), backend.sendNowRequests.first.toJson());
+    expect(h.queue.items.single.text, 'pending');
+    backend.onWithdraw = (_) async => const ChatWithdrawResult(reason: 'empty');
+    expect((await h.withdraw()).reason, NotSent.empty);
+    backend.onWithdraw = (_) async => const ChatWithdrawResult(reason: 'future');
+    expect((await h.withdraw()).reason, NotSent.other);
+    backend.onWithdraw = (_) async => throw const LinkFailure('link lost');
+    final failed = await h.withdraw();
+    expect(failed.texts, isEmpty);
+    expect((failed.left, failed.reason), (false, NotSent.other));
+  });
+
+  test('unavailable, read-only and unsupported chats do not expose or operate on the queue', () async {
+    final readOnly = chats.openRecord(agent: AgentKind.claude, path: '/records/main.jsonl');
+    backend.feeds.single.add(const ChatUpdate(queue: _queue));
+    expect(readOnly.steer, isNull);
+    final live = chats.open(r'$1');
+    for (final session in [testSession(kind: 'agy'), testSession(agent: false)]) {
+      backend.snapshot.value = TmuxSnapshot(sessions: [session]);
+      if (session.windows.single.panes.single.agent != null) {
+        backend.feeds.last.add(const ChatUpdate(queue: _queue));
+      }
+      for (final h in [live, readOnly, UnavailableChat()]) {
+        expect(h.queue.items, isEmpty);
+        expect((await h.sendNow()).reason, NotSent.noAgent);
+        final pulled = await h.withdraw();
+        expect(pulled.texts, isEmpty);
+        expect((pulled.left, pulled.reason), (false, null));
+      }
+    }
+    expect(backend.sendNowRequests, isEmpty);
+    expect(backend.withdrawRequests, isEmpty);
+  });
+
+  test('steer demo has a running Codex chat and exercises both queue actions', () async {
+    final store = fakeStore(Scenario.steer);
+    final session = store.sessions.sessions.singleWhere((session) => session.id == r'$4');
+    expect((session.agent, session.state), (AgentKind.codex, SessionState.running));
+    final h = store.chats.open(session.id) as FakeChat;
+    addTearDown(h.close);
+    expect(h.steer, Steer.ready);
+    expect(h.queue.items.map((item) => item.when), ['step', 'turn', 'turn']);
+    expect(h.queue.sendNow, isFalse);
+    expect((await h.send('another steer', when: SendWhen.step)).queued, isTrue);
+    expect(h.sentWhen, [SendWhen.step]);
+    final pulled = await h.withdraw();
+    expect(pulled.texts, ['做完以后跑一遍 lint', '再更新 CHANGELOG']);
+    expect(h.queue.items.map((item) => item.when), ['step', 'step']);
+    expect(h.queue.sendNow, isTrue);
+    expect((await h.sendNow()).sent, isTrue);
+    expect((h.sendNows, h.withdrawals), (1, 1));
+    expect(h.queue.items, isEmpty);
   });
 
   test('editable drafts own live attachments and send attachment-only text as null', () async {

@@ -10,7 +10,7 @@ import 'live_attachments.dart';
 
 /// Shared selection rule: desktop sessionPanes, with the chosen agent's
 /// pane retained so that summaries and transcript paths refer to that agent.
-TmuxPane? sessionAgentPane(TmuxSession session) {
+TmuxPane? sessionAgentPane(TmuxSession session, {bool activeOnly = false}) {
   TmuxPane? first;
   for (final window in session.windows) {
     for (final pane in window.panes) {
@@ -19,7 +19,7 @@ TmuxPane? sessionAgentPane(TmuxSession session) {
       if (window.active && pane.active) return pane;
     }
   }
-  return first;
+  return activeOnly ? null : first;
 }
 
 TmuxSession? backendSession(Backend backend, String id) =>
@@ -131,6 +131,8 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   /// The subscription's rows: the latest ones, and the earlier pages joined
   /// to them.
   ChatState _live = ChatState();
+  ChatQueue _queue = const ChatQueue();
+  Steer? _steer;
   bool _hasOlder = false, _loadingOlder = false;
   Object? _olderError;
 
@@ -144,6 +146,10 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   ChatState get state => _stretch?.state ?? _live;
   @override
   ChatState get liveState => _live;
+  @override
+  ChatQueue get queue => backend.status.value.phase == LinkPhase.online ? _queue : const ChatQueue();
+  @override
+  Steer? get steer => _steer;
   @override
   Object get conversationKey => _conversationKey;
   @override
@@ -169,8 +175,17 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   bool get opening => _feed != null && !loaded && error == null;
 
   void follow() {
-    if (!readOnly) backend.snapshot.addListener(_snapshot);
+    if (!readOnly) {
+      backend.snapshot.addListener(_snapshot);
+      backend.status.addListener(_linkChanged);
+    }
     _snapshot();
+  }
+
+  void _linkChanged() {
+    if (_queue.items.isEmpty && !_queue.sendNow) return;
+    if (backend.status.value.phase != LinkPhase.online) _queue = const ChatQueue();
+    notifyListeners();
   }
 
   void _snapshot() {
@@ -180,7 +195,19 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     final presence = pane?.agent;
     final nextAgent = fixedAgent ?? presence?.kind;
     final openCode = nextAgent == 'opencode';
-    final nextTarget = !readOnly && (nextAgent == 'pi' || openCode) ? session?.name : null;
+    final codex = nextAgent == 'codex';
+    final nextTarget = !readOnly && (nextAgent == 'pi' || openCode || codex) ? session?.name : null;
+    final foreground = readOnly || session == null ? null : sessionAgentPane(session, activeOnly: true)?.agent;
+    final nextSteer = foreground?.kind == nextAgent && nextAgent != null && AgentKind.of(nextAgent).chatSteer
+        ? switch (foreground?.steer) {
+            'ready' => Steer.ready,
+            'restart' => Steer.restart,
+            'setup' => Steer.setup,
+            _ => null,
+          }
+        : null;
+    final steerChanged = nextSteer != _steer;
+    _steer = nextSteer;
     final nextProcess = presence == null ? null : (presence.kind, presence.pid);
     final sameProcess = nextProcess == _process;
     final chatBeforeRecord = nextAgent != null && AgentKind.of(nextAgent).chatBeforeRecord;
@@ -191,9 +218,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     // OpenCode's home is told outright: a state without a session is its home
     // screen, after a session of the same process too (ADR-0076).
     final openCodeHome = openCode && nextPath == null && presence?.state != null;
-    final resumedPath = !readOnly && nextAgent == 'codex' && nextPath == null
-        ? owner.resumedCodexPath?.call(sessionId)
-        : null;
+    final resumedPath = !readOnly && codex && nextPath == null ? owner.resumedCodexPath?.call(sessionId) : null;
     final resumedRecord = resumedPath != null;
     nextPath ??= resumedPath;
     // A transient record read failure in the same process keeps the feed.
@@ -207,7 +232,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         nextPath == null &&
         // Once entered, an unrecognized screen does not end the empty chat.
         ((sameProcess && _beforeRecord) ||
-            ((nextAgent == 'codex' || presence?.state != null) && (presence?.sessionId?.isEmpty ?? true)));
+            ((codex || presence?.state != null) && (presence?.sessionId?.isEmpty ?? true)));
     if ((!chatBeforeRecord && nextAgent != 'pi' || sameProcess) &&
         nextAgent == agent &&
         nextTarget == _target &&
@@ -215,16 +240,18 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         beforeRecord == _beforeRecord &&
         resumedRecord == _resumedRecord &&
         (loaded || _feed != null || error != null || beforeRecord)) {
+      if (steerChanged) notifyListeners();
       return;
     }
     final enteringFirstRecord = _beforeRecord && sameProcess && nextAgent == agent && nextPath != null;
+    final renamed = codex && sameProcess && nextPath == path && nextTarget != _target;
     _process = nextProcess;
     _target = nextTarget;
     _beforeRecord = beforeRecord;
     _resumedRecord = resumedRecord;
     agent = nextAgent;
     path = nextPath;
-    if (!enteringFirstRecord) {
+    if (!enteringFirstRecord && !renamed) {
       _conversationKey = Object();
     }
     final generation = ++_generation;
@@ -236,6 +263,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     if (old != null) unawaited(old.close());
     _feed = null;
     _live = ChatState();
+    _queue = const ChatQueue();
     if (_stretch != null) _liveEpoch = Object();
     _stretch = null;
     loaded = false;
@@ -257,6 +285,13 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         _subscription = feed.updates.listen(
           (update) {
             if (closed || generation != _generation) return;
+            if (update.ended) {
+              _queue = const ChatQueue();
+            } else if (!readOnly && AgentKind.of(nextAgent).chatSteer && update.queue != null) {
+              final phase = backend.status.value.phase;
+              // Link restores subscriptions just before it reports online.
+              if (phase == LinkPhase.online || phase == LinkPhase.connecting) _queue = update.queue!;
+            }
             _live.apply(update);
             if (_liveModels && !readOnly) _live.model = _liveModel?.toJson();
             loaded = true;
@@ -274,7 +309,13 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
           },
           onError: (Object e) {
             if (closed || generation != _generation) return;
+            _queue = const ChatQueue();
             error = e;
+            notifyListeners();
+          },
+          onDone: () {
+            if (closed || generation != _generation || (_queue.items.isEmpty && !_queue.sendNow)) return;
+            _queue = const ChatQueue();
             notifyListeners();
           },
         );
@@ -541,11 +582,12 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   late final Attachments attachments = readOnly ? NoAttachments() : LiveAttachments(backend: backend);
 
   @override
-  Future<Sent> send(String text, {List<String> attachments = const []}) => sentResult(() async {
+  Future<Sent> send(String text, {List<String> attachments = const [], SendWhen? when}) => sentResult(() async {
     final session = backendSession(backend, sessionId);
     if (closed || readOnly || session == null || agent == null || (agent == 'pi' && path == null)) {
       return const Sent.not(NotSent.noAgent);
     }
+    if (when != null && attachments.isNotEmpty) return const Sent.not(NotSent.other);
     final openCode = agent == 'opencode', target = openCode ? _openCodeTarget : null;
     if (openCode && target == null) return const Sent.not(NotSent.noAgent);
     return Sent.send(
@@ -558,6 +600,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
           agentPid: target?.pid,
           text: text.isEmpty ? null : text,
           attachments: attachments,
+          running: when?.name,
         ),
       ),
     );
@@ -700,6 +743,31 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     );
   });
 
+  ChatQueueParams? get _queueTarget {
+    final kind = agent, session = backendSession(backend, sessionId);
+    if (closed || readOnly || session == null || kind == null || !AgentKind.of(kind).chatSteer) return null;
+    return ChatQueueParams(session: session.name, agent: kind, transcriptPath: _resumedRecord ? null : path);
+  }
+
+  @override
+  Future<Sent> sendNow() => sentResult(() async {
+    final params = _queueTarget;
+    return params == null ? const Sent.not(NotSent.noAgent) : Sent.action(await backend.chatSendNow(params));
+  });
+
+  @override
+  Future<Withdrawal> withdraw() async {
+    final params = _queueTarget;
+    if (params == null) return const Withdrawal(texts: [], left: false);
+    try {
+      final result = await backend.chatWithdraw(params);
+      final reason = result.reason;
+      return Withdrawal(texts: result.withdrawn, left: result.left, reason: reason == null ? null : NotSent.of(reason));
+    } catch (_) {
+      return const Withdrawal(texts: [], left: false, reason: NotSent.other);
+    }
+  }
+
   @override
   ChatHandle? openAgent(String agentId) {
     if (closed || agent != 'claude' || !RegExp(r'^[0-9A-Za-z_-]{1,64}$').hasMatch(agentId)) return null;
@@ -730,10 +798,15 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   void close() {
     if (closed) return;
     closed = true;
+    _queue = const ChatQueue();
+    _steer = null;
     _modelTimer?.cancel();
     _wake();
     _generation++;
-    if (!readOnly) backend.snapshot.removeListener(_snapshot);
+    if (!readOnly) {
+      backend.snapshot.removeListener(_snapshot);
+      backend.status.removeListener(_linkChanged);
+    }
     unawaited(_subscription?.cancel());
     final feed = _feed;
     if (feed != null) unawaited(feed.close());

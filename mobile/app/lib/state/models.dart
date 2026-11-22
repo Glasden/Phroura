@@ -33,6 +33,12 @@ enum AgentKind {
   /// Whether files can go with a message (protocol §6.20; ADR-0025, ADR-0063).
   bool get chatAttachments => this == claude || this == codex || this == agy;
 
+  /// Whether the TUI supports steering and queue actions (ADR-0098).
+  bool get chatSteer => this == claude || this == codex;
+
+  /// Whether it can queue a follow-up for after the running turn (§6.20).
+  bool get chatSteerTurn => this == codex;
+
   /// Whether a message with files needs words: agy sends nothing for files
   /// alone (ADR-0063).
   bool get attachmentsNeedText => this == agy;

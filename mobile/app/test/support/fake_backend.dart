@@ -17,6 +17,8 @@ class FakeBackend implements Backend {
   final modelRequests = <ChatModelParams>[];
   final liveModelRequests = <ChatModelsParams>[];
   final interruptRequests = <ChatInterruptParams>[];
+  final sendNowRequests = <ChatSendNowParams>[];
+  final withdrawRequests = <ChatWithdrawParams>[];
   Future<ChatModelsResult> Function(ChatModelsParams)? onLiveModels;
   @override
   Future<ChatModelsResult> liveModels(ChatModelsParams p) async {
@@ -40,6 +42,8 @@ class FakeBackend implements Backend {
   Future<ChatActionResult> Function(ChatKeysParams)? onKeys;
   Future<ChatSendResult> Function(ChatFillParams)? onFill;
   Future<ChatActionResult> Function(ChatInterruptParams)? onInterrupt;
+  Future<ChatActionResult> Function(ChatSendNowParams)? onSendNow;
+  Future<ChatWithdrawResult> Function(ChatWithdrawParams)? onWithdraw;
   Future<List<SessionRecord>> Function(SessionsListParams)? onList;
   Future<SessionsSearchResult> Function(SessionsSearchParams)? onSessionsSearch;
   void Function(FakeBackendChat)? onOpen;
@@ -105,6 +109,20 @@ class FakeBackend implements Backend {
     calls.add('interrupt');
     interruptRequests.add(params);
     return onInterrupt == null ? const ChatActionResult(sent: true) : await onInterrupt!(params);
+  }
+
+  @override
+  Future<ChatActionResult> chatSendNow(ChatSendNowParams params) async {
+    calls.add('sendNow');
+    sendNowRequests.add(params);
+    return await onSendNow?.call(params) ?? const ChatActionResult(sent: true);
+  }
+
+  @override
+  Future<ChatWithdrawResult> chatWithdraw(ChatWithdrawParams params) async {
+    calls.add('withdraw');
+    withdrawRequests.add(params);
+    return await onWithdraw?.call(params) ?? const ChatWithdrawResult(reason: 'empty');
   }
 
   @override
@@ -236,6 +254,7 @@ TmuxSession testSession({
   String path = '/home/u/app',
   String? state = 'idle',
   String? waiting,
+  String? steer,
   String? transcript = '/records/main.jsonl',
   String? sessionId = 'conversation',
   int pid = 10,
@@ -268,6 +287,7 @@ TmuxSession testSession({
                       pid: pid,
                       state: state,
                       waiting: waiting,
+                      steer: steer,
                       sessionId: sessionId,
                       transcriptPath: transcript,
                     )

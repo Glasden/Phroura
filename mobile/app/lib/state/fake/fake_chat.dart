@@ -17,8 +17,9 @@ import 'fake_attachments.dart';
 /// and a few the chat tests add (`f2`, `empty`). Unknown ids are empty
 /// conversations.
 class FakeChats implements ChatSource {
-  FakeChats(this.now, {this.olderAfter = const Duration(seconds: 1)});
+  FakeChats(this.now, {this.olderAfter = const Duration(seconds: 1), this.steerDemo = false});
   final DateTime now;
+  final bool steerDemo;
 
   /// How long loading older rows takes; null holds it until
   /// [FakeChat.finishOlder] (the tests' screenshots of it).
@@ -34,7 +35,20 @@ class FakeChats implements ChatSource {
       r'$1' => FakeChat(f.waiting()),
       r'$2' => FakeChat(f.searchTags(), agents: f.searchAgents, model: f.opus, agentRows: f.subagentRows),
       r'$3' => FakeChat(f.longReply(), model: f.opus),
-      r'$4' => FakeChat(f.codexRunning(), model: f.codex),
+      r'$4' => FakeChat(
+        f.codexRunning(),
+        model: f.codex,
+        steer: steerDemo ? Steer.ready : null,
+        queue: steerDemo
+            ? const ChatQueue(
+                items: [
+                  ChatQueueItem(text: '先别改测试', when: 'step'),
+                  ChatQueueItem(text: '做完以后跑一遍 lint', when: 'turn', withdrawable: true),
+                  ChatQueueItem(text: '再更新 CHANGELOG', when: 'turn', withdrawable: true),
+                ],
+              )
+            : const ChatQueue(),
+      ),
       r'$5' => FakeChat(const [], error: 'gone'),
       r'$6' => FakeChat(f.results(), delegations: f.settledRound, model: f.opus),
       r'$7' => FakeChat(f.older(), model: f.codex, older: f.olderStill(), olderAfter: olderAfter),
@@ -108,6 +122,8 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
     this.olderAfter,
     this.agentRows,
     this.readOnly = false,
+    this._steer,
+    this._queue = const ChatQueue(),
   }) : earlier = [...?earlier],
        _codex = (model?['id'] as String? ?? '').startsWith('gpt-') {
     state.apply(ChatUpdate(reset: true, rows: rows, agents: agents, delegations: delegations, model: model));
@@ -142,12 +158,21 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
 
   bool closed = false;
   final bool readOnly, _codex;
+  final Steer? _steer;
+  ChatQueue _queue;
   final _modelTimers = <Timer>[];
+
+  @override
+  Steer? get steer => closed || readOnly ? null : _steer;
+
+  @override
+  ChatQueue get queue => closed || readOnly ? const ChatQueue() : _queue;
 
   /// What the page sent (and the attachments each carried) and how often
   /// it interrupted.
   final sent = <String>[];
   final sentAttachments = <List<String>>[];
+  final sentWhen = <SendWhen?>[];
 
   @override
   final FakeAttachments attachments = FakeAttachments();
@@ -158,6 +183,7 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   /// Holds sends until completed, for the screenshots of sending.
   Completer<void>? holdSends;
   int interrupts = 0;
+  int sendNows = 0, withdrawals = 0;
   final agentsOpened = <String>[];
 
   /// The pictures asked for, by the call that read each (null: the user's).
@@ -208,11 +234,54 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   }
 
   @override
-  Future<Sent> send(String text, {List<String> attachments = const []}) async {
+  Future<Sent> send(String text, {List<String> attachments = const [], SendWhen? when}) async {
+    if (when != null && attachments.isNotEmpty) return const Sent.not(NotSent.other);
     sent.add(text);
     sentAttachments.add(attachments);
+    sentWhen.add(when);
     await holdSends?.future;
+    if (when != null && nextSent.sent && steer == Steer.ready) {
+      final item = ChatQueueItem(text: text, when: when.name, withdrawable: !_codex || when == SendWhen.turn);
+      final items = [...queue.items];
+      final firstFollowUp = when == SendWhen.step ? items.indexWhere((item) => item.when == 'turn') : -1;
+      items.insert(firstFollowUp < 0 ? items.length : firstFollowUp, item);
+      _updateQueue(items);
+      return const Sent.ok(queued: true);
+    }
     return nextSent;
+  }
+
+  void _updateQueue(List<ChatQueueItem> items) {
+    _queue = ChatQueue(
+      items: List.unmodifiable(items),
+      sendNow: items.isNotEmpty && (!_codex || items.every((item) => item.when == 'step')),
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<Sent> sendNow() async {
+    sendNows++;
+    if (closed || readOnly) return const Sent.not(NotSent.noAgent);
+    if (!queue.sendNow) return const Sent.not(NotSent.empty);
+    _updateQueue([]);
+    return const Sent.ok();
+  }
+
+  @override
+  Future<Withdrawal> withdraw() async {
+    withdrawals++;
+    if (closed || readOnly) return const Withdrawal(texts: [], left: false);
+    final texts = [
+      for (final item in queue.items)
+        if (item.withdrawable) item.text,
+    ];
+    if (texts.isEmpty) return const Withdrawal(texts: [], left: false, reason: NotSent.empty);
+    _updateQueue([
+      for (final item in queue.items)
+        if (!item.withdrawable) item,
+    ]);
+    return Withdrawal(texts: List.unmodifiable(texts), left: false);
   }
 
   @override

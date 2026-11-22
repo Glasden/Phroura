@@ -81,8 +81,18 @@ void main() {
     expect(h.epoch, isNot(same(first)), reason: 'the lists start anew at the hit');
 
     // The live rows go on meanwhile, out of sight.
-    f.add(const ChatUpdate(start: 1200, end: 1300, rows: [ChatRow(offset: 1200, text: 'live c')]));
+    f.add(
+      const ChatUpdate(
+        start: 1200,
+        end: 1300,
+        rows: [ChatRow(offset: 1200, text: 'live c')],
+        queue: ChatQueue(
+          items: [ChatQueueItem(text: 'pending', when: 'step')],
+        ),
+      ),
+    );
     expect(texts(h.state.rows), ['before', 'hit', 'after']);
+    expect(h.queue.items.single.text, 'pending');
 
     // Newer rows until the stretch reaches the live ones: it joins them,
     // under its own epoch, so the lists stay where they are.
@@ -98,6 +108,7 @@ void main() {
     expect(texts(h.state.rows), ['before', 'hit', 'after', 'between', 'live a', 'live b', 'live c']);
     expect(h.epoch, same(stretch));
     expect(h.hasOlder, isTrue);
+    expect(h.queue.items.single.text, 'pending');
 
     // Older pages now go on from the stretch's start.
     f.onHistory = (before) async => const ChatHistoryPage(rows: [ChatRow(offset: 0, text: 'first')]);

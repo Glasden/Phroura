@@ -66,6 +66,8 @@ const model = ChatModelParams(
 );
 const models = ChatModelsParams(subscriptionId: 'cs_1', session: 'ph-web-2');
 const interrupt = ChatInterruptParams(session: 'ph-web-1', agent: 'claude');
+const sendNow = ChatSendNowParams(session: 'ph-web-1', agent: 'claude', transcriptPath: '/fixture/transcript.jsonl');
+const withdraw = ChatWithdrawParams(session: 'ph-web-1', agent: 'codex');
 final keys = ChatKeysParams(session: 'ph-web-1', agent: 'claude', token: 'a' * 64, keys: const ['Down', 'Enter']);
 const fillText = 'sentinel-prompt-input-text';
 final fill = ChatFillParams(session: 'ph-web-1', agent: 'claude', token: 'a' * 64, text: fillText);
@@ -138,6 +140,64 @@ void main() {
       }
     }
     expect(total, 70);
+  });
+  test('running send and queue action examples roundtrip (§6.20 and §6.34)', () {
+    final sendExamples = objects(vectors['6.20.3'] as String);
+    expect(ChatSendParams.fromJson(sendExamples.first).running, 'step');
+    expect(ChatSendParams.fromJson(sendExamples.first).toJson(), sendExamples.first);
+    final afterTurn = {...sendExamples.first, 'running': 'turn'};
+    expect(ChatSendParams.fromJson(afterTurn).toJson(), afterTurn);
+    expect(send.toJson(), isNot(contains('running')));
+    for (final j in sendExamples.skip(1)) {
+      final result = ChatSendResult.fromJson(j);
+      expect(result.queued, j['queued'] == true);
+      expect(result.toJson(), j);
+    }
+
+    final queueExamples = objects(vectors['6.34.0'] as String);
+    expect(ChatSendNowParams.fromJson(queueExamples[0]).toJson(), queueExamples[0]);
+    for (final j in queueExamples.skip(1).take(2)) {
+      expect(ChatActionResult.fromJson(j).toJson(), j);
+    }
+    expect(ChatWithdrawParams.fromJson(queueExamples[3]).transcriptPath, isNull);
+    expect(ChatWithdrawParams.fromJson(queueExamples[3]).toJson(), queueExamples[3]);
+    for (final j in queueExamples.skip(4)) {
+      final result = ChatWithdrawResult.fromJson(j);
+      expect(result.left, j['left'] == true);
+      expect(result.toJson(), j);
+    }
+    expect(const ChatWithdrawResult().toJson(), {'withdrawn': []});
+  });
+
+  test('pane snapshots ignore unfamiliar steer values (§6.5)', () {
+    for (final steer in ['ready', 'restart', 'setup', 'future-value', 1, null]) {
+      final expected = switch (steer) {
+        'ready' || 'restart' || 'setup' => steer,
+        _ => null,
+      };
+      final agent = PaneAgent.fromJson({'kind': 'codex', 'pid': 42, if (steer != null) 'steer': steer});
+      expect(agent.steer, expected);
+      expect(agent.toJson(), {'kind': 'codex', 'pid': 42, if (expected != null) 'steer': expected});
+    }
+  });
+
+  test('queue flags omit false and unfamiliar delivery timing is shown as step (§6.13)', () {
+    final queue = ChatQueue.fromJson({
+      'items': [
+        {'text': 'long message…', 'when': 'future', 'truncated': true, 'unknownItemField': 1},
+      ],
+      'sendNow': false,
+      'unknownQueueField': 1,
+    });
+    expect(queue.items.single.truncated, isTrue);
+    expect(queue.items.single.withdrawable, isFalse);
+    expect(queue.sendNow, isFalse);
+    expect(queue.toJson(), {
+      'items': [
+        {'text': 'long message…', 'when': 'step', 'truncated': true},
+      ],
+    });
+    expect(ChatUpdate.fromJson({}).queue, isNull);
   });
   test('the Codex pane examples roundtrip the model read from its status line', () {
     final reads = objects(codexReads);
@@ -384,11 +444,64 @@ void main() {
     return connector.transports.last;
   }
 
+  test('chat.rows queue examples reach the ChatFeed as complete updates (§6.13)', () async {
+    final feed = link.openChat(agent: 'codex', path: '/fixture/rollout.jsonl', session: 'ph-web-1');
+    final received = <ChatUpdate>[];
+    final sub = feed.updates.listen(received.add);
+    addTearDown(sub.cancel);
+    final t = await online();
+    final examples = objects(vectors['6.13.5'] as String);
+    for (final example in examples) {
+      t.notify('chat.rows', {...jsonMap(example['params']), 'subscriptionId': feed.subscriptionId});
+    }
+    t.notify('chat.rows', {'subscriptionId': feed.subscriptionId, 'start': 52800, 'end': 52800, 'rows': []});
+    await until(() => received.length == examples.length + 1);
+    for (var i = 0; i < examples.length; i++) {
+      final expected = jsonMap(examples[i]['params']);
+      expect(received[i].queue?.toJson(), expected['queue']);
+      expect(received[i].toJson()['queue'], expected['queue']);
+    }
+    expect(received.last.queue, isNull);
+    expect(received.last.toJson(), isNot(contains('queue')));
+    expect(jsonEncode(log.entries), isNot(contains('顺便把 README 也改了')));
+  });
+
+  test('Codex can read transcripts from a helper that rejects the queue session parameter', () async {
+    final oldHelper = await online();
+    oldHelper.handler = (req) {
+      if (req['method'] != 'chat.subscribe') return oldHelper.respond(req);
+      final p = jsonMap(req['params']);
+      if (p.containsKey('session')) return oldHelper.error(req, -32602, 'invalid_params');
+      oldHelper.result(req, {});
+      oldHelper.notify('chat.rows', {
+        'subscriptionId': p['subscriptionId'],
+        'reset': true,
+        'file': 'fixture-file',
+        'end': 10,
+        'rows': [],
+      });
+    };
+    final feed = link.openChat(agent: 'codex', path: '/fixture/rollout.jsonl', session: 'ph-web-1');
+    final initial = await feed.updates.first;
+    expect(initial.queue, isNull);
+    final attempts = oldHelper.calls.where((r) => r['method'] == 'chat.subscribe').map((r) => jsonMap(r['params']));
+    expect(attempts, hasLength(2));
+    expect(attempts.first, {...attempts.last, 'session': 'ph-web-1'});
+    expect(attempts.last, isNot(contains('session')));
+
+    await oldHelper.disconnect();
+    await until(() => connector.transports.length == 2 && link.status.phase == LinkPhase.online);
+    final restored = connector.transports.last.calls.singleWhere((r) => r['method'] == 'chat.subscribe');
+    expect(jsonMap(restored['params']), {...attempts.first, 'after': 10, 'file': 'fixture-file'});
+  });
+
   final calls = <String, Future<dynamic> Function(Link)>{
     'chat.prompt': (l) => l.chatPrompt(prompt),
     'chat.ready': (l) => l.chatReady(ready),
     'chat.send': (l) => l.chatSend(send),
     'chat.interrupt': (l) => l.chatInterrupt(interrupt),
+    'chat.sendNow': (l) => l.chatSendNow(sendNow),
+    'chat.withdraw': (l) => l.chatWithdraw(withdraw),
     'chat.keys': (l) => l.chatKeys(keys),
     'chat.fill': (l) => l.chatFill(fill),
     'chat.model': (l) => l.chatModel(model),
@@ -399,6 +512,8 @@ void main() {
     'chat.ready': ready.toJson(),
     'chat.send': send.toJson(),
     'chat.interrupt': interrupt.toJson(),
+    'chat.sendNow': sendNow.toJson(),
+    'chat.withdraw': withdraw.toJson(),
     'chat.keys': keys.toJson(),
     'chat.fill': fill.toJson(),
     'chat.model': model.toJson(),
@@ -409,6 +524,12 @@ void main() {
     'chat.ready': {'ready': false, 'reason': 'draft'},
     'chat.send': {'sent': false, 'reason': 'images', 'pasted': true},
     'chat.interrupt': {'sent': false, 'reason': 'busy'},
+    'chat.sendNow': {'sent': false, 'reason': 'empty'},
+    'chat.withdraw': {
+      'withdrawn': ['sentinel-withdrawn-text'],
+      'reason': 'waiting',
+      'left': true,
+    },
     'chat.keys': {'sent': false, 'reason': 'changed'},
     'chat.fill': {'sent': false, 'reason': 'unconfirmed', 'pasted': true},
     'chat.model': {'sent': true, 'command': '/model opus'},
@@ -431,6 +552,7 @@ void main() {
       expect(req, {'jsonrpc': '2.0', 'id': isA<int>(), 'method': method, 'params': params[method]});
       expect(jsonEncode(log.entries), isNot(contains('sentinel-user-text')));
       expect(jsonEncode(log.entries), isNot(contains(fillText)));
+      expect(jsonEncode(log.entries), isNot(contains('sentinel-withdrawn-text')));
       expect(jsonEncode(log.entries), isNot(contains('/fixture/')));
     });
     for (final error in {
@@ -465,7 +587,18 @@ void main() {
       t.handler = (req) {
         if (req['method'] != method) t.respond(req);
       };
-      await expectLater(entry.value(link), throwsA(isA<TimeoutException>()));
+      final deadline = fast.requestTimeout + Duration(seconds: method == 'chat.withdraw' ? 32 : 0);
+      final timers = <Duration>[];
+      await runZoned(
+        () => expectLater(entry.value(link), throwsA(isA<TimeoutException>())),
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            timers.add(duration);
+            return parent.createTimer(zone, duration == deadline ? Duration.zero : duration, callback);
+          },
+        ),
+      );
+      expect(timers, contains(deadline));
       expect(link.status.phase, LinkPhase.online);
     });
     test('$method fails on disconnect and is never replayed', () async {

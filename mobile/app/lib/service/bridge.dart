@@ -296,6 +296,12 @@ class BridgeBackend implements Backend, SpawnBackend {
   Future<ChatActionResult> chatInterrupt(ChatInterruptParams p) async =>
       ChatActionResult.fromJson(await request('chat.interrupt', p.toJson()));
   @override
+  Future<ChatActionResult> chatSendNow(ChatSendNowParams p) async =>
+      ChatActionResult.fromJson(await request('chat.sendNow', p.toJson()));
+  @override
+  Future<ChatWithdrawResult> chatWithdraw(ChatWithdrawParams p) async =>
+      ChatWithdrawResult.fromJson(await request('chat.withdraw', p.toJson(), timeout + const Duration(seconds: 32)));
+  @override
   Future<ChatActionResult> chatKeys(ChatKeysParams p) async =>
       ChatActionResult.fromJson(await request('chat.keys', p.toJson()));
   @override
@@ -646,6 +652,10 @@ class LinkBridge {
           result = (await link.chatModel(ChatModelParams.fromJson(p))).toJson();
         case 'chat.interrupt':
           result = (await link.chatInterrupt(ChatInterruptParams.fromJson(p))).toJson();
+        case 'chat.sendNow':
+          result = (await link.chatSendNow(ChatSendNowParams.fromJson(p))).toJson();
+        case 'chat.withdraw':
+          result = (await link.chatWithdraw(ChatWithdrawParams.fromJson(p))).toJson();
         case 'chat.keys':
           result = (await link.chatKeys(ChatKeysParams.fromJson(p))).toJson();
         case 'chat.fill':

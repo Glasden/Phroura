@@ -723,6 +723,15 @@ class Link {
   Future<ChatActionResult> chatInterrupt(ChatInterruptParams params) async =>
       ChatActionResult.fromJson(await _chatCall('chat.interrupt', params.toJson()));
 
+  /// Operates on the TUI's queue once; never replay after a reconnect.
+  Future<ChatActionResult> chatSendNow(ChatSendNowParams params) async =>
+      ChatActionResult.fromJson(await _chatCall('chat.sendNow', params.toJson()));
+
+  /// Codex can wait one second for each of up to 32 queued messages.
+  Future<ChatWithdrawResult> chatWithdraw(ChatWithdrawParams params) async => ChatWithdrawResult.fromJson(
+    await _chatCall('chat.withdraw', params.toJson(), options.requestTimeout + const Duration(seconds: 32)),
+  );
+
   /// A changed prompt requires reading and user confirmation again; never retry it automatically.
   Future<ChatActionResult> chatKeys(ChatKeysParams params) async =>
       ChatActionResult.fromJson(await _chatCall('chat.keys', params.toJson()));
@@ -859,15 +868,23 @@ class ChatFeed {
   Future<void> _subscribe(RpcPeer rpc) async {
     if (_closed || identical(_subscribed, rpc)) return;
     _subscribed = rpc;
+    final params = <String, Object?>{
+      'subscriptionId': subscriptionId,
+      'agent': agent,
+      if (agentSessionId != null) 'agentSessionId': agentSessionId else 'path': path,
+      'maxRows': maxRows,
+      if (_session != null) 'session': _session,
+      if (_after != null && _file != null && !_ended) ...{'after': _after, 'file': _file},
+    };
     try {
-      await rpc.call('chat.subscribe', {
-        'subscriptionId': subscriptionId,
-        'agent': agent,
-        if (agentSessionId != null) 'agentSessionId': agentSessionId else 'path': path,
-        'maxRows': maxRows,
-        if (_session != null) 'session': _session,
-        if (_after != null && _file != null && !_ended) ...{'after': _after, 'file': _file},
-      });
+      try {
+        await rpc.call('chat.subscribe', params);
+      } on RpcError catch (error) {
+        // Helpers from before ADR-0098 rejected Codex's session parameter.
+        if (_closed || agent != 'codex' || _session == null || error.code != -32602) rethrow;
+        params.remove('session');
+        await rpc.call('chat.subscribe', params);
+      }
     } catch (_) {
       _subscribed = null;
       rethrow;

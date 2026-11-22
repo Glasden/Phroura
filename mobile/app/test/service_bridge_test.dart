@@ -73,6 +73,8 @@ class _Transport extends ServeTransport {
   bool ignore = false, closed = false, failUnsubscribe = false;
   JsonMap modelResult = {'sent': true, 'command': '/effort max'};
   JsonMap fillResult = {'sent': true};
+  JsonMap sendNowResult = {'sent': true};
+  JsonMap withdrawResult = {'withdrawn': []};
   JsonMap? fillError;
   @override
   Stream<List<int>> get stdout => output.stream;
@@ -168,7 +170,11 @@ class _Transport extends ServeTransport {
           },
         });
       case 'chat.send':
-        result(j, {'sent': true});
+        result(j, {'sent': true, if (p['running'] != null) 'queued': true});
+      case 'chat.sendNow':
+        result(j, sendNowResult);
+      case 'chat.withdraw':
+        result(j, withdrawResult);
       case 'chat.fill':
         final error = fillError;
         if (error == null) {
@@ -202,10 +208,10 @@ class _Transport extends ServeTransport {
     }
   }
 
-  void rows(String id, int end, {bool reset = false}) => emit({
+  void rows(String id, int end, {bool reset = false, JsonMap? queue}) => emit({
     'jsonrpc': '2.0',
     'method': 'chat.rows',
-    'params': {'subscriptionId': id, 'reset': reset, 'start': 0, 'end': end, 'rows': []},
+    'params': {'subscriptionId': id, 'reset': reset, 'start': 0, 'end': end, 'rows': [], 'queue': ?queue},
   });
   @override
   Future<void> close() async {
@@ -248,6 +254,65 @@ LocalBackend _local(_Connector connector) => LocalBackend(
 );
 
 void main() {
+  test('queue actions and queue-only updates cross both bridge halves', () async {
+    final connector = _Connector();
+    final backend = _local(connector);
+    addTearDown(backend.dispose);
+    await _until(() => backend.status.value.phase == LinkPhase.online);
+    final transport = connector.transports.single;
+    final chat = backend.openChat(agent: 'codex', path: '/rollout', session: 'ph-codex');
+    final updates = <ChatUpdate>[];
+    final sub = chat.updates.listen(updates.add);
+    addTearDown(sub.cancel);
+    await _until(() => updates.isNotEmpty);
+
+    expect(updates.single.queue, isNull);
+    const queue = {
+      'items': [
+        {'text': 'follow up', 'when': 'turn', 'withdrawable': true},
+      ],
+    };
+    transport.rows(transport.chatIds.single, 0, queue: queue);
+    await _until(() => updates.length == 2);
+    expect(updates.last.queue?.toJson(), queue);
+    expect(updates.last.rows, isEmpty);
+    transport.rows(transport.chatIds.single, 0, queue: {'items': []});
+    await _until(() => updates.length == 3);
+    expect(updates.last.queue!.items, isEmpty);
+
+    final running = await backend.chatSend(
+      const ChatSendParams(agent: 'codex', session: 'ph-codex', text: 'follow up', running: 'turn'),
+    );
+    expect((running.sent, running.queued), (true, true));
+    expect(jsonMap(transport.calls.last['params'])['running'], 'turn');
+
+    const target = ChatQueueParams(agent: 'codex', session: 'ph-codex', transcriptPath: '/rollout');
+    transport.sendNowResult = {'sent': false, 'reason': 'empty'};
+    expect((await backend.chatSendNow(target)).reason, 'empty');
+    expect(transport.calls.last['method'], 'chat.sendNow');
+    expect(transport.calls.last['params'], target.toJson());
+
+    transport.withdrawResult = {
+      'withdrawn': ['first', 'second'],
+      'left': true,
+      'reason': 'waiting',
+    };
+    final timers = <Duration>[];
+    final pulled = await runZoned(
+      () => backend.chatWithdraw(target),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) {
+          timers.add(duration);
+          return parent.createTimer(zone, duration, callback);
+        },
+      ),
+    );
+    expect(pulled.toJson(), transport.withdrawResult);
+    expect(transport.calls.last['method'], 'chat.withdraw');
+    expect(transport.calls.last['params'], target.toJson());
+    expect(timers, contains(backend.timeout + const Duration(seconds: 32)));
+  });
+
   test('prompt fill crosses both bridge halves and preserves replies and fallback reasons', () async {
     final connector = _Connector();
     final backend = _local(connector);

@@ -95,7 +95,15 @@ class TmuxPane {
 }
 
 class PaneAgent {
-  const PaneAgent({this.kind = '', this.pid = 0, this.state, this.waiting, this.sessionId, this.transcriptPath});
+  const PaneAgent({
+    this.kind = '',
+    this.pid = 0,
+    this.state,
+    this.waiting,
+    this.sessionId,
+    this.transcriptPath,
+    this.steer,
+  });
   final String kind;
   final int pid;
 
@@ -106,6 +114,9 @@ class PaneAgent {
   final String? waiting;
   final String? sessionId;
   final String? transcriptPath;
+
+  /// Whether the process takes the submit chords (protocol §6.5).
+  final String? steer;
   factory PaneAgent.fromJson(JsonMap j) => PaneAgent(
     kind: j['kind'] as String? ?? '',
     pid: j['pid'] as int? ?? 0,
@@ -113,6 +124,10 @@ class PaneAgent {
     waiting: j['waiting'] as String?,
     sessionId: j['sessionId'] as String?,
     transcriptPath: j['transcriptPath'] as String?,
+    steer: switch (j['steer']) {
+      'ready' || 'restart' || 'setup' => j['steer'] as String,
+      _ => null,
+    },
   );
   JsonMap toJson() => {
     'kind': kind,
@@ -121,6 +136,7 @@ class PaneAgent {
     if (waiting != null) 'waiting': waiting,
     if (sessionId != null) 'sessionId': sessionId,
     if (transcriptPath != null) 'transcriptPath': transcriptPath,
+    if (steer != null) 'steer': steer,
   };
 }
 
@@ -268,6 +284,38 @@ class ChatRow {
   };
 }
 
+/// Messages the TUI has yet to deliver, in delivery order (protocol §6.13).
+class ChatQueue {
+  const ChatQueue({this.items = const [], this.sendNow = false});
+  final List<ChatQueueItem> items;
+  final bool sendNow;
+
+  factory ChatQueue.fromJson(JsonMap j) =>
+      ChatQueue(items: List.unmodifiable(jsonList(j['items'], ChatQueueItem.fromJson)), sendNow: j['sendNow'] == true);
+  JsonMap toJson() => {'items': items.map((item) => item.toJson()).toList(), if (sendNow) 'sendNow': true};
+}
+
+class ChatQueueItem {
+  const ChatQueueItem({required this.text, required this.when, this.withdrawable = false, this.truncated = false});
+  final String text;
+  final String when;
+  final bool withdrawable;
+  final bool truncated;
+
+  factory ChatQueueItem.fromJson(JsonMap j) => ChatQueueItem(
+    text: j['text'] as String,
+    when: j['when'] == 'turn' ? 'turn' : 'step',
+    withdrawable: j['withdrawable'] == true,
+    truncated: j['truncated'] == true,
+  );
+  JsonMap toJson() => {
+    'text': text,
+    'when': when,
+    if (withdrawable) 'withdrawable': true,
+    if (truncated) 'truncated': true,
+  };
+}
+
 class ChatUpdate {
   const ChatUpdate({
     this.subscriptionId = '',
@@ -284,6 +332,7 @@ class ChatUpdate {
     this.model,
     this.context,
     this.meta,
+    this.queue,
     this.raw = const {},
   });
   final String subscriptionId;
@@ -300,6 +349,9 @@ class ChatUpdate {
   final JsonMap? model;
   final JsonMap? context;
   final JsonMap? meta;
+
+  /// A complete replacement, or null when the queue is unchanged.
+  final ChatQueue? queue;
 
   /// Complete original object, including fields unknown to this client.
   final JsonMap raw;
@@ -321,6 +373,10 @@ class ChatUpdate {
     model: optionalMap(j['model']),
     context: optionalMap(j['context']),
     meta: optionalMap(j['meta']),
+    queue: switch (j['queue']) {
+      final Map queue => ChatQueue.fromJson(jsonMap(queue)),
+      _ => null,
+    },
     raw: Map.unmodifiable(j),
   );
   JsonMap toJson() {
@@ -340,8 +396,10 @@ class ChatUpdate {
       if (model != null) 'model': model,
       if (context != null) 'context': context,
       if (meta != null) 'meta': meta,
+      if (queue != null) 'queue': queue!.toJson(),
     };
     if (state == null) json.remove('state');
+    if (queue == null) json.remove('queue');
     return json;
   }
 }
@@ -599,6 +657,7 @@ class ChatSendParams {
     this.transcriptPath,
     this.agentSessionId,
     this.agentPid,
+    this.running,
   });
   final String session;
   final String agent;
@@ -607,6 +666,9 @@ class ChatSendParams {
   final String? transcriptPath;
   final String? agentSessionId;
   final int? agentPid;
+
+  /// Delivery timing while a turn is running: step or turn (protocol §6.20).
+  final String? running;
   factory ChatSendParams.fromJson(JsonMap j) => ChatSendParams(
     session: j['session'] as String,
     agent: j['agent'] as String,
@@ -615,6 +677,7 @@ class ChatSendParams {
     transcriptPath: j['transcriptPath'] as String?,
     agentSessionId: j['agentSessionId'] as String?,
     agentPid: j['agentPid'] as int?,
+    running: j['running'] as String?,
   );
   JsonMap toJson() => {
     'session': session,
@@ -624,14 +687,16 @@ class ChatSendParams {
     if (transcriptPath != null) 'transcriptPath': transcriptPath,
     if (agentSessionId != null) 'agentSessionId': agentSessionId,
     if (agentPid != null) 'agentPid': agentPid,
+    if (running != null) 'running': running,
   };
 }
 
 class ChatSendResult {
-  const ChatSendResult({this.sent = false, this.reason, this.pasted = false});
+  const ChatSendResult({this.sent = false, this.reason, this.pasted = false, this.queued = false});
   final bool sent;
   final String? reason;
   final bool pasted;
+  final bool queued;
 
   /// Unknown or contradictory reasons fail closed; retain the wire fields.
   bool get accepted => sent && reason == null;
@@ -639,8 +704,14 @@ class ChatSendResult {
     sent: j['sent'] as bool? ?? false,
     reason: j['reason'] as String?,
     pasted: j['pasted'] as bool? ?? false,
+    queued: j['queued'] as bool? ?? false,
   );
-  JsonMap toJson() => {'sent': sent, if (reason != null) 'reason': reason, if (pasted) 'pasted': pasted};
+  JsonMap toJson() => {
+    'sent': sent,
+    if (reason != null) 'reason': reason,
+    if (pasted) 'pasted': true,
+    if (queued) 'queued': true,
+  };
 }
 
 /// Structured model switches; only the server generates slash commands (§6.23).
@@ -863,6 +934,44 @@ class ChatActionResult {
   factory ChatActionResult.fromJson(JsonMap j) =>
       ChatActionResult(sent: j['sent'] as bool? ?? false, reason: j['reason'] as String?);
   JsonMap toJson() => {'sent': sent, if (reason != null) 'reason': reason};
+}
+
+/// Targets the TUI's send queue (protocol §6.34).
+class ChatQueueParams {
+  const ChatQueueParams({required this.session, required this.agent, this.transcriptPath});
+  final String session;
+  final String agent;
+  final String? transcriptPath;
+
+  factory ChatQueueParams.fromJson(JsonMap j) => ChatQueueParams(
+    session: j['session'] as String,
+    agent: j['agent'] as String,
+    transcriptPath: j['transcriptPath'] as String?,
+  );
+  JsonMap toJson() => {
+    'session': session,
+    'agent': agent,
+    if (transcriptPath != null) 'transcriptPath': transcriptPath,
+  };
+}
+
+typedef ChatSendNowParams = ChatQueueParams;
+typedef ChatWithdrawParams = ChatQueueParams;
+
+class ChatWithdrawResult {
+  const ChatWithdrawResult({this.withdrawn = const [], this.left = false, this.reason});
+  final List<String> withdrawn;
+
+  /// Text remains in the TUI input (protocol §6.34).
+  final bool left;
+  final String? reason;
+
+  factory ChatWithdrawResult.fromJson(JsonMap j) => ChatWithdrawResult(
+    withdrawn: List.unmodifiable(j['withdrawn'] as List? ?? const []),
+    left: j['left'] == true,
+    reason: j['reason'] as String?,
+  );
+  JsonMap toJson() => {'withdrawn': withdrawn, if (left) 'left': true, if (reason != null) 'reason': reason};
 }
 
 class ChatKeysParams {
