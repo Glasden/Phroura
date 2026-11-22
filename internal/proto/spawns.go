@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -191,8 +192,12 @@ func ParsePresetsFile(data []byte) (PresetsSetParams, bool) {
 	// Each raw value is decoded separately so a bad field cannot stop the rest.
 	_ = json.Unmarshal(record.Off, &p.Off)
 	_ = json.Unmarshal(record.Disabled, &p.Disabled)
-	if json.Unmarshal(record.List, &p.ListDisabled) != nil && len(record.List) > 0 {
-		// A malformed value fails closed.
+	// Omitted is false; anything but a JSON boolean fails closed.
+	switch string(bytes.TrimSpace(record.List)) {
+	case "", "false":
+	case "true":
+		p.ListDisabled = true
+	default:
 		p.ListDisabled = true
 	}
 	if json.Unmarshal(record.MaxRunning, &p.MaxRunning) != nil || !validPresetsMaxRunning(p.MaxRunning) {

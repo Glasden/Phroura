@@ -1009,7 +1009,7 @@ agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连�
 
 ```jsonc
 // agent.spawnOffer params：params 是原来的 agent.spawn params，wait 省略或为 0
-{"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "parent": {"id": "$3", "created": "1793448000"}, "params": {"children": [{"kind": "codex", "preset": "impl", "cwd": "/home/u/proj", "name": "auth", "prompt": "实现登录接口…"}]}, "quiet": true}
+{"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "parent": {"id": "$3", "created": "2026-11-04T09:40:00Z"}, "params": {"children": [{"kind": "codex", "preset": "impl", "cwd": "/home/u/proj", "name": "auth", "prompt": "实现登录接口…"}]}, "quiet": true}
 // result：要确认，卡片放在手机上了
 {"pending": true, "requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70"}
 // result：手机这边免确认，已经认领并启动了，同 agent.spawn 的结果
@@ -3206,7 +3206,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 ```jsonc
 // spawns.offer params：origin 同 §5.2（via 是 cli 或 hook），params 同 agent.spawn 的 params（wait 省略或为 0）
 {"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "origin": {"pid": 48211, "cwd": "/home/u/proj", "tmux": {"pane": "%3", "socket": "/tmp/tmux-1000/default"}, "tab": null, "agent": {"kind": "claude", "name": "claude", "pid": 47002, "cwd": "/home/u/proj"}, "via": "cli"},
- "parent": {"id": "$3", "created": "1793448000"},
+ "parent": {"id": "$3", "created": "2026-11-04T09:40:00Z"},
  "params": {"children": [{"kind": "codex", "preset": "impl", "cwd": "/home/u/proj", "name": "auth", "prompt": "实现登录接口…"}]}, "quiet": true}
 // spawns.offer result：卡片放在手机上了
 {"outcome": "pending"}
