@@ -68,6 +68,9 @@ func (s *serveState) cleanupChatInputs(ctx context.Context, now time.Time) {
 			return
 		}
 		digits, ok := strings.CutSuffix(name, ".input")
+		if !ok {
+			digits, ok = strings.CutSuffix(name, ".sent") // ADR-0098
+		}
 		pid, valid := chatReadyDecimal(digits)
 		if !ok || !valid || pid <= 0 || strconv.Itoa(pid) != digits {
 			continue

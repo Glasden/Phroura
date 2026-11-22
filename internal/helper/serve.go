@@ -87,6 +87,7 @@ type serveState struct {
 	selfStates     agentStateCache
 	chatNow        func() time.Time
 	chatDelay      func(context.Context, time.Duration) error
+	steerFor       func(kind string, agentPID int) agentSteerState // tests: replaces agentSteer's reading (ADR-0098)
 	cli            *cli
 	tmux           tmuxRunner
 	mu             sync.Mutex
