@@ -2,6 +2,8 @@ package app
 
 import (
 	"io/fs"
+	"os"
+	"path"
 	"reflect"
 	"testing"
 	"time"
@@ -89,6 +91,64 @@ func TestPickerErrorStates(t *testing.T) {
 				t.Fatalf("picker=%+v", a.m.Picker)
 			}
 		})
+	}
+}
+
+// TestPickerMkdir makes the folder the picker shows missing, with the ones
+// above it, as the user confirmed (§9.13), and lists it; it makes nothing
+// the picker does not show missing, and tells why it could not make one.
+func TestPickerMkdir(t *testing.T) {
+	a, p, _, _, root := writeFixture(t, nil)
+	dir := path.Join(root, "new", "game")
+	made := func() bool {
+		fi, err := os.Stat(dir)
+		return err == nil && fi.IsDir()
+	}
+	// No picker, or one elsewhere: nothing is made.
+	a.m.Picker = nil
+	a.do(view.Action{Kind: view.DoPickerMkdir, Path: dir})
+	a.pickerGo(root)
+	until(t, p.drain, func() bool { return a.m.Picker.State != view.BrowseLoading })
+	a.do(view.Action{Kind: view.DoPickerMkdir, Path: dir})
+	a.workers.Wait()
+	p.drain()
+	if made() || a.m.Picker.Dir != root || a.m.Picker.State != view.BrowseLoaded {
+		t.Fatalf("made unasked: picker %+v", a.m.Picker)
+	}
+	a.pickerGo(dir)
+	until(t, p.drain, func() bool { return a.m.Picker.State != view.BrowseLoading })
+	if a.m.Picker.State != view.BrowseNotFound {
+		t.Fatalf("missing: %+v", a.m.Picker)
+	}
+	a.do(view.Action{Kind: view.DoPickerMkdir, Path: dir})
+	if a.m.Picker.State != view.BrowseLoading {
+		t.Fatalf("while made: %+v", a.m.Picker)
+	}
+	until(t, p.drain, func() bool { return a.m.Picker.State != view.BrowseLoading })
+	if !made() || a.m.Picker.Dir != dir || a.m.Picker.State != view.BrowseLoaded || a.m.Picker.Problem != view.BrowseOK {
+		t.Fatalf("made: %v, picker %+v", made(), a.m.Picker)
+	}
+
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	locked := path.Join(root, "locked")
+	if err := os.Mkdir(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	denied := path.Join(locked, "x")
+	a.pickerGo(denied)
+	until(t, p.drain, func() bool { return a.m.Picker.State != view.BrowseLoading })
+	a.do(view.Action{Kind: view.DoPickerMkdir, Path: denied})
+	until(t, p.drain, func() bool { return a.m.Picker.State != view.BrowseLoading })
+	if a.m.Picker.State != view.BrowseNotFound || a.m.Picker.Problem != view.BrowseDenied {
+		t.Fatalf("denied: %+v", a.m.Picker)
+	}
+	// Going on clears it.
+	a.pickerGo(root)
+	if a.m.Picker.Problem != view.BrowseOK {
+		t.Fatalf("problem stayed: %+v", a.m.Picker)
 	}
 }
 

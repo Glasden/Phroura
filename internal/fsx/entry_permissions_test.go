@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -145,6 +146,43 @@ func TestEntryCreationPacketsConcurrentWithPrivateWrites(t *testing.T) {
 	}
 	if len(modes) != 6*rounds || f.dials.Load() != 1 {
 		t.Fatalf("creations=%d, sessions=%d; want %d on one session", len(modes), f.dials.Load(), 6*rounds)
+	}
+}
+
+// TestMkdirParentsUsesTheUmask checks that each folder MkdirParents makes
+// asks for 0777, for the server's umask to narrow, and is not changed after,
+// as the private MkdirAll's are.
+func TestMkdirParentsUsesTheUmask(t *testing.T) {
+	f := newFixture(t)
+	var mu sync.Mutex
+	var mkdirs []uint32
+	setstats := 0
+	c := entryPacketClient(t, f, func(p []byte) {
+		if len(p) < 9 {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		switch p[4] {
+		case 14: // SSH_FXP_MKDIR
+			name, ok := packetString(p[9:])
+			offset := 13 + len(name)
+			if !ok || strings.ContainsRune(name, '\x00') || len(p) != offset+8 || binary.BigEndian.Uint32(p[offset:]) != 4 {
+				t.Errorf("MKDIR without a mode or with the marker: %x", p)
+				return
+			}
+			mkdirs = append(mkdirs, binary.BigEndian.Uint32(p[offset+4:]))
+		case 9, 10: // SSH_FXP_SETSTAT, SSH_FXP_FSETSTAT
+			setstats++
+		}
+	})
+	if err := c.MkdirParents(t.Context(), path.Join(f.home, "a", "b")); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(mkdirs, []uint32{0o777, 0o777}) || setstats != 0 {
+		t.Fatalf("MKDIR modes %o, SETSTATs %d; want 0777 twice and none", mkdirs, setstats)
 	}
 }
 

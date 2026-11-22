@@ -56,6 +56,40 @@ func TestCreateEntries(t *testing.T) {
 	}
 }
 
+// TestMkdirParents makes a folder and the missing ones above it, then
+// again, which is fine; never over a file or under one, nor a path that is
+// not absolute.
+func TestMkdirParents(t *testing.T) {
+	f := newFixture(t)
+	c := f.client(t, 0)
+	dir := path.Join(f.home, "one", "two", "three")
+	for range 2 {
+		if err := c.MkdirParents(t.Context(), dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{path.Dir(path.Dir(dir)), path.Dir(dir), dir} {
+		if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+			t.Fatalf("%s: %v, %v", p, fi, err)
+		}
+	}
+	file := path.Join(f.home, "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.MkdirParents(t.Context(), file); !errors.Is(err, ErrNotDir) {
+		t.Fatalf("over a file: %v", err)
+	}
+	if err := c.MkdirParents(t.Context(), path.Join(file, "child")); err == nil || strings.Contains(err.Error(), f.home) {
+		t.Fatalf("under a file: %v", err)
+	}
+	for _, p := range []string{"relative", path.Join(f.home, "nul\x00name")} {
+		if err := c.MkdirParents(t.Context(), p); err == nil {
+			t.Fatalf("%q: made", p)
+		}
+	}
+}
+
 func TestEntryConflictsPreserveBothEntries(t *testing.T) {
 	for _, op := range []string{"CreateFile", "Mkdir", "Rename"} {
 		for _, target := range []string{"file", "directory", "dangling symlink"} {

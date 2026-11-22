@@ -875,9 +875,10 @@ func entryIcon(e Entry) icons.Name {
 
 // entryMenu is the menu (§9.16) of an entry of dir and what its items do:
 // Open, or for a folder in the tree, whether it shows open being *open, Expand
-// or Collapse and Open alone; Insert path in terminal, unless its path holds a
-// line break or another control character, which would run what follows; Show
-// changes, for a changed file; the paths to copy; Download, for a file.
+// or Collapse and Open alone; Create project here, for a folder no project
+// is; Insert path in terminal, unless its path holds a line break or another
+// control character, which would run what follows; Show changes, for a
+// changed file; the paths to copy; Download, for a file.
 func entryMenu(c *ui.Context, m *Model, id string, b *Browse, dir string, e Entry, open *bool) ([]widget.MenuItem, func(int)) {
 	tx := locales.In(c.Locale())
 	full := path.Join(dir, e.Name)
@@ -903,6 +904,14 @@ func entryMenu(c *ui.Context, m *Model, id string, b *Browse, dir string, e Entr
 		add(widget.MenuItem{Icon: openIcon, Label: tx.MenuOpenAsRoot()}, send(DoBrowseGo))
 	default:
 		add(widget.MenuItem{Icon: openIcon, Label: tx.MenuOpen(), Shortcut: "Enter"}, send(DoBrowseOpen))
+	}
+	if e.Dir && m.groupForSessionDir(full) == nil {
+		// As a folder chosen in the add-project popover (§9.13): added
+		// unpinned, and the left column scrolls to it.
+		add(widget.MenuItem{Icon: icons.Plus, Label: tx.MenuAddProject(), Disabled: m.projectsFull()}, func() {
+			m.forms.project.reveal = full
+			m.do(Action{Kind: DoAddProject, Dir: full})
+		})
 	}
 	if proto.ValidInputLine(full) {
 		add(widget.MenuItem{Icon: icons.TextCursorInput, Label: tx.MenuInsertPath()}, send(DoInsertPath))

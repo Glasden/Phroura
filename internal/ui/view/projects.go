@@ -90,6 +90,19 @@ func (m *Model) projects() []Group {
 	return out
 }
 
+// projectsFull reports whether there are as many projects as there may be
+// (MaxProjects), without copying them as projects does: the file browser
+// asks for each folder's row, each frame.
+func (m *Model) projectsFull() bool {
+	n := 0
+	for i := range m.Groups {
+		if !m.Groups[i].Other {
+			n++
+		}
+	}
+	return n >= MaxProjects
+}
+
 // pinned are the pinned projects' folders, in their order.
 func (m *Model) pinned() []string {
 	var out []string

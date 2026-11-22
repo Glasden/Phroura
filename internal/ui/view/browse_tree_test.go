@@ -345,6 +345,19 @@ func TestBrowseTreeMenu(t *testing.T) {
 	choose("search", tx.MenuExpand(), DoBrowseExpand, search)
 	tt.Frame()
 	choose("search", tx.MenuOpenAsRoot(), DoBrowseGo, search)
+	// A folder of the tree can be made a project, as one of the list.
+	got = nil
+	if err := tt.RightClick("search"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click(tx.MenuAddProject()); err != nil {
+		t.Fatalf("%v in %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if a := lastAction(t, got); a != (Action{Kind: DoAddProject, Dir: search}) {
+		t.Errorf("Create project here: %+v", a)
+	}
 	choose("search.test.ts", tx.MenuOpen(), DoBrowseOpen, search+"/search.test.ts")
 	choose("search.test.ts", tx.MenuShowChanges(), DoBrowseChanges, search+"/search.test.ts")
 	choose("search.test.ts", tx.MenuDownload(), DoDownload, search+"/search.test.ts")

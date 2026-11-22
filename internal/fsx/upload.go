@@ -291,12 +291,15 @@ func (c *Client) MkdirAll(ctx context.Context, dir string) error {
 		return safeError(err)
 	}
 	_, err = run(ctx, c, func(s *session) (struct{}, error) {
-		return struct{}{}, mkdirUpload(ctx, s.sc, dir)
+		return struct{}{}, mkdirTree(ctx, s.sc, dir, "")
 	})
 	return safeError(err)
 }
 
-func mkdirUpload(ctx context.Context, sc *sftp.Client, dir string) error {
+// mkdirTree creates dir and its missing parents: private ones, mode 0700,
+// for mark "", or with the server's umask for mark umaskCreation
+// (upload_permissions.go). The directories that were there are left alone.
+func mkdirTree(ctx context.Context, sc *sftp.Client, dir, mark string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -310,18 +313,21 @@ func mkdirUpload(ctx context.Context, sc *sftp.Client, dir string) error {
 	if safeError(err) != ErrNotFound || dir == "/" {
 		return err
 	}
-	if err := mkdirUpload(ctx, sc, path.Dir(dir)); err != nil {
+	if err := mkdirTree(ctx, sc, path.Dir(dir), mark); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := sc.Mkdir(dir); err != nil {
+	if err := sc.Mkdir(mark + dir); err != nil {
 		// Another caller may have created the same directory in the meantime.
 		if fi, statErr := sc.Stat(dir); statErr == nil && fi.IsDir() {
 			return nil
 		}
 		return err
+	}
+	if mark != "" {
+		return nil
 	}
 	// Some servers (including pkg/sftp's) ignore MKDIR's mode attribute.
 	// Only change directories we created, before putting any content in them.

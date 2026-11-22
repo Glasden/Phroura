@@ -84,6 +84,16 @@ type dirPick struct {
 	// to the path field: a click leaves no focus to see, for Enter to go on
 	// from unseen.
 	follow, focusPath bool
+	// after is a folder to choose once the picker has looked at it: one
+	// typed, which it goes to first to see whether it is there, or one it
+	// made; afterSeq the picker's Seq as it was asked, before which what it
+	// shows does not answer.
+	after    string
+	afterSeq uint64
+	// create is the missing folder the confirmation over the picker asks to
+	// make, while createOpen (§9.13).
+	create     string
+	createOpen bool
 }
 
 // newCardColumns is how many cards the new-session popover has in a row,
@@ -412,6 +422,7 @@ func dirPickerDialog(c *ui.Context, t *theme.Tokens, m *Model) {
 			in.Focus()
 		}
 	}
+	pickCreateDialog(c, m, s)
 	if was && !s.open {
 		m.Picker = nil
 		switch {
@@ -432,9 +443,12 @@ func dirPickerDialog(c *ui.Context, t *theme.Tokens, m *Model) {
 func dirPickerContent(c *ui.Context, t *theme.Tokens, m *Model, s *dirPick, p *DirPicker) (in, first ui.Element) {
 	tx := locales.In(c.Locale())
 	goTo := func(dir string, keys bool) {
-		s.follow, s.focusPath = keys, !keys
+		s.follow, s.focusPath, s.after = keys, !keys, ""
 		m.do(Action{Kind: DoPickerGo, Path: dir})
 	}
+	// A folder for a project or a session may be made; a destination of
+	// the browser's may not.
+	creates := s.dest == nil
 	if p != nil && s.pathFor != p.Dir {
 		s.pathFor, s.path = p.Dir, p.Dir
 	}
@@ -458,7 +472,7 @@ func dirPickerContent(c *ui.Context, t *theme.Tokens, m *Model, s *dirPick, p *D
 				goTo(path.Dir(p.Dir), true)
 			}
 			rows.Children(func() {
-				first = pickDirs(c, t, p, goTo)
+				first = pickDirs(c, t, p, creates, goTo)
 			})
 		})
 	})
@@ -469,10 +483,12 @@ func dirPickerContent(c *ui.Context, t *theme.Tokens, m *Model, s *dirPick, p *D
 		dir = fromHome(dir, home)
 	}
 	valid := validDir(dir)
-	// The folder the picker is in only once it listed it, or never can: what
-	// it could not list for another reason is not to be started in. One typed
-	// is the user's word for it, as tmux.newSession checks it.
-	ready := valid && (p == nil || dir != p.Dir || p.State == BrowseLoaded || p.State == BrowseNoSFTP)
+	// The folder the picker is in only once it listed it, or never can, or
+	// found it missing, to be made: what it could not list for another
+	// reason is not to be started in. One typed is the user's word for it,
+	// as tmux.newSession checks it, once the picker has seen it is there.
+	ready := valid && (p == nil || dir != p.Dir || p.State == BrowseLoaded || p.State == BrowseNoSFTP ||
+		creates && p.State == BrowseNotFound)
 	here := tx.PickerHere()
 	if d := s.dest; d != nil {
 		here = tx.BrowseMoveHere()
@@ -493,7 +509,10 @@ func dirPickerContent(c *ui.Context, t *theme.Tokens, m *Model, s *dirPick, p *D
 	if s.path != "" && !valid {
 		hint(c, t, tx.NewSessionDirInvalid())
 	}
-	pick := func() {
+	if p != nil && p.Dir == dir && p.Problem != BrowseOK {
+		hint(c, t, tx.PickerCreateFailed(browseProblemText(tx, p.Problem)))
+	}
+	pick := func(dir string) {
 		s.open = false
 		if s.dest != nil {
 			s.dest.send(m, dir)
@@ -508,29 +527,81 @@ func dirPickerContent(c *ui.Context, t *theme.Tokens, m *Model, s *dirPick, p *D
 		f := &m.forms.form
 		f.dir, f.picked = dir, dir
 	}
+	// take chooses the folder the field holds (§9.13): one typed, once the
+	// picker went there and saw whether it is there; one it shows missing,
+	// once the user said to make it. A destination is taken as typed.
+	take := func() {
+		switch {
+		case creates && p != nil && dir != p.Dir && path.IsAbs(dir):
+			s.follow, s.focusPath, s.after, s.afterSeq = false, false, dir, p.Seq
+			m.do(Action{Kind: DoPickerGo, Path: dir})
+		case creates && p != nil && dir == p.Dir && p.State == BrowseNotFound:
+			s.create, s.createOpen = dir, true
+		default:
+			pick(dir)
+		}
+	}
 	switch {
 	case cancel.Clicked():
 		s.open = false
 	case choose.Clicked() && ready:
-		pick()
+		take()
 	case in.Submitted() && ready:
 		if p != nil && dir != p.Dir && path.IsAbs(dir) {
-			s.follow = false
+			s.follow, s.after = false, ""
 			m.do(Action{Kind: DoPickerGo, Path: dir})
 		} else {
-			pick()
+			take()
+		}
+	}
+	// The folder it went to, to choose, once it has looked: missing, the
+	// user is asked to make it; there, or not to be listed for another
+	// reason, it is the user's word, as before it was looked at.
+	if s.after != "" && p != nil && p.Seq > s.afterSeq && p.State != BrowseLoading {
+		at := s.after
+		s.after = ""
+		switch {
+		case p.Dir != at:
+		case p.State != BrowseNotFound:
+			pick(at)
+		case p.Problem == BrowseOK:
+			s.create, s.createOpen = at, true
 		}
 	}
 	return in, first
+}
+
+// pickCreateDialog asks over the folder picker before it makes s.create,
+// the missing folder chosen (§9.13): where it is, that the folders above it
+// missing are made too, and for a project that it is added. The action has
+// the focus: Enter goes on, as it chose the folder.
+func pickCreateDialog(c *ui.Context, m *Model, s *dirPick) {
+	if !s.open {
+		s.createOpen = false
+	}
+	tx := locales.In(c.Locale())
+	where := textsafe.MiddlePath(s.create, 64)
+	q := widget.Confirm{Title: tx.PickerCreateTitle(textsafe.Line(path.Base(s.create), 48)), Body: tx.PickerCreateBody(where),
+		Action: tx.PickerCreate()}
+	if s.project {
+		q.Body, q.Action = tx.PickerCreateProjectBody(where), tx.PickerCreateProject()
+	}
+	if widget.ConfirmDialog(c.Key("pick-create"), &s.createOpen, q) {
+		s.after, s.afterSeq = s.create, 0
+		if m.Picker != nil {
+			s.afterSeq = m.Picker.Seq
+		}
+		m.do(Action{Kind: DoPickerMkdir, Path: s.create})
+	}
 }
 
 // pickRowHeight is a row's height in the folder picker.
 var pickRowHeight = theme.Space(7.5)
 
 // pickDirs builds the picker's subfolders, or why it lists none: nothing
-// while they load, for the first 300 ms, then a skeleton. It returns the first
-// subfolder's row.
-func pickDirs(c *ui.Context, t *theme.Tokens, p *DirPicker, goTo func(dir string, keys bool)) ui.Element {
+// while they load, for the first 300 ms, then a skeleton; a missing folder
+// it says it makes when creates. It returns the first subfolder's row.
+func pickDirs(c *ui.Context, t *theme.Tokens, p *DirPicker, creates bool, goTo func(dir string, keys bool)) ui.Element {
 	tx := locales.In(c.Locale())
 	if p == nil {
 		// The app makes the picker as it starts.
@@ -565,7 +636,11 @@ func pickDirs(c *ui.Context, t *theme.Tokens, p *DirPicker, goTo func(dir string
 	case BrowseNoPermission:
 		pickNote(c, t, icons.Lock, tx.BrowseNoPermission(), "", nil)
 	case BrowseNotFound:
-		pickNote(c, t, icons.FolderSearch, tx.BrowseNotFound(), "", nil)
+		note := tx.BrowseNotFound()
+		if creates {
+			note = tx.PickerMissing()
+		}
+		pickNote(c, t, icons.FolderSearch, note, "", nil)
 	case BrowseNoSFTP:
 		pickNote(c, t, icons.Info, tx.PickerNoSFTP(), "", nil)
 	default:

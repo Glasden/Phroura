@@ -827,6 +827,8 @@ func (a *App) do(action view.Action) {
 		a.revealDownload(action.Path)
 	case view.DoPickerGo:
 		a.pickerGo(action.Path)
+	case view.DoPickerMkdir:
+		a.pickerMkdir(action.Path)
 	case view.DoFileReveal, view.DoFileReload, view.DoFileDiff, view.DoFilePart, view.DoFileDownload, view.DoImageCopy:
 		a.fileAction(action)
 	case view.DoFileEdit, view.DoFileEditEnd, view.DoFileSave, view.DoFileSaveOver, view.DoFileSaveEnd, view.DoFileSaveClose:

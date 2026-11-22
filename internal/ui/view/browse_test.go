@@ -701,7 +701,7 @@ func TestBrowseMenu(t *testing.T) {
 	got = nil
 	root := rootBrowse(time.Now())
 	root.Git = nil
-	tt2, _ := browseRun(t, root, &got)
+	tt2, m2 := browseRun(t, root, &got)
 	if err := tt2.RightClick("src"); err != nil {
 		t.Fatal(err)
 	}
@@ -716,6 +716,59 @@ func TestBrowseMenu(t *testing.T) {
 	if s := tt2.Clipboard(); s != "src" {
 		t.Errorf("folder's relative path %q", s)
 	}
+
+	// A folder no project is becomes one, as one chosen in the add-project
+	// popover (§9.13); a file does not.
+	src := "/home/dev/atlas-web/src"
+	menu := func(name string) {
+		t.Helper()
+		if err := tt2.RightClick(name); err != nil {
+			t.Fatal(err)
+		}
+		tt2.Frame()
+	}
+	got = nil
+	menu("src")
+	if err := tt2.Click(tx.MenuAddProject()); err != nil {
+		t.Fatalf("%v in %q", err, tt2.Texts())
+	}
+	tt2.Frame()
+	if a := lastAction(t, got); a != (Action{Kind: DoAddProject, Dir: src}) || m2.forms.project.reveal != src {
+		t.Errorf("Create project here: %+v, reveal %q", a, m2.forms.project.reveal)
+	}
+	menu("README.md")
+	if tt2.HasText(tx.MenuAddProject()) {
+		t.Error("a file can be made a project")
+	}
+	tt2.Key(0, ui.KeyEscape)
+	tt2.Frame()
+	// Not one that is a project already.
+	groups := m2.Groups
+	m2.Groups = append(slices.Clone(groups), Group{Project: "src", Dir: src})
+	menu("src")
+	if tt2.HasText(tx.MenuAddProject()) {
+		t.Error("a project can be made a project again")
+	}
+	tt2.Key(0, ui.KeyEscape)
+	tt2.Frame()
+	// Nor past the most projects there may be.
+	m2.Groups = nil
+	for i := range MaxProjects {
+		m2.Groups = append(m2.Groups, Group{Project: fmt.Sprint(i), Dir: fmt.Sprintf("/p/%d", i)})
+	}
+	got = nil
+	menu("src")
+	if !tt2.HasText(tx.MenuAddProject()) {
+		t.Fatalf("full: no item in %q", tt2.Texts())
+	}
+	_ = tt2.Click(tx.MenuAddProject())
+	tt2.Frame()
+	for _, a := range got {
+		if a.Kind == DoAddProject {
+			t.Errorf("added past the most projects: %+v", a)
+		}
+	}
+	m2.Groups = groups
 }
 
 // TestBrowseFilter checks a directory with more entries than listed: the
@@ -1147,6 +1200,7 @@ func pickerApp(m *Model, got *[]Action) {
 		*got = append(*got, a)
 		if a.Kind == DoPickerGo && m.Picker != nil {
 			m.Picker.Dir, m.Picker.State, m.Picker.Dirs = a.Path, BrowseLoading, nil
+			m.Picker.Seq++
 		}
 	}
 }
@@ -1154,6 +1208,7 @@ func pickerApp(m *Model, got *[]Action) {
 // listPicker finishes listing dir in the picker, as the app does.
 func listPicker(tt *ui.Tester, m *Model, dir string, dirs ...string) {
 	m.Picker.Dir, m.Picker.State, m.Picker.Dirs = dir, BrowseLoaded, dirs
+	m.Picker.Seq++
 	tt.Frame()
 	tt.Frame()
 	tt.Frame()
@@ -1408,14 +1463,19 @@ func TestDirPickerPath(t *testing.T) {
 	if len(got) != 0 || !s.open {
 		t.Errorf("invalid: %v, open %v", got, s.open)
 	}
-	// The button takes the path typed without going there.
+	// The button goes to the path typed, to see whether it is there, and
+	// takes it as it is listed.
 	s.path = "/opt/x/"
 	tt.Frame()
 	if err := tt.Click(tx.PickerHere()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	tt.Frame()
+	if a := lastAction(t, got); a != (Action{Kind: DoPickerGo, Path: "/opt/x"}) || !s.open {
+		t.Fatalf("typed: %+v, open %v", a, s.open)
+	}
+	got = nil
+	listPicker(tt, m, "/opt/x")
 	if f := m.forms.form; f.dir != "/opt/x" || f.picked != "/opt/x" || s.open || len(got) != 0 {
 		t.Errorf("typed: form %+v, open %v, actions %v", f, s.open, got)
 	}
@@ -1463,6 +1523,24 @@ func TestDirPickerPath(t *testing.T) {
 	if !s.open {
 		t.Error("chose a folder it could not list")
 	}
+	// Typed, it is the user's word all the same, once it is not missing.
+	s.path = "/root/x"
+	tt.Frame()
+	if err := tt.Click(tx.PickerHere()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	m.Picker.Dir, m.Picker.State = "/root/x", BrowseNoPermission
+	m.Picker.Seq++
+	tt.Frame()
+	tt.Frame()
+	if f := m.forms.form; f.dir != "/root/x" || s.open {
+		t.Errorf("typed, not listed: form %+v, open %v", f, s.open)
+	}
+	toggleNew(m, newFromTabBar)
+	tt.Frame()
+	tt.Frame()
+	openPicker(t, tt, m, &got)
 	// "~" chosen with no home known stays as typed, for the server to resolve.
 	m.Picker = &DirPicker{Dir: "/srv", State: BrowseLoaded}
 	tt.Frame()
@@ -1476,5 +1554,111 @@ func TestDirPickerPath(t *testing.T) {
 	tt.Frame()
 	if f := m.forms.form; f.dir != "~/x" || s.open {
 		t.Errorf("~ without home: form %+v, open %v", f, s.open)
+	}
+}
+
+// TestDirPickerCreate checks a folder typed that is not there (§9.13): the
+// picker says choosing it makes it, asks over itself before it does, asks the
+// app to make it as the user says, and takes it once listed; Escape, and a
+// folder that could not be made, leave the picker as it was.
+func TestDirPickerCreate(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m := formsModel(t, &got)
+	openPicker(t, tt, m, &got)
+	m.Picker = &DirPicker{Home: "/home/dev"}
+	listPicker(tt, m, "/home/dev", "work")
+	s := &m.forms.pick
+	s.path = "~/game"
+	tt.Frame()
+	got = nil
+	if err := tt.Click(tx.PickerHere()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	const game = "/home/dev/game"
+	if a := lastAction(t, got); a != (Action{Kind: DoPickerGo, Path: game}) {
+		t.Fatalf("typed: %+v", a)
+	}
+	missing := func(p BrowseProblem) {
+		m.Picker.Dir, m.Picker.State, m.Picker.Dirs, m.Picker.Problem = game, BrowseNotFound, nil, p
+		m.Picker.Seq++
+		tt.Frame()
+		tt.Frame()
+		tt.Frame()
+	}
+	got = nil
+	missing(BrowseOK)
+	title := tx.PickerCreateTitle("game")
+	if !tt.HasText(title) || !tt.HasText(tx.PickerCreateBody(game)) || !tt.HasText(tx.PickerMissing()) || !s.open {
+		t.Fatalf("no question in %q", tt.Texts())
+	}
+	if tt.HasText(tx.PickerCreateProject()) || !tt.Focused(tx.PickerCreate()) || len(got) != 0 {
+		t.Fatalf("the question's action: focused %v, actions %v", tt.Focused(tx.PickerCreate()), got)
+	}
+	// Escape takes back the question alone.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText(title) || !s.open || !tt.HasText(tx.PickerHere()) || len(got) != 0 {
+		t.Fatalf("after Escape: open %v, actions %v, %q", s.open, got, tt.Texts())
+	}
+	// Shown missing, the button asks at once; Enter makes it.
+	if err := tt.Click(tx.PickerHere()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText(title) || len(got) != 0 {
+		t.Fatalf("asked again: actions %v, %q", got, tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a := lastAction(t, got); a != (Action{Kind: DoPickerMkdir, Path: game}) {
+		t.Fatalf("made: %+v", a)
+	}
+	// Until the app takes it, the picker still shows it missing: that is
+	// no answer, to ask again on.
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText(title) || !s.open {
+		t.Fatalf("asked again before the app answered: open %v, %q", s.open, tt.Texts())
+	}
+	got = nil
+	m.Picker.State = BrowseLoading
+	m.Picker.Seq++
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText(title) || !s.open {
+		t.Fatalf("while made: open %v, %q", s.open, tt.Texts())
+	}
+	// It could not be made: why, under the path, and no question again.
+	missing(BrowseDenied)
+	if !tt.HasText(tx.PickerCreateFailed(tx.BrowseProblemDenied())) || tt.HasText(title) || !s.open || len(got) != 0 {
+		t.Fatalf("not made: open %v, actions %v, %q", s.open, got, tt.Texts())
+	}
+	// Asked again and made, it is taken as the app lists it.
+	if err := tt.Click(tx.PickerHere()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click(tx.PickerCreate()); err != nil {
+		t.Fatalf("%v in %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if a := lastAction(t, got); a != (Action{Kind: DoPickerMkdir, Path: game}) {
+		t.Fatalf("made again: %+v", a)
+	}
+	got = nil
+	m.Picker.State, m.Picker.Problem = BrowseLoading, BrowseOK
+	m.Picker.Seq++
+	tt.Frame()
+	listPicker(tt, m, game)
+	if f := m.forms.form; f.dir != game || f.picked != game || s.open || m.Picker != nil || len(got) != 0 {
+		t.Fatalf("made and taken: form %+v, open %v, actions %v", f, s.open, got)
+	}
+	if !m.forms.newOpen[newFromTabBar] {
+		t.Error("the popover did not come back")
 	}
 }

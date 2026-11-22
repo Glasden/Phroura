@@ -10536,6 +10536,122 @@ func (msgs Messages) PickerNoSFTP() string {
 	return Catalog.Format(msgs.locale, "pickerNoSFTP", nil)
 }
 
+// PickerMissing says "This folder doesn't exist yet. Choosing it creates it."
+// in the language the app shows.
+//
+// Folder picker of the new-session and add-project popovers, on a folder
+// that doesn't exist: 'Use this folder' asks to create it.
+func PickerMissing() string { return In(i18n.Locale()).PickerMissing() }
+
+// PickerMissing says "This folder doesn't exist yet. Choosing it creates it."
+// in the language of msgs.
+//
+// Folder picker of the new-session and add-project popovers, on a folder
+// that doesn't exist: 'Use this folder' asks to create it.
+func (msgs Messages) PickerMissing() string {
+	return Catalog.Format(msgs.locale, "pickerMissing", nil)
+}
+
+// PickerCreateTitle says "Create folder {name}?"
+// in the language the app shows.
+//
+// Title of the dialog over the folder picker before it creates the missing
+// folder chosen. name is the folder's name, not translated.
+func PickerCreateTitle(name string) string { return In(i18n.Locale()).PickerCreateTitle(name) }
+
+// PickerCreateTitle says "Create folder {name}?"
+// in the language of msgs.
+//
+// Title of the dialog over the folder picker before it creates the missing
+// folder chosen. name is the folder's name, not translated.
+func (msgs Messages) PickerCreateTitle(name string) string {
+	return Catalog.Format(msgs.locale, "pickerCreateTitle", map[string]any{"name": name})
+}
+
+// PickerCreateBody says "{path} doesn't exist on the server yet. It will be created, with any missing folders above it."
+// in the language the app shows.
+//
+// Text of the dialog before the folder picker of the new-session popover
+// creates the missing folder chosen. path is its path on the server.
+func PickerCreateBody(path string) string { return In(i18n.Locale()).PickerCreateBody(path) }
+
+// PickerCreateBody says "{path} doesn't exist on the server yet. It will be created, with any missing folders above it."
+// in the language of msgs.
+//
+// Text of the dialog before the folder picker of the new-session popover
+// creates the missing folder chosen. path is its path on the server.
+func (msgs Messages) PickerCreateBody(path string) string {
+	return Catalog.Format(msgs.locale, "pickerCreateBody", map[string]any{"path": path})
+}
+
+// PickerCreateProjectBody says "{path} doesn't exist on the server yet. It will be created, with any missing folders above it, and added as a project."
+// in the language the app shows.
+//
+// Text of the dialog before the folder picker of the add-project popover
+// creates the missing folder chosen and adds it as a project. path is its
+// path on the server.
+func PickerCreateProjectBody(path string) string {
+	return In(i18n.Locale()).PickerCreateProjectBody(path)
+}
+
+// PickerCreateProjectBody says "{path} doesn't exist on the server yet. It will be created, with any missing folders above it, and added as a project."
+// in the language of msgs.
+//
+// Text of the dialog before the folder picker of the add-project popover
+// creates the missing folder chosen and adds it as a project. path is its
+// path on the server.
+func (msgs Messages) PickerCreateProjectBody(path string) string {
+	return Catalog.Format(msgs.locale, "pickerCreateProjectBody", map[string]any{"path": path})
+}
+
+// PickerCreate says "Create"
+// in the language the app shows.
+//
+// Button of the dialog before the folder picker of the new-session popover
+// creates the missing folder chosen.
+func PickerCreate() string { return In(i18n.Locale()).PickerCreate() }
+
+// PickerCreate says "Create"
+// in the language of msgs.
+//
+// Button of the dialog before the folder picker of the new-session popover
+// creates the missing folder chosen.
+func (msgs Messages) PickerCreate() string {
+	return Catalog.Format(msgs.locale, "pickerCreate", nil)
+}
+
+// PickerCreateProject says "Create and add"
+// in the language the app shows.
+//
+// Button of the dialog before the folder picker of the add-project popover
+// creates the missing folder chosen and adds it as a project.
+func PickerCreateProject() string { return In(i18n.Locale()).PickerCreateProject() }
+
+// PickerCreateProject says "Create and add"
+// in the language of msgs.
+//
+// Button of the dialog before the folder picker of the add-project popover
+// creates the missing folder chosen and adds it as a project.
+func (msgs Messages) PickerCreateProject() string {
+	return Catalog.Format(msgs.locale, "pickerCreateProject", nil)
+}
+
+// PickerCreateFailed says "Couldn't create this folder. {reason}"
+// in the language the app shows.
+//
+// Under the folder picker's path field when the folder the user asked to
+// create wasn't made. reason is a sentence saying why, as 'No permission.'.
+func PickerCreateFailed(reason string) string { return In(i18n.Locale()).PickerCreateFailed(reason) }
+
+// PickerCreateFailed says "Couldn't create this folder. {reason}"
+// in the language of msgs.
+//
+// Under the folder picker's path field when the folder the user asked to
+// create wasn't made. reason is a sentence saying why, as 'No permission.'.
+func (msgs Messages) PickerCreateFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "pickerCreateFailed", map[string]any{"reason": reason})
+}
+
 // LinkResolving says "Looking for the path…"
 // in the language the app shows.
 //
@@ -13078,6 +13194,22 @@ func MenuOpenAsRoot() string { return In(i18n.Locale()).MenuOpenAsRoot() }
 // it.
 func (msgs Messages) MenuOpenAsRoot() string {
 	return Catalog.Format(msgs.locale, "menuOpenAsRoot", nil)
+}
+
+// MenuAddProject says "Create project here"
+// in the language the app shows.
+//
+// Context menu of a folder in the file browser: add the folder as a project
+// in the left column. Not offered for a folder that is a project already.
+func MenuAddProject() string { return In(i18n.Locale()).MenuAddProject() }
+
+// MenuAddProject says "Create project here"
+// in the language of msgs.
+//
+// Context menu of a folder in the file browser: add the folder as a project
+// in the left column. Not offered for a folder that is a project already.
+func (msgs Messages) MenuAddProject() string {
+	return Catalog.Format(msgs.locale, "menuAddProject", nil)
 }
 
 // SettingsLayoutTitle says "Layout"

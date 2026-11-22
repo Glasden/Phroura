@@ -74,6 +74,25 @@ func (c *Client) Mkdir(ctx context.Context, p string) error {
 	return safeError(err)
 }
 
+// MkdirParents creates directory p and the missing ones above it, as
+// mkdir -p does: a directory already at p is fine, anything else there is
+// ErrNotDir. p must be absolute. The server's umask narrows the requested
+// mode 0777 of each directory it creates, as in Mkdir; the ones that were
+// there are left alone.
+func (c *Client) MkdirParents(ctx context.Context, p string) error {
+	if strings.ContainsRune(p, '\x00') {
+		return safeError(fs.ErrInvalid)
+	}
+	p, err := absolute(p)
+	if err != nil {
+		return safeError(err)
+	}
+	_, err = run(ctx, c, func(s *session) (struct{}, error) {
+		return struct{}{}, mkdirTree(ctx, s.sc, p, umaskCreation)
+	})
+	return safeError(err)
+}
+
 // Rename moves from to to without replacing an existing entry (ErrExists).
 // Both paths must be absolute with base names other than "." or "..".
 // The source is checked first so a missing source always returns ErrNotFound.

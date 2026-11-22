@@ -2125,6 +2125,10 @@ const (
 	// DoPickerGo shows directory Path in the folder picker, the home directory
 	// for none (§9.13).
 	DoPickerGo
+	// DoPickerMkdir makes Path, the folder the folder picker shows missing,
+	// and the missing ones above it, as the user confirmed (§9.13); the
+	// picker then lists it, or tells in Problem why it was not made.
+	DoPickerMkdir
 	// The diff tab (§9.8), for Tab: the user chose another file (Chosen),
 	// or asked to list the changes again after they failed.
 	DoDiffChoose

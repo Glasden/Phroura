@@ -290,6 +290,16 @@ func TestBrowsePickDest(t *testing.T) {
 	if len(got) != 0 || !m.forms.pick.open {
 		t.Fatalf("moved to where they are: %+v", got)
 	}
+	// A folder that is not there is not made to move into (§9.13).
+	m.Picker.Dir, m.Picker.State, m.Picker.Dirs = root+"/nope", BrowseNotFound, nil
+	tt.Frame()
+	tt.Frame()
+	_ = tt.Click(tx.BrowseMoveHere())
+	tt.Frame()
+	tt.Frame()
+	if len(got) != 0 || !m.forms.pick.open || tt.HasText(tx.PickerMissing()) || tt.HasText(tx.PickerCreateTitle("nope")) {
+		t.Fatalf("missing destination: %+v, %q", got, tt.Texts())
+	}
 	listPicker(tt, m, root+"/src", "lib", "routes")
 	if err := tt.Click(tx.BrowseMoveHere()); err != nil {
 		t.Fatal(err)

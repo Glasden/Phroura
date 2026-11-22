@@ -2,6 +2,7 @@ package view
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -248,6 +249,57 @@ func TestAddProjectPopover(t *testing.T) {
 	}
 	if m.forms.pick.open || tt.HasText(tx.ProjectsWithSessions()) || tt.HasText(tx.PickerTitle()) {
 		t.Errorf("chosen: picker %v, %q", m.forms.pick.open, tt.Texts())
+	}
+}
+
+// TestAddProjectCreatesFolder checks a missing folder chosen for a project
+// (§9.13): the question over the picker says it is added too, and once made
+// and listed it is, and the left column goes to it.
+func TestAddProjectCreatesFolder(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m := projectsForms(t, &got)
+	toggleAdd(m, addFromSidebar)
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click(tx.ProjectsChooseFolder()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	const game = "/home/dev/game"
+	m.Picker = &DirPicker{Home: "/home/dev", Dir: game, State: BrowseNotFound}
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click(tx.PickerHere()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText(tx.PickerCreateProjectBody(game)) || !tt.HasText(tx.PickerCreateTitle("game")) || slices.Contains(tt.Texts(), tx.PickerCreate()) {
+		t.Fatalf("question: %q", tt.Texts())
+	}
+	got = nil
+	if err := tt.Click(tx.PickerCreateProject()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a := lastAction(t, got); a != (Action{Kind: DoPickerMkdir, Path: game}) {
+		t.Fatalf("made: %+v", a)
+	}
+	got = nil
+	m.Picker.State = BrowseLoading
+	m.Picker.Seq++
+	tt.Frame()
+	m.Picker.State = BrowseLoaded
+	m.Picker.Seq++
+	tt.Frame()
+	tt.Frame()
+	tt.Frame()
+	if want := (Action{Kind: DoAddProject, Dir: game}); len(got) != 1 || got[0] != want {
+		t.Fatalf("actions %+v, want %+v", got, want)
+	}
+	if m.forms.pick.open || m.forms.project.reveal != game || tt.HasText(tx.ProjectsWithSessions()) || tt.HasText(tx.PickerTitle()) {
+		t.Errorf("added: picker %v, reveal %q, %q", m.forms.pick.open, m.forms.project.reveal, tt.Texts())
 	}
 }
 

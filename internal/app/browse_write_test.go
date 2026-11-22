@@ -427,18 +427,19 @@ func TestBrowseRemoveNeedsServe(t *testing.T) {
 	}
 }
 
-// TestBrowseWritesOnlyFromTheUser keeps the writes of the browser where the
-// user's actions come in (AGENTS.md invariant 4, ADR-0059): nothing else in
-// the app, so nothing an agent's request reaches, makes, renames, removes or
-// changes the mode of a server file.
+// TestBrowseWritesOnlyFromTheUser keeps the writes of the browser, and the
+// folder picker's new folder (§9.13), where the user's actions come in
+// (AGENTS.md invariant 4, ADR-0059): nothing else in the app, so nothing an
+// agent's request reaches, makes, renames, removes or changes the mode of a
+// server file.
 func TestBrowseWritesOnlyFromTheUser(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	write := regexp.MustCompile(`\.(CreateFile|Mkdir|Rename|Chmod|FSRun|UploadInto)\(`)
-	entry := regexp.MustCompile(`\bbrowseWriteAction\(`)
-	entries := 0
+	write := regexp.MustCompile(`\.(CreateFile|Mkdir|MkdirParents|Rename|Chmod|FSRun|UploadInto)\(`)
+	entry := regexp.MustCompile(`\b(browseWriteAction|pickerMkdir)\(`)
+	entries := map[string]int{}
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
@@ -447,21 +448,23 @@ func TestBrowseWritesOnlyFromTheUser(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if name != "browse_write.go" && name != "browse_batch.go" {
+		if name != "browse_write.go" && name != "browse_batch.go" && name != "picker.go" {
 			if m := write.Find(src); m != nil {
-				t.Errorf("%s writes a server file (%s): only browse_write.go and browse_batch.go do, from the user's actions", name, m)
+				t.Errorf("%s writes a server file (%s): only browse_write.go, browse_batch.go and picker.go do, from the user's actions", name, m)
 			}
 		}
 		for _, line := range strings.Split(string(src), "\n") {
-			if entry.MatchString(line) && !strings.HasPrefix(line, "func ") {
-				entries++
+			if m := entry.FindStringSubmatch(line); m != nil && !strings.HasPrefix(line, "func ") {
+				entries[m[1]]++
 				if name != "app.go" {
-					t.Errorf("%s calls browseWriteAction: only App.do does", name)
+					t.Errorf("%s calls %s: only App.do does", name, m[1])
 				}
 			}
 		}
 	}
-	if entries != 1 {
-		t.Errorf("browseWriteAction is called %d times, want once, from App.do", entries)
+	for _, f := range []string{"browseWriteAction", "pickerMkdir"} {
+		if entries[f] != 1 {
+			t.Errorf("%s is called %d times, want once, from App.do", f, entries[f])
+		}
 	}
 }

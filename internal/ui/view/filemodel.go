@@ -503,6 +503,13 @@ type DirPicker struct {
 	State     BrowseState
 	Skeleton  bool
 	Dirs      []string // Dir's subdirectories' names, sorted
+	// Problem is why Dir, missing, was not made as the user asked
+	// (DoPickerMkdir); BrowseOK otherwise.
+	Problem BrowseProblem
+	// Seq goes up with each listing the app starts in the picker and each
+	// folder it makes: the view tells by it an answer to what it asked
+	// from one that came before.
+	Seq uint64
 }
 
 // PathCompletion is the listing of the layer of the path typed in the "+"
