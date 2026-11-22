@@ -90,26 +90,47 @@ func (s *serveState) submitChatChord(ctx context.Context, p proto.ChatSendParams
 	return s.waitChatChord(ctx, p, initial, running, text, adapter, queued)
 }
 
+// chatQueueConfirmGrace is how long a running send keeps looking for its
+// queue entry after the input box has cleared.
+const chatQueueConfirmGrace = 500 * time.Millisecond
+
 func (s *serveState) waitChatChord(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, running bool, text string, adapter chatChordSender, confirmsQueue func(chatSteerScreen) bool) (proto.ChatSendResult, error) {
 	var accepted, queued bool
+	var acceptedAt time.Time
 	var reason string
 	err := s.pollChatSteer(ctx, chatTurnTimeout, func(poll context.Context) (bool, error) {
 		pane, refused, err := s.captureChatAgent(poll, p.Session, p.Agent, initial, true)
 		if err != nil || refused != "" {
+			if accepted {
+				// The TUI took it; only the queue confirmation is cut short.
+				return true, nil
+			}
 			reason = refused
 			return true, err
 		}
 		agent := s.chatSendAgent(poll, pane, p.Agent, "")
 		screen := adapter.ChatSteerScreen(pane, agent.State)
 		if screen.prompt {
-			reason = proto.ChatReadyWaiting
+			if !accepted {
+				reason = proto.ChatReadyWaiting
+			}
 			return true, nil
 		}
 		if running && !queued && confirmsQueue != nil {
 			queued = confirmsQueue(screen)
 		}
-		accepted = accepted || screen.empty
-		return accepted && (running || adapter.ChatChordStarted(screen, agent.State)), nil
+		if !accepted && screen.empty {
+			accepted, acceptedAt = true, s.chatTime()
+		}
+		if !accepted {
+			return false, nil
+		}
+		if !running {
+			return adapter.ChatChordStarted(screen, agent.State), nil
+		}
+		// Claude writes its record in batches, so the enqueue can land a
+		// little after the input box clears (§6.20 step 7).
+		return queued || confirmsQueue == nil || s.chatTime().Sub(acceptedAt) >= chatQueueConfirmGrace, nil
 	})
 	if reason != "" || err != nil {
 		return proto.ChatSendResult{Reason: reason, Pasted: true}, err

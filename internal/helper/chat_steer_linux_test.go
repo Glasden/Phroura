@@ -109,10 +109,12 @@ func TestChatSteerSend(t *testing.T) {
 	}{
 		{"Claude step", proto.AgentClaude, "step", "C-y", true, true},
 		{"Claude accepted without new enqueue", proto.AgentClaude, "step", "C-y", true, false},
+		{"Claude enqueue written after the box clears", proto.AgentClaude, "step", "C-y", true, true},
 		{"Claude idle", proto.AgentClaude, "", "C-y", false, false},
 		{"Codex step", proto.AgentCodex, "step", "C-y", true, true},
 		{"Codex turn", proto.AgentCodex, "turn", "C-t", true, true},
 		{"Codex completed without queue", proto.AgentCodex, "step", "C-y", true, false},
+		{"Codex prompt after the box clears", proto.AgentCodex, "step", "C-y", true, false},
 		{"Codex old queue item", proto.AgentCodex, "step", "C-y", true, false},
 		{"Codex idle with turn timing", proto.AgentCodex, "turn", "C-y", false, false},
 	} {
@@ -135,7 +137,17 @@ func TestChatSteerSend(t *testing.T) {
 				oldItems = []string{codexQueueStepHeader, "  ↳ " + p.Text}
 				f.codexSteerScreen(t, true, oldItems, "")
 			}
+			// Claude's batched record write lands a few polls after the box clears.
+			late := tc.name == "Claude enqueue written after the box clears"
 			f.steerTicks(func(poll int) {
+				if late && poll == 6 {
+					writeTestFile(t, record, steerQueueLine("enqueue", p.Text)+steerQueueLine("enqueue", p.Text))
+				}
+				// A prompt after the TUI took the text does not undo the send.
+				if tc.name == "Codex prompt after the box clears" && poll >= 4 {
+					f.codexSteerScreen(t, true, []string{"an unrecognized row"}, "")
+					return
+				}
 				switch poll {
 				case 1:
 					if tc.agent == proto.AgentClaude {
@@ -145,7 +157,7 @@ func TestChatSteerSend(t *testing.T) {
 					}
 				case 2:
 					if tc.agent == proto.AgentClaude {
-						if tc.queued {
+						if tc.queued && !late {
 							writeTestFile(t, record, steerQueueLine("enqueue", p.Text)+steerQueueLine("enqueue", p.Text))
 						}
 						f.screen(t, "empty")
