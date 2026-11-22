@@ -96,7 +96,7 @@ var codexQueueScreen = []string{
 func TestCodexQueueAndRunningRow(t *testing.T) {
 	top := 14
 	items, running := codexQueue(codexQueueScreen, top)
-	want := []codexQueueItem{
+	want := []chatScreenQueueItem{
 		{text: "SCRIPT ack steer-enter", when: proto.ChatRunningStep},
 		{text: "SCRIPT ack queued-tab\nsecond line", when: proto.ChatRunningTurn, truncated: true},
 	}
@@ -171,7 +171,7 @@ func TestChatComposerHolds(t *testing.T) {
 		{proto.AgentClaude, "hello", "hello s34", false},
 		{proto.AgentClaude, "", "x", false},
 	} {
-		if got := chatComposerHolds(tc.kind, tc.composer, tc.text); got != tc.want {
+		if got := chatComposerHolds(lookupAdapter(tc.kind).(chatSteerComposer), tc.composer, tc.text); got != tc.want {
 			t.Errorf("chatComposerHolds(%s, %q, %q) = %v", tc.kind, tc.composer, tc.text, got)
 		}
 	}

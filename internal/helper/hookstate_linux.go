@@ -125,7 +125,7 @@ func (c *cli) writeHookState(ctx context.Context, source hookSource, input []byt
 	if agent == nil || shared || agent.Kind != p.Agent.Kind {
 		return nil
 	}
-	start := claudeProcessStart(c.env, path.Join(c.env.ProcRoot, strconv.Itoa(agent.PID)), agent.PID)
+	start := processStartTicks(c.env, path.Join(c.env.ProcRoot, strconv.Itoa(agent.PID)), agent.PID)
 	if start == "" || ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -265,7 +265,7 @@ func readHookStates(ctx context.Context, env Env) []hookStateRecord {
 		}
 		stat := path.Join(env.ProcRoot, id, "stat")
 		data := readSelfStateFile(env, stat, maxStatSize)
-		start := parseClaudeProcessStart(data, pid)
+		start := parseProcessStartTicks(data, pid)
 		if start == "" {
 			if _, err := os.Lstat(stat); os.IsNotExist(err) {
 				stale = append(stale, staleState{name, info})

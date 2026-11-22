@@ -390,8 +390,8 @@ func validSetupChanges(t proto.SetupTarget, configDir, home string) bool {
 				}
 			case proto.SetupOpWrap, proto.SetupOpUnwrap:
 				statusline := t.Kind == proto.SetupStatusline && c.Pointer != ""
-				codexKeys := t.Kind == proto.SetupKeys && t.Agent == proto.AgentCodex
-				if !statusline && !codexKeys || c.Op == proto.SetupOpWrap && direction != 0 || c.Op == proto.SetupOpUnwrap && direction != 1 {
+				tomlKeys := t.Kind == proto.SetupKeys && path.Ext(file.Name) == ".toml"
+				if !statusline && !tomlKeys || c.Op == proto.SetupOpWrap && direction != 0 || c.Op == proto.SetupOpUnwrap && direction != 1 {
 					return false
 				}
 			case proto.SetupOpKeep:
@@ -413,7 +413,7 @@ func validSetupChanges(t proto.SetupTarget, configDir, home string) bool {
 			if t.Kind == proto.SetupStatusline && !validStatuslineChange(c, spec.Statusline) {
 				return false
 			}
-			if t.Kind == proto.SetupKeys && !validKeysChange(t.Agent, c) {
+			if t.Kind == proto.SetupKeys && !validKeysChange(file, c) {
 				return false
 			}
 		}
@@ -423,7 +423,7 @@ func validSetupChanges(t proto.SetupTarget, configDir, home string) bool {
 
 const maxKeysFileLines = 1 << 20
 
-func validKeysChange(agent string, c proto.SetupChange) bool {
+func validKeysChange(file proto.SetupFile, c proto.SetupChange) bool {
 	if c.Op == proto.SetupOpCreate {
 		if c.Line != 0 || c.Lines != 0 || c.Pointer != "" {
 			return false
@@ -431,10 +431,10 @@ func validKeysChange(agent string, c proto.SetupChange) bool {
 	} else if c.Line < 1 || c.Line > maxKeysFileLines+1 || c.Lines > maxKeysFileLines-c.Line+1 {
 		return false
 	}
-	switch agent {
-	case proto.AgentClaude:
+	switch {
+	case file.JSONPointers:
 		return validClaudeKeysChange(c)
-	case proto.AgentCodex:
+	case path.Ext(file.Name) == ".toml":
 		return validCodexKeysChange(c)
 	}
 	return false

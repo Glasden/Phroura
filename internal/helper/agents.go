@@ -109,7 +109,9 @@ type setupInstaller interface {
 type setupEnv struct{ Home, Helper string } // absolute paths
 
 type setupTarget struct {
-	BeforeWrite  func() error // owned assets must be ready before settings are written
+	BeforeWrite func() error // owned assets must be ready before settings are written
+	// AfterSetup receives the final outcome for this target, including checks and failures.
+	AfterSetup   func(mode string, result proto.SetupTarget, now func() time.Time)
 	Plan         func(old []byte, remove bool) ([]byte, []proto.SetupChange, error)
 	DeleteFile   bool
 	ExistingOnly bool
@@ -311,4 +313,54 @@ type promptFormReader interface {
 type chatShellComposer interface {
 	agentAdapter
 	ChatShellComposer(rows []string, cols int) bool
+}
+
+// chatSteerComposer recognizes the composer and prompt fields during a chord send.
+type chatSteerComposer interface {
+	agentAdapter
+	ChatSteerScreen(pane chatReadyPane, state string) chatSteerScreen
+	ChatPastePlaceholder(text string) bool
+	ChatPromptCleanupKey(pane chatReadyPane, text string) string
+	ChatPromptPasteRemains(pane chatReadyPane) bool
+}
+
+// chatScreenReadiness uses a composer and running row for readiness checks.
+// Hook data, when available, is used only for conversation identity.
+type chatScreenReadiness interface {
+	chatSteerComposer
+	ChatScreenReady(screen chatSteerScreen, interrupt bool) string
+}
+
+type chatChordSender interface {
+	chatSteerComposer
+	ChatSubmitKeys(when string) []string
+	ChatChordStarted(screen chatSteerScreen, state string) bool
+	// Observe only queue entries added after the submit. close, if supplied,
+	// releases resources held until confirmation finishes.
+	ChatQueueConfirmation(env Env, target chatQueueTarget, when, text string) (queued func(chatSteerScreen) bool, close func())
+}
+
+type chatQueueImmediateSender interface {
+	chatSteerComposer
+	ChatSendNowKeys(env Env, target chatQueueTarget, steer func() agentSteerState) (keys []string, reason string)
+}
+
+type chatQueueWithdrawer interface {
+	chatSteerComposer
+	ChatWithdraw(ctx context.Context, s *serveState, p proto.ChatWithdrawParams, target chatQueueTarget, result *proto.ChatWithdrawResult) error
+}
+
+type chatTranscriptQueueReader interface {
+	agentAdapter
+	NewChatTranscriptQueue(p proto.ChatSubscribeParams, spec proto.AgentSpec) chatTranscriptQueue
+}
+
+type chatScreenQueueReader interface {
+	agentAdapter
+	ReadChatScreenQueue(pane chatReadyPane, sent func() []string) (proto.ChatQueue, bool)
+}
+
+type steerConfigReader interface {
+	agentAdapter
+	ReadSteerConfig(env Env, cache *steerConfigCache, proc, name string, pid int) agentSteerState
 }

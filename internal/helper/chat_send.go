@@ -102,14 +102,14 @@ func (s *serveState) captureChatAgent(ctx context.Context, session, kind string,
 
 func (s *serveState) chatSendAgent(ctx context.Context, pane chatReadyPane, kind, transcript string) proto.PaneAgent {
 	agent := proto.PaneAgent{Kind: kind, PID: pane.agentPID}
+	adapter := lookupAdapter(kind)
 	var screen *agentScreen
-	if _, ok := lookupAdapter(kind).(screenStateReader); ok {
+	if _, ok := adapter.(screenStateReader); ok {
 		screen = pane.plainScreen()
 	}
 	readAgentSelfState(s.cli.env, &s.selfStates, &agent, screen)
-	if kind == proto.AgentCodex && transcript != "" {
-		// Codex's hook is optional and can be late. Use its conversation
-		// identity only: the live composer and running row decide readiness.
+	if _, ok := adapter.(chatScreenReadiness); ok && transcript != "" {
+		// Hooks can be late. The live composer and running row decide readiness.
 		readAgentHookState(readHookStates(ctx, s.cli.env), &agent)
 		agent.State = ""
 	}
@@ -143,9 +143,11 @@ func (s *serveState) checkChatSendPane(ctx context.Context, p proto.ChatSendPara
 	if agent.State == proto.StateWaiting {
 		return check, proto.ChatReadyWaiting, nil
 	}
+	adapter := lookupAdapter(p.Agent)
+	readiness, screenReadiness := adapter.(chatScreenReadiness)
 	check.running = agent.State == proto.StateRunning
-	if p.Agent == proto.AgentCodex {
-		screen := pane.chatSteerScreen(p.Agent, agent.State)
+	if screenReadiness {
+		screen := readiness.ChatSteerScreen(pane, agent.State)
 		if first && (screen.prompt || !screen.empty) || keys != nil && screen.prompt {
 			return check, proto.ChatReadyComposer, nil
 		}
@@ -168,7 +170,6 @@ func (s *serveState) checkChatSendPane(ctx context.Context, p proto.ChatSendPara
 	if chatConversationChanged(p.TranscriptPath, agent) {
 		return check, proto.ChatReasonConversation, nil
 	}
-	adapter := lookupAdapter(p.Agent)
 	composer, hasComposer := adapter.(chatComposer)
 	if agent.State == "" && !hasComposer {
 		return check, proto.ChatReasonUnknown, nil
@@ -177,8 +178,10 @@ func (s *serveState) checkChatSendPane(ctx context.Context, p proto.ChatSendPara
 	if shell, ok := adapter.(chatShellComposer); ok && (pane.rows == nil || shell.ChatShellComposer(pane.rows, pane.cols)) {
 		return check, proto.ChatReadyComposer, nil
 	}
-	if p.Agent == proto.AgentClaude && chord {
-		screen := pane.chatSteerScreen(p.Agent, agent.State)
+	steerComposer, hasSteerComposer := adapter.(chatSteerComposer)
+	checkSteerComposer := hasSteerComposer && chord && !screenReadiness
+	if checkSteerComposer {
+		screen := steerComposer.ChatSteerScreen(pane, agent.State)
 		if screen.prompt {
 			return check, proto.ChatReadyWaiting, nil
 		}
@@ -189,10 +192,10 @@ func (s *serveState) checkChatSendPane(ctx context.Context, p proto.ChatSendPara
 			return check, proto.ChatReadyDraft, nil
 		}
 	}
-	if first && hasComposer && p.Agent != proto.AgentCodex && (!pane.cursorVisible || !composer.EmptyChatComposer(pane.rows, pane.cols, pane.cursorX, pane.cursorY)) {
+	if first && hasComposer && !screenReadiness && (!pane.cursorVisible || !composer.EmptyChatComposer(pane.rows, pane.cols, pane.cursorX, pane.cursorY)) {
 		return check, proto.ChatReadyComposer, nil
 	}
-	if first && !(p.Agent == proto.AgentClaude && chord) {
+	if first && !checkSteerComposer {
 		if draft, ok := adapter.(chatDraft); ok && draft.ChatDraft(pane.rows, pane.cols, pane.cursorY) {
 			return check, proto.ChatReadyDraft, nil
 		}
@@ -259,7 +262,8 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		return result, nil
 	}
 	defer lock.Close()
-	if sender, ok := lookupAdapter(p.Agent).(chatDirectSender); ok {
+	adapter := lookupAdapter(p.Agent)
+	if sender, ok := adapter.(chatDirectSender); ok {
 		pane, err := s.captureChatActionPane(ctx, p.Session, false, true)
 		if err != nil {
 			return result, chatActionError(err)
@@ -278,7 +282,8 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		return result, nil
 	}
 	var keys *agentSteerState
-	if spec.ChatSteer {
+	chordSender, canSteer := adapter.(chatChordSender)
+	if spec.ChatSteer && canSteer {
 		keys = new(agentSteerState)
 	}
 	check, reason, err := s.checkChatSendDraftPane(ctx, p, initial, lock, text, spec, keys)
@@ -351,7 +356,7 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		}
 	}
 	if chord {
-		return s.submitChatChord(ctx, p, initial, check.running, text, inputs[len(inputs)-1], images)
+		return s.submitChatChord(ctx, p, initial, check.running, text, inputs[len(inputs)-1], images, chordSender)
 	}
 	last, reason, err := s.enterChatSendPane(ctx, p, initial, text, keys)
 	if err != nil {
@@ -514,13 +519,15 @@ func (s *serveState) chatInterrupt(ctx context.Context, p proto.ChatInterruptPar
 		return proto.ChatActionResult{Reason: proto.ChatReasonBusy}, nil
 	}
 	defer lock.Close()
-	_, screenState := lookupAdapter(p.Agent).(screenStateReader)
-	pane, reason, err := s.captureChatAgent(ctx, p.Session, p.Agent, initial, screenState || p.Agent == proto.AgentCodex)
+	adapter := lookupAdapter(p.Agent)
+	_, screenState := adapter.(screenStateReader)
+	readiness, screenReadiness := adapter.(chatScreenReadiness)
+	pane, reason, err := s.captureChatAgent(ctx, p.Session, p.Agent, initial, screenState || screenReadiness)
 	if err != nil || reason != "" {
 		return proto.ChatActionResult{Reason: reason}, err
 	}
-	if p.Agent == proto.AgentCodex {
-		reason = pane.codexReadyReason(true)
+	if screenReadiness {
+		reason = readiness.ChatScreenReady(readiness.ChatSteerScreen(pane, ""), true)
 	} else {
 		agent := s.chatSendAgent(ctx, pane, p.Agent, "")
 		reason = chatRunningReason(agent.State)

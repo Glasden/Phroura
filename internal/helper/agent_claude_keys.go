@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	claudeSteerTaken  = setupConflict("ctrl+x ctrl+y is taken")
-	claudePrefixTaken = setupConflict("ctrl+x is taken")
+	claudeSteerTaken  = setupConflict(proto.SetupMessageClaudeKeysTaken)
+	claudePrefixTaken = setupConflict(proto.SetupMessageClaudeKeysPrefix)
 	claudeKeysBlock   = `{"context":"` + proto.ClaudeKeysContext + `","bindings":{"` + proto.ClaudeSteerKey + `":"` + proto.ClaudeSteerAction + `"}}`
 )
 
@@ -180,4 +180,21 @@ func removeClaudeKeys(data []byte, cfg claudeKeys) ([]byte, []proto.SetupChange)
 	}
 	edits = append(edits, setupJSONDeleteEdits(cfg.bindings, deleted)...)
 	return setupEdits(data, edits), changes
+}
+
+func (a claudeAgent) ReadSteerConfig(_ Env, cache *steerConfigCache, _, name string, _ int) agentSteerState {
+	// With no custom file the built-in immediate-send chord is active.
+	return cache.read(name, a.Kind(), steerConfigSource{
+		missingSendNow: true,
+		parse: func(data []byte) agentSteerState {
+			state := agentSteerState{Steer: proto.SteerSetup}
+			if cfg, err := readClaudeKeys(bytes.TrimPrefix(data, utf8BOM)); err == nil {
+				state.SendNow = cfg.sendNow
+				if cfg.ready && cfg.conflict == nil {
+					state.Steer = proto.SteerReady
+				}
+			}
+			return state
+		},
+	}).state
 }

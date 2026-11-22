@@ -72,7 +72,7 @@ func (c *steerConfigCache) codexSteerTimestamp(home, config string, env Env) tim
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.steerRecord.name == name && sameSteerFile(c.steerRecord.info, info) {
-		at, _ := time.Parse(time.RFC3339, c.steerRecord.codex[config])
+		at, _ := time.Parse(time.RFC3339, c.steerRecord.entries[config])
 		return at
 	}
 	uid := env.Getuid()
@@ -99,7 +99,7 @@ func (c *steerConfigCache) codexSteerTimestamp(home, config string, env Env) tim
 	if err != nil || !sameSteerFile(info, after) {
 		return time.Time{}
 	}
-	c.steerRecord.name, c.steerRecord.info, c.steerRecord.codex = name, info, record.Codex
+	c.steerRecord.name, c.steerRecord.info, c.steerRecord.entries = name, info, record.Codex
 	at, _ := time.Parse(time.RFC3339, record.Codex[config])
 	return at
 }

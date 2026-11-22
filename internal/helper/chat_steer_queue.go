@@ -3,7 +3,6 @@ package helper
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"slices"
 	"time"
 
@@ -11,27 +10,26 @@ import (
 )
 
 type chatQueueTarget struct {
-	pane   chatReadyPane
-	agent  proto.PaneAgent
-	screen chatSteerScreen
+	pane     chatReadyPane
+	agent    proto.PaneAgent
+	screen   chatSteerScreen
+	composer chatSteerComposer
 }
 
-func (s *serveState) checkChatQueue(ctx context.Context, p proto.ChatQueueParams, initial chatReadyPane) (chatQueueTarget, string, error) {
+func (s *serveState) checkChatQueue(ctx context.Context, p proto.ChatQueueParams, initial chatReadyPane, composer chatSteerComposer) (chatQueueTarget, string, error) {
 	var target chatQueueTarget
 	pane, reason, err := s.captureChatAgent(ctx, p.Session, p.Agent, initial, true)
 	if reason != "" || err != nil {
 		return target, reason, err
 	}
 	agent := s.chatSendAgent(ctx, pane, p.Agent, p.TranscriptPath)
-	screen := pane.chatSteerScreen(p.Agent, agent.State)
-	if p.Agent == proto.AgentCodex {
-		switch {
-		case screen.prompt || !screen.empty:
-			return target, proto.ChatReadyComposer, nil
-		case !screen.running:
-			return target, proto.ChatReadyIdle, nil
-		}
-	} else if reason := chatRunningReason(agent.State); reason != "" {
+	screen := composer.ChatSteerScreen(pane, agent.State)
+	if readiness, ok := composer.(chatScreenReadiness); ok {
+		reason = readiness.ChatScreenReady(screen, true)
+	} else {
+		reason = chatRunningReason(agent.State)
+	}
+	if reason != "" {
 		return target, reason, nil
 	}
 	if chatConversationChanged(p.TranscriptPath, agent) {
@@ -46,26 +44,14 @@ func (s *serveState) checkChatQueue(ctx context.Context, p proto.ChatQueueParams
 	if !screen.empty {
 		return target, proto.ChatReadyDraft, nil
 	}
-	return chatQueueTarget{pane: pane, agent: agent, screen: screen}, "", nil
-}
-
-func (s *serveState) openClaudeChatQueue(agent proto.PaneAgent) (*os.File, int64, claudeQueue) {
-	file, info, _, _ := openChatFile(agent.TranscriptPath, s.cli.env)
-	if file == nil {
-		return nil, 0, claudeQueue{}
-	}
-	size := info.Size()
-	start := max(0, size-claudeQueueTail)
-	return file, size, claudeQueueFromTail(readChatQueueRange(file, start, size), start)
-}
-
-func codexQueued(items []codexQueueItem, when string) bool {
-	return slices.ContainsFunc(items, func(item codexQueueItem) bool { return item.when == when })
+	return chatQueueTarget{pane: pane, agent: agent, screen: screen, composer: composer}, "", nil
 }
 
 func (s *serveState) chatSendNow(ctx context.Context, p proto.ChatSendNowParams) (proto.ChatActionResult, error) {
 	var result proto.ChatActionResult
-	spec, ok := proto.LookupAgent(p.Agent)
+	spec, _ := proto.LookupAgent(p.Agent)
+	adapter := lookupAdapter(p.Agent)
+	queue, ok := adapter.(chatQueueImmediateSender)
 	if !ok || !spec.ChatSendNow {
 		return result, proto.Errorf(proto.CodeUnsupported, "agent chat send now is unavailable")
 	}
@@ -77,26 +63,16 @@ func (s *serveState) chatSendNow(ctx context.Context, p proto.ChatSendNowParams)
 		return proto.ChatActionResult{Reason: proto.ChatReasonBusy}, nil
 	}
 	defer lock.Close()
-	target, reason, err := s.checkChatQueue(ctx, p, initial)
+	target, reason, err := s.checkChatQueue(ctx, p, initial, queue)
 	if err != nil || reason != "" {
 		return proto.ChatActionResult{Reason: reason}, err
 	}
 
-	keys := []string{"Escape"}
-	if p.Agent == proto.AgentClaude {
-		record, _, queue := s.openClaudeChatQueue(target.agent)
-		if record != nil {
-			record.Close()
-		}
-		if len(queue.user()) == 0 {
-			return proto.ChatActionResult{Reason: proto.ChatReasonEmpty}, nil
-		}
-		if !s.agentSteer(p.Agent, target.agent.PID).SendNow {
-			return proto.ChatActionResult{Reason: proto.ChatReasonKeys}, nil
-		}
-		keys = []string{"C-x", "C-s"}
-	} else if !codexQueued(target.screen.queue, proto.ChatRunningStep) || target.screen.turnQueueVisible {
-		return proto.ChatActionResult{Reason: proto.ChatReasonEmpty}, nil
+	keys, reason := queue.ChatSendNowKeys(s.cli.env, target, func() agentSteerState {
+		return s.agentSteer(p.Agent, target.agent.PID)
+	})
+	if reason != "" {
+		return proto.ChatActionResult{Reason: reason}, nil
 	}
 	if err := s.sendChatKeyTo(ctx, target.pane.paneID, keys...); err != nil {
 		return result, err
@@ -107,7 +83,9 @@ func (s *serveState) chatSendNow(ctx context.Context, p proto.ChatSendNowParams)
 
 func (s *serveState) chatWithdraw(ctx context.Context, p proto.ChatWithdrawParams) (proto.ChatWithdrawResult, error) {
 	result := proto.ChatWithdrawResult{Withdrawn: []string{}}
-	spec, ok := proto.LookupAgent(p.Agent)
+	spec, _ := proto.LookupAgent(p.Agent)
+	adapter := lookupAdapter(p.Agent)
+	queue, ok := adapter.(chatQueueWithdrawer)
 	if !ok || !spec.ChatWithdraw {
 		return result, proto.Errorf(proto.CodeUnsupported, "agent chat withdraw is unavailable")
 	}
@@ -120,17 +98,13 @@ func (s *serveState) chatWithdraw(ctx context.Context, p proto.ChatWithdrawParam
 		return result, nil
 	}
 	defer lock.Close()
-	target, reason, err := s.checkChatQueue(ctx, p, initial)
+	target, reason, err := s.checkChatQueue(ctx, p, initial, queue)
 	if err != nil || reason != "" {
 		result.Reason = reason
 		return result, err
 	}
 
-	if p.Agent == proto.AgentClaude {
-		err = s.withdrawClaudeChat(ctx, p, target, &result)
-	} else {
-		err = s.withdrawCodexChat(ctx, p, target, &result)
-	}
+	err = queue.ChatWithdraw(ctx, s, p, target, &result)
 	if len(result.Withdrawn) == 0 && result.Reason == "" {
 		result.Reason = proto.ChatReasonEmpty
 	}
@@ -149,55 +123,25 @@ func chatWithdrawTooLarge() error {
 	return proto.Errorf(proto.CodeTooLarge, "chat withdrawal exceeds response limit")
 }
 
-func (s *serveState) withdrawClaudeChat(ctx context.Context, p proto.ChatWithdrawParams, target chatQueueTarget, result *proto.ChatWithdrawResult) error {
-	record, size, queue := s.openClaudeChatQueue(target.agent)
-	if record == nil {
-		return nil
-	}
-	defer record.Close()
-	user := queue.user()
-	if len(user) == 0 {
-		return nil
-	}
-	if !chatWithdrawFits(user) {
-		return chatWithdrawTooLarge()
-	}
-	appended := newChatQueueAppend(record, size)
-	if err := s.withdrawChatKeys(ctx, target.pane, "Up"); err != nil {
+// withdrawChatAll handles a single pull, with completion observed in the record.
+func (s *serveState) withdrawChatAll(ctx context.Context, p proto.ChatWithdrawParams, target chatQueueTarget, result *proto.ChatWithdrawResult, key string, readPops func(add func(string)) (complete, partial bool)) error {
+	if err := s.withdrawChatKeys(ctx, target.pane, key); err != nil {
 		return err
 	}
-
-	pops, wantPops := 0, 0
-	readPops := func() {
-		appended.read(func(op, content string) {
-			if op != claudeQueuePopAll {
-				if pops == 0 {
-					queue.apply(op, content)
-				}
-				return
-			}
-			if pops == 0 {
-				wantPops = len(queue.entries)
-			}
-			pops++
-			if !claudeQueueHarness(content) {
-				result.Withdrawn = append(result.Withdrawn, content)
-			}
-		})
-	}
+	add := func(text string) { result.Withdrawn = append(result.Withdrawn, text) }
 	err := s.pollChatSteer(ctx, chatTurnTimeout, func(poll context.Context) (bool, error) {
-		_, reason, err := s.captureWithdrawScreen(poll, p, target.pane)
+		_, reason, err := s.captureWithdrawScreen(poll, p, target)
 		if err != nil {
 			return false, err
 		}
-		readPops()
+		complete, _ := readPops(add)
 		result.Reason = reason
-		return reason != "" || pops > 0 && pops >= wantPops, nil
+		return reason != "" || complete, nil
 	})
 	if err != nil {
 		return err
 	}
-	readPops()
+	_, partial := readPops(add)
 	if !chatWithdrawFits(result.Withdrawn) {
 		return chatWithdrawTooLarge()
 	}
@@ -205,69 +149,56 @@ func (s *serveState) withdrawClaudeChat(ctx context.Context, p proto.ChatWithdra
 		result.Left = len(result.Withdrawn) > 0
 		return nil
 	}
-	if pops > 0 && pops < wantPops {
+	if partial {
 		// A partially observed pull cannot prove that clearing the composer
 		// would preserve all the pulled text in the response.
 		result.Reason, result.Left = proto.ChatReadyComposer, true
 		return nil
 	}
-	screen, reason, err := s.captureWithdrawScreen(ctx, p, target.pane)
+	screen, reason, err := s.captureWithdrawScreen(ctx, p, target)
 	if err == nil && reason == "" {
-		_, reason, err = s.clearWithdrawnChat(ctx, p, target.pane, screen)
+		_, reason, err = s.clearWithdrawnChat(ctx, p, target, screen)
 	}
 	result.Reason = reason
 	result.Left = reason == proto.ChatReadyComposer || reason != "" && len(result.Withdrawn) > 0
 	return err
 }
 
-const (
-	chatWithdrawCodexTimeout = time.Second
-	maxChatWithdrawClears    = 256
-	maxChatWithdrawPulls     = 32
-)
+const maxChatWithdrawClears = 256
 
-func (s *serveState) withdrawCodexChat(ctx context.Context, p proto.ChatWithdrawParams, target chatQueueTarget, result *proto.ChatWithdrawResult) error {
+type chatWithdrawPull struct {
+	key          string
+	timeout      time.Duration
+	limit        int
+	hasQueued    func(chatSteerScreen) bool
+	composerText func(chatSteerScreen) string
+}
+
+// withdrawChatEach pulls from the end, clears each recognized draft, and
+// returns the drafts in their original queue order.
+func (s *serveState) withdrawChatEach(ctx context.Context, p proto.ChatWithdrawParams, target chatQueueTarget, result *proto.ChatWithdrawResult, pull chatWithdrawPull, visible []string) error {
 	defer func() { slices.Reverse(result.Withdrawn) }()
 	screen := target.screen
-	sent := s.chatSentTexts(target.pane.pid)
-	var visible []string
-	for _, item := range screen.queue {
-		if item.when != proto.ChatRunningTurn {
-			continue
-		}
-		text := item.text
-		if full, ok := chatFullText(text, item.truncated, sent); ok {
-			text = full
-		}
-		visible = append(visible, text)
-	}
-	// Pulls start at the end of the queue.
-	if !chatWithdrawFits(visible[max(0, len(visible)-maxChatWithdrawPulls):]) {
+	if !chatWithdrawFits(visible[max(0, len(visible)-pull.limit):]) {
 		return chatWithdrawTooLarge()
 	}
-	for range maxChatWithdrawPulls {
-		if !codexQueued(screen.queue, proto.ChatRunningTurn) {
+	for range pull.limit {
+		if !pull.hasQueued(screen) {
 			return nil
 		}
-		if err := s.withdrawChatKeys(ctx, target.pane, "S-Left"); err != nil {
+		if err := s.withdrawChatKeys(ctx, target.pane, pull.key); err != nil {
 			return err
 		}
 		var reason string
 		var pulled bool
-		err := s.pollChatSteer(ctx, chatWithdrawCodexTimeout, func(poll context.Context) (bool, error) {
+		err := s.pollChatSteer(ctx, pull.timeout, func(poll context.Context) (bool, error) {
 			var err error
-			screen, reason, err = s.captureWithdrawScreen(poll, p, target.pane)
+			screen, reason, err = s.captureWithdrawScreen(poll, p, target)
 			pulled = screen.composer && !screen.empty
 			return reason != "" || pulled, err
 		})
 		if pulled {
-			text := screen.text
-			// The composer shows the pulled draft. A queue preview can be
-			// truncated, but a composer prefix cannot identify a sent text.
-			if full, ok := chatFullText(text, false, sent); ok {
-				text = full
-			}
-			withdrawn := append(result.Withdrawn, text)
+			withdrawn := append(result.Withdrawn, pull.composerText(screen))
 			if !chatWithdrawFits(withdrawn) {
 				// The full draft was larger than the screen's queue preview.
 				// Keep it in the TUI and return the drafts already cleared.
@@ -280,7 +211,7 @@ func (s *serveState) withdrawCodexChat(ctx context.Context, p proto.ChatWithdraw
 			result.Reason, result.Left = reason, pulled && reason != ""
 			return err
 		}
-		screen, reason, err = s.clearWithdrawnChat(ctx, p, target.pane, screen)
+		screen, reason, err = s.clearWithdrawnChat(ctx, p, target, screen)
 		if err != nil || reason != "" {
 			result.Reason, result.Left = reason, true
 			return err
@@ -289,13 +220,13 @@ func (s *serveState) withdrawCodexChat(ctx context.Context, p proto.ChatWithdraw
 	return nil
 }
 
-func (s *serveState) captureWithdrawScreen(ctx context.Context, p proto.ChatWithdrawParams, initial chatReadyPane) (chatSteerScreen, string, error) {
-	pane, reason, err := s.captureChatAgent(ctx, p.Session, p.Agent, initial, true)
+func (s *serveState) captureWithdrawScreen(ctx context.Context, p proto.ChatWithdrawParams, target chatQueueTarget) (chatSteerScreen, string, error) {
+	pane, reason, err := s.captureChatAgent(ctx, p.Session, p.Agent, target.pane, true)
 	if err != nil || reason != "" {
 		return chatSteerScreen{}, reason, err
 	}
 	agent := s.chatSendAgent(ctx, pane, p.Agent, p.TranscriptPath)
-	screen := pane.chatSteerScreen(p.Agent, agent.State)
+	screen := target.composer.ChatSteerScreen(pane, agent.State)
 	if screen.prompt {
 		return screen, proto.ChatReadyWaiting, nil
 	}
@@ -305,12 +236,12 @@ func (s *serveState) captureWithdrawScreen(ctx context.Context, p proto.ChatWith
 	return screen, "", nil
 }
 
-func (s *serveState) clearWithdrawnChat(ctx context.Context, p proto.ChatWithdrawParams, pane chatReadyPane, screen chatSteerScreen) (chatSteerScreen, string, error) {
+func (s *serveState) clearWithdrawnChat(ctx context.Context, p proto.ChatWithdrawParams, target chatQueueTarget, screen chatSteerScreen) (chatSteerScreen, string, error) {
 	for range maxChatWithdrawClears {
 		if screen.empty || !screen.composer {
 			break
 		}
-		if err := s.withdrawChatKeys(ctx, pane, "C-u", "BSpace"); err != nil {
+		if err := s.withdrawChatKeys(ctx, target.pane, "C-u", "BSpace"); err != nil {
 			return screen, "", err
 		}
 		if err := s.waitChat(ctx, chatTurnPoll); err != nil {
@@ -318,7 +249,7 @@ func (s *serveState) clearWithdrawnChat(ctx context.Context, p proto.ChatWithdra
 		}
 		var reason string
 		var err error
-		screen, reason, err = s.captureWithdrawScreen(ctx, p, pane)
+		screen, reason, err = s.captureWithdrawScreen(ctx, p, target)
 		if err != nil || reason != "" {
 			return screen, reason, err
 		}

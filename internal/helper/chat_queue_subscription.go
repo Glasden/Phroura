@@ -1,90 +1,79 @@
 package helper
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
-	"path"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"phroura/internal/proto"
 )
 
 const (
-	codexQueueRunningPoll = 500 * time.Millisecond
-	codexQueueIdlePoll    = 2 * time.Second
-	codexQueuePaneTTL     = 2 * time.Second
+	chatScreenQueueRunningPoll = 500 * time.Millisecond
+	chatScreenQueueIdlePoll    = 2 * time.Second
+	chatScreenQueuePaneTTL     = 2 * time.Second
 )
 
 // The subscription worker owns the live queue and the last value sent over
 // chat.rows. History and the other request handlers never use this state.
 type chatSubscriptionQueue struct {
-	claude *claudeSubscriptionQueue
+	transcript chatTranscriptQueue
 
-	screen      bool
+	screen      chatScreenQueueReader
 	screenValue proto.ChatQueue
 	screenTimer *time.Timer
 	nextScreen  time.Time
-	screenPane  codexQueuePane
+	screenPane  chatScreenQueuePane
 
 	emitted *proto.ChatQueue
 }
 
-type codexQueuePane struct {
+type chatScreenQueuePane struct {
 	pid        int
 	validUntil time.Time
 	matches    bool
 }
 
-type claudeSubscriptionQueue struct {
-	config, id string
-	queue      claudeQueue
-	floor      int64 // first record start eligible for replay
-	pid        int
-	start      string
-	nextState  time.Time
+// Record operations are decoded before batching and applied only once the
+// corresponding record is consumed.
+type chatQueueRecordOp struct{ op, content string }
+
+type chatTranscriptQueue interface {
+	rebuild(*os.File, int64) error
+	refresh(Env, time.Time, int64)
+	accepts(start int64) bool
+	decode(line []byte) chatQueueRecordOp
+	apply(chatQueueRecordOp)
+	value(*serveState) proto.ChatQueue
 }
 
-type claudeQueueOperation struct{ op, content string }
-
 func newChatSubscriptionQueue(p proto.ChatSubscribeParams, spec proto.AgentSpec) *chatSubscriptionQueue {
-	if p.Agent == proto.AgentClaude {
-		if config := spec.TranscriptRoot(p.Path); config != "" {
-			return &chatSubscriptionQueue{claude: &claudeSubscriptionQueue{
-				config: config, id: strings.TrimSuffix(spec.RecordID(p.Path), ".jsonl"),
-			}}
+	adapter := lookupAdapter(p.Agent)
+	if reader, ok := adapter.(chatTranscriptQueueReader); ok {
+		if transcript := reader.NewChatTranscriptQueue(p, spec); transcript != nil {
+			return &chatSubscriptionQueue{transcript: transcript}
 		}
 	}
-	if spec.ChatQueueScreen && p.Session != "" {
-		return &chatSubscriptionQueue{screen: true}
+	if reader, ok := adapter.(chatScreenQueueReader); ok && spec.ChatQueueScreen && p.Session != "" {
+		return &chatSubscriptionQueue{screen: reader}
 	}
 	return nil
 }
 
 func (q *chatSubscriptionQueue) rebuild(f *os.File, size int64) error {
-	if q == nil || q.claude == nil {
+	if q == nil || q.transcript == nil {
 		return nil
 	}
-	offset := max(0, size-claudeQueueTail)
-	tail := make([]byte, size-offset)
-	if len(tail) > 0 {
-		if _, err := f.ReadAt(tail, offset); err != nil {
-			return err
-		}
+	return q.transcript.rebuild(f, size)
+}
+
+func (q *chatSubscriptionQueue) recordQueue(start int64) chatTranscriptQueue {
+	if q == nil || q.transcript == nil || !q.transcript.accepts(start) {
+		return nil
 	}
-	q.claude.queue = claudeQueueFromTail(tail, offset)
-	q.claude.nextState = time.Time{}
-	if newline := bytes.LastIndexByte(tail, '\n'); newline >= 0 {
-		q.claude.floor = offset + int64(newline) + 1
-	} else if offset > 0 {
-		// The opening of this line is outside the replay window.
-		q.claude.floor = size
-	}
-	return nil
+	return q.transcript
 }
 
 func (q *chatSubscriptionQueue) refresh(ctx context.Context, s *serveState, p proto.ChatSubscribeParams, size int64) {
@@ -92,27 +81,18 @@ func (q *chatSubscriptionQueue) refresh(ctx context.Context, s *serveState, p pr
 		return
 	}
 	now := time.Now()
-	if c := q.claude; c != nil {
-		if !now.Before(c.nextState) {
-			c.nextState = now.Add(chatPoll)
-			pid, start := c.activeProcess(s.cli.env)
-			if pid == 0 || c.pid != 0 && (c.pid != pid || c.start != start) {
-				// Resume can still replay old rows, but they cannot restore the queue.
-				c.queue.clear()
-				c.floor = size
-			}
-			c.pid, c.start = pid, start
-		}
+	if q.transcript != nil {
+		q.transcript.refresh(s.cli.env, now, size)
 		return
 	}
 	if now.Before(q.nextScreen) {
 		return
 	}
-	value, running := q.readCodex(ctx, s, p)
+	value, running := q.readScreen(ctx, s, p)
 	q.screenValue = value
-	interval := codexQueueIdlePoll
+	interval := chatScreenQueueIdlePoll
 	if running {
-		interval = codexQueueRunningPoll
+		interval = chatScreenQueueRunningPoll
 	}
 	q.nextScreen = now.Add(interval)
 	if q.screenTimer == nil {
@@ -120,6 +100,21 @@ func (q *chatSubscriptionQueue) refresh(ctx context.Context, s *serveState, p pr
 	} else {
 		q.screenTimer.Reset(time.Until(q.nextScreen))
 	}
+}
+
+func (q *chatSubscriptionQueue) readScreen(ctx context.Context, s *serveState, p proto.ChatSubscribeParams) (proto.ChatQueue, bool) {
+	empty := proto.ChatQueue{Items: []proto.ChatQueueItem{}}
+	env := s.cli.env
+	if env.ProcRoot == "" {
+		return empty, false
+	}
+	captureCtx, cancel := context.WithTimeout(ctx, agentScreenTimeout)
+	pane, err := s.captureChatReadyPane(captureCtx, p.Session, true)
+	cancel()
+	if err != nil || !q.screenPane.accepts(ctx, env, pane.pid, p.Agent, p.Path, time.Now()) {
+		return empty, false
+	}
+	return q.screen.ReadChatScreenQueue(pane, func() []string { return s.chatSentTexts(pane.pid) })
 }
 
 func (q *chatSubscriptionQueue) screenTick() <-chan time.Time {
@@ -135,88 +130,18 @@ func (q *chatSubscriptionQueue) stop() {
 	}
 }
 
-func (c *claudeSubscriptionQueue) activeProcess(env Env) (int, string) {
-	if env.ProcRoot == "" || !proto.ValidAgentSessionID(c.id) {
-		return 0, ""
-	}
-	sessionDir := path.Join(c.config, "sessions")
-	check := func(pid int) string {
-		name := strconv.Itoa(pid)
-		data := readSelfStateFile(env, path.Join(sessionDir, name+".json"), maxClaudeSelfStateBytes)
-		if len(data) == 0 {
-			return ""
-		}
-		proc := path.Join(env.ProcRoot, name)
-		start := claudeProcessStart(env, proc, pid)
-		row, state := parseClaudeSelfState(data, pid, start)
-		if (state == proto.StateRunning || state == proto.StateWaiting) && *row.SessionID == c.id &&
-			path.Clean(claudeProcessConfig(env, proc)) == c.config {
-			return start
-		}
-		return ""
-	}
-	if c.pid != 0 {
-		if start := check(c.pid); start != "" {
-			return c.pid, start
-		}
-	}
-	entries, _ := os.ReadDir(sessionDir)
-	for _, entry := range entries {
-		name, ok := strings.CutSuffix(entry.Name(), ".json")
-		pid, err := strconv.Atoi(name)
-		if !ok || err != nil || pid <= 0 || pid == c.pid || name != strconv.Itoa(pid) {
-			continue
-		}
-		if start := check(pid); start != "" {
-			return pid, start
-		}
-	}
-	return 0, ""
-}
-
-func (c *codexQueuePane) accepts(ctx context.Context, env Env, pid int, record string, now time.Time) bool {
+func (c *chatScreenQueuePane) accepts(ctx context.Context, env Env, pid int, kind, record string, now time.Time) bool {
 	if pid == c.pid && now.Before(c.validUntil) {
 		return c.matches
 	}
 	// Use the snapshot's pane agent and hook ancestry to resolve wrappers.
-	c.pid, c.validUntil, c.matches = pid, now.Add(codexQueuePaneTTL), false
+	c.pid, c.validUntil, c.matches = pid, now.Add(chatScreenQueuePaneTTL), false
 	agent := scanProcesses(env.ProcRoot).agent(pid)
-	if agent != nil && agent.Kind == proto.AgentCodex {
+	if agent != nil && agent.Kind == kind {
 		readAgentHookState(readHookStates(ctx, env), agent)
 		c.matches = agent.State == "" || agent.TranscriptPath == record
 	}
 	return c.matches
-}
-
-func (q *chatSubscriptionQueue) readCodex(ctx context.Context, s *serveState, p proto.ChatSubscribeParams) (proto.ChatQueue, bool) {
-	empty := proto.ChatQueue{Items: []proto.ChatQueueItem{}}
-	env := s.cli.env
-	if env.ProcRoot == "" {
-		return empty, false
-	}
-	captureCtx, cancel := context.WithTimeout(ctx, agentScreenTimeout)
-	pane, err := s.captureChatReadyPane(captureCtx, p.Session, true)
-	cancel()
-	if err != nil || !q.screenPane.accepts(ctx, env, pane.pid, p.Path, time.Now()) || !pane.cursorVisible {
-		return empty, false
-	}
-	screen := pane.plainScreen()
-	if screen == nil {
-		return empty, false
-	}
-	top, _, _, ok := codexComposer(pane.rows, pane.cols, pane.cursorX, pane.cursorY)
-	if !ok {
-		return empty, false
-	}
-	items, running := codexQueue(screen.rows, top)
-	if len(items) == 0 {
-		return empty, running
-	}
-	return chatQueueFromCodex(items, s.chatSentTexts(pane.pid)), running
-}
-
-func (q *chatSubscriptionQueue) claudeRecord(start int64) bool {
-	return q != nil && q.claude != nil && q.claude.pid != 0 && start >= q.claude.floor
 }
 
 func (q *chatSubscriptionQueue) change(s *serveState) *proto.ChatQueue {
@@ -224,11 +149,8 @@ func (q *chatSubscriptionQueue) change(s *serveState) *proto.ChatQueue {
 		return nil
 	}
 	current := q.screenValue
-	if c := q.claude; c != nil {
-		current = c.queue.chatQueue(false)
-		if c.pid != 0 && len(current.Items) > 0 {
-			current.SendNow = s.agentSteer(proto.AgentClaude, c.pid).SendNow
-		}
+	if q.transcript != nil {
+		current = q.transcript.value(s)
 	}
 	if q.emitted != nil && current.SendNow == q.emitted.SendNow && slices.Equal(current.Items, q.emitted.Items) {
 		return nil

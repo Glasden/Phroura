@@ -356,11 +356,11 @@ func TestChatQueueCodexSubscription(t *testing.T) {
 }
 
 func TestChatQueueCodexOmittedTurnAndSentPrefix(t *testing.T) {
-	items := make([]codexQueueItem, 0, proto.MaxChatQueueItems+1)
+	items := make([]chatScreenQueueItem, 0, proto.MaxChatQueueItems+1)
 	for range proto.MaxChatQueueItems {
-		items = append(items, codexQueueItem{text: "shown", when: proto.ChatRunningStep, truncated: true})
+		items = append(items, chatScreenQueueItem{text: "shown", when: proto.ChatRunningStep, truncated: true})
 	}
-	items = append(items, codexQueueItem{text: "later", when: proto.ChatRunningTurn})
+	items = append(items, chatScreenQueueItem{text: "later", when: proto.ChatRunningTurn})
 	queue := chatQueueFromCodex(items, []string{"shown oldest", "shown full"})
 	if !queue.Valid() || queue.SendNow || len(queue.Items) != proto.MaxChatQueueItems || queue.Items[0].Text != "shown full" {
 		t.Fatalf("queue = %+v", queue)
@@ -368,7 +368,7 @@ func TestChatQueueCodexOmittedTurnAndSentPrefix(t *testing.T) {
 }
 
 func TestChatQueueCodexUntruncatedSentText(t *testing.T) {
-	items := []codexQueueItem{{text: "ok", when: proto.ChatRunningStep}}
+	items := []chatScreenQueueItem{{text: "ok", when: proto.ChatRunningStep}}
 	queue := chatQueueFromCodex(items, []string{"ok to proceed"})
 	if queue.Items[0].Text != "ok" || queue.Items[0].Truncated {
 		t.Fatalf("untruncated queue item = %+v", queue.Items[0])
@@ -388,26 +388,26 @@ func TestChatQueueCodexPaneCache(t *testing.T) {
 		SessionID: "queue", TranscriptPath: record, At: "2026-11-22T13:00:00Z",
 	}
 	putHookState(t, env, hook)
-	var cache codexQueuePane
+	var cache chatScreenQueuePane
 	start := time.Now()
-	if !cache.accepts(t.Context(), env, 100, record, start) {
+	if !cache.accepts(t.Context(), env, 100, proto.AgentCodex, record, start) {
 		t.Fatal("matching hook rejected")
 	}
 	hook.TranscriptPath = path.Join(path.Dir(record), "rollout-other.jsonl")
 	putHookState(t, env, hook)
-	if !cache.accepts(t.Context(), env, 100, record, start.Add(1500*time.Millisecond)) {
+	if !cache.accepts(t.Context(), env, 100, proto.AgentCodex, record, start.Add(1500*time.Millisecond)) {
 		t.Fatal("rechecked the same PID before expiry")
 	}
 	expired := start.Add(2 * time.Second)
-	if cache.accepts(t.Context(), env, 100, record, expired) {
+	if cache.accepts(t.Context(), env, 100, proto.AgentCodex, record, expired) {
 		t.Fatal("reused a stale match")
 	}
 	hook.TranscriptPath = record
 	putHookState(t, env, hook)
-	if cache.accepts(t.Context(), env, 100, record, expired) {
+	if cache.accepts(t.Context(), env, 100, proto.AgentCodex, record, expired) {
 		t.Fatal("rechecked a cached mismatch")
 	}
-	if !cache.accepts(t.Context(), env, 300, record, expired) {
+	if !cache.accepts(t.Context(), env, 300, proto.AgentCodex, record, expired) {
 		t.Fatal("reused the previous pane's mismatch for a new PID")
 	}
 }

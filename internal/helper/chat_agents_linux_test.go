@@ -46,7 +46,7 @@ func chatAgentsFixture(t *testing.T, scenario string, alive bool) (Env, string) 
 func chatAgentsLive(t *testing.T, env Env, config, id string) {
 	t.Helper()
 	pid := os.Getpid()
-	start := claudeProcessStart(env, path.Join(env.ProcRoot, strconv.Itoa(pid)), pid)
+	start := processStartTicks(env, path.Join(env.ProcRoot, strconv.Itoa(pid)), pid)
 	if start == "" {
 		t.Fatal("missing test process start")
 	}

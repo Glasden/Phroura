@@ -417,7 +417,7 @@ func chatRecordSized(f *os.File, a chatReader, start, end int64) ([]proto.ChatRo
 	return chatRecordSizedQueue(f, a, start, end, nil)
 }
 
-func chatRecordSizedQueue(f *os.File, a chatReader, start, end int64, queue *claudeQueueOperation) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel, chatRecordContext, int, error) {
+func chatRecordSizedQueue(f *os.File, a chatReader, start, end int64, readQueue func([]byte)) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel, chatRecordContext, int, error) {
 	if end-start-1 > proto.MaxChatLineBytes {
 		rows := []proto.ChatRow{{Offset: start, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeSkipped}}
 		return rows, nil, nil, chatRecordContext{}, chatRowsSize(rows), nil
@@ -428,8 +428,8 @@ func chatRecordSizedQueue(f *os.File, a chatReader, start, end int64, queue *cla
 			return nil, nil, nil, chatRecordContext{}, 0, err
 		}
 	}
-	if queue != nil {
-		queue.op, queue.content, _ = claudeQueueRecord(b)
+	if readQueue != nil {
+		readQueue(b)
 	}
 	rows, meta, model := a.ChatRecord(b)
 	var context chatRecordContext
@@ -841,7 +841,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		meta    *proto.ChatMeta
 		model   *proto.ChatModel
 		context chatRecordContext
-		queue   claudeQueueOperation
+		queue   chatQueueRecordOp
 		size    int
 	}
 	var pending *pendingRecord
@@ -874,11 +874,11 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 				if next == cursor {
 					break
 				}
-				var operation *claudeQueueOperation
-				if c.queue.claudeRecord(cursor) {
-					operation = &record.queue
+				var readQueue func([]byte)
+				if queue := c.queue.recordQueue(cursor); queue != nil {
+					readQueue = func(line []byte) { record.queue = queue.decode(line) }
 				}
-				group, recordMeta, recordModel, recordContext, encodedSize, err := chatRecordSizedQueue(f, c.reader, cursor, next, operation)
+				group, recordMeta, recordModel, recordContext, encodedSize, err := chatRecordSizedQueue(f, c.reader, cursor, next, readQueue)
 				if err != nil {
 					return
 				}
@@ -904,8 +904,10 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 			if record.meta != nil {
 				meta = record.meta
 			}
-			if record.queue.op != "" && c.queue.claudeRecord(cursor) {
-				c.queue.claude.queue.apply(record.queue.op, record.queue.content)
+			if record.queue.op != "" {
+				if queue := c.queue.recordQueue(cursor); queue != nil {
+					queue.apply(record.queue)
+				}
 			}
 			rows = append(rows, group...)
 			batchBytes += n
@@ -928,7 +930,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		}
 		queue := c.queue.change(s)
 		recordChanged := len(rows) > 0 || changedMeta != nil || changedModel != nil || changedUsage != nil
-		if queue != nil && c.queue.screen && len(rows) == 0 && (recordChanged || c.queue.standalone(queue)) {
+		if queue != nil && c.queue.screen != nil && len(rows) == 0 && (recordChanged || c.queue.standalone(queue)) {
 			if c.queue.notify(req, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: rows}, queue) != nil {
 				return
 			}

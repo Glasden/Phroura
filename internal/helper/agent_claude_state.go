@@ -124,7 +124,7 @@ func (claudeAgent) ReadSelfState(env Env, pid int, cache *agentStateCache) (stat
 		return
 	}
 	data := readSelfStateFile(env, path.Join(config, "sessions", strconv.Itoa(pid)+".json"), maxClaudeSelfStateBytes)
-	start := claudeProcessStart(env, proc, pid)
+	start := processStartTicks(env, proc, pid)
 	row, state := parseClaudeSelfState(data, pid, start)
 	if state == "" {
 		return "", "", "", ""
@@ -219,25 +219,6 @@ func claudeProcessConfig(env Env, proc string) string {
 		return ""
 	}
 	return config
-}
-
-func claudeProcessStart(env Env, proc string, pid int) string {
-	data := readSelfStateFile(env, path.Join(proc, "stat"), maxStatSize)
-	return parseClaudeProcessStart(data, pid)
-}
-
-func parseClaudeProcessStart(data []byte, pid int) string {
-	s := string(data)
-	begin, end := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
-	if begin < 0 || end <= begin || s[:begin] != strconv.Itoa(pid)+" " || end+1 >= len(s) || s[end+1] != ' ' {
-		return ""
-	}
-	fields := strings.Fields(s[end+1:])
-	// Field 3 (state) follows comm; starttime is field 22, index 19 here.
-	if len(fields) < 20 || fields[19] == "" || strings.Trim(fields[19], "0123456789") != "" {
-		return ""
-	}
-	return fields[19]
 }
 
 func claudeStateTranscript(env Env, cache *agentStateCache, config, start string, pid int, id, cwd string) string {

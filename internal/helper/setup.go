@@ -11,7 +11,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"time"
 
 	"phroura/internal/proto"
 )
@@ -301,13 +300,8 @@ func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir strin
 		}
 		name := path.Join(dir, target.Name)
 		result := setupFile(agent, name, r.Mode, target, expectations[name])
-		if agent == proto.AgentCodex && target.Kind == proto.SetupKeys {
-			switch {
-			case r.Mode == proto.SetupApply && result.Changed && result.Status == proto.SetupOK:
-				updateSteerRecord(env.Home, setupRealFile(name), c.env.now().UTC().Format(time.RFC3339))
-			case r.Mode == proto.SetupRemove && (result.Status == proto.SetupOK || result.Status == proto.SetupSkipped):
-				updateSteerRecord(env.Home, setupKeysRealPath(name), "")
-			}
+		if target.AfterSetup != nil {
+			target.AfterSetup(r.Mode, result, c.env.now)
 		}
 		r.Targets = append(r.Targets, result)
 	}

@@ -2,7 +2,6 @@ package helper
 
 import (
 	"bufio"
-	"bytes"
 	"io"
 	"math"
 	"os"
@@ -46,15 +45,16 @@ type steerConfigCache struct {
 	mu          sync.Mutex
 	files       map[string]steerConfigEntry
 	steerRecord struct {
-		name  string
-		info  os.FileInfo
-		codex map[string]string
+		name    string
+		info    os.FileInfo
+		entries map[string]string
 	}
 }
 
 func readAgentSteer(env Env, cache *steerConfigCache, kind string, pid int) agentSteerState {
 	spec, ok := proto.LookupAgent(kind)
-	if !ok || !spec.ChatSteer {
+	reader, canSteer := lookupAdapter(kind).(steerConfigReader)
+	if !ok || !spec.ChatSteer || !canSteer {
 		return agentSteerState{}
 	}
 	unavailable := agentSteerState{Steer: proto.SteerSetup}
@@ -67,23 +67,7 @@ func readAgentSteer(env Env, cache *steerConfigCache, kind string, pid int) agen
 		return unavailable
 	}
 	name := path.Join(config, proto.LookupSetupFile(kind, proto.SetupKeys).Name)
-	entry := cache.read(name, kind)
-	if kind == proto.AgentCodex && entry.state.Steer == proto.SteerReady {
-		home, err := env.homeDir()
-		if err == nil && path.IsAbs(home) && env.Getuid != nil {
-			at := cache.codexSteerTimestamp(home, entry.real, env)
-			if !at.IsZero() {
-				start, ok := steerProcessStartedAt(env, proc, pid)
-				if !ok {
-					return unavailable
-				}
-				if start.Before(at) {
-					return agentSteerState{Steer: proto.SteerRestart}
-				}
-			}
-		}
-	}
-	return entry.state
+	return reader.ReadSteerConfig(env, cache, proc, name, pid)
 }
 
 func steerProcessConfig(env Env, proc string, spec proto.AgentSpec) string {
@@ -110,12 +94,17 @@ func steerProcessConfig(env Env, proc string, spec proto.AgentSpec) string {
 	return config
 }
 
-func (c *steerConfigCache) read(name, kind string) steerConfigEntry {
+type steerConfigSource struct {
+	parse          func([]byte) agentSteerState
+	missingSendNow bool
+	resolvePath    bool
+}
+
+func (c *steerConfigCache) read(name, kind string, source steerConfigSource) steerConfigEntry {
 	entry := steerConfigEntry{state: agentSteerState{Steer: proto.SteerSetup}, real: name}
 	info, err := os.Stat(name)
 	if err != nil {
-		// With no custom file Claude uses its built-in immediate-send chord.
-		if kind == proto.AgentClaude && os.IsNotExist(err) {
+		if source.missingSendNow && os.IsNotExist(err) {
 			_, linkErr := os.Lstat(name)
 			entry.state.SendNow = os.IsNotExist(linkErr)
 		}
@@ -139,7 +128,7 @@ func (c *steerConfigCache) read(name, kind string) steerConfigEntry {
 	if err != nil || !sameSteerFile(info, opened) {
 		return entry
 	}
-	if kind == proto.AgentCodex {
+	if source.resolvePath {
 		if real, err := os.Readlink("/proc/self/fd/" + strconv.FormatUint(uint64(file.Fd()), 10)); err == nil {
 			entry.real = real
 		}
@@ -153,19 +142,7 @@ func (c *steerConfigCache) read(name, kind string) steerConfigEntry {
 		return entry
 	}
 	entry.info = info
-	switch kind {
-	case proto.AgentClaude:
-		if cfg, err := readClaudeKeys(bytes.TrimPrefix(data, utf8BOM)); err == nil {
-			entry.state.SendNow = cfg.sendNow
-			if cfg.ready && cfg.conflict == nil {
-				entry.state.Steer = proto.SteerReady
-			}
-		}
-	case proto.AgentCodex:
-		if cfg, err := readCodexKeys(data); err == nil && cfg.ready() {
-			entry.state = agentSteerState{Steer: proto.SteerReady, SendNow: true}
-		}
-	}
+	entry.state = source.parse(data)
 	if len(c.files) >= 64 {
 		clear(c.files)
 	}
@@ -181,7 +158,7 @@ func sameSteerFile(a, b os.FileInfo) bool {
 }
 
 func steerProcessStartedAt(env Env, proc string, pid int) (time.Time, bool) {
-	ticks, err := strconv.ParseUint(claudeProcessStart(env, proc, pid), 10, 64)
+	ticks, err := strconv.ParseUint(processStartTicks(env, proc, pid), 10, 64)
 	if err != nil {
 		return time.Time{}, false
 	}

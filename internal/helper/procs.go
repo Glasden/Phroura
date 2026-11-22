@@ -5,6 +5,7 @@ import (
 	"path"
 	"sort"
 	"strconv"
+	"strings"
 
 	"phroura/internal/proto"
 )
@@ -78,4 +79,23 @@ func (tree processTree) agent(pid int) *proto.PaneAgent {
 		level = next
 	}
 	return nil
+}
+
+func processStartTicks(env Env, proc string, pid int) string {
+	data := readSelfStateFile(env, path.Join(proc, "stat"), maxStatSize)
+	return parseProcessStartTicks(data, pid)
+}
+
+func parseProcessStartTicks(data []byte, pid int) string {
+	s := string(data)
+	begin, end := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
+	if begin < 0 || end <= begin || s[:begin] != strconv.Itoa(pid)+" " || end+1 >= len(s) || s[end+1] != ' ' {
+		return ""
+	}
+	fields := strings.Fields(s[end+1:])
+	// Field 3 (state) follows comm; starttime is field 22, index 19 here.
+	if len(fields) < 20 || fields[19] == "" || strings.Trim(fields[19], "0123456789") != "" {
+		return ""
+	}
+	return fields[19]
 }

@@ -576,7 +576,7 @@ func (c *chatAgentsCache) claudeConversationAlive(env Env, config, id string) bo
 			continue
 		}
 		statPath := path.Join(env.ProcRoot, strconv.Itoa(pid), "stat")
-		value = c.cached(env, statPath, func() any { return parseClaudeProcessStart(readSelfStateFile(env, statPath, maxStatSize), pid) })
+		value = c.cached(env, statPath, func() any { return parseProcessStartTicks(readSelfStateFile(env, statPath, maxStatSize), pid) })
 		start, _ := value.(string)
 		row, state := parseClaudeSelfState(data, pid, start)
 		if state != "" && proto.ValidAgentSessionID(*row.SessionID) {

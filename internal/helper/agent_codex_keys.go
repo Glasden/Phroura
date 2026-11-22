@@ -2,16 +2,18 @@ package helper
 
 import (
 	"bytes"
+	"path"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"phroura/internal/proto"
 )
 
 const (
-	codexKeysPlacement = setupConflict("cannot place keys in config.toml")
-	codexPrefixTaken   = setupConflict("ctrl-x is taken")
+	codexKeysPlacement = setupConflict(proto.SetupMessageCodexKeysPlace)
+	codexPrefixTaken   = setupConflict(proto.SetupMessageCodexKeysPrefix)
 	codexKeysHeader    = "[tui.keymap.composer]"
 )
 
@@ -450,4 +452,42 @@ func editsWithin(edits []setupEdit, start, end int) []setupEdit {
 
 func sortCodexKeyChanges(changes []proto.SetupChange) {
 	slices.SortStableFunc(changes, func(a, b proto.SetupChange) int { return a.Line - b.Line })
+}
+
+func (a codexAgent) ReadSteerConfig(env Env, cache *steerConfigCache, proc, name string, pid int) agentSteerState {
+	entry := cache.read(name, a.Kind(), steerConfigSource{
+		resolvePath: true,
+		parse: func(data []byte) agentSteerState {
+			if cfg, err := readCodexKeys(data); err == nil && cfg.ready() {
+				return agentSteerState{Steer: proto.SteerReady, SendNow: true}
+			}
+			return agentSteerState{Steer: proto.SteerSetup}
+		},
+	})
+	unavailable := agentSteerState{Steer: proto.SteerSetup}
+	if entry.state.Steer == proto.SteerReady {
+		home, err := env.homeDir()
+		if err == nil && path.IsAbs(home) && env.Getuid != nil {
+			at := cache.codexSteerTimestamp(home, entry.real, env)
+			if !at.IsZero() {
+				start, ok := steerProcessStartedAt(env, proc, pid)
+				if !ok {
+					return unavailable
+				}
+				if start.Before(at) {
+					return agentSteerState{Steer: proto.SteerRestart}
+				}
+			}
+		}
+	}
+	return entry.state
+}
+
+func finishCodexKeysSetup(home, mode string, result proto.SetupTarget, now func() time.Time) {
+	switch {
+	case mode == proto.SetupApply && result.Changed && result.Status == proto.SetupOK:
+		updateSteerRecord(home, setupRealFile(result.Path), now().UTC().Format(time.RFC3339))
+	case mode == proto.SetupRemove && (result.Status == proto.SetupOK || result.Status == proto.SetupSkipped):
+		updateSteerRecord(home, setupKeysRealPath(result.Path), "")
+	}
 }
