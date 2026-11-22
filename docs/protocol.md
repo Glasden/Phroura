@@ -1053,9 +1053,9 @@ agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连�
 1. 确保 `~/.phroura/run/` 安全，同 §5.8 第 1 步。
 2. 生成 32 字节随机 token，base64url 编码，写 `run/unattended.token`（0600，同目录临时文件再 rename）。
 3. 删除残留的 `run/unattended.sock`，监听它，权限 0600。
-4. accept 循环，连接级规则同 §5.8。每 2 秒比一次 `unattended.sock` 的 inode：被换掉或删掉就关掉监听、退出，不碰这两个文件；别的原因退出时 inode 还是自己的才删它们。同样每 2 秒读一次 `presets.json`，说关（同下）就按"别的原因"退出；启动时说关就不监听、直接退出。这样关掉它的 serve 先删了文件、它后监听的情况也收得住。
+4. accept 循环，连接级规则同 §5.8。每 2 秒比一次 `unattended.sock` 的 inode：被换掉或删掉就关掉监听、退出，不碰这两个文件；别的原因退出时 inode 还是自己的才删它们。同样每 2 秒读一次 `presets.json`，说关（同下）就先拒绝之后的 hello，再读一次：这时已经重新打开就照常接，仍是关就按"别的原因"退出。启动时说关就不监听、直接退出。这样关掉它的 serve 先删了文件、它后监听的情况收得住；刚决定退出时又被打开，打开它的 serve 的检查碰到拒绝，会另拉起一个。
 
-**谁拉起、谁关掉。** serve 在 `presets.set` 处理完（写了或内容没变）和 `spawns.accept` 成功之后检查一次，在后台做，不耽误回复，同一个 serve 同时只做一次；检查不跟着发起它的连接，设备发完马上断开也照样做完，每次至多 10 秒：
+**谁拉起、谁关掉。** serve 在 `presets.set` 处理完（写了或内容没变）和 `spawns.accept` 成功之后检查一次，在后台做，不耽误回复，同一个 serve 同时只做一次；检查不跟着发起它的连接，设备发完马上断开、serve 正在退出也照样做完；连接和 hello 每次至多等 10 秒：
 
 - 读 `presets.json`（§6.30 的读法）。没有、不合格，或者 `off`、`disabled`、`unattendedOff` 有一个为 true（ADR-0097 第 2 条）：删掉 `run/unattended.sock` 和 `run/unattended.token`，在跑的那个下次比 inode 时退出；不拉起。
 - 否则连 `unattended.sock` 打 hello（token 读 `unattended.token`，`origin` 只带自己的 `pid`，`via` 为 `cli`）。回了、`terminal` 和自己的版本相同，就不动。
@@ -3221,7 +3221,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 {}
 // spawns.pending 通知的 params
 {"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "session": "ph-proj-2", "agent": "claude", "offered": true, "quiet": false, "expiresAt": "2026-11-22T08:11:00Z",
- "children": [{"name": "auth", "kind": "codex", "preset": "impl", "mode": "tui", "level": "auto",
+ "children": [{"name": "auth", "kind": "codex", "preset": "impl", "mode": "tui", "level": "auto", "fp": "6c9ac553ec857621",
    "command": "codex --no-daemon -m gpt-6.1-sol", "resume": "", "delegateCommand": "", "delegateResume": "", "systemPayload": "\"只改列出的文件。\"", "system": "只改列出的文件。", "systemCut": false,
    "run": "codex --no-daemon -m gpt-6.1-sol", "cwd": "/home/u/proj/.phroura/worktrees/auth", "worktree": "/home/u/proj/.phroura/worktrees/auth", "repo": "/home/u/proj/.git", "others": [],
    "prompt": "实现登录接口…", "promptBytes": 21, "round": 1, "replaces": "", "recentInput": false, "outside": false,

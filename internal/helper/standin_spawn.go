@@ -36,10 +36,26 @@ func unattendedConfirmationRequired() *proto.Error {
 
 func (st *standin) readPresets() (proto.PresetsSetParams, *proto.Error) {
 	file, err := st.serve.readPublishedPresets()
-	if st.unattended && (err != nil || unattendedOffIn(file)) {
+	if st.unattended && (st.closing.Load() || err != nil || unattendedOffIn(file)) {
 		return file, proto.Errorf(proto.CodeNotReady, "the unattended stand-in is off")
 	}
 	return file, err
+}
+
+// turnedOff decides whether the file has turned this stand-in off. It refuses
+// hellos before its last look: a presets.set that turns it back on and
+// returns before a check's hello is seen by that look, and one after it finds
+// this stand-in refusing, so the check starts another (§5.9).
+func (st *standin) turnedOff() bool {
+	if _, err := st.readPresets(); err == nil {
+		return false
+	}
+	st.closing.Store(true)
+	if file, err := st.serve.readPublishedPresets(); err == nil && !unattendedOffIn(file) {
+		st.closing.Store(false)
+		return false
+	}
+	return true
 }
 
 // unattendedOffIn: the file turns the unattended stand-in off with the master
@@ -584,13 +600,19 @@ func (st *standin) reserveBatch(ctx context.Context, r *standinRequest, auto boo
 		row.SameRepo = checked.SameRepo
 	}
 
-	last, err := st.previousInput(ctx, batch, rows, true)
-	if err != nil {
-		return nil, failed, err
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if ctx.Err() != nil {
+		return nil, failed, spawnrules.SpawnError(ctx.Err())
+	}
+	if !st.activeLocked() {
+		return nil, proto.SpawnEndedReasonCancelled, cancelledSpawn("cancelled")
 	}
 	// The last check and publication share the presets lock (ADR-0066, 0018):
 	// a presets.set that has returned is seen here, and one that starts now
-	// waits until this batch is reserved.
+	// waits until this batch is reserved. Taken after st.mu, so the lock is
+	// never held while waiting on this stand-in, and presets.set takes nothing
+	// else.
 	config, err := st.serve.cli.launchDir(false)
 	if err != nil {
 		return nil, failed, proto.Errorf(proto.CodeNotReady, "preset settings are unavailable")
@@ -599,13 +621,11 @@ func (st *standin) reserveBatch(ctx context.Context, r *standinRequest, auto boo
 	if err := config.lock(); err != nil {
 		return nil, failed, proto.Errorf(proto.CodeNotReady, "preset settings lock failed")
 	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if ctx.Err() != nil {
-		return nil, failed, spawnrules.SpawnError(ctx.Err())
-	}
-	if !st.activeLocked() {
-		return nil, proto.SpawnEndedReasonCancelled, cancelledSpawn("cancelled")
+	// Read after the waits above: typing while this batch waited for a lock
+	// still counts as recent input (§5.3).
+	last, err := st.previousInput(ctx, batch, rows, true)
+	if err != nil {
+		return nil, failed, err
 	}
 	file, fileErr := st.readPresets()
 	if reason, err := checkStandinBatchPresets(batch, file, fileErr); err != nil {

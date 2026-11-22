@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strconv"
@@ -245,6 +246,16 @@ func TestPublishedPlacesKeepsTheLatestWithinTheLimit(t *testing.T) {
 	}
 	if len(got) == 0 || total > maxPublishedPlaceBytes || *got[len(got)-1].Dir != long+strconv.Itoa(maxPublishedPlaces-1) {
 		t.Fatalf("published %d places, %d bytes", len(got), total)
+	}
+	// Counted as encoded: "&" is written as six bytes.
+	escaped := strings.Repeat("/"+strings.Repeat("&", 200), 15)
+	places = nil
+	for i := range 64 {
+		places = append(places, chana.SpawnPlace{Dir: escaped + strconv.Itoa(i)})
+	}
+	got = publishedPlaces(places)
+	if b, _ := json.Marshal(got); len(got) == 0 || len(b) > maxPublishedPlaceBytes+1 || *got[len(got)-1].Dir != escaped+"63" {
+		t.Fatalf("published %d escaped places, %d bytes", len(got), len(b))
 	}
 	p := publishedPresets(chana.SpawnSettings{Places: places, Presets: []chana.SpawnPreset{
 		{Kind: proto.AgentCodex, Name: "impl", Mode: proto.SpawnModeExec, Command: "run", Level: chana.Auto},

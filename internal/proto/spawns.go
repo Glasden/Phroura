@@ -272,26 +272,35 @@ var errSpawnPlace = errors.New("a spawn place is one object with only a repo or 
 // know might narrow the place, and a null might be read as absent: such an
 // entry is refused rather than read as the whole repository (ADR-0066).
 func (place *SpawnsPlace) UnmarshalJSON(data []byte) error {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-	if len(fields) != 1 {
+	// Read token by token: a map would let a repeated key hide the first.
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
 		return errSpawnPlace
 	}
-	for key, raw := range fields {
-		var value string
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &value) != nil {
+	keys := 0
+	var key, value string
+	for dec.More() {
+		t, err := dec.Token()
+		name, ok := t.(string)
+		if err != nil || !ok {
 			return errSpawnPlace
 		}
-		switch key {
-		case "repo":
-			*place = SpawnsPlace{Repo: &value}
-		case "dir":
-			*place = SpawnsPlace{Dir: &value}
-		default:
+		var raw json.RawMessage
+		if keys++; keys > 1 || dec.Decode(&raw) != nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &value) != nil {
 			return errSpawnPlace
 		}
+		key = name
+	}
+	if _, err := dec.Token(); err != nil {
+		return errSpawnPlace
+	}
+	switch key {
+	case "repo":
+		*place = SpawnsPlace{Repo: &value}
+	case "dir":
+		*place = SpawnsPlace{Dir: &value}
+	default:
+		return errSpawnPlace
 	}
 	return nil
 }

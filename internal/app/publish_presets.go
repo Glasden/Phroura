@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"slices"
 	"time"
@@ -66,7 +67,9 @@ func publishedPlaces(places []chana.SpawnPlace) []proto.SpawnsPlace {
 		default:
 			continue
 		}
-		if total += len(place.Repo) + len(place.Dir); total > maxPublishedPlaceBytes {
+		// Counted as encoded: JSON escapes some bytes six times over.
+		b, err := json.Marshal(p)
+		if total += len(b) + 1; err != nil || total > maxPublishedPlaceBytes {
 			break
 		}
 		out = append(out, p)

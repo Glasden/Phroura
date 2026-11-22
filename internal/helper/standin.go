@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"phroura/internal/proto"
@@ -44,6 +45,7 @@ type standin struct {
 	notify     *proto.Request
 	stopped    chan struct{}
 	unattended bool
+	closing    atomic.Bool // an unattended stand-in on its way out refuses hellos
 
 	mu          sync.Mutex
 	accept      proto.SpawnsAcceptParams
@@ -201,7 +203,7 @@ func (st *standin) run(ready <-chan struct{}) {
 			}
 			if !st.unattended {
 				st.reconcileRequests()
-			} else if _, err := st.readPresets(); err != nil {
+			} else if st.turnedOff() {
 				// Turned off while it ran, or just before it listened: the
 				// serve that removed the socket may have run first (§5.9).
 				st.serve.stopStandin(st, "")

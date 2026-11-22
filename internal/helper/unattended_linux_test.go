@@ -558,3 +558,32 @@ func TestUnattendedLastCheckSharesThePresetsLock(t *testing.T) {
 		t.Fatal("the spawn did not finish after the lock was released")
 	}
 }
+
+// Turned back on just after it decided to go, a check's hello must not find
+// it well: the check then starts another (§5.9).
+func TestUnattendedTurningOffRefusesHellosFirst(t *testing.T) {
+	f := newStandinFixture(t)
+	settings := f.publishedAuto()
+	f.publish(t, settings)
+	s := &serveState{cli: &cli{env: f.env}, tmux: tmuxRunner{env: f.env}}
+	s.standinMu.Lock()
+	st, err := s.openStandinLocked(context.Background(), nil, true)
+	s.standinMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.stopStandin(st, "")
+	if st.turnedOff() {
+		t.Fatal("on was read as off")
+	}
+	settings.UnattendedOff = true
+	f.publish(t, settings)
+	if !st.turnedOff() {
+		t.Fatal("off was read as on")
+	}
+	settings.UnattendedOff = false
+	f.publish(t, settings)
+	if _, err := st.readPresets(); err == nil {
+		t.Fatal("a stand-in on its way out accepted a hello")
+	}
+}

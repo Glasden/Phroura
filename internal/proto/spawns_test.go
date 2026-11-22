@@ -559,7 +559,7 @@ func TestPresetsPlaces(t *testing.T) {
 	}
 	// A null, an unknown key or both keys: the entry may mean something
 	// narrower, so it is skipped rather than read as the whole place.
-	raw := `{"version":1,"places":[null,{"repo":"/a"},{"dir":"rel"},{"repo":"/b","dir":"/c"},{"repo":"/e","dir":null},{"repo":null},{"repo":"/f","only":"x"},{},{"dir":"/d"},7],"presets":[]}`
+	raw := `{"version":1,"places":[null,{"repo":"/a"},{"dir":"rel"},{"repo":"/b","dir":"/c"},{"repo":"/e","dir":null},{"repo":null},{"repo":"/f","only":"x"},{},{"dir":null,"dir":"/g"},{"dir":"/d"},7],"presets":[]}`
 	got, ok = ParsePresetsFile([]byte(raw))
 	if !ok || len(got.Places) != 2 || *got.Places[0].Repo != "/a" || *got.Places[1].Dir != "/d" {
 		t.Fatalf("invalid places were not skipped: %+v, %v", got.Places, ok)
@@ -591,6 +591,10 @@ func TestSpawnPlaceDecodingIsStrict(t *testing.T) {
 		`{"places":[{"repo":"/a","worktree":"x"}]}`,
 		`{"places":[{"dir":null}]}`,
 		`{"places":[{}]}`,
+		`{"places":[{"repo":null,"repo":"/srv/r"}]}`,
+		`{"places":[{"repo":"/a","repo":"/b"}]}`,
+		`{"places":[{"":"x","repo":"/a"}]}`,
+		`{"places":[{"repo":"/a"} ]}x`,
 	} {
 		var p SpawnsAcceptParams
 		if err := json.Unmarshal([]byte(raw), &p); err == nil {

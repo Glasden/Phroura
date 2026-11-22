@@ -7,6 +7,13 @@ import 'package:test/test.dart';
 
 import 'support.dart';
 
+// The card's fp is sent for phones from before ADR-0097 only; newer ones
+// ignore it, so it does not come back out.
+JsonMap withoutFp(JsonMap card) => {
+  ...card,
+  'children': [for (final child in card['children'] as List) Map<String, Object?>.from(child as Map)..remove('fp')],
+};
+
 void main() {
   final copies = jsonMap(jsonDecode(File('test/fixtures/protocol_vectors.json').readAsStringSync()));
   final block = copies['6.32.0'] as String;
@@ -30,7 +37,7 @@ void main() {
       8: (j) => SpawnsStateParams.fromJson(j).toJson(),
     };
     for (final e in models.entries) {
-      expect(e.value({...examples[e.key], 'future': 'ignored'}), examples[e.key]);
+      expect(e.value({...examples[e.key], 'future': 'ignored'}), e.key == 4 ? withoutFp(examples[4]) : examples[e.key]);
     }
     final child = pending.children.single;
     expect(child.systemPayload, '"只改列出的文件。"');
@@ -92,7 +99,7 @@ void main() {
     expect(calls(first, 'spawns.accept').single['params'], examples[0]);
     first.notify('spawns.pending', examples[4]);
     await until(() => cards.length == 1);
-    expect(cards.single.toJson(), examples[4]);
+    expect(cards.single.toJson(), withoutFp(examples[4]));
     expect((await link.spawnsAnswer(answer)).toJson(), examples[6]);
     expect(calls(first, 'spawns.answer').single['params'], examples[5]);
 
