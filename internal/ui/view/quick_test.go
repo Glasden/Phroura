@@ -24,6 +24,7 @@ func TestQuickButtonsShellOrderAndUnknown(t *testing.T) {
 		return m
 	})
 	labels := []string{tx.SidebarNewAgentSession("Codex"), tx.SidebarNewShellSession(), tx.SidebarNewAgentSession("Claude Code")}
+	hoverText(t, tt, "atlas-web")
 	last := float32(-1)
 	for _, label := range labels {
 		rect, ok := tt.Find(label)
@@ -283,6 +284,7 @@ func TestQuickMoreMenu(t *testing.T) {
 		m.Do = func(a Action) { got = append(got, a) }
 		return m
 	})
+	hoverText(t, tt, "atlas-web")
 	if err := tt.Click(tx.SidebarMoreShortcuts()); err != nil {
 		t.Fatal(err)
 	}

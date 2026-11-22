@@ -74,7 +74,7 @@ func TestWorktreeSidebarZeroNoiseAndGrouped(t *testing.T) {
 		return m
 	})
 	ttZero.Frame()
-	if ttZero.HasText(tx.WorktreeNoSessions()) || ttZero.HasText(tx.WorktreeMerged("main")) {
+	if ttZero.HasText("feat-auth") || ttZero.HasText(tx.WorktreeMerged("main")) {
 		t.Fatalf("single-worktree sidebar leaked worktree subheaders: %v", ttZero.Texts())
 	}
 	_ = mZero
@@ -101,7 +101,6 @@ func TestWorktreeSidebarZeroNoiseAndGrouped(t *testing.T) {
 				"main",
 				"feat-auth",
 				ltx.WorktreeMerged("main"),
-				ltx.WorktreeNoSessions(),
 				"hotfix",
 				ltx.WorktreeDirtyCount(2),
 			}
@@ -645,13 +644,13 @@ func TestWorktreeNewSessionOpensPopover(t *testing.T) {
 
 	t.Run("sidebar", func(t *testing.T) {
 		tt, m, got := setup(t, nil)
-		// feat-auth's +: on its header's row, in line with the first header's.
-		plus, ok := tt.Find(tx.WorktreeMenuNewSession())
-		row, ok2 := tt.Find("feat-auth")
-		if !ok || !ok2 {
-			t.Fatalf("no + (%v) or feat-auth header (%v): %v", ok, ok2, tt.Texts())
+		// feat-auth's +: on its label, shown as the pointer comes (ADR-0092).
+		hoverText(t, tt, "feat-auth")
+		plus, ok := tt.Find(tx.WorktreeNewSessionIn("feat-auth"))
+		if !ok || plus.W == 0 {
+			t.Fatalf("no + on feat-auth's label (%v, %v): %v", ok, plus, tt.Texts())
 		}
-		clickPlus := func() { tt.ClickAt(plus.X+plus.W/2, row.Y+row.H/2) }
+		clickPlus := func() { tt.ClickAt(plus.X+plus.W/2, plus.Y+plus.H/2) }
 		clickPlus()
 		first := opened(t, tt, m, *got, managedPath)
 		uitest.Save(t, tt, "worktree-new-session-sidebar")

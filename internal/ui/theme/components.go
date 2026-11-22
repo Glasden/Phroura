@@ -42,11 +42,14 @@ type Buttons struct {
 // SessionRow is a row of the session list (§9.2): one line, the agent's
 // mark, the title and a status marker at its end.
 type SessionRow struct {
-	Height   float32
-	Radius   float32
-	Hover    ui.Color
-	Selected ui.Color // the selected row; never the accent
-	Title    ui.Color
+	Height float32
+	Radius float32
+	Hover  ui.Color
+	// Selected is the selected row, on the terminal island's color, and
+	// SelectedBorder its outline (ADR-0092); never the accent. A row not
+	// selected keeps a clear outline, lest it move as it is chosen.
+	Selected, SelectedBorder ui.Color
+	Title                    ui.Color
 	// Mark is the agent's mark, MarkActive on the selected and the hovered
 	// row.
 	Mark, MarkActive ui.Color
@@ -64,6 +67,17 @@ type SessionRow struct {
 	// ChildIndent is how much further in a sub-agent's row starts than its
 	// parent's: the mark then sits under the parent's title.
 	ChildIndent float32
+}
+
+// ProjectCard is a project's card in the left column (§9.13, ADR-0092): its
+// header, its worktrees' labels, its session rows and its history lie on it.
+// Other's card is the outline alone, as it is no project.
+type ProjectCard struct {
+	Background ui.Color
+	Border     ui.Color
+	Radius     float32
+	Padding    float32 // inside the outline
+	Gap        float32 // between two cards
 }
 
 // SessionCard is a member's card in a stack's overview (§2.3): its markers are
@@ -329,12 +343,16 @@ func components(t *Tokens) {
 	t.Button = buttons(c, r, h)
 	t.SessionRow = SessionRow{
 		Height: h.Field, Radius: r.Md,
-		Hover: c.StateHover, Selected: c.StateActive,
+		Hover: c.StateHover, Selected: c.Stage, SelectedBorder: c.Border,
 		Title: c.Text, Mark: c.TextSecondary, MarkActive: c.Text,
 		PendingDot: c.AccentDot, ErrorDot: c.Danger, UpdatedDot: c.Text,
 		Spinner: c.TextMuted,
 		Dot:     px(8), SpinnerSize: t.Icon.Small, MarkerSlot: t.Icon.Medium,
 		ChildIndent: t.Icon.Medium + t.Space(2.5),
+	}
+	t.ProjectCard = ProjectCard{
+		Background: c.Raised, Border: c.Hairline, Radius: r.Lg,
+		Padding: t.Space(1), Gap: t.Space(1.5),
 	}
 	t.SessionCard = SessionCard{
 		MinWidth: px(216), MaxWidth: px(320), Height: px(112),

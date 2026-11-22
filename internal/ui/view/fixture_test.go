@@ -43,6 +43,19 @@ var atlasBitmap = sync.OnceValues(func() (*ui.Bitmap, error) { return ui.DecodeB
 // lang picks a fixture's text for the screen's locale.
 type lang string
 
+// hoverText puts the pointer on the element showing or labeled s, so that what
+// shows only under the pointer shows: a header's buttons, which out of the
+// way take no room, put it on their header (ADR-0092).
+func hoverText(t testing.TB, tt *ui.Tester, s string) {
+	t.Helper()
+	r, ok := tt.Find(s)
+	if !ok {
+		t.Fatalf("no %q", s)
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+}
+
 func (l lang) s(zh, en string) string {
 	if l == "zh-Hans" {
 		return zh

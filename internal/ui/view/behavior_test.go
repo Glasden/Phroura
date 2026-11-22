@@ -514,6 +514,7 @@ func TestNewAgentSession(t *testing.T) {
 		return m
 	})
 	claude, codex := tx.SidebarNewAgentSession("Claude Code"), tx.SidebarNewAgentSession("Codex")
+	hoverText(t, tt, "atlas-web")
 	cl, ok1 := tt.Find(claude)
 	co, ok2 := tt.Find(codex)
 	if !ok1 || !ok2 || cl.X >= co.X {

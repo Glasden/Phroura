@@ -469,16 +469,24 @@ func worktreeDiffMenuItems(tx locales.Messages, m *Model, gMain, canWrite bool) 
 
 type worktreeHeadKey struct{ dir, path string }
 
-// worktreeSubHeader builds a compact sub-header inside a multi-worktree project
-// group, displaying branch/main/merged/change cues and quick actions.
+// worktreeSubHeader is a worktree's label across its project's card
+// (ADR-0091, ADR-0092): the branch, which opens the worktree's changes, its
+// state, and a rule to the card's edge; then + opening the new-session popover
+// in it and its menu's button, shown while the pointer or the keyboard's
+// focus is on the label, or the menu or the popover is open, and else out of
+// the way.
 func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt ProjectWorktree) {
 	tx := locales.In(c.Locale())
 	key := worktreeHeadKey{g.Dir, wt.Path}
-	row := ui.Row(c.Key(key)).
-		Margin(theme.Space(1), 0, theme.Space(.5), 0).
-		Padding(theme.Space(.5), theme.Space(2), theme.Space(.5), theme.Space(2)).
+	// Compact high whether its buttons show or not, lest the rows under it
+	// move as the pointer comes.
+	row := ui.Row(c.Key(key)).Height(t.Height.Compact).
+		Margin(theme.Space(1), 0, 0, 0).Padding(0, theme.Space(2)).
 		Gap(theme.Space(1)).AlignItems(ui.Center).
 		Radius(t.Radius.Md).Transition(t.Motion.Colors())
+	// keys: the keyboard's focus was on the label or one of its buttons in the
+	// last frame, which then show as they do for the pointer.
+	keys := ui.Local(row, worktreeKeys{}, func() bool { return false })
 	hovered := row.Hovered()
 	branchCol := t.Color.TextSecondary
 	if hovered {
@@ -487,6 +495,7 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 	}
 	items := worktreeMenuItems(tx, m, wt, g.CanWorktree)
 	title := projectWorktreeTitle(tx, wt)
+	focused := false
 	var info ui.Element
 	row.Children(func() {
 		info = ui.ButtonBase(c.Key("info")).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).
@@ -496,6 +505,7 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 			row.Background(t.Color.StateHover)
 			branchCol = t.Color.Text
 		}
+		focused = info.FocusVisible()
 		if info.Clicked() {
 			worktreeMenuChosen(c, m, g, wt, wtMenuChanges)
 		}
@@ -525,15 +535,20 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 			if wt.Changes > 0 {
 				text(c, tx.WorktreeDirtyCount(wt.Changes), t.Type.Caption, dirtyCol).SingleLine().Shrink(0)
 			}
+			// The rule the label lies on, to the card's edge.
+			ui.Box(c).Height(1).Grow(1).Shrink(1).MinWidth(theme.Space(2)).Background(t.Color.Hairline)
 		})
-		ui.Row(c).Gap(theme.Space(.5)).Shrink(0).AlignItems(ui.Center).Children(func() {
-			addLabel := tx.WorktreeMenuNewSession()
+		acts := ui.Row(c.Key("wt-acts")).Gap(theme.Space(.5)).Shrink(0).AlignItems(ui.Center)
+		menuOpen := false
+		acts.Children(func() {
+			// Named for the worktree, as the labels' buttons look alike.
+			addLabel := tx.WorktreeNewSessionIn(textsafe.Line(title, 64))
 			if m.NoTmux {
 				addLabel = tx.SidebarNoTmuxDisabled()
 			}
 			addBtn := widget.IconButton(c.Key("wt-add"), icons.Plus, addLabel, widget.Compact(), widget.Disabled(m.NoTmux)).Shrink(0)
 			if !addBtn.Hovered() && !addBtn.Pressed() {
-				addBtn.TextColor(branchCol)
+				addBtn.TextColor(t.Color.TextMuted)
 			}
 			if m.forms.newAt == key {
 				newSessionPopover(c, t, m, addBtn, newFromWorktree)
@@ -541,25 +556,39 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 			if addBtn.Clicked() && !m.NoTmux {
 				toggleNewIn(m, key, wt.Path)
 			}
-			moreBtn := widget.IconButton(c.Key("wt-more"), icons.Ellipsis, tx.WorktreeMenuMore(), widget.Compact()).Shrink(0)
-			menuOpen := ui.Local(moreBtn, moreKey{}, func() bool { return false })
-			if !moreBtn.Hovered() && !moreBtn.Pressed() && !*menuOpen {
-				moreBtn.TextColor(branchCol)
+			moreBtn := widget.IconButton(c.Key("wt-more"), icons.Ellipsis, tx.WorktreeMoreFor(textsafe.Line(title, 64)), widget.Compact()).Shrink(0)
+			open := ui.Local(moreBtn, moreKey{}, func() bool { return false })
+			if !moreBtn.Hovered() && !moreBtn.Pressed() && !*open {
+				moreBtn.TextColor(t.Color.TextMuted)
 			}
 			if moreBtn.Clicked() {
-				*menuOpen = !*menuOpen
+				*open = !*open
 			}
-			if chosen := widget.Menu(c, moreBtn, menuOpen, items); chosen >= 0 {
+			if chosen := widget.Menu(c, moreBtn, open, items); chosen >= 0 {
 				worktreeMenuChosen(c, m, g, wt, chosen)
 			}
+			focused = focused || addBtn.FocusVisible() || moreBtn.FocusVisible()
+			menuOpen = *open
 		})
+		if !hovered && !*keys && !menuOpen && m.forms.newAt != key {
+			// Out of the way, the rule taking their room; hidden, they stay
+			// in Tab's way, to show as Tab comes to them.
+			acts.Width(0).Clip().Opacity(0)
+		}
 	})
 	for _, target := range []ui.Element{info, row} {
 		if chosen := widget.ContextMenu(c, target, items); chosen >= 0 {
 			worktreeMenuChosen(c, m, g, wt, chosen)
 		}
 	}
+	if focused != *keys {
+		*keys = focused
+		c.Invalidate()
+	}
 }
+
+// worktreeKeys keys whether the keyboard's focus was on a worktree's label.
+type worktreeKeys struct{}
 
 func worktreeOptions(tx locales.Messages, list []ProjectWorktree) []widget.Option[string] {
 	opts := make([]widget.Option[string], len(list))

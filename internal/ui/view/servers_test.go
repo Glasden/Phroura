@@ -151,9 +151,11 @@ func TestServerSections(t *testing.T) {
 	if build.Shown != "ph-ml-1" || m.Shown != "ph-atlas-1" {
 		t.Fatalf("shown %q, current %q", build.Shown, m.Shown)
 	}
+	hoverText(t, tt, "build-sg")
 	click(tx.ServerMore("build-sg"))
 	click(tx.ServerMenuDisconnect())
 	want(sent{"build-sg", DoDisconnectServer})
+	hoverText(t, tt, "gpu-box")
 	click(tx.ServerMore("gpu-box"))
 	click(tx.ServerMenuSettings())
 	want(sent{"gpu-box", DoChooseServer})

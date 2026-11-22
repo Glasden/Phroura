@@ -70,12 +70,18 @@ func TestProjectHeader(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The name gives way to the header's buttons as the pointer comes.
+	header := func(s string) {
+		t.Helper()
+		hoverText(t, tt, s)
+		click(s)
+	}
 
-	click(tx.GroupCollapse("atlas-web"))
+	header(tx.GroupCollapse("atlas-web"))
 	expect(Action{Kind: DoCollapseProject, Dir: "/home/dev/atlas-web", On: true})
-	click(tx.GroupExpand("atlas-api"))
+	header(tx.GroupExpand("atlas-api"))
 	expect(Action{Kind: DoCollapseProject, Dir: "/home/dev/atlas-api"})
-	click(tx.GroupExpand(tx.SidebarOther()))
+	header(tx.GroupExpand(tx.SidebarOther()))
 	expect(Action{Kind: DoCollapseProject})
 	// Collapsed, a group hides its rows; Other's header counts its sessions.
 	if tt.HasText("Paginate /orders") || tt.HasText("Check the disk usage") {
@@ -87,6 +93,7 @@ func TestProjectHeader(t *testing.T) {
 
 	menu := func(group, item string) {
 		t.Helper()
+		hoverText(t, tt, group)
 		if err := tt.RightClick(group); err != nil {
 			t.Fatal(err)
 		}

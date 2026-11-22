@@ -26584,22 +26584,6 @@ func (msgs Messages) WorktreeSessionsCount(count int) string {
 	return Catalog.Format(msgs.locale, "worktreeSessionsCount", map[string]any{"count": count})
 }
 
-// WorktreeNoSessions says "No open sessions"
-// in the language the app shows.
-//
-// Muted caption inside an idle worktree group that has zero active
-// sessions.
-func WorktreeNoSessions() string { return In(i18n.Locale()).WorktreeNoSessions() }
-
-// WorktreeNoSessions says "No open sessions"
-// in the language of msgs.
-//
-// Muted caption inside an idle worktree group that has zero active
-// sessions.
-func (msgs Messages) WorktreeNoSessions() string {
-	return Catalog.Format(msgs.locale, "worktreeNoSessions", nil)
-}
-
 // WorktreeDirtyCount says "{count, plural, one {# change} other {# changes}}"
 // in the language the app shows.
 //
@@ -26642,6 +26626,42 @@ func WorktreeMenuNewSession() string { return In(i18n.Locale()).WorktreeMenuNewS
 // with this worktree chosen, to pick what the session runs.
 func (msgs Messages) WorktreeMenuNewSession() string {
 	return Catalog.Format(msgs.locale, "worktreeMenuNewSession", nil)
+}
+
+// WorktreeNewSessionIn says "New session in {branch}…"
+// in the language the app shows.
+//
+// Left column: tooltip and accessible name of the + on a worktree's label
+// in a project's card, shown on hover; it opens the new-session popover
+// with this worktree chosen.
+func WorktreeNewSessionIn(branch string) string {
+	return In(i18n.Locale()).WorktreeNewSessionIn(branch)
+}
+
+// WorktreeNewSessionIn says "New session in {branch}…"
+// in the language of msgs.
+//
+// Left column: tooltip and accessible name of the + on a worktree's label
+// in a project's card, shown on hover; it opens the new-session popover
+// with this worktree chosen.
+func (msgs Messages) WorktreeNewSessionIn(branch string) string {
+	return Catalog.Format(msgs.locale, "worktreeNewSessionIn", map[string]any{"branch": branch})
+}
+
+// WorktreeMoreFor says "More actions for {branch}"
+// in the language the app shows.
+//
+// Left column: tooltip and accessible name of the … on a worktree's label
+// in a project's card, shown on hover; it opens the worktree's menu.
+func WorktreeMoreFor(branch string) string { return In(i18n.Locale()).WorktreeMoreFor(branch) }
+
+// WorktreeMoreFor says "More actions for {branch}"
+// in the language of msgs.
+//
+// Left column: tooltip and accessible name of the … on a worktree's label
+// in a project's card, shown on hover; it opens the worktree's menu.
+func (msgs Messages) WorktreeMoreFor(branch string) string {
+	return Catalog.Format(msgs.locale, "worktreeMoreFor", map[string]any{"branch": branch})
 }
 
 // WorktreeMenuChanges says "View changes"

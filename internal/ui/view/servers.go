@@ -39,7 +39,7 @@ func serversSidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 					if s.Model == nil {
 						continue
 					}
-					ui.Column(c.Key(serverBox(s.Key))).Gap(theme.Space(.5)).Children(func() {
+					ui.Column(c.Key(serverBox(s.Key))).Gap(t.ProjectCard.Gap).Children(func() {
 						serverSection(c, t, m, s, first)
 					})
 					first = false
@@ -88,22 +88,29 @@ func serverSection(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, 
 	sidebarGroups(c, t, sm, sessionMenu(tx, sm))
 }
 
-// serverHeader is a server's header (§9.13): the connection's dot, the
-// server's name, which folds the section, and while it is not connected a
-// word saying where it is; folded, the most urgent of its sessions'
-// markers. Then + to add a project on it and its menu's button.
+// serverHeader is a server's header (§9.13, ADR-0092): the connection's dot,
+// the server's name, which folds the section, and while it is not connected
+// a word saying where it is; folded, the most urgent of its sessions'
+// markers. Then + to add a project on it and its menu's button, shown while
+// the pointer or the keyboard's focus is on the header, or the menu or the
+// add popover is open, and else out of the way.
 func serverHeader(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, first bool) {
 	tx := locales.In(c.Locale())
 	sm := s.Model
 	name := textsafe.Line(s.Name, 64)
 	folded := sm.serverFolded
-	top := theme.Space(3)
+	top := theme.Space(4)
 	if first {
 		top = theme.Space(1)
 	}
-	row := ui.Row(c.Key("server-head")).Margin(top-theme.Space(.5), 0, theme.Space(.5), 0).
-		Padding(theme.Space(.5), theme.Space(2)).Gap(theme.Space(1)).AlignItems(ui.Center).
+	// Control high whether its buttons show or not.
+	row := ui.Row(c.Key("server-head")).Margin(top-theme.Space(.5), 0, 0, 0).Height(t.Height.Control).
+		Padding(0, theme.Space(2)).Gap(theme.Space(1)).AlignItems(ui.Center).
 		Radius(t.Radius.Md).Transition(t.Motion.Colors())
+	// keys: the keyboard's focus was on the header's name or one of its
+	// buttons in the last frame, which then show as they do for the pointer.
+	keys := ui.Local(row, serverKeys{}, func() bool { return false })
+	open := ui.Local(row, serverMenuKey{}, func() bool { return false })
 	hovered := row.Hovered()
 	if hovered {
 		row.Background(t.Color.StateHover)
@@ -118,6 +125,7 @@ func serverHeader(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, f
 		}
 	}
 	var fold, more ui.Element
+	focused := false
 	row.Children(func() {
 		label := tx.GroupCollapse(name)
 		if folded {
@@ -125,12 +133,13 @@ func serverHeader(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, f
 		}
 		fold = ui.ButtonBase(c.Key("fold")).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).
 			Gap(theme.Space(1.5)).AlignItems(ui.Center).Justify(ui.Start).Label(label).Expanded(!folded)
+		focused = fold.FocusVisible()
 		if fold.Clicked() {
 			sm.serverFolded = !folded
 		}
 		fold.Children(func() {
 			dot(c, 6, connColor(t, sm.Host.State))
-			text(c, name, t.Type.Label, nameCol).FontWeight(theme.Medium).SingleLine().Shrink(1).MinWidth(0)
+			text(c, name, t.Type.Title, nameCol).SingleLine().Shrink(1).MinWidth(0)
 			if w := serverStateWord(tx, sm); w != "" {
 				text(c, w, t.Type.Caption, t.Color.TextMuted).SingleLine().Shrink(0)
 			}
@@ -145,7 +154,8 @@ func serverHeader(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, f
 				icon(c, chevron, t.Icon.Small, nameCol).Shrink(0)
 			}
 		})
-		ui.Row(c).Shrink(0).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
+		acts := ui.Row(c.Key("actions")).Shrink(0).Gap(theme.Space(1)).AlignItems(ui.Center)
+		acts.Children(func() {
 			// Before its first connection there is no server to choose
 			// folders on.
 			add := widget.IconButton(c.Key("add"), icons.Plus, tx.ServerAddProject(name), widget.Compact(), widget.Disabled(sm.Start)).
@@ -156,28 +166,43 @@ func serverHeader(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, f
 			}
 			addProjectPopover(c, t, sm, add, addFromSidebar)
 			more = widget.IconButton(c.Key("more"), icons.Ellipsis, tx.ServerMore(name), widget.Compact()).Shrink(0)
-			quiet(more)
+			if !*open {
+				quiet(more)
+			}
+			focused = focused || add.FocusVisible() || more.FocusVisible()
 		})
+		if !hovered && !*keys && !*open && !sm.forms.project.addOpen[addFromSidebar] {
+			// Out of the way, the name taking their room; hidden, they stay
+			// in Tab's way, to show as Tab comes to them.
+			acts.Width(0).Clip().Opacity(0)
+		}
 	})
-	items, acts := serverMenu(tx, win, s)
-	open := ui.Local(more, serverMenuKey{}, func() bool { return false })
+	items, run := serverMenu(tx, win, s)
 	if more.Clicked() {
 		*open = !*open
 	}
 	if i := widget.Menu(c, more, open, items); i >= 0 {
-		acts[i]()
+		run[i]()
 	}
 	// A secondary click goes to the innermost control under the pointer:
 	// the name's button, else the header around it.
 	for _, target := range []ui.Element{fold, row} {
 		if i := widget.ContextMenu(c, target, items); i >= 0 {
-			acts[i]()
+			run[i]()
 		}
+	}
+	if focused != *keys {
+		*keys = focused
+		c.Invalidate()
 	}
 }
 
-// serverMenuKey keys the open state of a server header's menu.
-type serverMenuKey struct{}
+// serverMenuKey keys the open state of a server header's menu, and
+// serverKeys whether the keyboard's focus was on the header.
+type (
+	serverMenuKey struct{}
+	serverKeys    struct{}
+)
 
 // serverMenu is a server header's menu, and what each item does (§9.13):
 // while it is not connected retrying, as the status bar does, and the

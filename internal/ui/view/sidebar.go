@@ -69,7 +69,7 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 		}
 		list := ui.Scroll(c.Key("projects")).Grow(1).Shrink(1).MinHeight(0)
 		list.Children(func() {
-			ui.Column(c).Padding(0, room).Gap(theme.Space(.5)).Children(func() {
+			ui.Column(c).Padding(0, room).Gap(t.ProjectCard.Gap).Children(func() {
 				if !ready {
 					return
 				}
@@ -113,8 +113,9 @@ func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuI
 	pinned := m.pinned()
 	var nav listNav
 	at := 0
-	for i, g := range m.Groups {
-		box := ui.Column(c.Key(groupBox{g.Dir, g.Other})).Gap(theme.Space(.5)).Transition(t.Motion.List())
+	for _, g := range m.Groups {
+		// Without tmux, Other holds the one shell: a card as a project's.
+		box := projectCard(c.Key(groupBox{g.Dir, g.Other}), t, !g.Other || m.NoTmux)
 		h := head{name: groupName(locales.In(c.Locale()), g), at: -1, pinned: len(pinned)}
 		if !g.Other && names[h.name] > 1 {
 			h.name = textsafe.MiddlePath(g.Dir, 32)
@@ -124,7 +125,7 @@ func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuI
 			at++
 		}
 		box.Children(func() {
-			group(c, t, m, g, i == 0, h, menu, &nav)
+			group(c, t, m, g, h, menu, &nav)
 		})
 	}
 }
@@ -176,17 +177,30 @@ func item(c *ui.Context, t *theme.Tokens, key any, build func()) {
 	ui.Column(c.Key(key)).Transition(t.Motion.List()).Children(build)
 }
 
+// projectCard is the card a group's header and rows lie on (§9.13, ADR-0092),
+// coming and going with Motion.List: a project's on the card's color, Other's
+// the outline alone, as it is no project.
+func projectCard(c *ui.Context, t *theme.Tokens, filled bool) ui.Element {
+	pc := t.ProjectCard
+	card := ui.Column(c).Gap(theme.Space(.5)).Padding(pc.Padding).Radius(pc.Radius).Border(1, pc.Border).
+		Transition(t.Motion.List())
+	if filled {
+		card.Background(pc.Background)
+	}
+	return card
+}
+
 // group builds one group (§9.13, ADR-0032): its header, then unless it is
 // collapsed its sessions, and for a project its collapsed history, its rows
 // taking their places in nav.
-func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, h head, menu []widget.MenuItem, nav *listNav) {
+func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, menu []widget.MenuItem, nav *listNav) {
 	tx := locales.In(c.Locale())
 	// Without tmux, Other holds the one shell, on top under the line saying
 	// so: open, with no header to fold it by.
 	plain := g.Other && m.NoTmux
 	collapsed := g.Collapsed && !plain
 	if !plain {
-		groupHeader(c, t, m, g, first, h, collapsed)
+		groupHeader(c, t, m, g, h, collapsed)
 	}
 	if collapsed {
 		return
@@ -206,20 +220,13 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, h head
 		shown := make(map[string]bool, len(g.Sessions))
 		for _, wt := range g.Worktrees {
 			worktreeSubHeader(c, t, m, g, wt)
-			count := 0
+			// An idle worktree is its label alone (ADR-0092).
 			for _, s := range g.Sessions {
 				if g.SessionWorktrees[s.Name] != wt.Path {
 					continue
 				}
 				shown[s.Name] = true
-				count++
 				groupSessionRow(c, t, m, g, s, wt.Path, menu, resumable, nav)
-			}
-			if count == 0 {
-				item(c, t, "wt-empty-"+wt.Path, func() {
-					text(c, tx.WorktreeNoSessions(), t.Type.Caption, t.Color.TextMuted).
-						Padding(theme.Space(.25), theme.Space(2), theme.Space(.75), theme.Space(7))
-				})
 			}
 		}
 		for _, s := range g.Sessions {
@@ -257,7 +264,7 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, h head
 		}
 		b.Children(func() {
 			icons.Icon(c, icons.History, t.Icon.Small)
-			text(c, tx.SidebarHistory(n), t.Type.Small, t.Color.TextMuted).Grow(1)
+			text(c, tx.SidebarHistory(n), t.Type.Caption, t.Color.TextMuted).Grow(1)
 			icons.Icon(c, chevron, t.Icon.Small)
 		})
 	})
@@ -312,37 +319,40 @@ func groupSessionRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, s widget
 	})
 }
 
-// groupHeader builds a group's header (ADR-0032): its name, which collapses
-// the group and opens it again, a pin for a pinned project, and while it is
-// collapsed the most urgent of its sessions' markers, lest a red dot hide;
-// then for a project a button for each quick-area entry, lined up with the
-// rows' … buttons. A project's secondary click opens its menu, the only
-// way to pin or move it: the header does not drag (ADR-0033). Collapsed
-// over the shown session, it shows as that row would, chosen.
-func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, h head, collapsed bool) {
+// groupHeader builds a group's header, the head of its card (ADR-0032,
+// ADR-0092): its name, which collapses the group and opens it again, a pin
+// for a pinned project, and while it is collapsed the most urgent of its
+// sessions' markers, lest a red dot hide; then for a project Browse files and
+// a button for each quick-area entry, lined up with the rows' … buttons, which
+// show while the pointer or the keyboard's focus is on the header and are
+// else out of the way. A project's secondary click opens its menu, the only
+// way to pin or move it: the header does not drag (ADR-0033). Collapsed over
+// the shown session, it shows as that row would, chosen.
+func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, collapsed bool) {
 	tx := locales.In(c.Locale())
-	top := theme.Space(3)
-	if first {
-		top = theme.Space(1)
-	}
-	// The header is Control high, with the room above it the same as before
-	// it lit up as the pointer came.
-	row := ui.Row(c.Key(groupHead{g.Dir, g.Other})).Margin(top-theme.Space(.5), 0, theme.Space(.5), 0).
-		Padding(theme.Space(.5), theme.Space(2)).Gap(theme.Space(1)).AlignItems(ui.Center).
-		Radius(t.Radius.Md).Transition(t.Motion.Colors())
-	// keys: the keyboard's focus was on one of the header's buttons in the
-	// last frame, which then show Browse files as the pointer does.
+	// Control high and outlined whether chosen or not, lest the card's rows
+	// move as the buttons show or the header is chosen.
+	row := ui.Row(c.Key(groupHead{g.Dir, g.Other})).Height(t.Height.Control).
+		Padding(0, theme.Space(2)).Gap(theme.Space(1)).AlignItems(ui.Center).
+		Radius(t.Radius.Md).Border(1, ui.Transparent).Transition(t.Motion.Colors())
+	// keys: the keyboard's focus was on the header's name or one of its
+	// buttons in the last frame, which then show as they do for the pointer.
 	keys := ui.Local(row, groupHead{}, func() bool { return false })
 	hovered := row.Hovered()
 	chosen := collapsed && !m.behind && hasSession(g, m.Shown)
-	nameCol := t.Color.TextMuted
+	nameCol := t.Color.Text
+	if g.Other {
+		nameCol = t.Color.TextMuted
+	}
 	switch {
 	case chosen:
-		row.Background(t.SessionRow.Selected)
+		row.Background(t.SessionRow.Selected).Border(1, t.SessionRow.SelectedBorder)
 		nameCol = t.Color.Text
 	case hovered:
 		row.Background(t.Color.StateHover)
-		nameCol = t.Color.TextSecondary
+		if g.Other {
+			nameCol = t.Color.TextSecondary
+		}
 	}
 	focused := false
 	var fold ui.Element
@@ -365,7 +375,7 @@ func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, 
 			if g.Other {
 				name = tx.SidebarOtherCount(len(g.Sessions))
 			}
-			text(c, name, t.Type.Caption, nameCol).FontWeight(theme.Medium).SingleLine().Shrink(1).MinWidth(0)
+			text(c, name, t.Type.Body, nameCol).FontWeight(theme.Medium).SingleLine().Shrink(1).MinWidth(0)
 			if g.Pinned && !g.Other {
 				icon(c, icons.Pin, t.Icon.Small, t.Color.TextMuted).Shrink(0)
 			}
@@ -378,20 +388,30 @@ func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, 
 				if collapsed {
 					chevron = icons.ChevronRight
 				}
-				icon(c, chevron, t.Icon.Small, nameCol).Shrink(0)
+				icon(c, chevron, t.Icon.Small, t.Color.TextMuted).Shrink(0)
 			}
 		})
 		if g.Other {
 			return
 		}
-		ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+		acts := ui.Row(c.Key("actions")).Shrink(0).AlignItems(ui.Center)
+		menuOpen := false
+		acts.Children(func() {
 			if g.Dir != "" {
-				focused = browseProjectButton(c, t, m, g, h.name, hovered || *keys) || focused
+				focused = browseProjectButton(c, t, m, g, h.name) || focused
 			}
 			ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
-				focused = quickButtons(c, t, m, g) || focused
+				f, open := quickButtons(c, t, m, g)
+				focused = f || focused
+				menuOpen = open
 			})
 		})
+		if !hovered && !*keys && !menuOpen {
+			// Out of the way: no room, the name taking it, until the pointer
+			// comes. Hidden, they stay in Tab's way, to show as Tab comes to
+			// them.
+			acts.Width(0).Clip().Opacity(0)
+		}
 	})
 	if g.Other {
 		// No menu of its own: the list's, which its button would hide.
@@ -431,10 +451,10 @@ func hasSession(g Group, name string) bool {
 
 // quickButtons builds a project header's buttons making a session in it,
 // one for each quick-area entry, and the rest behind a … (§9.13). It
-// reports whether the keyboard's focus is on one of them.
-func quickButtons(c *ui.Context, t *theme.Tokens, m *Model, g Group) bool {
+// reports whether the keyboard's focus is on one of them, and whether the
+// …'s menu is open.
+func quickButtons(c *ui.Context, t *theme.Tokens, m *Model, g Group) (focused, menuOpen bool) {
 	tx := locales.In(c.Locale())
-	focused := false
 	newSession := func(e quickEntry) {
 		m.do(Action{Kind: DoNewSession, Project: g.Project, Dir: g.Dir, Agent: e.agent()})
 	}
@@ -480,41 +500,28 @@ func quickButtons(c *ui.Context, t *theme.Tokens, m *Model, g Group) bool {
 		if i := widget.Menu(c, b, open, items); i >= 0 {
 			newSession(rest[i])
 		}
+		menuOpen = *open
 	}
-	return focused
+	return focused, menuOpen
 }
 
 // browseProjectButton builds a project header's Browse files (§9.13) and
-// the line between it and the agents' buttons, shown while the pointer or
-// the keyboard's focus is on the header, else out of the way, lest it
-// crowd: it takes no room then, and the name gives way to it as it shows.
-// Hidden, it stays in Tab's way, to show as Tab comes to it. It reports
-// whether the keyboard's focus is on it.
-func browseProjectButton(c *ui.Context, t *theme.Tokens, m *Model, g Group, name string, show bool) bool {
+// the line between it and the agents' buttons, which show and hide with them.
+// It reports whether the keyboard's focus is on it.
+func browseProjectButton(c *ui.Context, t *theme.Tokens, m *Model, g Group, name string) bool {
 	tx := locales.In(c.Locale())
-	focused := false
-	wrap := ui.Row(c.Key("browse")).Shrink(0).AlignItems(ui.Center)
-	wrap.Children(func() {
-		b := widget.IconButton(c, icons.FolderOpen, tx.OpenBrowseProject(textsafe.Line(name, 64)), widget.Compact()).
-			Shrink(0)
-		if !b.Hovered() && !b.Pressed() {
-			// As quiet as the agents' buttons beside it until the pointer
-			// comes to it.
-			b.TextColor(t.Color.TextMuted)
-		}
-		focused = b.FocusVisible()
-		show = show || focused
-		if b.Clicked() {
-			m.do(Action{Kind: DoBrowseProject, Project: g.Project, Dir: g.Dir})
-		}
-		if show {
-			ui.Box(c).Size(1, theme.Space(3)).Shrink(0).Margin(0, theme.Space(.75)).Background(t.Color.Border)
-		}
-	})
-	if !show {
-		wrap.Width(0).Clip().Opacity(0)
+	b := widget.IconButton(c.Key("browse"), icons.FolderOpen, tx.OpenBrowseProject(textsafe.Line(name, 64)), widget.Compact()).
+		Shrink(0)
+	if !b.Hovered() && !b.Pressed() {
+		// As quiet as the agents' buttons beside it until the pointer comes
+		// to it.
+		b.TextColor(t.Color.TextMuted)
 	}
-	return focused
+	if b.Clicked() {
+		m.do(Action{Kind: DoBrowseProject, Project: g.Project, Dir: g.Dir})
+	}
+	ui.Box(c).Size(1, theme.Space(3)).Shrink(0).Margin(0, theme.Space(.75)).Background(t.Color.Border)
+	return b.FocusVisible()
 }
 
 // resumeOf returns the conversation that resumes the session named name,

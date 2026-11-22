@@ -242,7 +242,7 @@ type sessionRowState struct {
 // the menu key do: the button takes the marker's place while the row is
 // hovered, its menu is open or the button has the keyboard focus. What the
 // row leaves out, from the tmux session's name to the agent's message, its
-// tooltip says. The selected row lies on StateActive. Build each row with
+// tooltip says. The selected row lies on Selected, outlined (ADR-0092). Build each row with
 // c.Key of its session's name, or alone in an element keyed so, as the
 // session list's items are (theme.Motion.List).
 //
@@ -266,7 +266,7 @@ func SessionRow(c *ui.Context, s Session, selected bool, menu []MenuItem) Sessio
 	}
 	row := ui.ButtonBase(c).Label(title).Tooltip(sessionTip(msgs, s, c.Now())).Height(tr.Height).
 		Padding(0, t.Space(2), 0, t.Space(2)+indent).Gap(t.Space(2.5)).Radius(tr.Radius).AlignItems(ui.Center).
-		Transition(t.Motion.Colors())
+		Border(1, ui.Transparent).Transition(t.Motion.Colors())
 	res.Row = row
 	st := ui.Local(row, sessionKey{}, func() sessionRowState { return sessionRowState{} })
 	if !st.seen || st.state != s.State {
@@ -276,7 +276,7 @@ func SessionRow(c *ui.Context, s Session, selected bool, menu []MenuItem) Sessio
 	mark, weight := tr.Mark, t.Type.Body.Weight
 	switch {
 	case selected:
-		row.Background(tr.Selected)
+		row.Background(tr.Selected).Border(1, tr.SelectedBorder)
 		mark, weight = tr.MarkActive, theme.Medium
 	case hovered:
 		row.Background(tr.Hover)
