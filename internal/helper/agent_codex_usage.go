@@ -12,8 +12,9 @@ import (
 )
 
 // ReadUsage reads the rate limits of the last token_count in each record
-// that is Codex's, keeping each configuration directory's newest (§6.19,
-// ADR-0043).
+// that is Codex's, merging each configuration directory's by window (§6.19,
+// ADR-0043, ADR-0095): sessions in parallel each write their own last
+// response's, the newest line not always the most used.
 func (codexAgent) ReadUsage(ctx context.Context, c *cli, records []string) []proto.AgentUsage {
 	byHome := map[string]proto.AgentUsage{}
 	for _, record := range records {
@@ -21,9 +22,13 @@ func (codexAgent) ReadUsage(ctx context.Context, c *cli, records []string) []pro
 			break
 		}
 		u, ok := c.readCodexUsage(ctx, record)
-		if old, seen := byHome[u.Home]; ok && (!seen || u.At > old.At) {
-			byHome[u.Home] = u
+		if !ok {
+			continue
 		}
+		if old, seen := byHome[u.Home]; seen {
+			u = proto.MergeRecordUsage(old, u)
+		}
+		byHome[u.Home] = u
 	}
 	return slices.Collect(maps.Values(byHome))
 }

@@ -34,6 +34,10 @@ func (c *cli) reportUsage(ctx context.Context, input []byte) {
 	if !proto.ValidUsagePath(home) {
 		return
 	}
+	session := claudeModelText(fields["session_id"])
+	if !proto.ValidAgentSessionID(session) {
+		session = ""
+	}
 	limits := usageObject(fields["rate_limits"])
 	record := usageRecord{Home: home, At: proto.UsageTime(c.env.now())}
 	for _, w := range []struct {
@@ -45,29 +49,78 @@ func (c *cli) reportUsage(ctx context.Context, input []byte) {
 		}
 	}
 	if len(record.Limits) > 0 {
-		c.writeClaudeUsage(ctx, record)
+		c.writeClaudeUsage(ctx, record, session)
 	}
 }
 
+// usageSession is what one session last told of each window (ADR-0095),
+// kept under run/usage as claude-session-<session ID>.
+type usageSession struct {
+	Limits []proto.UsageLimit `json:"limits"`
+}
+
+func usageSessionFilename(session string) string { return "claude-session-" + session }
+
+func usageLimitOf(limits []proto.UsageLimit, window int) (proto.UsageLimit, bool) {
+	i := slices.IndexFunc(limits, func(l proto.UsageLimit) bool { return l.Window == window })
+	if i < 0 {
+		return proto.UsageLimit{}, false
+	}
+	return limits[i], true
+}
+
+// withUsageLimits is limits with each window of told in place of its own.
+func withUsageLimits(limits, told []proto.UsageLimit) []proto.UsageLimit {
+	merged := slices.Clone(limits)
+	for _, l := range told {
+		if i := slices.IndexFunc(merged, func(k proto.UsageLimit) bool { return k.Window == l.Window }); i >= 0 {
+			merged[i] = l
+		} else {
+			merged = append(merged, l)
+		}
+	}
+	slices.SortFunc(merged, func(a, b proto.UsageLimit) int { return a.Window - b.Window })
+	return merged
+}
+
 // mergeClaudeLimits keeps each window's newest of what the file kept and what
-// a status line told. Every Claude Code process of a configuration directory
-// tells its own last response's limits, an idle one's hours old, and writes
-// after the fresh ones (ADR-0043). Within a window the use only grows, and a
-// later reset is a later window: neither an older window nor less use of the
-// same one replaces what is kept, and a window not told keeps its value.
-func mergeClaudeLimits(kept, told []proto.UsageLimit) []proto.UsageLimit {
+// a session's status line told; before is what the session told last, seen
+// whether it told any before (ADR-0043, ADR-0095). Every Claude Code process
+// of a configuration directory tells its own last response's limits at each
+// redraw, an idle one's hours old. A window not told keeps its value; one a
+// session tells again as it told it last is no news and changes nothing.
+// Otherwise a later reset is a later window and replaces what is kept, an
+// earlier one does not; within one window the use grows, and falls only as
+// a session told before tells a new reading more than a point under it:
+// Claude's reset credits refill a window or give back one model's share of
+// the week, while responses in parallel differ by a point.
+func mergeClaudeLimits(kept, told, before []proto.UsageLimit, seen bool) []proto.UsageLimit {
 	merged := slices.Clone(kept)
 	for _, l := range told {
 		i := slices.IndexFunc(merged, func(k proto.UsageLimit) bool { return k.Window == l.Window })
-		switch {
-		case i < 0:
+		if i < 0 {
 			merged = append(merged, l)
-		case claudeLimitNewer(l, merged[i]):
+			continue
+		}
+		if last, ok := usageLimitOf(before, l.Window); seen && ok && last == l {
+			continue
+		}
+		if claudeLimitNewer(l, merged[i]) || seen && claudeLimitGivesBack(l, merged[i]) {
 			merged[i] = l
 		}
 	}
 	slices.SortFunc(merged, func(a, b proto.UsageLimit) int { return a.Window - b.Window })
 	return merged
+}
+
+// claudeLimitGivesBack reports l of the same window as k, with more than a
+// point less used.
+func claudeLimitGivesBack(l, k proto.UsageLimit) bool {
+	lr, _ := time.Parse(time.RFC3339, l.ResetsAt)
+	kr, _ := time.Parse(time.RFC3339, k.ResetsAt)
+	half := time.Duration(l.Window) * time.Minute / 2
+	d := lr.Sub(kr)
+	return d <= half && d >= -half && l.Used < k.Used-1
 }
 
 // claudeLimitNewer reports l of a later window than k, or of the same one

@@ -158,7 +158,8 @@ type AgentSpec struct {
 	SetupRequiredDir string      // existing subdirectory required for setup; also the cleanup boundary
 	// Usage says that usage.read reports the limits of its accounts (§6.19,
 	// ADR-0043); UsageRecords, that it reads them from the conversation
-	// records the request names.
+	// records the request names, which the serve and the terminal merge by
+	// window (ADR-0095).
 	Usage, UsageRecords bool
 	// Spawn declares tui mode of agent.spawn (ADR-0016): its helper adapter
 	// has the capabilities, and hooks tell its turns. exec mode needs none.

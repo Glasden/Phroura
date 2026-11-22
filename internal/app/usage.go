@@ -188,7 +188,10 @@ func (a *App) usageRecords() []string {
 	return records
 }
 
-// mergeUsage keeps what a read gave, each account's newest. UI thread.
+// mergeUsage keeps what a read gave, each account's newest. What an agent
+// keeps in its records is merged by window instead: each read had only the
+// records it was given, a session's record may be gone from the next, and
+// the newest record need not hold the most used (ADR-0095). UI thread.
 func (a *App) mergeUsage(list []proto.AgentUsage) {
 	if a.usage.entries == nil {
 		a.usage.entries = map[usageKey]proto.AgentUsage{}
@@ -197,7 +200,12 @@ func (a *App) mergeUsage(list []proto.AgentUsage) {
 	for _, u := range list {
 		k := usageKey{u.Agent, u.Home}
 		old, ok := a.usage.entries[k]
-		if ok && usageAt(old).After(usageAt(u)) || ok && reflect.DeepEqual(old, u) {
+		if spec, _ := proto.LookupAgent(u.Agent); ok && spec.UsageRecords {
+			u = proto.MergeRecordUsage(old, u)
+		} else if ok && usageAt(old).After(usageAt(u)) {
+			continue
+		}
+		if ok && reflect.DeepEqual(old, u) {
 			continue
 		}
 		a.usage.entries[k] = u
@@ -254,39 +262,94 @@ func (a *App) syncUsage() {
 // usageView is what the status bar shows of the entries (DESIGN §9.21):
 // for each agent with any, the account of the session shown if it is that
 // agent's, or else the one heard of last; its folder only where the agent
-// has more than one.
+// has more than one. Configuration directories found to be one account
+// (sameUsageAccount) are one, their numbers the newest heard, merged by
+// window where they come from records (ADR-0095).
 func usageView(entries map[usageKey]proto.AgentUsage, focus usageKey, home string) []view.AgentUsage {
 	var shown []view.AgentUsage
 	for _, kind := range proto.UsageAgents {
-		var pick *proto.AgentUsage
-		accounts := 0
+		spec, _ := proto.LookupAgent(kind)
+		var accounts [][]proto.AgentUsage
 		for _, k := range slices.SortedFunc(maps.Keys(entries), func(a, b usageKey) int { return cmp.Compare(a.home, b.home) }) {
 			if k.agent != kind {
 				continue
 			}
 			u := entries[k]
-			accounts++
-			if pick == nil || usageAt(u).After(usageAt(*pick)) {
-				pick = &u
+			i := slices.IndexFunc(accounts, func(g []proto.AgentUsage) bool {
+				return slices.ContainsFunc(g, func(o proto.AgentUsage) bool { return sameUsageAccount(o, u) })
+			})
+			if i < 0 {
+				accounts = append(accounts, []proto.AgentUsage{u})
+			} else {
+				accounts[i] = append(accounts[i], u)
 			}
 		}
-		if u, ok := entries[focus]; ok && focus.agent == kind {
-			pick = &u
-		}
-		if pick == nil {
+		if len(accounts) == 0 {
 			continue
 		}
-		v := view.AgentUsage{Agent: kind, At: usageAt(*pick)}
-		if accounts > 1 {
-			v.Home = homePath(home, pick.Home)
+		focused := func(g []proto.AgentUsage) bool {
+			return focus.agent == kind && slices.ContainsFunc(g, func(u proto.AgentUsage) bool { return u.Home == focus.home })
 		}
-		for _, l := range pick.Limits {
+		pick := slices.IndexFunc(accounts, focused)
+		if pick < 0 {
+			pick = 0
+			for i, g := range accounts {
+				if usageAt(usageNewest(g)).After(usageAt(usageNewest(accounts[pick]))) {
+					pick = i
+				}
+			}
+		}
+		group := accounts[pick]
+		u := usageNewest(group)
+		named := u.Home
+		if focused(group) {
+			named = focus.home
+		}
+		if spec.UsageRecords {
+			for _, o := range group {
+				u = proto.MergeRecordUsage(u, o)
+			}
+		}
+		v := view.AgentUsage{Agent: kind, At: usageAt(u)}
+		if len(accounts) > 1 {
+			v.Home = homePath(home, named)
+		}
+		for _, l := range u.Limits {
 			resets, _ := time.Parse(time.RFC3339, l.ResetsAt)
 			v.Limits = append(v.Limits, view.UsageLimit{Window: time.Duration(l.Window) * time.Minute, Used: l.Used, ResetsAt: resets})
 		}
 		shown = append(shown, v)
 	}
 	return shown
+}
+
+// usageNewest is the entry of group heard of last.
+func usageNewest(group []proto.AgentUsage) proto.AgentUsage {
+	newest := group[0]
+	for _, u := range group[1:] {
+		if usageAt(u).After(usageAt(newest)) {
+			newest = u
+		}
+	}
+	return newest
+}
+
+// sameUsageAccount reports two configuration directories' usage one
+// account's (ADR-0095): a window of the same length resetting at the same
+// second, not on a whole minute. A window starts with an account's first
+// use after its last reset, which two accounts do not share to the second;
+// Claude rounds its resets, and rounded ones can meet by chance.
+func sameUsageAccount(a, b proto.AgentUsage) bool {
+	for _, l := range a.Limits {
+		reset, err := time.Parse(time.RFC3339, l.ResetsAt)
+		if err != nil || reset.Second() == 0 {
+			continue
+		}
+		if slices.ContainsFunc(b.Limits, func(k proto.UsageLimit) bool { return k.Window == l.Window && k.ResetsAt == l.ResetsAt }) {
+			return true
+		}
+	}
+	return false
 }
 
 func usageAt(u proto.AgentUsage) time.Time {

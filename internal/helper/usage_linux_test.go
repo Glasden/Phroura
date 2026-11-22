@@ -337,7 +337,7 @@ func TestClaudeUsageStaleProcess(t *testing.T) {
 	}
 	write := func(at string, limits ...proto.UsageLimit) []proto.UsageLimit {
 		t.Helper()
-		c.writeClaudeUsage(context.Background(), usageRecord{Home: "/home/u/.claude", At: at, Limits: limits})
+		c.writeClaudeUsage(context.Background(), usageRecord{Home: "/home/u/.claude", At: at, Limits: limits}, "")
 		got := c.readClaudeUsage(context.Background())
 		if len(got) != 1 {
 			t.Fatalf("read %+v", got)
@@ -360,12 +360,120 @@ func TestClaudeUsageStaleProcess(t *testing.T) {
 	}
 }
 
+// Claude's reset credits refill a window early or give back one model's
+// share of the week (ADR-0095): a session told before that reads less tells
+// it, and it shows; an idle session drawing its old numbers again changes
+// nothing, nor confirms what is kept.
+func TestClaudeUsageResets(t *testing.T) {
+	e := testMethodEnv(t)
+	c := cli{env: e}
+	limit := func(window int, used float64, resets string) proto.UsageLimit {
+		return proto.UsageLimit{Window: window, Used: used, ResetsAt: resets}
+	}
+	write := func(session, at string, limits ...proto.UsageLimit) proto.AgentUsage {
+		t.Helper()
+		c.writeClaudeUsage(context.Background(), usageRecord{Home: "/home/u/.claude", At: at, Limits: limits}, session)
+		got := c.readClaudeUsage(context.Background())
+		if len(got) != 1 {
+			t.Fatalf("read %+v", got)
+		}
+		return got[0]
+	}
+	expect := func(got proto.AgentUsage, want ...proto.UsageLimit) {
+		t.Helper()
+		if !slices.Equal(got.Limits, want) {
+			t.Fatalf("limits %+v, want %+v", got.Limits, want)
+		}
+	}
+	five, week := "2026-11-12T10:30:00Z", "2026-11-16T19:00:00Z"
+	write("active", "2026-11-12T06:00:00Z", limit(300, 80, five), limit(10080, 60, week))
+	// First told, less: an idle process's old numbers, as before.
+	expect(write("idle", "2026-11-12T06:00:10Z", limit(300, 70, five), limit(10080, 58, week)), limit(300, 80, five), limit(10080, 60, week))
+
+	// The 5-hour window refilled with four hours and a half left: the next
+	// window resets within half a window of the old one.
+	refilled := limit(300, 2, "2026-11-12T11:10:00Z")
+	expect(write("active", "2026-11-12T06:10:00Z", refilled, limit(10080, 60, week)), refilled, limit(10080, 60, week))
+	// The idle process redraws: no news, and it confirms nothing.
+	if got := write("idle", "2026-11-12T06:20:00Z", limit(300, 70, five), limit(10080, 58, week)); got.At != "2026-11-12T06:10:00Z" {
+		t.Fatalf("an idle process's redraw renewed the time: %+v", got)
+	} else {
+		expect(got, refilled, limit(10080, 60, week))
+	}
+	// Telling what is kept renews it.
+	if got := write("active", "2026-11-12T06:20:00Z", refilled, limit(10080, 60, week)); got.At != "2026-11-12T06:20:00Z" {
+		t.Fatalf("confirmation not written: %+v", got)
+	}
+
+	// A give-back of the week: the same reset, less used.
+	expect(write("active", "2026-11-12T06:30:00Z", refilled, limit(10080, 45, week)), refilled, limit(10080, 45, week))
+	// A point less is the noise of responses in parallel.
+	expect(write("active", "2026-11-12T06:31:00Z", refilled, limit(10080, 44, week)), refilled, limit(10080, 45, week))
+	// A session first heard of tells less: kept; its next reading is news.
+	expect(write("new", "2026-11-12T06:32:00Z", refilled, limit(10080, 30, week)), refilled, limit(10080, 45, week))
+	expect(write("new", "2026-11-12T06:33:00Z", refilled, limit(10080, 31, week)), refilled, limit(10080, 31, week))
+	// Without a session every telling is a first one.
+	expect(write("", "2026-11-12T06:34:00Z", refilled, limit(10080, 20, week)), refilled, limit(10080, 31, week))
+
+	// What each session told last is kept beside the directory's file, out of
+	// the names usage.read reads.
+	dir := path.Join(e.getenv("HOME"), ".phroura/run/usage")
+	b, err := os.ReadFile(path.Join(dir, "claude-session-idle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s usageSession
+	if err := json.Unmarshal(b, &s); err != nil || !slices.Equal(s.Limits, []proto.UsageLimit{limit(300, 70, five), limit(10080, 58, week)}) {
+		t.Fatalf("session record %s: %v", b, err)
+	}
+	if info, err := os.Stat(path.Join(dir, "claude-session-idle")); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("session record mode: %v", err)
+	}
+	// A session record unfit to read is no telling: the next is a first one.
+	writeTestFile(t, path.Join(dir, "claude-session-new"), `{"limits":[{"window":10080,"used":"31","resetsAt":"`+week+`"}]}`)
+	if err := os.Chmod(path.Join(dir, "claude-session-new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	expect(write("new", "2026-11-12T06:35:00Z", refilled, limit(10080, 25, week)), refilled, limit(10080, 31, week))
+}
+
+// Sessions in parallel each write their own last response's numbers, and a
+// response that began earlier may end later (seen on a real server: 88%,
+// then 87% a second later in another session): each directory's records
+// merge by window, the larger use of one window, a later window over an
+// earlier one (ADR-0095).
+func TestUsageReadCodexMergesRecords(t *testing.T) {
+	e := testMethodEnv(t)
+	c := cli{env: e}
+	root := t.TempDir()
+	week := func(used float64, reset int64) string {
+		return fmt.Sprintf(`{"limit_id":"codex","plan_type":"pro","primary":{"used_percent":%v,"window_minutes":10080,"resets_at":%d},"secondary":null}`, used, reset)
+	}
+	const reset = 1795423751
+	a := path.Join(root, "sub/sessions/2026/11/19/rollout-a.jsonl")
+	b := path.Join(root, "sub/sessions/2026/11/19/rollout-b.jsonl")
+	writeTestFile(t, a, usageCodexLine("2026-11-19T08:02:18.550Z", week(88, reset)))
+	writeTestFile(t, b, usageCodexLine("2026-11-19T08:02:19.177Z", week(87, reset)))
+	for _, records := range [][]string{{a, b}, {b, a}} {
+		got := codexAgent{}.ReadUsage(context.Background(), &c, records)
+		if len(got) != 1 || got[0].At != "2026-11-19T08:02:19Z" || len(got[0].Limits) != 1 || got[0].Limits[0].Used != 88 {
+			t.Fatalf("records %q: %+v", records, got)
+		}
+	}
+	// A reset starts a later window: less used, and it shows.
+	writeTestFile(t, b, usageCodexLine("2026-11-19T08:30:00Z", week(3, reset+3*86400)))
+	got := codexAgent{}.ReadUsage(context.Background(), &c, []string{a, b})
+	if len(got) != 1 || got[0].Limits[0].Used != 3 || got[0].Limits[0].ResetsAt != proto.UsageTime(time.Unix(reset+3*86400, 0)) {
+		t.Fatalf("a later window not shown: %+v", got)
+	}
+}
+
 func TestUsageReadClaudeCountSortAndTruncate(t *testing.T) {
 	e := testMethodEnv(t)
 	c := cli{env: e}
 	for i := 70; i >= 0; i-- {
 		record := usageRecord{Home: fmt.Sprintf("/claude/%02d", i), At: "2026-11-12T00:00:00Z", Limits: []proto.UsageLimit{{Window: 300, Used: 1, ResetsAt: "2026-11-13T00:00:00Z"}}}
-		c.writeClaudeUsage(context.Background(), record)
+		c.writeClaudeUsage(context.Background(), record, "")
 	}
 	if got := len(c.readClaudeUsage(context.Background())); got != maxClaudeUsageFiles {
 		t.Fatalf("read %d files", got)

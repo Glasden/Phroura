@@ -78,6 +78,37 @@ func validUsageFixture() AgentUsage {
 	return AgentUsage{Agent: AgentClaude, Home: "/home/u/.claude", At: "2026-11-12T00:00:00Z", Limits: []UsageLimit{{Window: 300, Used: 10, ResetsAt: "2026-11-13T00:00:00Z"}}}
 }
 
+// Readings from records come in no order (ADR-0095): the later reading's
+// windows, each the later window of the two or the larger use of one.
+func TestMergeRecordUsage(t *testing.T) {
+	week := func(used float64, reset string) UsageLimit {
+		return UsageLimit{Window: 10080, Used: used, ResetsAt: reset}
+	}
+	five := UsageLimit{Window: 300, Used: 40, ResetsAt: "2026-11-19T10:00:07Z"}
+	const reset = "2026-11-23T08:49:11Z"
+	older := AgentUsage{Agent: AgentCodex, Home: "/home/u/.codex", At: "2026-11-19T08:02:18Z", Limits: []UsageLimit{five, week(88, reset)}}
+	newer := AgentUsage{Agent: AgentCodex, Home: "/home/u/.codex", At: "2026-11-19T08:02:19Z", Limits: []UsageLimit{week(87, reset)}}
+	for _, got := range []AgentUsage{MergeRecordUsage(older, newer), MergeRecordUsage(newer, older)} {
+		if got.At != newer.At || len(got.Limits) != 1 || got.Limits[0] != week(88, reset) {
+			t.Fatalf("merged %+v", got)
+		}
+	}
+	if newer.Limits[0].Used != 87 {
+		t.Fatal("merge changed its argument")
+	}
+	// Resets within a minute are one window's; later by a minute is a later window.
+	for _, tc := range []struct {
+		reset string
+		want  float64
+	}{{"2026-11-23T08:49:50Z", 88}, {"2026-11-23T08:50:11Z", 87}, {"2026-11-23T08:48:11Z", 88}} {
+		n := newer
+		n.Limits = []UsageLimit{week(87, tc.reset)}
+		if got := MergeRecordUsage(older, n); got.Limits[0].Used != tc.want {
+			t.Errorf("reset %s: %+v", tc.reset, got.Limits)
+		}
+	}
+}
+
 func TestUsageValid(t *testing.T) {
 	if !validUsageFixture().Valid() {
 		t.Fatal("valid fixture rejected")

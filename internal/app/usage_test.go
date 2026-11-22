@@ -286,6 +286,81 @@ func TestUsageView(t *testing.T) {
 	var _ = view.AgentUsage{}
 }
 
+// One account in two configuration directories (seen on a real server:
+// ~/.codex at 63% four days old, ~/.codex-sub at 100%): its window resets
+// at the same second, so it is one account, the most used of the window
+// shown whichever is focused, and no folder named. Claude's rounded resets
+// meeting are no proof (ADR-0095).
+func TestUsageViewOneAccountInTwoDirectories(t *testing.T) {
+	week := func(used float64, reset string) []proto.UsageLimit {
+		return []proto.UsageLimit{{Window: proto.UsageSevenDays, Used: used, ResetsAt: reset}}
+	}
+	entries := map[usageKey]proto.AgentUsage{}
+	for _, u := range []proto.AgentUsage{
+		{Agent: "codex", Home: "/home/u/.codex", At: "2026-11-18T11:53:40Z", Limits: week(63, "2026-11-23T08:49:11Z")},
+		{Agent: "codex", Home: "/home/u/.codex-sub", At: "2026-11-22T08:38:40Z", Limits: week(100, "2026-11-23T08:49:11Z")},
+		{Agent: "claude", Home: "/home/u/.claude", At: "2026-11-22T09:02:09Z", Limits: week(81, "2026-11-23T19:00:00Z")},
+		{Agent: "claude", Home: "/home/u/.claude-b", At: "2026-11-22T08:02:09Z", Limits: week(20, "2026-11-23T19:00:00Z")},
+	} {
+		entries[usageKey{u.Agent, u.Home}] = u
+	}
+	for _, focus := range []usageKey{{}, {"codex", "/home/u/.codex"}, {"claude", "/home/u/.claude-b"}} {
+		got := usageView(entries, focus, "/home/u")
+		if len(got) != 2 {
+			t.Fatalf("focus %v: %+v", focus, got)
+		}
+		claude, codex := got[0], got[1]
+		if codex.Home != "" || codex.Limits[0].Used != 100 || !codex.At.Equal(time.Date(2026, 11, 22, 8, 38, 40, 0, time.UTC)) {
+			t.Fatalf("focus %v: Codex %+v", focus, codex)
+		}
+		want := "~/.claude"
+		if focus.home == "/home/u/.claude-b" {
+			want = "~/.claude-b"
+		}
+		if claude.Home != want {
+			t.Fatalf("focus %v: Claude %+v", focus, claude)
+		}
+	}
+	// Another account of Codex, its own reset: two accounts, named.
+	entries[usageKey{"codex", "/home/u/.codex-work"}] = proto.AgentUsage{Agent: "codex", Home: "/home/u/.codex-work", At: "2026-11-22T09:00:00Z", Limits: week(5, "2026-11-25T01:02:03Z")}
+	if got := usageView(entries, usageKey{"codex", "/home/u/.codex"}, "/home/u")[1]; got.Home != "~/.codex" || got.Limits[0].Used != 100 {
+		t.Fatalf("the focused account among two: %+v", got)
+	}
+	if got := usageView(entries, usageKey{}, "/home/u")[1]; got.Home != "~/.codex-work" || got.Limits[0].Used != 5 {
+		t.Fatalf("the account heard of last: %+v", got)
+	}
+}
+
+// Each read has only the records it was given: Codex's numbers merge by
+// window across reads; Claude's file is merged on the server already, and
+// its newest stands, less used too (ADR-0095).
+func TestUsageMergeAcrossReads(t *testing.T) {
+	a, _, _ := deployApp(t, nil)
+	week := func(used float64, reset string) []proto.UsageLimit {
+		return []proto.UsageLimit{{Window: proto.UsageSevenDays, Used: used, ResetsAt: reset}}
+	}
+	codex := usageKey{"codex", "/home/u/.codex-sub"}
+	claude := usageKey{"claude", "/home/u/.claude"}
+	read := func(at string, codexUsed float64, codexReset string, claudeUsed float64) {
+		a.mergeUsage([]proto.AgentUsage{
+			{Agent: codex.agent, Home: codex.home, At: at, Limits: week(codexUsed, codexReset)},
+			{Agent: claude.agent, Home: claude.home, At: at, Limits: week(claudeUsed, "2026-11-23T19:00:00Z")},
+		})
+	}
+	read("2026-11-19T08:02:00Z", 88, "2026-11-23T08:49:11Z", 60)
+	read("2026-11-19T08:03:00Z", 87, "2026-11-23T08:49:11Z", 45)
+	if got := a.usage.entries[codex]; got.Limits[0].Used != 88 || got.At != "2026-11-19T08:03:00Z" {
+		t.Fatalf("Codex %+v", got)
+	}
+	if got := a.usage.entries[claude]; got.Limits[0].Used != 45 {
+		t.Fatalf("Claude %+v", got)
+	}
+	read("2026-11-19T08:04:00Z", 2, "2026-11-26T08:04:05Z", 45)
+	if got := a.usage.entries[codex]; got.Limits[0].Used != 2 {
+		t.Fatalf("a later window of Codex not taken: %+v", got)
+	}
+}
+
 func mapKeys[K comparable, V any](m map[K]V) func(func(K) bool) {
 	return func(yield func(K) bool) {
 		for k := range m {

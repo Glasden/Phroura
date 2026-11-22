@@ -38,23 +38,62 @@ func (cache *statuslineCache) readUsage(name string) (usageRecord, bool) {
 	return record, u.Valid() && usageFilename(record.Home) == name
 }
 
-func (c *cli) writeClaudeUsage(ctx context.Context, record usageRecord) {
+// readUsageSession reads what a session told last (ADR-0095); not seen when
+// there is none fit to read.
+func (cache *statuslineCache) readUsageSession(session string) ([]proto.UsageLimit, bool) {
+	f, err := cache.open(usageSessionFilename(session))
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	var s usageSession
+	b, err := io.ReadAll(io.LimitReader(f, maxUsageFile+1))
+	if err != nil || len(b) > maxUsageFile || json.Unmarshal(b, &s) != nil || len(s.Limits) == 0 || len(s.Limits) > proto.MaxUsageLimits {
+		return nil, false
+	}
+	for i, l := range s.Limits {
+		if !l.Valid() || i > 0 && l.Window <= s.Limits[i-1].Window {
+			return nil, false
+		}
+	}
+	return s.Limits, true
+}
+
+// writeClaudeUsage merges what a session's status line told into its
+// configuration directory's file (§7.5); session is "" when the input names
+// none, every telling then a first one.
+func (c *cli) writeClaudeUsage(ctx context.Context, record usageRecord, session string) {
 	cache, err := c.openReportCache("usage")
 	if err != nil {
 		return
 	}
 	defer cache.Close()
+	told := record.Limits
+	var before []proto.UsageLimit
+	seen := false
+	if session != "" {
+		before, seen = cache.readUsageSession(session)
+	}
 	name := usageFilename(record.Home)
+	write := true
 	if old, ok := cache.readUsage(name); ok && old.Home == record.Home {
-		record.Limits = mergeClaudeLimits(old.Limits, record.Limits)
+		record.Limits = mergeClaudeLimits(old.Limits, told, before, seen)
 		at, _ := time.Parse(time.RFC3339, old.At)
 		now, _ := time.Parse(time.RFC3339, record.At)
-		if age := now.Sub(at); slices.Equal(old.Limits, record.Limits) && age >= 0 && age < time.Minute {
-			return
-		}
+		// Telling what is kept confirms it, once a minute; other numbers,
+		// left out, confirm nothing.
+		confirms := !slices.ContainsFunc(told, func(l proto.UsageLimit) bool {
+			k, ok := usageLimitOf(record.Limits, l.Window)
+			return !ok || k != l
+		})
+		age := now.Sub(at)
+		write = !slices.Equal(old.Limits, record.Limits) || confirms && (age < 0 || age >= time.Minute)
 	}
-	if ctx.Err() == nil {
+	if write && ctx.Err() == nil {
 		cache.write(name, record)
+	}
+	if next := withUsageLimits(before, told); session != "" && (!seen || !slices.Equal(next, before)) && ctx.Err() == nil {
+		cache.write(usageSessionFilename(session), usageSession{Limits: next})
 	}
 }
 

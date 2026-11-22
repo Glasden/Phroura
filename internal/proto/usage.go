@@ -90,6 +90,48 @@ func ValidUsageTime(s string) bool {
 	return err == nil && t.UTC().Format(time.RFC3339) == s
 }
 
+// usageSameReset is how far apart two resets of one window may read: the
+// records give a window's reset the same to the second all through it
+// (ADR-0095).
+const usageSameReset = time.Minute
+
+// MergeRecordUsage merges two readings of one account taken from its
+// conversation records (ADR-0095). Each is a session's last response's,
+// and they come in no order: a response that began earlier, with less used,
+// may end and be written after a later one, and a session left idle keeps
+// its numbers. The windows are those of the reading with the later At; each
+// takes the later window of the two, and within one window the larger use.
+// A reset Codex was asked for starts a later window, so it shows.
+func MergeRecordUsage(a, b AgentUsage) AgentUsage {
+	newer, older := b, a
+	if a.At > b.At {
+		newer, older = a, b
+	}
+	merged := newer
+	merged.Limits = slices.Clone(newer.Limits)
+	for i, l := range merged.Limits {
+		j := slices.IndexFunc(older.Limits, func(k UsageLimit) bool { return k.Window == l.Window })
+		if j >= 0 && recordLimitNewer(older.Limits[j], l) {
+			merged.Limits[i] = older.Limits[j]
+		}
+	}
+	return merged
+}
+
+// recordLimitNewer reports l of a later window than k, or of the same one
+// with more used.
+func recordLimitNewer(l, k UsageLimit) bool {
+	lr, _ := time.Parse(time.RFC3339, l.ResetsAt)
+	kr, _ := time.Parse(time.RFC3339, k.ResetsAt)
+	switch d := lr.Sub(kr); {
+	case d >= usageSameReset:
+		return true
+	case d <= -usageSameReset:
+		return false
+	}
+	return l.Used > k.Used
+}
+
 // UsageTime writes t as usage.read does.
 func UsageTime(t time.Time) string { return t.UTC().Truncate(time.Second).Format(time.RFC3339) }
 
