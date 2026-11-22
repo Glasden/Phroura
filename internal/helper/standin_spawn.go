@@ -608,6 +608,16 @@ func (st *standin) reserveBatch(ctx context.Context, r *standinRequest, auto boo
 	if !st.activeLocked() {
 		return nil, proto.SpawnEndedReasonCancelled, cancelledSpawn("cancelled")
 	}
+	// Read under st.mu: typing while this batch waited for it still counts as
+	// recent input (§5.3). Not under the presets lock, which only ever waits
+	// on short file writes, so a slow tmux does not hold up presets.set.
+	last, err := st.previousInput(ctx, batch, rows, true)
+	if err != nil {
+		return nil, failed, err
+	}
+	if ctx.Err() != nil {
+		return nil, failed, spawnrules.SpawnError(ctx.Err())
+	}
 	// The last check and publication share the presets lock (ADR-0066, 0018):
 	// a presets.set that has returned is seen here, and one that starts now
 	// waits until this batch is reserved. Taken after st.mu, so the lock is
@@ -620,12 +630,6 @@ func (st *standin) reserveBatch(ctx context.Context, r *standinRequest, auto boo
 	defer config.Close()
 	if err := config.lock(); err != nil {
 		return nil, failed, proto.Errorf(proto.CodeNotReady, "preset settings lock failed")
-	}
-	// Read after the waits above: typing while this batch waited for a lock
-	// still counts as recent input (§5.3).
-	last, err := st.previousInput(ctx, batch, rows, true)
-	if err != nil {
-		return nil, failed, err
 	}
 	file, fileErr := st.readPresets()
 	if reason, err := checkStandinBatchPresets(batch, file, fileErr); err != nil {
@@ -649,6 +653,13 @@ func (st *standin) reserveBatch(ctx context.Context, r *standinRequest, auto boo
 			}
 			return nil, failed, proto.Errorf(proto.CodePolicyDenied, "the permission level changed; ask again")
 		}
+	}
+	// Taken over while it waited: the new owner answers this card (§5.8).
+	if ctx.Err() != nil {
+		return nil, failed, spawnrules.SpawnError(ctx.Err())
+	}
+	if !st.activeLocked() {
+		return nil, proto.SpawnEndedReasonCancelled, cancelledSpawn("cancelled")
 	}
 	params, err := state.Reserve(batch.parent, ownerInfo, rows, spawner, ids, auto, settings.MaxRunning)
 	if err != nil {
