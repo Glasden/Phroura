@@ -7,53 +7,6 @@ import (
 	"phroura/internal/proto"
 )
 
-func TestSpawnAllowedPlaceFloors(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		preset Level
-		method Level
-		recent bool
-		route  bool
-		want   Level
-	}{
-		{"allowed", Auto, Auto, false, true, Auto},
-		{"preset confirm", Confirm, Auto, false, true, Confirm},
-		{"recent input", Auto, Auto, true, true, Confirm},
-		{"method disabled", Auto, Disabled, false, true, Disabled},
-		{"preset disabled", Disabled, Auto, false, true, Disabled},
-		{"route invalid", Auto, Auto, false, false, Confirm},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			row := SpawnRow{Allowed: true, Level: tc.preset, RecentInput: tc.recent}
-			if got := EffectiveLevel(proto.MethodAgentSpawn, Situation{Spawn: []SpawnRow{row}, SpawnRouteValid: tc.route}, tc.method); got != tc.want {
-				t.Fatalf("got %s, want %s", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestSpawnPlaceExactMatch(t *testing.T) {
-	for _, tc := range []struct {
-		row   SpawnRow
-		place SpawnPlace
-		want  bool
-	}{
-		{SpawnRow{Repo: "/r/.git", CWD: "/r/sub"}, SpawnPlace{Repo: "/r/.git"}, true},
-		{SpawnRow{Repo: "/r/.git", CWD: "/r/sub"}, SpawnPlace{Dir: "/r/sub"}, true},
-		{SpawnRow{Repo: "/r/.git", CWD: "/r/sub"}, SpawnPlace{Dir: "/r"}, false},
-		{SpawnRow{}, SpawnPlace{}, false},
-		{SpawnRow{CWD: "/scratch"}, SpawnPlace{}, false},
-		{SpawnRow{Repo: "/r/.git/other"}, SpawnPlace{Repo: "/r/.git"}, false},
-		{SpawnRow{CWD: "/scratch"}, SpawnPlace{Dir: "/scratch"}, true},
-		{SpawnRow{CWD: "/scratch/sub"}, SpawnPlace{Dir: "/scratch"}, false},
-		{SpawnRow{CWD: "/scratch"}, SpawnPlace{Repo: "/scratch"}, false},
-	} {
-		if got := spawnPlaceAllowed(tc.row, []SpawnPlace{tc.place}); got != tc.want {
-			t.Errorf("row %+v place %+v: %v", tc.row, tc.place, got)
-		}
-	}
-}
-
 func TestSpawnAllowedPlacesAndRemovalBeforeLaunch(t *testing.T) {
 	for _, mode := range []string{"repo", "dir", "dir in a repository", "missing", "dir is no prefix", "removed", "card approved despite removal"} {
 		t.Run(mode, func(t *testing.T) {

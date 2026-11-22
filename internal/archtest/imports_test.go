@@ -31,6 +31,7 @@ var serverPathDirs = []string{
 	"internal/fsx",
 	"internal/app",
 	"internal/helper",
+	"internal/spawnrules",
 	"internal/textsafe",
 	"cmd/phroura-helper",
 }
@@ -41,6 +42,7 @@ var helperPackages = map[string]bool{
 	"phroura/internal/delegation": true,
 	"phroura/internal/helper":     true,
 	"phroura/internal/proto":      true,
+	"phroura/internal/spawnrules": true,
 	"phroura/internal/textsafe":   true,
 	"phroura/internal/version":    true,
 }

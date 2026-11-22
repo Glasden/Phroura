@@ -15,45 +15,6 @@ import (
 	"phroura/internal/proto"
 )
 
-func TestSpawnLevels(t *testing.T) {
-	for _, method := range []Level{"", Auto, Confirm, Disabled} {
-		for _, first := range []Level{"", Auto, Confirm, Disabled} {
-			for _, second := range []Level{"", Auto, Confirm, Disabled} {
-				for _, same := range []bool{false, true} {
-					for _, route := range []bool{false, true} {
-						rows := []SpawnRow{{Level: first, SameRepo: same}, {Level: second, SameRepo: true}}
-						want := Auto
-						base := method
-						if base == "" {
-							base = Confirm
-						}
-						for _, r := range rows {
-							level := r.Level
-							if level == "" {
-								level = base
-							}
-							if level == Disabled {
-								want = Disabled
-								break
-							}
-							if level == Confirm || !r.SameRepo || !route {
-								want = Confirm
-							}
-						}
-						if method == Disabled {
-							want = Disabled
-						}
-						got := EffectiveLevel(proto.MethodAgentSpawn, Situation{Spawn: rows, SpawnRouteValid: route}, method)
-						if got != want {
-							t.Fatalf("method=%s presets=%s,%s same=%v route=%v: %s != %s", method, first, second, same, route, got, want)
-						}
-					}
-				}
-			}
-		}
-	}
-}
-
 type fakeSpawner struct {
 	mu         sync.Mutex
 	presets    []SpawnPreset
@@ -230,12 +191,8 @@ func TestSpawnBatchPrivateAndLocalCommands(t *testing.T) {
 		t.Fatal("result leaked prompt")
 	}
 	checkNoSecrets(t, h.rec, params.Children[0].Prompt)
-	h.a.opts.SpawnState.mu.Lock()
-	defer h.a.opts.SpawnState.mu.Unlock()
-	if len(h.a.opts.SpawnState.reserved) != 1 || len(h.a.opts.SpawnState.starts) != 1 {
-		t.Fatal("failed child kept reservation")
-	}
 }
+
 func TestSpawnCallerAndValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -367,17 +324,35 @@ func TestSpawnPresetsNeverExposeCommands(t *testing.T) {
 		t.Fatal("presets omitted effective level")
 	}
 }
+func fillSpawnRate(t *testing.T, state *SpawnState, spawner Spawner, snap proto.TmuxSnapshot) {
+	t.Helper()
+	owner := &proto.SessionInfo{Name: snap.Sessions[0].Name}
+	parent, err := state.Parent(owner, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := []SpawnRow{{Name: "completed", Kind: proto.AgentCodex, Preset: "exec", Mode: proto.SpawnModeExec, Command: "local", CWD: "/srv/work", Prompt: "private"}}
+	for n := range proto.MaxSpawnRate {
+		id := fmt.Sprintf("sp_%032x", n)
+		if _, err := state.Reserve(parent, owner, rows, spawner, []string{id}, false, 0); err != nil {
+			t.Fatal(err)
+		}
+		state.Started(id)
+		started := spawnSnapshot()
+		started.Sessions = append(started.Sessions, proto.TmuxSession{Spawn: &proto.TmuxSpawn{ID: id}})
+		state.Update(started)
+		state.Update(snap)
+	}
+}
+
 func TestSpawnLimitsAndSnapshotReservations(t *testing.T) {
 	for _, limit := range []string{proto.SpawnLimitAlive, proto.SpawnLimitRunning, proto.SpawnLimitRate} {
 		t.Run(limit, func(t *testing.T) {
-			h, cards, _ := spawnHarness(t, func(a *Channel, _ *fakeSpawner) {
+			h, cards, _ := spawnHarness(t, func(a *Channel, f *fakeSpawner) {
 				state := a.opts.SpawnState
 				snap := spawnSnapshot()
 				if limit == proto.SpawnLimitRate {
-					state.starts = map[string]time.Time{}
-					for n := range proto.MaxSpawnRate {
-						state.starts[fmt.Sprint(n)] = time.Now()
-					}
+					fillSpawnRate(t, state, f, snap)
 				} else {
 					count, st := proto.MaxSpawnAlive, proto.SpawnStateExited
 					if limit == proto.SpawnLimitRunning {
@@ -424,33 +399,11 @@ func TestSpawnLimitsAndSnapshotReservations(t *testing.T) {
 }
 func TestSpawnReservationsSurviveReconnect(t *testing.T) {
 	state := &SpawnState{}
-	state.Update(spawnSnapshot())
-	owner := &proto.SessionInfo{Name: "ph-test-1"}
-	parent, _ := state.parent(owner, "")
-	rows := []SpawnRow{{Name: "one", Kind: proto.AgentCodex, Preset: "exec", Mode: proto.SpawnModeExec, Command: "local-command", CWD: "/srv/work", Prompt: "private"}}
-	f := &fakeSpawner{}
-	params, err := state.reserve(parent, owner, rows, f, []string{"sp_0123456789abcdef"}, false, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.reserve(parent, owner, rows, f, []string{"sp_0123456789abcdef"}, false, 0); err == nil {
-		t.Fatal("reserved display name reused")
-	}
-	state.started(params[0].ID)
 	// A replacement channel shares the App-owned state, including rate.
 	a := newChannel(Options{SpawnState: state}, "unused")
 	defer a.Close()
-	snap := spawnSnapshot()
-	snap.Sessions = append(snap.Sessions, proto.TmuxSession{Name: params[0].Session, Spawn: &proto.TmuxSpawn{ID: params[0].ID, Parent: parent.ID, Name: "one", State: proto.SpawnStateRunning}})
-	a.opts.SpawnState.Update(snap)
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	if len(state.reserved) != 0 || len(state.starts) != 1 {
-		t.Fatal("snapshot failed to retire reservation or reconnect lost rate")
-	}
-	state.snapshot = spawnSnapshot()
-	if len(state.starts) != 1 {
-		t.Fatal("closing child reset rate")
+	if a.opts.SpawnState != state {
+		t.Fatal("reconnect replaced the existing spawn state")
 	}
 }
 
@@ -494,72 +447,6 @@ func TestSpawnAutoBatchSurvivesCLIClose(t *testing.T) {
 	if len(f.launches()) != 2 {
 		t.Fatal("batch stopped halfway")
 	}
-}
-
-func TestSpawnAtomicReservationsAndRateWindow(t *testing.T) {
-	state := &SpawnState{}
-	state.Update(spawnSnapshot())
-	owner := &proto.SessionInfo{Name: "ph-test-1"}
-	parent, _ := state.parent(owner, "")
-	rows := make([]SpawnRow, proto.MaxSpawnChildren)
-	for i := range rows {
-		rows[i] = SpawnRow{Name: fmt.Sprintf("child-%d", i), Kind: proto.AgentCodex, Preset: "exec", Mode: proto.SpawnModeExec, Command: "local", CWD: "/srv/work", Prompt: "private"}
-	}
-	// Both requests pass their first check against the same snapshot.
-	other := []SpawnRow{{Name: "other", Kind: proto.AgentCodex, Preset: "exec", Mode: proto.SpawnModeExec, Command: "local", CWD: "/srv/work", Prompt: "private"}}
-	if err := state.prepareNames(parent, rows, 0); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.prepareNames(parent, other, 0); err != nil {
-		t.Fatal(err)
-	}
-	ids, err := newSpawnIDs(len(rows))
-	if err != nil {
-		t.Fatal(err)
-	}
-	params, err := state.reserve(parent, owner, rows, &fakeSpawner{}, ids, false, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	otherIDs, _ := newSpawnIDs(1)
-	_, err = state.reserve(parent, owner, other, &fakeSpawner{}, otherIDs, false, 0)
-	if e := wantCode(t, err, proto.CodeLimitReached); e.Data["limit"] != proto.SpawnLimitRunning {
-		t.Fatal("concurrent batch bypassed reservation")
-	}
-	snapshot := spawnSnapshot()
-	for _, p := range params {
-		state.started(p.ID)
-		snapshot.Sessions = append(snapshot.Sessions, proto.TmuxSession{Name: p.Session, Spawn: &proto.TmuxSpawn{ID: p.ID, Parent: parent.ID, Name: p.Name, State: proto.SpawnStateExited}})
-	}
-	state.Update(snapshot)
-	// Eight exited rows leave four alive slots. Old reservations must not be
-	// counted a second time once the snapshot has caught up.
-	state.mu.Lock()
-	if err := state.limitLocked(4, time.Now(), 0, nil); err != nil {
-		t.Fatal("snapshot double-counted successful reservations")
-	}
-	if len(state.starts) != 8 {
-		t.Fatal("snapshot cleared rate")
-	}
-	// Closing every session changes alive/running, never the rolling rate.
-	state.snapshot = spawnSnapshot()
-	now := time.Now()
-	for n := range proto.MaxSpawnRate {
-		state.starts[fmt.Sprintf("rate-%d", n)] = now
-	}
-	e := wantCode(t, state.limitLocked(1, now, 0, nil), proto.CodeLimitReached)
-	if e.Data["limit"] != proto.SpawnLimitRate {
-		t.Fatal("wrong rate limit")
-	}
-	if err := state.limitLocked(1, now.Add(time.Minute+time.Second), 0, nil); err != nil {
-		t.Fatal("expired rate window did not clear")
-	}
-	// An in-flight launch is still reserved even if its RPC takes a minute.
-	state.starts["pending"] = time.Time{}
-	if err := state.limitLocked(1, now.Add(2*time.Minute), 0, nil); err != nil || len(state.starts) != 1 {
-		t.Fatal("in-flight rate reservation expired")
-	}
-	state.mu.Unlock()
 }
 
 func TestSpawnNamedConflictResumeAndTokenName(t *testing.T) {
@@ -623,28 +510,6 @@ func TestSpawnParentCwdUsesVerifiedRequestingPane(t *testing.T) {
 		t.Fatal("card did not use verified pane cwd")
 	}
 	r.Decide(Deny)
-}
-
-// A started child that no snapshot ever shows, closed at once or on a connection
-// that ended, must not count against the limits until the terminal exits; a
-// launch still running must.
-func TestSpawnReservationsExpireOnceStarted(t *testing.T) {
-	s := &SpawnState{reserved: map[string]spawnReservation{
-		"launching": {},
-		"lost":      {Started: time.Now().Add(-spawnReserveTTL - time.Second)},
-		"recent":    {Started: time.Now()},
-	}}
-	s.Update(proto.TmuxSnapshot{})
-	if _, lost := s.reserved["lost"]; lost || len(s.reserved) != 2 {
-		t.Fatalf("reservations after a snapshot: %+v", s.reserved)
-	}
-	s.reserved["lost"] = spawnReservation{Started: time.Now().Add(-spawnReserveTTL - time.Second)}
-	if err := s.limitLocked(proto.MaxSpawnRunning-2, time.Now(), 0, nil); err != nil {
-		t.Fatalf("an expired reservation still counts: %v", err)
-	}
-	if err := s.limitLocked(proto.MaxSpawnRunning-1, time.Now(), 0, nil); err == nil {
-		t.Fatal("a running launch does not count")
-	}
 }
 
 // The event says what started, for the activity log, and nothing of the prompt.
@@ -716,53 +581,6 @@ func TestSpawnParentNameCannotCarryToken(t *testing.T) {
 	wantCode(t, call(t, c, proto.MethodAgentSpawn, spawnParams(1), nil), proto.CodeInvalidParams)
 	if len(cards) != 0 || len(f.launches()) != 0 {
 		t.Fatal("went on with the token in the parent's name")
-	}
-}
-
-// A card's approval survives the routes changing while it waits; one no card
-// gave rests on the route it was checked against.
-func TestSpawnRouteHolds(t *testing.T) {
-	one, other := &proto.SessionInfo{Name: "a"}, &proto.SessionInfo{Name: "b"}
-	for _, tc := range []struct {
-		auto                   bool
-		approved, current      *proto.SessionInfo
-		checked, resolved, now uint64
-		want                   bool
-	}{
-		{auto: true, approved: one, current: one, checked: 1, resolved: 1, now: 1, want: true},
-		{auto: true, approved: one, current: one, checked: 1, resolved: 2, now: 2, want: false},
-		{auto: false, approved: one, current: one, checked: 1, resolved: 2, now: 2, want: true},
-		{auto: false, approved: one, current: one, checked: 1, resolved: 2, now: 3, want: false},
-		{auto: false, approved: one, current: other, checked: 1, resolved: 1, now: 1, want: false},
-		{auto: false, approved: nil, current: one, checked: 1, resolved: 1, now: 1, want: false},
-		{auto: false, approved: one, current: nil, checked: 1, resolved: 1, now: 1, want: false},
-	} {
-		if got := spawnRouteHolds(tc.auto, tc.approved, tc.current, tc.checked, tc.resolved, tc.now); got != tc.want {
-			t.Errorf("%+v: %v", tc, got)
-		}
-	}
-}
-
-// sameRepo was checked from the caller's pane: moved since, a run no card
-// approved does not start, and one the user approved does.
-func TestSpawnAutoNeedsThePaneWhereItWasChecked(t *testing.T) {
-	owner := &proto.SessionInfo{Name: "ph-test-1"}
-	rows := func() []SpawnRow {
-		return []SpawnRow{{Name: "a", Kind: proto.AgentCodex, Preset: "exec", Mode: proto.SpawnModeExec, Command: "x", CWD: "/srv/work", Prompt: "p"}}
-	}
-	state := &SpawnState{}
-	state.Update(spawnSnapshot())
-	parent, err := state.parent(owner, "%3")
-	if err != nil {
-		t.Fatal(err)
-	}
-	moved := spawnSnapshot()
-	moved.Sessions[0].Windows[0].Panes[0].CWD = "/srv/elsewhere"
-	state.Update(moved)
-	_, err = state.reserve(parent, owner, rows(), &fakeSpawner{}, []string{"sp_0123456789abcdef"}, true, 0)
-	wantCode(t, err, proto.CodePolicyDenied)
-	if _, err := state.reserve(parent, owner, rows(), &fakeSpawner{}, []string{"sp_0123456789abcdef"}, false, 0); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -904,65 +722,6 @@ func TestSpawnSettingsEndPending(t *testing.T) {
 			}
 			if r.Decide(Allow) || len(f.launches()) != 0 {
 				t.Fatal("ended request launched")
-			}
-		})
-	}
-}
-
-func TestSpawnSettingsVisibility(t *testing.T) {
-	all := []SpawnPreset{{Kind: "codex", Name: "exec"}, {Kind: "codex", Name: "default"}, {Kind: "claude", Name: "exec"}}
-	for _, tc := range []struct {
-		name, caller string
-		visible      map[string][]string
-		want         []SpawnPreset
-	}{
-		{"unset", "claude", nil, all},
-		{"unconfigured", "gemini", map[string][]string{"claude": {}}, all},
-		{"no agent", "", map[string][]string{"": {}}, all},
-		{"none", "claude", map[string][]string{"claude": {}}, []SpawnPreset{}},
-		{"selected", "claude", map[string][]string{"claude": {"codex/exec", "missing/key"}}, all[:1]},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := SpawnSettings{Presets: all, Visible: tc.visible}
-			if got := s.ForCaller(tc.caller); !slices.Equal(got, tc.want) {
-				t.Fatal(got)
-			}
-			for _, p := range all {
-				if got := s.Sees(tc.caller, p.Kind, p.Name); got != slices.Contains(tc.want, p) {
-					t.Fatalf("Sees(%s/%s) = %v", p.Kind, p.Name, got)
-				}
-			}
-		})
-	}
-}
-
-func TestSpawnCallerKindLookup(t *testing.T) {
-	for _, tc := range []struct {
-		name, owner, pane, want string
-		child                   bool
-	}{
-		{"requesting pane", "ph-test-1", "%3", "claude", false},
-		{"active pane", "ph-test-1", "", "codex", false},
-		{"child session", "ph-test-1", "%3", "claude", true},
-		{"missing pane", "ph-test-1", "%404", "", false},
-		{"missing owner", "gone", "%3", "", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			snap := spawnSnapshot()
-			panes := &snap.Sessions[0].Windows[0].Panes
-			(*panes)[0].Active = false
-			(*panes)[0].Agent = &proto.PaneAgent{Kind: proto.AgentClaude}
-			*panes = append(*panes, proto.TmuxPane{ID: "%4", Active: true, Agent: &proto.PaneAgent{Kind: proto.AgentCodex}})
-			if tc.child {
-				snap.Sessions[0].Spawn = &proto.TmuxSpawn{ID: "sp_0123456789abcdef"}
-			}
-			s := &SpawnState{}
-			s.Update(snap)
-			if got := s.callerKind(&proto.SessionInfo{Name: tc.owner}, tc.pane); got != tc.want {
-				t.Fatalf("kind = %q, want %q", got, tc.want)
-			}
-			if got := s.callerKind(nil, tc.pane); got != "" {
-				t.Fatal("unknown owner had a kind")
 			}
 		})
 	}

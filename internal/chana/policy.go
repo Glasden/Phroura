@@ -9,16 +9,17 @@ import (
 	"time"
 
 	"phroura/internal/proto"
+	"phroura/internal/spawnrules"
 )
 
 // Level is a channel A method's permission level (§5.3).
-type Level string
+type Level = spawnrules.Level
 
 const (
-	Auto     Level = "auto"
-	Confirm  Level = "confirm"
-	Input    Level = "input"
-	Disabled Level = "disabled"
+	Auto     = spawnrules.Auto
+	Confirm  = spawnrules.Confirm
+	Input    = spawnrules.Input
+	Disabled = spawnrules.Disabled
 )
 
 // Situation contains the security facts established by a method's handler.
@@ -46,7 +47,7 @@ type methodPolicy struct {
 var methodPolicies = map[string]methodPolicy{
 	proto.MethodHello: {}, proto.MethodPing: {}, proto.MethodRequestWait: {}, proto.MethodRequestCancel: {},
 	proto.MethodSessionStatus: {Auto, false}, proto.MethodAgentModel: {Auto, false}, proto.MethodAgentContext: {Auto, false},
-	proto.MethodAgentSpawn: {Confirm, false}, proto.MethodAgentPresets: {Auto, false},
+	proto.MethodAgentSpawn: {spawnrules.DefaultLevel, false}, proto.MethodAgentPresets: {Auto, false},
 	proto.MethodPreviewOpen: {Auto, true}, "preview.screenshot": {Auto, true},
 	"file.open": {Auto, true}, "diff.open": {Auto, true}, "tunnel.open": {Auto, true},
 	"tunnel.list": {Auto, false}, "tunnel.close": {Auto, false},
@@ -84,7 +85,7 @@ func Configurable() []MethodSetting {
 		{Method: "session.status", Default: Auto},
 		{Method: proto.MethodAgentModel, Default: Auto},
 		{Method: proto.MethodAgentContext, Default: Auto},
-		{Method: proto.MethodAgentSpawn, Default: Confirm, ConfirmCase: true},
+		{Method: proto.MethodAgentSpawn, Default: spawnrules.DefaultLevel, ConfirmCase: true},
 		{Method: proto.MethodAgentPresets, Default: Auto},
 		{Method: proto.MethodBrowserAttach, Default: Confirm, AlwaysConfirm: true},
 		{Method: proto.MethodBrowserHandoff, Default: Input, Input: true},
@@ -100,6 +101,9 @@ func EffectiveLevel(method string, situation Situation, setting Level) Level {
 	if p.level == "" {
 		return ""
 	}
+	if method == proto.MethodAgentSpawn {
+		return spawnrules.EffectiveLevel(situation.Spawn, situation.SpawnRouteValid, setting)
+	}
 	if setting == Disabled {
 		return Disabled
 	}
@@ -114,25 +118,6 @@ func EffectiveLevel(method string, situation Situation, setting Level) Level {
 	}
 	if setting != Auto && setting != Confirm {
 		return Disabled
-	}
-	if method == proto.MethodAgentSpawn {
-		result := Auto
-		if len(situation.Spawn) == 0 {
-			return Confirm
-		}
-		for _, row := range situation.Spawn {
-			level := row.Level
-			if level == "" {
-				level = setting
-			}
-			if level == Disabled || level != Auto && level != Confirm {
-				return Disabled
-			}
-			if level == Confirm || (!row.SameRepo && !row.Allowed) || row.RecentInput || !situation.SpawnRouteValid {
-				result = Confirm
-			}
-		}
-		return result
 	}
 	floor := Auto
 	switch method {

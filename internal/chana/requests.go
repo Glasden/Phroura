@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"phroura/internal/proto"
+	"phroura/internal/spawnrules"
 )
 
 // Decision is a user's action on a pending request.
@@ -384,7 +385,7 @@ func deferSecretEndLocked(r *pendingRequest, resolution Resolution) bool {
 func resolutionError(r Resolution) error {
 	switch EndReason(r.Reason) {
 	case EndSpawnOff:
-		return spawnOff()
+		return spawnrules.SpawnOff()
 	case EndBrowserOff:
 		return browserOff()
 	case EndTabClosed:
