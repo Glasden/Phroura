@@ -1,11 +1,13 @@
 package view
 
 import (
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/proto"
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
@@ -16,10 +18,18 @@ import (
 // chatSendRetry says the composer can try a new send after a refusal.
 func chatSendRetry(s ChatSend) bool {
 	switch s {
-	case ChatSendReady, ChatSendAway, ChatSendMode, ChatSendComposer, ChatSendCommand, ChatSendFailed, ChatSendSwitchLost, ChatModelChanged:
+	case ChatSendReady, ChatSendAway, ChatSendMode, ChatSendComposer, ChatSendCommand, ChatSendFailed, ChatSendSwitchLost, ChatModelChanged,
+		ChatQueueDelivered:
 		return true
 	}
 	return false
+}
+
+// chatSteers says that the box's text can go as the agent runs, into its TUI's own
+// queue (ADR-0098): its process takes Phroura's submit chord, and nothing else stands in
+// the way.
+func chatSteers(p *ChatPane) bool {
+	return p.Send == ChatSendRunning && p.Steer == proto.SteerReady && p.chatSpec().ChatSteer
 }
 
 // chatCanSend says that the box's text can go now, as far as the view knows: the app
@@ -27,10 +37,14 @@ func chatSendRetry(s ChatSend) bool {
 // text, once all of them are on the server (ADR-0025), but to an agent that sends
 // nothing for attachments alone (ADR-0063).
 func chatCanSend(p *ChatPane, text string) bool {
+	hasText := strings.TrimSpace(text) != ""
+	if !p.Sending && chatSteers(p) {
+		// Only text goes as it runs (ADR-0098).
+		return hasText && len(p.Attachments) == 0
+	}
 	if p.Sending || !chatSendRetry(p.Send) {
 		return false
 	}
-	hasText := strings.TrimSpace(text) != ""
 	spec := p.chatSpec()
 	if !spec.ChatAttachments {
 		return hasText
@@ -81,6 +95,11 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 					return
 				}
 				chatStatus(c, t, m, p, name)
+				chatQueueTray(c, t, m, p, name, func() {
+					if own {
+						m.termHandle(s.id).Focus(c)
+					}
+				})
 				box := ui.Column(c.Key("chat-box")).Background(t.Color.Raised).Radius(t.Radius.Xl).
 					Padding(t.Space(3), t.Space(2), t.Space(2), t.Space(3.5)).Gap(t.Space(1))
 				border := t.Color.Border
@@ -202,7 +221,10 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 	tx := locales.In(c.Locale())
 	st, _ := m.session(name)
 	spec := p.chatSpec()
-	stop := spec.ChatInterrupt && st.State == widget.SessionRunning && p.Send == ChatSendRunning
+	// Text in the box goes as the agent runs when its process takes the chord; an empty
+	// box interrupts (ADR-0098).
+	steer := chatSteers(p) && strings.TrimSpace(p.Draft) != ""
+	stop := spec.ChatInterrupt && st.State == widget.SessionRunning && p.Send == ChatSendRunning && !steer
 	bar := ui.Row(c).Height(t.Height.Field).AlignItems(ui.Center).Gap(t.Space(1.5))
 	// The button turns under the pointer as a turn begins or ends: a click meant for
 	// send, a moment late or doubled, would interrupt the turn it began. Each takes the
@@ -230,13 +252,28 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 			chatPicker(c, t, m, p, name)
 		}
 		if stop {
-			if widget.RoundIconButton(c, widget.Primary, icons.Square, tx.ChatInterrupt()).Shrink(0).Clicked() && armed {
+			if widget.RoundIconButton(c, widget.Primary, icons.Square, chatInterruptWord(tx, p)).Shrink(0).Clicked() && armed {
 				m.do(Action{Kind: DoChatInterrupt, Session: name})
 				back()
 			}
 			return
 		}
-		if widget.RoundIconButton(c, widget.Primary, icons.ArrowUp, tx.ChatSend(),
+		send := tx.ChatSend()
+		if steer {
+			send = tx.ChatSendSteer()
+			if spec.ChatSteerTurn {
+				// Codex's follow-up waits for the turn's end and can come back; its steer
+				// can't (ADR-0098).
+				send = tx.ChatSendSteerCodex()
+				if widget.Button(c, widget.Ghost, tx.ChatSendAfterTurn(), widget.Disabled(!chatCanSend(p, p.Draft))).
+					Shrink(0).Tooltip(tx.ChatSendAfterTurnTip()).Clicked() && armed {
+					p.lastSent = p.Draft
+					m.do(Action{Kind: DoChatSend, Session: name, Name: p.Draft, On: true})
+					back()
+				}
+			}
+		}
+		if widget.RoundIconButton(c, widget.Primary, icons.ArrowUp, send,
 			widget.Disabled(!chatCanSend(p, p.Draft))).Shrink(0).Clicked() && armed {
 			text := p.Draft
 			if chatPickerCommand(spec, text) {
@@ -304,7 +341,8 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	// Anything in the box, a space too, hides its placeholder, which says how to go
 	// into the prompt.
 	hint := chatGoIn(m, p, name) && p.Draft != ""
-	if !(waiting && !answer) && !refused && !failed && !hint {
+	steer, steerSetup := chatSteerWhy(tx, p)
+	if !(waiting && !answer) && !refused && !failed && !hint && steer == "" {
 		return
 	}
 	say := func(s string) {
@@ -324,8 +362,18 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 		case failed:
 			icon(c, icons.CircleX, t.Icon.Small, t.Color.Danger)
 			say(tx.ChatAttachBlocked())
+		case steer != "":
+			say(steer)
 		default:
 			say(tx.ChatPromptClick())
+		}
+		if (steerSetup && !refused || p.Send == ChatSendKeys) &&
+			widget.Button(c, widget.Ghost, tx.ChatSteerSetupOpen(), widget.Compact()).Shrink(0).Clicked() {
+			agent := p.Agent
+			m.later(func() {
+				m.Page = PageSettings
+				m.openAgentTab(agent)
+			})
 		}
 		if p.Send == ChatSendSetup && widget.Button(c, widget.Ghost, tx.ChatSetupOpen(), widget.Compact()).Shrink(0).Clicked() {
 			agent := p.Agent
@@ -443,6 +491,120 @@ func chatSendWord(tx locales.Messages, s ChatSend) string {
 		return tx.ChatModelConflict()
 	case ChatModelChanged:
 		return tx.ChatModelChanged()
+	case ChatSendKeys:
+		return tx.ChatSendKeys()
+	case ChatSendRestart:
+		return tx.ChatSendRestart()
+	case ChatSendLeft:
+		return tx.ChatSendLeft()
+	case ChatQueueDelivered:
+		return tx.ChatQueueDelivered()
+	case ChatQueueLeft:
+		return tx.ChatQueueLeft()
 	}
 	return tx.ChatWaiting()
+}
+
+// chatSteerWhy says why what the box holds can't go as the agent runs, "" when it can
+// or the agent doesn't run (ADR-0098); setup, that the settings turn the chord on.
+func chatSteerWhy(tx locales.Messages, p *ChatPane) (why string, setup bool) {
+	if p.Send != ChatSendRunning || !p.chatSpec().ChatSteer {
+		return "", false
+	}
+	if chatSteers(p) {
+		if len(p.Attachments) > 0 {
+			return tx.ChatSteerNoAttachments(), false
+		}
+		return "", false
+	}
+	if strings.TrimSpace(p.Draft) == "" {
+		return "", false
+	}
+	switch p.Steer {
+	case proto.SteerSetup:
+		return tx.ChatSteerSetup(), true
+	case proto.SteerRestart:
+		return tx.ChatSteerRestart(), false
+	}
+	return tx.ChatSteerLater(), false
+}
+
+// chatInterruptWord is the interrupt button's name: with messages queued it says what
+// the agent's Esc does with them (ADR-0098).
+func chatInterruptWord(tx locales.Messages, p *ChatPane) string {
+	items := p.Queue.Items
+	switch {
+	case len(items) == 0:
+		return tx.ChatInterrupt()
+	case slices.ContainsFunc(items, func(i proto.ChatQueueItem) bool { return i.When == proto.ChatRunningTurn }):
+		return tx.ChatInterruptFollowUps()
+	}
+	return tx.ChatInterruptQueued()
+}
+
+// chatQueueShown is how many queued messages the block over the box lists.
+const chatQueueShown = 3
+
+// chatQueueTray builds what the agent's TUI holds to send, over the box (protocol §6.13's
+// queue, ADR-0098): a line of each message's text, made safe, and for Codex when it goes;
+// in its head, the TUI's own send-now and withdraw, for all of them at once as the TUI
+// has them. It is the TUI's queue, shown: Chat keeps none of its own. back puts the
+// keyboard in the box.
+func chatQueueTray(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, back func()) {
+	items := p.Queue.Items
+	if len(items) == 0 {
+		return
+	}
+	tx := locales.In(c.Locale())
+	spec := p.chatSpec()
+	sendNow := spec.ChatSendNow && p.Queue.SendNow
+	withdraw := spec.ChatWithdraw && slices.ContainsFunc(items, func(i proto.ChatQueueItem) bool { return i.Withdrawable })
+	ui.Column(c.Key("chat-queue")).Border(1, t.Color.Hairline).Radius(t.Radius.Lg).Label(tx.ChatQueue()).
+		Padding(t.Space(0.5), t.Space(1), t.Space(2), t.Space(3.5)).Children(func() {
+		ui.Row(c).Height(t.Height.Compact).AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
+			text(c, tx.ChatQueueTitle(len(items)), t.Type.Caption, t.Color.TextMuted).FontFeatures(t.Type.Tabular...).Shrink(0)
+			grow(c)
+			if sendNow {
+				tip := tx.ChatQueueSendNowTip()
+				if spec.ChatSteerTurn {
+					tip = tx.ChatQueueSendNowSteerTip()
+				}
+				if widget.Button(c, widget.Ghost, tx.ChatQueueSendNow(), widget.Compact(), widget.Disabled(p.Sending)).
+					Shrink(0).Tooltip(tip).Clicked() {
+					m.do(Action{Kind: DoChatSendNow, Session: name})
+					back()
+				}
+			}
+			if withdraw {
+				tip := tx.ChatQueueWithdrawTip()
+				if spec.ChatSteerTurn {
+					tip = tx.ChatQueueWithdrawFollowUpsTip()
+				}
+				if widget.Button(c, widget.Ghost, tx.ChatQueueWithdraw(), widget.Compact(), widget.Icon(icons.Undo2),
+					widget.Disabled(p.Sending)).Shrink(0).Tooltip(tip).Clicked() {
+					m.do(Action{Kind: DoChatWithdraw, Session: name})
+					back()
+				}
+			}
+		})
+		ui.Column(c).Gap(t.Space(1)).Padding(0, t.Space(2), 0, 0).Children(func() {
+			for _, item := range items[:min(len(items), chatQueueShown)] {
+				ui.Row(c).AlignItems(ui.Center).Gap(t.Space(3)).Children(func() {
+					text(c, textsafe.Line(item.Text, 400), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0).Grow(1)
+					if !spec.ChatSteerTurn {
+						// Claude's all go in at the next step: nothing to tell apart.
+						return
+					}
+					if item.When == proto.ChatRunningTurn {
+						text(c, tx.ChatQueueTurn(), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+						return
+					}
+					text(c, tx.ChatQueueStep(), t.Type.Caption, t.Color.TextMuted).Shrink(0).Tooltip(tx.ChatQueueStepTip())
+				})
+			}
+			if extra := len(items) - chatQueueShown; extra > 0 {
+				text(c, tx.ChatQueueMore(extra), t.Type.Caption, t.Color.TextMuted).FontFeatures(t.Type.Tabular...)
+			}
+		})
+	})
 }

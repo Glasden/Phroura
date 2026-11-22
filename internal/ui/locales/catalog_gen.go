@@ -18892,6 +18892,436 @@ func (msgs Messages) ChatInterrupt() string {
 	return Catalog.Format(msgs.locale, "chatInterrupt", nil)
 }
 
+// ChatSendSteer says "Steer: goes in at the next step"
+// in the language the app shows.
+//
+// Send button while the agent works and its process takes the submit keys
+// (ADR-0098): the text goes into the agent's own queue and reaches it at
+// its next step.
+func ChatSendSteer() string { return In(i18n.Locale()).ChatSendSteer() }
+
+// ChatSendSteer says "Steer: goes in at the next step"
+// in the language of msgs.
+//
+// Send button while the agent works and its process takes the submit keys
+// (ADR-0098): the text goes into the agent's own queue and reaches it at
+// its next step.
+func (msgs Messages) ChatSendSteer() string {
+	return Catalog.Format(msgs.locale, "chatSendSteer", nil)
+}
+
+// ChatSendSteerCodex says "Steer: goes in at the next step, can't be withdrawn"
+// in the language the app shows.
+//
+// Send button while Codex works: the text steers this turn at its next
+// step, and Codex can't give it back.
+func ChatSendSteerCodex() string { return In(i18n.Locale()).ChatSendSteerCodex() }
+
+// ChatSendSteerCodex says "Steer: goes in at the next step, can't be withdrawn"
+// in the language of msgs.
+//
+// Send button while Codex works: the text steers this turn at its next
+// step, and Codex can't give it back.
+func (msgs Messages) ChatSendSteerCodex() string {
+	return Catalog.Format(msgs.locale, "chatSendSteerCodex", nil)
+}
+
+// ChatSendAfterTurn says "After this turn"
+// in the language the app shows.
+//
+// Button left of the send button while Codex works and the box holds text:
+// queue it to go once this turn ends.
+func ChatSendAfterTurn() string { return In(i18n.Locale()).ChatSendAfterTurn() }
+
+// ChatSendAfterTurn says "After this turn"
+// in the language of msgs.
+//
+// Button left of the send button while Codex works and the box holds text:
+// queue it to go once this turn ends.
+func (msgs Messages) ChatSendAfterTurn() string {
+	return Catalog.Format(msgs.locale, "chatSendAfterTurn", nil)
+}
+
+// ChatSendAfterTurnTip says "Codex sends it once this turn ends. Till then it can be withdrawn"
+// in the language the app shows.
+//
+// Tooltip of chatSendAfterTurn.
+func ChatSendAfterTurnTip() string { return In(i18n.Locale()).ChatSendAfterTurnTip() }
+
+// ChatSendAfterTurnTip says "Codex sends it once this turn ends. Till then it can be withdrawn"
+// in the language of msgs.
+//
+// Tooltip of chatSendAfterTurn.
+func (msgs Messages) ChatSendAfterTurnTip() string {
+	return Catalog.Format(msgs.locale, "chatSendAfterTurnTip", nil)
+}
+
+// ChatInterruptQueued says "Interrupt: what's queued goes at once"
+// in the language the app shows.
+//
+// Interrupt button while the agent's queue holds messages: its Esc sends
+// them right away.
+func ChatInterruptQueued() string { return In(i18n.Locale()).ChatInterruptQueued() }
+
+// ChatInterruptQueued says "Interrupt: what's queued goes at once"
+// in the language of msgs.
+//
+// Interrupt button while the agent's queue holds messages: its Esc sends
+// them right away.
+func (msgs Messages) ChatInterruptQueued() string {
+	return Catalog.Format(msgs.locale, "chatInterruptQueued", nil)
+}
+
+// ChatInterruptFollowUps says "Interrupt: what's queued after this turn goes back to the terminal's box"
+// in the language the app shows.
+//
+// Interrupt button while Codex holds messages for after this turn: its Esc
+// puts them back into its own input box in the terminal.
+func ChatInterruptFollowUps() string { return In(i18n.Locale()).ChatInterruptFollowUps() }
+
+// ChatInterruptFollowUps says "Interrupt: what's queued after this turn goes back to the terminal's box"
+// in the language of msgs.
+//
+// Interrupt button while Codex holds messages for after this turn: its Esc
+// puts them back into its own input box in the terminal.
+func (msgs Messages) ChatInterruptFollowUps() string {
+	return Catalog.Format(msgs.locale, "chatInterruptFollowUps", nil)
+}
+
+// ChatQueue says "Queued messages"
+// in the language the app shows.
+//
+// Accessible name of the block over Chat's box listing what the agent's
+// terminal holds to send.
+func ChatQueue() string { return In(i18n.Locale()).ChatQueue() }
+
+// ChatQueue says "Queued messages"
+// in the language of msgs.
+//
+// Accessible name of the block over Chat's box listing what the agent's
+// terminal holds to send.
+func (msgs Messages) ChatQueue() string {
+	return Catalog.Format(msgs.locale, "chatQueue", nil)
+}
+
+// ChatQueueTitle says "{count, plural, one {# waiting to send} other {# waiting to send}}"
+// in the language the app shows.
+//
+// Head of the block of queued messages over Chat's box.
+func ChatQueueTitle(count int) string { return In(i18n.Locale()).ChatQueueTitle(count) }
+
+// ChatQueueTitle says "{count, plural, one {# waiting to send} other {# waiting to send}}"
+// in the language of msgs.
+//
+// Head of the block of queued messages over Chat's box.
+func (msgs Messages) ChatQueueTitle(count int) string {
+	return Catalog.Format(msgs.locale, "chatQueueTitle", map[string]any{"count": count})
+}
+
+// ChatQueueMore says "{count, plural, one {# more} other {# more}}"
+// in the language the app shows.
+//
+// Last line of the block of queued messages when more wait than it lists.
+func ChatQueueMore(count int) string { return In(i18n.Locale()).ChatQueueMore(count) }
+
+// ChatQueueMore says "{count, plural, one {# more} other {# more}}"
+// in the language of msgs.
+//
+// Last line of the block of queued messages when more wait than it lists.
+func (msgs Messages) ChatQueueMore(count int) string {
+	return Catalog.Format(msgs.locale, "chatQueueMore", map[string]any{"count": count})
+}
+
+// ChatQueueStep says "Steer"
+// in the language the app shows.
+//
+// Label after a queued Codex message that goes in at the next step of this
+// turn.
+func ChatQueueStep() string { return In(i18n.Locale()).ChatQueueStep() }
+
+// ChatQueueStep says "Steer"
+// in the language of msgs.
+//
+// Label after a queued Codex message that goes in at the next step of this
+// turn.
+func (msgs Messages) ChatQueueStep() string {
+	return Catalog.Format(msgs.locale, "chatQueueStep", nil)
+}
+
+// ChatQueueStepTip says "Goes in at the next step. Can't be withdrawn"
+// in the language the app shows.
+//
+// Tooltip of chatQueueStep.
+func ChatQueueStepTip() string { return In(i18n.Locale()).ChatQueueStepTip() }
+
+// ChatQueueStepTip says "Goes in at the next step. Can't be withdrawn"
+// in the language of msgs.
+//
+// Tooltip of chatQueueStep.
+func (msgs Messages) ChatQueueStepTip() string {
+	return Catalog.Format(msgs.locale, "chatQueueStepTip", nil)
+}
+
+// ChatQueueTurn says "After this turn"
+// in the language the app shows.
+//
+// Label after a queued Codex message that goes once this turn ends.
+func ChatQueueTurn() string { return In(i18n.Locale()).ChatQueueTurn() }
+
+// ChatQueueTurn says "After this turn"
+// in the language of msgs.
+//
+// Label after a queued Codex message that goes once this turn ends.
+func (msgs Messages) ChatQueueTurn() string {
+	return Catalog.Format(msgs.locale, "chatQueueTurn", nil)
+}
+
+// ChatQueueSendNow says "Send now"
+// in the language the app shows.
+//
+// Button in the head of the queued messages: the agent sends them right
+// away, as its own send-now key does.
+func ChatQueueSendNow() string { return In(i18n.Locale()).ChatQueueSendNow() }
+
+// ChatQueueSendNow says "Send now"
+// in the language of msgs.
+//
+// Button in the head of the queued messages: the agent sends them right
+// away, as its own send-now key does.
+func (msgs Messages) ChatQueueSendNow() string {
+	return Catalog.Format(msgs.locale, "chatQueueSendNow", nil)
+}
+
+// ChatQueueSendNowTip says "Stop the current step and send what's queued now"
+// in the language the app shows.
+//
+// Tooltip of chatQueueSendNow for Claude Code.
+func ChatQueueSendNowTip() string { return In(i18n.Locale()).ChatQueueSendNowTip() }
+
+// ChatQueueSendNowTip says "Stop the current step and send what's queued now"
+// in the language of msgs.
+//
+// Tooltip of chatQueueSendNow for Claude Code.
+func (msgs Messages) ChatQueueSendNowTip() string {
+	return Catalog.Format(msgs.locale, "chatQueueSendNowTip", nil)
+}
+
+// ChatQueueSendNowSteerTip says "Interrupt and send the steering messages now"
+// in the language the app shows.
+//
+// Tooltip of chatQueueSendNow for Codex: its Esc interrupts and sends what
+// steers.
+func ChatQueueSendNowSteerTip() string { return In(i18n.Locale()).ChatQueueSendNowSteerTip() }
+
+// ChatQueueSendNowSteerTip says "Interrupt and send the steering messages now"
+// in the language of msgs.
+//
+// Tooltip of chatQueueSendNow for Codex: its Esc interrupts and sends what
+// steers.
+func (msgs Messages) ChatQueueSendNowSteerTip() string {
+	return Catalog.Format(msgs.locale, "chatQueueSendNowSteerTip", nil)
+}
+
+// ChatQueueWithdraw says "Withdraw"
+// in the language the app shows.
+//
+// Button in the head of the queued messages: bring them back into Chat's
+// box, to change and send again.
+func ChatQueueWithdraw() string { return In(i18n.Locale()).ChatQueueWithdraw() }
+
+// ChatQueueWithdraw says "Withdraw"
+// in the language of msgs.
+//
+// Button in the head of the queued messages: bring them back into Chat's
+// box, to change and send again.
+func (msgs Messages) ChatQueueWithdraw() string {
+	return Catalog.Format(msgs.locale, "chatQueueWithdraw", nil)
+}
+
+// ChatQueueWithdrawTip says "Bring what's queued back into the box"
+// in the language the app shows.
+//
+// Tooltip of chatQueueWithdraw for Claude Code.
+func ChatQueueWithdrawTip() string { return In(i18n.Locale()).ChatQueueWithdrawTip() }
+
+// ChatQueueWithdrawTip says "Bring what's queued back into the box"
+// in the language of msgs.
+//
+// Tooltip of chatQueueWithdraw for Claude Code.
+func (msgs Messages) ChatQueueWithdrawTip() string {
+	return Catalog.Format(msgs.locale, "chatQueueWithdrawTip", nil)
+}
+
+// ChatQueueWithdrawFollowUpsTip says "Bring what's queued after this turn back into the box. Steering can't be withdrawn"
+// in the language the app shows.
+//
+// Tooltip of chatQueueWithdraw for Codex.
+func ChatQueueWithdrawFollowUpsTip() string { return In(i18n.Locale()).ChatQueueWithdrawFollowUpsTip() }
+
+// ChatQueueWithdrawFollowUpsTip says "Bring what's queued after this turn back into the box. Steering can't be withdrawn"
+// in the language of msgs.
+//
+// Tooltip of chatQueueWithdraw for Codex.
+func (msgs Messages) ChatQueueWithdrawFollowUpsTip() string {
+	return Catalog.Format(msgs.locale, "chatQueueWithdrawFollowUpsTip", nil)
+}
+
+// ChatSteerSetup says "To send while it works, turn on the submit keys in the settings"
+// in the language the app shows.
+//
+// Chat's status line while the agent works, the box holds text and the
+// agent's process doesn't take Phroura's submit keys.
+func ChatSteerSetup() string { return In(i18n.Locale()).ChatSteerSetup() }
+
+// ChatSteerSetup says "To send while it works, turn on the submit keys in the settings"
+// in the language of msgs.
+//
+// Chat's status line while the agent works, the box holds text and the
+// agent's process doesn't take Phroura's submit keys.
+func (msgs Messages) ChatSteerSetup() string {
+	return Catalog.Format(msgs.locale, "chatSteerSetup", nil)
+}
+
+// ChatSteerSetupOpen says "Turn on"
+// in the language the app shows.
+//
+// Button beside chatSteerSetup and chatSendKeys, opening the agent's
+// settings.
+func ChatSteerSetupOpen() string { return In(i18n.Locale()).ChatSteerSetupOpen() }
+
+// ChatSteerSetupOpen says "Turn on"
+// in the language of msgs.
+//
+// Button beside chatSteerSetup and chatSendKeys, opening the agent's
+// settings.
+func (msgs Messages) ChatSteerSetupOpen() string {
+	return Catalog.Format(msgs.locale, "chatSteerSetupOpen", nil)
+}
+
+// ChatSteerRestart says "Restart Codex to send while it works: it started before the submit keys went in"
+// in the language the app shows.
+//
+// Chat's status line while Codex works and the box holds text: Codex reads
+// its keys only as it starts.
+func ChatSteerRestart() string { return In(i18n.Locale()).ChatSteerRestart() }
+
+// ChatSteerRestart says "Restart Codex to send while it works: it started before the submit keys went in"
+// in the language of msgs.
+//
+// Chat's status line while Codex works and the box holds text: Codex reads
+// its keys only as it starts.
+func (msgs Messages) ChatSteerRestart() string {
+	return Catalog.Format(msgs.locale, "chatSteerRestart", nil)
+}
+
+// ChatSteerLater says "This goes once the turn ends"
+// in the language the app shows.
+//
+// Chat's status line while the agent works and the box holds text, when the
+// server doesn't say that the agent takes the submit keys.
+func ChatSteerLater() string { return In(i18n.Locale()).ChatSteerLater() }
+
+// ChatSteerLater says "This goes once the turn ends"
+// in the language of msgs.
+//
+// Chat's status line while the agent works and the box holds text, when the
+// server doesn't say that the agent takes the submit keys.
+func (msgs Messages) ChatSteerLater() string {
+	return Catalog.Format(msgs.locale, "chatSteerLater", nil)
+}
+
+// ChatSteerNoAttachments says "Only text goes while it works. Send the attachments after this turn"
+// in the language the app shows.
+//
+// Chat's status line while the agent works and the box holds attachments.
+func ChatSteerNoAttachments() string { return In(i18n.Locale()).ChatSteerNoAttachments() }
+
+// ChatSteerNoAttachments says "Only text goes while it works. Send the attachments after this turn"
+// in the language of msgs.
+//
+// Chat's status line while the agent works and the box holds attachments.
+func (msgs Messages) ChatSteerNoAttachments() string {
+	return Catalog.Format(msgs.locale, "chatSteerNoAttachments", nil)
+}
+
+// ChatSendKeys says "Not sent: the submit keys did nothing. Check them in the settings"
+// in the language the app shows.
+//
+// Chat's status line after a send as the agent works, when the agent's
+// process didn't take the submit keys.
+func ChatSendKeys() string { return In(i18n.Locale()).ChatSendKeys() }
+
+// ChatSendKeys says "Not sent: the submit keys did nothing. Check them in the settings"
+// in the language of msgs.
+//
+// Chat's status line after a send as the agent works, when the agent's
+// process didn't take the submit keys.
+func (msgs Messages) ChatSendKeys() string {
+	return Catalog.Format(msgs.locale, "chatSendKeys", nil)
+}
+
+// ChatSendRestart says "Not sent: restart Codex so it takes the submit keys"
+// in the language the app shows.
+//
+// Chat's status line after a send as Codex works, when it started before
+// the keys went into its settings.
+func ChatSendRestart() string { return In(i18n.Locale()).ChatSendRestart() }
+
+// ChatSendRestart says "Not sent: restart Codex so it takes the submit keys"
+// in the language of msgs.
+//
+// Chat's status line after a send as Codex works, when it started before
+// the keys went into its settings.
+func (msgs Messages) ChatSendRestart() string {
+	return Catalog.Format(msgs.locale, "chatSendRestart", nil)
+}
+
+// ChatSendLeft says "Not submitted: the text is in the terminal's box. Check the terminal"
+// in the language the app shows.
+//
+// Chat's status line when the text went into the agent's input box in the
+// terminal but wasn't submitted, as a prompt came.
+func ChatSendLeft() string { return In(i18n.Locale()).ChatSendLeft() }
+
+// ChatSendLeft says "Not submitted: the text is in the terminal's box. Check the terminal"
+// in the language of msgs.
+//
+// Chat's status line when the text went into the agent's input box in the
+// terminal but wasn't submitted, as a prompt came.
+func (msgs Messages) ChatSendLeft() string {
+	return Catalog.Format(msgs.locale, "chatSendLeft", nil)
+}
+
+// ChatQueueDelivered says "Already sent to the agent: nothing to withdraw"
+// in the language the app shows.
+//
+// Chat's status line after a withdraw that came as the queued messages went
+// to the agent.
+func ChatQueueDelivered() string { return In(i18n.Locale()).ChatQueueDelivered() }
+
+// ChatQueueDelivered says "Already sent to the agent: nothing to withdraw"
+// in the language of msgs.
+//
+// Chat's status line after a withdraw that came as the queued messages went
+// to the agent.
+func (msgs Messages) ChatQueueDelivered() string {
+	return Catalog.Format(msgs.locale, "chatQueueDelivered", nil)
+}
+
+// ChatQueueLeft says "A prompt came while withdrawing: some text is still in the terminal's box"
+// in the language the app shows.
+//
+// Chat's status line when a withdraw stopped at a prompt.
+func ChatQueueLeft() string { return In(i18n.Locale()).ChatQueueLeft() }
+
+// ChatQueueLeft says "A prompt came while withdrawing: some text is still in the terminal's box"
+// in the language of msgs.
+//
+// Chat's status line when a withdraw stopped at a prompt.
+func (msgs Messages) ChatQueueLeft() string {
+	return Catalog.Format(msgs.locale, "chatQueueLeft", nil)
+}
+
 // ChatSendOffline says "Not connected: can't send from here"
 // in the language the app shows.
 //

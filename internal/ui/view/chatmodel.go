@@ -117,6 +117,23 @@ const (
 	ChatSendImages
 	// ChatSendUnconfirmed: the extension did not confirm receipt of the message.
 	ChatSendUnconfirmed
+	// ChatSendKeys: the agent runs and its process does not take Phroura's submit chord
+	// (the server said keys): what the user wrote waits for the turn's end, or for the
+	// chord in the settings (ADR-0098).
+	ChatSendKeys
+	// ChatSendRestart: Codex started before the chord went into its config.toml, which
+	// it does not read again: sending as it runs waits till it starts again.
+	ChatSendRestart
+	// ChatSendLeft: the text went into the TUI's own box and was not submitted: a prompt
+	// came, or the chord did nothing. It waits there for the user (protocol §6.20's
+	// pasted), and Chat's box keeps its copy.
+	ChatSendLeft
+	// ChatQueueDelivered: a withdraw came as what was queued went to the agent: nothing
+	// came back (protocol §6.34).
+	ChatQueueDelivered
+	// ChatQueueLeft: a withdraw stopped at a prompt, with some of what it pulled back
+	// still in the TUI's box (left).
+	ChatQueueLeft
 	// ChatModelConflict: OpenCode's TUI and its session disagree on the model.
 	ChatModelConflict
 	ChatModelChanged
@@ -284,6 +301,15 @@ type ChatPane struct {
 	// its way: the box takes no other till it lands.
 	Send    ChatSend
 	Sending bool
+	// Steer says whether the agent's process takes Phroura's submit chord, which lets
+	// what the user writes go as it runs, into its TUI's own queue (protocol §6.5's
+	// steer, ADR-0098): proto.SteerReady, SteerRestart or SteerSetup; "" for an agent
+	// without ChatSteer, or while not known.
+	Steer string
+	// Queue is what the agent's TUI holds to send, as the server last told (protocol
+	// §6.13's queue): the items' text is the agent's, untrusted. Empty while nothing
+	// waits or nothing was told.
+	Queue proto.ChatQueue
 	// Sent counts the sends that reached the terminal: the app adds one as it empties
 	// Draft. A box built before the last still holds what went (sentSeen).
 	Sent int

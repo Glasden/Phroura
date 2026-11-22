@@ -387,8 +387,13 @@ func TestCodexChatSendsTextAndAttachments(t *testing.T) {
 	if got := chatActed(actions, DoChatSend); len(got) != 0 || p.Draft != "check the build" {
 		t.Fatalf("while running: draft %q, sends %v", p.Draft, got)
 	}
-	if _, ok := tt.Find(tx.ChatInterrupt()); ok {
-		t.Fatal("Codex Chat offers interrupt while running")
+	// Codex takes the interrupt (ADR-0098). Its process doesn't say that it takes the
+	// submit chord, so the text waits, and the line says so.
+	if _, ok := tt.Find(tx.ChatInterrupt()); !ok {
+		t.Fatal("Codex Chat offers no interrupt while running")
+	}
+	if !tt.HasText(tx.ChatSteerLater()) {
+		t.Errorf("no %q in %q", tx.ChatSteerLater(), tt.Texts())
 	}
 	m.Groups[0].Sessions[0].State = widget.SessionWaiting
 	p.Send = ChatSendWaiting
@@ -419,6 +424,10 @@ func TestCodexChatSendsTextAndAttachments(t *testing.T) {
 	}
 	m.Groups[0].Sessions[0].State = widget.SessionIdle
 	p.Send = ChatSendReady
+	tt.Frame()
+	// The round button was the interrupt as Codex ran (ADR-0098), and takes no click
+	// for a moment after it turned.
+	tt.Advance(chatPromptArm)
 	tt.Frame()
 	if os.Getenv("PHROURA_SHOTS") != "" {
 		tt.SetLocale("zh-Hans")

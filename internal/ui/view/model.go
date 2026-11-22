@@ -2247,10 +2247,16 @@ const (
 	DoChatImageFull
 	DoChatImageCopy
 	// DoChatSend sends Name, what the user wrote in Session's Chat, to its agent, if
-	// nothing stands in the way (ADR-0023); otherwise it stays in the box.
+	// nothing stands in the way (ADR-0023); otherwise it stays in the box. As the agent
+	// runs it goes into the TUI's own queue (ADR-0098); On sends it after this turn,
+	// Codex's follow-up, for an agent with ChatSteerTurn.
 	DoChatSend
-	// DoChatInterrupt presses Esc in Session's terminal, as its agent runs.
+	// DoChatInterrupt interrupts Session's agent as it runs.
 	DoChatInterrupt
+	// DoChatSendNow has Session's agent send what its TUI queued at once (protocol
+	// §6.34); DoChatWithdraw pulls what can come back of it into the Chat's box.
+	DoChatSendNow
+	DoChatWithdraw
 	// DoChatCommand sends Name, a command of the Chat's model picker (ChatCommandValid),
 	// to Session's agent as DoChatSend would, and waits for its result (ADR-0024).
 	DoChatCommand
