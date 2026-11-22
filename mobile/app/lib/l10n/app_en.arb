@@ -1097,6 +1097,88 @@
   "@chatSendUnconfirmed": {
     "description": "Message shown when the Pi extension has not confirmed receipt and the draft is kept"
   },
+  "chatSteer": "Steer: delivered at the next step",
+  "@chatSteer": {
+    "description": "Screen-reader label of the send button while the agent works and the words go in at its next step (ADR-0098)."
+  },
+  "chatAfterTurn": "After this turn",
+  "@chatAfterTurn": {
+    "description": "The capsule in the model's place while Codex works: queue the words for after this turn (ADR-0098)."
+  },
+  "chatAfterTurnLabel": "Send after this turn; can be withdrawn until then",
+  "@chatAfterTurnLabel": {
+    "description": "Screen-reader label of the after-this-turn capsule (ADR-0098)."
+  },
+  "chatQueueSendNow": "Send now",
+  "@chatQueueSendNow": {
+    "description": "Queue panel: the TUI's own send-now (ADR-0098)."
+  },
+  "chatQueueWithdraw": "Withdraw",
+  "@chatQueueWithdraw": {
+    "description": "Queue panel: pull the queued messages back into the input (ADR-0098)."
+  },
+  "chatQueueStep": "Steer",
+  "@chatQueueStep": {
+    "description": "Queue panel: a Codex item delivered at the next step, which cannot be withdrawn (ADR-0098)."
+  },
+  "chatSteerSetup": "Enable the submit keys on the desktop to steer",
+  "@chatSteerSetup": {
+    "description": "Why words can't go while the agent works: the chords aren't installed (ADR-0098)."
+  },
+  "chatSteerRestart": "Restart Codex to steer",
+  "@chatSteerRestart": {
+    "description": "Why words can't go while Codex works: it started before the chords were written (ADR-0098)."
+  },
+  "chatSteerLater": "Can send when this turn ends",
+  "@chatSteerLater": {
+    "description": "Why words can't go while the agent works: this server doesn't say it can (ADR-0098)."
+  },
+  "chatSteerNoAttachments": "Files wait for this turn to end",
+  "@chatSteerNoAttachments": {
+    "description": "Why the send is dim while the agent works with files in the input (ADR-0098)."
+  },
+  "chatSendLeft": "The words are still in the terminal's input box",
+  "@chatSendLeft": {
+    "description": "A send stopped after pasting: the agent's input holds them (ADR-0098)."
+  },
+  "chatQueueDelivered": "Already delivered; nothing to withdraw",
+  "@chatQueueDelivered": {
+    "description": "Withdraw or send now found the queue already gone (ADR-0098)."
+  },
+  "chatQueueLeft": "Some text is still in the terminal's input box",
+  "@chatQueueLeft": {
+    "description": "Withdraw stopped with text left in the agent's input (ADR-0098)."
+  },
+  "chatQueueKeys": "Those keys were changed in the terminal; do it there",
+  "@chatQueueKeys": {
+    "description": "Withdraw or send now refused: the user rebound the keys it uses (ADR-0098)."
+  },
+  "chatQueueFailed": "Couldn't withdraw. Check the terminal.",
+  "@chatQueueFailed": {
+    "description": "Withdraw failed for another reason (ADR-0098)."
+  },
+  "chatQueueUnknown": "Withdraw didn't finish; check the terminal's input",
+  "@chatQueueUnknown": {
+    "description": "Withdraw broke off after pressing keys (ADR-0098)."
+  },
+  "chatQueueTitle": "{count, plural, =1{1 queued} other{{count} queued}}",
+  "@chatQueueTitle": {
+    "description": "Queue panel's head: messages the TUI holds (ADR-0098).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatQueueMore": "{count, plural, =1{1 more} other{{count} more}}",
+  "@chatQueueMore": {
+    "description": "Queue panel: items past the two shown (ADR-0098).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chatSending": "Sending",
   "@chatSending": {
     "description": "Screen-reader label of the send button while a send is under way."

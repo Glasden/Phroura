@@ -158,7 +158,7 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
 
   bool closed = false;
   final bool readOnly, _codex;
-  final Steer? _steer;
+  Steer? _steer;
   ChatQueue _queue;
   final _modelTimers = <Timer>[];
 
@@ -167,6 +167,14 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
 
   @override
   ChatQueue get queue => closed || readOnly ? const ChatQueue() : _queue;
+
+  /// For the tests: what the snapshot says of the chords, and the TUI's queue.
+  void setSteer(Steer? steer) {
+    _steer = steer;
+    notifyListeners();
+  }
+
+  void setQueue(List<ChatQueueItem> items) => _updateQueue(items);
 
   /// What the page sent (and the attachments each carried) and how often
   /// it interrupted.

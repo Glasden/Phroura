@@ -43,6 +43,8 @@ class Composer extends StatefulWidget {
     this.onRemove,
     this.onRetry,
     this.onFieldTap,
+    this.steer = false,
+    this.onAfterTurn,
   });
 
   final TextEditingController controller;
@@ -119,6 +121,16 @@ class Composer extends StatefulWidget {
   /// The words' area was tapped: the keyboard is wanted.
   final VoidCallback? onFieldTap;
 
+  /// While the agent works, its process takes Phroura's submit chords
+  /// (ADR-0098): words still go, steering the turn at its next step. Without
+  /// it, or with files in the input, the send is dim while it works.
+  final bool steer;
+
+  /// Codex, while it works and takes the chords: queue the words for after
+  /// this turn. With words in the input, a capsule saying so takes the
+  /// model's place, which can't change while it works anyway.
+  final VoidCallback? onAfterTurn;
+
   @override
   State<Composer> createState() => _ComposerState();
 }
@@ -161,7 +173,10 @@ class _ComposerState extends State<Composer> {
     final ready = readyPaths(widget.attachments) != null;
     final busy = widget.sending || widget.switching;
     final interrupt = widget.onInterrupt != null && !words && !attached && widget.running && !busy;
-    final canSend = widget.onSend != null && (words || attached && !widget.attachNeedsText) && ready && !busy;
+    // While it works only words go, and only when they can steer.
+    final held = widget.running && (!widget.steer || attached);
+    final canSend = widget.onSend != null && (words || attached && !widget.attachNeedsText) && ready && !busy && !held;
+    final afterTurn = widget.onAfterTurn != null && widget.running && widget.steer && words && !attached;
     final textStyle = Composer._textStyle(t);
     final field = TextField(
       controller: widget.controller,
@@ -202,6 +217,7 @@ class _ComposerState extends State<Composer> {
     );
     final send = _SendButton(
       interrupt: interrupt,
+      steering: widget.running && widget.steer && !interrupt,
       sending: widget.sending,
       enabled: canSend || interrupt,
       onTap: interrupt ? widget.onInterrupt : (canSend ? widget.onSend : null),
@@ -251,7 +267,13 @@ class _ComposerState extends State<Composer> {
                     ],
                   ),
                   if (widget.onAttach != null) Positioned(left: edge, bottom: edge, child: plus),
-                  if (widget.onModel != null)
+                  if (afterTurn)
+                    Positioned(
+                      right: edge + button + 4,
+                      bottom: edge,
+                      child: AfterTurnChip(open: o, onTap: busy || !canSend ? null : widget.onAfterTurn),
+                    )
+                  else if (widget.onModel != null)
                     Positioned(
                       right: edge + button + 4,
                       bottom: edge,
@@ -363,8 +385,18 @@ class ModelButton extends StatelessWidget {
 }
 
 class _SendButton extends StatelessWidget {
-  const _SendButton({required this.interrupt, required this.sending, required this.enabled, this.onTap});
+  const _SendButton({
+    required this.interrupt,
+    required this.sending,
+    required this.enabled,
+    this.steering = false,
+    this.onTap,
+  });
   final bool interrupt, sending, enabled;
+
+  /// The agent works and the words steer it (ADR-0098): said so to a screen
+  /// reader; it looks like any send.
+  final bool steering;
   final VoidCallback? onTap;
 
   @override
@@ -377,7 +409,7 @@ class _SendButton extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: enabled,
-      label: sending ? l.chatSending : (interrupt ? l.chatInterrupt : l.chatSend),
+      label: sending ? l.chatSending : (interrupt ? l.chatInterrupt : (steering ? l.chatSteer : l.chatSend)),
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -396,6 +428,54 @@ class _SendButton extends StatelessWidget {
                   decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(3.5)),
                 )
               : PhIconView(PhIcon.arrowUp, size: 18, color: ink),
+        ),
+      ),
+    );
+  }
+}
+
+/// "这一轮之后" in the model's place (ADR-0098, DESIGN-mobile §5.4): Codex
+/// queues the words for after the running turn, withdrawable until then. A
+/// chip, not glass: glass inside the input's content would lose its
+/// material. It comes in as the input opens, like the model's words.
+class AfterTurnChip extends StatelessWidget {
+  const AfterTurnChip({super.key, required this.open, this.onTap});
+  final double open;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final ink = onTap == null ? t.color.textSecondary : t.color.text;
+    final shown = ((open - .35) / .65).clamp(0.0, 1.0);
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: l.chatAfterTurnLabel,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: ChatSize.inputButton,
+          child: Center(
+            widthFactor: 1,
+            child: Container(
+              height: ChatSize.afterTurn,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: t.chip.withValues(alpha: t.chip.a * shown),
+                borderRadius: BorderRadius.circular(ChatSize.afterTurn / 2),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                l.chatAfterTurn,
+                maxLines: 1,
+                style: t.callout.copyWith(height: 1.3, color: ink.withValues(alpha: ink.a * shown)),
+              ),
+            ),
+          ),
         ),
       ),
     );

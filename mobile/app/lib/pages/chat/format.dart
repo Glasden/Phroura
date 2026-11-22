@@ -51,6 +51,9 @@ abstract final class ChatSize {
   static const inputMotion = Duration(milliseconds: 280);
   static const inputCurve = Cubic(.2, .8, .2, 1);
 
+  /// The "这一轮之后" chip in the model's place while Codex works (ADR-0098).
+  static const afterTurn = 32.0;
+
   /// The row above the input: capsules' height and the gap under them.
   static const capsule = 38.0;
   static const capsuleGap = 10.0;

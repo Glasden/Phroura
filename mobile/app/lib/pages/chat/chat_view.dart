@@ -36,6 +36,7 @@ import 'follow_list.dart';
 import 'format.dart';
 import 'marks.dart';
 import 'model_picker.dart';
+import 'queue_tray.dart';
 import 'scope.dart';
 import 'search.dart';
 import 'steps.dart';
@@ -302,7 +303,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _steps.addListener(_placed);
     widget.handle.addListener(_changed);
     widget.handle.attachments.addListener(_syncOpen);
+    widget.handle.attachments.addListener(_heldChanged);
     _input.addListener(_syncOpen);
+    _input.addListener(_heldChanged);
+    _held = (_input.text.trim().isNotEmpty, widget.handle.attachments.value.isNotEmpty);
     _focus.addListener(_focusChanged);
     _modelSearchFocus.addListener(_modelSearchFocused);
     for (final c in [_sliderShown, _sheetShown]) {
@@ -457,8 +461,11 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     if (old.handle != widget.handle) {
       old.handle.removeListener(_changed);
       old.handle.attachments.removeListener(_syncOpen);
+      old.handle.attachments.removeListener(_heldChanged);
       widget.handle.addListener(_changed);
       widget.handle.attachments.addListener(_syncOpen);
+      widget.handle.attachments.addListener(_heldChanged);
+      _queueBusy = false;
       _was = null;
       _interruptedTurns.clear();
       _interruptConvKey = null;
@@ -494,6 +501,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _dropSpaced();
     widget.handle.removeListener(_changed);
     widget.handle.attachments.removeListener(_syncOpen);
+    widget.handle.attachments.removeListener(_heldChanged);
+    _input.removeListener(_heldChanged);
     _switch.dispose();
     _focus.dispose();
     _modelSearch.dispose();
@@ -523,6 +532,19 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   }
 
   void _changed() => setState(_read);
+
+  /// Whether the input holds words, and files: while the agent works, the
+  /// row above the input says why they can't go (ADR-0098).
+  (bool, bool) _held = (false, false);
+
+  void _heldChanged() {
+    final now = (_input.text.trim().isNotEmpty, widget.handle.attachments.value.isNotEmpty);
+    if (now != _held && mounted) setState(() => _held = now);
+  }
+
+  /// The queue's height above the input, and an action on it under way.
+  double _tray = 0;
+  bool _queueBusy = false;
 
   void _settingsChanged() => setState(() {});
 
@@ -1070,7 +1092,14 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     return (side: 1, item: item.id, fold: fold);
   }
 
-  Future<void> _send() async {
+  /// While the agent works and takes the chords, the words steer it at its
+  /// next step (ADR-0098).
+  Future<void> _send() => _sendWith(_running && widget.handle.steer == Steer.ready ? SendWhen.step : null);
+
+  /// Codex: the words go after the running turn, withdrawable until then.
+  Future<void> _sendAfterTurn() => _sendWith(SendWhen.turn);
+
+  Future<void> _sendWith(SendWhen? when) async {
     final text = _input.text.trim();
     if (_pickerCommand(text)) {
       _input.clear();
@@ -1081,10 +1110,12 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final paths = attachments.ready;
     if (_sending || paths == null || (text.isEmpty && paths.isEmpty)) return;
     if (text.isEmpty && (_agent?.attachmentsNeedText ?? false)) return;
+    // While it works only words go (ADR-0098 §9).
+    if (when != null && (text.isEmpty || paths.isNotEmpty)) return;
     setState(() => _sending = true);
     final Sent result;
     try {
-      result = await widget.handle.send(text, attachments: paths);
+      result = await widget.handle.send(text, attachments: paths, when: when);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -1092,6 +1123,18 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     if (result.sent) {
       if (_input.text.trim() == text) _input.clear();
       attachments.sent(paths);
+    } else if (when != null || result.pasted) {
+      // The words stay here; what serve pasted stays in the TUI's input.
+      final l = L10n.of(context);
+      _say(
+        result.pasted
+            ? l.chatSendLeft
+            : switch (result.reason) {
+                NotSent.keys => l.chatSteerSetup,
+                NotSent.restart => l.chatSteerRestart,
+                _ => l.chatSendFailed,
+              },
+      );
     } else if (_agent?.liveModels ?? false) {
       final l = L10n.of(context);
       _say(switch (result.reason) {
@@ -1101,6 +1144,65 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       });
     }
     _chat.toLatest();
+  }
+
+  /// The TUI's own send-now (ADR-0098): the queue goes at once.
+  Future<void> _sendNow() async {
+    if (_queueBusy) return;
+    final handle = widget.handle;
+    setState(() => _queueBusy = true);
+    final Sent result;
+    try {
+      result = await handle.sendNow();
+    } finally {
+      if (mounted) setState(() => _queueBusy = false);
+    }
+    if (!mounted || widget.handle != handle || result.sent) return;
+    final l = L10n.of(context);
+    _say(switch (result.reason) {
+      NotSent.empty => l.chatQueueDelivered,
+      NotSent.keys => l.chatQueueKeys,
+      _ => l.chatSendFailed,
+    });
+  }
+
+  /// Pulls what can be withdrawn back into the input, after what is in it
+  /// (ADR-0098), and opens it.
+  Future<void> _withdraw() async {
+    if (_queueBusy) return;
+    final handle = widget.handle;
+    setState(() => _queueBusy = true);
+    final Withdrawal result;
+    try {
+      result = await handle.withdraw();
+    } finally {
+      if (mounted) setState(() => _queueBusy = false);
+    }
+    // Words the TUI gave back have only this copy: they go into the input
+    // even if the page has moved on to another conversation of the session.
+    if (!mounted) return;
+    if (result.texts.isNotEmpty) {
+      final back = result.texts.join('\n');
+      final had = _input.text.trimRight();
+      final text = had.isEmpty ? back : '$had\n$back';
+      _input.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      _keyboardWanted = true;
+      _focus.requestFocus();
+      _syncOpen();
+    }
+    final l = L10n.of(context);
+    final words = switch (result.reason) {
+      NotSent.unknown => l.chatQueueUnknown,
+      _ when result.left => l.chatQueueLeft,
+      null => null,
+      NotSent.empty => result.texts.isEmpty ? l.chatQueueDelivered : null,
+      NotSent.keys => l.chatQueueKeys,
+      _ => result.texts.isEmpty ? l.chatQueueFailed : null,
+    };
+    if (words != null) _say(words);
   }
 
   AgentKind? get _agent => widget.agent ?? widget.session?.agent;
@@ -1535,6 +1637,22 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final conflict = composing && switchWords == null && !running ? handle.modelConflict : null;
     final foldedSide = _foldedSideFor(context, l.chatPlaceholder(_agentName(l, widget.agent ?? session?.agent)));
     final picking = _picker != _Picker.none;
+    // While the agent works, words steer it when its process takes the
+    // chords; the TUI's own queue shows above the input (ADR-0098).
+    final steer = handle.steer;
+    final canSteer = running && steer == Steer.ready;
+    final queue = composing && !picking ? handle.queue : const ChatQueue();
+    final tray = queue.items.isNotEmpty;
+    final (hasWords, hasFiles) = _held;
+    final String? steerWords = !composing || !running || !(hasWords || hasFiles)
+        ? null
+        : canSteer
+        ? (hasFiles ? l.chatSteerNoAttachments : null)
+        : switch (steer) {
+            Steer.setup => l.chatSteerSetup,
+            Steer.restart => l.chatSteerRestart,
+            _ => l.chatSteerLater,
+          };
     // The open menu stands over the row above the input: the row steps aside
     // but keeps its room, so the conversation stays where it was.
     final capsuleRow =
@@ -1544,11 +1662,12 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
             spawnLater ||
             spawnGone ||
             notice != null ||
+            steerWords != null ||
             switchWords != null ||
             conflict != null ||
             others.isNotEmpty);
     final capsules = capsuleRow && !menuOpen && !picking;
-    final aboveComposer = base + _composer + ChatSize.capsuleGap;
+    final aboveComposer = base + _composer + (tray ? TraySize.gap + _tray : 0) + ChatSize.capsuleGap;
     // The panel stands over the gesture bar, or the keyboard while another
     // answer is typed; its top stays under the top controls (§6.1).
     final panelBottom = math.max(keyboard, bar) + ChatSize.panelInset;
@@ -1724,6 +1843,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     onModel: _hasPicker ? _openPicker : null,
                     switching: _switch.busy,
                     onSend: oneTurn && (running || waiting || _stateUntold) ? null : _send,
+                    steer: canSteer,
+                    onAfterTurn: canSteer && (_agent?.chatSteerTurn ?? false) ? _sendAfterTurn : null,
                     onInterrupt: pi ? null : _interrupt,
                     attachments: attachments,
                     sending: _sending,
@@ -1956,6 +2077,16 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                                     style: t.callout.copyWith(fontSize: 13, color: t.color.text),
                                   ),
                                 )
+                              : steerWords != null
+                              ? Capsule(
+                                  label: steerWords,
+                                  child: Text(
+                                    steerWords,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: t.callout.copyWith(fontSize: 13, color: t.color.text),
+                                  ),
+                                )
                               : switchWords != null
                               ? Capsule(
                                   label: switchWords,
@@ -2003,6 +2134,28 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                         ),
                       ],
                     ],
+                  ),
+                ),
+              if (tray)
+                AnimatedBuilder(
+                  key: const ValueKey('queue'),
+                  animation: _open,
+                  builder: (context, child) {
+                    // As wide as the input, with it (DESIGN-mobile §5.4).
+                    final side = lerpDouble(foldedSide, Floating.gap, _open.value)!;
+                    return Positioned(left: side, right: side, bottom: base + _composer + TraySize.gap, child: child!);
+                  },
+                  child: _Measure(
+                    onSize: (s) {
+                      if ((s.height - _tray).abs() > .5) setState(() => _tray = s.height);
+                    },
+                    child: QueueTray(
+                      queue: queue,
+                      labels: _agent?.chatSteerTurn ?? false,
+                      busy: _queueBusy,
+                      onSendNow: _sendNow,
+                      onWithdraw: _withdraw,
+                    ),
                   ),
                 ),
               if (composer != null && !composerOver) composer,
