@@ -21,10 +21,10 @@ func (h *chatHarness) clearTimers() []*fakeTimer {
 	return out
 }
 
-// sendOverDraft has the user send text from "one"'s Chat with the server finding a
+// commandOverDraft has the user pick a model with the server finding a
 // draft in the agent's box the first drafts times it looks, and follows the send till
 // it is kept back or pasted with its Enter on the way.
-func (h *chatHarness) sendOverDraft(t *testing.T, pane *view.ChatPane, text string, drafts int32) {
+func (h *chatHarness) commandOverDraft(t *testing.T, pane *view.ChatPane, text string, drafts int32) {
 	t.Helper()
 	var asked atomic.Int32
 	h.f.mu.Lock()
@@ -37,7 +37,7 @@ func (h *chatHarness) sendOverDraft(t *testing.T, pane *view.ChatPane, text stri
 	h.f.mu.Unlock()
 	enters := len(h.enterTimers())
 	pane.Draft = text
-	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: text})
+	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Name: "/model sonnet"})
 	for {
 		until(t, h.p.drain, func() bool {
 			return !h.a.chats["one"].send.busy || len(h.enterTimers()) > enters || len(h.clearTimers()) > 0
@@ -55,56 +55,56 @@ func (h *chatHarness) sendOverDraft(t *testing.T, pane *view.ChatPane, text stri
 	h.a.AfterFrame()
 }
 
-// TestChatSendClearsWhatClaudeLeftInItsBox: Claude puts a prompt back in its input box
+// TestChatCommandClearsWhatClaudeLeftInItsBox: Claude puts a prompt back in its input box
 // when its turn is interrupted before it wrote anything, and what the Chat sends next
 // would be appended to it. The Chat's send replaces it: one clearing key, another look
 // by the server, then the paste (protocol §6.15).
-func TestChatSendClearsWhatClaudeLeftInItsBox(t *testing.T) {
+func TestChatCommandClearsWhatClaudeLeftInItsBox(t *testing.T) {
 	h, pane, ct := chatSending(t)
-	h.sendOverDraft(t, pane, "the other file", 1)
+	h.commandOverDraft(t, pane, "the other file", 1)
 	if got := h.f.readyChecks(); len(got) != 2 {
 		t.Fatalf("%d checks", len(got))
 	}
-	want := "\x03" + bracketed("the other file")
+	want := "\x03" + bracketed("/model sonnet")
 	until(t, h.p.drain, func() bool { return len(ct.input()) >= len(want) })
-	if ct.input() != want || pane.Draft != "" {
+	if ct.input() != want || pane.Draft != "the other file" {
 		t.Fatalf("input %q, draft %q", ct.input(), pane.Draft)
 	}
 	h.enter(t)
 	until(t, h.p.drain, func() bool { return ct.input() == want+"\r" })
 }
 
-// TestChatSendClearsOnlyOnce: a second Ctrl+C within a second of the first exits Claude
+// TestChatCommandClearsOnlyOnce: a second Ctrl+C within a second of the first exits Claude
 // (S18). A draft that the key did not clear keeps the send back, and no send presses it
 // again in that terminal till the time is well over.
-func TestChatSendClearsOnlyOnce(t *testing.T) {
+func TestChatCommandClearsOnlyOnce(t *testing.T) {
 	h, pane, ct := chatSending(t)
 	now := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
 	h.a.now = func() time.Time { return now }
-	h.sendOverDraft(t, pane, "hello", 2)
+	h.commandOverDraft(t, pane, "hello", 2)
 	if pane.Send != view.ChatSendComposer || pane.Draft != "hello" || ct.input() != "\x03" {
 		t.Fatalf("draft stayed: send %v, draft %q, input %q", pane.Send, pane.Draft, ct.input())
 	}
 	// Again at once, and again just short of the time: kept back with no key.
 	for _, later := range []time.Duration{0, chatClearEvery - time.Millisecond} {
 		now = now.Add(later)
-		h.sendOverDraft(t, pane, "hello", 1)
+		h.commandOverDraft(t, pane, "hello", 1)
 		if pane.Send != view.ChatSendComposer || pane.Draft != "hello" || ct.input() != "\x03" {
 			t.Fatalf("%v later: send %v, draft %q, input %q", later, pane.Send, pane.Draft, ct.input())
 		}
 	}
 	now = now.Add(time.Millisecond)
-	h.sendOverDraft(t, pane, "hello", 1)
-	want := "\x03\x03" + bracketed("hello")
+	h.commandOverDraft(t, pane, "hello", 1)
+	want := "\x03\x03" + bracketed("/model sonnet")
 	until(t, h.p.drain, func() bool { return len(ct.input()) >= len(want) })
 	if ct.input() != want {
 		t.Fatalf("input %q", ct.input())
 	}
 }
 
-// TestChatSendDoesNotClearAtAPrompt: the clearing key is for the agent's input box. A
+// TestChatCommandDoesNotClearAtAPrompt: the clearing key is for the agent's input box. A
 // prompt that word came of while the server looked takes no key from the Chat.
-func TestChatSendDoesNotClearAtAPrompt(t *testing.T) {
+func TestChatCommandDoesNotClearAtAPrompt(t *testing.T) {
 	h, pane, ct := chatSending(t)
 	release := h.holdReady()
 	h.f.mu.Lock()
@@ -115,7 +115,7 @@ func TestChatSendDoesNotClearAtAPrompt(t *testing.T) {
 	}
 	h.f.mu.Unlock()
 	pane.Draft = "hello"
-	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
+	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Name: "/model sonnet"})
 	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) == 1 })
 	h.a.applyStatus(chatHook("one", proto.StateWaiting, chatRecord))
 	release()
@@ -136,8 +136,8 @@ func TestCodexChatDraftKeepsTheSendBack(t *testing.T) {
 	pane := h.a.m.Chats["one"]
 	h.a.AfterFrame()
 	h.p.drain()
-	h.f.answerReady(proto.ChatReadyResult{Reason: proto.ChatReadyDraft}, nil)
-	h.send(t, pane, "hello")
+	h.f.answerSend(proto.ChatSendResult{Reason: proto.ChatReadyDraft}, nil)
+	h.sendViaServe(t, pane, "hello", false)
 	if pane.Send != view.ChatSendComposer || ct.input() != "" || len(h.clearTimers()) != 0 {
 		t.Fatalf("send %v, input %q", pane.Send, ct.input())
 	}

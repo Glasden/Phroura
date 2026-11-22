@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,12 +74,16 @@ type chatServe struct {
 	prompt  func(proto.ChatPromptParams) (proto.ChatPromptResult, error)
 	prompts []proto.ChatPromptParams
 	// ready answers chat.ready, ready without it; readies are the checks asked for.
-	ready   func(proto.ChatReadyParams) (proto.ChatReadyResult, error)
-	readies []proto.ChatReadyParams
-	send    func(proto.ChatSendParams) (proto.ChatSendResult, error)
-	sends   []proto.ChatSendParams
-	models  func(proto.ChatModelsParams) (proto.ChatModelsResult, error)
-	model   func(proto.ChatModelParams) (proto.ChatModelResult, error)
+	ready      func(proto.ChatReadyParams) (proto.ChatReadyResult, error)
+	readies    []proto.ChatReadyParams
+	send       func(proto.ChatSendParams) (proto.ChatSendResult, error)
+	sends      []proto.ChatSendParams
+	interrupt  func(proto.ChatInterruptParams) (proto.ChatActionResult, error)
+	interrupts []proto.ChatInterruptParams
+	sendNow    func(proto.ChatSendNowParams) (proto.ChatActionResult, error)
+	withdraw   func(proto.ChatWithdrawParams) (proto.ChatWithdrawResult, error)
+	models     func(proto.ChatModelsParams) (proto.ChatModelsResult, error)
+	model      func(proto.ChatModelParams) (proto.ChatModelResult, error)
 	// agentModels answers agent.models, nothing listed without it; agentModelAsks are
 	// the kinds asked for.
 	agentModels    func(proto.AgentModelsParams) (proto.AgentModelsResult, error)
@@ -242,6 +247,41 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				return proto.ChatSendResult{Sent: true}, nil
 			}
 			return answer(p)
+		case proto.MethodChatInterrupt:
+			var p proto.ChatInterruptParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.interrupts = append(f.interrupts, p)
+			answer := f.interrupt
+			f.mu.Unlock()
+			if answer == nil {
+				return proto.ChatActionResult{Sent: true}, nil
+			}
+			return answer(p)
+		case proto.MethodChatSendNow:
+			var p proto.ChatSendNowParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			answer := f.sendNow
+			f.mu.Unlock()
+			if answer != nil {
+				return answer(p)
+			}
+		case proto.MethodChatWithdraw:
+			var p proto.ChatWithdrawParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			answer := f.withdraw
+			f.mu.Unlock()
+			if answer != nil {
+				return answer(p)
+			}
 		case proto.MethodChatModels:
 			var p proto.ChatModelsParams
 			if err := r.Decode(&p); err != nil {
@@ -354,6 +394,24 @@ func (f *chatServe) subscribes() []proto.ChatSubscribeParams {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.subs)
+}
+
+func (f *chatServe) answerSend(result proto.ChatSendResult, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.send = func(proto.ChatSendParams) (proto.ChatSendResult, error) { return result, err }
+}
+
+func (f *chatServe) sendCalls() []proto.ChatSendParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.sends)
+}
+
+func (f *chatServe) interruptCalls() []proto.ChatInterruptParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.interrupts)
 }
 
 func (f *chatServe) unsubscribes() []string {
@@ -477,7 +535,7 @@ func TestOpenCodeChatUsesBoundSessionAndKeepsRunningStream(t *testing.T) {
 	h.f.mu.Unlock()
 	const prompt = "Check the bridge."
 	cs.pane.Draft = prompt
-	h.a.chatSend("one", prompt)
+	h.a.chatSend("one", prompt, false)
 	until(t, h.p.drain, func() bool { return cs.pane.Draft == "" && len(requests) == 1 })
 	if p := <-requests; p.AgentSessionID != sid || p.AgentPID != 0 || p.Session != "one" || p.Text != prompt || p.TranscriptPath != "" {
 		t.Fatalf("API send: %+v", p)
@@ -606,7 +664,7 @@ func TestCodexChatSubscribesAndSends(t *testing.T) {
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
 	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
 	sub := h.f.subscribes()[0]
-	if sub.Agent != proto.AgentCodex || sub.Path != codexChatRecord {
+	if sub.Agent != proto.AgentCodex || sub.Path != codexChatRecord || sub.Session != "one" {
 		t.Fatalf("subscribed %+v", sub)
 	}
 	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Reset: true, File: "1:2", Start: 100, End: 300, Rows: []proto.ChatRow{
@@ -626,7 +684,7 @@ func TestCodexChatSubscribesAndSends(t *testing.T) {
 	}
 	pane.Draft = "hello"
 	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: pane.Draft})
-	if pane.Draft != "hello" || len(h.f.readyChecks()) != 0 {
+	if pane.Draft != "hello" || len(h.f.sendCalls()) != 0 {
 		t.Fatal("sent before the hooks were approved")
 	}
 	h.a.setup.report.Targets[0].Status = proto.SetupOK
@@ -638,8 +696,8 @@ func TestCodexChatSubscribesAndSends(t *testing.T) {
 	notify.Params.Agent.SessionID = "title"
 	h.a.applyStatus(notify)
 	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: pane.Draft})
-	if pane.Send != view.ChatSendUnknown || pane.Draft != "hello" || len(h.f.readyChecks()) != 0 {
-		t.Fatalf("title notified: send %v, draft %q, checks %v", pane.Send, pane.Draft, h.f.readyChecks())
+	if pane.Send != view.ChatSendUnknown || pane.Draft != "hello" || len(h.f.sendCalls()) != 0 {
+		t.Fatalf("title notified: send %v, draft %q, checks %v", pane.Send, pane.Draft, h.f.sendCalls())
 	}
 	st.Params.State = proto.StateRunning
 	h.a.applyStatus(st)
@@ -648,20 +706,24 @@ func TestCodexChatSubscribesAndSends(t *testing.T) {
 	if pane.Send != view.ChatSendUnknown {
 		t.Fatalf("pathless idle while running: send %v", pane.Send)
 	}
-	for _, state := range []string{proto.StateRunning, proto.StateWaiting} {
-		st.Params.State = state
-		h.a.applyStatus(st)
-		h.a.AfterFrame()
-		h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
-		h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
-		cs := h.a.chats["one"]
-		if cs.prompt.on || cs.send.busy {
-			t.Fatalf("%s: enabled input (send %v, prompt %v)", state, pane.Send, cs.prompt.on)
-		}
+	st.Params.State = proto.StateRunning
+	h.a.applyStatus(st)
+	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
+	if pane.Send != view.ChatSendRunning || pane.Sending || pane.Steer != "" {
+		t.Fatalf("running without steer: send %v, sending %v, steer %q", pane.Send, pane.Sending, pane.Steer)
 	}
-	h.p.drain()
-	if got, prompts, checks := term.input(), h.f.promptReads(), h.f.readyChecks(); got != "" || len(prompts) != 0 || len(checks) != 0 {
-		t.Fatalf("terminal input %q, prompt reads %v, readiness checks %v", got, prompts, checks)
+	h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
+	until(t, h.p.drain, func() bool { return !pane.Sending })
+	wantInterrupt := proto.ChatInterruptParams{Session: "one", Agent: proto.AgentCodex}
+	if got := h.f.interruptCalls(); !slices.Equal(got, []proto.ChatInterruptParams{wantInterrupt}) {
+		t.Fatalf("interrupts %+v", got)
+	}
+	st.Params.State = proto.StateWaiting
+	h.a.applyStatus(st)
+	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
+	h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
+	if pane.Send != view.ChatSendWaiting || pane.Sending || h.a.chats["one"].prompt.on {
+		t.Fatalf("waiting: send %v, sending %v, prompt %v", pane.Send, pane.Sending, h.a.chats["one"].prompt.on)
 	}
 	st.Params.State = proto.StateIdle
 	h.a.applyStatus(st)
@@ -673,33 +735,34 @@ func TestCodexChatSubscribesAndSends(t *testing.T) {
 	for _, command := range []string{"/model", "  !echo hi", "\x1b/exit"} {
 		pane.Draft = command
 		h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: command})
-		if pane.Send != view.ChatSendCommand || pane.Draft != command || len(h.f.readyChecks()) != 0 {
+		if pane.Send != view.ChatSendCommand || pane.Draft != command || len(h.f.sendCalls()) != 0 {
 			t.Fatalf("command %q: send %v, draft %q", command, pane.Send, pane.Draft)
 		}
 	}
-	h.f.answerReady(proto.ChatReadyResult{Reason: proto.ChatReadyComposer}, nil)
-	h.send(t, pane, "hello")
-	if pane.Send != view.ChatSendComposer || pane.Draft != "hello" || term.input() != "" {
-		t.Fatalf("busy composer: send %v, draft %q, input %q", pane.Send, pane.Draft, term.input())
+	h.f.answerSend(proto.ChatSendResult{Reason: proto.ChatReadyComposer}, nil)
+	h.sendViaServe(t, pane, "hello", false)
+	if pane.Send != view.ChatSendComposer || pane.Draft != "hello" {
+		t.Fatalf("busy composer: send %v, draft %q", pane.Send, pane.Draft)
 	}
-	h.f.answerReady(proto.ChatReadyResult{Ready: true}, nil)
-	h.send(t, pane, "hello\nworld")
-	h.enter(t)
-	sent := bracketed("hello\nworld") + "\r"
-	until(t, h.p.drain, func() bool { return term.input() == sent })
+	h.f.answerSend(proto.ChatSendResult{Sent: true}, nil)
+	h.sendViaServe(t, pane, "hello\nworld", false)
 
 	chatReadyAttachments(h, "/uploads/codex shot.png")
-	h.send(t, pane, "")
-	sent += bracketed("'/uploads/codex shot.png' ")
-	until(t, h.p.drain, func() bool { return term.input() == sent })
-	if !pane.Sending || pane.Sent != 2 || len(pane.Attachments) != 0 {
+	h.sendViaServe(t, pane, "", false)
+	if pane.Sending || pane.Sent != 2 || len(pane.Attachments) != 0 {
 		t.Fatalf("image-only send: sending %v, sent %d, attachments %+v", pane.Sending, pane.Sent, pane.Attachments)
 	}
-	h.enter(t)
-	until(t, h.p.drain, func() bool { return term.input() == sent+"\r" })
-	want := proto.ChatReadyParams{Session: "one", Agent: proto.AgentCodex}
-	if got := h.f.readyChecks(); !slices.Equal(got, []proto.ChatReadyParams{want, want, want}) {
-		t.Fatalf("checks %+v", got)
+	got := h.f.sendCalls()
+	want := []proto.ChatSendParams{
+		{Session: "one", Agent: proto.AgentCodex, TranscriptPath: codexChatRecord, Text: "hello"},
+		{Session: "one", Agent: proto.AgentCodex, TranscriptPath: codexChatRecord, Text: "hello\nworld"},
+		{Session: "one", Agent: proto.AgentCodex, TranscriptPath: codexChatRecord, Attachments: []string{"/uploads/codex shot.png"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("sends %+v", got)
+	}
+	if term.input() != "" || len(h.f.readyChecks()) != 0 {
+		t.Fatalf("terminal input %q, ready calls %v", term.input(), h.f.readyChecks())
 	}
 }
 

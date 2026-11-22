@@ -346,6 +346,7 @@ func (a *App) chatForget(cs *chatState) {
 	cs.generation++
 	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
 	cs.apiState = ""
+	cs.pane.Queue = proto.ChatQueue{}
 	cs.wait, cs.meta = 0, nil
 	cs.pane.Context = view.ChatContext{}
 	cs.pane.AgentModel = cs.base
@@ -421,8 +422,8 @@ func (a *App) chatRename(old, name string) {
 	// comes back of it is not this one's (protocol §6.14). The next frame reads by
 	// the new name, if it is to.
 	a.chatPromptStop(cs)
-	if spec, _ := proto.LookupAgent(cs.agent); spec.ChatTree {
-		// The active branch subscription targets the named session.
+	if spec, _ := proto.LookupAgent(cs.agent); spec.ChatTree || spec.ChatQueueScreen {
+		// Active branches and screen queues target the named session.
 		a.chatEndSubscription(cs)
 	}
 	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
@@ -444,7 +445,7 @@ func (a *App) chatShow(name string, on bool) {
 	// serve pastes a switch of the pane's model itself, holding the pane till it's done
 	// (ADR-0082): the terminal shown doesn't stop it.
 	serveSwitch := cs.paneModel.switching != 0 && cs.paneModel.switching == cs.send.gen
-	if !on && cs.send.busy && !spec.ChatDirectSend && !spec.ChatAPI && !serveSwitch {
+	if !on && cs.send.busy && !spec.ChatDirectSend && !spec.ChatAPI && !cs.send.serverAction && !serveSwitch {
 		// The user may type into the terminal as soon as it shows. Leave any
 		// text already pasted there for the user to review.
 		a.chatSendForget(cs)
@@ -497,6 +498,7 @@ func (a *App) chatLost(cs *chatState) {
 		cs.id = ""
 	}
 	cs.pane.Paging = false
+	cs.pane.Queue = proto.ChatQueue{}
 	cs.apiState = ""
 	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
 	// What the agent's subagents were doing stays as it was last told, and says so
@@ -616,7 +618,7 @@ func (a *App) chatSubscribe(c *connection, name string, cs *chatState) {
 	if spec.ChatAPI {
 		p.Path, p.Session, p.AgentSessionID = "", name, cs.path
 	} else {
-		if spec.ChatTree && cs.pane.Available {
+		if (spec.ChatTree || spec.ChatQueueScreen) && cs.pane.Available {
 			p.Session = name
 		}
 		if cs.known {
@@ -756,6 +758,9 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		if p.Delegations != nil {
 			cs.pane.SetDelegations(p.Delegations)
 		}
+	}
+	if p.Queue != nil && cs.id == p.SubscriptionID {
+		cs.pane.Queue = *p.Queue
 	}
 	a.AfterFrame()
 }

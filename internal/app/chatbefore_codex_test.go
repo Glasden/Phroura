@@ -1,6 +1,7 @@
 package app
 
 import (
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -124,12 +125,14 @@ func TestCodexBeforeRecordSendsTheFirstMessage(t *testing.T) {
 	if pane.Send != view.ChatSendReady {
 		t.Fatalf("send %v", pane.Send)
 	}
-	h.send(t, pane, "hello")
-	if got := h.f.readyChecks(); len(got) != 1 || got[0] != (proto.ChatReadyParams{Session: "one", Agent: proto.AgentCodex}) {
-		t.Fatalf("checks %+v", got)
+	h.sendViaServe(t, pane, "hello", false)
+	want := []proto.ChatSendParams{{Session: "one", Agent: proto.AgentCodex, Text: "hello"}}
+	if got := h.f.sendCalls(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("sends %+v, want %+v", got, want)
 	}
-	h.enter(t)
-	until(t, h.p.drain, func() bool { return ct.input() == bracketed("hello")+"\r" })
+	if ct.input() != "" || len(h.f.readyChecks()) != 0 {
+		t.Fatalf("terminal input %q, ready calls %v", ct.input(), h.f.readyChecks())
+	}
 	// Its hook names the record, from the codex process under the pane's.
 	h.a.applyStatus(codexHookNames(codexChatRecord, 100))
 	h.a.AfterFrame()

@@ -49,11 +49,12 @@ type resumedRecord struct {
 	proc        agentProcess
 }
 
-// paneSeen is the agent process the last snapshot that showed one in a session's pane
-// did, and that snapshot's time.
+// paneSeen remembers the last agent process shown in a session's pane, when it was
+// seen, and whether the current snapshot says it takes submit chords.
 type paneSeen struct {
-	proc agentProcess
-	last time.Time
+	proc  agentProcess
+	last  time.Time
+	steer string
 }
 
 // paneOffered says that kind's Chat with no record is offered by its process in the
@@ -107,12 +108,13 @@ func (a *App) chatPaneBeforeRecord(name, kind string, proc agentProcess) bool {
 // or its hook did longer ago than a hook can come before a snapshot shows its process;
 // one younger may be this process's hook, which serve's next look shows.
 // UI thread.
-func (a *App) paneMoved(name string, proc agentProcess, now time.Time) {
+func (a *App) paneMoved(name string, ag *proto.PaneAgent, now time.Time) {
+	proc := agentProcess{ag.Kind, ag.PID}
 	seen, ok := a.panes[name]
 	if a.panes == nil {
 		a.panes = map[string]paneSeen{}
 	}
-	a.panes[name] = paneSeen{proc: proc, last: now}
+	a.panes[name] = paneSeen{proc: proc, last: now, steer: ag.Steer}
 	kind := proto.ShownAgentKind(proc.kind)
 	if !ok || seen.proc == proc || !paneOffered(kind) {
 		return
@@ -186,9 +188,14 @@ func (a *App) chatPaneSweep(s proto.TmuxSnapshot, agents map[string]*proto.PaneA
 			delete(a.resumed, name)
 		}
 	}
-	for name := range a.panes {
+	for name, seen := range a.panes {
 		if !shown(name) {
 			delete(a.panes, name)
+		} else if agents[name] == nil && seen.steer != "" {
+			// Keep the process for comparison when an agent comes back to the
+			// foreground. Only a pane that shows one can offer steering.
+			seen.steer = ""
+			a.panes[name] = seen
 		}
 	}
 }

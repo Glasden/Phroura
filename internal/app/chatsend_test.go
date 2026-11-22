@@ -170,9 +170,29 @@ func chatSending(t *testing.T) (*chatHarness, *view.ChatPane, *chatTerm) {
 }
 
 func (h *chatHarness) status(state string) {
+	if h.a.chats["one"].agent == proto.AgentAgy {
+		h.agy(agySelf(4712, state, agyRecord))
+		return
+	}
 	h.a.applyStatus(chatHook("one", state, chatRecord))
 	h.a.AfterFrame()
 	h.p.drain()
+}
+
+func chatPTYSending(t *testing.T) (*chatHarness, *view.ChatPane, *chatTerm) {
+	t.Helper()
+	h := chatApp(t)
+	ct := h.term(t, "one")
+	h.agy(agySelf(4712, proto.StateIdle, agyRecord))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	pane := h.a.m.Chats["one"]
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: h.subID(), Reset: true, File: "1:2"})
+	until(t, h.p.drain, func() bool { return pane.Phase == view.ChatLive })
+	if pane.Send != view.ChatSendReady {
+		t.Fatalf("send %v", pane.Send)
+	}
+	return h, pane, ct
 }
 
 // send has the user send text from "one"'s Chat, and waits for what came of the
@@ -204,9 +224,9 @@ func (h *chatHarness) enter(t *testing.T) {
 // TestChatSendPastesThenEnter: with nothing in the way the server checks the pane, the
 // text is pasted as typing would, the box empties, and Enter follows a moment after.
 func TestChatSendPastesThenEnter(t *testing.T) {
-	h, pane, ct := chatSending(t)
+	h, pane, ct := chatPTYSending(t)
 	h.send(t, pane, "run the tests\nand tell me")
-	if got := h.f.readyChecks(); len(got) != 1 || got[0] != (proto.ChatReadyParams{Session: "one", Agent: proto.AgentClaude}) {
+	if got := h.f.readyChecks(); len(got) != 1 || got[0] != (proto.ChatReadyParams{Session: "one", Agent: proto.AgentAgy}) {
 		t.Fatalf("checks %+v", got)
 	}
 	paste := "\x1b[200~run the tests\nand tell me\x1b[201~"
@@ -241,7 +261,7 @@ func (h *chatHarness) send2(t *testing.T, pane *view.ChatPane) {
 // from a page into the box can, stays one paste: what follows it isn't typed, and its
 // carriage return doesn't send it before the Enter that is checked.
 func TestChatSendStaysAPaste(t *testing.T) {
-	h, pane, ct := chatSending(t)
+	h, pane, ct := chatPTYSending(t)
 	h.send(t, pane, "look\x1b[201~\rrm -rf x\r")
 	until(t, h.p.drain, func() bool { return strings.HasSuffix(ct.input(), "\x1b[201~") })
 	got := strings.TrimSuffix(strings.TrimPrefix(ct.input(), "\x1b[200~"), "\x1b[201~")
@@ -280,20 +300,16 @@ func TestChatSendKeptBack(t *testing.T) {
 		}, view.ChatSendUnknown, false},
 		{"ended", func(h *chatHarness) { h.status(proto.StateEnded) }, view.ChatSendEnded, false},
 		{"failed", func(h *chatHarness) { h.status(proto.StateError) }, view.ChatSendEnded, false},
-		{"no terminal", func(h *chatHarness) { h.a.terminals["one"].term = nil }, view.ChatSendOffline, false},
 		{"copy-mode", func(h *chatHarness) {
-			h.f.answerReady(proto.ChatReadyResult{Reason: proto.ChatReadyInMode}, nil)
+			h.f.answerSend(proto.ChatSendResult{Reason: proto.ChatReadyInMode}, nil)
 		}, view.ChatSendMode, true},
 		{"in the background", func(h *chatHarness) {
-			h.f.answerReady(proto.ChatReadyResult{Reason: proto.ChatReadyBackground}, nil)
+			h.f.answerSend(proto.ChatSendResult{Reason: proto.ChatReadyBackground}, nil)
 		}, view.ChatSendAway, true},
-		{"gone", func(h *chatHarness) { h.f.answerReady(proto.ChatReadyResult{Reason: proto.ChatReadyNoAgent}, nil) }, view.ChatSendAway, true},
-		{"a reason not known", func(h *chatHarness) { h.f.answerReady(proto.ChatReadyResult{Reason: "later"}, nil) }, view.ChatSendAway, true},
-		{"ready with a reason", func(h *chatHarness) {
-			h.f.answerReady(proto.ChatReadyResult{Ready: true, Reason: "later"}, nil)
-		}, view.ChatSendAway, true},
+		{"gone", func(h *chatHarness) { h.f.answerSend(proto.ChatSendResult{Reason: proto.ChatReadyNoAgent}, nil) }, view.ChatSendAway, true},
+		{"a reason not known", func(h *chatHarness) { h.f.answerSend(proto.ChatSendResult{Reason: "later"}, nil) }, view.ChatSendFailed, true},
 		{"the check failed", func(h *chatHarness) {
-			h.f.answerReady(proto.ChatReadyResult{}, proto.Errorf(proto.CodeInternalError, "x"))
+			h.f.answerSend(proto.ChatSendResult{}, proto.Errorf(proto.CodeInternalError, "x"))
 		}, view.ChatSendFailed, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -303,15 +319,15 @@ func TestChatSendKeptBack(t *testing.T) {
 			pane.Draft = "hello"
 			h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
 			if tc.asks {
-				until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) == 1 && !h.a.chats["one"].send.busy })
+				until(t, h.p.drain, func() bool { return len(h.f.sendCalls()) == 1 && !h.a.chats["one"].send.busy })
 			}
 			h.p.drain()
 			h.a.AfterFrame()
 			if pane.Send != tc.want || pane.Draft != "hello" || ct.input() != "" || len(h.enterTimers()) != 0 {
 				t.Fatalf("send %v, draft %q, input %q", pane.Send, pane.Draft, ct.input())
 			}
-			if !tc.asks && len(h.f.readyChecks()) != 0 {
-				t.Fatalf("asked the server: %v", h.f.readyChecks())
+			if !tc.asks && len(h.f.sendCalls()) != 0 {
+				t.Fatalf("asked the server: %v", h.f.sendCalls())
 			}
 		})
 	}
@@ -320,7 +336,7 @@ func TestChatSendKeptBack(t *testing.T) {
 // TestChatSendRefusalPasses: what the server said shows for a while, then goes; another
 // send asks again.
 func TestChatSendRefusalPasses(t *testing.T) {
-	h, pane, ct := chatSending(t)
+	h, pane, ct := chatPTYSending(t)
 	h.f.answerReady(proto.ChatReadyResult{Reason: proto.ChatReadyInMode}, nil)
 	h.send(t, pane, "hello")
 	if pane.Send != view.ChatSendMode {
@@ -362,7 +378,7 @@ func TestChatSendChecksAgainAfterTheServer(t *testing.T) {
 		want  view.ChatSend
 	}{{proto.StateWaiting, view.ChatSendWaiting}, {proto.StateRunning, view.ChatSendRunning}} {
 		t.Run(tc.state, func(t *testing.T) {
-			h, pane, ct := chatSending(t)
+			h, pane, ct := chatPTYSending(t)
 			release := h.holdReady()
 			pane.Draft = "hello"
 			h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
@@ -387,7 +403,7 @@ func TestChatSendChecksAgainAfterTheServer(t *testing.T) {
 func TestChatSendHoldsEnterAsATurnBegins(t *testing.T) {
 	for _, state := range []string{proto.StateWaiting, proto.StateRunning} {
 		t.Run(state, func(t *testing.T) {
-			h, pane, ct := chatSending(t)
+			h, pane, ct := chatPTYSending(t)
 			h.send(t, pane, "hello")
 			paste := "\x1b[200~hello\x1b[201~"
 			until(t, h.p.drain, func() bool { return ct.input() == paste })
@@ -402,7 +418,7 @@ func TestChatSendHoldsEnterAsATurnBegins(t *testing.T) {
 }
 
 func TestChatSendHoldsEnterWhenSwitchingToTerminal(t *testing.T) {
-	h, pane, ct := chatSending(t)
+	h, pane, ct := chatPTYSending(t)
 	h.send(t, pane, "hello")
 	paste := "\x1b[200~hello\x1b[201~"
 	until(t, h.p.drain, func() bool { return ct.input() == paste })
@@ -424,7 +440,7 @@ func TestChatSendLosesHookBindingOnDisconnect(t *testing.T) {
 // TestChatInterruptChecksAgainAfterTheServer: the turn ended while the server checked:
 // Esc would reach the agent's box, or a prompt, and doesn't go.
 func TestChatInterruptChecksAgainAfterTheServer(t *testing.T) {
-	h, _, ct := chatSending(t)
+	h, _, ct := chatPTYSending(t)
 	h.status(proto.StateRunning)
 	release := h.holdReady()
 	h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
@@ -437,40 +453,43 @@ func TestChatInterruptChecksAgainAfterTheServer(t *testing.T) {
 	}
 }
 
-// TestChatInterrupt: Esc goes to the terminal while the agent runs and only then, as Esc
-// at a prompt answers it; and only with the agent in the pane's foreground, as the server
-// finds it.
 func TestChatInterrupt(t *testing.T) {
 	h, pane, ct := chatSending(t)
 	for _, state := range []string{proto.StateIdle, proto.StateWaiting} {
 		h.status(state)
 		h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
-	}
-	h.p.drain()
-	if ct.input() != "" || len(h.f.readyChecks()) != 0 {
-		t.Fatalf("input %q, %d checks", ct.input(), len(h.f.readyChecks()))
+		if pane.Sending {
+			t.Fatalf("%s: interrupt started", state)
+		}
 	}
 	h.status(proto.StateRunning)
-	h.f.answerReady(proto.ChatReadyResult{Reason: proto.ChatReadyBackground}, nil)
-	h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
-	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) == 1 && !h.a.chats["one"].send.busy })
-	h.a.AfterFrame()
-	if ct.input() != "" || pane.Send != view.ChatSendAway {
-		t.Fatalf("in the background: input %q, send %v", ct.input(), pane.Send)
+	h.f.mu.Lock()
+	h.f.interrupt = func(proto.ChatInterruptParams) (proto.ChatActionResult, error) {
+		return proto.ChatActionResult{Reason: proto.ChatReadyBackground}, nil
 	}
-	h.a.chatSendClear(h.a.chats["one"])
-	h.f.answerReady(proto.ChatReadyResult{Ready: true}, nil)
+	h.f.mu.Unlock()
 	h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
-	until(t, h.p.drain, func() bool { return ct.input() == "\x1b" })
-	if got := h.f.readyChecks(); len(got) != 2 || !got[0].Interrupt || !got[1].Interrupt {
-		t.Fatalf("checks %+v", got)
+	until(t, h.p.drain, func() bool { return !pane.Sending })
+	if pane.Send != view.ChatSendAway {
+		t.Fatalf("in the background: send %v", pane.Send)
+	}
+	h.f.mu.Lock()
+	h.f.interrupt = nil
+	h.f.mu.Unlock()
+	h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
+	until(t, h.p.drain, func() bool { return !pane.Sending })
+	if got, want := h.f.interruptCalls(), (proto.ChatInterruptParams{Session: "one", Agent: proto.AgentClaude}); !slices.Equal(got, []proto.ChatInterruptParams{want, want}) {
+		t.Fatalf("interrupts %+v", got)
+	}
+	if ct.input() != "" || len(h.f.readyChecks()) != 0 || h.a.chats["one"].prompt.soon.IsZero() {
+		t.Fatalf("input %q, readiness checks %v, probe due %v", ct.input(), h.f.readyChecks(), h.a.chats["one"].prompt.soon)
 	}
 }
 
 // TestChatSendAfterARename: what the server found by the session's old name is not of the
 // session by its new one, as another can take the old: nothing goes, the text stays.
 func TestChatSendAfterARename(t *testing.T) {
-	h, pane, ct := chatSending(t)
+	h, pane, ct := chatPTYSending(t)
 	hold := make(chan struct{})
 	h.f.mu.Lock()
 	h.f.ready = func(proto.ChatReadyParams) (proto.ChatReadyResult, error) {
@@ -517,7 +536,7 @@ func TestOpenCodeChatUncertainSendKeepsDraft(t *testing.T) {
 		h.f.send = func(proto.ChatSendParams) (proto.ChatSendResult, error) { return tc.result, tc.err }
 		h.f.mu.Unlock()
 		cs.pane.Draft = prompt
-		h.a.chatSend("one", prompt)
+		h.a.chatSend("one", prompt, false)
 		until(t, h.p.drain, func() bool { return !cs.send.busy })
 		h.a.AfterFrame()
 		if cs.pane.Draft != prompt || cs.pane.Sent != 0 || cs.pane.Send != tc.want {

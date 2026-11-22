@@ -56,6 +56,7 @@ type chatSendState struct {
 	busy          bool
 	gen           int
 	modelApplying bool
+	serverAction  bool // serve owns this action even if the user opens the terminal
 	// unsent is the box's text that the send on its way has not pasted yet, which goes
 	// back to the box if the send ends before it does (chatSendRestore).
 	unsent string
@@ -153,7 +154,7 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 			return s
 		}
 	}
-	if tab := a.terminals[name]; !spec.ChatDirectSend && (tab == nil || tab.term == nil) {
+	if tab := a.terminals[name]; !spec.ChatDirectSend && !spec.ChatSteer && (tab == nil || tab.term == nil) {
 		return view.ChatSendOffline
 	}
 	if cs.send.switching != "" {
@@ -216,8 +217,14 @@ func (a *App) chatSendSync(name string, cs *chatState) {
 	} else if (send == view.ChatSendReady || send == view.ChatSendRunning) && cs.send.refused != view.ChatSendReady {
 		send = cs.send.refused
 	}
-	if p.Send != send || p.Sending != cs.send.busy {
-		p.Send, p.Sending = send, cs.send.busy
+	steer := ""
+	seen := a.panes[name]
+	spec, _ := proto.LookupAgent(cs.agent)
+	if spec.ChatSteer && seen.proc.kind == cs.agent && proto.ValidSteer(seen.steer) {
+		steer = seen.steer
+	}
+	if p.Send != send || p.Sending != cs.send.busy || p.Steer != steer {
+		p.Send, p.Sending, p.Steer = send, cs.send.busy, steer
 		a.o.Platform.Post(func() {})
 	}
 }
@@ -248,7 +255,7 @@ func (a *App) chatSendForget(cs *chatState) {
 	a.chatSendRestore(cs)
 	a.chatSendClear(cs)
 	a.chatSwitchEnd(cs)
-	cs.send.busy, cs.send.modelApplying = false, false
+	cs.send.busy, cs.send.modelApplying, cs.send.serverAction = false, false, false
 	cs.send.gen++
 }
 
@@ -264,7 +271,7 @@ func (a *App) chatSendRestore(cs *chatState) {
 
 // chatSend takes the user's send of text from a session's Chat. What stands in the way
 // keeps it in the box; otherwise the server checks the pane first. UI thread.
-func (a *App) chatSend(name, text string) {
+func (a *App) chatSend(name, text string, afterTurn bool) {
 	cs := a.chats[name]
 	if cs == nil || cs.send.busy {
 		return
@@ -284,6 +291,10 @@ func (a *App) chatSend(name, text string) {
 		if text != "" {
 			a.chatAPIAction(name, cs, text, false)
 		}
+		return
+	}
+	if spec.ChatSteer {
+		a.chatSendSteer(name, cs, spec, draft, afterTurn)
 		return
 	}
 	if spec.ChatDirectSend {
@@ -548,9 +559,7 @@ func (a *App) chatImageWait(cs *chatState, images int, deadline time.Time, going
 	a.after(chatImagePoll, poll)
 }
 
-// chatInterrupt presses Esc in a session's terminal while its agent runs: what the
-// agent takes as the user stopping it. Only running, as Esc at a prompt answers it, and
-// only with the agent in the pane's foreground, as a send. UI thread.
+// chatInterrupt asks the running agent in a session's foreground pane to stop. UI thread.
 func (a *App) chatInterrupt(name string) {
 	cs := a.chats[name]
 	if cs == nil || a.statuses[name].state != proto.StateRunning {
@@ -562,6 +571,10 @@ func (a *App) chatInterrupt(name string) {
 	}
 	if spec.ChatAPI {
 		a.chatAPIAction(name, cs, "", true)
+		return
+	}
+	if spec.ChatSteer {
+		a.chatInterruptSteer(name, cs)
 		return
 	}
 	a.chatChecked(name, cs, view.ChatSendRunning, func(term *terminal.Terminal) {
@@ -715,6 +728,12 @@ func (a *App) chatChecked(name string, cs *chatState, want view.ChatSend, act fu
 		a.chatSendSync(name, cs)
 		return
 	}
+	tab := a.terminals[name]
+	if tab == nil || tab.term == nil {
+		a.chatSendRefused(cs, view.ChatSendOffline)
+		return
+	}
+	term := tab.term
 	c := a.current
 	serve := c.chatQueue.serve
 	cs.send.busy = true
@@ -747,6 +766,8 @@ func (a *App) chatChecked(name string, cs *chatState, want view.ChatSend, act fu
 				// session can have taken, or of another connection.
 				a.chatSendRefused(cs, view.ChatSendFailed)
 				return
+			case a.terminals[name] != tab || tab.term != term:
+				return
 			case res.Ready && res.Reason == "":
 			case res.Reason == proto.ChatReadyInMode:
 				a.chatSendRefused(cs, view.ChatSendMode)
@@ -778,7 +799,7 @@ func (a *App) chatChecked(name string, cs *chatState, want view.ChatSend, act fu
 			if a.chatSendBlock(name, cs) != want {
 				return
 			}
-			act(a.terminals[name].term)
+			act(term)
 		})
 	})
 }

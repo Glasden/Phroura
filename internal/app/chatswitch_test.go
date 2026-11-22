@@ -138,8 +138,8 @@ func TestChatCommandGivesUp(t *testing.T) {
 	if pane.Send != view.ChatSendSwitchLost || len(h.promptTimers()) != 0 {
 		t.Fatalf("send %v, %d reads", pane.Send, len(h.promptTimers()))
 	}
-	h.send(t, pane, "go on")
-	if len(h.enterTimers()) != 1 {
+	h.sendViaServe(t, pane, "go on", false)
+	if pane.Draft != "" {
 		t.Fatal("sending didn't go again")
 	}
 }

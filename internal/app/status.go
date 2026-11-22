@@ -421,7 +421,7 @@ func (a *App) applySelfSnapshot(s proto.TmuxSnapshot) {
 			continue
 		}
 		agents[name] = ag
-		a.paneMoved(name, agentProcess{ag.Kind, ag.PID}, now)
+		a.paneMoved(name, ag, now)
 		a.applySelf(name, *ag, now)
 	}
 	a.chatPaneSweep(s, agents)

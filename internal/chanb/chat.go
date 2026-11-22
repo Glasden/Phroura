@@ -45,6 +45,20 @@ func (s *ChatCalls) Interrupt(ctx context.Context, p proto.ChatInterruptParams) 
 	return result, err
 }
 
+// SendNow asks the agent to submit its pending messages immediately.
+func (s *ChatCalls) SendNow(ctx context.Context, p proto.ChatSendNowParams) (proto.ChatActionResult, error) {
+	var result proto.ChatActionResult
+	err := call(ctx, s.conn, proto.MethodChatSendNow, p, &result)
+	return result, err
+}
+
+// Withdraw pulls pending messages back from the agent's queue.
+func (s *ChatCalls) Withdraw(ctx context.Context, p proto.ChatWithdrawParams) (proto.ChatWithdrawResult, error) {
+	var result proto.ChatWithdrawResult
+	err := call(ctx, s.conn, proto.MethodChatWithdraw, p, &result)
+	return result, err
+}
+
 // Prompt locates the agent's prompt in the current tmux pane.
 func (s *ChatCalls) Prompt(ctx context.Context, p proto.ChatPromptParams) (proto.ChatPromptResult, error) {
 	var result proto.ChatPromptResult

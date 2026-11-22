@@ -176,6 +176,56 @@ func TestChatReadyCall(t *testing.T) {
 	}
 }
 
+func TestChatQueueCalls(t *testing.T) {
+	params := proto.ChatQueueParams{Session: "external session;", Agent: proto.AgentCodex, TranscriptPath: "/home/u/.codex/sessions/a.jsonl"}
+	sent := proto.ChatActionResult{Sent: true}
+	withdrawn := proto.ChatWithdrawResult{Withdrawn: []string{"first", "second"}, Left: true, Reason: proto.ChatReadyWaiting}
+	type request struct {
+		method string
+		params proto.ChatQueueParams
+	}
+	called := make(chan request, 2)
+	f := newFake(func(_ context.Context, req *proto.Request) (any, error) {
+		if req.Method == proto.MethodHello {
+			return helloResult(false), nil
+		}
+		var p proto.ChatQueueParams
+		if err := req.Decode(&p); err != nil {
+			return nil, err
+		}
+		called <- request{req.Method, p}
+		switch req.Method {
+		case proto.MethodChatSendNow:
+			return sent, nil
+		case proto.MethodChatWithdraw:
+			return withdrawn, nil
+		default:
+			return nil, proto.Errorf(proto.CodeMethodNotFound, "unexpected method")
+		}
+	})
+	ready := make(chan *ChatCalls, 1)
+	c := Start(testContext(t), nil, Options{Dial: f.dial, OnState: func(s State) {
+		if s.Kind == Ready {
+			ready <- s.Chat
+		}
+	}})
+	defer func() { c.Close(); f.stopped(t) }()
+	chat := receive(t, ready)
+	gotSent, err := chat.SendNow(testContext(t), params)
+	if err != nil || gotSent != sent {
+		t.Fatalf("sendNow result %+v, error %v, want %+v", gotSent, err, sent)
+	}
+	gotWithdrawn, err := chat.Withdraw(testContext(t), params)
+	if err != nil || !slices.Equal(gotWithdrawn.Withdrawn, withdrawn.Withdrawn) || gotWithdrawn.Left != withdrawn.Left || gotWithdrawn.Reason != withdrawn.Reason {
+		t.Fatalf("withdraw result %+v, error %v, want %+v", gotWithdrawn, err, withdrawn)
+	}
+	for _, method := range []string{proto.MethodChatSendNow, proto.MethodChatWithdraw} {
+		if got := receive(t, called); got != (request{method, params}) {
+			t.Fatalf("got request %+v, want %s %+v", got, method, params)
+		}
+	}
+}
+
 // TestChatCallsStayWithTheirServe: the Client goes on to another serve, and a call for
 // the first must not follow it there, where no one would end what it started.
 func TestChatCallsStayWithTheirServe(t *testing.T) {

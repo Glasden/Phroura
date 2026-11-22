@@ -296,7 +296,7 @@ func TestChatReadsTheRecordWhileNothingIsTold(t *testing.T) {
 // that the agent waits, and the dialog shows in the Chat as a prompt does; closed with
 // Esc, the record says idle and it goes at once, with no second read to make sure.
 func TestChatPromptOfADialogNoHookTells(t *testing.T) {
-	h, pane, _ := chatSending(t)
+	h, pane, ct := chatSending(t)
 	// At the size of the terminal that shows it.
 	first := 2
 	waiting := proto.ChatPromptResult{Open: true, First: &first, Last: 20, Cols: 80, Rows: 24}
@@ -305,8 +305,12 @@ func TestChatPromptOfADialogNoHookTells(t *testing.T) {
 	idle.Agent = &proto.PaneAgent{Kind: proto.AgentClaude, PID: 4712, State: proto.StateIdle, SessionID: "8f3c2a", TranscriptPath: chatRecord}
 	h.f.answerPrompt(waiting, waiting, idle)
 	// What the Chat sent opened it: the reads come for a while after a send.
-	h.send(t, pane, "/config")
-	h.enter(t)
+	h.f.answerSend(proto.ChatSendResult{Sent: true}, nil)
+	h.sendViaServe(t, pane, "/config", false)
+	want := []proto.ChatSendParams{{Session: "one", Agent: proto.AgentClaude, Text: "/config", TranscriptPath: chatRecord}}
+	if got := h.f.sendCalls(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("sends %+v, want %+v", got, want)
+	}
 	until(t, h.p.drain, func() bool { return pane.Prompt.Open })
 	if pane.Prompt.First != 2 || pane.Prompt.Last != 20 || pane.Send != view.ChatSendWaiting {
 		t.Fatalf("prompt %+v, send %v", pane.Prompt, pane.Send)
@@ -322,6 +326,9 @@ func TestChatPromptOfADialogNoHookTells(t *testing.T) {
 	if pane.Prompt.Open || pane.Send != view.ChatSendReady {
 		t.Fatalf("after Esc: prompt %+v, send %v", pane.Prompt, pane.Send)
 	}
+	if ct.input() != "" || len(h.f.readyChecks()) != 0 {
+		t.Fatalf("terminal input %q, ready checks %+v", ct.input(), h.f.readyChecks())
+	}
 }
 
 // TestChatSendKeptBackByTheRecord: the server reads the agent's record right before the
@@ -329,17 +336,24 @@ func TestChatPromptOfADialogNoHookTells(t *testing.T) {
 func TestChatSendKeptBackByTheRecord(t *testing.T) {
 	h, pane, ct := chatSending(t)
 	for _, reason := range []string{proto.ChatReadyWaiting, proto.ChatReadyRunning} {
-		h.f.answerReady(proto.ChatReadyResult{Reason: reason}, nil)
-		h.send(t, pane, "hello")
-		if pane.Send != view.ChatSendChanged || pane.Draft != "hello" || ct.input() != "" {
-			t.Fatalf("%s: send %v, draft %q, input %q", reason, pane.Send, pane.Draft, ct.input())
+		h.f.answerSend(proto.ChatSendResult{Reason: reason}, nil)
+		h.sendViaServe(t, pane, "hello", false)
+		if pane.Send != view.ChatSendChanged || pane.Draft != "hello" || pane.Sent != 0 {
+			t.Fatalf("%s: send %v, draft %q, sent %d", reason, pane.Send, pane.Draft, pane.Sent)
 		}
+	}
+	request := proto.ChatSendParams{Session: "one", Agent: proto.AgentClaude, Text: "hello", TranscriptPath: chatRecord}
+	if got := h.f.sendCalls(); !reflect.DeepEqual(got, []proto.ChatSendParams{request, request}) {
+		t.Fatalf("sends %+v", got)
+	}
+	if ct.input() != "" || len(h.f.readyChecks()) != 0 {
+		t.Fatalf("terminal input %q, ready checks %+v", ct.input(), h.f.readyChecks())
 	}
 }
 
-// TestCodexChatSendsByItsComposerWithNothingTold: Codex keeps no record of its state. With
-// no hook since the restart, the server's look at its composer is what a send goes by
-// (ADR-0034): an approval or a menu leaves no empty composer on the screen.
+// TestCodexChatSendsByItsComposerWithNothingTold: without a trusted report of state,
+// chat.send goes by the composer's screen (ADR-0034, ADR-0098). An approval or a menu
+// leaves no empty composer there.
 func TestCodexChatSendsByItsComposerWithNothingTold(t *testing.T) {
 	h := chatApp(t)
 	ct := h.term(t, "one")
@@ -364,14 +378,21 @@ func TestCodexChatSendsByItsComposerWithNothingTold(t *testing.T) {
 	if got := h.a.chatSendBlock("one", h.a.chats["one"]); got != view.ChatSendReady {
 		t.Fatalf("identity-only self report blocked composer-based sending: %v", got)
 	}
-	h.f.answerReady(proto.ChatReadyResult{Reason: proto.ChatReadyComposer}, nil)
-	h.send(t, pane, "hello")
-	if pane.Send != view.ChatSendComposer || ct.input() != "" {
-		t.Fatalf("no empty composer: send %v, input %q", pane.Send, ct.input())
+	h.f.answerSend(proto.ChatSendResult{Reason: proto.ChatReadyComposer}, nil)
+	h.sendViaServe(t, pane, "hello", false)
+	if pane.Send != view.ChatSendComposer || pane.Draft != "hello" || pane.Sent != 0 {
+		t.Fatalf("no empty composer: send %v, draft %q, sent %d", pane.Send, pane.Draft, pane.Sent)
 	}
-	h.f.answerReady(proto.ChatReadyResult{Ready: true}, nil)
-	h.send(t, pane, "hello")
-	h.enter(t)
-	want := bracketed("hello") + "\r"
-	until(t, h.p.drain, func() bool { return ct.input() == want })
+	h.f.answerSend(proto.ChatSendResult{Sent: true}, nil)
+	h.sendViaServe(t, pane, "hello", false)
+	if pane.Draft != "" || pane.Sent != 1 {
+		t.Fatalf("empty composer: draft %q, sent %d", pane.Draft, pane.Sent)
+	}
+	request := proto.ChatSendParams{Session: "one", Agent: proto.AgentCodex, Text: "hello", TranscriptPath: codexChatRecord}
+	if got := h.f.sendCalls(); !reflect.DeepEqual(got, []proto.ChatSendParams{request, request}) {
+		t.Fatalf("sends %+v", got)
+	}
+	if ct.input() != "" || len(h.f.readyChecks()) != 0 {
+		t.Fatalf("terminal input %q, ready checks %+v", ct.input(), h.f.readyChecks())
+	}
 }

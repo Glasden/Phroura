@@ -71,11 +71,11 @@ func readyImages(checks []proto.ChatReadyParams) []int {
 	return out
 }
 
-// TestChatSendWaitsForImagePlaceholders: Claude attaches a pasted image only once it has
+// TestChatSendWaitsForImagePlaceholders: agy attaches a pasted image only once it has
 // read it (ADR-0042). After each image's path the send asks the server until the box
 // holds that many placeholders; other files and the text go after chatEnterAfter.
 func TestChatSendWaitsForImagePlaceholders(t *testing.T) {
-	h, pane, ct := chatSending(t)
+	h, pane, ct := chatPTYSending(t)
 	h.placeholders(0)
 	chatReadyAttachments(h, "/uploads/a.png", "/uploads/notes.txt", "/uploads/B.JPG")
 	h.sendImages(t, pane, "body")
@@ -114,25 +114,23 @@ func TestChatSendWaitsForImagePlaceholders(t *testing.T) {
 		t.Fatalf("checks asked for %v images", got)
 	}
 	for _, c := range h.f.readyChecks() {
-		if c.Session != "one" || c.Agent != proto.AgentClaude || c.Interrupt {
+		if c.Session != "one" || c.Agent != proto.AgentAgy || c.Interrupt {
 			t.Fatalf("check %+v", c)
 		}
 	}
 }
 
-// TestChatSendImageOnlyGoesWithItsPlaceholder: no text, Enter right after the last image
-// is attached.
-func TestChatSendImageOnlyGoesWithItsPlaceholder(t *testing.T) {
+func TestChatSendImageOnlyUsesServe(t *testing.T) {
 	h, pane, ct := chatSending(t)
-	h.placeholders(1)
 	chatReadyAttachments(h, "/uploads/a.webp")
-	h.sendImages(t, pane, "")
-	want := bracketed("/uploads/a.webp ")
-	until(t, h.p.drain, func() bool { return ct.input() == want })
-	h.poll(t)
-	until(t, h.p.drain, func() bool { return ct.input() == want+"\r" })
-	if pane.Sending {
-		t.Fatal("still sending")
+	h.sendViaServe(t, pane, "", false)
+	got := h.f.sendCalls()
+	if len(got) != 1 || got[0].Text != "" || !slices.Equal(got[0].Attachments, []string{"/uploads/a.webp"}) {
+		t.Fatalf("sends %+v", got)
+	}
+	if pane.Sending || pane.Sent != 1 || len(pane.Attachments) != 0 || len(h.f.readyChecks()) != 0 || ct.input() != "" {
+		t.Fatalf("sending %v, sent %d, attachments %+v, ready calls %v, terminal %q",
+			pane.Sending, pane.Sent, pane.Attachments, h.f.readyChecks(), ct.input())
 	}
 }
 
@@ -154,7 +152,7 @@ func TestChatSendImageWaitStops(t *testing.T) {
 		{"failed", proto.ChatReadyResult{}, errors.New("gone"), view.ChatSendImages},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h, pane, ct := chatSending(t)
+			h, pane, ct := chatPTYSending(t)
 			chatReadyAttachments(h, "/uploads/a.png")
 			h.sendImages(t, pane, "body")
 			want := bracketed("/uploads/a.png ")
@@ -173,7 +171,7 @@ func TestChatSendImageWaitStops(t *testing.T) {
 }
 
 func TestChatSendImageWaitGivesUp(t *testing.T) {
-	h, pane, ct := chatSending(t)
+	h, pane, ct := chatPTYSending(t)
 	now := time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
 	h.a.now = func() time.Time { return now }
 	h.placeholders(0)
@@ -193,10 +191,10 @@ func TestChatSendImageWaitGivesUp(t *testing.T) {
 	}
 }
 
-// TestChatSendImageWaitHoldsWhenHookStarts: a turn that begins while the send waits stops
+// TestChatSendImageWaitHoldsWhenTurnStarts: a turn that begins while the send waits stops
 // it as between any two pastes, without asking the server.
-func TestChatSendImageWaitHoldsWhenHookStarts(t *testing.T) {
-	h, pane, ct := chatSending(t)
+func TestChatSendImageWaitHoldsWhenTurnStarts(t *testing.T) {
+	h, pane, ct := chatPTYSending(t)
 	h.placeholders(0)
 	chatReadyAttachments(h, "/uploads/a.png")
 	h.sendImages(t, pane, "body")
@@ -221,7 +219,7 @@ func TestChatSendImageWaitHoldsWhenHookStarts(t *testing.T) {
 // and not at all once it was pasted.
 func TestChatSendStopKeepsWhatTheUserWrote(t *testing.T) {
 	t.Run("written since", func(t *testing.T) {
-		h, pane, ct := chatSending(t)
+		h, pane, ct := chatPTYSending(t)
 		h.placeholders(0)
 		chatReadyAttachments(h, "/uploads/a.png")
 		h.sendImages(t, pane, "body")
@@ -234,7 +232,7 @@ func TestChatSendStopKeepsWhatTheUserWrote(t *testing.T) {
 		}
 	})
 	t.Run("pasted", func(t *testing.T) {
-		h, pane, ct := chatSending(t)
+		h, pane, ct := chatPTYSending(t)
 		h.placeholders(1)
 		chatReadyAttachments(h, "/uploads/a.png")
 		h.sendImages(t, pane, "body")
@@ -252,7 +250,7 @@ func TestChatSendStopKeepsWhatTheUserWrote(t *testing.T) {
 // TestChatSendImageWaitForgottenWithTheChat: what the server says after the Chat moved
 // on to another record does nothing.
 func TestChatSendImageWaitForgottenWithTheChat(t *testing.T) {
-	h, pane, ct := chatSending(t)
+	h, pane, ct := chatPTYSending(t)
 	h.placeholders(1)
 	chatReadyAttachments(h, "/uploads/a.png")
 	h.sendImages(t, pane, "body")
@@ -288,7 +286,7 @@ func TestChatSendDroppedGivesBackUnsentText(t *testing.T) {
 	} {
 		for _, wrote := range []string{"", "next"} {
 			t.Run(tc.name+"/wrote-"+wrote, func(t *testing.T) {
-				h, pane, ct := chatSending(t)
+				h, pane, ct := chatPTYSending(t)
 				h.placeholders(1)
 				chatReadyAttachments(h, "/uploads/a.png", "/uploads/b.png")
 				h.sendImages(t, pane, "body")
@@ -327,7 +325,7 @@ func TestChatSendDroppedGivesBackUnsentText(t *testing.T) {
 // TestChatSendDroppedAfterTextPasted: the text is in the terminal already, for the user to
 // see to there: nothing goes back to the box.
 func TestChatSendDroppedAfterTextPasted(t *testing.T) {
-	h, pane, ct := chatSending(t)
+	h, pane, ct := chatPTYSending(t)
 	h.placeholders(2)
 	chatReadyAttachments(h, "/uploads/a.png")
 	h.sendImages(t, pane, "body")
