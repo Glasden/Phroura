@@ -114,7 +114,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 	if json.Unmarshal([]byte(a.safeText(string(cardJSON))), &cardRows) != nil {
 		return nil, summary, proto.Errorf(proto.CodeInternalError, "cannot prepare spawn card")
 	}
-	offer := a.spawnOffer(s.identity, p)
+	offer := a.spawnOffer(s.identity, parent, p)
 	situationOf := func(owner *proto.SessionInfo) Situation {
 		current, err := a.opts.SpawnState.Parent(owner, parent.Pane)
 		return Situation{Spawn: cardRows, SpawnParentCWD: a.safeText(parent.CWD), SpawnCaller: parent.AgentKind, spawnOffer: offer, SpawnRouteValid: err == nil && spawnrules.SameSpawnParent(parent, current) && revision == a.opts.Policy.revision}

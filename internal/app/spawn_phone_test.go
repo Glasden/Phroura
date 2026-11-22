@@ -81,7 +81,7 @@ func TestSpawnPresetPublication(t *testing.T) {
 	h.a.syncSettings()
 	until(t, h.p.drain, func() bool { return len(published()) == 1 })
 	p := published()[0]
-	if p.Off || p.Disabled || p.MaxRunning == nil || *p.MaxRunning != 4 || !reflect.DeepEqual(p.Visibility, subagents.Visibility) ||
+	if p.Off || p.Disabled || p.ListDisabled || p.MaxRunning == nil || *p.MaxRunning != 4 || !reflect.DeepEqual(p.Visibility, subagents.Visibility) ||
 		findPublishedPreset(p, proto.AgentCodex, "default").Level != "confirm" ||
 		findPublishedPreset(p, proto.AgentCodex, "auto").Level != "auto" ||
 		findPublishedPreset(p, proto.AgentCodex, "confirm").Level != "confirm" || findPublishedPreset(p, proto.AgentCodex, "disabled") != nil {
@@ -124,22 +124,36 @@ func TestSpawnPresetPublication(t *testing.T) {
 	if findPublishedPreset(p, proto.AgentCodex, "default").Level != "auto" || findPublishedPreset(p, proto.AgentCodex, "confirm").Level != "confirm" {
 		t.Fatal("method level did not update inherited levels, or overrode a preset's level")
 	}
+	listMethod := slices.IndexFunc(h.a.m.Settings.Permissions, func(p view.Permission) bool { return p.Method == proto.MethodAgentPresets })
+	if listMethod < 0 {
+		t.Fatal("agent.presets permission row is missing")
+	}
+	for i, level := range []int{view.LevelConfirm, view.LevelAuto, view.LevelDisabled, view.LevelAuto} {
+		h.a.m.Settings.Permissions[listMethod].Level = level
+		h.a.syncSettings()
+		want := p
+		want.ListDisabled = level != view.LevelAuto
+		if got := await(5 + i); !reflect.DeepEqual(got, want) {
+			t.Fatalf("listing permission %v produced unexpected publication: %+v", level, got)
+		}
+	}
 	subagents.Off = true
 	h.a.syncSettings()
-	if got := await(5); !got.Off || len(got.Presets) != 0 {
+	if got := await(9); !got.Off || len(got.Presets) != 0 {
 		t.Fatalf("off publication: %+v", got)
 	}
 	subagents.Off = false
 	method.Level = view.LevelDisabled
 	h.a.syncSettings()
-	if got := await(6); !got.Disabled || got.Off || len(got.Presets) != 0 {
-		t.Fatalf("disabled publication: %+v", got)
+	disabled := await(10)
+	if !disabled.Disabled || disabled.Off || len(disabled.Presets) != 0 {
+		t.Fatalf("disabled publication: %+v", disabled)
 	}
 	f.mu.Lock()
 	server := f.servers[len(f.servers)-1]
 	f.mu.Unlock()
 	server.Close()
-	if got := await(7); !reflect.DeepEqual(got, published()[5]) {
+	if got := await(11); !reflect.DeepEqual(got, disabled) {
 		t.Fatal("new serve did not receive unchanged settings")
 	}
 }
@@ -151,7 +165,7 @@ func TestSpawnPresetPublicationOmitsProtectedPresets(t *testing.T) {
 			System: "system", SystemPayload: "payload", Fp: "0123456789abcdef", Model: "codex-model", Effort: "high"},
 		{Kind: proto.AgentCodex, Name: "protected", Mode: proto.SpawnModeExec, Command: "run", SystemPayload: "protected sentinel"},
 	}}
-	p := publishedPresets(settings, chana.Confirm, func(p chana.SpawnPreset) bool { return strings.Contains(p.SystemPayload, "protected sentinel") })
+	p := publishedPresets(settings, chana.Confirm, chana.Auto, func(p chana.SpawnPreset) bool { return strings.Contains(p.SystemPayload, "protected sentinel") })
 	want := proto.PublishedPreset{
 		Kind: proto.AgentCodex, Name: "safe", Mode: proto.SpawnModeExec, Command: "run", Level: "confirm",
 		Description: "safe description", Resume: "restore {id}", DelegateCommand: "delegate", DelegateResume: "delegate restore {id}",
@@ -255,6 +269,7 @@ func TestSpawnPhoneRelayRPCs(t *testing.T) {
 	readyFileServe(t, h.p, c)
 	relay := h.a.channelOptions(c).SpawnPhone
 	offer := proto.SpawnsOfferParams{RequestID: "rq_0123456789abcdef0123456789abcdef", Origin: proto.Origin{Via: proto.ViaCLI},
+		Parent: &proto.SpawnParentRef{ID: "$3", Created: "1793448000"},
 		Params: proto.AgentSpawnParams{Children: []proto.AgentSpawnChild{{Kind: proto.AgentCodex, Preset: "default", CWD: "/srv/project", Prompt: "test"}}}}
 	for _, quiet := range []bool{false, true} {
 		if quiet {
@@ -264,7 +279,7 @@ func TestSpawnPhoneRelayRPCs(t *testing.T) {
 		if err != nil || result.Outcome != proto.SpawnOutcomePending {
 			t.Fatalf("offer reply %+v, %v", result, err)
 		}
-		if sent := <-offers; sent.RequestID != offer.RequestID || sent.Quiet != quiet {
+		if sent := <-offers; sent.RequestID != offer.RequestID || sent.Quiet != quiet || !reflect.DeepEqual(sent.Parent, offer.Parent) {
 			t.Fatalf("forwarded offer %+v, want quiet=%t", sent, quiet)
 		}
 	}
@@ -287,6 +302,35 @@ func TestSpawnPhoneRelayRPCs(t *testing.T) {
 	until(t, h.p.drain, func() bool { return len(waitDone) == 1 })
 	if err := <-waitDone; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSpawnPhoneLostClaimDoesNotRememberPlaces(t *testing.T) {
+	h := newHarness(t)
+	c := permissionConnection(t, h)
+	r, finish := testPermission(t, h, "rq_phone", "ph-app-1")
+	r.Method, r.GrantKey = proto.MethodAgentSpawn, ""
+	r.Spawn = []chana.SpawnRow{{Kind: proto.AgentCodex, Preset: "default", CWD: "/scratch"}}
+	var decided chana.Decision
+	r.Decide = func(d chana.Decision) bool {
+		decided = d
+		return true
+	}
+	action := view.Action{Kind: view.DoAllowAlways, Request: r.ID}
+	h.a.presentRequest(c, r)
+	h.p.drain()
+	h.a.permissionAction(action)
+	card := h.a.permissionCards[r.ID]
+	if decided != chana.Allow || card == nil || !slices.Equal(card.allowPlaces, []view.SpawnPlace{{Dir: "/scratch"}}) {
+		t.Fatal("the click did not queue the location with the local approval")
+	}
+	if len(h.a.m.Settings.Subagents.Places) != 0 {
+		t.Fatal("the location was added before arbitration finished")
+	}
+	finish(chana.Resolution{Decision: chana.Cancel, Reason: string(chana.EndPhoneHandled)})
+	until(t, h.p.drain, func() bool { return h.a.permissionCards[r.ID] == nil })
+	if len(h.a.m.Settings.Subagents.Places) != 0 || len(h.a.spawnSettings.Places) != 0 {
+		t.Fatal("the location was saved after the phone won the claim")
 	}
 }
 

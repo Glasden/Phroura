@@ -3,16 +3,18 @@ package app
 import (
 	"context"
 	"reflect"
+	"time"
 
 	"phroura/internal/chana"
 	"phroura/internal/chanb"
 	"phroura/internal/proto"
 )
 
-func publishedPresets(settings chana.SpawnSettings, methodLevel chana.Level, containsToken func(chana.SpawnPreset) bool) proto.PresetsSetParams {
+func publishedPresets(settings chana.SpawnSettings, methodLevel, listLevel chana.Level, containsToken func(chana.SpawnPreset) bool) proto.PresetsSetParams {
 	p := proto.PresetsSetParams{
 		Off: settings.Off, Disabled: methodLevel == chana.Disabled,
-		Visibility: settings.Visible, Presets: []proto.PublishedPreset{},
+		ListDisabled: listLevel != chana.Auto,
+		Visibility:   settings.Visible, Presets: []proto.PublishedPreset{},
 	}
 	if settings.MaxRunning != 0 {
 		p.MaxRunning = &settings.MaxRunning
@@ -36,9 +38,18 @@ func publishedPresets(settings chana.SpawnSettings, methodLevel chana.Level, con
 	return p
 }
 
-// syncPublishedPresets serializes publications on the UI thread so a late
-// reply to an older write cannot leave outdated settings on the server.
+const (
+	presetsRetryInitial = 2 * time.Second
+	presetsRetryMax     = 60 * time.Second
+)
+
 func (a *App) syncPublishedPresets() {
+	a.publishPresetsWithRetry(presetsRetryInitial)
+}
+
+// publishPresetsWithRetry serializes publication attempts and reads current
+// settings on the UI thread, including after a wait or an in-flight edit.
+func (a *App) publishPresetsWithRetry(retryDelay time.Duration) {
 	c := a.current
 	if c == nil || !a.live(c) || !c.launchReady || c.presetsBusy || a.m.ServerCard != nil {
 		return
@@ -46,7 +57,9 @@ func (a *App) syncPublishedPresets() {
 	methodLevel := a.permissions.Level(proto.MethodAgentSpawn, chana.Situation{
 		Spawn: []chana.SpawnRow{{SameRepo: true}}, SpawnRouteValid: true,
 	})
-	if c.presetsSent != nil && c.presetsVersion == a.spawnSettingsVersion && c.presetsLevel == methodLevel {
+	listLevel := a.permissions.Level(proto.MethodAgentPresets, chana.Situation{})
+	if c.presetsSent != nil && c.presetsVersion == a.spawnSettingsVersion && c.presetsLevel == methodLevel &&
+		c.presetsSent.ListDisabled == (listLevel != chana.Auto) {
 		return
 	}
 	c.mu.Lock()
@@ -63,17 +76,18 @@ func (a *App) syncPublishedPresets() {
 	if channel != nil {
 		containsToken = channel.SpawnPresetContainsToken
 	}
-	p := publishedPresets(a.spawnSettings, methodLevel, containsToken)
+	p := publishedPresets(a.spawnSettings, methodLevel, listLevel, containsToken)
 	c.presetsVersion, c.presetsLevel = a.spawnSettingsVersion, methodLevel
 	if c.presetsSent != nil && reflect.DeepEqual(*c.presetsSent, p) {
 		return
 	}
-	c.presetsSent = &p
 	if p.Validate() != nil {
+		c.presetsSent = &p
 		a.logf("spawn presets not published: invalid settings")
 		return
 	}
 	c.presetsBusy = true
+	epoch := c.launchEpoch
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		_, err := serve.PresetsSet(ctx, p)
@@ -82,9 +96,38 @@ func (a *App) syncPublishedPresets() {
 			a.logf("spawn presets publish failed (%s)", codeReason(err))
 		}
 		a.o.Platform.Post(func() {
+			if !a.live(c) {
+				return
+			}
+			if epoch == c.launchEpoch && err != nil {
+				c.presetsSent = nil
+				a.retryPresetPublication(c, retryDelay)
+				return
+			}
+			if epoch == c.launchEpoch {
+				c.presetsSent = &p
+			}
+			c.presetsBusy = false
+			a.syncPublishedPresets()
+		})
+	})
+}
+
+// Keep the busy flag through the delay so settings syncs cannot start a
+// second retry. Connection retirement cancels its context.
+func (a *App) retryPresetPublication(c *connection, delay time.Duration) {
+	a.worker(func() {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-c.ctx.Done():
+			return
+		}
+		a.o.Platform.Post(func() {
 			if a.live(c) {
 				c.presetsBusy = false
-				a.syncPublishedPresets()
+				a.publishPresetsWithRetry(min(2*delay, presetsRetryMax))
 			}
 		})
 	})

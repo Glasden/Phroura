@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"phroura/internal/proto"
+	"phroura/internal/spawnrules"
 )
 
 // SpawnPhone is the desktop's channel B relay (§6.32). All calls run on
@@ -27,12 +28,14 @@ type spawnPhoneRequest struct {
 	sessionClosed bool
 }
 
-func (a *Channel) spawnOffer(origin proto.Origin, params proto.AgentSpawnParams) *proto.SpawnsOfferParams {
-	if a.opts.SpawnPhone == nil || origin.Via != proto.ViaCLI && origin.Via != proto.ViaHook {
+func (a *Channel) spawnOffer(origin proto.Origin, parent spawnrules.SpawnParent, params proto.AgentSpawnParams) *proto.SpawnsOfferParams {
+	if a.opts.SpawnPhone == nil || origin.Via != proto.ViaCLI && origin.Via != proto.ViaHook || parent.ID == "" || parent.Created == "" {
 		return nil
 	}
 	params.Wait = 0
-	return &proto.SpawnsOfferParams{Origin: origin, Params: params}
+	return &proto.SpawnsOfferParams{
+		Origin: origin, Parent: &proto.SpawnParentRef{ID: parent.ID, Created: parent.Created}, Params: params,
+	}
 }
 
 func (a *Channel) relaySpawn(r *pendingRequest, req *proto.Request) {
@@ -72,12 +75,13 @@ func (a *Channel) offerAndWait(r *pendingRequest, req *proto.Request) {
 	var run func()
 	switch {
 	case err == nil && a.finishPhoneOutcomeLocked(r, outcome):
-	case err == nil && outcome.Outcome == proto.SpawnOutcomeNone && outcome.Reason != proto.SpawnOfferReasonLost,
+	case err == nil && outcome.Outcome == proto.SpawnOutcomeNone &&
+		(outcome.Reason == proto.SpawnOfferReasonAbsent || outcome.Reason == proto.ReasonOf(proto.CodeBusy)),
 		offerWasRejected(err):
 		run = a.useLocalSpawnDecisionLocked(r)
 	default:
-		// A transport failure may have arrived after the offer reached the
-		// phone. Require a claim even if its outcome could not be observed.
+		// The phone may already have claimed the batch when we receive an
+		// inconclusive reply or lose the connection to serve.
 		phone.ready, phone.waitDone = true, !wait
 		if phone.intent != nil {
 			a.claimSpawnLocked(r)
@@ -104,21 +108,25 @@ func (a *Channel) offerAndWait(r *pendingRequest, req *proto.Request) {
 	}
 }
 
+var errSpawnOfferNotSent = errors.New("spawn offer not sent")
+
 func (a *Channel) sendSpawnOffer(p proto.SpawnsOfferParams) (proto.SpawnsOfferResult, error) {
 	wire, err := json.Marshal(p)
 	if err != nil || a.containsToken(string(wire)) {
-		return proto.SpawnsOfferResult{Outcome: proto.SpawnOutcomeNone}, nil
+		return proto.SpawnsOfferResult{}, errSpawnOfferNotSent
 	}
 	return a.opts.SpawnPhone.SpawnsOffer(a.requestCtx, p)
 }
 
 func offerWasRejected(err error) bool {
-	if errors.Is(err, proto.ErrTooLarge) {
+	if errors.Is(err, errSpawnOfferNotSent) || errors.Is(err, proto.ErrTooLarge) {
 		return true
 	}
 	if e, ok := proto.AsError(err); ok {
+		// Invalid params can mean a duplicate offer. A too-large response
+		// can arrive after the phone has already processed the offer.
 		switch e.Code {
-		case proto.CodeUnsupported, proto.CodeMethodNotFound, proto.CodeNotReady, proto.CodeInvalidParams, proto.CodeTooLarge:
+		case proto.CodeUnsupported, proto.CodeMethodNotFound, proto.CodeNotReady:
 			return true
 		}
 	}

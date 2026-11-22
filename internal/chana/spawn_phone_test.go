@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"phroura/internal/proto"
+	"phroura/internal/spawnrules"
 )
 
 type phoneRelayFake struct {
@@ -52,14 +53,19 @@ func phoneReply(outcome string) proto.SpawnsOfferResult {
 }
 
 func TestSpawnPhoneOfferAndWait(t *testing.T) {
-	for _, tc := range []struct{ initial, final string }{
-		{proto.SpawnOutcomePending, proto.SpawnOutcomeAllowed},
-		{proto.SpawnOutcomePending, proto.SpawnOutcomeDenied},
-		{proto.SpawnOutcomePending, proto.SpawnOutcomeNone},
-		{proto.SpawnOutcomeAllowed, proto.SpawnOutcomeAllowed},
-		{proto.SpawnOutcomeNone, proto.SpawnOutcomeNone},
+	for _, tc := range []struct{ initial, final, reason string }{
+		{initial: proto.SpawnOutcomePending, final: proto.SpawnOutcomeAllowed},
+		{initial: proto.SpawnOutcomePending, final: proto.SpawnOutcomeDenied},
+		{initial: proto.SpawnOutcomePending, final: proto.SpawnOutcomeNone},
+		{initial: proto.SpawnOutcomeAllowed, final: proto.SpawnOutcomeAllowed},
+		{initial: proto.SpawnOutcomeNone, final: proto.SpawnOutcomeNone, reason: proto.SpawnOfferReasonAbsent},
+		{initial: proto.SpawnOutcomeNone, final: proto.SpawnOutcomeNone, reason: proto.ReasonOf(proto.CodeBusy)},
 	} {
-		t.Run(tc.initial+"/"+tc.final, func(t *testing.T) {
+		name := tc.initial + "/" + tc.final
+		if tc.reason != "" {
+			name += "/" + tc.reason
+		}
+		t.Run(name, func(t *testing.T) {
 			offers := make(chan proto.SpawnsOfferParams, 1)
 			waiting := make(chan proto.SpawnsWaitParams, 1)
 			reply := make(chan proto.SpawnsOfferResult, 1)
@@ -68,7 +74,9 @@ func TestSpawnPhoneOfferAndWait(t *testing.T) {
 				a.opts.SpawnPhone = phoneRelayFake{
 					offer: func(p proto.SpawnsOfferParams) (proto.SpawnsOfferResult, error) {
 						offers <- p
-						return phoneReply(tc.initial), nil
+						result := phoneReply(tc.initial)
+						result.Reason = tc.reason
+						return result, nil
 					},
 					wait: func(ctx context.Context, p proto.SpawnsWaitParams) (proto.SpawnsOfferResult, error) {
 						waiting <- p
@@ -119,6 +127,10 @@ func TestSpawnPhoneOfferAndWait(t *testing.T) {
 			if got.RequestID != card.ID || !reflect.DeepEqual(got.Params, want) || !reflect.DeepEqual(got.Origin, origin) || card.Origin.Agent.Kind == got.Origin.Agent.Kind {
 				t.Fatal("offer failed to preserve the original origin and parameters")
 			}
+			session := spawnSnapshot().Sessions[0]
+			if got.Parent == nil || *got.Parent != (proto.SpawnParentRef{ID: session.ID, Created: session.Created}) {
+				t.Fatalf("offer parent = %+v, want the resolved session identity", got.Parent)
+			}
 			relayed := tc.initial == proto.SpawnOutcomePending
 			if relayed {
 				if takePhone(t, offered).RequestID != card.ID || takePhone(t, waiting).RequestID != card.ID {
@@ -158,6 +170,74 @@ func TestSpawnPhoneOfferAndWait(t *testing.T) {
 			}
 			if !relayed && (len(offered) != 0 || len(waiting) != 0) {
 				t.Fatal("an offer with an immediate outcome started a wait")
+			}
+		})
+	}
+}
+
+func TestSpawnPhoneOfferRequiresParentIdentity(t *testing.T) {
+	a := &Channel{opts: Options{SpawnPhone: phoneRelayFake{}}}
+	origin := proto.Origin{Via: proto.ViaCLI}
+	for _, parent := range []spawnrules.SpawnParent{{ID: "$3"}, {Created: "1793448000"}} {
+		if got := a.spawnOffer(origin, parent, spawnParams(1)); got != nil {
+			t.Fatalf("created an offer with incomplete parent identity: %+v", got.Parent)
+		}
+	}
+}
+
+func TestSpawnPhoneInconclusiveOfferRequiresClaim(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason string
+		offerErr     error
+		wantClaim    bool
+	}{
+		{name: "phone still starting", reason: proto.ReasonOf(proto.CodeNotReady), wantClaim: true},
+		{name: "phone claim error", reason: proto.ReasonOf(proto.CodeInternalError), wantClaim: true},
+		{name: "missing reason", wantClaim: true},
+		{name: "lost", reason: proto.SpawnOfferReasonLost, wantClaim: true},
+		{name: "duplicate offer", offerErr: proto.Errorf(proto.CodeInvalidParams, "request already offered"), wantClaim: true},
+		{name: "oversized response", offerErr: proto.Errorf(proto.CodeTooLarge, "response too large"), wantClaim: true},
+		{name: "unsupported", offerErr: proto.Errorf(proto.CodeMethodNotFound, "unknown method")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			offered := make(chan struct{})
+			claims := make(chan proto.SpawnsDecideParams, 1)
+			h, cards, spawner := spawnHarness(t, func(a *Channel, s *fakeSpawner) {
+				s.check = func(proto.AgentCheckCwdParams) (proto.AgentCheckCwdResult, error) {
+					return proto.AgentCheckCwdResult{CWD: "/srv/work"}, nil
+				}
+				a.opts.SpawnPhone = phoneRelayFake{
+					offer: func(proto.SpawnsOfferParams) (proto.SpawnsOfferResult, error) {
+						close(offered)
+						return proto.SpawnsOfferResult{Outcome: proto.SpawnOutcomeNone, Reason: tc.reason}, tc.offerErr
+					},
+					decide: func(_ context.Context, p proto.SpawnsDecideParams) (proto.SpawnsDecideResult, error) {
+						claims <- p
+						allow := true
+						return proto.SpawnsDecideResult{By: "phone", Allow: &allow}, nil
+					},
+				}
+			})
+			c := h.helloed(t)
+			if err := call(t, c, proto.MethodAgentSpawn, spawnParams(1), nil); err != nil {
+				t.Fatal(err)
+			}
+			card := receiveCard(t, cards)
+			takePhone(t, offered)
+			if !card.Decide(Allow) {
+				t.Fatal("desktop approval was rejected")
+			}
+			err := call(t, c, proto.MethodRequestWait, waitParams(card.ID, 2), nil)
+			if tc.wantClaim {
+				wantCode(t, err, proto.CodeCancelled)
+				if got := takePhone(t, claims); got != (proto.SpawnsDecideParams{RequestID: card.ID, Allow: true}) {
+					t.Fatalf("unexpected claim: %+v", got)
+				}
+				if len(spawner.launches()) != 0 || card.Resolution().Reason != string(EndPhoneHandled) {
+					t.Fatal("desktop proceeded after the phone won the claim")
+				}
+			} else if err != nil || len(claims) != 0 || len(spawner.launches()) != 1 {
+				t.Fatalf("rejected offer did not stay local: %v", err)
 			}
 		})
 	}
