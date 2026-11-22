@@ -670,5 +670,6 @@
   "searchOldHelper": "手机还不能搜对话内容。用桌面端连一次这台服务器，helper 会自动更新。",
   "searchOffline": "没连上服务器，只搜了手机上已有的会话和历史",
   "searchFailed": "没能搜索对话内容 · 点按重试",
-  "searchMoreHits": "还有更多命中"
+  "searchMoreHits": "还有更多命中",
+  "spawnNoticeBody": "要派子 agent：{presets}"
 }

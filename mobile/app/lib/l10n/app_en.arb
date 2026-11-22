@@ -2776,5 +2776,7 @@
   "searchMoreHits": "More matches",
   "@searchMoreHits": {
     "description": "A conversation with more hits than shown."
-  }
+  },
+  "spawnNoticeBody": "Wants to start sub-agents: {presets}",
+  "@spawnNoticeBody": {"description":"System notification body for a spawn card waiting on the phone (ADR-0093). presets lists kind/name, untrusted text.","placeholders":{"presets":{"type":"String"}}}
 }
