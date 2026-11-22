@@ -25,11 +25,13 @@ const (
 // PresetsSetParams publishes the desktop's effective spawn presets (§6.30).
 // A nil MaxRunning leaves the hard limit in effect.
 type PresetsSetParams struct {
-	Off        bool                `json:"off"`
-	Disabled   bool                `json:"disabled"`
-	MaxRunning *int                `json:"maxRunning,omitempty"`
-	Visibility map[string][]string `json:"visibility,omitempty"`
-	Presets    []PublishedPreset   `json:"presets"`
+	Off      bool `json:"off"`
+	Disabled bool `json:"disabled"`
+	// ListDisabled: the desktop's method level for agent.presets is not auto.
+	ListDisabled bool                `json:"listDisabled"`
+	MaxRunning   *int                `json:"maxRunning,omitempty"`
+	Visibility   map[string][]string `json:"visibility,omitempty"`
+	Presets      []PublishedPreset   `json:"presets"`
 }
 
 // PublishedPreset is one compiled preset in presets.set and presets.json.
@@ -177,6 +179,7 @@ func ParsePresetsFile(data []byte) (PresetsSetParams, bool) {
 		Version    int             `json:"version"`
 		Off        json.RawMessage `json:"off"`
 		Disabled   json.RawMessage `json:"disabled"`
+		List       json.RawMessage `json:"listDisabled"`
 		MaxRunning json.RawMessage `json:"maxRunning"`
 		Visibility json.RawMessage `json:"visibility"`
 		Presets    json.RawMessage `json:"presets"`
@@ -188,6 +191,10 @@ func ParsePresetsFile(data []byte) (PresetsSetParams, bool) {
 	// Each raw value is decoded separately so a bad field cannot stop the rest.
 	_ = json.Unmarshal(record.Off, &p.Off)
 	_ = json.Unmarshal(record.Disabled, &p.Disabled)
+	if json.Unmarshal(record.List, &p.ListDisabled) != nil && len(record.List) > 0 {
+		// A malformed value fails closed.
+		p.ListDisabled = true
+	}
 	if json.Unmarshal(record.MaxRunning, &p.MaxRunning) != nil || !validPresetsMaxRunning(p.MaxRunning) {
 		p.MaxRunning = nil
 	}
@@ -422,8 +429,24 @@ func (p *SpawnsStateParams) Validate() *Error {
 type SpawnsOfferParams struct {
 	RequestID string           `json:"requestId"`
 	Origin    Origin           `json:"origin"`
+	Parent    *SpawnParentRef  `json:"parent,omitempty"`
 	Params    AgentSpawnParams `json:"params"`
 	Quiet     bool             `json:"quiet"`
+}
+
+// SpawnParentRef is the parent session the desktop resolved for a forwarded
+// batch (§5.8). The phone's serve resolves the origin again and requires the
+// same tmux session.
+type SpawnParentRef struct {
+	ID      string `json:"id"`
+	Created string `json:"created"`
+}
+
+func (p *SpawnParentRef) validate() *Error {
+	if p != nil && (!ValidTmuxSessionID(p.ID) || p.Created == "" || len(p.Created) > 64 || !ValidInputLine(p.Created)) {
+		return Errorf(CodeInvalidParams, "invalid parent session")
+	}
+	return nil
 }
 
 func (p *SpawnsOfferParams) Validate() *Error {
@@ -431,6 +454,9 @@ func (p *SpawnsOfferParams) Validate() *Error {
 	case ViaCLI, ViaHook:
 	default:
 		return Errorf(CodeInvalidParams, "invalid origin via")
+	}
+	if err := p.Parent.validate(); err != nil {
+		return err
 	}
 	return validateSpawnOffer(p.RequestID, &p.Params)
 }
@@ -507,11 +533,15 @@ type SpawnsDecideResult struct {
 // AgentSpawnOfferParams carries the original spawn request to phone.sock (§5.8).
 type AgentSpawnOfferParams struct {
 	RequestID string           `json:"requestId"`
+	Parent    *SpawnParentRef  `json:"parent,omitempty"`
 	Params    AgentSpawnParams `json:"params"`
 	Quiet     bool             `json:"quiet"`
 }
 
 func (p *AgentSpawnOfferParams) Validate() *Error {
+	if err := p.Parent.validate(); err != nil {
+		return err
+	}
 	return validateSpawnOffer(p.RequestID, &p.Params)
 }
 

@@ -993,7 +993,7 @@ agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连�
 **预设和级别。** 每个请求现读 `~/.phroura/presets.json`（§6.30）。没有、读不出或不合格时 `agent.presets`、`agent.spawn` 回 `not_ready`，message 是 `no presets published on this server; connect Phroura on the desktop once`。求值链同 §5.3：
 
 1. 文件的 `off` 为 true：`policy_denied`，`data.cause` 为 `off`，message 同 §5.3 的总开关。
-2. 文件的 `disabled` 为 true（桌面上方法级是 `disabled`）：`agent.presets` 回空列表，`agent.spawn` 回 `policy_denied`，message 是 `this method or preset is disabled`。
+2. 文件的 `disabled` 为 true（桌面上方法级是 `disabled`）：`agent.presets` 回空列表，`agent.spawn` 回 `policy_denied`，message 是 `this method or preset is disabled`。文件的 `listDisabled` 为 true 时 `agent.presets` 同样回 `policy_denied`，`agent.spawn` 不受影响。
 3. 预设按（kind、name）在文件里找，对调用方的可见性按文件的 `visibility`，规则同 §5.3。找不到、看不到回 `not_found`，消息同桌面。
 4. 级别：文件里这一条的 `level` 是 `auto`，**并且**手机交给 serve 的信任记录（`spawns.accept`、`spawns.answer`）里有（kind、name），记的执行指纹等于现在算出的，才是 `auto`；否则是 `confirm`。文件只当提示：agent 改得动它，改宽（`confirm` 改成 `auto`、新加一条 `auto`）只会多一张卡，改严照办。
 5. 下限：目录下限按手机交来的 `places`，条目的匹配同 §5.3 的允许列表，不分服务器（手机每台服务器存一份，只交给那台的 serve）；续接的下限同 §5.3，输入的时刻取 `tmux.lastInput` 的算法（§6.31），120 秒。
@@ -1009,20 +1009,23 @@ agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连�
 
 ```jsonc
 // agent.spawnOffer params：params 是原来的 agent.spawn params，wait 省略或为 0
-{"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "params": {"children": [{"kind": "codex", "preset": "impl", "cwd": "/home/u/proj", "name": "auth", "prompt": "实现登录接口…"}]}, "quiet": true}
+{"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "parent": {"id": "$3", "created": "1793448000"}, "params": {"children": [{"kind": "codex", "preset": "impl", "cwd": "/home/u/proj", "name": "auth", "prompt": "实现登录接口…"}]}, "quiet": true}
 // result：要确认，卡片放在手机上了
 {"pending": true, "requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70"}
 // result：手机这边免确认，已经认领并启动了，同 agent.spawn 的结果
 {"children": [{"id": "sp_1a2b", "session": "ph-proj-3", "name": "auth", "mode": "tui"}], "wait": "background"}
 ```
 
-- 按经 `phone.sock`、以这个 origin 打 hello 的同一批处理，调用方照样按快照验证；requestId 用参数里的，必须是 `rq_` 加 32 位小写十六进制，和已有的请求重名时回 `invalid_params`。
+- 按经 `phone.sock`、以这个 origin 打 hello 的同一批处理，调用方照样按快照验证；requestId 用参数里的，必须是 `rq_` 加 32 位小写十六进制，和已有的请求（含 10 分钟内结束的）重名时回 `invalid_params`。
+- `parent` 是桌面解析到的父会话（tmux 的 `session_id` 和快照里的 `created`）。手机按自己的快照解析出的父会话必须是同一个，否则回 `policy_denied`（`data.cause` 为 `unresolved`）：窗格在转交途中挪到别的会话时，卡片不归到新会话名下。没有 `parent` 的转交同样拒绝。
 - 只有 `via` 是 `offer` 的连接能调它，这种连接也只能再调 `request.wait`、`request.cancel`。
 - `quiet` 为 true（桌面最近 60 秒有用户输入）时 `spawns.pending` 带上它，手机只放卡片、不发系统通知。
 
 **认领。** 转交过的一批，两边在启动或拒绝之前都先认领 `~/.phroura/run/claims/<requestId>`：`O_CREAT|O_EXCL|O_NOFOLLOW` 建文件，0600，写一行 JSON `{"by": "phone", "allow": true, "at": "2026-11-22T08:01:12Z"}`（`by` 是 `phone` 或 `desktop`）。`claims/` 不存在时建成 0700；它的属主或权限不对、是符号链接，或者建文件失败时，认领算失败，这一边不启动也不拒绝，卡片以 `failed` 结束（失败关闭）。
 
 - 认领到的照办。认领不到时读文件：另一边已经处理了，结束自己的卡片，不启动。手机这边对 `agent.spawnOffer` 的 `request.wait` 回的是认领到时的结论：手机认领了允许，回启动的结果；认领了拒绝，回 `denied`；桌面认领了，回 `cancelled`。
+- CLI 在手机上 `request.cancel` 一张转交来的卡时，手机先认领拒绝（`by` 为 `phone`，`allow` 为 false），桌面的卡片随之结束；认领不到按文件里的结论。
+- 认领文件写不完整（建了文件但没写成、关闭出错）时，建它的一边算认领失败；读到缺 `by`、`allow`、`at` 任一项或 `at` 不是时间的文件，按读不出处理。
 - 没转交过的一批（经 `phone.sock` 直接来的、桌面上不用确认的）不认领。
 - serve 开始代接时清理 1 小时前的认领文件。
 - 转交的内容和认领文件 agent 都碰得到。伪造它们只能让手机按手机自己的规则处理一批（agent 本来就能直接连 `phone.sock`），或者让卡片提前结束；哪边启动，都是那边的用户点了允许或那边的规则放行的。
@@ -1031,6 +1034,7 @@ agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连�
 
 - 只转交要弹卡的 `agent.spawn`。卡片照常弹，转交在后台做，不耽误卡片；没有代接（`phone.sock` 连不上）就不转交。`spawns.offer` 回待处理后给 CLI 发 `request.offered`（§5.4），再用 `spawns.wait` 等手机那边的结论。
 - 用户在桌面上答时，先 `spawns.decide`（认领加撤回）：认领到了，手机收起卡片（`spawns.ended` 的 `reason` 是 `desktop`），桌面照常启动或拒绝；认领不到，桌面的卡片写"已在手机上处理"，等 `spawns.wait` 的结论。
+- `spawns.offer` 回 `none` 时，只有 `reason` 是 `absent`（没有代接）或 `busy`（这一批没进手机）桌面才不认领、直接按本地的决定；别的 `none`（`not_ready`、`internal_error` 等）手机可能已经认领并在启动，照样先 `spawns.decide`。
 - `spawns.wait` 回的是手机认领到的结论（允许并启动了、拒绝了）时，桌面结束自己的卡片，写"已在手机上允许"或"已在手机上拒绝"，把它当作这次 `agent.spawn` 的结果交给 CLI 或留给 `request.wait`，自己不再启动。回的是没有结论（手机那边过期、连接断了）时，桌面的卡片照旧等。
 - 桌面的卡片因别的原因结束（过期、会话关闭、总开关、设置变了、CLI 取消）时，`spawns.decide` 认领拒绝，手机的卡片随之结束；认领不到就按手机的结论。桌面断线时它的请求随连接清空（§5.4），手机的卡片照旧，CLI 改去手机等（§5.1）。
 - 预览、下载、隐私输入这些卡片作用在桌面那台电脑上，不转交。
@@ -3115,6 +3119,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 {
   "off": false,
   "disabled": false,
+  "listDisabled": false,
   "maxRunning": 4,
   "visibility": {"claude": ["codex/impl", "codex/audit"]},
   "presets": [
@@ -3130,7 +3135,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 {"changed": true}
 ```
 
-- `off`：子代理的总开关关着（ADR-0018）；这时 `presets` 为空。`disabled`：方法级的 `agent.spawn` 是 `disabled`；这时 `presets` 也为空。两者都可省略，省略为 false。
+- `off`：子代理的总开关关着（ADR-0018）；这时 `presets` 为空。`disabled`：方法级的 `agent.spawn` 是 `disabled`；这时 `presets` 也为空。`listDisabled`：方法级的 `agent.presets` 不是 `auto`（手机不为列预设弹卡，`confirm` 也按停用算）。三者都可省略，省略为 false；读文件时 `listDisabled` 的值不合格按 true。
 - `maxRunning`：可选，1–8，同设置（ADR-0018）。代接按它和硬上限的较小值算。
 - `visibility`：可选，同设置：键是调用方的 kind，值是它能看到的 `kind/name`，至多 16 个键、每个至多 64 项，每项的两段分别合 kind 和 `ValidSpawnName` 的规则。
 - `presets`：0–64 项，（`kind`、`name`）不重复。每项：`kind` 是登记过的；`name` 合 `ValidSpawnName`；`mode` 是 `tui` 或 `exec`；`level` 是 `auto` 或 `confirm`（桌面此刻的生效级别，预设没设取方法级；停用的不发）；`description` 可选，同 `agent.presets` 的规则；`command` 必填，`resume`、`delegateCommand`、`delegateResume` 可选，都过 `ValidInputLine`、各 ≤ 4095 字节；`system`、`systemPayload` 可选，合法 UTF-8、不含 NUL、各 ≤ 64 KiB；`presetFp` 可选，合 `ValidPresetFp`；`model`、`effort` 可选，分别合 `ValidPresetModel`、`ValidPresetEffort`。字段的意思同终端交给通道 A 的预设（§5.5）。
@@ -3154,7 +3159,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 ```
 
 - 会话按（这个 serve 的 socket、`id`、`created`）核对身份，对不上回 `not_found`。
-- 取两者中较晚的：attach 在这个会话上的 tmux 客户端的 `client_activity`（`list-clients -F` 读 `client_session` 和它，任何一台桌面的客户端都算）；这个会话各窗格的 `run/chat/<pane_pid>.input`（§6.20，任何一个 serve 往窗格发送、填框、发键时写）。读不到的一项跳过，都没有时省略 `at`。
+- 取三者中最晚的：attach 在这个会话上的 tmux 客户端的 `client_activity`（`list-clients -F` 读 `client_session` 和它，任何一台桌面的客户端都算）；这个会话的 `session_activity`（tmux 在 attach、客户端按键时更新，`send-keys` 和窗格输出不更新，客户端 detach 后保留；等于 `session_created` 时不算，那只是建会话的时刻）；这个会话各窗格的 `run/chat/<pane_pid>.input`（§6.20，任何一个 serve 往窗格发送、填框、发键时写）。读不到的一项跳过，都没有时省略 `at`。
 - 服务器没有 tmux 回 `unsupported`。
 
 ### 6.32 `spawns.*`
@@ -3192,7 +3197,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - `spawns.accept`：开始代接（§5.8 的监听），已经在监听时只换掉信任记录和位置。`trust` 0–256 项，`kind` 登记过、`name` 合 `ValidSpawnName`、`fp` 是 16 位小写十六进制，（kind、name）不重复；`places` 0–256 项，每项只有 `repo` 或 `dir` 之一，干净的绝对路径，≤ 4096 字节。只在内存里，不写盘。监听失败回 `internal_error`。
 - `spawns.stop`：关掉监听，丢掉信任记录和位置；待处理的卡片以 `cancelled` 结束。没在监听也回 `{}`。
 - `spawns.pending`：卡片内容同桌面的卡片（§5.5），文字按不可信文本处理过（清掉 token）。`session` 是父会话，`agent` 是调用方的 kind（解析不到时省略）。每条：`level` 是文件里写的；`command`、`resume`、`delegateCommand`、`delegateResume`、`systemPayload`、`system` 是文件里这一条的原样，`run` 是这一条实际要执行的命令行（按 §5.5 选好命令、换掉 `{id}` 之后）；`system`、`systemPayload` 在卡片里各至多 16 KiB，长了在 UTF-8 字符边界截断、`systemCut` 为 true（指纹按全文算）；`prompt` 同样至多 16 KiB，`promptBytes` 是原来的字节数；这样截过之后编码仍超过消息上限（§4.1）时，这一批以 `too_large` 失败，不放卡片：直接来的回给 CLI，转交来的 `spawns.offer` 回 `none`、`reason` 为 `too_large`，桌面的卡片照旧；`fp` 是执行指纹，连同几个命令字段给手机比对：手机存过这个预设的另一个指纹时，用存的字段列出改了什么；`trustable` 表示这一条免确认只差手机认过（文件说 `auto`，信任记录里没有它或指纹不对），只有这时卡片才给"以后这个预设免确认"；`outside` 表示目录下限要确认，卡片给"总是允许这个仓库"，位置是 `repo`，没有时是 `cwd`；`recentInput` 表示续接下限要确认，`replaces` 是会先关掉的会话。`offered` 表示这一批也在桌面上；`quiet` 时手机不发系统通知。`expiresAt` 是这张卡过期的时刻。
-- `spawns.answer`：`allow` 为 false 时不看 `trust`、`allowPlaces`。`trust` 为 true 时把这一批里 `trustable` 的各条以它们此刻的指纹加进信任记录，`allowPlaces` 为 true 时把 `outside` 的位置加进位置，都在认领和启动之前生效。结果写明加了哪些，手机照它存进这台服务器的配置。之后的复核、认领、启动同 §5.3、§5.8。请求已经结束回 `not_found`。
+- `spawns.answer`：`allow` 为 false 时不看 `trust`、`allowPlaces`。`trust` 为 true 时把这一批里 `trustable` 的各条以它们此刻的指纹加进信任记录，`allowPlaces` 为 true 时把 `outside` 的位置加进位置，都在认领和启动之前生效。结果写明加了哪些，手机照它存进这台服务器的配置。之后的复核、认领、启动同 §5.3、§5.8；复核时文件里这一批任一条的执行指纹和卡片上的不同（用户改了预设），这一批以 `failed` 结束、不启动，agent 要重新发起。请求已经结束回 `not_found`；结束的请求留 10 分钟，期间同一个 requestId 不能再用。
 - `spawns.ended`：卡片结束时发。`reason` 是 `allowed`、`denied`、`expired`、`cancelled`（CLI 或 `spawns.stop` 取消）、`desktop`（桌面那边处理了）、`session_closed`、`off`、`gone`（预设没了）、`failed`（认领失败、启动出错）之一；手机不认识的值也按结束处理。
 - `spawns.state`：监听停止时发，`reason` 是 `replaced`（另一台手机接管）或 `failed`（监听出错）。
 
@@ -3201,6 +3206,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 ```jsonc
 // spawns.offer params：origin 同 §5.2（via 是 cli 或 hook），params 同 agent.spawn 的 params（wait 省略或为 0）
 {"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "origin": {"pid": 48211, "cwd": "/home/u/proj", "tmux": {"pane": "%3", "socket": "/tmp/tmux-1000/default"}, "tab": null, "agent": {"kind": "claude", "name": "claude", "pid": 47002, "cwd": "/home/u/proj"}, "via": "cli"},
+ "parent": {"id": "$3", "created": "1793448000"},
  "params": {"children": [{"kind": "codex", "preset": "impl", "cwd": "/home/u/proj", "name": "auth", "prompt": "实现登录接口…"}]}, "quiet": true}
 // spawns.offer result：卡片放在手机上了
 {"outcome": "pending"}
@@ -3221,7 +3227,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 {"claimed": false, "by": "phone", "allow": true}
 ```
 
-- `spawns.offer`：serve 连 `phone.sock`（token 读 `phone.token`），hello 的 origin 用参数里的、`via` 换成 `offer`，再调 `agent.spawnOffer`（§5.8）。回待处理时这条连接留着给 `spawns.wait`；回启动的结果是 `allowed`；回 `denied` 错误是 `denied`；回别的错误时 `outcome` 为 `none`，`reason` 取错误的 `data.reason`（§4.4，比如 `busy`、`policy_denied`、`not_ready`），连不上、hello 没回是 `absent`。同一个 requestId 已经转交过回 `invalid_params`。
+- `spawns.offer`：serve 连 `phone.sock`（token 读 `phone.token`），hello 的 origin 用参数里的、`via` 换成 `offer`，再调 `agent.spawnOffer`（§5.8）。回待处理时这条连接留着给 `spawns.wait`；回启动的结果是 `allowed`；回 `denied` 错误是 `denied`；回别的错误时 `outcome` 为 `none`，`reason` 取错误的 `data.reason`（§4.4，比如 `busy`、`policy_denied`、`not_ready`），连不上、hello 没回是 `absent`。同一个 requestId 已经转交过回 `invalid_params`。`parent` 原样带给 `agent.spawnOffer`。回待处理之后 60 秒内没有 `spawns.wait` 接走的连接关掉，这个 requestId 的认领照旧可以做。
 - `spawns.wait`：在留着的连接上 `request.wait`（每次最多 600 秒，到期再等），直到有结论；结论的对应同上，`cancelled`（桌面认领了）为 `none`、`reason` `withdrawn`，连接断了为 `none`、`reason` `lost`。没转交过这个 requestId 回 `not_found`。
 - `spawns.decide`：按 §5.8 认领 `run/claims/<requestId>`（`by` 为 `desktop`）。认领到了就另开一条连接 `request.cancel` 这个 requestId，手机的卡片以 `desktop` 结束，然后回 `{"claimed": true}`；认领不到回文件里的 `by`、`allow`（读不出时省略）。认领失败（目录不安全等）回 `internal_error`，桌面这时不启动也不拒绝，卡片以错误结束。
 - 桌面的 serve 退出时留着的连接随之断开，手机那边的请求照旧（§5.4 第 5 条）。
