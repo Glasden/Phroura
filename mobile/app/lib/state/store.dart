@@ -7,6 +7,7 @@ import 'prompt.dart';
 import 'servers.dart';
 import 'sessions.dart';
 import 'settings.dart';
+import 'spawns.dart';
 
 /// Everything the interface reads and asks, one source per area so that each
 /// area changes its own file. The live store is backed by the foreground
@@ -21,8 +22,10 @@ class PhoneStore {
     required this.settings,
     required this.device,
     this.picker = const NoPicker(),
+    SpawnSource? spawns,
     DateTime Function()? now,
-  }) : now = now ?? DateTime.now;
+  }) : spawns = spawns ?? NoSpawns(),
+       now = now ?? DateTime.now;
 
   /// The servers and their connections (DESIGN-mobile §16).
   final ServersSource servers;
@@ -39,6 +42,9 @@ class PhoneStore {
 
   /// The system's screens for choosing attachments (ADR-0055 §2).
   final Picker picker;
+
+  /// Spawn cards and what the phone keeps for them per server (ADR-0093).
+  final SpawnSource spawns;
 
   /// The clock the interface reads: fixed in the tests, for the screenshots.
   final DateTime Function() now;
