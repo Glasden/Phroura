@@ -509,6 +509,7 @@ func (s *Shell) newApp(target string) *App {
 		o.SetupMemory = view.SetupMemory{Dismissed: memory.Dismissed}
 	}
 	var a *App
+	o.Current = func() bool { return s.app == a }
 	o.Connected = func() {
 		now := s.o.now()
 		s.changeState(func(state *localstate.State) { state.Touch(target, now) })

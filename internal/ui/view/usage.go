@@ -22,10 +22,32 @@ type AgentUsage struct {
 	// server's home; "" while the agent has no other account with usage.
 	// The server's text: untrusted.
 	Home string
+	// Homes are all the configuration directories found to be the account
+	// (ADR-0095), as Home is written, for the usage page (§11.7).
+	Homes []string
 	// At is when the numbers were last seen.
 	At time.Time
 	// Limits are its windows, the shortest first.
 	Limits []UsageLimit
+	// Groups are the groups of models with limits of their own, where the
+	// agent tells such (agy); Limits are then the first's. Their names are
+	// the agent's: untrusted.
+	Groups []UsageGroup
+	// Credits are what the account has to spend beyond its limits; nil
+	// where it tells none (ADR-0096).
+	Credits *UsageCredits
+}
+
+// UsageGroup is a group of models sharing limits.
+type UsageGroup struct {
+	Name   string
+	Limits []UsageLimit
+}
+
+// UsageCredits is a balance of credits, or none needed.
+type UsageCredits struct {
+	Balance   float64
+	Unlimited bool
 }
 
 // UsageLimit is one window of an account's limits.
@@ -83,15 +105,30 @@ func statusUsage(c *ui.Context, t *theme.Tokens, m *Model) {
 			if i > 0 {
 				rule(c, t, 12)
 			}
-			usageAgent(c.Key("usage/"+u.Agent), t, u, now)
+			usageAgent(c.Key("usage/"+u.Agent), t, m, u, now)
 		}
 	})
 }
 
-func usageAgent(c *ui.Context, t *theme.Tokens, u AgentUsage, now time.Time) {
+// usageAgent is an agent's segment, a quiet button opening the usage page
+// (§9.21, §11.7): at rest it has no face; its face hangs out over the row's
+// gap, so what it holds stays where it was.
+func usageAgent(c *ui.Context, t *theme.Tokens, m *Model, u AgentUsage, now time.Time) {
 	tx := locales.In(c.Locale())
-	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(0).
-		Tooltip(usageTip(tx, c.Locale(), u, now)).Children(func() {
+	b := ui.ButtonBase(c).Height(t.Height.Compact).Shrink(0).Margin(0, -theme.Space(1.5)).Padding(0, theme.Space(1.5)).
+		Gap(theme.Space(1.5)).AlignItems(ui.Center).Radius(t.Radius.Md).
+		Label(tx.UsageOpenPage(AgentInfoOf(u.Agent).Name)).Tooltip(usageTip(tx, c.Locale(), u, now))
+	switch {
+	case b.Pressed():
+		b.Background(t.Color.StateActive)
+	case b.Hovered():
+		b.Background(t.Color.StateHover)
+	}
+	if b.Clicked() {
+		m.Page = PageSettings
+		m.openGroup(setUsage)
+	}
+	b.Children(func() {
 		icon(c, AgentInfoOf(u.Agent).Icon, t.Icon.Small, t.Color.TextMuted)
 		ui.Row(c).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
 			for i, l := range u.Limits {
@@ -201,10 +238,40 @@ func usageTip(tx locales.Messages, locale string, u AgentUsage, now time.Time) s
 			lines = append(lines, tx.UsageTipEven(elapsed))
 		}
 	}
+	if u.Credits != nil {
+		lines = append(lines, usageCreditsLine(tx, *u.Credits))
+	}
 	if !u.At.IsZero() && now.Sub(u.At) >= usageStale {
 		lines = append(lines, tx.UsageTipAge(usageAgo(tx, locale, u.At, now)))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// usageCreditsLine is the tooltip's line of an account's credits.
+func usageCreditsLine(tx locales.Messages, cr UsageCredits) string {
+	if cr.Unlimited {
+		return tx.UsageTipCreditsUnlimited()
+	}
+	return tx.UsageTipCredits(usageAmount(cr.Balance))
+}
+
+// usageAmount writes a balance with its thousands grouped and at most two
+// decimals: "9,591.35", "0".
+func usageAmount(v float64) string {
+	v = math.Round(max(v, 0)*100) / 100
+	s := strconv.FormatFloat(v, 'f', -1, 64)
+	whole, frac, _ := strings.Cut(s, ".")
+	var b strings.Builder
+	for i, r := range whole {
+		if i > 0 && (len(whole)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(r)
+	}
+	if frac != "" {
+		b.WriteString("." + frac)
+	}
+	return b.String()
 }
 
 // usageOut is when l runs out going on at its rate so far, and whether that

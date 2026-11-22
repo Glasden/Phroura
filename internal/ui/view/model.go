@@ -298,6 +298,9 @@ type Model struct {
 	// ADR-0043): an entry for each agent with any, in proto.UsageAgents'
 	// order; nil while the setting is off or none is known.
 	Usage []AgentUsage
+	// UsagePage is the settings' usage group (§11.7, ADR-0096): a section
+	// for each agent with limits to tell, every account in it.
+	UsagePage UsagePage
 	// ChannelA is the state of channel A, agents' way to the terminal
 	// (protocol §5.1).
 	ChannelA ChanAState
@@ -2257,6 +2260,9 @@ const (
 	// (ADR-0073), unless they were read on this connection; On reads them
 	// again.
 	DoAgentModels
+	// DoUsageProbe asks Agent for its account's usage again (§11.7,
+	// ADR-0096): its own command, run on the server.
+	DoUsageProbe
 	// DoChatAttach opens the system's file dialog, for files to attach to Session's
 	// Chat (ADR-0025).
 	DoChatAttach

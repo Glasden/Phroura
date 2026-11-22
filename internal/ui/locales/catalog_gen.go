@@ -22736,6 +22736,386 @@ func (msgs Messages) UsageTipAge(ago string) string {
 	return Catalog.Format(msgs.locale, "usageTipAge", map[string]any{"ago": ago})
 }
 
+// SettingsUsage says "Usage"
+// in the language the app shows.
+//
+// Settings: the name of the usage group, in the navigation and as its title
+// (ADR-0096).
+func SettingsUsage() string { return In(i18n.Locale()).SettingsUsage() }
+
+// SettingsUsage says "Usage"
+// in the language of msgs.
+//
+// Settings: the name of the usage group, in the navigation and as its title
+// (ADR-0096).
+func (msgs Messages) SettingsUsage() string {
+	return Catalog.Format(msgs.locale, "settingsUsage", nil)
+}
+
+// UsageOpenPage says "Usage · {agent}"
+// in the language the app shows.
+//
+// Status bar: the accessible name of an agent's usage segment, a button
+// opening the settings' usage group.
+func UsageOpenPage(agent string) string { return In(i18n.Locale()).UsageOpenPage(agent) }
+
+// UsageOpenPage says "Usage · {agent}"
+// in the language of msgs.
+//
+// Status bar: the accessible name of an agent's usage segment, a button
+// opening the settings' usage group.
+func (msgs Messages) UsageOpenPage(agent string) string {
+	return Catalog.Format(msgs.locale, "usageOpenPage", map[string]any{"agent": agent})
+}
+
+// UsageTipCredits says "Credits: {balance} left"
+// in the language the app shows.
+//
+// The agents' usage tooltip: the line of an account's credits balance,
+// after its windows.
+func UsageTipCredits(balance string) string { return In(i18n.Locale()).UsageTipCredits(balance) }
+
+// UsageTipCredits says "Credits: {balance} left"
+// in the language of msgs.
+//
+// The agents' usage tooltip: the line of an account's credits balance,
+// after its windows.
+func (msgs Messages) UsageTipCredits(balance string) string {
+	return Catalog.Format(msgs.locale, "usageTipCredits", map[string]any{"balance": balance})
+}
+
+// UsageTipCreditsUnlimited says "Credits: unlimited"
+// in the language the app shows.
+//
+// The agents' usage tooltip: the line of an account whose credits are
+// unlimited.
+func UsageTipCreditsUnlimited() string { return In(i18n.Locale()).UsageTipCreditsUnlimited() }
+
+// UsageTipCreditsUnlimited says "Credits: unlimited"
+// in the language of msgs.
+//
+// The agents' usage tooltip: the line of an account whose credits are
+// unlimited.
+func (msgs Messages) UsageTipCreditsUnlimited() string {
+	return Catalog.Format(msgs.locale, "usageTipCreditsUnlimited", nil)
+}
+
+// UsageCredits says "Credits left"
+// in the language the app shows.
+//
+// Settings, usage group: in an account's card, the label of its credits
+// balance.
+func UsageCredits() string { return In(i18n.Locale()).UsageCredits() }
+
+// UsageCredits says "Credits left"
+// in the language of msgs.
+//
+// Settings, usage group: in an account's card, the label of its credits
+// balance.
+func (msgs Messages) UsageCredits() string {
+	return Catalog.Format(msgs.locale, "usageCredits", nil)
+}
+
+// UsageCreditsUnlimited says "Unlimited"
+// in the language the app shows.
+//
+// Settings, usage group: an account's credits when it needs none counted.
+func UsageCreditsUnlimited() string { return In(i18n.Locale()).UsageCreditsUnlimited() }
+
+// UsageCreditsUnlimited says "Unlimited"
+// in the language of msgs.
+//
+// Settings, usage group: an account's credits when it needs none counted.
+func (msgs Messages) UsageCreditsUnlimited() string {
+	return Catalog.Format(msgs.locale, "usageCreditsUnlimited", nil)
+}
+
+// UsagePageNoServer says "Shows once a server is connected"
+// in the language the app shows.
+//
+// Settings, usage group: under its title, while the window has no server
+// yet.
+func UsagePageNoServer() string { return In(i18n.Locale()).UsagePageNoServer() }
+
+// UsagePageNoServer says "Shows once a server is connected"
+// in the language of msgs.
+//
+// Settings, usage group: under its title, while the window has no server
+// yet.
+func (msgs Messages) UsagePageNoServer() string {
+	return Catalog.Format(msgs.locale, "usagePageNoServer", nil)
+}
+
+// UsagePageFromStatusline says "From its status line"
+// in the language the app shows.
+//
+// Settings, usage group: after an agent's name, where its numbers come
+// from.
+func UsagePageFromStatusline() string { return In(i18n.Locale()).UsagePageFromStatusline() }
+
+// UsagePageFromStatusline says "From its status line"
+// in the language of msgs.
+//
+// Settings, usage group: after an agent's name, where its numbers come
+// from.
+func (msgs Messages) UsagePageFromStatusline() string {
+	return Catalog.Format(msgs.locale, "usagePageFromStatusline", nil)
+}
+
+// UsagePageFromRecords says "From its conversation records"
+// in the language the app shows.
+//
+// Settings, usage group: after an agent's name, where its numbers come
+// from.
+func UsagePageFromRecords() string { return In(i18n.Locale()).UsagePageFromRecords() }
+
+// UsagePageFromRecords says "From its conversation records"
+// in the language of msgs.
+//
+// Settings, usage group: after an agent's name, where its numbers come
+// from.
+func (msgs Messages) UsagePageFromRecords() string {
+	return Catalog.Format(msgs.locale, "usagePageFromRecords", nil)
+}
+
+// UsagePageFromProbe says "Asked of {agent} itself"
+// in the language the app shows.
+//
+// Settings, usage group: after an agent's name, where its numbers come
+// from: its own command, run on the server as the page opens.
+func UsagePageFromProbe(agent string) string { return In(i18n.Locale()).UsagePageFromProbe(agent) }
+
+// UsagePageFromProbe says "Asked of {agent} itself"
+// in the language of msgs.
+//
+// Settings, usage group: after an agent's name, where its numbers come
+// from: its own command, run on the server as the page opens.
+func (msgs Messages) UsagePageFromProbe(agent string) string {
+	return Catalog.Format(msgs.locale, "usagePageFromProbe", map[string]any{"agent": agent})
+}
+
+// UsagePageAsking says "Asking {agent}…"
+// in the language the app shows.
+//
+// Settings, usage group: by a spinner while the agent is asked for its
+// usage.
+func UsagePageAsking(agent string) string { return In(i18n.Locale()).UsagePageAsking(agent) }
+
+// UsagePageAsking says "Asking {agent}…"
+// in the language of msgs.
+//
+// Settings, usage group: by a spinner while the agent is asked for its
+// usage.
+func (msgs Messages) UsagePageAsking(agent string) string {
+	return Catalog.Format(msgs.locale, "usagePageAsking", map[string]any{"agent": agent})
+}
+
+// UsagePageRefresh says "Refresh"
+// in the language the app shows.
+//
+// Settings, usage group: button asking the agent for its usage again.
+func UsagePageRefresh() string { return In(i18n.Locale()).UsagePageRefresh() }
+
+// UsagePageRefresh says "Refresh"
+// in the language of msgs.
+//
+// Settings, usage group: button asking the agent for its usage again.
+func (msgs Messages) UsagePageRefresh() string {
+	return Catalog.Format(msgs.locale, "usagePageRefresh", nil)
+}
+
+// UsagePageNoStatusline says "No usage from {agent} yet. The numbers come from its status line: turn on the status line item, and they come with it…"
+// in the language the app shows.
+//
+// Settings, usage group: an agent's section while it has told no usage.
+func UsagePageNoStatusline(agent string) string {
+	return In(i18n.Locale()).UsagePageNoStatusline(agent)
+}
+
+// UsagePageNoStatusline says "No usage from {agent} yet. The numbers come from its status line: turn on the status line item, and they come with it…"
+// in the language of msgs.
+//
+// Settings, usage group: an agent's section while it has told no usage.
+func (msgs Messages) UsagePageNoStatusline(agent string) string {
+	return Catalog.Format(msgs.locale, "usagePageNoStatusline", map[string]any{"agent": agent})
+}
+
+// UsagePageEnableStatusline says "Turn it on"
+// in the language the app shows.
+//
+// Settings, usage group: button going to the agent's tab in the Agents
+// group, where its status line item is.
+func UsagePageEnableStatusline() string { return In(i18n.Locale()).UsagePageEnableStatusline() }
+
+// UsagePageEnableStatusline says "Turn it on"
+// in the language of msgs.
+//
+// Settings, usage group: button going to the agent's tab in the Agents
+// group, where its status line item is.
+func (msgs Messages) UsagePageEnableStatusline() string {
+	return Catalog.Format(msgs.locale, "usagePageEnableStatusline", nil)
+}
+
+// UsagePageNoRecords says "No usage from {agent} yet. The numbers come from its conversation records, after its next reply on this server. Subsc…"
+// in the language the app shows.
+//
+// Settings, usage group: an agent's section while its records told no
+// usage.
+func UsagePageNoRecords(agent string) string { return In(i18n.Locale()).UsagePageNoRecords(agent) }
+
+// UsagePageNoRecords says "No usage from {agent} yet. The numbers come from its conversation records, after its next reply on this server. Subsc…"
+// in the language of msgs.
+//
+// Settings, usage group: an agent's section while its records told no
+// usage.
+func (msgs Messages) UsagePageNoRecords(agent string) string {
+	return Catalog.Format(msgs.locale, "usagePageNoRecords", map[string]any{"agent": agent})
+}
+
+// UsagePageProbeMissing says "{agent} was not found on the server (looked in PATH and ~/.local/bin)."
+// in the language the app shows.
+//
+// Settings, usage group: asking the agent for its usage, its executable was
+// not found.
+func UsagePageProbeMissing(agent string) string {
+	return In(i18n.Locale()).UsagePageProbeMissing(agent)
+}
+
+// UsagePageProbeMissing says "{agent} was not found on the server (looked in PATH and ~/.local/bin)."
+// in the language of msgs.
+//
+// Settings, usage group: asking the agent for its usage, its executable was
+// not found.
+func (msgs Messages) UsagePageProbeMissing(agent string) string {
+	return Catalog.Format(msgs.locale, "usagePageProbeMissing", map[string]any{"agent": agent})
+}
+
+// UsagePageProbeAPIKey says "{agent} uses an API key: no account limits to show."
+// in the language the app shows.
+//
+// Settings, usage group: the agent is signed in with an API key, which has
+// no account limits.
+func UsagePageProbeAPIKey(agent string) string { return In(i18n.Locale()).UsagePageProbeAPIKey(agent) }
+
+// UsagePageProbeAPIKey says "{agent} uses an API key: no account limits to show."
+// in the language of msgs.
+//
+// Settings, usage group: the agent is signed in with an API key, which has
+// no account limits.
+func (msgs Messages) UsagePageProbeAPIKey(agent string) string {
+	return Catalog.Format(msgs.locale, "usagePageProbeAPIKey", map[string]any{"agent": agent})
+}
+
+// UsagePageProbeOld says "This version of {agent} cannot tell its usage. Update it, then refresh."
+// in the language the app shows.
+//
+// Settings, usage group: the agent's version is too old to ask.
+func UsagePageProbeOld(agent string) string { return In(i18n.Locale()).UsagePageProbeOld(agent) }
+
+// UsagePageProbeOld says "This version of {agent} cannot tell its usage. Update it, then refresh."
+// in the language of msgs.
+//
+// Settings, usage group: the agent's version is too old to ask.
+func (msgs Messages) UsagePageProbeOld(agent string) string {
+	return Catalog.Format(msgs.locale, "usagePageProbeOld", map[string]any{"agent": agent})
+}
+
+// UsagePageProbeFailed says "Could not get {agent}'s usage."
+// in the language the app shows.
+//
+// Settings, usage group: asking the agent for its usage failed.
+func UsagePageProbeFailed(agent string) string { return In(i18n.Locale()).UsagePageProbeFailed(agent) }
+
+// UsagePageProbeFailed says "Could not get {agent}'s usage."
+// in the language of msgs.
+//
+// Settings, usage group: asking the agent for its usage failed.
+func (msgs Messages) UsagePageProbeFailed(agent string) string {
+	return Catalog.Format(msgs.locale, "usagePageProbeFailed", map[string]any{"agent": agent})
+}
+
+// UsagePageProbeOffline says "Asks once the server is connected."
+// in the language the app shows.
+//
+// Settings, usage group: the agent cannot be asked while the server is not
+// connected.
+func UsagePageProbeOffline() string { return In(i18n.Locale()).UsagePageProbeOffline() }
+
+// UsagePageProbeOffline says "Asks once the server is connected."
+// in the language of msgs.
+//
+// Settings, usage group: the agent cannot be asked while the server is not
+// connected.
+func (msgs Messages) UsagePageProbeOffline() string {
+	return Catalog.Format(msgs.locale, "usagePageProbeOffline", nil)
+}
+
+// UsagePageResets says "Resets {when}, in {left}"
+// in the language the app shows.
+//
+// Settings, usage group: a window's small print, when it resets. when as in
+// usageTipUsed, left usageLeftHours…
+func UsagePageResets(when string, left string) string {
+	return In(i18n.Locale()).UsagePageResets(when, left)
+}
+
+// UsagePageResets says "Resets {when}, in {left}"
+// in the language of msgs.
+//
+// Settings, usage group: a window's small print, when it resets. when as in
+// usageTipUsed, left usageLeftHours…
+func (msgs Messages) UsagePageResets(when string, left string) string {
+	return Catalog.Format(msgs.locale, "usagePageResets", map[string]any{"when": when, "left": left})
+}
+
+// UsagePageSpent says "Used up, back {when}, in {left}"
+// in the language the app shows.
+//
+// Settings, usage group: a used-up window's small print.
+func UsagePageSpent(when string, left string) string {
+	return In(i18n.Locale()).UsagePageSpent(when, left)
+}
+
+// UsagePageSpent says "Used up, back {when}, in {left}"
+// in the language of msgs.
+//
+// Settings, usage group: a used-up window's small print.
+func (msgs Messages) UsagePageSpent(when string, left string) string {
+	return Catalog.Format(msgs.locale, "usagePageSpent", map[string]any{"when": when, "left": left})
+}
+
+// UsagePageReset says "Reset: a new window starts with the next use"
+// in the language the app shows.
+//
+// Settings, usage group: the small print of a window whose reset time has
+// passed.
+func UsagePageReset() string { return In(i18n.Locale()).UsagePageReset() }
+
+// UsagePageReset says "Reset: a new window starts with the next use"
+// in the language of msgs.
+//
+// Settings, usage group: the small print of a window whose reset time has
+// passed.
+func (msgs Messages) UsagePageReset() string {
+	return Catalog.Format(msgs.locale, "usagePageReset", nil)
+}
+
+// UsagePageUnused says "Not used yet"
+// in the language the app shows.
+//
+// Settings, usage group: the small print of a window nothing of which is
+// used.
+func UsagePageUnused() string { return In(i18n.Locale()).UsagePageUnused() }
+
+// UsagePageUnused says "Not used yet"
+// in the language of msgs.
+//
+// Settings, usage group: the small print of a window nothing of which is
+// used.
+func (msgs Messages) UsagePageUnused() string {
+	return Catalog.Format(msgs.locale, "usagePageUnused", nil)
+}
+
 // SettingsStatusUsage says "Show usage in the status bar"
 // in the language the app shows.
 //
@@ -22752,13 +23132,13 @@ func (msgs Messages) SettingsStatusUsage() string {
 	return Catalog.Format(msgs.locale, "settingsStatusUsage", nil)
 }
 
-// SettingsStatusUsageNote says "How much of each subscription's limits is used, by window (5 hours, 7 days), for every agent that has some. Claude Co…"
+// SettingsStatusUsageNote says "How much of each subscription window (5 hours, 7 days) is used, for every agent with numbers, at the right of the sta…"
 // in the language the app shows.
 //
 // Settings, Agents group: note under the usage switch.
 func SettingsStatusUsageNote() string { return In(i18n.Locale()).SettingsStatusUsageNote() }
 
-// SettingsStatusUsageNote says "How much of each subscription's limits is used, by window (5 hours, 7 days), for every agent that has some. Claude Co…"
+// SettingsStatusUsageNote says "How much of each subscription window (5 hours, 7 days) is used, for every agent with numbers, at the right of the sta…"
 // in the language of msgs.
 //
 // Settings, Agents group: note under the usage switch.

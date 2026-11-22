@@ -23,6 +23,8 @@ type usageServe struct {
 	reply    func(proto.UsageReadParams) (any, error)
 	sessions []proto.AgentSession // sessions.list's answer
 	lists    int                  // sessions.list calls answered
+	probe    func(agent string) (any, error)
+	probes   []string // the agents usage.probe asked
 }
 
 func (s *usageServe) dial(context.Context) (io.ReadWriteCloser, error) {
@@ -51,6 +53,19 @@ func (s *usageServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			reply := s.reply
 			s.mu.Unlock()
 			return reply(p)
+		case proto.MethodUsageProbe:
+			var p proto.UsageProbeParams
+			if err := req.Decode(&p); err != nil {
+				return nil, err
+			}
+			s.mu.Lock()
+			s.probes = append(s.probes, p.Agent)
+			probe := s.probe
+			s.mu.Unlock()
+			if probe == nil {
+				return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
+			}
+			return probe(p.Agent)
 		}
 		return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
 	}})
@@ -62,6 +77,12 @@ func (s *usageServe) count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.calls)
+}
+
+func (s *usageServe) asked() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.probes)
 }
 
 func (s *usageServe) last() proto.UsageReadParams {
@@ -359,6 +380,220 @@ func TestUsageMergeAcrossReads(t *testing.T) {
 	if got := a.usage.entries[codex]; got.Limits[0].Used != 2 {
 		t.Fatalf("a later window of Codex not taken: %+v", got)
 	}
+}
+
+func usageAgy() *proto.AgentUsage {
+	week := []proto.UsageLimit{{Window: proto.UsageFiveHours, Used: 0, ResetsAt: "2026-11-12T10:48:24Z"}, {Window: proto.UsageSevenDays, Used: 8.1253, ResetsAt: "2026-11-18T10:14:39Z"}}
+	zero := 0.0
+	return &proto.AgentUsage{Agent: proto.AgentAgy, Home: "/home/u/.gemini", At: "2026-11-12T05:48:24Z", Limits: week,
+		Groups:  []proto.UsageGroup{{Name: "Gemini Models", Limits: week}, {Name: "Claude and GPT models", Limits: week[:1]}},
+		Credits: &proto.UsageCredits{Balance: &zero}}
+}
+
+// openUsagePage shows the settings' usage group.
+func openUsagePage(t *testing.T, a *App) {
+	t.Helper()
+	a.m.Page, a.m.Settings.Group = view.PageSettings, 5 // Usage
+	if !a.m.UsagePageOpen() {
+		t.Fatal("group 5 is not the usage group")
+	}
+}
+
+// TestUsagePage checks the usage group (DESIGN §11.7, ADR-0096): the status
+// bar's switch off, nothing read until it opens; open, read and agy asked,
+// every account shown with its folders, Codex's credits, agy's groups; not
+// asked again opening within five minutes, unless Refresh; closed, no reads
+// wait.
+func TestUsagePage(t *testing.T) {
+	a, p, c := deployApp(t, nil)
+	timers := &usageTimers{fns: map[time.Duration]func(){}}
+	a.after = timers.after
+	balance := 9591.35
+	s := &usageServe{reply: func(proto.UsageReadParams) (any, error) {
+		u := usageEntries()
+		u[2].Credits = &proto.UsageCredits{Balance: &balance}
+		return proto.UsageReadResult{Usage: u}, nil
+	}, probe: func(string) (any, error) { return proto.UsageProbeResult{Usage: usageAgy()}, nil }}
+	a.o.ServeDial = s.dial
+	a.m.Settings.StatusUsage = false
+	a.AfterFrame()
+	a.startServe(c, "/helper")
+	until(t, p.drain, func() bool { return c.serveClient() != nil && a.usage.conn == c })
+	p.drain()
+	if s.count() != 0 || s.asked() != 0 {
+		t.Fatalf("%d reads, %d asks with the switch off and the page closed", s.count(), s.asked())
+	}
+
+	openUsagePage(t, a)
+	a.AfterFrame()
+	until(t, p.drain, func() bool {
+		return s.count() == 1 && s.asked() == 1 && len(a.m.UsagePage.Sections) == 3 && !a.m.UsagePage.Sections[2].Asking
+	})
+	if a.m.Usage != nil {
+		t.Fatalf("the status bar shows usage with its switch off: %+v", a.m.Usage)
+	}
+	claude, codex, agy := a.m.UsagePage.Sections[0], a.m.UsagePage.Sections[1], a.m.UsagePage.Sections[2]
+	if claude.Agent != "claude" || claude.Source != view.UsageFromStatusline || len(claude.Accounts) != 1 || !slices.Equal(claude.Accounts[0].Homes, []string{"~/.claude"}) {
+		t.Fatalf("Claude %+v", claude)
+	}
+	// Two accounts, both shown, by folder.
+	if codex.Source != view.UsageFromRecords || len(codex.Accounts) != 2 || !slices.Equal(codex.Accounts[0].Homes, []string{"~/.codex"}) ||
+		codex.Accounts[0].Credits != nil || codex.Accounts[1].Limits[0].Used != 64 || codex.Accounts[1].Credits == nil || codex.Accounts[1].Credits.Balance != balance {
+		t.Fatalf("Codex %+v", codex)
+	}
+	if agy.Agent != proto.AgentAgy || agy.Source != view.UsageFromProbe || agy.Reason != "" || len(agy.Accounts) != 1 {
+		t.Fatalf("agy %+v", agy)
+	}
+	if u := agy.Accounts[0]; !slices.Equal(u.Homes, []string{"~/.gemini"}) || len(u.Groups) != 2 || u.Groups[1].Name != "Claude and GPT models" ||
+		u.Limits[1].Used != 8.1253 || u.Credits == nil || u.Credits.Balance != 0 || u.Credits.Unlimited {
+		t.Fatalf("agy's account %+v", u)
+	}
+
+	// Closed and open again at once: read, not asked.
+	a.m.Page = view.PageMain
+	a.AfterFrame()
+	if len(timers.fns) != 0 || a.m.UsagePage.Sections != nil {
+		t.Fatalf("closed, yet reads wait %v, page %+v", slices.Collect(mapKeys(timers.fns)), a.m.UsagePage)
+	}
+	openUsagePage(t, a)
+	a.AfterFrame()
+	until(t, p.drain, func() bool { return s.count() == 2 && !a.usage.busy })
+	if s.asked() != 1 {
+		t.Fatalf("asked %d times within five minutes", s.asked())
+	}
+	// Refresh: asked again, failing this time; what it told stays.
+	s.mu.Lock()
+	s.probe = func(string) (any, error) { return nil, proto.Errorf(proto.CodeInternalError, "PRIVATE") }
+	s.mu.Unlock()
+	a.do(view.Action{Kind: view.DoUsageProbe, Agent: proto.AgentAgy})
+	a.do(view.Action{Kind: view.DoUsageProbe, Agent: proto.AgentAgy})
+	until(t, p.drain, func() bool { return s.asked() == 2 && a.m.UsagePage.Sections[2].Reason == proto.UsageProbeFailed })
+	if agy := a.m.UsagePage.Sections[2]; agy.Asking || len(agy.Accounts) != 1 {
+		t.Fatalf("agy after a failed ask %+v", agy)
+	}
+	p.drain()
+	if s.asked() != 2 {
+		t.Fatalf("a second Refresh during the ask asked again: %d", s.asked())
+	}
+	// An answer is old after five minutes: asked again as the page opens.
+	a.usage.probes[proto.AgentAgy].at = time.Now().Add(-usageProbeAgain)
+	a.m.Page = view.PageMain
+	a.AfterFrame()
+	openUsagePage(t, a)
+	a.AfterFrame()
+	until(t, p.drain, func() bool { return s.asked() == 3 && !a.usage.probes[proto.AgentAgy].busy })
+}
+
+// usagePage on its own: one Codex account in two folders one card with
+// both; no answer and no server, the reason says so.
+func TestUsagePageSections(t *testing.T) {
+	entries := map[usageKey]proto.AgentUsage{}
+	for _, u := range usageEntries() {
+		entries[usageKey{u.Agent, u.Home}] = u
+	}
+	sub := entries[usageKey{"codex", "/home/u/.codex-sub"}]
+	sub.Limits = []proto.UsageLimit{{Window: proto.UsageSevenDays, Used: 64, ResetsAt: "2026-11-16T19:00:07Z"}}
+	entries[usageKey{"codex", "/home/u/.codex-sub"}] = sub
+	old := entries[usageKey{"codex", "/home/u/.codex"}]
+	old.Limits = []proto.UsageLimit{{Window: proto.UsageSevenDays, Used: 12, ResetsAt: "2026-11-16T19:00:07Z"}}
+	entries[usageKey{"codex", "/home/u/.codex"}] = old
+	if codex := usagePage(entries, nil, "/home/u", true).Sections[1]; len(codex.Accounts) != 1 ||
+		!slices.Equal(codex.Accounts[0].Homes, []string{"~/.codex", "~/.codex-sub"}) || codex.Accounts[0].Limits[0].Used != 64 {
+		t.Fatalf("one account in two folders: %+v", codex)
+	}
+	page := usagePage(entries, nil, "/home/u", false)
+	if len(page.Sections) != 3 || page.Sections[2].Reason != view.UsageOffline || len(page.Sections[2].Accounts) != 0 {
+		t.Fatalf("offline %+v", page)
+	}
+	if page := usagePage(entries, nil, "/home/u", true); page.Sections[2].Reason != "" {
+		t.Fatalf("not asked yet, live: %+v", page.Sections[2])
+	}
+	asked := usageAgy()
+	probes := map[string]*usageProbe{proto.AgentAgy: {usage: asked, reason: proto.UsageProbeAPIKey, busy: true}}
+	page = usagePage(entries, probes, "/home/u", false)
+	if agy := page.Sections[2]; !agy.Asking || agy.Reason != proto.UsageProbeAPIKey || len(agy.Accounts) != 1 || agy.Accounts[0].Homes[0] != "~/.gemini" {
+		t.Fatalf("asking %+v", agy)
+	}
+	// Told before, the server gone since: its card stays, offline said.
+	probes[proto.AgentAgy] = &usageProbe{usage: asked}
+	if agy := usagePage(entries, probes, "/home/u", false).Sections[2]; agy.Reason != view.UsageOffline || len(agy.Accounts) != 1 {
+		t.Fatalf("offline after an answer %+v", agy)
+	}
+}
+
+// Three folders of one account, the first and second each found it by a
+// window of their own with the third: one account, one card.
+func TestUsageAccountsJoin(t *testing.T) {
+	five := proto.UsageLimit{Window: proto.UsageFiveHours, Used: 10, ResetsAt: "2026-11-22T12:00:07Z"}
+	week := proto.UsageLimit{Window: proto.UsageSevenDays, Used: 40, ResetsAt: "2026-11-25T08:49:11Z"}
+	entries := map[usageKey]proto.AgentUsage{}
+	for _, u := range []proto.AgentUsage{
+		{Agent: "codex", Home: "/home/u/.codex-a", At: "2026-11-22T09:00:00Z", Limits: []proto.UsageLimit{five}},
+		{Agent: "codex", Home: "/home/u/.codex-b", At: "2026-11-22T09:01:00Z", Limits: []proto.UsageLimit{week}},
+		{Agent: "codex", Home: "/home/u/.codex-c", At: "2026-11-22T09:02:00Z", Limits: []proto.UsageLimit{five, week}},
+		{Agent: "codex", Home: "/home/u/.codex-d", At: "2026-11-22T09:03:00Z", Limits: []proto.UsageLimit{{Window: proto.UsageSevenDays, Used: 5, ResetsAt: "2026-11-27T01:02:03Z"}}},
+	} {
+		entries[usageKey{u.Agent, u.Home}] = u
+	}
+	got := usageAccounts(entries, "codex")
+	if len(got) != 2 || len(got[0]) != 3 || got[0][0].Home != "/home/u/.codex-a" || got[0][2].Home != "/home/u/.codex-c" || got[1][0].Home != "/home/u/.codex-d" {
+		t.Fatalf("accounts %+v", got)
+	}
+}
+
+// Behind another server (ADR-0088), an App keeps the page it showed, which
+// is not on the screen: nothing read for it, nothing asked.
+func TestUsagePageBehind(t *testing.T) {
+	a, p, c := deployApp(t, nil)
+	timers := &usageTimers{fns: map[time.Duration]func(){}}
+	a.after = timers.after
+	s := &usageServe{reply: func(proto.UsageReadParams) (any, error) { return proto.UsageReadResult{Usage: usageEntries()}, nil },
+		probe: func(string) (any, error) { return proto.UsageProbeResult{Usage: usageAgy()}, nil }}
+	a.o.ServeDial = s.dial
+	front := false
+	a.o.Current = func() bool { return front }
+	a.m.Settings.StatusUsage = false
+	openUsagePage(t, a)
+	a.AfterFrame()
+	a.startServe(c, "/helper")
+	until(t, p.drain, func() bool { return c.serveClient() != nil && a.usage.conn == c })
+	a.AfterFrame()
+	p.drain()
+	if s.count() != 0 || s.asked() != 0 || len(timers.fns) != 0 {
+		t.Fatalf("behind: %d reads, %d asks, waiting %v", s.count(), s.asked(), slices.Collect(mapKeys(timers.fns)))
+	}
+	front = true
+	a.AfterFrame()
+	until(t, p.drain, func() bool { return s.count() == 1 && s.asked() == 1 })
+	front = false
+	a.AfterFrame()
+	if len(timers.fns) != 0 || a.m.UsagePage.Sections != nil {
+		t.Fatalf("behind again, yet reads wait %v", slices.Collect(mapKeys(timers.fns)))
+	}
+}
+
+// An answer coming after its connection went tells nothing of the server
+// shown now: not kept, and the page says why it has none.
+func TestUsageProbeAfterItsConnection(t *testing.T) {
+	a, p, c := deployApp(t, nil)
+	gate := make(chan struct{})
+	s := &usageServe{reply: func(proto.UsageReadParams) (any, error) { return proto.UsageReadResult{}, nil },
+		probe: func(string) (any, error) { <-gate; return proto.UsageProbeResult{Usage: usageAgy()}, nil }}
+	a.o.ServeDial = s.dial
+	openUsagePage(t, a)
+	a.AfterFrame()
+	a.startServe(c, "/helper")
+	until(t, p.drain, func() bool {
+		return s.asked() == 1 && a.m.UsagePage.Sections != nil && a.m.UsagePage.Sections[2].Asking
+	})
+	a.current = nil
+	close(gate)
+	until(t, p.drain, func() bool { return !a.usage.probes[proto.AgentAgy].busy })
+	a.AfterFrame()
+	if agy := a.m.UsagePage.Sections[2]; len(agy.Accounts) != 0 || agy.Asking || agy.Reason != view.UsageOffline {
+		t.Fatalf("agy %+v", agy)
+	}
+	a.current = c
 }
 
 func mapKeys[K comparable, V any](m map[K]V) func(func(K) bool) {

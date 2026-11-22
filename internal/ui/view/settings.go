@@ -21,6 +21,7 @@ const (
 	setTerminal
 	setChat
 	setAgents
+	setUsage
 	setSubagents
 	setPermissions
 	setNotifications
@@ -36,11 +37,18 @@ func (m *Model) AppearanceSettingsOpen() bool {
 	return m.Page == PageSettings && m.Settings.Group == setAppearance
 }
 
+// UsagePageOpen tells the controller to read the usage while the usage
+// group shows (§11.7), the status bar's setting off too, and to ask the
+// agents that tell theirs only when asked.
+func (m *Model) UsagePageOpen() bool {
+	return m.Page == PageSettings && m.Settings.Group == setUsage
+}
+
 // settingsGroupNames names the settings groups, by their constants.
 func settingsGroupNames(tx locales.Messages) []string {
 	return []string{
 		setGeneral: tx.SettingsGeneral(), setAppearance: tx.SettingsAppearance(), setTerminal: tx.SettingsTerminal(), setChat: tx.SettingsChat(),
-		setAgents: tx.SettingsAgents(), setSubagents: tx.SettingsSubagents(), setPermissions: tx.SettingsPermissions(), setNotifications: tx.SettingsNotifications(),
+		setAgents: tx.SettingsAgents(), setUsage: tx.SettingsUsage(), setSubagents: tx.SettingsSubagents(), setPermissions: tx.SettingsPermissions(), setNotifications: tx.SettingsNotifications(),
 		setTunnels: tx.SettingsTunnels(), setSecrets: tx.SettingsSecrets(), setShortcuts: tx.SettingsShortcuts(), setAbout: tx.SettingsAbout(),
 	}
 }
@@ -113,6 +121,8 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 					generalSettings(c, t, &m.Settings)
 				case setAgents:
 					agentSettings(c, t, m)
+				case setUsage:
+					usageSettings(c, t, m)
 				case setSubagents:
 					subagentSettings(c, t, m)
 				case setTerminal:
@@ -340,14 +350,6 @@ func agentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 		serverCopyButton(c, m)
 	})
 	quickPalette(c, t, m)
-	// For every agent, so above their tabs (ADR-0043).
-	ui.Column(c).MaxWidth(880).Children(func() {
-		settingsList(c, t, func() {
-			settingsItem(c, t, true, tx.SettingsStatusUsage(), tx.SettingsStatusUsageNote(), func() {
-				widget.Switch(c, &s.StatusUsage, "").Label(tx.SettingsStatusUsage())
-			})
-		})
-	})
 	if len(s.Agents) == 0 {
 		return
 	}

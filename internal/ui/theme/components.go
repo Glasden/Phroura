@@ -178,6 +178,9 @@ type Usage struct {
 	Width, Height, Radius   float32
 	TickWidth, TickHeight   float32
 	Track, Fill, Tick, Near ui.Color
+	// The usage page's bars (§11.7) are as wide as their row, PageHeight
+	// high, with a tick PageTickWidth by PageTickHeight.
+	PageHeight, PageTickWidth, PageTickHeight float32
 }
 
 // Spinner is the loading spinner, colored as its text.
@@ -406,7 +409,8 @@ func components(t *Tokens) {
 	}
 	t.Progress = Progress{Height: px(4), Radius: r.Pill, Track: c.Hairline, Fill: c.Inverse}
 	t.Usage = Usage{Width: px(40), Height: px(4), Radius: r.Pill, TickWidth: px(1.5), TickHeight: px(10),
-		Track: c.Border, Fill: c.TextSecondary, Tick: c.TextMuted, Near: c.Warning}
+		Track: c.Border, Fill: c.TextSecondary, Tick: c.TextMuted, Near: c.Warning,
+		PageHeight: px(6), PageTickWidth: px(2), PageTickHeight: px(12)}
 	t.Spinner = Spinner{Small: px(13), Medium: px(16), Stroke: px(1.5)}
 	t.Diff = Diff{
 		AddedCount:   c.Success,

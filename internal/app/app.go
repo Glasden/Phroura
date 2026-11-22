@@ -129,6 +129,10 @@ type Options struct {
 	desktopInput *atomic.Int64 // shared by the window's Apps for quiet spawn offers
 	// Connected runs on the UI thread after the first successful connection.
 	Connected func()
+	// Current reports whether this App is the window's current server's
+	// (ADR-0088); nil: it is. One behind keeps the page it last showed,
+	// which is not on the screen.
+	Current func() bool
 	// Deploy overrides helper setup. Nil uses embedded builds and BinDir.
 	Deploy func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error)
 	// SetupExec overrides setup exec for tests.
@@ -960,6 +964,8 @@ func (a *App) do(action view.Action) {
 		a.chooseLiveModel(action.Session, "", "", true)
 	case view.DoAgentModels:
 		a.agentModels(action.Agent, action.On)
+	case view.DoUsageProbe:
+		a.probeUsage(action.Agent, true)
 	case view.DoChatCopy:
 		a.chatCopy(action.Name)
 	case view.DoChatLink:
