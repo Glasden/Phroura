@@ -59,6 +59,7 @@ type chatSubscription struct {
 	reader   chatReader
 	path     string
 	openCode *openCodeChat
+	queue    *chatSubscriptionQueue
 
 	searchCancel context.CancelFunc // only the request handler accesses this
 
@@ -150,7 +151,10 @@ func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p pr
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	c := &chatSubscription{cancel: cancel, closed: make(chan struct{}), done: make(chan struct{}), file: f, reader: a, path: p.Path}
+	c := &chatSubscription{
+		cancel: cancel, closed: make(chan struct{}), done: make(chan struct{}),
+		file: f, reader: a, path: p.Path, queue: newChatSubscriptionQueue(p, spec),
+	}
 	if s.chats == nil {
 		s.chats = map[string]*chatSubscription{}
 	}
@@ -163,6 +167,7 @@ func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p pr
 		defer close(c.done)
 		defer cancel()
 		defer finish()
+		defer c.queue.stop()
 		select {
 		case <-ctx.Done():
 			return
@@ -301,7 +306,8 @@ func chatHistoryForward(ctx context.Context, f *os.File, a chatReader, start, si
 // the record is opened, by the rules of any, as it comes. False: the subscription ended,
 // what it came to not a record or the terminal gone.
 func (s *serveState) chatWait(ctx context.Context, req *proto.Request, p proto.ChatSubscribeParams, c *chatSubscription, finish func()) (os.FileInfo, string, bool) {
-	if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, Rows: []proto.ChatRow{}}) != nil {
+	c.queue.refresh(ctx, s, p, 0)
+	if c.queue.notify(req, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, Rows: []proto.ChatRow{}}, c.queue.change(s)) != nil {
 		return nil, "", false
 	}
 	ticker := time.NewTicker(chatPoll)
@@ -311,10 +317,17 @@ func (s *serveState) chatWait(ctx context.Context, req *proto.Request, p proto.C
 		case <-ctx.Done():
 			return nil, "", false
 		case <-ticker.C:
+		case <-c.queue.screenTick():
 		}
 		f, info, identity, err := openChatFile(p.Path, s.cli.env)
 		switch {
 		case errors.Is(err, errChatMissing):
+			c.queue.refresh(ctx, s, p, 0)
+			if queue := c.queue.change(s); queue != nil {
+				if c.queue.notify(req, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Rows: []proto.ChatRow{}}, queue) != nil {
+					return nil, "", false
+				}
+			}
 			continue
 		case err != nil:
 			// The ID goes first, as chatLoop's: a call after the event finds it gone.
@@ -401,6 +414,10 @@ func chatRecord(f *os.File, a chatReader, start, end int64) ([]proto.ChatRow, er
 // Carry the sizes already measured while enforcing per-row limits into batch
 // assembly. Re-marshaling every row here and again at each batch is costly.
 func chatRecordSized(f *os.File, a chatReader, start, end int64) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel, chatRecordContext, int, error) {
+	return chatRecordSizedQueue(f, a, start, end, nil)
+}
+
+func chatRecordSizedQueue(f *os.File, a chatReader, start, end int64, queue *claudeQueueOperation) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel, chatRecordContext, int, error) {
 	if end-start-1 > proto.MaxChatLineBytes {
 		rows := []proto.ChatRow{{Offset: start, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeSkipped}}
 		return rows, nil, nil, chatRecordContext{}, chatRowsSize(rows), nil
@@ -410,6 +427,9 @@ func chatRecordSized(f *os.File, a chatReader, start, end int64) ([]proto.ChatRo
 		if _, err := f.ReadAt(b, start); err != nil {
 			return nil, nil, nil, chatRecordContext{}, 0, err
 		}
+	}
+	if queue != nil {
+		queue.op, queue.content, _ = claudeQueueRecord(b)
 	}
 	rows, meta, model := a.ChatRecord(b)
 	var context chatRecordContext
@@ -779,6 +799,9 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 			req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: []proto.ChatRow{}, Ended: true})
 		}
 	}()
+	if err := c.queue.rebuild(f, initial.Size()); err != nil {
+		return
+	}
 	boundary := false
 	if p.After != nil {
 		boundary, _ = chatBoundary(f, *p.After, initial.Size())
@@ -794,7 +817,10 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 			return
 		}
 		agents, delegations := readChanges()
-		if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end, Rows: result.Rows, Meta: resetMeta, Model: resetModel, Context: resetUsage, Agents: agents, Delegations: delegations}) != nil {
+		c.queue.refresh(ctx, s, p, initial.Size())
+		event := proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end,
+			Rows: result.Rows, Meta: resetMeta, Model: resetModel, Context: resetUsage, Agents: agents, Delegations: delegations}
+		if c.queue.notify(req, event, c.queue.change(s)) != nil {
 			return
 		}
 		cursor, emitted = end, end
@@ -815,6 +841,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		meta    *proto.ChatMeta
 		model   *proto.ChatModel
 		context chatRecordContext
+		queue   claudeQueueOperation
 		size    int
 	}
 	var pending *pendingRecord
@@ -830,6 +857,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 			return
 		}
 		previousSize = info.Size()
+		c.queue.refresh(ctx, s, p, info.Size())
 		rows := []proto.ChatRow{}
 		batchBytes := 2
 		scanned := int64(0)
@@ -846,11 +874,16 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 				if next == cursor {
 					break
 				}
-				group, recordMeta, recordModel, recordContext, encodedSize, err := chatRecordSized(f, c.reader, cursor, next)
+				var operation *claudeQueueOperation
+				if c.queue.claudeRecord(cursor) {
+					operation = &record.queue
+				}
+				group, recordMeta, recordModel, recordContext, encodedSize, err := chatRecordSizedQueue(f, c.reader, cursor, next, operation)
 				if err != nil {
 					return
 				}
-				record = pendingRecord{end: next, rows: group, meta: recordMeta, model: recordModel, context: recordContext, size: encodedSize}
+				record.end, record.rows, record.meta, record.model = next, group, recordMeta, recordModel
+				record.context, record.size = recordContext, encodedSize
 			}
 			next, group := record.end, record.rows
 			n := 0
@@ -871,6 +904,9 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 			if record.meta != nil {
 				meta = record.meta
 			}
+			if record.queue.op != "" && c.queue.claudeRecord(cursor) {
+				c.queue.claude.queue.apply(record.queue.op, record.queue.content)
+			}
 			rows = append(rows, group...)
 			batchBytes += n
 			scanned += next - cursor
@@ -890,10 +926,21 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		if usage != nil && (emittedUsage == nil || *usage != *emittedUsage) {
 			changedUsage = usage
 		}
-		if len(rows) > 0 || changedMeta != nil || changedModel != nil || changedUsage != nil {
-			if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: cursor, Rows: rows, Meta: changedMeta, Model: changedModel, Context: changedUsage}) != nil {
+		queue := c.queue.change(s)
+		recordChanged := len(rows) > 0 || changedMeta != nil || changedModel != nil || changedUsage != nil
+		if queue != nil && c.queue.screen && len(rows) == 0 && (recordChanged || c.queue.standalone(queue)) {
+			if c.queue.notify(req, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: rows}, queue) != nil {
 				return
 			}
+			queue = nil
+		}
+		if recordChanged || c.queue.standalone(queue) {
+			event := proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: cursor, Rows: rows,
+				Meta: changedMeta, Model: changedModel, Context: changedUsage}
+			if c.queue.notify(req, event, queue) != nil {
+				return
+			}
+			queue = nil
 			emitted = cursor
 			emittedMeta = meta
 			emittedModel = model
@@ -901,7 +948,9 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		}
 		agents, delegations := readChanges()
 		if agents != nil || delegations != nil {
-			if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: []proto.ChatRow{}, Agents: agents, Delegations: delegations}) != nil {
+			event := proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted,
+				Rows: []proto.ChatRow{}, Agents: agents, Delegations: delegations}
+			if c.queue.notify(req, event, queue) != nil {
 				return
 			}
 		}
@@ -912,6 +961,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-c.queue.screenTick():
 		}
 	}
 }

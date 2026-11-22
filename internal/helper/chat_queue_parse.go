@@ -289,36 +289,39 @@ func codexQueue(plain []string, top int) (items []codexQueueItem, running bool) 
 }
 
 // chatQueueFromCodex is the queue as chat.rows sends it, each item's text
-// replaced with the full text serve sent when the screen shows its start
-// (sent is oldest first).
+// replaced with the full text serve sent when the screen shows a match
+// or a truncated prefix (sent is oldest first).
 func chatQueueFromCodex(items []codexQueueItem, sent []string) proto.ChatQueue {
 	out := make([]proto.ChatQueueItem, 0, min(len(items), proto.MaxChatQueueItems))
 	steps, turns := 0, 0
-	for _, item := range items[:min(len(items), proto.MaxChatQueueItems)] {
-		text, truncated := item.text, item.truncated
-		if full, ok := chatFullText(item.text, item.truncated, sent); ok {
-			text, truncated = full, false
-		}
-		out = append(out, chatQueueItem(text, item.when, item.when == proto.ChatRunningTurn, truncated))
+	for _, item := range items {
 		if item.when == proto.ChatRunningTurn {
 			turns++
 		} else {
 			steps++
 		}
+		if len(out) == proto.MaxChatQueueItems {
+			continue
+		}
+		text, truncated := item.text, item.truncated
+		if full, ok := chatFullText(item.text, item.truncated, sent); ok {
+			text, truncated = full, false
+		}
+		out = append(out, chatQueueItem(text, item.when, item.when == proto.ChatRunningTurn, truncated))
 	}
 	return proto.ChatQueue{Items: out, SendNow: steps > 0 && turns == 0}
 }
 
 // chatFullText finds the most recent sent text the screen shows: the same
-// without whitespace, or, cut short, starting with what shows.
-func chatFullText(shown string, truncated bool, sent []string) (string, bool) {
+// without whitespace, or starting with what shows when prefixes are allowed.
+func chatFullText(shown string, allowPrefix bool, sent []string) (string, bool) {
 	want := withoutSpace(shown)
 	if want == "" {
 		return "", false
 	}
 	for i := len(sent) - 1; i >= 0; i-- {
 		have := withoutSpace(sent[i])
-		if have == want || truncated && strings.HasPrefix(have, want) {
+		if have == want || allowPrefix && strings.HasPrefix(have, want) {
 			return sent[i], true
 		}
 	}
