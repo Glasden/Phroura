@@ -126,8 +126,16 @@ func (c *cli) cleanSpawnClaims() {
 		if !proto.ValidRequestID(name) {
 			continue
 		}
+		// O_PATH|O_NOFOLLOW: a symlink is opened as itself and skipped below.
+		// (syscall.Fstatat does not exist on linux/amd64.)
+		fd, err := syscall.Openat(int(dir.Fd()), name, fsOPath|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		if err != nil {
+			continue
+		}
 		var st syscall.Stat_t
-		if syscall.Fstatat(int(dir.Fd()), name, &st, 0x100 /* AT_SYMLINK_NOFOLLOW */) != nil || st.Mode&syscall.S_IFMT != syscall.S_IFREG {
+		err = syscall.Fstat(fd, &st)
+		syscall.Close(fd)
+		if err != nil || st.Mode&syscall.S_IFMT != syscall.S_IFREG {
 			continue
 		}
 		if time.Unix(st.Mtim.Unix()).Before(cutoff) {
