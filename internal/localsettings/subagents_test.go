@@ -115,7 +115,7 @@ func TestSubagentsVisibilityPresenceAndValidation(t *testing.T) {
 }
 
 func TestSubagentsDefaultsOmitted(t *testing.T) {
-	for _, v := range []Subagents{{}, {Enabled: Of(true), SystemPrompt: Of(""), MaxRunning: Of(8), AutoClose: Of("off"), CloseEndedTabs: Of(true), HideFooter: map[string]bool{"codex": false}}} {
+	for _, v := range []Subagents{{}, {Enabled: Of(true), SystemPrompt: Of(""), MaxRunning: Of(8), AutoClose: Of("off"), CloseEndedTabs: Of(true), Unattended: Of(true), HideFooter: map[string]bool{"codex": false}}} {
 		fields := object{}
 		putSubagents(fields, v)
 		if len(fields) != 0 {
@@ -143,6 +143,25 @@ func TestSubagentsCloseEndedTabs(t *testing.T) {
 		t.Fatalf("off written as %s", raw(fields))
 	}
 	if (Subagents{CloseEndedTabs: Of(false)}).Equal(Subagents{}) {
+		t.Fatal("Equal missed the field")
+	}
+}
+
+// Starting auto presets with no device online is on when nothing says
+// otherwise, so only off is written (ADR-0097).
+func TestSubagentsUnattended(t *testing.T) {
+	if got := decodeSubagents(raw(map[string]any{})).Unattended; got.Present {
+		t.Fatalf("absent decoded as %+v", got)
+	}
+	if got := decodeSubagents(raw(map[string]any{"unattended": "no"})).Unattended; got.Present {
+		t.Fatalf("a string decoded as %+v", got)
+	}
+	fields := object{}
+	putSubagents(fields, Subagents{Unattended: Of(false)})
+	if back := decodeSubagents(fields["subagents"]).Unattended; !back.Present || back.V {
+		t.Fatalf("off written as %s", raw(fields))
+	}
+	if (Subagents{Unattended: Of(false)}).Equal(Subagents{}) {
 		t.Fatal("Equal missed the field")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -158,6 +159,80 @@ func TestSpawnPresetPublication(t *testing.T) {
 	}
 }
 
+func TestSpawnPresetPublicationUnattendedAndPlaces(t *testing.T) {
+	h := newHarness(t)
+	c := permissionConnection(t, h)
+	h.a.connections = []*connection{c}
+	var mu sync.Mutex
+	var sent []proto.PresetsSetParams
+	published := func() []proto.PresetsSetParams {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(sent)
+	}
+	f := &fakeServe{snapshot: appSpawnSnapshot()}
+	f.extra = func(_ context.Context, req *proto.Request) (any, error) {
+		if req.Method != proto.MethodPresetsSet {
+			return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
+		}
+		var p proto.PresetsSetParams
+		if err := req.Decode(&p); err != nil {
+			return nil, err
+		}
+		if err := p.Validate(); err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		sent = append(sent, p)
+		mu.Unlock()
+		return proto.PresetsSetResult{Changed: true}, nil
+	}
+	h.a.o.ServeDial = f.dial
+	subagents := &h.a.m.Settings.Subagents
+	subagents.Places = []view.SpawnPlace{
+		{Host: h.a.o.Host, Repo: "/srv/repo/.git"}, {Host: "elsewhere", Dir: "/other"},
+		{Host: h.a.o.Host, Dir: "relative"}, {Host: h.a.o.Host, Dir: "/srv/scratch"},
+	}
+	h.a.startServe(c, "/helper")
+	readyFileServe(t, h.p, c)
+	h.a.syncSettings()
+	await := func(n int) proto.PresetsSetParams {
+		t.Helper()
+		until(t, h.p.drain, func() bool { return len(published()) == n && !c.presetsBusy })
+		return published()[n-1]
+	}
+	p := await(1)
+	if p.UnattendedOff || len(p.Places) != 2 || p.Places[0].Repo == nil || *p.Places[0].Repo != "/srv/repo/.git" ||
+		p.Places[1].Dir == nil || *p.Places[1].Dir != "/srv/scratch" {
+		t.Fatalf("published unattended flag or places: %+v", p)
+	}
+	subagents.NoUnattended = true
+	h.a.syncSettings()
+	if got := await(2); !got.UnattendedOff || len(got.Places) != 2 {
+		t.Fatalf("turning unattended spawns off was not published: %+v", got)
+	}
+	subagents.Places = append(subagents.Places, view.SpawnPlace{Host: h.a.o.Host, Dir: "/srv/new"})
+	h.a.syncSettings()
+	if got := await(3); len(got.Places) != 3 || *got.Places[2].Dir != "/srv/new" {
+		t.Fatalf("a newly allowed place was not published: %+v", got.Places)
+	}
+}
+
+func TestPublishedPlacesKeepsTheLatestWithinTheLimit(t *testing.T) {
+	var places []chana.SpawnPlace
+	for i := range maxPublishedPlaces + 2 {
+		places = append(places, chana.SpawnPlace{Dir: "/d/" + strconv.Itoa(i)})
+	}
+	places = append(places, chana.SpawnPlace{Repo: "/r", Dir: "/both"}, chana.SpawnPlace{})
+	got := publishedPlaces(places)
+	if len(got) != maxPublishedPlaces || *got[0].Dir != "/d/2" || *got[len(got)-1].Dir != "/d/"+strconv.Itoa(maxPublishedPlaces+1) {
+		t.Fatalf("published %d places from %v to %v", len(got), *got[0].Dir, *got[len(got)-1].Dir)
+	}
+	if publishedPlaces(nil) != nil {
+		t.Fatal("no places should publish none")
+	}
+}
+
 func TestSpawnPresetPublicationOmitsProtectedPresets(t *testing.T) {
 	settings := chana.SpawnSettings{Presets: []chana.SpawnPreset{
 		{Kind: proto.AgentCodex, Name: "safe", Mode: proto.SpawnModeExec, Command: "run", Level: chana.Confirm,
@@ -165,7 +240,7 @@ func TestSpawnPresetPublicationOmitsProtectedPresets(t *testing.T) {
 			System: "system", SystemPayload: "payload", Fp: "0123456789abcdef", Model: "codex-model", Effort: "high"},
 		{Kind: proto.AgentCodex, Name: "protected", Mode: proto.SpawnModeExec, Command: "run", SystemPayload: "protected sentinel"},
 	}}
-	p := publishedPresets(settings, chana.Confirm, chana.Auto, func(p chana.SpawnPreset) bool { return strings.Contains(p.SystemPayload, "protected sentinel") })
+	p := publishedPresets(settings, false, chana.Confirm, chana.Auto, func(p chana.SpawnPreset) bool { return strings.Contains(p.SystemPayload, "protected sentinel") })
 	want := proto.PublishedPreset{
 		Kind: proto.AgentCodex, Name: "safe", Mode: proto.SpawnModeExec, Command: "run", Level: "confirm",
 		Description: "safe description", Resume: "restore {id}", DelegateCommand: "delegate", DelegateResume: "delegate restore {id}",

@@ -63,6 +63,7 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	s.Subagents = view.Subagents{
 		Off: sub.Enabled.Present && !sub.Enabled.V, Visibility: maps.Clone(sub.Visibility), VisibilityKept: maps.Clone(sub.VisibilityKept),
 		KeepEndedTabs: sub.CloseEndedTabs.Present && !sub.CloseEndedTabs.V,
+		NoUnattended:  sub.Unattended.Present && !sub.Unattended.V,
 		HideFooter:    maps.Clone(sub.HideFooter), SystemPrompt: sub.SystemPrompt.V,
 	}
 	if sub.Places != nil {
@@ -325,6 +326,9 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	}
 	if sub.KeepEndedTabs {
 		v.Subagents.CloseEndedTabs = localsettings.Of(false)
+	}
+	if sub.NoUnattended {
+		v.Subagents.Unattended = localsettings.Of(false)
 	}
 	v.Subagents.SystemPrompt = override(sub.SystemPrompt, "")
 	if sub.MaxRunning != 0 && sub.MaxRunning != 8 {

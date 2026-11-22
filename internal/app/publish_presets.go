@@ -10,11 +10,11 @@ import (
 	"phroura/internal/proto"
 )
 
-func publishedPresets(settings chana.SpawnSettings, methodLevel, listLevel chana.Level, containsToken func(chana.SpawnPreset) bool) proto.PresetsSetParams {
+func publishedPresets(settings chana.SpawnSettings, unattendedOff bool, methodLevel, listLevel chana.Level, containsToken func(chana.SpawnPreset) bool) proto.PresetsSetParams {
 	p := proto.PresetsSetParams{
 		Off: settings.Off, Disabled: methodLevel == chana.Disabled,
-		ListDisabled: listLevel != chana.Auto,
-		Visibility:   settings.Visible, Presets: []proto.PublishedPreset{},
+		ListDisabled: listLevel != chana.Auto, UnattendedOff: unattendedOff,
+		Visibility: settings.Visible, Presets: []proto.PublishedPreset{},
 	}
 	if settings.MaxRunning != 0 {
 		p.MaxRunning = &settings.MaxRunning
@@ -22,6 +22,7 @@ func publishedPresets(settings chana.SpawnSettings, methodLevel, listLevel chana
 	if p.Off || p.Disabled {
 		return p
 	}
+	p.Places = publishedPlaces(settings.Places)
 	for _, preset := range settings.Presets {
 		level := chana.EffectiveLevel(proto.MethodAgentSpawn, chana.Situation{
 			Spawn: []chana.SpawnRow{{Level: preset.Level, SameRepo: true}}, SpawnRouteValid: true,
@@ -36,6 +37,26 @@ func publishedPresets(settings chana.SpawnSettings, methodLevel, listLevel chana
 		})
 	}
 	return p
+}
+
+// maxPublishedPlaces is presets.set's limit on places (protocol §6.30).
+const maxPublishedPlaces = 256
+
+// publishedPlaces are this server's always-allowed places (ADR-0066) as
+// presets.set carries them (ADR-0097). One the protocol would refuse is left
+// out rather than making the whole copy unpublishable; past the limit the
+// latest allowed are kept.
+func publishedPlaces(places []chana.SpawnPlace) []proto.SpawnsPlace {
+	var out []proto.SpawnsPlace
+	for _, place := range places {
+		switch {
+		case place.Repo != "" && place.Dir == "" && proto.ValidUsagePath(place.Repo):
+			out = append(out, proto.SpawnsPlace{Repo: &place.Repo})
+		case place.Dir != "" && place.Repo == "" && proto.ValidUsagePath(place.Dir):
+			out = append(out, proto.SpawnsPlace{Dir: &place.Dir})
+		}
+	}
+	return out[max(0, len(out)-maxPublishedPlaces):]
 }
 
 // publishable keeps settings the protocol rejects from leaving an older,
@@ -90,7 +111,7 @@ func (a *App) publishPresetsWithRetry(retryDelay time.Duration) {
 	if channel != nil {
 		containsToken = channel.SpawnPresetContainsToken
 	}
-	p := publishedPresets(a.spawnSettings, methodLevel, listLevel, containsToken)
+	p := publishedPresets(a.spawnSettings, a.appliedSubagents.NoUnattended, methodLevel, listLevel, containsToken)
 	c.presetsVersion, c.presetsLevel = a.spawnSettingsVersion, methodLevel
 	if c.presetsSent != nil && reflect.DeepEqual(*c.presetsSent, p) {
 		return

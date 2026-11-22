@@ -43,6 +43,9 @@ type Subagents struct {
 	// KeepEndedTabs keeps a child's tab as its session ends (ADR-0019); the zero value
 	// closes it.
 	KeepEndedTabs bool
+	// NoUnattended keeps the server from starting auto presets while no device
+	// is online (ADR-0097); the zero value lets it.
+	NoUnattended bool
 	// Places are where sub-agents start without a card for their folder, as the
 	// user allowed on the cards (ADR-0066), in the order allowed.
 	Places []SpawnPlace
@@ -70,7 +73,7 @@ func (p SpawnPlace) Path() string {
 
 func (s Subagents) Equal(o Subagents) bool {
 	return s.Off == o.Off && s.SystemPrompt == o.SystemPrompt && s.MaxRunning == o.MaxRunning &&
-		s.AutoClose == o.AutoClose && s.KeepEndedTabs == o.KeepEndedTabs && slices.Equal(s.Presets, o.Presets) &&
+		s.AutoClose == o.AutoClose && s.KeepEndedTabs == o.KeepEndedTabs && s.NoUnattended == o.NoUnattended && slices.Equal(s.Presets, o.Presets) &&
 		(s.Places == nil) == (o.Places == nil) && slices.Equal(s.Places, o.Places) &&
 		maps.Equal(s.HideFooter, o.HideFooter) && visibilityEqual(s.Visibility, o.Visibility) &&
 		visibilityEqual(s.VisibilityKept, o.VisibilityKept)

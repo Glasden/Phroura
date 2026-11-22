@@ -1046,6 +1046,15 @@ func dispatchSection(c *ui.Context, t *theme.Tokens, s *Settings) {
 					Label(tx.SettingsSubLevel())
 			})
 		}
+		// With no device online the server starts auto presets (ADR-0097).
+		unattended := page.flag("unattended")
+		if unattended.sync(!sub.NoUnattended) {
+			sub.NoUnattended = !unattended.v
+		}
+		settingsItem(c, t, first, tx.SettingsSubUnattended(), tx.SettingsSubUnattendedNote(), func() {
+			widget.Switch(c, &unattended.v, "").Label(tx.SettingsSubUnattended())
+		})
+		first = false
 		for _, a := range s.Agents {
 			tmpl := AgentInfoOf(a.Kind).Spawn
 			if tmpl == nil || tmpl.HideFooter == (SpawnPiece{}) {

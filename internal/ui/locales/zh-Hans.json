@@ -1179,6 +1179,8 @@
   "settingsSubAutoCloseOff": "不自动关",
   "settingsSubCloseEndedTabs": "已结束子会话的标签",
   "settingsSubCloseEndedTabsNote": "会话没了就关掉标签。键盘正在这个标签里时留着，要你自己关。",
+  "settingsSubUnattended": "没有设备在线时也启动免确认的子 agent",
+  "settingsSubUnattendedNote": "桌面和手机都不在时，服务器照这台服务器的预设直接启动免确认的子 agent；要确认的不启动，agent 会收到没人能批的回复。",
   "settingsSubCommonSystem": "公共系统提示词",
   "settingsSubCommonSystemNote": "加在每个预设的系统提示词前面，手写命令的预设除外。不要放密钥。",
   "settingsAgentsBaseNote": "这也是子代理 default 预设的基底。",

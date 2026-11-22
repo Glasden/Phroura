@@ -17540,6 +17540,38 @@ func (msgs Messages) SettingsSubCloseEndedTabsNote() string {
 	return Catalog.Format(msgs.locale, "settingsSubCloseEndedTabsNote", nil)
 }
 
+// SettingsSubUnattended says "Start auto sub-agents with no device online"
+// in the language the app shows.
+//
+// Settings, Sub-agents, When spawning: switch, on by default. The server
+// starts presets that need no card while neither the desktop nor the phone
+// is connected.
+func SettingsSubUnattended() string { return In(i18n.Locale()).SettingsSubUnattended() }
+
+// SettingsSubUnattended says "Start auto sub-agents with no device online"
+// in the language of msgs.
+//
+// Settings, Sub-agents, When spawning: switch, on by default. The server
+// starts presets that need no card while neither the desktop nor the phone
+// is connected.
+func (msgs Messages) SettingsSubUnattended() string {
+	return Catalog.Format(msgs.locale, "settingsSubUnattended", nil)
+}
+
+// SettingsSubUnattendedNote says "With neither the desktop nor the phone connected, the server starts this server's presets that need no card on its ow…"
+// in the language the app shows.
+//
+// Settings, Sub-agents: under Start auto sub-agents with no device online.
+func SettingsSubUnattendedNote() string { return In(i18n.Locale()).SettingsSubUnattendedNote() }
+
+// SettingsSubUnattendedNote says "With neither the desktop nor the phone connected, the server starts this server's presets that need no card on its ow…"
+// in the language of msgs.
+//
+// Settings, Sub-agents: under Start auto sub-agents with no device online.
+func (msgs Messages) SettingsSubUnattendedNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubUnattendedNote", nil)
+}
+
 // SettingsSubCommonSystem says "Common system prompt"
 // in the language the app shows.
 //
