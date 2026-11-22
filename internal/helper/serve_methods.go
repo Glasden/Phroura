@@ -256,6 +256,46 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.listSecrets()
 		}
+	case proto.MethodPresetsSet:
+		var p proto.PresetsSetParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.presetsSet(ctx, req, p)
+		}
+	case proto.MethodTmuxLastInput:
+		var p proto.TmuxLastInputParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.tmuxLastInput(ctx, req, p)
+		}
+	case proto.MethodSpawnsAccept:
+		var p proto.SpawnsAcceptParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.spawnsAccept(ctx, req, p)
+		}
+	case proto.MethodSpawnsStop:
+		var p proto.SpawnsStopParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.spawnsStop(ctx, req, p)
+		}
+	case proto.MethodSpawnsAnswer:
+		var p proto.SpawnsAnswerParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.spawnsAnswer(ctx, req, p)
+		}
+	case proto.MethodSpawnsOffer:
+		var p proto.SpawnsOfferParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.spawnsOffer(ctx, req, p)
+		}
+	case proto.MethodSpawnsWait:
+		var p proto.SpawnsWaitParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.spawnsWait(ctx, req, p)
+		}
+	case proto.MethodSpawnsDecide:
+		var p proto.SpawnsDecideParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.spawnsDecide(ctx, req, p)
+		}
 	default:
 		return nil, nil, false
 	}
