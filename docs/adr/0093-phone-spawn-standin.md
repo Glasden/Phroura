@@ -23,7 +23,7 @@
 
 - 连桌面的 socket 得到 §5.1 的"未连接"（`ENOENT`、`ECONNREFUSED`、连接超时、hello 5 秒内没回）时，改连 `phone.sock`。这在发出任何请求之前判定，同一个请求不会两边都发。合着盖、SSH 还没断的笔记本也落在这一条里。
 - 得到 `EPERM`（沙箱）时不改连，照旧报沙箱（附录 C）：桌面可能就在。
-- 一次命令里定了哪边就一直用哪边，第 7 条的 `"at": "phone"` 除外。单独的 `wait`、`cancel` 先问桌面，桌面回 `not_found`、`"at": "phone"` 或没连上时再问手机。
+- 一次命令里定了哪边就一直用哪边，第 7 条的桌面断线除外。单独的 `wait`、`cancel` 先问桌面，桌面回 `not_found` 或没连上时再问手机。
 - 两边都不在，照旧退出码 3。别的命令（`preview`、`notify`、`ping`……）不改连，桌面不在时照旧退出码 3，agent 不会以为预览能用。
 - 退出码和输出格式不变；待处理时多一句卡片在哪边。
 - agent 不经 CLI、直接连 `phone.sock` 也可以，桌面在线时也一样：它走的是手机的规则（第 4、5 条），仍是用户自己定的。代价是 60 秒内的启动条数两边各算，最多翻倍。
@@ -50,7 +50,7 @@
 
 - 总开关：`presets.json` 说关，或者手机关了第 1 条的开关。
 - 目录下限（ADR-0066）：桌面允许过的仓库是放宽，不发布。手机自己存一份，卡片上"总是允许这个仓库"写进手机这台服务器的配置，同样经 `spawns.accept` 交给 serve。
-- 续接的下限：两条路都看所有人的输入，120 秒内抬到确认。在终端里打的字看 tmux 的 `client_activity`，任何一台桌面 attach 着的都算（它是否只随客户端的输入变，第 3 级实测确认）；经 serve 发的（`chat.send`、`chat.fill`、`chat.keys`），serve 把时刻记进已有的 `run/chat/<pane_pid>.lock`，两个 serve 都读。桌面那条路现在只看自己的输入，手机从 Chat 发的看不到，一起改。这条下限防的是误关正在写的会话，不是权限边界。
+- 续接的下限：两条路都看所有人的输入，120 秒内抬到确认。serve 新的 `tmux.lastInput` 取两者中较晚的：attach 在这个会话上的 tmux 客户端的 `client_activity`（任何一台桌面的都算；它是否只随客户端的输入变，第 3 级实测确认），和经 serve 发的（`chat.send`、`chat.fill`、`chat.keys`）写进 `run/chat/<pane_pid>.input` 的时刻。桌面那条路现在只看自己的输入，手机从 Chat 发的看不到，一起改。这条下限防的是误关正在写的会话，不是权限边界。
 - 调用方和递归、硬上限（alive 12、running 8、60 秒 16 条）、批准后的复核、`presetFp` 和委派的字段，规则同桌面，状态取 serve 自己的 tmux 快照。
 - 没有 `presets.json`（这台还没被新版桌面连过）：`agent.presets`、`agent.spawn` 回 `not_ready`，message 是 `no presets published on this server; connect Phroura on the desktop once`。
 
@@ -58,22 +58,22 @@
 
 **7. 桌面在线时，要确认的一批两边都有，先答的算。**
 
-- 桌面要为 `agent.spawn` 弹卡、而 `phone.sock` 连得上时，经 SSH 直接连它（direct-streamlocal，和通道 A 一样要服务器允许 streamlocal 转发），调 `agent.spawnOffer`，带上原请求、调用方的 origin 和 requestId。手机的 serve 把它当作经 `phone.sock` 来的同一批，按第 4、5 条算级别、建卡片，requestId 沿用桌面的。手机这边算出来免确认的（只可能差在目录下限：手机允许过这个仓库）直接启动。
-- **谁启动**：两边在启动或拒绝之前都先认领 `~/.phroura/run/claims/<requestId>`（`O_EXCL` 建文件，写明哪边、允许还是拒绝）。认领到的照办；没认领到的结束自己的卡片，写"已在手机上处理"或"已在桌面上处理"。桌面经新的通道 B 方法 `spawns.claim` 认领，手机的 serve 在进程内认领。认领文件 1 小时后清理。
-- 一边答了，另一边经转交的那条连接马上得知、收起卡片，不等自己去认领时才失败。
-- **CLI**：桌面转交了的话，`request.pending` 通知多一个 `"phone": true`。手机认领了的话，桌面回待处理结果并带 `"at": "phone"`，CLI 接着到 `phone.sock` 上 `request.wait` 同一个 requestId；等待中桌面断线时也这样，不再报 `connection lost`。
+- 桌面要为 `agent.spawn` 弹卡、而代接在时，经自己的 serve（新的通道 B 方法 `spawns.offer`）转交：那个 serve 连 `phone.sock`，以原调用的 origin（`via` 换成 `offer`）调 `agent.spawnOffer`，带上原请求和 requestId。手机的 serve 把它当作经 `phone.sock` 来的同一批，按第 4、5 条算级别、建卡片，requestId 沿用桌面的。手机这边算出来免确认的（只可能差在目录下限：手机允许过这个仓库）直接认领、启动。
+- **谁启动**：两边在启动或拒绝之前都先认领 `~/.phroura/run/claims/<requestId>`（`O_EXCL` 建文件，写明哪边、允许还是拒绝）。认领到的照办；没认领到的结束自己的卡片，写"已在手机上处理"或"已在桌面上处理"。桌面经通道 B 的 `spawns.decide` 认领（认领到就顺带撤回手机的卡片），手机的 serve 在进程内认领。认领文件 1 小时后清理。
+- 桌面经 `spawns.wait` 等手机那边的结论；手机先答了，桌面结束自己的卡片，把手机的结果当作这次请求的结果。桌面的卡片因别的原因结束（过期、会话关闭）时认领拒绝，手机的卡片随之结束。
+- **CLI**：还在等桌面时，手机那边的结果由桌面转回来，CLI 不用改连。桌面转交成功后给 CLI 发 `request.offered`；等待中桌面断线时，CLI 据此到 `phone.sock` 上 `request.wait` 同一个 requestId，不报 `connection lost`。
 - 桌面最近 1 分钟内有输入时，转交带 `quiet`，手机只放卡片、不发系统通知：人在电脑前，不必两边都响。
 - **不需要配对**：转交的内容和认领文件 agent 都碰得到，但伪造它们只能做到两件事：让手机按手机自己的规则处理一批（agent 本来就能直接连 `phone.sock`）；让卡片提前结束（拒绝服务，agent 本来就做得到，比如关掉会话）。哪边启动，都是那边的用户点了允许，或者那边自己的免确认规则放行的，没有一边替另一边做决定。
 - 只转交派活。预览、下载、隐私输入这些卡片作用在桌面那台电脑上，仍只在桌面。
 
 **8. 几台手机都连着时，后 `spawns.accept` 的接管**，同桌面"后连的抢走 socket"（ADR-0018）。先前那台的 serve 发现 socket 被换掉（比 inode）后停止监听、通知它的手机，手机设置里写"由另一台手机代接"。信任记录各存各的。
 
-**9. 规则只有一份。** chana 里不碰 SSH 的派活规则（预设查找、调用方、名字、上限、续接、级别和下限）和 §5.4 的请求生命周期，挪进 helper 能引用的包（加进 `helperPackages`），桌面和 serve 共用，不在 helper 里另写一份。这一步先单独做，桌面行为不变，靠现有的测试兜底。
+**9. 派活规则只有一份。** chana 里不碰 SSH 的派活规则（预设查找和可见性、调用方和递归、名字、上限和预留、续接、级别和下限、批准后的复核）挪进 helper 能引用的包（加进 `helperPackages`），桌面和 serve 共用，不在 helper 里另写一份。这一步先单独做，桌面行为不变，靠现有的测试兜底。通道 A 的连接规则和 §5.4 的请求生命周期在 chana 里和预览、隐私输入、浏览器的卡片交织，搬过去会把非标准库带进 helper（不变量 7）；serve 只实现派活用得到的那部分，测试按 §5.1、§5.4 的条目写。
 
 ## 后果
 
 - 修订 ADR-0047 第 2 条"手机不启动通道 A"：仍不经 SSH 转发，也不接预览、截图这些，但手机连着时它的 serve 代接派活。补充 ADR-0086 第 3 条：预设也同步到服务器了，放宽权限的字段在那里只当提示，只能让卡片多一个勾选，决定留在手机本机。
-- 改协议，不升版本（都是新方法、新文件、新的可选字段）：通道 B 的 `presets.set`、`spawns.accept`、`spawns.pending`、`spawns.answer`、`spawns.ended`、`spawns.claim`；`phone.sock` 上的 `agent.spawnOffer`；`request.pending` 的 `phone`、待处理结果的 `at`；§2 多 `presets.json`、`run/phone.sock`、`run/phone.token`、`run/claims/`，`run/chat/<pane_pid>.lock` 多记一个时刻；§5.1 加 helper 侧的改连规则；§5.3 续接下限改写；§8"被注入的 agent 派发子 agent"一行改写；附录 C 和 `docs/skills/delegate/` 加一句"手机连着时派活的卡片也在手机上，桌面不在也能派"。
+- 改协议，不升版本（都是新方法、新文件、新通知）：通道 B 的 `presets.set`、`tmux.lastInput`、`spawns.accept`、`spawns.stop`、`spawns.answer`、`spawns.offer`、`spawns.wait`、`spawns.decide`，通知 `spawns.pending`、`spawns.ended`、`spawns.state`；`phone.sock` 上的 `agent.spawnOffer`；通道 A 的通知 `request.offered`，hello 的 `via` 多一个 `offer`；§2 多 `presets.json`、`run/phone.sock`、`run/phone.token`、`run/claims/`、`run/chat/<pane_pid>.input`；§5.1 加 helper 侧的改连规则；§5.3 续接下限改写；新的 §5.8；§8"被注入的 agent 派发子 agent"一行改写；附录 C 和 `docs/skills/delegate/` 加一句"手机连着时派活的卡片也在手机上，桌面不在也能派"。
 - 桌面上免确认的预设，在手机上第一次要点一次，桌面改过以后又要点一次。这是不让服务器上的文件决定免确认的代价。
 - 人在电脑前时，手机上也有同一张卡（不响），在哪边答都行。
 - 桌面不在时派出的子会话，桌面重连后照常出现在左栏、归在父会话下面（状态都在 tmux 选项和结果目录里），但桌面的活动流里没有这几条；serve.log 里有，写法同桌面活动日志的摘要，不记 prompt。

@@ -71,15 +71,20 @@ Windows 本机：Phroura 终端                          服务器
   bin/phroura                       0755  helper
   claude-plugin/                    0700  Claude Code 的 Phroura 插件（§7.6 的插件目标，ADR-0038），setup 建，serve 随 helper 更新
   launch.json                       0600  桌面同步过来的启动设置（§6.26，ADR-0068），serve 写
+  presets.json                      0600  桌面发布过来的子代理预设（§6.30，ADR-0093），serve 写；只当提示
   run/                              0700
     phroura.sock                    0600  通道 A 的 socket，由 sshd 创建
     token                           0600  通道 A 的认证 token，每次连接重新生成
+    phone.sock                      0600  手机的 serve 代接派活的 socket（§5.8，ADR-0093），serve 创建
+    phone.token                     0600  它的 token，serve 每次开始代接时重新生成
+    claims/<requestId>              0600  转交给手机的一批由哪边处理（§5.8），1 小时后清理
     statusline/<sessionId>          0600  `phroura statusline` 上次报出的值（§7.5），7 天后清理
     statusline/agy-<conversation_id> 0600  `phroura statusline agy` 上次成功上报的连接身份和状态（§7.5），7 天后清理
     context/<sessionId>             0600  `phroura context` 上次报出的值（§7.5），7 天后清理
     usage/claude-<摘要>             0600  `phroura statusline` 写下的 Claude 额度用量（§7.5，ADR-0043），7 天后清理
     usage/claude-session-<sessionId> 0600 Claude 的每个会话上次报的额度用量（§7.5，ADR-0095），7 天后清理
     chat/<pane_pid>.lock            0600  serve 往窗格发送、发键时持有的锁，也记着上次按清空键的时刻（§6.20，ADR-0050）
+    chat/<pane_pid>.input           0600  serve 最后一次往窗格发送、填框、发键的时刻（§6.20，ADR-0093），进程没了就删
     hookstate/<pid>.json            0600  Codex、pi 的 hook 报的最后一条状态（§7.5，ADR-0069），进程没了就删
   uploads/<YYYYMMDD>/                     粘贴上传、file.pick 的默认落点，7 天后清理
   shots/                                  preview.screenshot 的默认落点，7 天后清理
@@ -201,6 +206,12 @@ Windows 本机：Phroura 终端                          服务器
    connect 返回 `EPERM`（agent 的沙箱：Codex 的 seccomp 对 Unix socket 也返回它；文件权限不对是 `EACCES`，照常报 `permission denied`）同样退出码 3，但输出 `phroura: not connected: socket blocked (operation not permitted), probably by a sandbox: run phroura outside the sandbox`。终端可能就在，agent 应改在沙箱外执行，不能当成不在 Phroura 里（附录 C）。
 3. 发送 `hello`，之后发送实际请求；拿到最终响应后关闭连接。`hello` 5 秒内没有响应，或连接在响应前断开，同样按"未连接"处理（退出码 3）：socket 由 sshd 持有，只要 SSH 会话还在，它就接受连接，即使后面的终端已经无法响应（比如笔记本合盖了）。
 
+**改连手机（ADR-0093）：**
+
+- `presets`、`spawn`、`delegate`、`send`、`wait`、`cancel` 连桌面的 socket 得到上面第 2、3 条的"未连接"时（不含 `EPERM`：桌面可能就在），改连手机代接的 socket（§5.8），流程相同。路径：环境变量 `PHROURA_PHONE_SOCK`，否则 `$HOME/.phroura/run/phone.sock`；token 是同目录下的 `phone.token`。也连不上就照旧退出码 3，输出桌面的那句。别的命令不改连：桌面不在时预览、通知这些照旧不可用。
+- 改连在发出任何请求之前判定，同一个请求不会两边都发。一次命令定了哪边就一直用哪边。例外：在桌面上等一个请求时收到过 `request.offered`（§5.4），而桌面的连接在最终响应之前断了，就改连手机，对同一个 requestId 调 `request.wait`，不报 `connection lost`。
+- 单独的 `wait`、`cancel` 先问桌面：桌面没连上，或回 `not_found`，再问手机。
+
 **连接级规则：**
 
 - 连接上第一条消息必须是 `hello`，否则返回 `unauthorized` 并关闭连接。
@@ -231,7 +242,7 @@ origin 由 helper 从自身环境计算，**只在 hello 中发送一次**。会
       "pid": 47002,
       "cwd": "/home/u/proj"             // 该进程的 /proc/<pid>/cwd，通常就是项目根目录
     },
-    "via": "cli"                        // "cli" | "hook"
+    "via": "cli"                        // "cli" | "hook"；桌面转交给手机代接的连接是 "offer"（§5.8）
   }
 }}
 
@@ -294,7 +305,7 @@ agent 识别规则（实现可扩展，至少包含）：
 - **总开关**（ADR-0018）：设置里关掉子代理时，`agent.spawn`、`agent.presets` 一律返回 `policy_denied`，`data.cause` 为 `off`，message 含 `sub-agents are turned off in the terminal's settings`，先于别的任何判断。待处理的 `agent.spawn` 卡片立刻结束，原调用同样返回它；批准后的复核也查。已经开始启动的一批跑完。它不是方法级的 `disabled`，不改用户存的级别。`join`、`children`、`close`、`hook` 不连终端，不受影响。
 - **浏览器控制的开关**（ADR-0035）：默认关。关着时 `browser.attach`、`browser.handoff` 一律返回 `policy_denied`，`data.cause` 为 `off`，message 含 `browser control is turned off in the terminal's settings`，先于别的任何判断，WebView2 也不带调试端口启动。运行中关掉时，已有的端点立刻作废（§5.7），待处理的 `browser.*` 卡片结束、原调用同样返回它，agent 的标签都交给用户。调试端口只能在 WebView2 启动时决定，所以打开后要重启终端才生效：重启之前 `browser.attach` 返回 `not_ready`，message 含 `restart Phroura to turn browser control on`。它和子代理的总开关一样不改用户存的级别。
 - **`agent.spawn` 的可见性**（ADR-0018）：用户可以按调用方的 kind 规定它能看到哪些预设。kind 取已验证窗格在快照里的 `agent.kind`（§6.5），不用 origin 自报的；没配规则的调用方（没有 agent 的窗格、解析不到）看全部。被藏的预设 `agent.presets` 不列，`agent.spawn` 返回和不存在相同的 `not_found`。预设也可以整条停用，效果相同。批准后的复核按请求时的调用方再算。这是给合作的 agent 的引导，不是权限边界，不因调用方的 kind 放宽任何级别。
-- **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。这一条的级别是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内、它的位置也不在本机设置允许过的列表里（ADR-0066）时，抬到 `confirm`。列表里的条目是仓库（和 `agent.checkCwd` 的 `repo`，即 common dir，精确相等）或目录（和规范化后的 `cwd` 精确相等，不含子目录，不看那里是不是仓库），按连接用的 ssh 别名分服务器。带 `prev` 的一条（委派的续接，ADR-0027）还有一条下限：用户 120 秒内在 `prev` 的会话里输入过（键盘输入进了它的终端，或从它的 Chat 发送过），抬到 `confirm`，因为人可能正在接手，续接会关掉那个会话、丢掉他打了一半的字。除此之外没有下限。卡片的按钮是**允许** / **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。一批里有一条因为上面的目录下限要确认时，多一个**总是允许这个仓库**：允许这一批，并把这些条的位置（有 `repo` 时记仓库，否则记 `cwd` 本身）连同服务器的 ssh 别名写进本机设置，卡片逐一列出这些位置；卡片过期后才到的点击不写入。以后这台服务器上任何会话在那里起子 agent 都不再因为目录确认；只免目录这一条，其余下限照旧，也不进下面的授权记忆。不出卡片的那批在启动前按当时的列表再判断一次，列表的发布和这次判断共用一把锁。
+- **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。这一条的级别是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内、它的位置也不在本机设置允许过的列表里（ADR-0066）时，抬到 `confirm`。列表里的条目是仓库（和 `agent.checkCwd` 的 `repo`，即 common dir，精确相等）或目录（和规范化后的 `cwd` 精确相等，不含子目录，不看那里是不是仓库），按连接用的 ssh 别名分服务器。带 `prev` 的一条（委派的续接，ADR-0027）还有一条下限：用户 120 秒内在 `prev` 的会话里输入过（键盘输入进了它的终端，或从它的 Chat 发送过），抬到 `confirm`，因为人可能正在接手，续接会关掉那个会话、丢掉他打了一半的字。输入的时刻取终端自己记的和 serve 的 `tmux.lastInput`（§6.31）中较晚的：后者含别的客户端，比如手机从 Chat 发的、另一台桌面在终端里打的（ADR-0093）。`tmux.lastInput` 在权限锁外调用，同 `agent.checkCwd`；调用失败时只看终端自己记的。这条下限防的是误关正在写的会话，不是权限边界。除此之外没有下限。卡片的按钮是**允许** / **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。一批里有一条因为上面的目录下限要确认时，多一个**总是允许这个仓库**：允许这一批，并把这些条的位置（有 `repo` 时记仓库，否则记 `cwd` 本身）连同服务器的 ssh 别名写进本机设置，卡片逐一列出这些位置；卡片过期后才到的点击不写入。以后这台服务器上任何会话在那里起子 agent 都不再因为目录确认；只免目录这一条，其余下限照旧，也不进下面的授权记忆。不出卡片的那批在启动前按当时的列表再判断一次，列表的发布和这次判断共用一把锁。
 - **`agent.spawn` 的复核**：批准之后、启动之前再看一次，级别按此刻的设置算。方法或任何一条的预设这时是 `disabled`、或者预设已经没了，就返回 `policy_denied`，待处理的卡片也一样。卡片批准的沿用用户看到的内容，等待期间路由变了不影响，只要调用方还是同一个会话。免确认的没有人看过：此刻的级别不再是 `auto` 就返回 `policy_denied`，不补弹卡片；它的级别还靠检查时的路由和 `sameRepo`，从判定到启动之间路由版本变了，或者调用方窗格的目录变了，也返回 `policy_denied`（`data.cause` 为 `unresolved`），不启动。
 - **`agent.spawn` 的硬上限**：与级别无关，按整条终端连接计（origin 是自报的，按 origin 计可以绕过），范围是这条连接的通道 B 看到的 tmux server。超出返回 `limit_reached`，整批不启动。
   - `alive` ≤ 12：快照里带 `spawn` 的会话，包括进程已退出、窗格还留着等用户回看的。
@@ -323,6 +334,11 @@ agent 识别规则（实现可扩展，至少包含）：
 5. CLI 被杀或其通道 A socket 断开**不会**取消请求；请求继续等待用户或执行，结果仍可取回。这不包括第 3 条的 SSH 连接结束。
 6. 会话身份消失时，关闭尚未批准的待处理卡片，对应的原调用返回 `cancelled`（`data.cause` 为 `session_closed`）。已经开始执行的动作不回滚；该会话的请求与保留结果不再可查询。
 7. 请求结束原因由通道原子裁决，先生效者保留；后到的断线、会话关闭或归档回调不得改写已有结果。每张卡片只记录一条结束活动。
+8. 桌面把要确认的一批转交给手机代接（§5.8）、对方回了待处理时，在当前连接上再发一条通知：
+   ```json
+   {"jsonrpc":"2.0","method":"request.offered","params":{"requestId":"rq_7"}}
+   ```
+   CLI 据此在桌面断线时改去手机等（§5.1）。手机那边先有了结论时，桌面把它当作这个请求的结果，CLI 照常从桌面拿到。
 
 ### 5.5 方法
 
@@ -350,6 +366,7 @@ agent 识别规则（实现可扩展，至少包含）：
 | `agent.context` | `auto` | 上报 Claude 自己算出的上下文窗口和自动压缩阈值（ADR-0038） |
 | `agent.spawn` | `confirm`；预设可单设 `auto`（§5.3） | 在服务器上起子 agent 会话 |
 | `agent.presets` | `auto` | 列出启动预设 |
+| `agent.spawnOffer` | — | 只在手机代接的 socket 上：桌面把要确认的一批转交给手机（§5.8） |
 | `browser.attach` | `confirm`（下限 `confirm`） | 为本会话建 CDP 端点，让 agent-browser 操作右栏里 agent 的标签（§5.7） |
 | `browser.handoff` | `input` | 请用户接管 agent 的标签（比如登录），用户交还后返回 |
 
@@ -823,6 +840,7 @@ agy 的状态栏映射如下；`idle` 不带 `turnEnd`，回合结束仍由 `Sto
 - `presetFp` 是这个预设里影响命令行的字段（kind、模式、基底、model、effort、档位、权限、系统提示词、参数）的规范 JSON 的 sha256 前 16 位十六进制；`model`、`effort` 是预设里写的值。CLI 拿它们和上一轮的 `meta.json` 比，报告预设的变化。
 - `wait` 是调用方作为协调者时的等待方式：按已验证会话在快照里的 `agent.kind` 查 `proto.Agents` 的这项能力（Claude Code、agy 是 `background`，ADR-0065），查不到 kind 或没有声明时是 `poll`。最坏是多花几个回合，不会一直阻塞。
 - 会话名由终端生成：`ph-<cwd 末段>-<n>`，一批之内也不重复。左栏里父会话活着就归在它下面，父会话没了按自己的起始目录归进项目（ADR-0032）。
+- 要确认的一批，手机代接在时同时转交给手机，先答的算（§5.8，ADR-0093）。
 - agent 不参与布局：子会话进左栏并归在父会话下面。只有用户打开了"子 agent 自动分屏"（默认关，DESIGN §2.3，ADR-0017）时，终端才在父会话旁边开一个组，不移动键盘焦点和任何组选中的成员。
 
 ---
@@ -955,6 +973,70 @@ agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连�
 
 **端点作废**（`browser.attach`）：客户端连接断开；端点建的标签留在右栏、交给用户，由用户关。新的端点看不到它们。
 
+### 5.8 手机代接（ADR-0093）
+
+桌面不在线，或者桌面开着而人不在时，派活由手机批准和启动。手机不经 SSH 转发，由它的 serve 在服务器上直接监听另一个 socket；桌面的 `phroura.sock`、`token` 不受影响，桌面认领 `run/` 时也不碰这里的文件。
+
+**监听。** 手机连上 serve 后调 `spawns.accept`（§6.32），serve 才开始代接：
+
+1. 确保 `~/.phroura/run/` 存在且为 0700，属主是当前用户、不是符号链接。
+2. 生成 32 字节随机 token，base64url 编码，写 `run/phone.token`（0600，同目录临时文件再 rename）。
+3. 删除残留的 `run/phone.sock`，监听它，权限 0600。
+4. accept 循环。连接级规则同 §5.1：第一条必须是 `hello`（token 是 `phone.token`），hello 后 5 秒空闲可关，不需要用户操作的方法 5 秒内响应。
+
+- 后调 `spawns.accept` 的 serve 接管，同"后连的终端抢走 socket"（另一台手机连上来时）。先前那个 serve 每 2 秒比一次 `phone.sock` 的 inode，被换掉就关掉监听，发 `spawns.state`（`listening` 为 false，`reason` 为 `replaced`），之后不再碰这两个文件。
+- `spawns.stop` 或 serve 退出时关掉监听；inode 还是自己的才删 `phone.sock`、`phone.token`。
+- 监听失败（目录不安全、服务器不让监听）时 `spawns.accept` 回 `internal_error`，手机显示代接不可用，别的照常。
+
+**方法。** 只接 `hello`、`agent.presets`、`agent.spawn`、`request.wait`、`request.cancel`、`agent.spawnOffer`，别的回 `method_not_found`。hello 结果的 `methods` 只列这几个；`session` 按 serve 自己的 tmux 快照解析（§5.6 的路由，没有标签页：`tab` 为 null，`visible` 为 false）。
+
+**预设和级别。** 每个请求现读 `~/.phroura/presets.json`（§6.30）。没有、读不出或不合格时 `agent.presets`、`agent.spawn` 回 `not_ready`，message 是 `no presets published on this server; connect Phroura on the desktop once`。求值链同 §5.3：
+
+1. 文件的 `off` 为 true：`policy_denied`，`data.cause` 为 `off`，message 同 §5.3 的总开关。
+2. 文件的 `disabled` 为 true（桌面上方法级是 `disabled`）：`agent.presets` 回空列表，`agent.spawn` 回 `policy_denied`，message 是 `this method or preset is disabled`。
+3. 预设按（kind、name）在文件里找，对调用方的可见性按文件的 `visibility`，规则同 §5.3。找不到、看不到回 `not_found`，消息同桌面。
+4. 级别：文件里这一条的 `level` 是 `auto`，**并且**手机交给 serve 的信任记录（`spawns.accept`、`spawns.answer`）里有（kind、name），记的执行指纹等于现在算出的，才是 `auto`；否则是 `confirm`。文件只当提示：agent 改得动它，改宽（`confirm` 改成 `auto`、新加一条 `auto`）只会多一张卡，改严照办。
+5. 下限：目录下限按手机交来的 `places`，条目的匹配同 §5.3 的允许列表，不分服务器（手机每台服务器存一份，只交给那台的 serve）；续接的下限同 §5.3，输入的时刻取 `tmux.lastInput` 的算法（§6.31），120 秒。
+
+- **执行指纹**：`hex(sha256(kind ‖ mode ‖ command ‖ resume ‖ delegateCommand ‖ delegateResume ‖ systemPayload))` 的前 16 个字符，`‖` 是一个 NUL 字节，字段取自文件的这一条。它只在手机和 serve 之间用，和 `presetFp` 无关。例：kind `codex`、mode `tui`、command `codex`，其余为空时是 `764831e2936bfc3a`。
+- `agent.presets` 的 `level` 是上面第 4 步的结果，不含下限：手机没认过的 `auto` 预设列成 `confirm`。
+- 调用方（含递归）、硬上限、批准后的复核、名字、`presetFp` 和委派的字段、token 的检查，规则同 §5.3、§5.5，状态取 serve 自己的 tmux 快照，token 是 `phone.token`。上限由这个 serve 自己算，不和桌面的相加，60 秒的启动条数因此两边各算。
+- 启动走 serve 自己的 `agent.launch`（§6.12）。命令按 §5.5 取文件里的字段：委派有 `delegateCommand` 时用它，续接把 `{id}` 换掉。
+
+**卡片。** 要确认的一批，serve 建待处理请求（§5.4 的生命周期，requestId 的形式相同），经 `spawns.pending` 把卡片发给手机，用户在手机上答，经 `spawns.answer` 回来。serve 随手机的连接退出，所以不会有发不出去的卡片。
+
+**桌面转交的一批。** 桌面为 `agent.spawn` 弹卡而代接在时，经自己的 serve（`spawns.offer`，§6.32）把这一批转交过来。那个 serve 连 `phone.sock`，hello 的 `origin` 用原调用的，`via` 换成 `offer`，然后调：
+
+```jsonc
+// agent.spawnOffer params：params 是原来的 agent.spawn params，不含 wait
+{"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "params": {"children": [{"kind": "codex", "preset": "impl", "cwd": "/home/u/proj", "name": "auth", "prompt": "实现登录接口…"}]}, "quiet": true}
+// result：要确认，卡片放在手机上了
+{"pending": true, "requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70"}
+// result：手机这边免确认，已经认领并启动了，同 agent.spawn 的结果
+{"children": [{"id": "sp_1a2b", "session": "ph-proj-3", "name": "auth", "mode": "tui"}], "wait": "background"}
+```
+
+- 按经 `phone.sock`、以这个 origin 打 hello 的同一批处理，调用方照样按快照验证；requestId 用参数里的，必须是 `rq_` 加 32 位小写十六进制，和已有的请求重名时回 `invalid_params`。
+- 只有 `via` 是 `offer` 的连接能调它，这种连接也只能再调 `request.wait`、`request.cancel`。
+- `quiet` 为 true（桌面最近 60 秒有用户输入）时 `spawns.pending` 带上它，手机只放卡片、不发系统通知。
+
+**认领。** 转交过的一批，两边在启动或拒绝之前都先认领 `~/.phroura/run/claims/<requestId>`：`O_CREAT|O_EXCL|O_NOFOLLOW` 建文件，0600，写一行 JSON `{"by": "phone", "allow": true, "at": "2026-11-22T08:01:12Z"}`（`by` 是 `phone` 或 `desktop`）。`claims/` 不存在时建成 0700；它的属主或权限不对、是符号链接，或者建文件失败时，认领算失败，这一边不启动也不拒绝，卡片以 `failed` 结束（失败关闭）。
+
+- 认领到的照办。认领不到时读文件：另一边已经处理了，结束自己的卡片，不启动。手机这边对 `agent.spawnOffer` 的 `request.wait` 回的是认领到时的结论：手机认领了允许，回启动的结果；认领了拒绝，回 `denied`；桌面认领了，回 `cancelled`。
+- 没转交过的一批（经 `phone.sock` 直接来的、桌面上不用确认的）不认领。
+- serve 开始代接时清理 1 小时前的认领文件。
+- 转交的内容和认领文件 agent 都碰得到。伪造它们只能让手机按手机自己的规则处理一批（agent 本来就能直接连 `phone.sock`），或者让卡片提前结束；哪边启动，都是那边的用户点了允许或那边的规则放行的。
+
+**桌面这边。**
+
+- 只转交要弹卡的 `agent.spawn`。卡片照常弹，转交在后台做，不耽误卡片；没有代接（`phone.sock` 连不上）就不转交。`spawns.offer` 回待处理后给 CLI 发 `request.offered`（§5.4），再用 `spawns.wait` 等手机那边的结论。
+- 用户在桌面上答时，先 `spawns.decide`（认领加撤回）：认领到了，手机收起卡片（`spawns.ended` 的 `reason` 是 `desktop`），桌面照常启动或拒绝；认领不到，桌面的卡片写"已在手机上处理"，等 `spawns.wait` 的结论。
+- `spawns.wait` 回的是手机认领到的结论（允许并启动了、拒绝了）时，桌面结束自己的卡片，写"已在手机上允许"或"已在手机上拒绝"，把它当作这次 `agent.spawn` 的结果交给 CLI 或留给 `request.wait`，自己不再启动。回的是没有结论（手机那边过期、连接断了）时，桌面的卡片照旧等。
+- 桌面的卡片因别的原因结束（过期、会话关闭、总开关、设置变了、CLI 取消）时，`spawns.decide` 认领拒绝，手机的卡片随之结束；认领不到就按手机的结论。桌面断线时它的请求随连接清空（§5.4），手机的卡片照旧，CLI 改去手机等（§5.1）。
+- 预览、下载、隐私输入这些卡片作用在桌面那台电脑上，不转交。
+
+**留痕。** 手机没有活动流，serve.log 记一行，内容同 `agent.spawn` 活动日志的摘要（§5.5：预设名、kind、`cwd`、prompt 的长度和哈希前缀，不记正文），加上在哪边、怎么批的。
+
 ---
 
 ## 6. 通道 B：终端 → 服务器
@@ -1027,6 +1109,10 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `launch.set` / `launch.get` / `launch.start` | 桌面同步启动设置；读出有效的启动设置；在目录里起一个 agent 或恢复它的一段对话，命令和会话名由 serve 定（§6.26，ADR-0068） | — |
 | `agent.models` | 预设编辑器里模型和思考强度的选项：读这台服务器上一个 agent 能选的模型（§6.27，ADR-0073） | — |
 | `chat.search` / `sessions.search` | 在一个 Chat 订阅的记录里搜；在所有对话的记录里搜，给手机的搜索（§6.28，ADR-0074） | — |
+| `presets.set` | 桌面把编译好的子代理预设发布到服务器，给手机代接用（§6.30，ADR-0093） | — |
+| `tmux.lastInput` | 用户最后一次在一个会话里输入的时刻，给续接的下限（§6.31，ADR-0093） | — |
+| `spawns.accept` / `spawns.stop` / `spawns.answer` | 手机开始、停止代接派活；答复代接的卡片（§6.32，ADR-0093） | `spawns.pending`、`spawns.ended`、`spawns.state` |
+| `spawns.offer` / `spawns.wait` / `spawns.decide` | 桌面把要确认的一批转交给手机代接、等它的结论；桌面这边先答时认领并撤回（§6.32，ADR-0093） | — |
 
 ### 6.4 `ports.subscribe`
 
@@ -2504,6 +2590,8 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 **`chat.interrupt`。** 同上第 1 步拿锁；按 `chat.ready` 带 `interrupt` 的规则检查（`inMode`、`noAgent`、`background`；agent 自己记的状态要是 `running`，否则报 `waiting`、`idle`；读不到报 `unknown`）；`send-keys -t <pane_id> Escape`（发给已核验并加锁的那个 `pane_id`），返回 `{"sent": true}`。只在 agent 自己说在运行时按：Esc 在提示框上是回答，在目录信任框上是退出。还没有输出就被打断时，Claude 把刚发的那句话放回自己的输入框（S24），下一次 `chat.send` 把它当草稿清掉；客户端要自己留着这句话。
 
+**输入的时刻**（ADR-0093）。`chat.send` 按了回车（Pi、OpenCode 是发送成功）、`chat.fill` 提交了（§6.29）、`chat.keys` 发了键（§6.21）之后，还拿着锁时把现在的时刻（Unix 纳秒，十进制，一行）写进 `run/chat/<pane_pid>.input`（0600，截断重写，打开方式同锁文件），给 `tmux.lastInput`（§6.31）。写不进去不影响结果。`chat.interrupt` 不写。清理同锁文件：进程没了就删。锁文件里的清空时刻不动，旧的 serve 照样读得懂。
+
 **错误。** 参数不合格回 `invalid_params`；会话不存在回 `not_found`；服务器没有 tmux 回 `unsupported`；别的 tmux 失败、读不了 `/proc`、锁文件打不开回 `internal_error`，错误信息是固定的英文短句。文字、路径和屏幕不进日志和错误信息；日志只记发了还是没发和 `reason`。
 
 ### 6.21 `chat.keys`
@@ -3018,6 +3106,126 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
   - **文字出现与提交**：输入行末尾仍有反显光标，去掉空白后的文字是待填内容去掉空白后的非空前缀；确认后按 `Enter` 提交（单选、多选的 `Write-in...` 与权限框 `deny` 均一次 `Enter` 提交，`submit` 都为真）。
 - 这些是屏幕的长相，没有文档，Claude Code 和 agy 升级后和定位、`form` 一起回归。认错的后果是不给 `input`（客户端退回 Esc 加 `chat.send`），或者在 `focus`、`unconfirmed` 停下：不会提交空的回答，也不会在没有焦点时粘贴。
 
+### 6.30 `presets.set`
+
+桌面把这台服务器的子代理预设编译好，发布到服务器，给手机代接用（§5.8，ADR-0093）。时机同 `launch.set`：每次 hello 之后发一次，用户改了子代理或 agent 的设置时再发；新服务器在选定沿用哪台之前不发（ADR-0086）。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// presets.set params
+{
+  "off": false,
+  "disabled": false,
+  "maxRunning": 4,
+  "visibility": {"claude": ["codex/impl", "codex/audit"]},
+  "presets": [
+    {"kind": "codex", "name": "impl", "mode": "tui", "level": "auto", "description": "实施：边界清晰的实现",
+     "command": "codex --no-daemon -m gpt-6.1-sol", "resume": "codex --no-daemon -m gpt-6.1-sol resume {id}",
+     "system": "只改列出的文件。", "systemPayload": "\"只改列出的文件。\"",
+     "presetFp": "3f2a9c1d0b4e6f70", "model": "gpt-6.1-sol", "effort": "high"},
+    {"kind": "codex", "name": "audit", "mode": "tui", "level": "confirm",
+     "command": "codex --no-daemon", "resume": "codex --no-daemon resume {id}"}
+  ]
+}
+// presets.set result
+{"changed": true}
+```
+
+- `off`：子代理的总开关关着（ADR-0018）；这时 `presets` 为空。`disabled`：方法级的 `agent.spawn` 是 `disabled`；这时 `presets` 也为空。两者都可省略，省略为 false。
+- `maxRunning`：可选，1–8，同设置（ADR-0018）。代接按它和硬上限的较小值算。
+- `visibility`：可选，同设置：键是调用方的 kind，值是它能看到的 `kind/name`，至多 16 个键、每个至多 64 项，每项的两段分别合 kind 和 `ValidSpawnName` 的规则。
+- `presets`：0–64 项，（`kind`、`name`）不重复。每项：`kind` 是登记过的；`name` 合 `ValidSpawnName`；`mode` 是 `tui` 或 `exec`；`level` 是 `auto` 或 `confirm`（桌面此刻的生效级别，预设没设取方法级；停用的不发）；`description` 可选，同 `agent.presets` 的规则；`command` 必填，`resume`、`delegateCommand`、`delegateResume` 可选，都过 `ValidInputLine`、各 ≤ 4095 字节；`system`、`systemPayload` 可选，合法 UTF-8、各 ≤ 64 KiB；`presetFp` 可选，合 `ValidPresetFp`；`model`、`effort` 可选，分别合 `ValidPresetModel`、`ValidPresetEffort`。字段的意思同终端交给通道 A 的预设（§5.5）。
+- 含通道 A 的 token 的预设不发，规则同 §5.5 的派发检查。
+- 任何一项不合格、或者写出的文件会超过 1 MiB 时回 `invalid_params`，什么都不写。
+- 写 `~/.phroura/presets.json`：一行 JSON，`{"version": 1, "at": "<RFC 3339，UTC，精确到秒>"}` 加上参数的各字段。写法同 `launch.json`（§6.26）：同目录临时文件再 rename，0600，`~/.phroura` 或文件是符号链接、属主不是当前用户时回 `internal_error`，内容和文件里的相同时不写，`changed` 为 false。
+- 读（§5.8）：不存在、读不出、超过 1 MiB、`version` 不是 1、不是当前用户拥有的常规文件（不跟随符号链接）时当作没有；单项不合格时丢掉这一项。
+- 只有桌面调用它，几台桌面都连这台服务器时后写的为准。文件只当提示，agent 改得动（§5.8 的级别规则）。
+
+### 6.31 `tmux.lastInput`
+
+用户最后一次在一个会话里输入的时刻，给续接的下限用（§5.3、§5.8，ADR-0093）。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// tmux.lastInput params
+{"session": "ph-auth-1", "id": "$5", "created": "2026-11-04T09:40:00Z"}
+// tmux.lastInput result
+{"at": "2026-11-22T08:01:12Z"}
+// 不知道：没有客户端在里面按过键，也没有 serve 往里发过
+{}
+```
+
+- 会话按（这个 serve 的 socket、`id`、`created`）核对身份，对不上回 `not_found`。
+- 取两者中较晚的：attach 在这个会话上的 tmux 客户端的 `client_activity`（`list-clients -F` 读 `client_session` 和它，任何一台桌面的客户端都算）；这个会话各窗格的 `run/chat/<pane_pid>.input`（§6.20，任何一个 serve 往窗格发送、填框、发键时写）。读不到的一项跳过，都没有时省略 `at`。
+- 服务器没有 tmux 回 `unsupported`。
+
+### 6.32 `spawns.*`
+
+手机代接派活用的通道 B 方法（§5.8，ADR-0093）。没有对应的 CLI，agent 调不到。
+
+**手机这边。**
+
+```jsonc
+// spawns.accept params
+{"trust": [{"kind": "codex", "name": "impl", "fp": "9c1d0b4e6f703f2a"}], "places": [{"repo": "/home/u/proj/.git"}, {"dir": "/srv/scratch"}]}
+// spawns.accept result
+{"listening": true}
+// spawns.stop params
+{}
+// spawns.stop result
+{}
+// spawns.pending 通知的 params
+{"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "session": "ph-proj-2", "agent": "claude", "offered": true, "quiet": false, "expiresAt": "2026-11-22T08:11:00Z",
+ "children": [{"name": "auth", "kind": "codex", "preset": "impl", "mode": "tui", "level": "auto", "fp": "9c1d0b4e6f703f2a",
+   "command": "codex --no-daemon -m gpt-6.1-sol", "resume": "", "delegateCommand": "", "delegateResume": "", "systemPayload": "\"只改列出的文件。\"", "system": "只改列出的文件。",
+   "cwd": "/home/u/proj/.phroura/worktrees/auth", "worktree": "/home/u/proj/.phroura/worktrees/auth", "repo": "/home/u/proj/.git", "others": [],
+   "prompt": "实现登录接口…", "round": 1, "replaces": "", "recentInput": false, "outside": false,
+   "writes": ["internal/auth/**"], "checks": ["go test ./internal/auth"], "trustable": true}]}
+// spawns.answer params
+{"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "allow": true, "trust": true, "allowPlaces": false}
+// spawns.answer result
+{"trusted": [{"kind": "codex", "name": "impl", "fp": "9c1d0b4e6f703f2a"}], "places": []}
+// spawns.ended 通知的 params
+{"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "reason": "desktop"}
+// spawns.state 通知的 params
+{"listening": false, "reason": "replaced"}
+```
+
+- `spawns.accept`：开始代接（§5.8 的监听），已经在监听时只换掉信任记录和位置。`trust` 0–256 项，`kind` 登记过、`name` 合 `ValidSpawnName`、`fp` 是 16 位小写十六进制，（kind、name）不重复；`places` 0–256 项，每项只有 `repo` 或 `dir` 之一，干净的绝对路径，≤ 4096 字节。只在内存里，不写盘。监听失败回 `internal_error`。
+- `spawns.stop`：关掉监听，丢掉信任记录和位置；待处理的卡片以 `cancelled` 结束。没在监听也回 `{}`。
+- `spawns.pending`：卡片内容同桌面的卡片（§5.5），文字按不可信文本处理过（清掉 token）。`session` 是父会话，`agent` 是调用方的 kind（解析不到时省略）。每条：`level` 是文件里写的；`fp` 是执行指纹，连同几个命令字段给手机比对：手机存过这个预设的另一个指纹时，用存的字段列出改了什么；`trustable` 表示这一条免确认只差手机认过（文件说 `auto`，信任记录里没有它或指纹不对），只有这时卡片才给"以后这个预设免确认"；`outside` 表示目录下限要确认，卡片给"总是允许这个仓库"，位置是 `repo`，没有时是 `cwd`；`recentInput` 表示续接下限要确认，`replaces` 是会先关掉的会话。`offered` 表示这一批也在桌面上；`quiet` 时手机不发系统通知。`expiresAt` 是这张卡过期的时刻。
+- `spawns.answer`：`allow` 为 false 时不看 `trust`、`allowPlaces`。`trust` 为 true 时把这一批里 `trustable` 的各条以它们此刻的指纹加进信任记录，`allowPlaces` 为 true 时把 `outside` 的位置加进位置，都在认领和启动之前生效。结果写明加了哪些，手机照它存进这台服务器的配置。之后的复核、认领、启动同 §5.3、§5.8。请求已经结束回 `not_found`。
+- `spawns.ended`：卡片结束时发。`reason` 是 `allowed`、`denied`、`expired`、`cancelled`（CLI 或 `spawns.stop` 取消）、`desktop`（桌面那边处理了）、`session_closed`、`off`、`gone`（预设没了）、`failed`（认领失败、启动出错）之一；手机不认识的值也按结束处理。
+- `spawns.state`：监听停止时发，`reason` 是 `replaced`（另一台手机接管）或 `failed`（监听出错）。
+
+**桌面这边。**
+
+```jsonc
+// spawns.offer params：origin 同 §5.2，params 同 agent.spawn 的 params（不含 wait）
+{"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "origin": {"pid": 48211, "cwd": "/home/u/proj", "tmux": {"pane": "%3", "socket": "/tmp/tmux-1000/default"}, "tab": null, "agent": {"kind": "claude", "name": "claude", "pid": 47002, "cwd": "/home/u/proj"}, "via": "cli"},
+ "params": {"children": [{"kind": "codex", "preset": "impl", "cwd": "/home/u/proj", "name": "auth", "prompt": "实现登录接口…"}]}, "quiet": true}
+// spawns.offer result：卡片放在手机上了
+{"outcome": "pending"}
+// 手机认领了允许并启动了，result 同 agent.spawn 的结果
+{"outcome": "allowed", "result": {"children": [{"id": "sp_1a2b", "session": "ph-proj-3", "name": "auth", "mode": "tui"}], "wait": "background"}}
+// 手机认领了拒绝
+{"outcome": "denied"}
+// 没有结论：没有代接，或者这个会话在手机上已经有一张卡
+{"outcome": "none", "reason": "absent"}
+// spawns.wait params
+{"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70"}
+// spawns.wait result：同 spawns.offer，不会是 pending
+{"outcome": "none", "reason": "expired"}
+// spawns.decide params
+{"requestId": "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", "allow": true}
+// spawns.decide result
+{"claimed": true}
+{"claimed": false, "by": "phone", "allow": true}
+```
+
+- `spawns.offer`：serve 连 `phone.sock`（token 读 `phone.token`），hello 的 origin 用参数里的、`via` 换成 `offer`，再调 `agent.spawnOffer`（§5.8）。回待处理时这条连接留着给 `spawns.wait`；回启动的结果是 `allowed`；回错误时 `outcome` 为 `none`，`reason` 取错误的 `reason`（§4.4），连不上、hello 没回是 `absent`。同一个 requestId 已经转交过回 `invalid_params`。
+- `spawns.wait`：在留着的连接上 `request.wait`（每次最多 600 秒，到期再等），直到有结论；结论的对应同上，`cancelled`（桌面认领了）为 `none`、`reason` `withdrawn`，连接断了为 `none`、`reason` `lost`。没转交过这个 requestId 回 `not_found`。
+- `spawns.decide`：按 §5.8 认领 `run/claims/<requestId>`（`by` 为 `desktop`）。认领到了就另开一条连接 `request.cancel` 这个 requestId，手机的卡片以 `desktop` 结束，然后回 `{"claimed": true}`；认领不到回文件里的 `by`、`allow`（读不出时省略）。认领失败（目录不安全等）回 `internal_error`，桌面这时不启动也不拒绝，卡片以错误结束。
+- 桌面的 serve 退出时留着的连接随之断开，手机那边的请求照旧（§5.4 第 5 条）。
+
 ## 7. CLI 规范
 
 ### 7.1 命令
@@ -3084,6 +3292,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
   phroura: waiting for user (rq_7). If this command is killed by a timeout, run: phroura wait rq_7
   ```
 - **待处理结果**（`{"pending":true}`）：stdout 输出 `pending rq_7 — run: phroura wait rq_7`，退出码 5。
+- **连的是手机代接时**（§5.1），收到 `request.pending` 的那一行在 `waiting for user` 后面加 ` on the phone`；在桌面上等时收到 `request.offered`（§5.4），再写一行 `phroura: the card is on the phone too (rq_7)`。委派的同类行（§7.8）同样在括号后加 ` on the phone`。
 
 示例：
 
@@ -3710,7 +3919,7 @@ agent-browser 的 CLI 和 daemon 之间走 Unix socket，agent 的沙箱开着�
 | 终端输出中的恶意转义序列触发动作 | v1 不开放 OSC 通道；以后开放的条件见附录 D。 |
 | 敏感值进入日志 | secret 值、剪贴板全文、token 一律不写日志。 |
 | 被注入的 agent 操作浏览器（ADR-0035） | 默认关；每个会话要用户允许一次。调试端口不出本机，agent 只经网关看到、操作自己建的标签；网关逐条放行方法，本机文件、cookie、别的标签、前台都碰不到。局域网的 host 逐个确认，本机的服务只放行隧道的端口。用户接管期间网关关掉请求日志，密码不进 agent 的输出。**不防**：允许之后，agent 能以用户的登录状态访问公网网站（标签和预览共用 profile）；用户交还标签后，页面上的一切它都读得到；调试端口开着时，本机任何进程都能连它（只在回环上）。 |
-| 被注入的 agent 派发子 agent | 启动命令只来自本机预设，agent 只能选名字；默认要确认，卡片显示最终命令行；硬上限按连接计；布局和焦点不归 agent 决定。子 agent 的回复按不可信数据处理，委派的声明和事实分开放，文本里标 `(untrusted)`。委派的 check 由父 agent 自己的 CLI 在它自己的沙箱里运行，终端和 serve 从不执行；事实的 git 调用不执行仓库配置的任何程序（§6.12）。`agent.spawn` 不进 Codex 的放行表（ADR-0011），沙箱里的 agent 要经过 Codex 自己的批准。费用不防，只靠上限和界面看得见。 |
+| 被注入的 agent 派发子 agent | 启动命令只来自终端编译的预设（桌面本机的设置；手机代接时是桌面发布到服务器的副本，§5.8），agent 只能选名字。副本只当提示：手机代接时免确认要手机为这个预设记下的执行指纹对得上，副本被改宽只会多出卡片；桌面转交的内容和认领文件被伪造，只能让手机按它自己的规则处理一批，或者让卡片提前结束；默认要确认，卡片显示最终命令行；硬上限按连接计；布局和焦点不归 agent 决定。子 agent 的回复按不可信数据处理，委派的声明和事实分开放，文本里标 `(untrusted)`。委派的 check 由父 agent 自己的 CLI 在它自己的沙箱里运行，终端和 serve 从不执行；事实的 git 调用不执行仓库配置的任何程序（§6.12）。`agent.spawn` 不进 Codex 的放行表（ADR-0011），沙箱里的 agent 要经过 Codex 自己的批准。费用不防，只靠上限和界面看得见。 |
 | 被注入的 agent 在仓库里放 hook、过滤器，等用户点提交 | git 的读（§6.8、§6.12）不执行仓库配置的任何程序，凡是自动发生的调用只走读。写（`git.run`）只由用户在 Git 标签里的点击发出，按用户自己的环境执行，hook、过滤器、签名照常运行，和用户在自己的 shell 里敲同一条命令一样：面板没有多开一个口子，也没有防住。在意的用户应该让 agent 的沙箱不能写 `.git`。通道 A 没有 git 的写，agent 不能经终端代办（ADR-0031）。作业输出可能带凭据，只显示在面板里，不进日志。 |
 | 被注入的 agent 让用户删错、改错文件（ADR-0059） | 文件的写只由用户在文件浏览和查看器里的点击、按键发出，通道 A 没有这些方法。删除先确认，确认框列出点击那一刻的名字；`fs.run` 逐项核对种类，不跟随符号链接、不跨挂载点，不删 home 和它的祖先。保存前按内容的哈希比对，变了就不写。**不防**：agent 把文件换成符号链接后，用户保存会写到链接指向的文件，查看器写明链接指向哪里；用户有权限删的东西，确认之后都删得掉，和他在 shell 里敲 `rm -rf` 一样。 |
 
@@ -3921,7 +4130,7 @@ Gemini CLI（`gemini`）仍只识别，与 agy 是两个产品，不安装这些
 - **要操作网页时**（点、填、读页面结构、等结果）：`phroura browser <agent-browser 的命令>`，用法同 agent-browser（`phroura browser open <url>`、`snapshot -i`、`click @e2`……），要先装 agent-browser。命令细节读 `agent-browser skills get core`（只打印文字），但命令一律经 `phroura browser` 执行；指南里讲 `--session`、`agent-browser install`、`close` 和 auth vault 的不照做：会话名和浏览器由 Phroura 管，登录交给用户（`phroura handoff`）。标签开在用户的右栏里，和用户的预览共用登录状态；服务器上的端口照常写（`http://localhost:5173`）。遇到登录、验证码或该由用户决定的步骤，`phroura handoff --why "…"` 请用户接管，返回后接着做；命令报 `the user has control of this tab` 也是在等用户，不要绕开。`phroura browser` 要在沙箱外执行，不在放行表里，由用户批准（§7.9）。浏览器控制默认关，报 `turned off` 时告诉用户可以在终端的设置里打开。
 - **要用户复制一段文本时**（命令、连接串）：`phroura copy` 把它放到终端的复制卡片上，用户点"复制"才进剪贴板；命令立即返回，告诉用户去点卡片即可，不要说"已复制"。
 - **隔离与管理 worktree**：需要隔离、并行或实验性改仓库时用 `phroura worktree`（`create`/`list`/`remove`，ADR-0091），优先于各家 harness 私有目录或 `/tmp`。它自动把 `/.phroura/` 写进 `.git/info/exclude`，不要修改 `.gitignore`。不走通道 A，也不进 Codex 放行表。
-- **委派给别的 agent**：只有用户或 skill 要求时才用 `phroura delegate`，详见 `phroura delegate --help`。语法、退出码和怎么等都在 help 和每个回执的 `next:` 行里，不写进常驻说明（ADR-0016、ADR-0027）。`delegate`、`send` 要连 socket；`await`、`show` 只读文件，在沙箱里跑时 check 也在沙箱里跑。在沙箱外批准 `delegate`、`send`，等于也让简报里的 check 在沙箱外运行，而批准时只看得到命令行（已知的限制，PROGRESS 有后续）。
+- **委派给别的 agent**：只有用户或 skill 要求时才用 `phroura delegate`，详见 `phroura delegate --help`。桌面不在、手机连着时，`presets`、`spawn`、`delegate`、`send` 照常可用，卡片在手机上；别的命令照旧退出码 3（ADR-0093）。语法、退出码和怎么等都在 help 和每个回执的 `next:` 行里，不写进常驻说明（ADR-0016、ADR-0027）。`delegate`、`send` 要连 socket；`await`、`show` 只读文件，在沙箱里跑时 check 也在沙箱里跑。在沙箱外批准 `delegate`、`send`，等于也让简报里的 check 在沙箱外运行，而批准时只看得到命令行（已知的限制，PROGRESS 有后续）。
 - **沙箱配置**（`spikes/03-agent-sandbox`）：沙箱默认拦住通道 A 的 socket，要用户配置，或者每次批准沙箱外执行。
   - Codex 的 `read-only`、`workspace-write` 都连不上（seccomp 对 `connect` 返回 `EPERM`，与路径和可写目录无关）。在设置里为 Codex 启用 Phroura 时，setup 写 `<配置目录>/rules/phroura.rules`（§7.6，ADR-0011），用 `prefix_rule(pattern=["phroura", ["ping", "preview", …]], decision="allow")` 让已实现的 agent 子命令在沙箱外执行（实测在真实会话里生效，Codex 把命令包成 `bash -lc` 也照样命中；项目里的 `.codex/rules/` 只在受信任的项目里加载），以后实现一个命令就加进 helper 的放行表；`secret run` 会在沙箱外执行任意命令，不能放进去。打开沙箱网络（`network.enabled`）也能连上，但整个沙箱随之能联网。规则按命令名匹配，所以 `phroura` 要在 PATH 里（§3 第 5 条），用绝对路径调用不会命中。
   - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 逐条列 `"phroura <子命令> *"`（`"phroura ping *"`、`"phroura preview *"`……），子命令和 Codex 的放行表同源（含 `presets`），不列 `secret`、`spawn`、`close`、`__spawn`、`browser`，也不列 `delegate`、`send`、`await`：它们在哪里运行，简报里的 check 就在哪里运行。不要写 `"phroura *"`：实测它让 `phroura secret run … -- <命令>` 在沙箱外执行了任意命令。或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。沙箱要 `bubblewrap` 和 `socat` 才起得来，缺 `socat` 时 Claude Code 只警告、不开沙箱。
