@@ -19390,6 +19390,22 @@ func (msgs Messages) ChatQueueLeft() string {
 	return Catalog.Format(msgs.locale, "chatQueueLeft", nil)
 }
 
+// ChatQueueUnknown says "Withdrawal didn't finish. Check the terminal's input box for leftover text."
+// in the language the app shows.
+//
+// Chat's status line when withdrawal did not complete and may have left
+// text in the terminal.
+func ChatQueueUnknown() string { return In(i18n.Locale()).ChatQueueUnknown() }
+
+// ChatQueueUnknown says "Withdrawal didn't finish. Check the terminal's input box for leftover text."
+// in the language of msgs.
+//
+// Chat's status line when withdrawal did not complete and may have left
+// text in the terminal.
+func (msgs Messages) ChatQueueUnknown() string {
+	return Catalog.Format(msgs.locale, "chatQueueUnknown", nil)
+}
+
 // ChatSendOffline says "Not connected: can't send from here"
 // in the language the app shows.
 //

@@ -23,7 +23,7 @@ func (f *chatActionFixture) steer(t *testing.T, kind, state string, sendNow bool
 		if got != kind || pid != 200 {
 			t.Fatalf("steer for kind=%q pid=%d", got, pid)
 		}
-		return agentSteerState{Steer: state, SendNow: sendNow}
+		return agentSteerState{Steer: state, SendNow: sendNow, Withdraw: true}
 	}
 }
 
@@ -317,6 +317,125 @@ func TestChatSteerPasteMismatch(t *testing.T) {
 	}
 }
 
+func TestChatSteerIdlePasteWaitsForComposer(t *testing.T) {
+	for _, kind := range []string{proto.AgentClaude, proto.AgentCodex} {
+		t.Run(kind, func(t *testing.T) {
+			f := newChatActionFixture(t)
+			f.steer(t, kind, proto.SteerReady, true)
+			if kind == proto.AgentCodex {
+				f.codexSteerScreen(t, false, nil, "")
+			}
+			f.steerTicks(func(tick int) {
+				switch tick {
+				case 3:
+					if kind == proto.AgentCodex {
+						f.codexSteerScreen(t, false, nil, "delayed paste")
+					} else {
+						f.claudeSteerText(t, "delayed paste")
+					}
+				case 4:
+					if kind == proto.AgentCodex {
+						f.codexSteerScreen(t, true, nil, "")
+					} else {
+						f.screen(t, "empty")
+						f.state(t, "busy")
+					}
+				}
+			})
+			got, err := f.s.chatSend(t.Context(), proto.ChatSendParams{Session: "ph-app-1", Agent: kind, Text: "delayed paste"})
+			if err != nil || !got.Sent || len(f.waits) != 4 {
+				t.Fatalf("got %+v after %d waits, error=%v", got, len(f.waits), err)
+			}
+			f.assertSteerKeys(t, "%1 C-x C-y")
+		})
+	}
+}
+
+func TestChatSteerRunningRequiresBracketedPaste(t *testing.T) {
+	for _, flag := range []string{"0", ""} {
+		t.Run(fmt.Sprintf("flag=%q", flag), func(t *testing.T) {
+			f := newChatActionFixture(t)
+			f.state(t, "busy")
+			f.steer(t, proto.AgentClaude, proto.SteerReady, true)
+			writeTestFile(t, f.capture, "100 0 0 100 30 2 27 1 %1 "+flag+"\n"+claudeReadyScreen(t, "empty"))
+			got, err := f.s.chatSend(t.Context(), proto.ChatSendParams{Session: "ph-app-1", Agent: proto.AgentClaude, Running: proto.ChatRunningStep, Text: "1"})
+			if err != nil || got != (proto.ChatSendResult{Reason: proto.ChatReasonPaste}) {
+				t.Fatalf("got %+v error=%v", got, err)
+			}
+			if strings.Contains(f.invoked(t), "\nload-buffer\n") {
+				t.Fatal("pasted without bracketed paste")
+			}
+			f.assertSteerKeys(t)
+		})
+	}
+}
+
+func TestChatSendMixedAttachmentsRequireFilePath(t *testing.T) {
+	for _, chord := range []bool{false, true} {
+		for _, mode := range []string{"missing file", "file after image", "image after file"} {
+			t.Run(fmt.Sprintf("chord=%t/%s", chord, mode), func(t *testing.T) {
+				f := newChatActionFixture(t)
+				if chord {
+					f.steer(t, proto.AgentClaude, proto.SteerReady, true)
+				}
+				dir := t.TempDir()
+				image, file := path.Join(dir, "image.png"), path.Join(dir, "my report.txt")
+				writeTestFile(t, image, "image")
+				writeTestFile(t, file, "document")
+				fileInput, _ := proto.ChatAttachmentInput(file)
+				showDraft := func(draft string) {
+					cols := max(100, len(draft)+3)
+					rule := strings.Repeat("─", cols)
+					f.steerScreen(t, cols, 2+len(draft), 2, 0, "\n"+rule+"\n"+claudeComposerMarker+draft+"\n"+rule+"\n")
+				}
+				imageFirst := mode != "image after file"
+				p := proto.ChatSendParams{Session: "ph-app-1", Agent: proto.AgentClaude, Attachments: []string{image, file}}
+				if !imageFirst {
+					p.Attachments = []string{file, image}
+				}
+				f.steerTicks(func(tick int) {
+					switch tick {
+					case 1:
+						if imageFirst {
+							showDraft("[Image #1]")
+						} else {
+							showDraft(fileInput)
+						}
+					case 2:
+						switch mode {
+						case "file after image":
+							showDraft("[Image #1] " + fileInput)
+						case "image after file":
+							showDraft(fileInput + "[Image #1]")
+						}
+					case 3:
+						if chord && mode != "missing file" {
+							f.state(t, "busy")
+							f.screen(t, "empty")
+						}
+					}
+				})
+				got, err := f.s.chatSend(t.Context(), p)
+				if mode == "missing file" {
+					if err != nil || got != (proto.ChatSendResult{Reason: proto.ChatReadyComposer, Pasted: true}) {
+						t.Fatalf("got %+v error=%v", got, err)
+					}
+					f.assertSteerKeys(t)
+				} else {
+					if err != nil || !got.Sent {
+						t.Fatalf("got %+v error=%v", got, err)
+					}
+					if chord {
+						f.assertSteerKeys(t, "%1 C-x C-y")
+					} else {
+						f.assertSteerKeys(t, "=ph-app-1: Enter")
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestChatSteerConfirmationRefusal(t *testing.T) {
 	for _, after := range []string{"unchanged", "prompt", "changed pane"} {
 		t.Run(after, func(t *testing.T) {
@@ -367,16 +486,19 @@ func TestChatSteerCodexInterrupt(t *testing.T) {
 		{name: "draft", running: true, draft: "a draft", reason: "composer"},
 		{name: "approval", reason: "composer"},
 		{name: "approval above visible composer", running: true, reason: "composer"},
+		{name: "unrecognized queue shape", running: true, reason: "composer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newChatActionFixture(t)
-			f.steer(t, proto.AgentCodex, proto.SteerSetup, false)
+			f.steer(t, proto.AgentCodex, proto.SteerSetup, true)
 			f.codexSteerScreen(t, tc.running, nil, tc.draft)
 			switch tc.name {
 			case "approval":
 				f.steerScreen(t, 120, 2, 1, 0, "\nApprove?\n  Press enter to confirm or esc to cancel\n\n")
 			case "approval above visible composer":
 				f.codexSteerScreen(t, true, []string{"Press enter to confirm or esc to cancel"}, "")
+			case "unrecognized queue shape":
+				f.codexSteerScreen(t, true, []string{"  ↳ no section header"}, "")
 			}
 			got, err := f.s.chatInterrupt(t.Context(), proto.ChatInterruptParams{Session: "ph-app-1", Agent: proto.AgentCodex})
 			if want := (proto.ChatActionResult{Sent: tc.reason == "", Reason: tc.reason}); err != nil || got != want {
@@ -392,6 +514,27 @@ func TestChatSteerCodexInterrupt(t *testing.T) {
 	}
 }
 
+func TestChatSteerCodexUnrecognizedQueueDoesNotAct(t *testing.T) {
+	f := newChatActionFixture(t)
+	f.steer(t, proto.AgentCodex, proto.SteerReady, true)
+	f.codexSteerScreen(t, true, []string{"  ↳ item without a section header"}, "")
+	p := proto.ChatQueueParams{Session: "ph-app-1", Agent: proto.AgentCodex}
+	sent, sendErr := f.s.chatSend(t.Context(), proto.ChatSendParams{
+		Session: p.Session, Agent: p.Agent, Text: "message", Running: proto.ChatRunningStep,
+	})
+	now, nowErr := f.s.chatSendNow(t.Context(), p)
+	withdrawn, withdrawErr := f.s.chatWithdraw(t.Context(), p)
+	if sendErr != nil || sent != (proto.ChatSendResult{Reason: proto.ChatReadyComposer}) ||
+		nowErr != nil || now != (proto.ChatActionResult{Reason: proto.ChatReadyComposer}) ||
+		withdrawErr != nil || withdrawn.Reason != proto.ChatReadyComposer || withdrawn.Left || len(withdrawn.Withdrawn) != 0 {
+		t.Fatalf("send %+v %v, send now %+v %v, withdraw %+v %v", sent, sendErr, now, nowErr, withdrawn, withdrawErr)
+	}
+	if strings.Contains(f.invoked(t), "\nload-buffer\n") {
+		t.Fatal("pasted while the queue shape was unrecognized")
+	}
+	f.assertSteerKeys(t)
+}
+
 func TestChatSteerSendNow(t *testing.T) {
 	for _, tc := range []struct {
 		name, agent, reason, key string
@@ -400,10 +543,10 @@ func TestChatSteerSendNow(t *testing.T) {
 		{"Claude sends", proto.AgentClaude, "", "%1 C-x C-s", true, true, false},
 		{"Claude remapped", proto.AgentClaude, "keys", "", false, true, false},
 		{"Claude harness only", proto.AgentClaude, "empty", "", true, false, false},
-		{"Codex step without submit chord", proto.AgentCodex, "", "%1 Escape", false, true, false},
-		{"Codex turn only", proto.AgentCodex, "empty", "", false, false, true},
-		{"Codex step and turn", proto.AgentCodex, "empty", "", false, true, true},
-		{"Codex step and truncated turn section", proto.AgentCodex, "empty", "", false, true, true},
+		{"Codex step without submit chord", proto.AgentCodex, "", "%1 Escape", true, true, false},
+		{"Codex turn only", proto.AgentCodex, "empty", "", true, false, true},
+		{"Codex step and turn", proto.AgentCodex, "empty", "", true, true, true},
+		{"Codex step and truncated turn section", proto.AgentCodex, "empty", "", true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newChatActionFixture(t)
@@ -442,8 +585,52 @@ func TestChatSteerSendNow(t *testing.T) {
 	}
 }
 
+func TestChatSteerRemappedQueueKeys(t *testing.T) {
+	for _, key := range []string{"ShIfT-LeFt", "CTRL-U", "Backspace", "eSC", "Escape"} {
+		t.Run("Codex/"+key, func(t *testing.T) {
+			f := newChatActionFixture(t)
+			f.steer(t, proto.AgentCodex, proto.SteerReady, true)
+			f.s.steerFor = nil
+			writeTestFile(t, path.Join(f.s.cli.env.ProcRoot, "200/environ"), "CODEX_HOME="+f.config+"\x00")
+			writeTestFile(t, path.Join(f.config, "config.toml"), codexKeysFixture+"[tui.keymap.global]\ncustom = [\n '"+key+"', # ignored 'ctrl-x'\n]\n")
+			params := proto.ChatQueueParams{Session: "ph-app-1", Agent: proto.AgentCodex}
+			switch strings.ToLower(key) {
+			case "esc", "escape":
+				f.codexSteerScreen(t, true, []string{codexQueueStepHeader, "  ↳ note"}, "")
+				got, err := f.s.chatSendNow(t.Context(), params)
+				interrupted, interruptErr := f.s.chatInterrupt(t.Context(), proto.ChatInterruptParams{Session: params.Session, Agent: params.Agent})
+				want := proto.ChatActionResult{Reason: proto.ChatReasonKeys}
+				if err != nil || interruptErr != nil || got != want || interrupted != want {
+					t.Fatalf("send now %+v %v; interrupt %+v %v", got, err, interrupted, interruptErr)
+				}
+			default:
+				f.codexSteerScreen(t, true, []string{codexQueueTurnHeader, "  ↳ note"}, "")
+				got, err := f.s.chatWithdraw(t.Context(), params)
+				if err != nil || got.Reason != proto.ChatReasonKeys || got.Left || len(got.Withdrawn) != 0 {
+					t.Fatalf("withdraw %+v %v", got, err)
+				}
+			}
+			f.assertSteerKeys(t)
+			f.verifyInputTime(t, false)
+		})
+	}
+	for _, key := range []string{"Up", "Control+U", "Backspace"} {
+		t.Run("Claude/"+key, func(t *testing.T) {
+			f := newChatActionFixture(t)
+			f.state(t, "busy")
+			writeTestFile(t, f.claudeSteerRecord(), steerQueueLine("enqueue", "note"))
+			writeTestFile(t, path.Join(f.config, "keybindings.json"), `{"bindings":[{"context":"Global","bindings":{"`+key+`":null}}]}`)
+			got, err := f.s.chatWithdraw(t.Context(), proto.ChatWithdrawParams{Session: "ph-app-1", Agent: proto.AgentClaude})
+			if err != nil || got.Reason != proto.ChatReasonKeys || got.Left || len(got.Withdrawn) != 0 {
+				t.Fatalf("withdraw %+v %v", got, err)
+			}
+			f.assertSteerKeys(t)
+		})
+	}
+}
+
 func TestChatSteerWithdrawClaude(t *testing.T) {
-	for _, mode := range []string{"all", "waiting", "history", "partial popAll"} {
+	for _, mode := range []string{"all", "waiting", "history", "partial popAll", "extra popAll", "missing popAll in composer"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newChatActionFixture(t)
 			f.state(t, "busy")
@@ -466,16 +653,24 @@ func TestChatSteerWithdrawClaude(t *testing.T) {
 					if mode == "history" || mode == "partial popAll" {
 						return
 					}
-					writeTestFile(t, record, base+steerQueueLine("popAll", first)+steerQueueLine("popAll", harness)+steerQueueLine("popAll", second))
+					// Claude may omit popAll for a harness entry.
+					writeTestFile(t, record, base+steerQueueLine("popAll", first)+steerQueueLine("popAll", second))
 					if mode == "waiting" {
 						f.state(t, "waiting")
 					}
 				case 4:
+					if mode == "extra popAll" {
+						chatAppend(t, record, steerQueueLine("popAll", harness)+steerQueueLine("popAll", "outside the tail"))
+					}
+					if mode == "missing popAll in composer" {
+						f.claudeSteerText(t, first+" "+second+" outside the tail")
+					}
+				case 9:
 					if mode == "all" {
 						f.screen(t, "empty")
 					}
-				case 41:
-					if mode == "history" {
+				case 11:
+					if mode == "extra popAll" {
 						f.screen(t, "empty")
 					}
 				}
@@ -484,15 +679,21 @@ func TestChatSteerWithdrawClaude(t *testing.T) {
 			want := proto.ChatWithdrawResult{Withdrawn: []string{first, second}}
 			switch mode {
 			case "all":
-				f.assertSteerKeys(t, "%1 Up", "%1 C-u BSpace", "%1 C-u BSpace")
+				f.assertSteerKeys(t, "%1 Up", "%1 C-u BSpace")
 			case "waiting":
 				want.Reason, want.Left = proto.ChatReadyWaiting, true
 				f.assertSteerKeys(t, "%1 Up")
 			case "history":
-				want.Withdrawn, want.Reason = []string{}, proto.ChatReasonEmpty
-				f.assertSteerKeys(t, "%1 Up", "%1 C-u BSpace")
+				want.Withdrawn, want.Reason, want.Left = []string{}, proto.ChatReadyComposer, true
+				f.assertSteerKeys(t, "%1 Up")
 			case "partial popAll":
 				want.Withdrawn, want.Reason, want.Left = want.Withdrawn[:1], proto.ChatReadyComposer, true
+				f.assertSteerKeys(t, "%1 Up")
+			case "extra popAll":
+				want.Withdrawn = append(want.Withdrawn, "outside the tail")
+				f.assertSteerKeys(t, "%1 Up", "%1 C-u BSpace")
+			case "missing popAll in composer":
+				want.Reason, want.Left = proto.ChatReadyComposer, true
 				f.assertSteerKeys(t, "%1 Up")
 			}
 			if err != nil || got.Reason != want.Reason || got.Left != want.Left || !slices.Equal(got.Withdrawn, want.Withdrawn) {
@@ -613,6 +814,122 @@ func TestChatSteerWithdrawResponseLimit(t *testing.T) {
 	}
 }
 
+func TestChatWithdrawReservesRequestIDSpace(t *testing.T) {
+	const wantLimit = proto.MaxMessageSize - (64 << 10)
+	if !chatWithdrawFits([]string{strings.Repeat("x", wantLimit-4)}) {
+		t.Fatal("rejected a response exactly at the payload limit")
+	}
+	if chatWithdrawFits([]string{strings.Repeat("x", wantLimit-3)}) {
+		t.Fatal("response would consume the reserved envelope space")
+	}
+}
+
+func TestChatSteerWithdrawClaudeStopsAtDroppedEntries(t *testing.T) {
+	f := newChatActionFixture(t)
+	f.state(t, "busy")
+	writeTestFile(t, f.claudeSteerRecord(), strings.Repeat(steerQueueLine("enqueue", "note"), maxClaudeQueueEntries+1))
+	_, err := f.s.chatWithdraw(t.Context(), proto.ChatWithdrawParams{Session: "ph-app-1", Agent: proto.AgentClaude})
+	if rpc, ok := proto.AsError(err); !ok || rpc.Code != proto.CodeTooLarge {
+		t.Fatalf("withdraw error = %v", err)
+	}
+	f.assertSteerKeys(t)
+}
+
+func TestChatSteerWithdrawClaudeOverflowAfterUp(t *testing.T) {
+	for _, tc := range []struct {
+		name, character string
+		size            int
+	}{
+		// JSON from Claude fits in the append window, but the RPC encoder expands '<'.
+		{"encoded result too large", "<", proto.MaxMessageSize / 6},
+		{"append window too small", "x", claudeQueueTail},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChatActionFixture(t)
+			f.state(t, "busy")
+			record := f.claudeSteerRecord()
+			writeTestFile(t, record, steerQueueLine("enqueue", "first"))
+			f.steerTicks(func(tick int) {
+				if tick == 1 {
+					chatAppend(t, record, steerQueueLine("popAll", "first")+`{"type":"queue-operation","operation":"popAll","content":"`+
+						strings.Repeat(tc.character, tc.size)+"\"}\n")
+				}
+			})
+			got, err := f.s.chatWithdraw(t.Context(), proto.ChatWithdrawParams{Session: "ph-app-1", Agent: proto.AgentClaude})
+			if err != nil || got.Reason != proto.ChatReadyDraft || !got.Left || !slices.Equal(got.Withdrawn, []string{"first"}) {
+				t.Fatalf("withdraw: %d entries reason=%q left=%t error=%v", len(got.Withdrawn), got.Reason, got.Left, err)
+			}
+			f.assertSteerKeys(t, "%1 Up")
+		})
+	}
+}
+
+func TestChatSteerWithdrawClaudeRecordShrinksAfterUp(t *testing.T) {
+	f := newChatActionFixture(t)
+	f.state(t, "busy")
+	record := f.claudeSteerRecord()
+	writeTestFile(t, record, steerQueueLine("enqueue", "note"))
+	f.steerTicks(func(tick int) {
+		switch tick {
+		case 1:
+			chatAppend(t, record, steerQueueLine("popAll", "note"))
+		case 2:
+			writeTestFile(t, record, "")
+		}
+	})
+	got, err := f.s.chatWithdraw(t.Context(), proto.ChatWithdrawParams{Session: "ph-app-1", Agent: proto.AgentClaude})
+	if err != nil || got.Reason != proto.ChatReasonUnknown || !got.Left || !slices.Equal(got.Withdrawn, []string{"note"}) {
+		t.Fatalf("withdraw %+v error=%v", got, err)
+	}
+	f.assertSteerKeys(t, "%1 Up")
+}
+
+func TestChatSteerWithdrawAfterKeyFailures(t *testing.T) {
+	for _, mode := range []string{"before keys", "first key fails", "second pull read fails", "composer taller than screen limit"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newChatActionFixture(t)
+			f.steer(t, proto.AgentCodex, proto.SteerReady, true)
+			first := []string{codexQueueTurnHeader, "  ↳ first"}
+			f.codexSteerScreen(t, true, append(slices.Clone(first), "  ↳ second"), "")
+			switch mode {
+			case "before keys":
+				writeTestFile(t, f.failure, "display-message")
+			case "first key fails":
+				writeTestFile(t, f.failure, "send-keys")
+			}
+			f.steerTicks(func(tick int) {
+				switch {
+				case mode == "composer taller than screen limit" && tick == 1:
+					f.codexSteerScreen(t, true, first, strings.Repeat("draft\n", maxCodexComposerRows)+"last")
+				case tick == 1:
+					f.codexSteerScreen(t, true, first, "second")
+				case tick == 2:
+					f.codexSteerScreen(t, true, first, "")
+				case tick == 3:
+					writeTestFile(t, f.failure, "display-message")
+				}
+			})
+			got, err := f.s.chatWithdraw(t.Context(), proto.ChatWithdrawParams{Session: "ph-app-1", Agent: proto.AgentCodex})
+			switch mode {
+			case "before keys", "first key fails":
+				if err == nil || got.Left || len(got.Withdrawn) != 0 {
+					t.Fatalf("got %+v error=%v", got, err)
+				}
+			case "second pull read fails":
+				if err != nil || !got.Left || got.Reason != proto.ChatReasonUnknown || !slices.Equal(got.Withdrawn, []string{"second"}) {
+					t.Fatalf("got %+v error=%v", got, err)
+				}
+				f.assertSteerKeys(t, "%1 S-Left", "%1 C-u BSpace", "%1 S-Left")
+			case "composer taller than screen limit":
+				if err != nil || !got.Left || got.Reason != proto.ChatReadyWaiting || len(got.Withdrawn) != 0 {
+					t.Fatalf("got %+v error=%v", got, err)
+				}
+				f.assertSteerKeys(t, "%1 S-Left")
+			}
+		})
+	}
+}
+
 func TestChatSteerWithdrawCodexDraftExceedsResponse(t *testing.T) {
 	for _, prior := range []bool{false, true} {
 		t.Run(fmt.Sprintf("prior_clear=%t", prior), func(t *testing.T) {
@@ -654,15 +971,21 @@ func TestChatSteerWithdrawCodexDraftExceedsResponse(t *testing.T) {
 }
 
 func TestChatSteerWithdrawCodexKeepsUnmatchedComposerText(t *testing.T) {
-	for _, tc := range []struct{ name, shown, sent string }{
-		{"prefix", "pulled text", "pulled text and more"},
-		{"folded paste", "[Pasted Content 500 chars]", strings.Repeat("x", 500)},
+	for _, tc := range []struct {
+		name, shown, sent string
+		left              bool
+	}{
+		{"prefix", "pulled text", "pulled text and more", false},
+		{"folded paste", "[Pasted Content 500 chars]", strings.Repeat("x", 500), true},
+		{"embedded folded paste", "a [Pasted Content 500 chars] b", strings.Repeat("x", 500), true},
+		{"wrapped folded paste", "a [Pasted Con\ntent 500 chars] b", strings.Repeat("x", 500), true},
+		{"exact sent text", "a [Pasted Content 500 chars] b", "a [Pasted Content 500 chars] b", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newChatActionFixture(t)
 			f.steer(t, proto.AgentCodex, proto.SteerSetup, false)
 			f.s.recordChatSent(100, tc.sent)
-			f.codexSteerScreen(t, true, []string{codexQueueTurnHeader, "  ↳ " + tc.shown}, "")
+			f.codexSteerScreen(t, true, []string{codexQueueTurnHeader, "  ↳ " + strings.ReplaceAll(tc.shown, "\n", "")}, "")
 			f.steerTicks(func(tick int) {
 				if tick == 1 {
 					f.codexSteerScreen(t, true, nil, tc.shown)
@@ -671,6 +994,13 @@ func TestChatSteerWithdrawCodexKeepsUnmatchedComposerText(t *testing.T) {
 				}
 			})
 			got, err := f.s.chatWithdraw(t.Context(), proto.ChatWithdrawParams{Session: "ph-app-1", Agent: proto.AgentCodex})
+			if tc.left {
+				if err != nil || got.Reason != proto.ChatReadyDraft || !got.Left || len(got.Withdrawn) != 0 {
+					t.Fatalf("got %+v err=%v, want draft left in terminal", got, err)
+				}
+				f.assertSteerKeys(t, "%1 S-Left")
+				return
+			}
 			if err != nil || got.Reason != "" || got.Left || !slices.Equal(got.Withdrawn, []string{tc.shown}) {
 				t.Fatalf("got %+v err=%v, want composer text %q", got, err, tc.shown)
 			}

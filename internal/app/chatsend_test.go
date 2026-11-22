@@ -308,9 +308,9 @@ func TestChatSendKeptBack(t *testing.T) {
 		}, view.ChatSendAway, true},
 		{"gone", func(h *chatHarness) { h.f.answerSend(proto.ChatSendResult{Reason: proto.ChatReadyNoAgent}, nil) }, view.ChatSendAway, true},
 		{"a reason not known", func(h *chatHarness) { h.f.answerSend(proto.ChatSendResult{Reason: "later"}, nil) }, view.ChatSendFailed, true},
-		{"the check failed", func(h *chatHarness) {
+		{"the send RPC failed", func(h *chatHarness) {
 			h.f.answerSend(proto.ChatSendResult{}, proto.Errorf(proto.CodeInternalError, "x"))
-		}, view.ChatSendFailed, true},
+		}, view.ChatSendLeft, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, pane, ct := chatSending(t)

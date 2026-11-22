@@ -29,6 +29,7 @@ type claudeKeys struct {
 	root, bindings *jsonSpan
 	chat           []claudeKeyBlock
 	ready, sendNow bool
+	withdraw       bool
 	conflict       error
 }
 
@@ -49,7 +50,7 @@ func normalizeClaudeKey(key string) string {
 }
 
 func readClaudeKeys(data []byte) (claudeKeys, error) {
-	cfg := claudeKeys{sendNow: true}
+	cfg := claudeKeys{sendNow: true, withdraw: true}
 	root, err := scanSetupJSON(data)
 	if err != nil || !utf8.Valid(data) || root.kind != '{' || !root.unique(false) {
 		return cfg, errInvalidKeys
@@ -72,13 +73,14 @@ func readClaudeKeys(data []byte) (claudeKeys, error) {
 			if binding.kind != '"' && binding.kind != 'n' {
 				return cfg, errInvalidKeys
 			}
-			if !isChat {
-				continue
-			}
 			var action string
 			_ = json.Unmarshal(data[binding.start:binding.end], &action)
 			switch normalizeClaudeKey(binding.key) {
 			case proto.ClaudeSteerKey:
+				if !isChat {
+					cfg.conflict = claudeSteerTaken
+					continue
+				}
 				if binding.key != proto.ClaudeSteerKey {
 					block.aliases = append(block.aliases, binding)
 				}
@@ -96,7 +98,9 @@ func readClaudeKeys(data []byte) (claudeKeys, error) {
 					cfg.conflict = claudePrefixTaken
 				}
 			case proto.ClaudeSendNowKey:
-				cfg.sendNow = cfg.sendNow && action == proto.ClaudeSendNowAction
+				cfg.sendNow = cfg.sendNow && isChat && action == proto.ClaudeSendNowAction
+			case "up", "ctrl+u", "backspace":
+				cfg.withdraw = false
 			}
 		}
 		if isChat {
@@ -182,14 +186,15 @@ func removeClaudeKeys(data []byte, cfg claudeKeys) ([]byte, []proto.SetupChange)
 	return setupEdits(data, edits), changes
 }
 
-func (a claudeAgent) ReadSteerConfig(_ Env, cache *steerConfigCache, _, name string, _ int) agentSteerState {
+func (a claudeAgent) ReadSteerConfig(_ Env, cache *steerConfigCache, name string, _ int) agentSteerState {
 	// With no custom file the built-in immediate-send chord is active.
 	return cache.read(name, a.Kind(), steerConfigSource{
-		missingSendNow: true,
+		missingDefaults: true,
 		parse: func(data []byte) agentSteerState {
 			state := agentSteerState{Steer: proto.SteerSetup}
 			if cfg, err := readClaudeKeys(bytes.TrimPrefix(data, utf8BOM)); err == nil {
 				state.SendNow = cfg.sendNow
+				state.Withdraw = cfg.withdraw
 				if cfg.ready && cfg.conflict == nil {
 					state.Steer = proto.SteerReady
 				}

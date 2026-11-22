@@ -30,20 +30,28 @@ func chatQueueItem(text, when string, withdrawable, truncated bool) proto.ChatQu
 	return proto.ChatQueueItem{Text: cut, When: when, Withdrawable: withdrawable, Truncated: truncated || len(cut) < len(text)}
 }
 
-// chatFullText finds the most recent sent text the screen shows: the same
-// without whitespace, or starting with what shows when prefixes are allowed.
+// chatFullText finds the most recent sent text matching the screen, ignoring
+// whitespace. A truncated prefix must identify a single normalized text.
 func chatFullText(shown string, allowPrefix bool, sent []string) (string, bool) {
 	want := withoutSpace(shown)
 	if want == "" {
 		return "", false
 	}
+	var latest, normalized string
 	for i := len(sent) - 1; i >= 0; i-- {
 		have := withoutSpace(sent[i])
-		if have == want || allowPrefix && strings.HasPrefix(have, want) {
+		if !allowPrefix && have == want {
 			return sent[i], true
 		}
+		if allowPrefix && strings.HasPrefix(have, want) {
+			if normalized == "" {
+				latest, normalized = sent[i], have
+			} else if normalized != have {
+				return "", false
+			}
+		}
 	}
-	return "", false
+	return latest, normalized != ""
 }
 
 func withoutSpace(s string) string {

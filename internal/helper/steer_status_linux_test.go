@@ -38,14 +38,14 @@ func TestAgentSteerClaude(t *testing.T) {
 		name, text string
 		want       agentSteerState
 	}{
-		{"default immediate send", "", agentSteerState{Steer: proto.SteerSetup, SendNow: true}},
-		{"no binding", "{}", agentSteerState{Steer: proto.SteerSetup, SendNow: true}},
+		{"default immediate send", "", agentSteerState{Steer: proto.SteerSetup, SendNow: true, Withdraw: true}},
+		{"no binding", "{}", agentSteerState{Steer: proto.SteerSetup, SendNow: true, Withdraw: true}},
 		{"invalid", "{", agentSteerState{Steer: proto.SteerSetup}},
 		{"oversized", strings.Repeat(" ", 1<<20) + "{}", agentSteerState{Steer: proto.SteerSetup}},
-		{"submit with alias", `{"bindings":[{"context":"Chat","bindings":{"CONTROL+x ctrl+Y":"chat:queueSubmit"}}]}`, agentSteerState{Steer: proto.SteerReady, SendNow: true}},
-		{"sendNow reassigned", `{"bindings":[{"context":"Chat","bindings":{"ctrl+x ctrl+y":"chat:queueSubmit","ctrl+x ctrl+s":null}}]}`, agentSteerState{Steer: proto.SteerReady}},
-		{"prefix taken", `{"bindings":[{"context":"Chat","bindings":{"ctrl+x ctrl+y":"chat:queueSubmit","ctrl+x":"chat:other"}}]}`, agentSteerState{Steer: proto.SteerSetup}},
-		{"submit taken", `{"bindings":[{"context":"Chat","bindings":{"ctrl+x ctrl+y":null}}]}`, agentSteerState{Steer: proto.SteerSetup, SendNow: true}},
+		{"submit with alias", `{"bindings":[{"context":"Chat","bindings":{"CONTROL+x ctrl+Y":"chat:queueSubmit"}}]}`, agentSteerState{Steer: proto.SteerReady, SendNow: true, Withdraw: true}},
+		{"sendNow reassigned", `{"bindings":[{"context":"Chat","bindings":{"ctrl+x ctrl+y":"chat:queueSubmit","ctrl+x ctrl+s":null}}]}`, agentSteerState{Steer: proto.SteerReady, Withdraw: true}},
+		{"prefix taken", `{"bindings":[{"context":"Chat","bindings":{"ctrl+x ctrl+y":"chat:queueSubmit","ctrl+x":"chat:other"}}]}`, agentSteerState{Steer: proto.SteerSetup, Withdraw: true}},
+		{"submit taken", `{"bindings":[{"context":"Chat","bindings":{"ctrl+x ctrl+y":null}}]}`, agentSteerState{Steer: proto.SteerSetup, SendNow: true, Withdraw: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.text != "" {
@@ -73,12 +73,12 @@ func TestAgentSteerCodexRestart(t *testing.T) {
 	}
 	setSteerProc(t, env, pid, "HOME="+home+"\x00", "101")
 	s := &serveState{cli: &cli{env: env}}
-	ready := agentSteerState{Steer: proto.SteerReady, SendNow: true}
+	ready := agentSteerState{Steer: proto.SteerReady, SendNow: true, Withdraw: true}
 	if got := s.agentSteer(proto.AgentCodex, pid); got != ready {
 		t.Fatalf("user config: %+v", got)
 	}
 	updateSteerRecord(home, name, time.Unix(502, 0).UTC().Format(time.RFC3339))
-	if got := s.agentSteer(proto.AgentCodex, pid); got != (agentSteerState{Steer: proto.SteerRestart}) {
+	if got := s.agentSteer(proto.AgentCodex, pid); got != (agentSteerState{Steer: proto.SteerRestart, SendNow: true, Withdraw: true}) {
 		t.Fatalf("older process: %+v", got)
 	}
 	setSteerProc(t, env, pid, "HOME=/unrelated\x00CODEX_HOME="+alias+"\x00", "299")
@@ -86,7 +86,7 @@ func TestAgentSteerCodexRestart(t *testing.T) {
 		t.Fatalf("same second: %+v", got)
 	}
 	setSteerProc(t, env, pid, "HOME="+home+"\x00", "")
-	if got := s.agentSteer(proto.AgentCodex, pid); got != (agentSteerState{Steer: proto.SteerSetup}) {
+	if got := s.agentSteer(proto.AgentCodex, pid); got != (agentSteerState{Steer: proto.SteerSetup, SendNow: true, Withdraw: true}) {
 		t.Fatalf("unreadable start time: %+v", got)
 	}
 	updateSteerRecord(home, name, "")
@@ -94,7 +94,7 @@ func TestAgentSteerCodexRestart(t *testing.T) {
 		t.Fatalf("record removed: %+v", got)
 	}
 	setupTestWrite(t, name, codexKeysFixture+"[tui.keymap.global]\nfoo=['ctrl-x']\n")
-	if got := s.agentSteer(proto.AgentCodex, pid); got != (agentSteerState{Steer: proto.SteerSetup}) {
+	if got := s.agentSteer(proto.AgentCodex, pid); got != (agentSteerState{Steer: proto.SteerSetup, SendNow: true, Withdraw: true}) {
 		t.Fatalf("conflict: %+v", got)
 	}
 }

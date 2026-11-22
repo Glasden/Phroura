@@ -134,6 +134,8 @@ const (
 	// ChatQueueLeft: a withdraw stopped at a prompt, with some of what it pulled back
 	// still in the TUI's box (left).
 	ChatQueueLeft
+	// ChatQueueUnknown: withdrawal did not finish and may have left terminal text.
+	ChatQueueUnknown
 	// ChatModelConflict: OpenCode's TUI and its session disagree on the model.
 	ChatModelConflict
 	ChatModelChanged

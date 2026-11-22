@@ -727,6 +727,10 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.end, cs.wait = p.End, 0
 		cs.pane.ReplaceTail(p.Start, p.Rows)
 		cs.pane.Phase = view.ChatLive
+	case !cs.known && cs.file == "" && p.File == "" && p.Start == 0 && p.End == 0 &&
+		len(p.Rows) == 0 && p.Queue != nil && p.State == "" &&
+		p.Meta == nil && p.Model == nil && p.Context == nil && p.Agents == nil && p.Delegations == nil:
+		// While the record is missing, serve sends queue changes at offset zero.
 	case !cs.known || p.Start != cs.end:
 		// Rows lost between these would never show, and nothing would say so.
 		a.logf("chat rows out of order")

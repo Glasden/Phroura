@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -32,22 +34,34 @@ type claudeQueueEntry struct {
 	harness bool
 }
 
-type claudeQueue struct{ entries []claudeQueueEntry }
+type claudeQueue struct {
+	entries []claudeQueueEntry
+	dropped int
+}
 
 // claudeQueueRecord decodes one queue-operation line. ok is false for any other
 // line, a sidechain one, or an operation it does not know.
-func claudeQueueRecord(line []byte) (op, content string, ok bool) {
+func claudeQueueRecord(line []byte, startedAt time.Time) (op, content string, ok bool) {
 	if !bytes.Contains(line, []byte(`"queue-operation"`)) {
 		return "", "", false
 	}
 	var record struct {
-		Type        string `json:"type"`
-		Operation   string `json:"operation"`
-		Content     string `json:"content"`
-		IsSidechain bool   `json:"isSidechain"`
+		Type        string          `json:"type"`
+		Operation   string          `json:"operation"`
+		Content     string          `json:"content"`
+		Timestamp   json.RawMessage `json:"timestamp"`
+		IsSidechain bool            `json:"isSidechain"`
 	}
 	if json.Unmarshal(line, &record) != nil || record.Type != "queue-operation" || record.IsSidechain {
 		return "", "", false
+	}
+	if !startedAt.IsZero() {
+		var timestamp string
+		if json.Unmarshal(record.Timestamp, &timestamp) == nil {
+			if at, err := time.Parse(time.RFC3339, timestamp); err == nil && at.Unix() < startedAt.Unix() {
+				return "", "", false
+			}
+		}
 	}
 	switch record.Operation {
 	case claudeQueueEnqueue, claudeQueueRemove, claudeQueueDequeue, claudeQueuePopAll:
@@ -59,12 +73,13 @@ func claudeQueueRecord(line []byte) (op, content string, ok bool) {
 // apply follows one operation: enqueue appends; remove (taken into the turn)
 // and popAll (pulled back into the input box) drop the first entry with the
 // same content; dequeue (sent as a turn's first message) drops the oldest.
-// Operations that match nothing are skipped.
+// Keep the position of evicted entries for later operations.
 func (q *claudeQueue) apply(op, content string) {
 	switch op {
 	case claudeQueueEnqueue:
 		q.entries = append(q.entries, claudeQueueEntry{text: content, harness: claudeQueueHarness(content)})
 		if extra := len(q.entries) - maxClaudeQueueEntries; extra > 0 {
+			q.dropped += extra
 			q.entries = append([]claudeQueueEntry(nil), q.entries[extra:]...)
 		}
 	case claudeQueueRemove, claudeQueuePopAll:
@@ -74,23 +89,28 @@ func (q *claudeQueue) apply(op, content string) {
 				return
 			}
 		}
+		if q.dropped > 0 {
+			q.dropped--
+		}
 	case claudeQueueDequeue:
-		if len(q.entries) > 0 {
+		if q.dropped > 0 {
+			q.dropped--
+		} else if len(q.entries) > 0 {
 			q.entries = q.entries[1:]
 		}
 	}
 }
 
 // line applies a record line, reporting whether it was a queue operation.
-func (q *claudeQueue) line(line []byte) bool {
-	op, content, ok := claudeQueueRecord(line)
+func (q *claudeQueue) line(line []byte, startedAt time.Time) bool {
+	op, content, ok := claudeQueueRecord(line, startedAt)
 	if ok {
 		q.apply(op, content)
 	}
 	return ok
 }
 
-func (q *claudeQueue) clear() { q.entries = nil }
+func (q *claudeQueue) clear() { *q = claudeQueue{} }
 
 // user is the user's entries, oldest first.
 func (q claudeQueue) user() []string {
@@ -105,21 +125,20 @@ func (q claudeQueue) user() []string {
 
 // chatQueue is the queue as chat.rows sends it: Claude's entries all go in at
 // the next step and the user's can be withdrawn.
-func (q claudeQueue) chatQueue(sendNow bool) proto.ChatQueue {
+func (q claudeQueue) chatQueue(steer agentSteerState) proto.ChatQueue {
 	texts := q.user()
 	items := make([]proto.ChatQueueItem, 0, min(len(texts), proto.MaxChatQueueItems))
 	for _, text := range texts[:min(len(texts), proto.MaxChatQueueItems)] {
-		items = append(items, chatQueueItem(text, proto.ChatRunningStep, true, false))
+		items = append(items, chatQueueItem(text, proto.ChatRunningStep, steer.Withdraw && q.dropped == 0, false))
 	}
-	return proto.ChatQueue{Items: items, SendNow: sendNow && len(items) > 0}
+	return proto.ChatQueue{Items: items, SendNow: steer.SendNow && len(items) > 0}
 }
 
-// claudeQueueFromTail rebuilds the queue from the end of a record. data starts
-// at offset; unless that is the file's start, its first, partial line is skipped.
-// Only complete lines count.
-func claudeQueueFromTail(data []byte, offset int64) claudeQueue {
+// claudeQueueFromTail rebuilds the queue from complete lines of the current
+// process, skipping the first line when the read began in the middle of it.
+func claudeQueueFromTail(data []byte, boundary bool, startedAt time.Time) claudeQueue {
 	var q claudeQueue
-	if offset > 0 {
+	if !boundary {
 		i := bytes.IndexByte(data, '\n')
 		if i < 0 {
 			return q
@@ -131,7 +150,7 @@ func claudeQueueFromTail(data []byte, offset int64) claudeQueue {
 		if i < 0 {
 			break
 		}
-		q.line(data[:i])
+		q.line(data[:i], startedAt)
 		data = data[i+1:]
 	}
 	return q
@@ -162,13 +181,7 @@ func claudeComposerContent(rows []string, cols, cursorY int) (string, bool) {
 	}
 	lines := make([]string, 0, last-first+1)
 	for i := first; i <= last; i++ {
-		var line strings.Builder
-		for j, cell := range styledCells(rows[i]) {
-			if j >= 2 && !cell.style.dim {
-				line.WriteRune(cell.r)
-			}
-		}
-		lines = append(lines, strings.TrimRightFunc(line.String(), unicode.IsSpace))
+		lines = append(lines, claudeComposerRow(rows[i]))
 	}
 	return strings.TrimRight(strings.Join(lines, "\n"), "\n"), true
 }
@@ -194,6 +207,13 @@ var claudePastePlaceholder = regexp.MustCompile(`\[Pasted text #[0-9]+[^\]
 
 func (claudeAgent) ChatPastePlaceholder(text string) bool {
 	return claudePastePlaceholder.MatchString(text)
+}
+
+var claudeTrailingImageChips = regexp.MustCompile(`(?:\[Image#[0-9]+\])+$`)
+
+func (claudeAgent) ChatLastFileVisible(composer, input string) bool {
+	shown := claudeTrailingImageChips.ReplaceAllString(withoutSpace(composer), "")
+	return strings.HasSuffix(shown, withoutSpace(input))
 }
 
 func (claudeAgent) ChatPromptCleanupKey(pane chatReadyPane, text string) string {
@@ -223,7 +243,7 @@ func (claudeAgent) ChatQueueConfirmation(env Env, target chatQueueTarget, _, tex
 	appended := newChatQueueAppend(file, info.Size())
 	return func(chatSteerScreen) bool {
 		queued := false
-		appended.read(func(op, content string) {
+		_ = appended.read(func(op, content string) {
 			queued = queued || op == claudeQueueEnqueue && content == text
 		})
 		return queued
@@ -276,15 +296,15 @@ func newChatQueueAppend(file *os.File, size int64) chatQueueAppend {
 	return chatQueueAppend{file: file, offset: size, limit: size + claudeQueueTail, skipPartial: !boundary}
 }
 
-func (r *chatQueueAppend) read(visit func(op, content string)) {
-	if r.file == nil || r.offset >= r.limit {
-		return
-	}
+func (r *chatQueueAppend) read(visit func(op, content string)) error {
 	info, err := r.file.Stat()
 	if err != nil {
-		return
+		return err
 	}
-	data := readChatQueueRange(r.file, r.offset, min(r.limit, info.Size()))
+	if info.Size() < r.offset {
+		return io.ErrUnexpectedEOF
+	}
+	data, err := readChatQueueRange(r.file, r.offset, min(r.limit, info.Size()))
 	r.offset += int64(len(data))
 	data = append(r.pending, data...)
 	for {
@@ -295,11 +315,15 @@ func (r *chatQueueAppend) read(visit func(op, content string)) {
 		data = rest
 		if r.skipPartial {
 			r.skipPartial = false
-		} else if op, content, ok := claudeQueueRecord(line); ok {
+		} else if op, content, ok := claudeQueueRecord(line, time.Time{}); ok {
 			visit(op, content)
 		}
 	}
 	r.pending = data
+	if r.offset == r.limit && (len(r.pending) != 0 || info.Size() > r.limit) {
+		return chatWithdrawTooLarge()
+	}
+	return err
 }
 
 func openClaudeChatQueue(env Env, agent proto.PaneAgent) (*os.File, int64, claudeQueue) {
@@ -309,10 +333,13 @@ func openClaudeChatQueue(env Env, agent proto.PaneAgent) (*os.File, int64, claud
 	}
 	size := info.Size()
 	start := max(0, size-claudeQueueTail)
-	return file, size, claudeQueueFromTail(readChatQueueRange(file, start, size), start)
+	boundary, _ := chatBoundary(file, start, size)
+	startedAt, _ := steerProcessStartedAt(env, agent.PID)
+	tail, _ := readChatQueueRange(file, start, size)
+	return file, size, claudeQueueFromTail(tail, boundary, startedAt)
 }
 
-func (claudeAgent) ChatSendNowKeys(env Env, target chatQueueTarget, steer func() agentSteerState) ([]string, string) {
+func (claudeAgent) ChatSendNowKeys(env Env, target chatQueueTarget) ([]string, string) {
 	record, _, queue := openClaudeChatQueue(env, target.agent)
 	if record != nil {
 		record.Close()
@@ -320,18 +347,18 @@ func (claudeAgent) ChatSendNowKeys(env Env, target chatQueueTarget, steer func()
 	if len(queue.user()) == 0 {
 		return nil, proto.ChatReasonEmpty
 	}
-	if !steer().SendNow {
-		return nil, proto.ChatReasonKeys
-	}
 	return []string{"C-x", "C-s"}, ""
 }
 
-func (claudeAgent) ChatWithdraw(ctx context.Context, s *serveState, p proto.ChatWithdrawParams, target chatQueueTarget, result *proto.ChatWithdrawResult) error {
+func (claudeAgent) ChatWithdraw(ctx context.Context, s *serveState, p proto.ChatWithdrawParams, target chatQueueTarget, result *chatWithdrawal) error {
 	record, size, queue := openClaudeChatQueue(s.cli.env, target.agent)
 	if record == nil {
 		return nil
 	}
 	defer record.Close()
+	if queue.dropped > 0 {
+		return chatWithdrawTooLarge()
+	}
 	user := queue.user()
 	if len(user) == 0 {
 		return nil
@@ -340,33 +367,37 @@ func (claudeAgent) ChatWithdraw(ctx context.Context, s *serveState, p proto.Chat
 		return chatWithdrawTooLarge()
 	}
 	appended := newChatQueueAppend(record, size)
-	pops, wantPops := 0, 0
-	readPops := func(add func(string)) (complete, partial bool) {
-		appended.read(func(op, content string) {
+	pops, wantPops := 0, len(user)
+	readPops := func(add func(string)) (bool, error) {
+		err := appended.read(func(op, content string) {
 			if op != claudeQueuePopAll {
 				if pops == 0 {
 					queue.apply(op, content)
 				}
 				return
 			}
+			if claudeQueueHarness(content) {
+				if pops == 0 {
+					queue.apply(op, content)
+				}
+				return
+			}
 			if pops == 0 {
-				wantPops = len(queue.entries)
+				wantPops = len(queue.user())
 			}
 			pops++
-			if !claudeQueueHarness(content) {
-				add(content)
-			}
+			add(content)
 		})
-		return pops > 0 && pops >= wantPops, pops > 0 && pops < wantPops
+		return pops > 0 && pops >= wantPops, err
 	}
 	return s.withdrawChatAll(ctx, p, target, result, "Up", readPops)
 }
 
-func readChatQueueRange(file *os.File, start, end int64) []byte {
+func readChatQueueRange(file *os.File, start, end int64) ([]byte, error) {
 	if start >= end {
-		return nil
+		return nil, nil
 	}
 	data := make([]byte, end-start)
-	n, _ := file.ReadAt(data, start)
-	return data[:n]
+	n, err := file.ReadAt(data, start)
+	return data[:n], err
 }

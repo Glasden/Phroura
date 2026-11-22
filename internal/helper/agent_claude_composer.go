@@ -50,15 +50,7 @@ func (claudeAgent) ChatImageChips(rows []string, cols, cursorY int) (count int, 
 	}
 	text := make([]string, 0, last-first+1)
 	for i := first; i <= last; i++ {
-		var row strings.Builder
-		cell := 0
-		walkStyledRow(rows[i], func(r rune, style screenCellStyle) {
-			cell++
-			if cell > 2 && !style.dim {
-				row.WriteRune(r)
-			}
-		})
-		text = append(text, strings.TrimRightFunc(row.String(), unicode.IsSpace))
+		text = append(text, claudeComposerRow(rows[i]))
 	}
 	return len(claudeImageChip.FindAllStringIndex(strings.Join(text, " "), -1)), true
 }
@@ -73,6 +65,12 @@ func claudeComposerBox(rows []string, cols, cursorY int) (first, last int, ok bo
 	for i := cursorY; i >= 0 && cursorY-i < maxClaudeComposerRows; i-- {
 		plain := plainStyledRow(rows[i])
 		if strings.HasPrefix(plain, claudeComposerMarker) {
+			first = i
+			break
+		}
+		// Ink also draws the composer marker with an ordinary space when
+		// styled. Require its foreground style to distinguish a menu arrow.
+		if strings.HasPrefix(plain, "❯ ") && styledCells(rows[i])[0].style.colored {
 			first = i
 			break
 		}
@@ -164,6 +162,21 @@ func claudeComposerText(row string) bool {
 		}
 	})
 	return found
+}
+
+// claudeComposerRow removes the dim placeholder and its drawn cursor. Claude
+// can render that first cell in inverse without inheriting the dim style.
+func claudeComposerRow(row string) string {
+	cells := styledCells(row)
+	var text strings.Builder
+	for i := 2; i < len(cells); i++ {
+		cell := cells[i]
+		if cell.style.dim || cell.style.inverse && i+1 < len(cells) && cells[i+1].style.dim {
+			continue
+		}
+		text.WriteRune(cell.r)
+	}
+	return strings.TrimRightFunc(text.String(), unicode.IsSpace)
 }
 
 // ChatShellComposer recognizes Claude's ! mode between the composer's rules,

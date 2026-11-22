@@ -21,10 +21,10 @@ type agentSteerState struct {
 	// Steer is proto.SteerReady, SteerRestart or SteerSetup; "" for an agent
 	// without ChatSteer.
 	Steer string
-	// SendNow: Claude's ctrl+x ctrl+s is still chat:sendNow in the process's
-	// keybindings.json (§6.34). Codex sends now with Esc, which needs no binding:
-	// true whenever Steer is ready.
-	SendNow bool
+	// SendNow and Withdraw report whether the keys used by each action retain
+	// their default behavior. They are independent of the submit chords.
+	SendNow  bool
+	Withdraw bool
 }
 
 // agentSteer reads the configuration the agent process with this PID uses.
@@ -67,7 +67,7 @@ func readAgentSteer(env Env, cache *steerConfigCache, kind string, pid int) agen
 		return unavailable
 	}
 	name := path.Join(config, proto.LookupSetupFile(kind, proto.SetupKeys).Name)
-	return reader.ReadSteerConfig(env, cache, proc, name, pid)
+	return reader.ReadSteerConfig(env, cache, name, pid)
 }
 
 func steerProcessConfig(env Env, proc string, spec proto.AgentSpec) string {
@@ -95,18 +95,19 @@ func steerProcessConfig(env Env, proc string, spec proto.AgentSpec) string {
 }
 
 type steerConfigSource struct {
-	parse          func([]byte) agentSteerState
-	missingSendNow bool
-	resolvePath    bool
+	parse           func([]byte) agentSteerState
+	missingDefaults bool
+	resolvePath     bool
 }
 
 func (c *steerConfigCache) read(name, kind string, source steerConfigSource) steerConfigEntry {
 	entry := steerConfigEntry{state: agentSteerState{Steer: proto.SteerSetup}, real: name}
 	info, err := os.Stat(name)
 	if err != nil {
-		if source.missingSendNow && os.IsNotExist(err) {
+		if source.missingDefaults && os.IsNotExist(err) {
 			_, linkErr := os.Lstat(name)
 			entry.state.SendNow = os.IsNotExist(linkErr)
+			entry.state.Withdraw = entry.state.SendNow
 		}
 		return entry
 	}
@@ -157,7 +158,11 @@ func sameSteerFile(a, b os.FileInfo) bool {
 	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && a.Mode() == b.Mode()
 }
 
-func steerProcessStartedAt(env Env, proc string, pid int) (time.Time, bool) {
+func steerProcessStartedAt(env Env, pid int) (time.Time, bool) {
+	if env.ProcRoot == "" || pid <= 0 {
+		return time.Time{}, false
+	}
+	proc := path.Join(env.ProcRoot, strconv.Itoa(pid))
 	ticks, err := strconv.ParseUint(processStartTicks(env, proc, pid), 10, 64)
 	if err != nil {
 		return time.Time{}, false

@@ -58,7 +58,7 @@ func (a *App) chatSendSteer(name string, cs *chatState, spec proto.AgentSpec, te
 	for _, card := range cs.pane.Attachments {
 		attachments = append(attachments, card.ID)
 	}
-	chatSteerCall(a, cs, timeout, func(ctx context.Context, serve *chanb.ChatCalls) (proto.ChatSendResult, error) {
+	chatSteerCall(a, cs, timeout, view.ChatSendLeft, func(ctx context.Context, serve *chanb.ChatCalls) (proto.ChatSendResult, error) {
 		return serve.Send(ctx, p)
 	}, func(res proto.ChatSendResult) {
 		switch {
@@ -95,7 +95,7 @@ func (a *App) chatInterruptSteer(name string, cs *chatState) {
 		return
 	}
 	p := proto.ChatInterruptParams{Session: name, Agent: cs.agent}
-	chatSteerCall(a, cs, chatCallTimeout, func(ctx context.Context, serve *chanb.ChatCalls) (proto.ChatActionResult, error) {
+	chatSteerCall(a, cs, chatCallTimeout, view.ChatSendFailed, func(ctx context.Context, serve *chanb.ChatCalls) (proto.ChatActionResult, error) {
 		return serve.Interrupt(ctx, p)
 	}, func(res proto.ChatActionResult) {
 		if !res.Sent {
@@ -119,7 +119,7 @@ func (a *App) chatQueueAction(name string, withdraw bool) {
 	a.noteInput(name)
 	p := proto.ChatQueueParams{Session: name, Agent: cs.agent, TranscriptPath: cs.path}
 	if !withdraw {
-		chatSteerCall(a, cs, chatCallTimeout, func(ctx context.Context, serve *chanb.ChatCalls) (proto.ChatActionResult, error) {
+		chatSteerCall(a, cs, chatCallTimeout, view.ChatSendFailed, func(ctx context.Context, serve *chanb.ChatCalls) (proto.ChatActionResult, error) {
 			return serve.SendNow(ctx, p)
 		}, func(res proto.ChatActionResult) {
 			if res.Sent {
@@ -135,7 +135,7 @@ func (a *App) chatQueueAction(name string, withdraw bool) {
 	}
 	// Codex can wait a second for each item it pulls back (§6.34).
 	timeout := chatCallTimeout + proto.MaxChatQueueItems*time.Second
-	chatSteerCall(a, cs, timeout, func(ctx context.Context, serve *chanb.ChatCalls) (proto.ChatWithdrawResult, error) {
+	chatSteerCall(a, cs, timeout, view.ChatQueueUnknown, func(ctx context.Context, serve *chanb.ChatCalls) (proto.ChatWithdrawResult, error) {
 		return serve.Withdraw(ctx, p)
 	}, func(res proto.ChatWithdrawResult) {
 		if len(res.Withdrawn) != 0 {
@@ -145,6 +145,8 @@ func (a *App) chatQueueAction(name string, withdraw bool) {
 			cs.pane.Draft += strings.Join(res.Withdrawn, "\n")
 		}
 		switch {
+		case res.Reason == proto.ChatReasonUnknown:
+			a.chatSendRefused(cs, view.ChatQueueUnknown)
 		case res.Left:
 			a.chatSendRefused(cs, view.ChatQueueLeft)
 		case len(res.Withdrawn) == 0 && res.Reason == proto.ChatReasonEmpty:
@@ -181,7 +183,7 @@ func chatSteerRefusal(reason string) view.ChatSend {
 
 // chatSteerCall keeps serve's action off the UI thread. The caller has checked the
 // connection and Chat, and a result for a record that went away is discarded.
-func chatSteerCall[T any](a *App, cs *chatState, timeout time.Duration, call func(context.Context, *chanb.ChatCalls) (T, error), done func(T)) {
+func chatSteerCall[T any](a *App, cs *chatState, timeout time.Duration, failure view.ChatSend, call func(context.Context, *chanb.ChatCalls) (T, error), done func(T)) {
 	a.chatSendClear(cs)
 	c := a.current
 	serve := c.chatQueue.serve
@@ -199,7 +201,7 @@ func chatSteerCall[T any](a *App, cs *chatState, timeout time.Duration, call fun
 			cs.send.busy, cs.send.serverAction = false, false
 			defer a.AfterFrame()
 			if err != nil {
-				a.chatSendRefused(cs, view.ChatSendFailed)
+				a.chatSendRefused(cs, failure)
 				return
 			}
 			done(res)

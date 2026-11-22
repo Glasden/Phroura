@@ -209,6 +209,33 @@ func TestChatQueueScreenFollowsRename(t *testing.T) {
 	}
 }
 
+func TestChatQueueUpdatesBeforeRecordExists(t *testing.T) {
+	h := chatApp(t)
+	h.a.applyTmux(steerSnapshot(proto.AgentCodex, proto.StateRunning, codexChatRecord, proto.SteerReady))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	id := h.subID()
+	cs := h.a.chats["one"]
+	empty := proto.ChatQueue{Items: []proto.ChatQueueItem{}}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, Rows: []proto.ChatRow{}, Queue: &empty})
+	until(t, h.p.drain, func() bool { return cs.pane.Phase == view.ChatLive })
+	if cs.known || cs.file != "" || cs.end != 0 || cs.id != id {
+		t.Fatalf("waiting before file: known=%t file=%q end=%d id=%q", cs.known, cs.file, cs.end, cs.id)
+	}
+	queue := proto.ChatQueue{Items: []proto.ChatQueueItem{{Text: "first", When: proto.ChatRunningStep}}, SendNow: true}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Rows: []proto.ChatRow{}, Queue: &queue})
+	until(t, h.p.drain, func() bool { return cs.pane.Queue.SendNow || cs.id != id })
+	if !reflect.DeepEqual(cs.pane.Queue, queue) || cs.id != id || cs.known || cs.end != 0 {
+		t.Fatalf("queue while missing: %+v id=%q known=%t end=%d", cs.pane.Queue, cs.id, cs.known, cs.end)
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, File: "1:2", End: 20,
+		Rows: []proto.ChatRow{{Kind: proto.ChatKindUser, Text: "first real row"}}})
+	until(t, h.p.drain, func() bool { return cs.known })
+	if cs.id != id || cs.end != 20 || !reflect.DeepEqual(cs.pane.Queue, queue) || len(h.f.unsubscribes()) != 0 {
+		t.Fatalf("after creation: id=%q end=%d queue=%+v unsubscribes=%v", cs.id, cs.end, cs.pane.Queue, h.f.unsubscribes())
+	}
+}
+
 func TestChatQueueActions(t *testing.T) {
 	h := chatApp(t)
 	pane := h.shown(t)
@@ -247,7 +274,10 @@ func TestChatQueueActions(t *testing.T) {
 		{name: "withdraw away", action: view.DoChatWithdraw, withdraw: proto.ChatWithdrawResult{Reason: proto.ChatReadyBackground},
 			want: view.ChatSendAway},
 		{name: "withdraw error", action: view.DoChatWithdraw, err: proto.Errorf(proto.CodeInternalError, "test"),
-			draft: "writing", wantDraft: "writing", want: view.ChatSendFailed},
+			draft: "writing", wantDraft: "writing", want: view.ChatQueueUnknown},
+		{name: "withdraw unknown after partial success", action: view.DoChatWithdraw,
+			withdraw: proto.ChatWithdrawResult{Withdrawn: []string{"first"}, Left: true, Reason: proto.ChatReasonUnknown},
+			draft:    "writing", wantDraft: "writing\nfirst", want: view.ChatQueueUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := make(chan proto.ChatQueueParams, 1)

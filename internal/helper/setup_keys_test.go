@@ -3,6 +3,7 @@ package helper
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path"
 	"reflect"
@@ -74,6 +75,36 @@ func TestSetupClaudeKeysConflictsAndAliases(t *testing.T) {
 	}
 }
 
+func TestSetupClaudeKeysOutsideChat(t *testing.T) {
+	for _, tc := range []struct {
+		context, binding string
+		conflict         error
+	}{
+		{"Confirmation", `"CTRL+x Control+y": "confirm:yes"`, claudeSteerTaken},
+		{"Global", `"ctrl+x ctrl+y": null`, claudeSteerTaken},
+		{"Confirmation", `"ctrl+x ctrl+y": "chat:queueSubmit"`, claudeSteerTaken},
+		{"Global", `"Control+X": null`, claudePrefixTaken},
+		{"Confirmation", `"ctrl+x ctrl+s": "chat:sendNow"`, nil},
+		{"Global", `"ctrl+x ctrl+s": null`, nil},
+	} {
+		t.Run(tc.context+"/"+tc.binding, func(t *testing.T) {
+			outside := `{"context":"` + tc.context + `","bindings":{` + tc.binding + `}}`
+			old := []byte(`{"bindings":[` + outside + `,` + claudeKeysBlock + `]}`)
+			cfg, err := readClaudeKeys(old)
+			if err != nil || cfg.conflict != tc.conflict || cfg.sendNow != (tc.conflict == claudeSteerTaken) {
+				t.Fatalf("conflict=%v sendNow=%t error=%v", cfg.conflict, cfg.sendNow, err)
+			}
+			if _, _, err := setupClaudeKeys(old, false); err != tc.conflict {
+				t.Fatalf("setup error=%v, want %v", err, tc.conflict)
+			}
+			restored, changes, err := setupClaudeKeys(old, true)
+			if err != nil || len(changes) != 1 || !setupJSONEqual(restored, []byte(`{"bindings":[`+outside+`]}`)) {
+				t.Fatalf("undo: %s %+v %v", restored, changes, err)
+			}
+		})
+	}
+}
+
 const codexKeysFixture = "[tui.keymap.composer]\nsubmit = [\"enter\", \"ctrl-x ctrl-y\"]\nqueue = [\"tab\", \"ctrl-x ctrl-t\"]\n"
 
 func TestSetupCodexKeysInsert(t *testing.T) {
@@ -125,6 +156,44 @@ func TestSetupCodexKeysWrapAndRemove(t *testing.T) {
 	next, remove, err = setupCodexKeys([]byte(commented), true)
 	if err != nil || !strings.Contains(string(next), "# sentinel") || len(remove) != 2 || remove[0].Op != proto.SetupOpKeep || remove[0].Reason != proto.SetupKeepModified || remove[0].Text != "" {
 		t.Fatalf("commented line: %+v %v", remove, err)
+	}
+}
+
+func TestSetupCodexKeysRemovesTrailingSeparator(t *testing.T) {
+	const model = `model = "mock-model"`
+	for _, newline := range []string{"\n", "\r\n", ""} {
+		t.Run(fmt.Sprintf("newline=%q", newline), func(t *testing.T) {
+			old := []byte(model + newline)
+			next, _, err := setupCodexKeys(old, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Installing on a file without a final newline can leave a final newline.
+			want := model + newline
+			if newline == "" {
+				want += "\n"
+			}
+			restored, changes, err := setupCodexKeys(next, true)
+			blank := proto.SetupChange{Op: proto.SetupOpDelete, Line: 2, Lines: 1, Text: "\n"}
+			if err != nil || string(restored) != want || len(changes) != 4 || changes[0] != blank {
+				t.Fatalf("undo: %q %+v %v", restored, changes, err)
+			}
+		})
+	}
+}
+
+func TestCodexKeysRejectsUnicodeWhitespace(t *testing.T) {
+	for _, whitespace := range []string{"\u00a0", "\u0085", "\u1680", "\u2003", "\u2028", "\u2029", "\u202f", "\u3000", "\v", "\f"} {
+		t.Run(fmt.Sprintf("%U", []rune(whitespace)[0]), func(t *testing.T) {
+			data := []byte(strings.Replace(codexKeysFixture, "\nsubmit", "\n"+whitespace+"submit", 1))
+			if _, err := readCodexKeys(data); err != errInvalidKeys {
+				t.Fatalf("keys error = %v", err)
+			}
+		})
+	}
+	ascii := strings.Replace(codexKeysFixture, "\nsubmit", "\n \tsubmit", 1)
+	if cfg, err := readCodexKeys([]byte(strings.ReplaceAll(ascii, "\n", "\r\n"))); err != nil || !cfg.ready() {
+		t.Fatalf("ASCII whitespace and CRLF: %+v, %v", cfg, err)
 	}
 }
 

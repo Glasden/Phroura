@@ -24,7 +24,7 @@ const (
 )
 
 // "• <title> (<elapsed> • esc to interrupt)", then the end or " · " and more.
-var codexRunningRow = regexp.MustCompile(`^• \S.* \((?:[0-9]+h )?(?:[0-9]+m )?[0-9]+s • esc to interrupt\)(?: · .*)?$`)
+var codexRunningRow = regexp.MustCompile(`^• \S.* \((?:[0-9]+h [0-9]{1,2}m [0-9]{1,2}s|[0-9]+m [0-9]{1,2}s|[0-9]+s) • esc to interrupt\)(?: · .*)?$`)
 
 // codexComposer finds the composer around the visible cursor in styled rows
 // (§6.20's "the text is in the input box"). top is its first row: a bold › (or
@@ -70,46 +70,47 @@ func codexComposer(rows []string, cols, cursorX, cursorY int) (top int, text str
 }
 
 // codexQueue reads the rows between the composer's first row top and the
-// running row above it (§6.15, §6.13), in plain text. running is false when no
-// running row is found; items are then nil, as Codex queues only while running.
-func codexQueue(plain []string, top int) (items []chatScreenQueueItem, running bool) {
+// running row above it (§6.15, §6.13), in plain text. A running row with
+// unrecognized content above the composer is unsafe to act on.
+func codexQueue(plain []string, top int) (items []chatScreenQueueItem, running, recognized bool) {
 	if top <= 0 || top > len(plain) {
-		return nil, false
+		return nil, false, true
 	}
 	start := -1
 	for i := top - 1; i >= 0 && top-i <= maxCodexQueueScan; i-- {
 		row := strings.TrimRightFunc(plain[i], unicode.IsSpace)
-		switch {
-		case row == "", strings.HasPrefix(row, codexQueueStepHeader), strings.HasPrefix(row, codexQueueTurnHeader),
-			strings.HasPrefix(row, codexQueueItemMarker), strings.HasPrefix(row, "    "):
-			continue
-		case codexRunningRow.MatchString(row):
+		if codexRunningRow.MatchString(row) {
 			start = i
+			break
 		}
-		break
 	}
 	if start < 0 {
-		return nil, false
+		return nil, false, true
 	}
 	when := ""
+	var continuation bool
 	for _, raw := range plain[start+1 : top] {
 		row := strings.TrimRightFunc(raw, unicode.IsSpace)
 		switch {
 		case row == "":
 		case strings.HasPrefix(row, codexQueueStepHeader):
 			when = proto.ChatRunningStep
+			continuation = false
 		case strings.HasPrefix(row, codexQueueTurnHeader):
 			when = proto.ChatRunningTurn
+			continuation = false
 		case strings.TrimSpace(row) == codexQueueHint:
+			continuation = false
 		case strings.HasPrefix(row, codexQueueItemMarker):
 			if when == "" {
-				return nil, true // an item under no header: not a shape this knows
+				return nil, true, false
 			}
 			items = append(items, chatScreenQueueItem{text: strings.TrimPrefix(row, codexQueueItemMarker), when: when})
-		case strings.HasPrefix(row, "    ") && len(items) > 0:
+			continuation = true
+		case strings.HasPrefix(row, "    ") && continuation:
 			items[len(items)-1].text += "\n" + strings.TrimPrefix(row, "    ")
 		default:
-			return nil, true
+			return nil, true, false
 		}
 	}
 	for i := range items {
@@ -117,23 +118,17 @@ func codexQueue(plain []string, top int) (items []chatScreenQueueItem, running b
 			items[i].text, items[i].truncated = text, true
 		}
 	}
-	return items, true
+	return items, true, true
 }
 
 // chatQueueFromCodex is the queue as chat.rows sends it, each item's text
 // replaced with the full text serve sent when the screen shows a match
 // or a truncated prefix (sent is oldest first).
-func chatQueueFromCodex(items []chatScreenQueueItem, sent []string) proto.ChatQueue {
+func chatQueueFromCodex(items []chatScreenQueueItem, sent []string, turnQueueVisible bool) proto.ChatQueue {
 	out := make([]proto.ChatQueueItem, 0, min(len(items), proto.MaxChatQueueItems))
-	steps, turns := 0, 0
 	for _, item := range items {
-		if item.when == proto.ChatRunningTurn {
-			turns++
-		} else {
-			steps++
-		}
 		if len(out) == proto.MaxChatQueueItems {
-			continue
+			break
 		}
 		text, truncated := item.text, item.truncated
 		if full, ok := chatFullText(item.text, item.truncated, sent); ok {
@@ -141,7 +136,7 @@ func chatQueueFromCodex(items []chatScreenQueueItem, sent []string) proto.ChatQu
 		}
 		out = append(out, chatQueueItem(text, item.when, item.when == proto.ChatRunningTurn, truncated))
 	}
-	return proto.ChatQueue{Items: out, SendNow: steps > 0 && turns == 0}
+	return proto.ChatQueue{Items: out, SendNow: codexCanSendNow(items, turnQueueVisible)}
 }
 
 func (codexAgent) ChatSteerScreen(p chatReadyPane, _ string) chatSteerScreen {
@@ -155,7 +150,9 @@ func (codexAgent) ChatSteerScreen(p chatReadyPane, _ string) chatSteerScreen {
 	}
 	out := chatSteerScreen{composer: true, empty: empty, text: text, prompt: codexPromptFooter(screen.rows)}
 	if !out.prompt {
-		out.queue, out.running = codexQueue(screen.rows, top)
+		var recognized bool
+		out.queue, out.running, recognized = codexQueue(screen.rows, top)
+		out.prompt = !recognized
 		out.turnQueueVisible = out.running && codexTurnQueueVisible(screen.rows, top)
 	}
 	return out
@@ -173,7 +170,11 @@ func (codexAgent) ChatScreenReady(screen chatSteerScreen, interrupt bool) string
 	return ""
 }
 
-var codexPastePlaceholder = regexp.MustCompile(`\[Pasted Content [0-9]+ chars\]$`)
+var (
+	codexPastePlaceholder = regexp.MustCompile(`\[Pasted Content [0-9]+ chars\]$`)
+	// Whitespace is removed first because a narrow pane can wrap the chip.
+	codexFoldedPaste = regexp.MustCompile(`\[PastedContent[0-9]+chars\]`)
+)
 
 func (codexAgent) ChatPastePlaceholder(text string) bool {
 	return codexPastePlaceholder.MatchString(text)
@@ -227,14 +228,20 @@ func codexQueued(items []chatScreenQueueItem, when string) bool {
 	return slices.ContainsFunc(items, func(item chatScreenQueueItem) bool { return item.when == when })
 }
 
-func (codexAgent) ChatSendNowKeys(_ Env, target chatQueueTarget, _ func() agentSteerState) ([]string, string) {
-	if !codexQueued(target.screen.queue, proto.ChatRunningStep) || target.screen.turnQueueVisible {
+func codexCanSendNow(items []chatScreenQueueItem, turnQueueVisible bool) bool {
+	return !turnQueueVisible && codexQueued(items, proto.ChatRunningStep)
+}
+
+func (codexAgent) ChatSendNowKeys(_ Env, target chatQueueTarget) ([]string, string) {
+	if !codexCanSendNow(target.screen.queue, target.screen.turnQueueVisible) {
 		return nil, proto.ChatReasonEmpty
 	}
 	return []string{"Escape"}, ""
 }
 
-func (codexAgent) ChatWithdraw(ctx context.Context, s *serveState, p proto.ChatWithdrawParams, target chatQueueTarget, result *proto.ChatWithdrawResult) error {
+func (codexAgent) ChatInterruptKeyAllowed(steer agentSteerState) bool { return steer.SendNow }
+
+func (codexAgent) ChatWithdraw(ctx context.Context, s *serveState, p proto.ChatWithdrawParams, target chatQueueTarget, result *chatWithdrawal) error {
 	sent := s.chatSentTexts(target.pane.pid)
 	var visible []string
 	for _, item := range target.screen.queue {
@@ -250,33 +257,25 @@ func (codexAgent) ChatWithdraw(ctx context.Context, s *serveState, p proto.ChatW
 	pull := chatWithdrawPull{
 		key: "S-Left", timeout: time.Second, limit: 32,
 		hasQueued: func(screen chatSteerScreen) bool { return codexQueued(screen.queue, proto.ChatRunningTurn) },
-		composerText: func(screen chatSteerScreen) string {
+		composerText: func(screen chatSteerScreen) (string, bool) {
 			// A queue preview can be truncated, but a composer prefix
 			// cannot identify a sent text.
 			if full, ok := chatFullText(screen.text, false, sent); ok {
-				return full
+				return full, true
 			}
-			return screen.text
+			return screen.text, !codexFoldedPaste.MatchString(withoutSpace(screen.text))
 		},
 	}
 	return s.withdrawChatEach(ctx, p, target, result, pull, visible)
 }
-func (codexAgent) ReadChatScreenQueue(pane chatReadyPane, sent func() []string) (proto.ChatQueue, bool) {
+func (a codexAgent) ReadChatScreenQueue(pane chatReadyPane, sent func() []string) (proto.ChatQueue, bool) {
 	empty := proto.ChatQueue{Items: []proto.ChatQueueItem{}}
-	if !pane.cursorVisible {
+	screen := a.ChatSteerScreen(pane, "")
+	if screen.prompt {
 		return empty, false
 	}
-	screen := pane.plainScreen()
-	if screen == nil {
-		return empty, false
+	if len(screen.queue) == 0 {
+		return empty, screen.running
 	}
-	top, _, _, ok := codexComposer(pane.rows, pane.cols, pane.cursorX, pane.cursorY)
-	if !ok {
-		return empty, false
-	}
-	items, running := codexQueue(screen.rows, top)
-	if len(items) == 0 {
-		return empty, running
-	}
-	return chatQueueFromCodex(items, sent()), running
+	return chatQueueFromCodex(screen.queue, sent(), screen.turnQueueVisible), screen.running
 }

@@ -26,25 +26,41 @@ func chatRunningReason(state string) string {
 	return proto.ChatReasonUnknown
 }
 
-func (s *serveState) submitChatChord(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, running bool, text, lastInput string, images int, adapter chatChordSender) (proto.ChatSendResult, error) {
+// confirmChatSendComposer checks the screen after the paste. An ordinary
+// redraw can briefly show the old input, so keep checking until it catches up.
+func (s *serveState) confirmChatSendComposer(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, adapter chatSteerComposer, holds func(chatReadyPane, string) bool) (target chatQueueTarget, reason string, err error) {
+	check := func(poll context.Context) (bool, error) {
+		pane, refused, err := s.captureChatAgent(poll, p.Session, p.Agent, initial, true)
+		if err != nil || refused != "" {
+			reason = refused
+			return true, err
+		}
+		agent := s.chatSendAgent(poll, pane, p.Agent, p.TranscriptPath)
+		if chatConversationChanged(p.TranscriptPath, agent) {
+			reason = proto.ChatReasonConversation
+			return true, nil
+		}
+		screen := adapter.ChatSteerScreen(pane, agent.State)
+		target = chatQueueTarget{pane: pane, agent: agent, screen: screen}
+		return screen.prompt || screen.composer && holds(pane, screen.text), nil
+	}
+	if done, captureErr := check(ctx); !done && captureErr == nil {
+		err = s.pollChatSteer(ctx, chatTurnTimeout, check)
+	} else {
+		err = captureErr
+	}
+	return target, reason, err
+}
+
+func (s *serveState) submitChatChord(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, running bool, text string, adapter chatChordSender, holds func(chatReadyPane, string) bool) (proto.ChatSendResult, error) {
 	result := proto.ChatSendResult{Pasted: true}
-	pane, reason, err := s.captureChatAgent(ctx, p.Session, p.Agent, initial, true)
+	target, reason, err := s.confirmChatSendComposer(ctx, p, initial, adapter, holds)
 	if err != nil || reason != "" {
 		result.Reason = reason
 		return result, err
 	}
-	agent := s.chatSendAgent(ctx, pane, p.Agent, p.TranscriptPath)
-	if chatConversationChanged(p.TranscriptPath, agent) {
-		result.Reason = proto.ChatReasonConversation
-		return result, nil
-	}
-	screen := adapter.ChatSteerScreen(pane, agent.State)
-	holds := chatComposerHolds(adapter, screen.text, lastInput)
-	if chips, ok := adapter.(chatImageChips); ok && text == "" && images > 0 {
-		count, recognized := chips.ChatImageChips(pane.rows, pane.cols, pane.cursorY)
-		holds = holds || recognized && count >= images
-	}
-	if screen.prompt || !screen.composer || !holds {
+	pane, agent, screen := target.pane, target.agent, target.screen
+	if screen.prompt || !screen.composer || !holds(pane, screen.text) {
 		return s.rejectChatChord(ctx, p, initial, pane, screen.prompt, text, adapter)
 	}
 	if _, screenReadiness := adapter.(chatScreenReadiness); !screenReadiness && agent.State != proto.StateIdle && agent.State != proto.StateRunning {
@@ -61,7 +77,6 @@ func (s *serveState) submitChatChord(ctx context.Context, p proto.ChatSendParams
 	when := ""
 	if running {
 		when = p.Running
-		target := chatQueueTarget{pane: pane, agent: agent, screen: screen}
 		var close func()
 		queued, close = adapter.ChatQueueConfirmation(s.cli.env, target, when, text)
 		if close != nil {

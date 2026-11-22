@@ -147,3 +147,17 @@ func chatSteerShot(t *testing.T, tt *ui.Tester, name string) {
 		t.Fatal(err)
 	}
 }
+
+func TestChatQueueUnknownShowsTerminalMessage(t *testing.T) {
+	tx := locales.In("en")
+	tt, _, _ := chatRun(t, func(m *Model) {
+		chatIdle(m)
+		m.Chats[m.Shown].Send = ChatQueueUnknown
+	})
+	if !tt.HasText(tx.ChatQueueUnknown()) {
+		t.Fatalf("withdrawal status missing from %q", tt.Texts())
+	}
+	if dir := os.Getenv("PHROURA_STEER_SHOTS"); dir != "" {
+		chatSteerShot(t, tt, filepath.Join(dir, "withdraw-unknown.png"))
+	}
+}

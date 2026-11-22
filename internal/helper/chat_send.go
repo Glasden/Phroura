@@ -200,7 +200,7 @@ func (s *serveState) checkChatSendPane(ctx context.Context, p proto.ChatSendPara
 			return check, proto.ChatReadyDraft, nil
 		}
 	}
-	if strings.Contains(text, "\n") && pane.bracket == "0" {
+	if chord && p.Running != "" && pane.bracket != "1" || strings.Contains(text, "\n") && pane.bracket == "0" {
 		return check, proto.ChatReasonPaste, nil
 	}
 	return check, "", nil
@@ -301,6 +301,7 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		target = initial.paneID
 	}
 	images := 0
+	lastFile := ""
 	for i, input := range inputs {
 		if i > 0 {
 			_, reason, err = s.checkChatSendPane(ctx, p, initial, false, text, keys)
@@ -318,6 +319,9 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		result.Pasted = true
 		image := i < len(p.Attachments) && spec.ChatImageWait && spec.ChatImagePath(p.Attachments[i])
 		if !image {
+			if i < len(p.Attachments) {
+				lastFile = input
+			}
 			if err := s.waitChat(ctx, chatPasteWait); err != nil {
 				return result, chatActionError(err)
 			}
@@ -355,8 +359,35 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 			}
 		}
 	}
+	mixedFiles := text == "" && images > 0 && lastFile != ""
+	files, confirmsFiles := adapter.(chatAttachmentComposer)
+	holds := func(pane chatReadyPane, composer string) bool {
+		if mixedFiles {
+			return confirmsFiles && files.ChatLastFileVisible(composer, lastFile)
+		}
+		if chips, ok := adapter.(chatImageChips); ok && text == "" && images > 0 && images == len(p.Attachments) {
+			count, recognized := chips.ChatImageChips(pane.rows, pane.cols, pane.cursorY)
+			return recognized && count >= images
+		}
+		return chatComposerHolds(chordSender, composer, inputs[len(inputs)-1])
+	}
 	if chord {
-		return s.submitChatChord(ctx, p, initial, check.running, text, inputs[len(inputs)-1], images, chordSender)
+		return s.submitChatChord(ctx, p, initial, check.running, text, chordSender, holds)
+	}
+	if mixedFiles && confirmsFiles {
+		current, refused, err := s.confirmChatSendComposer(ctx, p, initial, files, holds)
+		if err != nil || refused != "" {
+			result.Reason = refused
+			return result, err
+		}
+		if current.screen.prompt {
+			result.Reason = proto.ChatReadyWaiting
+			return result, nil
+		}
+		if !current.screen.composer || !holds(current.pane, current.screen.text) {
+			result.Reason = proto.ChatReadyComposer
+			return result, nil
+		}
 	}
 	last, reason, err := s.enterChatSendPane(ctx, p, initial, text, keys)
 	if err != nil {
@@ -534,6 +565,9 @@ func (s *serveState) chatInterrupt(ctx context.Context, p proto.ChatInterruptPar
 	}
 	if reason != "" {
 		return proto.ChatActionResult{Reason: reason}, nil
+	}
+	if checker, ok := adapter.(chatInterruptKeyChecker); ok && !checker.ChatInterruptKeyAllowed(s.agentSteer(p.Agent, pane.agentPID)) {
+		return proto.ChatActionResult{Reason: proto.ChatReasonKeys}, nil
 	}
 	if err := s.sendChatKeyTo(ctx, pane.paneID, "Escape"); err != nil {
 		return zero, err

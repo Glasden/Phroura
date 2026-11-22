@@ -799,7 +799,12 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 			req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: []proto.ChatRow{}, Ended: true})
 		}
 	}()
-	if err := c.queue.rebuild(f, initial.Size()); err != nil {
+	// Tests drive the loop without a CLI, as for agents above.
+	var env Env
+	if s.cli != nil {
+		env = s.cli.env
+	}
+	if err := c.queue.rebuild(env, f, initial.Size()); err != nil {
 		return
 	}
 	boundary := false

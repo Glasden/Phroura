@@ -2558,6 +2558,8 @@
   "@chatQueueDelivered": {"description": "Chat's status line after a withdraw that came as the queued messages went to the agent."},
   "chatQueueLeft": "A prompt came while withdrawing: some text is still in the terminal's box",
   "@chatQueueLeft": {"description": "Chat's status line when a withdraw stopped at a prompt."},
+  "chatQueueUnknown": "Withdrawal didn't finish. Check the terminal's input box for leftover text.",
+  "@chatQueueUnknown": {"description": "Chat's status line when withdrawal did not complete and may have left text in the terminal."},
   "chatSendOffline": "Not connected: can't send from here",
   "@chatSendOffline": {"description": "Chat's status line when there is no connection to the server to send through."},
   "chatSendUnknown": "No word from the agent yet: reply in the terminal for now",

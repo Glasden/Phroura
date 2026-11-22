@@ -501,6 +501,8 @@ func chatSendWord(tx locales.Messages, s ChatSend) string {
 		return tx.ChatQueueDelivered()
 	case ChatQueueLeft:
 		return tx.ChatQueueLeft()
+	case ChatQueueUnknown:
+		return tx.ChatQueueUnknown()
 	}
 	return tx.ChatWaiting()
 }

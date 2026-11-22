@@ -331,6 +331,11 @@ type chatScreenReadiness interface {
 	ChatScreenReady(screen chatSteerScreen, interrupt bool) string
 }
 
+type chatInterruptKeyChecker interface {
+	agentAdapter
+	ChatInterruptKeyAllowed(agentSteerState) bool
+}
+
 type chatChordSender interface {
 	chatSteerComposer
 	ChatSubmitKeys(when string) []string
@@ -340,14 +345,19 @@ type chatChordSender interface {
 	ChatQueueConfirmation(env Env, target chatQueueTarget, when, text string) (queued func(chatSteerScreen) bool, close func())
 }
 
+type chatAttachmentComposer interface {
+	chatSteerComposer
+	ChatLastFileVisible(composer, input string) bool
+}
+
 type chatQueueImmediateSender interface {
 	chatSteerComposer
-	ChatSendNowKeys(env Env, target chatQueueTarget, steer func() agentSteerState) (keys []string, reason string)
+	ChatSendNowKeys(env Env, target chatQueueTarget) (keys []string, reason string)
 }
 
 type chatQueueWithdrawer interface {
 	chatSteerComposer
-	ChatWithdraw(ctx context.Context, s *serveState, p proto.ChatWithdrawParams, target chatQueueTarget, result *proto.ChatWithdrawResult) error
+	ChatWithdraw(ctx context.Context, s *serveState, p proto.ChatWithdrawParams, target chatQueueTarget, result *chatWithdrawal) error
 }
 
 type chatTranscriptQueueReader interface {
@@ -362,5 +372,5 @@ type chatScreenQueueReader interface {
 
 type steerConfigReader interface {
 	agentAdapter
-	ReadSteerConfig(env Env, cache *steerConfigCache, proc, name string, pid int) agentSteerState
+	ReadSteerConfig(env Env, cache *steerConfigCache, name string, pid int) agentSteerState
 }

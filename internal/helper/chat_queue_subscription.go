@@ -33,7 +33,7 @@ type chatSubscriptionQueue struct {
 type chatScreenQueuePane struct {
 	pid        int
 	validUntil time.Time
-	matches    bool
+	agent      *proto.PaneAgent
 }
 
 // Record operations are decoded before batching and applied only once the
@@ -41,7 +41,7 @@ type chatScreenQueuePane struct {
 type chatQueueRecordOp struct{ op, content string }
 
 type chatTranscriptQueue interface {
-	rebuild(*os.File, int64) error
+	rebuild(Env, *os.File, int64) error
 	refresh(Env, time.Time, int64)
 	accepts(start int64) bool
 	decode(line []byte) chatQueueRecordOp
@@ -62,11 +62,11 @@ func newChatSubscriptionQueue(p proto.ChatSubscribeParams, spec proto.AgentSpec)
 	return nil
 }
 
-func (q *chatSubscriptionQueue) rebuild(f *os.File, size int64) error {
+func (q *chatSubscriptionQueue) rebuild(env Env, f *os.File, size int64) error {
 	if q == nil || q.transcript == nil {
 		return nil
 	}
-	return q.transcript.rebuild(f, size)
+	return q.transcript.rebuild(env, f, size)
 }
 
 func (q *chatSubscriptionQueue) recordQueue(start int64) chatTranscriptQueue {
@@ -114,7 +114,17 @@ func (q *chatSubscriptionQueue) readScreen(ctx context.Context, s *serveState, p
 	if err != nil || !q.screenPane.accepts(ctx, env, pane.pid, p.Agent, p.Path, time.Now()) {
 		return empty, false
 	}
-	return q.screen.ReadChatScreenQueue(pane, func() []string { return s.chatSentTexts(pane.pid) })
+	value, running := q.screen.ReadChatScreenQueue(pane, func() []string { return s.chatSentTexts(pane.pid) })
+	if len(value.Items) != 0 {
+		steer := s.agentSteer(p.Agent, q.screenPane.agent.PID)
+		value.SendNow = value.SendNow && steer.SendNow
+		if !steer.Withdraw {
+			for i := range value.Items {
+				value.Items[i].Withdrawable = false
+			}
+		}
+	}
+	return value, running
 }
 
 func (q *chatSubscriptionQueue) screenTick() <-chan time.Time {
@@ -131,17 +141,17 @@ func (q *chatSubscriptionQueue) stop() {
 }
 
 func (c *chatScreenQueuePane) accepts(ctx context.Context, env Env, pid int, kind, record string, now time.Time) bool {
-	if pid == c.pid && now.Before(c.validUntil) {
-		return c.matches
+	if pid != c.pid || !now.Before(c.validUntil) {
+		c.pid, c.validUntil = pid, now.Add(chatScreenQueuePaneTTL)
+		c.agent = scanProcesses(env.ProcRoot).agent(pid)
 	}
-	// Use the snapshot's pane agent and hook ancestry to resolve wrappers.
-	c.pid, c.validUntil, c.matches = pid, now.Add(chatScreenQueuePaneTTL), false
-	agent := scanProcesses(env.ProcRoot).agent(pid)
-	if agent != nil && agent.Kind == kind {
-		readAgentHookState(readHookStates(ctx, env), agent)
-		c.matches = agent.State == "" || agent.TranscriptPath == record
+	if c.agent == nil || c.agent.Kind != kind {
+		return false
 	}
-	return c.matches
+	// Re-resolve the record every time: /new changes it in the same process.
+	agent := *c.agent
+	readAgentHookState(readHookStates(ctx, env), &agent)
+	return agent.State == "" || agent.TranscriptPath == record
 }
 
 func (q *chatSubscriptionQueue) change(s *serveState) *proto.ChatQueue {

@@ -1300,6 +1300,7 @@
   "chatSendLeft": "没有提交：字留在了终端的输入框里，回终端处理",
   "chatQueueDelivered": "已经送到了，没有可撤回的",
   "chatQueueLeft": "撤回时遇到提示框，有的字还留在终端的输入框里",
+  "chatQueueUnknown": "撤回没有完成，终端的输入框里可能留着字",
   "chatSendOffline": "没连上服务器，发不出去",
   "chatSendUnknown": "还不知道 agent 在做什么，先在终端里回复",
   "chatSendEnded": "agent 不在运行，这里只能看",

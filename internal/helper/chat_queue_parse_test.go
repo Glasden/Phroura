@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"phroura/internal/proto"
 )
@@ -19,28 +20,29 @@ var claudeQueueLines = []string{
 func TestClaudeQueueFollowsOperations(t *testing.T) {
 	var q claudeQueue
 	for _, line := range claudeQueueLines {
-		if !q.line([]byte(line)) {
+		if !q.line([]byte(line), time.Time{}) {
 			t.Fatalf("not a queue operation: %s", line)
 		}
 	}
 	if got, want := q.user(), []string{"SCRIPT ack w1", "SCRIPT ack w2\nsecond line"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("user entries = %q, want %q", got, want)
 	}
-	shown := q.chatQueue(true)
+	flags := agentSteerState{SendNow: true, Withdraw: true}
+	shown := q.chatQueue(flags)
 	if len(shown.Items) != 2 || !shown.SendNow || !shown.Items[0].Withdrawable || shown.Items[0].When != proto.ChatRunningStep || !shown.Valid() {
 		t.Fatalf("chat queue = %+v", shown)
 	}
 	// remove takes the same content, dequeue the oldest entry (the first user one here).
-	q.line([]byte(`{"type":"queue-operation","operation":"remove","content":"SCRIPT ack w2\nsecond line","reason":"absorbed_mid_turn"}`))
-	q.line([]byte(`{"type":"queue-operation","operation":"dequeue"}`))
+	q.line([]byte(`{"type":"queue-operation","operation":"remove","content":"SCRIPT ack w2\nsecond line","reason":"absorbed_mid_turn"}`), time.Time{})
+	q.line([]byte(`{"type":"queue-operation","operation":"dequeue"}`), time.Time{})
 	if got := q.user(); len(got) != 0 || len(q.entries) != 2 {
 		t.Fatalf("after remove and dequeue: user %q, entries %d", got, len(q.entries))
 	}
-	q.line([]byte(`{"type":"queue-operation","operation":"popAll","content":"no such entry"}`))
+	q.line([]byte(`{"type":"queue-operation","operation":"popAll","content":"no such entry"}`), time.Time{})
 	if len(q.entries) != 2 {
 		t.Fatal("an unmatched popAll changed the queue")
 	}
-	if empty := q.chatQueue(true); empty.Items == nil || len(empty.Items) != 0 || empty.SendNow {
+	if empty := q.chatQueue(flags); empty.Items == nil || len(empty.Items) != 0 || empty.SendNow {
 		t.Fatalf("harness entries alone = %+v", empty)
 	}
 	for _, line := range []string{
@@ -49,7 +51,7 @@ func TestClaudeQueueFollowsOperations(t *testing.T) {
 		`{"type":"queue-operation","operation":"later","content":"x"}`,
 		`{"type":"queue-operation",`,
 	} {
-		if q.line([]byte(line)) {
+		if q.line([]byte(line), time.Time{}) {
 			t.Errorf("took %s", line)
 		}
 	}
@@ -57,18 +59,34 @@ func TestClaudeQueueFollowsOperations(t *testing.T) {
 
 func TestClaudeQueueFromTail(t *testing.T) {
 	data := []byte("partial line\n" + strings.Join(claudeQueueLines[:2], "\n") + "\n" + claudeQueueLines[2])
-	if got := claudeQueueFromTail(data, 100).user(); !reflect.DeepEqual(got, []string{"SCRIPT ack w1", "SCRIPT ack w2\nsecond line"}) {
+	if got := claudeQueueFromTail(data, false, time.Time{}).user(); !reflect.DeepEqual(got, []string{"SCRIPT ack w1", "SCRIPT ack w2\nsecond line"}) {
 		t.Fatalf("from tail = %q", got)
 	}
-	if got := claudeQueueFromTail([]byte(claudeQueueLines[0]+"\n"), 0).user(); len(got) != 1 {
+	if got := claudeQueueFromTail([]byte(claudeQueueLines[0]+"\n"), true, time.Time{}).user(); len(got) != 1 {
 		t.Fatalf("from the start = %q", got)
 	}
+}
+
+func TestClaudeQueueKeepsDequeueOrderAtLimit(t *testing.T) {
 	var q claudeQueue
-	for range maxClaudeQueueEntries + 3 {
-		q.apply(claudeQueueEnqueue, "x")
+	for _, text := range []string{"first", "removed", "popped", "first retained"} {
+		q.apply(claudeQueueEnqueue, text)
 	}
-	if len(q.entries) != maxClaudeQueueEntries || len(q.chatQueue(false).Items) != proto.MaxChatQueueItems {
-		t.Fatalf("bounds: %d entries", len(q.entries))
+	for range maxClaudeQueueEntries - 1 {
+		q.apply(claudeQueueEnqueue, "other")
+	}
+	if len(q.entries) != maxClaudeQueueEntries || q.dropped != 3 || len(q.chatQueue(agentSteerState{}).Items) != proto.MaxChatQueueItems {
+		t.Fatalf("bounds: %d entries, %d dropped", len(q.entries), q.dropped)
+	}
+	q.apply(claudeQueueDequeue, "")
+	q.apply(claudeQueueRemove, "removed")
+	q.apply(claudeQueuePopAll, "popped")
+	if q.dropped != 0 || q.entries[0].text != "first retained" {
+		t.Fatalf("dropped=%d, first=%q", q.dropped, q.entries[0].text)
+	}
+	q.apply(claudeQueueDequeue, "")
+	if q.entries[0].text != "other" {
+		t.Fatal("dequeue did not resume after the dropped entries")
 	}
 }
 
@@ -95,20 +113,20 @@ var codexQueueScreen = []string{
 
 func TestCodexQueueAndRunningRow(t *testing.T) {
 	top := 14
-	items, running := codexQueue(codexQueueScreen, top)
+	items, running, recognized := codexQueue(codexQueueScreen, top)
 	want := []chatScreenQueueItem{
 		{text: "SCRIPT ack steer-enter", when: proto.ChatRunningStep},
 		{text: "SCRIPT ack queued-tab\nsecond line", when: proto.ChatRunningTurn, truncated: true},
 	}
-	if !running || !reflect.DeepEqual(items, want) {
+	if !recognized || !running || !reflect.DeepEqual(items, want) {
 		t.Fatalf("queue = %+v, running %v", items, running)
 	}
-	shown := chatQueueFromCodex(items, []string{"SCRIPT ack queued-tab\nsecond line and the rest", "older"})
+	shown := chatQueueFromCodex(items, []string{"SCRIPT ack queued-tab\nsecond line and the rest", "older"}, true)
 	if len(shown.Items) != 2 || shown.Items[0].Withdrawable || !shown.Items[1].Withdrawable || shown.Items[1].Truncated ||
 		shown.Items[1].Text != "SCRIPT ack queued-tab\nsecond line and the rest" || shown.SendNow || !shown.Valid() {
 		t.Fatalf("chat queue = %+v", shown)
 	}
-	if steps := chatQueueFromCodex(items[:1], nil); !steps.SendNow {
+	if steps := chatQueueFromCodex(items[:1], nil, false); !steps.SendNow {
 		t.Fatal("steers alone can be sent now")
 	}
 	for _, row := range []string{
@@ -117,17 +135,24 @@ func TestCodexQueueAndRunningRow(t *testing.T) {
 		"• Working (0s • esc to interrupt) · 1 background terminal running",
 	} {
 		screen := []string{row, "", "› Ask Codex to do anything"}
-		if _, running := codexQueue(screen, 2); !running {
+		if _, running, recognized := codexQueue(screen, 2); !running || !recognized {
 			t.Errorf("not running: %q", row)
 		}
 	}
-	for _, screen := range [][]string{
-		{"• Ack.", "  Worked for 6s • 12:17", "› Ask Codex to do anything"},
-		{"• Working (2s • esc to interrupt)", "• Ran sleep 6", "› Ask Codex to do anything"},
-		{"• Working (2s • esc to interrupt)", "  ↳ an item under no header", "› Ask Codex to do anything"},
+	for _, tc := range []struct {
+		rows       []string
+		running    bool
+		recognized bool
+	}{
+		{[]string{"• Ack.", "  Worked for 6s • 12:17", "› Ask Codex to do anything"}, false, true},
+		{[]string{"• Working (1h 2s • esc to interrupt)", "", "› Ask Codex to do anything"}, false, true},
+		{[]string{"• Working (1h 112m 2s • esc to interrupt)", "", "› Ask Codex to do anything"}, false, true},
+		{[]string{"• Working (1m 123s • esc to interrupt)", "", "› Ask Codex to do anything"}, false, true},
+		{[]string{"• Working (2s • esc to interrupt)", "• Ran sleep 6", "› Ask Codex to do anything"}, true, false},
+		{[]string{"• Working (2s • esc to interrupt)", "  ↳ an item under no header", "› Ask Codex to do anything"}, true, false},
 	} {
-		if items, running := codexQueue(screen, 2); len(items) != 0 || running && screen[1] == "• Ran sleep 6" {
-			t.Errorf("%q: items %+v running %v", screen, items, running)
+		if items, running, recognized := codexQueue(tc.rows, 2); len(items) != 0 || running != tc.running || recognized != tc.recognized {
+			t.Errorf("%q: items %+v running %v recognized %v", tc.rows, items, running, recognized)
 		}
 	}
 }
@@ -178,13 +203,26 @@ func TestChatComposerHolds(t *testing.T) {
 }
 
 func TestClaudeComposerContent(t *testing.T) {
-	rule := strings.Repeat("─", 20)
-	rows := []string{"", rule, claudeComposerMarker + "\x1b[2mPress up to edit queued messages\x1b[0m", rule}
-	if got, ok := claudeComposerContent(rows, 20, 2); !ok || got != "" {
-		t.Fatalf("empty box = %q, %v", got, ok)
+	rule := strings.Repeat("─", 60)
+	for _, tc := range []struct{ name, row, want string }{
+		{"dim placeholder", claudeComposerMarker + "\x1b[2mPress up to edit queued messages\x1b[0m", ""},
+		{"queued placeholder on Claude 2.1.330", "\x1b[38;5;246m❯ \x1b[7m\x1b[39mP\x1b[0;2mress up to edit queued messages\x1b[0m", ""},
+		{"inverse placeholder in NBSP composer", claudeComposerMarker + "\x1b[7mP\x1b[0;2mress up to edit queued messages\x1b[0m", ""},
+		{"cursor at end", claudeComposerMarker + "hello\x1b[7m \x1b[0m", "hello"},
+		{"cursor within text", claudeComposerMarker + "he\x1b[7ml\x1b[0mlo", "hello"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := []string{"", rule, tc.row, rule}
+			if got, ok := claudeComposerContent(rows, 60, 2); !ok || got != tc.want {
+				t.Fatalf("composer = %q, %v, want %q", got, ok, tc.want)
+			}
+			if got := (claudeAgent{}).ChatDraft(rows, 60, 2); got != (tc.want != "") {
+				t.Fatalf("legacy draft check = %t", got)
+			}
+		})
 	}
-	rows = []string{"", rule, claudeComposerMarker + "hello", "  world", rule}
-	if got, ok := claudeComposerContent(rows, 20, 3); !ok || got != "hello\nworld" {
+	rows := []string{"", rule, claudeComposerMarker + "hello", "  world", rule}
+	if got, ok := claudeComposerContent(rows, 60, 3); !ok || got != "hello\nworld" {
 		t.Fatalf("box = %q, %v", got, ok)
 	}
 }
@@ -206,7 +244,13 @@ func TestChatSentEntries(t *testing.T) {
 	if decodeChatSent([]byte("not json")) != nil {
 		t.Fatal("decoded garbage")
 	}
-	if full, ok := chatFullText("SCRIPT ack", true, []string{"SCRIPT ack one", "SCRIPT ack two"}); !ok || full != "SCRIPT ack two" {
-		t.Fatal("did not take the most recent match")
+}
+
+func TestChatFullTextRejectsAmbiguousPrefix(t *testing.T) {
+	if full, ok := chatFullText("Fix docs", true, []string{"Fix docs for A", "Fix docs for B"}); ok || full != "" {
+		t.Fatalf("ambiguous prefix returned %q", full)
+	}
+	if full, ok := chatFullText("Fix docs", true, []string{"Fix docs for A", "Fix docs\nfor A"}); !ok || full != "Fix docs\nfor A" {
+		t.Fatalf("latest equivalent match = %q", full)
 	}
 }

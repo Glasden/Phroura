@@ -30,19 +30,26 @@ func (claudeAgent) NewChatTranscriptQueue(p proto.ChatSubscribeParams, spec prot
 	}
 }
 
-func (c *claudeSubscriptionQueue) rebuild(f *os.File, size int64) error {
+func (c *claudeSubscriptionQueue) rebuild(env Env, f *os.File, size int64) error {
 	offset := max(0, size-claudeQueueTail)
+	boundary, err := chatBoundary(f, offset, size)
+	if err != nil {
+		return err
+	}
+	c.pid, c.start = c.activeProcess(env)
+	startedAt, _ := steerProcessStartedAt(env, c.pid)
 	tail := make([]byte, size-offset)
 	if len(tail) > 0 {
 		if _, err := f.ReadAt(tail, offset); err != nil {
 			return err
 		}
 	}
-	c.queue = claudeQueueFromTail(tail, offset)
+	c.queue = claudeQueueFromTail(tail, boundary, startedAt)
 	c.nextState = time.Time{}
+	c.floor = offset
 	if newline := bytes.LastIndexByte(tail, '\n'); newline >= 0 {
 		c.floor = offset + int64(newline) + 1
-	} else if offset > 0 {
+	} else if !boundary {
 		// The opening of this line is outside the replay window.
 		c.floor = size
 	}
@@ -67,7 +74,7 @@ func (c *claudeSubscriptionQueue) accepts(start int64) bool {
 }
 
 func (c *claudeSubscriptionQueue) decode(line []byte) chatQueueRecordOp {
-	op, content, _ := claudeQueueRecord(line)
+	op, content, _ := claudeQueueRecord(line, time.Time{})
 	return chatQueueRecordOp{op: op, content: content}
 }
 
@@ -76,11 +83,11 @@ func (c *claudeSubscriptionQueue) apply(change chatQueueRecordOp) {
 }
 
 func (c *claudeSubscriptionQueue) value(s *serveState) proto.ChatQueue {
-	current := c.queue.chatQueue(false)
-	if c.pid != 0 && len(current.Items) > 0 {
-		current.SendNow = s.agentSteer(proto.AgentClaude, c.pid).SendNow
+	var steer agentSteerState
+	if c.pid != 0 && len(c.queue.entries) > 0 {
+		steer = s.agentSteer(proto.AgentClaude, c.pid)
 	}
-	return current
+	return c.queue.chatQueue(steer)
 }
 
 func (c *claudeSubscriptionQueue) activeProcess(env Env) (int, string) {

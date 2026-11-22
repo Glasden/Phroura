@@ -60,7 +60,10 @@ type codexKeys struct {
 	tables                                            [3]*codexKeysTable
 	values                                            [2]*codexKeyValue
 	dottedComposer, placementConflict, prefixConflict bool
+	withdrawConflict, escapeConflict                  bool
 }
+
+const codexTOMLWhitespace = " \t\r\n"
 
 func readCodexKeys(data []byte) (codexKeys, error) {
 	var cfg codexKeys
@@ -86,7 +89,7 @@ func readCodexKeys(data []byte) (codexKeys, error) {
 		if pending != nil {
 			pending.multiline = true
 		}
-		if pending == nil && strings.TrimSpace(clean) != "" {
+		if pending == nil && trimCodexTOMLLine(clean) != "" {
 			statement, ok := codexKeysStatement(clean, offset, table)
 			if !ok {
 				return cfg, errInvalidKeys
@@ -109,7 +112,7 @@ func readCodexKeys(data []byte) (codexKeys, error) {
 		}
 		// Insertion follows the last nonblank physical line, including
 		// a comment or the closing line of a multiline value.
-		if current != nil && strings.TrimSpace(line) != "" {
+		if current != nil && trimCodexTOMLLine(line) != "" {
 			current.insert = end
 		}
 		if pending != nil {
@@ -132,9 +135,13 @@ func readCodexKeys(data []byte) (codexKeys, error) {
 	return cfg, nil
 }
 
+func trimCodexTOMLLine(text string) string {
+	return strings.TrimLeft(strings.TrimRight(text, codexTOMLWhitespace), " \t")
+}
+
 func codexKeysStatement(clean string, offset int, table []string) (codexTOMLStatement, bool) {
 	stmt := codexTOMLStatement{start: offset}
-	text := strings.TrimSpace(clean)
+	text := trimCodexTOMLLine(clean)
 	if strings.HasPrefix(text, "[") {
 		opener, closer := "[", "]"
 		if strings.HasPrefix(text, "[[") {
@@ -146,7 +153,7 @@ func codexKeysStatement(clean string, offset int, table []string) (codexTOMLStat
 	}
 	key, rest, ok := setupTOMLKey(text)
 	stmt.key = append(slices.Clone(table), key...)
-	return stmt, ok && strings.HasPrefix(rest, "=") && strings.TrimSpace(rest[1:]) != ""
+	return stmt, ok && strings.HasPrefix(rest, "=") && strings.Trim(rest[1:], codexTOMLWhitespace) != ""
 }
 
 func (cfg *codexKeys) note(stmt codexTOMLStatement, tableDepth int) error {
@@ -156,7 +163,7 @@ func (cfg *codexKeys) note(stmt codexTOMLStatement, tableDepth int) error {
 	if len(key) <= len(codexComposerPath) && slices.Equal(key, codexComposerPath[:len(key)]) {
 		cfg.placementConflict = cfg.placementConflict || stmt.header != "["
 	}
-	if len(key) <= 2 || !slices.Equal(key[:2], codexComposerPath[:2]) {
+	if len(key) < 2 || !slices.Equal(key[:2], codexComposerPath[:2]) {
 		return nil
 	}
 	if stmt.header == "" && tableDepth == 0 && len(key) > 3 && slices.Equal(key[:3], codexComposerPath) {
@@ -173,10 +180,26 @@ func (cfg *codexKeys) note(stmt codexTOMLStatement, tableDepth int) error {
 	if stmt.header != "" {
 		return nil
 	}
-	_, rest, _ := setupTOMLKey(strings.TrimLeft(stmt.clean, " \t"))
+	_, rest, ok := setupTOMLKey(stmt.clean)
+	if !ok || !strings.HasPrefix(rest, "=") {
+		return errInvalidKeys
+	}
 	value := rest[1:]
+	for binding := range codexKeyBindings(value) {
+		keys := strings.Fields(strings.ToLower(binding))
+		if i < 0 && len(keys) > 0 && keys[0] == "ctrl-x" {
+			cfg.prefixConflict = true
+		}
+		for _, key := range keys {
+			switch key {
+			case "shift-left", "ctrl-u", "backspace":
+				cfg.withdrawConflict = true
+			case "esc", "escape":
+				cfg.escapeConflict = true
+			}
+		}
+	}
 	if i < 0 {
-		cfg.prefixConflict = cfg.prefixConflict || codexUsesPrefix(value)
 		return nil
 	}
 	if cfg.values[i] != nil {
@@ -232,7 +255,7 @@ func codexKeyArray(value string) (values []string, close, comma int, ok bool) {
 		}
 		if value[at] == ']' {
 			close = at
-			ok = strings.TrimSpace(value[at+1:]) == ""
+			ok = strings.Trim(value[at+1:], codexTOMLWhitespace) == ""
 			return
 		}
 		comma = at
@@ -252,30 +275,27 @@ func codexQuotedKey(text string) string {
 
 // Keymap actions use strings or arrays of strings. Scan their values rather
 // than comments or quoted TOML keys, including values split across lines.
-func codexUsesPrefix(value string) bool {
-	for {
-		at := strings.IndexAny(value, "\"'")
-		if at < 0 {
-			return false
-		}
-		value = value[at:]
-		quoted := codexQuotedKey(value)
-		if quoted == "" {
-			value = value[1:]
-			continue
-		}
-		key, valid := setupTOMLStringValue(quoted)
-		value = value[len(quoted):]
-		follows := strings.TrimLeft(value, " \t")
-		if valid && !strings.HasPrefix(follows, "=") && !strings.HasPrefix(follows, ".") && hasCodexPrefix(key) {
-			return true
+func codexKeyBindings(value string) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		for {
+			at := strings.IndexAny(value, "\"'")
+			if at < 0 {
+				return
+			}
+			value = value[at:]
+			quoted := codexQuotedKey(value)
+			if quoted == "" {
+				value = value[1:]
+				continue
+			}
+			key, valid := setupTOMLStringValue(quoted)
+			value = value[len(quoted):]
+			follows := strings.TrimLeft(value, codexTOMLWhitespace)
+			if valid && !strings.HasPrefix(follows, "=") && !strings.HasPrefix(follows, ".") && !yield(key) {
+				return
+			}
 		}
 	}
-}
-
-func hasCodexPrefix(key string) bool {
-	first, _, _ := strings.Cut(strings.Join(strings.Fields(strings.ToLower(key)), " "), " ")
-	return first == "ctrl-x"
 }
 
 // Within submit and queue an unrelated chord may safely share ctrl-x.
@@ -427,6 +447,14 @@ func removeCodexKeys(old []byte, cfg codexKeys) ([]byte, []proto.SetupChange, er
 			end := table.start + len(first) + 1
 			edits = append(edits, setupEdit{table.start, end, nil})
 			changes = append(changes, proto.SetupChange{Op: proto.SetupOpDelete, Line: setupLine(old, table.start), Lines: 1, Text: codexKeysHeader + "\n"})
+			if table.end == len(old) && table.start > 0 && old[table.start-1] == '\n' {
+				start := bytes.LastIndexByte(old[:table.start-1], '\n') + 1
+				if len(bytes.Trim(old[start:table.start], codexTOMLWhitespace)) == 0 {
+					edits = append(edits, setupEdit{start, table.start, nil})
+					line := strings.TrimSuffix(strings.TrimSuffix(string(old[start:table.start]), "\n"), "\r") + "\n"
+					changes = append(changes, proto.SetupChange{Op: proto.SetupOpDelete, Line: setupLine(old, start), Lines: 1, Text: line})
+				}
+			}
 		}
 	}
 	if len(edits) == 0 {
@@ -454,28 +482,31 @@ func sortCodexKeyChanges(changes []proto.SetupChange) {
 	slices.SortStableFunc(changes, func(a, b proto.SetupChange) int { return a.Line - b.Line })
 }
 
-func (a codexAgent) ReadSteerConfig(env Env, cache *steerConfigCache, proc, name string, pid int) agentSteerState {
+func (a codexAgent) ReadSteerConfig(env Env, cache *steerConfigCache, name string, pid int) agentSteerState {
 	entry := cache.read(name, a.Kind(), steerConfigSource{
-		resolvePath: true,
+		resolvePath:     true,
+		missingDefaults: true,
 		parse: func(data []byte) agentSteerState {
-			if cfg, err := readCodexKeys(data); err == nil && cfg.ready() {
-				return agentSteerState{Steer: proto.SteerReady, SendNow: true}
+			state := agentSteerState{Steer: proto.SteerSetup}
+			if cfg, err := readCodexKeys(data); err == nil {
+				state.SendNow, state.Withdraw = !cfg.escapeConflict, !cfg.withdrawConflict
+				if cfg.ready() {
+					state.Steer = proto.SteerReady
+				}
 			}
-			return agentSteerState{Steer: proto.SteerSetup}
+			return state
 		},
 	})
-	unavailable := agentSteerState{Steer: proto.SteerSetup}
 	if entry.state.Steer == proto.SteerReady {
 		home, err := env.homeDir()
 		if err == nil && path.IsAbs(home) && env.Getuid != nil {
 			at := cache.codexSteerTimestamp(home, entry.real, env)
 			if !at.IsZero() {
-				start, ok := steerProcessStartedAt(env, proc, pid)
+				start, ok := steerProcessStartedAt(env, pid)
 				if !ok {
-					return unavailable
-				}
-				if start.Before(at) {
-					return agentSteerState{Steer: proto.SteerRestart}
+					entry.state.Steer = proto.SteerSetup
+				} else if start.Before(at) {
+					entry.state.Steer = proto.SteerRestart
 				}
 			}
 		}
