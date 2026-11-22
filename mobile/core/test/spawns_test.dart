@@ -35,7 +35,16 @@ void main() {
     final child = pending.children.single;
     expect(child.systemPayload, '"只改列出的文件。"');
     expect(child.writes, ['internal/auth/**']);
-    expect(SpawnsAnswerResult.fromJson({'trusted': null}).places, isEmpty);
+    // An older serve's trust fields mean nothing now (ADR-0097).
+    expect(
+      SpawnsAnswerResult.fromJson({
+        'trusted': [
+          {'kind': 'codex', 'name': 'impl', 'fp': '9c1d0b4e6f703f2a'},
+        ],
+      }).places,
+      isEmpty,
+    );
+    expect(SpawnsAnswerParams(requestId: answer.requestId, allow: true).toJson().containsKey('trust'), isFalse);
   });
 
   late FakeConnector connector;
@@ -156,7 +165,7 @@ void main() {
     expect((await link.spawnsAnswer(answer, card: cards.single)).toJson(), examples[6]);
   });
 
-  test('a rejected trust update stops the listener with the old rules', () async {
+  test('a rejected places update stops the listener with the old places', () async {
     link.spawnsAccept(accept);
     unawaited(link.start());
     await until(() => link.spawnsListening == SpawnsListening.listening);

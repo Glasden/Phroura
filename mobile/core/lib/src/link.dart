@@ -415,11 +415,11 @@ class Link {
     }
   }
 
-  /// Set the complete trust and place lists now and on each future connection.
+  /// Set the complete place list now and on each future connection.
   /// Observe [spawnsListeningChanges] for the result.
   void spawnsAccept(SpawnsAcceptParams params) {
     if (_disposed) throw StateError('link disposed');
-    _spawnDesired = SpawnsAcceptParams(trust: List.of(params.trust), places: List.of(params.places));
+    _spawnDesired = SpawnsAcceptParams(places: List.of(params.places));
     _spawnRevision++;
     final spawn = _spawnConnection;
     if (spawn != null) {
@@ -494,7 +494,7 @@ class Link {
               !spawn.unsupported &&
               stateNotices == spawn.stateNotices &&
               revision == _spawnRevision) {
-            // A failed settings update may leave the old trust rules active.
+            // A failed settings update may leave the old places active.
             spawn.stopRequested = true;
             _endSpawns('cancelled');
           }

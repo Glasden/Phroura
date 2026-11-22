@@ -54,11 +54,10 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
   bool _armed = false;
 
   bool? _allow;
-  bool _trust = false, _places = false;
+  bool _places = false;
   bool _busy = false, _failed = false;
   final _promptOpen = <int>{};
   final _systemOpen = <int>{};
-  final _coversOpen = <int>{};
 
   @override
   void initState() {
@@ -72,10 +71,9 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
     super.didUpdateWidget(old);
     if (old.card.requestId != widget.card.requestId) {
       _allow = null;
-      _trust = _places = _busy = _failed = false;
+      _places = _busy = _failed = false;
       _promptOpen.clear();
       _systemOpen.clear();
-      _coversOpen.clear();
       _arm();
     }
   }
@@ -106,8 +104,7 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
       _busy = true;
       _failed = false;
     });
-    final r = await StoreScope.of(context).spawns
-        .answer(widget.card, allow: allow, trust: allow && _trust, allowPlaces: allow && _places);
+    final r = await StoreScope.of(context).spawns.answer(widget.card, allow: allow, allowPlaces: allow && _places);
     if (!mounted) return;
     // Sent or gone: the card ends and the chat page takes the panel away.
     if (r == SpawnAnswer.failed) {
@@ -232,10 +229,6 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
 
   List<Widget> _middle(SpawnCard card) {
     final l = L10n.of(context);
-    final trustable = <String>{
-      for (final c in card.children)
-        if (c.trustable) c.presetId,
-    }.toList();
     final places = <String>{
       for (final c in card.children)
         if (c.outside) c.place,
@@ -246,18 +239,8 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
         if (i > 0) const SizedBox(height: PanelSize.optionGap),
         _child(i, card.children[i]),
       ],
-      if (trustable.isNotEmpty || places.isNotEmpty) const SizedBox(height: PanelSize.gap),
-      if (trustable.isNotEmpty)
-        _tick(
-          PromptOption(
-            trustable.length == 1 ? l.spawnTrustOne : l.spawnTrustMany,
-            description: trustable.map((p) => TextSafe.line(p, 64)).join('、'),
-          ),
-          _trust && ticksOn,
-          ticksOn ? () => setState(() => _trust = !_trust) : null,
-        ),
       if (places.isNotEmpty) ...[
-        if (trustable.isNotEmpty) const SizedBox(height: PanelSize.optionGap),
+        const SizedBox(height: PanelSize.gap),
         _tick(
           PromptOption(
             places.length == 1 ? l.spawnAllowPlace : l.spawnAllowPlaces,
@@ -296,7 +279,6 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
     final promptLines = c.prompt.split('\n');
     final promptOpen = _promptOpen.contains(i);
     final systemOpen = _systemOpen.contains(i);
-    final coversOpen = _coversOpen.contains(i);
     final systemLines = c.system.isEmpty ? 0 : c.system.split('\n').length;
     Widget label(String s) => Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 6),
@@ -344,41 +326,8 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
             ),
             const SizedBox(height: 2),
             Text(TextSafe.line(c.name, 64), style: secondary, maxLines: 1, overflow: TextOverflow.ellipsis),
-            if (c.changed.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(l.spawnChanged(c.changed.map((f) => _field(l, f)).join('、')), style: secondary),
-              ),
             label(l.spawnRun),
             TermBlock(_lines(c.run.isEmpty ? c.command : c.run)),
-            // Trust pins every command and the system prompt as passed, not
-            // only this run: show them before the user ticks it (§17.2).
-            if (c.trustable) ...[
-              toggle(
-                '${l.spawnCovers}  ${coversOpen ? '−' : '+'}',
-                () => setState(() => coversOpen ? _coversOpen.remove(i) : _coversOpen.add(i)),
-              ),
-              if (coversOpen) ...[
-                // Whole values: a cut line could hide where two commands differ.
-                for (final (field, value) in [
-                  (SpawnField.command, c.command),
-                  (SpawnField.resume, c.resume),
-                  (SpawnField.delegateCommand, c.delegateCommand),
-                  (SpawnField.delegateResume, c.delegateResume),
-                ])
-                  if (value.isNotEmpty) ...[label(_field(l, field)), TermBlock(_lines(value))],
-                if (c.systemPayload.isNotEmpty) ...[
-                  label(_field(l, SpawnField.systemPayload)),
-                  TermBlock(_lines(c.systemPayload)),
-                  if (c.systemCut)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(l.spawnSystemCut, style: t.caption.copyWith(color: t.color.textMuted)),
-                    ),
-                ],
-                const SizedBox(height: 4),
-              ],
-            ],
             label(l.spawnWhere),
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -510,17 +459,6 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
       ),
     ];
   }
-
-  static String _field(L10n l, SpawnField f) => switch (f) {
-    SpawnField.mode => l.spawnFieldMode,
-    SpawnField.command => l.spawnFieldCommand,
-    SpawnField.resume => l.spawnFieldResume,
-    SpawnField.delegateCommand => l.spawnFieldDelegateCommand,
-    SpawnField.delegateResume => l.spawnFieldDelegateResume,
-    SpawnField.system => l.spawnFieldSystem,
-    SpawnField.systemPayload => l.spawnFieldSystemPayload,
-    SpawnField.other => l.spawnFieldOther,
-  };
 
   /// [text] as a solid block's rows, cleaned as untrusted text.
   static List<TermLine> _lines(String text) => [

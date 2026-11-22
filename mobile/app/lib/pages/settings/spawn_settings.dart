@@ -11,8 +11,9 @@ import 'parts.dart';
 
 // DESIGN-mobile §17.4: what this phone keeps for spawn cards on one server.
 
-/// The "子 agent" group of a server: the switch and its state, and the two
-/// lists the cards fill.
+/// The "子 agent" group of a server: the switch and its state, and the list
+/// of places the cards fill. Which presets ask follows the desktop
+/// (ADR-0097).
 class SpawnGroup extends StatelessWidget {
   const SpawnGroup({super.key, required this.serverId});
   final String serverId;
@@ -24,7 +25,7 @@ class SpawnGroup extends StatelessWidget {
     return ListenableBuilder(
       listenable: spawns,
       builder: (context, _) {
-        final trusted = spawns.trusted(serverId), places = spawns.places(serverId);
+        final places = spawns.places(serverId);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -37,13 +38,6 @@ class SpawnGroup extends StatelessWidget {
                   subtitle: _stateLine(l, spawns.state(serverId)),
                   value: spawns.enabled(serverId),
                   onChanged: (on) => spawns.setEnabled(serverId, on),
-                ),
-                SettingsRow(
-                  icon: PhIcon.shieldCheck,
-                  title: l.spawnSettingsTrusted,
-                  trailing: _Count(trusted.length),
-                  chevron: true,
-                  onTap: () => pushPage(context, (_) => SpawnTrustPage(serverId: serverId)),
                 ),
                 SettingsRow(
                   icon: PhIcon.folder,
@@ -85,47 +79,6 @@ class _Count extends StatelessWidget {
 String _since(L10n l, DateTime at) {
   final d = at.toLocal();
   return l.spawnSettingsSince('${d.month}', '${d.day}');
-}
-
-/// The presets this phone lets run without asking on one server (§17.4).
-class SpawnTrustPage extends StatelessWidget {
-  const SpawnTrustPage({super.key, required this.serverId});
-  final String serverId;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = L10n.of(context);
-    final spawns = StoreScope.of(context).spawns;
-    return ListenableBuilder(
-      listenable: spawns,
-      builder: (context, _) {
-        final list = spawns.trusted(serverId);
-        return SettingsScaffold(
-          title: l.spawnSettingsTrusted,
-          children: [
-            if (list.isEmpty)
-              GroupNote(l.spawnSettingsTrustedEmpty)
-            else
-              SettingsGroup(
-                children: [
-                  for (final trust in list)
-                    SettingsRow(
-                      title: TextSafe.line(trust.presetId, 64),
-                      subtitle: _since(l, trust.at),
-                      stackWhenLarge: true,
-                      trailing: SettingsButton(
-                        label: l.spawnSettingsRevoke,
-                        small: true,
-                        onTap: () => spawns.revokeTrust(serverId, trust),
-                      ),
-                    ),
-                ],
-              ),
-          ],
-        );
-      },
-    );
-  }
 }
 
 /// The repositories and directories this phone allowed children to run in

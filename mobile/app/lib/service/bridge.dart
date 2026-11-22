@@ -78,19 +78,9 @@ class BridgeBackend implements Backend, SpawnBackend {
   void editSpawns(String key, JsonMap edit) => send({'op': 'spawnEdit', 'key': key, 'edit': edit});
 
   @override
-  Future<SpawnAnswer> answerSpawn(
-    String handle, {
-    required bool allow,
-    required bool trust,
-    required bool allowPlaces,
-  }) async {
+  Future<SpawnAnswer> answerSpawn(String handle, {required bool allow, required bool allowPlaces}) async {
     try {
-      final result = await request('spawnAnswer', {
-        'handle': handle,
-        'allow': allow,
-        'trust': trust,
-        'allowPlaces': allowPlaces,
-      });
+      final result = await request('spawnAnswer', {'handle': handle, 'allow': allow, 'allowPlaces': allowPlaces});
       return SpawnAnswer.values.byName(result['answer'] as String);
     } catch (_) {
       return SpawnAnswer.failed;

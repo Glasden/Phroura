@@ -79,28 +79,13 @@ void main() {
       await shot(tester, 'spawn-panel-$name');
       await _tap(tester, find.text('允许'));
       await tester.pump();
-      await _tap(tester, find.text('以后这个预设免确认'));
+      await _tap(tester, find.text('总是允许这个位置'));
       await tester.pump();
       await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -2000));
       await settle(tester);
       await shot(tester, 'spawn-panel-chosen-$name');
     });
   }
-
-  testWidgets('a trustable child lists everything trusting it covers', (tester) async {
-    final card = _card();
-    final spawns = FakeSpawns(cards: [card]);
-    await pumpApp(tester, _store(spawns), home: _home(card));
-    await tester.pump(const Duration(milliseconds: 700));
-    // Only the first child is trustable.
-    expect(find.textContaining('免确认管到的命令'), findsOneWidget);
-    expect(find.textContaining('resume {id}', findRichText: true), findsNothing);
-    await _tap(tester, find.textContaining('免确认管到的命令'));
-    await tester.pump();
-    expect(find.textContaining('resume {id}', findRichText: true), findsOneWidget);
-    expect(find.text('传给 agent 的系统提示词'), findsOneWidget);
-    await shot(tester, 'spawn-panel-covers');
-  });
 
   testWidgets('spawn panel answers with the ticks that apply', (tester) async {
     final card = _card();
@@ -111,7 +96,7 @@ void main() {
     await _tap(tester, find.text('拒绝').first);
     await tester.pump();
     // Denying greys the ticks out: a tick does nothing.
-    await _tap(tester, find.text('以后这个预设免确认'));
+    await _tap(tester, find.text('总是允许这个位置'));
     await tester.pump();
     await _tap(tester, find.text('允许'));
     await tester.pump();
@@ -122,7 +107,7 @@ void main() {
     await tester.pump();
     expect(find.text('正在提交…'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
-    expect(spawns.answers.single, (requestId: card.requestId, allow: true, trust: false, allowPlaces: true));
+    expect(spawns.answers.single, (requestId: card.requestId, allow: true, allowPlaces: true));
     expect(spawns.cards, isEmpty);
     expect(spawns.places('').single.path, '/srv/scratch/login-spike');
   });

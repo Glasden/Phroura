@@ -66,15 +66,10 @@ class LiveSpawns extends ChangeNotifier implements SpawnSource {
   }
 
   @override
-  Future<SpawnAnswer> answer(
-    SpawnCard card, {
-    required bool allow,
-    bool trust = false,
-    bool allowPlaces = false,
-  }) async {
+  Future<SpawnAnswer> answer(SpawnCard card, {required bool allow, bool allowPlaces = false}) async {
     final server = _servers[card.serverId], handle = _handles[card];
     if (server == null || handle == null || !server.view.cards.containsKey(handle)) return SpawnAnswer.gone;
-    return server.backend.answerSpawn(handle, allow: allow, trust: trust, allowPlaces: allowPlaces);
+    return server.backend.answerSpawn(handle, allow: allow, allowPlaces: allowPlaces);
   }
 
   @override
@@ -83,9 +78,6 @@ class LiveSpawns extends ChangeNotifier implements SpawnSource {
   @override
   StandinState state(String serverId) =>
       _servers[serverId]?.settings?.state ?? (enabled(serverId) ? StandinState.idle : StandinState.off);
-
-  @override
-  List<SpawnTrust> trusted(String serverId) => _servers[serverId]?.preferences.trust ?? const [];
 
   @override
   List<SpawnPlace> places(String serverId) => _servers[serverId]?.preferences.places ?? const [];
@@ -97,10 +89,6 @@ class LiveSpawns extends ChangeNotifier implements SpawnSource {
 
   @override
   void setEnabled(String serverId, bool on) => _edit(serverId, {'action': 'enable', 'value': on});
-
-  @override
-  void revokeTrust(String serverId, SpawnTrust trust) =>
-      _edit(serverId, {'action': 'revokeTrust', 'kind': trust.kind, 'name': trust.name, 'fp': trust.fp});
 
   @override
   void revokePlace(String serverId, SpawnPlace place) =>

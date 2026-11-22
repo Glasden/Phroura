@@ -5,14 +5,9 @@ import 'sessions.dart';
 
 // Spawn cards on the phone (ADR-0093, protocol §5.8 and §6.32). The live
 // source sits on phroura_core: spawns.accept when a server connects (with the
-// presets this phone trusted and the places it allowed there), spawns.pending
+// places it allowed there), spawns.pending
 // and spawns.ended for the cards, spawns.answer for the user's choice, and
 // spawns.state when another phone takes over.
-
-/// The fields of a preset the phone keeps when it trusts it, to say what
-/// changed when the preset comes back with another fingerprint (ADR-0093 §4).
-/// [other] marks a fingerprint change none of the kept fields shows.
-enum SpawnField { mode, command, resume, delegateCommand, delegateResume, system, systemPayload, other }
 
 /// One child of a card (protocol §6.32 `spawns.pending` `children`). Every
 /// string is untrusted text from the server, tokens already taken out.
@@ -24,7 +19,6 @@ class SpawnChild {
     required this.preset,
     required this.mode,
     required this.level,
-    required this.fp,
     this.command = '',
     this.resume = '',
     this.delegateCommand = '',
@@ -45,8 +39,6 @@ class SpawnChild {
     this.outside = false,
     this.writes = const [],
     this.checks = const [],
-    this.trustable = false,
-    this.changed = const [],
   });
 
   /// The child session's name, the agent kind and the preset's name.
@@ -55,15 +47,11 @@ class SpawnChild {
   /// `tui` or `exec`; `auto` or `confirm` as the published file says.
   final String mode, level;
 
-  /// The execution fingerprint the phone trusts it by (protocol §5.8).
-  final String fp;
-
   /// The preset's fields as the file has them; [system] cut to 16 KiB when
   /// [systemCut].
   final String command, resume, delegateCommand, delegateResume, system;
 
-  /// The system prompt as passed to the agent, which the fingerprint covers;
-  /// cut like [system].
+  /// The system prompt as passed to the agent; cut like [system].
   final String systemPayload;
   final bool systemCut;
 
@@ -92,14 +80,6 @@ class SpawnChild {
 
   /// What a delegation may write and the checks run on its result.
   final List<String> writes, checks;
-
-  /// The file says auto and only the phone's own trust is missing: the card
-  /// offers "以后这个预设免确认" (ADR-0093 §4).
-  final bool trustable;
-
-  /// What changed since the phone trusted an earlier version of this preset;
-  /// empty when it never did.
-  final List<SpawnField> changed;
 
   /// `kind/name`, as presets are written.
   String get presetId => '$kind/$preset';
@@ -165,7 +145,6 @@ class SpawnCard {
   /// When it came: a card waits [spawnCardLife] before it expires.
   DateTime get came => expiresAt.subtract(spawnCardLife);
 
-  bool get trustable => children.any((c) => c.trustable);
   bool get outside => children.any((c) => c.outside);
 }
 
@@ -218,25 +197,6 @@ enum SpawnAnswer {
   failed,
 }
 
-/// A preset this phone lets run without asking on one server (ADR-0093 §4).
-@immutable
-class SpawnTrust {
-  const SpawnTrust({
-    required this.kind,
-    required this.name,
-    required this.fp,
-    this.fields = const {},
-    required this.at,
-  });
-  final String kind, name, fp;
-
-  /// The fields as they were when trusted, for [SpawnChild.changed].
-  final Map<SpawnField, String> fields;
-  final DateTime at;
-
-  String get presetId => '$kind/$name';
-}
-
 /// A repository or directory this phone allowed children to run in on one
 /// server (ADR-0093 §5); exactly one of [repo] and [dir].
 @immutable
@@ -278,19 +238,16 @@ abstract class SpawnSource implements Listenable {
   /// waits or once forgotten.
   SpawnEnd? endOf(String requestId);
 
-  /// Answers [card]. [trust] trusts its trustable children as they are now,
-  /// [allowPlaces] allows the places of its children outside; both only with
-  /// [allow].
-  Future<SpawnAnswer> answer(SpawnCard card, {required bool allow, bool trust = false, bool allowPlaces = false});
+  /// Answers [card]. [allowPlaces] allows the places of its children outside,
+  /// only with [allow]. Whether a preset asks follows the desktop's published
+  /// level; the phone keeps none of its own (ADR-0097).
+  Future<SpawnAnswer> answer(SpawnCard card, {required bool allow, bool allowPlaces = false});
 
   /// The switch "由手机接派活" of a server; on by default.
   bool enabled(String serverId);
   void setEnabled(String serverId, bool on);
 
   StandinState state(String serverId);
-
-  List<SpawnTrust> trusted(String serverId);
-  void revokeTrust(String serverId, SpawnTrust trust);
 
   List<SpawnPlace> places(String serverId);
   void revokePlace(String serverId, SpawnPlace place);
@@ -310,22 +267,13 @@ class NoSpawns extends ChangeNotifier implements SpawnSource {
   @override
   SpawnEnd? endOf(String requestId) => null;
   @override
-  Future<SpawnAnswer> answer(
-    SpawnCard card, {
-    required bool allow,
-    bool trust = false,
-    bool allowPlaces = false,
-  }) async => SpawnAnswer.gone;
+  Future<SpawnAnswer> answer(SpawnCard card, {required bool allow, bool allowPlaces = false}) async => SpawnAnswer.gone;
   @override
   bool enabled(String serverId) => true;
   @override
   void setEnabled(String serverId, bool on) {}
   @override
   StandinState state(String serverId) => StandinState.idle;
-  @override
-  List<SpawnTrust> trusted(String serverId) => const [];
-  @override
-  void revokeTrust(String serverId, SpawnTrust trust) {}
   @override
   List<SpawnPlace> places(String serverId) => const [];
   @override

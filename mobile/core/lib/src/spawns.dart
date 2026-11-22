@@ -1,15 +1,5 @@
 import 'models.dart';
 
-/// A preset's execution identity. The phone keeps the display fields separately.
-class SpawnsTrust {
-  const SpawnsTrust({required this.kind, required this.name, required this.fp});
-  final String kind, name, fp;
-
-  factory SpawnsTrust.fromJson(JsonMap j) =>
-      SpawnsTrust(kind: j['kind'] as String, name: j['name'] as String, fp: j['fp'] as String);
-  JsonMap toJson() => {'kind': kind, 'name': name, 'fp': fp};
-}
-
 class SpawnsPlace {
   const SpawnsPlace({this.repo, this.dir}) : assert((repo == null) != (dir == null));
   final String? repo, dir;
@@ -22,19 +12,15 @@ class SpawnsPlace {
   JsonMap toJson() => {'repo': ?repo, 'dir': ?dir};
 }
 
+/// The phone's own always-allowed places. Auto presets follow the desktop's
+/// published levels; there is nothing to pin on the phone (ADR-0097).
 class SpawnsAcceptParams {
-  const SpawnsAcceptParams({this.trust = const [], this.places = const []});
-  final List<SpawnsTrust> trust;
+  const SpawnsAcceptParams({this.places = const []});
   final List<SpawnsPlace> places;
 
-  factory SpawnsAcceptParams.fromJson(JsonMap j) => SpawnsAcceptParams(
-    trust: jsonList(j['trust'], SpawnsTrust.fromJson),
-    places: jsonList(j['places'], SpawnsPlace.fromJson),
-  );
-  JsonMap toJson() => {
-    'trust': trust.map((t) => t.toJson()).toList(),
-    'places': places.map((p) => p.toJson()).toList(),
-  };
+  factory SpawnsAcceptParams.fromJson(JsonMap j) =>
+      SpawnsAcceptParams(places: jsonList(j['places'], SpawnsPlace.fromJson));
+  JsonMap toJson() => {'places': places.map((p) => p.toJson()).toList()};
 }
 
 class SpawnsAcceptResult {
@@ -53,7 +39,6 @@ class SpawnsPendingChild {
     required this.preset,
     required this.mode,
     required this.level,
-    required this.fp,
     this.command = '',
     this.resume = '',
     this.delegateCommand = '',
@@ -74,15 +59,14 @@ class SpawnsPendingChild {
     this.outside = false,
     this.writes = const [],
     this.checks = const [],
-    this.trustable = false,
   });
 
-  final String name, kind, preset, mode, level, fp;
+  final String name, kind, preset, mode, level;
   final String command, resume, delegateCommand, delegateResume, systemPayload, system, run;
   final String cwd, worktree, repo, prompt, replaces;
   final int promptBytes, round;
   final List<String> others, writes, checks;
-  final bool systemCut, recentInput, outside, trustable;
+  final bool systemCut, recentInput, outside;
 
   factory SpawnsPendingChild.fromJson(JsonMap j) => SpawnsPendingChild(
     name: j['name'] as String,
@@ -90,7 +74,6 @@ class SpawnsPendingChild {
     preset: j['preset'] as String,
     mode: j['mode'] as String,
     level: j['level'] as String,
-    fp: j['fp'] as String,
     command: j['command'] as String? ?? '',
     resume: j['resume'] as String? ?? '',
     delegateCommand: j['delegateCommand'] as String? ?? '',
@@ -111,7 +94,6 @@ class SpawnsPendingChild {
     outside: j['outside'] == true,
     writes: List<String>.unmodifiable(j['writes'] as List? ?? const []),
     checks: List<String>.unmodifiable(j['checks'] as List? ?? const []),
-    trustable: j['trustable'] == true,
   );
   JsonMap toJson() => {
     'name': name,
@@ -119,7 +101,6 @@ class SpawnsPendingChild {
     'preset': preset,
     'mode': mode,
     'level': level,
-    'fp': fp,
     'command': command,
     'resume': resume,
     'delegateCommand': delegateCommand,
@@ -140,7 +121,6 @@ class SpawnsPendingChild {
     'outside': outside,
     if (writes.isNotEmpty) 'writes': writes,
     if (checks.isNotEmpty) 'checks': checks,
-    'trustable': trustable,
   };
 }
 
@@ -182,37 +162,25 @@ class SpawnsPendingParams {
 }
 
 class SpawnsAnswerParams {
-  const SpawnsAnswerParams({
-    required this.requestId,
-    required this.allow,
-    this.trust = false,
-    this.allowPlaces = false,
-  });
+  const SpawnsAnswerParams({required this.requestId, required this.allow, this.allowPlaces = false});
   final String requestId;
-  final bool allow, trust, allowPlaces;
+  final bool allow, allowPlaces;
 
   factory SpawnsAnswerParams.fromJson(JsonMap j) => SpawnsAnswerParams(
     requestId: j['requestId'] as String,
     allow: j['allow'] as bool,
-    trust: j['trust'] == true,
     allowPlaces: j['allowPlaces'] == true,
   );
-  JsonMap toJson() => {'requestId': requestId, 'allow': allow, 'trust': trust, 'allowPlaces': allowPlaces};
+  JsonMap toJson() => {'requestId': requestId, 'allow': allow, 'allowPlaces': allowPlaces};
 }
 
 class SpawnsAnswerResult {
-  const SpawnsAnswerResult({this.trusted = const [], this.places = const []});
-  final List<SpawnsTrust> trusted;
+  const SpawnsAnswerResult({this.places = const []});
   final List<SpawnsPlace> places;
 
-  factory SpawnsAnswerResult.fromJson(JsonMap j) => SpawnsAnswerResult(
-    trusted: jsonList(j['trusted'], SpawnsTrust.fromJson),
-    places: jsonList(j['places'], SpawnsPlace.fromJson),
-  );
-  JsonMap toJson() => {
-    'trusted': trusted.map((t) => t.toJson()).toList(),
-    'places': places.map((p) => p.toJson()).toList(),
-  };
+  factory SpawnsAnswerResult.fromJson(JsonMap j) =>
+      SpawnsAnswerResult(places: jsonList(j['places'], SpawnsPlace.fromJson));
+  JsonMap toJson() => {'places': places.map((p) => p.toJson()).toList()};
 }
 
 class SpawnsEndedParams {

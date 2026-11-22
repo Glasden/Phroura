@@ -19,5 +19,5 @@ class SpawnView {
 abstract interface class SpawnBackend {
   ValueListenable<SpawnView> get spawnView;
   void editSpawns(String key, JsonMap edit);
-  Future<SpawnAnswer> answerSpawn(String handle, {required bool allow, required bool trust, required bool allowPlaces});
+  Future<SpawnAnswer> answerSpawn(String handle, {required bool allow, required bool allowPlaces});
 }

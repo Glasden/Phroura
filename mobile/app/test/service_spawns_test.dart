@@ -28,14 +28,12 @@ const _child = SpawnsPendingChild(
   preset: 'impl',
   mode: 'tui',
   level: 'auto',
-  fp: _fp,
   command: 'codex --new',
   system: 'new instructions',
   run: 'codex --new',
   cwd: '/home/u/proj',
   repo: '/home/u/proj/.git',
   outside: true,
-  trustable: true,
 );
 
 JsonMap _pending({bool quiet = false, String session = 'ph-proj-2'}) => SpawnsPendingParams(
@@ -98,12 +96,15 @@ class _Transport extends ServeTransport {
         if (answerError case final code?) {
           error(code);
         } else {
-          reply(
-            const SpawnsAnswerResult(
-              trusted: [SpawnsTrust(kind: 'codex', name: 'impl', fp: _fp)],
-              places: [SpawnsPlace(repo: '/home/u/proj/.git')],
-            ).toJson(),
-          );
+          // An older serve also sends what it trusted; the phone keeps no trust (ADR-0097).
+          reply({
+            'trusted': [
+              {'kind': 'codex', 'name': 'impl', 'fp': _fp},
+            ],
+            'places': [
+              {'repo': '/home/u/proj/.git'},
+            ],
+          });
           end('allowed');
         }
       case 'mobile.heartbeat':
@@ -181,19 +182,16 @@ void main() {
 
   test('LinkHost spawns: settings, cards, answer results, notices, and reconnect', () async {
     final key = spawnStorageKey(_address);
-    final saved = SpawnPreferences(
-      enabled: false,
-      trust: [
-        SpawnTrust(
-          kind: 'codex',
-          name: 'impl',
-          fp: '1111111111111111',
-          fields: const {SpawnField.command: 'codex --old', SpawnField.system: 'old instructions'},
-          at: DateTime.utc(2026, 11, 20),
-        ),
+    // Saved by an older version, with a pinned preset (ADR-0093 §4).
+    final old = jsonEncode({
+      'enabled': false,
+      'trust': [
+        {'kind': 'codex', 'name': 'impl', 'fp': '1111111111111111', 'fields': {}, 'at': '2026-11-20T00:00:00.000Z'},
       ],
-    );
-    final storage = MemoryStorage({key: saved.encode()});
+      'places': [],
+    });
+    final saved = SpawnPreferences.decode(old);
+    final storage = MemoryStorage({key: old});
     final service = <JsonMap>[];
     final connector = _Connector();
     late LinkHost host;
@@ -223,14 +221,14 @@ void main() {
 
     source.setEnabled(_server, true);
     await _until(() => source.state(_server) == StandinState.listening);
-    expect(first.requests('spawns.accept').single['params'], saved.params.toJson());
+    expect(first.requests('spawns.accept').single['params'], const SpawnsAcceptParams().toJson());
+    expect(saved.encode(), isNot(contains('trust')));
     expect(SpawnPreferences.decode(await storage.read(key)).enabled, isTrue);
 
     first.notify('spawns.pending', _pending());
     await _until(() => source.cards.isNotEmpty);
     final card = source.cards.single;
     expect(card.sessionId, r'dev/$2');
-    expect(card.children.single.changed, [SpawnField.command, SpawnField.system]);
     expect(source.cardOf(r'dev/$2'), same(card));
     final notice = jsonMap(service.singleWhere((j) => j['type'] == 'notice')['notice']);
     expect(notice['channel'], waitingChannel);
@@ -243,7 +241,7 @@ void main() {
     expect(source.cards.single, same(card));
 
     first.answerError = null;
-    expect(await source.answer(card, allow: true, trust: true, allowPlaces: true), SpawnAnswer.sent);
+    expect(await source.answer(card, allow: true, allowPlaces: true), SpawnAnswer.sent);
     expect(source.cards, isEmpty);
     expect(source.endOf(_request), SpawnEnd.allowed);
     expect(service.singleWhere((j) => j['type'] == 'spawnCancel'), {
@@ -252,28 +250,27 @@ void main() {
       'tag': '$waitingChannel:$_server:${card.session}',
     });
     final approved = SpawnPreferences.decode(await storage.read(key));
-    expect(approved.trust.single.fp, _fp);
-    expect(approved.trust.single.fields[SpawnField.command], _child.command);
-    expect(approved.trust.single.at.isAfter(saved.trust.single.at), isTrue);
     expect(approved.places.single.repo, _child.repo);
+    expect(await storage.read(key), isNot(contains('trust')));
     await _until(() => first.requests('spawns.accept').length == 2);
     expect(first.requests('spawns.accept').last['params'], approved.params.toJson());
 
     first.notify('spawns.pending', _pending(quiet: true, session: 'gone'));
     await _until(() => source.cards.isNotEmpty);
     expect(source.cards.single.sessionId, isNull);
-    expect(source.cards.single.children.single.changed, isEmpty);
     expect(source.endOf(_request), isNull);
     expect(service.where((j) => j['type'] == 'notice'), hasLength(1));
     first.answerError = 3001;
-    expect(await source.answer(source.cards.single, allow: false, trust: true), SpawnAnswer.gone);
-    expect(jsonMap(first.requests('spawns.answer').last['params'])['trust'], isFalse);
+    expect(await source.answer(source.cards.single, allow: false, allowPlaces: true), SpawnAnswer.gone);
+    expect(jsonMap(first.requests('spawns.answer').last['params']), {
+      'requestId': _request,
+      'allow': false,
+      'allowPlaces': false,
+    });
     expect(source.cards, isEmpty);
     expect(source.endOf(_request), SpawnEnd.missing);
     expect(service.where((j) => j['type'] == 'spawnCancel'), hasLength(1));
 
-    source.revokeTrust(_server, approved.trust.single);
-    await _until(() => source.trusted(_server).isEmpty && first.requests('spawns.accept').length == 3);
     first.notify('spawns.pending', _pending(quiet: true));
     await _until(() => source.cards.isNotEmpty);
     final stale = source.cards.single;
@@ -305,7 +302,6 @@ void main() {
     await _until(() => source.state(_server) == StandinState.off && second.requests('spawns.stop').isNotEmpty);
     final after = SpawnPreferences.decode(await storage.read(key));
     expect(after.enabled, isFalse);
-    expect(after.trust, isEmpty);
     expect(after.places, isEmpty);
   });
 
@@ -332,41 +328,30 @@ void main() {
     expect(await worker.request(_configuration()), isTrue);
     await _until(() => source.cards.isNotEmpty && source.state(_server) == StandinState.listening);
     expect(source.cards.single.sessionId, r'dev/$2');
-    expect(await source.answer(source.cards.single, allow: true, trust: true, allowPlaces: true), SpawnAnswer.sent);
+    expect(await source.answer(source.cards.single, allow: true, allowPlaces: true), SpawnAnswer.sent);
     await _until(() => service.any((j) => j['type'] == 'spawnSave'));
     final persisted = service.singleWhere((j) => j['type'] == 'spawnSave');
     expect(persisted['key'], spawnStorageKey(_address));
-    expect(SpawnPreferences.decode(persisted['data'] as String).trust.single.fp, _fp);
+    expect(SpawnPreferences.decode(persisted['data'] as String).places.single.repo, '/home/u/proj/.git');
     expect(service.where((j) => j['type'] == 'spawnCard'), isEmpty);
   });
 
-  test('a different fingerprint always reads as changed', () {
-    SpawnTrust trusted(String fp, Map<SpawnField, String> fields) =>
-        SpawnTrust(kind: 'codex', name: 'impl', fp: fp, fields: fields, at: DateTime.utc(2026, 11, 20));
-    final same = spawnFields(_child);
-    expect(spawnChanged(null, _child), isEmpty);
-    expect(spawnChanged(trusted(_fp, const {}), _child), isEmpty);
-    // Only the payload passed to the agent changed.
-    expect(spawnChanged(trusted('1111111111111111', {...same, SpawnField.systemPayload: '"old"'}), _child), [
-      SpawnField.systemPayload,
-    ]);
-    // A record without the fields still says something changed.
-    expect(spawnChanged(trusted('1111111111111111', const {}), _child), [SpawnField.other]);
-  });
-
-  test('an answer keeps only trust the card showed', () {
-    final prefs = SpawnPreferences(enabled: true, trust: const []);
-    final next = prefs.withAnswer(
-      SpawnsAnswerResult(
-        trusted: const [
-          SpawnsTrust(kind: 'codex', name: 'impl', fp: _fp),
-          SpawnsTrust(kind: 'codex', name: 'other', fp: '2222222222222222'),
+  test('an answer adds its places, newest last, within the limit', () {
+    final full = SpawnPreferences(
+      places: [for (var i = 0; i < 256; i++) SpawnPlace(dir: '/srv/$i', at: DateTime.utc(2026, 11, 20))],
+    );
+    final next = full.withAnswer(
+      const SpawnsAnswerResult(
+        places: [
+          SpawnsPlace(dir: '/srv/0'),
+          SpawnsPlace(repo: '/home/u/proj/.git'),
         ],
-        places: const [],
       ),
-      const [_child],
       DateTime.utc(2026, 11, 22),
     );
-    expect(next.trust.map((t) => t.name), ['impl']);
+    expect(next.places, hasLength(256));
+    expect(next.places.first.path, '/srv/2');
+    expect(next.places.map((p) => p.path).skip(254), ['/srv/0', '/home/u/proj/.git']);
+    expect(identical(full.withAnswer(const SpawnsAnswerResult(), DateTime.utc(2026, 11, 22)), full), isTrue);
   });
 }

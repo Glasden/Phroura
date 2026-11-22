@@ -143,14 +143,12 @@ class SpawnHost {
   }
 
   SpawnChild _projectChild(SpawnsPendingChild c) {
-    final saved = _preferences.trust.where((t) => t.kind == c.kind && t.name == c.preset).firstOrNull;
     return SpawnChild(
       name: c.name,
       kind: c.kind,
       preset: c.preset,
       mode: c.mode,
       level: c.level,
-      fp: c.fp,
       command: c.command,
       resume: c.resume,
       delegateCommand: c.delegateCommand,
@@ -171,8 +169,6 @@ class SpawnHost {
       outside: c.outside,
       writes: c.writes,
       checks: c.checks,
-      trustable: c.trustable,
-      changed: spawnChanged(saved, c),
     );
   }
 
@@ -203,15 +199,10 @@ class SpawnHost {
     pending.answering = true;
     try {
       final result = await link.spawnsAnswer(
-        SpawnsAnswerParams(
-          requestId: id,
-          allow: allow,
-          trust: allow && params['trust'] == true,
-          allowPlaces: allow && params['allowPlaces'] == true,
-        ),
+        SpawnsAnswerParams(requestId: id, allow: allow, allowPlaces: allow && params['allowPlaces'] == true),
         card: pending.data,
       );
-      if (allow) _save(_preferences.withAnswer(result, pending.data.children, DateTime.now()));
+      if (allow) _save(_preferences.withAnswer(result, DateTime.now()));
       return SpawnAnswer.sent;
     } on RpcError catch (e) {
       if (e.code == 3001 || e.reason == 'not_found') return SpawnAnswer.gone;

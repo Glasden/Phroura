@@ -34,10 +34,10 @@ void main() {
       await Scrollable.ensureVisible(tester.element(find.text('允许的位置')), alignment: .55);
       await settle(tester);
       await shot(tester, 'spawn-settings-$name');
-      await tester.tap(find.text('免确认的预设'));
+      await tester.tap(find.text('允许的位置'));
       await settle(tester);
-      expect(find.text('claude/review'), findsOneWidget);
-      await shot(tester, 'spawn-trusted-$name');
+      expect(find.text('/srv/scratch'), findsOneWidget);
+      await shot(tester, 'spawn-places-$name');
     });
   }
 
@@ -55,15 +55,17 @@ void main() {
     expect(find.text('桌面上已处理'), findsNothing);
   });
 
-  testWidgets('revoking a trusted preset empties the list', (tester) async {
+  testWidgets('revoking an allowed place empties the list', (tester) async {
     final store = storeFor(Scenario.spawning, ThemeChoice.dark, GlassMaterial.solid);
     await pumpApp(tester, store, home: const SettingsPage());
-    await tester.ensureVisible(find.text('免确认的预设'));
-    await tester.tap(find.text('免确认的预设'));
+    // Which presets ask follows the desktop: no list of them here (ADR-0097).
+    expect(find.text('免确认的预设'), findsNothing);
+    await tester.ensureVisible(find.text('允许的位置'));
+    await tester.tap(find.text('允许的位置'));
     await settle(tester);
     await tester.tap(find.text('撤销'));
     await tester.pump();
-    expect(find.text('claude/review'), findsNothing);
+    expect(find.text('/srv/scratch'), findsNothing);
     expect(find.textContaining('之后出现在这里'), findsOneWidget);
   });
 

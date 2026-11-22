@@ -6,21 +6,16 @@ import '../spawns.dart';
 // or fails as scripted.
 
 /// The fixtures' source. Answering removes the card after [latency] and
-/// keeps what it trusted and allowed, as the live one does with the server's
-/// reply.
+/// keeps the places it allowed, as the live one does with the server's reply.
 class FakeSpawns extends ChangeNotifier implements SpawnSource {
   FakeSpawns({
     List<SpawnCard> cards = const [],
     this.latency = const Duration(milliseconds: 450),
     Map<String, StandinState> states = const {},
-    Map<String, List<SpawnTrust>> trusted = const {},
     Map<String, List<SpawnPlace>> places = const {},
     DateTime Function()? now,
   }) : _cards = [...cards],
        _states = {...states},
-       _trusted = {
-         for (final e in trusted.entries) e.key: [...e.value],
-       },
        _places = {
          for (final e in places.entries) e.key: [...e.value],
        },
@@ -29,7 +24,6 @@ class FakeSpawns extends ChangeNotifier implements SpawnSource {
   final Duration latency;
   final List<SpawnCard> _cards;
   final Map<String, StandinState> _states;
-  final Map<String, List<SpawnTrust>> _trusted;
   final Map<String, List<SpawnPlace>> _places;
   final _ends = <String, SpawnEnd>{};
   final _off = <String>{};
@@ -39,7 +33,7 @@ class FakeSpawns extends ChangeNotifier implements SpawnSource {
   SpawnAnswer? nextAnswer;
 
   /// The answers given, in order.
-  final answers = <({String requestId, bool allow, bool trust, bool allowPlaces})>[];
+  final answers = <({String requestId, bool allow, bool allowPlaces})>[];
 
   @override
   List<SpawnCard> get cards => List.unmodifiable(_cards);
@@ -61,26 +55,14 @@ class FakeSpawns extends ChangeNotifier implements SpawnSource {
   SpawnEnd? endOf(String requestId) => _ends[requestId];
 
   @override
-  Future<SpawnAnswer> answer(
-    SpawnCard card, {
-    required bool allow,
-    bool trust = false,
-    bool allowPlaces = false,
-  }) async {
-    answers.add((requestId: card.requestId, allow: allow, trust: trust, allowPlaces: allowPlaces));
+  Future<SpawnAnswer> answer(SpawnCard card, {required bool allow, bool allowPlaces = false}) async {
+    answers.add((requestId: card.requestId, allow: allow, allowPlaces: allowPlaces));
     await Future<void>.delayed(latency);
     final scripted = nextAnswer;
     nextAnswer = null;
     if (scripted == SpawnAnswer.failed) return SpawnAnswer.failed;
     if (scripted == SpawnAnswer.gone || !_cards.any((c) => c.requestId == card.requestId)) return SpawnAnswer.gone;
     final at = _now();
-    if (allow && trust) {
-      final list = _trusted.putIfAbsent(card.serverId, () => []);
-      for (final c in card.children.where((c) => c.trustable)) {
-        list.removeWhere((t) => t.kind == c.kind && t.name == c.preset);
-        list.add(SpawnTrust(kind: c.kind, name: c.preset, fp: c.fp, at: at));
-      }
-    }
     if (allow && allowPlaces) {
       final list = _places.putIfAbsent(card.serverId, () => []);
       for (final c in card.children.where((c) => c.outside)) {
@@ -112,15 +94,6 @@ class FakeSpawns extends ChangeNotifier implements SpawnSource {
   }
 
   @override
-  List<SpawnTrust> trusted(String serverId) => List.unmodifiable(_trusted[serverId] ?? const []);
-
-  @override
-  void revokeTrust(String serverId, SpawnTrust trust) {
-    _trusted[serverId]?.removeWhere((t) => t.kind == trust.kind && t.name == trust.name);
-    notifyListeners();
-  }
-
-  @override
   List<SpawnPlace> places(String serverId) => List.unmodifiable(_places[serverId] ?? const []);
 
   @override
@@ -136,12 +109,10 @@ SpawnChild fakeSpawnChild({
   String kind = 'codex',
   String preset = 'impl',
   String level = 'auto',
-  bool trustable = true,
   bool outside = false,
   bool recentInput = false,
   int round = 1,
   String replaces = '',
-  List<SpawnField> changed = const [],
   String? prompt,
 }) {
   final text =
@@ -161,7 +132,6 @@ SpawnChild fakeSpawnChild({
     preset: preset,
     mode: 'tui',
     level: level,
-    fp: '9c1d0b4e6f703f2a',
     command: 'codex --no-daemon -m gpt-6.1-sol',
     resume: 'codex --no-daemon -m gpt-6.1-sol resume {id}',
     system: '只改列出的文件。不做 git 写操作，不跑整套测试，只跑定向的。',
@@ -178,8 +148,6 @@ SpawnChild fakeSpawnChild({
     outside: outside,
     writes: round > 0 ? const ['internal/auth/**'] : const [],
     checks: round > 0 ? const ['go test ./internal/auth'] : const [],
-    trustable: trustable,
-    changed: changed,
   );
 }
 
@@ -223,7 +191,6 @@ SpawnCard fakeSpawnCard({
           name: 'review-auth',
           preset: 'audit',
           level: 'confirm',
-          trustable: false,
           outside: true,
           round: 0,
           prompt: '审查 internal/auth 的改动：令牌的有效期、限流和错误信息是否泄露用户存在与否。',
@@ -232,7 +199,7 @@ SpawnCard fakeSpawnCard({
 );
 
 /// The spawning scenario's cards and lists on FakeServers.one's server: a card on ph-atlas-web-1 that came
-/// three minutes ago, one trusted preset and one allowed place.
+/// three minutes ago and one allowed place.
 FakeSpawns fakeSpawning(DateTime now) => FakeSpawns(
   cards: [
     fakeSpawnCard(
@@ -243,11 +210,6 @@ FakeSpawns fakeSpawning(DateTime now) => FakeSpawns(
     ),
   ],
   states: const {'main': StandinState.listening},
-  trusted: {
-    'main': [
-      SpawnTrust(kind: 'claude', name: 'review', fp: '5be0c7a1d2f39e48', at: now.subtract(const Duration(days: 6))),
-    ],
-  },
   places: {
     'main': [SpawnPlace(dir: '/srv/scratch', at: now.subtract(const Duration(days: 2)))],
   },
