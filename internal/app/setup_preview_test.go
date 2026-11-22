@@ -43,6 +43,14 @@ func setupPreviewFixture(o deploy.SetupOptions) proto.SetupReport {
 			t.Add[0].Pointer = "/hooks/Stop/0"
 			t.Remove[0].Text = `{"hooks": []}`
 			t.Remove[0].Pointer = "/hooks/Stop/0"
+		case t.Kind == proto.SetupKeys && t.Agent == proto.AgentClaude:
+			binding := fmt.Sprintf(`{"context": %q, "bindings": {%q: %q}}`, proto.ClaudeKeysContext, proto.ClaudeSteerKey, proto.ClaudeSteerAction)
+			t.Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 3, Pointer: "/bindings/0", Text: binding}}
+			t.Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Line: 3, Lines: 1, Pointer: "/bindings/0"}}
+		case t.Kind == proto.SetupKeys:
+			table := fmt.Sprintf("[tui.keymap.composer]\nsubmit = [%q, %q]\nqueue = [%q, %q]\n", proto.CodexSubmitDefault, proto.CodexSubmitKey, proto.CodexQueueDefault, proto.CodexQueueKey)
+			t.Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 40, Text: table}}
+			t.Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Line: 40, Lines: 1, Text: "[tui.keymap.composer]\n"}}
 		case t.Kind == proto.SetupPlugin:
 			t.Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 31, Pointer: "/" + proto.ClaudeEnabledPlugins + "/" + proto.ClaudeEnabledPluginKey, Text: "true"}}
 			t.Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Line: 31, Lines: 1, Pointer: "/" + proto.ClaudeEnabledPlugins + "/" + proto.ClaudeEnabledPluginKey}}
@@ -238,7 +246,16 @@ func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
 						return proto.SetupReport{}, ctx.Err()
 					}
 				}
-				return setupPreviewFixture(o), nil
+				// The keys targets have nothing to do here, so that enabling
+				// is one run (TestSetupAgentWritesKeysInASecondRun has both).
+				r := setupPreviewFixture(o)
+				for i := range r.Targets {
+					if r.Targets[i].Kind == proto.SetupKeys && o.Check {
+						r.Targets[i].Status, r.Targets[i].Action, r.Targets[i].Message = proto.SetupOK, proto.SetupNone, proto.SetupMessageConfigured
+						r.Targets[i].Add, r.Targets[i].Remove = []proto.SetupChange{}, []proto.SetupChange{}
+					}
+				}
+				return r, nil
 			}
 			a.setupHello(c, "/home/u", true)
 			until(t, p.drain, func() bool { return !a.m.Setup.Busy })
@@ -291,7 +308,7 @@ func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
 			}
 			expected := map[string]string{}
 			for _, target := range before.Targets {
-				if target.Kind != proto.SetupDirectory && setupActionTarget(target, action) {
+				if target.Kind != proto.SetupDirectory && setupPhaseTarget(target, action, false) {
 					changes := target.Add
 					if remove {
 						changes = target.Remove
@@ -568,5 +585,68 @@ func TestSetupTmuxRemovalSkipsPathlessTarget(t *testing.T) {
 	}
 	if _, ok := removal.Expect[""]; ok || len(removal.Expect) != 1 || removal.Expect["/home/u/.config/tmux/tmux.conf"] == "" {
 		t.Fatal("unexpected expectations", removal.Expect)
+	}
+}
+
+// TestSetupAgentWritesKeysInASecondRun: enabling an agent writes its keys
+// targets in a run of their own, by a check taken after the rest is written
+// (Codex's notify and chords share config.toml), and not after a failure.
+func TestSetupAgentWritesKeysInASecondRun(t *testing.T) {
+	for _, kind := range []string{proto.AgentClaude, proto.AgentCodex} {
+		for _, fail := range []bool{false, true} {
+			t.Run(fmt.Sprint(kind, fail), func(t *testing.T) {
+				a, p, c := readySetup(t)
+				var mu sync.Mutex
+				var calls []deploy.SetupOptions
+				a.o.SetupExec = func(_ context.Context, _ *ssh.Client, _ string, o deploy.SetupOptions) (proto.SetupReport, error) {
+					mu.Lock()
+					calls = append(calls, o)
+					mu.Unlock()
+					if fail && !o.Check {
+						return proto.SetupReport{}, errors.New("write failed")
+					}
+					return setupPreviewFixture(o), nil
+				}
+				a.setupHello(c, "/home/u", true)
+				until(t, p.drain, func() bool { return !a.m.Setup.Busy })
+				before := *a.setup.report
+				if !calls[0].Keys || !slices.ContainsFunc(a.m.Setup.Agent.Targets, func(tg view.SetupTarget) bool { return tg.Agent == kind && tg.Kind == proto.SetupKeys }) {
+					t.Fatal("the check did not ask for the keys targets or they are not the agent's", calls[0])
+				}
+				a.do(view.Action{Kind: view.DoSetupAgent, Agent: kind})
+				until(t, p.drain, func() bool { return !a.m.Setup.Busy })
+				mu.Lock()
+				defer mu.Unlock()
+				want := 5
+				if fail {
+					want = 3
+				}
+				if len(calls) != want || !reflect.DeepEqual(calls[0], calls[2]) || calls[1].Keys {
+					t.Fatal("runs", calls)
+				}
+				expect := func(keys bool) map[string]string {
+					m := map[string]string{}
+					for _, target := range before.Targets {
+						if target.Kind != proto.SetupDirectory && setupPhaseTarget(target, view.Action{Kind: view.DoSetupAgent, Agent: kind}, keys) {
+							if target.Agent != kind || (target.Kind == proto.SetupKeys) != keys {
+								t.Fatal("phase took another target", target.Agent, target.Kind)
+							}
+							m[target.Path] = proto.SetupDigest(target.Add)
+						}
+					}
+					return m
+				}
+				if !reflect.DeepEqual(calls[1].Expect, expect(false)) {
+					t.Fatal("first run", calls[1].Expect)
+				}
+				if fail {
+					return
+				}
+				keys := calls[3]
+				if keys.Check || !keys.Keys || keys.Remove || !slices.Equal(keys.Agents, []string{kind}) || !reflect.DeepEqual(keys.Expect, expect(true)) || len(keys.Expect) == 0 || !reflect.DeepEqual(calls[0], calls[4]) {
+					t.Fatal("keys run", keys)
+				}
+			})
+		}
 	}
 }

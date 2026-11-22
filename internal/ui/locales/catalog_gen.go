@@ -6314,6 +6314,58 @@ func (msgs Messages) SetupConflictCodexRules() string {
 	return Catalog.Format(msgs.locale, "setupConflictCodexRules", nil)
 }
 
+// SetupConflictKeysTaken says "Ctrl+X Ctrl+Y does something else in keybindings.json, so the chord was left out: Chat can't send while Claude Code w…"
+// in the language the app shows.
+//
+// Settings, Agents: the submit chord Chat sends with while the agent works
+// is bound to another action by the user (ADR-0098). Key names and the file
+// name stay as is.
+func SetupConflictKeysTaken() string { return In(i18n.Locale()).SetupConflictKeysTaken() }
+
+// SetupConflictKeysTaken says "Ctrl+X Ctrl+Y does something else in keybindings.json, so the chord was left out: Chat can't send while Claude Code w…"
+// in the language of msgs.
+//
+// Settings, Agents: the submit chord Chat sends with while the agent works
+// is bound to another action by the user (ADR-0098). Key names and the file
+// name stay as is.
+func (msgs Messages) SetupConflictKeysTaken() string {
+	return Catalog.Format(msgs.locale, "setupConflictKeysTaken", nil)
+}
+
+// SetupConflictKeysPrefix says "Another shortcut already starts with Ctrl+X, so the chord was left out: Chat can't send while the agent works."
+// in the language the app shows.
+//
+// Settings, Agents: a binding of the user's starts with Ctrl+X, so the
+// submit chord can't be added (ADR-0098).
+func SetupConflictKeysPrefix() string { return In(i18n.Locale()).SetupConflictKeysPrefix() }
+
+// SetupConflictKeysPrefix says "Another shortcut already starts with Ctrl+X, so the chord was left out: Chat can't send while the agent works."
+// in the language of msgs.
+//
+// Settings, Agents: a binding of the user's starts with Ctrl+X, so the
+// submit chord can't be added (ADR-0098).
+func (msgs Messages) SetupConflictKeysPrefix() string {
+	return Catalog.Format(msgs.locale, "setupConflictKeysPrefix", nil)
+}
+
+// SetupConflictKeysPlace says "tui.keymap in config.toml is written in a way Phroura can't safely add to, so the chords were left out: Chat can't se…"
+// in the language the app shows.
+//
+// Settings, Agents: Codex's keymap is written as an inline table or
+// similar, so setup leaves it alone (ADR-0098). tui.keymap and config.toml
+// stay as is.
+func SetupConflictKeysPlace() string { return In(i18n.Locale()).SetupConflictKeysPlace() }
+
+// SetupConflictKeysPlace says "tui.keymap in config.toml is written in a way Phroura can't safely add to, so the chords were left out: Chat can't se…"
+// in the language of msgs.
+//
+// Settings, Agents: Codex's keymap is written as an inline table or
+// similar, so setup leaves it alone (ADR-0098). tui.keymap and config.toml
+// stay as is.
+func (msgs Messages) SetupConflictKeysPlace() string {
+	return Catalog.Format(msgs.locale, "setupConflictKeysPlace", nil)
+}
+
 // SetupApproveCodex says "Codex runs Phroura's hooks once you approve them: type /hooks in Codex to review and trust them. Until then, Codex se…"
 // in the language the app shows.
 //
@@ -11718,13 +11770,29 @@ func (msgs Messages) SettingsAgentEnableHooks() string {
 	return Catalog.Format(msgs.locale, "settingsAgentEnableHooks", nil)
 }
 
-// SettingsAgentEnableCodex says "Hooks in hooks.json, notify in config.toml, sandbox rules in rules/phroura.rules so phroura reaches the terminal, and…"
+// SettingsAgentEnableHooksKeys says "Installs hooks so its sessions report their state, a skill so it knows the phroura command, and a key chord so Chat c…"
+// in the language the app shows.
+//
+// Settings, Agents tab of Claude Code: what enabling does, with the submit
+// chord of ADR-0098.
+func SettingsAgentEnableHooksKeys() string { return In(i18n.Locale()).SettingsAgentEnableHooksKeys() }
+
+// SettingsAgentEnableHooksKeys says "Installs hooks so its sessions report their state, a skill so it knows the phroura command, and a key chord so Chat c…"
+// in the language of msgs.
+//
+// Settings, Agents tab of Claude Code: what enabling does, with the submit
+// chord of ADR-0098.
+func (msgs Messages) SettingsAgentEnableHooksKeys() string {
+	return Catalog.Format(msgs.locale, "settingsAgentEnableHooksKeys", nil)
+}
+
+// SettingsAgentEnableCodex says "Hooks in hooks.json, notify and two key chords in config.toml so Chat can send while it works, sandbox rules in rules…"
 // in the language the app shows.
 //
 // Settings, Agents tab of Codex: what enabling does.
 func SettingsAgentEnableCodex() string { return In(i18n.Locale()).SettingsAgentEnableCodex() }
 
-// SettingsAgentEnableCodex says "Hooks in hooks.json, notify in config.toml, sandbox rules in rules/phroura.rules so phroura reaches the terminal, and…"
+// SettingsAgentEnableCodex says "Hooks in hooks.json, notify and two key chords in config.toml so Chat can send while it works, sandbox rules in rules…"
 // in the language of msgs.
 //
 // Settings, Agents tab of Codex: what enabling does.

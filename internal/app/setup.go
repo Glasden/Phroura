@@ -33,7 +33,11 @@ type setupConnection struct {
 	timer           func()
 	timerGeneration uint64
 	recheck         bool
-	report          *proto.SetupReport
+	// chain is an agent's enabling or undoing whose keys targets are left for a
+	// second run once the first has written the rest (ADR-0098: Codex's notify
+	// and chords share config.toml, so the second goes by a fresh check).
+	chain  view.Action
+	report *proto.SetupReport
 	// seen is the last report, kept while a check runs again: the Chat's sending
 	// goes by it then, rather than stop at every check (chatSetup).
 	seen *proto.SetupReport
@@ -104,12 +108,12 @@ func setupDirs(home string, agents []view.Agent, hooks map[string][]string, hist
 		}
 		o.Dirs[spec.Kind] = dirs
 	}
-	o.Check, o.Path, o.Tmux, o.Statusline, o.Plugin, o.Home = true, true, true, true, true, home
+	o.Check, o.Path, o.Tmux, o.Statusline, o.Plugin, o.Keys, o.Home = true, true, true, true, true, true, home
 	return o, true
 }
 
 func sameSetupDirs(a, b deploy.SetupOptions) bool {
-	if a.Tmux != b.Tmux || a.Path != b.Path || a.Statusline != b.Statusline || a.Plugin != b.Plugin || a.Home != b.Home || len(a.Dirs) != len(b.Dirs) {
+	if a.Tmux != b.Tmux || a.Path != b.Path || a.Statusline != b.Statusline || a.Plugin != b.Plugin || a.Keys != b.Keys || a.Home != b.Home || len(a.Dirs) != len(b.Dirs) {
 		return false
 	}
 	for kind, dirs := range a.Dirs {
@@ -209,7 +213,11 @@ func (a *App) checkSetup(force bool) {
 	a.runSetup(s, o, view.Action{Kind: view.DoSetupRecheck}, deploy.SetupOptions{})
 }
 
-func (a *App) setupAction(action view.Action) {
+func (a *App) setupAction(action view.Action) { a.setupApply(action, false) }
+
+// setupApply runs action; keysOnly is the second run of a chain, which
+// writes or undoes only the agent's keys targets.
+func (a *App) setupApply(action view.Action, keysOnly bool) {
 	kind := action.Kind
 	if a.setup != nil && a.setup.busy && kind != view.DoSetupDismiss && kind != view.DoSetupRestore {
 		return
@@ -233,6 +241,7 @@ func (a *App) setupAction(action view.Action) {
 		return
 	}
 	apply := deploy.SetupOptions{Home: s.home, Expect: map[string]string{}}
+	var chain view.Action
 	switch kind {
 	case view.DoSetupPath, view.DoSetupPathRemove:
 		apply.Path, apply.NoAgents = true, true
@@ -245,6 +254,20 @@ func (a *App) setupAction(action view.Action) {
 		}
 		apply.Agents = []string{action.Agent}
 		apply.Dirs = map[string][]string{action.Agent: slices.Clone(o.Dirs[action.Agent])}
+		// The keys targets go in a run of their own (--no-hooks --no-docs --keys,
+		// §7.6), after the rest when both have something to do.
+		remove := kind == view.DoSetupAgentRemove
+		rest := !keysOnly && setupAgentPending(s.report, action, false, remove)
+		keys := setupAgentPending(s.report, action, true, remove)
+		switch {
+		case rest && keys:
+			chain = action
+		case rest:
+		case keys:
+			apply.Keys = true
+		default:
+			return
+		}
 	case view.DoSetupStatusline, view.DoSetupStatuslineRemove, view.DoSetupPlugin, view.DoSetupPluginRemove:
 		spec, valid := proto.LookupAgent(action.Agent)
 		targetKind := proto.SetupStatusline
@@ -266,7 +289,7 @@ func (a *App) setupAction(action view.Action) {
 	for _, target := range s.report.Targets {
 		// A tmux target without a file (tmux unusable, nothing found) has
 		// nothing to bind, and an empty path would make the request invalid.
-		if target.Kind == proto.SetupDirectory || target.Path == "" || !setupActionTarget(target, action) {
+		if target.Kind == proto.SetupDirectory || target.Path == "" || !setupPhaseTarget(target, action, apply.Keys) {
 			continue
 		}
 		changes := target.Add
@@ -281,7 +304,33 @@ func (a *App) setupAction(action view.Action) {
 	if !available {
 		return
 	}
+	s.chain = chain
 	a.runSetup(s, o, action, apply)
+}
+
+// setupPhaseTarget is setupActionTarget for one run of an agent's enabling
+// or undoing: its keys targets (keys) or the rest.
+func setupPhaseTarget(t proto.SetupTarget, action view.Action, keys bool) bool {
+	agent := action.Kind == view.DoSetupAgent || action.Kind == view.DoSetupAgentRemove
+	return setupActionTarget(t, action) && (!agent || (t.Kind == proto.SetupKeys) == keys)
+}
+
+// setupAgentPending reports whether a run of action's for its keys targets
+// (keys) or for the rest would change anything.
+func setupAgentPending(r *proto.SetupReport, action view.Action, keys, remove bool) bool {
+	for _, t := range r.Targets {
+		if t.Kind == proto.SetupDirectory || t.Path == "" || !setupPhaseTarget(t, action, keys) {
+			continue
+		}
+		changes := t.Add
+		if remove {
+			changes = t.Remove
+		}
+		if slices.ContainsFunc(changes, func(ch proto.SetupChange) bool { return ch.Op != proto.SetupOpKeep }) {
+			return true
+		}
+	}
+	return false
 }
 
 func setupActionTarget(t proto.SetupTarget, action view.Action) bool {
@@ -301,9 +350,10 @@ func setupActionTarget(t proto.SetupTarget, action view.Action) bool {
 }
 
 // setupOptional reports whether t is one of the targets a check reports
-// only when asked for (ADR-0037).
+// only when asked for (ADR-0037), shown in blocks of their own. The keys
+// targets are asked for too, but they belong to enabling the agent (ADR-0098).
 func setupOptional(t proto.SetupTarget) bool {
-	return t.Kind != proto.SetupDirectory && proto.LookupSetupFile(t.Agent, t.Kind).Optional
+	return t.Kind != proto.SetupDirectory && t.Kind != proto.SetupKeys && proto.LookupSetupFile(t.Agent, t.Kind).Optional
 }
 
 // One worker holds the slot for both the optional mutation and its subsequent
@@ -426,8 +476,12 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, action view.Ac
 				}
 			}
 			a.showSetup()
+			next := s.chain
+			s.chain = view.Action{}
 			if s.recheck {
 				s.opts = deploy.SetupOptions{}
+			} else if next.Kind != 0 && applyErr == nil && !stale && checkErr == nil {
+				a.setupApply(next, true)
 			}
 			a.syncSetup()
 		})
@@ -500,6 +554,10 @@ var setupNotes = map[string]view.SetupNote{
 	proto.SetupMessageStatuslineConflict: view.SetupNoteStatuslineConflict,
 	proto.SetupMessagePluginTaken:        view.SetupNotePluginTaken,
 	proto.SetupMessagePluginOff:          view.SetupNotePluginOff,
+	proto.SetupMessageClaudeKeysTaken:    view.SetupNoteKeysTaken,
+	proto.SetupMessageClaudeKeysPrefix:   view.SetupNoteKeysPrefix,
+	proto.SetupMessageCodexKeysPrefix:    view.SetupNoteKeysPrefix,
+	proto.SetupMessageCodexKeysPlace:     view.SetupNoteKeysPlace,
 }
 
 func setupTargetItem(t proto.SetupTarget) view.SetupItem {

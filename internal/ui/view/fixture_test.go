@@ -601,6 +601,8 @@ const (
 	fixClaudeHook   = "{\n  \"hooks\": [\n    {\n      \"type\": \"command\",\n      \"command\": \"$HOME/.phroura/bin/phroura hook claude\"\n    }\n  ]\n}"
 	fixCodexHooks   = "[\n  {\n    \"hooks\": [\n      {\n        \"type\": \"command\",\n        \"command\": \"/home/dev/.phroura/bin/phroura hook codex\",\n        \"timeout\": 3\n      }\n    ]\n  }\n]"
 	fixCodexNotify  = "notify = [\"/home/dev/.phroura/bin/phroura\", \"hook\", \"codex\"]\n"
+	fixClaudeKeys   = "{\n  \"bindings\": [\n    {\n      \"context\": \"Chat\",\n      \"bindings\": {\n        \"ctrl+x ctrl+y\": \"chat:queueSubmit\"\n      }\n    }\n  ]\n}\n"
+	fixCodexKeys    = "[tui.keymap.composer]\nsubmit = [\"enter\", \"ctrl-x ctrl-y\"]\nqueue = [\"tab\", \"ctrl-x ctrl-t\"]\n"
 	fixPluginMarket = "{\n  \"source\": {\n    \"source\": \"directory\",\n    \"path\": \"/home/dev/.phroura/claude-plugin\"\n  }\n}"
 	fixCodexRules   = "# phroura:managed: written by `phroura setup`; `phroura setup --remove` deletes it.\n# Lets phroura's agent commands reach the terminal's socket, which the Codex sandbox blocks.\nprefix_rule(\n    pattern = [\"phroura\", [\"ping\", \"preview\", \"wait\", \"cancel\", \"status\"]],\n    decision = \"allow\",\n    justification = \"phroura talks to the Phroura terminal over a Unix socket\",\n)\n"
 	fixAgentsBlock  = "<!-- phroura:begin -->\n## Phroura\n\nThis terminal can show web pages and take private input for you.\nRun `phroura --help` for the commands.\n<!-- phroura:end -->\n"
@@ -670,6 +672,9 @@ func firstSetup() Setup {
 					{Op: proto.SetupOpMkdir, Path: claude + "/skills/phroura"},
 					{Op: proto.SetupOpCreate, Text: fixSkill},
 				}, nil)),
+				// The submit chord Chat sends with while Claude Code works (ADR-0098).
+				fixTarget(claude, fixFile(AgentClaude, proto.SetupKeys, claude+"/keybindings.json", SetupPending,
+					[]SetupChange{{Op: proto.SetupOpCreate, Text: fixClaudeKeys}}, nil)),
 				fixTarget("~/.claude-work", SetupFile{Agent: AgentClaude, Kind: "directory", Path: "~/.claude-work",
 					SetupItem: SetupItem{State: SetupSkipped}, Note: SetupNoteFileMissing}),
 				fixTarget(codex, SetupFile{Agent: AgentCodex, Kind: "hooks", Path: codex + "/hooks.json",
@@ -679,6 +684,8 @@ func firstSetup() Setup {
 					}}),
 				fixTarget(codex, fixFile(AgentCodex, "notify", codex+"/config.toml", SetupComplete, nil,
 					[]SetupChange{{Op: proto.SetupOpDelete, Line: 1, Lines: 1, Text: fixCodexNotify}})),
+				fixTarget(codex, fixFile(AgentCodex, proto.SetupKeys, codex+"/config.toml", SetupComplete, nil,
+					[]SetupChange{{Op: proto.SetupOpDelete, Line: 41, Lines: 3, Text: fixCodexKeys}})),
 				fixTarget(codex, fixFile(AgentCodex, "rules", codex+"/rules/phroura.rules", SetupComplete, nil, []SetupChange{
 					{Op: proto.SetupOpRemove, Lines: 7, Text: fixCodexRules},
 					{Op: proto.SetupOpRmdir, Path: codex + "/rules"},
@@ -753,6 +760,8 @@ func doneSetup() Setup {
 			}
 		case tg.Agent == proto.AgentPi && tg.Kind == "hooks":
 			tg.Remove = []SetupChange{{Op: proto.SetupOpRemove, Lines: 40}, {Op: proto.SetupOpRmdir, Path: "~/.pi/agent/extensions"}}
+		case tg.Agent == AgentClaude && tg.Kind == proto.SetupKeys:
+			tg.Add, tg.Remove = nil, []SetupChange{{Op: proto.SetupOpRemove, Lines: 10, Text: fixClaudeKeys}}
 		}
 	}
 	return s

@@ -1774,6 +1774,9 @@ const (
 	SetupNoteStatuslineConflict // conflict: Claude's statusLine is not a command (ADR-0037)
 	SetupNotePluginTaken        // conflict: Claude's settings name another "phroura" marketplace (ADR-0038)
 	SetupNotePluginOff          // conflict: the user turned the Phroura plugin off in Claude (ADR-0038)
+	SetupNoteKeysTaken          // conflict: the submit chord does something else (ADR-0098)
+	SetupNoteKeysPrefix         // conflict: another binding starts with the chord's ctrl+x
+	SetupNoteKeysPlace          // conflict: the keymap is written in a form setup does not edit
 )
 
 // SetupChange is one change of protocol §7.6, as the settings pages show

@@ -778,6 +778,9 @@ func agentEnable(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 				return
 			}
 			about := tx.SettingsAgentEnableHooks()
+			if spec, _ := proto.LookupAgent(a.Kind); slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Kind == proto.SetupKeys }) {
+				about = tx.SettingsAgentEnableHooksKeys()
+			}
 			if a.Kind == proto.AgentCodex {
 				about = tx.SettingsAgentEnableCodex()
 			}
@@ -947,6 +950,9 @@ var setupConflicts = map[SetupNote]func(locales.Messages) string{
 	SetupNotePiExtension:        locales.Messages.SetupConflictPiExtension,
 	SetupNoteNamedHooksConflict: locales.Messages.SetupConflictNamedHooks,
 	SetupNoteCodexRules:         locales.Messages.SetupConflictCodexRules,
+	SetupNoteKeysTaken:          locales.Messages.SetupConflictKeysTaken,
+	SetupNoteKeysPrefix:         locales.Messages.SetupConflictKeysPrefix,
+	SetupNoteKeysPlace:          locales.Messages.SetupConflictKeysPlace,
 }
 
 // setupAgentNotes are what kind's targets ask of the user, once each, in

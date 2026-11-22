@@ -367,6 +367,14 @@ const (
 	SetupMessagePluginOff    = "plugin turned off in Claude"
 )
 
+// The keys targets' conflicts (§7.6, ADR-0098).
+const (
+	SetupMessageClaudeKeysTaken  = "ctrl+x ctrl+y is taken"           // Chat's ctrl+x ctrl+y does something else
+	SetupMessageClaudeKeysPrefix = "ctrl+x is taken"                  // Chat's ctrl+x alone is bound
+	SetupMessageCodexKeysPlace   = "cannot place keys in config.toml" // tui.keymap is written in a form we do not edit
+	SetupMessageCodexKeysPrefix  = "ctrl-x is taken"                  // another tui.keymap action starts with ctrl-x
+)
+
 func ClaudePluginMarketplace(home string) any {
 	return map[string]any{"source": map[string]string{"source": "directory", "path": path.Join(home, ClaudePluginDir)}}
 }
