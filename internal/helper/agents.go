@@ -95,6 +95,12 @@ type usageReader interface {
 	ReadUsage(ctx context.Context, c *cli, records []string) []proto.AgentUsage
 }
 
+// usageProber asks the agent for its account limits on demand (§6.33).
+type usageProber interface {
+	agentAdapter
+	ProbeUsage(ctx context.Context, env Env) proto.UsageProbeResult
+}
+
 type setupInstaller interface {
 	agentAdapter
 	SetupTargets(dir string, env setupEnv) []setupTarget

@@ -25,7 +25,7 @@ func TestSpawnsProtocolVectors(t *testing.T) {
 		}},
 		{"### 6.30 ", "### 6.31 ", []any{&PresetsSetParams{}, &PresetsSetResult{}}},
 		{"### 6.31 ", "### 6.32 ", []any{&TmuxLastInputParams{}, &TmuxLastInputResult{}, &TmuxLastInputResult{}}},
-		{"### 6.32 ", "## 7. ", []any{
+		{"### 6.32 ", "### 6.33 ", []any{
 			&SpawnsAcceptParams{}, &SpawnsAcceptResult{},
 			&SpawnsStopParams{}, &SpawnsStopResult{},
 			&SpawnsPendingParams{}, &SpawnsAnswerParams{}, &SpawnsAnswerResult{},

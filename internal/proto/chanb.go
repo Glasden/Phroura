@@ -70,7 +70,7 @@ var ChannelBMethods = []string{
 	MethodAgentCheckCwd, MethodAgentLaunch,
 	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady,
 	MethodChatSend, MethodChatInterrupt, MethodChatKeys, MethodChatFill, MethodChatModel, MethodChatModels, MethodChatImage,
-	MethodChatTurnChanges, MethodChatTurnFile, MethodUsageRead,
+	MethodChatTurnChanges, MethodChatTurnFile, MethodUsageRead, MethodUsageProbe,
 	MethodTurnsSubscribe, MethodTurnsUnsubscribe,
 	MethodSubagentsSubscribe, MethodSubagentsUnsubscribe,
 	MethodLaunchSet, MethodLaunchGet, MethodLaunchStart,

@@ -38,6 +38,11 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result = s.usageRead(ctx, p)
 		}
+	case proto.MethodUsageProbe:
+		var p proto.UsageProbeParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.usageProbe(ctx, req, p)
+		}
 	case proto.MethodChatSubscribe:
 		var p proto.ChatSubscribeParams
 		if err = decodeMethod(req, &p); err == nil {

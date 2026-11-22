@@ -1,6 +1,8 @@
 package proto
 
 import (
+	"cmp"
+	"math"
 	"path"
 	"slices"
 	"time"
@@ -10,6 +12,10 @@ import (
 // the status bar (§6.19, ADR-0043).
 const MethodUsageRead = "usage.read"
 
+// MethodUsageProbe runs an agent's own command for its account's usage, for
+// the usage page (§6.33, ADR-0096).
+const MethodUsageProbe = "usage.probe"
+
 // Limits of usage.read (§6.19).
 const (
 	MaxUsageRecords   = 16
@@ -17,6 +23,17 @@ const (
 	MaxUsageLimits    = 4
 	MaxUsageWindow    = 525600 // minutes: a year
 	MaxUsagePathBytes = 4096
+	MaxUsageGroups    = 4
+	MaxUsageGroupName = 64 // bytes
+	MaxUsageCredits   = 1e12
+)
+
+// The reasons usage.probe gives where it has no usage (§6.33).
+const (
+	UsageProbeMissing     = "missing"     // no executable
+	UsageProbeAPIKey      = "apikey"      // an API key: no account limits
+	UsageProbeUnsupported = "unsupported" // too old, or its version unread
+	UsageProbeFailed      = "failed"
 )
 
 // The windows Claude's statusline input tells (§7.5), in minutes.
@@ -31,6 +48,17 @@ var UsageAgents = func() []string {
 	var kinds []string
 	for _, spec := range Agents {
 		if spec.Usage {
+			kinds = append(kinds, spec.Kind)
+		}
+	}
+	return kinds
+}()
+
+// UsageProbeAgents are the agents usage.probe asks, in Agents' order.
+var UsageProbeAgents = func() []string {
+	var kinds []string
+	for _, spec := range Agents {
+		if spec.UsageProbe {
 			kinds = append(kinds, spec.Kind)
 		}
 	}
@@ -67,6 +95,73 @@ type AgentUsage struct {
 	Home   string       `json:"home"`
 	At     string       `json:"at"`
 	Limits []UsageLimit `json:"limits"`
+	// Groups are the groups of models with limits of their own, where the
+	// account's limits fall in such (agy); Limits are then the first's.
+	Groups []UsageGroup `json:"groups,omitempty"`
+	// Credits are what the account has to spend beyond its limits (Codex,
+	// agy, ADR-0096); nil where it has none or tells none.
+	Credits *UsageCredits `json:"credits,omitempty"`
+	// creditsAt is when Credits were read, where a merge took them from an
+	// older reading than At (MergeRecordUsage); "" is At. Not sent: a
+	// serve's merged entry reads as of its At.
+	creditsAt string
+}
+
+// UsageGroup is a group of models sharing limits: its name, the agent's
+// untrusted text, and its windows.
+type UsageGroup struct {
+	Name   string       `json:"name"`
+	Limits []UsageLimit `json:"limits"`
+}
+
+// UsageCredits is a balance of credits, or none needed.
+type UsageCredits struct {
+	Balance   *float64 `json:"balance,omitempty"`
+	Unlimited bool     `json:"unlimited,omitempty"`
+}
+
+// Valid reports a balance of 0–MaxUsageCredits, or unlimited: one of them.
+func (c UsageCredits) Valid() bool {
+	if c.Unlimited {
+		return c.Balance == nil
+	}
+	return c.Balance != nil && !math.IsNaN(*c.Balance) && *c.Balance >= 0 && *c.Balance <= MaxUsageCredits
+}
+
+// ValidUsageGroupName reports a group's name usage.read may give: 1–64
+// bytes of UTF-8 without control or format characters.
+func ValidUsageGroupName(s string) bool {
+	return s != "" && len(s) <= MaxUsageGroupName && !hasControl(s)
+}
+
+// UsageProbeParams name the agent whose command to run (§6.33).
+type UsageProbeParams struct {
+	Agent string `json:"agent"`
+}
+
+// Validate rejects a kind that is not registered; a registered kind without
+// UsageProbe is the handler's unsupported.
+func (p *UsageProbeParams) Validate() *Error {
+	if _, ok := LookupAgent(p.Agent); !ok {
+		return Errorf(CodeInvalidParams, "agent is not a registered kind")
+	}
+	return nil
+}
+
+// UsageProbeResult holds the account's usage the agent told, or the reason
+// it told none: one of the two.
+type UsageProbeResult struct {
+	Usage  *AgentUsage `json:"usage,omitempty"`
+	Reason string      `json:"reason,omitempty"`
+}
+
+// Valid reports a result of agent: its valid usage, or a known reason.
+func (r UsageProbeResult) Valid(agent string) bool {
+	if r.Usage != nil {
+		// The agent's groups come along even where there is one (§6.33).
+		return r.Reason == "" && r.Usage.Agent == agent && len(r.Usage.Groups) > 0 && r.Usage.Valid()
+	}
+	return slices.Contains([]string{UsageProbeMissing, UsageProbeAPIKey, UsageProbeUnsupported, UsageProbeFailed}, r.Reason)
 }
 
 // UsageLimit is one window: Window minutes long, Used percent of it used,
@@ -95,6 +190,10 @@ func ValidUsageTime(s string) bool {
 // (ADR-0095).
 const usageSameReset = time.Minute
 
+// usageSameCredits is how close two readings of a balance must be to be
+// taken for responses in parallel (ADR-0096).
+const usageSameCredits = time.Minute
+
 // MergeRecordUsage merges two readings of one account taken from its
 // conversation records (ADR-0095). Each is a session's last response's,
 // and they come in no order: a response that began earlier, with less used,
@@ -115,7 +214,35 @@ func MergeRecordUsage(a, b AgentUsage) AgentUsage {
 			merged.Limits[i] = older.Limits[j]
 		}
 	}
+	merged.Credits, merged.creditsAt = recordCredits(newer, older)
 	return merged
+}
+
+// recordCredits is the newer reading's credits, or the older's smaller
+// balance where it was read within a minute of them (ADR-0096): a balance
+// falls but as credits are bought, and a response that began earlier, with
+// more left, may be written after a later one. Each balance goes by when it
+// was read, not by the At of the entry it was merged into, or an old one
+// would stay on as long as readings come within a minute of each other.
+// It returns them and when they were read, "" for newer's At.
+func recordCredits(newer, older AgentUsage) (*UsageCredits, string) {
+	c, at := newer.Credits, newer.creditsAt
+	if c != nil && c.Balance != nil && older.Credits != nil && older.Credits.Balance != nil && *older.Credits.Balance < *c.Balance {
+		n, _ := time.Parse(time.RFC3339, cmp.Or(newer.creditsAt, newer.At))
+		o, _ := time.Parse(time.RFC3339, cmp.Or(older.creditsAt, older.At))
+		if n.Sub(o) < usageSameCredits {
+			c, at = older.Credits, cmp.Or(older.creditsAt, older.At)
+		}
+	}
+	if c == nil {
+		return nil, ""
+	}
+	copied := *c
+	if c.Balance != nil {
+		balance := *c.Balance
+		copied.Balance = &balance
+	}
+	return &copied, at
 }
 
 // recordLimitNewer reports l of a later window than k, or of the same one
@@ -140,15 +267,35 @@ func (l UsageLimit) Valid() bool {
 	return l.Window >= 1 && l.Window <= MaxUsageWindow && l.Used >= 0 && l.Used <= 100 && ValidUsageTime(l.ResetsAt) && l.ResetsAt > "1970-01-01T00:00:00Z"
 }
 
-// Valid reports whether u is an entry usage.read may give: a known agent, a
-// clean home, and 1–4 valid windows from the shortest, none twice.
+// Valid reports whether u is an entry usage.read or usage.probe may give: a
+// known agent, a clean home, 1–4 valid windows from the shortest, none
+// twice; valid credits if any, and 1–4 named groups if any, the first's
+// windows its own.
 func (u AgentUsage) Valid() bool {
-	if !slices.Contains(UsageAgents, u.Agent) || !ValidUsagePath(u.Home) || !ValidUsageTime(u.At) ||
-		len(u.Limits) == 0 || len(u.Limits) > MaxUsageLimits {
+	if !slices.Contains(UsageAgents, u.Agent) && !slices.Contains(UsageProbeAgents, u.Agent) || !ValidUsagePath(u.Home) || !ValidUsageTime(u.At) ||
+		!validUsageLimits(u.Limits) || u.Credits != nil && !u.Credits.Valid() {
 		return false
 	}
-	for i, l := range u.Limits {
-		if !l.Valid() || i > 0 && l.Window <= u.Limits[i-1].Window {
+	if u.Groups == nil {
+		return true
+	}
+	if len(u.Groups) == 0 || len(u.Groups) > MaxUsageGroups || !slices.Equal(u.Groups[0].Limits, u.Limits) {
+		return false
+	}
+	for _, g := range u.Groups {
+		if !ValidUsageGroupName(g.Name) || !validUsageLimits(g.Limits) {
+			return false
+		}
+	}
+	return true
+}
+
+func validUsageLimits(limits []UsageLimit) bool {
+	if len(limits) == 0 || len(limits) > MaxUsageLimits {
+		return false
+	}
+	for i, l := range limits {
+		if !l.Valid() || i > 0 && l.Window <= limits[i-1].Window {
 			return false
 		}
 	}

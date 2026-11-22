@@ -104,6 +104,69 @@ func usageCodexLine(at, limits string) string {
 const usagePlus = `{"limit_id":"codex","primary":{"used_percent":2.5,"window_minutes":300,"resets_at":1793543093},"secondary":{"used_percent":101,"window_minutes":10080,"resets_at":1793796221}}`
 const usagePro = `{"primary":{"used_percent":9,"window_minutes":10080,"resets_at":1793796221},"secondary":null}`
 
+func usageProWithCredits(credits string) string {
+	return strings.TrimSuffix(usagePro, "}") + `,"credits":` + credits + `}`
+}
+
+func TestUsageReadCodexCredits(t *testing.T) {
+	balance := func(v float64) *proto.UsageCredits { return &proto.UsageCredits{Balance: &v} }
+	for _, tc := range []struct {
+		name, credits string
+		want          *proto.UsageCredits
+	}{
+		{"decimal string", `{"has_credits":true,"unlimited":false,"balance":"9591.3546795000"}`, balance(9591.3546795)},
+		{"number zero", `{"has_credits":true,"balance":0}`, balance(0)},
+		{"number at cap", `{"has_credits":true,"balance":1e12}`, balance(proto.MaxUsageCredits)},
+		{"unlimited", `{"has_credits":false,"unlimited":true,"balance":"invalid"}`, &proto.UsageCredits{Unlimited: true}},
+		{"false", `{"has_credits":false,"balance":1}`, nil},
+		{"missing has_credits", `{"balance":1}`, nil},
+		{"missing balance", `{"has_credits":true}`, nil},
+		{"null balance", `{"has_credits":true,"balance":null}`, nil},
+		{"bad boolean", `{"has_credits":"true","balance":1}`, nil},
+		{"bad unlimited", `{"has_credits":true,"unlimited":"true","balance":1}`, nil},
+		{"bad string", `{"has_credits":true,"balance":"invalid"}`, nil},
+		{"not decimal", `{"has_credits":true,"balance":"0x1p0"}`, nil},
+		{"not finite", `{"has_credits":true,"balance":"NaN"}`, nil},
+		{"overflow", `{"has_credits":true,"balance":1e400}`, nil},
+		{"above cap", `{"has_credits":true,"balance":1000000000001}`, nil},
+		{"negative", `{"has_credits":true,"balance":-1}`, nil},
+		{"wrong credits type", `["bad"]`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := codexUsageLine([]byte(usageCodexLine("2026-11-22T09:45:18Z", usageProWithCredits(tc.credits))), "/home/u/.codex", time.Time{})
+			if !ok || len(got.Limits) != 1 || got.Limits[0].Used != 9 || !reflect.DeepEqual(got.Credits, tc.want) {
+				t.Fatalf("usage = %+v, valid = %t, credits = %v, want %v", got, ok, got.Credits, tc.want)
+			}
+		})
+	}
+}
+
+func TestUsageReadCodexMergesCredits(t *testing.T) {
+	c := cli{env: testMethodEnv(t)}
+	root := t.TempDir()
+	older := path.Join(root, "sessions/2026/11/22/rollout-a.jsonl")
+	newer := path.Join(root, "sessions/2026/11/22/rollout-b.jsonl")
+	writeTestFile(t, newer, usageCodexLine("2026-11-22T09:45:18Z", usageProWithCredits(`{"has_credits":true,"balance":800}`)))
+	for _, tc := range []struct {
+		name, at, balance string
+		want              float64
+	}{
+		{"nearby lower balance", "2026-11-22T09:44:19Z", `"700"`, 700},
+		{"nearby higher balance", "2026-11-22T09:44:19Z", `"900"`, 800},
+		{"older than a minute", "2026-11-22T09:44:17Z", `"700"`, 800},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeTestFile(t, older, usageCodexLine(tc.at, usageProWithCredits(`{"has_credits":true,"balance":`+tc.balance+`}`)))
+			for _, records := range [][]string{{older, newer}, {newer, older}} {
+				got := (codexAgent{}).ReadUsage(context.Background(), &c, records)
+				if len(got) != 1 || got[0].At != "2026-11-22T09:45:18Z" || got[0].Credits == nil || got[0].Credits.Balance == nil || *got[0].Credits.Balance != tc.want {
+					t.Fatalf("merged usage = %+v, want newest time with balance %g", got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestUsageReadCodexAndServe(t *testing.T) {
 	e := testMethodEnv(t)
 	root := t.TempDir()

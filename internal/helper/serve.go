@@ -54,10 +54,12 @@ func (c *cli) serve(args []string) int {
 	if input == nil {
 		input = strings.NewReader("")
 	}
-	s := &serveState{cli: c, tmux: tmuxRunner{env: c.env, socket: f.values["tmux-socket"]}, tmuxNudge: make(chan struct{}, 1)}
+	usageProbeCtx, cancelUsageProbes := context.WithCancel(context.Background())
+	s := &serveState{cli: c, tmux: tmuxRunner{env: c.env, socket: f.values["tmux-socket"]}, tmuxNudge: make(chan struct{}, 1), usageProbeCtx: usageProbeCtx}
 	s.tmux.selfStates = &s.selfStates
 	conn := proto.NewConn(stdioStream{input, c.stdout}, proto.ConnOptions{Handler: s.handle, First: proto.MethodHello})
 	err = conn.Run()
+	cancelUsageProbes()
 	// Mark closed under the same lock used to register workers. Conn also
 	// cancels their context, including watches and cleanup, when stdin ends.
 	s.mu.Lock()
@@ -128,6 +130,9 @@ type serveState struct {
 	gitEnvSource     string
 	searchMu         sync.Mutex
 	searches         map[string]tmuxSearchCache
+	usageProbeCtx    context.Context
+	usageProbeMu     sync.Mutex
+	usageProbes      map[string]*usageProbeFlight
 
 	chatSearchLimits     transcriptSearchLimits
 	sessionsSearchCancel context.CancelFunc

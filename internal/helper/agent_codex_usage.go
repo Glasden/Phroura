@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"phroura/internal/proto"
@@ -77,5 +79,42 @@ func codexUsageLine(line []byte, home string, mtime time.Time) (proto.AgentUsage
 		}
 	}
 	slices.SortFunc(u.Limits, func(a, b proto.UsageLimit) int { return a.Window - b.Window })
+	u.Credits = codexUsageCredits(limits["credits"])
 	return u, u.Valid()
+}
+
+var codexCreditDecimal = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
+
+func codexUsageCredits(raw json.RawMessage) *proto.UsageCredits {
+	fields := usageObject(raw)
+	var unlimited bool
+	if flag := fields["unlimited"]; len(flag) > 0 && json.Unmarshal(flag, &unlimited) != nil {
+		return nil
+	}
+	if unlimited {
+		return &proto.UsageCredits{Unlimited: true}
+	}
+	if !bytes.Equal(fields["has_credits"], []byte("true")) {
+		return nil
+	}
+	var balance *float64
+	rawBalance := fields["balance"]
+	if len(rawBalance) > 0 && rawBalance[0] == '"' {
+		decimal := claudeModelText(rawBalance)
+		if !codexCreditDecimal.MatchString(decimal) {
+			return nil
+		}
+		v, err := strconv.ParseFloat(decimal, 64)
+		if err != nil {
+			return nil
+		}
+		balance = &v
+	} else if json.Unmarshal(rawBalance, &balance) != nil {
+		return nil
+	}
+	credits := &proto.UsageCredits{Balance: balance}
+	if !credits.Valid() {
+		return nil
+	}
+	return credits
 }

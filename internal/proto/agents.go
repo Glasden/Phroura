@@ -161,6 +161,9 @@ type AgentSpec struct {
 	// records the request names, which the serve and the terminal merge by
 	// window (ADR-0095).
 	Usage, UsageRecords bool
+	// UsageProbe says that usage.probe runs its own command for its account's
+	// usage, for the usage page (§6.33, ADR-0096).
+	UsageProbe bool
 	// Spawn declares tui mode of agent.spawn (ADR-0016): its helper adapter
 	// has the capabilities, and hooks tell its turns. exec mode needs none.
 	Spawn bool
@@ -323,7 +326,7 @@ var Agents = []AgentSpec{
 		ChatSend: true, ChatComposer: true, ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
 		ChatPrompt: true, ChatKeys: true, ChatFill: true, ChatInterrupt: true,
 		SelfWaitingNotify: true, ChatInferInterrupt: true,
-		ChatBeforeRecord: true, ModelCatalog: true,
+		ChatBeforeRecord: true, ModelCatalog: true, UsageProbe: true,
 		ChatAttachments: true, ChatImageWait: true, ChatAttachmentsNeedText: true,
 		Launch: LaunchConfig{Command: "agy", Resume: "agy --conversation {id}", Roots: []string{"~/.gemini"}},
 		// agy also attaches these (ADR-0063): their rows count with the others.
