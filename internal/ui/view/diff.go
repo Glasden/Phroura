@@ -225,6 +225,15 @@ func diffWorktreeName(w DiffWorktree) string {
 	return textsafe.Line(w.Head[:min(len(w.Head), 7)], 7)
 }
 
+// diffWorktreeLabel is diffWorktreeName, or what a worktree whose HEAD git
+// could not read goes by, so that no row of the chooser is blank.
+func diffWorktreeLabel(tx locales.Messages, w DiffWorktree) string {
+	if name := diffWorktreeName(w); name != "" {
+		return name
+	}
+	return tx.WorktreeHeadUnreadable()
+}
+
 // diffWorktreeKey is the worktree popover's state.
 type diffWorktreeKey struct{}
 
@@ -237,7 +246,7 @@ func diffWorktree(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff, 
 	name := textsafe.Line(d.Branch, 48)
 	for _, w := range d.Worktrees {
 		if w.Path == d.Repo {
-			name = diffWorktreeName(w)
+			name = diffWorktreeLabel(tx, w)
 		}
 	}
 	b := ui.ButtonBase(c.Key("worktree")).Height(t.Chip.Height).Shrink(1).MinWidth(0).
@@ -316,7 +325,7 @@ func diffWorktreeRowHeight(t *theme.Tokens) float32 {
 // actions menu when writes are allowed. It returns whether the row was clicked
 // and the menu index chosen (-1 for none).
 func diffWorktreeRow(c *ui.Context, t *theme.Tokens, tx locales.Messages, m *Model, writable bool, w DiffWorktree, on bool) (bool, int) {
-	name := diffWorktreeName(w)
+	name := diffWorktreeLabel(tx, w)
 	shown := textsafe.MiddlePath(w.Path, 64)
 	holder := ui.Row(c).Height(diffWorktreeRowHeight(t)).Shrink(0).AlignItems(ui.Center).
 		Padding(0, theme.Space(1.5), 0, 0).Radius(t.Radius.Md)

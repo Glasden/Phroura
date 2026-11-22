@@ -413,7 +413,9 @@ func projectWorktreeTitle(tx locales.Messages, wt ProjectWorktree) string {
 	if wt.Head != "" {
 		return textsafe.Line(wt.Head[:min(len(wt.Head), 7)], 7)
 	}
-	return tx.WorktreeDetached()
+	// Neither a branch nor a commit: git could not read HEAD, which a
+	// detached worktree always has.
+	return tx.WorktreeHeadUnreadable()
 }
 
 func worktreeMenuItems(tx locales.Messages, m *Model, wt ProjectWorktree, canWrite bool) []widget.MenuItem {

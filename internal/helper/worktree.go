@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"phroura/internal/proto"
+	"phroura/internal/textsafe"
 )
 
 const managedWorktreeRelDir = ".phroura/worktrees"
@@ -672,11 +673,34 @@ func sanitizeWorktreeGitError(argv []string, stderr string, err error) error {
 	case strings.Contains(lower, "permission denied"):
 		return fmt.Errorf("%s failed: permission denied", sub)
 	}
+	reason := worktreeGitReason(stderr)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
+		if reason != "" {
+			return fmt.Errorf("%s failed (exit %d): %s", sub, exit.ExitCode(), reason)
+		}
 		return fmt.Errorf("%s failed (exit %d)", sub, exit.ExitCode())
 	}
+	if reason != "" {
+		return fmt.Errorf("%s failed: %s", sub, reason)
+	}
 	return fmt.Errorf("%s failed", sub)
+}
+
+// worktreeGitReason is git's own last diagnostic in what stderr kept, as one
+// bounded line: the cases above get a fixed wording, and for any other the
+// caller learns why git refused instead of an exit status alone.
+func worktreeGitReason(stderr string) string {
+	reason := ""
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		for _, prefix := range []string{"fatal: ", "error: "} {
+			if rest, ok := strings.CutPrefix(line, prefix); ok && strings.TrimSpace(rest) != "" {
+				reason = rest
+			}
+		}
+	}
+	return textsafe.Line(reason, 200)
 }
 
 func runWorktreeGitCLI(ctx context.Context, env Env, executable, repo string, argv ...string) error {

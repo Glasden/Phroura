@@ -26522,18 +26522,20 @@ func (msgs Messages) WorktreeMainBadge() string {
 	return Catalog.Format(msgs.locale, "worktreeMainBadge", nil)
 }
 
-// WorktreeDetached says "Detached HEAD"
+// WorktreeHeadUnreadable says "HEAD unreadable"
 // in the language the app shows.
 //
-// Shown instead of a branch name when a worktree has a detached HEAD.
-func WorktreeDetached() string { return In(i18n.Locale()).WorktreeDetached() }
+// Shown instead of a branch name when git could not read a worktree's HEAD,
+// so neither its branch nor its commit is known.
+func WorktreeHeadUnreadable() string { return In(i18n.Locale()).WorktreeHeadUnreadable() }
 
-// WorktreeDetached says "Detached HEAD"
+// WorktreeHeadUnreadable says "HEAD unreadable"
 // in the language of msgs.
 //
-// Shown instead of a branch name when a worktree has a detached HEAD.
-func (msgs Messages) WorktreeDetached() string {
-	return Catalog.Format(msgs.locale, "worktreeDetached", nil)
+// Shown instead of a branch name when git could not read a worktree's HEAD,
+// so neither its branch nor its commit is known.
+func (msgs Messages) WorktreeHeadUnreadable() string {
+	return Catalog.Format(msgs.locale, "worktreeHeadUnreadable", nil)
 }
 
 // WorktreeMerged says "merged in {base}"

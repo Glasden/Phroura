@@ -1756,7 +1756,7 @@
   "worktreeLabel": "Worktree",
   "worktreeMainOption": "{branch}（主目录）",
   "worktreeMainBadge": "主目录",
-  "worktreeDetached": "游离 HEAD",
+  "worktreeHeadUnreadable": "HEAD 读不出",
   "worktreeMerged": "已合入 {base}",
   "worktreeAheadOfBase": "领先 {base} {count} 个提交",
   "worktreeSessionsCount": "{count} 个会话",

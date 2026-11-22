@@ -776,3 +776,40 @@ func TestWorktreeReuseWarnsWhenNotIgnored(t *testing.T) {
 		t.Fatalf("res=%+v", res)
 	}
 }
+
+// A worktree whose HEAD git cannot read is listed as that, and when git
+// refuses to remove it the CLI passes on git's reason, not an exit status
+// alone.
+func TestWorktreeUnreadableHeadNamedAndGitReasonShown(t *testing.T) {
+	e, repo := worktreeCLITestEnv(t)
+	res, err := createManagedWorktree(t.Context(), e, repo, worktreeCreateOptions{Name: "bad"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitdir := strings.TrimSpace(testGit(t, e, res.Path, "rev-parse", "--path-format=absolute", "--git-dir"))
+	if err := os.WriteFile(path.Join(gitdir, "HEAD"), []byte("garbage\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := runCLI(t, e, "worktree", "list")
+	if code != 0 || !strings.Contains(out, res.Path+"  (HEAD unreadable)") {
+		t.Fatalf("list: code=%d out=%q stderr=%q", code, out, stderr)
+	}
+	code, _, stderr = runCLI(t, e, "worktree", "remove", "bad", "--force")
+	if code == 0 || !strings.Contains(stderr, "git worktree failed (exit ") || !strings.Contains(stderr, "): ") {
+		t.Fatalf("remove: code=%d stderr=%q", code, stderr)
+	}
+}
+
+func TestWorktreeGitReason(t *testing.T) {
+	for _, c := range []struct{ stderr, want string }{
+		{"", ""},
+		{"hook output\n", ""},
+		{"fatal:   \n", ""},
+		{"hook output\nfatal: first\nerror: last\x1b one\r\n", "last one"},
+		{"fatal: " + strings.Repeat("x", 300), strings.Repeat("x", 199) + "…"},
+	} {
+		if got := worktreeGitReason(c.stderr); got != c.want {
+			t.Errorf("worktreeGitReason(%q) = %q, want %q", c.stderr, got, c.want)
+		}
+	}
+}

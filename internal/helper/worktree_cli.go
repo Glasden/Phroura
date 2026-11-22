@@ -134,7 +134,8 @@ func (c *cli) worktreeList(args []string) int {
 		return proto.ExitOK
 	}
 	for _, w := range res.Worktrees {
-		label := "(detached)"
+		// No branch and no commit: git could not read HEAD.
+		label := "(HEAD unreadable)"
 		if w.Branch != "" {
 			label = "[" + textsafe.Line(w.Branch, 64) + "]"
 		} else if w.Head != nil && len(*w.Head) >= 7 {

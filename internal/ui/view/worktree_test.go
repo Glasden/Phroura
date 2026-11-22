@@ -583,4 +583,15 @@ func TestWorktreeRemoveNeedsAnIdentity(t *testing.T) {
 	if m.forms.worktree.removeOpen {
 		t.Fatal("remove dialog opened for a tree without branch or HEAD")
 	}
+	// Such a tree is not called detached (a detached one has a commit), and
+	// its row in the chooser is not blank.
+	if got := projectWorktreeTitle(tx, ProjectWorktree{Path: "/x/w33"}); got != tx.WorktreeHeadUnreadable() {
+		t.Fatalf("section title = %q", got)
+	}
+	if got := diffWorktreeLabel(tx, DiffWorktree{Path: "/x/w33"}); got != tx.WorktreeHeadUnreadable() {
+		t.Fatalf("chooser label = %q", got)
+	}
+	if got := diffWorktreeLabel(tx, DiffWorktree{Path: "/x/w34", Head: "0123456789abcdef"}); got != "0123456" {
+		t.Fatalf("detached chooser label = %q", got)
+	}
 }
