@@ -79,15 +79,23 @@ func (p *standinPeer) dispatch(ctx context.Context, req *proto.Request) (any, er
 		}
 		return p.hello(ctx, req)
 	case proto.MethodRequestWait:
-		return p.requestWait(ctx, req)
+		if !p.unattended {
+			return p.requestWait(ctx, req)
+		}
 	case proto.MethodRequestCancel:
-		return p.requestCancel(ctx, req)
+		if !p.unattended {
+			return p.requestCancel(ctx, req)
+		}
 	case proto.MethodAgentPresets:
-		if p.origin.Via != proto.ViaOffer {
+		if p.unattended || p.origin.Via != proto.ViaOffer {
 			return p.agentPresets(ctx, req)
 		}
-	case proto.MethodAgentSpawn, proto.MethodAgentSpawnOffer:
-		if (req.Method == proto.MethodAgentSpawnOffer) == (p.origin.Via == proto.ViaOffer) {
+	case proto.MethodAgentSpawn:
+		if p.unattended || p.origin.Via != proto.ViaOffer {
+			return p.agentSpawn(ctx, req)
+		}
+	case proto.MethodAgentSpawnOffer:
+		if !p.unattended && p.origin.Via == proto.ViaOffer {
 			return p.agentSpawn(ctx, req)
 		}
 	}
@@ -107,16 +115,27 @@ func (p *standinPeer) hello(ctx context.Context, req *proto.Request) (any, error
 		req.CloseAfterReply()
 		return nil, proto.Errorf(proto.CodeUnauthorized, "bad token")
 	}
+	if p.unattended {
+		if _, err := p.readPresets(); err != nil {
+			req.CloseAfterReply()
+			return nil, err
+		}
+	}
 	p.helloed, p.origin = true, hello.Origin
 	ctx, cancel := context.WithTimeout(ctx, standinIdle)
 	defer cancel()
 	result := proto.HelloResult{
 		Protocol: proto.Version, Terminal: version.Version,
-		Methods: []string{proto.MethodHello, proto.MethodAgentPresets, proto.MethodAgentSpawn, proto.MethodRequestWait, proto.MethodRequestCancel, proto.MethodAgentSpawnOffer},
+		Methods: []string{proto.MethodHello, proto.MethodAgentPresets, proto.MethodAgentSpawn},
 	}
-	if snapshot, err := p.serve.spawnSnapshot(ctx); err == nil {
-		if session := standinSession(snapshot, p.origin.Tmux); session != nil {
-			result.Session = &proto.SessionInfo{Name: p.tokens().safe(session.Name)}
+	if !p.unattended {
+		result.Methods = append(result.Methods, proto.MethodRequestWait, proto.MethodRequestCancel, proto.MethodAgentSpawnOffer)
+	}
+	if !p.unattended || p.origin.Tmux != nil {
+		if snapshot, err := p.serve.spawnSnapshot(ctx); err == nil {
+			if session := standinSession(snapshot, p.origin.Tmux); session != nil {
+				result.Session = &proto.SessionInfo{Name: p.tokens().safe(session.Name)}
+			}
 		}
 	}
 	return result, nil
@@ -166,7 +185,7 @@ func newStandinSource(snapshot proto.TmuxSnapshot, owner *proto.TmuxSession, ori
 }
 
 func (st *standin) tokens() standinTokens {
-	return standinTokens{st.socket.token, st.serve.cli.publishedChannelToken(proto.TokenName), st.serve.cli.publishedChannelToken(phoneTokenName)}
+	return append(st.serve.cli.publishedChannelTokens(), st.socket.token)
 }
 
 func standinJSON(value any) string {

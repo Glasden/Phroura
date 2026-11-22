@@ -31,7 +31,7 @@ import (
 type Env struct {
 	// Stdin carries channel B requests for serve.
 	Stdin io.Reader
-	// Environ supplies the child environment for secret run; nil is empty.
+	// Environ supplies the environment for child commands.
 	Environ func() []string
 	// Getuid, Username, Hostname and LookPath supply serve system information.
 	Getuid   func() int
@@ -55,6 +55,8 @@ type Env struct {
 	// Exec replaces the process with program, as execve; it returns only
 	// on failure. phroura browser runs agent-browser with it (§7.9).
 	Exec func(program string, argv, env []string) error
+	// startUnattended launches a detached stand-in. Run callers may inject it.
+	startUnattended func(Env, string) error
 }
 
 func (e Env) getenv(key string) string {
@@ -105,7 +107,9 @@ func (e Env) homeDir() (string, error) {
 // command line without the program name, and returns the exit code
 // (§7.3) for os.Exit.
 func Main(args []string, stdout, stderr io.Writer) int {
-	return Run(osEnv(), args, stdout, stderr)
+	env := osEnv()
+	env.startUnattended = startUnattended
+	return Run(env, args, stdout, stderr)
 }
 
 // osEnv returns the process's real environment.
@@ -152,15 +156,16 @@ func Run(env Env, args []string, stdout, stderr io.Writer) int {
 
 // cli is one run of the CLI.
 type cli struct {
-	env             Env
-	stdout          io.Writer                // serve writes only through proto.Conn
-	stderr          *syncWriter              // also written by the connection's reader goroutine
-	quietPending    bool                     // fixed before connect starts the notification reader
-	delegatePending *delegatePendingProgress // also fixed before connect; contents synchronized
-	started         time.Time                // when the command started, for a delegation's caller
-	authToken       string                   // the token connect said hello with, redacted with the file's
-	phoneAuthToken  string                   // kept separately if a desktop connection is replaced
-	spawnRelays     *spawnRelays             // initialized once for serve and shared by copies of cli
+	env                 Env
+	stdout              io.Writer                // serve writes only through proto.Conn
+	stderr              *syncWriter              // also written by the connection's reader goroutine
+	quietPending        bool                     // fixed before connect starts the notification reader
+	delegatePending     *delegatePendingProgress // also fixed before connect; contents synchronized
+	started             time.Time                // when the command started, for a delegation's caller
+	authToken           string                   // the token connect said hello with, redacted with the file's
+	phoneAuthToken      string                   // kept separately if a desktop connection is replaced
+	unattendedAuthToken string                   // the token used by unattended CLI fallback
+	spawnRelays         *spawnRelays             // initialized once for serve and shared by copies of cli
 }
 
 // Synopses of the commands, printed after a usage error.

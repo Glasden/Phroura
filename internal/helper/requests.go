@@ -76,7 +76,7 @@ func (c *cli) requests(args []string, cancel bool) int {
 }
 
 func (c *cli) callRequest(method string, params any, id string, wait int) (json.RawMessage, error, string) {
-	s, err := c.connectSpawn()
+	s, err := c.fallbackToPhone(c.connect())
 	if err != nil {
 		return nil, err, ""
 	}

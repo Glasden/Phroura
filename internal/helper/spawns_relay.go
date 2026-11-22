@@ -108,11 +108,11 @@ func (s *serveState) spawnRelayOutcome(raw json.RawMessage, err error, token str
 	}
 	outcome := proto.SpawnOfferOutcome(raw, rpcErr)
 	if outcome.Reason != "" || outcome.Result != nil {
-		desktopToken := outputToken(s.cli.env)
-		outcome.Reason = redactCommandOutput(outcome.Reason, token, desktopToken)
+		tokens := append(outputTokens(s.cli.env), token)
+		outcome.Reason = redactCommandOutput(outcome.Reason, tokens...)
 		if outcome.Result != nil {
 			data, _ := json.Marshal(outcome.Result)
-			data = []byte(redactCommandOutput(string(data), token, desktopToken))
+			data = []byte(redactCommandOutput(string(data), tokens...))
 			var result proto.AgentSpawnResult
 			if json.Unmarshal(data, &result) != nil {
 				return noSpawnOffer(proto.ReasonOf(proto.CodeInternalError))

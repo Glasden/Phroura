@@ -11,20 +11,23 @@ import (
 )
 
 const (
-	phoneTokenName    = "phone.token"
-	phoneSocketName   = "phone.sock"
-	standinIdle       = 5 * time.Second
-	standinSweep      = 2 * time.Second
-	standinRequestTTL = 10 * time.Minute
-	maxStandinConns   = 64
+	phoneTokenName       = "phone.token"
+	phoneSocketName      = "phone.sock"
+	unattendedTokenName  = "unattended.token"
+	unattendedSocketName = "unattended.sock"
+	standinIdle          = 5 * time.Second
+	standinSweep         = 2 * time.Second
+	standinRequestTTL    = 10 * time.Minute
+	maxStandinConns      = 64
 )
 
 type standinSocket struct {
-	listener *net.UnixListener
-	name     string
-	info     os.FileInfo
-	dir      *os.File
-	token    string
+	listener  *net.UnixListener
+	name      string
+	tokenName string
+	info      os.FileInfo
+	dir       *os.File
+	token     string
 }
 
 func (sock *standinSocket) current() bool {
@@ -33,13 +36,14 @@ func (sock *standinSocket) current() bool {
 }
 
 type standin struct {
-	serve   *serveState
-	socket  *standinSocket
-	ctx     context.Context // cancelled when this stand-in stops or channel B closes
-	cancel  context.CancelFunc
-	chanB   context.Context // notifications still reach the phone after a stop
-	notify  *proto.Request
-	stopped chan struct{}
+	serve      *serveState
+	socket     *standinSocket
+	ctx        context.Context // cancelled when this stand-in stops or channel B closes
+	cancel     context.CancelFunc
+	chanB      context.Context // notifications still reach the phone after a stop
+	notify     *proto.Request
+	stopped    chan struct{}
+	unattended bool
 
 	mu          sync.Mutex
 	accept      proto.SpawnsAcceptParams
@@ -53,7 +57,7 @@ func (s *serveState) spawnsAccept(ctx context.Context, req *proto.Request, p pro
 	if err := p.Validate(); err != nil {
 		return nil, err
 	}
-	tokens := standinTokens{s.cli.publishedChannelToken(proto.TokenName), s.cli.publishedChannelToken(phoneTokenName)}
+	tokens := s.cli.publishedChannelTokens()
 	if tokens.contains(standinJSON(p)) {
 		return nil, proto.Errorf(proto.CodeInvalidParams, "spawn settings contain protected channel data")
 	}
@@ -71,19 +75,11 @@ func (s *serveState) spawnsAccept(ctx context.Context, req *proto.Request, p pro
 		}
 		s.stopStandinLocked(previous, "replaced")
 	}
-	socket, err := s.cli.openStandinSocket()
+	st, err := s.openStandinLocked(ctx, req, false)
 	if err != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "could not listen for phone spawns")
 	}
-	if s.standinRoute == nil {
-		s.standinRoute = make(chan struct{}, 1)
-	}
-	standinCtx, cancel := context.WithCancel(ctx)
-	st := &standin{
-		serve: s, socket: socket, ctx: standinCtx, cancel: cancel, chanB: ctx, notify: req, stopped: make(chan struct{}), accept: p,
-		requests: make(map[string]*standinRequest), presetReads: make(map[standinSource][]time.Time), route: s.standinRoute,
-	}
-	s.standin = st
+	st.accept = p
 	ready := make(chan struct{})
 	req.AfterReply(func() { close(ready) })
 	if !s.worker(ctx, func() { st.run(ready) }) {
@@ -91,6 +87,27 @@ func (s *serveState) spawnsAccept(ctx context.Context, req *proto.Request, p pro
 		return nil, proto.ErrClosed
 	}
 	return proto.SpawnsAcceptResult{Listening: true}, nil
+}
+
+func (s *serveState) openStandinLocked(ctx context.Context, notify *proto.Request, unattended bool) (*standin, error) {
+	socketName, tokenName := phoneSocketName, phoneTokenName
+	if unattended {
+		socketName, tokenName = unattendedSocketName, unattendedTokenName
+	}
+	socket, err := s.cli.openStandinSocket(socketName, tokenName)
+	if err != nil {
+		return nil, err
+	}
+	if s.standinRoute == nil {
+		s.standinRoute = make(chan struct{}, 1)
+	}
+	standinCtx, cancel := context.WithCancel(ctx)
+	st := &standin{
+		serve: s, socket: socket, ctx: standinCtx, cancel: cancel, chanB: ctx, notify: notify, stopped: make(chan struct{}), unattended: unattended,
+		requests: make(map[string]*standinRequest), presetReads: make(map[standinSource][]time.Time), route: s.standinRoute,
+	}
+	s.standin = st
+	return st, nil
 }
 
 func (s *serveState) spawnsStop(_ context.Context, _ *proto.Request, _ proto.SpawnsStopParams) (any, error) {
@@ -121,21 +138,25 @@ func (s *serveState) stopStandinLocked(st *standin, reason string) {
 			st.finishLocked(r, nil, cancelledSpawn("cancelled"), proto.SpawnEndedReasonCancelled)
 		}
 	}
-	if reason != "" && st.chanB.Err() == nil {
+	if reason != "" && st.notify != nil && st.chanB.Err() == nil {
 		_ = st.notify.Notify(proto.NotifySpawnsState, proto.SpawnsStateParams{Reason: reason})
 	}
 }
 
 func (st *standin) run(ready <-chan struct{}) {
-	select {
-	case <-st.ctx.Done():
-		st.serve.stopStandin(st, "")
-		return
-	case <-st.stopped:
-		return
-	case <-ready:
+	if ready != nil {
+		select {
+		case <-st.ctx.Done():
+			st.serve.stopStandin(st, "")
+			return
+		case <-st.stopped:
+			return
+		case <-ready:
+		}
 	}
-	st.serve.cli.cleanSpawnClaims()
+	if !st.unattended {
+		st.serve.cli.cleanSpawnClaims()
+	}
 	acceptDone := make(chan struct{})
 	go func() {
 		defer close(acceptDone)
@@ -178,7 +199,9 @@ func (st *standin) run(ready <-chan struct{}) {
 				st.serve.stopStandin(st, "replaced")
 				return
 			}
-			st.reconcileRequests()
+			if !st.unattended {
+				st.reconcileRequests()
+			}
 		}
 	}
 }

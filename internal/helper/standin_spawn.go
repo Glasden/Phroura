@@ -28,6 +28,27 @@ type standinBatch struct {
 	presets []standinPreset
 }
 
+const unattendedConfirmationMessage = "no Phroura device is online to approve this spawn; only presets that start without a card can run until the desktop or phone connects"
+
+func unattendedConfirmationRequired() *proto.Error {
+	return proto.Errorf(proto.CodePolicyDenied, "%s", unattendedConfirmationMessage).With("cause", proto.SpawnCauseUnattended)
+}
+
+func (st *standin) readPresets() (proto.PresetsSetParams, *proto.Error) {
+	file, err := st.serve.readPublishedPresets()
+	if st.unattended && (err != nil || file.UnattendedOff) {
+		return file, proto.Errorf(proto.CodeNotReady, "the unattended stand-in is off")
+	}
+	return file, err
+}
+
+func (st *standin) mode() string {
+	if st.unattended {
+		return "unattended"
+	}
+	return "phone"
+}
+
 func (st *standin) settingsLocked(file proto.PresetsSetParams) (spawnrules.SpawnSettings, []standinPreset) {
 	settings := spawnrules.SpawnSettings{Off: file.Off, Visible: file.Visibility}
 	if file.MaxRunning != nil {
@@ -61,7 +82,7 @@ func (st *standin) settingsLocked(file proto.PresetsSetParams) (spawnrules.Spawn
 }
 
 func (p *standinPeer) agentPresets(ctx context.Context, req *proto.Request) (any, error) {
-	file, err := p.serve.readPublishedPresets()
+	file, err := p.readPresets()
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +117,7 @@ func (p *standinPeer) agentPresets(ctx context.Context, req *proto.Request) (any
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.activeLocked() {
-		return nil, proto.Errorf(proto.CodeNotReady, "phone stand-in is unavailable")
+		return nil, proto.Errorf(proto.CodeNotReady, "%s stand-in is unavailable", p.mode())
 	}
 	now := p.serve.cli.env.now()
 	key := newStandinSource(snapshot, owner, p.origin)
@@ -136,7 +157,7 @@ func (p *standinPeer) agentSpawn(ctx context.Context, req *proto.Request) (any, 
 		}
 	}
 	// The master switch answers first (§5.3).
-	file, fileErr := p.serve.readPublishedPresets()
+	file, fileErr := p.readPresets()
 	if fileErr != nil {
 		return nil, fileErr
 	}
@@ -180,6 +201,10 @@ func (p *standinPeer) agentSpawn(ctx context.Context, req *proto.Request) (any, 
 		return nil, err
 	}
 	auto := spawnrules.EffectiveLevel(batch.rows, true, "") == spawnrules.Auto
+	if p.unattended && !auto {
+		p.logSpawn(batch.summary(), "confirmation_required", proto.SpawnEndedReasonDenied)
+		return nil, unattendedConfirmationRequired()
+	}
 	r := &standinRequest{
 		id: offer.RequestID, source: source, offered: offered, done: make(chan struct{}), batch: batch,
 		expires: p.serve.cli.env.now().Add(standinRequestTTL), summary: batch.summary(),
@@ -331,7 +356,7 @@ func (st *standin) admitSpawn(ctx context.Context, req *proto.Request, r *standi
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if ctx.Err() != nil || !st.activeLocked() {
-		return proto.Errorf(proto.CodeNotReady, "phone stand-in is unavailable")
+		return proto.Errorf(proto.CodeNotReady, "%s stand-in is unavailable", st.mode())
 	}
 	if err := st.checkRequestSpaceLocked(r.id); err != nil {
 		return err
@@ -397,6 +422,13 @@ func (b *standinBatch) summary() string {
 		out.WriteByte(']')
 	}
 	return out.String()
+}
+
+func (st *standin) logSpawn(summary, decision, reason string) {
+	safeSummary := st.tokens().safe(summary)
+	st.serve.logMu.Lock()
+	defer st.serve.logMu.Unlock()
+	st.serve.writeServeLog(fmt.Sprintf("agent spawn via=%s decision=%s outcome=%s%s", st.mode(), decision, reason, safeSummary))
 }
 
 func standinDisabled() *proto.Error {
@@ -468,7 +500,7 @@ func (st *standin) runBatch(r *standinRequest, auto bool, deadline time.Time) (a
 		if err != nil {
 			state.Failed(p.ID)
 			e := spawnrules.SpawnError(err)
-			child.Error = &proto.SpawnChildError{Reason: e.Reason(), Message: e.Message}
+			child.Error = &proto.SpawnChildError{Reason: e.Reason(), Message: st.tokens().safe(e.Message)}
 			reason = proto.SpawnEndedReasonFailed
 		} else {
 			state.Started(p.ID)
@@ -558,7 +590,7 @@ func (st *standin) reserveBatch(ctx context.Context, r *standinRequest, auto boo
 	if !st.activeLocked() {
 		return nil, proto.SpawnEndedReasonCancelled, cancelledSpawn("cancelled")
 	}
-	file, fileErr := st.serve.readPublishedPresets()
+	file, fileErr := st.readPresets()
 	if reason, err := checkStandinBatchPresets(batch, file, fileErr); err != nil {
 		return nil, reason, err
 	}
@@ -575,6 +607,9 @@ func (st *standin) reserveBatch(ctx context.Context, r *standinRequest, auto boo
 	if auto {
 		levels := spawnrules.SpawnLevelsNow(rows, settings.ForCaller(batch.parent.AgentKind), settings.Places, spawner.LastInput)
 		if spawnrules.EffectiveLevel(levels, true, "") != spawnrules.Auto {
+			if st.unattended {
+				return nil, proto.SpawnEndedReasonDenied, unattendedConfirmationRequired()
+			}
 			return nil, failed, proto.Errorf(proto.CodePolicyDenied, "the permission level changed; ask again")
 		}
 	}

@@ -45,7 +45,7 @@ func (c *cli) publishedChannelToken(name string) string {
 	return strings.TrimSpace(string(b))
 }
 
-func (c *cli) openStandinSocket() (*standinSocket, error) {
+func (c *cli) openStandinSocket(socketName, tokenName string) (*standinSocket, error) {
 	home, err := c.env.homeDir()
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func (c *cli) openStandinSocket() (*standinSocket, error) {
 		return nil, err
 	}
 	defer syscall.Flock(int(dir.Fd()), syscall.LOCK_UN)
-	name := path.Join(fdPath(dir.File), phoneSocketName)
+	name := path.Join(fdPath(dir.File), socketName)
 	old, err := os.Lstat(name)
 	if err == nil {
 		if old.Mode()&os.ModeSocket == 0 || !processOwnedBy(old, c.env) {
@@ -79,16 +79,16 @@ func (c *cli) openStandinSocket() (*standinSocket, error) {
 		return nil, err
 	}
 	token := base64.RawURLEncoding.EncodeToString(random[:])
-	if err := writeStandinFile(dir.File, phoneTokenName, []byte(token)); err != nil {
+	if err := writeStandinFile(dir.File, tokenName, []byte(token)); err != nil {
 		return nil, err
 	}
 	defer func() {
 		if release {
-			_ = syscall.Unlinkat(int(dir.Fd()), phoneTokenName)
+			_ = syscall.Unlinkat(int(dir.Fd()), tokenName)
 		}
 	}()
 	if old != nil {
-		if err := syscall.Unlinkat(int(dir.Fd()), phoneSocketName); err != nil {
+		if err := syscall.Unlinkat(int(dir.Fd()), socketName); err != nil {
 			return nil, err
 		}
 	}
@@ -101,7 +101,7 @@ func (c *cli) openStandinSocket() (*standinSocket, error) {
 	defer func() {
 		if release {
 			listener.Close()
-			_ = syscall.Unlinkat(int(dir.Fd()), phoneSocketName)
+			_ = syscall.Unlinkat(int(dir.Fd()), socketName)
 		}
 	}()
 	if err := os.Chmod(name, 0600); err != nil {
@@ -111,7 +111,7 @@ func (c *cli) openStandinSocket() (*standinSocket, error) {
 	if err != nil || info.Mode() != os.ModeSocket|0600 || !processOwnedBy(info, c.env) {
 		return nil, os.ErrPermission
 	}
-	socket := &standinSocket{listener: listener, name: path.Join(home, proto.RunDir, phoneSocketName), info: info, dir: dir.File, token: token}
+	socket := &standinSocket{listener: listener, name: path.Join(home, proto.RunDir, socketName), tokenName: tokenName, info: info, dir: dir.File, token: token}
 	if !socket.current() {
 		return nil, errors.New("stand-in directory changed")
 	}
@@ -126,8 +126,8 @@ func (sock *standinSocket) close() {
 		return
 	}
 	if sock.current() {
-		_ = syscall.Unlinkat(int(sock.dir.Fd()), phoneSocketName)
-		_ = syscall.Unlinkat(int(sock.dir.Fd()), phoneTokenName)
+		_ = syscall.Unlinkat(int(sock.dir.Fd()), path.Base(sock.name))
+		_ = syscall.Unlinkat(int(sock.dir.Fd()), sock.tokenName)
 	}
 }
 

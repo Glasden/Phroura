@@ -285,7 +285,7 @@ func TestDelegateCardsBriefRedactsBeforeTruncation(t *testing.T) {
 				// The token captured at command start may differ from the current one.
 				token = "captured-channel-token"
 				prefix = term.token + "\n"
-				c.stdout = &delegateOutputCapture{env: e, token: token}
+				c.stdout = &delegateOutputCapture{env: e, tokens: []string{token}}
 			}
 			// The final token crosses the byte limit before redaction. Redact first
 			// so none of its prefix survives the rune-boundary cut.

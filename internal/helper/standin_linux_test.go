@@ -118,7 +118,12 @@ func acceptStandin(t *testing.T, server *servePeer, params proto.SpawnsAcceptPar
 
 func (f *standinFixture) connection(t *testing.T) (*proto.Conn, chan methodNotification) {
 	t.Helper()
-	nc, err := net.DialTimeout("unix", path.Join(f.run, phoneSocketName), time.Second)
+	return f.standinConnection(t, phoneSocketName)
+}
+
+func (f *standinFixture) standinConnection(t *testing.T, socketName string) (*proto.Conn, chan methodNotification) {
+	t.Helper()
+	nc, err := net.DialTimeout("unix", path.Join(f.run, socketName), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,13 +13,12 @@ import (
 // token. Progress is emitted only as complete, independently redacted lines.
 type delegateOutputCapture struct {
 	bytes.Buffer
-	errors     bytes.Buffer
-	stdout     io.Writer
-	stderr     *syncWriter
-	env        Env
-	token      string
-	phoneToken string
-	cli        *cli // keeps the tokens used for hello, even if their files change
+	errors bytes.Buffer
+	stdout io.Writer
+	stderr *syncWriter
+	env    Env
+	tokens []string
+	cli    *cli // keeps the tokens used for hello, even if their files change
 }
 
 func outputToken(e Env) string {
@@ -39,6 +38,24 @@ func phoneOutputToken(e Env) string {
 	token, _ := readToken(phoneClientTokenPath(socket))
 	return token
 }
+
+func unattendedOutputToken(e Env) string {
+	socket, err := unattendedClientSocketPath(e)
+	if err != nil {
+		return ""
+	}
+	token, _ := readToken(unattendedClientTokenPath(socket))
+	return token
+}
+
+func outputTokens(e Env) []string {
+	return []string{outputToken(e), phoneOutputToken(e), unattendedOutputToken(e)}
+}
+
+func (c *cli) commandOutputTokens() []string {
+	return append(outputTokens(c.env), c.authToken, c.phoneAuthToken, c.unattendedAuthToken)
+}
+
 func redactCommandOutput(text string, tokens ...string) string {
 	forms := map[string]bool{}
 	for _, token := range tokens {
@@ -67,11 +84,10 @@ func redactCommandOutput(text string, tokens ...string) string {
 	return strings.NewReplacer(pairs...).Replace(text)
 }
 func (capture *delegateOutputCapture) redact(text string) string {
-	tokens := []string{capture.token, capture.phoneToken, outputToken(capture.env), phoneOutputToken(capture.env)}
 	if capture.cli != nil {
-		tokens = append(tokens, capture.cli.authToken, capture.cli.phoneAuthToken)
+		return redactCommandOutput(text, append(capture.cli.commandOutputTokens(), capture.tokens...)...)
 	}
-	return redactCommandOutput(text, tokens...)
+	return redactCommandOutput(text, append(outputTokens(capture.env), capture.tokens...)...)
 }
 func (c *cli) captureSensitiveOutput() func() {
 	if _, active := c.stdout.(*delegateOutputCapture); active {
@@ -79,7 +95,7 @@ func (c *cli) captureSensitiveOutput() func() {
 	}
 	capture := &delegateOutputCapture{
 		stdout: c.stdout, stderr: c.stderr, env: c.env, cli: c,
-		token: outputToken(c.env), phoneToken: phoneOutputToken(c.env),
+		tokens: outputTokens(c.env),
 	}
 	c.stdout = capture
 	c.stderr = &syncWriter{w: &capture.errors}
@@ -104,5 +120,5 @@ func (c *cli) delegateProgress(format string, args ...any) {
 		capture.stderr.printf("%s", capture.redact(line))
 		return
 	}
-	c.stderr.printf("%s", redactCommandOutput(line, outputToken(c.env), phoneOutputToken(c.env), c.authToken, c.phoneAuthToken))
+	c.stderr.printf("%s", redactCommandOutput(line, c.commandOutputTokens()...))
 }

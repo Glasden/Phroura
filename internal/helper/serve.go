@@ -15,7 +15,7 @@ import (
 	"phroura/internal/version"
 )
 
-const usageServe = "usage: phroura serve --stdio [--tmux-socket PATH]"
+const usageServe = "usage: phroura serve (--stdio | --unattended) [--tmux-socket PATH]"
 
 // stdioStream closes the streams when the protocol closes the connection.
 // In particular, a refused hello must unblock a pending stdin read.
@@ -34,9 +34,8 @@ func (s stdioStream) Close() error {
 	return nil
 }
 
-// serve runs channel B until stdin ends or the protocol closes it.
 func (c *cli) serve(args []string) int {
-	f, err := parseArgs(args, flagSpec{"stdio": false, "tmux-socket": true})
+	f, err := parseArgs(args, flagSpec{"stdio": false, "unattended": false, "tmux-socket": true})
 	if err != nil {
 		return c.usageError(err.Error(), usageServe)
 	}
@@ -44,19 +43,23 @@ func (c *cli) serve(args []string) int {
 		fmt.Fprintln(c.stdout, usageServe)
 		return proto.ExitOK
 	}
-	if !f.bools["stdio"] || len(f.args) != 0 {
-		return c.usageError("serve requires --stdio and no positional arguments", usageServe)
+	if f.bools["stdio"] == f.bools["unattended"] || len(f.args) != 0 {
+		return c.usageError("serve requires one of --stdio or --unattended and no positional arguments", usageServe)
 	}
 	if socket, given := f.values["tmux-socket"]; given && (socket == "" || strings.ContainsRune(socket, 0)) {
 		return c.usageError("--tmux-socket requires a nonempty path without NUL", usageServe)
+	}
+	s := &serveState{cli: c, tmux: tmuxRunner{env: c.env, socket: f.values["tmux-socket"]}, tmuxNudge: make(chan struct{}, 1)}
+	s.tmux.selfStates = &s.selfStates
+	if f.bools["unattended"] {
+		return s.serveUnattended()
 	}
 	input := c.env.Stdin
 	if input == nil {
 		input = strings.NewReader("")
 	}
 	usageProbeCtx, cancelUsageProbes := context.WithCancel(context.Background())
-	s := &serveState{cli: c, tmux: tmuxRunner{env: c.env, socket: f.values["tmux-socket"]}, tmuxNudge: make(chan struct{}, 1), usageProbeCtx: usageProbeCtx}
-	s.tmux.selfStates = &s.selfStates
+	s.usageProbeCtx = usageProbeCtx
 	conn := proto.NewConn(stdioStream{input, c.stdout}, proto.ConnOptions{Handler: s.handle, First: proto.MethodHello})
 	err = conn.Run()
 	cancelUsageProbes()
@@ -113,6 +116,10 @@ type serveState struct {
 	spawnProbes    map[string]spawnProbe
 	spawnKnown     map[string]proto.SpawnMeta
 	spawnLoaded    bool
+
+	unattendedChecking   bool // under mu
+	unattendedCheckAgain bool
+
 	// Rounds of delegations once settled, and those whose end.json is being
 	// written (ADR-0027); under spawnMu.
 	delegations      map[string]delegationRound

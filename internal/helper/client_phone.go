@@ -10,7 +10,11 @@ import (
 	"phroura/internal/proto"
 )
 
-const phoneClientSocketEnv = "PHROURA_PHONE_SOCK"
+const (
+	phoneClientSocketEnv      = "PHROURA_PHONE_SOCK"
+	unattendedClientSocketEnv = "PHROURA_UNATTENDED_SOCK"
+	unattendedNotice          = "phroura: no Phroura device is online; only presets that start without a card can run\n"
+)
 
 func phoneClientSocketPath(env Env) (string, error) {
 	if sock := env.getenv(phoneClientSocketEnv); sock != "" {
@@ -20,6 +24,17 @@ func phoneClientSocketPath(env Env) (string, error) {
 }
 
 func phoneClientTokenPath(sock string) string { return path.Join(path.Dir(sock), phoneTokenName) }
+
+func unattendedClientSocketPath(env Env) (string, error) {
+	if sock := env.getenv(unattendedClientSocketEnv); sock != "" {
+		return sock, nil
+	}
+	return defaultSocketPath(env, unattendedSocketName)
+}
+
+func unattendedClientTokenPath(sock string) string {
+	return path.Join(path.Dir(sock), unattendedTokenName)
+}
 
 func (c *cli) connectPhone(origin proto.Origin) (*session, error) {
 	sock, err := phoneClientSocketPath(c.env)
@@ -37,16 +52,44 @@ func (c *cli) connectPhone(origin proto.Origin) (*session, error) {
 // connectSpawn chooses the endpoint before sending the first command request.
 // Only the unavailable errors, including an unanswered hello, allow fallback.
 func (c *cli) connectSpawn() (*session, error) {
-	return c.fallbackToPhone(c.connect())
+	s, err := c.fallbackToPhone(c.connect())
+	if !errors.Is(err, errNotConnected) {
+		return s, err
+	}
+	unattended, unattendedErr := c.connectUnattended()
+	if errors.Is(unattendedErr, errNotConnected) {
+		return nil, err
+	}
+	if unattendedErr == nil {
+		c.delegateProgress("%s", unattendedNotice)
+	}
+	return unattended, unattendedErr
 }
 
 func (c *cli) fallbackToPhone(s *session, desktopErr error) (*session, error) {
 	if errors.Is(desktopErr, errNotConnected) {
-		if phone, err := c.connectPhone(DetectOrigin(c.env)); err == nil {
-			return phone, nil
+		if phone, err := c.connectPhone(DetectOrigin(c.env)); !errors.Is(err, errNotConnected) {
+			return phone, err
 		}
 	}
 	return s, desktopErr
+}
+
+func (c *cli) connectUnattended() (*session, error) {
+	sock, err := unattendedClientSocketPath(c.env)
+	if err != nil {
+		return nil, err
+	}
+	token, err := readToken(unattendedClientTokenPath(sock))
+	if err != nil {
+		return nil, err
+	}
+	c.unattendedAuthToken = token
+	s, err := connectChannelA(context.Background(), sock, token, DetectOrigin(c.env), false, nil)
+	if e, ok := proto.AsError(err); ok && e.Code == proto.CodeNotReady {
+		return nil, errNotConnected
+	}
+	return s, err
 }
 
 // phoneApproval tracks the request currently being waited on. Notifications

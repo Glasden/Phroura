@@ -192,7 +192,7 @@ func TestServeInvalidParams(t *testing.T) {
 }
 
 func TestServeFlagsAndEOF(t *testing.T) {
-	for _, args := range [][]string{{"serve"}, {"serve", "--stdio=false"}, {"serve", "--stdio", "extra"}, {"serve", "--stdio", "--bad"}, {"serve", "--stdio", "--tmux-socket", ""}} {
+	for _, args := range [][]string{{"serve"}, {"serve", "--stdio=false"}, {"serve", "--stdio", "--unattended"}, {"serve", "--unattended", "extra"}, {"serve", "--stdio", "extra"}, {"serve", "--stdio", "--bad"}, {"serve", "--stdio", "--tmux-socket", ""}} {
 		var out, logs bytes.Buffer
 		if code := Run(Env{}, args, &out, &logs); code != proto.ExitUsage || out.Len() != 0 {
 			t.Fatalf("%v: code=%d output=%q", args, code, out.String())

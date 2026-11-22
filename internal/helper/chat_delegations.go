@@ -148,12 +148,13 @@ func readChatDelegations(env Env, conversation string, cache *chatDelegationsCac
 		}
 	}
 	out = out.Normalized()
-	// Apply the same channel-A token redaction as the printed envelope before
+	// Apply the same token redaction as the printed envelope before
 	// these new file-derived fields become visible over the protocol.
-	if token := outputToken(env); token != "" {
+	tokens := outputTokens(env)
+	if slices.ContainsFunc(tokens, func(token string) bool { return token != "" }) {
 		data, err := json.Marshal(out)
 		if err == nil {
-			safe := redactCommandOutput(string(data), token)
+			safe := redactCommandOutput(string(data), tokens...)
 			if safe != string(data) {
 				if json.Unmarshal([]byte(safe), &out) != nil {
 					return proto.ChatDelegations{}.Normalized()

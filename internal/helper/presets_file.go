@@ -31,7 +31,7 @@ func (s *serveState) presetsSet(_ context.Context, _ *proto.Request, p proto.Pre
 	if err := dir.lock(); err != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "preset settings lock failed")
 	}
-	tokens := standinTokens{s.cli.publishedChannelToken(proto.TokenName), s.cli.publishedChannelToken(phoneTokenName)}
+	tokens := s.cli.publishedChannelTokens()
 	if tokens.contains(string(record)) {
 		return nil, proto.Errorf(proto.CodeInvalidParams, "spawn preset contains protected channel data")
 	}
@@ -94,6 +94,10 @@ func (s *serveState) readPublishedPresets() (proto.PresetsSetParams, *proto.Erro
 }
 
 type standinTokens []string
+
+func (c *cli) publishedChannelTokens() standinTokens {
+	return standinTokens{c.publishedChannelToken(proto.TokenName), c.publishedChannelToken(phoneTokenName), c.publishedChannelToken(unattendedTokenName)}
+}
 
 func (tokens standinTokens) contains(s string) bool {
 	s = strings.ToLower(s)

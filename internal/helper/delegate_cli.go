@@ -1519,7 +1519,7 @@ func (c *cli) redactDelegateBrief(body string) string {
 	if capture, ok := c.stdout.(*delegateOutputCapture); ok {
 		return capture.redact(body)
 	}
-	return redactCommandOutput(body, outputToken(c.env), phoneOutputToken(c.env), c.authToken, c.phoneAuthToken)
+	return redactCommandOutput(body, c.commandOutputTokens()...)
 }
 func (c *cli) saveDelegateResult(env proto.DelegationEnvelope) {
 	root, err := spawnDirectory(c.env, env.ID)

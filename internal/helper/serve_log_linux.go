@@ -92,9 +92,3 @@ func (s *serveState) rotateServeLog() {
 	defer dir.Close()
 	s.rotateLogAt(dir)
 }
-
-func (s *serveState) logStandinSpawn(summary, decision, reason string) {
-	s.logMu.Lock()
-	defer s.logMu.Unlock()
-	s.writeServeLog(fmt.Sprintf("agent spawn via=phone decision=%s outcome=%s%s", decision, reason, summary))
-}

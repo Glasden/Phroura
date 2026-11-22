@@ -170,9 +170,9 @@ func (t tmuxRunner) spawnLine(ctx context.Context, p proto.AgentLaunchParams) (s
 	return line, nil // missing shell/timeouts are optional checks
 }
 func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams) (result any, err error) {
-	// The child's prompt goes into its own conversation: neither channel's
-	// token may reach it, whoever approved the launch (invariant 3).
-	tokens := standinTokens{s.cli.publishedChannelToken(proto.TokenName), s.cli.publishedChannelToken(phoneTokenName)}
+	// The child's prompt goes into its own conversation. Protect every channel
+	// token regardless of where the launch was approved (invariant 3).
+	tokens := s.cli.publishedChannelTokens()
 	if tokens.contains(standinJSON(p)) {
 		return nil, proto.Errorf(proto.CodeInvalidParams, "spawn parameters contain protected channel data")
 	}

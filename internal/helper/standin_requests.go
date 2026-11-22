@@ -101,12 +101,14 @@ func (st *standin) finishLocked(r *standinRequest, result any, err error, reason
 	}
 	decision := "confirmed"
 	switch {
+	case st.unattended && reason == proto.SpawnEndedReasonDenied:
+		decision = "confirmation_required"
 	case !r.card:
 		decision = "auto"
 	case reason == proto.SpawnEndedReasonDesktop:
 		decision = "desktop"
 	}
-	st.serve.logStandinSpawn(st.tokens().safe(r.summary), decision, reason)
+	st.logSpawn(r.summary, decision, reason)
 }
 
 func (st *standin) expireLocked(now time.Time) {
