@@ -11,7 +11,8 @@ import 'sessions.dart';
 
 /// The fields of a preset the phone keeps when it trusts it, to say what
 /// changed when the preset comes back with another fingerprint (ADR-0093 §4).
-enum SpawnField { mode, command, resume, delegateCommand, delegateResume, system }
+/// [other] marks a fingerprint change none of the kept fields shows.
+enum SpawnField { mode, command, resume, delegateCommand, delegateResume, system, systemPayload, other }
 
 /// One child of a card (protocol §6.32 `spawns.pending` `children`). Every
 /// string is untrusted text from the server, tokens already taken out.
@@ -29,6 +30,7 @@ class SpawnChild {
     this.delegateCommand = '',
     this.delegateResume = '',
     this.system = '',
+    this.systemPayload = '',
     this.systemCut = false,
     this.run = '',
     required this.cwd,
@@ -59,6 +61,10 @@ class SpawnChild {
   /// The preset's fields as the file has them; [system] cut to 16 KiB when
   /// [systemCut].
   final String command, resume, delegateCommand, delegateResume, system;
+
+  /// The system prompt as passed to the agent, which the fingerprint covers;
+  /// cut like [system].
+  final String systemPayload;
   final bool systemCut;
 
   /// The command line that will run.

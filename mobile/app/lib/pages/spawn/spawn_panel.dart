@@ -58,6 +58,7 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
   bool _busy = false, _failed = false;
   final _promptOpen = <int>{};
   final _systemOpen = <int>{};
+  final _coversOpen = <int>{};
 
   @override
   void initState() {
@@ -74,6 +75,7 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
       _trust = _places = _busy = _failed = false;
       _promptOpen.clear();
       _systemOpen.clear();
+      _coversOpen.clear();
       _arm();
     }
   }
@@ -294,6 +296,7 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
     final promptLines = c.prompt.split('\n');
     final promptOpen = _promptOpen.contains(i);
     final systemOpen = _systemOpen.contains(i);
+    final coversOpen = _coversOpen.contains(i);
     final systemLines = c.system.isEmpty ? 0 : c.system.split('\n').length;
     Widget label(String s) => Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 6),
@@ -348,6 +351,28 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
               ),
             label(l.spawnRun),
             TermBlock(_lines(c.run.isEmpty ? c.command : c.run)),
+            // Trust pins every command and the system prompt as passed, not
+            // only this run: show them before the user ticks it (§17.2).
+            if (c.trustable) ...[
+              toggle(
+                '${l.spawnCovers}  ${coversOpen ? '−' : '+'}',
+                () => setState(() => coversOpen ? _coversOpen.remove(i) : _coversOpen.add(i)),
+              ),
+              if (coversOpen) ...[
+                for (final (field, value) in [
+                  (SpawnField.command, c.command),
+                  (SpawnField.resume, c.resume),
+                  (SpawnField.delegateCommand, c.delegateCommand),
+                  (SpawnField.delegateResume, c.delegateResume),
+                ])
+                  if (value.isNotEmpty) _pair(_field(l, field), [value]),
+                if (c.systemPayload.isNotEmpty) ...[
+                  label(_field(l, SpawnField.systemPayload)),
+                  TermBlock(_lines(c.systemPayload)),
+                ],
+                const SizedBox(height: 4),
+              ],
+            ],
             label(l.spawnWhere),
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -479,6 +504,8 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
     SpawnField.delegateCommand => l.spawnFieldDelegateCommand,
     SpawnField.delegateResume => l.spawnFieldDelegateResume,
     SpawnField.system => l.spawnFieldSystem,
+    SpawnField.systemPayload => l.spawnFieldSystemPayload,
+    SpawnField.other => l.spawnFieldOther,
   };
 
   /// [text] as a solid block's rows, cleaned as untrusted text.

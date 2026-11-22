@@ -144,7 +144,6 @@ class SpawnHost {
 
   SpawnChild _projectChild(SpawnsPendingChild c) {
     final saved = _preferences.trust.where((t) => t.kind == c.kind && t.name == c.preset).firstOrNull;
-    final fields = saved == null || saved.fp == c.fp ? const <SpawnField, String>{} : spawnFields(c);
     return SpawnChild(
       name: c.name,
       kind: c.kind,
@@ -157,6 +156,7 @@ class SpawnHost {
       delegateCommand: c.delegateCommand,
       delegateResume: c.delegateResume,
       system: c.system,
+      systemPayload: c.systemPayload,
       systemCut: c.systemCut,
       run: c.run,
       cwd: c.cwd,
@@ -172,10 +172,7 @@ class SpawnHost {
       writes: c.writes,
       checks: c.checks,
       trustable: c.trustable,
-      changed: List.unmodifiable([
-        for (final field in fields.keys)
-          if (saved!.fields.containsKey(field) && saved.fields[field] != fields[field]) field,
-      ]),
+      changed: spawnChanged(saved, c),
     );
   }
 

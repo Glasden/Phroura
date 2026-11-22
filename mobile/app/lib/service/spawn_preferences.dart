@@ -110,12 +110,14 @@ class SpawnPreferences {
     final nextPlaces = {for (final p in places) (p.repo, p.dir): p};
     for (final t in result.trusted) {
       final child = children.where((c) => c.kind == t.kind && c.preset == t.name && c.fp == t.fp).firstOrNull;
+      // Keep only what the card the user answered showed.
+      if (child == null) continue;
       nextTrust.remove((t.kind, t.name));
       nextTrust[(t.kind, t.name)] = SpawnTrust(
         kind: t.kind,
         name: t.name,
         fp: t.fp,
-        fields: child == null ? const {} : spawnFields(child),
+        fields: spawnFields(child),
         at: at,
       );
     }
@@ -132,6 +134,19 @@ class SpawnPreferences {
   }
 }
 
+/// What changed since [saved] was trusted. A different fingerprint always
+/// reads as changed, even when no kept field shows it (cut text, an older
+/// record).
+List<SpawnField> spawnChanged(SpawnTrust? saved, SpawnsPendingChild child) {
+  if (saved == null || saved.fp == child.fp) return const [];
+  final fields = spawnFields(child);
+  final shown = [
+    for (final field in fields.keys)
+      if (saved.fields.containsKey(field) && saved.fields[field] != fields[field]) field,
+  ];
+  return List.unmodifiable(shown.isEmpty ? const [SpawnField.other] : shown);
+}
+
 Map<SpawnField, String> spawnFields(SpawnsPendingChild child) => Map.unmodifiable({
   SpawnField.mode: child.mode,
   SpawnField.command: child.command,
@@ -139,4 +154,5 @@ Map<SpawnField, String> spawnFields(SpawnsPendingChild child) => Map.unmodifiabl
   SpawnField.delegateCommand: child.delegateCommand,
   SpawnField.delegateResume: child.delegateResume,
   SpawnField.system: child.system,
+  SpawnField.systemPayload: child.systemPayload,
 });

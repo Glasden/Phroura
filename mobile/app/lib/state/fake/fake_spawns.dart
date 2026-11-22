@@ -165,6 +165,7 @@ SpawnChild fakeSpawnChild({
     command: 'codex --no-daemon -m gpt-6.1-sol',
     resume: 'codex --no-daemon -m gpt-6.1-sol resume {id}',
     system: '只改列出的文件。不做 git 写操作，不跑整套测试，只跑定向的。',
+    systemPayload: '"只改列出的文件。不做 git 写操作，不跑整套测试，只跑定向的。"',
     run: 'codex --no-daemon -m gpt-6.1-sol -c model_reasoning_effort=high',
     cwd: outside ? '/srv/scratch/login-spike' : '/home/u/proj/.phroura/worktrees/$name',
     worktree: outside ? '' : '/home/u/proj/.phroura/worktrees/$name',

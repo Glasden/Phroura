@@ -87,6 +87,21 @@ void main() {
     });
   }
 
+  testWidgets('a trustable child lists everything trusting it covers', (tester) async {
+    final card = _card();
+    final spawns = FakeSpawns(cards: [card]);
+    await pumpApp(tester, _store(spawns), home: _home(card));
+    await tester.pump(const Duration(milliseconds: 700));
+    // Only the first child is trustable.
+    expect(find.textContaining('免确认管到的命令'), findsOneWidget);
+    expect(find.textContaining('resume {id}', findRichText: true), findsNothing);
+    await _tap(tester, find.textContaining('免确认管到的命令'));
+    await tester.pump();
+    expect(find.textContaining('resume {id}', findRichText: true), findsOneWidget);
+    expect(find.text('传给 agent 的系统提示词'), findsOneWidget);
+    await shot(tester, 'spawn-panel-covers');
+  });
+
   testWidgets('spawn panel answers with the ticks that apply', (tester) async {
     final card = _card();
     final spawns = FakeSpawns(cards: [card]);

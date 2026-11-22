@@ -339,4 +339,34 @@ void main() {
     expect(SpawnPreferences.decode(persisted['data'] as String).trust.single.fp, _fp);
     expect(service.where((j) => j['type'] == 'spawnCard'), isEmpty);
   });
+
+  test('a different fingerprint always reads as changed', () {
+    SpawnTrust trusted(String fp, Map<SpawnField, String> fields) =>
+        SpawnTrust(kind: 'codex', name: 'impl', fp: fp, fields: fields, at: DateTime.utc(2026, 11, 20));
+    final same = spawnFields(_child);
+    expect(spawnChanged(null, _child), isEmpty);
+    expect(spawnChanged(trusted(_fp, const {}), _child), isEmpty);
+    // Only the payload passed to the agent changed.
+    expect(spawnChanged(trusted('1111111111111111', {...same, SpawnField.systemPayload: '"old"'}), _child), [
+      SpawnField.systemPayload,
+    ]);
+    // A record without the fields still says something changed.
+    expect(spawnChanged(trusted('1111111111111111', const {}), _child), [SpawnField.other]);
+  });
+
+  test('an answer keeps only trust the card showed', () {
+    final prefs = SpawnPreferences(enabled: true, trust: const []);
+    final next = prefs.withAnswer(
+      SpawnsAnswerResult(
+        trusted: const [
+          SpawnsTrust(kind: 'codex', name: 'impl', fp: _fp),
+          SpawnsTrust(kind: 'codex', name: 'other', fp: '2222222222222222'),
+        ],
+        places: const [],
+      ),
+      const [_child],
+      DateTime.utc(2026, 11, 22),
+    );
+    expect(next.trust.map((t) => t.name), ['impl']);
+  });
 }
