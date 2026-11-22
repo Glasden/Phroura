@@ -1022,6 +1022,7 @@ func TestSpawnPresetHoldingTokenRefused(t *testing.T) {
 		{"command", func(p *SpawnPreset) { p.Command = "run protected" }},
 		{"resume", func(p *SpawnPreset) { p.Resume = "resume protected {id}" }},
 		{"system", func(p *SpawnPreset) { p.System = "keep protected" }},
+		{"system payload", func(p *SpawnPreset) { p.SystemPayload = "keep PROTECTED" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, cards, f := spawnHarness(t, func(a *Channel, f *fakeSpawner) {

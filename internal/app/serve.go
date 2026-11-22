@@ -73,7 +73,10 @@ func (a *App) startServe(c *connection, helper string) {
 					c.launchReady = true
 					c.launchEpoch++
 					c.launchSent = nil
+					c.presetsSent = nil
 					a.syncLaunchSettings()
+					a.syncSpawnSettings()
+					a.syncPublishedPresets()
 					a.resetAgentModels()
 					a.serverHome, a.tmuxAvailable = h.Home, h.Tmux.Available
 					a.m.NoTmux = !h.Tmux.Available

@@ -17496,6 +17496,70 @@ func (msgs Messages) ActivitySettingsOff(action string) string {
 	return Catalog.Format(msgs.locale, "activitySettingsOff", map[string]any{"action": action})
 }
 
+// ActivityPhoneAllowed says "{action}: allowed on the phone"
+// in the language the app shows.
+//
+// Activity: the phone approved a spawn.
+func ActivityPhoneAllowed(action string) string {
+	return In(i18n.Locale()).ActivityPhoneAllowed(action)
+}
+
+// ActivityPhoneAllowed says "{action}: allowed on the phone"
+// in the language of msgs.
+//
+// Activity: the phone approved a spawn.
+func (msgs Messages) ActivityPhoneAllowed(action string) string {
+	return Catalog.Format(msgs.locale, "activityPhoneAllowed", map[string]any{"action": action})
+}
+
+// ActivityPhoneDenied says "{action}: denied on the phone"
+// in the language the app shows.
+//
+// Activity: the phone denied a spawn.
+func ActivityPhoneDenied(action string) string { return In(i18n.Locale()).ActivityPhoneDenied(action) }
+
+// ActivityPhoneDenied says "{action}: denied on the phone"
+// in the language of msgs.
+//
+// Activity: the phone denied a spawn.
+func (msgs Messages) ActivityPhoneDenied(action string) string {
+	return Catalog.Format(msgs.locale, "activityPhoneDenied", map[string]any{"action": action})
+}
+
+// ActivityPhoneHandled says "{action}: handled on the phone"
+// in the language the app shows.
+//
+// Activity: the phone claimed a spawn and its result is unavailable or
+// forthcoming.
+func ActivityPhoneHandled(action string) string {
+	return In(i18n.Locale()).ActivityPhoneHandled(action)
+}
+
+// ActivityPhoneHandled says "{action}: handled on the phone"
+// in the language of msgs.
+//
+// Activity: the phone claimed a spawn and its result is unavailable or
+// forthcoming.
+func (msgs Messages) ActivityPhoneHandled(action string) string {
+	return Catalog.Format(msgs.locale, "activityPhoneHandled", map[string]any{"action": action})
+}
+
+// ActivitySpawnClaimFailed says "{action}: couldn't settle with the phone who answers it, cancelled"
+// in the language the app shows.
+//
+// Activity: the desktop could not establish ownership of a spawn.
+func ActivitySpawnClaimFailed(action string) string {
+	return In(i18n.Locale()).ActivitySpawnClaimFailed(action)
+}
+
+// ActivitySpawnClaimFailed says "{action}: couldn't settle with the phone who answers it, cancelled"
+// in the language of msgs.
+//
+// Activity: the desktop could not establish ownership of a spawn.
+func (msgs Messages) ActivitySpawnClaimFailed(action string) string {
+	return Catalog.Format(msgs.locale, "activitySpawnClaimFailed", map[string]any{"action": action})
+}
+
 // SettingsSubMasterLabel says "Sub-agents main switch"
 // in the language the app shows.
 //

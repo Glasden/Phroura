@@ -59,8 +59,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 		}
 		// The card redacts what it shows, and what runs is not redacted: refused, so
 		// that the two stay the same.
-		if a.containsToken(preset.Command) || a.containsToken(preset.Resume) || a.containsToken(preset.System) ||
-			a.containsToken(preset.DelegateCommand) || a.containsToken(preset.DelegateResume) {
+		if a.SpawnPresetContainsToken(*preset) {
 			return nil, summary, proto.Errorf(proto.CodeInvalidParams, "spawn preset contains protected channel data")
 		}
 		rows[i], err = spawnrules.ResolveSpawnRow(c, preset)
@@ -75,7 +74,9 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 			if previous != nil {
 				rows[i].Replace = &proto.SpawnReplace{TmuxID: previous.ID, Created: previous.Created}
 				rows[i].PrevSession = previous.Name
-				rows[i].RecentInput = spawnrules.SpawnRecentInput(previous.Name, a.opts.Spawner.LastInput)
+				rows[i].RecentInput = spawnrules.SpawnRecentInput(previous.Name, func(string) time.Time {
+					return a.spawnLastInput(ctx, previous)
+				})
 			}
 		}
 	}
@@ -113,9 +114,10 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 	if json.Unmarshal([]byte(a.safeText(string(cardJSON))), &cardRows) != nil {
 		return nil, summary, proto.Errorf(proto.CodeInternalError, "cannot prepare spawn card")
 	}
+	offer := a.spawnOffer(s.identity, p)
 	situationOf := func(owner *proto.SessionInfo) Situation {
 		current, err := a.opts.SpawnState.Parent(owner, parent.Pane)
-		return Situation{Spawn: cardRows, SpawnParentCWD: a.safeText(parent.CWD), SpawnCaller: parent.AgentKind, SpawnRouteValid: err == nil && spawnrules.SameSpawnParent(parent, current) && revision == a.opts.Policy.revision}
+		return Situation{Spawn: cardRows, SpawnParentCWD: a.safeText(parent.CWD), SpawnCaller: parent.AgentKind, spawnOffer: offer, SpawnRouteValid: err == nil && spawnrules.SameSpawnParent(parent, current) && revision == a.opts.Policy.revision}
 	}
 	origin := s.origin
 	result, err := s.authorizeWith(ctx, req, situationOf, p.Wait, summary, "", func(ctx context.Context, approved *proto.SessionInfo, _ any) (result any, runErr error) {
@@ -128,6 +130,9 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 		if err != nil {
 			return nil, err
 		}
+		// LastInputFor can call serve. Collect it before resolving the route
+		// again and taking the policy lock for the final check.
+		inputs := a.spawnInputsNow(ctx, parent, rows)
 		// Resolve again after a possibly long confirmation; no callback under locks.
 		currentOwner, currentRevision := a.resolvePermissionSession(s.identity)
 		// The session's name goes into the prompt file's first line (§6.12).
@@ -145,7 +150,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 			a.opts.Policy.mu.Unlock()
 			return nil, spawnrules.SpawnOff()
 		}
-		levelsNow := spawnrules.SpawnLevelsNow(rows, settingsNow.ForCaller(parent.AgentKind), settingsNow.Places, a.opts.Spawner.LastInput)
+		levelsNow := spawnrules.SpawnLevelsNow(rows, settingsNow.ForCaller(parent.AgentKind), settingsNow.Places, func(session string) time.Time { return inputs[session] })
 		switch level := EffectiveLevel(proto.MethodAgentSpawn, Situation{Spawn: levelsNow, SpawnRouteValid: true}, a.opts.Policy.levels[proto.MethodAgentSpawn]); {
 		case level == Disabled:
 			a.opts.Policy.mu.Unlock()
@@ -190,6 +195,39 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 		return out, nil
 	})
 	return result, summary, err
+}
+
+// SpawnPresetContainsToken is shared by dispatch and the presets publisher.
+func (a *Channel) SpawnPresetContainsToken(p SpawnPreset) bool {
+	return slices.ContainsFunc([]string{
+		p.Kind, p.Name, p.Mode, string(p.Level), p.Description, p.Command, p.Resume,
+		p.DelegateCommand, p.DelegateResume, p.System, p.SystemPayload, p.Fp, p.Model, p.Effort,
+	}, a.containsToken)
+}
+
+func (a *Channel) spawnLastInput(ctx context.Context, session *proto.TmuxSession) time.Time {
+	if spawner, ok := a.opts.Spawner.(interface {
+		LastInputFor(context.Context, proto.TmuxLastInputParams) time.Time
+	}); ok && !a.containsToken(session.Name) {
+		return spawner.LastInputFor(ctx, proto.TmuxLastInputParams{Session: session.Name, ID: session.ID, Created: session.Created})
+	}
+	return a.opts.Spawner.LastInput(session.Name)
+}
+
+func (a *Channel) spawnInputsNow(ctx context.Context, parent spawnrules.SpawnParent, rows []SpawnRow) map[string]time.Time {
+	inputs := make(map[string]time.Time)
+	for _, row := range rows {
+		if row.Replace == nil {
+			continue
+		}
+		previous, err := a.opts.SpawnState.Previous(parent, row.Prev, row.Name)
+		if err == nil && previous != nil && previous.ID == row.Replace.TmuxID && previous.Created == row.Replace.Created {
+			inputs[row.PrevSession] = a.spawnLastInput(ctx, previous)
+		} else {
+			inputs[row.PrevSession] = a.opts.Spawner.LastInput(row.PrevSession)
+		}
+	}
+	return inputs
 }
 
 func (s *session) agentPresets(ctx context.Context, req *proto.Request) (any, string, error) {

@@ -56,6 +56,8 @@ type connection struct {
 	serve        *chanb.Client // channel B, started once the helper is ready
 	retiring     bool          // UI thread; cleanup is owned by App.workers after removal
 	closeOnce    sync.Once
+
+	channelStarting bool // under mu; preset publication needs the channel's token check
 	// restore reopens the tabs of the connection this one replaced, or
 	// those remembered from the last run, once its helper is checked
 	// (ADR-0005's order); nil when nothing waits. helperChecked is set
@@ -65,15 +67,19 @@ type connection struct {
 	serveAttempt     chan struct{} // initialized on the UI thread; closed by serve callbacks
 	serveAttemptDone sync.Once
 
-	helperRedeployed bool                   // UI thread; one automatic redeployment per SSH connection
-	serveClosing     bool                   // UI thread
-	serveGeneration  uint64                 // UI thread; invalidates callbacks from a replaced serve
-	launchReady      bool                   // UI thread; settings publish only after serve hello
-	launchEpoch      uint64                 // UI thread; each ready serve needs its own publication
-	launchBusy       bool                   // UI thread; serializes publications, keeping the latest last
-	launchSent       *proto.LaunchSetParams // UI thread; last attempted settings on this serve
-	chatQueue        *chatQueue             // UI thread; Chat's calls, on the serve that is ready
-	modelsReady      bool                   // UI thread; serve is Ready, agent.models can go (ADR-0073)
+	helperRedeployed bool                    // UI thread; one automatic redeployment per SSH connection
+	serveClosing     bool                    // UI thread
+	serveGeneration  uint64                  // UI thread; invalidates callbacks from a replaced serve
+	launchReady      bool                    // UI thread; settings publish only after serve hello
+	launchEpoch      uint64                  // UI thread; each ready serve needs its own publication
+	launchBusy       bool                    // UI thread; serializes publications, keeping the latest last
+	launchSent       *proto.LaunchSetParams  // UI thread; last attempted settings on this serve
+	presetsBusy      bool                    // UI thread
+	presetsSent      *proto.PresetsSetParams // UI thread; reset on each serve hello
+	presetsVersion   uint64                  // UI thread; compiled settings used for the last attempt
+	presetsLevel     chana.Level             // UI thread; method level used for the last attempt
+	chatQueue        *chatQueue              // UI thread; Chat's calls, on the serve that is ready
+	modelsReady      bool                    // UI thread; serve is Ready, agent.models can go (ADR-0073)
 	// browser is browser control on this connection (ADR-0035).
 	browser *connBrowser
 }
@@ -358,7 +364,7 @@ func connProblem(err error, connected bool) view.ConnProblem {
 // and starts independent work. Neither SSH nor SFTP can block the manager.
 func (a *App) onConnected(client *ssh.Client, _ bool) {
 	ctx, cancel := context.WithCancel(a.ctx)
-	c := &connection{client: client, tunnels: tunnel.New(client, a.o.Logf), ctx: ctx, cancel: cancel}
+	c := &connection{client: client, tunnels: tunnel.New(client, a.o.Logf), ctx: ctx, cancel: cancel, channelStarting: true}
 	c.browser = newConnBrowser(a, c)
 	c.files = fsx.New(client, fsx.Options{Logf: a.o.Logf})
 	a.mu.Lock()
@@ -412,18 +418,19 @@ func (a *App) onConnected(client *ssh.Client, _ bool) {
 	})
 	a.worker(func() {
 		ch, err := chana.Start(client, a.channelOptions(c))
+		c.mu.Lock()
+		c.channel, c.channelStarting = ch, false
+		c.mu.Unlock()
 		if err != nil {
 			a.logf("channel A setup failed (%T)", err)
 			a.o.Platform.Post(func() {
 				if a.live(c) {
 					a.m.ChannelA = view.ChanAUnavailable
+					a.syncPublishedPresets()
 				}
 			})
 			return
 		}
-		c.mu.Lock()
-		c.channel = ch
-		c.mu.Unlock()
 		if c.ctx.Err() != nil {
 			c.closeChannel()
 			return
@@ -431,6 +438,7 @@ func (a *App) onConnected(client *ssh.Client, _ bool) {
 		a.o.Platform.Post(func() {
 			if a.live(c) {
 				a.m.ChannelA = view.ChanAReady
+				a.syncPublishedPresets()
 			}
 		})
 	})
@@ -509,6 +517,7 @@ func (a *App) channelOptions(c *connection) chana.Options {
 			return a.storeRequestedSecrets(c, ctx, owner, p, in)
 		},
 		Policy: &a.permissions, Spawner: connectionSpawner{a, c}, SpawnState: &a.spawnState,
+		SpawnPhone: connectionSpawner{a, c},
 		FileOpener: connectionFiles{a, c}, DiffOpener: connectionFiles{a, c}, Downloader: connectionFiles{a, c},
 		Notifier: connectionDisplay{a, c}, Copies: true, AgentTunnels: connectionTunnels{a, c}, Picks: true, Shots: connectionShots{a, c},
 		Browser:   c.browser,

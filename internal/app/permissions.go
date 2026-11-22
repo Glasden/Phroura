@@ -16,12 +16,14 @@ import (
 )
 
 type permissionCard struct {
-	connection  *connection
-	request     chana.PendingRequest
-	previous    widget.SessionState
-	secretScope string
-	closedModel *view.Request
-	userClosed  bool
+	connection    *connection
+	request       chana.PendingRequest
+	previous      widget.SessionState
+	secretScope   string
+	closedModel   *view.Request
+	userClosed    bool
+	allowPlaces   []view.SpawnPlace
+	phoneActivity *view.Confirm // archived while the phone's final reply is outstanding
 	// picking is set while a file request's dialog shows or its upload
 	// runs, and picked holds what it uploaded once submitted.
 	picking    bool
@@ -78,7 +80,7 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 		// Presentation may have been queued before settings invalidated the
 		// request. Finish it here too, even if settings have not changed again.
 		reason := chana.EndReason("")
-		if a.spawnSettingsReady {
+		if a.spawnSettingsVersion != 0 {
 			reason = spawnCardEnd(r, a.spawnSettings)
 		}
 		if reason == "" && a.permissions.Level(r.Method, chana.Situation{}) == chana.Disabled {
@@ -208,20 +210,25 @@ func (a *App) permissionAction(action view.Action) {
 		decision = chana.Cancel
 	}
 	if card.request.Decide(decision) {
-		// Decide also takes a click past the card's expiry, as expired: only a
-		// request that was allowed keeps its places (ADR-0066).
-		if res := card.request.Resolution(); res.Decision == chana.Allow && res.Reason == "" && len(places) > 0 {
-			for _, p := range places {
-				p.Host = a.o.Host
-				if !slices.Contains(a.m.Settings.Subagents.Places, p) {
-					a.m.Settings.Subagents.Places = append(a.m.Settings.Subagents.Places, p)
-				}
-			}
-			a.syncSpawnSettings()
+		card.userClosed = true
+		card.allowPlaces = places
+		select {
+		case <-card.request.Closed:
+			a.resolveCard(action.Request, card.connection, card.request.Resolution(), true)
+		default:
+			// A relayed spawn is still arbitrating ownership on a worker.
 		}
-		// Remove synchronously so the view can return focus after a user's click.
-		a.resolveCard(action.Request, card.connection, card.request.Resolution(), true)
 	}
+}
+
+func (a *App) rememberSpawnPlaces(places []view.SpawnPlace) {
+	for _, p := range places {
+		p.Host = a.o.Host
+		if !slices.Contains(a.m.Settings.Subagents.Places, p) {
+			a.m.Settings.Subagents.Places = append(a.m.Settings.Subagents.Places, p)
+		}
+	}
+	a.syncSpawnSettings()
 }
 
 // resolveCard closes the card id and records how it ended; user is set
@@ -230,6 +237,17 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 	card := a.permissionCards[id]
 	if card == nil || card.connection != c {
 		return
+	}
+	select {
+	case <-card.request.Closed:
+	default:
+		// An end request may still be waiting for an offer or a claim.
+		return
+	}
+	// An asynchronous claim or phone result can finish between End returning
+	// and this post running. Read the winning resolution after closure.
+	if card.request.Method == proto.MethodAgentSpawn {
+		r = card.request.Resolution()
 	}
 	i := slices.IndexFunc(a.m.Pending, func(p view.Request) bool { return p.ID == id })
 	var model view.Request
@@ -252,14 +270,21 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		return
 	}
 	card.userClosed = card.userClosed || user
+	awaitingPhone := r.Deferred && r.Reason == string(chana.EndPhoneHandled)
 	if r.Deferred {
-		// The card is gone and its values cleared. Archive once the worker has
-		// established whether the already-started save actually succeeded.
 		card.closedModel = &model
 		a.markPending()
-		return
+		if !awaitingPhone || card.phoneActivity != nil {
+			return
+		}
+	} else {
+		delete(a.permissionCards, id)
+		// Only a local approval grants places, after a successful claim
+		// when the request was relayed (ADR-0066).
+		if r.Decision == chana.Allow && r.Reason == "" && len(card.allowPlaces) > 0 {
+			a.rememberSpawnPlaces(card.allowPlaces)
+		}
 	}
-	delete(a.permissionCards, id)
 	user = card.userClosed
 	outcome := view.OutcomeAllowed
 	switch r.Reason {
@@ -280,6 +305,25 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		outcome = view.OutcomeSettingsOff
 	case "tab_closed":
 		outcome = view.OutcomeCancelled
+	case string(chana.EndPhoneAllowed):
+		outcome = view.OutcomePhoneAllowed
+	case string(chana.EndPhoneDenied):
+		outcome = view.OutcomePhoneDenied
+	case string(chana.EndPhoneHandled):
+		outcome = view.OutcomePhoneHandled
+	case string(chana.EndSpawnClaimFailed):
+		outcome = view.OutcomeSpawnClaimFailed
+	}
+	allowed := outcome == view.OutcomeAllowed || outcome == view.OutcomePhoneAllowed
+	if card.phoneActivity != nil {
+		// Replace the provisional outcome in the same activity row.
+		for i := range a.m.Activity {
+			if act := &a.m.Activity[i]; act.Request == card.phoneActivity {
+				act.Outcome, act.Allowed, act.Error = outcome, allowed, r.Reason
+				break
+			}
+		}
+		return
 	}
 	// Archive a copy: the pending card may contain a query, fragment or userinfo.
 	if model.Confirm != nil && (model.Confirm.Method == view.ConfirmPreview || model.Confirm.Method == view.ConfirmScreenshot) {
@@ -288,6 +332,9 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		model.Confirm = &subject
 	}
 	model.Confirm = redactSpawnConfirm(model.Confirm)
+	if awaitingPhone {
+		card.phoneActivity = model.Confirm
+	}
 	now := a.now()
 	if model.Secret != nil {
 		names := make([]string, len(model.Secret.Names))
@@ -315,7 +362,7 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 			Title: model.Handoff.Host, Outcome: outcome, Error: r.Reason})
 	} else {
 		a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActDecided,
-			Request: model.Confirm, Allowed: r.Reason == "", Outcome: outcome, Decided: now, Error: r.Reason})
+			Request: model.Confirm, Allowed: allowed, Outcome: outcome, Decided: now, Error: r.Reason})
 	}
 	if outcome == view.OutcomeExpired && !user {
 		// The card stays in the stream, dimmed (DESIGN §9.3), unless the

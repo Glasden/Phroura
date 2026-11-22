@@ -553,7 +553,7 @@ func activityIcon(t *theme.Tokens, a Activity) (icons.Name, ui.Color) {
 		// Nothing about a closed request waits for the user or failed:
 		// no Warning, whatever its outcome (§5.3).
 		switch decidedOutcome(a) {
-		case OutcomeAllowed:
+		case OutcomeAllowed, OutcomePhoneAllowed:
 			return icons.ShieldCheck, t.Color.Success
 		case OutcomeExpired:
 			return icons.History, t.Color.TextMuted
@@ -638,6 +638,14 @@ func outcomeTitle(tx locales.Messages, o RequestOutcome, action string) string {
 		return tx.ActivityExpired(action)
 	case OutcomeDisconnected:
 		return tx.ActivityDisconnected(action)
+	case OutcomePhoneAllowed:
+		return tx.ActivityPhoneAllowed(action)
+	case OutcomePhoneDenied:
+		return tx.ActivityPhoneDenied(action)
+	case OutcomePhoneHandled:
+		return tx.ActivityPhoneHandled(action)
+	case OutcomeSpawnClaimFailed:
+		return tx.ActivitySpawnClaimFailed(action)
 	}
 	return tx.ActivityDenied(action)
 }

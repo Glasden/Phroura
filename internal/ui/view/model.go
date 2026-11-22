@@ -2304,6 +2304,10 @@ const (
 	OutcomeSessionClosed // the session that asked was closed or replaced
 	OutcomeUserCancelled // the user cancelled an input card (§9.4, §9.5)
 	OutcomeSettingsOff
+	OutcomePhoneAllowed
+	OutcomePhoneDenied
+	OutcomePhoneHandled
+	OutcomeSpawnClaimFailed
 )
 
 // AutoSplit is the choice of what a stack opened for spawned agents shows.

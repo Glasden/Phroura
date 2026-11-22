@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -48,8 +49,9 @@ type ShellOptions struct {
 // by side, and which of them the window shows. Its public methods except
 // Teardown belong to the UI thread, just like App's methods.
 type Shell struct {
-	o    ShellOptions
-	idle view.Model
+	o            ShellOptions
+	idle         view.Model
+	desktopInput atomic.Int64
 	// app is the current server's App, whose model the window builds; nil
 	// while the window has none. apps are all of the window's, in the order
 	// they came, the left column's (§9.13), each with what the Shell keeps of
@@ -493,6 +495,7 @@ func (s *Shell) install(a *App, previous *view.Model) {
 // keeps of the host.
 func (s *Shell) newApp(target string) *App {
 	o := s.o.App
+	o.desktopInput = &s.desktopInput
 	o.Host = target
 	if logf := s.o.App.Logf; logf != nil {
 		// The window's log has every server's lines: each says its own

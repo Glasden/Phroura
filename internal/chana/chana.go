@@ -57,6 +57,7 @@ type Options struct {
 	AgentTunnels AgentTunnels
 	Spawner      Spawner
 	SpawnState   *SpawnState
+	SpawnPhone   SpawnPhone // optional relay for confirmation cards (§5.8)
 	// Picks offers file.pick, with OnRequest: the card of its request
 	// uploads what the user chose, then submits a proto.FilePickResult,
 	// or a *proto.Error to end the request with.

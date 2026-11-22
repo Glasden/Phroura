@@ -539,6 +539,7 @@ func (a *App) syncSettings() {
 		}
 		a.appliedPermissions = slices.Clone(a.m.Settings.Permissions)
 	}
+	a.syncPublishedPresets()
 	a.syncChildNews()
 	a.syncGrants()
 	a.syncTunnelSettings()

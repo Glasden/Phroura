@@ -126,6 +126,7 @@ type Page interface {
 }
 
 type Options struct {
+	desktopInput *atomic.Int64 // shared by the window's Apps for quiet spawn offers
 	// Connected runs on the UI thread after the first successful connection.
 	Connected func()
 	// Deploy overrides helper setup. Nil uses embedded builds and BinDir.
@@ -193,7 +194,7 @@ type App struct {
 	spawnSettings                chana.SpawnSettings
 	inputAt                      map[string]time.Time // under spawnMu: the user's last input by session (§5.3)
 	appliedSubagents             view.Subagents
-	spawnSettingsReady           bool
+	spawnSettingsVersion         uint64 // UI thread; changes when compiled settings are replaced
 	spawnExpiries                map[string]*spawnExpiry
 	spawnNoSignal                map[string]bool
 	appliedSpawnAgents           []view.Agent
@@ -369,6 +370,9 @@ func New(o Options) *App {
 	}
 	if o.NewTerminal == nil {
 		o.NewTerminal = terminal.New
+	}
+	if o.desktopInput == nil {
+		o.desktopInput = &atomic.Int64{}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &App{o: o, ctx: ctx, cancel: cancel, terminals: map[string]*terminalTab{},

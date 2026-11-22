@@ -33,6 +33,7 @@ type fakeServe struct {
 	launches          []proto.LaunchSetParams
 	launchGate        <-chan struct{}
 	launchError       error
+	extra             proto.Handler
 
 	secrets                          []proto.SecretMetadata
 	secretLists                      int
@@ -147,6 +148,9 @@ func (f *fakeServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				defer f.mu.Unlock()
 				f.listed = append(f.listed, p)
 				return proto.SessionsListResult{Sessions: f.sessions}, nil
+			}
+			if f.extra != nil {
+				return f.extra(ctx, req)
 			}
 			return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
 		}})

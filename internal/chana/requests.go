@@ -25,11 +25,15 @@ const (
 type EndReason string
 
 const (
-	EndConnectionLost EndReason = "connection_lost"
-	EndSessionClosed  EndReason = "session_closed"
-	EndSpawnOff       EndReason = "spawn_off"
-	EndPresetGone     EndReason = "preset_gone"
-	EndMethodDisabled EndReason = "method_disabled"
+	EndConnectionLost   EndReason = "connection_lost"
+	EndSessionClosed    EndReason = "session_closed"
+	EndSpawnOff         EndReason = "spawn_off"
+	EndPresetGone       EndReason = "preset_gone"
+	EndMethodDisabled   EndReason = "method_disabled"
+	EndPhoneAllowed     EndReason = "phone_allowed"
+	EndPhoneDenied      EndReason = "phone_denied"
+	EndPhoneHandled     EndReason = "phone_handled"
+	EndSpawnClaimFailed EndReason = "spawn_claim_failed"
 	// EndBrowserOff ends browser.* requests when browser control is turned
 	// off (§5.3); EndTabClosed a handoff whose tab the user closed.
 	EndBrowserOff EndReason = "browser_off"
@@ -43,7 +47,7 @@ const (
 type Resolution struct {
 	Decision Decision
 	Reason   string
-	// Deferred means the card closed while storage is still running.
+	// Deferred means the card closed before the request's result arrived.
 	Deferred bool
 }
 
@@ -53,7 +57,8 @@ type Resolution struct {
 type autoApproved struct{}
 
 // PendingRequest is immutable presentation data shared with the app. Decide
-// only claims a transition; approved I/O always runs on a channel worker.
+// accepts a decision for arbitration; I/O always runs on a channel worker.
+// Wait for Closed before reading a decision's resolution.
 // Closed closes when the card should disappear. Secret input stays open until
 // storage succeeds so a failed submission can be retried.
 type PendingRequest struct {
@@ -100,6 +105,7 @@ type pendingRequest struct {
 	result            any
 	err               error
 	expiry, retention *time.Timer
+	phone             *spawnPhoneRequest
 }
 
 func newRequestID() string {
@@ -192,14 +198,17 @@ func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situati
 		return run(ctx, s.session, nil)
 	}
 	r, err := a.newPendingLocked(req.Method, req.Params, level, situation, target, grantKey, s.identity, s.origin, s.session, run)
-	unlock()
 	if err != nil {
+		unlock()
 		return nil, err
 	}
+	info := r.info
+	unlock()
 	s.noEvent = true
 	// Even if the CLI vanished during Notify, present and retain its request.
-	notifyErr := req.Notify(proto.NotifyRequestPending, proto.RequestPendingParams{RequestID: r.info.ID, Kind: r.info.Kind, Method: req.Method})
-	a.opts.OnRequest(r.info)
+	notifyErr := req.Notify(proto.NotifyRequestPending, proto.RequestPendingParams{RequestID: info.ID, Kind: info.Kind, Method: req.Method})
+	a.opts.OnRequest(info)
+	a.relaySpawn(r, req)
 	if notifyErr != nil {
 		return nil, notifyErr
 	}
@@ -254,6 +263,11 @@ func (a *Channel) newPendingLocked(method string, params json.RawMessage, level 
 	}
 	r.retryInput = method == proto.MethodSecretRequest && a.opts.SecretStore != nil
 	r.info = info
+	if situation.spawnOffer != nil {
+		p := *situation.spawnOffer
+		p.RequestID = info.ID
+		r.phone = &spawnPhoneRequest{offer: p}
+	}
 	if old := a.busy[r.key]; old != nil {
 		return nil, proto.Errorf(proto.CodeBusy, "this origin already has a pending request").With("requestId", old.info.ID)
 	}
@@ -265,8 +279,9 @@ func (a *Channel) newPendingLocked(method string, params json.RawMessage, level 
 
 func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any) bool {
 	a.requestsMu.Lock()
+	var run func()
+	defer func() { a.unlockRequests(run) }()
 	if r.running && (!r.retryInput || d == Allow || d == AllowAlways) || r.finished || a.requestCtx.Err() != nil {
-		a.requestsMu.Unlock()
 		return false
 	}
 	if reason == "" && !time.Now().Before(r.info.Expires) {
@@ -274,9 +289,16 @@ func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any
 		d = Cancel
 	}
 	if d < Allow || d > Cancel {
-		a.requestsMu.Unlock()
 		return false
 	}
+	if r.phone != nil {
+		return a.queueSpawnDecisionLocked(r, Resolution{Decision: d, Reason: reason})
+	}
+	accepted, run := a.decideLocked(r, d, reason, input)
+	return accepted
+}
+
+func (a *Channel) decideLocked(r *pendingRequest, d Decision, reason string, input any) (bool, func()) {
 	if r.running {
 		resolution := Resolution{Decision: d, Reason: reason}
 		if resolution.Reason == "" {
@@ -286,12 +308,10 @@ func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any
 				resolution.Reason = "cancelled"
 			}
 		}
-		claimed := deferSecretEndLocked(r, resolution)
-		a.requestsMu.Unlock()
-		return claimed
+		return deferSecretEndLocked(r, resolution), nil
 	}
 	r.expiry.Stop()
-	delete(a.busy, r.key)
+	a.releaseBusyLocked(r)
 	r.resolution = Resolution{Decision: d, Reason: reason}
 	if reason == "" {
 		switch d {
@@ -309,8 +329,7 @@ func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any
 		r.running = true
 		owner := r.info.Session
 		a.requestWG.Add(1)
-		a.requestsMu.Unlock()
-		go func() {
+		return true, func() {
 			defer a.requestWG.Done()
 			var result any
 			var err error
@@ -328,19 +347,18 @@ func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any
 			if !r.finished {
 				a.finishRequest(r, result, a.safeError(err))
 			}
-		}()
-	} else {
-		code := proto.CodeCancelled
-		switch r.resolution.Reason {
-		case "denied":
-			code = proto.CodeDenied
-		case "expired":
-			code = proto.CodeExpired
 		}
-		a.finishRequest(r, nil, proto.Errorf(code, "request %s", r.resolution.Reason))
-		a.requestsMu.Unlock()
 	}
-	return true
+	a.finishRequest(r, nil, resolutionError(r.resolution))
+	return true, nil
+}
+
+// A decision registers its worker under requestsMu, then starts it unlocked.
+func (a *Channel) unlockRequests(run func()) {
+	a.requestsMu.Unlock()
+	if run != nil {
+		go run()
+	}
 }
 
 // endPendingLocked leaves already-started storage alone except on connection
@@ -353,14 +371,27 @@ func (a *Channel) endPendingLocked(r *pendingRequest, reason EndReason) {
 		deferSecretEndLocked(r, Resolution{Decision: Cancel, Reason: string(reason)})
 		return
 	}
+	if r.phone != nil && reason != EndConnectionLost {
+		if reason == EndSessionClosed {
+			r.phone.sessionClosed = true
+		}
+		a.queueSpawnDecisionLocked(r, Resolution{Decision: Cancel, Reason: string(reason)})
+		return
+	}
 	r.expiry.Stop()
 	if reason == EndConnectionLost && r.inputCancel != nil {
 		r.inputCancel()
 	}
-	delete(a.busy, r.key)
+	a.releaseBusyLocked(r)
 	r.resolution = Resolution{Decision: Cancel, Reason: string(reason)}
 	r.closeCardLocked()
 	a.finishRequest(r, nil, resolutionError(r.resolution))
+}
+
+func (a *Channel) releaseBusyLocked(r *pendingRequest) {
+	if a.busy[r.key] == r {
+		delete(a.busy, r.key)
+	}
 }
 
 // All card and result transitions hold requestsMu.
@@ -392,6 +423,12 @@ func resolutionError(r Resolution) error {
 		return proto.Errorf(proto.CodeCancelled, "the tab was closed").With("cause", proto.BrowserCauseTabClosed)
 	case EndMethodDisabled, EndPresetGone:
 		return proto.Errorf(proto.CodePolicyDenied, "this method or preset is disabled")
+	case EndPhoneDenied:
+		return proto.Errorf(proto.CodeDenied, "request denied")
+	case EndPhoneHandled:
+		return proto.Errorf(proto.CodeCancelled, "request handled on the phone")
+	case EndSpawnClaimFailed:
+		return proto.Errorf(proto.CodeInternalError, "cannot establish spawn request ownership")
 	}
 	if r.Reason == "connection_lost" {
 		return proto.ErrClosed

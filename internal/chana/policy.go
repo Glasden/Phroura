@@ -34,6 +34,7 @@ type Situation struct {
 	SpawnRouteValid bool
 	SpawnParentCWD  string
 	SpawnCaller     string
+	spawnOffer      *proto.SpawnsOfferParams
 	// BrowserTab is the tab browser.handoff is about.
 	BrowserTab *BrowserTab
 }

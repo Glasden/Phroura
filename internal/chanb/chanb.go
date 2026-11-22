@@ -461,16 +461,22 @@ func (c *Client) NewSession(ctx context.Context, p proto.TmuxNewSessionParams) (
 // LaunchSet publishes effective launch settings without logging commands.
 // Unlike other RPCs it is available just after hello, alongside subscriptions.
 func (c *Client) LaunchSet(ctx context.Context, p proto.LaunchSetParams) (proto.LaunchSetResult, error) {
-	c.mu.Lock()
-	conn := c.conn
-	available := c.helloReady && c.ctx.Err() == nil && !connClosed(conn)
-	c.mu.Unlock()
-	if !available {
-		return proto.LaunchSetResult{}, proto.Errorf(proto.CodeNotReady, "channel B is not ready")
+	conn, err := c.afterHello()
+	if err != nil {
+		return proto.LaunchSetResult{}, err
 	}
 	var result proto.LaunchSetResult
-	err := call(ctx, conn, proto.MethodLaunchSet, p, &result)
+	err = call(ctx, conn, proto.MethodLaunchSet, p, &result)
 	return result, err
+}
+
+func (c *Client) afterHello() (*proto.Conn, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.helloReady || c.ctx.Err() != nil || connClosed(c.conn) {
+		return nil, proto.Errorf(proto.CodeNotReady, "channel B is not ready")
+	}
+	return c.conn, nil
 }
 
 // AgentModels reads kind's models on the server for the preset editor

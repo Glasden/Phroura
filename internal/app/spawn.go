@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"phroura/internal/chana"
+	"phroura/internal/chanb"
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
 )
@@ -42,6 +43,25 @@ func (s connectionSpawner) LastInput(session string) time.Time {
 	return s.app.inputAt[session]
 }
 
+// LastInputFor is called on a channel worker with the previous round's verified
+// tmux identity. The local input clock is read after the RPC to include typing
+// that happened during it.
+func (s connectionSpawner) LastInputFor(ctx context.Context, p proto.TmuxLastInputParams) time.Time {
+	var remote time.Time
+	if serve := s.c.serveClient(); serve != nil && s.c.ctx.Err() == nil {
+		ctx, cancel := context.WithTimeout(ctx, chanb.CallTimeout)
+		defer cancel()
+		if result, err := serve.TmuxLastInput(ctx, p); err == nil {
+			remote, _ = time.Parse(time.RFC3339, result.At)
+		}
+	}
+	local := s.LastInput(p.Session)
+	if remote.After(local) {
+		return remote
+	}
+	return local
+}
+
 // noteInput records that the user typed into a session's terminal or sent from
 // its Chat: a delegation's next round closes that session, so it then needs a
 // card (§5.3). Any goroutine: the terminal's writer calls it too (typedConn).
@@ -56,6 +76,9 @@ func (a *App) noteInput(session string) {
 	}
 	now := time.Now()
 	a.inputAt[session] = now
+	if a.o.desktopInput != nil {
+		a.o.desktopInput.Store(now.UnixNano())
+	}
 	// Bounded: entries past the floor say nothing any more.
 	for name, at := range a.inputAt {
 		if now.Sub(at) > 10*time.Minute {
@@ -107,10 +130,9 @@ func (s connectionSpawner) Launch(ctx context.Context, p proto.AgentLaunchParams
 // Unchanged frames compare the settings without rebuilding commands.
 func (a *App) syncSpawnSettings() {
 	settings := a.m.Settings
-	if a.spawnSettingsReady && slices.Equal(a.appliedSpawnAgents, settings.Agents) && a.appliedSubagents.Equal(settings.Subagents) {
+	if a.spawnSettingsVersion != 0 && slices.Equal(a.appliedSpawnAgents, settings.Agents) && a.appliedSubagents.Equal(settings.Subagents) {
 		return
 	}
-	a.spawnSettingsReady = true
 	a.appliedSpawnAgents = slices.Clone(settings.Agents)
 	a.appliedSubagents = settings.Subagents.Clone()
 	published := chana.SpawnSettings{Off: settings.Subagents.Off, Visible: a.appliedSubagents.Visibility, MaxRunning: settings.Subagents.MaxRunning}
@@ -136,6 +158,7 @@ func (a *App) syncSpawnSettings() {
 		a.spawnSettings = published
 		a.spawnMu.Unlock()
 	})
+	a.spawnSettingsVersion++
 	a.endSpawnCards(published)
 }
 
