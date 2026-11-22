@@ -51,7 +51,7 @@ func TestAgentSpecs(t *testing.T) {
 			if got := LookupSetupFile(s.Kind, f.Kind); got != f {
 				t.Errorf("LookupSetupFile(%q, %q) = %+v, want %+v", s.Kind, f.Kind, got, f)
 			}
-			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs && !(s.Kind == AgentCodex && (f.Kind == SetupNotify || f.Kind == SetupRules)) && !(f.Kind == SetupStatusline && s.Statusline.Command != "" || s.Kind == AgentClaude && f.Kind == SetupPlugin)) || f.Optional != (f.Kind == SetupStatusline || f.Kind == SetupPlugin) {
+			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs && !(s.Kind == AgentCodex && (f.Kind == SetupNotify || f.Kind == SetupRules)) && !(f.Kind == SetupStatusline && s.Statusline.Command != "" || s.Kind == AgentClaude && f.Kind == SetupPlugin) && !(f.Kind == SetupKeys && s.ChatSteer)) || f.Optional != (f.Kind == SetupStatusline || f.Kind == SetupPlugin || f.Kind == SetupKeys) {
 				t.Errorf("%s has invalid or duplicate setup target kind %q", s.Kind, f.Kind)
 			}
 			files[f.Kind] = true
@@ -67,6 +67,10 @@ func TestAgentSpecs(t *testing.T) {
 			if s.SetupMaxDirs < 1 || s.SetupDefault == "" {
 				t.Errorf("%s has no setup directory limit or default", s.Kind)
 			}
+		}
+		if s.ChatSteer != slices.ContainsFunc(s.SetupFiles, func(f SetupFile) bool { return f.Kind == SetupKeys }) || s.ChatSteer && !s.ChatSend ||
+			(s.ChatSteerTurn || s.ChatSendNow || s.ChatWithdraw || s.ChatQueueScreen) && !s.ChatSteer {
+			t.Errorf("%s declares sending while running without its chords or a send", s.Kind)
 		}
 		if s.ChatBeforeRecord && (!s.Chat || !s.ChatSend) {
 			t.Errorf("%s offers a Chat before its record with no Chat to send from", s.Kind)

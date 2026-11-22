@@ -88,7 +88,7 @@ func (p *ChatSubscribeParams) Validate() *Error {
 	if p.AgentSessionID != "" || !validAbsolutePath(p.Path) || path.Clean(p.Path) != p.Path || (p.After == nil) != (p.File == "") || p.After != nil && *p.After < 0 {
 		return Errorf(CodeInvalidParams, "invalid chat transcript subscription")
 	}
-	if p.Session != "" && (!spec.ChatTree || !validTarget(p.Session)) {
+	if p.Session != "" && (!spec.ChatTree && !spec.ChatQueueScreen || !validTarget(p.Session)) {
 		return Errorf(CodeInvalidParams, "invalid chat subscription session")
 	}
 	return nil
@@ -243,6 +243,8 @@ type ChatRowsParams struct {
 	Agents *ChatAgents `json:"agents,omitempty"`
 	// Delegations comes from round directories, as Agents does (ADR-0045).
 	Delegations *ChatDelegations `json:"delegations,omitempty"`
+	// Queue is the TUI's send queue (ADR-0098), whole when it changes.
+	Queue *ChatQueue `json:"queue,omitempty"`
 }
 type ChatRow struct {
 	Offset       int64    `json:"offset"`
@@ -294,6 +296,9 @@ func (p *ChatRowsParams) Validate() *Error {
 	}
 	if p.Delegations != nil && (!p.Delegations.Valid() || p.Reset && p.File == "" || p.Ended) {
 		return Errorf(CodeInvalidParams, "invalid chat rows delegations")
+	}
+	if p.Queue != nil && (!p.Queue.Valid() || p.Ended) {
+		return Errorf(CodeInvalidParams, "invalid chat rows queue")
 	}
 	if p.Model != nil && (!p.Model.Valid() || p.Reset && p.File == "" || p.Ended) {
 		return Errorf(CodeInvalidParams, "invalid chat rows model settings")

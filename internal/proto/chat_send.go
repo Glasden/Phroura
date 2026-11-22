@@ -38,6 +38,9 @@ type ChatSendParams struct {
 	// AgentPID binds OpenCode's first message from its home screen to the TUI
 	// whose self-report allowed it (ADR-0076); only then is it present.
 	AgentPID int `json:"agentPid,omitempty"`
+	// Running sends while the agent runs too, into its TUI's queue (ADR-0098):
+	// ChatRunningStep or ChatRunningTurn. Absent, a running agent refuses.
+	Running string `json:"running,omitempty"`
 }
 
 func (p *ChatSendParams) Validate() *Error {
@@ -60,7 +63,17 @@ func (p *ChatSendParams) Validate() *Error {
 			return Errorf(CodeInvalidParams, "invalid chat attachment path")
 		}
 	}
-	if p.TranscriptPath != "" && (!validAbsolutePath(p.TranscriptPath) || path.Clean(p.TranscriptPath) != p.TranscriptPath) {
+	switch spec, _ := LookupAgent(p.Agent); p.Running {
+	case "", ChatRunningStep:
+	case ChatRunningTurn:
+		// An agent without ChatSteer is the handler's unsupported.
+		if spec.ChatSteer && !spec.ChatSteerTurn {
+			return Errorf(CodeInvalidParams, "agent has no after-turn queue")
+		}
+	default:
+		return Errorf(CodeInvalidParams, "invalid chat send timing")
+	}
+	if p.TranscriptPath != "" && !validChatTranscript(p.TranscriptPath) {
 		return Errorf(CodeInvalidParams, "invalid chat transcript path")
 	}
 	if NormalizeChatText(p.Text) == "" && len(p.Attachments) == 0 {
@@ -70,7 +83,9 @@ func (p *ChatSendParams) Validate() *Error {
 }
 
 type ChatSendResult struct {
-	Sent   bool   `json:"sent"`
+	Sent bool `json:"sent"`
+	// Queued: the text went into the TUI's send queue (ADR-0098).
+	Queued bool   `json:"queued,omitempty"`
 	Reason string `json:"reason,omitempty"`
 	Pasted bool   `json:"pasted,omitempty"`
 }

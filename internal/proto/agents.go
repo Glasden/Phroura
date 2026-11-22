@@ -88,6 +88,12 @@ type AgentSpec struct {
 	ChatKeys      bool
 	ChatFill      bool // fill a prompt's own text field (§6.29); requires ChatKeys
 	ChatInterrupt bool // send the TUI's interrupt key (§6.15)
+	// ChatSteer says that chat.send also sends while the agent runs, into its TUI's own
+	// send queue, with a submit chord that prompts ignore (§6.20, ADR-0098); it needs a
+	// SetupKeys file. ChatSteerTurn: it can also queue for after the turn. ChatSendNow
+	// and ChatWithdraw act on that queue (§6.34). ChatQueueScreen: the queue shows only
+	// on the screen, so its Chat subscription takes the session to read it (§6.13).
+	ChatSteer, ChatSteerTurn, ChatSendNow, ChatWithdraw, ChatQueueScreen bool
 	// SelfWaitingNotify says that the agent has no hook for waiting prompts, so an
 	// observed transition of a known session into waiting notifies the user (§5.5, ADR-0090).
 	SelfWaitingNotify bool

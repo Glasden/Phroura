@@ -25,6 +25,8 @@ const (
 	MethodChatSend         = "chat.send"
 	MethodChatModel        = "chat.model"
 	MethodChatInterrupt    = "chat.interrupt"
+	MethodChatSendNow      = "chat.sendNow"
+	MethodChatWithdraw     = "chat.withdraw"
 	MethodChatKeys         = "chat.keys"
 	MethodChatFill         = "chat.fill"
 	MethodChatModels       = "chat.models"
@@ -69,7 +71,7 @@ var ChannelBMethods = []string{
 	MethodFSWatch, MethodFSUnwatch, MethodFSRun, MethodFSCancel, MethodSecretStore, MethodSecretDelete, MethodSecretList,
 	MethodAgentCheckCwd, MethodAgentLaunch,
 	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady,
-	MethodChatSend, MethodChatInterrupt, MethodChatKeys, MethodChatFill, MethodChatModel, MethodChatModels, MethodChatImage,
+	MethodChatSend, MethodChatInterrupt, MethodChatSendNow, MethodChatWithdraw, MethodChatKeys, MethodChatFill, MethodChatModel, MethodChatModels, MethodChatImage,
 	MethodChatTurnChanges, MethodChatTurnFile, MethodUsageRead, MethodUsageProbe,
 	MethodTurnsSubscribe, MethodTurnsUnsubscribe,
 	MethodSubagentsSubscribe, MethodSubagentsUnsubscribe,
@@ -206,6 +208,9 @@ type PaneAgent struct {
 	Waiting        string `json:"waiting,omitempty"`
 	SessionID      string `json:"sessionId,omitempty"`
 	TranscriptPath string `json:"transcriptPath,omitempty"`
+	// Steer says whether this process takes chat.send while running (§6.5,
+	// ADR-0098): SteerReady, SteerRestart or SteerSetup; "" for kinds without ChatSteer.
+	Steer string `json:"steer,omitempty"`
 }
 
 // TmuxNewSessionParams are the params of tmux.newSession (§6.5).

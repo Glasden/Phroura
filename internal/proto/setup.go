@@ -47,20 +47,23 @@ const (
 	// reported only with --statusline.
 	SetupStatusline = "statusline"
 	SetupPlugin     = "plugin"
-	SetupNotify     = "notify" // Codex's notify line in config.toml
-	SetupRules      = "rules"  // Codex's owned rules/phroura.rules file
-	SetupDocs       = "docs"
-	SetupDirectory  = "directory"
-	SetupOK         = "ok"
-	SetupMissing    = "missing"
-	SetupOutdated   = "outdated"
-	SetupUntrusted  = "untrusted" // up to date, awaiting the user's approval in the agent
-	SetupConflict   = "conflict"
-	SetupSkipped    = "skipped"
-	SetupError      = "error"
-	SetupNone       = "none"
-	SetupCreate     = "create"
-	SetupUpdate     = "update"
+	// SetupKeys is the submit chords Chat sends with while the agent runs (ADR-0098),
+	// reported only with --keys.
+	SetupKeys      = "keys"
+	SetupNotify    = "notify" // Codex's notify line in config.toml
+	SetupRules     = "rules"  // Codex's owned rules/phroura.rules file
+	SetupDocs      = "docs"
+	SetupDirectory = "directory"
+	SetupOK        = "ok"
+	SetupMissing   = "missing"
+	SetupOutdated  = "outdated"
+	SetupUntrusted = "untrusted" // up to date, awaiting the user's approval in the agent
+	SetupConflict  = "conflict"
+	SetupSkipped   = "skipped"
+	SetupError     = "error"
+	SetupNone      = "none"
+	SetupCreate    = "create"
+	SetupUpdate    = "update"
 )
 
 // The changes of a file target (protocol §7.6 "变更", ADR-0010): ops and
