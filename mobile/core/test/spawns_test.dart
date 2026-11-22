@@ -94,7 +94,7 @@ void main() {
     await until(() => cards.length == 2);
     await first.disconnect();
     await until(() => link.status.phase == LinkPhase.retrying);
-    expect(ends.last.toJson(), {'requestId': answer.requestId, 'reason': 'gone'});
+    expect(ends.last.toJson(), {'requestId': answer.requestId, 'reason': 'lost'});
     const latest = SpawnsAcceptParams(places: [SpawnsPlace(dir: '/latest')]);
     link.spawnsAccept(latest);
     link.poke();

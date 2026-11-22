@@ -713,6 +713,8 @@
   "spawnEndGone": "预设已不在",
   "spawnEndFailed": "没能启动",
   "spawnEndOff": "子 agent 已关掉",
+  "spawnEndLost": "连接断了，连上后再看",
+  "spawnEndMissing": "这张卡已经结束了",
   "spawnReopen": "打开派活卡片",
   "spawnCardAsk": "要派 {count} 个子 agent",
   "spawnCardMore": "还有 {count} 个",
@@ -731,5 +733,5 @@
   "spawnSettingsRevoke": "撤销",
   "spawnSettingsTrustedEmpty": "在派活卡片上勾选“以后这个预设免确认”之后出现在这里",
   "spawnSettingsPlacesEmpty": "在派活卡片上勾选“总是允许这个位置”之后出现在这里",
-  "spawnSettingsSince": "{date} 起"
+  "spawnSettingsSince": "{month} 月 {day} 日起"
 }

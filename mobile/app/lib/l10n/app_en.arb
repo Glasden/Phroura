@@ -2861,6 +2861,10 @@
   "@spawnEndFailed": {"description":"Spawn cards on the phone (DESIGN-mobile §17, ADR-0093)."},
   "spawnEndOff": "Sub-agents turned off",
   "@spawnEndOff": {"description":"Spawn cards on the phone (DESIGN-mobile §17, ADR-0093)."},
+  "spawnEndLost": "Connection lost; check again once connected",
+  "@spawnEndLost": {"description": "Chip in the chat when the link dropped while a spawn card waited."},
+  "spawnEndMissing": "This card has already ended",
+  "@spawnEndMissing": {"description": "Chip in the chat when answering found the spawn card already over."},
   "spawnReopen": "Open the sub-agent card",
   "@spawnReopen": {"description":"Spawn cards on the phone (DESIGN-mobile §17, ADR-0093)."},
   "spawnCardAsk": "Wants to start {count, plural, =1{1 sub-agent} other{{count} sub-agents}}",
@@ -2897,6 +2901,6 @@
   "@spawnSettingsTrustedEmpty": {"description":"Spawn cards on the phone (DESIGN-mobile §17, ADR-0093)."},
   "spawnSettingsPlacesEmpty": "Places show here after you tick “Always allow this place” on a sub-agent card",
   "@spawnSettingsPlacesEmpty": {"description":"Spawn cards on the phone (DESIGN-mobile §17, ADR-0093)."},
-  "spawnSettingsSince": "Since {date}",
-  "@spawnSettingsSince": {"description":"Spawn cards on the phone (DESIGN-mobile §17, ADR-0093).","placeholders":{"date":{"type":"String"}}}
+  "spawnSettingsSince": "Since {month}/{day}",
+  "@spawnSettingsSince": {"description": "When the phone trusted a preset or allowed a place.", "placeholders": {"month": {"type": "String", "example": "11"}, "day": {"type": "String", "example": "22"}}}
 }

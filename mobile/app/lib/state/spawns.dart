@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
 
+import 'models.dart';
+import 'sessions.dart';
+
 // Spawn cards on the phone (ADR-0093, protocol §5.8 and §6.32). The live
 // source sits on phroura_core: spawns.accept when a server connects (with the
 // presets this phone trusted and the places it allowed there), spawns.pending
@@ -116,6 +119,9 @@ int _utf8Length(String s) {
   return n;
 }
 
+/// How long a card waits before it expires (ADR-0093 §6).
+const spawnCardLife = Duration(minutes: 10);
+
 /// A batch waiting for the user on the phone (protocol §6.32 `spawns.pending`).
 @immutable
 class SpawnCard {
@@ -150,6 +156,9 @@ class SpawnCard {
   final DateTime expiresAt;
   final List<SpawnChild> children;
 
+  /// When it came: a card waits [spawnCardLife] before it expires.
+  DateTime get came => expiresAt.subtract(spawnCardLife);
+
   bool get trustable => children.any((c) => c.trustable);
   bool get outside => children.any((c) => c.outside);
 }
@@ -166,6 +175,13 @@ enum SpawnEnd {
   off,
   gone,
   failed,
+
+  /// Not from the server: the link dropped; a card still waiting comes back
+  /// when it connects again.
+  lost,
+
+  /// Not from the server: answering found the card already over.
+  missing,
   other;
 
   static SpawnEnd of(String reason) => switch (reason) {
@@ -178,6 +194,8 @@ enum SpawnEnd {
     'off' => off,
     'gone' => gone,
     'failed' => failed,
+    'lost' => lost,
+    'missing' => missing,
     _ => other,
   };
 }
@@ -306,4 +324,71 @@ class NoSpawns extends ChangeNotifier implements SpawnSource {
   List<SpawnPlace> places(String serverId) => const [];
   @override
   void revokePlace(String serverId, SpawnPlace place) {}
+}
+
+/// [base]'s sessions, those with a spawn card waiting for the user like one
+/// with a prompt (DESIGN-mobile §17): first in the Messages page, in the nav
+/// dot and in the chat page's "n others waiting".
+class SpawnSessions implements SessionsSource {
+  SpawnSessions(this.base, this.spawns);
+  final SessionsSource base;
+  final SpawnSource spawns;
+
+  List<SessionView>? _from, _made;
+  String _cards = '';
+
+  @override
+  List<SessionView> get sessions {
+    final all = base.sessions;
+    final since = <String, DateTime>{for (final c in spawns.cards) ?c.sessionId: c.came};
+    if (since.isEmpty) return all;
+    // The same list while nothing changed: pages compare them.
+    final cards = (since.entries.map((e) => '${e.key}@${e.value.microsecondsSinceEpoch}').toList()..sort()).join(',');
+    if (identical(all, _from) && cards == _cards) return _made!;
+    _from = all;
+    _cards = cards;
+    return _made = List.unmodifiable([for (final s in all) since[s.id] == null ? s : s.spawnWaiting(since[s.id]!)]);
+  }
+
+  @override
+  void addListener(VoidCallback listener) {
+    base.addListener(listener);
+    spawns.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    base.removeListener(listener);
+    spawns.removeListener(listener);
+  }
+
+  @override
+  List<ActivityEvent> get activity => base.activity;
+  @override
+  List<ProjectView> get projects => base.projects;
+  @override
+  List<HistoryEntry> get history => base.history;
+  @override
+  Future<ContentPage> searchContent(String text, {DateTime? since, DateTime? before, String? cursor}) =>
+      base.searchContent(text, since: since, before: before, cursor: cursor);
+  @override
+  void markSeen(String sessionId) => base.markSeen(sessionId);
+  @override
+  List<ProjectCandidate> get candidates => base.candidates;
+  @override
+  void addProject(String path, {String? name}) => base.addProject(path, name: name);
+  @override
+  void renameProject(String path, String name) => base.renameProject(path, name);
+  @override
+  void pinProject(String path, bool pinned) => base.pinProject(path, pinned);
+  @override
+  void removeProject(String path) => base.removeProject(path);
+  @override
+  Launching get launching => base.launching;
+  @override
+  List<Launcher> get launchers => base.launchers;
+  @override
+  Future<Started> start(AgentKind agent, String cwd, {String? resume}) => base.start(agent, cwd, resume: resume);
+  @override
+  Future<Closed> close(String sessionId) => base.close(sessionId);
 }

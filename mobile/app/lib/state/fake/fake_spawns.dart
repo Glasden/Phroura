@@ -229,3 +229,26 @@ SpawnCard fakeSpawnCard({
         ),
       ],
 );
+
+/// The spawning scenario's cards and lists on FakeServers.one's server: a card on ph-atlas-web-1 that came
+/// three minutes ago, one trusted preset and one allowed place.
+FakeSpawns fakeSpawning(DateTime now) => FakeSpawns(
+  cards: [
+    fakeSpawnCard(
+      serverId: 'main',
+      session: 'ph-atlas-web-1',
+      sessionId: r'$2',
+      expiresAt: now.add(spawnCardLife - const Duration(minutes: 3)),
+    ),
+  ],
+  states: const {'main': StandinState.listening},
+  trusted: {
+    'main': [
+      SpawnTrust(kind: 'claude', name: 'review', fp: '5be0c7a1d2f39e48', at: now.subtract(const Duration(days: 6))),
+    ],
+  },
+  places: {
+    'main': [SpawnPlace(dir: '/srv/scratch', at: now.subtract(const Duration(days: 2)))],
+  },
+  now: () => now,
+);

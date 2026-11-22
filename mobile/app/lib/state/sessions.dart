@@ -139,33 +139,41 @@ class SessionView {
 
   /// This view in the list of all the servers' sessions: [id] with the
   /// server's in front.
-  SessionView onServer(String server, String? name) => SessionView(
-    id: sessionKey(server, id),
-    name: this.name,
-    title: title,
-    project: project,
-    path: path,
-    created: created,
-    agent: agent,
-    state: state,
-    stateKnown: stateKnown,
-    lastEventAt: lastEventAt,
-    waitingSince: waitingSince,
-    turnStartedAt: turnStartedAt,
-    preview: preview,
-    step: step,
-    stepAt: stepAt,
-    steps: steps,
-    filesChanged: filesChanged,
-    unread: unread,
-    prompt: prompt,
-    attached: attached,
-    spawned: spawned,
-    launching: launching,
-    stalled: stalled,
-    server: server,
-    serverName: name,
-  );
+  SessionView onServer(String server, String? name) =>
+      _copy(id: sessionKey(server, id), server: server, serverName: name);
+
+  /// This view while a spawn card waits on it (DESIGN-mobile §17): it waits
+  /// for the user, since [since] unless it already did.
+  SessionView spawnWaiting(DateTime since) => waiting ? this : _copy(state: SessionState.waiting, waitingSince: since);
+
+  SessionView _copy({String? id, SessionState? state, DateTime? waitingSince, String? server, String? serverName}) =>
+      SessionView(
+        id: id ?? this.id,
+        name: name,
+        title: title,
+        project: project,
+        path: path,
+        created: created,
+        agent: agent,
+        state: state ?? this.state,
+        stateKnown: stateKnown,
+        lastEventAt: lastEventAt,
+        waitingSince: waitingSince ?? this.waitingSince,
+        turnStartedAt: turnStartedAt,
+        preview: preview,
+        step: step,
+        stepAt: stepAt,
+        steps: steps,
+        filesChanged: filesChanged,
+        unread: unread,
+        prompt: prompt,
+        attached: attached,
+        spawned: spawned,
+        launching: launching,
+        stalled: stalled,
+        server: server ?? this.server,
+        serverName: serverName ?? this.serverName,
+      );
 }
 
 /// A session's id among all the servers' (DESIGN-mobile §16): the server's

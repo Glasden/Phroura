@@ -52,7 +52,7 @@ class SpawnHost {
     }
     _subs.clear();
     for (final id in _pending.keys.toList()) {
-      _end(id, SpawnEnd.gone);
+      _end(id, SpawnEnd.lost);
     }
     _publishSettings();
   }

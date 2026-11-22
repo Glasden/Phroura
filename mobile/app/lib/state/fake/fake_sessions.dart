@@ -40,7 +40,7 @@ class FakeSessions extends ChangeNotifier implements SessionsSource {
     );
     return switch (s) {
       Scenario.empty || Scenario.firstRun || Scenario.connecting => FakeSessions(const [], projects: projects),
-      Scenario.quiet => of([for (final x in all) x.id == r'$1' ? quietOrders(x, now) : x]),
+      Scenario.quiet || Scenario.spawning => of([for (final x in all) x.id == r'$1' ? quietOrders(x, now) : x]),
       Scenario.many => of(manySessions(now)),
       Scenario.cards => of(cardsSessions(now)),
       _ => of(all),

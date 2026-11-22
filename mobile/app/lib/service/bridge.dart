@@ -169,7 +169,7 @@ class BridgeBackend implements Backend, SpawnBackend {
         for (final e in old.ended.entries)
           if (e.value.until.isAfter(now)) e.key: e.value,
         for (final entry in old.cards.values)
-          entry.card.requestId: (reason: SpawnEnd.gone, until: now.add(const Duration(seconds: 30))),
+          entry.card.requestId: (reason: SpawnEnd.lost, until: now.add(const Duration(seconds: 30))),
       },
     );
   }

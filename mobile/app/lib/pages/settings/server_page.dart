@@ -12,6 +12,7 @@ import '../messages/connection_cards.dart' show FailureCard;
 import 'keep_alive_page.dart' show DayCard;
 import 'keys_page.dart' show HostKeyCard, confirmForgetHostKey;
 import 'parts.dart';
+import 'spawn_settings.dart';
 import 'settings_page.dart' show HelperRow, ServerCard, confirmRemoveServer;
 
 /// Opens one server's detail (DESIGN-mobile §16.5).
@@ -99,6 +100,7 @@ class _ServerPageState extends State<ServerPage> {
             ],
             if (!adding) ...[
               DayCard(view: _store.device.value, server: widget.server.id, top: Space.card),
+              SpawnGroup(serverId: widget.server.id),
               GroupLabel(l.settingsHostKey),
               HostKeyCard(view: v, named: false),
               if (v.trustedHostKey != null)

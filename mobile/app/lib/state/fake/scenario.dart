@@ -7,6 +7,7 @@ import 'fake_device.dart';
 import 'fake_prompts.dart';
 import 'fake_servers.dart';
 import 'fake_sessions.dart';
+import 'fake_spawns.dart';
 
 /// The fixed states the tests and the demo show (DESIGN-mobile §3.5, canvas
 /// rows D and E). Each fake decides from it what it holds.
@@ -39,6 +40,10 @@ enum Scenario {
 
   /// A permission with its command and a plan to approve wait (I9).
   cards,
+
+  /// No prompt waits; an agent asks to spawn two children (DESIGN-mobile
+  /// §17), and the phone stands in for the desktop.
+  spawning,
 }
 
 /// The tests' clock: Saturday 14 November 2026, 14:20.
@@ -54,6 +59,7 @@ PhoneStore fakeStore(Scenario s, {DateTime? now, AppSettings? settings}) {
     prompts: FakePrompts(sessions),
     settings: settings ?? AppSettings(),
     device: FakeDevice(at),
+    spawns: s == Scenario.spawning ? fakeSpawning(at) : null,
     now: () => at,
   );
 }

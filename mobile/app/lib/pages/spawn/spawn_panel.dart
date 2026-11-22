@@ -24,10 +24,6 @@ import '../prompt/term_block.dart';
 /// How long after a card's end the chat page still shows its chip.
 const spawnEndShown = Duration(seconds: 4);
 
-/// How long a card waits before it expires (ADR-0093 §6): when it came is
-/// this much before [SpawnCard.expiresAt].
-const spawnCardLife = Duration(minutes: 10);
-
 /// The prompt's lines shown before "expand" (§17.2).
 const _promptLines = 6;
 
@@ -171,7 +167,7 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
     final l = L10n.of(context);
     final store = StoreScope.of(context);
     final status = t.callout.copyWith(fontSize: 13, fontWeight: FontWeight.w600, height: 1.4, color: t.color.accentInk);
-    final waited = store.now().difference(card.expiresAt.subtract(spawnCardLife));
+    final waited = store.now().difference(card.came);
     final ago = waited.inMinutes < 1 ? l.answerWaitedJustNow : l.answerWaitedMinutes(waited.inMinutes);
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
@@ -535,6 +531,8 @@ class SpawnEndChip extends StatelessWidget {
     SpawnEnd.gone => l.spawnEndGone,
     SpawnEnd.failed => l.spawnEndFailed,
     SpawnEnd.off => l.spawnEndOff,
+    SpawnEnd.lost => l.spawnEndLost,
+    SpawnEnd.missing => l.spawnEndMissing,
     SpawnEnd.allowed || SpawnEnd.denied || SpawnEnd.other => null,
   };
 

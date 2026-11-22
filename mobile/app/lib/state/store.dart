@@ -16,7 +16,7 @@ import 'spawns.dart';
 class PhoneStore {
   PhoneStore({
     required this.servers,
-    required this.sessions,
+    required SessionsSource sessions,
     required this.chats,
     required this.prompts,
     required this.settings,
@@ -25,6 +25,7 @@ class PhoneStore {
     SpawnSource? spawns,
     DateTime Function()? now,
   }) : spawns = spawns ?? NoSpawns(),
+       sessions = spawns == null ? sessions : SpawnSessions(sessions, spawns),
        now = now ?? DateTime.now;
 
   /// The servers and their connections (DESIGN-mobile §16).

@@ -269,7 +269,7 @@ void main() {
     expect(await source.answer(source.cards.single, allow: false, trust: true), SpawnAnswer.gone);
     expect(jsonMap(first.requests('spawns.answer').last['params'])['trust'], isFalse);
     expect(source.cards, isEmpty);
-    expect(source.endOf(_request), SpawnEnd.gone);
+    expect(source.endOf(_request), SpawnEnd.missing);
     expect(service.where((j) => j['type'] == 'spawnCancel'), hasLength(1));
 
     source.revokeTrust(_server, approved.trust.single);
@@ -285,7 +285,7 @@ void main() {
     await _until(() => backend.status.value.phase == LinkPhase.retrying);
     expect(source.state(_server), StandinState.idle);
     expect(source.cards, isEmpty);
-    expect(source.endOf(_request), SpawnEnd.gone);
+    expect(source.endOf(_request), SpawnEnd.lost);
 
     source.revokePlace(_server, approved.places.single);
     host.receive({'op': 'poke'});

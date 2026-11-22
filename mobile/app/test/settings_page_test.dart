@@ -70,6 +70,12 @@ Future<void> _reach(WidgetTester tester, Finder finder) async {
   await settle(tester);
 }
 
+/// The switch on the row titled [title].
+Finder _switchOf(String title) => find.descendant(
+  of: find.ancestor(of: find.text(title), matching: find.byType(SwitchRow)),
+  matching: find.byType(PhSwitch),
+);
+
 Future<void> _toEnd(WidgetTester tester) async {
   await tester.drag(find.byType(Scrollable).first, const Offset(0, -3000));
   await settle(tester);
@@ -85,10 +91,12 @@ void main() {
       expect(find.text('ED25519 · SHA256:4kPqZ…9wLm'), findsOneWidget);
       expect(find.text('已核对 · 11 月 13 日'), findsOneWidget);
 
+      // The spawn group (§17.4) comes first: its switch is the first.
+      await _reach(tester, find.text('子代理一轮结束时'));
       await tester.tap(find.text('在等你时'));
       await settle(tester);
       expect(s.notifyWaiting, isFalse);
-      await tester.tap(find.byType(PhSwitch).at(1));
+      await tester.tap(_switchOf('一轮结束时'));
       await settle(tester);
       expect(s.notifyTurnEnded, isFalse);
       expect(s.notifySubagents, isFalse);
@@ -114,7 +122,7 @@ void main() {
       await pumpApp(tester, store, home: const SettingsPage());
       final handle = tester.ensureSemantics();
       expect(
-        tester.getSemantics(find.byType(PhSwitch).first),
+        tester.getSemantics(_switchOf('在等你时')),
         matchesSemantics(
           label: '在等你时\nagent 停下来问你、要你批准',
           hasToggledState: true,
@@ -273,6 +281,7 @@ void main() {
       final store = _store();
       await pumpApp(tester, store, home: const SettingsPage());
       final before = _device(store).refreshes;
+      await _reach(tester, find.text('锁屏后保持连接'));
       await tester.tap(find.text('锁屏后保持连接'));
       await settle(tester);
       expect(_device(store).refreshes, before + 1);

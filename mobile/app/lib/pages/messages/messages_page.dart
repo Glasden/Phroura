@@ -9,10 +9,12 @@ import '../../shell/shell.dart';
 import '../../state/connection.dart';
 import '../../state/servers.dart';
 import '../../state/sessions.dart';
+import '../../state/spawns.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
+import '../spawn/spawn_card.dart';
 import 'connection_cards.dart';
 import 'session_bits.dart';
 import 'session_row.dart';
@@ -81,9 +83,9 @@ class _MessagesPageState extends State<MessagesPage> {
     return [for (final id in _order) byId[id]!];
   }
 
-  void _openChat(SessionView s, {int? preselect}) {
+  void _openChat(SessionView s, {int? preselect, bool? spawnPreselect}) {
     StoreScope.of(context).sessions.markSeen(s.id);
-    openChat(context, s.id, preselect: preselect);
+    openChat(context, s.id, preselect: preselect, spawnPreselect: spawnPreselect);
   }
 
   @override
@@ -237,6 +239,7 @@ class _MessagesPageState extends State<MessagesPage> {
         if (s.waiting && liveOf(s)) s.id,
     ];
     if (_open != null && !waiting.contains(_open)) _open = null;
+    final spawns = StoreScope.of(context).spawns;
     final open = _open ?? (waiting.isEmpty ? null : waiting.first);
     return BackdropGroup(
       child: Column(
@@ -251,13 +254,25 @@ class _MessagesPageState extends State<MessagesPage> {
                   ? SessionRow(session: s, live: liveOf(s), home: homeOf(s), onTap: () => _openChat(s))
                   : Padding(
                       padding: const EdgeInsets.fromLTRB(Space.card, 0, Space.card, CardSize.below),
-                      child: s.id == open
-                          ? WaitingCard(
-                              session: s,
-                              onOpen: () => _openChat(s),
-                              onOption: (i) => _openChat(s, preselect: i),
-                            )
-                          : FoldedCard(session: s, onTap: () => setState(() => _open = s.id)),
+                      child: switch ((s.id == open, spawns.cardOf(s.id))) {
+                        (true, final card?) => SpawnWaitingCard(
+                          session: s,
+                          card: card,
+                          onOpen: () => _openChat(s),
+                          onChoice: (allow) => _openChat(s, spawnPreselect: allow),
+                        ),
+                        (false, final card?) => SpawnFoldedCard(
+                          session: s,
+                          card: card,
+                          onTap: () => setState(() => _open = s.id),
+                        ),
+                        (true, null) => WaitingCard(
+                          session: s,
+                          onOpen: () => _openChat(s),
+                          onOption: (i) => _openChat(s, preselect: i),
+                        ),
+                        (false, null) => FoldedCard(session: s, onTap: () => setState(() => _open = s.id)),
+                      },
                     ),
             ),
         ],

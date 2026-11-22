@@ -20,6 +20,7 @@ import 'appearance_page.dart';
 import 'keep_alive_page.dart';
 import 'keys_page.dart';
 import 'parts.dart';
+import 'spawn_settings.dart';
 import 'server_page.dart';
 
 /// Settings (DESIGN-mobile §14, canvas G1): only this phone's. The server
@@ -147,6 +148,9 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         ..._servers(context, servers, links.first),
+        // One server: its spawn settings under it (§17.4); several, in each
+        // one's detail.
+        if (!servers.several && servers.all.isNotEmpty) SpawnGroup(serverId: servers.all.first.id),
         GroupLabel(l.settingsGroupConnection),
         SettingsGroup(
           children: [

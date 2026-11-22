@@ -110,7 +110,8 @@ class Link {
   Stream<SpawnsPendingParams> get spawnsPending => _spawnsPending.stream;
   final _spawnsEnded = StreamController<SpawnsEndedParams>.broadcast(sync: true);
 
-  /// Card endings, including local invalidation on stop, link loss or not_found.
+  /// Card endings, including local ones: `cancelled` on stop, `lost` when
+  /// the link drops, `missing` when an answer finds the card gone.
   Stream<SpawnsEndedParams> get spawnsEnded => _spawnsEnded.stream;
   final _spawnsState = StreamController<SpawnsStateParams>.broadcast(sync: true);
   Stream<SpawnsStateParams> get spawnsState => _spawnsState.stream;
@@ -297,7 +298,7 @@ class Link {
       _probe = null;
       if (identical(_rpc, rpc)) {
         _spawnConnection = null;
-        _endSpawns('gone');
+        _endSpawns('lost');
         _setSpawnsListening(SpawnsListening.idle);
         _transport = null;
         _rpc = null;
@@ -534,7 +535,7 @@ class Link {
           (error.code == 3001 || error.reason == 'not_found') &&
           identical(_pendingSpawns[params.requestId], pending)) {
         _pendingSpawns.remove(params.requestId);
-        _spawnsEnded.add(SpawnsEndedParams(requestId: params.requestId, reason: 'gone'));
+        _spawnsEnded.add(SpawnsEndedParams(requestId: params.requestId, reason: 'missing'));
       }
       rethrow;
     }
