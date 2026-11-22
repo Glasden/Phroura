@@ -686,6 +686,7 @@
   "spawnFieldSystemPayload": "传给 agent 的系统提示词",
   "spawnFieldOther": "执行内容",
   "spawnCovers": "免确认管到的命令",
+  "spawnSystemCut": "只显示前 16 KiB，指纹按全文算",
   "spawnRun": "要执行",
   "spawnWhere": "在哪里",
   "spawnWorktree": "worktree",

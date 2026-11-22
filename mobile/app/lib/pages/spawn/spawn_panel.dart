@@ -359,16 +359,22 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
                 () => setState(() => coversOpen ? _coversOpen.remove(i) : _coversOpen.add(i)),
               ),
               if (coversOpen) ...[
+                // Whole values: a cut line could hide where two commands differ.
                 for (final (field, value) in [
                   (SpawnField.command, c.command),
                   (SpawnField.resume, c.resume),
                   (SpawnField.delegateCommand, c.delegateCommand),
                   (SpawnField.delegateResume, c.delegateResume),
                 ])
-                  if (value.isNotEmpty) _pair(_field(l, field), [value]),
+                  if (value.isNotEmpty) ...[label(_field(l, field)), TermBlock(_lines(value))],
                 if (c.systemPayload.isNotEmpty) ...[
                   label(_field(l, SpawnField.systemPayload)),
                   TermBlock(_lines(c.systemPayload)),
+                  if (c.systemCut)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(l.spawnSystemCut, style: t.caption.copyWith(color: t.color.textMuted)),
+                    ),
                 ],
                 const SizedBox(height: 4),
               ],
@@ -434,7 +440,15 @@ class _SpawnPanelState extends State<SpawnPanel> with TickerProviderStateMixin {
                 '${l.spawnSystem(systemLines)}  ${systemOpen ? '−' : '+'}',
                 () => setState(() => systemOpen ? _systemOpen.remove(i) : _systemOpen.add(i)),
               ),
-              if (systemOpen) ...[TermBlock(_lines(c.system)), const SizedBox(height: 8)],
+              if (systemOpen) ...[
+                TermBlock(_lines(c.system)),
+                if (c.systemCut)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(l.spawnSystemCut, style: t.caption.copyWith(color: t.color.textMuted)),
+                  ),
+                const SizedBox(height: 8),
+              ],
             ],
           ],
         ),

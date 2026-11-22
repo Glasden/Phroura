@@ -2807,6 +2807,8 @@
   "@spawnFieldOther": {"description":"Spawn cards on the phone (DESIGN-mobile §17, ADR-0093)."},
   "spawnCovers": "What trusting covers",
   "@spawnCovers": {"description":"Spawn cards on the phone (DESIGN-mobile §17, ADR-0093)."},
+  "spawnSystemCut": "Only the first 16 KiB is shown; the fingerprint covers all of it",
+  "@spawnSystemCut": {"description":"Spawn cards on the phone (DESIGN-mobile §17, ADR-0093)."},
   "spawnRun": "Runs",
   "@spawnRun": {"description":"Spawn cards on the phone (DESIGN-mobile §17, ADR-0093)."},
   "spawnWhere": "Where",
