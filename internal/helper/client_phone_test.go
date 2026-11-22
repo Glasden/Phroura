@@ -18,7 +18,7 @@ const phoneRequestID = "rq_0123456789abcdef0123456789abcdef"
 
 func newFakePhone(t *testing.T, opts fakeOpts) *fakeTerminal {
 	t.Helper()
-	return newFakeEndpoint(t, opts, phoneClientSocketName, phoneClientTokenName)
+	return newFakeEndpoint(t, opts, phoneSocketName, phoneTokenName)
 }
 
 func withPhone(env Env, phone *fakeTerminal) Env {

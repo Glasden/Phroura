@@ -10,20 +10,16 @@ import (
 	"phroura/internal/proto"
 )
 
-const (
-	phoneClientSocketEnv  = "PHROURA_PHONE_SOCK"
-	phoneClientSocketName = "phone.sock"
-	phoneClientTokenName  = "phone.token"
-)
+const phoneClientSocketEnv = "PHROURA_PHONE_SOCK"
 
 func phoneClientSocketPath(env Env) (string, error) {
 	if sock := env.getenv(phoneClientSocketEnv); sock != "" {
 		return sock, nil
 	}
-	return defaultSocketPath(env, phoneClientSocketName)
+	return defaultSocketPath(env, phoneSocketName)
 }
 
-func phoneClientTokenPath(sock string) string { return path.Join(path.Dir(sock), phoneClientTokenName) }
+func phoneClientTokenPath(sock string) string { return path.Join(path.Dir(sock), phoneTokenName) }
 
 func (c *cli) connectPhone(origin proto.Origin) (*session, error) {
 	sock, err := phoneClientSocketPath(c.env)

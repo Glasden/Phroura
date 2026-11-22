@@ -41,7 +41,7 @@ func (r *spawnRelays) close() {
 }
 
 func (s *serveState) connectSpawnRelay(ctx context.Context, origin proto.Origin) (*session, string, error) {
-	socket, err := defaultSocketPath(s.cli.env, phoneClientSocketName)
+	socket, err := defaultSocketPath(s.cli.env, phoneSocketName)
 	if err != nil {
 		return nil, "", err
 	}
