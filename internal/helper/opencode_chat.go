@@ -127,6 +127,7 @@ func (s *serveState) openCodeAction(ctx context.Context, tmuxSession, id, text s
 	if err := pane.client.prompt(ctx, id, text); err != nil {
 		return false, proto.ChatReasonUnknown, nil
 	}
+	s.recordChatInput(initial.pid)
 	return true, "", nil
 }
 

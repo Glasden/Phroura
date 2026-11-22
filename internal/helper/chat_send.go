@@ -199,7 +199,11 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		if err != nil || reason != "" {
 			return proto.ChatSendResult{Reason: reason}, chatActionMaybeError(err)
 		}
-		return sender.ChatDirectSend(ctx, s.cli.env, pid, pane.paneID, p.TranscriptPath, text), nil
+		result := sender.ChatDirectSend(ctx, s.cli.env, pid, pane.paneID, p.TranscriptPath, text)
+		if result.Sent {
+			s.recordChatInput(initial.pid)
+		}
+		return result, nil
 	}
 	_, reason, err = s.checkChatSendDraft(ctx, p, initial, lock, text, spec)
 	if err != nil {
@@ -271,6 +275,7 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		result.Reason = reason
 		return result, nil
 	}
+	s.recordChatInput(initial.pid)
 	s.waitChatTurn(ctx, p.Agent, last.agentPID, last.paneID)
 	return proto.ChatSendResult{Sent: true}, nil
 }
@@ -479,6 +484,7 @@ func (s *serveState) chatKeys(ctx context.Context, p proto.ChatKeysParams) (prot
 	if err := s.sendChatKeys(ctx, capture.pane.paneID, p.Keys); err != nil {
 		return zero, err
 	}
+	s.recordChatInput(initial.pid)
 	return proto.ChatActionResult{Sent: true}, nil
 }
 

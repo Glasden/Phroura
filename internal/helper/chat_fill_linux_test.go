@@ -118,6 +118,7 @@ func TestChatFillSequence(t *testing.T) {
 			if err != nil || result != (proto.ChatSendResult{Sent: true}) {
 				t.Fatalf("chat.fill: %+v, %v", result, err)
 			}
+			f.verifyInputTime(t, true)
 			calls := f.invoked(t)
 			keys := chatFillSentKeys(calls)
 			if !slices.Equal(keys, tc.keys) {

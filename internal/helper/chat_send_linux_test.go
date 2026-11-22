@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -105,6 +106,26 @@ func (f *chatActionFixture) screen(t *testing.T, name string) {
 	t.Helper()
 	writeTestFile(t, f.capture, "100 0 0 100 30 2 27 1 %1 1\n"+claudeReadyScreen(t, name))
 }
+func (f *chatActionFixture) verifyInputTime(t *testing.T, recorded bool) {
+	t.Helper()
+	home, _ := f.s.cli.env.homeDir()
+	file := path.Join(home, proto.RunDir, "chat", "100.input")
+	if !recorded {
+		if _, err := os.Lstat(file); !os.IsNotExist(err) {
+			t.Fatal("input timestamp recorded for an action without submitted input")
+		}
+		return
+	}
+	info, err := os.Lstat(file)
+	if err != nil || info.Mode() != 0600 {
+		t.Fatalf("input file: %v, %v", info, err)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil || string(data) != strconv.FormatInt(f.now.UnixNano(), 10)+"\n" {
+		t.Fatalf("input timestamp got %q, want %d (%v)", data, f.now.UnixNano(), err)
+	}
+}
+
 func defaultChatSend() proto.ChatSendParams {
 	return proto.ChatSendParams{Session: "ph-app-1", Agent: proto.AgentClaude, Text: "PRIVATE_TEXT_SENTINEL\n中文 👋"}
 }
@@ -119,6 +140,7 @@ func TestChatSendSequence(t *testing.T) {
 	if err != nil || got != (proto.ChatSendResult{Sent: true}) {
 		t.Fatalf("got %+v err=%v", got, err)
 	}
+	f.verifyInputTime(t, true)
 	calls := f.invoked(t)
 	if strings.Contains(calls, p.Text) || strings.Contains(calls, attachment) || strings.Contains(calls, "\n-r\n") {
 		t.Fatal("payload in argv or raw paste")
@@ -356,6 +378,7 @@ func TestChatActionInterruptAndKeys(t *testing.T) {
 			if err != nil || got.Sent != (status == "busy") || got.Reason != want {
 				t.Fatalf("got %+v %v", got, err)
 			}
+			f.verifyInputTime(t, false)
 			if strings.Contains(f.invoked(t), "\nEscape\n") != (status == "busy") {
 				t.Fatal("wrong interrupt input")
 			}
@@ -414,6 +437,7 @@ func TestChatActionInterruptAndKeys(t *testing.T) {
 			if err != nil || got.Reason != want || got.Sent != (mode == "same") {
 				t.Fatalf("got %+v %v want %s", got, err, want)
 			}
+			f.verifyInputTime(t, mode == "same")
 			calls := f.invoked(t)
 			if (mode != "same") && strings.Contains(calls, "\nsend-keys\n") {
 				t.Fatal("changed/refused screen received a key")

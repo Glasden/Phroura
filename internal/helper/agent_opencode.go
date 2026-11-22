@@ -241,6 +241,7 @@ func (s *serveState) openCodeFirst(ctx context.Context, tmuxSession string, want
 		return unknown, nil
 	}
 	if reply.Sent {
+		s.recordChatInput(initial.pid)
 		return proto.ChatSendResult{Sent: true}, nil
 	}
 	if reply.Reason == proto.ChatReasonChanged {

@@ -102,6 +102,7 @@ func (s *serveState) chatFill(ctx context.Context, p proto.ChatFillParams) (prot
 	if err := s.sendChatKeyTo(ctx, target, plan.finish); err != nil {
 		return zero, err
 	}
+	s.recordChatInput(initial.pid)
 	return proto.ChatSendResult{Sent: true}, nil
 }
 

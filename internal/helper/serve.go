@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"phroura/internal/proto"
+	"phroura/internal/spawnrules"
 	"phroura/internal/version"
 )
 
@@ -65,6 +66,7 @@ func (c *cli) serve(args []string) int {
 		s.cancel()
 	}
 	s.mu.Unlock()
+	s.stopStandin(nil, "")
 	s.stopGitJobs()
 	s.stopFSJobs()
 	s.workers.Wait()
@@ -100,6 +102,10 @@ type serveState struct {
 	watches        map[string]*fileWatch
 	nextWatch      int
 	sessions       *sessionCache
+	standinMu      sync.Mutex
+	standin        *standin
+	standinSpawns  spawnrules.SpawnState
+	standinRoute   chan struct{}
 	spawnMu        sync.Mutex
 	spawnProbes    map[string]spawnProbe
 	spawnKnown     map[string]proto.SpawnMeta
@@ -147,7 +153,12 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 			req.CloseAfterReply()
 			return nil, proto.Errorf(proto.CodeProtocolMismatch, "incompatible protocol version").With("expected", proto.Version)
 		}
-		req.AfterReply(func() { s.startMaintenance(ctx) })
+		req.AfterReply(func() {
+			if !s.maintenance {
+				s.startMaintenance(ctx)
+				s.startChatInputMaintenance(ctx)
+			}
+		})
 		return s.hello(ctx), nil
 	case proto.MethodTmuxSubscribe:
 		var p proto.TmuxSubscribeParams
