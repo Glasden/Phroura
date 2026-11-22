@@ -1763,7 +1763,7 @@
   "worktreeNoSessions": "暂无会话",
   "worktreeDirtyCount": "{count} 处改动",
   "worktreeMenuMore": "Worktree 操作",
-  "worktreeMenuNewSession": "在此新建会话",
+  "worktreeMenuNewSession": "在此新建会话…",
   "worktreeMenuChanges": "查看变更",
   "worktreeMenuBrowse": "浏览文件",
   "worktreeMenuCopyPath": "复制路径",

@@ -292,12 +292,7 @@ func diffWorktree(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff, 
 						switch menuItem {
 						case 0:
 							if !m.NoTmux {
-								kind := quickFirst(&m.Settings)
-								agent := ""
-								if kind != QuickShell {
-									agent = kind
-								}
-								m.do(Action{Kind: DoNewSession, Project: projectOfRepo(m, mainRoot), Dir: w.Path, Agent: agent})
+								openNewIn(m, diffNewAt{id}, w.Path)
 							}
 						case 1:
 							m.do(Action{Kind: DoBrowseProject, Project: projectOfRepo(m, mainRoot), Dir: w.Path})
@@ -313,7 +308,15 @@ func diffWorktree(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff, 
 			})
 		})
 	})
+	// New session here, chosen in the popover, opens under the chooser.
+	if m.forms.newAt == (diffNewAt{id}) {
+		newSessionPopover(c, t, m, b, newFromWorktree)
+	}
 }
+
+// diffNewAt is a Git tab's worktree chooser, the tab's id, as where the
+// new-session popover opens from (sessionForms.newAt).
+type diffNewAt struct{ tab string }
 
 // diffWorktreeRowHeight is the height of a worktree's row in the popover.
 func diffWorktreeRowHeight(t *theme.Tokens) float32 {

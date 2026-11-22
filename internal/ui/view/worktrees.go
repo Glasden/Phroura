@@ -442,12 +442,7 @@ func worktreeMenuChosen(c *ui.Context, m *Model, g Group, wt ProjectWorktree, ch
 		if m.NoTmux {
 			return
 		}
-		kind := quickFirst(&m.Settings)
-		agent := ""
-		if kind != QuickShell {
-			agent = kind
-		}
-		m.do(Action{Kind: DoNewSession, Project: g.Project, Dir: wt.Path, Agent: agent})
+		openNewIn(m, worktreeHeadKey{g.Dir, wt.Path}, wt.Path)
 	case wtMenuChanges:
 		m.do(Action{Kind: DoOpenChanges, Dir: wt.Path})
 	case wtMenuBrowse:
@@ -478,7 +473,8 @@ type worktreeHeadKey struct{ dir, path string }
 // group, displaying branch/main/merged/change cues and quick actions.
 func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt ProjectWorktree) {
 	tx := locales.In(c.Locale())
-	row := ui.Row(c.Key(worktreeHeadKey{g.Dir, wt.Path})).
+	key := worktreeHeadKey{g.Dir, wt.Path}
+	row := ui.Row(c.Key(key)).
 		Margin(theme.Space(1), 0, theme.Space(.5), 0).
 		Padding(theme.Space(.5), theme.Space(2), theme.Space(.5), theme.Space(2)).
 		Gap(theme.Space(1)).AlignItems(ui.Center).
@@ -539,8 +535,11 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 			if !addBtn.Hovered() && !addBtn.Pressed() {
 				addBtn.TextColor(branchCol)
 			}
-			if addBtn.Clicked() {
-				worktreeMenuChosen(c, m, g, wt, wtMenuNewSession)
+			if m.forms.newAt == key {
+				newSessionPopover(c, t, m, addBtn, newFromWorktree)
+			}
+			if addBtn.Clicked() && !m.NoTmux {
+				toggleNewIn(m, key, wt.Path)
 			}
 			moreBtn := widget.IconButton(c.Key("wt-more"), icons.Ellipsis, tx.WorktreeMenuMore(), widget.Compact()).Shrink(0)
 			menuOpen := ui.Local(moreBtn, moreKey{}, func() bool { return false })

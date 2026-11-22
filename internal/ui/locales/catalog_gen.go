@@ -26628,16 +26628,18 @@ func (msgs Messages) WorktreeMenuMore() string {
 	return Catalog.Format(msgs.locale, "worktreeMenuMore", nil)
 }
 
-// WorktreeMenuNewSession says "New session here"
+// WorktreeMenuNewSession says "New session here…"
 // in the language the app shows.
 //
-// Worktree action opening a new session in this worktree directory.
+// Worktree action (its + and menu item) opening the new-session popover
+// with this worktree chosen, to pick what the session runs.
 func WorktreeMenuNewSession() string { return In(i18n.Locale()).WorktreeMenuNewSession() }
 
-// WorktreeMenuNewSession says "New session here"
+// WorktreeMenuNewSession says "New session here…"
 // in the language of msgs.
 //
-// Worktree action opening a new session in this worktree directory.
+// Worktree action (its + and menu item) opening the new-session popover
+// with this worktree chosen, to pick what the session runs.
 func (msgs Messages) WorktreeMenuNewSession() string {
 	return Catalog.Format(msgs.locale, "worktreeMenuNewSession", nil)
 }

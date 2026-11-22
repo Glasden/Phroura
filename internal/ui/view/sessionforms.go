@@ -30,10 +30,14 @@ type sessionForms struct {
 	// newOpen is the new-session popover, by the button it opened from,
 	// and newWas whether it showed in the last frame.
 	newOpen, newWas [newFroms]bool
-	form            newForm
-	pick            dirPick
-	project         projectForms
-	worktree        worktreeForms
+	// newAt is which worktree's popover it is while it opens from
+	// newFromWorktree: a worktreeHeadKey for a header in the left column, a
+	// diffNewAt for a Git tab's worktree chooser.
+	newAt    any
+	form     newForm
+	pick     dirPick
+	project  projectForms
+	worktree worktreeForms
 }
 
 // newFrom is a button that opens the new-session popover. The left
@@ -43,6 +47,9 @@ type newFrom int
 const (
 	newFromTabBar newFrom = iota // the terminal tab bar's +
 	newFromEmpty                 // the empty island's button
+	// newFromWorktree: a worktree's New session here, from its header's + or
+	// menu in the left column, or its menu in a Git tab's chooser (newAt).
+	newFromWorktree
 	newFroms
 )
 
@@ -110,6 +117,32 @@ func toggleNew(m *Model, from newFrom) {
 	m.forms.form = f
 	m.forms.newOpen = [newFroms]bool{}
 	m.forms.newOpen[from] = true
+}
+
+// openNewIn opens the new-session popover from the worktree at, under its +
+// or its Git tab's chooser, with the worktree in dir chosen. What the session
+// runs stays the user's to choose (§9.13): a header has no room for a button
+// per agent, and the first card takes the focus, so Enter makes what the
+// first button on the projects' rows would.
+func openNewIn(m *Model, at any, dir string) {
+	f := &m.forms
+	f.form = newForm{dir: dir}
+	f.newAt = at
+	f.newOpen = [newFroms]bool{}
+	f.newOpen[newFromWorktree] = true
+	// Another worktree's may have shown in the last frame: this one opens
+	// anew, and its first card takes the focus.
+	f.newWas[newFromWorktree] = false
+}
+
+// toggleNewIn is openNewIn from at's +, which closes the popover as it
+// shows from there.
+func toggleNewIn(m *Model, at any, dir string) {
+	if m.forms.newOpen[newFromWorktree] && m.forms.newAt == at {
+		m.forms.newOpen[newFromWorktree] = false
+		return
+	}
+	openNewIn(m, at, dir)
 }
 
 // groupOf returns the group of the session named name.

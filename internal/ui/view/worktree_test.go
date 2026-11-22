@@ -595,3 +595,153 @@ func TestWorktreeRemoveNeedsAnIdentity(t *testing.T) {
 		t.Fatalf("detached chooser label = %q", got)
 	}
 }
+
+// TestWorktreeNewSessionOpensPopover checks a worktree's New session here
+// (§9.13): its + and menu in the left column, and its menu in a Git tab's
+// chooser, open the new-session popover with the worktree chosen. What runs is
+// the card the user picks; Enter makes the first on the projects' rows.
+func TestWorktreeNewSessionOpensPopover(t *testing.T) {
+	const (
+		mainPath    = "/home/dev/atlas-web"
+		managedPath = "/home/dev/atlas-web/.phroura/worktrees/feat-auth"
+		hotfixPath  = "/home/dev/atlas-web-hotfix"
+	)
+	tx := locales.In("en")
+	setup := func(t *testing.T, edit func(*Model)) (*ui.Tester, *Model, *[]Action) {
+		t.Helper()
+		var got []Action
+		var m *Model
+		tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 1180, 740, func(c *ui.Context, _ *theme.Tokens) {
+			if m == nil {
+				m = worktreeTestModel(t, "en", time.Date(2026, 4, 15, 14, 0, 0, 0, time.UTC))
+				m.Do = func(a Action) { got = append(got, a) }
+				if edit != nil {
+					edit(m)
+				}
+			}
+			Window(c, m)
+		})
+		tt.Frame()
+		return tt, m, &got
+	}
+	// opened checks that the popover shows, the first card focused, and that
+	// nothing was made yet.
+	opened := func(t *testing.T, tt *ui.Tester, m *Model, got []Action, dir string) quickEntry {
+		t.Helper()
+		tt.Frame()
+		tt.Frame()
+		first := quickEntryOf(&m.Settings, tx, quickFirst(&m.Settings))
+		if !tt.HasText(tx.NewSessionRun()) || !tt.Focused(first.newSessionLabel(tx)) {
+			t.Fatalf("popover %v, first card focused %v", tt.HasText(tx.NewSessionRun()), tt.Focused(first.newSessionLabel(tx)))
+		}
+		if len(got) != 0 {
+			t.Fatalf("a session was made before a card was chosen: %+v", got)
+		}
+		if m.forms.form.dir != dir {
+			t.Fatalf("popover's directory %q, want %q", m.forms.form.dir, dir)
+		}
+		return first
+	}
+
+	t.Run("sidebar", func(t *testing.T) {
+		tt, m, got := setup(t, nil)
+		// feat-auth's +: on its header's row, in line with the first header's.
+		plus, ok := tt.Find(tx.WorktreeMenuNewSession())
+		row, ok2 := tt.Find("feat-auth")
+		if !ok || !ok2 {
+			t.Fatalf("no + (%v) or feat-auth header (%v): %v", ok, ok2, tt.Texts())
+		}
+		clickPlus := func() { tt.ClickAt(plus.X+plus.W/2, row.Y+row.H/2) }
+		clickPlus()
+		first := opened(t, tt, m, *got, managedPath)
+		uitest.Save(t, tt, "worktree-new-session-sidebar")
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		want := Action{Kind: DoNewSession, Project: "atlas-web", Dir: managedPath, Agent: first.agent()}
+		if len(*got) != 1 || (*got)[0] != want {
+			t.Fatalf("Enter made %+v, want %+v", *got, want)
+		}
+		if tt.HasText(tx.NewSessionRun()) {
+			t.Fatal("the popover stayed")
+		}
+
+		// Another card runs another agent, in the same worktree.
+		*got = nil
+		clickPlus()
+		opened(t, tt, m, *got, managedPath)
+		if err := tt.Click("Codex"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		want.Agent = AgentCodex
+		if len(*got) != 1 || (*got)[0] != want {
+			t.Fatalf("the Codex card made %+v, want %+v", *got, want)
+		}
+
+		// The + again closes it.
+		*got = nil
+		clickPlus()
+		opened(t, tt, m, *got, managedPath)
+		clickPlus()
+		tt.Frame()
+		tt.Frame()
+		if m.forms.newOpen[newFromWorktree] || len(*got) != 0 {
+			t.Fatalf("the + again left the popover %v, made %+v", m.forms.newOpen[newFromWorktree], *got)
+		}
+
+		// The header's menu opens it too, for its own worktree.
+		if err := tt.RightClick("hotfix"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+		// The menu's first item, a row above View changes: the headers' +
+		// buttons have its label too.
+		changes, ok := tt.Find(tx.WorktreeMenuChanges())
+		browse, ok2 := tt.Find(tx.WorktreeMenuBrowse())
+		if !ok || !ok2 {
+			t.Fatalf("no menu: %v", tt.Texts())
+		}
+		*got = nil
+		step := browse.Y - changes.Y
+		tt.ClickAt(changes.X+changes.W/2, changes.Y+changes.H/2-step)
+		opened(t, tt, m, *got, hotfixPath)
+		if m.forms.newAt != (worktreeHeadKey{mainPath, hotfixPath}) {
+			t.Fatalf("popover opened from %#v, want hotfix's header", m.forms.newAt)
+		}
+	})
+
+	t.Run("git tab", func(t *testing.T) {
+		// No headers in the left column, so that the chooser's are the only
+		// worktree actions.
+		tt, m, got := setup(t, func(m *Model) {
+			m.Groups[0].Worktrees = nil
+			m.Groups[0].SessionWorktrees = nil
+			m.Right.Chosen = 1
+		})
+		if err := tt.Click(tx.DiffWorktreeChoose()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if err := tt.Click(tx.WorktreeMenuMore()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if err := tt.Click(tx.WorktreeMenuNewSession()); err != nil {
+			t.Fatal(err)
+		}
+		first := opened(t, tt, m, *got, mainPath)
+		uitest.Save(t, tt, "worktree-new-session-git")
+		if _, ok := m.forms.newAt.(diffNewAt); !ok {
+			t.Fatalf("popover opened from %#v, want the Git tab's chooser", m.forms.newAt)
+		}
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		want := Action{Kind: DoNewSession, Project: "atlas-web", Dir: mainPath, Agent: first.agent()}
+		if len(*got) != 1 || (*got)[0] != want {
+			t.Fatalf("Enter made %+v, want %+v", *got, want)
+		}
+	})
+}
