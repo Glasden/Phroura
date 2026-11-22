@@ -487,6 +487,15 @@ func TestChatActionBusyErrorsAndCleanup(t *testing.T) {
 	if err != nil || interrupted.Reason != proto.ChatReasonBusy {
 		t.Fatal("interrupt ignored lock")
 	}
+	queue := proto.ChatQueueParams{Session: p.Session, Agent: p.Agent}
+	sentNow, err := f.s.chatSendNow(context.Background(), queue)
+	if err != nil || sentNow.Reason != proto.ChatReasonBusy {
+		t.Fatal("send now ignored lock")
+	}
+	withdrawn, err := f.s.chatWithdraw(context.Background(), queue)
+	if err != nil || withdrawn.Reason != proto.ChatReasonBusy || withdrawn.Withdrawn == nil {
+		t.Fatal("withdraw ignored lock or omitted the result array")
+	}
 	keyed, err := f.s.chatKeys(context.Background(), proto.ChatKeysParams{Session: p.Session, Agent: p.Agent})
 	if err != nil || keyed.Reason != proto.ChatReasonBusy {
 		t.Fatal("keys ignored lock")
@@ -509,10 +518,16 @@ func TestChatActionServeDispatchAndValidation(t *testing.T) {
 	env := testMethodEnv(t)
 	peer := newServePeer(t, env)
 	peer.hello(t)
-	for _, method := range []string{proto.MethodChatSend, proto.MethodChatInterrupt, proto.MethodChatKeys} {
+	for _, method := range []string{proto.MethodChatSend, proto.MethodChatInterrupt, proto.MethodChatKeys, proto.MethodChatSendNow, proto.MethodChatWithdraw} {
 		requireCode(t, peer.call(method, map[string]any{"session": 1}, nil), proto.CodeInvalidParams)
 	}
 	requireCode(t, peer.call(proto.MethodChatSend, defaultChatSend(), nil), proto.CodeUnsupported)
+	for _, method := range []string{proto.MethodChatSendNow, proto.MethodChatWithdraw} {
+		requireCode(t, peer.call(method, proto.ChatQueueParams{Session: "ph-app-1", Agent: proto.AgentClaude}, nil), proto.CodeUnsupported)
+	}
+	requireCode(t, peer.call(proto.MethodChatSend, proto.ChatSendParams{Session: "ph-app-1", Agent: proto.AgentAgy, Text: "test", Running: "step"}, nil), proto.CodeUnsupported)
+	requireCode(t, peer.call(proto.MethodChatSend, proto.ChatSendParams{Session: "ph-app-1", Agent: proto.AgentClaude, Text: "test", Running: "turn"}, nil), proto.CodeInvalidParams)
+
 	blank := proto.ChatSendParams{Session: "ph-app-1", Agent: proto.AgentOpenCode, AgentSessionID: "ses_demo", Text: " \n\t "}
 	requireCode(t, peer.call(proto.MethodChatSend, blank, nil), proto.CodeInvalidParams)
 	requireCode(t, peer.call(proto.MethodChatInterrupt, proto.ChatInterruptParams{Session: "ph-app-1", Agent: "claude"}, nil), proto.CodeUnsupported)

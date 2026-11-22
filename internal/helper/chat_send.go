@@ -82,15 +82,14 @@ func (s *serveState) beginChatAction(ctx context.Context, session string) (chatR
 	return pane, lock, busy, err
 }
 
-// checkChatSend shares chat.ready's foreground/process and adapter checks, adding
-// the server-only self-state/conversation rules. Subsequent checks skip both draft
-// and empty-composer detection: the current call has already pasted into it.
-func (s *serveState) checkChatSend(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, first bool, text string) (chatReadyPane, string, error) {
-	pane, err := s.captureChatActionPane(ctx, p.Session, true, true)
+// captureChatAgent rechecks the session's current pane and foreground, while
+// callers continue to address input to the locked pane ID.
+func (s *serveState) captureChatAgent(ctx context.Context, session, kind string, initial chatReadyPane, screen bool) (chatReadyPane, string, error) {
+	pane, err := s.captureChatActionPane(ctx, session, screen, true)
 	if err != nil {
 		return pane, "", chatActionError(err)
 	}
-	pid, reason, err := chatReadyForeground(s.cli.env.ProcRoot, pane, p.Agent)
+	pid, reason, err := chatReadyForeground(s.cli.env.ProcRoot, pane, kind)
 	if reason != "" || err != nil {
 		return pane, reason, chatActionMaybeError(err)
 	}
@@ -98,39 +97,112 @@ func (s *serveState) checkChatSend(ctx context.Context, p proto.ChatSendParams, 
 		return pane, proto.ChatReadyNoAgent, nil
 	}
 	pane.agentPID = pid
-	agent := &proto.PaneAgent{Kind: p.Agent, PID: pid}
-	readAgentSelfState(s.cli.env, &s.selfStates, agent, pane.plainScreen())
-	switch agent.State {
-	case proto.StateWaiting:
-		return pane, proto.ChatReadyWaiting, nil
-	case proto.StateRunning:
-		return pane, proto.ChatReadyRunning, nil
+	return pane, "", nil
+}
+
+func (s *serveState) chatSendAgent(ctx context.Context, pane chatReadyPane, kind, transcript string) proto.PaneAgent {
+	agent := proto.PaneAgent{Kind: kind, PID: pane.agentPID}
+	var screen *agentScreen
+	if _, ok := lookupAdapter(kind).(screenStateReader); ok {
+		screen = pane.plainScreen()
 	}
-	if p.TranscriptPath != "" && agent.TranscriptPath != "" && p.TranscriptPath != agent.TranscriptPath {
-		return pane, proto.ChatReasonConversation, nil
+	readAgentSelfState(s.cli.env, &s.selfStates, &agent, screen)
+	if kind == proto.AgentCodex && transcript != "" {
+		// Codex's hook is optional and can be late. Use its conversation
+		// identity only: the live composer and running row decide readiness.
+		readAgentHookState(readHookStates(ctx, s.cli.env), &agent)
+		agent.State = ""
+	}
+	return agent
+}
+
+func chatConversationChanged(want string, agent proto.PaneAgent) bool {
+	return want != "" && agent.TranscriptPath != "" && want != agent.TranscriptPath
+}
+
+type chatSendCheck struct {
+	pane    chatReadyPane
+	running bool
+}
+
+// checkChatSend is also used to check the legacy model-switch sequence.
+func (s *serveState) checkChatSend(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, first bool, text string) (chatReadyPane, string, error) {
+	check, reason, err := s.checkChatSendPane(ctx, p, initial, first, text, nil)
+	return check.pane, reason, err
+}
+
+// keys is set only for chat.send to a steering-capable agent. Subsequent checks
+// keep its selected submit sequence and skip the draft check after pasting.
+func (s *serveState) checkChatSendPane(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, first bool, text string, keys *agentSteerState) (chatSendCheck, string, error) {
+	pane, reason, err := s.captureChatAgent(ctx, p.Session, p.Agent, initial, true)
+	check := chatSendCheck{pane: pane}
+	if reason != "" || err != nil {
+		return check, reason, err
+	}
+	agent := s.chatSendAgent(ctx, pane, p.Agent, p.TranscriptPath)
+	if agent.State == proto.StateWaiting {
+		return check, proto.ChatReadyWaiting, nil
+	}
+	check.running = agent.State == proto.StateRunning
+	if p.Agent == proto.AgentCodex {
+		screen := pane.chatSteerScreen(p.Agent, agent.State)
+		if first && (screen.prompt || !screen.empty) || keys != nil && screen.prompt {
+			return check, proto.ChatReadyComposer, nil
+		}
+		check.running = screen.running
+	}
+	if check.running && (keys == nil || p.Running == "" || len(p.Attachments) != 0) {
+		return check, proto.ChatReadyRunning, nil
+	}
+	if keys != nil && first {
+		*keys = s.agentSteer(p.Agent, pane.agentPID)
+	}
+	chord := keys != nil && keys.Steer == proto.SteerReady
+	if check.running && !chord {
+		reason := proto.ChatReasonKeys
+		if keys.Steer == proto.SteerRestart {
+			reason = proto.ChatReasonRestart
+		}
+		return check, reason, nil
+	}
+	if chatConversationChanged(p.TranscriptPath, agent) {
+		return check, proto.ChatReasonConversation, nil
 	}
 	adapter := lookupAdapter(p.Agent)
 	composer, hasComposer := adapter.(chatComposer)
 	if agent.State == "" && !hasComposer {
-		return pane, proto.ChatReasonUnknown, nil
+		return check, proto.ChatReasonUnknown, nil
 	}
 	// Without the screen, shell mode cannot be ruled out: fail closed.
 	if shell, ok := adapter.(chatShellComposer); ok && (pane.rows == nil || shell.ChatShellComposer(pane.rows, pane.cols)) {
-		return pane, proto.ChatReadyComposer, nil
+		return check, proto.ChatReadyComposer, nil
 	}
-	if first && hasComposer && (!pane.cursorVisible || !composer.EmptyChatComposer(pane.rows, pane.cols, pane.cursorX, pane.cursorY)) {
-		return pane, proto.ChatReadyComposer, nil
+	if p.Agent == proto.AgentClaude && chord {
+		screen := pane.chatSteerScreen(p.Agent, agent.State)
+		if screen.prompt {
+			return check, proto.ChatReadyWaiting, nil
+		}
+		if first && !screen.composer {
+			return check, proto.ChatReadyComposer, nil
+		}
+		if first && !screen.empty {
+			return check, proto.ChatReadyDraft, nil
+		}
 	}
-	if first {
+	if first && hasComposer && p.Agent != proto.AgentCodex && (!pane.cursorVisible || !composer.EmptyChatComposer(pane.rows, pane.cols, pane.cursorX, pane.cursorY)) {
+		return check, proto.ChatReadyComposer, nil
+	}
+	if first && !(p.Agent == proto.AgentClaude && chord) {
 		if draft, ok := adapter.(chatDraft); ok && draft.ChatDraft(pane.rows, pane.cols, pane.cursorY) {
-			return pane, proto.ChatReadyDraft, nil
+			return check, proto.ChatReadyDraft, nil
 		}
 	}
 	if strings.Contains(text, "\n") && pane.bracket == "0" {
-		return pane, proto.ChatReasonPaste, nil
+		return check, proto.ChatReasonPaste, nil
 	}
-	return pane, "", nil
+	return check, "", nil
 }
+
 func chatActionMaybeError(err error) error {
 	if err == nil {
 		return nil
@@ -141,7 +213,7 @@ func chatActionMaybeError(err error) error {
 func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (proto.ChatSendResult, error) {
 	var result proto.ChatSendResult
 	spec, ok := proto.LookupAgent(p.Agent)
-	if !ok || !spec.ChatSend || len(p.Attachments) > 0 && !spec.ChatAttachments {
+	if !ok || !spec.ChatSend || len(p.Attachments) > 0 && !spec.ChatAttachments || p.Running != "" && !spec.ChatSteer {
 		return result, proto.Errorf(proto.CodeUnsupported, "agent chat send is unavailable")
 	}
 	text, reason := proto.PrepareChatText(p.Text, spec)
@@ -205,7 +277,11 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		}
 		return result, nil
 	}
-	_, reason, err = s.checkChatSendDraft(ctx, p, initial, lock, text, spec)
+	var keys *agentSteerState
+	if spec.ChatSteer {
+		keys = new(agentSteerState)
+	}
+	check, reason, err := s.checkChatSendDraftPane(ctx, p, initial, lock, text, spec, keys)
 	if err != nil {
 		return result, err
 	}
@@ -213,10 +289,16 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		result.Reason = reason
 		return result, nil
 	}
+	initial.agentPID = check.pane.agentPID
+	chord := keys != nil && keys.Steer == proto.SteerReady
+	target := "=" + p.Session + ":"
+	if chord {
+		target = initial.paneID
+	}
 	images := 0
 	for i, input := range inputs {
 		if i > 0 {
-			_, reason, err = s.checkChatSend(ctx, p, initial, false, text)
+			_, reason, err = s.checkChatSendPane(ctx, p, initial, false, text, keys)
 			if err != nil {
 				return result, err
 			}
@@ -225,7 +307,7 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 				return result, nil
 			}
 		}
-		if err := s.pasteChat(ctx, p.Session, input, false); err != nil {
+		if err := s.pasteChatTo(ctx, target, input, false); err != nil {
 			return result, err
 		}
 		result.Pasted = true
@@ -247,7 +329,8 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 			if err := s.waitChat(ctx, min(chatImagePoll, remaining)); err != nil {
 				return result, chatActionError(err)
 			}
-			pane, reason, err := s.checkChatSend(ctx, p, initial, false, text)
+			current, reason, err := s.checkChatSendPane(ctx, p, initial, false, text, keys)
+			pane := current.pane
 			if err != nil {
 				return result, err
 			}
@@ -267,7 +350,10 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 			}
 		}
 	}
-	last, reason, err := s.enterChatSend(ctx, p, initial, text)
+	if chord {
+		return s.submitChatChord(ctx, p, initial, check.running, text, inputs[len(inputs)-1], images)
+	}
+	last, reason, err := s.enterChatSendPane(ctx, p, initial, text, keys)
 	if err != nil {
 		return result, err
 	}
@@ -283,41 +369,56 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 // checkChatSendDraft applies the initial send/model checks and clears a draft
 // at most once, using the same persisted interval across both methods and serves.
 func (s *serveState) checkChatSendDraft(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, lock *chatPaneLock, text string, spec proto.AgentSpec) (chatReadyPane, string, error) {
-	pane, reason, err := s.checkChatSend(ctx, p, initial, true, text)
-	if err == nil && reason == proto.ChatReadyDraft && spec.ChatClear != "" && s.chatTime().Sub(lock.lastClear()) > chatClearInterval {
+	check, reason, err := s.checkChatSendDraftPane(ctx, p, initial, lock, text, spec, nil)
+	return check.pane, reason, err
+}
+
+func (s *serveState) checkChatSendDraftPane(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, lock *chatPaneLock, text string, spec proto.AgentSpec, keys *agentSteerState) (chatSendCheck, string, error) {
+	check, reason, err := s.checkChatSendPane(ctx, p, initial, true, text, keys)
+	if err == nil && reason == proto.ChatReadyDraft && !check.running && spec.ChatClear != "" && s.chatTime().Sub(lock.lastClear()) > chatClearInterval {
+		initial.agentPID = check.pane.agentPID
 		// Persist before pressing: an interrupted/failed command must never allow a
 		// second serve to send a rapid second Ctrl+C after a possibly delivered first.
 		if err := lock.recordClear(s.chatTime()); err != nil {
-			return pane, "", chatActionError(err)
+			return check, "", chatActionError(err)
 		}
 		key := spec.ChatClear
 		if key == "\x03" {
 			key = "C-c"
 		}
-		if err := s.sendChatKey(ctx, p.Session, key); err != nil {
-			return pane, "", err
+		target := "=" + p.Session + ":"
+		if keys != nil && keys.Steer == proto.SteerReady {
+			target = initial.paneID
+		}
+		if err := s.sendChatKeyTo(ctx, target, key); err != nil {
+			return check, "", err
 		}
 		// And again once pressed: the press may come well after the first record,
 		// and the next serve counts its 3 seconds from here.
 		if err := lock.recordClear(s.chatTime()); err != nil {
-			return pane, "", chatActionError(err)
+			return check, "", chatActionError(err)
 		}
 		if err := s.waitChat(ctx, chatClearWait); err != nil {
-			return pane, "", chatActionError(err)
+			return check, "", chatActionError(err)
 		}
-		return s.checkChatSend(ctx, p, initial, true, text)
+		return s.checkChatSendPane(ctx, p, initial, true, text, keys)
 	}
-	return pane, reason, err
+	return check, reason, err
 }
 
 // enterChatSend rechecks the foreground and self-state after pasting, then presses
 // Enter. Only ordinary chat.send waits for the following turn to start.
 func (s *serveState) enterChatSend(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, text string) (chatReadyPane, string, error) {
-	last, reason, err := s.checkChatSend(ctx, p, initial, false, text)
+	return s.enterChatSendPane(ctx, p, initial, text, nil)
+}
+
+func (s *serveState) enterChatSendPane(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, text string, keys *agentSteerState) (chatReadyPane, string, error) {
+	p.Running = ""
+	last, reason, err := s.checkChatSendPane(ctx, p, initial, false, text, keys)
 	if err != nil || reason != "" {
-		return last, reason, err
+		return last.pane, reason, err
 	}
-	return last, "", s.sendChatKey(ctx, p.Session, "Enter")
+	return last.pane, "", s.sendChatKey(ctx, p.Session, "Enter")
 }
 
 // waitChatTurn holds the caller's lock until the agent's own state leaves idle,
@@ -385,11 +486,11 @@ func (s *serveState) sendChatKey(ctx context.Context, session, key string) error
 	return s.sendChatKeyTo(ctx, "="+session+":", key)
 }
 
-func (s *serveState) sendChatKeyTo(ctx context.Context, target, key string) error {
+func (s *serveState) sendChatKeyTo(ctx context.Context, target string, keys ...string) error {
 	if err := ctx.Err(); err != nil {
 		return chatActionError(err)
 	}
-	if _, err := s.tmux.run(ctx, "send-keys", "-t", target, key); err != nil {
+	if _, err := s.tmux.run(ctx, append([]string{"send-keys", "-t", target}, keys...)...); err != nil {
 		return chatActionError(err)
 	}
 	return nil
@@ -414,30 +515,15 @@ func (s *serveState) chatInterrupt(ctx context.Context, p proto.ChatInterruptPar
 	}
 	defer lock.Close()
 	_, screenState := lookupAdapter(p.Agent).(screenStateReader)
-	pane, err := s.captureChatActionPane(ctx, p.Session, screenState, true)
-	if err != nil {
-		return zero, chatActionError(err)
+	pane, reason, err := s.captureChatAgent(ctx, p.Session, p.Agent, initial, screenState || p.Agent == proto.AgentCodex)
+	if err != nil || reason != "" {
+		return proto.ChatActionResult{Reason: reason}, err
 	}
-	pid, reason, err := chatReadyForeground(s.cli.env.ProcRoot, pane, p.Agent)
-	if err != nil {
-		return zero, chatActionError(err)
-	}
-	if reason != "" {
-		return proto.ChatActionResult{Reason: reason}, nil
-	}
-	if pane.pid != initial.pid || pane.paneID != initial.paneID {
-		return proto.ChatActionResult{Reason: proto.ChatReadyNoAgent}, nil
-	}
-	agent := &proto.PaneAgent{Kind: p.Agent, PID: pid}
-	readAgentSelfState(s.cli.env, &s.selfStates, agent, pane.plainScreen())
-	switch agent.State {
-	case proto.StateWaiting:
-		reason = proto.ChatReadyWaiting
-	case proto.StateIdle:
-		reason = proto.ChatReadyIdle
-	case proto.StateRunning:
-	default:
-		reason = proto.ChatReasonUnknown
+	if p.Agent == proto.AgentCodex {
+		reason = pane.codexReadyReason(true)
+	} else {
+		agent := s.chatSendAgent(ctx, pane, p.Agent, "")
+		reason = chatRunningReason(agent.State)
 	}
 	if reason != "" {
 		return proto.ChatActionResult{Reason: reason}, nil

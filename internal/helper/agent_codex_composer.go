@@ -3,6 +3,7 @@ package helper
 import (
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // Codex uses the terminal's reported background. tmux can restore that color
@@ -32,4 +33,41 @@ func (codexAgent) EmptyChatComposer(rows []string, cols, cursorX, cursorY int) b
 	hint := "\x1b[0m \x1b[2m" + visible + "\x1b[0m"
 	marker, ok := strings.CutSuffix(row, hint)
 	return ok && (marker == "\x1b[1m›" || codexChatUltraMarker.MatchString(marker))
+}
+
+const codexClearNotesFooter = "tab or esc to clear notes"
+
+func codexPromptFooter(rows []string) bool {
+	for _, row := range rows {
+		if strings.HasPrefix(strings.TrimSpace(row), codexClearNotesFooter) ||
+			strings.Contains(row, "Press enter to confirm or esc to cancel") ||
+			strings.Contains(row, "enter to submit answer") {
+			return true
+		}
+	}
+	return false
+}
+
+// codexPromptNotes recognizes the short, visible notes field above its footer.
+func codexPromptNotes(rows []string, cursorRow int) (string, bool) {
+	if cursorRow < 0 || cursorRow+1 >= len(rows) ||
+		!strings.HasPrefix(strings.TrimSpace(rows[cursorRow+1]), codexClearNotesFooter) {
+		return "", false
+	}
+	return strings.CutPrefix(rows[cursorRow], "  › ")
+}
+
+// A visible follow-up header prohibits Escape even if its entries could not
+// be parsed. Only the rows between the composer and running row count.
+func codexTurnQueueVisible(rows []string, composerTop int) bool {
+	for i := composerTop - 1; i >= 0 && composerTop-i <= maxCodexQueueScan; i-- {
+		row := strings.TrimRightFunc(rows[i], unicode.IsSpace)
+		if strings.HasPrefix(row, codexQueueTurnHeader) {
+			return true
+		}
+		if codexRunningRow.MatchString(row) {
+			break
+		}
+	}
+	return false
 }

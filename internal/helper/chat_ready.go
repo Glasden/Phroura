@@ -40,7 +40,7 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 	checkDraft = checkDraft && !p.Interrupt && !checkImages
 	_, screenState := adapter.(screenStateReader)
 	direct, directSend := adapter.(chatDirectSender)
-	pane, err := s.captureChatActionPane(ctx, p.Session, checkComposer || checkDraft || checkImages || screenState, directSend)
+	pane, err := s.captureChatActionPane(ctx, p.Session, checkComposer || checkDraft || checkImages || screenState || p.Agent == proto.AgentCodex, directSend)
 	if err != nil {
 		return zero, err
 	}
@@ -50,6 +50,10 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 	}
 	if directSend {
 		reason := direct.ChatDirectReady(ctx, s.cli.env, pid, pane.paneID)
+		return proto.ChatReadyResult{Ready: reason == "", Reason: reason}, nil
+	}
+	if p.Agent == proto.AgentCodex {
+		reason := pane.codexReadyReason(p.Interrupt)
 		return proto.ChatReadyResult{Ready: reason == "", Reason: reason}, nil
 	}
 	agent := &proto.PaneAgent{Kind: p.Agent, PID: pid}

@@ -55,6 +55,8 @@ func TestChatReadyServe(t *testing.T) {
 	claudeScreen := func(name, cursor string) string {
 		return "100 0 0 100 30 " + cursor + "\n" + claudeReadyScreen(t, name)
 	}
+	codexRunning := strings.Replace(codexComposer, "\n", "• Working (1s • esc to interrupt)\n", 1)
+	codexPrompt := strings.Replace(codexComposer, "Ask Codex to do anything", "Select an answer", 1)
 	codex := []chatReadyProc{{100, 1, 100, 200, "bash", nil}, {200, 100, 200, 200, "codex", nil}}
 	for _, tc := range []struct {
 		name, output, failure, agent string
@@ -101,7 +103,10 @@ func TestChatReadyServe(t *testing.T) {
 		{name: "claude ultracode empty", output: claudeScreen("ultracode-empty", "2 27 1"), want: ready},
 		{name: "claude interrupt reads no screen", interrupt: true, output: "100 0 0\n", want: ready},
 		{name: "codex ready", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 1\n" + codexComposer, want: ready},
-		{name: "codex interrupt unsupported", agent: proto.AgentCodex, interrupt: true, code: proto.CodeUnsupported},
+		{name: "codex running", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 1\n" + codexRunning, want: proto.ChatReadyResult{Reason: proto.ChatReadyRunning}},
+		{name: "codex interrupt running", agent: proto.AgentCodex, procs: codex, interrupt: true, output: "100 0 0 80 8 2 4 1\n" + codexRunning, want: ready},
+		{name: "codex interrupt idle", agent: proto.AgentCodex, procs: codex, interrupt: true, output: "100 0 0 80 8 2 4 1\n" + codexComposer, want: proto.ChatReadyResult{Reason: proto.ChatReadyIdle}},
+		{name: "codex interrupt prompt", agent: proto.AgentCodex, procs: codex, interrupt: true, output: "100 0 0 80 8 2 4 1\n" + codexPrompt, want: composer},
 		{name: "codex images unsupported", agent: proto.AgentCodex, images: 1, procs: codex, code: proto.CodeUnsupported},
 		{name: "codex draft", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 1\n" + strings.Replace(codexComposer, "\x1b[2mAsk Codex to do anything\x1b[0m", sentinel, 1), want: composer},
 		{name: "codex hidden cursor", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 0\n" + codexComposer, want: composer},
