@@ -193,11 +193,7 @@ func ParsePresetsFile(data []byte) (PresetsSetParams, bool) {
 	_ = json.Unmarshal(record.Off, &p.Off)
 	_ = json.Unmarshal(record.Disabled, &p.Disabled)
 	// Omitted is false; anything but a JSON boolean fails closed.
-	switch string(bytes.TrimSpace(record.List)) {
-	case "", "false":
-	case "true":
-		p.ListDisabled = true
-	default:
+	if s := string(bytes.TrimSpace(record.List)); s != "" && s != "false" {
 		p.ListDisabled = true
 	}
 	if json.Unmarshal(record.MaxRunning, &p.MaxRunning) != nil || !validPresetsMaxRunning(p.MaxRunning) {

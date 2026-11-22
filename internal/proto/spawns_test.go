@@ -533,3 +533,18 @@ func TestSpawnsDecideUnclaimedResult(t *testing.T) {
 	checkChatVector(t, json.RawMessage(`{"claimed":false,"by":"phone","allow":false}`), &SpawnsDecideResult{})
 	checkChatVector(t, json.RawMessage(`{"claimed":false}`), &SpawnsDecideResult{})
 }
+
+func TestParsePresetsFileListDisabledFailsClosed(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"":                      false,
+		`,"listDisabled":false`: false,
+		`,"listDisabled":true`:  true,
+		`,"listDisabled":null`:  true,
+		`,"listDisabled":"no"`:  true,
+	} {
+		p, ok := ParsePresetsFile([]byte(`{"version":1,"at":"2026-11-22T08:00:00Z"` + raw + `,"presets":[]}`))
+		if !ok || p.ListDisabled != want {
+			t.Errorf("%q: ok=%v listDisabled=%v, want %v", raw, ok, p.ListDisabled, want)
+		}
+	}
+}
