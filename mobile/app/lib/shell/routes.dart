@@ -12,12 +12,18 @@ import '../ui/grow_page.dart';
 /// navigation (DESIGN-mobile §2.1). [preselect]: an option tapped on a
 /// Messages card, preselected in the waiting-for-you panel (§3.3).
 /// [search]: from the home search, to its hit (§2.3).
-Future<void> openChat(BuildContext context, String sessionId, {int? preselect, SearchTarget? search}) =>
-    Navigator.of(context).push(
-      _PushRoute(
-        builder: (_) => ChatPage(sessionId: sessionId, preselect: preselect, search: search),
-      ),
-    );
+Future<void> openChat(
+  BuildContext context,
+  String sessionId, {
+  int? preselect,
+  bool? spawnPreselect,
+  SearchTarget? search,
+}) => Navigator.of(context).push(
+  _PushRoute(
+    builder: (_) =>
+        ChatPage(sessionId: sessionId, preselect: preselect, spawnPreselect: spawnPreselect, search: search),
+  ),
+);
 
 /// Opens a conversation no session has open, read only (§5.8).
 Future<void> openRecord(BuildContext context, HistoryEntry entry, {SearchTarget? search}) => Navigator.of(context).push(

@@ -16,6 +16,7 @@ import '../../state/prompt.dart';
 import '../../state/servers.dart';
 import '../../state/sessions.dart';
 import '../../state/settings.dart';
+import '../../state/spawns.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
 import '../../ui/back_button.dart';
@@ -25,6 +26,7 @@ import '../../ui/toast.dart';
 import '../../ui/widgets.dart';
 import '../projects/new_session.dart';
 import '../prompt/prompt_panel.dart';
+import '../spawn/spawn_panel.dart';
 import 'agent_page.dart';
 import 'attach.dart';
 import 'close_session.dart';
@@ -60,6 +62,7 @@ class ChatView extends StatefulWidget {
     this.live = false,
     this.record = false,
     this.preselect,
+    this.spawnPreselect,
     this.others = const [],
     this.onOpenSession,
     this.onOpenOther,
@@ -93,6 +96,9 @@ class ChatView extends StatefulWidget {
   /// A subagent's record: read-only, nothing to send or answer.
   final bool record;
   final int? preselect;
+
+  /// The choice tapped on a Messages spawn card (§17.1): true for allow.
+  final bool? spawnPreselect;
 
   /// Other sessions that wait for the user.
   final List<SessionView> others;
@@ -260,6 +266,13 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   PromptWatch? _watch;
   String? _watching;
   _Panel _panelState = _Panel.none;
+
+  /// The session's spawn card and its panel, like the prompt's (§17.2).
+  SpawnSource? _spawns;
+  SpawnCard? _spawn;
+  _Panel _spawnState = _Panel.none;
+  SpawnEnd? _spawnEnd;
+  Timer? _spawnEndTimer;
 
   /// The panel was on screen in the last frame.
   bool _panelShown = false;
@@ -432,6 +445,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _store = store;
     _settings?.removeListener(_settingsChanged);
     _settings = store.settings..addListener(_settingsChanged);
+    _spawns?.removeListener(_onSpawns);
+    _spawns = store.spawns..addListener(_onSpawns);
     _unwatch();
     _follow();
   }
@@ -489,6 +504,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _sliderShown.dispose();
     _sheetShown.dispose();
     _settings?.removeListener(_settingsChanged);
+    _spawns?.removeListener(_onSpawns);
+    _spawnEndTimer?.cancel();
     _unwatch();
     _goneTimer?.cancel();
     _noticeTimer?.cancel();
@@ -516,6 +533,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _unwatch();
     final id = _watching = _promptId;
     _panelState = _Panel.none;
+    _spawn = null;
+    _spawnState = _Panel.none;
+    _readSpawn();
     if (id == null) return;
     final w = _watch = _store!.prompts.watch(id)..addListener(_onPrompt);
     if (w.value != null) _panelState = _Panel.open;
@@ -549,6 +569,36 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   }
 
   void _onLater() => setState(() => _panelState = _Panel.later);
+
+  void _onSpawns() => setState(_readSpawn);
+
+  /// A card opens its panel; one that ended shows why, unless this phone
+  /// answered it (§17.2).
+  void _readSpawn() {
+    final id = _promptId;
+    final before = _spawn;
+    final next = _spawn = id == null ? null : _spawns?.cardOf(id);
+    if (next != null) {
+      final fresh = before?.requestId != next.requestId;
+      if (fresh || _spawnState == _Panel.none || _spawnState == _Panel.gone) {
+        if (fresh || _spawnState != _Panel.later) _spawnState = _Panel.open;
+      }
+      return;
+    }
+    if (before == null) return;
+    final end = _spawns?.endOf(before.requestId);
+    final mine = end == null || end == SpawnEnd.allowed || end == SpawnEnd.denied || end == SpawnEnd.other;
+    if (mine) {
+      _spawnState = _Panel.none;
+      return;
+    }
+    _spawnEnd = end;
+    _spawnState = _Panel.gone;
+    _spawnEndTimer?.cancel();
+    _spawnEndTimer = Timer(spawnEndShown, () {
+      if (mounted && _spawnState == _Panel.gone) setState(() => _spawnState = _Panel.none);
+    });
+  }
 
   void _onEnd(PromptEnd e) {
     _preselectSpent = true;
@@ -1454,8 +1504,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final stateOnly = !widget.record && !launching && session?.agent == AgentKind.pi && handle.error != null;
     final gone = handle.error != null && !launching && !stateOnly;
     final noAgent = !widget.record && session != null && session.agent == null && _tr.isEmpty && !launching;
-    final panelOpen = _panelState == _Panel.open && session != null && !gone;
-    _panelShown = panelOpen;
+    final spawnOpen = _spawnState == _Panel.open && _spawn != null && session != null && !gone;
+    final promptOpen = _panelState == _Panel.open && session != null && !gone;
+    final panelOpen = spawnOpen || promptOpen;
+    _panelShown = promptOpen && !spawnOpen;
     final agentState = _agentState;
     final running = !widget.record && agentState == SessionState.running;
     final waiting = agentState == SessionState.waiting;
@@ -1473,6 +1525,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final base = math.max(keyboard + ChatSize.panelInset, bar + ChatSize.inputBottom);
     final laterChip = _panelState == _Panel.later && session != null;
     final goneChip = _panelState == _Panel.gone;
+    final spawnLater = _spawnState == _Panel.later && _spawn != null && session != null;
+    final spawnGone = _spawnState == _Panel.gone && _spawnEnd != null;
     final others = widget.record ? const <SessionView>[] : widget.others;
     final notice = composing ? _notice : null;
     final switchWords = composing ? _switchWords(l, _agentName(l, widget.agent ?? session?.agent)) : null;
@@ -1485,7 +1539,14 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     // but keeps its room, so the conversation stays where it was.
     final capsuleRow =
         composing &&
-        (laterChip || goneChip || notice != null || switchWords != null || conflict != null || others.isNotEmpty);
+        (laterChip ||
+            goneChip ||
+            spawnLater ||
+            spawnGone ||
+            notice != null ||
+            switchWords != null ||
+            conflict != null ||
+            others.isNotEmpty);
     final capsules = capsuleRow && !menuOpen && !picking;
     final aboveComposer = base + _composer + ChatSize.capsuleGap;
     // The panel stands over the gesture bar, or the keyboard while another
@@ -1877,7 +1938,13 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                           alignment: Alignment.centerLeft,
                           // The prompt's capsules center themselves in what
                           // they are given: give them their own width.
-                          child: goneChip
+                          child: spawnGone
+                              ? IntrinsicWidth(child: SpawnEndChip(_spawnEnd!))
+                              : spawnLater
+                              ? IntrinsicWidth(
+                                  child: SpawnLaterChip(onTap: () => setState(() => _spawnState = _Panel.open)),
+                                )
+                              : goneChip
                               ? const IntrinsicWidth(child: PromptGoneChip())
                               : notice != null
                               ? Capsule(
@@ -1999,13 +2066,19 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                       onSize: (s) {
                         if ((s.height - _panel).abs() > .5) setState(() => _panel = s.height);
                       },
-                      child: PromptPanel(
-                        sessionId: session.id,
-                        switchTarget: _switch.busy ? (_switchTarget(l) ?? '') : null,
-                        preselect: _preselectSpent ? null : widget.preselect,
-                        onLater: _onLater,
-                        onEnd: _onEnd,
-                      ),
+                      child: spawnOpen
+                          ? SpawnPanel(
+                              card: _spawn!,
+                              preselect: _preselectSpent ? null : widget.spawnPreselect,
+                              onLater: () => setState(() => _spawnState = _Panel.later),
+                            )
+                          : PromptPanel(
+                              sessionId: session.id,
+                              switchTarget: _switch.busy ? (_switchTarget(l) ?? '') : null,
+                              preselect: _preselectSpent ? null : widget.preselect,
+                              onLater: _onLater,
+                              onEnd: _onEnd,
+                            ),
                     ),
                   ),
                 ),

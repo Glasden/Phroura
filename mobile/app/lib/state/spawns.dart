@@ -98,7 +98,22 @@ class SpawnChild {
   /// Where "总是允许" would allow: the repository, else the directory.
   String get place => repo.isNotEmpty ? repo : cwd;
 
-  bool get truncated => promptBytes > prompt.length;
+  /// Fewer bytes arrived than the prompt has: [promptBytes] counts UTF-8.
+  bool get truncated => promptBytes > _utf8Length(prompt);
+}
+
+int _utf8Length(String s) {
+  var n = 0;
+  for (final r in s.runes) {
+    n += r < 0x80
+        ? 1
+        : r < 0x800
+        ? 2
+        : r < 0x10000
+        ? 3
+        : 4;
+  }
+  return n;
 }
 
 /// A batch waiting for the user on the phone (protocol §6.32 `spawns.pending`).

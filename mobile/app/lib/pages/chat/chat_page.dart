@@ -16,7 +16,7 @@ import 'search.dart' show SearchTarget;
 
 /// A session's conversation, opened while the page is.
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.sessionId, this.preselect, this.search});
+  const ChatPage({super.key, required this.sessionId, this.preselect, this.spawnPreselect, this.search});
   final String sessionId;
 
   /// From the home search: to its hit (§2.3).
@@ -24,6 +24,9 @@ class ChatPage extends StatefulWidget {
 
   /// Hand to PromptPanel: the option tapped on a Messages card.
   final int? preselect;
+
+  /// Hand to SpawnPanel: the choice tapped on a Messages spawn card.
+  final bool? spawnPreselect;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -116,6 +119,7 @@ class _ChatPageState extends State<ChatPage> {
       agent: session?.agent,
       live: live,
       preselect: widget.preselect,
+      spawnPreselect: widget.spawnPreselect,
       search: widget.search,
       others: _others,
       sessionNames: _names,

@@ -372,8 +372,8 @@ class PromptTabsRow extends StatelessWidget {
 
 /// A capsule in the row over the chat's input (§5.4), glass, 38 tall and 44
 /// to the finger (§1 principle 5).
-class _Capsule extends StatelessWidget {
-  const _Capsule({required this.child, this.warm = false, this.onTap, this.padding});
+class PanelCapsule extends StatelessWidget {
+  const PanelCapsule({super.key, required this.child, this.warm = false, this.onTap, this.padding});
   final Widget child;
   final bool warm;
   final VoidCallback? onTap;
@@ -423,7 +423,7 @@ class LaterChip extends StatelessWidget {
     return Semantics(
       button: true,
       label: l.answerReopen,
-      child: _Capsule(
+      child: PanelCapsule(
         warm: !dialog,
         onTap: onTap,
         child: Row(
@@ -454,7 +454,7 @@ class PromptGoneChip extends StatelessWidget {
     final t = Tokens.of(context);
     return Semantics(
       liveRegion: true,
-      child: _Capsule(
+      child: PanelCapsule(
         padding: const EdgeInsets.fromLTRB(12, 0, 15, 0),
         child: Row(
           mainAxisSize: MainAxisSize.min,
