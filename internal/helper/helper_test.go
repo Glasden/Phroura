@@ -67,18 +67,23 @@ type fakeCall struct {
 
 func newFakeTerminal(t *testing.T, opts fakeOpts) *fakeTerminal {
 	t.Helper()
+	return newFakeEndpoint(t, opts, proto.SocketName, proto.TokenName)
+}
+
+func newFakeEndpoint(t *testing.T, opts fakeOpts, socketName, tokenName string) *fakeTerminal {
+	t.Helper()
 	f := &fakeTerminal{opts: opts, home: shortTempDir(t), token: randomToken(t)}
 	run := path.Join(f.home, proto.RunDir)
 	if err := os.MkdirAll(run, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f.sock = path.Join(run, proto.SocketName)
+	f.sock = path.Join(run, socketName)
 	if !opts.noToken {
 		token := f.token
 		if opts.fileToken != "" {
 			token = opts.fileToken
 		}
-		if err := os.WriteFile(path.Join(run, proto.TokenName), []byte(token+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(path.Join(run, tokenName), []byte(token+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

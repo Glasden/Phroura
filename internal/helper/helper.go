@@ -159,6 +159,8 @@ type cli struct {
 	delegatePending *delegatePendingProgress // also fixed before connect; contents synchronized
 	started         time.Time                // when the command started, for a delegation's caller
 	authToken       string                   // the token connect said hello with, redacted with the file's
+	phoneAuthToken  string                   // kept separately if a desktop connection is replaced
+	spawnRelays     *spawnRelays             // initialized once for serve and shared by copies of cli
 }
 
 // Synopses of the commands, printed after a usage error.
@@ -280,6 +282,7 @@ func (c *cli) run(args []string) int {
 	case "status":
 		return c.status(rest)
 	case proto.ServeCommand:
+		c.spawnRelays = &spawnRelays{}
 		return c.serve(rest)
 	case "hook":
 		return c.hook(rest)
@@ -433,7 +436,14 @@ func (c *cli) printRaw(raw json.RawMessage) {
 
 // onNotify hears the terminal's notifications, on the connection's
 // reader goroutine.
-func (c *cli) onNotify(method string, params json.RawMessage) {
+func (c *cli) onNotify(s *session, method string, params json.RawMessage) {
+	if method == proto.NotifyRequestOffered {
+		var p proto.RequestOfferedParams
+		if json.Unmarshal(params, &p) == nil && p.Validate() == nil && s.noteOffered(p.RequestID) {
+			c.delegateProgress("phroura: the card is on the phone too (%s)\n", p.RequestID)
+		}
+		return
+	}
 	if method != proto.NotifyRequestPending {
 		return
 	}
@@ -441,9 +451,18 @@ func (c *cli) onNotify(method string, params json.RawMessage) {
 	if json.Unmarshal(params, &p) != nil {
 		return
 	}
+	s.notePending(p.RequestID)
+	location := ""
+	if s.phone {
+		location = " on the phone"
+	}
 	if c.quietPending {
 		if p.Method == proto.MethodAgentSpawn && c.delegatePending != nil {
-			c.delegatePending.print(c, p.RequestID)
+			if s.phone {
+				c.delegatePending.printAt(c, p.RequestID, location)
+			} else {
+				c.delegatePending.print(c, p.RequestID)
+			}
 		}
 		return
 	}
@@ -452,7 +471,12 @@ func (c *cli) onNotify(method string, params json.RawMessage) {
 	}
 	// Printed at once, so an agent whose command timeout kills the CLI
 	// still finds the ID in the partial output (§5.4).
-	c.stderr.printf("phroura: waiting for user (%s). If this command is killed by a timeout, run: phroura wait %s\n", p.RequestID, p.RequestID)
+	format := "phroura: waiting for user%s (%s). If this command is killed by a timeout, run: phroura wait %s\n"
+	if _, captured := c.stdout.(*delegateOutputCapture); captured {
+		c.delegateProgress(format, location, p.RequestID, p.RequestID)
+	} else {
+		c.stderr.printf(format, location, p.RequestID, p.RequestID)
+	}
 }
 
 // exitError is an error the CLI prints after "phroura: ", with its exit

@@ -10,6 +10,7 @@ import (
 )
 
 func (c *cli) requests(args []string, cancel bool) int {
+	defer c.captureSensitiveOutput()()
 	command, method := "wait", proto.MethodRequestWait
 	spec := flagSpec{"timeout": true, "json": false}
 	if cancel {
@@ -48,14 +49,12 @@ func (c *cli) requests(args []string, cancel bool) int {
 		}
 		params = proto.RequestWaitParams{RequestID: id, Timeout: &timeout}
 	}
-	s, err := c.connect()
-	if err != nil {
-		return c.fail(err)
+	raw, err, resumed := c.callRequest(method, params, id, timeout)
+	if resumed != "" {
+		id = resumed
 	}
-	defer s.close()
-	raw, err := s.call(method, params, timeout+pingTimeout)
 	if err != nil {
-		if !cancel && shouldRollbackWorktreeSpawnError(err) {
+		if !cancel && shouldRollbackWorktreeSpawnError(err) && (resumed == "" || requestErrorCode(err) != proto.CodeNotFound) {
 			// Denied or expired: worktree claims a killed delegate command
 			// tied to this request protect nothing now.
 			c.releasePendingWorktreeClaims(id)
@@ -73,8 +72,41 @@ func (c *cli) requests(args []string, cancel bool) int {
 		}
 		return proto.ExitOK
 	}
-	s.close()
 	return c.requestResult(raw, f.bools["json"], id)
+}
+
+func (c *cli) callRequest(method string, params any, id string, wait int) (json.RawMessage, error, string) {
+	s, err := c.connectSpawn()
+	if err != nil {
+		return nil, err, ""
+	}
+	defer s.close()
+	secs := wait + pingTimeout
+	var raw json.RawMessage
+	var resumed string
+	if method == proto.MethodRequestWait {
+		raw, err, resumed = c.callApproval(s, method, params, id, wait, secs)
+	} else {
+		raw, err = s.call(method, params, secs)
+	}
+	if s.phone || resumed != "" || requestErrorCode(err) != proto.CodeNotFound {
+		return raw, err, resumed
+	}
+	s.close()
+	phone, phoneErr := c.connectPhone(s.origin)
+	if phoneErr != nil {
+		return raw, err, ""
+	}
+	defer phone.close()
+	raw, err = phone.call(method, params, secs)
+	return raw, err, ""
+}
+
+func requestErrorCode(err error) int {
+	if e, ok := proto.AsError(err); ok {
+		return e.Code
+	}
+	return 0
 }
 
 // requestResult recognizes result shapes without adding a method to the wire.

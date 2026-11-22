@@ -72,12 +72,10 @@ func spawnExitCode(s string) (int, error) {
 	return n, nil
 }
 func (c *cli) spawn(args []string) int {
+	defer c.captureSensitiveOutput()()
 	f, err := parseArgs(args, flagSpec{"preset": true, "cwd": true, "name": true, "resume": true, "prompt": true, "prompt-file": true, "wait": true, "join": false, "timeout": true, "batch": true, "json": false})
 	if err != nil {
 		return c.usageError("invalid spawn arguments", usageSpawn)
-	}
-	if f.bools["join"] {
-		defer c.captureSensitiveOutput()()
 	}
 	if f.help {
 		fmt.Fprint(c.stdout, spawnHelp)
@@ -173,17 +171,17 @@ func (c *cli) spawn(args []string) int {
 	if err := p.Validate(); err != nil {
 		return c.usageError(err.Message, usageSpawn)
 	}
-	s, err := c.connect()
+	s, err := c.connectSpawn()
 	if err != nil {
 		return c.fail(err)
 	}
 	defer s.close()
-	raw, err := s.call(proto.MethodAgentSpawn, p, wait+previewBaseTimeout)
+	raw, err, resumed := c.callApproval(s, proto.MethodAgentSpawn, p, "", wait, wait+previewBaseTimeout)
 	if busy, ok := proto.AsError(err); ok && busy.Code == proto.CodeBusy {
-		if id, ok := busy.Data["requestId"].(string); ok && id != "" {
+		if id, ok := busy.Data["requestId"].(string); resumed == "" && ok && id != "" {
 			// Wait once for the existing card regardless of its eventual decision.
 			_, _ = s.call(proto.MethodRequestWait, proto.RequestWaitParams{RequestID: id, Timeout: &wait}, wait+pingTimeout)
-			raw, err = s.call(proto.MethodAgentSpawn, p, wait+previewBaseTimeout)
+			raw, err, _ = c.callApproval(s, proto.MethodAgentSpawn, p, "", wait, wait+previewBaseTimeout)
 		}
 	}
 	if err != nil {
@@ -274,6 +272,7 @@ var presetLevelLegends = []struct{ level, text string }{
 }
 
 func (c *cli) presets(args []string) int {
+	defer c.captureSensitiveOutput()()
 	f, err := parseArgs(args, flagSpec{"json": false})
 	if err != nil {
 		return c.usageError(err.Error(), "usage: phroura presets [--json]")
@@ -285,7 +284,7 @@ func (c *cli) presets(args []string) int {
 	if len(f.args) != 0 {
 		return c.usageError("presets takes no arguments", "usage: phroura presets [--json]")
 	}
-	s, err := c.connect()
+	s, err := c.connectSpawn()
 	if err != nil {
 		return c.fail(err)
 	}

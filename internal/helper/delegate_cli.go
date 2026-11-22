@@ -113,6 +113,10 @@ func (p *delegatePendingProgress) set(children []proto.AgentSpawnChild) {
 }
 
 func (p *delegatePendingProgress) print(c *cli, requestID string) {
+	p.printAt(c, requestID, "")
+}
+
+func (p *delegatePendingProgress) printAt(c *cli, requestID, location string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	// The card can outlive this command (the agent's timeout kills it, the
@@ -129,7 +133,7 @@ func (p *delegatePendingProgress) print(c *cli, requestID string) {
 		suffix = "; if this command is killed: phroura wait " + requestID
 	}
 	for _, child := range p.children {
-		c.delegateProgress("phroura: %s: waiting for the user's approval (%s/%s)%s\n", child.Name, child.Kind, child.Preset, suffix)
+		c.delegateProgress("phroura: %s: waiting for the user's approval (%s/%s)%s%s\n", child.Name, child.Kind, child.Preset, location, suffix)
 	}
 }
 
@@ -860,7 +864,7 @@ func (c *cli) delegate(args []string) int {
 	}
 	c.quietPending = true
 	c.delegatePending = &delegatePendingProgress{}
-	s, err := c.connect()
+	s, err := c.connectSpawn()
 	if err != nil {
 		return c.fail(err)
 	}
@@ -1095,22 +1099,34 @@ func (c *cli) delegateCallError(err error, name string) int {
 func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegateFlags, rollbacks ...*createdWorktreeRollback) int {
 	c.delegatePending.set(p.Children)
 	c.delegatePending.setClaims(f.claimIDs)
-	raw, err := s.call(proto.MethodAgentSpawn, p, f.wait+previewBaseTimeout)
+	raw, err, resumed := c.callApproval(s, proto.MethodAgentSpawn, p, "", f.wait, f.wait+previewBaseTimeout)
 	if busy, ok := proto.AsError(err); ok && busy.Code == proto.CodeBusy {
-		if id, ok := busy.Data["requestId"].(string); ok && delegateRequestID(id) {
+		if id, ok := busy.Data["requestId"].(string); resumed == "" && ok && delegateRequestID(id) {
 			_, _ = s.call(proto.MethodRequestWait, proto.RequestWaitParams{RequestID: id, Timeout: &f.wait}, f.wait+pingTimeout)
-			raw, err = s.call(proto.MethodAgentSpawn, p, f.wait+previewBaseTimeout)
+			raw, err, resumed = c.callApproval(s, proto.MethodAgentSpawn, p, "", f.wait, f.wait+previewBaseTimeout)
 		}
 	}
 	if err != nil {
+		if resumed != "" {
+			if e, ok := proto.AsError(err); ok && e.Code == proto.CodeNotFound {
+				// A missing phone result cannot establish that the batch did
+				// not launch. Keep the claims and preserve the error text.
+				err = &exitError{e.Error(), proto.ExitError}
+			}
+		}
 		if shouldRollbackWorktreeSpawnError(err) {
 			for _, rb := range rollbacks {
 				c.rollbackManagedWorktree(rb, f.claimIDs)
 			}
-		} else if rq := c.delegatePending.requestID(); rq != "" {
-			// The connection broke while the card waited: the request may
-			// still be answered, so its claims stay with it.
-			c.keepWorktreeClaimsPending(f, rq)
+		} else {
+			rq := c.delegatePending.requestID()
+			if rq == "" {
+				rq = resumed
+			}
+			if rq != "" {
+				// The card can outlive a connection failure; its claims stay with it.
+				c.keepWorktreeClaimsPending(f, rq)
+			}
 		}
 		return c.delegateCallError(err, p.Children[0].Name)
 	}
@@ -1297,7 +1313,7 @@ func (c *cli) sendDelegation(args []string) int {
 	}()
 	c.quietPending = true
 	c.delegatePending = &delegatePendingProgress{}
-	s, err := c.connect()
+	s, err := c.connectSpawn()
 	if err != nil {
 		return c.fail(err)
 	}
@@ -1503,7 +1519,7 @@ func (c *cli) redactDelegateBrief(body string) string {
 	if capture, ok := c.stdout.(*delegateOutputCapture); ok {
 		return capture.redact(body)
 	}
-	return redactCommandOutput(body, outputToken(c.env), c.authToken)
+	return redactCommandOutput(body, outputToken(c.env), phoneOutputToken(c.env), c.authToken, c.phoneAuthToken)
 }
 func (c *cli) saveDelegateResult(env proto.DelegationEnvelope) {
 	root, err := spawnDirectory(c.env, env.ID)
@@ -1526,7 +1542,7 @@ func (c *cli) saveDelegateResult(env proto.DelegationEnvelope) {
 		if capture, ok := c.stdout.(*delegateOutputCapture); ok {
 			data = []byte(capture.redact(string(data)))
 		} else {
-			data = []byte(redactCommandOutput(string(data), outputToken(c.env)))
+			data = []byte(c.redactDelegateBrief(string(data)))
 		}
 		_ = delegation.Replace(root, "result.json", data)
 	}

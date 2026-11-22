@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -82,11 +83,15 @@ func socketPath(env Env) (string, error) {
 	if sock := env.getenv(proto.SocketEnv); sock != "" {
 		return sock, nil
 	}
+	return defaultSocketPath(env, proto.SocketName)
+}
+
+func defaultSocketPath(env Env, name string) (string, error) {
 	home, err := env.homeDir()
 	if err != nil {
 		return "", notConnected("cannot find the home directory")
 	}
-	return path.Join(home, proto.RunDir, proto.SocketName), nil
+	return path.Join(home, proto.RunDir, name), nil
 }
 
 // tokenPath returns the path of the token file, next to the socket.
@@ -116,8 +121,8 @@ func readToken(name string) (string, error) {
 
 // dial connects to the socket. A socket that is missing, refuses or does
 // not answer in time means the terminal is not connected (§5.1).
-func dial(sock string) (net.Conn, error) {
-	conn, err := net.DialTimeout("unix", sock, dialTimeout*second)
+func dial(ctx context.Context, sock string) (net.Conn, error) {
+	conn, err := (&net.Dialer{Timeout: dialTimeout * second}).DialContext(ctx, "unix", sock)
 	if err == nil {
 		return conn, nil
 	}
@@ -146,9 +151,15 @@ func dialError(err error) error {
 
 // session is a connection to the terminal that has passed hello.
 type session struct {
-	conn  *proto.Conn
-	done  chan struct{} // closed when the connection's reader returns
-	hello proto.HelloResult
+	conn   *proto.Conn
+	socket net.Conn
+	done   chan struct{} // closed when the connection's reader returns
+	hello  proto.HelloResult
+	origin proto.Origin
+	phone  bool
+
+	approvalMu sync.Mutex
+	approval   *phoneApproval
 }
 
 // connect opens channel A and says hello with the token and the origin
@@ -164,13 +175,22 @@ func (c *cli) connect() (*session, error) {
 	}
 	// The file can change or go before what this command writes is redacted.
 	c.authToken = token
-	origin := DetectOrigin(c.env)
-	nc, err := dial(sock)
+	return connectChannelA(context.Background(), sock, token, DetectOrigin(c.env), false, c.onNotify)
+}
+
+// connectChannelA shares the dial and hello between the CLI and the desktop
+// serve's phone relay.
+func connectChannelA(ctx context.Context, sock, token string, origin proto.Origin, phone bool, notify func(*session, string, json.RawMessage)) (*session, error) {
+	nc, err := dial(ctx, sock)
 	if err != nil {
 		return nil, err
 	}
-	s := &session{done: make(chan struct{})}
-	s.conn = proto.NewConn(nc, proto.ConnOptions{OnNotify: c.onNotify})
+	s := &session{socket: nc, done: make(chan struct{}), origin: origin, phone: phone}
+	opts := proto.ConnOptions{}
+	if notify != nil {
+		opts.OnNotify = func(method string, raw json.RawMessage) { notify(s, method, raw) }
+	}
+	s.conn = proto.NewConn(nc, opts)
 	go func() {
 		defer close(s.done)
 		s.conn.Run()
@@ -181,7 +201,7 @@ func (c *cli) connect() (*session, error) {
 		Token:    token,
 		Origin:   origin,
 	}
-	raw, err := s.call(proto.MethodHello, params, helloTimeout)
+	raw, err := s.callContext(ctx, proto.MethodHello, params, helloTimeout)
 	if err == nil && json.Unmarshal(raw, &s.hello) != nil {
 		err = errBadAnswer
 	}
@@ -193,16 +213,16 @@ func (c *cli) connect() (*session, error) {
 		)
 		switch {
 		case errors.Is(err, errConnectionLost): // the terminal hung up on hello
-			err = notConnected("connection closed during hello")
+			err = fmt.Errorf("%w: connection closed during hello", errNotConnected)
 		case errors.As(err, &te):
 			// sshd owns the socket and accepts connections for as long as
 			// its SSH session lives, even when the terminal behind it is
 			// gone (a laptop with its lid closed): no answer to hello is
 			// how an unreachable terminal shows, so it exits 3 like a
 			// missing socket and agents skip phroura (appendix C).
-			err = notConnected(fmt.Sprintf("no answer from phroura within %d s", te.secs))
+			err = fmt.Errorf("%w: no answer from phroura within %d s", errNotConnected, te.secs)
 		case errors.As(err, &le):
-			err = notConnected(le.reason)
+			err = fmt.Errorf("%w: %s", errNotConnected, le.reason)
 		}
 		return nil, err
 	}
@@ -260,8 +280,21 @@ func (c *cli) connectHook(ctx context.Context) (*session, error) {
 // *timeoutError, a hang-up errConnectionLost and any other failure a
 // *linkError.
 func (s *session) call(method string, params any, secs int) (json.RawMessage, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(secs)*second)
+	return s.callContext(context.Background(), method, params, secs)
+}
+
+func (s *session) callContext(parent context.Context, method string, params any, secs int) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(parent, time.Duration(secs)*second)
 	defer cancel()
+	// Call observes its context while waiting for a reply. Bound writes
+	// too, and unblock them immediately if the owning serve exits.
+	stop := context.AfterFunc(parent, func() { s.conn.Close() })
+	defer stop()
+	deadline, _ := ctx.Deadline()
+	if err := s.socket.SetWriteDeadline(deadline); err != nil {
+		return nil, errConnectionLost
+	}
+	defer s.socket.SetWriteDeadline(time.Time{})
 	var raw json.RawMessage
 	err := s.conn.Call(ctx, method, params, &raw)
 	if err == nil {
@@ -271,10 +304,12 @@ func (s *session) call(method string, params any, secs int) (json.RawMessage, er
 		return nil, err
 	}
 	switch {
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, os.ErrDeadlineExceeded):
 		return nil, &timeoutError{secs}
 	case errors.Is(err, proto.ErrClosed):
 		return nil, errConnectionLost
+	case errors.Is(err, proto.ErrTooLarge):
+		return nil, proto.Errorf(proto.CodeTooLarge, "request exceeds the message size limit")
 	}
 	return nil, &linkError{shortReason(err)}
 }
