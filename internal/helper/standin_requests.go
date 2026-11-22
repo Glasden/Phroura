@@ -11,6 +11,11 @@ import (
 	"phroura/internal/spawnrules"
 )
 
+const (
+	maxStandinRequests    = 256
+	maxStandinPresetReads = 1024
+)
+
 type standinRequest struct {
 	id      string
 	source  standinSource
@@ -79,6 +84,26 @@ func (st *standin) expireLocked(now time.Time) {
 			st.finishLocked(r, nil, proto.Errorf(proto.CodeExpired, "request expired"), proto.SpawnEndedReasonExpired)
 		case r.finished() && !now.Before(r.finishedAt.Add(standinRequestTTL)):
 			delete(st.requests, id)
+		}
+	}
+}
+
+func (st *standin) checkRequestSpaceLocked(id string) *proto.Error {
+	st.expireLocked(st.serve.cli.env.now())
+	if st.requests[id] != nil {
+		return proto.Errorf(proto.CodeInvalidParams, "requestId is already in use")
+	}
+	if len(st.requests) >= maxStandinRequests {
+		return proto.Errorf(proto.CodeBusy, "too many spawn requests")
+	}
+	return nil
+}
+
+func (st *standin) prunePresetReadsLocked(now time.Time) {
+	cutoff := now.Add(-time.Minute)
+	for key, at := range st.presetReads {
+		if len(at) == 0 || !at[len(at)-1].After(cutoff) {
+			delete(st.presetReads, key)
 		}
 	}
 }
@@ -163,10 +188,13 @@ func (p *standinPeer) requestCancel(ctx context.Context, req *proto.Request) (an
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if r.waiting() {
-		reason, err := p.existingClaim(r)
+	if r.waiting() && p.activeLocked() {
+		reason, err := p.claim(r, false)
 		if err == nil {
 			reason, err = proto.SpawnEndedReasonCancelled, cancelledSpawn("cancelled")
+			if r.offered {
+				err = proto.Errorf(proto.CodeDenied, "request denied")
+			}
 		}
 		p.finishLocked(r, nil, err, reason)
 	}
@@ -298,18 +326,14 @@ func (st *standin) reconcileRequests() {
 	requests := make([]*standinRequest, 0, len(st.requests))
 	var offered []string
 	for _, r := range st.requests {
-		if !r.working {
+		if r.waiting() {
 			requests = append(requests, r)
-		}
-		if r.offered && r.waiting() {
-			offered = append(offered, r.id)
-		}
-	}
-	for key, at := range st.presetReads {
-		if len(at) == 0 || !at[len(at)-1].After(now.Add(-time.Minute)) {
-			delete(st.presetReads, key)
+			if r.offered {
+				offered = append(offered, r.id)
+			}
 		}
 	}
+	st.prunePresetReadsLocked(now)
 	st.mu.Unlock()
 	if len(requests) == 0 {
 		return
@@ -328,10 +352,10 @@ func (st *standin) reconcileRequests() {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	for _, r := range requests {
-		if st.requests[r.id] != r || r.working {
+		if st.requests[r.id] != r || !r.waiting() {
 			continue
 		}
-		if desktop[r.id] && r.waiting() {
+		if desktop[r.id] {
 			st.finishLocked(r, nil, cancelledSpawn("desktop"), proto.SpawnEndedReasonDesktop)
 			continue
 		}
@@ -339,16 +363,11 @@ func (st *standin) reconcileRequests() {
 			return session.ID == r.source.id && session.Created == r.source.created
 		})
 		if !present {
-			if r.waiting() {
-				st.finishLocked(r, nil, cancelledSpawn(proto.SpawnEndedReasonSessionClosed), proto.SpawnEndedReasonSessionClosed)
-			}
-			delete(st.requests, r.id)
+			st.finishLocked(r, nil, cancelledSpawn(proto.SpawnEndedReasonSessionClosed), proto.SpawnEndedReasonSessionClosed)
 			continue
 		}
-		if r.waiting() {
-			if reason, err := checkStandinBatchPresets(r.batch, file, fileErr); err != nil {
-				st.finishLocked(r, nil, err, reason)
-			}
+		if reason, err := checkStandinBatchPresets(r.batch, file, fileErr); err != nil {
+			st.finishLocked(r, nil, err, reason)
 		}
 	}
 }

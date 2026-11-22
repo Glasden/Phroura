@@ -131,7 +131,7 @@ func TestStandinDesktopOfferEndToEnd(t *testing.T) {
 	offer := func(id, name string) proto.SpawnsPendingParams {
 		t.Helper()
 		var result proto.SpawnsOfferResult
-		if err := desktop.call(proto.MethodSpawnsOffer, proto.SpawnsOfferParams{RequestID: id, Origin: origin, Params: f.spawnParams(name)}, &result); err != nil || result.Outcome != proto.SpawnOutcomePending {
+		if err := desktop.call(proto.MethodSpawnsOffer, proto.SpawnsOfferParams{RequestID: id, Origin: origin, Parent: standinTestParentRef(), Params: f.spawnParams(name)}, &result); err != nil || result.Outcome != proto.SpawnOutcomePending {
 			t.Fatalf("offer: %+v, %v", result, err)
 		}
 		card := standinNotification[proto.SpawnsPendingParams](t, f.server.notifications, proto.NotifySpawnsPending)
@@ -217,6 +217,25 @@ func TestStandinDesktopOfferEndToEnd(t *testing.T) {
 		f.ended(t, card, proto.SpawnEndedReasonDesktop)
 		if f.launchCount(t) != 1 {
 			t.Fatal("unexpected launch")
+		}
+	})
+
+	t.Run("CLI cancels the offered card on the phone", func(t *testing.T) {
+		const id = "rq_00000000000000000000000000000014"
+		card := offer(id, "cli-cancel")
+		ch := wait(id)
+		conn, _ := f.connection(t)
+		f.authorize(t, conn, "%1", proto.ViaCLI)
+		if err := conn.Call(f.server.ctx, proto.MethodRequestCancel, proto.RequestCancelParams{RequestID: id}, nil); err != nil {
+			t.Fatal(err)
+		}
+		f.ended(t, card, proto.SpawnEndedReasonCancelled)
+		if result := waited(ch); result.Outcome != proto.SpawnOutcomeDenied {
+			t.Fatalf("cancelled offer result %+v", result)
+		}
+		decision := decide(id, true)
+		if decision.Claimed || decision.By != spawnClaimPhone || decision.Allow == nil || *decision.Allow || f.launchCount(t) != 1 {
+			t.Fatalf("desktop decision after phone cancellation %+v", decision)
 		}
 	})
 }

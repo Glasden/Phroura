@@ -70,6 +70,9 @@ func (p *standinPeer) agentPresets(ctx context.Context, req *proto.Request) (any
 		return nil, proto.Errorf(proto.CodeInvalidParams, "invalid presets parameters")
 	}
 	out := proto.AgentPresetsResult{Presets: []proto.AgentPreset{}}
+	if file.ListDisabled {
+		return nil, standinDisabled()
+	}
 	if file.Disabled {
 		return out, nil
 	}
@@ -94,6 +97,12 @@ func (p *standinPeer) agentPresets(ctx context.Context, req *proto.Request) (any
 	}
 	now := p.serve.cli.env.now()
 	key := newStandinSource(snapshot, owner, p.origin)
+	if _, known := p.presetReads[key]; !known && len(p.presetReads) >= maxStandinPresetReads {
+		p.prunePresetReadsLocked(now)
+		if len(p.presetReads) >= maxStandinPresetReads {
+			return nil, proto.Errorf(proto.CodeRateLimited, "too many requests").With("retryAfter", 60)
+		}
+	}
 	recent := p.presetReads[key]
 	first := 0
 	for first < len(recent) && !recent[first].After(now.Add(-time.Minute)) {
@@ -113,16 +122,6 @@ func (p *standinPeer) agentPresets(ctx context.Context, req *proto.Request) (any
 }
 
 func (p *standinPeer) agentSpawn(ctx context.Context, req *proto.Request) (any, error) {
-	file, fileErr := p.serve.readPublishedPresets()
-	if fileErr != nil {
-		return nil, fileErr
-	}
-	if file.Off {
-		return nil, spawnrules.SpawnOff()
-	}
-	if file.Disabled {
-		return nil, standinDisabled()
-	}
 	var offer proto.AgentSpawnOfferParams
 	offered := req.Method == proto.MethodAgentSpawnOffer
 	if offered {
@@ -133,13 +132,26 @@ func (p *standinPeer) agentSpawn(ctx context.Context, req *proto.Request) (any, 
 			return nil, err
 		}
 		p.mu.Lock()
-		p.expireLocked(p.serve.cli.env.now())
-		duplicate := p.requests[offer.RequestID] != nil
+		spaceErr := p.checkRequestSpaceLocked(offer.RequestID)
 		p.mu.Unlock()
-		if duplicate {
-			return nil, proto.Errorf(proto.CodeInvalidParams, "requestId is already in use")
+		if spaceErr != nil {
+			return nil, spaceErr
 		}
-	} else {
+		if offer.Parent == nil {
+			return nil, spawnrules.SpawnDenied(proto.SpawnCauseUnresolved)
+		}
+	}
+	file, fileErr := p.serve.readPublishedPresets()
+	if fileErr != nil {
+		return nil, fileErr
+	}
+	if file.Off {
+		return nil, spawnrules.SpawnOff()
+	}
+	if file.Disabled {
+		return nil, standinDisabled()
+	}
+	if !offered {
 		if err := req.Decode(&offer.Params); err != nil {
 			return nil, proto.Errorf(proto.CodeInvalidParams, "invalid spawn parameters")
 		}
@@ -158,7 +170,7 @@ func (p *standinPeer) agentSpawn(ctx context.Context, req *proto.Request) (any, 
 	}
 	prepareCtx, cancel := context.WithTimeout(ctx, standinIdle)
 	defer cancel()
-	batch, source, err := p.prepareSpawn(prepareCtx, p.origin, offer.Params.Children, file, tokens)
+	batch, source, err := p.prepareSpawn(prepareCtx, p.origin, offer.Parent, offer.Params.Children, file, tokens)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +197,7 @@ func (p *standinPeer) agentSpawn(ctx context.Context, req *proto.Request) (any, 
 	return p.waitRequest(ctx, r, time.Duration(offer.Params.Wait)*time.Second)
 }
 
-func (st *standin) prepareSpawn(ctx context.Context, origin proto.Origin, children []proto.AgentSpawnChild, file proto.PresetsSetParams, tokens standinTokens) (*standinBatch, standinSource, error) {
+func (st *standin) prepareSpawn(ctx context.Context, origin proto.Origin, offeredParent *proto.SpawnParentRef, children []proto.AgentSpawnChild, file proto.PresetsSetParams, tokens standinTokens) (*standinBatch, standinSource, error) {
 	var source standinSource
 	if err := st.lockRoute(ctx); err != nil {
 		return nil, source, spawnrules.SpawnError(err)
@@ -196,7 +208,7 @@ func (st *standin) prepareSpawn(ctx context.Context, origin proto.Origin, childr
 		return nil, source, spawnrules.SpawnError(err)
 	}
 	owner := standinSession(snapshot, origin.Tmux)
-	if owner == nil {
+	if owner == nil || offeredParent != nil && (owner.ID != offeredParent.ID || owner.Created != offeredParent.Created) {
 		return nil, source, spawnrules.SpawnDenied(proto.SpawnCauseUnresolved)
 	}
 	state := &st.serve.standinSpawns
@@ -316,9 +328,8 @@ func (st *standin) admitSpawn(ctx context.Context, req *proto.Request, r *standi
 	if ctx.Err() != nil || !st.activeLocked() {
 		return proto.Errorf(proto.CodeNotReady, "phone stand-in is unavailable")
 	}
-	st.expireLocked(st.serve.cli.env.now())
-	if st.requests[r.id] != nil {
-		return proto.Errorf(proto.CodeInvalidParams, "requestId is already in use")
+	if err := st.checkRequestSpaceLocked(r.id); err != nil {
+		return err
 	}
 	if !auto {
 		for _, existing := range st.requests {
@@ -445,7 +456,11 @@ func (st *standin) runBatch(r *standinRequest, auto bool, deadline time.Time) (a
 	for i, p := range params {
 		row := r.batch.rows[i]
 		child := proto.SpawnedChild{Name: p.Name}
-		if _, err := spawner.Launch(ctx, p); err != nil {
+		err := st.beforeLaunch(ctx)
+		if err == nil {
+			_, err = spawner.Launch(ctx, p)
+		}
+		if err != nil {
 			state.Failed(p.ID)
 			e := spawnrules.SpawnError(err)
 			child.Error = &proto.SpawnChildError{Reason: e.Reason(), Message: e.Message}
@@ -459,6 +474,19 @@ func (st *standin) runBatch(r *standinRequest, auto bool, deadline time.Time) (a
 	}
 	st.serve.nudgeTmux()
 	return out, nil, reason
+}
+
+func (st *standin) beforeLaunch(ctx context.Context) error {
+	select {
+	case <-st.stopped:
+		// Stop prevents new launches while it finishes sending notifications.
+		return context.Canceled
+	default:
+	}
+	if ctx.Err() == nil && !st.socket.current() {
+		st.serve.stopStandin(st, "replaced")
+	}
+	return ctx.Err()
 }
 
 func (st *standin) reserveBatch(ctx context.Context, r *standinRequest, auto bool) ([]proto.AgentLaunchParams, string, error) {
@@ -531,14 +559,16 @@ func (st *standin) reserveBatch(ctx context.Context, r *standinRequest, auto boo
 	}
 	settings, presets := st.settingsLocked(file)
 	spawner := standinSpawner{serve: st.serve, settings: settings, input: last, tokens: tokens}
+	for _, old := range batch.presets {
+		if !slices.ContainsFunc(presets, func(p standinPreset) bool { return p.Kind == old.Kind && p.Name == old.Name && p.execFp == old.execFp }) {
+			if auto {
+				return nil, failed, proto.Errorf(proto.CodePolicyDenied, "the permission level changed; ask again")
+			}
+			return nil, failed, proto.Errorf(proto.CodePolicyDenied, "the preset changed after the card was shown; ask again")
+		}
+	}
 	if auto {
 		levels := spawnrules.SpawnLevelsNow(rows, settings.ForCaller(batch.parent.AgentKind), settings.Places, spawner.LastInput)
-		for i, old := range batch.presets {
-			// Auto authorization applies to the exact execution the phone trusted.
-			if !slices.ContainsFunc(presets, func(p standinPreset) bool { return p.Kind == old.Kind && p.Name == old.Name && p.execFp == old.execFp }) {
-				levels[i].Level = spawnrules.Confirm
-			}
-		}
 		if spawnrules.EffectiveLevel(levels, true, "") != spawnrules.Auto {
 			return nil, failed, proto.Errorf(proto.CodePolicyDenied, "the permission level changed; ask again")
 		}

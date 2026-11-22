@@ -1,8 +1,11 @@
 package helper
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path"
+	"slices"
 	"testing"
 	"time"
 )
@@ -28,6 +31,54 @@ func TestSpawnClaimFirstWins(t *testing.T) {
 	dir, err := os.Lstat(path.Join(home, ".phroura/run/claims"))
 	if err != nil || dir.Mode().Perm() != 0700 {
 		t.Fatalf("claims dir %v %v", dir, err)
+	}
+}
+
+type failingSpawnClaimFile struct {
+	fail string
+	err  error
+	ops  []string
+}
+
+func (f *failingSpawnClaimFile) operation(name string) error {
+	f.ops = append(f.ops, name)
+	if f.fail == name {
+		return f.err
+	}
+	return nil
+}
+
+func (f *failingSpawnClaimFile) Chmod(os.FileMode) error { return f.operation("chmod") }
+func (f *failingSpawnClaimFile) Close() error            { return f.operation("close") }
+func (f *failingSpawnClaimFile) Write(p []byte) (int, error) {
+	if err := f.operation("write"); err != nil {
+		return 0, err
+	}
+	if f.fail == "short write" {
+		return len(p) - 1, nil
+	}
+	return len(p), nil
+}
+
+func TestSpawnClaimFileOperationFailures(t *testing.T) {
+	for _, stage := range []string{"chmod", "write", "short write", "close"} {
+		t.Run(stage, func(t *testing.T) {
+			failure := errors.New("claim operation failed")
+			if stage == "short write" {
+				failure = io.ErrShortWrite
+			}
+			f := &failingSpawnClaimFile{fail: stage, err: failure}
+			if err := writeSpawnClaim(f, spawnClaim{By: spawnClaimPhone, At: "2026-11-22T08:01:12Z"}); !errors.Is(err, failure) {
+				t.Fatalf("claim file error = %v", err)
+			}
+			want := []string{"chmod", "write", "close"}
+			if stage == "chmod" {
+				want = []string{"chmod", "close"}
+			}
+			if !slices.Equal(f.ops, want) {
+				t.Fatalf("operations = %v, want %v", f.ops, want)
+			}
+		})
 	}
 }
 
@@ -75,12 +126,26 @@ func TestSpawnClaimUnreadableAndCleanup(t *testing.T) {
 	}
 	home, _ := env.homeDir()
 	name := path.Join(home, ".phroura/run/claims", testClaimID)
-	if err := os.WriteFile(name, []byte("garbage"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	claimed, existing, err := c.claimSpawn(testClaimID, spawnClaimPhone, true)
-	if err != nil || claimed || existing != nil {
-		t.Fatalf("unreadable claim = %v %v %v", claimed, existing, err)
+	for _, data := range []string{
+		"garbage\n",
+		`{"allow":false,"at":"2026-11-22T08:01:12Z"}` + "\n",
+		`{"by":"agent","allow":false,"at":"2026-11-22T08:01:12Z"}` + "\n",
+		`{"by":"desktop","at":"2026-11-22T08:01:12Z"}` + "\n",
+		`{"by":"desktop","allow":null,"at":"2026-11-22T08:01:12Z"}` + "\n",
+		`{"by":"desktop","allow":false}` + "\n",
+		`{"by":"desktop","allow":false,"at":"yesterday"}` + "\n",
+		`{"by":"desktop","allow":false,"at":"2026-11-22T08:01:12Z"}`,
+	} {
+		if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		claimed, existing, err := c.claimSpawn(testClaimID, spawnClaimPhone, true)
+		if err != nil || claimed || existing != nil {
+			t.Fatalf("read %q as a valid claim: %v %+v %v", data, claimed, existing, err)
+		}
+		if _, err := c.standinClaim(testClaimID); err == nil {
+			t.Fatalf("stand-in accepted unreadable claim %q", data)
+		}
 	}
 	other := "rq_00000000000000000000000000000001"
 	if _, _, err := c.claimSpawn(other, spawnClaimPhone, false); err != nil {

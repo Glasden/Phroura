@@ -16,6 +16,7 @@ const (
 	standinIdle       = 5 * time.Second
 	standinSweep      = 2 * time.Second
 	standinRequestTTL = 10 * time.Minute
+	maxStandinConns   = 64
 )
 
 type standinSocket struct {
@@ -34,7 +35,8 @@ func (sock *standinSocket) current() bool {
 type standin struct {
 	serve   *serveState
 	socket  *standinSocket
-	ctx     context.Context // channel B lifetime, including approved launches
+	ctx     context.Context // cancelled when this stand-in stops or channel B closes
+	cancel  context.CancelFunc
 	notify  *proto.Request
 	stopped chan struct{}
 
@@ -75,8 +77,9 @@ func (s *serveState) spawnsAccept(ctx context.Context, req *proto.Request, p pro
 	if s.standinRoute == nil {
 		s.standinRoute = make(chan struct{}, 1)
 	}
+	standinCtx, cancel := context.WithCancel(ctx)
 	st := &standin{
-		serve: s, socket: socket, ctx: ctx, notify: req, stopped: make(chan struct{}), accept: p,
+		serve: s, socket: socket, ctx: standinCtx, cancel: cancel, notify: req, stopped: make(chan struct{}), accept: p,
 		requests: make(map[string]*standinRequest), presetReads: make(map[standinSource][]time.Time), route: s.standinRoute,
 	}
 	s.standin = st
@@ -118,6 +121,7 @@ func (s *serveState) stopStandinLocked(st *standin, reason string) {
 	if reason != "" && st.ctx.Err() == nil {
 		_ = st.notify.Notify(proto.NotifySpawnsState, proto.SpawnsStateParams{Reason: reason})
 	}
+	st.cancel()
 }
 
 func (st *standin) run(ready <-chan struct{}) {
@@ -133,12 +137,22 @@ func (st *standin) run(ready <-chan struct{}) {
 	acceptDone := make(chan struct{})
 	go func() {
 		defer close(acceptDone)
+		open := make(chan struct{}, maxStandinConns)
 		for {
 			nc, err := st.socket.listener.AcceptUnix()
 			if err != nil {
 				return
 			}
-			if !st.serve.worker(st.ctx, func() { st.serveConn(nc) }) {
+			select {
+			case open <- struct{}{}:
+			default:
+				nc.Close()
+				continue
+			}
+			if !st.serve.worker(st.ctx, func() {
+				defer func() { <-open }()
+				st.serveConn(nc)
+			}) {
 				nc.Close()
 				return
 			}

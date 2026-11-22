@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"time"
 
 	"phroura/internal/proto"
 )
@@ -12,6 +13,7 @@ const (
 	maxPendingSpawnRelays  = 32
 	maxSpawnRelayOrigins   = 1024 // past this, offers no longer waited on are forgotten
 	spawnRelayReplyTimeout = 6    // phone calls without a wait have 5 seconds to answer
+	spawnRelayWaitTTL      = 60 * time.Second
 )
 
 // spawnRelays belongs to one desktop serve. Keep the origins after the wait
@@ -28,16 +30,57 @@ type spawnRelay struct {
 	session *session
 	token   string
 	waiting bool
+	expires *time.Timer
 }
 
 func (r *spawnRelays) close() {
 	r.mu.Lock()
 	pending := r.pending
 	r.pending = nil
+	for _, relay := range pending {
+		if relay.expires != nil {
+			relay.expires.Stop()
+		}
+	}
 	r.mu.Unlock()
 	for _, relay := range pending {
 		relay.session.close()
 	}
+}
+
+func (r *spawnRelays) expireWithoutWait(id string, relay *spawnRelay) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.pending[id] != relay || relay.waiting {
+		return
+	}
+	relay.expires = time.AfterFunc(spawnRelayWaitTTL, func() {
+		r.mu.Lock()
+		if r.pending[id] != relay || relay.waiting {
+			r.mu.Unlock()
+			return
+		}
+		delete(r.pending, id)
+		r.mu.Unlock()
+		relay.session.close()
+	})
+}
+
+func (r *spawnRelays) takeForWait(id string) (*spawnRelay, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	relay := r.pending[id]
+	if relay == nil {
+		return nil, proto.Errorf(proto.CodeNotFound, "no pending spawn offer")
+	}
+	if relay.waiting {
+		return nil, proto.Errorf(proto.CodeBusy, "spawn offer already has a waiter")
+	}
+	relay.waiting = true
+	if relay.expires != nil {
+		relay.expires.Stop()
+	}
+	return relay, nil
 }
 
 func (s *serveState) connectSpawnRelay(ctx context.Context, origin proto.Origin) (*session, string, error) {
@@ -103,7 +146,7 @@ func (s *serveState) spawnsOffer(ctx context.Context, req *proto.Request, p prot
 		}
 	}()
 	raw, err := peer.callContext(ctx, proto.MethodAgentSpawnOffer, proto.AgentSpawnOfferParams{
-		RequestID: p.RequestID, Params: p.Params, Quiet: p.Quiet,
+		RequestID: p.RequestID, Parent: p.Parent, Params: p.Params, Quiet: p.Quiet,
 	}, spawnRelayReplyTimeout)
 	outcome := s.spawnRelayOutcome(raw, err, token)
 	if outcome.Outcome == proto.SpawnOutcomePending {
@@ -142,26 +185,20 @@ func (s *serveState) spawnsOffer(ctx context.Context, req *proto.Request, p prot
 	}
 	relays.origins[p.RequestID] = p.Origin
 	if outcome.Outcome == proto.SpawnOutcomePending {
-		relays.pending[p.RequestID] = &spawnRelay{session: peer, token: token}
+		relay := &spawnRelay{session: peer, token: token}
+		relays.pending[p.RequestID] = relay
 		retained = true
+		req.AfterReply(func() { relays.expireWithoutWait(p.RequestID, relay) })
 	}
 	return outcome, nil
 }
 
 func (s *serveState) spawnsWait(ctx context.Context, req *proto.Request, p proto.SpawnsWaitParams) (any, error) {
 	relays := s.cli.spawnRelays
-	relays.mu.Lock()
-	relay := relays.pending[p.RequestID]
-	if relay == nil {
-		relays.mu.Unlock()
-		return nil, proto.Errorf(proto.CodeNotFound, "no pending spawn offer")
+	relay, err := relays.takeForWait(p.RequestID)
+	if err != nil {
+		return nil, err
 	}
-	if relay.waiting {
-		relays.mu.Unlock()
-		return nil, proto.Errorf(proto.CodeBusy, "spawn offer already has a waiter")
-	}
-	relay.waiting = true
-	relays.mu.Unlock()
 
 	reply := req.Defer()
 	if !s.worker(ctx, func() {

@@ -6,10 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"phroura/internal/proto"
@@ -21,6 +23,7 @@ func relayOffer(id string) proto.SpawnsOfferParams {
 		Origin: proto.Origin{Via: proto.ViaHook, PID: 123, CWD: "/srv/project", Tmux: &proto.TmuxOrigin{
 			Pane: "%7", Socket: "/tmp/tmux-test",
 		}},
+		Parent: &proto.SpawnParentRef{ID: "$7", Created: standinTestCreated},
 		Params: proto.AgentSpawnParams{Children: []proto.AgentSpawnChild{
 			{Kind: "codex", Preset: "impl", CWD: "/srv/project", Name: "child", Prompt: "work"},
 		}},
@@ -92,6 +95,7 @@ func TestSpawnRelayOffer(t *testing.T) {
 			var forwarded proto.AgentSpawnOfferParams
 			if call.method != proto.MethodAgentSpawnOffer || json.Unmarshal(call.params, &forwarded) != nil ||
 				forwarded.RequestID != id || !forwarded.Quiet || forwarded.Params.Wait != 0 ||
+				forwarded.Parent == nil || *forwarded.Parent != *want.Parent ||
 				len(forwarded.Params.Children) != 1 || forwarded.Params.Children[0].Prompt != want.Params.Children[0].Prompt {
 				t.Fatalf("offer RPC = %s %s", call.method, call.params)
 			}
@@ -110,6 +114,58 @@ func TestSpawnRelayOffer(t *testing.T) {
 		if got != noSpawnOffer(proto.SpawnOfferReasonAbsent) {
 			t.Fatalf("offer = %+v", got)
 		}
+	})
+}
+
+func TestSpawnRelayUnclaimedWaitExpires(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pending := make(map[string]*spawnRelay)
+		origins := make(map[string]proto.Origin)
+		for i := range maxPendingSpawnRelays {
+			id := relayTestID(i)
+			a, b := net.Pipe()
+			defer b.Close()
+			conn := proto.NewConn(a, proto.ConnOptions{})
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				_ = conn.Run()
+			}()
+			pending[id] = &spawnRelay{session: &session{conn: conn, done: done}}
+			origins[id] = relayOffer(id).Origin
+		}
+		relays := &spawnRelays{pending: pending, origins: origins}
+		defer relays.close()
+		idle, waiting := pending[relayTestID(0)], pending[relayTestID(1)]
+		for id, relay := range pending {
+			relays.expireWithoutWait(id, relay)
+		}
+		time.Sleep(60*time.Second - time.Nanosecond)
+		if len(relays.pending) != maxPendingSpawnRelays {
+			t.Fatal("relay expired before 60 seconds")
+		}
+		if got, err := relays.takeForWait(relayTestID(1)); got != waiting || err != nil {
+			t.Fatalf("wait could not take the relay before timeout: %v", err)
+		}
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		if len(relays.pending) != 1 || len(relays.origins) != maxPendingSpawnRelays {
+			t.Fatalf("after timeout: pending = %d, origins = %d", len(relays.pending), len(relays.origins))
+		}
+		select {
+		case <-idle.session.done:
+		default:
+			t.Fatal("expired relay connection survived")
+		}
+		select {
+		case <-waiting.session.done:
+			t.Fatal("relay closed with a waiter")
+		default:
+		}
+		_, err := relays.takeForWait(relayTestID(0))
+		requireCode(t, err, proto.CodeNotFound)
+		_, err = relays.takeForWait(relayTestID(1))
+		requireCode(t, err, proto.CodeBusy)
 	})
 }
 

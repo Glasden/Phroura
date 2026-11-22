@@ -40,11 +40,12 @@ func (st *standin) serveConn(nc *net.UnixConn) {
 		Handler: func(ctx context.Context, req *proto.Request) (any, error) {
 			handling.Lock()
 			defer handling.Unlock()
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || st.ctx.Err() != nil {
 				return nil, proto.ErrClosed
 			}
 			_ = nc.SetReadDeadline(time.Time{})
-			defer func() { _ = nc.SetReadDeadline(time.Now().Add(standinIdle)) }()
+			idle := standinIdle
+			defer func() { _ = nc.SetReadDeadline(time.Now().Add(idle)) }()
 			result, err := p.dispatch(ctx, req)
 			if st.ctx.Err() != nil {
 				nc.Close()
@@ -52,6 +53,10 @@ func (st *standin) serveConn(nc *net.UnixConn) {
 			}
 			if err != nil && p.tokens().contains(standinJSON(err)) {
 				err = proto.Errorf(proto.CodeInternalError, "protected channel data in response")
+			}
+			if pending, ok := result.(proto.PendingResult); ok && pending.Pending && p.origin.Via == proto.ViaOffer {
+				// Give the desktop relay time to pass this connection to spawns.wait.
+				idle = spawnRelayWaitTTL + standinIdle
 			}
 			return result, err
 		},

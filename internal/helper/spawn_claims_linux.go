@@ -41,8 +41,8 @@ func (c *cli) openSpawnClaims() (*statuslineCache, error) {
 	return &statuslineCache{File: parent, uid: uid}, nil
 }
 
-// claimSpawn claims the batch requestID names for by (proto.SpawnClaimPhone or
-// proto.SpawnClaimDesktop), recording allow (§5.8). claimed is whether this
+// claimSpawn claims the batch requestID names for by (spawnClaimPhone or
+// spawnClaimDesktop), recording allow (§5.8). claimed is whether this
 // call made the claim; when it did not, existing is what the other side
 // recorded, nil when unreadable. An error means no claim could be made at
 // all: the caller neither launches nor denies (fail closed).
@@ -62,13 +62,29 @@ func (c *cli) claimSpawn(requestID, by string, allow bool) (claimed bool, existi
 	if err != nil {
 		return false, nil, err
 	}
-	f := os.NewFile(uintptr(fd), requestID)
-	defer f.Close()
-	// The file's existence is the claim; what it says only informs the other side.
-	_ = f.Chmod(0600)
-	line, _ := json.Marshal(spawnClaim{By: by, Allow: allow, At: c.env.now().UTC().Format(time.RFC3339)})
-	_, _ = f.Write(append(line, '\n'))
+	claim := spawnClaim{By: by, Allow: allow, At: c.env.now().UTC().Format(time.RFC3339)}
+	if err := writeSpawnClaim(os.NewFile(uintptr(fd), requestID), claim); err != nil {
+		// Keep the exclusive file after a failure so neither side can claim again.
+		return false, nil, err
+	}
 	return true, nil, nil
+}
+
+func writeSpawnClaim(f interface {
+	io.WriteCloser
+	Chmod(os.FileMode) error
+}, claim spawnClaim) (err error) {
+	defer func() { err = errors.Join(err, f.Close()) }()
+	if err := f.Chmod(0600); err != nil {
+		return err
+	}
+	data, _ := json.Marshal(claim)
+	line := append(data, '\n')
+	n, err := f.Write(line)
+	if err == nil && n != len(line) {
+		return io.ErrShortWrite
+	}
+	return err
 }
 
 func readSpawnClaim(dir *statuslineCache, name string) *spawnClaim {
@@ -78,11 +94,20 @@ func readSpawnClaim(dir *statuslineCache, name string) *spawnClaim {
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, maxSpawnClaim+1))
-	var claim spawnClaim
-	if err != nil || len(b) > maxSpawnClaim || json.Unmarshal(b, &claim) != nil || claim.By != spawnClaimPhone && claim.By != spawnClaimDesktop {
+	var record struct {
+		By    string `json:"by"`
+		Allow *bool  `json:"allow"`
+		At    string `json:"at"`
+	}
+	if err != nil || len(b) == 0 || len(b) > maxSpawnClaim || b[len(b)-1] != '\n' ||
+		json.Unmarshal(b, &record) != nil || record.Allow == nil ||
+		record.By != spawnClaimPhone && record.By != spawnClaimDesktop {
 		return nil
 	}
-	return &claim
+	if _, err := time.Parse(time.RFC3339, record.At); err != nil {
+		return nil
+	}
+	return &spawnClaim{By: record.By, Allow: *record.Allow, At: record.At}
 }
 
 // cleanSpawnClaims removes the claim files older than spawnClaimAge.

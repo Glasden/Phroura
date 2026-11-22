@@ -40,6 +40,7 @@ func (s *serveState) lastInputTimes(ctx context.Context, sessions []proto.TmuxSe
 	for _, session := range sessions {
 		last[session.Name] = s.lastChatInput(session)
 	}
+	s.addSessionActivity(ctx, sessions, last)
 	sep := proto.NewTmuxSep()
 	out, err := s.tmux.query(ctx, "list-clients", "-F", "#{client_session}"+sep+"#{client_activity}"+sep)
 	if err != nil {
@@ -59,6 +60,35 @@ func (s *serveState) lastInputTimes(ctx context.Context, sessions []proto.TmuxSe
 		}
 	}
 	return last
+}
+
+func (s *serveState) addSessionActivity(ctx context.Context, sessions []proto.TmuxSession, last map[string]time.Time) {
+	sep := proto.NewTmuxSep()
+	format := "#{session_id}" + sep + "#{session_created}" + sep + "#{session_activity}" + sep
+	out, err := s.tmux.query(ctx, "list-sessions", "-F", format)
+	if err != nil {
+		return
+	}
+	byID := make(map[string]proto.TmuxSession, len(sessions))
+	for _, session := range sessions {
+		byID[session.ID] = session
+	}
+	for _, line := range strings.Split(proto.TmuxPrinted(string(out), sep), "\n") {
+		fields := strings.Split(line, sep)
+		if len(fields) != 4 || fields[3] != "" {
+			continue
+		}
+		session, found := byID[fields[0]]
+		created, createdErr := strconv.ParseInt(fields[1], 10, 64)
+		activity, activityErr := strconv.ParseInt(fields[2], 10, 64)
+		if !found || createdErr != nil || activityErr != nil || activity <= 0 || activity == created ||
+			time.Unix(created, 0).UTC().Format(time.RFC3339) != session.Created {
+			continue
+		}
+		if at := time.Unix(activity, 0); at.After(last[session.Name]) {
+			last[session.Name] = at
+		}
+	}
 }
 
 func (s *serveState) startChatInputMaintenance(ctx context.Context) {

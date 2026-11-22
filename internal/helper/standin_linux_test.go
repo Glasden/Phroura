@@ -2,6 +2,8 @@ package helper
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -18,18 +20,19 @@ import (
 )
 
 const (
-	standinTestSocket  = "/tmp/standin-tmux.sock"
-	standinTestCreated = "1793448000"
-	standinTestParent  = "ph-parent-1"
-	standinTestOther   = "ph-other-1"
-	standinTestOffer   = "rq_00000000000000000000000000000001"
+	standinTestSocket      = "/tmp/standin-tmux.sock"
+	standinTestCreatedUnix = "1793448000"
+	standinTestCreated     = "2026-10-31T12:00:00Z"
+	standinTestParent      = "ph-parent-1"
+	standinTestOther       = "ph-other-1"
+	standinTestOffer       = "rq_00000000000000000000000000000001"
 )
 
 type standinFixture struct {
-	env                                Env
-	home, run, rows, clients, launches string
-	now                                atomic.Int64
-	server                             *servePeer
+	env                                          Env
+	home, run, rows, clients, sessions, launches string
+	now                                          atomic.Int64
+	server                                       *servePeer
 }
 
 func newStandinFixture(t *testing.T) *standinFixture {
@@ -41,8 +44,10 @@ func newStandinFixture(t *testing.T) *standinFixture {
 	env.Now = func() time.Time { return time.Unix(0, f.now.Load()) }
 	env.ProcRoot = writeProcTree(t, fakeProc{pid: 100, ppid: 1, comm: "sh"}, fakeProc{pid: 200, ppid: 100, comm: "claude"})
 	f.rows, f.clients, f.launches = path.Join(home, "panes"), path.Join(home, "clients"), path.Join(home, "launches")
+	f.sessions = path.Join(home, "sessions")
 	writeTestFile(t, f.rows, f.pane(standinTestParent, "$1", "%1", "100")+"\n"+f.pane(standinTestOther, "$2", "%2", "101"))
 	writeTestFile(t, f.clients, "")
+	writeTestFile(t, f.sessions, "")
 	tool := path.Join(home, "tmux")
 	script := `#!/bin/sh
 case "$2" in
@@ -53,6 +58,9 @@ list-panes)
 list-clients)
 ` + snapshotCommand(f.clients) + `
 ;;
+list-sessions)
+` + snapshotCommand(f.sessions) + `
+;;
 has-session) echo "can't find session: test"; exit 1;;
 show-options) if [ "$4" = default-shell ]; then echo /bin/sh; fi;;
 new-session)
@@ -60,7 +68,7 @@ sep=$(printf '%s\n' "$@" | grep -o '|[0-9a-f]\{32\}\$p|' | head -n 1)
 printf '$9%s1793448000%s911%s/tmp/standin-tmux.sock\n' "$sep" "$sep" "$sep"
 echo launched >> ` + shellQuote(f.launches) + `
 ;;
-send-keys|list-sessions|kill-session) exit 0;;
+send-keys|kill-session) exit 0;;
 *) exit 1;;
 esac
 `
@@ -80,7 +88,11 @@ esac
 }
 
 func (f *standinFixture) pane(name, id, pane, pid string, spawn ...string) string {
-	return paneRecord(append([]string{name, id, f.home, standinTestCreated, "1", "@0", "sh", "1", pane, pid, f.home, "sh", "1", standinTestSocket}, spawn...)...)
+	return paneRecord(append([]string{name, id, f.home, standinTestCreatedUnix, "1", "@0", "sh", "1", pane, pid, f.home, "sh", "1", standinTestSocket}, spawn...)...)
+}
+
+func standinTestParentRef() *proto.SpawnParentRef {
+	return &proto.SpawnParentRef{ID: "$1", Created: standinTestCreated}
 }
 
 func standinTestPreset(level string) proto.PublishedPreset {
@@ -190,6 +202,29 @@ func (f *standinFixture) ended(t *testing.T, card proto.SpawnsPendingParams, rea
 
 func (f *standinFixture) wait(conn *proto.Conn, id string, result any) error {
 	return conn.Call(f.server.ctx, proto.MethodRequestWait, proto.RequestWaitParams{RequestID: id}, result)
+}
+
+func (f *standinFixture) localStandin(t *testing.T) *standin {
+	t.Helper()
+	s := &serveState{cli: &cli{env: f.env}, tmux: tmuxRunner{env: f.env}}
+	if _, err := s.spawnsAccept(f.server.ctx, &proto.Request{}, proto.SpawnsAcceptParams{}); err != nil {
+		t.Fatal(err)
+	}
+	// No reply is sent, leaving the accept loop paused for direct method tests.
+	t.Cleanup(func() {
+		s.stopStandin(nil, "")
+		s.workers.Wait()
+	})
+	return s.standin
+}
+
+func requireStandinDisconnected(t *testing.T, conn *proto.Conn) {
+	t.Helper()
+	select {
+	case <-conn.Done():
+	case <-time.After(time.Second):
+		t.Fatal("phone connection remained open")
+	}
 }
 
 func TestStandinSocketAndPresets(t *testing.T) {
@@ -340,6 +375,7 @@ func TestStandinPendingLifecycleAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.ended(t, card, proto.SpawnEndedReasonCancelled)
+	requireStandinDisconnected(t, conn)
 	for _, name := range []string{phoneSocketName, phoneTokenName} {
 		if _, err := os.Lstat(path.Join(f.run, name)); !os.IsNotExist(err) {
 			t.Fatalf("%s left after stop", name)
@@ -356,7 +392,7 @@ func TestStandinOffersAndClaims(t *testing.T) {
 	f.authorize(t, peer, "%1", proto.ViaOffer)
 	requireCode(t, peer.Call(f.server.ctx, proto.MethodAgentPresets, nil, nil), proto.CodeMethodNotFound)
 	requireCode(t, peer.Call(f.server.ctx, proto.MethodAgentSpawn, f.spawnParams("disallowed"), nil), proto.CodeMethodNotFound)
-	offer := proto.AgentSpawnOfferParams{RequestID: standinTestOffer, Params: f.spawnParams("desktop-first"), Quiet: true}
+	offer := proto.AgentSpawnOfferParams{RequestID: standinTestOffer, Parent: standinTestParentRef(), Params: f.spawnParams("desktop-first"), Quiet: true}
 	card := f.pending(t, peer, proto.MethodAgentSpawnOffer, offer)
 	if !card.Offered || !card.Quiet || card.RequestID != offer.RequestID {
 		t.Fatal("offer metadata missing")
@@ -476,6 +512,7 @@ func TestStandinListenerReplacement(t *testing.T) {
 	if state.Listening || state.Reason != "replaced" {
 		t.Fatal(state)
 	}
+	requireStandinDisconnected(t, conn)
 	after, err := os.Lstat(path.Join(f.run, phoneSocketName))
 	if err != nil || os.SameFile(before, after) {
 		t.Fatal("new socket missing after old stand-in stopped")
@@ -493,4 +530,226 @@ func TestStandinListenerReplacement(t *testing.T) {
 		time.Sleep(time.Millisecond * 10)
 	}
 	t.Fatal("serve disconnect did not remove the successor's socket and token")
+}
+
+func TestStandinClosedSessionRetainsRequestID(t *testing.T) {
+	f := newStandinFixture(t)
+	f.publish(t, proto.PresetsSetParams{Presets: []proto.PublishedPreset{standinTestPreset("confirm")}})
+	acceptStandin(t, f.server, proto.SpawnsAcceptParams{})
+	conn, _ := f.connection(t)
+	f.authorize(t, conn, "%1", proto.ViaOffer)
+	offer := proto.AgentSpawnOfferParams{RequestID: standinTestOffer, Parent: standinTestParentRef(), Params: f.spawnParams("first-card")}
+	card := f.pending(t, conn, proto.MethodAgentSpawnOffer, offer)
+	writeTestFile(t, f.rows, f.pane(standinTestOther, "$2", "%2", "101"))
+	f.ended(t, card, proto.SpawnEndedReasonSessionClosed)
+	newParent := strings.Replace(f.pane(standinTestParent, "$1", "%1", "100"), standinTestCreatedUnix, "1793448001", 1)
+	writeTestFile(t, f.rows, newParent)
+	offer.Parent.Created = "2026-10-31T12:00:01Z"
+	offer.Params = f.spawnParams("second-card")
+	f.now.Add(int64(standinRequestTTL - time.Second))
+	requireCode(t, conn.Call(f.server.ctx, proto.MethodAgentSpawnOffer, offer, nil), proto.CodeInvalidParams)
+	requireCode(t, f.server.call(proto.MethodSpawnsAnswer, proto.SpawnsAnswerParams{RequestID: card.RequestID, Allow: true}, nil), proto.CodeNotFound)
+	if f.launchCount(t) != 0 {
+		t.Fatal("late approval started a child")
+	}
+	f.now.Add(int64(time.Second))
+	f.pending(t, conn, proto.MethodAgentSpawnOffer, offer)
+}
+
+func TestStandinStopCancelsClaimedBatch(t *testing.T) {
+	f := newStandinFixture(t)
+	file := proto.PresetsSetParams{Presets: []proto.PublishedPreset{standinTestPreset("confirm")}}
+	f.publish(t, file)
+	st := f.localStandin(t)
+	enteringLaunch := make(chan struct{})
+	var launches int
+	st.serve.cli.env.LookPath = func(name string) (string, error) {
+		if name == "tmux" {
+			launches++ // Only launchSpawn resolves tmux through the CLI environment.
+			if launches == 1 {
+				close(enteringLaunch)
+				<-st.ctx.Done()
+			}
+		}
+		return f.env.LookPath(name)
+	}
+	origin := proto.Origin{Via: proto.ViaOffer, Tmux: &proto.TmuxOrigin{Socket: standinTestSocket, Pane: "%1"}}
+	children := append(f.spawnParams("first").Children, f.spawnParams("second").Children...)
+	batch, source, err := st.prepareSpawn(f.server.ctx, origin, standinTestParentRef(), children, file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &standinRequest{id: standinTestOffer, source: source, offered: true, batch: batch}
+	type outcome struct {
+		result any
+		err    error
+		reason string
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err, reason := st.runBatch(r, false, time.Time{})
+		done <- outcome{result, err, reason}
+	}()
+	select {
+	case <-enteringLaunch:
+	case result := <-done:
+		t.Fatalf("batch finished before launching: %+v", result)
+	case <-time.After(3 * time.Second):
+		t.Fatal("launch did not start")
+	}
+	if claim, err := st.serve.cli.standinClaim(r.id); err != nil || claim == nil || claim.By != spawnClaimPhone || !claim.Allow {
+		t.Fatalf("request was not claimed by the phone: %+v, %v", claim, err)
+	}
+	if _, err := st.serve.spawnsStop(f.server.ctx, nil, proto.SpawnsStopParams{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case result := <-done:
+		out, ok := result.result.(proto.AgentSpawnResult)
+		if result.err != nil || result.reason != proto.SpawnEndedReasonFailed || !ok || len(out.Children) != 2 {
+			t.Fatalf("cancelled batch: %+v", result)
+		}
+		for _, child := range out.Children {
+			if child.ID != "" || child.Error == nil {
+				t.Fatalf("cancelled launch: %+v", child)
+			}
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancelled batch did not return")
+	}
+	if launches != 1 || f.launchCount(t) != 0 {
+		t.Fatalf("launch entered %d times after one reservation batch", launches)
+	}
+	if err := st.serve.standinSpawns.PrepareNames(batch.parent, batch.rows, 0); err != nil {
+		t.Fatalf("failed launches retained reservations: %v", err)
+	}
+}
+
+func TestStandinOfferRequiresSameParent(t *testing.T) {
+	f := newStandinFixture(t)
+	f.publish(t, proto.PresetsSetParams{Presets: []proto.PublishedPreset{standinTestPreset("confirm")}})
+	acceptStandin(t, f.server, proto.SpawnsAcceptParams{})
+	conn, _ := f.connection(t)
+	f.authorize(t, conn, "%1", proto.ViaOffer)
+	offer := proto.AgentSpawnOfferParams{RequestID: standinTestOffer, Params: f.spawnParams("parent-check")}
+	for _, ref := range []*proto.SpawnParentRef{
+		nil,
+		{ID: "$1", Created: "2026-10-31T12:00:01Z"},
+		{ID: "$2", Created: standinTestCreated},
+	} {
+		offer.Parent = ref
+		err := requireCode(t, conn.Call(f.server.ctx, proto.MethodAgentSpawnOffer, offer, nil), proto.CodePolicyDenied)
+		if err.Data["cause"] != proto.SpawnCauseUnresolved {
+			t.Fatalf("parent %+v: %v", ref, err.Data)
+		}
+	}
+	offer.Parent = standinTestParentRef()
+	f.pending(t, conn, proto.MethodAgentSpawnOffer, offer)
+}
+
+func TestStandinConfirmedBatchRejectsChangedPreset(t *testing.T) {
+	f := newStandinFixture(t)
+	preset := standinTestPreset("confirm")
+	second := preset
+	second.Name = "audit"
+	file := proto.PresetsSetParams{Presets: []proto.PublishedPreset{preset, second}}
+	f.publish(t, file)
+	acceptStandin(t, f.server, proto.SpawnsAcceptParams{})
+	conn, _ := f.connection(t)
+	f.authorize(t, conn, "%1", proto.ViaCLI)
+	params := f.spawnParams("first")
+	other := f.spawnParams("second").Children[0]
+	other.Preset = second.Name
+	params.Children = append(params.Children, other)
+	card := f.pending(t, conn, proto.MethodAgentSpawn, params)
+	file.Presets[1].Command = "printf changed"
+	f.publish(t, file)
+	f.answer(t, card, true, false, false)
+	f.ended(t, card, proto.SpawnEndedReasonFailed)
+	err := requireCode(t, f.wait(conn, card.RequestID, nil), proto.CodePolicyDenied)
+	if err.Message != "the preset changed after the card was shown; ask again" || f.launchCount(t) != 0 {
+		t.Fatalf("stale approval did not fail the entire batch: %v", err)
+	}
+}
+
+func TestStandinListDisabledDoesNotDisableSpawn(t *testing.T) {
+	f := newStandinFixture(t)
+	f.publish(t, proto.PresetsSetParams{ListDisabled: true, Presets: []proto.PublishedPreset{standinTestPreset("confirm")}})
+	acceptStandin(t, f.server, proto.SpawnsAcceptParams{})
+	conn, _ := f.connection(t)
+	f.authorize(t, conn, "%1", proto.ViaCLI)
+	err := requireCode(t, conn.Call(f.server.ctx, proto.MethodAgentPresets, nil, nil), proto.CodePolicyDenied)
+	if err.Message != "this method or preset is disabled" {
+		t.Fatal(err.Message)
+	}
+	f.pending(t, conn, proto.MethodAgentSpawn, f.spawnParams("still-enabled"))
+}
+
+func TestStandinRequestAndPresetReadLimits(t *testing.T) {
+	f := newStandinFixture(t)
+	f.publish(t, proto.PresetsSetParams{Presets: []proto.PublishedPreset{standinTestPreset("confirm")}})
+	st := f.localStandin(t)
+	peer := standinPeer{standin: st, origin: proto.Origin{PID: maxStandinPresetReads + 1}}
+	now := f.env.now()
+	for i := range maxStandinRequests {
+		id := relayTestID(i)
+		r := &standinRequest{id: id, finishedAt: now, done: make(chan struct{})}
+		close(r.done)
+		st.requests[id] = r
+	}
+	for i := range maxStandinPresetReads {
+		source := newStandinSource(proto.TmuxSnapshot{}, nil, proto.Origin{PID: i})
+		st.presetReads[source] = []time.Time{now}
+	}
+	request := &proto.Request{Method: proto.MethodAgentSpawnOffer}
+	offer := proto.AgentSpawnOfferParams{RequestID: relayTestID(0), Parent: standinTestParentRef(), Params: f.spawnParams("at-capacity")}
+	request.Params, _ = json.Marshal(offer)
+	_, err := peer.agentSpawn(f.server.ctx, request)
+	requireCode(t, err, proto.CodeInvalidParams)
+	offer.RequestID = relayTestID(maxStandinRequests)
+	request.Params, _ = json.Marshal(offer)
+	_, err = peer.agentSpawn(f.server.ctx, request)
+	requireCode(t, err, proto.CodeBusy)
+	_, err = peer.agentPresets(f.server.ctx, &proto.Request{})
+	requireCode(t, err, proto.CodeRateLimited)
+	known := standinPeer{standin: st, origin: proto.Origin{PID: 1}}
+	if _, err := known.agentPresets(f.server.ctx, &proto.Request{}); err != nil {
+		t.Fatalf("existing source rejected at table capacity: %v", err)
+	}
+	f.now.Add(int64(time.Minute))
+	if _, err := peer.agentPresets(f.server.ctx, &proto.Request{}); err != nil || len(st.presetReads) != 1 {
+		t.Fatalf("expired preset sources were not reclaimed: %d, %v", len(st.presetReads), err)
+	}
+	f.now.Add(int64(standinRequestTTL - time.Minute))
+	st.mu.Lock()
+	spaceErr := st.checkRequestSpaceLocked(offer.RequestID)
+	st.mu.Unlock()
+	if spaceErr != nil || len(st.requests) != 0 {
+		t.Fatalf("expired requests were not reclaimed: %d, %v", len(st.requests), spaceErr)
+	}
+}
+
+func TestStandinPhoneSocketConnectionLimit(t *testing.T) {
+	f := newStandinFixture(t)
+	acceptStandin(t, f.server, proto.SpawnsAcceptParams{})
+	addr := path.Join(f.run, phoneSocketName)
+	for range maxStandinConns {
+		conn, err := net.DialTimeout("unix", addr, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+	}
+	extra, err := net.DialTimeout("unix", addr, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer extra.Close()
+	if err := extra.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var data [1]byte
+	if _, err := extra.Read(data[:]); !errors.Is(err, io.EOF) {
+		t.Fatalf("connection beyond the limit was not immediately closed: %v", err)
+	}
 }

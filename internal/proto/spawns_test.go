@@ -212,9 +212,10 @@ func TestPresetsSetValidation(t *testing.T) {
 
 func TestPresetsFileRoundTrip(t *testing.T) {
 	p := PresetsSetParams{
-		MaxRunning: new(4),
-		Visibility: map[string][]string{AgentClaude: {"codex/impl"}},
-		Presets:    []PublishedPreset{testPublishedPreset()},
+		ListDisabled: true,
+		MaxRunning:   new(4),
+		Visibility:   map[string][]string{AgentClaude: {"codex/impl"}},
+		Presets:      []PublishedPreset{testPublishedPreset()},
 	}
 	at := time.Date(2026, 11, 22, 9, 1, 12, 999, time.FixedZone("offset", 3600))
 	data, err := EncodePresetsFile(p, at)
@@ -232,7 +233,7 @@ func TestPresetsFileRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected record %s", data)
 	}
 	got, ok := ParsePresetsFile(data)
-	if !ok || got.MaxRunning == nil || *got.MaxRunning != *p.MaxRunning ||
+	if !ok || !got.ListDisabled || got.MaxRunning == nil || *got.MaxRunning != *p.MaxRunning ||
 		!slices.Equal(got.Visibility[AgentClaude], p.Visibility[AgentClaude]) || !slices.Equal(got.Presets, p.Presets) {
 		t.Fatalf("ParsePresetsFile() = %+v, %v", got, ok)
 	}
@@ -242,7 +243,7 @@ func TestPresetsFileRoundTrip(t *testing.T) {
 }
 
 func TestParsePresetsFileSkipsInvalidFieldsAndEntries(t *testing.T) {
-	raw := `{"version":1, "at":9, "off":"true", "disabled":[], "maxRunning":0,
+	raw := `{"version":1, "at":9, "off":"true", "disabled":[], "listDisabled":"false", "maxRunning":0,
 		"visibility":{"claude":["nonsense"]}, "presets":[
 		null, {"kind":"codex","name":"invalid","mode":"tui","level":"disabled","command":"codex"},
 		{"kind":"codex","name":"typed","mode":"tui","level":"auto","command":9},
@@ -255,7 +256,7 @@ func TestParsePresetsFileSkipsInvalidFieldsAndEntries(t *testing.T) {
 	]}`
 	data := []byte(strings.Replace(raw, "INVALID_UTF8", "\xff", 1))
 	got, ok := ParsePresetsFile(data)
-	if !ok || got.Off || got.Disabled || got.MaxRunning != nil || got.Visibility != nil ||
+	if !ok || got.Off || got.Disabled || !got.ListDisabled || got.MaxRunning != nil || got.Visibility != nil ||
 		len(got.Presets) != 2 || got.Presets[0] != testPublishedPreset() || got.Presets[1].Kind != AgentClaude {
 		t.Fatalf("ParsePresetsFile() = %+v, %v", got, ok)
 	}
@@ -364,14 +365,23 @@ func TestSpawnsRequestIDs(t *testing.T) {
 
 func TestSpawnOfferValidation(t *testing.T) {
 	params := *spawnParams(nil)
+	parent := &SpawnParentRef{ID: "$3", Created: "2026-10-31T12:00:00Z"}
 	for _, via := range []string{ViaCLI, ViaHook} {
-		p := SpawnsOfferParams{RequestID: spawnOfferVectorID, Origin: Origin{Via: via}, Params: params}
+		p := SpawnsOfferParams{RequestID: spawnOfferVectorID, Origin: Origin{Via: via}, Parent: parent, Params: params}
 		if err := p.Validate(); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, via := range []string{ViaOffer, "invalid"} {
 		checkInvalidSpawnParams(t, &SpawnsOfferParams{RequestID: spawnOfferVectorID, Origin: Origin{Via: via}, Params: params})
+	}
+	for _, parent := range []*SpawnParentRef{
+		{ID: "%3", Created: parent.Created},
+		{ID: parent.ID},
+		{ID: parent.ID, Created: "created\n"},
+	} {
+		checkInvalidSpawnParams(t, &SpawnsOfferParams{RequestID: spawnOfferVectorID, Origin: Origin{Via: ViaCLI}, Parent: parent, Params: params})
+		checkInvalidSpawnParams(t, &AgentSpawnOfferParams{RequestID: spawnOfferVectorID, Parent: parent, Params: params})
 	}
 	for _, params := range []AgentSpawnParams{{}, {Children: params.Children, Wait: 1}} {
 		checkInvalidSpawnParams(t, &SpawnsOfferParams{RequestID: spawnOfferVectorID, Origin: Origin{Via: ViaCLI}, Params: params})

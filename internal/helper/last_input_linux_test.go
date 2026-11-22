@@ -137,14 +137,14 @@ func TestLastInputOpenCode(t *testing.T) {
 
 func TestLastInputTmuxAndChatIdentity(t *testing.T) {
 	f := newStandinFixture(t)
-	created, _ := strconv.ParseInt(standinTestCreated, 10, 64)
-	query := proto.TmuxLastInputParams{Session: standinTestParent, ID: "$1", Created: time.Unix(created, 0).UTC().Format(time.RFC3339)}
+	created, _ := strconv.ParseInt(standinTestCreatedUnix, 10, 64)
+	query := proto.TmuxLastInputParams{Session: standinTestParent, ID: "$1", Created: standinTestCreated}
 	var last proto.TmuxLastInputResult
 	if err := f.server.call(proto.MethodTmuxLastInput, query, &last); err != nil || last.At != "" {
 		t.Fatalf("unknown input: %v, %v", last, err)
 	}
 	newer := time.Unix(created+60, 100)
-	writeTestFile(t, f.clients, paneRecord(standinTestParent, standinTestCreated)+paneRecord(standinTestOther, "1993448000"))
+	writeTestFile(t, f.clients, paneRecord(standinTestParent, standinTestCreatedUnix)+paneRecord(standinTestOther, "1993448000"))
 	writeTestFile(t, path.Join(f.run, "chat", "100.input"), strconv.FormatInt(newer.UnixNano(), 10)+"\n")
 	if err := f.server.call(proto.MethodTmuxLastInput, query, &last); err != nil || last.At != newer.UTC().Format(time.RFC3339Nano) {
 		t.Fatalf("latest chat input: %v, %v", last, err)
@@ -158,6 +158,35 @@ func TestLastInputTmuxAndChatIdentity(t *testing.T) {
 	noTmux := newServePeer(t, testMethodEnv(t))
 	noTmux.hello(t)
 	requireCode(t, noTmux.call(proto.MethodTmuxLastInput, query, nil), proto.CodeUnsupported)
+}
+
+func TestLastInputTmuxSessionActivityAfterDetach(t *testing.T) {
+	f := newStandinFixture(t)
+	query := proto.TmuxLastInputParams{Session: standinTestParent, ID: "$1", Created: standinTestCreated}
+	check := func(want string) {
+		t.Helper()
+		var result proto.TmuxLastInputResult
+		if err := f.server.call(proto.MethodTmuxLastInput, query, &result); err != nil || result.At != want {
+			t.Fatalf("last input = %q, %v, want %q", result.At, err, want)
+		}
+	}
+	writeTestFile(t, f.sessions, paneRecord("$1", standinTestCreatedUnix, standinTestCreatedUnix))
+	check("")
+	writeTestFile(t, f.sessions, paneRecord("$1", "1793448001", "1793448120")+
+		paneRecord("$1", standinTestCreatedUnix, "invalid")+paneRecord("$2", standinTestCreatedUnix, "1793448120"))
+	check("")
+	writeTestFile(t, f.sessions, paneRecord("$1", standinTestCreatedUnix, "1793448060"))
+	check("2026-10-31T12:01:00Z")
+	if err := os.Remove(f.clients); err != nil {
+		t.Fatal(err)
+	}
+	check("2026-10-31T12:01:00Z")
+	writeTestFile(t, f.clients, paneRecord(standinTestParent, "1793448120"))
+	check("2026-10-31T12:02:00Z")
+	if err := os.Remove(f.sessions); err != nil {
+		t.Fatal(err)
+	}
+	check("2026-10-31T12:02:00Z")
 }
 
 func TestLastInputCleanupMatchesChatLocks(t *testing.T) {
