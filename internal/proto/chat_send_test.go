@@ -139,7 +139,7 @@ func TestChatKeysProtocolVectors(t *testing.T) {
 
 func TestChatFillProtocolVectors(t *testing.T) {
 	counts := map[string]int{}
-	for _, raw := range chatSectionVectors(t, "### 6.29 ", "## 7. ") {
+	for _, raw := range chatSectionVectors(t, "### 6.29 ", "### 6.30 ") {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &fields); err != nil {
 			t.Fatal(err)

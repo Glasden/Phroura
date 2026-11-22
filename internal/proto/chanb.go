@@ -47,6 +47,17 @@ const (
 	NotifyPortsChanged     = "ports.changed"
 	NotifyTmuxChanged      = "tmux.changed"
 	NotifyFSChanged        = "fs.changed"
+	MethodPresetsSet       = "presets.set"
+	MethodTmuxLastInput    = "tmux.lastInput"
+	MethodSpawnsAccept     = "spawns.accept"
+	MethodSpawnsStop       = "spawns.stop"
+	MethodSpawnsAnswer     = "spawns.answer"
+	MethodSpawnsOffer      = "spawns.offer"
+	MethodSpawnsWait       = "spawns.wait"
+	MethodSpawnsDecide     = "spawns.decide"
+	NotifySpawnsPending    = "spawns.pending"
+	NotifySpawnsEnded      = "spawns.ended"
+	NotifySpawnsState      = "spawns.state"
 )
 
 // ChannelBMethods are the methods of §6.3, in its order: serve answers
@@ -64,6 +75,9 @@ var ChannelBMethods = []string{
 	MethodSubagentsSubscribe, MethodSubagentsUnsubscribe,
 	MethodLaunchSet, MethodLaunchGet, MethodLaunchStart,
 	MethodAgentModels, MethodChatSearch, MethodSessionsSearch,
+	MethodPresetsSet, MethodTmuxLastInput,
+	MethodSpawnsAccept, MethodSpawnsStop, MethodSpawnsAnswer,
+	MethodSpawnsOffer, MethodSpawnsWait, MethodSpawnsDecide,
 }
 
 // The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and

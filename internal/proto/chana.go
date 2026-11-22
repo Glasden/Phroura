@@ -9,14 +9,16 @@ import (
 
 // Methods and notifications of channel A (§5).
 const (
-	MethodHello          = "hello"
-	MethodPing           = "ping"
-	MethodPreviewOpen    = "preview.open"
-	MethodRequestWait    = "request.wait"
-	MethodRequestCancel  = "request.cancel"
-	RequestConfirm       = "confirm"
-	RequestInput         = "input"
-	NotifyRequestPending = "request.pending"
+	MethodHello           = "hello"
+	MethodPing            = "ping"
+	MethodPreviewOpen     = "preview.open"
+	MethodRequestWait     = "request.wait"
+	MethodRequestCancel   = "request.cancel"
+	MethodAgentSpawnOffer = "agent.spawnOffer"
+	RequestConfirm        = "confirm"
+	RequestInput          = "input"
+	NotifyRequestPending  = "request.pending"
+	NotifyRequestOffered  = "request.offered"
 )
 
 // Paths on the server, relative to the home directory (§2, §5.1).
@@ -55,13 +57,14 @@ type Origin struct {
 	Tmux  *TmuxOrigin  `json:"tmux"`
 	Tab   *string      `json:"tab"`
 	Agent *AgentOrigin `json:"agent"`
-	Via   string       `json:"via"` // ViaCLI or ViaHook
+	Via   string       `json:"via"` // ViaCLI, ViaHook or ViaOffer
 }
 
 // Values of Origin.Via.
 const (
-	ViaCLI  = "cli"
-	ViaHook = "hook"
+	ViaCLI   = "cli"
+	ViaHook  = "hook"
+	ViaOffer = "offer"
 )
 
 // TmuxOrigin is the tmux pane a call comes from.
