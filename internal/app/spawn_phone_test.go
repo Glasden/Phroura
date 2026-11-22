@@ -231,6 +231,36 @@ func TestPublishedPlacesKeepsTheLatestWithinTheLimit(t *testing.T) {
 	if publishedPlaces(nil) != nil {
 		t.Fatal("no places should publish none")
 	}
+	// Long paths at the count limit could pass the file's 1 MiB: the latest
+	// that fit a byte budget go, so the presets still publish.
+	long := "/" + strings.Repeat("p", 4000)
+	places = nil
+	for i := range maxPublishedPlaces {
+		places = append(places, chana.SpawnPlace{Dir: long + strconv.Itoa(i)})
+	}
+	got = publishedPlaces(places)
+	total := 0
+	for _, place := range got {
+		total += len(*place.Dir)
+	}
+	if len(got) == 0 || total > maxPublishedPlaceBytes || *got[len(got)-1].Dir != long+strconv.Itoa(maxPublishedPlaces-1) {
+		t.Fatalf("published %d places, %d bytes", len(got), total)
+	}
+	p := publishedPresets(chana.SpawnSettings{Places: places, Presets: []chana.SpawnPreset{
+		{Kind: proto.AgentCodex, Name: "impl", Mode: proto.SpawnModeExec, Command: "run", Level: chana.Auto},
+	}}, true, chana.Confirm, chana.Auto, nil)
+	if _, valid := publishable(p); !valid {
+		t.Fatal("long places made the presets unpublishable")
+	}
+}
+
+// Published as disabled, settings keep the unattended switch (ADR-0097).
+func TestDisabledPresetsKeepTheUnattendedSwitch(t *testing.T) {
+	bad := proto.PresetsSetParams{UnattendedOff: true, Presets: []proto.PublishedPreset{{Kind: "nope"}}}
+	got, valid := publishable(bad)
+	if valid || !got.Disabled || !got.UnattendedOff || len(got.Presets) != 0 {
+		t.Fatalf("publishable() = %+v, %v", got, valid)
+	}
 }
 
 func TestSpawnPresetPublicationOmitsProtectedPresets(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"phroura/internal/proto"
 	"phroura/internal/version"
@@ -18,6 +19,9 @@ func (s *serveState) serveUnattended() int {
 }
 
 func (s *serveState) runUnattended(ctx context.Context) int {
+	if s.unattendedDisabled() {
+		return proto.ExitOK
+	}
 	s.standinMu.Lock()
 	st, err := s.openStandinLocked(ctx, nil, true)
 	s.standinMu.Unlock()
@@ -33,13 +37,18 @@ func (s *serveState) runUnattended(ctx context.Context) int {
 	return proto.ExitOK
 }
 
-func (s *serveState) scheduleUnattendedCheck(ctx context.Context) {
+// unattendedCheckTimeout bounds one check. It does not follow the request's
+// connection: the device that just published may be gone a moment later,
+// which is when the stand-in is needed (ADR-0097).
+const unattendedCheckTimeout = 10 * time.Second
+
+func (s *serveState) scheduleUnattendedCheck() {
 	if s.cli.env.startUnattended == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || ctx.Err() != nil {
+	if s.closed {
 		return
 	}
 	if s.unattendedChecking {
@@ -51,9 +60,11 @@ func (s *serveState) scheduleUnattendedCheck(ctx context.Context) {
 	go func() {
 		defer s.workers.Done()
 		for {
+			ctx, cancel := context.WithTimeout(context.Background(), unattendedCheckTimeout)
 			s.checkUnattended(ctx)
+			cancel()
 			s.mu.Lock()
-			again := s.unattendedCheckAgain && !s.closed && ctx.Err() == nil
+			again := s.unattendedCheckAgain && !s.closed
 			s.unattendedChecking = again
 			s.unattendedCheckAgain = false
 			s.mu.Unlock()
@@ -66,7 +77,7 @@ func (s *serveState) scheduleUnattendedCheck(ctx context.Context) {
 
 func (s *serveState) unattendedDisabled() bool {
 	file, err := s.readPublishedPresets()
-	return err != nil || file.UnattendedOff
+	return err != nil || unattendedOffIn(file)
 }
 
 func (s *serveState) checkUnattended(ctx context.Context) {

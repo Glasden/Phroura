@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strings"
 	"time"
@@ -265,6 +266,36 @@ type SpawnsPlace struct {
 	Dir  *string `json:"dir,omitempty"`
 }
 
+var errSpawnPlace = errors.New("a spawn place is one object with only a repo or a dir string")
+
+// UnmarshalJSON accepts only {"repo": "…"} or {"dir": "…"}. A key it does not
+// know might narrow the place, and a null might be read as absent: such an
+// entry is refused rather than read as the whole repository (ADR-0066).
+func (place *SpawnsPlace) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if len(fields) != 1 {
+		return errSpawnPlace
+	}
+	for key, raw := range fields {
+		var value string
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &value) != nil {
+			return errSpawnPlace
+		}
+		switch key {
+		case "repo":
+			*place = SpawnsPlace{Repo: &value}
+		case "dir":
+			*place = SpawnsPlace{Dir: &value}
+		default:
+			return errSpawnPlace
+		}
+	}
+	return nil
+}
+
 func validSpawnPlace(place SpawnsPlace) bool {
 	switch {
 	case place.Repo != nil && place.Dir == nil && ValidUsagePath(*place.Repo):
@@ -324,11 +355,14 @@ func CutSpawnCardText(s string) (string, bool) {
 
 // SpawnsPendingChild holds the details shown on the phone's card (§6.32).
 type SpawnsPendingChild struct {
-	Name            string   `json:"name"`
-	Kind            string   `json:"kind"`
-	Preset          string   `json:"preset"`
-	Mode            string   `json:"mode"`
-	Level           string   `json:"level"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Preset string `json:"preset"`
+	Mode   string `json:"mode"`
+	Level  string `json:"level"`
+	// Fp is the execution fingerprint (§5.8). Phones from before ADR-0097
+	// fail to read a card without it; newer ones ignore it.
+	Fp              string   `json:"fp,omitempty"`
 	Command         string   `json:"command"`
 	Resume          string   `json:"resume"`
 	DelegateCommand string   `json:"delegateCommand"`
@@ -373,7 +407,7 @@ func (p *SpawnsPendingParams) Validate() *Error {
 	}
 	for _, c := range p.Children {
 		if !KnownAgent(c.Kind) || !ValidSpawnName(c.Name) || !ValidSpawnName(c.Preset) ||
-			!validSpawnPresetModeAndLevel(c.Mode, c.Level) {
+			!validSpawnPresetModeAndLevel(c.Mode, c.Level) || c.Fp != "" && !ValidPresetFp(c.Fp) {
 			return Errorf(CodeInvalidParams, "invalid spawn card child")
 		}
 		if len(c.Run) > MaxSpawnLineBytes || !ValidInputLine(c.Run) {

@@ -1001,9 +1001,9 @@ agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连�
 4. 级别：文件里这一条的 `level`（ADR-0097：文件只由通道 B 的 `presets.set` 写，能改它的 agent 也能换掉 helper，§8）。
 5. 下限：目录下限按文件的 `places`（桌面允许过的）加上手机交来的 `places`，条目的匹配同 §5.3 的允许列表，不分服务器（两份都只属于这台服务器）；续接的下限同 §5.3，输入的时刻取 `tmux.lastInput` 的算法（§6.31），120 秒。
 
-- **执行指纹**：`hex(sha256(kind ‖ mode ‖ command ‖ resume ‖ delegateCommand ‖ delegateResume ‖ systemPayload))` 的前 16 个字符，`‖` 是一个 NUL 字节，字段取自文件的这一条。serve 只拿它在 `spawns.answer` 的复核里看卡片放出之后预设有没有改过，不发给手机，和 `presetFp` 无关。例：kind `codex`、mode `tui`、command `codex`，其余为空时是 `764831e2936bfc3a`。
+- **执行指纹**：`hex(sha256(kind ‖ mode ‖ command ‖ resume ‖ delegateCommand ‖ delegateResume ‖ systemPayload))` 的前 16 个字符，`‖` 是一个 NUL 字节，字段取自文件的这一条。serve 拿它在 `spawns.answer` 的复核里看卡片放出之后预设有没有改过。卡片上照旧带着它（`fp`）：ADR-0097 之前的手机读卡片时缺了这个字段会断线，新版不看。和 `presetFp` 无关。例：kind `codex`、mode `tui`、command `codex`，其余为空时是 `764831e2936bfc3a`。
 - `agent.presets` 的 `level` 是上面第 4 步的结果，不含下限。
-- 调用方（含递归）、硬上限、批准后的复核、名字、`presetFp` 和委派的字段、token 的检查，规则同 §5.3、§5.5，状态取 serve 自己的 tmux 快照，token 是 `phone.token`。上限由这个 serve 自己算，不和桌面的相加，60 秒的启动条数因此两边各算。
+- 调用方（含递归）、硬上限、批准后的复核、名字、`presetFp` 和委派的字段、token 的检查，规则同 §5.3、§5.5，状态取 serve 自己的 tmux 快照，token 是 `phone.token`。上限由这个 serve 自己算，不和桌面的相加，60 秒的启动条数因此两边各算。启动前最后一次按当时的文件判断级别和位置，这次判断和 `presets.set` 共用 `~/.phroura` 的文件锁（同 ADR-0066 对桌面的要求）：`presets.set` 返回之后改掉的级别、撤销的位置，不会让路上的自动启动漏过去。
 - 启动走 serve 自己的 `agent.launch`（§6.12）。命令按 §5.5 取文件里的字段：委派有 `delegateCommand` 时用它，续接把 `{id}` 换掉。
 
 **卡片。** 要确认的一批，serve 建待处理请求（§5.4 的生命周期，requestId 的形式相同），经 `spawns.pending` 把卡片发给手机，用户在手机上答，经 `spawns.answer` 回来。serve 随手机的连接退出，所以不会有发不出去的卡片。
@@ -1053,16 +1053,16 @@ agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连�
 1. 确保 `~/.phroura/run/` 安全，同 §5.8 第 1 步。
 2. 生成 32 字节随机 token，base64url 编码，写 `run/unattended.token`（0600，同目录临时文件再 rename）。
 3. 删除残留的 `run/unattended.sock`，监听它，权限 0600。
-4. accept 循环，连接级规则同 §5.8。每 2 秒比一次 `unattended.sock` 的 inode：被换掉或删掉就关掉监听、退出，不碰这两个文件；别的原因退出时 inode 还是自己的才删它们。
+4. accept 循环，连接级规则同 §5.8。每 2 秒比一次 `unattended.sock` 的 inode：被换掉或删掉就关掉监听、退出，不碰这两个文件；别的原因退出时 inode 还是自己的才删它们。同样每 2 秒读一次 `presets.json`，说关（同下）就按"别的原因"退出；启动时说关就不监听、直接退出。这样关掉它的 serve 先删了文件、它后监听的情况也收得住。
 
-**谁拉起、谁关掉。** serve 在 `presets.set` 处理完（写了或内容没变）和 `spawns.accept` 成功之后检查一次，在后台做，不耽误回复，同一个 serve 同时只做一次：
+**谁拉起、谁关掉。** serve 在 `presets.set` 处理完（写了或内容没变）和 `spawns.accept` 成功之后检查一次，在后台做，不耽误回复，同一个 serve 同时只做一次；检查不跟着发起它的连接，设备发完马上断开也照样做完，每次至多 10 秒：
 
-- 读 `presets.json`（§6.30 的读法）。没有、不合格，或者 `unattendedOff` 为 true：删掉 `run/unattended.sock` 和 `run/unattended.token`，在跑的那个下次比 inode 时退出；不拉起。
+- 读 `presets.json`（§6.30 的读法）。没有、不合格，或者 `off`、`disabled`、`unattendedOff` 有一个为 true（ADR-0097 第 2 条）：删掉 `run/unattended.sock` 和 `run/unattended.token`，在跑的那个下次比 inode 时退出；不拉起。
 - 否则连 `unattended.sock` 打 hello（token 读 `unattended.token`，`origin` 只带自己的 `pid`，`via` 为 `cli`）。回了、`terminal` 和自己的版本相同，就不动。
 - 否则拉起一个新的：执行自己的可执行文件 `serve --unattended`，有 `--tmux-socket` 时照带；新会话（`setsid`），stdin、stdout、stderr 接 `/dev/null`，不占 SSH 的通道；环境同自己。新的接管 socket，旧的随之退出。起不来记 serve.log，不报给桌面或手机。
 - 所以服务器重启或进程没了之后，要等任一台设备连上一次才有它。
 
-**方法。** 只接 `hello`、`agent.presets`、`agent.spawn`，别的回 `method_not_found`；hello 结果的 `methods` 只列这三个，`session` 同 §5.8。hello 时现读 `presets.json`：没有、不合格或 `unattendedOff` 为 true 时回 `not_ready`（message `the unattended stand-in is off`）并关闭连接，CLI 按未连接处理（§5.1）。
+**方法。** 只接 `hello`、`agent.presets`、`agent.spawn`，别的回 `method_not_found`；hello 结果的 `methods` 只列这三个，`session` 同 §5.8。hello 时现读 `presets.json`：没有、不合格，或者 `off`、`disabled`、`unattendedOff` 有一个为 true 时回 `not_ready`（message `the unattended stand-in is off`）并关闭连接，CLI 按未连接处理（§5.1）。
 
 **规则。** 同经 `phone.sock` 直接来的一批（§5.8 的预设和级别、下限、调用方、硬上限、名字、复核、token 的检查、启动），区别只有：
 
@@ -3177,7 +3177,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 - `off`：子代理的总开关关着（ADR-0018）；这时 `presets` 为空。`disabled`：方法级的 `agent.spawn` 是 `disabled`；这时 `presets` 也为空。`listDisabled`：方法级的 `agent.presets` 不是 `auto`（手机不为列预设弹卡，`confirm` 也按停用算）。三者都可省略，省略为 false；读文件时 `listDisabled` 的值不合格按 true。`unattendedOff`：桌面设置里关了"没有设备在线时也启动免确认的子 agent"（ADR-0097），无人代接按不在处理（§5.9）；可省略，省略为 false，读文件时值不合格按 true。
 - `maxRunning`：可选，1–8，同设置（ADR-0018）。代接按它和硬上限的较小值算。
-- `places`：可选，0–256 项，桌面为这台服务器允许过的位置（ADR-0066 的"总是允许"），每项只有 `repo` 或 `dir` 之一，干净的绝对路径，≤ 4096 字节，同 `spawns.accept` 的 `places`（§6.32）。读文件时不合格的项丢掉。
+- `places`：可选，0–256 项，桌面为这台服务器允许过的位置（ADR-0066 的"总是允许"），每项只有 `repo` 或 `dir` 之一，干净的绝对路径，≤ 4096 字节，同 `spawns.accept` 的 `places`（§6.32）。读文件时不合格的项丢掉，带 `null`、两个键都有或有别的键的也算不合格：读不懂的条目可能是更窄的授权，不能当成整个位置。
 - `visibility`：可选，同设置：键是调用方的 kind，值是它能看到的 `kind/name`，至多 16 个键、每个至多 64 项，每项的两段分别合 kind 和 `ValidSpawnName` 的规则。
 - `presets`：0–64 项，（`kind`、`name`）不重复。每项：`kind` 是登记过的；`name` 合 `ValidSpawnName`；`mode` 是 `tui` 或 `exec`；`level` 是 `auto` 或 `confirm`（桌面此刻的生效级别，预设没设取方法级；停用的不发）；`description` 可选，同 `agent.presets` 的规则；`command` 必填，`resume`、`delegateCommand`、`delegateResume` 可选，都过 `ValidInputLine`、各 ≤ 4095 字节；`system`、`systemPayload` 可选，合法 UTF-8、不含 NUL、各 ≤ 64 KiB；`presetFp` 可选，合 `ValidPresetFp`；`model`、`effort` 可选，分别合 `ValidPresetModel`、`ValidPresetEffort`。字段的意思同终端交给通道 A 的预设（§5.5）。
 - 含通道 A 的 token 的预设不发，规则同 §5.5 的派发检查。
@@ -3236,9 +3236,9 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 {"listening": false, "reason": "replaced"}
 ```
 
-- `spawns.accept`：开始代接（§5.8 的监听），已经在监听时只换掉位置。`places` 0–256 项，每项只有 `repo` 或 `dir` 之一，干净的绝对路径，≤ 4096 字节。只在内存里，不写盘。监听失败回 `internal_error`。旧版手机带来的 `trust` 忽略（ADR-0097 去掉了免确认的钉住）。成功之后按 §5.9 检查无人代接。
+- `spawns.accept`：开始代接（§5.8 的监听），已经在监听时只换掉位置。`places` 0–256 项，每项只有 `repo` 或 `dir` 之一（字符串，不能是 `null`，也不能有别的键），干净的绝对路径，≤ 4096 字节，不合格回 `invalid_params`。只在内存里，不写盘。监听失败回 `internal_error`。旧版手机带来的 `trust` 忽略（ADR-0097 去掉了免确认的钉住）。成功之后按 §5.9 检查无人代接。
 - `spawns.stop`：关掉监听，丢掉位置；还没开始启动的不再启动，待处理的卡片以 `cancelled` 结束，正在启动的那批结束时照样发 `spawns.ended`。没在监听也回 `{}`。被接管时同样处理。
-- `spawns.pending`：卡片内容同桌面的卡片（§5.5），文字按不可信文本处理过（清掉 token）。`session` 是父会话，`agent` 是调用方的 kind（解析不到时省略）。每条：`level` 是文件里写的；`command`、`resume`、`delegateCommand`、`delegateResume`、`systemPayload`、`system` 是文件里这一条的原样，`run` 是这一条实际要执行的命令行（按 §5.5 选好命令、换掉 `{id}` 之后）；`system`、`systemPayload` 在卡片里各至多 16 KiB，长了在 UTF-8 字符边界截断、`systemCut` 为 true（复核比的是全文）；`prompt` 同样至多 16 KiB，`promptBytes` 是原来的字节数；这样截过之后编码仍超过消息上限（§4.1）时，这一批以 `too_large` 失败，不放卡片：直接来的回给 CLI，转交来的 `spawns.offer` 回 `none`、`reason` 为 `too_large`，桌面的卡片照旧；`outside` 表示目录下限要确认，卡片给"总是允许这个仓库"，位置是 `repo`，没有时是 `cwd`；`recentInput` 表示续接下限要确认，`replaces` 是会先关掉的会话。`offered` 表示这一批也在桌面上；`quiet` 时手机不发系统通知。`expiresAt` 是这张卡过期的时刻。
+- `spawns.pending`：卡片内容同桌面的卡片（§5.5），文字按不可信文本处理过（清掉 token）。`session` 是父会话，`agent` 是调用方的 kind（解析不到时省略）。每条：`level` 是文件里写的；`command`、`resume`、`delegateCommand`、`delegateResume`、`systemPayload`、`system` 是文件里这一条的原样，`run` 是这一条实际要执行的命令行（按 §5.5 选好命令、换掉 `{id}` 之后）；`system`、`systemPayload` 在卡片里各至多 16 KiB，长了在 UTF-8 字符边界截断、`systemCut` 为 true（复核比的是全文）；`prompt` 同样至多 16 KiB，`promptBytes` 是原来的字节数；这样截过之后编码仍超过消息上限（§4.1）时，这一批以 `too_large` 失败，不放卡片：直接来的回给 CLI，转交来的 `spawns.offer` 回 `none`、`reason` 为 `too_large`，桌面的卡片照旧；`fp` 是这一条的执行指纹（§5.8），只为旧版手机带着，新版忽略；`outside` 表示目录下限要确认，卡片给"总是允许这个仓库"，位置是 `repo`，没有时是 `cwd`；`recentInput` 表示续接下限要确认，`replaces` 是会先关掉的会话。`offered` 表示这一批也在桌面上；`quiet` 时手机不发系统通知。`expiresAt` 是这张卡过期的时刻。
 - `spawns.answer`：`allow` 为 false 时不看 `allowPlaces`。`allowPlaces` 为 true 时把 `outside` 的位置加进位置，在认领和启动之前生效。结果写明加了哪些，手机照它存进这台服务器的配置。旧版手机带来的 `trust` 忽略，结果不再有 `trusted`。之后的复核、认领、启动同 §5.3、§5.8；复核时文件里这一批任一条的执行指纹和卡片上的不同（用户改了预设），这一批以 `failed` 结束、不启动，agent 要重新发起。请求已经结束回 `not_found`；结束的请求留 10 分钟，同一个 serve 上 requestId 自登记起 20 分钟内不能再用（手机重新 `spawns.accept` 之后也一样），迟到的答复因此落不到新卡上。
 - `spawns.ended`：卡片结束时发。`reason` 是 `allowed`、`denied`、`expired`、`cancelled`（CLI 或 `spawns.stop` 取消）、`desktop`（桌面那边处理了）、`session_closed`、`off`、`gone`（预设没了）、`failed`（认领失败、启动出错）之一；手机不认识的值也按结束处理。
 - `spawns.state`：监听停止时发，`reason` 是 `replaced`（另一台手机接管）或 `failed`（监听出错）。

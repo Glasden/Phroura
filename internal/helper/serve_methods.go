@@ -266,7 +266,7 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.presetsSet(ctx, req, p)
 			if err == nil {
-				s.scheduleUnattendedCheck(ctx)
+				s.scheduleUnattendedCheck()
 			}
 		}
 	case proto.MethodTmuxLastInput:
@@ -279,7 +279,7 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.spawnsAccept(ctx, req, p)
 			if err == nil {
-				s.scheduleUnattendedCheck(ctx)
+				s.scheduleUnattendedCheck()
 			}
 		}
 	case proto.MethodSpawnsStop:

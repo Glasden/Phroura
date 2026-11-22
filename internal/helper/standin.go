@@ -201,6 +201,11 @@ func (st *standin) run(ready <-chan struct{}) {
 			}
 			if !st.unattended {
 				st.reconcileRequests()
+			} else if _, err := st.readPresets(); err != nil {
+				// Turned off while it ran, or just before it listened: the
+				// serve that removed the socket may have run first (§5.9).
+				st.serve.stopStandin(st, "")
+				return
 			}
 		}
 	}

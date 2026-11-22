@@ -313,6 +313,10 @@ func TestStandinApprovalPlacesAndPublishedLevel(t *testing.T) {
 		!slices.Equal(child.Writes, params.Children[0].Writes) || !slices.Equal(child.Checks, params.Children[0].Checks) {
 		t.Fatal("incorrect card details")
 	}
+	// Phones from before ADR-0097 fail to read a card without it.
+	if child.Fp != proto.SpawnExecFp(preset.Kind, preset.Mode, preset.Command, preset.Resume, preset.DelegateCommand, preset.DelegateResume, preset.SystemPayload) {
+		t.Fatal("the card lacks the execution fingerprint older phones read")
+	}
 	busy := requireCode(t, conn.Call(f.server.ctx, proto.MethodAgentSpawn, f.spawnParams("other"), nil), proto.CodeBusy)
 	if busy.Data["requestId"] != card.RequestID {
 		t.Fatal("busy response did not identify existing card")

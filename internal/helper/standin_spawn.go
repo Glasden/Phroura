@@ -36,10 +36,16 @@ func unattendedConfirmationRequired() *proto.Error {
 
 func (st *standin) readPresets() (proto.PresetsSetParams, *proto.Error) {
 	file, err := st.serve.readPublishedPresets()
-	if st.unattended && (err != nil || file.UnattendedOff) {
+	if st.unattended && (err != nil || unattendedOffIn(file)) {
 		return file, proto.Errorf(proto.CodeNotReady, "the unattended stand-in is off")
 	}
 	return file, err
+}
+
+// unattendedOffIn: the file turns the unattended stand-in off with the master
+// switch, the method level or its own switch (ADR-0097 §2).
+func unattendedOffIn(file proto.PresetsSetParams) bool {
+	return file.Off || file.Disabled || file.UnattendedOff
 }
 
 func (st *standin) mode() string {
@@ -400,7 +406,7 @@ func (b *standinBatch) card(r *standinRequest, quiet bool, tokens standinTokens)
 		payload, payloadCut := proto.CutSpawnCardText(tokens.safe(preset.SystemPayload))
 		prompt, _ := proto.CutSpawnCardText(row.Prompt)
 		out.Children[i] = proto.SpawnsPendingChild{
-			Name: row.Name, Kind: row.Kind, Preset: row.Preset, Mode: row.Mode, Level: preset.Level,
+			Name: row.Name, Kind: row.Kind, Preset: row.Preset, Mode: row.Mode, Level: preset.Level, Fp: preset.execFp,
 			Command: preset.Command, Resume: preset.Resume, DelegateCommand: preset.DelegateCommand,
 			DelegateResume: preset.DelegateResume, SystemPayload: payload, System: system, SystemCut: systemCut || payloadCut,
 			Run: row.Command, CWD: row.CWD, Worktree: row.Worktree, Repo: row.Repo, Others: append([]string{}, row.Others...),
@@ -581,6 +587,17 @@ func (st *standin) reserveBatch(ctx context.Context, r *standinRequest, auto boo
 	last, err := st.previousInput(ctx, batch, rows, true)
 	if err != nil {
 		return nil, failed, err
+	}
+	// The last check and publication share the presets lock (ADR-0066, 0018):
+	// a presets.set that has returned is seen here, and one that starts now
+	// waits until this batch is reserved.
+	config, err := st.serve.cli.launchDir(false)
+	if err != nil {
+		return nil, failed, proto.Errorf(proto.CodeNotReady, "preset settings are unavailable")
+	}
+	defer config.Close()
+	if err := config.lock(); err != nil {
+		return nil, failed, proto.Errorf(proto.CodeNotReady, "preset settings lock failed")
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()

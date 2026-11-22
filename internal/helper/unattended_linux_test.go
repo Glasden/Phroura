@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"os"
 	"path"
 	"reflect"
@@ -157,37 +158,42 @@ func TestUnattendedSpawn(t *testing.T) {
 }
 
 func TestUnattendedHelloPolicy(t *testing.T) {
-	f := newStandinFixture(t)
-	f.runUnattended(t)
-	for _, state := range []string{"absent", "invalid", "unattended off", "master off"} {
+	// The master switch and the method level turn it off too (ADR-0097 §2).
+	for _, state := range []string{"absent", "invalid", "unattended off", "master off", "method disabled"} {
 		t.Run(state, func(t *testing.T) {
+			f := newStandinFixture(t)
+			f.publish(t, f.publishedAuto())
+			f.runUnattended(t)
+			file := path.Join(f.home, ".phroura", publishedPresetsName)
 			switch state {
+			case "absent":
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
 			case "invalid":
-				writeTestFile(t, path.Join(f.home, ".phroura", publishedPresetsName), `{"version":0}`)
+				writeTestFile(t, file, `{"version":0}`)
 			case "unattended off":
 				f.publish(t, proto.PresetsSetParams{UnattendedOff: true})
 			case "master off":
 				f.publish(t, proto.PresetsSetParams{Off: true})
+			case "method disabled":
+				f.publish(t, proto.PresetsSetParams{Disabled: true})
 			}
-			conn, notifications := f.standinConnection(t, unattendedSocketName)
-			_, err := f.unattendedHello(conn)
-			if state != "master off" {
-				if e := requireCode(t, err, proto.CodeNotReady); e.Message != "the unattended stand-in is off" {
-					t.Fatal(e)
-				}
-				requireStandinDisconnected(t, conn)
+			// Hello reads the file each time; the stand-in's own sweep may
+			// have gone first. Either way the CLI finds it not connected.
+			nc, err := net.DialTimeout("unix", path.Join(f.run, unattendedSocketName), time.Second)
+			if err != nil {
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
+			conn := proto.NewConn(nc, proto.ConnOptions{})
+			t.Cleanup(func() { conn.Close() })
+			go func() { _ = conn.Run() }()
+			_, err = f.unattendedHello(conn)
+			if e := requireCode(t, err, proto.CodeNotReady); e.Message != "the unattended stand-in is off" {
+				t.Fatal(e)
 			}
-			for _, method := range []string{proto.MethodAgentPresets, proto.MethodAgentSpawn} {
-				err := requireCode(t, conn.Call(f.server.ctx, method, nil, nil), proto.CodePolicyDenied)
-				if err.Data["cause"] != proto.SpawnCauseOff || err.Message != proto.SpawnOffMessage {
-					t.Fatal(err)
-				}
-			}
-			requireNoStandinNotification(t, notifications, f.server.notifications)
+			requireStandinDisconnected(t, conn)
+			requireNoStandinNotification(t, f.server.notifications)
 		})
 	}
 }
@@ -472,4 +478,83 @@ type unattendedStdin struct{ t *testing.T }
 func (in unattendedStdin) Read([]byte) (int, error) {
 	in.t.Error("unattended serve read stdin")
 	return 0, io.EOF
+}
+
+// A serve that turned it off may have removed the socket before this one
+// listened: it notices on its own and goes, taking its files (§5.9).
+func TestUnattendedExitsWhenTurnedOff(t *testing.T) {
+	f := newStandinFixture(t)
+	settings := f.publishedAuto()
+	f.publish(t, settings)
+	s := &serveState{cli: &cli{env: f.env}, tmux: tmuxRunner{env: f.env}}
+	done := make(chan int, 1)
+	go func() { done <- s.runUnattended(context.Background()) }()
+	waitForUnattendedSocket(t, f.run)
+	settings.UnattendedOff = true
+	f.publish(t, settings)
+	select {
+	case code := <-done:
+		if code != proto.ExitOK {
+			t.Fatalf("exit = %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the unattended stand-in kept running after it was turned off")
+	}
+	for _, name := range []string{unattendedSocketName, unattendedTokenName} {
+		if _, err := os.Lstat(path.Join(f.run, name)); !os.IsNotExist(err) {
+			t.Errorf("%s was left behind", name)
+		}
+	}
+	// Started while off, it does not listen at all.
+	if code := s.runUnattended(context.Background()); code != proto.ExitOK {
+		t.Fatalf("exit while off = %d", code)
+	}
+	if _, err := os.Lstat(path.Join(f.run, unattendedSocketName)); !os.IsNotExist(err) {
+		t.Fatal("listened while turned off")
+	}
+}
+
+// The last check before a launch holds the presets lock (ADR-0066): a level
+// changed by a publication it waited for is the one that counts.
+func TestUnattendedLastCheckSharesThePresetsLock(t *testing.T) {
+	f := newStandinFixture(t)
+	settings := f.publishedAuto()
+	f.publish(t, settings)
+	f.runUnattended(t)
+	conn, _ := f.standinConnection(t, unattendedSocketName)
+	if _, err := f.unattendedHello(conn); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := (&cli{env: f.env}).launchDir(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if err := dir.lock(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- conn.Call(f.server.ctx, proto.MethodAgentSpawn, f.spawnParams("raced"), nil) }()
+	time.Sleep(300 * time.Millisecond)
+	if n := f.launchCount(t); n != 0 {
+		t.Fatalf("launched %d while the presets were locked", n)
+	}
+	settings.Presets[0].Level = "confirm"
+	record, perr := proto.EncodePresetsFile(settings, f.env.now())
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	if err := writePresetBytes(dir, record); err != nil {
+		t.Fatal(err)
+	}
+	dir.Close()
+	select {
+	case err := <-done:
+		e := requireCode(t, err, proto.CodePolicyDenied)
+		if e.Data["cause"] != proto.SpawnCauseUnattended || f.launchCount(t) != 0 {
+			t.Fatalf("denial = %v, launches = %d", e, f.launchCount(t))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the spawn did not finish after the lock was released")
+	}
 }

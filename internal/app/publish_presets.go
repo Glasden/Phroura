@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"reflect"
+	"slices"
 	"time"
 
 	"phroura/internal/chana"
@@ -39,24 +40,39 @@ func publishedPresets(settings chana.SpawnSettings, unattendedOff bool, methodLe
 	return p
 }
 
-// maxPublishedPlaces is presets.set's limit on places (protocol §6.30).
-const maxPublishedPlaces = 256
+const (
+	// maxPublishedPlaces is presets.set's limit on places (protocol §6.30).
+	maxPublishedPlaces = 256
+	// maxPublishedPlaceBytes keeps the places well inside the file's 1 MiB,
+	// which they could pass at the count limit with long paths.
+	maxPublishedPlaceBytes = 256 << 10
+)
 
 // publishedPlaces are this server's always-allowed places (ADR-0066) as
 // presets.set carries them (ADR-0097). One the protocol would refuse is left
-// out rather than making the whole copy unpublishable; past the limit the
+// out rather than making the whole copy unpublishable; past either limit the
 // latest allowed are kept.
 func publishedPlaces(places []chana.SpawnPlace) []proto.SpawnsPlace {
 	var out []proto.SpawnsPlace
-	for _, place := range places {
+	total := 0
+	for i := len(places) - 1; i >= 0 && len(out) < maxPublishedPlaces; i-- {
+		place := places[i]
+		var p proto.SpawnsPlace
 		switch {
 		case place.Repo != "" && place.Dir == "" && proto.ValidUsagePath(place.Repo):
-			out = append(out, proto.SpawnsPlace{Repo: &place.Repo})
+			p.Repo = &place.Repo
 		case place.Dir != "" && place.Repo == "" && proto.ValidUsagePath(place.Dir):
-			out = append(out, proto.SpawnsPlace{Dir: &place.Dir})
+			p.Dir = &place.Dir
+		default:
+			continue
 		}
+		if total += len(place.Repo) + len(place.Dir); total > maxPublishedPlaceBytes {
+			break
+		}
+		out = append(out, p)
 	}
-	return out[max(0, len(out)-maxPublishedPlaces):]
+	slices.Reverse(out)
+	return out
 }
 
 // publishable keeps settings the protocol rejects from leaving an older,
@@ -66,11 +82,14 @@ func publishable(p proto.PresetsSetParams) (proto.PresetsSetParams, bool) {
 	if p.Validate() == nil {
 		return p, true
 	}
-	return disabledPresets(p.Off), false
+	return disabledPresets(p), false
 }
 
-func disabledPresets(off bool) proto.PresetsSetParams {
-	return proto.PresetsSetParams{Off: off, Disabled: true, ListDisabled: true, Presets: []proto.PublishedPreset{}}
+// disabledPresets lists and starts nothing, keeping p's switches.
+func disabledPresets(p proto.PresetsSetParams) proto.PresetsSetParams {
+	return proto.PresetsSetParams{
+		Off: p.Off, Disabled: true, ListDisabled: true, UnattendedOff: p.UnattendedOff, Presets: []proto.PublishedPreset{},
+	}
 }
 
 const (
@@ -122,7 +141,7 @@ func (a *App) publishPresetsWithRetry(retryDelay time.Duration) {
 	}
 	if c.presetsRejected != nil && reflect.DeepEqual(*c.presetsRejected, p) {
 		// Serve refused exactly these settings: leave nothing looser behind.
-		p = disabledPresets(p.Off)
+		p = disabledPresets(p)
 	}
 	c.presetsBusy = true
 	epoch := c.launchEpoch

@@ -557,7 +557,9 @@ func TestPresetsPlaces(t *testing.T) {
 			t.Errorf("accepted places %+v", bad)
 		}
 	}
-	raw := `{"version":1,"places":[null,{"repo":"/a"},{"dir":"rel"},{"repo":"/b","dir":"/c"},{"dir":"/d"},7],"presets":[]}`
+	// A null, an unknown key or both keys: the entry may mean something
+	// narrower, so it is skipped rather than read as the whole place.
+	raw := `{"version":1,"places":[null,{"repo":"/a"},{"dir":"rel"},{"repo":"/b","dir":"/c"},{"repo":"/e","dir":null},{"repo":null},{"repo":"/f","only":"x"},{},{"dir":"/d"},7],"presets":[]}`
 	got, ok = ParsePresetsFile([]byte(raw))
 	if !ok || len(got.Places) != 2 || *got.Places[0].Repo != "/a" || *got.Places[1].Dir != "/d" {
 		t.Fatalf("invalid places were not skipped: %+v, %v", got.Places, ok)
@@ -579,6 +581,38 @@ func TestParsePresetsFileListDisabledFailsClosed(t *testing.T) {
 		p, ok := ParsePresetsFile([]byte(`{"version":1,"at":"2026-11-22T08:00:00Z"` + raw + `,"presets":[]}`))
 		if !ok || p.ListDisabled != want {
 			t.Errorf("%q: ok=%v listDisabled=%v, want %v", raw, ok, p.ListDisabled, want)
+		}
+	}
+}
+
+func TestSpawnPlaceDecodingIsStrict(t *testing.T) {
+	for _, raw := range []string{
+		`{"places":[{"repo":"/a","dir":null}]}`,
+		`{"places":[{"repo":"/a","worktree":"x"}]}`,
+		`{"places":[{"dir":null}]}`,
+		`{"places":[{}]}`,
+	} {
+		var p SpawnsAcceptParams
+		if err := json.Unmarshal([]byte(raw), &p); err == nil {
+			t.Errorf("accepted %s as %+v", raw, p)
+		}
+	}
+	var p SpawnsAcceptParams
+	if err := json.Unmarshal([]byte(`{"places":[{"repo":"/a"},{"dir":"/b"}]}`), &p); err != nil || p.Validate() != nil ||
+		*p.Places[0].Repo != "/a" || p.Places[0].Dir != nil || *p.Places[1].Dir != "/b" || p.Places[1].Repo != nil {
+		t.Fatalf("valid places = %+v, %v", p, err)
+	}
+}
+
+func TestSpawnCardFingerprintIsOptional(t *testing.T) {
+	card := SpawnsPendingParams{
+		RequestID: "rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70", Session: "ph-proj-2", ExpiresAt: "2026-11-22T08:11:00Z",
+		Children: []SpawnsPendingChild{{Name: "auth", Kind: "codex", Preset: "impl", Mode: "tui", Level: "auto", CWD: "/home/u/proj"}},
+	}
+	for fp, ok := range map[string]bool{"": true, "9c1d0b4e6f703f2a": true, "zz": false} {
+		card.Children[0].Fp = fp
+		if err := card.Validate(); (err == nil) != ok {
+			t.Errorf("fp %q: %v", fp, err)
 		}
 	}
 }
