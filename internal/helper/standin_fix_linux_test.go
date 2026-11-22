@@ -85,7 +85,7 @@ func TestStandinStopEndsCardBeingLaunched(t *testing.T) {
 	if err := os.Rename(tool+".new", tool); err != nil {
 		t.Fatal(err)
 	}
-	f.answer(t, card, true, false, false)
+	f.answer(t, card, true, false)
 	if err := f.server.call(proto.MethodSpawnsStop, proto.SpawnsStopParams{}, nil); err != nil {
 		t.Fatal(err)
 	}

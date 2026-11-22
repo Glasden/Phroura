@@ -64,13 +64,9 @@ func TestStandinCLIEndToEnd(t *testing.T) {
 	auto := standinTestPreset("auto")
 	auto.Name = "review"
 	f.publish(t, proto.PresetsSetParams{Presets: []proto.PublishedPreset{confirm, auto}})
-	fp := proto.SpawnExecFp(auto.Kind, auto.Mode, auto.Command, auto.Resume, auto.DelegateCommand, auto.DelegateResume, auto.SystemPayload)
 	// The fixture's home is not a repository: allow it as a place, as the
 	// phone would after "always allow" on an earlier card.
-	acceptStandin(t, f.server, proto.SpawnsAcceptParams{
-		Trust:  []proto.SpawnsTrust{{Kind: auto.Kind, Name: auto.Name, Fp: fp}},
-		Places: []proto.SpawnsPlace{{Dir: &f.home}},
-	})
+	acceptStandin(t, f.server, proto.SpawnsAcceptParams{Places: []proto.SpawnsPlace{{Dir: &f.home}}})
 	env := f.cliEnv("%1")
 	token := (&cli{env: f.env}).publishedChannelToken(phoneTokenName)
 	noToken := func(r cliOutcome) {
@@ -87,7 +83,7 @@ func TestStandinCLIEndToEnd(t *testing.T) {
 		t.Fatalf("presets = %d %q %q", code, out, stderr)
 	}
 
-	// The pinned auto preset starts without a card.
+	// The published auto preset starts without a card (ADR-0097).
 	r := awaitCLI(t, runCLIAsync(t, env, "spawn", "codex", "--preset", "review", "--cwd", f.home, "--name", "quick", "--prompt", "look"))
 	noToken(r)
 	if r.code != 0 || !strings.Contains(r.out, "quick") || f.launchCount(t) != 1 {
@@ -103,7 +99,7 @@ func TestStandinCLIEndToEnd(t *testing.T) {
 	if f.launchCount(t) != 1 {
 		t.Fatal("a confirm preset started before the answer")
 	}
-	f.answer(t, card, true, false, false)
+	f.answer(t, card, true, false)
 	f.ended(t, card, proto.SpawnEndedReasonAllowed)
 	r = awaitCLI(t, done)
 	noToken(r)
@@ -114,7 +110,7 @@ func TestStandinCLIEndToEnd(t *testing.T) {
 	// A denial reaches the CLI as the user's no.
 	done = runCLIAsync(t, env, "spawn", "codex", "--preset", "impl", "--cwd", f.home, "--name", "refused", "--prompt", "work", "--wait", "30")
 	card = standinNotification[proto.SpawnsPendingParams](t, f.server.notifications, proto.NotifySpawnsPending)
-	f.answer(t, card, false, false, false)
+	f.answer(t, card, false, false)
 	r = awaitCLI(t, done)
 	if r.code != proto.ExitDenied || f.launchCount(t) != 2 {
 		t.Fatalf("denied spawn = %d %q %q", r.code, r.out, r.stderr)
@@ -174,7 +170,7 @@ func TestStandinDesktopOfferEndToEnd(t *testing.T) {
 		const id = "rq_00000000000000000000000000000011"
 		card := offer(id, "first")
 		ch := wait(id)
-		f.answer(t, card, true, false, false)
+		f.answer(t, card, true, false)
 		f.ended(t, card, proto.SpawnEndedReasonAllowed)
 		r := waited(ch)
 		if r.Outcome != proto.SpawnOutcomeAllowed || r.Result == nil || len(r.Result.Children) != 1 || r.Result.Children[0].ID == "" {

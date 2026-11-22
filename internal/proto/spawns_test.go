@@ -296,18 +296,11 @@ func TestParsePresetsFileRejectsInvalidFile(t *testing.T) {
 }
 
 func TestSpawnsAcceptValidation(t *testing.T) {
-	trust := SpawnsTrust{Kind: AgentCodex, Name: "impl", Fp: "9c1d0b4e6f703f2a"}
 	for _, tt := range []struct {
 		name string
 		p    SpawnsAcceptParams
 	}{
-		{"too many trust records", SpawnsAcceptParams{Trust: make([]SpawnsTrust, 257)}},
 		{"too many places", SpawnsAcceptParams{Places: make([]SpawnsPlace, 257)}},
-		{"duplicate trust", SpawnsAcceptParams{Trust: []SpawnsTrust{trust, trust}}},
-		{"trust kind", SpawnsAcceptParams{Trust: []SpawnsTrust{{Kind: AgentOther, Name: trust.Name, Fp: trust.Fp}}}},
-		{"trust name", SpawnsAcceptParams{Trust: []SpawnsTrust{{Kind: trust.Kind, Name: "bad/name", Fp: trust.Fp}}}},
-		{"trust fingerprint length", SpawnsAcceptParams{Trust: []SpawnsTrust{{Kind: trust.Kind, Name: trust.Name, Fp: trust.Fp[1:]}}}},
-		{"trust fingerprint case", SpawnsAcceptParams{Trust: []SpawnsTrust{{Kind: trust.Kind, Name: trust.Name, Fp: strings.ToUpper(trust.Fp)}}}},
 		{"both place types", SpawnsAcceptParams{Places: []SpawnsPlace{{Repo: new("/r"), Dir: new("/d")}}}},
 		{"both types with one empty", SpawnsAcceptParams{Places: []SpawnsPlace{{Repo: new(""), Dir: new("/d")}}}},
 		{"no place type", SpawnsAcceptParams{Places: []SpawnsPlace{{}}}},
@@ -390,7 +383,7 @@ func TestSpawnOfferValidation(t *testing.T) {
 }
 
 func TestSpawnOfferOutcome(t *testing.T) {
-	vectors := chatSectionVectors(t, "### 5.8 ", "## 6. ")
+	vectors := chatSectionVectors(t, "### 5.8 ", "### 5.9 ")
 	if len(vectors) != 3 {
 		t.Fatalf("vectors = %d, want 3", len(vectors))
 	}
@@ -467,7 +460,7 @@ func TestSpawnCardTextValidation(t *testing.T) {
 	atLimit := strings.Repeat("é", limit/2)
 	overLimit := atLimit + "a"
 	child := SpawnsPendingChild{
-		Name: "auth", Kind: AgentCodex, Preset: "impl", Mode: SpawnModeTUI, Level: RequestConfirm, Fp: "9c1d0b4e6f703f2a",
+		Name: "auth", Kind: AgentCodex, Preset: "impl", Mode: SpawnModeTUI, Level: RequestConfirm,
 		Run: strings.Repeat("x", 4095), System: atLimit, SystemPayload: atLimit, SystemCut: true,
 		Prompt: atLimit, PromptBytes: limit + 1,
 	}
@@ -503,7 +496,6 @@ func TestSpawnsNotificationValidation(t *testing.T) {
 	preset := testPublishedPreset()
 	child := SpawnsPendingChild{
 		Name: "auth", Kind: preset.Kind, Preset: preset.Name, Mode: preset.Mode, Level: preset.Level,
-		Fp: "9c1d0b4e6f703f2a",
 	}
 	for _, change := range []func(*SpawnsPendingParams){
 		func(p *SpawnsPendingParams) { p.Session = "" },
@@ -516,7 +508,6 @@ func TestSpawnsNotificationValidation(t *testing.T) {
 		func(p *SpawnsPendingParams) { p.Children[0].Preset = "x/y" },
 		func(p *SpawnsPendingParams) { p.Children[0].Mode = "invalid" },
 		func(p *SpawnsPendingParams) { p.Children[0].Level = "disabled" },
-		func(p *SpawnsPendingParams) { p.Children[0].Fp = "invalid" },
 	} {
 		p := SpawnsPendingParams{RequestID: spawnOfferVectorID, Session: "ph-proj-2", ExpiresAt: "2026-11-22T08:11:00Z", Children: []SpawnsPendingChild{child}}
 		change(&p)
@@ -532,6 +523,49 @@ func TestSpawnsNotificationValidation(t *testing.T) {
 func TestSpawnsDecideUnclaimedResult(t *testing.T) {
 	checkChatVector(t, json.RawMessage(`{"claimed":false,"by":"phone","allow":false}`), &SpawnsDecideResult{})
 	checkChatVector(t, json.RawMessage(`{"claimed":false}`), &SpawnsDecideResult{})
+}
+
+func TestParsePresetsFileUnattendedOffFailsClosed(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"":                       false,
+		`,"unattendedOff":false`: false,
+		`,"unattendedOff":true`:  true,
+		`,"unattendedOff":null`:  true,
+		`,"unattendedOff":"no"`:  true,
+	} {
+		p, ok := ParsePresetsFile([]byte(`{"version":1,"at":"2026-11-22T08:00:00Z"` + raw + `,"presets":[]}`))
+		if !ok || p.UnattendedOff != want {
+			t.Errorf("%q: ok=%v unattendedOff=%v, want %v", raw, ok, p.UnattendedOff, want)
+		}
+	}
+}
+
+func TestPresetsPlaces(t *testing.T) {
+	repo, dir := "/home/u/proj/.git", "/srv/scratch"
+	p := PresetsSetParams{Places: []SpawnsPlace{{Repo: &repo}, {Dir: &dir}}, Presets: []PublishedPreset{testPublishedPreset()}}
+	data, err := EncodePresetsFile(p, time.Date(2026, 11, 22, 8, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := ParsePresetsFile(data)
+	if !ok || len(got.Places) != 2 || *got.Places[0].Repo != repo || *got.Places[1].Dir != dir {
+		t.Fatalf("ParsePresetsFile() = %+v, %v", got, ok)
+	}
+	for _, bad := range [][]SpawnsPlace{make([]SpawnsPlace, 257), {{}}, {{Repo: new("relative")}}, {{Repo: &repo, Dir: &dir}}} {
+		p.Places = bad
+		if err := p.Validate(); err == nil {
+			t.Errorf("accepted places %+v", bad)
+		}
+	}
+	raw := `{"version":1,"places":[null,{"repo":"/a"},{"dir":"rel"},{"repo":"/b","dir":"/c"},{"dir":"/d"},7],"presets":[]}`
+	got, ok = ParsePresetsFile([]byte(raw))
+	if !ok || len(got.Places) != 2 || *got.Places[0].Repo != "/a" || *got.Places[1].Dir != "/d" {
+		t.Fatalf("invalid places were not skipped: %+v, %v", got.Places, ok)
+	}
+	got, ok = ParsePresetsFile([]byte(`{"version":1,"places":"bad","presets":[]}`))
+	if !ok || got.Places != nil {
+		t.Fatalf("places of the wrong type = %+v, %v", got.Places, ok)
+	}
 }
 
 func TestParsePresetsFileListDisabledFailsClosed(t *testing.T) {

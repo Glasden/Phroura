@@ -183,10 +183,10 @@ func (f *standinFixture) pending(t *testing.T, conn *proto.Conn, method string, 
 	return card
 }
 
-func (f *standinFixture) answer(t *testing.T, card proto.SpawnsPendingParams, allow, trust, places bool) proto.SpawnsAnswerResult {
+func (f *standinFixture) answer(t *testing.T, card proto.SpawnsPendingParams, allow, places bool) proto.SpawnsAnswerResult {
 	t.Helper()
 	var result proto.SpawnsAnswerResult
-	if err := f.server.call(proto.MethodSpawnsAnswer, proto.SpawnsAnswerParams{RequestID: card.RequestID, Allow: allow, Trust: trust, AllowPlaces: places}, &result); err != nil {
+	if err := f.server.call(proto.MethodSpawnsAnswer, proto.SpawnsAnswerParams{RequestID: card.RequestID, Allow: allow, AllowPlaces: places}, &result); err != nil {
 		t.Fatal(err)
 	}
 	return result
@@ -282,7 +282,7 @@ func TestStandinSocketAndPresets(t *testing.T) {
 	requireCode(t, conn.Call(f.server.ctx, proto.MethodAgentSpawn, f.spawnParams("hidden"), nil), proto.CodeNotFound)
 }
 
-func TestStandinApprovalTrustPlacesAndFingerprint(t *testing.T) {
+func TestStandinApprovalPlacesAndPublishedLevel(t *testing.T) {
 	f := newStandinFixture(t)
 	preset := standinTestPreset("auto")
 	preset.System = strings.Repeat("界", proto.SpawnCardTextBytes/3+10)
@@ -302,7 +302,7 @@ func TestStandinApprovalTrustPlacesAndFingerprint(t *testing.T) {
 		t.Fatal(n)
 	}
 	child := card.Children[0]
-	if child.Run != preset.DelegateCommand || !child.Trustable || !child.Outside || child.RecentInput ||
+	if child.Run != preset.DelegateCommand || !child.Outside || child.RecentInput ||
 		child.PromptBytes != len(params.Children[0].Prompt) || len(child.Prompt) >= child.PromptBytes ||
 		!utf8.ValidString(child.Prompt) || !child.SystemCut || len(child.System) > proto.SpawnCardTextBytes ||
 		!slices.Equal(child.Writes, params.Children[0].Writes) || !slices.Equal(child.Checks, params.Children[0].Checks) {
@@ -312,9 +312,9 @@ func TestStandinApprovalTrustPlacesAndFingerprint(t *testing.T) {
 	if busy.Data["requestId"] != card.RequestID {
 		t.Fatal("busy response did not identify existing card")
 	}
-	out := f.answer(t, card, true, true, true)
-	if len(out.Trusted) != 1 || out.Trusted[0].Fp != child.Fp || len(out.Places) != 1 || out.Places[0].Dir == nil || *out.Places[0].Dir != f.home {
-		t.Fatal("answer did not apply trust and place")
+	out := f.answer(t, card, true, true)
+	if len(out.Places) != 1 || out.Places[0].Dir == nil || *out.Places[0].Dir != f.home {
+		t.Fatal("answer did not apply the place")
 	}
 	f.ended(t, card, proto.SpawnEndedReasonAllowed)
 	var result proto.AgentSpawnResult
@@ -322,17 +322,23 @@ func TestStandinApprovalTrustPlacesAndFingerprint(t *testing.T) {
 		t.Fatalf("wait: %v, %v", result, err)
 	}
 	requireCode(t, f.server.call(proto.MethodSpawnsAnswer, proto.SpawnsAnswerParams{RequestID: card.RequestID, Allow: true}, nil), proto.CodeNotFound)
-	if err := conn.Call(f.server.ctx, proto.MethodAgentSpawn, f.spawnParams("trusted"), &result); err != nil || len(result.Children) != 1 || result.Children[0].Name != "trusted" || result.Children[0].ID == "" {
-		t.Fatalf("trusted spawn: %v, %v", result, err)
+	// The published auto level needs no pinning on the phone (ADR-0097).
+	if err := conn.Call(f.server.ctx, proto.MethodAgentSpawn, f.spawnParams("allowed"), &result); err != nil || len(result.Children) != 1 || result.Children[0].Name != "allowed" || result.Children[0].ID == "" {
+		t.Fatalf("auto spawn: %v, %v", result, err)
 	}
 	preset.Command = "printf changed"
 	f.publish(t, proto.PresetsSetParams{Presets: []proto.PublishedPreset{preset}})
-	card = f.pending(t, conn, proto.MethodAgentSpawn, f.spawnParams("changed"))
-	if !card.Children[0].Trustable || card.Children[0].Fp == child.Fp || card.Children[0].Outside {
-		t.Fatal("changed execution fingerprint did not reintroduce confirmation")
+	if err := conn.Call(f.server.ctx, proto.MethodAgentSpawn, f.spawnParams("changed"), &result); err != nil || len(result.Children) != 1 || result.Children[0].Name != "changed" {
+		t.Fatalf("changed auto preset did not start at once: %v, %v", result, err)
 	}
-	out = f.answer(t, card, false, true, true)
-	if len(out.Trusted) != 0 || len(out.Places) != 0 {
+	preset.Level = "confirm"
+	f.publish(t, proto.PresetsSetParams{Presets: []proto.PublishedPreset{preset}})
+	card = f.pending(t, conn, proto.MethodAgentSpawn, f.spawnParams("careful"))
+	if card.Children[0].Level != "confirm" || card.Children[0].Outside {
+		t.Fatal("published confirm level did not bring up a card")
+	}
+	out = f.answer(t, card, false, true)
+	if len(out.Places) != 0 {
 		t.Fatal("denial modified approval settings")
 	}
 	f.ended(t, card, proto.SpawnEndedReasonDenied)
@@ -405,7 +411,7 @@ func TestStandinOffersAndClaims(t *testing.T) {
 	// Desktop can already have created a child with the name in the phone card.
 	panes := f.pane(standinTestParent, "$1", "%1", "100")
 	writeTestFile(t, f.rows, panes+f.pane("ph-desktop-child", "$4", "%4", "102", testSpawnID, "$1", "desktop-first", "impl"))
-	f.answer(t, card, true, false, false)
+	f.answer(t, card, true, false)
 	f.ended(t, card, proto.SpawnEndedReasonDesktop)
 	requireCode(t, f.wait(peer, card.RequestID, nil), proto.CodeCancelled)
 	if _, err := os.Stat(f.launches); !os.IsNotExist(err) {
@@ -414,7 +420,7 @@ func TestStandinOffersAndClaims(t *testing.T) {
 	offer.RequestID = "rq_00000000000000000000000000000002"
 	offer.Params = f.spawnParams("phone-first")
 	card = f.pending(t, peer, proto.MethodAgentSpawnOffer, offer)
-	f.answer(t, card, true, true, true)
+	f.answer(t, card, true, true)
 	f.ended(t, card, proto.SpawnEndedReasonAllowed)
 	direct, _ := f.connection(t)
 	f.authorize(t, direct, "%1", proto.ViaCLI)
@@ -452,7 +458,7 @@ func TestStandinOffersAndClaims(t *testing.T) {
 	if err := os.Symlink(f.launches, path.Join(f.run, "claims", offer.RequestID)); err != nil {
 		t.Fatal(err)
 	}
-	f.answer(t, card, false, false, false)
+	f.answer(t, card, false, false)
 	f.ended(t, card, proto.SpawnEndedReasonFailed)
 	requireCode(t, f.wait(direct, card.RequestID, nil), proto.CodeInternalError)
 }
@@ -461,8 +467,7 @@ func TestStandinRecentInputAndRedaction(t *testing.T) {
 	f := newStandinFixture(t)
 	preset := standinTestPreset("auto")
 	f.publish(t, proto.PresetsSetParams{Presets: []proto.PublishedPreset{preset}})
-	fp := proto.SpawnExecFp(preset.Kind, preset.Mode, preset.Command, preset.Resume, preset.DelegateCommand, preset.DelegateResume, preset.SystemPayload)
-	acceptStandin(t, f.server, proto.SpawnsAcceptParams{Trust: []proto.SpawnsTrust{{Kind: preset.Kind, Name: preset.Name, Fp: fp}}, Places: []proto.SpawnsPlace{{Dir: &f.home}}})
+	acceptStandin(t, f.server, proto.SpawnsAcceptParams{Places: []proto.SpawnsPlace{{Dir: &f.home}}})
 	conn, _ := f.connection(t)
 	f.authorize(t, conn, "%1", proto.ViaCLI)
 
@@ -480,7 +485,7 @@ func TestStandinRecentInputAndRedaction(t *testing.T) {
 	requireCode(t, conn.Call(f.server.ctx, proto.MethodAgentSpawn, withToken, nil), proto.CodeInvalidParams)
 	card := f.pending(t, conn, proto.MethodAgentSpawn, params)
 	child := card.Children[0]
-	if !child.RecentInput || child.Trustable || child.Outside || child.Replaces != "ph-previous-1" || child.Run != "printf 'resume %s' conversation-1" {
+	if !child.RecentInput || child.Outside || child.Replaces != "ph-previous-1" || child.Run != "printf 'resume %s' conversation-1" {
 		t.Fatal("resume floor or final command not represented")
 	}
 	if strings.Contains(standinJSON(card), token) || !slices.Contains(child.Others, "ph-[redacted]") {
@@ -667,7 +672,7 @@ func TestStandinConfirmedBatchRejectsChangedPreset(t *testing.T) {
 	card := f.pending(t, conn, proto.MethodAgentSpawn, params)
 	file.Presets[1].Command = "printf changed"
 	f.publish(t, file)
-	f.answer(t, card, true, false, false)
+	f.answer(t, card, true, false)
 	f.ended(t, card, proto.SpawnEndedReasonFailed)
 	err := requireCode(t, f.wait(conn, card.RequestID, nil), proto.CodePolicyDenied)
 	if err.Message != "the preset changed after the card was shown; ask again" || f.launchCount(t) != 0 {

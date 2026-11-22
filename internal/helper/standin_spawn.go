@@ -33,7 +33,8 @@ func (st *standin) settingsLocked(file proto.PresetsSetParams) (spawnrules.Spawn
 	if file.MaxRunning != nil {
 		settings.MaxRunning = *file.MaxRunning
 	}
-	for _, place := range st.accept.Places {
+	// The desktop's published places and the phone's own (ADR-0097).
+	for _, place := range slices.Concat(file.Places, st.accept.Places) {
 		if place.Repo != nil {
 			settings.Places = append(settings.Places, spawnrules.SpawnPlace{Repo: *place.Repo})
 		} else {
@@ -43,8 +44,10 @@ func (st *standin) settingsLocked(file proto.PresetsSetParams) (spawnrules.Spawn
 	presets := make([]standinPreset, 0, len(file.Presets))
 	for _, p := range file.Presets {
 		fp := proto.SpawnExecFp(p.Kind, p.Mode, p.Command, p.Resume, p.DelegateCommand, p.DelegateResume, p.SystemPayload)
+		// The published level decides (ADR-0097): only channel B writes the
+		// file, and an agent that could change it could replace the helper.
 		level := spawnrules.Confirm
-		if p.Level == string(spawnrules.Auto) && slices.Contains(st.accept.Trust, proto.SpawnsTrust{Kind: p.Kind, Name: p.Name, Fp: fp}) {
+		if p.Level == string(spawnrules.Auto) {
 			level = spawnrules.Auto
 		}
 		presets = append(presets, standinPreset{PublishedPreset: p, execFp: fp})
@@ -373,12 +376,11 @@ func (b *standinBatch) card(r *standinRequest, quiet bool, tokens standinTokens)
 		prompt, _ := proto.CutSpawnCardText(row.Prompt)
 		out.Children[i] = proto.SpawnsPendingChild{
 			Name: row.Name, Kind: row.Kind, Preset: row.Preset, Mode: row.Mode, Level: preset.Level,
-			Fp: preset.execFp, Command: preset.Command, Resume: preset.Resume, DelegateCommand: preset.DelegateCommand,
+			Command: preset.Command, Resume: preset.Resume, DelegateCommand: preset.DelegateCommand,
 			DelegateResume: preset.DelegateResume, SystemPayload: payload, System: system, SystemCut: systemCut || payloadCut,
 			Run: row.Command, CWD: row.CWD, Worktree: row.Worktree, Repo: row.Repo, Others: append([]string{}, row.Others...),
 			Prompt: prompt, PromptBytes: len(row.Prompt), Round: row.Round, Replaces: row.PrevSession,
 			RecentInput: row.RecentInput, Outside: !row.SameRepo && !row.Allowed, Writes: row.Writes, Checks: row.Checks,
-			Trustable: preset.Level == string(spawnrules.Auto) && row.Level != spawnrules.Auto,
 		}
 	}
 	return out

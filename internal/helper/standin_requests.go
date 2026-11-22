@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"phroura/internal/proto"
-	"phroura/internal/spawnrules"
 )
 
 const (
@@ -253,7 +252,7 @@ func (s *serveState) spawnsAnswer(_ context.Context, _ *proto.Request, p proto.S
 	if r == nil || !r.waiting() || !st.activeLocked() {
 		return nil, proto.Errorf(proto.CodeNotFound, "request not found")
 	}
-	out := proto.SpawnsAnswerResult{Trusted: []proto.SpawnsTrust{}, Places: []proto.SpawnsPlace{}}
+	out := proto.SpawnsAnswerResult{Places: []proto.SpawnsPlace{}}
 	if p.Allow {
 		if err := st.approveSettingsLocked(r.batch, p, &out); err != nil {
 			return nil, err
@@ -270,20 +269,8 @@ func (s *serveState) spawnsAnswer(_ context.Context, _ *proto.Request, p proto.S
 }
 
 func (st *standin) approveSettingsLocked(batch *standinBatch, p proto.SpawnsAnswerParams, out *proto.SpawnsAnswerResult) error {
-	next := proto.SpawnsAcceptParams{Trust: slices.Clone(st.accept.Trust), Places: slices.Clone(st.accept.Places)}
-	for i, preset := range batch.presets {
-		if p.Trust && preset.Level == string(spawnrules.Auto) && batch.rows[i].Level != spawnrules.Auto {
-			trust := proto.SpawnsTrust{Kind: preset.Kind, Name: preset.Name, Fp: preset.execFp}
-			match := func(t proto.SpawnsTrust) bool { return t.Kind == trust.Kind && t.Name == trust.Name }
-			if index := slices.IndexFunc(next.Trust, match); index < 0 {
-				next.Trust = append(next.Trust, trust)
-				out.Trusted = append(out.Trusted, trust)
-			} else if next.Trust[index] != trust {
-				next.Trust[index] = trust
-				out.Trusted = append(out.Trusted, trust)
-			}
-		}
-		row := batch.rows[i]
+	next := proto.SpawnsAcceptParams{Places: slices.Clone(st.accept.Places)}
+	for _, row := range batch.rows {
 		if p.AllowPlaces && !row.SameRepo && !row.Allowed {
 			place := proto.SpawnsPlace{Dir: &row.CWD}
 			if row.Repo != "" {

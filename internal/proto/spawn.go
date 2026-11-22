@@ -89,6 +89,8 @@ const (
 	SpawnCauseRecursion  = "recursion"
 	SpawnCauseUnresolved = "unresolved"
 	SpawnCauseOff        = "off"
+	// SpawnCauseUnattended: no device is online to approve the batch (§5.9).
+	SpawnCauseUnattended = "unattended"
 	SpawnLimitAlive      = "alive"
 	SpawnLimitRunning    = "running"
 	SpawnLimitRate       = "rate"

@@ -19,7 +19,6 @@ const (
 	maxVisibilityEntries = 64
 	maxPresetCommand     = 4095
 	maxPresetDescription = 200
-	maxSpawnTrust        = 256
 	maxSpawnPlaces       = 256
 )
 
@@ -29,10 +28,14 @@ type PresetsSetParams struct {
 	Off      bool `json:"off"`
 	Disabled bool `json:"disabled"`
 	// ListDisabled: the desktop's method level for agent.presets is not auto.
-	ListDisabled bool                `json:"listDisabled"`
-	MaxRunning   *int                `json:"maxRunning,omitempty"`
-	Visibility   map[string][]string `json:"visibility,omitempty"`
-	Presets      []PublishedPreset   `json:"presets"`
+	ListDisabled bool `json:"listDisabled"`
+	// UnattendedOff: the desktop turned off spawning with no device online (§5.9).
+	UnattendedOff bool                `json:"unattendedOff"`
+	MaxRunning    *int                `json:"maxRunning,omitempty"`
+	Visibility    map[string][]string `json:"visibility,omitempty"`
+	// Places are the desktop's always-allowed locations on this server (ADR-0066).
+	Places  []SpawnsPlace     `json:"places,omitempty"`
+	Presets []PublishedPreset `json:"presets"`
 }
 
 // PublishedPreset is one compiled preset in presets.set and presets.json.
@@ -124,6 +127,9 @@ func (p *PresetsSetParams) validateFields() *Error {
 	if !validPresetsMaxRunning(p.MaxRunning) || !validPresetsVisibility(p.Visibility) {
 		return Errorf(CodeInvalidParams, "invalid published preset running limit or visibility")
 	}
+	if err := validateSpawnPlaces(p.Places); err != nil {
+		return err
+	}
 	if len(p.Presets) > maxPublishedPresets || len(p.Presets) != 0 && (p.Off || p.Disabled) {
 		return Errorf(CodeInvalidParams, "invalid number of published presets")
 	}
@@ -181,8 +187,10 @@ func ParsePresetsFile(data []byte) (PresetsSetParams, bool) {
 		Off        json.RawMessage `json:"off"`
 		Disabled   json.RawMessage `json:"disabled"`
 		List       json.RawMessage `json:"listDisabled"`
+		Unattended json.RawMessage `json:"unattendedOff"`
 		MaxRunning json.RawMessage `json:"maxRunning"`
 		Visibility json.RawMessage `json:"visibility"`
+		Places     json.RawMessage `json:"places"`
 		Presets    json.RawMessage `json:"presets"`
 	}
 	var p PresetsSetParams
@@ -195,6 +203,18 @@ func ParsePresetsFile(data []byte) (PresetsSetParams, bool) {
 	// Omitted is false; anything but a JSON boolean fails closed.
 	if s := string(bytes.TrimSpace(record.List)); s != "" && s != "false" {
 		p.ListDisabled = true
+	}
+	if s := string(bytes.TrimSpace(record.Unattended)); s != "" && s != "false" {
+		p.UnattendedOff = true
+	}
+	var places []json.RawMessage
+	if json.Unmarshal(record.Places, &places) == nil && len(places) <= maxSpawnPlaces {
+		for _, raw := range places {
+			var place SpawnsPlace
+			if json.Unmarshal(raw, &place) == nil && validSpawnPlace(place) {
+				p.Places = append(p.Places, place)
+			}
+		}
 	}
 	if json.Unmarshal(record.MaxRunning, &p.MaxRunning) != nil || !validPresetsMaxRunning(p.MaxRunning) {
 		p.MaxRunning = nil
@@ -239,49 +259,41 @@ type TmuxLastInputResult struct {
 	At string `json:"at,omitempty"`
 }
 
-// SpawnsTrust is one preset's trusted execution fingerprint (§6.32).
-type SpawnsTrust struct {
-	Kind string `json:"kind"`
-	Name string `json:"name"`
-	Fp   string `json:"fp"`
-}
-
 // SpawnsPlace is exactly one allowed repository or directory (§6.32).
 type SpawnsPlace struct {
 	Repo *string `json:"repo,omitempty"`
 	Dir  *string `json:"dir,omitempty"`
 }
 
-type SpawnsAcceptParams struct {
-	Trust  []SpawnsTrust `json:"trust"`
-	Places []SpawnsPlace `json:"places"`
+func validSpawnPlace(place SpawnsPlace) bool {
+	switch {
+	case place.Repo != nil && place.Dir == nil && ValidUsagePath(*place.Repo):
+	case place.Dir != nil && place.Repo == nil && ValidUsagePath(*place.Dir):
+	default:
+		return false
+	}
+	return true
 }
 
-func (p *SpawnsAcceptParams) Validate() *Error {
-	if len(p.Trust) > maxSpawnTrust || len(p.Places) > maxSpawnPlaces {
-		return Errorf(CodeInvalidParams, "too many spawn trust records or places")
+func validateSpawnPlaces(places []SpawnsPlace) *Error {
+	if len(places) > maxSpawnPlaces {
+		return Errorf(CodeInvalidParams, "too many spawn places")
 	}
-	seen := make(map[[2]string]bool, len(p.Trust))
-	for _, t := range p.Trust {
-		if !KnownAgent(t.Kind) || !ValidSpawnName(t.Name) || !ValidPresetFp(t.Fp) {
-			return Errorf(CodeInvalidParams, "invalid spawn trust record")
-		}
-		key := [2]string{t.Kind, t.Name}
-		if seen[key] {
-			return Errorf(CodeInvalidParams, "duplicate spawn trust record")
-		}
-		seen[key] = true
-	}
-	for _, place := range p.Places {
-		switch {
-		case place.Repo != nil && place.Dir == nil && ValidUsagePath(*place.Repo):
-		case place.Dir != nil && place.Repo == nil && ValidUsagePath(*place.Dir):
-		default:
+	for _, place := range places {
+		if !validSpawnPlace(place) {
 			return Errorf(CodeInvalidParams, "spawn place needs exactly one clean absolute repo or dir")
 		}
 	}
 	return nil
 }
+
+// SpawnsAcceptParams starts the phone stand-in. An old phone's trust records
+// are unknown fields now and are ignored (ADR-0097).
+type SpawnsAcceptParams struct {
+	Places []SpawnsPlace `json:"places"`
+}
+
+func (p *SpawnsAcceptParams) Validate() *Error { return validateSpawnPlaces(p.Places) }
 
 type SpawnsAcceptResult struct {
 	Listening bool `json:"listening"`
@@ -317,7 +329,6 @@ type SpawnsPendingChild struct {
 	Preset          string   `json:"preset"`
 	Mode            string   `json:"mode"`
 	Level           string   `json:"level"`
-	Fp              string   `json:"fp"`
 	Command         string   `json:"command"`
 	Resume          string   `json:"resume"`
 	DelegateCommand string   `json:"delegateCommand"`
@@ -338,7 +349,6 @@ type SpawnsPendingChild struct {
 	Outside         bool     `json:"outside"`
 	Writes          []string `json:"writes,omitempty"`
 	Checks          []string `json:"checks,omitempty"`
-	Trustable       bool     `json:"trustable"`
 }
 
 type SpawnsPendingParams struct {
@@ -363,7 +373,7 @@ func (p *SpawnsPendingParams) Validate() *Error {
 	}
 	for _, c := range p.Children {
 		if !KnownAgent(c.Kind) || !ValidSpawnName(c.Name) || !ValidSpawnName(c.Preset) ||
-			!validSpawnPresetModeAndLevel(c.Mode, c.Level) || !ValidPresetFp(c.Fp) {
+			!validSpawnPresetModeAndLevel(c.Mode, c.Level) {
 			return Errorf(CodeInvalidParams, "invalid spawn card child")
 		}
 		if len(c.Run) > MaxSpawnLineBytes || !ValidInputLine(c.Run) {
@@ -377,18 +387,17 @@ func (p *SpawnsPendingParams) Validate() *Error {
 	return nil
 }
 
+// SpawnsAnswerParams answers a phone card. An old phone's trust is ignored (ADR-0097).
 type SpawnsAnswerParams struct {
 	RequestID   string `json:"requestId"`
 	Allow       bool   `json:"allow"`
-	Trust       bool   `json:"trust"`
 	AllowPlaces bool   `json:"allowPlaces"`
 }
 
 func (p *SpawnsAnswerParams) Validate() *Error { return validateSpawnRequestID(p.RequestID) }
 
 type SpawnsAnswerResult struct {
-	Trusted []SpawnsTrust `json:"trusted"`
-	Places  []SpawnsPlace `json:"places"`
+	Places []SpawnsPlace `json:"places"`
 }
 
 // Reasons for spawns.ended (§6.32).
@@ -575,7 +584,8 @@ func validateSpawnRequestID(id string) *Error {
 	return nil
 }
 
-// SpawnExecFp computes the execution fingerprint for phone trust records (§5.8).
+// SpawnExecFp computes the execution fingerprint the phone stand-in uses to
+// recheck an answered card against the current presets (§5.8).
 func SpawnExecFp(kind, mode, command, resume, delegateCommand, delegateResume, systemPayload string) string {
 	fields := []string{kind, mode, command, resume, delegateCommand, delegateResume, systemPayload}
 	sum := sha256.Sum256([]byte(strings.Join(fields, "\x00")))
