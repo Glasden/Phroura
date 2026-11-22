@@ -500,7 +500,7 @@ agent 识别规则（实现可扩展，至少包含）：
 // tunnel.list result
 {"tunnels": [{
   "id": "tn_2", "remoteHost": "localhost", "remotePort": 8000, "localPort": 8000,
-  "createdBy": "agent",     // "agent" | "user" | "auto"（自动检测到端口后建立）
+  "createdBy": "agent",     // "agent" | "user"
   "session": "ph-web-1",    // 创建它的会话；用户建的为 null
   "connections": 2          // 当前活跃连接数
 }]}
@@ -513,10 +513,10 @@ agent 识别规则（实现可扩展，至少包含）：
 ```
 
 - `tunnel.open`：`remoteHost` 是回环地址时为 `auto`，否则 `confirm`（`grantKey` 为规范化后的 `remoteHost`）。
-- `remoteHost` 是字面 IP 或主机名（ASCII 字母、数字、连字符组成的标签，不查询 DNS），ASCII 小写并去掉一个尾点；`0.0.0.0`、`::` 按 `127.0.0.1`、`::1` 连接。默认 `localhost`：和 `preview.open`、端口面板用同一条隧道，服务器在 `127.0.0.1` 和 `::1` 之间换了监听地址也能跟上。结果里的 `remoteHost` 是规范化后的写法。
+- `remoteHost` 是字面 IP 或主机名（ASCII 字母、数字、连字符组成的标签，不查询 DNS），ASCII 小写并去掉一个尾点；`0.0.0.0`、`::` 按 `127.0.0.1`、`::1` 连接。默认 `localhost`：和 `preview.open`、隧道面板用同一条隧道，服务器在 `127.0.0.1` 和 `::1` 之间换了监听地址也能跟上。结果里的 `remoteHost` 是规范化后的写法。
 - 同一个"规范化 host + 远端端口"已有隧道时直接复用（`created: false`），不论是谁建的；`localPort` 和已有隧道的本地端口不同时加 warning。新建时本地端口优先用 `localPort`（没给就用远端端口号），被占用就换随机端口并加 warning，和 `preview.open` 一样。
 - 建立前先试连一次远端端口，连不上返回 `port_not_listening`。
-- `tunnel.list` 列出这条连接上的全部隧道，包括用户和自动建的。
+- `tunnel.list` 列出这条连接上的全部隧道，包括用户建的。
 - `tunnel.close` 按 `remotePort` 关闭时，匹配到多条（比如 `localhost:8000` 和 `10.0.3.12:8000`）返回 `ambiguous`，`data.ids` 是候选的 ID；改用 `id`。没有匹配返回 `not_found`。"本会话 agent 建的"指隧道由 agent 建立、记下的会话就是这次调用解析到的已验证会话；记下的会话跟着改名走，会话消失后隧道不再属于任何会话，之后同名的新会话也不算。其余情形默认 `confirm`，不提供"本会话总是允许"（没有 `grantKey`）。
 - **生命周期**：agent 建的隧道在远端端口停止监听（通道 B `ports.changed`）**10 分钟**后自动关闭，时长可配置。
 - **重连**：SSH 重连期间保留本地监听和隧道 ID，所以 WebView 里的 URL 重连后仍然有效。断线期间进来的连接直接关闭。
@@ -1059,7 +1059,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 - 实现：读 `/proc/net/tcp` 与 `/proc/net/tcp6` 中状态为 `0A`（LISTEN）的行，通过 `/proc/<pid>/fd` 的 socket inode 找到 pid。
 - 进程信息只填当前用户的进程；`cmdline` 取 `/proc/<pid>/cmdline` 的前 4096 字节，参数间的 NUL 换成空格。`since` 是这个 serve 第一次看到该端口的时间。
 - `ports.changed` 只在端口增删时发；同一端口换了进程不算变化。再次 `ports.subscribe` 替换之前的订阅。
-- 自动转发策略在终端侧，以下仅供参考，不属于协议：只考虑连接之后新出现的端口、进程属于当前用户、不在忽略列表中；默认只建隧道并显示提示条，不自动打开预览。
+- 终端的用法仅供参考，不属于协议：隧道面板列出进程属于当前用户的端口，agent 建的隧道据此在端口停止监听后计时关闭（§5.5）；终端不据此自动建隧道（ADR-0094）。
 
 ### 6.5 `tmux.subscribe` / `tmux.newSession` / `tmux.killSession` / `tmux.renameSession`
 

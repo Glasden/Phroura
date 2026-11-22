@@ -26,7 +26,6 @@
   - Phroura 会话里父 Claude 的 Bash 在 PATH 里找不到 `phroura`，原因未查。
 - **文件浏览的写**（ADR-0059）：还差保存冲突时并排比较。重命名的输入框没有预先选中扩展名之前的部分，要 mygo 的输入框能设选区。移动跨文件系统时只报失败（SFTP 的改名不跨），要做就得走 serve 的复制加删除。
 - **Git 面板**（ADR-0031）：worktree 归属、受控存放位置与 `worktree.add`、`worktree.remove` 已按 [ADR-0091](adr/0091-worktree-management.md) 落地；阶段 3 还差分支切换和分支增删（`switch`、`branch.create`、`branch.delete`）；阶段 4 先过 G-auth（`spikes/17-git-write/README.md`）。按块操作没有键盘和读屏入口（mygo 的按钮条 Tab 走不到，要么给正文加快捷键，要么等 mygo 让它进焦点顺序）。serve 的 git 配置视图：facts 和 `split` 只中和开始时已配置的过滤器，途中改配置会和枚举竞争（protocol §6.12），换成只读系统、全局、仓库三层白名单键的受控视图算完，不分组的旧比较的 clean 过滤器一起改。`git.changes` 的 `status` 还会进已初始化的子模块，子模块自己配置的过滤器不在中和范围，开着自动显示变更时自动打开的 Git 标签就会走到（`git.worktrees` 已改成 `--ignore-submodules=dirty`）。ADR-0091 留下的小项：移除会连同被忽略目录里别的仓库的 worktree 一起删（git 自身的语义，同一仓库的已拦）；桌面把移除时的 warning 一律显示成“保留了分支”，分支删后没放回的那种也一样；截断列表外、没有会话的已知树不出分节；候选探测在重新归组后可能超过 20 个；委派派发后连接中断时 CLI 不逐项报告留下的 worktree 和分支。
-- **浏览器控制**（ADR-0035）：agent-browser 的守护进程总在服务器回环上开一个流媒体端口，状态条会冒出"新端口"，helper 认出来不报算完。
 - **拖放的漏网情况**（DESIGN §9.12）：拖得极快、上传层还没画出来就松手时，文件不上传，Windows 路径（含本机用户名）会进输入行；要等 mygo 补上 DESIGN §13 列的接口。
 - **Ctrl+点击的其余部分**（DESIGN §9.12）：不按 Ctrl 的悬停提示（连同设置"终端"分组里的开关）、中文相对路径的识别，都要 mygo 先提供接口（DESIGN §13）。
 - **serve 重启时的界面**（DESIGN §9.10）：状态条没有"重启中"，端口、会话结构还显示重启前的快照。显示这个状态、相应位置不再当成实时数据算完。
