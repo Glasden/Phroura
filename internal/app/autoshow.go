@@ -393,11 +393,13 @@ func (a *App) startAutoCheck(s *sessionAuto) {
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
-		result, err := serve.GitWorktrees(ctx, proto.GitWorktreesParams{Repo: dir})
+		queriedDir := dir
+		result, err := serve.GitWorktrees(ctx, proto.GitWorktreesParams{Repo: queriedDir})
 		if isNotFound(err) && serverPath(group) && group != dir {
 			// As opening the changes does: where the work is not a repository,
 			// the project may still be one.
-			result, err = serve.GitWorktrees(ctx, proto.GitWorktreesParams{Repo: group})
+			queriedDir = group
+			result, err = serve.GitWorktrees(ctx, proto.GitWorktreesParams{Repo: queriedDir})
 		}
 		a.o.Platform.Post(func() {
 			if a.autos[s.name] != s || s.generation != generation || !a.live(c) {
@@ -413,7 +415,7 @@ func (a *App) startAutoCheck(s *sessionAuto) {
 					a.logf("worktree listing failed (%s)", codeReason(err))
 				}
 			} else {
-				a.autoChecked(s, c, cleanWorktrees(result))
+				a.autoChecked(s, c, queriedDir, cleanWorktrees(result))
 			}
 			a.startAutoCheck(s)
 		})
@@ -425,9 +427,9 @@ func isNotFound(err error) bool {
 	return ok && pe.Code == proto.CodeNotFound
 }
 
-func (a *App) autoChecked(s *sessionAuto, c *connection, r proto.GitWorktreesResult) {
+func (a *App) autoChecked(s *sessionAuto, c *connection, queriedDir string, r proto.GitWorktreesResult) {
 	s.current = r.Current
-	a.noteRepoWorktrees(c, s.workDir, r)
+	a.noteRepoWorktrees(c, queriedDir, r)
 	s.branch, s.sync = "", view.GitSync{}
 	for _, w := range r.Worktrees {
 		if w.Path == r.Current {

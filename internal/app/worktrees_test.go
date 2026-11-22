@@ -226,6 +226,212 @@ func worktreeApp(t *testing.T, f *worktreeServe, now time.Time, saved []localsta
 func intPtr(v int) *int       { return &v }
 func strPtr(s string) *string { return &s }
 
+func TestNewSessionNamesManagedWorktreeBeforeFirstListing(t *testing.T) {
+	const mainDir = "/x/app"
+	for _, tc := range []struct {
+		name, dir, want string
+	}{
+		{name: "root", dir: mainDir + "/.phroura/worktrees/auth", want: "ph-app-1"},
+		{name: "subdirectory", dir: mainDir + "/.phroura/worktrees/auth/pkg", want: "ph-app-1"},
+		{name: "invalid name", dir: mainDir + "/.phroura/worktrees/auth.lock/pkg", want: "ph-pkg-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			allowListing := make(chan struct{})
+			release := sync.OnceFunc(func() { close(allowListing) })
+			f := &worktreeServe{
+				worktrees: func(string) (proto.GitWorktreesResult, error) {
+					<-allowListing
+					return listing(mainDir, proto.GitWorktree{Path: mainDir, Branch: "main", Main: true}), nil
+				},
+			}
+			a, p, _ := worktreeApp(t, f, time.Unix(1_700_000_000, 0), []localstate.Project{{Dir: mainDir}})
+			t.Cleanup(release)
+			until(t, p.drain, func() bool { return a.tmuxAvailable && a.worktrees.checking[mainDir] })
+			if a.worktrees.repos[mainDir] != nil {
+				t.Fatal("repository was cached before the first listing returned")
+			}
+			a.do(view.Action{Kind: view.DoNewSession, Dir: tc.dir})
+			if len(a.creating) == 0 {
+				t.Fatal("session creation waited for the first listing")
+			}
+			release()
+			until(t, p.drain, func() bool { return len(f.newSessions()) == 1 && len(a.creating) == 0 })
+			if got := f.newSessions()[0]; got.Name != tc.want || got.CWD != tc.dir {
+				t.Fatalf("created session = %+v, want %s in %s", got, tc.want, tc.dir)
+			}
+		})
+	}
+}
+
+func TestNewSessionNamesUnlistedWorktreeForOwningProject(t *testing.T) {
+	const (
+		mainDir    = "/x/app"
+		managedDir = mainDir + "/.phroura/worktrees/auth"
+	)
+	for _, tc := range []struct {
+		name    string
+		dir     string
+		current string
+		listed  int
+	}{
+		{name: "new-managed", dir: managedDir, current: managedDir, listed: 1},
+		{name: "truncated-current", dir: "/x/tree-33/pkg", current: "/x/tree-33", listed: proto.MaxGitWorktrees},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			trees := []proto.GitWorktree{{Path: mainDir, Branch: "main", Main: true}}
+			for i := 1; i < tc.listed; i++ {
+				trees = append(trees, proto.GitWorktree{Path: fmt.Sprintf("/x/tree-%02d", i+1)})
+			}
+			f := &worktreeServe{
+				worktrees: func(repo string) (proto.GitWorktreesResult, error) {
+					r := proto.GitWorktreesResult{Current: mainDir, Worktrees: trees, Truncated: tc.listed == proto.MaxGitWorktrees}
+					if repo == tc.dir {
+						r.Current = tc.current
+						if !r.Truncated {
+							r.Worktrees = append(slices.Clone(r.Worktrees), proto.GitWorktree{Path: tc.current, Branch: "wt/auth"})
+						}
+					}
+					return r, nil
+				},
+			}
+			a, p, c := worktreeApp(t, f, time.Unix(1_700_000_000, 0), []localstate.Project{{Dir: mainDir}})
+			until(t, p.drain, func() bool {
+				g, ok := findGroup(a, mainDir)
+				return ok && g.CanWorktree && a.tmuxAvailable
+			})
+			a.do(view.Action{Kind: view.DoNewSession, Dir: tc.dir})
+			until(t, p.drain, func() bool { return len(f.newSessions()) == 1 && len(a.creating) == 0 })
+			if got := f.newSessions()[0]; got.Name != "ph-app-1" || got.CWD != tc.dir {
+				t.Fatalf("created session = %+v, want ph-app-1 in %s", got, tc.dir)
+			}
+			if len(a.projects.List) != 1 || a.projects.List[0].Dir != mainDir {
+				t.Fatalf("worktree was added as a separate project: %+v", a.projects.List)
+			}
+			if tc.listed == proto.MaxGitWorktrees {
+				a.noteRepoWorktrees(c, mainDir, proto.GitWorktreesResult{Current: mainDir, Worktrees: trees, Truncated: true})
+				if got := a.worktreeRootForDir(tc.current + "/another-package"); got != tc.current {
+					t.Fatalf("truncated refresh lost the confirmed root: got %q, want %q", got, tc.current)
+				}
+			}
+		})
+	}
+}
+
+func TestWorktreeProjectSectionsIncludeTruncatedCurrent(t *testing.T) {
+	const (
+		mainDir    = "/x/app"
+		currentDir = "/x/w33"
+		sessionDir = currentDir + "/pkg"
+	)
+	trees := []proto.GitWorktree{{Path: mainDir, Branch: "main", Main: true}}
+	for i := 2; i <= proto.MaxGitWorktrees; i++ {
+		trees = append(trees, proto.GitWorktree{Path: fmt.Sprintf("/x/w%02d", i)})
+	}
+	f := &worktreeServe{
+		snapshot: proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
+			tmuxSession("main", mainDir, 0),
+			tmuxSession("external", sessionDir, 0),
+		}},
+		worktrees: func(repo string) (proto.GitWorktreesResult, error) {
+			current := mainDir
+			if repo == sessionDir {
+				current = currentDir
+			}
+			return proto.GitWorktreesResult{Current: current, Worktrees: trees, Truncated: true}, nil
+		},
+	}
+	a, p, _ := worktreeApp(t, f, time.Unix(1_700_000_000, 0), []localstate.Project{{Dir: mainDir}})
+	until(t, p.drain, func() bool { return a.worktreeRootForDir(sessionDir) == currentDir })
+	g := groupAt(t, a, mainDir)
+	if got := g.SessionWorktrees["external"]; got != currentDir {
+		t.Fatalf("external session worktree = %q, want %q", got, currentDir)
+	}
+	if got := g.SessionWorktrees["main"]; got != mainDir {
+		t.Fatalf("main session worktree = %q, want %q", got, mainDir)
+	}
+	if len(g.Worktrees) != proto.MaxGitWorktrees+1 {
+		t.Fatalf("got %d worktree sections, want %d", len(g.Worktrees), proto.MaxGitWorktrees+1)
+	}
+	i := slices.IndexFunc(g.Worktrees, func(w view.ProjectWorktree) bool { return w.Path == currentDir })
+	if i < 0 {
+		t.Fatalf("missing worktree section for %s", currentDir)
+	}
+	want := view.ProjectWorktree{Path: currentDir, Name: "w33", Base: "main", Changes: -1}
+	if got := g.Worktrees[i]; got != want {
+		t.Fatalf("unlisted worktree section = %+v, want %+v", got, want)
+	}
+}
+
+func TestWorktreeCandidateProbesShareOneBudget(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	f := &worktreeServe{}
+	a, p, c := worktreeApp(t, f, now, nil)
+	until(t, p.drain, func() bool { return c.watchEpoch > 0 && !a.historyBusy })
+	a.history = nil
+	var active []proto.TmuxSession
+	for i := range 20 {
+		active = append(active, tmuxSession(fmt.Sprintf("active-%02d", i), fmt.Sprintf("/active/%02d", i), 0))
+		a.history = append(a.history, conversation(proto.AgentClaude, fmt.Sprintf("conv-%02d", i), fmt.Sprintf("/history/%02d", i), "", now.Add(-time.Duration(i)*time.Minute)))
+	}
+	a.history = append(a.history, conversation(proto.AgentClaude, "duplicate", "/active/00", "", now))
+	a.applyTmux(proto.TmuxSnapshot{Sessions: active})
+	if got := len(a.m.ProjectCandidates); got != 40 {
+		t.Fatalf("displayed %d candidates, want 20 active and 20 recent", got)
+	}
+	until(t, p.drain, func() bool { return a.worktrees.inFlight == 0 && len(a.worktrees.queue) == 0 })
+	f.mu.Lock()
+	looks := slices.Clone(f.looks)
+	f.mu.Unlock()
+	if len(looks) != 20 {
+		t.Fatalf("probed %d candidate directories, want 20: %v", len(looks), looks)
+	}
+	for _, dir := range looks {
+		if !strings.HasPrefix(dir, "/active/") {
+			t.Fatalf("history probe %q displaced an active session candidate", dir)
+		}
+	}
+}
+
+func TestWorktreePollRetriesNonGitProjectAfterExpiry(t *testing.T) {
+	const dir = "/x/late"
+	now := time.Unix(1_700_000_000, 0)
+	f := &worktreeServe{}
+	a, p, _ := worktreeApp(t, f, now, []localstate.Project{{Dir: dir}})
+	a.now = func() time.Time { return now }
+	timers := browseTimers(a)
+	until(t, p.drain, func() bool {
+		root, known := a.worktrees.byPath[dir]
+		return known && root == "" && a.worktrees.inFlight == 0
+	})
+	f.mu.Lock()
+	f.worktrees = func(repo string) (proto.GitWorktreesResult, error) {
+		return listing(repo, proto.GitWorktree{Path: repo, Main: true}), nil
+	}
+	f.mu.Unlock()
+	now = now.Add(worktreeRefreshInterval - time.Second)
+	a.refreshAllProjectWorktrees(a.current, false)
+	if a.worktrees.inFlight != 0 {
+		t.Fatal("ordinary refresh ignored a still-fresh negative cache entry")
+	}
+	now = now.Add(time.Second)
+	polled := false
+	for _, timer := range *timers {
+		if !timer.stopped && timer.d == worktreeRefreshInterval {
+			timer.fn()
+			polled = true
+			break
+		}
+	}
+	if !polled {
+		t.Error("no worktree poll was scheduled for a non-Git project")
+		a.refreshAllProjectWorktrees(a.current, false)
+	}
+	until(t, p.drain, func() bool { return a.worktrees.inFlight == 0 && len(a.worktrees.queue) == 0 })
+	if got := a.worktrees.byPath[dir]; got != dir {
+		t.Fatalf("poll did not discover the new repository: cached root for %s = %q", dir, got)
+	}
+}
+
 func TestWorktreeProjectGroupingAndSessionCreation(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	recent := now.Add(-time.Hour).UTC().Format(time.RFC3339)
@@ -821,5 +1027,118 @@ func TestWorktreeQueueCancellationOwnershipAndStaleInvalidation(t *testing.T) {
 	p2.drain()
 	if a2.repoContainingDir(mainDir) != nil {
 		t.Fatalf("noteNonGitDir kept stale repo cache")
+	}
+}
+
+// A project kept for a directory inside a managed worktree is deeper than the
+// repository's, and the left column groups the session under it.
+func TestNewSessionInManagedTreeTakesDeeperKeptProject(t *testing.T) {
+	const (
+		mainDir = "/x/app"
+		deep    = mainDir + "/.phroura/worktrees/auth/pkg"
+	)
+	f := &worktreeServe{
+		worktrees: func(string) (proto.GitWorktreesResult, error) {
+			return listing(mainDir, proto.GitWorktree{Path: mainDir, Branch: "main", Main: true}), nil
+		},
+	}
+	a, p, _ := worktreeApp(t, f, time.Unix(1_700_000_000, 0), []localstate.Project{{Dir: mainDir}, {Dir: deep}})
+	until(t, p.drain, func() bool { return a.tmuxAvailable })
+	a.do(view.Action{Kind: view.DoNewSession, Dir: deep})
+	until(t, p.drain, func() bool { return len(f.newSessions()) == 1 && len(a.creating) == 0 })
+	if got := f.newSessions()[0]; got.Name != "ph-pkg-1" || got.CWD != deep {
+		t.Fatalf("created session = %+v, want ph-pkg-1 in %s", got, deep)
+	}
+}
+
+// A tree the previous listing showed and a truncated one cut off keeps its
+// section while a session works in it; one without sessions is dropped.
+func TestWorktreeTruncationKeepsPushedOutTreeWithSession(t *testing.T) {
+	const mainDir = "/x/app"
+	f := &worktreeServe{
+		worktrees: func(repo string) (proto.GitWorktreesResult, error) {
+			if repo != mainDir {
+				return proto.GitWorktreesResult{}, proto.Errorf(proto.CodeInternalError, "not now")
+			}
+			return listing(mainDir, proto.GitWorktree{Path: mainDir, Branch: "main", Main: true}), nil
+		},
+	}
+	a, p, c := worktreeApp(t, f, time.Unix(1_700_000_000, 0), []localstate.Project{{Dir: mainDir}})
+	until(t, p.drain, func() bool { return a.tmuxAvailable })
+	trees := []proto.GitWorktree{{Path: mainDir, Branch: "main", Main: true}}
+	for i := 2; i <= proto.MaxGitWorktrees; i++ {
+		trees = append(trees, proto.GitWorktree{Path: fmt.Sprintf("/x/w%02d", i), Branch: fmt.Sprintf("b%02d", i)})
+	}
+	a.noteRepoWorktrees(c, mainDir, proto.GitWorktreesResult{Current: mainDir, Worktrees: trees, Truncated: true})
+	a.applyTmux(proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("deep", "/x/w32/pkg", 0)}})
+	if got := a.worktreeRootForDir("/x/w32/pkg"); got != "/x/w32" {
+		t.Fatalf("before: root = %q", got)
+	}
+	// Two trees sort ahead: w31 and w32 fall off the end.
+	next := append([]proto.GitWorktree{trees[0], {Path: "/x/w00", Branch: "b00"}, {Path: "/x/w01", Branch: "b01"}}, trees[1:len(trees)-2]...)
+	a.noteRepoWorktrees(c, mainDir, proto.GitWorktreesResult{Current: mainDir, Worktrees: next, Truncated: true})
+	if got := a.worktreeRootForDir("/x/w32/pkg"); got != "/x/w32" {
+		t.Fatalf("pushed-out tree with a session: root = %q, want /x/w32", got)
+	}
+	if got := a.worktreeRootForDir("/x/w31/pkg"); got == "/x/w31" {
+		t.Fatal("pushed-out tree without sessions was kept")
+	}
+}
+
+// worktree.add's warning (.phroura/ still not ignored) is shown, not dropped.
+func TestWorktreeAddWarningIsNotified(t *testing.T) {
+	const (
+		mainDir  = "/home/u/app"
+		featDir  = "/home/u/app/.phroura/worktrees/feat-ui"
+		addJobID = "gj_1"
+	)
+	jobs := make(chan proto.GitJob, 1)
+	f := &worktreeServe{
+		worktrees: func(repo string) (proto.GitWorktreesResult, error) {
+			return listing(repo, proto.GitWorktree{Path: mainDir, Branch: "main", Main: true}), nil
+		},
+		gitRun: func(p proto.GitRunParams) (proto.GitRunResult, error) {
+			return proto.GitRunResult{Job: addJobID}, nil
+		},
+		jobs: jobs,
+	}
+	a, p, _ := worktreeApp(t, f, time.Unix(1_700_000_000, 0), []localstate.Project{{Dir: mainDir}})
+	until(t, p.drain, func() bool {
+		g, ok := findGroup(a, mainDir)
+		return ok && g.CanWorktree
+	})
+	a.do(view.Action{Kind: view.DoNewWorktree, Dir: mainDir, Project: "app", Name: "feat-ui"})
+	until(t, p.drain, func() bool { return len(f.gitRuns()) == 1 })
+	jobs <- proto.GitJob{Job: addJobID, Repo: mainDir, Op: proto.GitRunWorktreeAdd, State: proto.GitJobDone,
+		Worktree: &proto.GitJobWorktree{Path: featDir, Branch: "wt/feat-ui", Warning: ".phroura/ is still not ignored"}}
+	until(t, p.drain, func() bool {
+		return slices.ContainsFunc(a.m.Notices, func(n view.Notice) bool { return n.Text == view.NoticeWorktreeCreatedNotIgnored })
+	})
+	if slices.ContainsFunc(a.m.Notices, func(n view.Notice) bool { return n.Text == view.NoticeWorktreeCreated }) {
+		t.Fatalf("plain created notice shown as well: %+v", a.m.Notices)
+	}
+}
+
+// A remove with neither branch nor HEAD would bind to nothing; it is refused
+// before anything is sent.
+func TestWorktreeRemoveNeedsAnIdentity(t *testing.T) {
+	const mainDir = "/home/u/app"
+	f := &worktreeServe{
+		worktrees: func(repo string) (proto.GitWorktreesResult, error) {
+			return listing(repo, proto.GitWorktree{Path: mainDir, Branch: "main", Main: true}), nil
+		},
+	}
+	a, p, _ := worktreeApp(t, f, time.Unix(1_700_000_000, 0), []localstate.Project{{Dir: mainDir}})
+	until(t, p.drain, func() bool {
+		g, ok := findGroup(a, mainDir)
+		return ok && g.CanWorktree
+	})
+	a.do(view.Action{Kind: view.DoRemoveWorktree, Dir: mainDir, Path: "/x/w33", On: true})
+	p.drain()
+	if len(f.gitRuns()) != 0 {
+		t.Fatalf("sent %+v", f.gitRuns())
+	}
+	if !slices.ContainsFunc(a.m.Notices, func(n view.Notice) bool { return n.Text == view.NoticeWorktreeFailed }) {
+		t.Fatalf("notices = %+v", a.m.Notices)
 	}
 }

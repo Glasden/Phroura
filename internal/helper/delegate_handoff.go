@@ -229,6 +229,11 @@ func (c *cli) finishDelegateHandoff(id string, result proto.AgentSpawnResult, as
 		launched = append(launched, m)
 	}
 	// A record kept for a write that failed lets the same wait finish it later.
+	if complete {
+		// The claims a killed command tied to this request: its
+		// delegations now have metas, which protect their directories.
+		c.releasePendingWorktreeClaims(id)
+	}
 	if info != nil && complete {
 		if current, err := root.Lstat(filename); err == nil && os.SameFile(info, current) {
 			_ = root.Remove(filename)

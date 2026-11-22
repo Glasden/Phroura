@@ -126,6 +126,9 @@ const (
 	NoticeWorktreeInUse
 	// A worktree was removed, but deleting its branch failed and the branch was kept.
 	NoticeWorktreeRemovedBranchKept
+	// A worktree was created, but a .gitignore rule re-includes .phroura/
+	// (Arg is its name).
+	NoticeWorktreeCreatedNotIgnored
 )
 
 // Notice is a toast the app asks the view to show (§9.6).

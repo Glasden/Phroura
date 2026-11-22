@@ -1,12 +1,14 @@
 package helper
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -87,6 +89,21 @@ them which session to check.
 type delegatePendingProgress struct {
 	mu       sync.Mutex
 	children []proto.AgentSpawnChild
+	claimIDs []string
+	claimed  string // the request the claims were tied to
+}
+
+func (p *delegatePendingProgress) setClaims(ids []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.claimIDs = slices.Clone(ids)
+}
+
+// requestID is the approval request the terminal said it is waiting on.
+func (p *delegatePendingProgress) requestID() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.claimed
 }
 
 func (p *delegatePendingProgress) set(children []proto.AgentSpawnChild) {
@@ -98,6 +115,15 @@ func (p *delegatePendingProgress) set(children []proto.AgentSpawnChild) {
 func (p *delegatePendingProgress) print(c *cli, requestID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	// The card can outlive this command (the agent's timeout kills it, the
+	// user follows the hint below): hand the claims to the request before
+	// saying so. The wait is short, this is the connection's reader.
+	if delegateRequestID(requestID) && p.claimed != requestID {
+		p.claimed = requestID
+		if len(p.claimIDs) > 0 && !c.convertWorktreeClaims(p.claimIDs, requestID, 2*time.Second) {
+			c.stderr.printf("phroura: warning: worktree claims could not be tied to %s yet\n", requestID)
+		}
+	}
 	suffix := ""
 	if delegateRequestID(requestID) {
 		suffix = "; if this command is killed: phroura wait " + requestID
@@ -114,6 +140,10 @@ type delegateFlags struct {
 	briefs    []string
 	timeout   *time.Duration
 	wait      int
+	// claimIDs are this command's worktree claims; claimsKept means a
+	// pending approval took them over and they outlive the command.
+	claimIDs   []string
+	claimsKept bool
 }
 
 // Preserve repeated --check values without changing the shared flag parser.
@@ -297,8 +327,14 @@ type createdWorktreeRollback struct {
 	wtPath        string
 	initialBranch string
 	initialHead   string
-	createdBranch bool
-	claimID       string
+	createdBranch string // what was passed to -b, if anything
+	createdHash   string // the commit it was created at
+	// dotGit is the .git file git wrote into the worktree this command
+	// created. A worktree removed and made again at the same path while the
+	// approval waited has a new one; inode numbers alone get reused at once,
+	// so the write time is compared as well.
+	dotGit  os.FileInfo
+	claimID string
 }
 
 const (
@@ -312,6 +348,9 @@ type worktreeClaim struct {
 	PID       int    `json:"pid"`
 	ProcStart string `json:"procStart,omitempty"`
 	Created   string `json:"created"`
+	// Pending is the approval request that took the claim over when its
+	// command exited; such a claim lasts as long as a handoff record.
+	Pending string `json:"pending,omitempty"`
 }
 
 func openWorktreeClaims(e Env, create bool) (*os.Root, error) {
@@ -328,26 +367,37 @@ func openWorktreeClaims(e Env, create bool) (*os.Root, error) {
 	return openCleanupRoot(base, worktreeClaimDir)
 }
 
+var worktreeClaimLockWait = time.Minute
+
+// acquireWorktreeClaimLock flocks the claims directory itself: the kernel
+// drops the lock when its holder exits, so a crash leaves nothing stale, and
+// releasing it needs no other handle. The holder may be creating a worktree.
 func acquireWorktreeClaimLock(root *os.Root) (func(), error) {
+	return acquireWorktreeClaimLockWithin(root, worktreeClaimLockWait)
+}
+
+func acquireWorktreeClaimLockWithin(root *os.Root, wait time.Duration) (func(), error) {
 	if root == nil {
-		return func() {}, nil
+		return nil, errors.New("worktree claims are unavailable")
 	}
-	for range 200 {
-		f, err := root.OpenFile("lock", os.O_WRONLY|os.O_CREATE|os.O_EXCL|spawnNoFollow, 0o600)
-		if err == nil {
-			_ = f.Close()
-			return func() { _ = root.Remove("lock") }, nil
-		}
-		if !errors.Is(err, os.ErrExist) {
-			return nil, err
-		}
-		if info, statErr := root.Lstat("lock"); statErr == nil && time.Since(info.ModTime()) > 30*time.Second {
-			_ = root.Remove("lock")
-			continue
-		}
-		time.Sleep(10 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	unlock, err := delegateCheckLock(ctx, root)
+	if err != nil {
+		return nil, errors.New("cannot lock worktree claims")
 	}
-	return nil, errors.New("timed out waiting for worktree claim lock")
+	return unlock, nil
+}
+
+// pathInWorktree reports whether dir is wtPath or lies under it.
+func pathInWorktree(dir, wtPath string) bool {
+	if dir == "" || wtPath == "" {
+		return false
+	}
+	within := func(d, w string) bool {
+		return d == w || strings.HasPrefix(d, strings.TrimSuffix(w, "/")+"/")
+	}
+	return within(path.Clean(dir), path.Clean(wtPath)) || within(canonicalWorktreePath(dir), canonicalWorktreePath(wtPath))
 }
 
 func worktreeClaimFilename(id string) string {
@@ -370,72 +420,348 @@ func (c *cli) releaseWorktreeClaims(ids []string) {
 	}
 }
 
-func (c *cli) hasOtherWorktreeUsers(wtPath, selfClaimID string) bool {
-	if wtPath == "" {
-		return false
+// validWorktreeClaim: a claim whose owner and directory are both known.
+func validWorktreeClaim(name string, cl worktreeClaim) bool {
+	return cl.ID != "" && name == worktreeClaimFilename(cl.ID) && path.IsAbs(cl.CWD)
+}
+
+// worktreeClaimEnded reports whether a claim's owner is known to be gone:
+// past its age, or its process has exited.
+func worktreeClaimEnded(e Env, cl worktreeClaim) bool {
+	maxAge := worktreeClaimMaxAge
+	if cl.Pending != "" {
+		maxAge = delegateHandoffMaxAge
 	}
-	if root, err := openWorktreeClaims(c.env, false); err == nil {
-		defer root.Close()
-		if dir, err := root.Open("."); err == nil {
-			names, _ := dir.Readdirnames(-1)
-			_ = dir.Close()
-			for _, name := range names {
-				if !strings.HasPrefix(name, "claim-") || !strings.HasSuffix(name, ".json") {
-					continue
-				}
-				var cl worktreeClaim
-				if !spawnJSON(root, name, &cl) || cl.ID == "" || cl.ID == selfClaimID {
-					continue
-				}
-				if ts, err := time.Parse(time.RFC3339Nano, cl.Created); err == nil && c.env.now().Sub(ts) > worktreeClaimMaxAge {
-					_ = root.Remove(name)
-					continue
-				}
-				if c.env.ProcRoot != "" && cl.PID > 0 {
-					if p, err := spawnStat(c.env, cl.PID); errors.Is(err, os.ErrNotExist) ||
-						(err == nil && (p.State == "Z" || (cl.ProcStart != "" && p.Start != cl.ProcStart))) {
-						_ = root.Remove(name)
-						continue
-					}
-				}
-				if sameWorktreePath(cl.CWD, wtPath) {
-					return true
-				}
-			}
-		}
+	if ts, err := time.Parse(time.RFC3339Nano, cl.Created); err == nil && e.now().Sub(ts) > maxAge {
+		return true
 	}
-	if hRoot, err := openDelegateHandoffs(c.env, false); err == nil {
-		defer hRoot.Close()
-		if dir, err := hRoot.Open("."); err == nil {
-			names, _ := dir.Readdirnames(-1)
-			_ = dir.Close()
-			oldest := c.env.now().Add(-delegateHandoffMaxAge)
-			for _, name := range names {
-				if !strings.HasSuffix(name, ".json") {
-					continue
-				}
-				data, info, err := readDelegateHandoff(hRoot, name)
-				if err != nil || info.ModTime().Before(oldest) {
-					continue
-				}
-				var handoff delegateHandoff
-				if json.Unmarshal(data, &handoff) != nil {
-					continue
-				}
-				for _, b := range handoff.Briefs {
-					if b.CWD != "" && sameWorktreePath(b.CWD, wtPath) {
-						return true
-					}
-				}
-			}
-		}
-	}
-	for _, m := range spawnMetas(c.env) {
-		if m.CWD != "" && sameWorktreePath(m.CWD, wtPath) && !c.delegationClosed(m) {
+	if e.ProcRoot != "" && cl.PID > 0 {
+		p, err := spawnStat(e, cl.PID)
+		if errors.Is(err, os.ErrNotExist) || (err == nil && (p.State == "Z" || (cl.ProcStart != "" && p.Start != cl.ProcStart))) {
 			return true
 		}
 	}
 	return false
+}
+
+// worktreeClaimed reports whether a delegation that has not started yet
+// claims wtPath or a directory below it, for an ordinary remove. A claim
+// that cannot be read counts. It takes no lock and removes nothing.
+func worktreeClaimed(e Env, wtPath string) (bool, error) {
+	root, err := openWorktreeClaims(e, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	dir, err := root.Open(".")
+	if err != nil {
+		return false, err
+	}
+	names, err := dir.Readdirnames(-1)
+	_ = dir.Close()
+	if err != nil {
+		return false, err
+	}
+	for _, name := range names {
+		if !strings.HasPrefix(name, "claim-") || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		var cl worktreeClaim
+		if !spawnJSON(root, name, &cl) || !validWorktreeClaim(name, cl) {
+			return true, nil
+		}
+		if !worktreeClaimEnded(e, cl) && pathInWorktree(cl.CWD, wtPath) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// worktreeUsers names what besides the claims in self may be working in
+// wtPath or below it: a claim of a running or pending delegate command, a
+// handoff waiting for approval, or an open delegation. "" means nothing.
+// Whatever cannot be read, or does not say where it works, counts as a
+// user, so a rollback keeps the worktree. The caller holds the claims lock.
+func (c *cli) worktreeUsers(root *os.Root, wtPath string, self []string) string {
+	const unreadable = "delegation records cannot be read completely"
+	if wtPath == "" {
+		return ""
+	}
+	if root == nil {
+		return "worktree claims are unavailable"
+	}
+	dir, err := root.Open(".")
+	if err != nil {
+		return "worktree claims are unavailable"
+	}
+	names, err := dir.Readdirnames(-1)
+	_ = dir.Close()
+	if err != nil {
+		return "worktree claims are unavailable"
+	}
+	for _, name := range names {
+		if !strings.HasPrefix(name, "claim-") || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		var cl worktreeClaim
+		if !spawnJSON(root, name, &cl) || !validWorktreeClaim(name, cl) {
+			// Its directory is unknown, and age alone does not prove it ended.
+			return unreadable
+		}
+		if slices.Contains(self, cl.ID) {
+			continue
+		}
+		if worktreeClaimEnded(c.env, cl) {
+			_ = root.Remove(name)
+			continue
+		}
+		if pathInWorktree(cl.CWD, wtPath) {
+			if cl.Pending != "" {
+				return "a delegation waiting for approval uses it"
+			}
+			return "another delegate command uses it"
+		}
+	}
+	hRoot, err := openDelegateHandoffs(c.env, false)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return unreadable
+	}
+	if err == nil {
+		defer hRoot.Close()
+		dir, err := hRoot.Open(".")
+		if err != nil {
+			return unreadable
+		}
+		names, err := dir.Readdirnames(-1)
+		_ = dir.Close()
+		if err != nil {
+			return unreadable
+		}
+		oldest := c.env.now().Add(-delegateHandoffMaxAge)
+		for _, name := range names {
+			if !strings.HasSuffix(name, ".json") {
+				continue
+			}
+			data, info, err := readDelegateHandoff(hRoot, name)
+			if err != nil {
+				if st, statErr := hRoot.Lstat(name); statErr == nil && st.ModTime().Before(oldest) {
+					continue
+				}
+				return unreadable
+			}
+			if info.ModTime().Before(oldest) {
+				continue
+			}
+			var handoff delegateHandoff
+			if json.Unmarshal(data, &handoff) != nil || len(handoff.Briefs) == 0 {
+				return unreadable
+			}
+			for _, b := range handoff.Briefs {
+				if !path.IsAbs(b.CWD) {
+					return unreadable
+				}
+				if pathInWorktree(b.CWD, wtPath) {
+					return "a delegation waiting for approval uses it"
+				}
+			}
+		}
+	}
+	metas, complete := spawnMetasComplete(c.env)
+	if !complete {
+		return unreadable
+	}
+	for _, m := range metas {
+		// delegationClosed reads a directory it cannot open as closed.
+		dir, err := spawnDirectory(c.env, m.ID)
+		if err != nil {
+			return unreadable
+		}
+		dir.Close()
+		if c.delegationClosed(m) {
+			continue
+		}
+		if !path.IsAbs(m.CWD) {
+			return unreadable
+		}
+		if pathInWorktree(m.CWD, wtPath) {
+			return "an open delegation uses it"
+		}
+	}
+	return ""
+}
+
+// spawnMetasComplete is spawnMetas for decisions that delete: it also
+// reports whether every delegation record that exists could be read.
+// A directory without a meta file yet is skipped, as spawnMetas does.
+func spawnMetasComplete(e Env) ([]proto.SpawnMeta, bool) {
+	base, err := spawnBase(e, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, true
+	}
+	if err != nil {
+		return nil, false
+	}
+	defer base.Close()
+	f, err := base.Open(".")
+	if err != nil {
+		return nil, false
+	}
+	entries, err := f.ReadDir(-1)
+	f.Close()
+	if err != nil {
+		return nil, false
+	}
+	var metas []proto.SpawnMeta
+	for _, entry := range entries {
+		id := entry.Name()
+		if !proto.ValidSpawnID(id) {
+			continue
+		}
+		dir, err := openCleanupRoot(base, id)
+		if err != nil {
+			return nil, false
+		}
+		_, statErr := dir.Lstat(proto.SpawnMetaFile)
+		var meta proto.SpawnMeta
+		ok := spawnJSON(dir, proto.SpawnMetaFile, &meta)
+		dir.Close()
+		switch {
+		case errors.Is(statErr, os.ErrNotExist):
+			continue
+		case !ok || meta.ID != id:
+			return nil, false
+		}
+		metas = append(metas, meta)
+	}
+	return metas, true
+}
+
+// keepWorktreeClaimsPending hands this command's claims to the approval
+// request it leaves behind, so they keep protecting their directories until
+// the request is answered and its delegations have metas.
+func (c *cli) keepWorktreeClaimsPending(f *delegateFlags, requestID string) {
+	if len(f.claimIDs) == 0 {
+		return
+	}
+	// If they cannot be rewritten they stay as they are: written by this
+	// process, they count only until it is seen to have exited.
+	if !c.convertWorktreeClaims(f.claimIDs, requestID, worktreeClaimLockWait) {
+		c.stderr.printf("phroura: warning: worktree claims could not be tied to %s; another delegation's cleanup may remove its worktree once this command exits\n", requestID)
+	}
+	f.claimsKept = true
+}
+
+// convertWorktreeClaims ties claims to an approval request instead of this
+// process, so they outlive it if it is killed while the card waits. The
+// command that wrote them still releases them when the request is answered.
+func (c *cli) convertWorktreeClaims(ids []string, requestID string, wait time.Duration) bool {
+	root, err := openWorktreeClaims(c.env, false)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	unlock, err := acquireWorktreeClaimLockWithin(root, wait)
+	if err != nil {
+		return false
+	}
+	defer unlock()
+	ok := true
+	for _, id := range ids {
+		var cl worktreeClaim
+		if !spawnJSON(root, worktreeClaimFilename(id), &cl) || cl.ID != id {
+			continue // released already
+		}
+		if cl.Pending == requestID {
+			continue
+		}
+		cl.PID, cl.ProcStart, cl.Pending = 0, "", requestID
+		cl.Created = c.env.now().UTC().Format(time.RFC3339Nano)
+		if spawnWriteJSON(root, worktreeClaimFilename(id), cl) != nil {
+			ok = false
+		}
+	}
+	return ok
+}
+
+// releasePendingWorktreeClaims drops the claims a pending request took over
+// once its delegations are recorded.
+func (c *cli) releasePendingWorktreeClaims(requestID string) {
+	if !delegateRequestID(requestID) {
+		return // a wait without an ID, say: it owns no pending claims
+	}
+	root, err := openWorktreeClaims(c.env, false)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	unlock, err := acquireWorktreeClaimLock(root)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	dir, err := root.Open(".")
+	if err != nil {
+		return
+	}
+	names, _ := dir.Readdirnames(-1)
+	_ = dir.Close()
+	for _, name := range names {
+		var cl worktreeClaim
+		if strings.HasPrefix(name, "claim-") && spawnJSON(root, name, &cl) && cl.Pending == requestID {
+			_ = root.Remove(name)
+		}
+	}
+}
+
+// claimWorktreeDirs records, under the claims lock, the directory of each
+// child that is not covered by a claim yet.
+func (c *cli) claimWorktreeDirs(f *delegateFlags, dirs []string) error {
+	root, err := openWorktreeClaims(c.env, true)
+	if err != nil {
+		return errors.New("cannot open worktree claims")
+	}
+	defer root.Close()
+	unlock, err := acquireWorktreeClaimLock(root)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	for i, dir := range dirs {
+		id, err := c.writeWorktreeClaim(root, i, dir)
+		if err != nil {
+			return err
+		}
+		f.claimIDs = append(f.claimIDs, id)
+	}
+	return nil
+}
+
+// writeWorktreeClaim records, under the claims lock, that this command is
+// about to work in cwd, so a concurrent rollback of a worktree it reuses or
+// lies in keeps it until the delegation's handoff or meta exists.
+func (c *cli) writeWorktreeClaim(root *os.Root, i int, cwd string) (string, error) {
+	id := spawnEventID()
+	if id == "" {
+		id = fmt.Sprintf("%d-%d-%d", os.Getpid(), i, c.env.now().UnixNano())
+	}
+	procStart := ""
+	if sp, err := spawnStat(c.env, os.Getpid()); err == nil {
+		procStart = sp.Start
+	}
+	cl := worktreeClaim{
+		ID:        id,
+		CWD:       cwd,
+		PID:       os.Getpid(),
+		ProcStart: procStart,
+		Created:   c.env.now().UTC().Format(time.RFC3339Nano),
+	}
+	if err := spawnWriteJSON(root, worktreeClaimFilename(id), cl); err != nil {
+		return "", errors.New("cannot record worktree claim")
+	}
+	return id, nil
 }
 
 func (c *cli) delegate(args []string) int {
@@ -558,74 +884,67 @@ func (c *cli) delegate(args []string) int {
 		children[i].Kind, children[i].Preset = preset.Kind, preset.Name
 	}
 	rollbacks := make([]*createdWorktreeRollback, len(children))
-	var claimIDs []string
 	defer func() {
-		c.releaseWorktreeClaims(claimIDs)
+		if !f.claimsKept {
+			c.releaseWorktreeClaims(f.claimIDs)
+		}
 	}()
 	rollbackAll := func() {
 		for _, rb := range rollbacks {
-			c.rollbackManagedWorktree(rb)
+			c.rollbackManagedWorktree(rb, f.claimIDs)
 		}
 	}
-	claimRoot, _ := openWorktreeClaims(c.env, true)
-	if claimRoot != nil {
-		defer claimRoot.Close()
+	claimRoot, err := openWorktreeClaims(c.env, true)
+	if err != nil {
+		return c.fail(errors.New("cannot open worktree claims"))
 	}
-	for i, wtName := range wtNames {
-		if wtName == "" {
-			continue
-		}
-		unlockClaim := func() {}
-		if claimRoot != nil {
-			if ul, lockErr := acquireWorktreeClaimLock(claimRoot); lockErr == nil {
-				unlockClaim = ul
-			}
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*second)
-		res, err := createManagedWorktree(ctx, c.env, workDir, worktreeCreateOptions{
-			Name:           wtName,
-			Reuse:          true,
-			PickFreeBranch: true,
-		})
-		cancel()
-		claimID := ""
-		if err == nil && claimRoot != nil {
-			claimID = spawnEventID()
-			if claimID == "" {
-				claimID = fmt.Sprintf("%d-%d-%d", os.Getpid(), i, c.env.now().UnixNano())
-			}
-			procStart := ""
-			if sp, spErr := spawnStat(c.env, os.Getpid()); spErr == nil {
-				procStart = sp.Start
-			}
-			cl := worktreeClaim{
-				ID:        claimID,
-				CWD:       res.Path,
-				PID:       os.Getpid(),
-				ProcStart: procStart,
-				Created:   c.env.now().UTC().Format(time.RFC3339Nano),
-			}
-			if spawnWriteJSON(claimRoot, worktreeClaimFilename(claimID), cl) == nil {
-				claimIDs = append(claimIDs, claimID)
-			} else {
-				claimID = ""
-			}
-		}
-		unlockClaim()
+	defer claimRoot.Close()
+	for i := range children {
+		unlock, err := acquireWorktreeClaimLock(claimRoot)
 		if err != nil {
 			rollbackAll()
 			return c.fail(err)
 		}
-		children[i].CWD = res.Path
-		if !res.Reused {
-			rollbacks[i] = &createdWorktreeRollback{
-				repoCWD:       workDir,
-				wtPath:        res.Path,
-				initialBranch: res.Branch,
-				initialHead:   res.Head,
-				createdBranch: res.CreatedBranch,
-				claimID:       claimID,
+		if wtName := wtNames[i]; wtName != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*second)
+			res, err := createManagedWorktree(ctx, c.env, workDir, worktreeCreateOptions{
+				Name:           wtName,
+				Reuse:          true,
+				PickFreeBranch: true,
+			})
+			cancel()
+			if err != nil {
+				unlock()
+				rollbackAll()
+				return c.fail(err)
 			}
+			children[i].CWD = res.Path
+			if res.Warning != "" {
+				c.stderr.printf("phroura: warning: %s\n", res.Warning)
+			}
+			if !res.Reused {
+				rollbacks[i] = &createdWorktreeRollback{
+					repoCWD:       workDir,
+					wtPath:        res.Path,
+					initialBranch: res.Branch,
+					initialHead:   res.Head,
+					createdBranch: res.CreatedBranch,
+					createdHash:   res.CreatedHash,
+				}
+				if info, err := os.Lstat(path.Join(res.Path, ".git")); err == nil {
+					rollbacks[i].dotGit = info
+				}
+			}
+		}
+		claimID, err := c.writeWorktreeClaim(claimRoot, i, children[i].CWD)
+		unlock()
+		if err != nil {
+			rollbackAll()
+			return c.fail(err)
+		}
+		f.claimIDs = append(f.claimIDs, claimID)
+		if rollbacks[i] != nil {
+			rollbacks[i].claimID = claimID
 		}
 	}
 	p := proto.AgentSpawnParams{Children: children, Wait: f.wait}
@@ -636,22 +955,41 @@ func (c *cli) delegate(args []string) int {
 	return c.launchDelegations(s, p, f, rollbacks...)
 }
 
-func (c *cli) rollbackManagedWorktree(rb *createdWorktreeRollback) {
+// rollbackManagedWorktree removes a worktree this command created only while
+// it holds the claims lock and has read every claim; anything less keeps it.
+func (c *cli) rollbackManagedWorktree(rb *createdWorktreeRollback, self []string) {
 	if rb == nil {
 		return
 	}
-	if claimRoot, err := openWorktreeClaims(c.env, false); err == nil {
-		if unlock, lockErr := acquireWorktreeClaimLock(claimRoot); lockErr == nil {
-			defer unlock()
-		}
-		defer claimRoot.Close()
+	keep := func(why string) {
+		c.stderr.printf("phroura: kept worktree %s (%s)\n", rb.wtPath, why)
 	}
-	if c.hasOtherWorktreeUsers(rb.wtPath, rb.claimID) {
+	claimRoot, err := openWorktreeClaims(c.env, false)
+	if err != nil {
+		keep("worktree claims are unavailable")
+		return
+	}
+	defer claimRoot.Close()
+	unlock, err := acquireWorktreeClaimLock(claimRoot)
+	if err != nil {
+		keep(err.Error())
+		return
+	}
+	defer unlock()
+	if now, err := os.Lstat(path.Join(rb.wtPath, ".git")); err != nil || rb.dotGit == nil ||
+		!os.SameFile(now, rb.dotGit) || !now.ModTime().Equal(rb.dotGit.ModTime()) {
+		keep("it is not the worktree this command created")
+		return
+	}
+	if why := c.worktreeUsers(claimRoot, rb.wtPath, append(slices.Clone(self), rb.claimID)); why != "" {
+		keep(why)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*second)
 	defer cancel()
-	_, err := removeManagedWorktree(ctx, c.env, rb.repoCWD, rb.wtPath, worktreeRemoveOptions{
+	// Only the empty tree this command made is cleaned up automatically
+	// (ADR-0091); a plain remove would also delete ignored files.
+	_, err = removeManagedWorktree(ctx, c.env, rb.repoCWD, rb.wtPath, worktreeRemoveOptions{
 		Force:               false,
 		DeleteBranch:        false,
 		IgnoreSessions:      false,
@@ -659,15 +997,68 @@ func (c *cli) rollbackManagedWorktree(rb *createdWorktreeRollback) {
 		ExpectedHead:        rb.initialHead,
 		CheckExpectedBranch: true,
 		RollbackBaseHead:    rb.initialHead,
+		ClaimsChecked:       true,
+		RefuseLocalFiles:    true,
+		ExpectDotGit:        rb.dotGit,
 	})
-	if err != nil || !rb.createdBranch || rb.initialBranch == "" || rb.initialHead == "" {
+	if err != nil {
+		keep(err.Error())
 		return
+	}
+	if rb.createdBranch == "" || rb.createdHash == "" {
+		return
+	}
+	keepBranch := func(why string) {
+		c.stderr.printf("phroura: removed worktree %s, kept branch %s (%s)\n", rb.wtPath, rb.createdBranch, why)
 	}
 	repo, err := resolveWorktreeRepo(ctx, c.env, rb.repoCWD)
 	if err != nil {
+		keepBranch("repository lookup failed")
 		return
 	}
-	_ = runWorktreeGitCLI(ctx, c.env, repo.g.executable, repo.mainRoot, "update-ref", "-d", "refs/heads/"+rb.initialBranch, rb.initialHead)
+	err = deleteWorktreeBranch(ctx, repo, rb.createdBranch, rb.createdHash, func(ctx context.Context, a []string) error {
+		return runWorktreeGitCLI(ctx, c.env, repo.g.executable, repo.mainRoot, a...)
+	})
+	var lost *worktreeBranchLostError
+	switch {
+	case errors.As(err, &lost):
+		c.stderr.printf("phroura: removed worktree %s, but %s\n", rb.wtPath, err)
+	case err != nil:
+		keepBranch(err.Error())
+	}
+}
+
+// worktreeHasLocalFiles reports whether dir holds anything git status lists,
+// ignored files included, or index entries whose changes status does not
+// look at (assume-unchanged, skip-worktree).
+func worktreeHasLocalFiles(ctx context.Context, env Env, dir string) (bool, error) {
+	g, err := newGitRunner(env, dir)
+	if err != nil {
+		return false, err
+	}
+	g, err = g.forWorktree(ctx, dir)
+	if err != nil {
+		return false, err
+	}
+	out, err := g.run(ctx, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored", "--")
+	if err != nil {
+		return false, err
+	}
+	if len(out) > 0 {
+		return true, nil
+	}
+	// ls-files -v tags assume-unchanged entries in lower case, skip-worktree
+	// ones with S.
+	out, err = g.run(ctx, "ls-files", "-v", "-z", "--")
+	if err != nil {
+		return false, err
+	}
+	for _, rec := range bytes.Split(out, []byte{0}) {
+		if len(rec) > 0 && (rec[0] == 'S' || rec[0] >= 'a' && rec[0] <= 'z') {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func shouldRollbackWorktreeSpawnError(err error) bool {
@@ -703,6 +1094,7 @@ func (c *cli) delegateCallError(err error, name string) int {
 
 func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegateFlags, rollbacks ...*createdWorktreeRollback) int {
 	c.delegatePending.set(p.Children)
+	c.delegatePending.setClaims(f.claimIDs)
 	raw, err := s.call(proto.MethodAgentSpawn, p, f.wait+previewBaseTimeout)
 	if busy, ok := proto.AsError(err); ok && busy.Code == proto.CodeBusy {
 		if id, ok := busy.Data["requestId"].(string); ok && delegateRequestID(id) {
@@ -713,8 +1105,12 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 	if err != nil {
 		if shouldRollbackWorktreeSpawnError(err) {
 			for _, rb := range rollbacks {
-				c.rollbackManagedWorktree(rb)
+				c.rollbackManagedWorktree(rb, f.claimIDs)
 			}
+		} else if rq := c.delegatePending.requestID(); rq != "" {
+			// The connection broke while the card waited: the request may
+			// still be answered, so its claims stay with it.
+			c.keepWorktreeClaimsPending(f, rq)
 		}
 		return c.delegateCallError(err, p.Children[0].Name)
 	}
@@ -724,6 +1120,7 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 			return c.fail(errBadAnswer)
 		}
 		c.saveDelegateHandoff(pending.RequestID, p.Children, f.briefs)
+		c.keepWorktreeClaimsPending(f, pending.RequestID)
 		if f.bools["json"] {
 			c.printRaw(raw)
 		} else {
@@ -747,7 +1144,7 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 		m := proto.SpawnMeta{ID: child.ID, Name: original.Name, Kind: original.Kind, Preset: original.Preset, Mode: child.Mode, CWD: original.CWD, Round: original.Round, Prev: original.Prev, Session: child.Session, PresetFp: child.PresetFp, Model: child.Model, Effort: child.Effort, Writes: original.Writes, Checks: original.Checks, Created: c.env.now().UTC().Format(time.RFC3339Nano)}
 		if child.Error != nil {
 			if i < len(rollbacks) && child.Session == "" {
-				c.rollbackManagedWorktree(rollbacks[i])
+				c.rollbackManagedWorktree(rollbacks[i], f.claimIDs)
 			}
 			failures = append(failures, c.delegateLaunchFailure(m, child.Error))
 			continue
@@ -890,6 +1287,14 @@ func (c *cli) sendDelegation(args []string) int {
 	if err := p.Validate(); err != nil {
 		return c.usageError(err.Message, usageSend)
 	}
+	if err := c.claimWorktreeDirs(f, []string{m.CWD}); err != nil {
+		return c.fail(err)
+	}
+	defer func() {
+		if !f.claimsKept {
+			c.releaseWorktreeClaims(f.claimIDs)
+		}
+	}()
 	c.quietPending = true
 	c.delegatePending = &delegatePendingProgress{}
 	s, err := c.connect()

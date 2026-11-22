@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/chana"
+	"phroura/internal/localstate"
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/view"
@@ -580,6 +581,39 @@ func TestAutoChangesOthersAndBackground(t *testing.T) {
 	}
 	if a.autos["two"].stop != nil {
 		t.Fatal("a session behind holds a recursive watch of its own")
+	}
+}
+
+func TestAutoChangesCachesOnlySuccessfulFallbackDirectory(t *testing.T) {
+	const (
+		root     = "/project"
+		startDir = root + "/pkg"
+		cwd      = "/outside"
+	)
+	f := &diffServe{result: proto.GitChangesResult{Root: root}}
+	trees := listing(root, proto.GitWorktree{Path: root, Branch: "main", Main: true})
+	a, p, _ := autoShow(t, f, &trees)
+	a.projects.List = []localstate.Project{{Dir: root}}
+	a.sessionDirs["one"] = startDir
+	a.statuses = map[string]agentStatus{"one": {cwd: cwd}}
+	f.setWorktrees(func(repo string) (proto.GitWorktreesResult, error) {
+		if repo == startDir || repo == root {
+			return trees, nil
+		}
+		return proto.GitWorktreesResult{}, proto.Errorf(proto.CodeNotFound, "not a repo")
+	})
+	before := len(f.worktreeLooks())
+	a.autoFor("one").next = time.Time{}
+	a.requestAutoCheck("one")
+	settle(t, a, p)
+	if got := f.worktreeLooks()[before:]; len(got) < 2 || !slices.Equal(got[:2], []string{cwd, startDir}) {
+		t.Fatalf("git.worktrees queries = %v, want [%s %s]", got, cwd, startDir)
+	}
+	if got := a.worktrees.byPath[startDir]; got != root {
+		t.Errorf("fallback directory %s cached as %q, want %s", startDir, got, root)
+	}
+	if got := a.worktrees.byPath[cwd]; got != "" || a.repoContainingDir(cwd) != nil {
+		t.Errorf("non-Git directory %s was cached under repository %q", cwd, got)
 	}
 }
 

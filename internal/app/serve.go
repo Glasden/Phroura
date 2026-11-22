@@ -407,14 +407,17 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) strin
 	needWorktreeCheck := false
 	if expanded := a.projectPath(dir); expanded != "" {
 		dir = expanded
-		if owner := a.worktreeOwnerProject(dir); owner != "" {
+		owner := a.managedWorktreeOwnerProject(dir)
+		if owner == "" {
+			owner = a.worktreeOwnerProject(dir)
+		}
+		if owner != "" {
 			project = owner
 		} else {
 			if project == "" || !strings.Contains(dir, "/.phroura/worktrees/") {
 				project = proto.SessionFolder(dir, a.serverHome)
 			}
-			a.initWorktrees()
-			root, known := a.worktrees.byPath[dir]
+			root, known := a.cachedWorktreePath(dir)
 			confirmedNonGit := known && root == ""
 			if userProject && a.matchProjectIndex(a.projects.List, dir) < 0 && a.repoContainingDir(dir) == nil && !confirmedNonGit {
 				if hello, ok := serve.Hello(); ok && hello.Git.Available {

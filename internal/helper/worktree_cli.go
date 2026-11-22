@@ -94,6 +94,9 @@ func (c *cli) worktreeCreate(args []string) int {
 	if err != nil {
 		return c.fail(err)
 	}
+	if res.Warning != "" {
+		c.stderr.printf("phroura: warning: %s\n", res.Warning)
+	}
 	if f.bools["json"] {
 		b, _ := json.Marshal(res)
 		c.printRaw(b)

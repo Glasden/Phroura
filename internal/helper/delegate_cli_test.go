@@ -26,9 +26,15 @@ func delegateCLIFast(t *testing.T) {
 }
 func delegateCLIEnv(t *testing.T) Env {
 	t.Helper()
-	e, _, _, _ := spawnFixture(t)
+	e, root, meta, _ := spawnFixture(t)
 	work := t.TempDir()
 	e.Getwd = func() (string, error) { return work, nil }
+	// Real delegations always record where they run; worktree rollbacks
+	// treat an open one that does not as a possible user.
+	meta.CWD = work
+	if err := spawnWriteJSON(root, proto.SpawnMetaFile, meta); err != nil {
+		t.Fatal(err)
+	}
 	return e
 }
 func delegateCLITerminalEnv(e Env, f *fakeTerminal) Env {

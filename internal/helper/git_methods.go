@@ -646,6 +646,11 @@ func (g gitRunner) withoutFilters(ctx context.Context) (gitRunner, error) {
 		if key == "" {
 			continue
 		}
+		// -c splits at the first "=": a filter whose name has one cannot
+		// be overridden, and its driver would run. Read nothing instead.
+		if strings.Contains(key, "=") {
+			return g, proto.Errorf(proto.CodeInternalError, "git filter cannot be disabled")
+		}
 		value := ""
 		if strings.HasSuffix(key, ".required") {
 			value = "false"

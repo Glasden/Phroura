@@ -37,8 +37,8 @@ var gitRunCommands = []gitRunCommand{
 	{"stage", "hunk", "apply --cached --whitespace=nowarn -", "serve 拼的补丁", []string{"apply", "--cached", "--whitespace=nowarn", "-"}},
 	{"unstage", "hunk", "apply --cached --whitespace=nowarn -", "补丁", []string{"apply", "--cached", "--whitespace=nowarn", "-"}},
 	{"discard", "hunk", "apply --whitespace=nowarn -", "补丁", []string{"apply", "--whitespace=nowarn", "-"}},
-	{proto.GitRunWorktreeAdd, "", "worktree add -b <分支> -- <路径> <基准>；已有分支省去 -b；detach 时换 --detach", "", nil},
-	{proto.GitRunWorktreeRemove, "", "worktree remove [--force] -- <路径>；deleteBranch 时再跑 update-ref -d refs/heads/<分支> <哈希>（无提交且 force 时 branch -D -- <分支>）", "", nil},
+	{proto.GitRunWorktreeAdd, "", "--git-dir=<公共目录> worktree add -b <分支> -- <路径> <基准>；已有分支省去 -b；detach 时换 --detach", "", nil},
+	{proto.GitRunWorktreeRemove, "", "--git-dir=<公共目录> worktree remove [--force] -- <路径>；deleteBranch 时再跑 --git-dir=<公共目录> update-ref -d refs/heads/<分支> <哈希>（分支没有提交或仍被别的 worktree 使用时不删）", "", nil},
 }
 
 func gitRunArgv(op, form string, amend bool) []string {
@@ -56,11 +56,20 @@ func gitRunArgv(op, form string, amend bool) []string {
 
 type gitJob struct {
 	id, key string
-	p       proto.GitRunParams
-	g       gitRunner
-	ctx     context.Context
-	cancel  context.CancelFunc
+	// common is the repository directory key named when the job was
+	// accepted; worktree jobs refuse a different directory at that path.
+	common os.FileInfo
+	p      proto.GitRunParams
+	g      gitRunner
+	ctx    context.Context
+	cancel context.CancelFunc
 }
+
+// worktreeGitFailure is a worktree git command that exited unsuccessfully;
+// its output says why.
+type worktreeGitFailure struct{ msg string }
+
+func (e *worktreeGitFailure) Error() string { return e.msg }
 
 func (s *serveState) gitRun(ctx context.Context, req *proto.Request, p proto.GitRunParams) (any, error) {
 	if e := p.Validate(); e != nil {
@@ -93,6 +102,10 @@ func (s *serveState) gitRun(ctx context.Context, req *proto.Request, p proto.Git
 		key = path.Join(root, key)
 	}
 	key = path.Clean(key)
+	commonInfo, err := os.Stat(key)
+	if err != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "git common directory lookup failed")
+	}
 	if p.IsHunk() {
 		v, err := s.gitHunkVersions(readCtx, g, p)
 		if err != nil {
@@ -121,7 +134,7 @@ func (s *serveState) gitRun(ctx context.Context, req *proto.Request, p proto.Git
 	}
 	s.gitNext++
 	jobCtx, jobCancel := context.WithCancel(ctx)
-	j := &gitJob{id: fmt.Sprintf("gj_%d", s.gitNext), key: key, p: p, g: g, ctx: jobCtx, cancel: jobCancel}
+	j := &gitJob{id: fmt.Sprintf("gj_%d", s.gitNext), key: key, common: commonInfo, p: p, g: g, ctx: jobCtx, cancel: jobCancel}
 	s.gitJobs[j.id] = j
 	req.AfterReply(func() {
 		if !s.worker(ctx, func() {
@@ -327,13 +340,15 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 				return ctx.Err()
 			}
 			if event.Exit != nil && *event.Exit != 0 {
-				return fmt.Errorf("git exited with status %d", *event.Exit)
+				return &worktreeGitFailure{fmt.Sprintf("git exited with status %d", *event.Exit)}
 			}
-			return errors.New("git command failed")
+			return &worktreeGitFailure{"git command failed"}
 		}
 		return nil
 	}
-	execWorktreeBranch := func(repoDir string, argv []string) error {
+	// ctx is the job's, or one that outlives its cancel to put back a
+	// branch it just deleted.
+	execWorktreeBranch := func(ctx context.Context, repoDir string, argv []string) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -354,25 +369,32 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 		if errors.As(err, &ce) {
 			event.Reason = ce.reason
 		}
-		outStr, _ := output.result()
-		if outStr == "" {
+		// Git's own output already says why it failed; anything the helper
+		// adds (a worktree left behind, say) is written after it.
+		var gf *worktreeGitFailure
+		bare := errors.As(err, &gf) && err == error(gf)
+		if outStr, _ := output.result(); outStr == "" || !bare {
 			_, _ = io.WriteString(output, strings.TrimSpace(err.Error())+"\n")
 		}
 	}
 	switch {
 	case p.Op == proto.GitRunWorktreeAdd:
 		res, err := createManagedWorktree(ctx, s.cli.env, g.repo, worktreeCreateOptions{
-			Name:       p.Worktree,
-			Branch:     p.Branch,
-			Base:       p.Base,
-			Detach:     p.Detach,
-			CustomExec: execWorktree,
+			Name:         p.Worktree,
+			Branch:       p.Branch,
+			Base:         p.Base,
+			Detach:       p.Detach,
+			ExpectCommon: j.common,
+			CustomExec:   execWorktree,
 		})
 		if err != nil {
 			failWorktree(err)
 			return
 		}
-		event.Worktree = &proto.GitJobWorktree{Path: res.Path, Branch: res.Branch}
+		if res.Warning != "" {
+			_, _ = io.WriteString(output, "warning: "+res.Warning+"\n")
+		}
+		event.Worktree = &proto.GitJobWorktree{Path: res.Path, Branch: res.Branch, Warning: res.Warning}
 	case p.Op == proto.GitRunWorktreeRemove:
 		res, err := removeManagedWorktree(ctx, s.cli.env, g.repo, p.Worktree, worktreeRemoveOptions{
 			Force:               p.Force,
@@ -382,6 +404,7 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 			ExpectedBranch:      p.Branch,
 			ExpectedHead:        p.Head,
 			CheckExpectedBranch: p.Branch != "" || p.Detach,
+			ExpectCommon:        j.common,
 			Tmux:                &s.tmux,
 			CustomExec:          execWorktree,
 			BranchExec:          execWorktreeBranch,
@@ -529,10 +552,17 @@ func gitWriteProcess(ctx context.Context, exe, repo string, env, argv []string, 
 		inputWriter.Close()
 		<-inputDone
 	}
+	// A git that exited by itself finished its work even when cancellation
+	// arrived meanwhile; keep its status so a completed worktree remove is not
+	// reported as canceled. Only a git stopped by a signal has none.
+	exited := cmd.ProcessState != nil && cmd.ProcessState.Exited()
 	if canceled := gitStopCanceledSession(ctx, cmd.Process.Pid); canceled != nil {
 		r.Close()
 		<-drained
-		return -1, true, canceled
+		if !exited {
+			return -1, true, canceled
+		}
+		return cmd.ProcessState.ExitCode(), true, err
 	}
 	select {
 	case <-drained:
@@ -543,7 +573,9 @@ func gitWriteProcess(ctx context.Context, exe, repo string, env, argv []string, 
 		gitStopSession(cmd.Process.Pid, gitCancelGrace)
 		r.Close()
 		<-drained
-		return -1, true, ctx.Err()
+		if !exited {
+			return -1, true, ctx.Err()
+		}
 	}
 	code := cmd.ProcessState.ExitCode()
 	// A spontaneous signal has no exit code either.

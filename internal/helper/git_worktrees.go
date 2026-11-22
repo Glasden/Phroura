@@ -81,7 +81,9 @@ statuses:
 				return
 			}
 			// -b 的头一行顺带给出上游和领先落后，不多跑进程。
-			status, err := runner.run(ctx, "status", "--porcelain=v1", "-b", "-z", "--untracked-files=all", "--")
+			// 列表会被自动轮询：=dirty 只比子模块检出的提交，不在子模块里
+			// 跑 status，子模块自己配置的过滤器不会被执行。
+			status, err := runner.run(ctx, "status", "--porcelain=v1", "-b", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--")
 			if err != nil || ctx.Err() != nil {
 				return
 			}

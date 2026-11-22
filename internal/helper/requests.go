@@ -55,6 +55,11 @@ func (c *cli) requests(args []string, cancel bool) int {
 	defer s.close()
 	raw, err := s.call(method, params, timeout+pingTimeout)
 	if err != nil {
+		if !cancel && shouldRollbackWorktreeSpawnError(err) {
+			// Denied or expired: worktree claims a killed delegate command
+			// tied to this request protect nothing now.
+			c.releasePendingWorktreeClaims(id)
+		}
 		return c.fail(err)
 	}
 	if code, ok := c.pending(raw, f.bools["json"]); ok {

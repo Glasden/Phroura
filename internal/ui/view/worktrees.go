@@ -76,7 +76,7 @@ func askNewWorktree(m *Model, repo, project, defaultBase, tab string, openSessio
 
 // askRemoveWorktree opens the removal confirmation dialog for wt.
 func askRemoveWorktree(m *Model, repo, tab string, wt DiffWorktree) {
-	if wt.Path == "" || wt.Main {
+	if wt.Path == "" || wt.Main || !worktreeIdentityKnown(wt.Branch, wt.Head) {
 		return
 	}
 	if repo == "" {
@@ -99,7 +99,7 @@ func askRemoveWorktree(m *Model, repo, tab string, wt DiffWorktree) {
 	// Default to cleaning up the managed branch when it is already clean,
 	// unoccupied, and merged into the default branch.
 	w.removeDeleteBranch = wt.Managed && wt.Branch != "" && wt.Branch != wt.Base &&
-		wt.BaseKnown && wt.BaseAhead == 0 && wt.Changes == 0 && w.removeSessions == 0
+		wt.Base != "" && wt.BaseKnown && wt.BaseAhead == 0 && wt.Changes == 0 && w.removeSessions == 0
 	w.removeOpen = true
 }
 
@@ -334,25 +334,20 @@ func worktreeDialogs(c *ui.Context, t *theme.Tokens, m *Model) {
 		rawBase := w.removeBase
 		branch := textsafe.Line(rawBranch, 48)
 		base := textsafe.Line(rawBase, 48)
+		mergeKnown := w.removeBaseKnown && rawBase != ""
 		if rawBranch == "" {
 			switch {
-			case w.removeBaseKnown && w.removeBaseAhead > 0 && rawBase != "":
-				risks = append(risks, tx.WorktreeRiskDetachedCommits(w.removeBaseAhead, base))
-			case !w.removeBaseKnown || rawBase == "":
+			case !mergeKnown:
 				risks = append(risks, tx.WorktreeRiskDetachedUnknown())
+			case w.removeBaseAhead > 0:
+				risks = append(risks, tx.WorktreeRiskDetachedCommits(w.removeBaseAhead, base))
 			}
 		} else {
 			switch {
-			case w.removeBaseKnown && w.removeBaseAhead > 0 && rawBase != "":
+			case !mergeKnown:
+				risks = append(risks, tx.WorktreeRiskBranchUnknown(branch))
+			case w.removeBaseAhead > 0:
 				risks = append(risks, tx.WorktreeRiskUnmergedCommits(branch, w.removeBaseAhead, base))
-			case w.removeBaseKnown && w.removeBaseAhead > 0:
-				risks = append(risks, tx.GitJobUnmerged())
-			case rawBranch != rawBase && (!w.removeBaseKnown || rawBase == ""):
-				if rawBase != "" {
-					risks = append(risks, tx.WorktreeRiskUnmerged(branch, base))
-				} else {
-					risks = append(risks, tx.GitJobUnmerged())
-				}
 			}
 		}
 		if w.removeSessions > 0 {
@@ -428,8 +423,15 @@ func worktreeMenuItems(tx locales.Messages, m *Model, wt ProjectWorktree, canWri
 		{Icon: icons.FolderOpen, Label: tx.WorktreeMenuBrowse()},
 		{Icon: icons.Copy, Label: tx.WorktreeMenuCopyPath()},
 		{Separator: true},
-		{Icon: icons.Trash2, Label: tx.WorktreeMenuRemove(), Danger: true, Disabled: wt.Main || !canWrite},
+		{Icon: icons.Trash2, Label: tx.WorktreeMenuRemove(), Danger: true, Disabled: wt.Main || !canWrite || !worktreeIdentityKnown(wt.Branch, wt.Head)},
 	}
+}
+
+// worktreeIdentityKnown: the branch or commit a remove can be bound to is
+// known. A tree known only by its path (outside a truncated list) has
+// neither, and is not offered for removal.
+func worktreeIdentityKnown(branch, head string) bool {
+	return branch != "" || head != ""
 }
 
 func worktreeMenuChosen(c *ui.Context, m *Model, g Group, wt ProjectWorktree, chosen int) {

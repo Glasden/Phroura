@@ -44,15 +44,22 @@ type worktreeCreateOptions struct {
 	Detach         bool
 	Reuse          bool
 	PickFreeBranch bool
-	CustomExec     func(repoDir string, argv []string) error
+	// ExpectCommon, when set, is the repository a git.run job was accepted
+	// for; a different directory at the same path fails as changed.
+	ExpectCommon os.FileInfo
+	CustomExec   func(repoDir string, argv []string) error
 }
 
 type worktreeCreateResult struct {
-	Path          string `json:"path"`
-	Branch        string `json:"branch,omitempty"`
-	Head          string `json:"head,omitempty"`
-	Reused        bool   `json:"reused"`
-	CreatedBranch bool   `json:"-"`
+	Path    string `json:"path"`
+	Branch  string `json:"branch,omitempty"`
+	Head    string `json:"head,omitempty"`
+	Reused  bool   `json:"reused"`
+	Warning string `json:"warning,omitempty"`
+	// CreatedBranch and CreatedHash are what this call passed to -b, not what
+	// the new worktree has checked out by the time it is read back.
+	CreatedBranch string `json:"-"`
+	CreatedHash   string `json:"-"`
 }
 
 type worktreeRemoveOptions struct {
@@ -64,9 +71,19 @@ type worktreeRemoveOptions struct {
 	ExpectedHead        string
 	CheckExpectedBranch bool
 	RollbackBaseHead    string
+	ExpectCommon        os.FileInfo
 	Tmux                *tmuxRunner
 	CustomExec          func(repoDir string, argv []string) error
-	BranchExec          func(repoDir string, argv []string) error
+	BranchExec          func(ctx context.Context, repoDir string, argv []string) error
+	// ClaimsChecked: the caller holds the claims lock and has checked the
+	// claims itself (a delegation's rollback, whose own claim is still there).
+	ClaimsChecked bool
+	// RefuseLocalFiles keeps a tree that has anything git status lists,
+	// ignored files included, checked right before git removes it.
+	RefuseLocalFiles bool
+	// ExpectDotGit is the .git file of the tree the caller made; a different
+	// one at the path by the time git would remove it is "changed".
+	ExpectDotGit os.FileInfo
 }
 
 type worktreeDefaultRef struct {
@@ -202,25 +219,21 @@ func trimGitignoreTrailingSpaces(s string) string {
 	return s
 }
 
+// gitExcludeNegatesPhroura reports whether a negated pattern may re-include
+// .phroura. Only a literal first segment is matched exactly; any wildmatch
+// syntax (classes, escapes, ranges, stars) counts as a possible match, since
+// appending /.phroura/ once more is harmless and a missed match is not.
 func gitExcludeNegatesPhroura(pattern string) bool {
 	pat := strings.TrimPrefix(pattern, "/")
 	pat = strings.TrimSuffix(pat, "/")
 	if pat == "" {
 		return false
 	}
-	if strings.Contains(pat, "**") || strings.HasPrefix(pat, ".phroura/") {
-		return true
-	}
-	if !strings.Contains(pat, "/") {
-		matched, err := path.Match(pat, ".phroura")
-		return err != nil || matched
-	}
 	firstSeg, _, _ := strings.Cut(pat, "/")
-	if firstSeg == ".phroura" {
+	if strings.EqualFold(firstSeg, ".phroura") {
 		return true
 	}
-	matched, err := path.Match(firstSeg, ".phroura")
-	return err != nil || matched
+	return strings.ContainsAny(firstSeg, "*?[\\")
 }
 
 func gitExcludeIgnoresPhroura(content []byte) bool {
@@ -316,71 +329,67 @@ func ensurePhrouraGitExclude(commonDir string) error {
 
 	for range 4 {
 		info, err := dirRoot.Lstat("exclude")
-		if err == nil && (!info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0) {
-			return errors.New("git info/exclude is not a regular file")
-		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		var existing []byte
+		mode := os.FileMode(0o644)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			info = nil
+		case err != nil:
 			return err
+		case !info.Mode().IsRegular():
+			return errors.New("git info/exclude is not a regular file")
+		default:
+			f, err := dirRoot.OpenFile("exclude", os.O_RDONLY|spawnNoFollow, 0)
+			if err != nil {
+				return err
+			}
+			fInfo, statErr := f.Stat()
+			if statErr != nil || !os.SameFile(info, fInfo) {
+				f.Close()
+				continue
+			}
+			existing, err = io.ReadAll(io.LimitReader(f, (1<<20)+1))
+			f.Close()
+			if err != nil || len(existing) > 1<<20 {
+				return errors.New("git info/exclude cannot be read")
+			}
+			mode = info.Mode().Perm()
 		}
-		f, err := dirRoot.OpenFile("exclude", os.O_RDWR|os.O_APPEND|os.O_CREATE|spawnNoFollow, 0o644)
+		if gitExcludeIgnoresPhroura(existing) {
+			return nil
+		}
+		next := slices.Clone(existing)
+		if len(next) > 0 && next[len(next)-1] != '\n' {
+			next = append(next, '\n')
+		}
+		next = append(next, "/.phroura/\n"...)
+		// Replace the entry rather than append in place, so other hard links
+		// to the old file (a tracked .gitignore, say) keep their content.
+		tmp := fmt.Sprintf("exclude.phroura-%d.tmp", os.Getpid())
+		_ = dirRoot.Remove(tmp)
+		f, err := dirRoot.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|spawnNoFollow, mode)
 		if err != nil {
 			return err
 		}
-		fInfo, statErr := f.Stat()
-		if statErr != nil || !fInfo.Mode().IsRegular() || (info != nil && !os.SameFile(info, fInfo)) {
-			f.Close()
-			if info != nil && statErr == nil && fInfo.Mode().IsRegular() && !os.SameFile(info, fInfo) {
-				continue
-			}
-			return errors.New("git info/exclude cannot be verified")
-		}
-		existing, err := io.ReadAll(io.NewSectionReader(f, 0, (1<<20)+1))
-		if err != nil || len(existing) > 1<<20 {
-			f.Close()
-			return errors.New("git info/exclude cannot be read")
-		}
-		if gitExcludeIgnoresPhroura(existing) {
-			f.Close()
-			return nil
-		}
-		tailInfo, statErr := f.Stat()
-		if statErr != nil || tailInfo.Size() > 1<<20 {
-			f.Close()
-			return errors.New("git info/exclude cannot be read")
-		}
-		if tailInfo.Size() > int64(len(existing)) {
-			existing, err = io.ReadAll(io.NewSectionReader(f, 0, tailInfo.Size()+1))
-			if err != nil || len(existing) > 1<<20 {
-				f.Close()
-				return errors.New("git info/exclude cannot be read")
-			}
-			if gitExcludeIgnoresPhroura(existing) {
-				f.Close()
-				return nil
-			}
-		}
-		entry := "/.phroura/\n"
-		if tailInfo.Size() > 0 {
-			var last [1]byte
-			if _, err := f.ReadAt(last[:], tailInfo.Size()-1); err != nil {
-				f.Close()
-				return err
-			}
-			if last[0] != '\n' {
-				entry = "\n/.phroura/\n"
-			}
-		}
-		_, writeErr := io.WriteString(f, entry)
+		_, writeErr := f.Write(next)
+		syncErr := f.Sync()
 		closeErr := f.Close()
-		if writeErr != nil {
-			return writeErr
+		if writeErr != nil || syncErr != nil || closeErr != nil {
+			_ = dirRoot.Remove(tmp)
+			return errors.New("cannot write git info/exclude")
 		}
-		if closeErr != nil {
-			return closeErr
+		now, nowErr := dirRoot.Lstat("exclude")
+		unchanged := info == nil && errors.Is(nowErr, os.ErrNotExist) ||
+			info != nil && nowErr == nil && os.SameFile(info, now) && now.Size() == int64(len(existing))
+		if !unchanged {
+			_ = dirRoot.Remove(tmp)
+			continue
 		}
-		afterInfo, afterErr := dirRoot.Lstat("exclude")
-		if afterErr == nil && os.SameFile(fInfo, afterInfo) {
-			return nil
+		if err := dirRoot.Rename(tmp, "exclude"); err != nil {
+			_ = dirRoot.Remove(tmp)
+			return err
 		}
+		return nil
 	}
 	return errors.New("git info/exclude changed concurrently")
 }
@@ -576,19 +585,16 @@ func worktreeActiveSessions(ctx context.Context, env Env, tmuxOverride *tmuxRunn
 		}
 	}
 	for _, s := range snap.Sessions {
-		matchedPane := false
 		for _, win := range s.Windows {
 			for _, pane := range win.Panes {
 				if wt := match(pane.CWD); wt != "" {
 					add(wt, s.Name)
-					matchedPane = true
 				}
 			}
 		}
-		if !matchedPane {
-			if wt := match(s.Path); wt != "" {
-				add(wt, s.Name)
-			}
+		// Where it started counts too: new panes and windows open there.
+		if wt := match(s.Path); wt != "" {
+			add(wt, s.Name)
 		}
 	}
 	for k := range out {
@@ -636,10 +642,20 @@ func (b *worktreeLimitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// worktreeGitArgv binds a write to the repository resolved up front, so a
+// .git that appears between the managed directory and the main worktree can
+// never be discovered instead (ADR-0091).
+func worktreeGitArgv(commonDir string, argv ...string) []string {
+	return append([]string{"--git-dir=" + commonDir}, argv...)
+}
+
 func sanitizeWorktreeGitError(argv []string, stderr string, err error) error {
 	sub := "git"
-	if len(argv) > 0 && argv[0] != "" {
-		sub = "git " + argv[0]
+	for _, a := range argv {
+		if a != "" && !strings.HasPrefix(a, "-") {
+			sub = "git " + a
+			break
+		}
 	}
 	lower := strings.ToLower(stderr)
 	switch {
@@ -671,11 +687,20 @@ func runWorktreeGitCLI(ctx context.Context, env Env, executable, repo string, ar
 	cmd.Stdout = io.Discard
 	errBuf := &worktreeLimitedBuffer{max: 512}
 	cmd.Stderr = errBuf
-	if err := cmd.Run(); err != nil {
+	// A hook child that inherits stderr must not hold the CLI past git's own
+	// exit; the deadline alone does not bound the pipe wait.
+	cmd.WaitDelay = worktreeGitWaitDelay
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		err = nil
+	}
+	if err != nil {
 		return sanitizeWorktreeGitError(argv, errBuf.buf.String(), err)
 	}
 	return nil
 }
+
+const worktreeGitWaitDelay = time.Second
 
 func (g gitRunner) branchExists(ctx context.Context, branch string) bool {
 	_, err := g.run(ctx, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
@@ -866,6 +891,9 @@ func createManagedWorktree(ctx context.Context, env Env, cwd string, opts worktr
 	if err != nil {
 		return worktreeCreateResult{}, err
 	}
+	if err := repo.checkCommon(opts.ExpectCommon); err != nil {
+		return worktreeCreateResult{}, err
+	}
 	realMain, err := spawnRealDir(repo.mainRoot)
 	if err != nil {
 		return worktreeCreateResult{}, err
@@ -887,11 +915,14 @@ func createManagedWorktree(ctx context.Context, env Env, cwd string, opts worktr
 			if opts.Branch != "" && w.Branch != opts.Branch {
 				return worktreeCreateResult{}, &exitError{fmt.Sprintf("worktree %q is on branch %q, not %q", opts.Name, w.Branch, opts.Branch), 1}
 			}
+			if err := repo.verifyLinkedWorktree(ctx, realW, w.Branch); err != nil {
+				return worktreeCreateResult{}, err
+			}
 			head := ""
 			if w.Head != nil {
 				head = *w.Head
 			}
-			return worktreeCreateResult{Path: realW, Branch: w.Branch, Head: head, Reused: true}, nil
+			return worktreeCreateResult{Path: realW, Branch: w.Branch, Head: head, Reused: true, Warning: repo.phrouraIgnoredWarning(ctx)}, nil
 		}
 	}
 	if err := ensurePhrouraGitExclude(repo.commonDir); err != nil {
@@ -917,8 +948,7 @@ func createManagedWorktree(ctx context.Context, env Env, cwd string, opts worktr
 	}
 
 	var argv []string
-	var createdBranchName string
-	createdBranch := false
+	var createdBranchName, createdBranchHash string
 	base := opts.Base
 	switch {
 	case opts.Detach:
@@ -942,8 +972,7 @@ func createManagedWorktree(ctx context.Context, env Env, cwd string, opts worktr
 				return worktreeCreateResult{}, err
 			}
 			argv = []string{"worktree", "add", "-b", opts.Branch, "--", wtArg, baseHash}
-			createdBranch = true
-			createdBranchName = opts.Branch
+			createdBranchName, createdBranchHash = opts.Branch, baseHash
 		}
 	default:
 		branch := "wt/" + opts.Name
@@ -963,8 +992,7 @@ func createManagedWorktree(ctx context.Context, env Env, cwd string, opts worktr
 				return worktreeCreateResult{}, err
 			}
 			argv = []string{"worktree", "add", "-b", candidate, "--", wtArg, baseHash}
-			createdBranch = true
-			createdBranchName = candidate
+			createdBranchName, createdBranchHash = candidate, baseHash
 		} else if base == "" && repo.g.branchExists(ctx, branch) {
 			argv = []string{"worktree", "add", "--", wtArg, branch}
 		} else {
@@ -979,8 +1007,7 @@ func createManagedWorktree(ctx context.Context, env Env, cwd string, opts worktr
 				return worktreeCreateResult{}, err
 			}
 			argv = []string{"worktree", "add", "-b", branch, "--", wtArg, baseHash}
-			createdBranch = true
-			createdBranchName = branch
+			createdBranchName, createdBranchHash = branch, baseHash
 		}
 	}
 
@@ -990,43 +1017,254 @@ func createManagedWorktree(ctx context.Context, env Env, cwd string, opts worktr
 			return runWorktreeGitCLI(ctx, env, repo.g.executable, repoDir, a...)
 		}
 	}
-	if err := execFn(execRepoDir, argv); err != nil {
+	if err := execFn(execRepoDir, worktreeGitArgv(repo.commonDir, argv...)); err != nil {
+		// Git removes what it made when it fails before checkout; a failing
+		// post-checkout hook leaves a complete worktree. Ownership cannot be
+		// proven against a concurrent creator, so report it and keep it.
+		if created, ok, _ := managedChildRealDir(realMain, opts.Name); ok && created == targetPath {
+			return worktreeCreateResult{}, fmt.Errorf("%w; a worktree was left at %s, inspect it or remove it with phroura worktree remove", err, created)
+		}
 		return worktreeCreateResult{}, err
 	}
-	rollbackMisplaced := func() {
+	// Nothing that fails a check below is undone: what is at the path, or
+	// in the registry, is not proven to be what this call made.
+	kept := func(where string) string {
+		s := "; the new worktree " + where + " was kept, inspect it with git worktree list"
 		if createdBranchName != "" {
-			_ = runWorktreeGitCLI(ctx, env, repo.g.executable, realMain, "branch", "-D", "--", createdBranchName)
+			s += "; branch " + createdBranchName + " was kept"
 		}
+		return s
 	}
 	if err := worktreeVerifyFdPath(wtFile, realParent); err != nil {
-		_ = runWorktreeGitCLI(ctx, env, repo.g.executable, realMain, "worktree", "prune")
-		rollbackMisplaced()
-		return worktreeCreateResult{}, err
+		return worktreeCreateResult{}, errors.New(err.Error() + kept("registration"))
 	}
 	realCreated, exists, err := managedChildRealDir(realMain, opts.Name)
 	if err != nil || !exists || realCreated != targetPath {
-		if realCreated != "" {
-			_ = runWorktreeGitCLI(ctx, env, repo.g.executable, realMain, "worktree", "remove", "--force", "--", realCreated)
-		} else {
-			_ = runWorktreeGitCLI(ctx, env, repo.g.executable, realMain, "worktree", "prune")
-		}
-		rollbackMisplaced()
-		return worktreeCreateResult{}, errors.New("created worktree escaped managed directory")
+		return worktreeCreateResult{}, errors.New("created worktree escaped managed directory" + kept("registration"))
 	}
 	wtRunner, err := repo.g.forWorktree(ctx, realCreated)
 	if err != nil {
 		wtRunner = gitRunner{executable: repo.g.executable, repo: realCreated, env: env, readFlags: repo.g.readFlags}
 	}
+	if err := repo.verifyLinkedWorktree(ctx, realCreated, ""); err != nil {
+		return worktreeCreateResult{}, errors.New(err.Error() + kept("at "+realCreated))
+	}
 	branchOut, _ := wtRunner.run(ctx, "symbolic-ref", "-q", "HEAD")
 	branch := strings.TrimPrefix(strings.TrimSuffix(string(branchOut), "\n"), "refs/heads/")
 	head, _ := wtRunner.revision(ctx, "HEAD")
+	warning := repo.phrouraIgnoredWarning(ctx)
 	return worktreeCreateResult{
 		Path:          realCreated,
 		Branch:        branch,
 		Head:          head,
 		Reused:        false,
-		CreatedBranch: createdBranch,
+		Warning:       warning,
+		CreatedBranch: createdBranchName,
+		CreatedHash:   createdBranchHash,
 	}, nil
+}
+
+// phrouraIgnoredWarning is the warning worktree create gives when .phroura/
+// is still not ignored in the main worktree, "" otherwise.
+func (r managedWorktreeRepo) phrouraIgnoredWarning(ctx context.Context) string {
+	if ignored, err := r.g.pathIgnored(ctx, r.mainRoot, ".phroura/"); err == nil && !ignored {
+		return ".phroura/ is still not ignored: a .gitignore rule re-includes it, so the main worktree lists it as untracked"
+	}
+	return ""
+}
+
+// validWorktreeHEAD: a symbolic ref or a full object ID; anything else is a
+// HEAD that cannot be read.
+func validWorktreeHEAD(s string) bool {
+	if strings.HasPrefix(s, "ref: refs/") {
+		return true
+	}
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// checkCommon reports a changed repository when expect is set and the
+// resolved common directory is no longer that directory.
+func (r managedWorktreeRepo) checkCommon(expect os.FileInfo) error {
+	if expect == nil {
+		return nil
+	}
+	if info, err := os.Stat(r.commonDir); err != nil || !os.SameFile(info, expect) {
+		return &worktreeConflictError{reason: proto.GitJobChanged, msg: "repository changed; refresh and retry"}
+	}
+	return nil
+}
+
+// verifyLinkedWorktree checks that dir is a linked worktree of this
+// repository whose registration points back at it, and, when branch is set,
+// that it still has that branch checked out.
+func (r managedWorktreeRepo) verifyLinkedWorktree(ctx context.Context, dir, branch string) error {
+	mismatch := errors.New("worktree at " + dir + " does not match its registration in this repository")
+	g, err := r.g.forWorktree(ctx, dir)
+	if err != nil {
+		return mismatch
+	}
+	out, err := g.run(ctx, "rev-parse", "--git-common-dir", "--absolute-git-dir")
+	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if err != nil || len(lines) != 2 {
+		return mismatch
+	}
+	common := lines[0]
+	if !path.IsAbs(common) {
+		common = path.Join(dir, common)
+	}
+	gitDir := canonicalWorktreePath(lines[1])
+	if canonicalWorktreePath(common) != r.commonDir || path.Dir(gitDir) != path.Join(r.commonDir, "worktrees") {
+		return mismatch
+	}
+	back, err := os.ReadFile(path.Join(gitDir, "gitdir"))
+	if err != nil || canonicalWorktreePath(path.Dir(strings.TrimSpace(string(back)))) != canonicalWorktreePath(dir) {
+		return mismatch
+	}
+	if branch != "" {
+		sym, err := g.run(ctx, "symbolic-ref", "-q", "HEAD")
+		if err != nil || strings.TrimSpace(string(sym)) != "refs/heads/"+branch {
+			return mismatch
+		}
+	}
+	return nil
+}
+
+// pathIgnored asks git whether rel (relative to dir) is ignored.
+// check-ignore refuses --literal-pathspecs, so run() cannot be used.
+func (g gitRunner) pathIgnored(ctx context.Context, dir, rel string) (bool, error) {
+	args := append([]string{"--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", dir}, g.readFlags...)
+	_, err := g.runCommand(ctx, append(args, "check-ignore", "-q", "--", rel)...)
+	if err == nil {
+		return true, nil
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, err
+}
+
+// worktreeBranchInUse reports whether any worktree of the repository still
+// has branch checked out, or is rebasing or bisecting it: the cases where
+// git branch -d/-D refuses. update-ref -d does not check them itself. A state
+// file that exists but cannot be read is an error, never "not in use".
+func worktreeBranchInUse(commonDir, branch string) (bool, error) {
+	ref := "refs/heads/" + branch
+	read := func(name string, required bool) (string, error) {
+		f, err := os.Open(name)
+		if errors.Is(err, os.ErrNotExist) && !required {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, 4096))
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	uses := func(admin string) (bool, error) {
+		for _, c := range []struct {
+			file, want string
+			required   bool
+		}{
+			{"HEAD", "ref: " + ref, true}, // a worktree without one is unknown, not free
+			{"rebase-merge/head-name", ref, false},
+			{"rebase-apply/head-name", ref, false},
+			{"BISECT_START", branch, false},
+		} {
+			got, err := read(path.Join(admin, c.file), c.required)
+			if err != nil {
+				return false, err
+			}
+			if c.file == "HEAD" && !validWorktreeHEAD(got) {
+				return false, errors.New("worktree HEAD cannot be read")
+			}
+			if got == c.want {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	if used, err := uses(commonDir); used || err != nil {
+		return used, err
+	}
+	entries, err := os.ReadDir(path.Join(commonDir, "worktrees"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if used, err := uses(path.Join(commonDir, "worktrees", e.Name())); used || err != nil {
+			return used, err
+		}
+	}
+	return false, nil
+}
+
+// worktreeBranchLostError: the branch was deleted, another worktree checked
+// it out meanwhile, and recreating it failed.
+type worktreeBranchLostError struct{ branch, hash string }
+
+func (e *worktreeBranchLostError) Error() string {
+	return fmt.Sprintf("branch %s was deleted while another worktree checked it out and could not be restored; recreate it with: git branch %s %s", e.branch, e.branch, e.hash)
+}
+
+// deleteWorktreeBranch deletes branch only if no worktree uses it and it
+// still points at hash. Git's own checked-out guard is the same
+// check-then-delete; the hash binding keeps commits made since the check,
+// and a worktree that checked the branch out meanwhile gets it back, even
+// when ctx is canceled after the delete.
+func deleteWorktreeBranch(ctx context.Context, repo managedWorktreeRepo, branch, hash string, run func(ctx context.Context, argv []string) error) error {
+	if hash == "" {
+		return errors.New("branch has no commit to delete")
+	}
+	inUse, err := worktreeBranchInUse(repo.commonDir, branch)
+	if err != nil {
+		return errors.New("cannot check whether another worktree uses the branch")
+	}
+	if inUse {
+		return errors.New("branch is checked out in another worktree")
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err := run(ctx, worktreeGitArgv(repo.commonDir, "update-ref", "-d", "refs/heads/"+branch, hash)); err != nil {
+		// Canceled or killed after git committed the delete: look before
+		// saying the branch is still there.
+		checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		_, showErr := repo.g.run(checkCtx, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+		cancel()
+		var exit *exec.ExitError
+		if !errors.As(showErr, &exit) || exit.ExitCode() != 1 {
+			return err
+		}
+	}
+	if inUse, err := worktreeBranchInUse(repo.commonDir, branch); inUse || err != nil {
+		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		// Recreate it only where it is still absent: zero old value.
+		if run(restoreCtx, worktreeGitArgv(repo.commonDir, "update-ref", "refs/heads/"+branch, hash, strings.Repeat("0", len(hash)))) != nil {
+			return &worktreeBranchLostError{branch: branch, hash: hash}
+		}
+		return errors.New("another worktree checked the branch out during deletion; it was restored")
+	}
+	return nil
 }
 
 func resolveWorktreeTarget(repo managedWorktreeRepo, cwd, target string, allowRelative bool) (proto.GitWorktree, bool, error) {
@@ -1132,6 +1370,9 @@ func removeManagedWorktree(ctx context.Context, env Env, cwd, target string, opt
 	if err != nil {
 		return worktreeRemoveResult{}, err
 	}
+	if err := repo.checkCommon(opts.ExpectCommon); err != nil {
+		return worktreeRemoveResult{}, err
+	}
 	wt, wasManaged, err := resolveWorktreeTarget(repo, cwd, target, opts.AllowRelative)
 	if err != nil {
 		return worktreeRemoveResult{}, err
@@ -1161,17 +1402,62 @@ func removeManagedWorktree(ctx context.Context, env Env, cwd, target string, opt
 	branchProtected := wt.Branch == mainBranch || (def.display != "" && (wt.Branch == def.shortName || (!def.isRemote && wt.Branch == def.display)))
 	mergeTarget := cmp.Or(def.fullRef, mainHead)
 
+	// The claims lock keeps a delegation from taking the tree over between
+	// the checks below and its removal; a rollback holds it already.
+	if !opts.ClaimsChecked {
+		claims, err := openWorktreeClaims(env, true)
+		if err != nil {
+			return worktreeRemoveResult{}, fmt.Errorf("cannot open worktree claims: %w", err)
+		}
+		defer claims.Close()
+		unlock, err := acquireWorktreeClaimLock(claims)
+		if err != nil {
+			return worktreeRemoveResult{}, err
+		}
+		defer unlock()
+	}
+
+	// git worktree remove deletes the whole directory, including another
+	// linked worktree inside it (say in an ignored .claude/worktrees). Its
+	// changes are not this tree's status, so --force does not cover them.
+	for _, other := range repo.worktrees {
+		if !other.Main && other.Path != wt.Path && pathInWorktree(other.Path, wt.Path) {
+			return worktreeRemoveResult{}, fmt.Errorf("worktree contains another worktree at %s; remove that one first", other.Path)
+		}
+	}
+
 	if !opts.Force {
 		if !opts.IgnoreSessions {
 			byPath, err := worktreeActiveSessions(ctx, env, opts.Tmux, repo.worktrees)
 			if err != nil {
 				return worktreeRemoveResult{}, fmt.Errorf("cannot inspect active tmux sessions: %w", err)
 			}
-			sessions := byPath[wt.Path]
+			// A pane is listed under the deepest worktree holding it; any
+			// worktree below this one is removed with it.
+			var sessions []string
+			for p, names := range byPath {
+				if pathInWorktree(p, wt.Path) {
+					sessions = append(sessions, names...)
+				}
+			}
+			slices.Sort(sessions)
+			sessions = slices.Compact(sessions)
 			if len(sessions) > 0 {
 				return worktreeRemoveResult{}, &worktreeConflictError{
 					reason: proto.GitJobBusy,
 					msg:    fmt.Sprintf("worktree has active session(s): %s (close them or pass --force)", strings.Join(sessions, ", ")),
+				}
+			}
+		}
+		if !opts.ClaimsChecked {
+			claimed, err := worktreeClaimed(env, wt.Path)
+			if err != nil {
+				return worktreeRemoveResult{}, fmt.Errorf("cannot inspect worktree claims: %w", err)
+			}
+			if claimed {
+				return worktreeRemoveResult{}, &worktreeConflictError{
+					reason: proto.GitJobBusy,
+					msg:    "worktree is claimed by a delegation that has not started yet (wait for it or pass --force)",
 				}
 			}
 		}
@@ -1236,6 +1522,8 @@ func removeManagedWorktree(ctx context.Context, env Env, cwd, target string, opt
 			}
 			verifiedBranchHash = branchHash
 		} else {
+			// An unborn branch has no ref to bind; deleting by name later
+			// could remove a ref created after this check.
 			verifiedBranchHash = actualHead
 		}
 	}
@@ -1251,27 +1539,42 @@ func removeManagedWorktree(ctx context.Context, env Env, cwd, target string, opt
 			return runWorktreeGitCLI(ctx, env, repo.g.executable, repoDir, a...)
 		}
 	}
-	if err := execFn(repo.mainRoot, argv); err != nil {
+	if opts.RefuseLocalFiles {
+		// Last, to leave the shortest window before git deletes the tree.
+		local, err := worktreeHasLocalFiles(ctx, env, wt.Path)
+		if err != nil {
+			return worktreeRemoveResult{}, fmt.Errorf("cannot inspect worktree files: %w", err)
+		}
+		if local {
+			return worktreeRemoveResult{}, &worktreeConflictError{reason: proto.GitJobDirty, msg: "worktree has local files"}
+		}
+	}
+	if opts.ExpectDotGit != nil {
+		now, err := os.Lstat(path.Join(wt.Path, ".git"))
+		if err != nil || !os.SameFile(now, opts.ExpectDotGit) || !now.ModTime().Equal(opts.ExpectDotGit.ModTime()) {
+			return worktreeRemoveResult{}, &worktreeConflictError{reason: proto.GitJobChanged, msg: "worktree was replaced; refresh and retry"}
+		}
+	}
+	if err := execFn(repo.mainRoot, worktreeGitArgv(repo.commonDir, argv...)); err != nil {
 		return worktreeRemoveResult{}, err
 	}
 	res := worktreeRemoveResult{Path: wt.Path, Branch: wt.Branch}
-	if opts.DeleteBranch && wt.Branch != "" && !branchProtected {
-		var branchArgv []string
-		if verifiedBranchHash != "" {
-			branchArgv = []string{"update-ref", "-d", "refs/heads/" + wt.Branch, verifiedBranchHash}
-		} else if opts.Force {
-			branchArgv = []string{"branch", "-D", "--", wt.Branch}
+	if opts.DeleteBranch && wt.Branch != "" && !branchProtected && verifiedBranchHash != "" {
+		branchFn := opts.BranchExec
+		if branchFn == nil {
+			branchFn = func(ctx context.Context, repoDir string, a []string) error {
+				return runWorktreeGitCLI(ctx, env, repo.g.executable, repoDir, a...)
+			}
 		}
-		if len(branchArgv) > 0 {
-			branchFn := opts.BranchExec
-			if branchFn == nil {
-				branchFn = execFn
-			}
-			if err := branchFn(repo.mainRoot, branchArgv); err != nil {
-				res.Warning = fmt.Sprintf("worktree removed, but branch %s was not deleted (%s)", wt.Branch, err)
-			} else {
-				res.BranchDeleted = true
-			}
+		err := deleteWorktreeBranch(ctx, repo, wt.Branch, verifiedBranchHash, func(ctx context.Context, a []string) error { return branchFn(ctx, repo.mainRoot, a) })
+		var lost *worktreeBranchLostError
+		switch {
+		case errors.As(err, &lost):
+			res.Warning = "worktree removed, but " + err.Error()
+		case err != nil:
+			res.Warning = fmt.Sprintf("worktree removed, but branch %s was not deleted (%s)", wt.Branch, err)
+		default:
+			res.BranchDeleted = true
 		}
 	}
 	if wasManaged {

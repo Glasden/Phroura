@@ -25,6 +25,17 @@ type worktreeRepo struct {
 	mainRoot      string
 	defaultBranch string
 	worktrees     []proto.GitWorktree
+	unlistedRoots []string // current roots seen outside the truncated list
+}
+
+func (r *worktreeRepo) rootForDir(dir string) string {
+	root := worktreeOf(r.worktrees, dir)
+	for _, unlisted := range r.unlistedRoots {
+		if len(unlisted) > len(root) && (dir == unlisted || strings.HasPrefix(dir, strings.TrimSuffix(unlisted, "/")+"/")) {
+			root = unlisted
+		}
+	}
+	return root
 }
 
 // worktreeJob tracks an in-flight worktree.add or worktree.remove git.run job.
@@ -53,6 +64,7 @@ type worktreePending struct {
 type worktreeState struct {
 	repos       map[string]*worktreeRepo
 	byPath      map[string]string // clean dir -> mainRoot, or "" when confirmed non-git
+	nonGitAt    map[string]time.Time
 	checking    map[string]bool
 	checkedAt   map[string]time.Time
 	inFlight    int
@@ -73,6 +85,9 @@ func (a *App) initWorktrees() {
 	}
 	if a.worktrees.byPath == nil {
 		a.worktrees.byPath = map[string]string{}
+	}
+	if a.worktrees.nonGitAt == nil {
+		a.worktrees.nonGitAt = map[string]time.Time{}
 	}
 	if a.worktrees.checking == nil {
 		a.worktrees.checking = map[string]bool{}
@@ -170,7 +185,8 @@ func sameWorktreeRepo(a, b *worktreeRepo) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if a.mainRoot != b.mainRoot || a.defaultBranch != b.defaultBranch || len(a.worktrees) != len(b.worktrees) {
+	if a.mainRoot != b.mainRoot || a.defaultBranch != b.defaultBranch || len(a.worktrees) != len(b.worktrees) ||
+		!slices.Equal(a.unlistedRoots, b.unlistedRoots) {
 		return false
 	}
 	for i := range a.worktrees {
@@ -201,11 +217,28 @@ func (a *App) resetWorktreeQueue() {
 	clear(a.worktrees.rerunForce)
 }
 
+func (a *App) canPollWorktrees(c *connection) bool {
+	if c == nil || !a.live(c) || a.refusing() || a.shutdown {
+		return false
+	}
+	serve := c.serveClient()
+	if serve == nil {
+		return false
+	}
+	hello, ready := serve.Hello()
+	if !ready || !hello.Git.Available {
+		return false
+	}
+	// Also revisit confirmed non-Git projects, including when no project
+	// has a repository yet.
+	return len(a.worktrees.repos) > 0 || slices.ContainsFunc(a.projects.List, func(p localstate.Project) bool {
+		_, known := a.worktrees.nonGitAt[a.projectPath(p.Dir)]
+		return known
+	})
+}
+
 func (a *App) syncWorktreePoll() {
-	a.initWorktrees()
-	c := a.current
-	want := len(a.worktrees.repos) > 0 && c != nil && a.live(c) && !a.refusing() && !a.shutdown && c.serveClient() != nil
-	if !want {
+	if !a.canPollWorktrees(a.current) {
 		a.stopWorktreePoll()
 		return
 	}
@@ -215,7 +248,7 @@ func (a *App) syncWorktreePoll() {
 	a.worktrees.pollTimer = a.after(worktreeRefreshInterval, func() {
 		a.worktrees.pollTimer = nil
 		cur := a.current
-		if cur == nil || !a.live(cur) || len(a.worktrees.repos) == 0 || a.shutdown {
+		if !a.canPollWorktrees(cur) {
 			return
 		}
 		a.refreshAllProjectWorktrees(cur, false)
@@ -238,11 +271,10 @@ func (a *App) gitRunSupported(c *connection) bool {
 func (a *App) worktreesReady(c *connection) {
 	a.resetWorktreeQueue()
 	clear(a.worktrees.checkedAt)
-	for dir, root := range a.worktrees.byPath {
-		if root == "" {
-			delete(a.worktrees.byPath, dir)
-		}
+	for dir := range a.worktrees.nonGitAt {
+		delete(a.worktrees.byPath, dir)
 	}
+	clear(a.worktrees.nonGitAt)
 	a.refreshAllProjectWorktrees(c, true)
 	a.syncWorktreePoll()
 }
@@ -268,6 +300,20 @@ func (a *App) refreshAllProjectWorktrees(c *connection, force bool) {
 			ask(g.Dir)
 		}
 	}
+}
+
+func (a *App) worktreeCheckRecent(dir string) bool {
+	last, ok := a.worktrees.checkedAt[dir]
+	return ok && a.now().Sub(last) < worktreeRefreshInterval
+}
+
+func (a *App) cachedWorktreePath(dir string) (root string, known bool) {
+	root, known = a.worktrees.byPath[dir]
+	if root == "" && known {
+		since, ok := a.worktrees.nonGitAt[dir]
+		known = ok && a.now().Sub(since) < worktreeRefreshInterval
+	}
+	return root, known
 }
 
 func (a *App) refreshProjectWorktrees(c *connection, dir string, force bool) {
@@ -297,13 +343,8 @@ func (a *App) refreshProjectWorktrees(c *connection, dir string, force bool) {
 		}
 		return
 	}
-	if !force {
-		if root, ok := a.worktrees.byPath[dir]; ok && root == "" {
-			return
-		}
-		if last, ok := a.worktrees.checkedAt[dir]; ok && a.now().Sub(last) < worktreeRefreshInterval {
-			return
-		}
+	if !force && a.worktreeCheckRecent(dir) {
+		return
 	}
 	a.worktrees.queue = append(a.worktrees.queue, dir)
 	a.worktrees.queued[dir] = true
@@ -338,13 +379,8 @@ func (a *App) pumpWorktreeChecks(c *connection) {
 			}
 			continue
 		}
-		if !force {
-			if root, ok := a.worktrees.byPath[dir]; ok && root == "" {
-				continue
-			}
-			if last, ok := a.worktrees.checkedAt[dir]; ok && a.now().Sub(last) < worktreeRefreshInterval {
-				continue
-			}
+		if !force && a.worktreeCheckRecent(dir) {
+			continue
 		}
 		gen := a.worktrees.gen
 		a.worktrees.inFlight++
@@ -385,6 +421,8 @@ func (a *App) noteNonGitDir(c *connection, dir string) {
 	dir = path.Clean(dir)
 	prev, had := a.worktrees.byPath[dir]
 	a.worktrees.byPath[dir] = ""
+	now := a.now()
+	a.worktrees.nonGitAt[dir], a.worktrees.checkedAt[dir] = now, now
 	if had && prev != "" {
 		if dir == prev {
 			delete(a.worktrees.repos, prev)
@@ -397,15 +435,18 @@ func (a *App) noteNonGitDir(c *connection, dir string) {
 			repo.worktrees = slices.DeleteFunc(repo.worktrees, func(w proto.GitWorktree) bool {
 				return w.Path == dir
 			})
+			repo.unlistedRoots = slices.DeleteFunc(repo.unlistedRoots, func(root string) bool {
+				return root == dir
+			})
 			if len(repo.worktrees) == 0 {
 				delete(a.worktrees.repos, prev)
 			}
 		}
 		a.updateWorktreeOccupancy()
-		a.syncWorktreePoll()
 		a.refreshProjects()
 		a.AfterFrame()
 	}
+	a.syncWorktreePoll()
 }
 
 func (a *App) noteRepoWorktrees(c *connection, queriedDir string, r proto.GitWorktreesResult) {
@@ -423,25 +464,48 @@ func (a *App) noteRepoWorktrees(c *connection, queriedDir string, r proto.GitWor
 		worktrees:     slices.Clone(r.Worktrees),
 	}
 	prev := a.worktrees.repos[mainRoot]
+	if r.Truncated {
+		listed := func(root string) bool {
+			return slices.ContainsFunc(next.worktrees, func(w proto.GitWorktree) bool { return w.Path == root })
+		}
+		if prev != nil {
+			next.unlistedRoots = slices.DeleteFunc(slices.Clone(prev.unlistedRoots), listed)
+			// A tree the previous answer listed and this one cut off stays
+			// known while a session works in it, so the session keeps its
+			// section instead of falling back to the main tree's.
+			for _, w := range prev.worktrees {
+				if !w.Main && !listed(w.Path) && !slices.Contains(next.unlistedRoots, w.Path) && a.sessionUnder(w.Path) {
+					next.unlistedRoots = append(next.unlistedRoots, w.Path)
+				}
+			}
+		}
+		if current := cleanServerPath(r.Current); current != "" && !listed(current) && !slices.Contains(next.unlistedRoots, current) {
+			next.unlistedRoots = append(next.unlistedRoots, current)
+		}
+	}
 	changed := !sameWorktreeRepo(prev, next)
 	// Prune stale worktree path mappings that previously belonged to this repo.
 	for k, v := range a.worktrees.byPath {
-		if v == mainRoot && worktreeOf(next.worktrees, k) == "" {
+		if v == mainRoot && next.rootForDir(k) == "" {
 			delete(a.worktrees.byPath, k)
 		}
 	}
 	a.worktrees.repos[mainRoot] = next
-	for _, w := range next.worktrees {
-		if prevRoot, ok := a.worktrees.byPath[w.Path]; !ok || prevRoot != mainRoot {
+	notePath := func(dir string) {
+		if prevRoot, ok := a.worktrees.byPath[dir]; !ok || prevRoot != mainRoot {
 			changed = true
 		}
-		a.worktrees.byPath[w.Path] = mainRoot
+		a.worktrees.byPath[dir] = mainRoot
+		delete(a.worktrees.nonGitAt, dir)
 	}
-	if queriedDir = cleanServerPath(queriedDir); serverPath(queriedDir) {
-		if prevRoot, ok := a.worktrees.byPath[queriedDir]; !ok || prevRoot != mainRoot {
-			changed = true
-		}
-		a.worktrees.byPath[queriedDir] = mainRoot
+	for _, w := range next.worktrees {
+		notePath(w.Path)
+	}
+	for _, root := range next.unlistedRoots {
+		notePath(root)
+	}
+	if dir := cleanServerPath(queriedDir); dir != "" {
+		notePath(dir)
 	}
 	a.updateWorktreeOccupancy()
 	a.syncDiffWorktrees(next, r)
@@ -450,6 +514,43 @@ func (a *App) noteRepoWorktrees(c *connection, queriedDir string, r proto.GitWor
 		a.refreshProjects()
 		a.AfterFrame()
 	}
+}
+
+// sessionUnder reports whether a session starts, or has a pane, in root or
+// below it.
+func (a *App) sessionUnder(root string) bool {
+	within := func(dir string) bool {
+		dir = cleanServerPath(dir)
+		return dir != "" && (dir == root || strings.HasPrefix(dir, strings.TrimSuffix(root, "/")+"/"))
+	}
+	if a.tmux != nil {
+		for _, ts := range a.tmux.Sessions {
+			if within(ts.Path) {
+				return true
+			}
+			for _, win := range ts.Windows {
+				for _, pane := range win.Panes {
+					if within(pane.CWD) {
+						return true
+					}
+				}
+			}
+			if st, ok := a.statuses[ts.Name]; ok && within(st.cwd) {
+				return true
+			}
+		}
+	}
+	for _, r := range a.resumable {
+		if within(r.dir) {
+			return true
+		}
+	}
+	for _, dir := range a.sessionDirs {
+		if within(dir) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) syncDiffWorktrees(repo *worktreeRepo, r proto.GitWorktreesResult) {
@@ -489,7 +590,7 @@ func (a *App) worktreeRootForDir(dir string) string {
 	if repo == nil {
 		return ""
 	}
-	return worktreeOf(repo.worktrees, dir)
+	return repo.rootForDir(dir)
 }
 
 func (a *App) updateWorktreeOccupancy() {
@@ -498,11 +599,9 @@ func (a *App) updateWorktreeOccupancy() {
 	if a.tmux != nil {
 		for _, ts := range a.tmux.Sessions {
 			roots := map[string]bool{}
-			hadDir := false
 			for _, win := range ts.Windows {
 				for _, pane := range win.Panes {
 					if dir := cleanServerPath(pane.CWD); dir != "" {
-						hadDir = true
 						if wt := a.worktreeRootForDir(dir); wt != "" {
 							roots[wt] = true
 						}
@@ -511,17 +610,16 @@ func (a *App) updateWorktreeOccupancy() {
 			}
 			if st, ok := a.statuses[ts.Name]; ok && st.cwd != "" {
 				if dir := cleanServerPath(st.cwd); dir != "" {
-					hadDir = true
 					if wt := a.worktreeRootForDir(dir); wt != "" {
 						roots[wt] = true
 					}
 				}
 			}
-			if !hadDir {
-				if dir := cleanServerPath(ts.Path); dir != "" {
-					if wt := a.worktreeRootForDir(dir); wt != "" {
-						roots[wt] = true
-					}
+			// Where it started counts too, as serve counts it before a
+			// remove: new panes and windows open there.
+			if dir := cleanServerPath(ts.Path); dir != "" {
+				if wt := a.worktreeRootForDir(dir); wt != "" {
+					roots[wt] = true
 				}
 			}
 			for wt := range roots {
@@ -552,12 +650,12 @@ func (a *App) repoContainingDir(dir string) *worktreeRepo {
 	var best *worktreeRepo
 	bestLen := -1
 	for _, repo := range a.worktrees.repos {
-		if wt := worktreeOf(repo.worktrees, dir); wt != "" && len(wt) > bestLen {
+		if wt := repo.rootForDir(dir); wt != "" && len(wt) > bestLen {
 			best, bestLen = repo, len(wt)
 		}
 	}
 	for d := dir; ; d = path.Dir(d) {
-		if root, ok := a.worktrees.byPath[d]; ok {
+		if root, ok := a.cachedWorktreePath(d); ok {
 			if root == "" {
 				if len(d) > bestLen {
 					return nil
@@ -565,7 +663,7 @@ func (a *App) repoContainingDir(dir string) *worktreeRepo {
 				break
 			}
 			if r := a.worktrees.repos[root]; r != nil {
-				wt := worktreeOf(r.worktrees, dir)
+				wt := r.rootForDir(dir)
 				if len(wt) > bestLen || (best == nil && wt == "" && len(d) > bestLen) {
 					return r
 				}
@@ -594,17 +692,42 @@ func (a *App) matchProjectIndex(list []localstate.Project, dir string) int {
 		return i
 	}
 	for i, p := range list {
-		if worktreeOf(repo.worktrees, p.Dir) != "" {
+		if repo.rootForDir(p.Dir) != "" {
 			return i
 		}
 	}
 	return -1
 }
 
-// worktreeOwnerProject returns the slug of the maintained project (or primary
-// repository) owning dir only when dir resides inside a linked worktree
-// (not the primary checkout, so subdirectories of the main tree preserve
-// their own folder name when Act.Project is empty).
+func withinManagedWorktree(root, dir string) bool {
+	prefix := strings.TrimSuffix(root, "/") + "/.phroura/worktrees/"
+	rest, ok := strings.CutPrefix(dir, prefix)
+	name, _, _ := strings.Cut(rest, "/")
+	return ok && proto.ValidWorktreeName(name)
+}
+
+// managedWorktreeOwnerProject resolves managed paths before the first Git reply.
+func (a *App) managedWorktreeOwnerProject(dir string) string {
+	var ownerDir string
+	for _, p := range a.projects.List {
+		if len(p.Dir) > len(ownerDir) && withinManagedWorktree(p.Dir, dir) {
+			ownerDir = p.Dir
+		}
+	}
+	if ownerDir == "" {
+		return ""
+	}
+	// A project kept for a directory inside the tree is deeper, and the left
+	// column groups the session under it: name it the same.
+	if i := projectIndex(a.projects.List, dir); i >= 0 && len(a.projects.List[i].Dir) > len(ownerDir) {
+		ownerDir = a.projects.List[i].Dir
+	}
+	return proto.SessionFolder(ownerDir, a.serverHome)
+}
+
+// worktreeOwnerProject names sessions in linked worktrees for their owning
+// project or repository. Ordinary subdirectories in the main checkout keep
+// their own folder names.
 func (a *App) worktreeOwnerProject(dir string) string {
 	dir = path.Clean(dir)
 	if !path.IsAbs(dir) {
@@ -614,8 +737,13 @@ func (a *App) worktreeOwnerProject(dir string) string {
 	if repo == nil {
 		return ""
 	}
-	wt := worktreeOf(repo.worktrees, dir)
-	if wt == "" || wt == repo.mainRoot {
+	wt := repo.rootForDir(dir)
+	if wt == "" {
+		return ""
+	}
+	// The managed namespace ties a newly created tree to its main checkout
+	// even before the next listing sees it.
+	if wt == repo.mainRoot && !withinManagedWorktree(repo.mainRoot, dir) {
 		return ""
 	}
 	if i := a.matchProjectIndex(a.projects.List, dir); i >= 0 {
@@ -636,7 +764,8 @@ func (a *App) decorateGroups(groups []view.Group) []view.Group {
 		g.DefaultBranch = ""
 		g.Worktrees = nil
 		g.SessionWorktrees = nil
-		repo := a.repoContainingDir(a.projectPath(g.Dir))
+		projectDir := a.projectPath(g.Dir)
+		repo := a.repoContainingDir(projectDir)
 		if c := a.current; c != nil {
 			a.refreshProjectWorktrees(c, g.Dir, false)
 		}
@@ -646,10 +775,11 @@ func (a *App) decorateGroups(groups []view.Group) []view.Group {
 		g.CanWorktree = a.gitRunSupported(a.current)
 		g.MainRoot = repo.mainRoot
 		g.DefaultBranch = repo.defaultBranch
-		if len(repo.worktrees) <= 1 {
+		count := len(repo.worktrees) + len(repo.unlistedRoots)
+		if count <= 1 {
 			continue
 		}
-		out := make([]view.ProjectWorktree, 0, len(repo.worktrees))
+		out := make([]view.ProjectWorktree, 0, count)
 		for _, w := range repo.worktrees {
 			pw := view.ProjectWorktree{
 				Path:    w.Path,
@@ -673,8 +803,17 @@ func (a *App) decorateGroups(groups []view.Group) []view.Group {
 			}
 			out = append(out, pw)
 		}
+		for _, root := range repo.unlistedRoots {
+			out = append(out, view.ProjectWorktree{
+				Path:    root,
+				Name:    path.Base(root),
+				Managed: isManagedWorktree(repo.mainRoot, root),
+				Changes: -1,
+				Base:    repo.defaultBranch,
+			})
+		}
 		g.Worktrees = out
-		fallback := worktreeOf(repo.worktrees, a.projectPath(g.Dir))
+		fallback := repo.rootForDir(projectDir)
 		if fallback == "" {
 			fallback = repo.mainRoot
 		}
@@ -684,7 +823,7 @@ func (a *App) decorateGroups(groups []view.Group) []view.Group {
 			if s.Parent != "" {
 				dir = a.groupingDir(s.Name)
 			}
-			wt := worktreeOf(repo.worktrees, dir)
+			wt := repo.rootForDir(dir)
 			if wt == "" {
 				wt = fallback
 			}
@@ -737,6 +876,12 @@ func (a *App) worktreeAction(act view.Action) {
 		branch := strings.TrimSpace(act.Branch)
 		head := strings.TrimSpace(act.Head)
 		wtName = cmp.Or(branch, path.Base(removedPath))
+		if branch == "" && head == "" {
+			// Nothing would tie the forced remove to the tree the dialog
+			// showed (a tree known only by its path, outside a truncated list).
+			a.notifyWorktree(view.NoticeError, view.NoticeWorktreeFailed, wtName)
+			return
+		}
 		p = proto.GitRunParams{
 			Repo:         repo,
 			Op:           proto.GitRunWorktreeRemove,
@@ -925,7 +1070,12 @@ func (a *App) worktreeJobEnded(c *connection, j proto.GitJob) bool {
 			if j.Worktree != nil {
 				createdPath = cleanServerPath(j.Worktree.Path)
 			}
-			a.notifyWorktree(view.NoticeInfo, view.NoticeWorktreeCreated, wj.name)
+			if j.Worktree != nil && j.Worktree.Warning != "" {
+				// The only warning worktree.add gives (protocol §6.8).
+				a.notifyWorktree(view.NoticeWarning, view.NoticeWorktreeCreatedNotIgnored, wj.name)
+			} else {
+				a.notifyWorktree(view.NoticeInfo, view.NoticeWorktreeCreated, wj.name)
+			}
 			if tab != nil && a.rightTabs[tab.id] == tab && tab.retargetSeq == wj.retargetSeq && serverPath(createdPath) {
 				a.retargetDiff(tab, createdPath)
 			}

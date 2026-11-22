@@ -381,8 +381,10 @@ func recentHistoryDirs(list []proto.AgentSession, now time.Time) map[string]time
 }
 
 func (a *App) projectCandidates() {
-	a.initWorktrees()
-	const maxCandidateProbes = 20
+	const (
+		maxRecentCandidates = 20
+		maxCandidateProbes  = 20
+	)
 	counts := map[string]int{}
 	for _, g := range a.m.Groups {
 		if !g.Other {
@@ -405,16 +407,6 @@ func (a *App) projectCandidates() {
 	slices.SortFunc(out, func(a, b view.ProjectCandidate) int {
 		return cmp.Or(cmp.Compare(a.Project, b.Project), cmp.Compare(a.Dir, b.Dir))
 	})
-	probed := 0
-	for _, cand := range out {
-		if probed >= maxCandidateProbes {
-			break
-		}
-		if _, known := a.worktrees.byPath[cand.Dir]; !known && a.current != nil {
-			a.refreshProjectWorktrees(a.current, cand.Dir, false)
-			probed++
-		}
-	}
 	recent := recentHistoryDirs(a.history, a.now())
 	var dirs []string
 	for dir := range recent {
@@ -423,12 +415,15 @@ func (a *App) projectCandidates() {
 		}
 	}
 	slices.SortFunc(dirs, func(a, b string) int { return cmp.Or(recent[b].Compare(recent[a]), cmp.Compare(a, b)) })
-	topDirs := dirs[:min(maxCandidateProbes, len(dirs))]
-	for _, dir := range topDirs {
-		if _, known := a.worktrees.byPath[dir]; !known && a.current != nil {
-			a.refreshProjectWorktrees(a.current, dir, false)
-		}
+	for _, dir := range dirs[:min(maxRecentCandidates, len(dirs))] {
 		out = append(out, view.ProjectCandidate{Dir: dir, Project: proto.SessionFolder(dir, a.serverHome)})
+	}
+	if c := a.current; c != nil {
+		for _, cand := range out[:min(maxCandidateProbes, len(out))] {
+			if _, known := a.cachedWorktreePath(cand.Dir); !known {
+				a.refreshProjectWorktrees(c, cand.Dir, false)
+			}
+		}
 	}
 	a.m.ProjectCandidates = out
 }

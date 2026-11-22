@@ -307,6 +307,60 @@ func TestWorktreeRemoveDialogRisksAndForceSafeguard(t *testing.T) {
 	}
 }
 
+func TestWorktreeRemoveUnknownMergeStatusRequiresForce(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		env       uitest.Env
+		base      string
+		baseKnown bool
+	}{
+		{name: "colliding-display-names", env: uitest.Env{Dark: true, Locale: "en"}, base: "origin/main"},
+		{name: "missing-base", env: uitest.Env{Locale: "zh-Hans"}, baseKnown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tx := locales.In(tc.env.Locale)
+			var m *Model
+			var actions []Action
+			tt := uitest.New(t, tc.env, 1180, 740, func(c *ui.Context, _ *theme.Tokens) {
+				if m == nil {
+					m = worktreeTestModel(t, tc.env.Locale, time.Date(2026, 4, 15, 14, 0, 0, 0, time.UTC))
+					m.Do = func(a Action) { actions = append(actions, a) }
+				}
+				Window(c, m)
+			})
+			wt := DiffWorktree{
+				Path: "/repo/.phroura/worktrees/shadow", Branch: "origin/main", Managed: true,
+				Base: tc.base, BaseKnown: tc.baseKnown,
+			}
+			askRemoveWorktree(m, "/repo", "", wt)
+			tt.Frame()
+			tt.Frame()
+			if !tt.HasText(tx.WorktreeRemoveForceAction()) || !tt.HasText(tx.WorktreeRiskBranchUnknown(wt.Branch)) {
+				t.Errorf("unknown merge status did not warn and require Force remove: %v", tt.Texts())
+			}
+			if m.forms.worktree.removeDeleteBranch {
+				t.Error("unknown merge status preselected branch deletion")
+			}
+			uitest.Save(t, tt, "worktree-remove-unknown-"+tc.name)
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+			if len(actions) != 0 || m.forms.worktree.removeOpen {
+				t.Fatalf("Enter did not cancel: actions=%+v open=%v", actions, m.forms.worktree.removeOpen)
+			}
+			askRemoveWorktree(m, "/repo", "", wt)
+			tt.Frame()
+			tt.Frame()
+			if err := tt.Click(tx.WorktreeRemoveForceAction()); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if len(actions) != 1 || actions[0].Kind != DoRemoveWorktree || !actions[0].On || actions[0].DeleteBranch {
+				t.Fatalf("Force remove emitted %+v", actions)
+			}
+		})
+	}
+}
+
 func TestWorktreeGitPopoverActions(t *testing.T) {
 	// 1. Single-worktree writable Git tab still shows chooser so "+ New worktree…" is accessible.
 	var got []Action
@@ -509,5 +563,24 @@ func TestWorktreeShadowBranchCollisionAndReadOnlyCapability(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText(tx.WorktreeRemoveForceAction()) {
 		t.Fatalf("long prefix-colliding branch skipped Force remove: %v", tt.Texts())
+	}
+}
+
+// A tree known only by its path (outside a truncated list) has nothing a
+// remove could be bound to: no remove entry, and no dialog.
+func TestWorktreeRemoveNeedsAnIdentity(t *testing.T) {
+	tx := locales.In("en")
+	m := &Model{}
+	items := worktreeMenuItems(tx, m, ProjectWorktree{Path: "/x/w33", Name: "w33", Changes: -1}, true)
+	if last := items[len(items)-1]; last.Label != tx.WorktreeMenuRemove() || !last.Disabled {
+		t.Fatalf("remove entry = %+v", last)
+	}
+	items = worktreeMenuItems(tx, m, ProjectWorktree{Path: "/x/w02", Name: "w02", Branch: "b02", Changes: -1}, true)
+	if last := items[len(items)-1]; last.Disabled {
+		t.Fatalf("remove entry disabled for a known tree: %+v", last)
+	}
+	askRemoveWorktree(m, "/x/app", "", DiffWorktree{Path: "/x/w33", Changes: -1})
+	if m.forms.worktree.removeOpen {
+		t.Fatal("remove dialog opened for a tree without branch or HEAD")
 	}
 }

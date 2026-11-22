@@ -26820,22 +26820,22 @@ func (msgs Messages) WorktreeRiskUnknownDirty() string {
 	return Catalog.Format(msgs.locale, "worktreeRiskUnknownDirty", nil)
 }
 
-// WorktreeRiskUnmerged says "Branch {branch} is not merged into {base}."
+// WorktreeRiskBranchUnknown says "Merge status for branch {branch} is unknown."
 // in the language the app shows.
 //
-// Remove worktree dialog: risk bullet when the branch has unmerged commits
-// without a known count.
-func WorktreeRiskUnmerged(branch string, base string) string {
-	return In(i18n.Locale()).WorktreeRiskUnmerged(branch, base)
+// Remove worktree dialog: risk bullet when merge status against the default
+// branch is unknown.
+func WorktreeRiskBranchUnknown(branch string) string {
+	return In(i18n.Locale()).WorktreeRiskBranchUnknown(branch)
 }
 
-// WorktreeRiskUnmerged says "Branch {branch} is not merged into {base}."
+// WorktreeRiskBranchUnknown says "Merge status for branch {branch} is unknown."
 // in the language of msgs.
 //
-// Remove worktree dialog: risk bullet when the branch has unmerged commits
-// without a known count.
-func (msgs Messages) WorktreeRiskUnmerged(branch string, base string) string {
-	return Catalog.Format(msgs.locale, "worktreeRiskUnmerged", map[string]any{"branch": branch, "base": base})
+// Remove worktree dialog: risk bullet when merge status against the default
+// branch is unknown.
+func (msgs Messages) WorktreeRiskBranchUnknown(branch string) string {
+	return Catalog.Format(msgs.locale, "worktreeRiskBranchUnknown", map[string]any{"branch": branch})
 }
 
 // WorktreeRiskUnmergedCommits says "Branch {branch} has {count, plural, one {# commit} other {# commits}} not merged into {base}."
@@ -27022,6 +27022,24 @@ func NoticeWorktreeCreated(name string) string { return In(i18n.Locale()).Notice
 // Toast notice when a worktree was created.
 func (msgs Messages) NoticeWorktreeCreated(name string) string {
 	return Catalog.Format(msgs.locale, "noticeWorktreeCreated", map[string]any{"name": name})
+}
+
+// NoticeWorktreeCreatedNotIgnored says "Created worktree {name}, but a .gitignore rule re-includes .phroura/, so the main worktree lists it as untracked"
+// in the language the app shows.
+//
+// Warning toast when a worktree was created but .phroura/ is still not
+// ignored by git.
+func NoticeWorktreeCreatedNotIgnored(name string) string {
+	return In(i18n.Locale()).NoticeWorktreeCreatedNotIgnored(name)
+}
+
+// NoticeWorktreeCreatedNotIgnored says "Created worktree {name}, but a .gitignore rule re-includes .phroura/, so the main worktree lists it as untracked"
+// in the language of msgs.
+//
+// Warning toast when a worktree was created but .phroura/ is still not
+// ignored by git.
+func (msgs Messages) NoticeWorktreeCreatedNotIgnored(name string) string {
+	return Catalog.Format(msgs.locale, "noticeWorktreeCreatedNotIgnored", map[string]any{"name": name})
 }
 
 // NoticeWorktreeRemoved says "Removed worktree {name}"

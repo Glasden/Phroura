@@ -692,6 +692,9 @@ func TestGitRunWorktreeAddAndRemove(t *testing.T) {
 	if !strings.Contains(gitReadFile(t, repo, ".git/info/exclude"), "/.phroura/\n") {
 		t.Fatal("missing /.phroura/ in .git/info/exclude")
 	}
+	if j.Worktree.Warning != "" {
+		t.Fatalf("unexpected warning %q", j.Worktree.Warning)
+	}
 
 	// Dirty worktree refuses safe remove with reason dirty.
 	writeTestFile(t, path.Join(wantPath, "dirty.txt"), "dirty\n")
@@ -960,7 +963,7 @@ func TestGitWorktreesFiltersAndRemoveEdgeCases(t *testing.T) {
 				if err := runWorktreeGitCLI(t.Context(), e, "git", repoDir, argv...); err != nil {
 					return err
 				}
-				if !ranRemove && len(argv) > 1 && argv[0] == "worktree" && argv[1] == "remove" {
+				if !ranRemove && len(argv) > 2 && strings.HasPrefix(argv[0], "--git-dir=") && argv[1] == "worktree" && argv[2] == "remove" {
 					ranRemove = true
 					// Advance wt/race to advSHA right after worktree removal before update-ref -d runs.
 					testGit(t, e, repo, "update-ref", "refs/heads/wt/race", advSHA)

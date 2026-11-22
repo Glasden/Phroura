@@ -1349,7 +1349,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - 不是 git 仓库 → `not_found`；服务器没有 git → `unsupported`；`repo` 不是绝对路径或含 NUL → `invalid_params`；列出失败 → `internal_error`。
 - `worktrees` 按 `git worktree list` 的顺序，第一项是主 worktree（`main: true`）。裸仓库本身、标记为 `prunable` 的和目录已经不存在的条目不列；因此裸仓库的 linked worktree 全都是 `main: false`。最多 32 条，超出时截断，结果带 `"truncated": true`（未截断时省略）。`current` 不在截断后的列表里时照常返回。
 - `branch` 是分支短名，HEAD 游离时为 `""`；`head` 是完整哈希，还没有提交时为 null。
-- `changes` 是这个工作区里改动的路径数（`git status --porcelain=v1 -z --untracked-files=all` 的条数，重命名算一条，不含上面 §6.8 说的嵌套 linked worktree）。`state` 是这些改动的不透明指纹：对每条状态记录加上该路径的 lstat 结果（大小和 mtime，最多 2000 条，取不到就只算记录）求 SHA-256 的十六进制。终端只比较它是否相等，不解析。同一文件被再次修改时 `state` 也会变，被 git 忽略的文件变化不影响它。没有改动时 `changes` 为 0，`state` 是空输入的指纹。
+- `changes` 是这个工作区里改动的路径数（`git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=dirty` 的条数，重命名算一条，不含上面 §6.8 说的嵌套 linked worktree）。列表会被自动轮询，所以子模块只比检出的提交，不进子模块跑 `status`：子模块自己配置的过滤器不会被执行，子模块里未提交的改动也不计入。每棵树的 `status` 前先枚举它的过滤器并用 `-c` 清空；名字里带 `=` 的过滤器没法这样覆盖（`-c` 在第一个 `=` 处切开），遇到时这一条不运行 `status`，`changes`、`state` 为 null，主 worktree 遇到时整个调用 `internal_error`。`state` 是这些改动的不透明指纹：对每条状态记录加上该路径的 lstat 结果（大小和 mtime，最多 2000 条，取不到就只算记录）求 SHA-256 的十六进制。终端只比较它是否相等，不解析。同一文件被再次修改时 `state` 也会变，被 git 忽略的文件变化不影响它。没有改动时 `changes` 为 0，`state` 是空输入的指纹。
 - 某个 worktree 的状态在时限内读不出来时，那一条的 `changes` 和 `state` 都为 null，其余照常返回，不让整个调用失败。
 - `upstream`、`ahead`、`behind` 是这个 worktree 检出的分支相对上游的状态，含义和省略规则同 `git.changes`（ADR-0031）。它们取自同一次 `git status` 的分支行（`-b`），不多跑进程；状态读不出来时和 HEAD 游离时省略。
 - `base`、`baseAhead`、`baseBehind`（都可选，ADR-0091）：相对仓库默认分支（按 `git.refs` 的 `default` 规则取 `origin/HEAD`、唯一远端 `HEAD`、本地 `main` 或本地 `master`）的状态。`base` 为默认分支短名；`baseAhead`、`baseBehind` 是 `git rev-list --left-right --count <默认分支>...<head>` 算出的当前提交领先、落后默认分支的提交数。没有默认分支、`head` 为 null（还没有提交）或时限内算不出时省略。
@@ -1486,8 +1486,8 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 - `paths`、`untracked`：每项是一个文件的路径，规则同 `git.fileVersions` 的 `path`（相对、不含 `..` 段、不含 NUL），两个合起来 1–2000 项，按字面匹配，不是通配。终端传的是用户点击那一刻列出的文件，文件夹的按钮展开成它下面列出的文件，不传目录：丢弃的确认对话框列出的就是要动的全部。重命名要连旧路径一起给。
 - `path`、`hunk`、`versions`：hunk 级操作，和 `paths` 互斥，只有 `stage`、`unstage`、`discard` 有。`hunk` 是 `split` 比较（§6.8）里 `old`、`new` 两段文本的行范围：行按 `\n` 切开（所以以 `\n` 结尾的文本末尾多一个空行，空文本是 0 行），从 0 起、左闭右开，`0 ≤ start ≤ end ≤ 行数`。`versions` 是终端显示这块时 `git.fileVersions` 给的 `oldId`、`newId`，两个都要有。
 - `message`：提交信息，去掉首尾空白后不能为空，最多 65536 个字符，不含 NUL；只有 `commit` 有，`commit` 必须有。`amend`：可选，`true` 时修改上一次提交。`commit` 的 `paths` 可选，`untracked`、hunk 不能给。
-- **新增 worktree**（`worktree.add`，ADR-0091）：`worktree` 必填，合法的名称（匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`，不含 `..`，不以 `.` 或 `.lock` 结尾），先幂等确保 `<common-dir>/info/exclude` 含 `/.phroura/`，在 `<主工作树>/.phroura/worktrees/<worktree>` 建树；`branch` 可选（合法的本地分支名，默认 `wt/<worktree>`，和 `detach` 互斥）；`base` 可选（同 `git.changes` 的提交名，建分支或 `detach` 时省略取 `HEAD`）；`detach` 可选布尔。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`force`、`deleteBranch` 同给。
-- **移除 worktree**（`worktree.remove`，ADR-0091）：`worktree` 必填，可以是合法的托管名（仅匹配 `<主工作树>/.phroura/worktrees/<worktree>`，不含控制字符与 `..`）或规范绝对路径（不以 `/` 结尾、不含控制字符、空段、`.`、`..`，匹配仓库登记的某个 linked worktree）；不能移除主工作树。`branch` 可选（期望当时检出的分支名）、`detach` 可选布尔（仅在未传 `branch` 且 `deleteBranch` 为假时使用，`true` 表示期望当前为游离 HEAD；两者都省略表示不限制分支身份）与 `head` 可选（期望当前 HEAD 提交哈希，7–64 位十六进制字符）；给了任一期望值而实际目标已变化时在移除前拒绝（`reason: "changed"`）。`force` 可选布尔；未传 `force` 时在移除前依次检查：有活跃会话或 pane 工作目录落在该树时以 `reason: "busy"` 拒绝；有未提交或未跟踪改动以 `reason: "dirty"` 拒绝；有未合入默认分支且未推送到远端的本地提交，或勾 `deleteBranch` 时待删分支尚未合入默认分支（无默认分支时回落主工作树 HEAD），均以 `reason: "unmerged"` 拒绝。`deleteBranch` 可选布尔，移除 worktree 后顺带按预检确认过的提交哈希删除它检出的本地分支（`update-ref -d`；引用在移除途中前进时保留分支并报告警告，主工作树所在分支和默认分支不删），并仅在刚移除的是托管 worktree 时清理空的 `.phroura/worktrees` 与 `.phroura`。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`base` 同给，`detach` 也不能与 `branch` 或 `deleteBranch` 同给。
+- **新增 worktree**（`worktree.add`，ADR-0091）：`worktree` 必填，合法的名称（匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`，不含 `..`，不以 `.` 或 `.lock` 结尾），先幂等确保 `<common-dir>/info/exclude` 含 `/.phroura/`（写临时文件后原子替换，不原地追加，与它硬链接的其他文件不受影响；其后有可能匹配 `.phroura` 的否定规则时再追加一行），在 `<主工作树>/.phroura/worktrees/<worktree>` 建树，git 以 `--git-dir` 绑定到预先解析的公共目录，不从受管目录重新发现仓库；建好后核对新树属于这个仓库（公共目录一致、登记反指回它），不符或认不出是哪次登记时不删任何东西，报告留下的目录和分支；git 报错但目标目录已建好（例如 `post-checkout` 失败）时不删，报告留下的位置；建好后 `.phroura/` 仍未被忽略（上层 `.gitignore` 有否定规则）时在 `output` 末尾给一行 `warning:`、成功事件带 `worktree.warning`，不改 `.gitignore`；`branch` 可选（合法的本地分支名，默认 `wt/<worktree>`，和 `detach` 互斥）；`base` 可选（同 `git.changes` 的提交名，建分支或 `detach` 时省略取 `HEAD`）；`detach` 可选布尔。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`force`、`deleteBranch` 同给。
+- **移除 worktree**（`worktree.remove`，ADR-0091）：`worktree` 必填，可以是合法的托管名（仅匹配 `<主工作树>/.phroura/worktrees/<worktree>`，不含控制字符与 `..`）或规范绝对路径（不以 `/` 结尾、不含控制字符、空段、`.`、`..`，匹配仓库登记的某个 linked worktree）；不能移除主工作树。`branch` 可选（期望当时检出的分支名）、`detach` 可选布尔（仅在未传 `branch` 且 `deleteBranch` 为假时使用，`true` 表示期望当前为游离 HEAD；两者都省略表示不限制分支身份）与 `head` 可选（期望当前 HEAD 提交哈希，7–64 位十六进制字符）；给了任一期望值而实际目标已变化时在移除前拒绝（`reason: "changed"`）。`worktree.add` 和 `worktree.remove` 开始写之前还核对仓库公共目录仍是受理作业时的那个目录，同一路径换成别的仓库也报 `changed`。`force` 可选布尔；目标树里还套着别的 linked worktree（例如它被忽略的 `.claude/worktrees/` 里）时，带不带 `force` 都拒绝（无 `reason`）：`git worktree remove` 会连同里层的工作区和改动一起删掉。从这些检查到 git 删完树，serve 持有委派认领锁（`~/.phroura/spawn/worktree-claims` 目录上的 flock），与 `phroura delegate` 的建树、复用和写认领互斥，拿不到锁就失败。未传 `force` 时在移除前依次检查：有活跃会话（pane 的工作目录或会话的起始目录）落在该树或它下面的树时以 `reason: "busy"` 拒绝；有尚未开始的委派认领了该树（`phroura delegate` 等审批期间写下的认领，读不出来的认领也算）时以 `reason: "busy"` 拒绝；有未提交或未跟踪改动以 `reason: "dirty"` 拒绝；有未合入默认分支且未推送到远端的本地提交，或勾 `deleteBranch` 时待删分支尚未合入默认分支（无默认分支时回落主工作树 HEAD），均以 `reason: "unmerged"` 拒绝。`deleteBranch` 可选布尔，移除 worktree 后顺带按预检确认过的提交哈希删除它检出的本地分支（`update-ref -d`；引用在移除途中前进、另一棵 worktree 仍检出或正在 rebase、bisect 这个分支时保留分支并报告警告，某棵 worktree 的状态读不出来（包括登记目录缺 `HEAD`）按在用处理；删除后发现另一棵 worktree 刚检出它时以零旧值 `update-ref` 放回原哈希，这一步不受 `git.cancel` 影响，放不回时警告给出重建命令；没有提交的分支、主工作树所在分支和默认分支不删），并仅在刚移除的是托管 worktree 时清理空的 `.phroura/worktrees` 与 `.phroura`。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`base` 同给，`detach` 也不能与 `branch` 或 `deleteBranch` 同给。
 - 不合规则返回 `invalid_params`，不建作业。
 
 **命令表**。`op` 和参数决定 argv，终端传不了别的参数。每条都是 `git --no-pager --literal-pathspecs -c core.quotePath=false -C <根目录>` 加下表：
@@ -1503,8 +1503,8 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 | `stage` | hunk | `apply --cached --whitespace=nowarn -` | serve 拼的补丁 |
 | `unstage` | hunk | `apply --cached --whitespace=nowarn -` | 补丁 |
 | `discard` | hunk | `apply --whitespace=nowarn -` | 补丁 |
-| `worktree.add` | | `worktree add -b <分支> -- <路径> <基准>`；已有分支省去 `-b`；`detach` 时换 `--detach` | |
-| `worktree.remove` | | `worktree remove [--force] -- <路径>`；`deleteBranch` 时再跑 `update-ref -d refs/heads/<分支> <哈希>`（无提交且 `force` 时 `branch -D -- <分支>`） | |
+| `worktree.add` | | `--git-dir=<公共目录> worktree add -b <分支> -- <路径> <基准>`；已有分支省去 `-b`；`detach` 时换 `--detach` | |
+| `worktree.remove` | | `--git-dir=<公共目录> worktree remove [--force] -- <路径>`；`deleteBranch` 时再跑 `--git-dir=<公共目录> update-ref -d refs/heads/<分支> <哈希>`（分支没有提交或仍被别的 worktree 使用时不删） | |
 
 - 表和 helper 里的命令表由测试绑定，改一边另一边就失败（做法同 ADR-0011）。
 - **丢弃未跟踪的文件**：serve 先用只读的 `ls-files -z --others --exclude-standard` 确认每一项现在仍是未跟踪、没被忽略的普通文件或符号链接，有一项不是就整个不做（`reason: "changed"`）；然后在根目录里逐个删掉，不跟随符号链接。删空的目录留着。
@@ -1539,7 +1539,7 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 **事件 `git.job`**
 
 - 每个作业结束时发一次，不发进行中的。`state`：`done`（主 git 操作以 0 退出）、`failed`、`canceled`。
-- `exit` 是 git 的退出码，没运行到 git（`changed`、`pushed`、`dirty`、`unmerged`）或被杀时省略。`commit` 带 `paths` 时，暂存那一步失败就以它的退出码结束，不再提交；`worktree.remove` 一旦主 `worktree remove` 以 0 退出即视为移除完成（`state: "done"`、`exit: 0`、带 `worktree`），若后续可选 `deleteBranch` 失败或在间隙被 `git.cancel` 中断，仍保持 `state: "done"` 与 `exit: 0`，并设 `worktree.branchDeleted: false` 与 `worktree.warning`。
+- `exit` 是 git 的退出码，没运行到 git（`changed`、`pushed`、`dirty`、`unmerged`）或被杀时省略。`commit` 带 `paths` 时，暂存那一步失败就以它的退出码结束，不再提交；`worktree.remove` 一旦主 `worktree remove` 以 0 退出即视为移除完成（`state: "done"`、`exit: 0`、带 `worktree`），若后续可选 `deleteBranch` 失败或在间隙被 `git.cancel` 中断，仍保持 `state: "done"` 与 `exit: 0`，`worktree` 不带 `branchDeleted`、带 `worktree.warning`。主 `worktree remove` 已自行退出时，取消只清理它留下的后台进程，不改它的退出码。
 - `reason`：只在 `failed` 时可能有，终端据它给提示，没有就只显示输出。
   - `changed`：校验时发现要动的东西变了，什么都没做。
   - `pushed`：要修改的提交已经推送了。
@@ -1551,7 +1551,7 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 - `env`：`login` 或 `serve`，这个作业用的环境（见上）；没运行到 git 时省略。`elapsedMs`：从开始执行（取环境之后）到结束。
 - `output`：stdout 和 stderr 按到达的顺序合在一起，只留末尾 64 KiB，在 UTF-8 字符边界截断，无效的字节换成 U+FFFD；截掉了前面的带 `"outputTruncated": true`。它来自 hook 和 git，是不可信文本，也可能带凭据：终端清洗后只显示在面板里，不进活动日志；serve 不把它写进日志，日志只记 `op`、`state`、退出码和耗时。没有输出时省略。
 - `commit`：提交成功时才有。`hash` 是新提交的完整哈希；`files` 是它相对第一个父提交改了几个路径（根提交相对空树）。提交的是执行那一刻的暂存区，agent 可能同时在动它，所以终端显示这两个数，不显示点击时算的。
-- `worktree`：`worktree.add` 或 `worktree.remove` 成功时可有。`path` 是该 worktree 的规范绝对路径，`branch` 是当时检出的分支短名（游离或无分支时省略）；`worktree.remove` 还可在 `deleteBranch` 时带 `branchDeleted`（是否已删分支）及分支删除失败时的提示 `warning`。
+- `worktree`：`worktree.add` 或 `worktree.remove` 成功时可有。`path` 是该 worktree 的规范绝对路径，`branch` 是当时检出的分支短名（游离或无分支时省略）；`worktree.remove` 删掉了分支时带 `branchDeleted: true`，没删时省略；分支删除失败时带提示 `warning`；`worktree.add` 建好后 `.phroura/` 仍未被忽略时也带 `warning`（同一句也写进 `output`），终端以通知显示。失败时 git 自己的输出在前，helper 补充的说明（例如留下的 worktree 位置）写在其后。
 
 ### 6.9 `fs.watch` / `fs.unwatch`
 
@@ -3690,7 +3690,7 @@ agent-browser 的 CLI 和 daemon 之间走 Unix socket，agent 的沙箱开着�
 
 - `phroura worktree create <name> [--base REV] [--branch B] [--detach] [--reuse] [--json]`：经 `git rev-parse --git-common-dir` 定位主工作树（在子 worktree 里调用也不套娃），幂等地将 `/.phroura/` 写入 `<common-dir>/info/exclude`（不改 `.gitignore`），在 `<主工作树>/.phroura/worktrees/<name>` 创建 worktree（默认新分支 `wt/<name>`）。`<name>` 匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` 且不含 `..`、不以 `.` 或 `.lock` 结尾。
 - `phroura worktree list [--json]`：列出所有 worktree、分支与改动数、相对仓库默认分支的 `baseAhead`/`baseBehind`，以及当前工作在各 worktree 的 Phroura tmux 会话（嵌套在 `.phroura/worktrees/` 下的 worktree 不会归到主工作树名下）。
-- `phroura worktree remove <name|path> [--force] [--delete-branch] [--json]`：拒绝移除主工作树；未传 `--force` 时，存在活跃会话（`busy`）、未提交改动（`dirty`）或未合入且未推送到远端的提交（`unmerged`）时拒绝删除（退出码 1）；目标不存在返回退出码 6。`--delete-branch` 删掉原分支（受保护的主/默认分支除外），并清理空的 `.phroura/worktrees` 与 `.phroura` 目录。
+- `phroura worktree remove <name|path> [--force] [--delete-branch] [--json]`：拒绝移除主工作树和里面套着别的 worktree 的树；未传 `--force` 时，存在活跃会话或尚未开始的委派认领（`busy`）、未提交改动（`dirty`）或未合入且未推送到远端的提交（`unmerged`）时拒绝删除（退出码 1）；目标不存在返回退出码 6。`--delete-branch` 删掉原分支（受保护的主/默认分支除外），并清理空的 `.phroura/worktrees` 与 `.phroura` 目录。
 - `phroura worktree path <name> [--json]`：查找并打印已存在 worktree 的路径，不存在返回退出码 6。
 
 ---
