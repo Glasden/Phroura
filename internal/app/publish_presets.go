@@ -38,6 +38,20 @@ func publishedPresets(settings chana.SpawnSettings, methodLevel, listLevel chana
 	return p
 }
 
+// publishable keeps settings the protocol rejects from leaving an older,
+// looser copy on the server: they are published as listing and starting
+// nothing.
+func publishable(p proto.PresetsSetParams) (proto.PresetsSetParams, bool) {
+	if p.Validate() == nil {
+		return p, true
+	}
+	return disabledPresets(p.Off), false
+}
+
+func disabledPresets(off bool) proto.PresetsSetParams {
+	return proto.PresetsSetParams{Off: off, Disabled: true, ListDisabled: true, Presets: []proto.PublishedPreset{}}
+}
+
 const (
 	presetsRetryInitial = 2 * time.Second
 	presetsRetryMax     = 60 * time.Second
@@ -81,10 +95,13 @@ func (a *App) publishPresetsWithRetry(retryDelay time.Duration) {
 	if c.presetsSent != nil && reflect.DeepEqual(*c.presetsSent, p) {
 		return
 	}
-	if p.Validate() != nil {
-		c.presetsSent = &p
-		a.logf("spawn presets not published: invalid settings")
-		return
+	p, valid := publishable(p)
+	if !valid {
+		a.logf("spawn presets not published: invalid settings; publishing them as disabled")
+	}
+	if c.presetsRejected != nil && reflect.DeepEqual(*c.presetsRejected, p) {
+		// Serve refused exactly these settings: leave nothing looser behind.
+		p = disabledPresets(p.Off)
 	}
 	c.presetsBusy = true
 	epoch := c.launchEpoch
@@ -100,6 +117,16 @@ func (a *App) publishPresetsWithRetry(retryDelay time.Duration) {
 				return
 			}
 			if epoch == c.launchEpoch && err != nil {
+				switch e, _ := proto.AsError(err); {
+				case e != nil && (e.Code == proto.CodeMethodNotFound || e.Code == proto.CodeUnsupported):
+					// An older serve: retrying cannot help, and it reads no copy.
+					c.presetsSent = &p
+					c.presetsBusy = false
+					a.syncPublishedPresets() // settings edited meanwhile
+					return
+				case e != nil && e.Code == proto.CodeInvalidParams && !p.Disabled:
+					c.presetsRejected = &p
+				}
 				c.presetsSent = nil
 				a.retryPresetPublication(c, retryDelay)
 				return

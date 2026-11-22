@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -127,4 +128,19 @@ func TestSpawnPresetPublicationRetriesLatestSettings(t *testing.T) {
 			t.Fatal("publication retried after the connection ended")
 		}
 	})
+}
+
+func TestInvalidPresetsArePublishedAsDisabled(t *testing.T) {
+	p := proto.PresetsSetParams{Presets: []proto.PublishedPreset{}}
+	for i := range 65 {
+		p.Presets = append(p.Presets, proto.PublishedPreset{Kind: proto.AgentCodex, Name: fmt.Sprintf("p%d", i), Mode: proto.SpawnModeTUI, Level: "auto", Command: "codex"})
+	}
+	got, valid := publishable(p)
+	if valid || !got.Disabled || !got.ListDisabled || len(got.Presets) != 0 || got.Validate() != nil {
+		t.Fatalf("invalid settings published as %+v (valid=%v)", got, valid)
+	}
+	p.Presets = p.Presets[:1]
+	if got, valid := publishable(p); !valid || len(got.Presets) != 1 || got.Disabled {
+		t.Fatalf("valid settings changed: %+v", got)
+	}
 }

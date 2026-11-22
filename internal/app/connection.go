@@ -76,6 +76,7 @@ type connection struct {
 	launchSent       *proto.LaunchSetParams  // UI thread; last attempted settings on this serve
 	presetsBusy      bool                    // UI thread
 	presetsSent      *proto.PresetsSetParams // UI thread; reset on each serve hello
+	presetsRejected  *proto.PresetsSetParams // UI thread; what serve refused as invalid
 	presetsVersion   uint64                  // UI thread; compiled settings used for the last attempt
 	presetsLevel     chana.Level             // UI thread; method level used for the last attempt
 	chatQueue        *chatQueue              // UI thread; Chat's calls, on the serve that is ready
