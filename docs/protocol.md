@@ -1107,7 +1107,8 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `chat.image` | 取 Chat 里一条工具结果或用户消息带的图片，分块（§6.17，ADR-0039、0041） | — |
 | `chat.turnChanges` | 列一个回合改过的文件从回合开始前到现在的增删行数（§6.18，ADR-0040） | — |
 | `chat.turnFile` | 取一个回合改过的一个文件在回合开始前和现在的内容（§6.18，ADR-0040） | — |
-| `usage.read` | 读各 agent 账号的额度用量，给状态条显示（§6.19，ADR-0043） | — |
+| `usage.read` | 读各 agent 账号的额度用量，给状态条和设置的额度页显示（§6.19，ADR-0043、0096） | — |
+| `usage.probe` | 额度页打开时运行 agent 自己的查询命令，读它账号的额度和 credits（§6.33，ADR-0096） | — |
 | `turns.subscribe` / `turns.unsubscribe` | 订阅各 agent 最近几个回合的摘要，给手机的会话列表和通知（§6.22，ADR-0053） | `turns.changed` |
 | `subagents.subscribe` / `subagents.unsubscribe` | 订阅一个对话的子代理、工作流和委派轮次的快照，不读记录行，给标签条的胶囊和右栏的子代理面板（§6.25，ADR-0067） | `subagents.changed` |
 | `launch.set` / `launch.get` / `launch.start` | 桌面同步启动设置；读出有效的启动设置；在目录里起一个 agent 或恢复它的一段对话，命令和会话名由 serve 定（§6.26，ADR-0068） | — |
@@ -2493,7 +2494,7 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 
 ### 6.19 `usage.read`
 
-（ADR-0043）终端读各 agent 账号的额度用量，显示在状态条上（DESIGN §9.21）。账号按配置目录区分，数据只取现成的：Claude 的来自 `phroura statusline` 写下的文件（§7.5），Codex 的来自记录。不读凭据，不调用量接口。没有对应的 CLI，agent 调不到。
+（ADR-0043）终端读各 agent 账号的额度用量，显示在状态条和设置的额度页上（DESIGN §9.21、§11.7，ADR-0096）。账号按配置目录区分，数据只取现成的：Claude 的来自 `phroura statusline` 写下的文件（§7.5），Codex 的来自记录。不读凭据，不调用量接口。没有对应的 CLI，agent 调不到。要运行 agent 自己的命令才问得到的（agy）见 §6.33。
 
 ```jsonc
 // usage.read params
@@ -2503,7 +2504,8 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
   {"agent": "claude", "home": "/home/u/.claude", "at": "2026-11-12T05:48:24Z",
    "limits": [{"window": 300, "used": 1, "resetsAt": "2026-11-12T10:30:00Z"}, {"window": 10080, "used": 41, "resetsAt": "2026-11-16T19:00:00Z"}]},
   {"agent": "codex", "home": "/home/u/.codex", "at": "2026-11-12T05:40:02Z",
-   "limits": [{"window": 10080, "used": 12.5, "resetsAt": "2026-11-16T08:20:00Z"}]}
+   "limits": [{"window": 10080, "used": 12.5, "resetsAt": "2026-11-16T08:20:00Z"}],
+   "credits": {"balance": 9591.35}}
 ]}
 ```
 
@@ -2513,8 +2515,9 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 
 - 读记录的最后 1 MiB，文件更小就读全部；不是从文件开头读起时丢掉第一段不完整的行。从后往前找第一行满足下面各条的：顶层 `type` 为 `event_msg`，`payload.type` 为 `token_count`，`payload.rate_limits` 是对象，它的 `limit_id` 为 `"codex"`、`null` 或者没有，并且能取出至少一个窗口。不是 JSON 的行跳过。
 - 窗口取自 `rate_limits.primary`、`rate_limits.secondary`，`null` 或不是对象的跳过：`window_minutes` 作为 `window`，`used_percent` 作为 `used`，`resets_at`（Unix 秒）作为 `resetsAt`。格式见下面的结果，三项有一项不合格这个窗口就不要。两个窗口的 `window` 相同时只留 `primary`。不按位置认窗口：Pro 套餐只有 `primary`，是 7 天的。
+- `credits` 取自同一行的 `rate_limits.credits`（ADR-0096）：它的 `unlimited` 为 true 时是 `{"unlimited": true}`；否则 `has_credits` 为 true、`balance`（十进制数字的字符串，也接受数）能读成 0–1e12 的有限数时是 `{"balance": <数>}`；`has_credits` 不是 true、字段缺了或格式不对时不带，账号没有 credits。
 - `at` 取这一行顶层的 `timestamp`（RFC 3339），不合格就取文件的 mtime。
-- `home` 是记录路径推出的配置目录（§6.7 的 `TranscriptRoot`）。同一个配置目录的几条记录按窗口合并（ADR-0095）：几个会话各写自己最近一次响应里的数，开始早、结束晚的响应会用旧数写下新时间。窗口取 `at` 最新的那份有的，`at` 也取它的；每个窗口和其余几份里 `window` 相同的比，`resetsAt` 晚一分钟以上的是新窗口、用它，早一分钟以上的不要，相差一分钟以内的取 `used` 大的。每次交的记录不一样，终端对前后几次读到的同一个配置目录也这样合并。
+- `home` 是记录路径推出的配置目录（§6.7 的 `TranscriptRoot`）。同一个配置目录的几条记录按窗口合并（ADR-0095）：几个会话各写自己最近一次响应里的数，开始早、结束晚的响应会用旧数写下新时间。窗口取 `at` 最新的那份有的，`at` 也取它的；每个窗口和其余几份里 `window` 相同的比，`resetsAt` 晚一分钟以上的是新窗口、用它，早一分钟以上的不要，相差一分钟以内的取 `used` 大的。`credits` 取 `at` 最新的那份的；另一份的 `at` 和它相差一分钟以内、也有 `balance` 而且更小时，取更小的（余额只减不增，并行会话的读数会互相盖，ADR-0096）。比的是两个余额各自读到的时刻：合并时取了较早那份的余额，再和别的合并时按那份的时刻算，不按合并后的 `at`，否则读数一分钟内接连来时旧余额会一直留着。结果里不带余额的时刻，终端把 serve 合并好的一项当作它 `at` 时读到的。每次交的记录不一样，终端对前后几次读到的同一个配置目录也这样合并。
 
 **Claude 的读法。** 读 `run/usage/` 下名字是 `claude-` 加 16 个小写十六进制字符的文件，最多 64 个，每个最多 4 KiB，其余的名字不看。目录或文件是符号链接、不是当前用户拥有的、权限不是 0700 和 0600 的不读，目录不存在就是没有。内容是一个 JSON 对象 `{"home": …, "at": …, "limits": […]}`，字段同下面的结果。不合格的、文件名和 `home` 的摘要（§7.5）对不上的，整个文件跳过。
 
@@ -2523,7 +2526,9 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 - `usage` 里每种 agent 的每个配置目录最多一项，最多 32 项，先 Claude 后 Codex，同种的按 `home` 排序。一个也没有时是空数组。
 - `agent` 是 `claude` 或 `codex`。`home` 是配置目录：干净的绝对路径，1–4096 字节，合法 UTF-8，不含控制字符，终端按不可信文本显示。`at` 是这份数据的时间，RFC 3339，UTC，精确到秒。
 - `limits` 有 1–4 项，按 `window` 从小到大排，`window` 不重复。`window` 是窗口的长度，单位分钟，1–525600 的整数。`used` 是已用的百分比，0–100 的数：读到的大于 100 时写成 100，负数、不是数的窗口不要。`resetsAt` 是窗口重置的时刻，RFC 3339，UTC，精确到秒，由正整数的 Unix 秒换算而来。它可能已经过去：serve 照样返回，终端按已重置显示。
-- 终端只丢掉不合格的项，其余照用。所有的数都是不可信的，只用来显示，不影响任何权限。
+- `credits` 可选，账号的 credits（ADR-0096）：`{"balance": <数>}`，0–1e12 的有限数；或者 `{"unlimited": true}`。两样都有、都没有时不合格。目前只有 Codex 带。
+- `groups` 可选：账号的额度按模型分组时，每组一项，1–4 项。`name` 是组名，1–64 字节，合法 UTF-8，不含控制字符，是 agent 的原文，终端按不可信文本显示；`limits` 的规则同上面的 `limits`。有 `groups` 时，`limits` 和第一组的 `limits` 相同。`usage.read` 目前不返回它，§6.33 才有。
+- `credits`、`groups` 不合格时整项不合格。终端只丢掉不合格的项，其余照用。所有的数都是不可信的，只用来显示，不影响任何权限。
 - 不把路径和记录内容写进日志和错误信息。
 
 ### 6.20 `chat.send` / `chat.interrupt`
@@ -3231,6 +3236,44 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - `spawns.wait`：在留着的连接上 `request.wait`（每次最多 600 秒，到期再等），直到有结论；结论的对应同上，`cancelled`（桌面认领了）为 `none`、`reason` `withdrawn`，连接断了为 `none`、`reason` `lost`。没转交过这个 requestId 回 `not_found`。
 - `spawns.decide`：按 §5.8 认领 `run/claims/<requestId>`（`by` 为 `desktop`）。认领到了就另开一条连接 `request.cancel` 这个 requestId，手机的卡片以 `desktop` 结束，然后回 `{"claimed": true}`；认领不到回文件里的 `by`、`allow`（读不出时省略）。认领失败（目录不安全等）回 `internal_error`，桌面这时不启动也不拒绝，卡片以错误结束。
 - 桌面的 serve 退出时留着的连接随之断开，手机那边的请求照旧（§5.4 第 5 条）。
+
+### 6.33 `usage.probe`
+
+设置的额度页打开时（ADR-0096，DESIGN §11.7），serve 运行 agent 自己的查询命令，读它账号的额度和 credits。只给 `proto.Agents` 里声明了 `UsageProbe` 的 agent（`agy`）。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// usage.probe params
+{"agent": "agy"}
+// usage.probe result
+{"usage": {"agent": "agy", "home": "/home/u/.gemini", "at": "2026-11-22T10:04:25Z",
+  "limits": [{"window": 300, "used": 0, "resetsAt": "2026-11-22T15:04:25Z"}, {"window": 10080, "used": 8.13, "resetsAt": "2026-11-28T10:14:39Z"}],
+  "groups": [
+    {"name": "Gemini Models", "limits": [{"window": 300, "used": 0, "resetsAt": "2026-11-22T15:04:25Z"}, {"window": 10080, "used": 8.13, "resetsAt": "2026-11-28T10:14:39Z"}]},
+    {"name": "Claude and GPT models", "limits": [{"window": 300, "used": 0, "resetsAt": "2026-11-22T15:04:25Z"}, {"window": 10080, "used": 0, "resetsAt": "2026-11-29T10:04:25Z"}]}
+  ],
+  "credits": {"balance": 0}}}
+// usage.probe result：没问到
+{"reason": "missing"}
+```
+
+- **参数**：`agent` 是登记过的 kind，否则回 `invalid_params`；登记过而没有声明 `UsageProbe` 的回 `unsupported`。
+- **结果**：问到时 `usage` 是一项，格式同 §6.19 的结果，`at` 是 serve 问完的时刻；没问到时只有 `reason`：
+  - `missing`：找不到可执行文件。
+  - `apikey`：agent 用的是 API key，没有账号额度。
+  - `unsupported`：版本太老，或者读不出版本。
+  - `failed`：其余的情况：超时、退出码不是 0、输出超出上限或认不出、没有登录。
+  终端收到两样都有、都没有、`usage` 不合格（包括没有 `groups`）或 `reason` 不认得时，按 `failed` 处理。
+- **回复的顺序**：同 §6.27，serve 收下后接着处理后面的请求，问完才回复。同一个 agent 同一时间只问一次：正在问的时候再来的请求，等这一次的结果。
+- **环境**：同 §6.27：用 serve 自己的环境，可执行文件先在 serve 的 `PATH` 里找，找不到再看 `$HOME/.local/bin/`，家目录取 serve 的 `HOME`。另外从环境里去掉 `TMUX`、`TMUX_PANE`，让 agent 的 hook 找不到会话。命令都在家目录里、在自己的会话里（setsid）运行，结束或超时时连它起的进程一起杀；stdin 是 `/dev/null`，stderr 丢弃，stdout 最多读 256 KiB，超出算失败。
+- **agy**：
+  1. 运行 `agy --version`，限时 5 秒。stdout 第一行去掉首尾空白后应是 `<主>.<次>.<修订>`（三段十进制数，后面可以跟 `-` 或 `+` 开头的后缀）。低于 1.1.11、或者读不出时报 `unsupported`，不往下跑：更老的版本可能把 `-p "/usage"` 当成一句话，开回合、花额度。
+  2. 并行运行 `agy -p /usage --output-format json` 和 `agy -p /credits --output-format json`，各限时 30 秒。`/usage` 退出码是 2 报 `apikey`（1.5.11 起用 API key 时这样退出），其余退出码不是 0、超时、超出上限报 `failed`。`/credits` 失败只是没有 `credits`。
+  3. `/usage` 的 stdout 是一个 JSON 对象，`status` 为 `"SUCCESS"`、`num_turns` 为 0、`command.name` 为 `"usage"`，否则报 `failed`。按顺序读 `command.data.groups`，最多取 4 组；`name` 不合格（规则同 §6.19 的 `groups`）的组跳过。组里每个 `buckets`：`window` 是 `"5h"` 的作 300 分钟，`"weekly"` 的作 10080 分钟，别的跳过；`remaining_fraction` 是 0–1 的数时 `used` 取 `(1 − remaining_fraction) × 100`，没有它（只有 `remaining_amount`，不知道总量）的跳过；`reset_time` 是 RFC 3339 时间，换成 UTC、截到秒作 `resetsAt`，不合格的跳过。同一组里同一个窗口只留第一个，按 `window` 从小到大排。一个窗口都没有的组跳过，一组都没有时报 `failed`。`limits` 取第一组的；只有一组时也带 `groups`。不读 `id`、`description`、`response` 和别的字段。
+  4. `/credits` 的 stdout 同样核对 `status`、`num_turns` 和 `command.name`（`"credits"`）；`command.data.remaining_credits` 是 0–1e12 的有限数时，`credits` 是 `{"balance": <数>}`。
+  5. `home` 是 agy 的配置根 `$HOME/.gemini`（`proto.Agents` 的 `DefaultRoots`）。
+- 还没用过的窗口，agy 报 `remaining_fraction` 1，`reset_time` 是"现在加一个窗口"，每次问都不同。serve 照原样返回，终端在用量为 0 时不写重置时刻（DESIGN §11.7）。
+- 命令的输出、路径和退出码不进日志和错误信息。
+- 终端只在额度页打开、而这个 agent 上次的结果超过 5 分钟或者还没有时，或者用户点"刷新"时调用；结果在这次连接里缓存，调用时限 45 秒。
 
 ## 7. CLI 规范
 
