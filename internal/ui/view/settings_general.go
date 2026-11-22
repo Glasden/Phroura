@@ -295,52 +295,20 @@ func notificationSample(c *ui.Context, t *theme.Tokens, s *Settings) {
 	})
 }
 
-// portSettings is the Ports group (§9.11.6): new ports' prompt, the ports
-// not forwarded and the ones not offered.
-func portSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
+// tunnelSettings is the Tunnels group (§9.11.6): how long an agent's tunnel
+// outlives its remote port, and which ports the tunnel panel leaves out.
+// Nothing forwards a port by itself any more (ADR-0094).
+func tunnelSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 	tx := locales.In(c.Locale())
-	groupTitle(c, t, tx.SettingsPorts())
-	ui.Column(c).MaxWidth(880).Gap(theme.Space(7)).Children(func() {
+	groupTitle(c, t, tx.SettingsTunnels())
+	ui.Column(c).MaxWidth(880).Gap(theme.Space(3)).Children(func() {
 		settingsList(c, t, func() {
-			settingsItem(c, t, true, tx.SettingsPortPrompt(), tx.SettingsPortPromptNote(), func() {
-				widget.Switch(c, &s.PromptPorts, "").Label(tx.SettingsPortPrompt())
-			})
-			settingsItem(c, t, false, tx.SettingsAgentTunnelClose(), tx.SettingsAgentTunnelCloseNote(), func() {
+			settingsItem(c, t, true, tx.SettingsAgentTunnelClose(), tx.SettingsAgentTunnelCloseNote(), func() {
 				widget.Select(c, &s.AgentTunnelCloseAfter, agentTunnelChoices(tx, s.AgentTunnelCloseAfter)).Width(160).
 					Label(tx.SettingsAgentTunnelClose())
 			})
 		})
-		ui.Column(c).Gap(theme.Space(3)).Children(func() {
-			sectionTitle(c, t, tx.SettingsIgnoredPorts(), serverScope(tx, s), nil)
-			para(c, tx.SettingsIgnoredPortsNote(), t.Type.Small, t.Color.TextMuted)
-			ui.Row(c).GapX(theme.Space(2)).GapY(theme.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
-				for _, p := range s.IgnoredPorts {
-					if ignoredChip(c.Key(p), t, p, tx.SettingsPortRemove(p)) {
-						s.IgnoredPorts = slices.DeleteFunc(s.IgnoredPorts, func(q int) bool { return q == p })
-					}
-				}
-				portAdd(c, t, s)
-			})
-			if s.portBad {
-				text(c, tx.SettingsPortInvalid(), t.Type.Small, t.Color.Danger)
-			}
-			para(c, tx.SettingsPortDefaults(portList(DefaultIgnoredPorts)), t.Type.Small, t.Color.TextMuted)
-		})
-		ui.Column(c).Gap(theme.Space(3)).Children(func() {
-			sectionTitle(c, t, tx.SettingsMutedPorts(), serverScope(tx, s), nil)
-			if len(s.MutedPorts) == 0 {
-				para(c, tx.SettingsMutedPortsEmpty(), t.Type.Small, t.Color.TextMuted)
-				return
-			}
-			para(c, tx.SettingsMutedPortsNote(), t.Type.Small, t.Color.TextMuted)
-			ui.Row(c).GapX(theme.Space(2)).GapY(theme.Space(2)).Wrap().Children(func() {
-				for _, p := range s.MutedPorts {
-					if ignoredChip(c.Key(p), t, p, tx.SettingsPortRemove(p)) {
-						s.MutedPorts = slices.DeleteFunc(s.MutedPorts, func(q int) bool { return q == p })
-					}
-				}
-			})
-		})
+		para(c, tx.SettingsTunnelHiddenPorts(portList(DefaultIgnoredPorts)), t.Type.Small, t.Color.TextMuted)
 	})
 }
 
@@ -389,47 +357,4 @@ func portList(ports []int) string {
 		out[i] = strconv.Itoa(p)
 	}
 	return strings.Join(out, ", ")
-}
-
-// ignoredChip is a port in a list, with a button taking it out; it reports
-// whether that was clicked.
-func ignoredChip(c *ui.Context, t *theme.Tokens, port int, remove string) bool {
-	removed := false
-	ui.Row(c).Height(t.Height.Field).Shrink(0).Padding(0, theme.Space(1), 0, theme.Space(3)).Gap(theme.Space(1)).
-		AlignItems(ui.Center).Radius(t.Radius.Md).Background(t.Color.Raised).Border(1, t.Color.Border).Children(func() {
-		mono(c, t, strconv.Itoa(port), t.Type.Label, t.Color.Text)
-		removed = widget.IconButton(c, icons.X, remove, widget.Compact()).Clicked()
-	})
-	return removed
-}
-
-// portAdd is the field adding a port to the ignored ones, with its button.
-func portAdd(c *ui.Context, t *theme.Tokens, s *Settings) {
-	tx := locales.In(c.Locale())
-	add := func() {
-		p, err := strconv.Atoi(s.portInput)
-		if err != nil || p < 1 || p > 65535 {
-			s.portBad = s.portInput != ""
-			return
-		}
-		if !slices.Contains(s.IgnoredPorts, p) {
-			s.IgnoredPorts = append(s.IgnoredPorts, p)
-			slices.Sort(s.IgnoredPorts)
-		}
-		s.portInput, s.portBad = "", false
-	}
-	ui.Row(c).Height(t.Height.Field).Width(96).Shrink(0).Radius(t.Radius.Md).Background(t.Color.Raised).
-		Border(1, t.Color.Border).Padding(0, theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
-		in := ui.TextInputBase(c, &s.portInput).Grow(1).Shrink(1).MinWidth(0).Font(t.Font.Mono).
-			FontSize(t.Type.Label.Size).Placeholder("3000").Label(tx.SettingsPortAdd())
-		if in.Changed() {
-			s.portBad = false
-		}
-		if in.Submitted() {
-			add()
-		}
-	})
-	if widget.Button(c, widget.Secondary, tx.SettingsPortAdd(), widget.Disabled(s.portInput == "")).Shrink(0).Clicked() {
-		add()
-	}
 }

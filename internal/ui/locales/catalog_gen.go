@@ -1748,68 +1748,18 @@ func (msgs Messages) SettingsSavedAt(path string) string {
 	return Catalog.Format(msgs.locale, "settingsSavedAt", map[string]any{"path": path})
 }
 
-// PortNew says "New port"
-// in the language the app shows.
-//
-// Status bar: after a port's number, a port that started listening on the
-// server, not yet seen. Phroura already forwarded it.
-func PortNew() string { return In(i18n.Locale()).PortNew() }
-
-// PortNew says "New port"
-// in the language of msgs.
-//
-// Status bar: after a port's number, a port that started listening on the
-// server, not yet seen. Phroura already forwarded it.
-func (msgs Messages) PortNew() string {
-	return Catalog.Format(msgs.locale, "portNew", nil)
-}
-
-// PortPreviewing says "Previewing"
-// in the language the app shows.
-//
-// Status bar: after a port's number, a port a web preview shows.
-func PortPreviewing() string { return In(i18n.Locale()).PortPreviewing() }
-
-// PortPreviewing says "Previewing"
-// in the language of msgs.
-//
-// Status bar: after a port's number, a port a web preview shows.
-func (msgs Messages) PortPreviewing() string {
-	return Catalog.Format(msgs.locale, "portPreviewing", nil)
-}
-
-// PortMenu says "Port {port}"
-// in the language the app shows.
-//
-// Status bar: accessible name of a port's chip, which opens its menu
-// (preview, copy the local address). port is the server's port number,
-// written without grouping.
-func PortMenu(port string) string { return In(i18n.Locale()).PortMenu(port) }
-
-// PortMenu says "Port {port}"
-// in the language of msgs.
-//
-// Status bar: accessible name of a port's chip, which opens its menu
-// (preview, copy the local address). port is the server's port number,
-// written without grouping.
-func (msgs Messages) PortMenu(port string) string {
-	return Catalog.Format(msgs.locale, "portMenu", map[string]any{"port": port})
-}
-
 // PortPreview says "Preview"
 // in the language the app shows.
 //
-// Status bar: item of a port's menu and button of the new port prompt;
-// opens a web preview of the port in the shown session, forwarding it first
-// if needed.
+// Tunnel panel: button on a tunnel to the server's loopback; opens a web
+// preview of it in the shown session and puts the panel away.
 func PortPreview() string { return In(i18n.Locale()).PortPreview() }
 
 // PortPreview says "Preview"
 // in the language of msgs.
 //
-// Status bar: item of a port's menu and button of the new port prompt;
-// opens a web preview of the port in the shown session, forwarding it first
-// if needed.
+// Tunnel panel: button on a tunnel to the server's loopback; opens a web
+// preview of it in the shown session and puts the panel away.
 func (msgs Messages) PortPreview() string {
 	return Catalog.Format(msgs.locale, "portPreview", nil)
 }
@@ -1817,87 +1767,37 @@ func (msgs Messages) PortPreview() string {
 // PortPreviewNamed says "Preview {port}"
 // in the language the app shows.
 //
-// Status bar: item of the menu of ports the bar has no room for; opens a
-// web preview of that port. port is the port as the chip writes it, as
-// ':5173'.
+// Right pane's + menu and tunnel panel: accessible name of a port listening
+// on the server; opens a web preview of that port, forwarding it first if
+// needed. port is the port as ':5173'.
 func PortPreviewNamed(port string) string { return In(i18n.Locale()).PortPreviewNamed(port) }
 
 // PortPreviewNamed says "Preview {port}"
 // in the language of msgs.
 //
-// Status bar: item of the menu of ports the bar has no room for; opens a
-// web preview of that port. port is the port as the chip writes it, as
-// ':5173'.
+// Right pane's + menu and tunnel panel: accessible name of a port listening
+// on the server; opens a web preview of that port, forwarding it first if
+// needed. port is the port as ':5173'.
 func (msgs Messages) PortPreviewNamed(port string) string {
 	return Catalog.Format(msgs.locale, "portPreviewNamed", map[string]any{"port": port})
 }
 
-// PortCopyAddress says "Copy local address"
+// PortsTitle says "Ports on the server"
 // in the language the app shows.
 //
-// Status bar: item of a port's menu; copies the local address its tunnel
-// listens on, as http://localhost:5173. Disabled until the port is
-// forwarded.
-func PortCopyAddress() string { return In(i18n.Locale()).PortCopyAddress() }
+// Tunnel panel: heading of the ports listening on the server that have no
+// tunnel yet, under the tunnels; a click on one forwards it and opens its
+// web preview. A count follows.
+func PortsTitle() string { return In(i18n.Locale()).PortsTitle() }
 
-// PortCopyAddress says "Copy local address"
+// PortsTitle says "Ports on the server"
 // in the language of msgs.
 //
-// Status bar: item of a port's menu; copies the local address its tunnel
-// listens on, as http://localhost:5173. Disabled until the port is
-// forwarded.
-func (msgs Messages) PortCopyAddress() string {
-	return Catalog.Format(msgs.locale, "portCopyAddress", nil)
-}
-
-// PortIgnore says "Ignore"
-// in the language the app shows.
-//
-// Status bar: button of the new port prompt; hides the port from the status
-// bar until Phroura restarts.
-func PortIgnore() string { return In(i18n.Locale()).PortIgnore() }
-
-// PortIgnore says "Ignore"
-// in the language of msgs.
-//
-// Status bar: button of the new port prompt; hides the port from the status
-// bar until Phroura restarts.
-func (msgs Messages) PortIgnore() string {
-	return Catalog.Format(msgs.locale, "portIgnore", nil)
-}
-
-// PortMute says "Don't notify about this port"
-// in the language the app shows.
-//
-// Status bar: button of the new port prompt; this port no longer brings up
-// the prompt until Phroura restarts. It stays in the status bar.
-func PortMute() string { return In(i18n.Locale()).PortMute() }
-
-// PortMute says "Don't notify about this port"
-// in the language of msgs.
-//
-// Status bar: button of the new port prompt; this port no longer brings up
-// the prompt until Phroura restarts. It stays in the status bar.
-func (msgs Messages) PortMute() string {
-	return Catalog.Format(msgs.locale, "portMute", nil)
-}
-
-// PortMore says "{count, plural, one {# more port} other {# more ports}}"
-// in the language the app shows.
-//
-// Status bar: accessible name and tooltip of the '+n' chip holding the
-// ports the bar has no room for; it opens a menu of them. count is how
-// many.
-func PortMore(count int) string { return In(i18n.Locale()).PortMore(count) }
-
-// PortMore says "{count, plural, one {# more port} other {# more ports}}"
-// in the language of msgs.
-//
-// Status bar: accessible name and tooltip of the '+n' chip holding the
-// ports the bar has no room for; it opens a menu of them. count is how
-// many.
-func (msgs Messages) PortMore(count int) string {
-	return Catalog.Format(msgs.locale, "portMore", map[string]any{"count": count})
+// Tunnel panel: heading of the ports listening on the server that have no
+// tunnel yet, under the tunnels; a click on one forwards it and opens its
+// web preview. A count follows.
+func (msgs Messages) PortsTitle() string {
+	return Catalog.Format(msgs.locale, "portsTitle", nil)
 }
 
 // TunnelInvalidHost says "Enter a valid remote host."
@@ -1966,16 +1866,16 @@ func (msgs Messages) TunnelFailed() string {
 // in the language the app shows.
 //
 // Status bar: title of the tunnel panel, and the accessible name of the
-// button at the start of the ports that opens it. A tunnel forwards a port
-// on this computer to one on the server.
+// status bar's button that opens it. A tunnel forwards a port on this
+// computer to one on the server.
 func TunnelsTitle() string { return In(i18n.Locale()).TunnelsTitle() }
 
 // TunnelsTitle says "Tunnels"
 // in the language of msgs.
 //
 // Status bar: title of the tunnel panel, and the accessible name of the
-// button at the start of the ports that opens it. A tunnel forwards a port
-// on this computer to one on the server.
+// status bar's button that opens it. A tunnel forwards a port on this
+// computer to one on the server.
 func (msgs Messages) TunnelsTitle() string {
 	return Catalog.Format(msgs.locale, "tunnelsTitle", nil)
 }
@@ -1996,16 +1896,18 @@ func (msgs Messages) TunnelsCount(count int) string {
 	return Catalog.Format(msgs.locale, "tunnelsCount", map[string]any{"count": count})
 }
 
-// TunnelsEmpty says "No tunnels. Previewing a port opens one, and so does a new port."
+// TunnelsEmpty says "No tunnels yet. One opens when an agent shows a preview or you preview a port."
 // in the language the app shows.
 //
-// Tunnel panel: shown instead of the list while no tunnel is open.
+// Tunnel panel: shown instead of the list of tunnels while none is open.
+// Phroura opens none by itself.
 func TunnelsEmpty() string { return In(i18n.Locale()).TunnelsEmpty() }
 
-// TunnelsEmpty says "No tunnels. Previewing a port opens one, and so does a new port."
+// TunnelsEmpty says "No tunnels yet. One opens when an agent shows a preview or you preview a port."
 // in the language of msgs.
 //
-// Tunnel panel: shown instead of the list while no tunnel is open.
+// Tunnel panel: shown instead of the list of tunnels while none is open.
+// Phroura opens none by itself.
 func (msgs Messages) TunnelsEmpty() string {
 	return Catalog.Format(msgs.locale, "tunnelsEmpty", nil)
 }
@@ -2029,31 +1931,17 @@ func (msgs Messages) TunnelSourceAgent() string {
 // TunnelSourceUser says "You"
 // in the language the app shows.
 //
-// Tunnel panel: who opened a tunnel: the user, with New tunnel…
+// Tunnel panel: who opened a tunnel: the user, with New tunnel…, by
+// previewing a port, or with a link in the terminal.
 func TunnelSourceUser() string { return In(i18n.Locale()).TunnelSourceUser() }
 
 // TunnelSourceUser says "You"
 // in the language of msgs.
 //
-// Tunnel panel: who opened a tunnel: the user, with New tunnel…
+// Tunnel panel: who opened a tunnel: the user, with New tunnel…, by
+// previewing a port, or with a link in the terminal.
 func (msgs Messages) TunnelSourceUser() string {
 	return Catalog.Format(msgs.locale, "tunnelSourceUser", nil)
-}
-
-// TunnelSourceAuto says "Auto"
-// in the language the app shows.
-//
-// Tunnel panel: who opened a tunnel: Phroura, for a port that started
-// listening or one the user previewed.
-func TunnelSourceAuto() string { return In(i18n.Locale()).TunnelSourceAuto() }
-
-// TunnelSourceAuto says "Auto"
-// in the language of msgs.
-//
-// Tunnel panel: who opened a tunnel: Phroura, for a port that started
-// listening or one the user previewed.
-func (msgs Messages) TunnelSourceAuto() string {
-	return Catalog.Format(msgs.locale, "tunnelSourceAuto", nil)
 }
 
 // TunnelConns says "{count, plural, =0 {No connections} one {# connection} other {# connections}}"
@@ -2107,15 +1995,13 @@ func (msgs Messages) TunnelLocalDiffers(remote string, local string) string {
 // TunnelClose says "Close tunnel"
 // in the language the app shows.
 //
-// Tunnel panel: button closing a tunnel; also an item of a port's menu in
-// the status bar, disabled while the port has no tunnel.
+// Tunnel panel: button closing a tunnel.
 func TunnelClose() string { return In(i18n.Locale()).TunnelClose() }
 
 // TunnelClose says "Close tunnel"
 // in the language of msgs.
 //
-// Tunnel panel: button closing a tunnel; also an item of a port's menu in
-// the status bar, disabled while the port has no tunnel.
+// Tunnel panel: button closing a tunnel.
 func (msgs Messages) TunnelClose() string {
 	return Catalog.Format(msgs.locale, "tunnelClose", nil)
 }
@@ -6698,18 +6584,20 @@ func (msgs Messages) SettingsNotifications() string {
 	return Catalog.Format(msgs.locale, "settingsNotifications", nil)
 }
 
-// SettingsPorts says "Ports and tunnels"
+// SettingsTunnels says "Tunnels"
 // in the language the app shows.
 //
-// Settings group.
-func SettingsPorts() string { return In(i18n.Locale()).SettingsPorts() }
+// Settings group: the tunnels forwarding ports of the server to this
+// computer.
+func SettingsTunnels() string { return In(i18n.Locale()).SettingsTunnels() }
 
-// SettingsPorts says "Ports and tunnels"
+// SettingsTunnels says "Tunnels"
 // in the language of msgs.
 //
-// Settings group.
-func (msgs Messages) SettingsPorts() string {
-	return Catalog.Format(msgs.locale, "settingsPorts", nil)
+// Settings group: the tunnels forwarding ports of the server to this
+// computer.
+func (msgs Messages) SettingsTunnels() string {
+	return Catalog.Format(msgs.locale, "settingsTunnels", nil)
 }
 
 // SettingsSecrets says "Private values"
@@ -13728,62 +13616,50 @@ func (msgs Messages) SettingsNotifyClick() string {
 	return Catalog.Format(msgs.locale, "settingsNotifyClick", nil)
 }
 
-// SettingsPortPrompt says "Offer a preview of new ports"
-// in the language the app shows.
-//
-// Settings, Ports: switch.
-func SettingsPortPrompt() string { return In(i18n.Locale()).SettingsPortPrompt() }
-
-// SettingsPortPrompt says "Offer a preview of new ports"
-// in the language of msgs.
-//
-// Settings, Ports: switch.
-func (msgs Messages) SettingsPortPrompt() string {
-	return Catalog.Format(msgs.locale, "settingsPortPrompt", nil)
-}
-
-// SettingsPortPromptNote says "Off, new ports are still forwarded; only the prompt stays away."
-// in the language the app shows.
-//
-// Settings, Ports: note under the prompt switch.
-func SettingsPortPromptNote() string { return In(i18n.Locale()).SettingsPortPromptNote() }
-
-// SettingsPortPromptNote says "Off, new ports are still forwarded; only the prompt stays away."
-// in the language of msgs.
-//
-// Settings, Ports: note under the prompt switch.
-func (msgs Messages) SettingsPortPromptNote() string {
-	return Catalog.Format(msgs.locale, "settingsPortPromptNote", nil)
-}
-
 // SettingsAgentTunnelClose says "Close agents' tunnels"
 // in the language the app shows.
 //
-// Settings, Ports: dropdown of how long after its remote port stops
+// Settings, Tunnels: dropdown of how long after its remote port stops
 // listening an agent's tunnel closes by itself.
 func SettingsAgentTunnelClose() string { return In(i18n.Locale()).SettingsAgentTunnelClose() }
 
 // SettingsAgentTunnelClose says "Close agents' tunnels"
 // in the language of msgs.
 //
-// Settings, Ports: dropdown of how long after its remote port stops
+// Settings, Tunnels: dropdown of how long after its remote port stops
 // listening an agent's tunnel closes by itself.
 func (msgs Messages) SettingsAgentTunnelClose() string {
 	return Catalog.Format(msgs.locale, "settingsAgentTunnelClose", nil)
 }
 
-// SettingsAgentTunnelCloseNote says "Counted from when the remote port stops listening. Tunnels you or Phroura opened stay."
+// SettingsAgentTunnelCloseNote says "Counted from when the remote port stops listening. Tunnels you opened stay."
 // in the language the app shows.
 //
-// Settings, Ports: note under Close agents' tunnels.
+// Settings, Tunnels: note under Close agents' tunnels.
 func SettingsAgentTunnelCloseNote() string { return In(i18n.Locale()).SettingsAgentTunnelCloseNote() }
 
-// SettingsAgentTunnelCloseNote says "Counted from when the remote port stops listening. Tunnels you or Phroura opened stay."
+// SettingsAgentTunnelCloseNote says "Counted from when the remote port stops listening. Tunnels you opened stay."
 // in the language of msgs.
 //
-// Settings, Ports: note under Close agents' tunnels.
+// Settings, Tunnels: note under Close agents' tunnels.
 func (msgs Messages) SettingsAgentTunnelCloseNote() string {
 	return Catalog.Format(msgs.locale, "settingsAgentTunnelCloseNote", nil)
+}
+
+// SettingsTunnelHiddenPorts says "The tunnel panel leaves out the ports of common services: {ports} (databases and system services)."
+// in the language the app shows.
+//
+// Settings, Tunnels: note on the ports the tunnel panel never lists.
+func SettingsTunnelHiddenPorts(ports string) string {
+	return In(i18n.Locale()).SettingsTunnelHiddenPorts(ports)
+}
+
+// SettingsTunnelHiddenPorts says "The tunnel panel leaves out the ports of common services: {ports} (databases and system services)."
+// in the language of msgs.
+//
+// Settings, Tunnels: note on the ports the tunnel panel never lists.
+func (msgs Messages) SettingsTunnelHiddenPorts(ports string) string {
+	return Catalog.Format(msgs.locale, "settingsTunnelHiddenPorts", map[string]any{"ports": ports})
 }
 
 // SettingsAfterMinutes says "{minutes, plural, one {After # minute} other {After # minutes}}"
@@ -13842,136 +13718,6 @@ func SettingsNeverClose() string { return In(i18n.Locale()).SettingsNeverClose()
 // Settings, Ports: choice of Close agents' tunnels: they stay until closed.
 func (msgs Messages) SettingsNeverClose() string {
 	return Catalog.Format(msgs.locale, "settingsNeverClose", nil)
-}
-
-// SettingsIgnoredPorts says "Ignored ports"
-// in the language the app shows.
-//
-// Settings, Ports: heading of the ports neither listed nor forwarded.
-func SettingsIgnoredPorts() string { return In(i18n.Locale()).SettingsIgnoredPorts() }
-
-// SettingsIgnoredPorts says "Ignored ports"
-// in the language of msgs.
-//
-// Settings, Ports: heading of the ports neither listed nor forwarded.
-func (msgs Messages) SettingsIgnoredPorts() string {
-	return Catalog.Format(msgs.locale, "settingsIgnoredPorts", nil)
-}
-
-// SettingsIgnoredPortsNote says "Neither listed nor forwarded. A port prompt's Ignore adds one here."
-// in the language the app shows.
-//
-// Settings, Ports: note under Ignored ports. Ignore is the port prompt's
-// button.
-func SettingsIgnoredPortsNote() string { return In(i18n.Locale()).SettingsIgnoredPortsNote() }
-
-// SettingsIgnoredPortsNote says "Neither listed nor forwarded. A port prompt's Ignore adds one here."
-// in the language of msgs.
-//
-// Settings, Ports: note under Ignored ports. Ignore is the port prompt's
-// button.
-func (msgs Messages) SettingsIgnoredPortsNote() string {
-	return Catalog.Format(msgs.locale, "settingsIgnoredPortsNote", nil)
-}
-
-// SettingsPortAdd says "Add"
-// in the language the app shows.
-//
-// Settings, Ports: button adding the port typed to the ignored ones; also
-// names the field.
-func SettingsPortAdd() string { return In(i18n.Locale()).SettingsPortAdd() }
-
-// SettingsPortAdd says "Add"
-// in the language of msgs.
-//
-// Settings, Ports: button adding the port typed to the ignored ones; also
-// names the field.
-func (msgs Messages) SettingsPortAdd() string {
-	return Catalog.Format(msgs.locale, "settingsPortAdd", nil)
-}
-
-// SettingsPortRemove says "Remove port {port}"
-// in the language the app shows.
-//
-// Settings, Ports: button on a port's chip.
-func SettingsPortRemove(port int) string { return In(i18n.Locale()).SettingsPortRemove(port) }
-
-// SettingsPortRemove says "Remove port {port}"
-// in the language of msgs.
-//
-// Settings, Ports: button on a port's chip.
-func (msgs Messages) SettingsPortRemove(port int) string {
-	return Catalog.Format(msgs.locale, "settingsPortRemove", map[string]any{"port": port})
-}
-
-// SettingsPortInvalid says "A port is a number from 1 to 65535."
-// in the language the app shows.
-//
-// Settings, Ports: what was typed is not a port.
-func SettingsPortInvalid() string { return In(i18n.Locale()).SettingsPortInvalid() }
-
-// SettingsPortInvalid says "A port is a number from 1 to 65535."
-// in the language of msgs.
-//
-// Settings, Ports: what was typed is not a port.
-func (msgs Messages) SettingsPortInvalid() string {
-	return Catalog.Format(msgs.locale, "settingsPortInvalid", nil)
-}
-
-// SettingsPortDefaults says "Always ignored as well: {ports} (databases and system services). Ports from 32768 up are listed but not forwarded."
-// in the language the app shows.
-//
-// Settings, Ports: note on the ports ignored by default.
-func SettingsPortDefaults(ports string) string { return In(i18n.Locale()).SettingsPortDefaults(ports) }
-
-// SettingsPortDefaults says "Always ignored as well: {ports} (databases and system services). Ports from 32768 up are listed but not forwarded."
-// in the language of msgs.
-//
-// Settings, Ports: note on the ports ignored by default.
-func (msgs Messages) SettingsPortDefaults(ports string) string {
-	return Catalog.Format(msgs.locale, "settingsPortDefaults", map[string]any{"ports": ports})
-}
-
-// SettingsMutedPorts says "Ports without a prompt"
-// in the language the app shows.
-//
-// Settings, Ports: heading of the ports forwarded without the prompt.
-func SettingsMutedPorts() string { return In(i18n.Locale()).SettingsMutedPorts() }
-
-// SettingsMutedPorts says "Ports without a prompt"
-// in the language of msgs.
-//
-// Settings, Ports: heading of the ports forwarded without the prompt.
-func (msgs Messages) SettingsMutedPorts() string {
-	return Catalog.Format(msgs.locale, "settingsMutedPorts", nil)
-}
-
-// SettingsMutedPortsNote says "Forwarded as usual, without the prompt."
-// in the language the app shows.
-//
-// Settings, Ports: note under Ports without a prompt.
-func SettingsMutedPortsNote() string { return In(i18n.Locale()).SettingsMutedPortsNote() }
-
-// SettingsMutedPortsNote says "Forwarded as usual, without the prompt."
-// in the language of msgs.
-//
-// Settings, Ports: note under Ports without a prompt.
-func (msgs Messages) SettingsMutedPortsNote() string {
-	return Catalog.Format(msgs.locale, "settingsMutedPortsNote", nil)
-}
-
-// SettingsMutedPortsEmpty says "None yet. A port prompt's Don't notify about this port adds one here."
-// in the language the app shows.
-//
-// Settings, Ports: no port without a prompt.
-func SettingsMutedPortsEmpty() string { return In(i18n.Locale()).SettingsMutedPortsEmpty() }
-
-// SettingsMutedPortsEmpty says "None yet. A port prompt's Don't notify about this port adds one here."
-// in the language of msgs.
-//
-// Settings, Ports: no port without a prompt.
-func (msgs Messages) SettingsMutedPortsEmpty() string {
-	return Catalog.Format(msgs.locale, "settingsMutedPortsEmpty", nil)
 }
 
 // SettingsPermLevels says "Levels"

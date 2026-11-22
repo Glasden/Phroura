@@ -38,8 +38,7 @@ func fixPermissions() []Permission {
 }
 
 // settingsGroupModel is the settings page on group, as on the developer's
-// machine connected to dev-hk: the reconnect defaults, ports ignored and
-// muted along the way, two grants of this run, two secrets saved on the
+// machine connected to dev-hk: the reconnect defaults, two grants of this run, two secrets saved on the
 // server, the new session's shortcut moved to Ctrl+Alt+N.
 func settingsGroupModel(t testing.TB, l lang, now time.Time, group int) *Model {
 	m := settingsModel(t, l, now)
@@ -48,7 +47,6 @@ func settingsGroupModel(t testing.TB, l lang, now time.Time, group int) *Model {
 	s.ConnectLast, s.AutoReconnect, s.MaxRetry, s.GiveUp = true, true, DefaultMaxRetry, DefaultGiveUp
 	s.AutoBrowse, s.AutoChanges, s.BrowseTree, s.DiffTree = true, true, true, true
 	s.NotifyWaiting, s.NotifyTurnEnd, s.NotifyRequests, s.NotifyMerge = true, true, true, true
-	s.PromptPorts, s.IgnoredPorts, s.MutedPorts = true, []int{4000, 9229}, []int{5173, 8787}
 	s.AgentTunnelCloseAfter = DefaultAgentTunnelCloseAfter
 	s.Permissions = fixPermissions()
 	s.Grants = []Grant{
@@ -92,11 +90,10 @@ var settingsScreens = []screen{
 			return []string{tx.SettingsNotifyWaiting(), tx.SettingsNotifyTurnEnd(), tx.SettingsNotifySubagents(), tx.SettingsNotifyMerge(), "ph-atlas-1",
 				tx.NotifyMore(2), tx.SettingsNotifyTest()}
 		}},
-	{name: "settings-ports", w: 1440, h: 900,
-		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setPorts) },
+	{name: "settings-tunnels", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setTunnels) },
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsPortPrompt(), tx.SettingsIgnoredPorts(), "9229", tx.SettingsPortAdd(),
-				tx.SettingsMutedPorts(), "8787"}
+			return []string{tx.SettingsTunnels(), tx.SettingsAgentTunnelClose(), tx.SettingsAfterMinutes(10), "5432"}
 		}},
 	{name: "settings-secrets", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setSecrets) },
@@ -378,43 +375,6 @@ func TestGrantRevoke(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText(tx.SettingsGrantsEmpty()) {
 		t.Error("no grants not said")
-	}
-}
-
-// TestPortLists adds a port to the ignored ones, refuses what is not a
-// port, and takes ports out of both lists.
-func TestPortLists(t *testing.T) {
-	tx := locales.In("en")
-	tt, m, _ := run(t, func(now time.Time) *Model { return settingsGroupModel(t, "en", now, setPorts) })
-	tt.Frame()
-	add := func(s string) {
-		t.Helper()
-		if err := tt.Click(tx.SettingsPortAdd()); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		tt.Type(s)
-		tt.Frame()
-		tt.Key(0, ui.KeyEnter)
-		tt.Frame()
-	}
-	add("70000")
-	if !tt.HasText(tx.SettingsPortInvalid()) || !slices.Equal(m.Settings.IgnoredPorts, []int{4000, 9229}) {
-		t.Fatalf("70000: %v %q", m.Settings.IgnoredPorts, tt.Texts())
-	}
-	m.Settings.portInput = ""
-	add("8080")
-	if tt.HasText(tx.SettingsPortInvalid()) || !slices.Equal(m.Settings.IgnoredPorts, []int{4000, 8080, 9229}) {
-		t.Fatalf("8080: %v", m.Settings.IgnoredPorts)
-	}
-	for _, p := range []int{4000, 8787} {
-		if err := tt.Click(tx.SettingsPortRemove(p)); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-	}
-	if !slices.Equal(m.Settings.IgnoredPorts, []int{8080, 9229}) || !slices.Equal(m.Settings.MutedPorts, []int{5173}) {
-		t.Errorf("after removing: %v %v", m.Settings.IgnoredPorts, m.Settings.MutedPorts)
 	}
 }
 

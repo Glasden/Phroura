@@ -47,16 +47,14 @@ func loadedShell(t *testing.T, o ShellOptions) *Shell {
 
 func TestServerSettingsFollowTheHost(t *testing.T) {
 	o := shellOptions(t)
-	a := claudeLayer("a-claude")
-	a.Ignored = []int{5432}
-	store := serverStore(map[string]localsettings.Server{"a": a, "b": claudeLayer("b-claude")})
+	store := serverStore(map[string]localsettings.Server{"a": claudeLayer("a-claude"), "b": claudeLayer("b-claude")})
 	store.value.Appearance.UIFontSize = localsettings.Of(16)
 	o.Settings = store
 	s := loadedShell(t, o)
 	s.Connect("a")
 	m := s.Model()
-	if claudeOf(&m.Settings).Command != "a-claude" || !slices.Equal(m.Settings.IgnoredPorts, []int{5432}) || m.ServerCard != nil || m.Settings.Server != "a" {
-		t.Fatalf("a shows %q, ports %v", claudeOf(&m.Settings).Command, m.Settings.IgnoredPorts)
+	if claudeOf(&m.Settings).Command != "a-claude" || m.ServerCard != nil || m.Settings.Server != "a" {
+		t.Fatalf("a shows %q", claudeOf(&m.Settings).Command)
 	}
 	claudeOf(&m.Settings).Command = "a-edited"
 	m.Settings.UIFontSize = 14
@@ -69,7 +67,7 @@ func TestServerSettingsFollowTheHost(t *testing.T) {
 	}
 	s.Connect("b")
 	m = s.Model()
-	if claudeOf(&m.Settings).Command != "b-claude" || len(m.Settings.IgnoredPorts) != 0 || m.Settings.UIFontSize != 14 {
+	if claudeOf(&m.Settings).Command != "b-claude" || m.Settings.UIFontSize != 14 {
 		t.Fatal("b took a's settings, or lost this computer's")
 	}
 	if got := m.Settings.Servers; len(got) != 1 || got[0].Key != "a" {
@@ -341,7 +339,7 @@ func TestServerSettingsStateUnreadable(t *testing.T) {
 func TestServerSettingsIdleChangesWhileTheStateIsRead(t *testing.T) {
 	recent := []localstate.Host{{Target: "a", Used: time.Unix(2, 0)}, {Target: "b", Used: time.Unix(1, 0)}}
 	aOwn := claudeLayer("a-claude")
-	aOwn.Muted, aOwn.Quick = []int{3010}, []string{view.QuickShell}
+	aOwn.Quick = []string{view.QuickShell}
 	aOwn.Visibility = map[string][]string{proto.AgentClaude: {}}
 	for _, tc := range []struct {
 		name    string
@@ -383,7 +381,7 @@ func TestServerSettingsIdleChangesWhileTheStateIsRead(t *testing.T) {
 				t.Error("the change went to the top level")
 			}
 			if tc.servers != nil {
-				if a := v.Servers["a"]; !slices.Equal(a.Muted, []int{3010}) || !slices.Equal(a.Quick, []string{view.QuickShell}) || a.Visibility[proto.AgentClaude] == nil {
+				if a := v.Servers["a"]; !slices.Equal(a.Quick, []string{view.QuickShell}) || a.Visibility[proto.AgentClaude] == nil {
 					t.Errorf("a's own settings were replaced: %+v", a)
 				}
 			}

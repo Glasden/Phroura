@@ -1,10 +1,8 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"net"
-	"slices"
 	"sync/atomic"
 	"time"
 
@@ -14,16 +12,14 @@ import (
 )
 
 // tunnelState is a connection's tunnels as the panel shows them (DESIGN
-// §9.11.6), the auto-close timers of agents' tunnels and the automatic
-// forwards being made. UI thread; the manager's notifications only post
-// back to it.
+// §9.11.6) and the auto-close timers of agents' tunnels. UI thread; the
+// manager's notifications only post back to it.
 type tunnelState struct {
 	manager  *tunnel.Manager
 	observed bool
 	snapshot proto.PortsSnapshot
 	expiries map[string]*tunnelExpiry
 	duration time.Duration
-	forwards map[int]map[*portForward]struct{}
 	// queued gathers the manager's notifications, one a connection opens
 	// or closes, into one sync on the UI thread.
 	queued atomic.Bool
@@ -32,7 +28,6 @@ type tunnelExpiry struct {
 	since, at time.Time
 	stop      func()
 }
-type portForward struct{ cancel context.CancelFunc }
 
 func (a *App) watchTunnels(c *connection) {
 	if c.tunnels == nil || c.tunnelState.manager == c.tunnels {
@@ -64,7 +59,7 @@ func (a *App) syncTunnels(c *connection) {
 	for _, e := range entries {
 		alive[e.ID] = true
 		v := view.Tunnel{ID: e.ID, RemoteHost: e.RemoteHost, Remote: e.RemotePort, Local: e.LocalPort,
-			Source: view.TunnelSource(e.Source), Session: e.Session, Conns: e.Conns}
+			Loopback: proto.IsLoopbackHost(e.RemoteHost), Source: view.TunnelSource(e.Source), Session: e.Session, Conns: e.Conns}
 		if x := c.tunnelState.expiries[e.ID]; x != nil {
 			v.ClosesAt = x.at
 		}
@@ -78,25 +73,22 @@ func (a *App) syncTunnels(c *connection) {
 			delete(c.tunnelState.expiries, id)
 		}
 	}
-	// Rebuild even historical ports: a later reappearance must not reuse a dead URL.
-	for port, v := range c.ports {
+	// A port's tunnel is one to the server's loopback; the panel lists the
+	// ports without one under the tunnels.
+	for i := range a.m.Ports {
+		v := &a.m.Ports[i]
 		v.TunnelID, v.Local, v.LocalURL = "", 0, ""
 		for _, e := range entries {
-			if e.RemotePort == port && proto.IsLoopbackHost(e.RemoteHost) && (v.TunnelID == "" || e.RemoteHost == "localhost") {
+			if e.RemotePort == v.Remote && proto.IsLoopbackHost(e.RemoteHost) && (v.TunnelID == "" || e.RemoteHost == proto.DefaultTunnelHost) {
 				v.TunnelID, v.Local = e.ID, e.LocalPort
 				v.LocalURL = fmt.Sprintf("http://localhost:%d", e.LocalPort)
 				// Port clicks forward localhost, so prefer that tunnel when both exist.
-				if e.RemoteHost == "localhost" {
+				if e.RemoteHost == proto.DefaultTunnelHost {
 					break
 				}
 			}
 		}
-		c.ports[port] = v
-		if shown := a.visiblePort(port); shown != nil {
-			shown.TunnelID, shown.Local, shown.LocalURL = v.TunnelID, v.Local, v.LocalURL
-		}
 	}
-	a.syncPortPreviews()
 }
 
 func tunnelListening(e tunnel.Entry, snapshot proto.PortsSnapshot) bool {
@@ -268,26 +260,5 @@ func (a *App) tunnelError(err view.TunnelError) {
 		a.notify(view.NoticeError, view.NoticeTunnelUnavailable)
 	case view.TunnelFailed:
 		a.notify(view.NoticeError, view.NoticeTunnelFailed)
-	}
-}
-
-// ignorePortTunnels cancels the automatic forwards being made to ports
-// and closes their automatic tunnels; agents' and the user's stay.
-func (a *App) ignorePortTunnels(c *connection, ports []int) {
-	for port, forwards := range c.tunnelState.forwards {
-		if slices.Contains(ports, port) {
-			for f := range forwards {
-				f.cancel()
-			}
-			delete(c.tunnelState.forwards, port)
-		}
-	}
-	if c.tunnels == nil {
-		return
-	}
-	for _, e := range c.tunnels.Entries() {
-		if e.Source == tunnel.Auto && slices.Contains(ports, e.RemotePort) {
-			a.closeTunnel(c, e.ID)
-		}
 	}
 }

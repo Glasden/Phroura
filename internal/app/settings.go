@@ -42,7 +42,7 @@ func defaultSettings() view.Settings {
 		ChatAgentCards: view.DefaultAgentCards, ChatDelegationCards: view.DefaultDelegationCards,
 		StatusUsage: true, ConnectLast: true, AutoSplit: view.AutoSplitOff, AutoBrowse: true, AutoChanges: true, BrowseTree: true, DiffTree: true,
 		AutoReconnect: true, MaxRetry: view.DefaultMaxRetry, GiveUp: view.DefaultGiveUp,
-		NotifyWaiting: true, NotifyTurnEnd: true, NotifyRequests: true, NotifyMerge: true, PromptPorts: true,
+		NotifyWaiting: true, NotifyTurnEnd: true, NotifyRequests: true, NotifyMerge: true,
 		AgentTunnelCloseAfter: view.DefaultAgentTunnelCloseAfter,
 		Shortcuts:             view.DefaultShortcuts(), Version: version.Version, Protocol: proto.Version,
 	}
@@ -105,7 +105,7 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 		{v.Notifications.TurnEnd, &s.NotifyTurnEnd},
 		{v.Notifications.PendingRequests, &s.NotifyRequests}, {v.Notifications.Merge, &s.NotifyMerge},
 		{v.Notifications.SubagentTurnEnd, &s.NotifySubagents},
-		{v.Ports.Prompt, &s.PromptPorts}, {v.Preview.AutoBrowse, &s.AutoBrowse},
+		{v.Preview.AutoBrowse, &s.AutoBrowse},
 		{v.Preview.AutoChanges, &s.AutoChanges}, {v.Preview.Wrap, &s.PreviewWrap},
 		{v.Preview.AutoZoomImage, &s.AutoZoomImage}, {v.Preview.BrowserControl, &s.BrowserControl},
 		{v.Preview.BrowseTree, &s.BrowseTree}, {v.Preview.DiffTree, &s.DiffTree},
@@ -149,7 +149,6 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	if x := v.Ports.AgentTunnelCloseSeconds; x.Present && x.V >= 0 && int64(x.V) <= int64((1<<63-1)/time.Second) {
 		s.AgentTunnelCloseAfter = time.Duration(x.V) * time.Second
 	}
-	s.IgnoredPorts, s.MutedPorts = normalizedPorts(v.Ports.Ignored), normalizedPorts(v.Ports.Muted)
 	shortcuts := map[string]view.KeyCombo{}
 	for action, x := range v.Shortcuts {
 		if k, ok := view.ParseKeyCombo(x.V); x.Present && ok {
@@ -232,7 +231,6 @@ func applyServerLayer(s *view.Settings, layer localsettings.Server) {
 	s.Agents, s.Quick = from.Agents, from.Quick
 	s.Subagents.Presets = from.Subagents.Presets
 	s.Subagents.Visibility, s.Subagents.VisibilityKept = from.Subagents.Visibility, from.Subagents.VisibilityKept
-	s.IgnoredPorts, s.MutedPorts = from.IgnoredPorts, from.MutedPorts
 	s.SubagentsPage = view.Settings{}.SubagentsPage
 }
 
@@ -243,7 +241,6 @@ func keepServerLayer(dst *view.Settings, src view.Settings) {
 	dst.Agents, dst.Quick = src.Agents, src.Quick
 	dst.Subagents.Presets = src.Subagents.Presets
 	dst.Subagents.Visibility, dst.Subagents.VisibilityKept = src.Subagents.Visibility, src.Subagents.VisibilityKept
-	dst.IgnoredPorts, dst.MutedPorts = src.IgnoredPorts, src.MutedPorts
 	dst.SubagentsPage = src.SubagentsPage
 }
 
@@ -422,7 +419,7 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	}
 	v.Notifications = localsettings.Notifications{SessionWaiting: override(s.NotifyWaiting, true), TurnEnd: override(s.NotifyTurnEnd, true),
 		PendingRequests: override(s.NotifyRequests, true), Merge: override(s.NotifyMerge, true), SubagentTurnEnd: override(s.NotifySubagents, false)}
-	v.Ports = localsettings.Ports{AgentTunnelCloseSeconds: override(int(s.AgentTunnelCloseAfter/time.Second), int(view.DefaultAgentTunnelCloseAfter/time.Second)), Prompt: override(s.PromptPorts, true), Ignored: normalizedPorts(s.IgnoredPorts), Muted: normalizedPorts(s.MutedPorts)}
+	v.Ports = localsettings.Ports{AgentTunnelCloseSeconds: override(int(s.AgentTunnelCloseAfter/time.Second), int(view.DefaultAgentTunnelCloseAfter/time.Second))}
 	def := view.DefaultShortcuts()
 	v.Shortcuts = map[string]localsettings.Value[string]{}
 	for action, k := range view.NormalizeShortcuts(s.Shortcuts) {
@@ -493,17 +490,6 @@ func serversSame(a, b map[string]localsettings.Server) bool {
 	return true
 }
 
-func normalizedPorts(ports []int) []int {
-	var out []int
-	for _, port := range ports {
-		if port >= 1 && port <= 65535 {
-			out = append(out, port)
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
-}
-
 func permissionLevel(p view.Permission) chana.Level {
 	if p.Input {
 		if p.Level == 1 {
@@ -555,7 +541,6 @@ func (a *App) syncSettings() {
 	}
 	a.syncChildNews()
 	a.syncGrants()
-	a.syncPortSettings()
 	a.syncTunnelSettings()
 	a.syncSpawnExpiry()
 }

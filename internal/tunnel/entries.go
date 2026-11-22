@@ -11,7 +11,6 @@ type Source string
 const (
 	Agent Source = "agent"
 	User  Source = "user"
-	Auto  Source = "auto"
 )
 
 // Entry is local controller data, independent of the wire's TunnelInfo.

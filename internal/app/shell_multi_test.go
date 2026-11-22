@@ -167,7 +167,6 @@ func TestKeepServerLayerMatchesApply(t *testing.T) {
 	rich.Quick = rich.Quick[:1]
 	rich.Subagents.Presets = append(rich.Subagents.Presets, view.Preset{Kind: proto.AgentCodex, Name: "mine", Mode: proto.SpawnModeExec})
 	rich.Subagents.Visibility = map[string][]string{"claude": {"codex/mine"}}
-	rich.IgnoredPorts, rich.MutedPorts = []int{3000}, []int{4000}
 	layer := serverLayerOf(rich)
 
 	base := defaultSettings()

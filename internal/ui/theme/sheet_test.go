@@ -59,7 +59,7 @@ func sheet(c *ui.Context) {
 				for _, ch := range []struct {
 					s    string
 					kind ChipStyle
-				}{{"3000", t.Chip.NewPort}, {"5173", t.Chip.Port}, {"10.0.3.12", t.Chip.NonLoopback}} {
+				}{{"2", t.Chip.Pending}, {"5173", t.Chip.Port}, {"10.0.3.12", t.Chip.NonLoopback}} {
 					k := ui.Row(c).Height(t.Chip.Height).Padding(0, 8).AlignItems(ui.Center).
 						Radius(t.Chip.Radius).Background(ch.kind.Background)
 					if ch.kind.Border != ui.Transparent {

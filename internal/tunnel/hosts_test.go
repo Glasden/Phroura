@@ -72,15 +72,11 @@ func TestRejectNonLoopback(t *testing.T) {
 	for _, host := range []string{"", "example.com", "10.0.0.1", "128.0.0.1", "2001:db8::1", "[::1]", "localhost.evil", "::1%lo",
 		// IPv4-mapped IPv6 is not loopback (protocol §5.5): one definition for preview.open and tunnels.
 		"::ffff:127.0.0.1"} {
-		// Agents' tunnels (Ensure) and those of ports found listening.
+		// Agents' tunnels (Ensure) stay on loopback without confirmation.
 		_, _, err := m.Ensure(t.Context(), host, 80, 0)
 		pe, ok := proto.AsError(err)
 		if !ok || pe.Code != proto.CodeInvalidParams {
 			t.Errorf("Ensure(%q): %v", host, err)
-		}
-		_, _, err = m.EnsureFrom(t.Context(), host, 80, 0, Auto, "")
-		if pe, ok := proto.AsError(err); !ok || pe.Code != proto.CodeInvalidParams {
-			t.Errorf("EnsureFrom(%q, auto): %v", host, err)
 		}
 	}
 }

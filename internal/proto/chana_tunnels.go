@@ -12,7 +12,7 @@ const (
 	MethodTunnelList  = "tunnel.list"
 	MethodTunnelClose = "tunnel.close"
 	// DefaultTunnelHost is tunnel.open's remoteHost when none is given: the
-	// tunnel preview.open and the ports panel share.
+	// tunnel preview.open and the tunnel panel share.
 	DefaultTunnelHost = "localhost"
 )
 
@@ -20,7 +20,6 @@ const (
 const (
 	TunnelByAgent = "agent"
 	TunnelByUser  = "user"
-	TunnelByAuto  = "auto"
 )
 
 var (
@@ -125,7 +124,7 @@ type TunnelEntry struct {
 	RemoteHost  string  `json:"remoteHost"`
 	RemotePort  int     `json:"remotePort"`
 	LocalPort   int     `json:"localPort"`
-	CreatedBy   string  `json:"createdBy"` // TunnelByAgent, TunnelByUser or TunnelByAuto
+	CreatedBy   string  `json:"createdBy"` // TunnelByAgent or TunnelByUser
 	Session     *string `json:"session"`   // the agent's session; null for the others
 	Connections int     `json:"connections"`
 }

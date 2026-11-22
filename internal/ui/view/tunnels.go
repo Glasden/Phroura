@@ -29,8 +29,9 @@ type tunnelPanel struct {
 	focus bool
 }
 
-// tunnelsButton is the button at the start of the status bar's ports: the
-// cable and how many tunnels are open. It opens the tunnel panel.
+// tunnelsButton is the status bar's tunnel button (§9.11.6): the cable and
+// how many tunnels are open. It opens the tunnel panel; nothing else of
+// the tunnels or the ports takes room in the bar (ADR-0094).
 func tunnelsButton(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	p := &m.tunnels
@@ -54,10 +55,11 @@ func tunnelsButton(c *ui.Context, t *theme.Tokens, m *Model) {
 	tunnelsPopover(c, t, m, b)
 }
 
-// tunnelsPopover is the tunnel panel (§9.11.6) below the button: each
-// tunnel with its source, session, connections and close button, then
-// "New tunnel…", which shows the form in its place. While the connection
-// is down the rows are muted and cannot be closed.
+// tunnelsPopover is the tunnel panel (§9.11.6) above the button: each
+// tunnel with its source, session, connections, preview and close buttons,
+// then the ports without a tunnel, then "New tunnel…", which shows the
+// form in its place. While the connection is down the rows are muted and
+// do nothing. No taller than the window has room for: the ports scroll.
 func tunnelsPopover(c *ui.Context, t *theme.Tokens, m *Model, anchor ui.Element) {
 	tx := locales.In(c.Locale())
 	p := &m.tunnels
@@ -72,9 +74,9 @@ func tunnelsPopover(c *ui.Context, t *theme.Tokens, m *Model, anchor ui.Element)
 	live := m.Host.State == ConnConnected
 	var portIn ui.Element
 	widget.Popover(c, anchor, &p.open, func(panel ui.Element) {
-		panel.Width(t.Layout.TunnelPanel).Padding(theme.Space(1.5))
-		ui.Column(c).Children(func() {
-			ui.Row(c).Padding(theme.Space(2), theme.Space(2.5)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+		panel.Width(t.Layout.TunnelPanel).MaxHeight(popoverRoom(c, t, anchor)).Padding(theme.Space(1.5))
+		ui.Column(c).Shrink(1).MinHeight(0).Children(func() {
+			ui.Row(c).Padding(theme.Space(2), theme.Space(2.5)).Gap(theme.Space(2)).AlignItems(ui.Center).Shrink(0).Children(func() {
 				text(c, tx.TunnelsTitle(), t.Type.BodyStrong, t.Color.Text)
 				if n := len(m.Tunnels); n > 0 {
 					mono(c, t, strconv.Itoa(n), t.Type.Caption, t.Color.TextMuted)
@@ -95,6 +97,7 @@ func tunnelsPopover(c *ui.Context, t *theme.Tokens, m *Model, anchor ui.Element)
 				// The countdowns go down by the second while the panel shows.
 				c.After(time.Second - time.Duration(now.Nanosecond()))
 			}
+			panelPorts(c, t, m)
 			ui.Box(c).Height(1).Shrink(0).Margin(theme.Space(1.5), 0).Background(t.Color.Hairline)
 			if !p.form {
 				if tunnelNewButton(c, t, tx).Clicked() {
@@ -122,8 +125,9 @@ func tunnelsPopover(c *ui.Context, t *theme.Tokens, m *Model, anchor ui.Element)
 
 // tunnelRow is a tunnel of the panel: remote → local, a Warning mark when
 // the local port differs; under it the source, the session, the
-// connections and the countdown of an agent's tunnel about to close; the
-// close button at the right.
+// connections and the countdown of an agent's tunnel about to close; at
+// the right Preview, for a tunnel to the server's loopback, which puts the
+// panel away, and Close.
 func tunnelRow(c *ui.Context, t *theme.Tokens, m *Model, tn Tunnel, live bool, now time.Time) {
 	tx := locales.In(c.Locale())
 	fg := t.Color.Text
@@ -152,14 +156,18 @@ func tunnelRow(c *ui.Context, t *theme.Tokens, m *Model, tn Tunnel, live bool, n
 				text(c, tunnelMeta(tx, tn, live, now), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 			})
 		})
-		if widget.IconButton(c, icons.X, tx.TunnelClose(), widget.Compact(), widget.Disabled(!live)).Shrink(0).Clicked() {
+		if tn.Loopback && widget.IconButton(c.Key("preview"), icons.Globe, tx.PortPreview(), widget.Compact(), widget.Disabled(!live)).Shrink(0).Clicked() {
+			m.tunnels.open = false
+			m.do(Action{Kind: DoTunnelPreview, ID: tn.ID})
+		}
+		if widget.IconButton(c.Key("close"), icons.X, tx.TunnelClose(), widget.Compact(), widget.Disabled(!live)).Shrink(0).Clicked() {
 			m.do(Action{Kind: DoTunnelClose, ID: tn.ID})
 		}
 	})
 }
 
 // tunnelRemote is a tunnel's remote end: ":5173" for localhost, as the
-// port chips write it, "10.0.0.5:8080" and "[::1]:8080" otherwise.
+// panel's ports write it, "10.0.0.5:8080" and "[::1]:8080" otherwise.
 func tunnelRemote(tn Tunnel) string {
 	port := strconv.Itoa(tn.Remote)
 	host := textsafe.Line(tn.RemoteHost, 64)
@@ -171,13 +179,10 @@ func tunnelRemote(tn Tunnel) string {
 
 // tunnelSource is who opened a tunnel, as its chip says.
 func tunnelSource(tx locales.Messages, s TunnelSource) string {
-	switch s {
-	case TunnelAgent:
+	if s == TunnelAgent {
 		return tx.TunnelSourceAgent()
-	case TunnelUser:
-		return tx.TunnelSourceUser()
 	}
-	return tx.TunnelSourceAuto()
+	return tx.TunnelSourceUser()
 }
 
 // tunnelMeta is the line under a tunnel after its source: its session,

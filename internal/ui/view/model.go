@@ -286,12 +286,11 @@ type Model struct {
 	// graph is the full-window history (§9.8).
 	graph historyZoomState
 
+	// Ports are the server's listening ports the tunnel panel lists, by
+	// number; nothing forwards them until the user asks (ADR-0094).
 	Ports      []Port
 	Tunnels    []Tunnel
 	TunnelForm TunnelForm
-	// PortPrompt is the remote port to offer preview for, or zero. The view
-	// owns its timer and sends DoPortDismissPrompt when it expires.
-	PortPrompt int
 	// Helper is the helper on the server (protocol §3): checked and
 	// deployed as the connection comes up.
 	Helper Helper
@@ -1203,18 +1202,19 @@ type TunnelSource string
 const (
 	TunnelAgent TunnelSource = "agent"
 	TunnelUser  TunnelSource = "user"
-	TunnelAuto  TunnelSource = "auto"
 )
 
 // Tunnel is a tunnel the panel lists (§9.11.6), in the order they opened:
 // Local on this computer's loopback forwards to RemoteHost:Remote on the
-// server's side. Session is the session of the agent that opened it, the
-// server's, untrusted; Conns how many connections go through it now.
-// ClosesAt is when an agent's tunnel closes by itself, its remote port
-// gone; zero for never.
+// server's side; Loopback says RemoteHost is the server's loopback, where
+// a preview may show it. Session is the session of the agent that opened
+// it, the server's, untrusted; Conns how many connections go through it
+// now. ClosesAt is when an agent's tunnel closes by itself, its remote
+// port gone; zero for never.
 type Tunnel struct {
 	ID, RemoteHost string
 	Remote, Local  int
+	Loopback       bool
 	Source         TunnelSource
 	Session        string
 	Conns          int
@@ -1238,7 +1238,8 @@ const (
 	TunnelFailed
 )
 
-// Port is a port listening on the server (§9.11.6).
+// Port is a port listening on the server (§9.11.6). TunnelID is its
+// tunnel to the server's loopback, if any.
 type Port struct {
 	TunnelID      string
 	Remote, Local int
@@ -1246,8 +1247,6 @@ type Port struct {
 	Process       string // untrusted server text; sanitize before displaying
 	Command       string // untrusted server text; sanitize before displaying
 	Dir           string // untrusted server path; sanitize before displaying
-	New           bool   // not yet seen by the user
-	Previewing    bool   // a preview shows it
 }
 
 // ActivityKind is what an entry of the activity log records.
@@ -1652,12 +1651,8 @@ type Settings struct {
 	// notification as NotifyTurnEnd says and "updated" on its row and the
 	// taskbar; off, its parent brings the reply back (ADR-0084).
 	NotifySubagents bool
-	// The Ports group (§9.11.6): PromptPorts offers a new port's preview;
-	// IgnoredPorts are neither shown nor forwarded, MutedPorts not
-	// offered. Both sorted.
-	PromptPorts              bool
-	IgnoredPorts, MutedPorts []int
-	// AgentTunnelCloseAfter is zero for never; otherwise a positive duration.
+	// AgentTunnelCloseAfter is the Tunnels group's (§9.11.6): zero for
+	// never; otherwise a positive duration.
 	AgentTunnelCloseAfter time.Duration
 	// Secrets are the server's saved secrets, by their metadata (§11.2).
 	Secrets Secrets
@@ -1668,10 +1663,8 @@ type Settings struct {
 	Version  string
 	Protocol int
 
-	// The page's state, not saved: the port being typed into the ignored
-	// ones, and the shortcut being recorded with what went wrong last.
-	portInput  string
-	portBad    bool
+	// The page's state, not saved: the shortcut being recorded with what
+	// went wrong last.
 	recording  string
 	recordNote shortcutNote
 }
@@ -2028,21 +2021,19 @@ const (
 	// DoRetryConnection retries immediately while reconnecting, or reconnects
 	// while disconnected; corresponds to conn.Manager.RetryNow.
 	DoRetryConnection
-	DoTunnelClose       // ID identifies the tunnel; also used by the port menu
-	DoTunnelCreate      // Host and Port are the remote target
-	DoPortPreview       // forward Port if needed, then show it in the shown session
-	DoPortIgnore        // hide Port for this run on this host
-	DoPortMute          // stop prompts for Port for this run on this host
-	DoPortDismissPrompt // clear the prompt if it is for Port (or Port is zero)
-	DoSetupPath         // write PATH's block into the rc files shown (§11.3), then check again
-	DoSetupAgent        // write Agent's hooks, notify and docs in its directories shown (§11.4)
-	DoSetupTmux         // write the recommended tmux configuration shown (§11.3)
-	DoSetupPathRemove   // undo what Phroura wrote for PATH (ADR-0010)
-	DoSetupAgentRemove  // undo what Phroura wrote for Agent
-	DoSetupTmuxRemove   // undo the tmux block; the running server keeps its options
-	DoSetupDismiss      // Shell remembers "Do not show again" for the whole card
-	DoSetupRecheck      // read-only; also refreshes Settings when the card is dismissed
-	DoSetupRestore      // Shell forgets "Do not show again" for this host
+	DoTunnelClose      // ID identifies the tunnel
+	DoTunnelCreate     // Host and Port are the remote target
+	DoTunnelPreview    // show the tunnel ID, to the server's loopback, in the shown session
+	DoPortPreview      // forward Port if needed, then show it in the shown session
+	DoSetupPath        // write PATH's block into the rc files shown (§11.3), then check again
+	DoSetupAgent       // write Agent's hooks, notify and docs in its directories shown (§11.4)
+	DoSetupTmux        // write the recommended tmux configuration shown (§11.3)
+	DoSetupPathRemove  // undo what Phroura wrote for PATH (ADR-0010)
+	DoSetupAgentRemove // undo what Phroura wrote for Agent
+	DoSetupTmuxRemove  // undo the tmux block; the running server keeps its options
+	DoSetupDismiss     // Shell remembers "Do not show again" for the whole card
+	DoSetupRecheck     // read-only; also refreshes Settings when the card is dismissed
+	DoSetupRestore     // Shell forgets "Do not show again" for this host
 	// DoServerSettingsCopy gives the window's server the layer of the
 	// settings of the server keyed Name (ADR-0086); DoServerSettingsDefault
 	// the defaults. Both decide the server card's question.

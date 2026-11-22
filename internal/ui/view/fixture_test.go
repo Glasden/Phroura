@@ -374,7 +374,9 @@ func mainModel(t testing.TB, l lang, now time.Time, pending bool) *Model {
 			{ID: "diff-atlas", Kind: TabDiff, Title: "atlas-web", Agent: true, Diff: searchDiff()},
 		}},
 		Activity: activity(l, !pending),
-		Ports:    []Port{{Remote: 5173, Local: 5173, Previewing: true}, {Remote: 8080, Local: 8080, New: true}},
+		Ports: []Port{{Remote: 5173, Local: 5173, LocalURL: "http://localhost:5173", Process: "vite", Dir: "/home/dev/atlas-web", TunnelID: "t-search"},
+			{Remote: 8080, Process: "node", Dir: "/home/dev/atlas-api"}},
+		Tunnels:  []Tunnel{{ID: "t-search", RemoteHost: "localhost", Remote: 5173, Local: 5173, Source: TunnelAgent, Session: "ph-atlas-1", Conns: 3, Loopback: true}},
 		Helper:   Helper{State: HelperReady, Version: "0.3.0"},
 		Settings: Settings{Agents: DefaultAgents(), Quick: DefaultQuick()},
 	}

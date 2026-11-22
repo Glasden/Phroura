@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"slices"
 
@@ -11,74 +10,30 @@ import (
 	"phroura/internal/ui/view"
 )
 
-// ephemeralPorts is where Linux's default local port range starts.
-const ephemeralPorts = 32768
-
-// These infrastructure services are rarely a development preview; the
-// Ports settings name the same list.
+// These infrastructure services are rarely a development preview: the
+// tunnel panel leaves them out, and the Tunnels settings name them.
 func defaultIgnoredPort(port int) bool { return slices.Contains(view.DefaultIgnoredPorts, port) }
 
-// applyPorts merges listening addresses by port number. History belongs to
-// the SSH connection: restarting serve must not establish another baseline.
-// All port model and history mutations run on the UI thread.
+// applyPorts lists the server's ports in the tunnel panel (DESIGN §9.11.6),
+// their listening addresses merged by number. Nothing is forwarded until
+// the user asks (ADR-0094). All port model mutations run on the UI thread.
 func (a *App) applyPorts(c *connection, snapshot proto.PortsSnapshot) {
 	if !a.live(c) {
 		return
 	}
-	a.tunnelPorts(c, snapshot)
-	c.portsSnapshot = snapshot
-	a.filterPorts(c, snapshot, false)
-}
-
-func (a *App) filterPorts(c *connection, snapshot proto.PortsSnapshot, baseline bool) {
-	if c.ports == nil {
-		c.ports = map[int]view.Port{}
-	}
 	seen := map[int]bool{}
 	var ports []view.Port
-	var fresh []int
 	for _, p := range snapshot.Ports {
-		if p.Port < 1 || p.Port > 65535 || p.PID == nil || *p.PID <= 0 ||
-			defaultIgnoredPort(p.Port) || slices.Contains(a.m.Settings.IgnoredPorts, p.Port) || seen[p.Port] {
+		if p.Port < 1 || p.Port > 65535 || p.PID == nil || *p.PID <= 0 || defaultIgnoredPort(p.Port) || seen[p.Port] {
 			continue
 		}
 		seen[p.Port] = true
-		v, known := c.ports[p.Port]
-		v.Remote = p.Port
-		v.Process, v.Command, v.Dir = portText(p.Process), portText(p.Cmdline), portText(p.CWD)
-		if baseline && a.visiblePort(p.Port) == nil {
-			v.New = false
-		}
-		if !known && c.portsReady && !baseline {
-			v.New = true
-			fresh = append(fresh, p.Port)
-		}
-		c.ports[p.Port] = v
-		ports = append(ports, v)
+		ports = append(ports, view.Port{Remote: p.Port, Process: portText(p.Process), Command: portText(p.Cmdline), Dir: portText(p.CWD)})
 	}
-	c.portsReady = true
 	slices.SortFunc(ports, func(a, b view.Port) int { return a.Remote - b.Remote })
 	a.m.Ports = ports
-	if !seen[a.m.PortPrompt] || !a.m.Settings.PromptPorts || slices.Contains(a.m.Settings.MutedPorts, a.m.PortPrompt) {
-		a.m.PortPrompt = 0
-	}
-	// Snapshots have no arrival order within them. Ascending port order
-	// makes simultaneous discoveries deterministic; the last eligible wins.
-	slices.Sort(fresh)
-	for _, port := range fresh {
-		// Ports from 32768 up are mostly ephemeral (Linux's local port
-		// range): they show, but neither prompt nor take a tunnel.
-		// A click forwards them on demand.
-		if port >= ephemeralPorts {
-			continue
-		}
-		if a.m.Settings.PromptPorts && !slices.Contains(a.m.Settings.MutedPorts, port) {
-			a.m.PortPrompt = port
-		}
-		a.forwardPort(c, port, false)
-	}
-	a.syncTunnels(c)
-	a.syncPortPreviews()
+	// Then the agents' tunnels by what listens, and the ports' tunnels.
+	a.tunnelPorts(c, snapshot)
 }
 
 func portText(s *string) string {
@@ -97,38 +52,18 @@ func (a *App) visiblePort(port int) *view.Port {
 	return nil
 }
 
-func (a *App) portForwarded(c *connection, port, local int) {
-	if local == 0 || c.ports == nil {
-		return
-	}
-	v, ok := c.ports[port]
-	if !ok {
-		return
-	}
-	v.Local, v.LocalURL = local, fmt.Sprintf("http://localhost:%d", local)
-	c.ports[port] = v
-	if shown := a.visiblePort(port); shown != nil {
-		shown.Local, shown.LocalURL = v.Local, v.LocalURL
-	}
-}
-
-func (a *App) forwardPort(c *connection, port int, preview bool) {
-	if c.tunnels == nil {
+// previewPort is the user's click on a listed port: it forwards the port,
+// reusing a tunnel there, and shows it in the session shown once
+// forwarded. A tunnel failing says so: the click is the only way a port
+// gets one now (ADR-0094).
+func (a *App) previewPort(port int) {
+	c := a.current
+	if c == nil || !a.live(c) || c.tunnels == nil || a.visiblePort(port) == nil {
 		return
 	}
 	a.watchTunnels(c)
-	ctx, cancel := context.WithCancel(c.ctx)
-	if c.tunnelState.forwards == nil {
-		c.tunnelState.forwards = map[int]map[*portForward]struct{}{}
-	}
-	if c.tunnelState.forwards[port] == nil {
-		c.tunnelState.forwards[port] = map[*portForward]struct{}{}
-	}
-	pending := &portForward{cancel: cancel}
-	c.tunnelState.forwards[port][pending] = struct{}{}
 	a.worker(func() {
-		defer cancel()
-		_, _, err := c.tunnels.EnsureFrom(ctx, "localhost", port, 0, tunnel.Auto, "")
+		_, _, err := c.tunnels.EnsureFrom(c.ctx, proto.DefaultTunnelHost, port, 0, tunnel.User, "")
 		if err != nil {
 			a.logf("port forwarding failed (%s)", codeReason(err))
 		}
@@ -136,30 +71,14 @@ func (a *App) forwardPort(c *connection, port int, preview bool) {
 			if !a.live(c) {
 				return
 			}
-			delete(c.tunnelState.forwards[port], pending)
-			if len(c.tunnelState.forwards[port]) == 0 {
-				delete(c.tunnelState.forwards, port)
-			}
-			if slices.Contains(a.m.Settings.IgnoredPorts, port) {
-				a.ignorePortTunnels(c, []int{port})
-				return
-			}
 			if err != nil {
+				a.notify(view.NoticeError, view.NoticeTunnelFailed)
 				return
 			}
 			a.syncTunnels(c)
-			if preview && a.visiblePort(port) != nil {
-				a.openPortPreview(port)
-			}
-			a.syncPortPreviews()
+			a.openPortPreview(port)
 		})
 	})
-}
-
-func (a *App) previewPort(port int) {
-	if c := a.current; c != nil && a.live(c) && a.visiblePort(port) != nil {
-		a.forwardPort(c, port, true)
-	}
 }
 
 // openPortPreview runs after Ensure completes, so the session shown now
@@ -170,12 +89,22 @@ func (a *App) openPortPreview(port int) {
 	if v == nil || v.LocalURL == "" || a.m.Shown == "" {
 		return
 	}
-	if !a.openUserPreview(chana.Preview{URL: v.LocalURL, Remote: port, Local: v.Local}) {
+	a.openUserPreview(chana.Preview{URL: v.LocalURL, Remote: port, Local: v.Local})
+}
+
+// previewTunnel is the user's Preview on a tunnel of the panel: one to
+// the server's loopback shows in the session shown.
+func (a *App) previewTunnel(id string) {
+	c := a.current
+	if c == nil || !a.live(c) || c.tunnels == nil {
 		return
 	}
-	v.New = false
-	a.current.ports[port] = *v
-	a.dismissPortPrompt(port)
+	for _, e := range c.tunnels.Entries() {
+		if e.ID == id && proto.IsLoopbackHost(e.RemoteHost) {
+			a.openUserPreview(chana.Preview{URL: fmt.Sprintf("http://localhost:%d", e.LocalPort), Remote: e.RemotePort, Local: e.LocalPort})
+			return
+		}
+	}
 }
 
 // openUserPreview selects or creates a preview in the session shown now.
@@ -206,65 +135,4 @@ func (a *App) openUserPreview(p chana.Preview) bool {
 	right.ForgetOpeners()
 	right.Chosen, right.Inbox, a.m.Panes.RightHidden = i, false, false
 	return true
-}
-
-func (a *App) dismissPortPrompt(port int) {
-	if port == 0 || a.m.PortPrompt == port {
-		a.m.PortPrompt = 0
-	}
-}
-
-func (a *App) portAction(action view.Action) {
-	port := action.Port
-	if action.Kind == view.DoPortDismissPrompt {
-		a.dismissPortPrompt(port)
-		return
-	}
-	if port < 1 || port > 65535 {
-		return
-	}
-	if action.Kind == view.DoPortIgnore {
-		a.m.Settings.IgnoredPorts = normalizedPorts(append(a.m.Settings.IgnoredPorts, port))
-		if c := a.current; c != nil && a.live(c) {
-			a.ignorePortTunnels(c, []int{port})
-		}
-		a.m.Ports = slices.DeleteFunc(a.m.Ports, func(p view.Port) bool { return p.Remote == port })
-	} else {
-		a.m.Settings.MutedPorts = normalizedPorts(append(a.m.Settings.MutedPorts, port))
-	}
-	a.dismissPortPrompt(port)
-}
-
-// Previewing covers existing tags in every session, including unassigned
-// ones. Compare local ports too: old tags may outlive an SSH connection.
-func (a *App) syncPortPreviews() {
-	for i := range a.m.Ports {
-		p := &a.m.Ports[i]
-		p.Previewing = false
-		for _, registered := range a.rightTabs {
-			tab, ok := registered.(*previewTab)
-			if !ok {
-				continue
-			}
-			if p.Local != 0 && tab.model.Remote == p.Remote && tab.model.Local == p.Local {
-				p.Previewing = true
-				break
-			}
-		}
-	}
-}
-
-func (a *App) syncPortSettings() {
-	if !slices.Equal(a.appliedIgnoredPorts, a.m.Settings.IgnoredPorts) {
-		if c := a.current; c != nil && a.live(c) {
-			a.ignorePortTunnels(c, a.m.Settings.IgnoredPorts)
-		}
-		a.appliedIgnoredPorts = slices.Clone(a.m.Settings.IgnoredPorts)
-		if c := a.current; c != nil && a.live(c) && c.portsReady {
-			a.filterPorts(c, c.portsSnapshot, true)
-		}
-	}
-	if !a.m.Settings.PromptPorts || slices.Contains(a.m.Settings.IgnoredPorts, a.m.PortPrompt) || slices.Contains(a.m.Settings.MutedPorts, a.m.PortPrompt) {
-		a.m.PortPrompt = 0
-	}
 }

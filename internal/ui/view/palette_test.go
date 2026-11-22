@@ -403,8 +403,8 @@ func TestPaletteOnTheSettingsPage(t *testing.T) {
 	tt.Key(ctrlShift, ui.KeyP)
 	tt.Frame()
 	tt.Frame()
-	runPalette(t, tt, tx.SettingsPorts())
-	if m.Page != PageSettings || m.Settings.Group != setPorts {
+	runPalette(t, tt, tx.SettingsTunnels())
+	if m.Page != PageSettings || m.Settings.Group != setTunnels {
 		t.Fatalf("page %d, group %d", m.Page, m.Settings.Group)
 	}
 

@@ -162,7 +162,7 @@ func (ts *Manager) Open(ctx context.Context, r Request) (proto.TunnelInfo, []str
 	if preferred < 1 || preferred > 65535 {
 		return proto.TunnelInfo{}, nil, proto.Errorf(proto.CodeInvalidParams, "invalid local port")
 	}
-	if source != Agent && source != User && source != Auto {
+	if source != Agent && source != User {
 		return proto.TunnelInfo{}, nil, proto.Errorf(proto.CodeInvalidParams, "invalid source")
 	}
 	if source != Agent {

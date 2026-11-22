@@ -180,11 +180,6 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 			a.watchTunnels(c)
 			a.syncTunnels(c)
 		}
-		// Channel A can create the same localhost tunnel before a port click.
-		if u, err := url.Parse(p.AgentURL); err == nil && p.TunnelID == "" && u.Hostname() == "localhost" && a.current != nil && a.live(a.current) {
-			a.portForwarded(a.current, p.Remote, p.Local)
-		}
-		defer a.syncPortPreviews()
 		// Content for no session the window can tell waits in the
 		// Unassigned tab (protocol §5.6 rule 1, DESIGN §9.11.7).
 		owner := unownedOwner

@@ -118,8 +118,8 @@ func TestServerSettingsScope(t *testing.T) {
 		group       int
 		here, every int
 	}{
+		{setTunnels, 0, 0},   // this computer's only (ADR-0094)
 		{setSubagents, 2, 1}, // presets and visibility; dispatching
-		{setPorts, 2, 0},     // ignored and muted ports
 	} {
 		m.Settings.Group = page.group
 		tt.Frame()
@@ -129,7 +129,7 @@ func TestServerSettingsScope(t *testing.T) {
 			t.Errorf("group %d: %d say this server, %d every server", page.group, countText(texts, here), countText(texts, tx.SettingsEveryServer()))
 		}
 	}
-	uitest.Save(t, tt, "server-settings-ports")
+	uitest.Save(t, tt, "server-settings-subagents")
 }
 
 func countText(texts []string, s string) int {

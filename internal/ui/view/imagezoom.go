@@ -453,7 +453,7 @@ func zoomPending(c *ui.Context, t *theme.Tokens, m *Model, open *bool) {
 		return
 	}
 	tx := locales.In(c.Locale())
-	st, ch := t.Chip.NewPort, t.Chip
+	st, ch := t.Chip.Pending, t.Chip
 	b := ui.ButtonBase(c).Height(ch.Height).Shrink(0).Padding(0, theme.Space(2)).Margin(0, theme.Space(2)).
 		AlignItems(ui.Center).Radius(ch.Radius).Background(st.Background).TextColor(st.Text).Label(tx.DrawerPending(n))
 	if b.Clicked() {

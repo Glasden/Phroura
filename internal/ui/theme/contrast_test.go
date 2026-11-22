@@ -132,7 +132,7 @@ func TestContrast(t *testing.T) {
 				notifyBgs = append(notifyBgs, colorx.Over(l.Background, c.Overlay))
 			}
 		}
-		requireContrast(t, v, "Text on AccentSoft", v.tok.Chip.NewPort.Text, softBgs, MinTextContrast)
+		requireContrast(t, v, "Text on AccentSoft", v.tok.Chip.Pending.Text, softBgs, MinTextContrast)
 		requireContrast(t, v, "Text on a notification fill", c.Text, notifyBgs, MinTextContrast)
 
 		// Selected text, in fields and in the terminal.

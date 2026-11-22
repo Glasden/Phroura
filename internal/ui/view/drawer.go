@@ -339,7 +339,7 @@ func pendingChip(c *ui.Context, t *theme.Tokens, m *Model) {
 		return
 	}
 	tx := locales.In(c.Locale())
-	st := t.Chip.NewPort
+	st := t.Chip.Pending
 	chip(c, t, st, func() {
 		text(c, tx.DrawerPending(n), t.Type.Caption, st.Text)
 	}).Shrink(0)

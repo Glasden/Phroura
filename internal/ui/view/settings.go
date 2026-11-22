@@ -24,7 +24,7 @@ const (
 	setSubagents
 	setPermissions
 	setNotifications
-	setPorts
+	setTunnels
 	setSecrets
 	setShortcuts
 	setAbout
@@ -41,7 +41,7 @@ func settingsGroupNames(tx locales.Messages) []string {
 	return []string{
 		setGeneral: tx.SettingsGeneral(), setAppearance: tx.SettingsAppearance(), setTerminal: tx.SettingsTerminal(), setChat: tx.SettingsChat(),
 		setAgents: tx.SettingsAgents(), setSubagents: tx.SettingsSubagents(), setPermissions: tx.SettingsPermissions(), setNotifications: tx.SettingsNotifications(),
-		setPorts: tx.SettingsPorts(), setSecrets: tx.SettingsSecrets(), setShortcuts: tx.SettingsShortcuts(), setAbout: tx.SettingsAbout(),
+		setTunnels: tx.SettingsTunnels(), setSecrets: tx.SettingsSecrets(), setShortcuts: tx.SettingsShortcuts(), setAbout: tx.SettingsAbout(),
 	}
 }
 
@@ -123,8 +123,8 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 					permissionSettings(c, t, m)
 				case setNotifications:
 					notificationSettings(c, t, m)
-				case setPorts:
-					portSettings(c, t, &m.Settings)
+				case setTunnels:
+					tunnelSettings(c, t, &m.Settings)
 				case setSecrets:
 					secretsSettings(c, t, m)
 				case setShortcuts:

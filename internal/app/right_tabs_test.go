@@ -383,11 +383,6 @@ func TestRenameReusedSessionNameReleasesRightTabs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a.m.Ports = []view.Port{{Remote: 30311, Local: 30311}}
-			a.syncPortPreviews()
-			if !a.m.Ports[0].Previewing {
-				t.Fatal("fixture preview was not represented in ports")
-			}
 			if mode == "destination shown" {
 				a.m.Shown = "B"
 				a.AfterFrame()
@@ -404,9 +399,6 @@ func TestRenameReusedSessionNameReleasesRightTabs(t *testing.T) {
 			}
 			if keep.released != 0 || keep.owner != "B" || len(a.m.Right.Tabs) != 1 || a.m.Right.Tabs[0].ID != keep.id || a.m.Right.Chosen != 0 {
 				t.Fatal("surviving session lost its right-pane content or selection")
-			}
-			if a.m.Ports[0].Previewing {
-				t.Fatal("deleted session's preview still marked its port as previewing")
 			}
 			a.Shutdown()
 			if keep.released != 1 || stale.released != 1 || preview.page.(*fakePage).destroyed != 1 {

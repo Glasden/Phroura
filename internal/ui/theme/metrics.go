@@ -172,7 +172,6 @@ type Layout struct {
 	DirPicker      float32 // width of the folder picker's dialog (§9.13)
 	StartPage      float32 // most width of the start page's column (§9.14)
 	HostSwitcher   float32 // width of the title bar's host list popover (§9.14)
-	PortPrompt     float32 // least width of the new port prompt (§9.11.6)
 	TunnelPanel    float32 // width of the status bar's tunnel panel (§9.11.6)
 	DiffBase       float32 // width of the diff header's base popover (§9.8)
 	DiffWorktree   float32 // width of the diff header's worktree popover (§9.8)
@@ -234,7 +233,7 @@ func (l Layout) scaled(s float32) Layout {
 		return l
 	}
 	for _, v := range []*float32{&l.CommandPalette, &l.TermSearch, &l.Dialog, &l.MenuMin, &l.FontPicker, &l.NewSession,
-		&l.DirPicker, &l.StartPage, &l.HostSwitcher, &l.PortPrompt, &l.TunnelPanel, &l.DiffBase, &l.DiffWorktree,
+		&l.DirPicker, &l.StartPage, &l.HostSwitcher, &l.TunnelPanel, &l.DiffBase, &l.DiffWorktree,
 		&l.CommandEntry.Width, &l.CommandEntry.Height} {
 		*v *= s
 	}
@@ -264,7 +263,6 @@ func layout() Layout {
 		DirPicker:            520,
 		StartPage:            520,
 		HostSwitcher:         400,
-		PortPrompt:           340,
 		TunnelPanel:          400,
 		DiffBase:             280,
 		DiffWorktree:         380,

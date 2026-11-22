@@ -187,8 +187,8 @@ func (k KeyCombo) zooms() bool {
 	return slices.ContainsFunc(zoomKeys, func(z fixedZoomKey) bool { return z.key == k })
 }
 
-// DefaultIgnoredPorts are always ignored (§9.11.6): infrastructure
-// services, rarely a development preview.
+// DefaultIgnoredPorts are left out of the tunnel panel's ports (§9.11.6):
+// infrastructure services, rarely a development preview.
 var DefaultIgnoredPorts = []int{22, 25, 53, 111, 631, 3306, 5432, 6379, 9200, 11211, 27017}
 
 // Permission is a channel A method whose level the user sets (protocol

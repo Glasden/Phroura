@@ -20,7 +20,6 @@ type Server struct {
 	// Visibility and VisibilityKept are the sub-agents' preset lists by caller,
 	// as Subagents has them: they name this server's presets.
 	Visibility, VisibilityKept map[string][]string
-	Ignored, Muted             []int // ports; nil is absent, an empty non-nil slice explicitly clears it.
 }
 
 func (v Server) clone() Server {
@@ -31,19 +30,16 @@ func (v Server) clone() Server {
 	}
 	v.Quick, v.Presets = slices.Clone(v.Quick), slices.Clone(v.Presets)
 	v.Visibility, v.VisibilityKept = cloneVisibility(v.Visibility), cloneVisibility(v.VisibilityKept)
-	v.Ignored, v.Muted = slices.Clone(v.Ignored), slices.Clone(v.Muted)
 	return v
 }
 
 // Equal compares persistent values, including absent versus empty arrays.
 // Preset origins are edit metadata.
 func (v Server) Equal(b Server) bool {
-	same := func(x, y []int) bool { return (x == nil) == (y == nil) && slices.Equal(x, y) }
 	return agentsEqual(v.Agents, b.Agents) &&
 		(v.Quick == nil) == (b.Quick == nil) && slices.Equal(v.Quick, b.Quick) &&
 		presetsEqual(v.Presets, b.Presets) &&
-		visibilityEqual(v.Visibility, b.Visibility) && visibilityEqual(v.VisibilityKept, b.VisibilityKept) &&
-		same(v.Ignored, b.Ignored) && same(v.Muted, b.Muted)
+		visibilityEqual(v.Visibility, b.Visibility) && visibilityEqual(v.VisibilityKept, b.VisibilityKept)
 }
 
 // agentsEqual compares agents' overrides: a kind with none is as one absent.
@@ -88,7 +84,6 @@ func (v Snapshot) TopServer() Server {
 	return Server{
 		Agents: v.Agents, Quick: v.Quick, Presets: v.Presets,
 		Visibility: v.Subagents.Visibility, VisibilityKept: v.Subagents.VisibilityKept,
-		Ignored: v.Ports.Ignored, Muted: v.Ports.Muted,
 	}.clone()
 }
 
@@ -97,7 +92,6 @@ func (v *Snapshot) SetTopServer(layer Server) {
 	layer = layer.clone()
 	v.Agents, v.Quick, v.Presets = layer.Agents, layer.Quick, layer.Presets
 	v.Subagents.Visibility, v.Subagents.VisibilityKept = layer.Visibility, layer.VisibilityKept
-	v.Ports.Ignored, v.Ports.Muted = layer.Ignored, layer.Muted
 }
 
 func decodeAgents(raw json.RawMessage) map[string]Agent {
@@ -151,11 +145,10 @@ func decodeServers(raw json.RawMessage, present bool) (map[string]Server, bool) 
 }
 
 func decodeServer(m object) Server {
-	sub, ports := obj(m["subagents"]), obj(m["ports"])
+	sub := obj(m["subagents"])
 	return Server{
 		Agents: decodeAgents(m["agents"]), Quick: array(m, "quick"), Presets: decodePresets(m["presets"]),
 		Visibility: decodeVisibility(sub["visibility"]), VisibilityKept: decodeVisibility(sub["visibilityKept"]),
-		Ignored: portArray(ports, "ignored"), Muted: portArray(ports, "muted"),
 	}
 }
 
@@ -190,10 +183,6 @@ func putServers(fields object, original json.RawMessage, updates, current map[st
 		putVisibility(sub, "visibility", v.Visibility, 4)
 		putVisibility(sub, "visibilityKept", v.VisibilityKept, 4)
 		putObject(entry, "subagents", sub, 3)
-		ports := obj(entry["ports"])
-		putArray(ports, "ignored", v.Ignored)
-		putArray(ports, "muted", v.Muted)
-		putObject(entry, "ports", ports, 3)
 		// An empty entry stays: the server was given the defaults.
 		m[k] = rawObject(entry, 2)
 		changed = true

@@ -155,7 +155,7 @@ func TestTunnelNonLoopbackAndOtherSourcesNeverExpire(t *testing.T) {
 	a, _, timers, _ := tunnelsApp(t, &portDialer{})
 	c := a.current
 	present := proto.PortsSnapshot{}
-	for i, source := range []tunnel.Source{tunnel.User, tunnel.Auto, tunnel.User} {
+	for i, source := range []tunnel.Source{tunnel.User, tunnel.User, tunnel.User} {
 		host := "localhost"
 		if i == 2 {
 			// Only the user's own reach past loopback.
@@ -222,48 +222,6 @@ func TestTunnelCreateValidationFailureAndSingleClose(t *testing.T) {
 	}
 }
 
-func TestTunnelIgnoreOnlyAutoAndClearPortAddress(t *testing.T) {
-	for _, settings := range []bool{false, true} {
-		t.Run(fmt.Sprint(settings), func(t *testing.T) {
-			a, p, _, _ := tunnelsApp(t, &portDialer{})
-			c := a.current
-			ports := []proto.Port{ownedPort(30208, "127.0.0.1"), ownedPort(30209, "127.0.0.1"), ownedPort(30210, "127.0.0.1")}
-			a.applyPorts(c, proto.PortsSnapshot{Ports: ports})
-			for i, source := range []tunnel.Source{tunnel.Auto, tunnel.Agent, tunnel.User} {
-				if _, _, err := c.tunnels.EnsureFrom(c.ctx, "localhost", 30208+i, 0, source, ""); err != nil {
-					t.Fatal(err)
-				}
-			}
-			a.syncTunnels(c)
-			if a.visiblePort(30208).TunnelID == "" || a.visiblePort(30208).LocalURL == "" {
-				t.Fatal("port missing tunnel data")
-			}
-			if settings {
-				a.m.Settings.IgnoredPorts = []int{30208, 30209, 30210}
-				a.syncSettings()
-			} else {
-				for _, port := range []int{30208, 30209, 30210} {
-					a.do(view.Action{Kind: view.DoPortIgnore, Port: port})
-				}
-			}
-			until(t, p.drain, func() bool { return len(a.m.Tunnels) == 2 })
-			for _, e := range c.tunnels.Entries() {
-				if e.Source == tunnel.Auto {
-					t.Fatal("auto survived ignore")
-				}
-			}
-			if v := c.ports[30208]; v.Local != 0 || v.LocalURL != "" || v.TunnelID != "" {
-				t.Fatalf("historical local address remained %+v", v)
-			}
-			a.m.Settings.IgnoredPorts = nil
-			a.syncSettings()
-			if v := a.visiblePort(30208); v.Local != 0 || v.LocalURL != "" || v.TunnelID != "" {
-				t.Fatalf("unignored address stale %+v", v)
-			}
-		})
-	}
-}
-
 func TestTunnelCloseKeepsPreviewAndClearsPort(t *testing.T) {
 	a, p, _, _ := tunnelsApp(t, &portDialer{})
 	c := a.current
@@ -271,43 +229,18 @@ func TestTunnelCloseKeepsPreviewAndClearsPort(t *testing.T) {
 	a.do(view.Action{Kind: view.DoPortPreview, Port: 30211})
 	until(t, p.drain, func() bool { return len(p.pages) == 1 })
 	v := *a.visiblePort(30211)
-	if !v.Previewing || v.TunnelID == "" {
+	if v.TunnelID == "" || v.LocalURL == "" {
 		t.Fatalf("preview missing data: %+v", v)
 	}
 	a.do(view.Action{Kind: view.DoTunnelClose, ID: v.TunnelID})
 	until(t, p.drain, func() bool { return a.visiblePort(30211).Local == 0 })
-	if got := a.visiblePort(30211); got.LocalURL != "" || got.TunnelID != "" || got.Previewing || len(a.m.Right.Tabs) != 1 || p.pages[0].destroyed != 0 {
+	if got := a.visiblePort(30211); got.LocalURL != "" || got.TunnelID != "" || len(a.m.Right.Tabs) != 1 || p.pages[0].destroyed != 0 {
 		t.Fatalf("close state: %+v / %+v", got, a.m.Right)
 	}
 }
 
-func TestTunnelIgnoreCancelsPendingForward(t *testing.T) {
-	gate := make(chan struct{})
-	d := &portDialer{gate: gate}
-	a, p, _, _ := tunnelsApp(t, d)
-	defer close(gate)
-	c := a.current
-	a.applyPorts(c, proto.PortsSnapshot{})
-	a.applyPorts(c, proto.PortsSnapshot{Ports: []proto.Port{ownedPort(30212, "127.0.0.1")}})
-	until(t, p.drain, func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.addrs) > 0 })
-	a.do(view.Action{Kind: view.DoPortIgnore, Port: 30212})
-	done := make(chan struct{})
-	go func() { a.workers.Wait(); close(done) }()
-	until(t, p.drain, func() bool {
-		select {
-		case <-done:
-			return true
-		default:
-			return false
-		}
-	})
-	if len(c.tunnels.Entries()) != 0 || len(a.m.Tunnels) != 0 || len(c.tunnelState.forwards) != 0 {
-		t.Fatal("ignored pending forward survived")
-	}
-}
-
 func TestTunnelPreviewReusesFirstCreator(t *testing.T) {
-	for _, source := range []tunnel.Source{tunnel.Auto, tunnel.User, tunnel.Agent} {
+	for _, source := range []tunnel.Source{tunnel.User, tunnel.Agent} {
 		t.Run(string(source), func(t *testing.T) {
 			a, p, _, _ := tunnelsApp(t, &portDialer{})
 			c := a.current
@@ -400,12 +333,12 @@ func TestTunnelServeRestartCallbacks(t *testing.T) {
 	server := f.servers[len(f.servers)-1]
 	f.mu.Unlock()
 	server.Close()
-	until(t, p.drain, func() bool { return c.tunnelState.observed && len(c.portsSnapshot.Ports) == 0 })
+	until(t, p.drain, func() bool { return c.tunnelState.observed && len(c.tunnelState.snapshot.Ports) == 0 })
 	if !a.m.Tunnels[0].ClosesAt.IsZero() || len(timers) != 0 {
 		t.Fatal("serve restart baseline inferred missing port")
 	}
 	f.portChange(t, proto.PortsChangedParams{Added: []proto.Port{ownedPort(30215, "127.0.0.1")}})
-	until(t, p.drain, func() bool { return len(c.portsSnapshot.Ports) == 1 })
+	until(t, p.drain, func() bool { return len(c.tunnelState.snapshot.Ports) == 1 })
 	f.portChange(t, proto.PortsChangedParams{Removed: []proto.PortAddress{{Port: 30215, Host: "127.0.0.1"}}})
 	until(t, p.drain, func() bool { return len(timers) == 1 })
 	// Stopping serve while a valid countdown is running must suspend it too.

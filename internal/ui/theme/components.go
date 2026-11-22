@@ -155,8 +155,8 @@ type Chips struct {
 	Radius      float32
 	NonLoopback ChipStyle // a target outside loopback
 	Builtin     ChipStyle // "built-in" in the settings
-	Port        ChipStyle // a port the user has seen
-	NewPort     ChipStyle // a new port
+	Port        ChipStyle // quiet: a tunnel's source, a file's line
+	Pending     ChipStyle // how many requests wait for the user
 	// The names on a commit of History (§9.8): the branch checked out, a
 	// local branch, and a remote branch or a tag.
 	Head, Branch, Ref ChipStyle
@@ -399,7 +399,7 @@ func components(t *Tokens) {
 		NonLoopback: ChipStyle{Background: ui.Transparent, Text: c.AccentInk, Border: colorx.WithAlpha(c.Accent, .42)},
 		Builtin:     ChipStyle{Background: c.StateHover, Text: c.TextSecondary, Border: ui.Transparent},
 		Port:        ChipStyle{Background: c.StateHover, Text: c.TextSecondary, Border: ui.Transparent},
-		NewPort:     ChipStyle{Background: c.AccentSoft, Text: c.Text, Border: ui.Transparent},
+		Pending:     ChipStyle{Background: c.AccentSoft, Text: c.Text, Border: ui.Transparent},
 		Head:        ChipStyle{Background: c.StateActive, Text: c.Text, Border: c.Border},
 		Branch:      ChipStyle{Background: c.StateHover, Text: c.TextSecondary, Border: ui.Transparent},
 		Ref:         ChipStyle{Background: ui.Transparent, Text: c.TextSecondary, Border: c.Border},

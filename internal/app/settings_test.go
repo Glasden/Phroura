@@ -386,11 +386,11 @@ func TestNewTerminalUsesSelectedCursor(t *testing.T) {
 func TestSettingsNewGroupsRoundTrip(t *testing.T) {
 	def := defaultSettings()
 	if !def.ConnectLast || def.CloseAction != view.CloseAsk || def.AutoCollapseRight || def.AutoSplit != view.AutoSplitOff || !def.AutoReconnect || def.MaxRetry != 30 || def.GiveUp != 1 ||
-		!def.NotifyWaiting || !def.NotifyTurnEnd || !def.NotifyRequests || !def.NotifyMerge || def.NotifySubagents || !def.PromptPorts || def.Version == "" || def.Protocol != proto.Version {
+		!def.NotifyWaiting || !def.NotifyTurnEnd || !def.NotifyRequests || !def.NotifyMerge || def.NotifySubagents || def.Version == "" || def.Protocol != proto.Version {
 		t.Fatal("new defaults differ")
 	}
 	p := settingsProjection(def)
-	if p.General != (localsettings.General{}) || p.Notifications != (localsettings.Notifications{}) || p.Ports.Prompt.Present || p.Ports.Ignored != nil || p.Ports.Muted != nil {
+	if p.General != (localsettings.General{}) || p.Notifications != (localsettings.Notifications{}) || p.Ports != (localsettings.Ports{}) {
 		t.Fatal("new defaults became overrides")
 	}
 	if !def.AutoBrowse || !def.AutoChanges || !def.BrowseTree || !def.DiffTree || def.PreviewWrap || def.AutoZoomImage || p.Preview != (localsettings.Preview{}) {
@@ -415,11 +415,10 @@ func TestSettingsNewGroupsRoundTrip(t *testing.T) {
 			s.CloseAction = view.CloseToTray
 			s.AutoSplit = view.AutoSplitOverview
 			s.MaxRetry, s.GiveUp = retry, giveUp
-			s.NotifyWaiting, s.NotifyTurnEnd, s.NotifyRequests, s.NotifyMerge, s.PromptPorts = false, false, false, false, false
+			s.NotifyWaiting, s.NotifyTurnEnd, s.NotifyRequests, s.NotifyMerge = false, false, false, false
 			s.NotifySubagents = true
 			s.AutoBrowse, s.AutoChanges, s.PreviewWrap, s.AutoZoomImage = false, false, true, true
 			s.BrowseTree, s.DiffTree = false, false
-			s.IgnoredPorts, s.MutedPorts = []int{22, 3000, 65535}, []int{8080}
 			for i := range s.Permissions {
 				if s.Permissions[i].Input {
 					s.Permissions[i].Level = 1
@@ -452,16 +451,12 @@ func TestSettingsInvalidNewOverrides(t *testing.T) {
 	v := localsettings.Snapshot{
 		General:     localsettings.General{MaxIntervalSeconds: localsettings.Of(301), GiveUp: localsettings.Of("unknown")},
 		Permissions: map[string]localsettings.Value[string]{"unknown": localsettings.Of("disabled"), "preview.open": localsettings.Of("invalid"), "file.download": localsettings.Of("auto"), "secret.request": localsettings.Of("auto"), "file.pick": localsettings.Of("confirm")},
-		Ports:       localsettings.Ports{Ignored: []int{65536, 0, -1, 3000, 22, 3000, 65535}, Muted: []int{70000, 8080, 8080}},
 		Shortcuts:   map[string]localsettings.Value[string]{"unknown": localsettings.Of("Ctrl+Shift+Z"), view.ShortcutToggleLeft: localsettings.Of("wrong"), view.ShortcutToggleRight: localsettings.Of("Ctrl+Shift+B"), view.ShortcutNewSession: localsettings.Of("Ctrl+Shift+C"), view.ShortcutBrowse: localsettings.Of("B")},
 	}
 	got := settingsFromDisk(v)
 	def := defaultSettings()
 	if got.MaxRetry != def.MaxRetry || got.GiveUp != def.GiveUp || !reflect.DeepEqual(got.Permissions, def.Permissions) || !reflect.DeepEqual(got.Shortcuts, def.Shortcuts) {
 		t.Fatal("invalid settings did not fall back to defaults")
-	}
-	if !reflect.DeepEqual(got.IgnoredPorts, []int{22, 3000, 65535}) || !reflect.DeepEqual(got.MutedPorts, []int{8080}) {
-		t.Fatal("ports not validated, sorted and unique")
 	}
 	for _, retry := range []int{-1, 0, 4, 301, 999} {
 		v.General.MaxIntervalSeconds = localsettings.Of(retry)
@@ -476,9 +471,6 @@ func TestSettingsInvalidNewOverrides(t *testing.T) {
 		if p.Method == "preview.open" && p.Level != view.LevelConfirm || p.Method == "secret.request" && p.Level != 1 {
 			t.Fatal("permission index differs")
 		}
-	}
-	if !settingsProjection(settingsFromDisk(localsettings.Snapshot{Ports: localsettings.Ports{Ignored: []int{}, Muted: []int{}}})).Equal(settingsProjection(def)) {
-		t.Fatal("empty port lists became overrides")
 	}
 }
 

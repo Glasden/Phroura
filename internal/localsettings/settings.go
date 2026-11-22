@@ -81,10 +81,11 @@ type General struct {
 
 type Notifications struct{ SessionWaiting, TurnEnd, PendingRequests, Merge, SubagentTurnEnd Value[bool] }
 
+// Ports is the "ports" section. Its old "prompt", "ignored" and "muted",
+// at the top and under "servers", are no longer read or written: they stay
+// in the file as they are (ADR-0094).
 type Ports struct {
 	AgentTunnelCloseSeconds Value[int] // zero means never
-	Prompt                  Value[bool]
-	Ignored, Muted          []int // nil is absent; an empty non-nil slice explicitly clears it.
 }
 
 type Agent struct {
@@ -121,8 +122,6 @@ func (v Snapshot) clone() Snapshot {
 	v.Agents = maps.Clone(v.Agents)
 	v.Permissions = maps.Clone(v.Permissions)
 	v.Shortcuts = maps.Clone(v.Shortcuts)
-	v.Ports.Ignored = slices.Clone(v.Ports.Ignored)
-	v.Ports.Muted = slices.Clone(v.Ports.Muted)
 	for k, a := range v.Agents {
 		a.Roots = slices.Clone(a.Roots)
 		v.Agents[k] = a
@@ -143,9 +142,7 @@ func (v Snapshot) Equal(b Snapshot) bool {
 	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || v.Chat != b.Chat || v.Preview != b.Preview || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || !agentsEqual(v.Agents, b.Agents) {
 		return false
 	}
-	if v.General != b.General || v.Notifications != b.Notifications || v.Ports.Prompt != b.Ports.Prompt || v.Ports.AgentTunnelCloseSeconds != b.Ports.AgentTunnelCloseSeconds ||
-		(v.Ports.Ignored == nil) != (b.Ports.Ignored == nil) || !slices.Equal(v.Ports.Ignored, b.Ports.Ignored) ||
-		(v.Ports.Muted == nil) != (b.Ports.Muted == nil) || !slices.Equal(v.Ports.Muted, b.Ports.Muted) ||
+	if v.General != b.General || v.Notifications != b.Notifications || v.Ports != b.Ports ||
 		!maps.Equal(v.Permissions, b.Permissions) || !maps.Equal(v.Shortcuts, b.Shortcuts) {
 		return false
 	}
@@ -255,23 +252,6 @@ func stringMap(m object, keyValid, valueValid func(string) bool) map[string]Valu
 	return values
 }
 
-func portArray(m object, key string) []int {
-	var entries []json.RawMessage
-	if json.Unmarshal(m[key], &entries) != nil || entries == nil {
-		return nil
-	}
-	values := make([]int, 0, len(entries))
-	seen := map[int]bool{}
-	for _, entry := range entries {
-		v := read(object{"v": entry}, "v", func(v int) bool { return v >= 1 && v <= 65535 })
-		if v.Present && !seen[v.V] {
-			values = append(values, v.V)
-			seen[v.V] = true
-		}
-	}
-	return values
-}
-
 // zoomValid says that v is a zoom mygo takes, in percent.
 func zoomValid(v int) bool { return v >= 25 && v <= 500 }
 
@@ -327,7 +307,7 @@ func decode(fields object) Snapshot {
 	n := obj(fields["notifications"])
 	v.Notifications = Notifications{read[bool](n, "sessionWaiting", nil), read[bool](n, "turnEnd", nil), read[bool](n, "pendingRequests", nil), read[bool](n, "merge", nil), read[bool](n, "subagentTurnEnd", nil)}
 	ports := obj(fields["ports"])
-	v.Ports = Ports{Prompt: read[bool](ports, "prompt", nil), Ignored: portArray(ports, "ignored"), Muted: portArray(ports, "muted"), AgentTunnelCloseSeconds: read(ports, "agentTunnelCloseSeconds", func(v int) bool { return v >= 0 && int64(v) <= int64((1<<63-1)/time.Second) })}
+	v.Ports = Ports{AgentTunnelCloseSeconds: read(ports, "agentTunnelCloseSeconds", func(v int) bool { return v >= 0 && int64(v) <= int64((1<<63-1)/time.Second) })}
 	v.Shortcuts = stringMap(obj(fields["shortcuts"]), shortcutKey.MatchString, func(v string) bool { n := utf8.RuneCountInString(v); return n >= 1 && n <= 64 })
 	return v
 }
@@ -604,10 +584,7 @@ func updateFields(current, original object, v Snapshot, cur Snapshot) object {
 	put(n, "subagentTurnEnd", v.Notifications.SubagentTurnEnd)
 	putObject(fields, "notifications", n, 1)
 	ports := obj(fields["ports"])
-	put(ports, "prompt", v.Ports.Prompt)
 	put(ports, "agentTunnelCloseSeconds", v.Ports.AgentTunnelCloseSeconds)
-	putArray(ports, "ignored", v.Ports.Ignored)
-	putArray(ports, "muted", v.Ports.Muted)
 	putObject(fields, "ports", ports, 1)
 	putStringMap(fields, "shortcuts", v.Shortcuts, shortcutKey.MatchString)
 	return fields

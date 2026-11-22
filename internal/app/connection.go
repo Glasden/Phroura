@@ -56,10 +56,6 @@ type connection struct {
 	serve        *chanb.Client // channel B, started once the helper is ready
 	retiring     bool          // UI thread; cleanup is owned by App.workers after removal
 	closeOnce    sync.Once
-	// Port history survives serve restarts, but belongs to this SSH connection.
-	portsSnapshot proto.PortsSnapshot
-	portsReady    bool
-	ports         map[int]view.Port // UI thread; includes ports no longer listening
 	// restore reopens the tabs of the connection this one replaced, or
 	// those remembered from the last run, once its helper is checked
 	// (ADR-0005's order); nil when nothing waits. helperChecked is set
@@ -291,7 +287,7 @@ func (a *App) disconnect() {
 	a.leaveSearch()
 	a.releaseList()
 	a.invalidatePermissionRoutes()
-	a.m.Ports, a.m.PortPrompt = nil, 0
+	a.m.Ports = nil
 	a.m.Tunnels, a.m.TunnelForm = nil, view.TunnelForm{}
 	a.m.Settings.Secrets = view.Secrets{State: view.SecretsIdle}
 	a.m.Host.Latency = 0
@@ -396,7 +392,7 @@ func (a *App) onConnected(client *ssh.Client, _ bool) {
 			a.retireConnection(old)
 		}
 		a.current = c
-		a.m.Ports, a.m.PortPrompt = nil, 0
+		a.m.Ports = nil
 		a.m.Tunnels, a.m.TunnelForm = nil, view.TunnelForm{}
 		a.watchTunnels(c)
 		a.m.Settings.Secrets = view.Secrets{State: view.SecretsIdle}

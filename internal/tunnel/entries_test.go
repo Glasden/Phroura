@@ -15,7 +15,7 @@ import (
 )
 
 func TestFirstCreatorAndRemoteHost(t *testing.T) {
-	for _, source := range []Source{Auto, User, Agent} {
+	for _, source := range []Source{User, Agent} {
 		t.Run(string(source), func(t *testing.T) {
 			m := New(dialFunc(func(string, string) (net.Conn, error) { a, b := net.Pipe(); b.Close(); return a, nil }), nil)
 			defer m.Close()
@@ -334,8 +334,8 @@ func TestOpenRemoteNeedsConfirmation(t *testing.T) {
 	if _, _, err := m.Open(t.Context(), Request{Host: "10.0.3.12", RemotePort: 5432, Source: Agent}); err == nil {
 		t.Fatal("an agent's tunnel to another host without confirmation")
 	}
-	if _, _, err := m.Open(t.Context(), Request{Host: "10.0.3.12", RemotePort: 5432, Source: Auto, Remote: true}); err == nil {
-		t.Fatal("an automatic tunnel to another host")
+	if _, _, err := m.Open(t.Context(), Request{Host: "10.0.3.12", RemotePort: 5432, Source: "auto", Remote: true}); err == nil {
+		t.Fatal("a tunnel of no known source")
 	}
 	if len(dialed) != 0 {
 		t.Fatalf("dialed %v", dialed)

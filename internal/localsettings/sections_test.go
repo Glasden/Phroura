@@ -12,7 +12,7 @@ const sectionsJSON = `{
 	"general":{"connectLastHost":true,"closeAction":"tray","autoCollapseRight":true,"autoSplit":"grid","reconnect":{"auto":true,"maxIntervalSeconds":30,"giveUp":"30m"}},
 	"permissions":{"preview.open":"confirm","future.method":"disabled"},
 	"notifications":{"sessionWaiting":true,"turnEnd":false,"pendingRequests":false,"merge":true,"subagentTurnEnd":true},
-	"ports":{"prompt":false,"ignored":[3000,80],"muted":[5173]},
+	"ports":{"agentTunnelCloseSeconds":60},
 	"shortcuts":{"toggleLeft":"Ctrl+Shift+B","Future2":"Alt+F"},
 	"preview":{"autoBrowse":false,"autoChanges":false,"wrap":true,"autoZoomImage":true,"browseTree":false,"diffTree":false},
 	"chat":{"contextRing":"compact","changeSummary":false,"readImages":true,"openInChat":true,"agentCards":"hidden","delegationCards":"full"},
@@ -25,7 +25,7 @@ func sectionOverrides() Snapshot {
 		General:       General{ConnectLastHost: Of(true), CloseAction: Of("tray"), AutoCollapseRight: Of(true), AutoSplit: Of("grid"), AutoReconnect: Of(true), MaxIntervalSeconds: Of(30), GiveUp: Of("30m")},
 		Permissions:   map[string]Value[string]{"preview.open": Of("confirm"), "future.method": Of("disabled")},
 		Notifications: Notifications{SessionWaiting: Of(true), TurnEnd: Of(false), PendingRequests: Of(false), Merge: Of(true), SubagentTurnEnd: Of(true)},
-		Ports:         Ports{Prompt: Of(false), Ignored: []int{3000, 80}, Muted: []int{5173}},
+		Ports:         Ports{AgentTunnelCloseSeconds: Of(60)},
 		Shortcuts:     map[string]Value[string]{"toggleLeft": Of("Ctrl+Shift+B"), "Future2": Of("Alt+F")},
 		Preview:       Preview{AutoBrowse: Of(false), AutoChanges: Of(false), Wrap: Of(true), AutoZoomImage: Of(true), BrowseTree: Of(false), DiffTree: Of(false)},
 		Chat:          Chat{ContextRing: Of("compact"), ChangeSummary: Of(false), ReadImages: Of(true), OpenInChat: Of(true), AgentCards: Of("hidden"), DelegationCards: Of("full")},
@@ -47,14 +47,12 @@ func TestSectionsReadWriteAndOwnership(t *testing.T) {
 		s.Set(v)
 		v.Permissions["preview.open"] = Of("auto")
 		v.Shortcuts["toggleLeft"] = Of("mutated")
-		v.Ports.Ignored[0], v.Ports.Muted[0] = 1, 2
 		copy := s.Snapshot()
 		if !copy.Equal(want) {
 			t.Fatal("Set retained caller-owned data")
 		}
 		copy.Permissions["preview.open"] = Of("auto")
 		copy.Shortcuts["toggleLeft"] = Of("mutated")
-		copy.Ports.Ignored[0], copy.Ports.Muted[0] = 1, 2
 		if !s.Snapshot().Equal(want) {
 			t.Fatal("Snapshot exposed internal data")
 		}
@@ -119,27 +117,29 @@ func TestSectionValidationBoundaries(t *testing.T) {
 	}
 }
 
-func TestPortArraysFilterAndKeepPresence(t *testing.T) {
-	for _, tc := range []struct {
-		data string
-		want []int
-	}{
-		{`null`, nil}, {`42`, nil}, {`[]`, []int{}},
-		{`[null,"80",{},[],false,0,65536,-1,1.5,1e100]`, []int{}},
-		{`[65535,3000,"80",null,0,3000,1,65535,80]`, []int{65535, 3000, 1, 80}},
-	} {
-		name := filepath.Join(t.TempDir(), "settings.json")
-		file(t, name, `{"ports":{"ignored":`+tc.data+`,"muted":`+tc.data+`}}`)
-		s := openStore(t, name)
-		want := Snapshot{Ports: Ports{Ignored: tc.want, Muted: tc.want}}
-		if !s.Snapshot().Equal(want) {
-			t.Fatalf("array decoded incorrectly: %s", tc.data)
-		}
-		s.Set(s.Snapshot())
-		closeStore(t, s)
-		if !openStore(t, name).Snapshot().Equal(want) {
-			t.Fatal("array presence or order lost")
-		}
+// The old port prompt and lists (ADR-0094) are neither read nor written:
+// they stay as they are, at the top and under a server, through saves.
+func TestOldPortSettingsStayUnread(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "settings.json")
+	const top = `{"prompt":false,"ignored":[3000],"muted":[5173],"agentTunnelCloseSeconds":60}`
+	const server = `{"quick":["claude"],"ports":{"ignored":[5432],"muted":[80]}}`
+	file(t, name, `{"ports":`+top+`,"servers":{"a":`+server+`}}`)
+	s := openStore(t, name)
+	v := s.Snapshot()
+	if v.Ports != (Ports{AgentTunnelCloseSeconds: Of(60)}) {
+		t.Fatalf("ports read: %+v", v.Ports)
+	}
+	v.Ports.AgentTunnelCloseSeconds = Of(120)
+	v.Servers = map[string]Server{"a": {Quick: []string{"shell"}}}
+	s.Set(v)
+	closeStore(t, s)
+	fields := disk(t, name)
+	if want := `{"prompt":false,"ignored":[3000],"muted":[5173],"agentTunnelCloseSeconds":120}`; !sameJSON(fields["ports"], json.RawMessage(want)) {
+		t.Fatalf("top ports: %s", fields["ports"])
+	}
+	a := obj(obj(fields["servers"])["a"])
+	if compact(a["quick"]) != `["shell"]` || !sameJSON(a["ports"], json.RawMessage(`{"ignored":[5432],"muted":[80]}`)) {
+		t.Fatalf("server entry: %s", obj(fields["servers"])["a"])
 	}
 }
 
@@ -154,7 +154,7 @@ func TestSectionsPreserveUnknownFieldsAndPartialMaps(t *testing.T) {
 	// A later partial update must retain earlier changes, including deletions.
 	s.Set(Snapshot{Permissions: map[string]Value[string]{"other.method": Of("auto")}, Shortcuts: map[string]Value[string]{"otherKey": Of("Alt+O")}})
 	closeStore(t, s)
-	want := `{"version":1,"future":[1,true],"general":{"future":[2],"reconnect":{"future":{"x":1}}},"notifications":{"future":[3]},"ports":{"future":[4]},"permissions":{"preview.open":"confirm","future.method":"confirm","Bad-key":{"keep":5},"new.method":"disabled","other.method":"auto"},"shortcuts":{"Future2":"Alt+F","bad-key":{"keep":6},"newKey":"Ctrl+N","otherKey":"Alt+O"}}`
+	want := `{"version":1,"future":[1,true],"general":{"future":[2],"reconnect":{"future":{"x":1}}},"notifications":{"future":[3]},"ports":{"prompt":true,"future":[4]},"permissions":{"preview.open":"confirm","future.method":"confirm","Bad-key":{"keep":5},"new.method":"disabled","other.method":"auto"},"shortcuts":{"Future2":"Alt+F","bad-key":{"keep":6},"newKey":"Ctrl+N","otherKey":"Alt+O"}}`
 	if !sameJSON(raw(disk(t, name)), json.RawMessage(want)) {
 		t.Fatalf("unknown fields or partial updates lost: %s", raw(disk(t, name)))
 	}
@@ -203,11 +203,7 @@ func TestEqualCoversNewSectionFields(t *testing.T) {
 		"pendingRequests":    func(v *Snapshot) { v.Notifications.PendingRequests = Of(false) },
 		"merge":              func(v *Snapshot) { v.Notifications.Merge = Of(false) },
 		"subagentTurnEnd":    func(v *Snapshot) { v.Notifications.SubagentTurnEnd = Of(true) },
-		"prompt":             func(v *Snapshot) { v.Ports.Prompt = Of(false) },
-		"ignoredEmpty":       func(v *Snapshot) { v.Ports.Ignored = []int{} },
-		"ignored":            func(v *Snapshot) { v.Ports.Ignored = []int{3000} },
-		"mutedEmpty":         func(v *Snapshot) { v.Ports.Muted = []int{} },
-		"muted":              func(v *Snapshot) { v.Ports.Muted = []int{5173} },
+		"agentTunnelClose":   func(v *Snapshot) { v.Ports.AgentTunnelCloseSeconds = Of(60) },
 		"shortcuts":          func(v *Snapshot) { v.Shortcuts = map[string]Value[string]{"toggleLeft": Of("Ctrl+B")} },
 		"autoBrowse":         func(v *Snapshot) { v.Preview.AutoBrowse = Of(false) },
 		"autoChanges":        func(v *Snapshot) { v.Preview.AutoChanges = Of(false) },

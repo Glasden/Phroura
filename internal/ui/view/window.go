@@ -272,8 +272,8 @@ func connColor(t *theme.Tokens, s ConnState) ui.Color {
 	return t.Color.Success
 }
 
-// statusBar builds the status bar (§2.1): the connection, the ports, the
-// compact activity bar while the right island is hidden, and the agents'
+// statusBar builds the status bar (§2.1): the connection, the tunnel
+// button, the compact activity bar while the right island is hidden, and the agents'
 // usage (§9.21), the helper's version opening About (§11.2) and the
 // terminal's size at the right.
 func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
@@ -288,11 +288,11 @@ func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
 			}
 			return
 		}
-		// Connected, the tunnel panel is there to open a tunnel by hand
-		// even before any port listens; down, while tunnels remain.
-		if len(m.Ports) > 0 || len(m.Tunnels) > 0 || m.Host.State == ConnConnected && m.Host.Alias != "" {
+		// Connected, the tunnel panel is there to open a tunnel or preview a
+		// port by hand even before any tunnel; down, while tunnels remain.
+		if len(m.Tunnels) > 0 || m.Host.State == ConnConnected && m.Host.Alias != "" {
 			rule(c, t, 12)
-			statusPorts(c, t, m)
+			tunnelsButton(c, t, m)
 		}
 		if m.Panes.RightHidden {
 			rule(c, t, 12)

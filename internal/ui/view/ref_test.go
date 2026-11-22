@@ -68,16 +68,20 @@ var screens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.DiffBase("main"), tx.ActivityAllowed(tx.ConfirmTunnel()), tx.UsageWindowHours(5), "41%", "12%"}
 		}},
-	// Six ports in the status bar, four as chips and "+2", the prompt for
-	// a new one above its chip (§9.11.6).
+	// The tunnel panel open from the status bar (§9.11.6, ADR-0094): the
+	// user's tunnel, an agent's about to close on another local port, the
+	// user's to a host outside loopback, then the ports listening on the
+	// server without a tunnel.
 	{name: "main-ports", w: 1440, h: 900,
-		model: func(t testing.TB, l lang, now time.Time) *Model { return portsModel(t, l, now) },
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := tunnelsModel(t, l, now)
+			m.tunnels.open = true
+			return m
+		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.PortNew(), tx.PortPreview(), tx.PortIgnore(), tx.PortMute(), "+2"}
+			return []string{tx.TunnelsTitle(), tx.TunnelSourceAgent(), tx.PortsTitle(), ":24678", "storybook · /home/dev/atlas-web", tx.TunnelNew()}
 		}},
-	// The tunnel panel open from the status bar (§9.11.6): an automatic
-	// tunnel, an agent's about to close on another local port, the user's
-	// to a host outside loopback; the New tunnel form under them, saying
+	// The same panel with the New tunnel form under the tunnels, saying
 	// why the last one failed.
 	{name: "main-tunnels", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

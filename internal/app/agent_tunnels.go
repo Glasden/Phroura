@@ -14,7 +14,7 @@ import (
 
 // connectionTunnels opens, lists and closes c's tunnels for its agents
 // (protocol §5.5 tunnel.*): the same tunnels the panel shows, which
-// preview.open and the ports panel share. Its methods run on channel
+// preview.open and the tunnel panel share. Its methods run on channel
 // goroutines.
 type connectionTunnels struct {
 	app *App

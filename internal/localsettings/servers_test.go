@@ -15,7 +15,6 @@ func serverLayer() Server {
 		Quick:      []string{"claude", "shell"},
 		Presets:    []SpawnPreset{{Name: "impl", Kind: "codex", Mode: "tui", Base: "codex-sub", Level: "auto"}},
 		Visibility: map[string][]string{"claude": {"codex/impl"}}, VisibilityKept: map[string][]string{"codex": {"codex/impl"}},
-		Ignored: []int{5432}, Muted: []int{3000},
 	}
 }
 
@@ -31,7 +30,7 @@ func TestServersRoundTrip(t *testing.T) {
 		t.Fatalf("servers on disk: %v", servers)
 	}
 	entry := obj(servers["ora1"])
-	for _, k := range []string{"agents", "quick", "presets", "subagents", "ports"} {
+	for _, k := range []string{"agents", "quick", "presets", "subagents"} {
 		if _, ok := entry[k]; !ok {
 			t.Fatalf("server entry lacks %q: %s", k, servers["ora1"])
 		}
@@ -45,14 +44,14 @@ func TestServersRoundTrip(t *testing.T) {
 	}
 	if !got.ServersRead || len(got.Servers) != 2 || !got.Servers["ora1"].Equal(Server{
 		Agents: layer.Agents, Quick: layer.Quick, Presets: withOrigin(layer.Presets),
-		Visibility: layer.Visibility, VisibilityKept: layer.VisibilityKept, Ignored: layer.Ignored, Muted: layer.Muted,
+		Visibility: layer.Visibility, VisibilityKept: layer.VisibilityKept,
 	}) {
 		t.Fatalf("read back: %+v", got.Servers)
 	}
 	if b, ok := got.Servers["ubuntu@b"]; !ok || !b.Equal(Server{Agents: map[string]Agent{}}) {
 		t.Fatalf("an empty server is kept as given the defaults: %+v", b)
 	}
-	if got.Agents["claude"].Command.Present || got.Quick != nil || got.Ports.Muted != nil {
+	if got.Agents["claude"].Command.Present || got.Quick != nil || got.Subagents.Visibility != nil {
 		t.Fatal("a server's layer leaked into the top level")
 	}
 }
@@ -116,8 +115,8 @@ func TestServersKeepWhatTheyAreNotGiven(t *testing.T) {
 	if compact(a["future"]) != "1" || compact(a["quick"]) != `["shell"]` || compact(obj(a["ports"])["next"]) != "true" {
 		t.Fatalf("unknown fields of an entry: %s", servers["a"])
 	}
-	if _, ok := obj(a["ports"])["muted"]; ok {
-		t.Fatal("an absent list stayed")
+	if compact(obj(a["ports"])["muted"]) != "[80]" {
+		t.Fatal("an old port list (ADR-0094) was not kept as it was")
 	}
 	if compact(obj(servers["bad key"])["quick"]) != `["pi"]` || compact(servers["c"]) != "[1]" {
 		t.Fatal("entries it cannot read were not kept as they were")
@@ -221,7 +220,7 @@ func TestServersKeepExplicitEmptyLists(t *testing.T) {
 		b := s.Snapshot().Servers["b"]
 		if !b.Equal(Server{
 			Agents: map[string]Agent{"claude": {Command: b.Agents["claude"].Command, Roots: []string{}}},
-			Quick:  []string{}, Presets: []SpawnPreset{}, Ignored: []int{}, Muted: []int{},
+			Quick:  []string{}, Presets: []SpawnPreset{},
 		}) {
 			t.Fatalf("explicit empty lists lost: %+v", b)
 		}
@@ -296,7 +295,7 @@ func TestTopServer(t *testing.T) {
 	layer := serverLayer()
 	v.SetTopServer(layer)
 	layer.Quick[0] = "mutated"
-	if v.Quick[0] != "claude" || v.Subagents.Visibility["claude"][0] != "codex/impl" || v.Ports.Muted[0] != 3000 {
+	if v.Quick[0] != "claude" || v.Subagents.Visibility["claude"][0] != "codex/impl" {
 		t.Fatalf("SetTopServer: %+v", v)
 	}
 	if !v.TopServer().Equal(serverLayer()) {

@@ -133,7 +133,6 @@ func (a *App) previewLoopback(c *connection, u *url.URL, what string) {
 			}
 			a.syncTunnels(c)
 			a.openUserPreview(chana.Preview{URL: local.String(), Remote: port, Local: info.LocalPort})
-			a.syncPortPreviews()
 		})
 	})
 }
