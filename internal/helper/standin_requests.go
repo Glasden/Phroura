@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"slices"
+	"sync"
 	"time"
 
 	"phroura/internal/proto"
@@ -14,7 +15,39 @@ import (
 const (
 	maxStandinRequests    = 256
 	maxStandinPresetReads = 1024
+	maxStandinIDs         = 4096
 )
+
+// standinIDs remembers the request IDs of one serve across stand-in instances,
+// so a late spawns.answer cannot reach a new card that reuses an ID after the
+// phone accepted again. It is a leaf lock: callers may hold standin.mu.
+type standinIDs struct {
+	mu   sync.Mutex
+	seen map[string]time.Time
+}
+
+// usable reports whether id was not used in the last two request lifetimes,
+// and whether there is room to remember another one.
+func (u *standinIDs) usable(id string, now time.Time) (fresh, room bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for known, at := range u.seen {
+		if !now.Before(at.Add(2 * standinRequestTTL)) {
+			delete(u.seen, known)
+		}
+	}
+	_, used := u.seen[id]
+	return !used, len(u.seen) < maxStandinIDs
+}
+
+func (u *standinIDs) add(id string, now time.Time) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.seen == nil {
+		u.seen = make(map[string]time.Time)
+	}
+	u.seen[id] = now
+}
 
 type standinRequest struct {
 	id      string
@@ -64,7 +97,7 @@ func (st *standin) finishLocked(r *standinRequest, result any, err error, reason
 	r.finishedAt, r.result, r.err = st.serve.cli.env.now(), result, err
 	r.working, r.batch = false, nil
 	close(r.done)
-	if r.card && st.ctx.Err() == nil {
+	if r.card && st.chanB.Err() == nil {
 		_ = st.notify.Notify(proto.NotifySpawnsEnded, proto.SpawnsEndedParams{RequestID: r.id, Reason: reason})
 	}
 	decision := "confirmed"
@@ -89,11 +122,13 @@ func (st *standin) expireLocked(now time.Time) {
 }
 
 func (st *standin) checkRequestSpaceLocked(id string) *proto.Error {
-	st.expireLocked(st.serve.cli.env.now())
-	if st.requests[id] != nil {
+	now := st.serve.cli.env.now()
+	st.expireLocked(now)
+	fresh, room := st.serve.standinIDs.usable(id, now)
+	if st.requests[id] != nil || !fresh {
 		return proto.Errorf(proto.CodeInvalidParams, "requestId is already in use")
 	}
-	if len(st.requests) >= maxStandinRequests {
+	if len(st.requests) >= maxStandinRequests || !room {
 		return proto.Errorf(proto.CodeBusy, "too many spawn requests")
 	}
 	return nil

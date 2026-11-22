@@ -106,6 +106,7 @@ type serveState struct {
 	standin        *standin
 	standinSpawns  spawnrules.SpawnState
 	standinRoute   chan struct{}
+	standinIDs     standinIDs
 	spawnMu        sync.Mutex
 	spawnProbes    map[string]spawnProbe
 	spawnKnown     map[string]proto.SpawnMeta

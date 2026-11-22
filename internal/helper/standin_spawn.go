@@ -131,16 +131,8 @@ func (p *standinPeer) agentSpawn(ctx context.Context, req *proto.Request) (any, 
 		if err := offer.Validate(); err != nil {
 			return nil, err
 		}
-		p.mu.Lock()
-		spaceErr := p.checkRequestSpaceLocked(offer.RequestID)
-		p.mu.Unlock()
-		if spaceErr != nil {
-			return nil, spaceErr
-		}
-		if offer.Parent == nil {
-			return nil, spawnrules.SpawnDenied(proto.SpawnCauseUnresolved)
-		}
 	}
+	// The master switch answers first (§5.3).
 	file, fileErr := p.serve.readPublishedPresets()
 	if fileErr != nil {
 		return nil, fileErr
@@ -151,7 +143,17 @@ func (p *standinPeer) agentSpawn(ctx context.Context, req *proto.Request) (any, 
 	if file.Disabled {
 		return nil, standinDisabled()
 	}
-	if !offered {
+	if offered {
+		p.mu.Lock()
+		spaceErr := p.checkRequestSpaceLocked(offer.RequestID)
+		p.mu.Unlock()
+		if spaceErr != nil {
+			return nil, spaceErr
+		}
+		if offer.Parent == nil {
+			return nil, spawnrules.SpawnDenied(proto.SpawnCauseUnresolved)
+		}
+	} else {
 		if err := req.Decode(&offer.Params); err != nil {
 			return nil, proto.Errorf(proto.CodeInvalidParams, "invalid spawn parameters")
 		}
@@ -340,6 +342,7 @@ func (st *standin) admitSpawn(ctx context.Context, req *proto.Request, r *standi
 	}
 	if !auto || r.offered {
 		st.requests[r.id] = r
+		st.serve.standinIDs.add(r.id, st.serve.cli.env.now())
 	}
 	if auto {
 		deadline, _ := ctx.Deadline()

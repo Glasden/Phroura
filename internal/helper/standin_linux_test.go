@@ -552,6 +552,9 @@ func TestStandinClosedSessionRetainsRequestID(t *testing.T) {
 	if f.launchCount(t) != 0 {
 		t.Fatal("late approval started a child")
 	}
+	// The serve remembers the ID for two request lifetimes, across stand-ins.
+	f.now.Add(int64(standinRequestTTL))
+	requireCode(t, conn.Call(f.server.ctx, proto.MethodAgentSpawnOffer, offer, nil), proto.CodeInvalidParams)
 	f.now.Add(int64(time.Second))
 	f.pending(t, conn, proto.MethodAgentSpawnOffer, offer)
 }

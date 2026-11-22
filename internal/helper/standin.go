@@ -37,6 +37,7 @@ type standin struct {
 	socket  *standinSocket
 	ctx     context.Context // cancelled when this stand-in stops or channel B closes
 	cancel  context.CancelFunc
+	chanB   context.Context // notifications still reach the phone after a stop
 	notify  *proto.Request
 	stopped chan struct{}
 
@@ -79,7 +80,7 @@ func (s *serveState) spawnsAccept(ctx context.Context, req *proto.Request, p pro
 	}
 	standinCtx, cancel := context.WithCancel(ctx)
 	st := &standin{
-		serve: s, socket: socket, ctx: standinCtx, cancel: cancel, notify: req, stopped: make(chan struct{}), accept: p,
+		serve: s, socket: socket, ctx: standinCtx, cancel: cancel, chanB: ctx, notify: req, stopped: make(chan struct{}), accept: p,
 		requests: make(map[string]*standinRequest), presetReads: make(map[standinSource][]time.Time), route: s.standinRoute,
 	}
 	s.standin = st
@@ -110,7 +111,9 @@ func (s *serveState) stopStandinLocked(st *standin, reason string) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	s.standin = nil
+	// Cancel first: a launch that has not started yet must not start.
 	close(st.stopped)
+	st.cancel()
 	st.socket.close()
 	st.accept = proto.SpawnsAcceptParams{}
 	for _, r := range st.requests {
@@ -118,10 +121,9 @@ func (s *serveState) stopStandinLocked(st *standin, reason string) {
 			st.finishLocked(r, nil, cancelledSpawn("cancelled"), proto.SpawnEndedReasonCancelled)
 		}
 	}
-	if reason != "" && st.ctx.Err() == nil {
+	if reason != "" && st.chanB.Err() == nil {
 		_ = st.notify.Notify(proto.NotifySpawnsState, proto.SpawnsStateParams{Reason: reason})
 	}
-	st.cancel()
 }
 
 func (st *standin) run(ready <-chan struct{}) {
