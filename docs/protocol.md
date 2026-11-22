@@ -78,6 +78,7 @@ Windows 本机：Phroura 终端                          服务器
     statusline/agy-<conversation_id> 0600  `phroura statusline agy` 上次成功上报的连接身份和状态（§7.5），7 天后清理
     context/<sessionId>             0600  `phroura context` 上次报出的值（§7.5），7 天后清理
     usage/claude-<摘要>             0600  `phroura statusline` 写下的 Claude 额度用量（§7.5，ADR-0043），7 天后清理
+    usage/claude-session-<sessionId> 0600 Claude 的每个会话上次报的额度用量（§7.5，ADR-0095），7 天后清理
     chat/<pane_pid>.lock            0600  serve 往窗格发送、发键时持有的锁，也记着上次按清空键的时刻（§6.20，ADR-0050）
     hookstate/<pid>.json            0600  Codex、pi 的 hook 报的最后一条状态（§7.5，ADR-0069），进程没了就删
   uploads/<YYYYMMDD>/                     粘贴上传、file.pick 的默认落点，7 天后清理
@@ -2423,7 +2424,7 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 - 读记录的最后 1 MiB，文件更小就读全部；不是从文件开头读起时丢掉第一段不完整的行。从后往前找第一行满足下面各条的：顶层 `type` 为 `event_msg`，`payload.type` 为 `token_count`，`payload.rate_limits` 是对象，它的 `limit_id` 为 `"codex"`、`null` 或者没有，并且能取出至少一个窗口。不是 JSON 的行跳过。
 - 窗口取自 `rate_limits.primary`、`rate_limits.secondary`，`null` 或不是对象的跳过：`window_minutes` 作为 `window`，`used_percent` 作为 `used`，`resets_at`（Unix 秒）作为 `resetsAt`。格式见下面的结果，三项有一项不合格这个窗口就不要。两个窗口的 `window` 相同时只留 `primary`。不按位置认窗口：Pro 套餐只有 `primary`，是 7 天的。
 - `at` 取这一行顶层的 `timestamp`（RFC 3339），不合格就取文件的 mtime。
-- `home` 是记录路径推出的配置目录（§6.7 的 `TranscriptRoot`）。同一个配置目录的几条记录只留 `at` 最新的那份。
+- `home` 是记录路径推出的配置目录（§6.7 的 `TranscriptRoot`）。同一个配置目录的几条记录按窗口合并（ADR-0095）：几个会话各写自己最近一次响应里的数，开始早、结束晚的响应会用旧数写下新时间。窗口取 `at` 最新的那份有的，`at` 也取它的；每个窗口和其余几份里 `window` 相同的比，`resetsAt` 晚一分钟以上的是新窗口、用它，早一分钟以上的不要，相差一分钟以内的取 `used` 大的。每次交的记录不一样，终端对前后几次读到的同一个配置目录也这样合并。
 
 **Claude 的读法。** 读 `run/usage/` 下名字是 `claude-` 加 16 个小写十六进制字符的文件，最多 64 个，每个最多 4 KiB，其余的名字不看。目录或文件是符号链接、不是当前用户拥有的、权限不是 0700 和 0600 的不读，目录不存在就是没有。内容是一个 JSON 对象 `{"home": …, "at": …, "limits": […]}`，字段同下面的结果。不合格的、文件名和 `home` 的摘要（§7.5）对不上的，整个文件跳过。
 
@@ -3184,7 +3185,7 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 - **硬性要求**：无论成功失败都以退出码 0 退出（包装里的 `|| cat` 只为 helper 不存在或不能执行而设）；stderr 不输出任何内容；错误只写 `logs/hook.log`，规则同 hook。关闭 stdout 之后的部分（写用量、连接、hello、`agent.model`）共用 500 毫秒，超时放弃。
 - **解析**：留下的内容不是一个完整的 JSON 对象就什么都不报。取 `session_id`（`proto.ValidAgentSessionID`）、`transcript_path`（绝对路径）、`model.id`、`model.display_name`（作为 `name`）、`effort.level`（作为 `effort`）、`context_window.context_window_size`（作为 `window`，ADR-0038）。字段各自独立，不合格的当作没给，格式和 Claude 的级别同 §6.13"模型设置的格式"、"Claude 的模型设置来源"。`session_id` 或 `transcript_path` 不合格、或者模型设置一个字段都没有，就不报。`kind` 固定为 `claude`。
 - **去重**：`~/.phroura/run/statusline/<session_id>` 记着上次成功报出的值，一行 JSON：`{"conn": "<token 文件的 inode>-<mtime 的纳秒数>", "transcriptPath": "…", "model": {…}}`。`conn`、`transcriptPath`、`model` 都和这次相同就不连接终端。token 文件每次连接重新生成，终端重连后因此会再报一次。token 文件不存在（终端不在线）时不连接、不写。只在 `agent.model` 成功返回后写，同目录临时文件再 rename，文件 0600；目录不存在时建成 0700，属主和权限不对、或是符号链接时不读不写。不记 token 的内容或由它算出的任何值（不变量 3）：`transcriptPath` 或模型设置的哪个字段含有 token（不分大小写）时照样报告（终端会清掉），但不写缓存。
-- **用量**（ADR-0043）：另取 `rate_limits.five_hour`（`window` 为 300）和 `rate_limits.seven_day`（`window` 为 10080），各取 `used_percentage` 作为 `used`、`resets_at`（Unix 秒）作为 `resetsAt`，格式和换算同 §6.19 的结果；不合格的窗口不要，`rate_limits` 别的键不看。`home` 是 `transcript_path` 推出的配置目录（§6.7 的 `TranscriptRoot`），推不出就不写。至少有一个窗口时写 `~/.phroura/run/usage/claude-<摘要>`，摘要是 `home` 的 UTF-8 字节的 SHA-256 的前 16 个小写十六进制字符；内容是一行 JSON `{"home": "…", "at": "<现在，RFC 3339，UTC，精确到秒>", "limits": [...]}`。已有合格的文件时先按窗口合并：同一配置目录的每个 Claude Code 进程报的都是它自己最近一次响应里的数，闲着的进程可能是几小时前的，所以 `window` 相同的两项，`resetsAt` 晚出半个窗口以上的是新窗口、用它，早出半个窗口以上的不要，相差不到半个窗口的是同一窗口、取 `used` 大的；这次没有的窗口保留文件里的。合并后 `limits` 和文件里的相同、`at` 离现在不到 60 秒时不写：状态栏几秒刷新一次，不能每次都写，60 秒重写一次让 `at` 说明这个数还有人确认过。和终端在不在线无关，不连接终端，先于报告模型设置去做。写法、权限和属主的规则同上面的去重缓存。一个窗口都没有时不写，已有的文件也不删。
+- **用量**（ADR-0043）：另取 `rate_limits.five_hour`（`window` 为 300）和 `rate_limits.seven_day`（`window` 为 10080），各取 `used_percentage` 作为 `used`、`resets_at`（Unix 秒）作为 `resetsAt`，格式和换算同 §6.19 的结果；不合格的窗口不要，`rate_limits` 别的键不看。`home` 是 `transcript_path` 推出的配置目录（§6.7 的 `TranscriptRoot`），推不出就不写。至少有一个窗口时写 `~/.phroura/run/usage/claude-<摘要>`，摘要是 `home` 的 UTF-8 字节的 SHA-256 的前 16 个小写十六进制字符；内容是一行 JSON `{"home": "…", "at": "<现在，RFC 3339，UTC，精确到秒>", "limits": [...]}`。已有合格的文件时先按窗口合并（ADR-0095）：同一配置目录的每个 Claude Code 进程报的都是它自己最近一次响应里的数，每次重画状态栏都报，闲着的进程可能是几小时前的。输入的 `session_id` 是合格的会话 ID（§6.7）时，`~/.phroura/run/usage/claude-session-<session_id>` 记着这个会话上次报的每个窗口：一行 JSON `{"limits": [...]}`，格式同上，1–4 项按 `window` 从小到大，不合格就当没记过。这次的某个窗口和它记的完全相同时是重画，不改文件里的这一项。其余的窗口（变了，或者没记过）：文件里没有这个 `window` 就加上；有的话，`resetsAt` 晚出半个窗口以上的是新窗口、用它，早出半个窗口以上的不要，相差不到半个窗口的是同一窗口，`used` 大的用它，会话记过、这次的 `used` 比文件里的小 1 以上时也用它（重置券刷新了窗口或还回了一部分），其余的不要。这次没有的窗口保留文件里的。合并后 `limits` 和文件里的相同时，只有这次报的每个窗口都和合并结果相同、`at` 离现在又有 60 秒以上时才写：状态栏几秒刷新一次，不能每次都写，60 秒重写一次让 `at` 说明这个数还有人确认过，报着别的数的进程不算确认。会话 ID 合格时，最后把这次的窗口并进它的记录（同一 `window` 的换掉），和原来不同或原来没有就写回。和终端在不在线无关，不连接终端，先于报告模型设置去做。写法、权限和属主的规则同上面的去重缓存。一个窗口都没有时不写，已有的文件也不删。
 
 **`phroura statusline agy [--bar]`**（ADR-0061）：由 agy 可选的 `statusLine` 命令调用，状态变化时调用，最密 300 ms 一次；不报模型设置、窗口或额度。
 
