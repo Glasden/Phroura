@@ -8,6 +8,7 @@ import 'launch.dart';
 import 'models.dart';
 import 'records.dart';
 import 'rpc.dart';
+import 'spawns.dart';
 import 'turns.dart';
 import 'transport.dart';
 import 'upload.dart';
@@ -19,6 +20,8 @@ final _openCodeSessionID = RegExp(r'^ses_[A-Za-z0-9._-]{1,124}$');
 final _invalidTmuxTarget = RegExp(r'[.:\p{Cc}\p{Cf}\p{Cs}\uFFFD]', unicode: true);
 
 enum LinkPhase { stopped, connecting, online, retrying, failed }
+
+enum SpawnsListening { idle, listening, replaced, failed, unsupported }
 
 class LinkStatus {
   const LinkStatus({
@@ -95,6 +98,22 @@ class Link {
   Stream<Map<String, PaneTurns>> get turnsChanges => _turnsChanges.stream;
   bool _turnSteps = false;
   _TurnsSubscription? _turnSubscription;
+  SpawnsAcceptParams? _spawnDesired;
+  int _spawnRevision = 0;
+  _SpawnConnection? _spawnConnection;
+  SpawnsListening _spawnsListening = SpawnsListening.idle;
+  SpawnsListening get spawnsListening => _spawnsListening;
+  final _spawnListeningChanges = StreamController<SpawnsListening>.broadcast();
+  Stream<SpawnsListening> get spawnsListeningChanges => _spawnListeningChanges.stream;
+  final _pendingSpawns = <String, SpawnsPendingParams>{};
+  final _spawnsPending = StreamController<SpawnsPendingParams>.broadcast(sync: true);
+  Stream<SpawnsPendingParams> get spawnsPending => _spawnsPending.stream;
+  final _spawnsEnded = StreamController<SpawnsEndedParams>.broadcast(sync: true);
+
+  /// Card endings, including local invalidation on stop, link loss or not_found.
+  Stream<SpawnsEndedParams> get spawnsEnded => _spawnsEnded.stream;
+  final _spawnsState = StreamController<SpawnsStateParams>.broadcast(sync: true);
+  Stream<SpawnsStateParams> get spawnsState => _spawnsState.stream;
   final _events = StreamController<AgentEvent>.broadcast();
   Stream<AgentEvent> get agentEvents => _events.stream;
   final _feeds = <String, ChatFeed>{};
@@ -250,7 +269,9 @@ class Link {
         }
         if (!_running) throw const LinkFailure('stopped');
         onlineSince = DateTime.now().toUtc();
+        final spawnConnection = _spawnConnection = _SpawnConnection(rpc);
         _set(LinkStatus(phase: LinkPhase.online, hostKey: hostKey, hello: hello, onlineSince: onlineSince));
+        unawaited(_syncSpawns(spawnConnection));
         _log('connect.ok', {'ms': helloMs});
         attempt = 0;
         backoff = options.backoffMin;
@@ -275,6 +296,9 @@ class Link {
       _heartbeatTimer = null;
       _probe = null;
       if (identical(_rpc, rpc)) {
+        _spawnConnection = null;
+        _endSpawns('gone');
+        _setSpawnsListening(SpawnsListening.idle);
         _transport = null;
         _rpc = null;
         _turnSubscription = null;
@@ -336,6 +360,34 @@ class Link {
   }
 
   void _notify(String method, JsonMap params) {
+    final spawn = _spawnConnection;
+    if (spawn != null && spawn.attempted) {
+      switch (method) {
+        case 'spawns.pending':
+          if (_spawnDesired == null || spawn.unsupported || spawn.replaced || spawn.stopRequested) return;
+          final card = SpawnsPendingParams.fromJson(params);
+          if (_pendingSpawns.containsKey(card.requestId)) return;
+          _pendingSpawns[card.requestId] = card;
+          _spawnsPending.add(card);
+        case 'spawns.ended':
+          final end = SpawnsEndedParams.fromJson(params);
+          if (_pendingSpawns.remove(end.requestId) != null) _spawnsEnded.add(end);
+        case 'spawns.state':
+          final state = SpawnsStateParams.fromJson(params);
+          spawn.stateNotices++;
+          spawn.replaced = state.reason == 'replaced';
+          if (_spawnDesired != null && !spawn.unsupported) {
+            _setSpawnsListening(
+              state.listening
+                  ? SpawnsListening.listening
+                  : spawn.replaced
+                  ? SpawnsListening.replaced
+                  : SpawnsListening.failed,
+            );
+          }
+          _spawnsState.add(state);
+      }
+    }
     if (method == 'tmux.changed') _acceptSnapshot(TmuxSnapshot.fromJson(params));
     if (method == 'turns.changed') {
       final subscription = _turnSubscription;
@@ -359,6 +411,132 @@ class Link {
         'start': update.start,
         'end': update.end,
       });
+    }
+  }
+
+  /// Set the complete trust and place lists now and on each future connection.
+  /// Observe [spawnsListeningChanges] for the result.
+  void spawnsAccept(SpawnsAcceptParams params) {
+    if (_disposed) throw StateError('link disposed');
+    _spawnDesired = SpawnsAcceptParams(trust: List.of(params.trust), places: List.of(params.places));
+    _spawnRevision++;
+    final spawn = _spawnConnection;
+    if (spawn != null) {
+      if (spawn.unsupported) {
+        _setSpawnsListening(SpawnsListening.unsupported);
+      } else {
+        unawaited(_syncSpawns(spawn));
+      }
+    }
+  }
+
+  /// Turn off stand-in on this and subsequent connections.
+  void spawnsStop() {
+    if (_disposed) throw StateError('link disposed');
+    if (_spawnDesired == null) return;
+    _spawnDesired = null;
+    _spawnRevision++;
+    _endSpawns('cancelled');
+    _setSpawnsListening(SpawnsListening.idle);
+    final spawn = _spawnConnection;
+    if (spawn != null) {
+      spawn.stopRequested = spawn.attempted;
+      spawn.replaced = false;
+      unawaited(_syncSpawns(spawn));
+    }
+  }
+
+  bool _currentSpawns(_SpawnConnection spawn) => _running && identical(_spawnConnection, spawn);
+
+  Future<void> _syncSpawns(_SpawnConnection spawn) async {
+    if (spawn.syncing || spawn.unsupported) return;
+    spawn.syncing = true;
+    try {
+      while (_currentSpawns(spawn) && !spawn.unsupported && (spawn.stopRequested || spawn.revision != _spawnRevision)) {
+        if (spawn.stopRequested) {
+          spawn.stopRequested = false;
+          spawn.attempted = false;
+          try {
+            await spawn.rpc.call('spawns.stop');
+            spawn.replaced = false;
+          } catch (_) {
+            // If the listener did not stop, closing its serve still stops it.
+            spawn.rpc.fail(const LinkFailure('spawn stop failed'));
+            return;
+          }
+          continue;
+        }
+        final desired = _spawnDesired;
+        final revision = spawn.revision = _spawnRevision;
+        final stateNotices = spawn.stateNotices;
+        if (desired == null || spawn.replaced) continue;
+        final wasListening = _spawnsListening == SpawnsListening.listening;
+        try {
+          spawn.attempted = true;
+          final result = SpawnsAcceptResult.fromJson(await spawn.rpc.call('spawns.accept', desired.toJson()));
+          if (_currentSpawns(spawn) && revision == _spawnRevision && stateNotices == spawn.stateNotices) {
+            _setSpawnsListening(result.listening ? SpawnsListening.listening : SpawnsListening.failed);
+          }
+        } catch (error) {
+          if (!_currentSpawns(spawn)) return;
+          spawn.unsupported =
+              error is RpcError &&
+              (error.code == -32601 ||
+                  error.code == 4001 ||
+                  error.reason == 'method_not_found' ||
+                  error.reason == 'unsupported');
+          if (_spawnDesired != null && (spawn.unsupported || stateNotices == spawn.stateNotices)) {
+            _setSpawnsListening(spawn.unsupported ? SpawnsListening.unsupported : SpawnsListening.failed);
+          }
+          if (wasListening &&
+              error is! LinkFailure &&
+              !spawn.unsupported &&
+              stateNotices == spawn.stateNotices &&
+              revision == _spawnRevision) {
+            // A failed settings update may leave the old trust rules active.
+            spawn.stopRequested = true;
+            _endSpawns('cancelled');
+          }
+        }
+      }
+    } finally {
+      spawn.syncing = false;
+    }
+  }
+
+  void _setSpawnsListening(SpawnsListening state) {
+    if (_spawnsListening == state) return;
+    _spawnsListening = state;
+    _spawnListeningChanges.add(state);
+  }
+
+  void _endSpawns(String reason) {
+    final requests = _pendingSpawns.keys.toList();
+    _pendingSpawns.clear();
+    for (final id in requests) {
+      _spawnsEnded.add(SpawnsEndedParams(requestId: id, reason: reason));
+    }
+  }
+
+  /// Answer on the active connection. Pass the original [card] to reject a
+  /// stale UI reference even if the same request ID was offered again.
+  Future<SpawnsAnswerResult> spawnsAnswer(SpawnsAnswerParams params, {SpawnsPendingParams? card}) async {
+    final connection = _spawnConnection;
+    if (connection == null || !_currentSpawns(connection)) throw const LinkFailure('spawn unavailable');
+    final pending = _pendingSpawns[params.requestId];
+    if (pending == null || card != null && !identical(pending, card)) {
+      throw const RpcError(3001, 'not_found');
+    }
+    try {
+      return SpawnsAnswerResult.fromJson(await connection.rpc.call('spawns.answer', params.toJson()));
+    } on RpcError catch (error) {
+      if (_currentSpawns(connection) &&
+          (error.code == 3001 || error.reason == 'not_found') &&
+          identical(_pendingSpawns[params.requestId], pending)) {
+        _pendingSpawns.remove(params.requestId);
+        _spawnsEnded.add(SpawnsEndedParams(requestId: params.requestId, reason: 'gone'));
+      }
+      rethrow;
     }
   }
 
@@ -509,6 +687,10 @@ class Link {
     await _snapshots.close();
     await _events.close();
     await _turnsChanges.close();
+    await _spawnListeningChanges.close();
+    await _spawnsPending.close();
+    await _spawnsEnded.close();
+    await _spawnsState.close();
   }
 
   /// Read the current prompt; set content to obtain its screen and form.
@@ -756,6 +938,13 @@ class ChatFeed {
       await _updates.close();
     }
   }
+}
+
+class _SpawnConnection {
+  _SpawnConnection(this.rpc);
+  final RpcPeer rpc;
+  bool attempted = false, syncing = false, unsupported = false, replaced = false, stopRequested = false;
+  int revision = -1, stateNotices = 0;
 }
 
 class _TurnsSubscription {

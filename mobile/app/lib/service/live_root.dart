@@ -21,7 +21,9 @@ import 'live_chats.dart';
 import 'live_connection.dart';
 import 'live_prompts.dart';
 import 'live_sessions.dart';
+import 'live_spawns.dart';
 import 'service_backend.dart' show OpenedNotice;
+import 'spawn_preferences.dart';
 
 /// The phone's small values (projects, unread marks, activity) of one server:
 /// another server's are apart.
@@ -42,11 +44,10 @@ class ServerStorage implements PhoneStorage {
 }
 
 class _ServerParts {
-  _ServerParts(this.address, this.sessions, this.chats, this.prompts, this.name)
-    : wrapped = ServerSessions('', sessions, name: name);
-  _ServerParts.of(String server, this.address, this.sessions, this.chats, this.prompts, this.name)
+  _ServerParts(String server, this.address, this.backend, this.sessions, this.chats, this.prompts, this.name)
     : wrapped = ServerSessions(server, sessions, name: name);
   final String address;
+  final Backend backend;
   final LiveSessions sessions;
   final LiveChats chats;
   final LivePrompts prompts;
@@ -76,6 +77,7 @@ class LiveStore extends ChangeNotifier implements ServersSource {
     this.removeServer,
     DateTime Function()? now,
   }) : now = now ?? DateTime.now {
+    _spawns = LiveSpawns(storage);
     store = PhoneStore(
       servers: this,
       sessions: _merged,
@@ -85,6 +87,7 @@ class LiveStore extends ChangeNotifier implements ServersSource {
       device: device,
       now: this.now,
       picker: DevicePicker(),
+      spawns: _spawns,
     );
     _sync();
     servers.addListener(_sync);
@@ -104,6 +107,7 @@ class LiveStore extends ChangeNotifier implements ServersSource {
   final void Function(String id, Future<void> Function() drained)? removeServer;
 
   late final PhoneStore store;
+  late final LiveSpawns _spawns;
   final _merged = MergedSessions();
   final _parts = <String, _ServerParts>{};
   final _watched = <LiveConnection>{};
@@ -122,7 +126,7 @@ class LiveStore extends ChangeNotifier implements ServersSource {
       now: now,
       prompts: prompts,
     );
-    return _ServerParts.of(c.id, c.config.address, sessions, chats, prompts, ValueNotifier(null));
+    return _ServerParts(c.id, c.config.address, backend, sessions, chats, prompts, ValueNotifier(null));
   }
 
   void _sync() {
@@ -157,6 +161,7 @@ class LiveStore extends ChangeNotifier implements ServersSource {
       for (final c in all) PhoneServer(id: c.id, connection: c, sessions: next[c.id]!.wrapped),
     ]);
     _merged.parts = [for (final c in all) next[c.id]!.wrapped];
+    _spawns.sync({for (final e in next.entries) e.key: (address: e.value.address, backend: e.value.backend)});
     notifyListeners();
     if (dropped.isEmpty) return;
     // The pages let go of the old ones as they rebuild.
@@ -201,7 +206,7 @@ class LiveStore extends ChangeNotifier implements ServersSource {
     if (removeServer != null) {
       removeServer!(id, drained);
     } else {
-      servers.remove(id, perServerKeys: LiveSessions.storageKeys, drained: drained);
+      servers.remove(id, perServerKeys: [...LiveSessions.storageKeys, spawnPreferencesKey], drained: drained);
     }
     // Taken off the list: from now on it writes nothing (removal is refused
     // for the last one, which keeps writing).
@@ -243,6 +248,7 @@ class LiveStore extends ChangeNotifier implements ServersSource {
       c.removeListener(_renamed);
     }
     _merged.dispose();
+    _spawns.dispose();
     for (final parts in _parts.values) {
       parts.dispose();
     }

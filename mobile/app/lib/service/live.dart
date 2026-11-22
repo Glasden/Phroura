@@ -10,6 +10,7 @@ import 'live_connection.dart';
 import 'live_device.dart';
 import 'live_sessions.dart';
 import 'service_backend.dart';
+import 'spawn_preferences.dart';
 import 'storage.dart';
 
 /// Await before constructing the live sources/PhoneStore. After they subscribe
@@ -63,7 +64,7 @@ class LiveParts {
 
   /// Forgets a server and what this phone kept of it (DESIGN-mobile §16.5).
   void remove(String id, Future<void> Function() drained) =>
-      servers.remove(id, perServerKeys: LiveSessions.storageKeys, drained: drained);
+      servers.remove(id, perServerKeys: [...LiveSessions.storageKeys, spawnPreferencesKey], drained: drained);
 
   /// Disposes the UI end only. Explicit ConnectionSource.disconnect stops SSH
   /// and the service; closing the activity leaves the foreground owner alive.

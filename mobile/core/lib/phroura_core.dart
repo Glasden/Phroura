@@ -7,6 +7,7 @@ export 'src/launch.dart';
 export 'src/link.dart';
 export 'src/models.dart';
 export 'src/records.dart';
+export 'src/spawns.dart';
 export 'src/sshx.dart';
 export 'src/transport.dart';
 export 'src/turns.dart';

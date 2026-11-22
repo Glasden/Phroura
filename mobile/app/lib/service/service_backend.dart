@@ -4,10 +4,15 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:phroura_core/phroura_core.dart';
 
+import '../state/spawns.dart';
 import 'android_platform.dart';
+import 'backend.dart';
 import 'bridge.dart';
 import 'live_connection.dart';
 import 'notices.dart';
+import 'spawn_bridge.dart';
+import 'spawn_preferences.dart';
+import 'storage.dart';
 import 'task.dart';
 
 /// A tapped notice: the session (tmux's name) and its server's id; an empty
@@ -29,6 +34,7 @@ class ServiceBackend with WidgetsBindingObserver implements ConnectionDriver {
     });
   }
   final AndroidPlatform platform;
+  final PhoneStorage _spawnStorage = PreferencesStorage();
   final _backends = <String, BridgeBackend>{};
   bool _stopped = false, _disposed = false, _steps = false;
   Future<void> _controls = Future.value();
@@ -59,11 +65,43 @@ class ServiceBackend with WidgetsBindingObserver implements ConnectionDriver {
 
   /// A server's end of the bridge, made the first time it is asked for.
   BridgeBackend backend(String server) => _backends.putIfAbsent(server, () {
-    final made = BridgeBackend(send: (j) => FlutterForegroundTask.sendDataToTask({...j, 'server': server}));
+    final made = BridgeBackend(
+      send: (j) {
+        if (j['op'] == 'spawnEdit') {
+          _editSpawns(server, j);
+        } else {
+          FlutterForegroundTask.sendDataToTask({...j, 'server': server});
+        }
+      },
+    );
     if (_steps) made.steps = true;
     made.sync();
     return made;
   });
+
+  void _editSpawns(String server, JsonMap j) {
+    // When every server is stopped there is no service to own these edits.
+    // Use the same queue as service start/stop before accessing preferences.
+    _controls = _controls
+        .catchError((Object _) {})
+        .then((_) async {
+          if (await FlutterForegroundTask.isRunningService) {
+            FlutterForegroundTask.sendDataToTask({...j, 'server': server});
+            return;
+          }
+          final key = j['key'] as String;
+          final old = SpawnPreferences.decode(await _spawnStorage.read(key));
+          final preferences = old.edit(jsonMap(j['edit']));
+          if (!identical(old, preferences)) await _spawnStorage.write(key, preferences.encode());
+          final SpawnSettings settings = (
+            key: key,
+            preferences: preferences,
+            state: preferences.enabled ? StandinState.idle : StandinState.off,
+          );
+          _backends[server]?.receive({'type': 'spawnSettings', 'settings': settings});
+        })
+        .catchError((Object _) {});
+  }
 
   /// A server the phone no longer keeps.
   Future<void> forget(String server) async => _backends.remove(server)?.dispose();
@@ -227,6 +265,7 @@ class ServiceBackend with WidgetsBindingObserver implements ConnectionDriver {
     WidgetsBinding.instance.removeObserver(this);
     FlutterForegroundTask.removeTaskDataCallback(receive);
     AndroidPlatform.channel.setMethodCallHandler(null);
+    await _controls;
     for (final backend in _backends.values.toList()) {
       await backend.dispose();
     }

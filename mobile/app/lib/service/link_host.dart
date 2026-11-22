@@ -7,6 +7,7 @@ import '../state/settings.dart';
 import 'bridge.dart';
 import 'notices.dart';
 import 'session_title.dart';
+import 'spawn_host.dart';
 import 'storage.dart' show settingsFromJson;
 
 class _QuietLog implements EventSink {
@@ -25,6 +26,7 @@ class _ServerLink {
   String name;
   final titles = ConversationTitles();
   late final LinkBridge bridge;
+  late final SpawnHost spawns;
   _Target? target;
   Link? link;
 
@@ -50,6 +52,7 @@ class _ServerLink {
     subscriptions.clear();
     // Stop first so that later Chat cleanup need not wait on dead SSH.
     await old?.stop();
+    await spawns.detach();
   }
 
   Future<Link?> detach() async {
@@ -166,7 +169,23 @@ class LinkHost {
     if (server == null) {
       sendUnavailableServer(j, toUi);
     } else {
-      await server.bridge.receive(j);
+      switch (j['op']) {
+        case 'spawnEdit':
+          server.spawns.edit(j['key'] as String, jsonMap(j['edit']));
+        case 'spawnAnswer':
+          final answer = await server.spawns.answer(jsonMap(j['params']));
+          toUi({
+            'type': 'result',
+            'id': j['id'],
+            'server': server.id,
+            'result': {'answer': answer.name},
+          });
+        case 'sync':
+          await server.bridge.receive(j);
+          server.spawns.sync();
+        default:
+          await server.bridge.receive(j);
+      }
     }
   }
 
@@ -214,7 +233,7 @@ class LinkHost {
     _servers = {
       for (final config in configs)
         (config['id'] as String):
-            previous[config['id']] ?? _ServerLink(config['id'] as String, config['name'] as String, toUi),
+            previous[config['id']] ?? _newServer(config['id'] as String, config['name'] as String),
     };
     await Future.wait([
       for (final s in previous.values)
@@ -224,6 +243,24 @@ class LinkHost {
 
     _showOngoing = true;
     _refresh();
+  }
+
+  _ServerLink _newServer(String id, String name) {
+    final server = _ServerLink(id, name, toUi);
+    server.spawns = SpawnHost(
+      server: id,
+      toUi: (j) => toUi({...j, 'server': id}),
+      toService: toService,
+      noticeFor: (card) => spawnNotice(
+        card,
+        server.link?.snapshot,
+        _l10n,
+        server: id,
+        subText: _servers.length > 1 ? server.name : null,
+        titles: server.titles,
+      ),
+    );
+    return server;
   }
 
   Future<void> _configureServer(_ServerLink server, JsonMap config) async {
@@ -242,10 +279,12 @@ class LinkHost {
     if (server.link != null && target == server.target) return;
     if (target == null) {
       await server.disconnect();
+      server.spawns.configure(config['spawnKey'] as String?, config['spawns'] as String?);
       return;
     }
 
     final old = await server.detach();
+    server.spawns.configure(config['spawnKey'] as String?, config['spawns'] as String?);
     server.target = target;
     final link = server.link = Link(
       target: SshTarget(
@@ -284,6 +323,7 @@ class LinkHost {
       link.agentEvents.listen(coordinator.event),
       link.turnsChanges.listen((_) => coordinator.changed()),
     ]);
+    server.spawns.attach(link);
     unawaited(link.start());
   }
 

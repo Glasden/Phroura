@@ -28,6 +28,7 @@ class AgentNotice {
   final int id;
   final String channel, title, body, publicBody, server, session;
   final String? subText;
+  String get tag => '$channel:$server:$session';
   JsonMap toJson() => {
     'id': id,
     'channel': channel,
@@ -49,6 +50,34 @@ int noticeId(String server, String session, AgentEventKind kind) {
     hash = ((hash ^ unit) * 0x01000193) & 0x1fffffff;
   }
   return 0x40000000 | (hash << 1) | kind.index;
+}
+
+AgentNotice spawnNotice(
+  SpawnsPendingParams card,
+  TmuxSnapshot? snapshot,
+  L10n l10n, {
+  required String server,
+  String? subText,
+  ConversationTitles? titles,
+}) {
+  final session = snapshot?.sessions.where((s) => s.name == card.session).firstOrNull;
+  final title = TextSafe.line(session == null ? card.session : sessionTitle(session, titles), 120);
+  final separator = l10n.localeName.startsWith('zh') ? '、' : ', ';
+  final presets = card.children.map((c) => TextSafe.line('${c.kind}/${c.preset}', 120)).join(separator);
+  var hash = 0x811c9dc5;
+  for (final unit in card.requestId.codeUnits) {
+    hash = ((hash ^ unit) * 0x01000193) & 0x1fffffff;
+  }
+  return AgentNotice(
+    id: 0x20000000 | hash,
+    channel: waitingChannel,
+    title: title.isEmpty ? 'Phroura' : title,
+    body: l10n.spawnNoticeBody(presets),
+    publicBody: l10n.noticePublic,
+    server: server,
+    session: card.session,
+    subText: subText == null ? null : TextSafe.line(subText, 120),
+  );
 }
 
 String? turnEndedBody(L10n l10n, [TurnSummary? summary]) => switch (summary?.end) {

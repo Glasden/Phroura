@@ -4,7 +4,9 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:phroura_core/phroura_core.dart';
 
+import '../state/spawns.dart';
 import 'backend.dart';
+import 'spawn_bridge.dart';
 
 // Let the 20-second link search deadline elapse before the bridge times out.
 const _searchTimeout = Duration(seconds: 25);
@@ -35,13 +37,14 @@ class _Pending {
 
 /// Interface-isolate half of the bridge. Pairing and Chat dispatch live here,
 /// shared by ServiceBackend and LocalBackend.
-class BridgeBackend implements Backend {
+class BridgeBackend implements Backend, SpawnBackend {
   BridgeBackend({required this.send, this.timeout = const Duration(seconds: 20)});
   final void Function(JsonMap) send;
   final Duration timeout;
   final _status = ValueNotifier(const LinkStatus(phase: LinkPhase.stopped));
   final _snapshot = ValueNotifier<TmuxSnapshot?>(null);
   final _turns = ValueNotifier<Map<String, PaneTurns>>(const {});
+  final _spawnView = ValueNotifier(const SpawnView());
   final _pending = <String, _Pending>{};
   final _chats = <String, BridgeChat>{};
   final _uploads = <String, BridgeUpload>{};
@@ -68,6 +71,31 @@ class BridgeBackend implements Backend {
   ValueListenable<Map<String, PaneTurns>> get turns => _turns;
   @override
   Stream<String> get opened => _opened.stream;
+  @override
+  ValueListenable<SpawnView> get spawnView => _spawnView;
+
+  @override
+  void editSpawns(String key, JsonMap edit) => send({'op': 'spawnEdit', 'key': key, 'edit': edit});
+
+  @override
+  Future<SpawnAnswer> answerSpawn(
+    String handle, {
+    required bool allow,
+    required bool trust,
+    required bool allowPlaces,
+  }) async {
+    try {
+      final result = await request('spawnAnswer', {
+        'handle': handle,
+        'allow': allow,
+        'trust': trust,
+        'allowPlaces': allowPlaces,
+      });
+      return SpawnAnswer.values.byName(result['answer'] as String);
+    } catch (_) {
+      return SpawnAnswer.failed;
+    }
+  }
 
   void receive(Object data) {
     if (_disposed || data is! Map) return;
@@ -96,6 +124,7 @@ class BridgeBackend implements Backend {
       case 'state' || 'status':
         _status.value = LinkStatus.fromJson(jsonMap(j['status']));
         if (_status.value.phase != LinkPhase.online) {
+          _spawnDisconnected();
           failPending(const LinkFailure('connection lost'));
           for (final upload in _uploads.values) {
             upload._result.completeError(const LinkFailure('connection lost'));
@@ -123,7 +152,59 @@ class BridgeBackend implements Backend {
             ..clear()
             ..add(j['session'] as String);
         }
+      case 'spawnSettings' || 'spawnReset' || 'spawnCard' || 'spawnEnd':
+        _receiveSpawns(j);
     }
+  }
+
+  void _spawnDisconnected() {
+    final old = _spawnView.value;
+    final settings = old.settings;
+    final state = settings?.preferences.enabled == false ? StandinState.off : StandinState.idle;
+    if (old.cards.isEmpty && (settings == null || settings.state == state)) return;
+    final now = DateTime.now();
+    _spawnView.value = SpawnView(
+      settings: settings == null ? null : (key: settings.key, preferences: settings.preferences, state: state),
+      ended: {
+        for (final e in old.ended.entries)
+          if (e.value.until.isAfter(now)) e.key: e.value,
+        for (final entry in old.cards.values)
+          entry.card.requestId: (reason: SpawnEnd.gone, until: now.add(const Duration(seconds: 30))),
+      },
+    );
+  }
+
+  void _receiveSpawns(JsonMap j) {
+    final current = _spawnView.value;
+    final now = DateTime.now();
+    var settings = current.settings;
+    final cards = Map<String, SpawnEntry>.of(current.cards);
+    final ended = <String, SpawnEnding>{
+      for (final e in current.ended.entries)
+        if (e.value.until.isAfter(now)) e.key: e.value,
+    };
+    switch (j['type']) {
+      case 'spawnSettings':
+        final next = j['settings'] as SpawnSettings;
+        if (settings != null && settings.key != next.key) {
+          cards.clear();
+          ended.clear();
+        }
+        settings = next;
+      case 'spawnReset':
+        final handles = (j['handles'] as List).toSet();
+        cards.removeWhere((id, _) => !handles.contains(id));
+        ended.addAll(j['ended'] as Map<String, SpawnEnding>);
+      case 'spawnCard':
+        if (_status.value.phase != LinkPhase.online) return;
+        final entry = j['entry'] as SpawnEntry;
+        cards.putIfAbsent(entry.handle, () => entry);
+        ended.remove(entry.card.requestId);
+      case 'spawnEnd':
+        cards.remove(j['handle']);
+        ended[j['requestId'] as String] = j['ending'] as SpawnEnding;
+    }
+    _spawnView.value = SpawnView(settings: settings, cards: Map.unmodifiable(cards), ended: Map.unmodifiable(ended));
   }
 
   void _readTurns(Object? data) {
@@ -281,6 +362,7 @@ class BridgeBackend implements Backend {
     _status.dispose();
     _snapshot.dispose();
     _turns.dispose();
+    _spawnView.dispose();
   }
 }
 

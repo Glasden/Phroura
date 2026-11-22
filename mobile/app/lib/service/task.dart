@@ -10,6 +10,7 @@ import 'keep_alive.dart';
 import 'link_host.dart' show sendUnavailableServer;
 import 'link_isolate.dart';
 import 'notices.dart';
+import 'spawn_preferences.dart';
 import 'storage.dart';
 
 @pragma('vm:entry-point')
@@ -20,7 +21,13 @@ void startCallback() {
 
 /// Configuration for the link isolate in settings order. The private key is
 /// carried only in this command and is shared by all live targets.
-JsonMap configureServers(PhoneServers saved, String? privateKey, {required String lang, required String terminal}) {
+JsonMap configureServers(
+  PhoneServers saved,
+  String? privateKey, {
+  required String lang,
+  required String terminal,
+  Map<String, String?> spawnData = const {},
+}) {
   final activated = saved.activated;
   return {
     'op': 'configure',
@@ -31,6 +38,10 @@ JsonMap configureServers(PhoneServers saved, String? privateKey, {required Strin
         {
           'id': server.id,
           'name': server.server,
+          if (spawnData.containsKey(server.id)) ...{
+            'spawnKey': spawnStorageKey(server.address),
+            'spawns': spawnData[server.id],
+          },
           if (privateKey != null && server.live)
             'link': {
               'host': server.host,
@@ -59,6 +70,8 @@ class LinkTask extends TaskHandler {
   PhoneServers _servers = PhoneServers();
   StreamSubscription<List<ConnectivityResult>>? _network;
   Future<void> _controls = Future.value();
+  Future<void> _spawnWrites = Future.value(), _noticeWrites = Future.value();
+  final _spawnNotices = <({int id, String tag})>{};
   bool _destroyed = false;
 
   @override
@@ -111,7 +124,14 @@ class LinkTask extends TaskHandler {
       throw const LinkFailure('service unavailable');
     }
     try {
+      await _spawnWrites;
+      final previous = _servers;
       _servers = await _repository.loadServers();
+      for (final server in previous.servers) {
+        if (_servers.servers.every((s) => s.address != server.address)) {
+          await _repository.storage.write(spawnStorageKey(server.address), null);
+        }
+      }
       await _reconcileHistories(removed: id);
       final settings = await _repository.loadSettings();
       // Send these before reading the key so UI settings received during
@@ -127,7 +147,17 @@ class LinkTask extends TaskHandler {
       final terminal = privateKey != null && _servers.activated.any((s) => s.live)
           ? 'mobile ${await _platform.version()}'
           : 'mobile';
-      final command = configureServers(_servers, privateKey, lang: AndroidPlatform.language, terminal: terminal);
+      final spawnData = <String, String?>{
+        for (final server in _servers.activated)
+          server.id: await _repository.storage.read(spawnStorageKey(server.address)),
+      };
+      final command = configureServers(
+        _servers,
+        privateKey,
+        lang: AndroidPlatform.language,
+        terminal: terminal,
+        spawnData: spawnData,
+      );
       if (!await worker.request(command)) throw const LinkFailure('service unavailable');
     } catch (_) {
       // The previous targets may no longer match what the user set.
@@ -170,6 +200,16 @@ class LinkTask extends TaskHandler {
 
   /// The link isolate sends only small messages here on the drawing thread.
   void _fromLink(JsonMap j) {
+    switch (j['type']) {
+      case 'spawnSave':
+        _spawnWrites = _spawnWrites
+            .then((_) => _repository.storage.write(j['key'] as String, j['data'] as String))
+            .catchError((Object _) {});
+        return;
+      case 'spawnCancel':
+        _cancelSpawnNotice((id: j['id'] as int, tag: j['tag'] as String));
+        return;
+    }
     if (_destroyed) return;
     switch (j['type']) {
       case 'phase':
@@ -186,12 +226,35 @@ class LinkTask extends TaskHandler {
           ),
         );
       case 'notice':
-        unawaited(_platform.post(jsonMap(j['notice'])).catchError((Object _) {}));
+        final notice = jsonMap(j['notice']);
+        if (j['spawn'] == true) {
+          _spawnNotices.add((
+            id: notice['id'] as int,
+            tag: '${notice['channel']}:${notice['server']}:${notice['session']}',
+          ));
+        }
+        _notice(() => _platform.post(notice));
+    }
+  }
+
+  void _notice(Future<void> Function() work) {
+    _noticeWrites = _noticeWrites.then((_) => work()).catchError((Object _) {});
+  }
+
+  void _cancelSpawnNotice(({int id, String tag}) notice) {
+    _spawnNotices.remove(notice);
+    _notice(() => _platform.cancelNotice(id: notice.id, tag: notice.tag));
+  }
+
+  void _cancelSpawnNotices() {
+    for (final notice in _spawnNotices.toList()) {
+      _cancelSpawnNotice(notice);
     }
   }
 
   void _failed() {
     if (_destroyed) return;
+    _cancelSpawnNotices();
     // Storage and plugin exception text can contain sensitive values.
     const failure = LinkStatus(phase: LinkPhase.failed, permanent: true, reason: 'service unavailable');
     for (final history in _histories.values) {
@@ -233,7 +296,7 @@ class LinkTask extends TaskHandler {
         } else {
           worker.send(j);
         }
-      case 'sync' || 'openChat' || 'closeChat':
+      case 'sync' || 'openChat' || 'closeChat' || 'spawnEdit':
         _control(() async => _forward(j));
       case 'rename':
         _control(() async {
@@ -268,9 +331,12 @@ class LinkTask extends TaskHandler {
     _destroyed = true;
     await _network?.cancel();
     final worker = _worker;
-    _worker = null;
     await worker?.close();
+    _worker = null;
     await _controls;
+    await _spawnWrites;
+    _cancelSpawnNotices();
+    await _noticeWrites;
     try {
       _servers = await _repository.loadServers();
       await _reconcileHistories();
