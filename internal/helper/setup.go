@@ -11,6 +11,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"phroura/internal/proto"
 )
@@ -21,7 +22,7 @@ var setupSkill []byte
 //go:embed agentdocs/AGENTS.md
 var setupAgents []byte
 
-const usageSetup = "usage: phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--statusline] [--plugin] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]..."
+const usageSetup = "usage: phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--statusline] [--plugin] [--keys] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]..."
 
 func (c *cli) setup(args []string) int {
 	// parseArgs intentionally keeps only the last value. Extract repeatable
@@ -104,7 +105,7 @@ func (c *cli) setup(args []string) int {
 		}
 		dirs[kind] = append(dirs[kind], value)
 	}
-	f, err := parseArgs(rest, flagSpec{"check": false, "dry-run": false, "json": false, "no-hooks": false, "no-docs": false, "statusline": false, "plugin": false, "tmux": false, "no-agents": false, "path": false, "remove": false})
+	f, err := parseArgs(rest, flagSpec{"check": false, "dry-run": false, "json": false, "no-hooks": false, "no-docs": false, "statusline": false, "plugin": false, "keys": false, "tmux": false, "no-agents": false, "path": false, "remove": false})
 	if err != nil {
 		return c.usageError("invalid setup arguments", usageSetup)
 	}
@@ -124,7 +125,7 @@ func (c *cli) setup(args []string) int {
 	if len(expectations) > 0 && (f.bools["check"] || f.bools["dry-run"]) {
 		return c.usageError("--expect requires apply or remove", usageSetup)
 	}
-	for _, flag := range []string{proto.SetupStatusline, proto.SetupPlugin} {
+	for _, flag := range []string{proto.SetupStatusline, proto.SetupPlugin, proto.SetupKeys} {
 		if !f.bools[flag] {
 			continue
 		}
@@ -137,14 +138,20 @@ func (c *cli) setup(args []string) int {
 		}
 		if f.bools["no-agents"] || !has {
 			message := "--plugin requires Claude"
-			if flag == "statusline" {
+			switch flag {
+			case proto.SetupStatusline:
 				message = "--statusline requires an agent with a status line"
+			case proto.SetupKeys:
+				message = "--keys requires Claude or Codex"
 			}
 			return c.usageError(message, usageSetup)
 		}
 		if !f.bools["check"] && !f.bools["dry-run"] {
 			if !f.bools["no-hooks"] {
 				return c.usageError("--"+flag+" requires --no-hooks when writing or removing", usageSetup)
+			}
+			if f.bools["keys"] && (f.bools["statusline"] || f.bools["plugin"]) {
+				return c.usageError("--keys cannot be written or removed with --statusline or --plugin", usageSetup)
 			}
 			if f.bools["statusline"] && f.bools["plugin"] {
 				return c.usageError("--plugin and --statusline cannot be written or removed together", usageSetup)
@@ -254,7 +261,8 @@ func setupAbs(name string) string {
 }
 
 func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir string, env setupEnv, flags map[string]bool, expectations map[string]string) {
-	if flags["no-hooks"] && flags["no-docs"] && !((flags["statusline"] || flags["plugin"]) && slices.ContainsFunc(installer.SetupTargets(dir, env), func(t setupTarget) bool { return t.Optional })) {
+	targets := installer.SetupTargets(dir, env)
+	if flags["no-hooks"] && flags["no-docs"] && !slices.ContainsFunc(targets, func(t setupTarget) bool { return t.Optional && flags[t.Kind] }) {
 		return
 	}
 	agent := installer.Kind()
@@ -284,14 +292,24 @@ func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir strin
 			return
 		}
 	}
-	for _, target := range installer.SetupTargets(dir, env) {
+	for _, target := range targets {
 		if target.Optional && !flags[target.Kind] {
 			continue
 		}
 		if (target.Kind == proto.SetupHooks || target.Kind == proto.SetupNotify || target.Kind == proto.SetupRules) && flags["no-hooks"] || target.Kind == proto.SetupDocs && flags["no-docs"] {
 			continue
 		}
-		r.Targets = append(r.Targets, setupFile(agent, path.Join(dir, target.Name), r.Mode, target, expectations[path.Join(dir, target.Name)]))
+		name := path.Join(dir, target.Name)
+		result := setupFile(agent, name, r.Mode, target, expectations[name])
+		if agent == proto.AgentCodex && target.Kind == proto.SetupKeys {
+			switch {
+			case r.Mode == proto.SetupApply && result.Changed && result.Status == proto.SetupOK:
+				updateSteerRecord(env.Home, setupRealFile(name), c.env.now().UTC().Format(time.RFC3339))
+			case r.Mode == proto.SetupRemove && (result.Status == proto.SetupOK || result.Status == proto.SetupSkipped):
+				updateSteerRecord(env.Home, setupKeysRealPath(name), "")
+			}
+		}
+		r.Targets = append(r.Targets, result)
 	}
 }
 
@@ -511,7 +529,7 @@ func setupFile(agent, name, mode string, target setupTarget, expectations ...str
 	if missing {
 		t.Status, t.Action, t.Message = proto.SetupMissing, proto.SetupCreate, proto.SetupMessageFileMissing
 	}
-	if target.ExistingOnly && len(removals) == 0 || (target.Kind == proto.SetupStatusline || target.Kind == proto.SetupPlugin) && !missing {
+	if target.ExistingOnly && len(removals) == 0 || (target.Kind == proto.SetupStatusline || target.Kind == proto.SetupPlugin || target.Kind == proto.SetupKeys) && !missing {
 		t.Status, t.Action, t.Message = proto.SetupMissing, proto.SetupUpdate, proto.SetupMessageConfigurationMissing
 	}
 	if check {
@@ -547,7 +565,8 @@ func setupFile(agent, name, mode string, target setupTarget, expectations ...str
 // Errors exposed to agents belong to the protocol's closed diagnostic set.
 func setupMessage(err error) string {
 	switch err.Error() {
-	case proto.SetupMessageAgentNotRun, proto.SetupMessageNamedHooksConflict, proto.SetupMessageFileMissing,
+	case string(claudeSteerTaken), string(claudePrefixTaken), string(codexPrefixTaken), string(codexKeysPlacement),
+		proto.SetupMessageAgentNotRun, proto.SetupMessageNamedHooksConflict, proto.SetupMessageFileMissing,
 		proto.SetupMessageStatuslineConflict,
 		proto.SetupMessagePluginTaken, proto.SetupMessagePluginOff,
 		proto.SetupMessageDirectoryMissing,

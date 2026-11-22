@@ -42,6 +42,7 @@ type agentStateCache struct {
 	paths map[agentStateKey]agentStatePath
 	// panes holds what a pane's agent last told of itself (paneStateReader).
 	panes map[agentPaneKey]agentPaneState
+	steer steerConfigCache
 }
 
 type agentPaneKey struct {

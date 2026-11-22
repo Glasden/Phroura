@@ -9,6 +9,7 @@ import (
 	"io"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,11 +34,11 @@ type SetupOptions struct {
 	Check                bool
 	Tmux, Path, NoAgents bool
 	Remove               bool
-	// Statusline and Plugin add the selected agents' optional targets to a check. Writing
-	// or removing with it handles those targets only: they share settings.json with
-	// the hooks, and --expect goes by path.
+	// Statusline, Plugin and Keys add optional targets to a check. Apply and
+	// remove handle one optional target kind at a time, with hooks and docs disabled.
 	Statusline bool
 	Plugin     bool
+	Keys       bool
 	Agents     []string
 	Dirs       map[string][]string
 	Expect     map[string]string
@@ -60,7 +61,7 @@ func validSetupDirectories(o SetupOptions) bool {
 	if o.NoAgents && (!(o.Tmux || o.Path) || len(o.Agents) > 0 || len(o.Dirs) > 0) {
 		return false
 	}
-	if (o.Statusline || o.Plugin) && !validOptionalSetup(o) || o.Plugin && !absoluteSetupDir(o.Home) || !o.Check && o.Statusline && o.Plugin {
+	if (o.Statusline || o.Plugin || o.Keys) && !validOptionalSetup(o) || o.Plugin && !absoluteSetupDir(o.Home) {
 		return false
 	}
 	for _, kind := range o.Agents {
@@ -126,17 +127,16 @@ func runSetup(parent context.Context, ex executor, helper string, o SetupOptions
 	if o.Path {
 		command += " --path"
 	}
-	if o.Statusline {
-		command += " --statusline"
-		if !o.Check {
-			command += " --no-hooks --no-docs"
+	for _, item := range []struct {
+		kind      string
+		requested bool
+	}{{proto.SetupStatusline, o.Statusline}, {proto.SetupPlugin, o.Plugin}, {proto.SetupKeys, o.Keys}} {
+		if item.requested {
+			command += " --" + item.kind
 		}
 	}
-	if o.Plugin {
-		command += " --plugin"
-		if !o.Check {
-			command += " --no-hooks --no-docs"
-		}
+	if !o.Check && (o.Statusline || o.Plugin || o.Keys) {
+		command += " --no-hooks --no-docs"
 	}
 	if o.NoAgents {
 		command += " --no-agents"
@@ -320,10 +320,12 @@ func validOptionalSetup(o SetupOptions) bool {
 	if o.NoAgents || !o.Check && (o.Tmux || o.Path || len(o.Agents) != 1) {
 		return false
 	}
-	for kind, requested := range map[string]bool{proto.SetupStatusline: o.Statusline, proto.SetupPlugin: o.Plugin} {
+	n := 0
+	for kind, requested := range map[string]bool{proto.SetupStatusline: o.Statusline, proto.SetupPlugin: o.Plugin, proto.SetupKeys: o.Keys} {
 		if !requested {
 			continue
 		}
+		n++
 		found := false
 		for _, spec := range proto.SetupAgents() {
 			if setupSelected(o, spec.Kind) && slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Optional && f.Kind == kind }) {
@@ -335,7 +337,7 @@ func validOptionalSetup(o SetupOptions) bool {
 			return false
 		}
 	}
-	return true
+	return o.Check || n == 1
 }
 
 // SetupFilesOf is what a directory of spec reports with o: the optional files only
@@ -343,7 +345,9 @@ func validOptionalSetup(o SetupOptions) bool {
 func SetupFilesOf(spec proto.AgentSpec, o SetupOptions) []proto.SetupFile {
 	var files []proto.SetupFile
 	for _, f := range spec.SetupFiles {
-		if f.Optional && (f.Kind == proto.SetupStatusline && o.Statusline || f.Kind == proto.SetupPlugin && o.Plugin) || !f.Optional && (o.Check || !o.Statusline && !o.Plugin) {
+		requested := f.Kind == proto.SetupStatusline && o.Statusline ||
+			f.Kind == proto.SetupPlugin && o.Plugin || f.Kind == proto.SetupKeys && o.Keys
+		if f.Optional && requested || !f.Optional && (o.Check || !o.Statusline && !o.Plugin && !o.Keys) {
 			files = append(files, f)
 		}
 	}
@@ -385,8 +389,9 @@ func validSetupChanges(t proto.SetupTarget, configDir, home string) bool {
 					return false
 				}
 			case proto.SetupOpWrap, proto.SetupOpUnwrap:
-				// Only the status line's fixed ends; the user's command is never in a report.
-				if t.Kind != proto.SetupStatusline || c.Pointer == "" || c.Op == proto.SetupOpWrap && direction != 0 || c.Op == proto.SetupOpUnwrap && direction != 1 {
+				statusline := t.Kind == proto.SetupStatusline && c.Pointer != ""
+				codexKeys := t.Kind == proto.SetupKeys && t.Agent == proto.AgentCodex
+				if !statusline && !codexKeys || c.Op == proto.SetupOpWrap && direction != 0 || c.Op == proto.SetupOpUnwrap && direction != 1 {
 					return false
 				}
 			case proto.SetupOpKeep:
@@ -408,9 +413,115 @@ func validSetupChanges(t proto.SetupTarget, configDir, home string) bool {
 			if t.Kind == proto.SetupStatusline && !validStatuslineChange(c, spec.Statusline) {
 				return false
 			}
+			if t.Kind == proto.SetupKeys && !validKeysChange(t.Agent, c) {
+				return false
+			}
 		}
 	}
 	return true
+}
+
+const maxKeysFileLines = 1 << 20
+
+func validKeysChange(agent string, c proto.SetupChange) bool {
+	if c.Op == proto.SetupOpCreate {
+		if c.Line != 0 || c.Lines != 0 || c.Pointer != "" {
+			return false
+		}
+	} else if c.Line < 1 || c.Line > maxKeysFileLines+1 || c.Lines > maxKeysFileLines-c.Line+1 {
+		return false
+	}
+	switch agent {
+	case proto.AgentClaude:
+		return validClaudeKeysChange(c)
+	case proto.AgentCodex:
+		return validCodexKeysChange(c)
+	}
+	return false
+}
+
+func validClaudeKeysChange(c proto.SetupChange) bool {
+	binding := map[string]any{
+		"context":  proto.ClaudeKeysContext,
+		"bindings": map[string]any{proto.ClaudeSteerKey: proto.ClaudeSteerAction},
+	}
+	bindings := []any{binding}
+	if c.Op == proto.SetupOpCreate {
+		return exactSetupJSON(c.Text, map[string]any{"bindings": bindings})
+	}
+	pointer, ok := strings.CutPrefix(c.Pointer, "/bindings")
+	if !ok {
+		return false
+	}
+	var expected any = bindings
+	if pointer != "" {
+		index, rest, _ := strings.Cut(strings.TrimPrefix(pointer, "/"), "/")
+		n, err := strconv.Atoi(index)
+		if !strings.HasPrefix(pointer, "/") || err != nil || n < 0 || n > maxKeysFileLines || strconv.Itoa(n) != index {
+			return false
+		}
+		expected = binding
+		if rest == "bindings/"+proto.ClaudeSteerKey {
+			expected = proto.ClaudeSteerAction
+		} else if pointer != "/"+index {
+			return false
+		}
+	}
+	switch c.Op {
+	case proto.SetupOpInsert:
+		return c.Lines == 0 && exactSetupJSON(c.Text, expected)
+	case proto.SetupOpDelete:
+		return pointer != "" && c.Lines >= 1 && (c.Text == "" || exactSetupJSON(c.Text, expected))
+	case proto.SetupOpKeep:
+		// The containing array entry locates the alias without echoing
+		// the user's spelling of the chord.
+		return pointer != "" && !strings.Contains(pointer[1:], "/") && c.Lines >= 1 && c.Reason == proto.SetupKeepModified
+	}
+	return false
+}
+
+const setupCodexComposerHeader = "[tui.keymap.composer]\n"
+
+func validCodexKeysChange(c proto.SetupChange) bool {
+	submitSuffix := `, "` + proto.CodexSubmitKey + `"`
+	queueSuffix := `, "` + proto.CodexQueueKey + `"`
+	submit := `submit = ["` + proto.CodexSubmitDefault + `"` + submitSuffix + "]\n"
+	queue := `queue = ["` + proto.CodexQueueDefault + `"` + queueSuffix + "]\n"
+	file := setupCodexComposerHeader + submit + queue
+	switch c.Op {
+	case proto.SetupOpCreate:
+		return c.Text == file
+	case proto.SetupOpWrap, proto.SetupOpUnwrap:
+		return c.Line <= maxKeysFileLines && c.Lines == 0 && c.Text == "" && (c.Suffix == submitSuffix || c.Suffix == queueSuffix)
+	case proto.SetupOpKeep:
+		return c.Lines == 1 && c.Reason == proto.SetupKeepModified
+	case proto.SetupOpInsert:
+		if c.Lines != 0 {
+			return false
+		}
+		if c.Text == file {
+			return true
+		}
+		for _, prefix := range []string{"", "composer.", "keymap.composer."} {
+			a, b := prefix+submit, prefix+queue
+			if c.Text == a || c.Text == b || c.Text == a+b {
+				return true
+			}
+		}
+	case proto.SetupOpDelete:
+		if c.Lines != 1 {
+			return false
+		}
+		if c.Text == "" || c.Text == setupCodexComposerHeader {
+			return true
+		}
+		for _, prefix := range []string{"", "composer.", "keymap.composer."} {
+			if c.Text == prefix+submit || c.Text == prefix+queue {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // validStatuslineChange: a status line change carries only Phroura's own

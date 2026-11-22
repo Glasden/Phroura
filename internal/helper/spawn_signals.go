@@ -213,6 +213,7 @@ func (s *serveState) spawnSnapshot(ctx context.Context) (proto.TmuxSnapshot, err
 	if err != nil {
 		return snap, err
 	}
+	s.fillSnapshotSteer(&snap)
 	s.spawnMu.Lock()
 	defer s.spawnMu.Unlock()
 	if s.spawnProbes == nil {

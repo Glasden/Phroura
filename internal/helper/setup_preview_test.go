@@ -236,6 +236,14 @@ func TestSetupPreviewMatchesExecutionAndRoundTrips(t *testing.T) {
 			if target.Kind == proto.SetupNotify {
 				old = "model = 'user'\n[table]\nx=1\n"
 			}
+			if target.Kind == proto.SetupKeys {
+				isJSON = agent == proto.AgentClaude
+				if isJSON {
+					old = `{"bindings":[{"context":"Chat","bindings":{"ctrl+a":"chat:other"}}]}`
+				} else {
+					old = "model = 'user'\n[table]\nx=1\n"
+				}
+			}
 			if target.DeleteFile {
 				continue
 			}

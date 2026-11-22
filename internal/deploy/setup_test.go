@@ -366,3 +366,112 @@ func TestSetupReportRejectsAgentOptions(t *testing.T) {
 }
 
 func setupBool(v bool) *bool { return &v }
+
+func TestSetupKeysReportValidation(t *testing.T) {
+	empty := []proto.SetupChange{}
+	claudeRoot := "/home/u/.claude"
+	codexRoot := "/home/u/.codex"
+	claudeOptions := SetupOptions{Check: true, Keys: true, Agents: []string{proto.AgentClaude},
+		Dirs: map[string][]string{proto.AgentClaude: {claudeRoot}}}
+	codexOptions := SetupOptions{Check: true, Keys: true, Agents: []string{proto.AgentCodex},
+		Dirs: map[string][]string{proto.AgentCodex: {codexRoot}}}
+	for _, tc := range []struct {
+		name, agent string
+		change      proto.SetupChange
+		remove, ok  bool
+	}{
+		{"Claude create", "claude", proto.SetupChange{Op: "create", Text: `{"bindings":[{"context":"Chat","bindings":{"ctrl+x ctrl+y":"chat:queueSubmit"}}]}`}, false, true},
+		{"Claude array insert", "claude", proto.SetupChange{Op: "insert", Line: 1, Pointer: "/bindings", Text: `[{"context":"Chat","bindings":{"ctrl+x ctrl+y":"chat:queueSubmit"}}]`}, false, true},
+		{"Claude member insert", "claude", proto.SetupChange{Op: "insert", Line: 2, Pointer: "/bindings/1/bindings/ctrl+x ctrl+y", Text: `"chat:queueSubmit"`}, false, true},
+		{"Claude block delete", "claude", proto.SetupChange{Op: "delete", Line: 3, Lines: 2, Pointer: "/bindings/0"}, true, true},
+		{"Claude alias keep", "claude", proto.SetupChange{Op: "keep", Line: 1, Lines: 1, Pointer: "/bindings/1", Reason: "modified"}, true, true},
+		{"Claude invalid pointer", "claude", proto.SetupChange{Op: "delete", Line: 1, Lines: 1, Pointer: "/bindings/-1"}, true, false},
+		{"Claude alias in report", "claude", proto.SetupChange{Op: "keep", Line: 1, Lines: 1, Pointer: "/bindings/0/bindings/Control+x Control+y", Reason: "modified"}, true, false},
+		{"Claude wrong action", "claude", proto.SetupChange{Op: "insert", Line: 2, Pointer: "/bindings/1/bindings/ctrl+x ctrl+y", Text: `"chat:other"`}, false, false},
+		{"Claude duplicate JSON key", "claude", proto.SetupChange{Op: "insert", Line: 2, Pointer: "/bindings/1", Text: `{"context":"Chat","context":"Chat","bindings":{"ctrl+x ctrl+y":"chat:queueSubmit"}}`}, false, false},
+		{"Codex create", "codex", proto.SetupChange{Op: "create", Text: "[tui.keymap.composer]\nsubmit = [\"enter\", \"ctrl-x ctrl-y\"]\nqueue = [\"tab\", \"ctrl-x ctrl-t\"]\n"}, false, true},
+		{"Codex insert", "codex", proto.SetupChange{Op: "insert", Line: 1, Text: "keymap.composer.submit = [\"enter\", \"ctrl-x ctrl-y\"]\n"}, false, true},
+		{"Codex unsupported root key", "codex", proto.SetupChange{Op: "insert", Line: 1, Text: "tui.keymap.composer.submit = [\"enter\", \"ctrl-x ctrl-y\"]\n"}, false, false},
+		{"Codex wrap", "codex", proto.SetupChange{Op: "wrap", Line: 2, Suffix: `, "ctrl-x ctrl-y"`}, false, true},
+		{"Codex wrap no line", "codex", proto.SetupChange{Op: "wrap", Suffix: `, "ctrl-x ctrl-y"`}, false, false},
+		{"Codex wrap user text", "codex", proto.SetupChange{Op: "wrap", Line: 2, Suffix: `, "ctrl-x ctrl-y"`, Text: "untrusted"}, false, false},
+		{"Codex wrap in remove", "codex", proto.SetupChange{Op: "wrap", Line: 2, Suffix: `, "ctrl-x ctrl-y"`}, true, false},
+		{"Codex unwrap", "codex", proto.SetupChange{Op: "unwrap", Line: 2, Suffix: `, "ctrl-x ctrl-t"`}, true, true},
+		{"Codex unwrap with pointer", "codex", proto.SetupChange{Op: "unwrap", Line: 2, Pointer: "/submit", Suffix: `, "ctrl-x ctrl-y"`}, true, false},
+		{"Codex unwrap bad suffix", "codex", proto.SetupChange{Op: "unwrap", Line: 2, Suffix: `, "ctrl-x ctrl-z"`}, true, false},
+		{"Codex delete", "codex", proto.SetupChange{Op: "delete", Line: 1, Lines: 1, Text: "[tui.keymap.composer]\n"}, true, true},
+		{"Codex delete multiple lines", "codex", proto.SetupChange{Op: "delete", Line: 1, Lines: 2}, true, false},
+		{"Codex keep comment", "codex", proto.SetupChange{Op: "keep", Line: 2, Lines: 1, Reason: "modified"}, true, true},
+		{"Codex keep symlink", "codex", proto.SetupChange{Op: "keep", Line: 2, Lines: 1, Reason: "symlink"}, true, false},
+		{"Codex line out of bounds", "codex", proto.SetupChange{Op: "keep", Line: (1 << 20) + 1, Lines: 1, Reason: "modified"}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, dir := claudeOptions, claudeRoot
+			if tc.agent == proto.AgentCodex {
+				opts, dir = codexOptions, codexRoot
+			}
+			spec, _ := proto.LookupAgent(tc.agent)
+			report := proto.SetupReport{Mode: proto.SetupCheck}
+			for _, file := range SetupFilesOf(spec, opts) {
+				target := proto.SetupTarget{Kind: file.Kind, Agent: tc.agent, Path: path.Join(dir, file.Name),
+					Status: proto.SetupOK, Action: proto.SetupNone, Add: empty, Remove: empty}
+				if file.Kind == proto.SetupKeys {
+					if tc.remove {
+						target.Remove = []proto.SetupChange{tc.change}
+					} else {
+						target.Add = []proto.SetupChange{tc.change}
+					}
+				}
+				report.Targets = append(report.Targets, target)
+			}
+			if got := ValidSetupReport(report, opts); got != tc.ok {
+				t.Fatalf("validation: got %t, want %t for %+v", got, tc.ok, tc.change)
+			}
+		})
+	}
+}
+
+func TestRunSetupKeysOptions(t *testing.T) {
+	const agent, root = proto.AgentCodex, "/home/u/.codex"
+	opts := SetupOptions{Keys: true, Agents: []string{agent}, Dirs: map[string][]string{agent: {root}}}
+	spec, _ := proto.LookupAgent(agent)
+	for _, mode := range []string{proto.SetupCheck, proto.SetupApply, proto.SetupRemove} {
+		t.Run(mode, func(t *testing.T) {
+			options := opts
+			options.Check, options.Remove = mode == proto.SetupCheck, mode == proto.SetupRemove
+			report := proto.SetupReport{Mode: mode}
+			for _, file := range SetupFilesOf(spec, options) {
+				target := proto.SetupTarget{Agent: agent, Kind: file.Kind, Path: path.Join(root, file.Name), Status: proto.SetupOK, Action: proto.SetupNone}
+				if options.Check || !options.Remove {
+					target.Add = []proto.SetupChange{}
+				}
+				if options.Check || options.Remove {
+					target.Remove = []proto.SetupChange{}
+				}
+				report.Targets = append(report.Targets, target)
+			}
+			ex := setupExecFunc(func(_ context.Context, command string, _ int) ([]byte, error) {
+				if !strings.Contains(command, " --keys") || strings.Contains(command, " --no-hooks --no-docs") == options.Check || strings.Contains(command, " --remove") != options.Remove {
+					t.Fatalf("command: %s", command)
+				}
+				return json.Marshal(report)
+			})
+			got, err := runSetup(context.Background(), ex, "/home/u/.phroura/bin/phroura", options)
+			if err != nil || got.Mode != mode || len(got.Targets) != len(report.Targets) || len(got.Targets) != 1 && !options.Check {
+				t.Fatalf("report: %+v, %v", got, err)
+			}
+		})
+	}
+	unsupported := opts
+	unsupported.Agents = []string{proto.AgentPi}
+	unsupported.Dirs = map[string][]string{proto.AgentPi: {"/home/u/.pi/agent"}}
+	for _, invalid := range []SetupOptions{
+		unsupported,
+		{NoAgents: true, Tmux: true, Keys: true, Check: true},
+		{Keys: true, Statusline: true, Agents: []string{proto.AgentClaude}, Dirs: map[string][]string{proto.AgentClaude: {"/home/u/.claude"}}},
+	} {
+		if validSetupDirectories(invalid) {
+			t.Fatalf("invalid options accepted: %+v", invalid)
+		}
+	}
+}

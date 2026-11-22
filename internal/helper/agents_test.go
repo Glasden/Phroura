@@ -84,8 +84,8 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 			var files []proto.SetupFile
 			for _, target := range targets {
 				files = append(files, proto.SetupFile{Kind: target.Kind, Name: target.Name, Optional: target.Optional})
-				if target.Transform == nil {
-					t.Errorf("%s setup target %s has no transform", kind, target.Kind)
+				if target.Transform == nil && target.Plan == nil {
+					t.Errorf("%s setup target %s has no transform or plan", kind, target.Kind)
 				}
 			}
 			if !slices.EqualFunc(files, spec.SetupFiles, func(a, b proto.SetupFile) bool {

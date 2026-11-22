@@ -54,6 +54,7 @@ func (claudeAgent) SetupTargets(_ string, env setupEnv) []setupTarget {
 				return next, err
 			},
 		},
+		{Kind: proto.SetupKeys, Name: "keybindings.json", Optional: true, Missing: []byte("{}"), Plan: setupClaudeKeys},
 	}
 }
 
