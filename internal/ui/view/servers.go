@@ -35,12 +35,23 @@ func serversSidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 		ui.Scroll(c.Key("servers")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			ui.Column(c).Padding(0, room).Gap(theme.Space(.5)).Children(func() {
 				first := true
+				// follow: something in a section before folds, unfolds, comes
+				// or goes, moving the ones after it in every frame, which
+				// they follow as it is. Else they slide where the sections
+				// before them move them, as a project's card comes or goes.
+				follow := false
 				for _, s := range m.Servers {
 					if s.Model == nil {
 						continue
 					}
-					ui.Column(c.Key(serverBox(s.Key))).Gap(t.ProjectCard.Gap).Children(func() {
-						serverSection(c, t, m, s, first)
+					box := ui.Column(c.Key(serverBox(s.Key))).Gap(t.ProjectCard.Gap)
+					if !follow {
+						box.Transition(t.Motion.Move())
+					}
+					box.Children(func() {
+						if serverSection(c, t, m, s, first) {
+							follow = true
+						}
 					})
 					first = false
 				}
@@ -51,17 +62,20 @@ func serversSidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 
 // serverSection is one server's section: its header, then what the column
 // shows of one server, or before its first connection a line saying where it
-// is, folding away under the header as one piece (§9.13).
-func serverSection(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, first bool) {
+// is, folding away under the header as one piece (§9.13). It reports whether
+// something in it folds, unfolds, comes or goes.
+func serverSection(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, first bool) bool {
 	f, name := serverHeader(c, t, win, s, first)
 	if serverBodyEmpty(s) {
-		return
+		return f.moving
 	}
-	body := f.body(c, foldBody{}, t.ProjectCard.Gap, func() { serverBody(c, t, s) })
+	moving := false
+	body := f.body(c, foldBody{}, t.ProjectCard.Gap, func(ui.Element) { moving = serverBody(c, t, s) })
 	if !f.open && body.Valid() && body.FocusWithin() {
 		// It folds away with the keyboard in it: the header's name takes it.
 		name.Focus()
 	}
+	return f.moving || moving
 }
 
 // serverBodyEmpty reports whether a server's header has nothing under it to
@@ -72,8 +86,9 @@ func serverBodyEmpty(s ServerSection) bool {
 }
 
 // serverBody builds what a server's header folds: what the column shows of
-// one server, or before its first connection a line saying where it is.
-func serverBody(c *ui.Context, t *theme.Tokens, s ServerSection) {
+// one server, or before its first connection a line saying where it is. It
+// reports whether something in it folds, unfolds, comes or goes.
+func serverBody(c *ui.Context, t *theme.Tokens, s ServerSection) bool {
 	tx := locales.In(c.Locale())
 	sm := s.Model
 	line := func(msg string) {
@@ -84,23 +99,23 @@ func serverBody(c *ui.Context, t *theme.Tokens, s ServerSection) {
 	case sm.Host.Passphrase != nil && !s.Current:
 		line(tx.ConnNeedPassphrase())
 		if sm.Start {
-			return
+			return false
 		}
 	case sm.Start && sm.Host.State == ConnDisconnected:
 		line(problemText(tx, sm.Host.Problem, textsafe.Line(sm.Host.Alias, 64)))
-		return
+		return false
 	case sm.Start:
 		line(tx.ServerConnectingLine())
-		return
+		return false
 	}
 	if sm.NoTmux {
 		ui.Column(c.Key("no-tmux")).Transition(t.Motion.List()).Children(func() { noTmux(c, t) })
 	}
 	if len(sm.Groups) == 0 && !sm.NoTmux {
 		line(tx.ProjectsEmptyTitle())
-		return
+		return false
 	}
-	sidebarGroups(c, t, sm, sessionMenu(tx, sm))
+	return sidebarGroups(c, t, sm, sessionMenu(tx, sm))
 }
 
 // serverHeader is a server's header (§9.13, ADR-0092): the connection's dot,

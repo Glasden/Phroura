@@ -101,8 +101,10 @@ func sessionMenu(tx locales.Messages, m *Model) []widget.MenuItem {
 }
 
 // sidebarGroups builds the left column's groups (ADR-0032). Projects are
-// pinned and moved from their menus only (ADR-0033).
-func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuItem) {
+// pinned and moved from their menus only (ADR-0033). It reports whether
+// something in them folds, unfolds, comes or goes, which moves what comes
+// after them in every frame.
+func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuItem) bool {
 	// Two projects of one name: their paths tell them apart.
 	names := map[string]int{}
 	for _, g := range m.Groups {
@@ -136,6 +138,7 @@ func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuI
 			}
 		})
 	}
+	return follow
 }
 
 // groupBox identifies a group in the left column.
@@ -179,12 +182,6 @@ func (n *listNav) row(row ui.Element) {
 	n.prev, n.has = row, true
 }
 
-// item builds an item of the session list, keyed by key, which comes and
-// goes with Motion.List.
-func item(c *ui.Context, t *theme.Tokens, key any, build func()) {
-	ui.Column(c.Key(key)).Transition(t.Motion.List()).Children(build)
-}
-
 // projectCard is the card a group's header and rows lie on (§9.13, ADR-0092),
 // coming and going with Motion.List, or with Motion.Follow while a card before
 // it folds or unfolds (follow): a project's on the card's color, Other's the
@@ -195,8 +192,8 @@ func projectCard(c *ui.Context, t *theme.Tokens, filled, follow bool) ui.Element
 	if follow {
 		tr = t.Motion.Follow()
 	}
-	card := ui.Column(c).Gap(theme.Space(.5)).Padding(pc.Padding).Radius(pc.Radius).Border(1, pc.Border).
-		Transition(tr)
+	// No gap: the items under the header bring theirs (sideItems).
+	card := ui.Column(c).Padding(pc.Padding).Radius(pc.Radius).Border(1, pc.Border).Transition(tr)
 	if filled {
 		card.Background(pc.Background)
 	}
@@ -206,154 +203,186 @@ func projectCard(c *ui.Context, t *theme.Tokens, filled, follow bool) ui.Element
 // group builds one group (§9.13, ADR-0032): its header, then its sessions,
 // and for a project its history, which fold away under the header as f
 // closes, their rows taking their places in nav while it is open. It reports
-// whether something in it folds or unfolds.
+// whether something in it folds, unfolds, comes or goes.
 func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, f sideFold, menu []widget.MenuItem, nav *listNav) bool {
 	// Without tmux, Other holds the one shell, with no header to fold it by.
 	var fold ui.Element
 	if !(g.Other && m.NoTmux) {
 		fold = groupHeader(c, t, m, g, h, f)
 	}
-	if len(g.Sessions) == 0 && len(g.Worktrees) == 0 && len(g.History) == 0 {
-		return f.moving
-	}
 	if !f.open {
 		// Folding away, its rows are out of the arrows' way.
 		nav = &listNav{}
 	}
-	history := false
-	body := f.body(c, foldBody{}, theme.Space(.5), func() {
-		history = groupBody(c, t, m, g, menu, nav)
+	moving := false
+	// Built while it is empty too, so that the first session coming to the
+	// project unfolds, and the last going folds away.
+	body := f.body(c, foldBody{}, 0, func(in ui.Element) {
+		items := groupItems(locales.In(c.Locale()), m, g, menu, &moving)
+		moving = sideItems(c, t, in, theme.Space(.5), items, nav) || moving
 	})
 	if !f.open && fold.Valid() && body.Valid() && body.FocusWithin() {
 		// It folds away with the keyboard in it: the header's name takes it,
 		// as a Chat's fold's line does.
 		fold.Focus()
 	}
-	return f.moving || history
+	return f.moving || moving
 }
 
-// groupBody builds what a group's header folds (§9.13): its sessions' rows,
+// groupItems are what a group's header folds (§9.13): its sessions' rows,
 // under their worktrees' labels where it has worktrees, then for a project
-// the line of its history and the history's rows, which fold under that line.
-// It reports whether the history folds or unfolds.
-func groupBody(c *ui.Context, t *theme.Tokens, m *Model, g Group, menu []widget.MenuItem, nav *listNav) bool {
-	tx := locales.In(c.Locale())
+// the line of its history, which its rows fold under. *moving is set while
+// the history folds or unfolds or its rows come or go.
+func groupItems(tx locales.Messages, m *Model, g Group, menu []widget.MenuItem, moving *bool) []sideItem {
 	// A resumable row's session is gone: resuming makes another (§9.2).
 	resumable := []widget.MenuItem{
 		{Icon: icons.RotateCcw, Label: tx.SessionResume(), Disabled: m.NoTmux},
 		{Separator: true},
 		{Icon: icons.X, Label: tx.SessionForget()},
 	}
+	var items []sideItem
 	// Each row is an item keyed by its session's name (widget.SessionRow).
+	row := func(s widget.Session, dir string) {
+		items = append(items, sideItem{s.Name, func(c *ui.Context, t *theme.Tokens, nav *listNav, live bool) {
+			groupSessionRow(c, t, m, g, s, dir, menu, resumable, nav, live)
+		}})
+	}
 	if len(g.Worktrees) == 0 {
 		for _, s := range g.Sessions {
-			groupSessionRow(c, t, m, g, s, g.Dir, menu, resumable, nav)
+			row(s, g.Dir)
 		}
 	} else {
 		shown := make(map[string]bool, len(g.Sessions))
 		for _, wt := range g.Worktrees {
-			worktreeSubHeader(c, t, m, g, wt)
+			items = append(items, sideItem{worktreeHeadKey{g.Dir, wt.Path}, func(c *ui.Context, t *theme.Tokens, _ *listNav, live bool) {
+				worktreeSubHeader(c, t, m, g, wt, live)
+			}})
 			// An idle worktree is its label alone (ADR-0092).
 			for _, s := range g.Sessions {
 				if g.SessionWorktrees[s.Name] != wt.Path {
 					continue
 				}
 				shown[s.Name] = true
-				groupSessionRow(c, t, m, g, s, wt.Path, menu, resumable, nav)
+				row(s, wt.Path)
 			}
 		}
 		for _, s := range g.Sessions {
 			if !shown[s.Name] {
-				groupSessionRow(c, t, m, g, s, g.Dir, menu, resumable, nav)
+				row(s, g.Dir)
 			}
 		}
 	}
+	if len(g.History) > 0 {
+		items = append(items, sideItem{"history-" + g.Dir, func(c *ui.Context, t *theme.Tokens, nav *listNav, live bool) {
+			if historyItem(c, t, m, g, nav, live) {
+				*moving = true
+			}
+		}})
+	}
+	return items
+}
+
+// historyItem builds a project's history (§9.13): its line, which opens and
+// closes it, and under it the history's rows, folding. It reports whether
+// they fold, unfold, come or go.
+func historyItem(c *ui.Context, t *theme.Tokens, m *Model, g Group, nav *listNav, live bool) bool {
+	tx := locales.In(c.Locale())
 	n := len(g.History)
-	if n == 0 {
-		return false
-	}
 	open := m.history[g.Dir]
-	var hf sideFold
-	item(c, t, "history-"+g.Dir, func() {
-		b := ui.ButtonBase(c).Height(t.Height.Control).Radius(t.Radius.Md).Padding(0, theme.Space(2)).
-			Gap(theme.Space(2)).AlignItems(ui.Center).TextColor(t.Color.TextMuted).
-			Label(tx.SidebarHistory(n)).Expanded(open)
-		nav.row(b)
-		if b.Hovered() {
-			b.Background(t.Color.StateHover)
+	b := ui.ButtonBase(c).Height(t.Height.Control).Radius(t.Radius.Md).Padding(0, theme.Space(2)).
+		Gap(theme.Space(2)).AlignItems(ui.Center).TextColor(t.Color.TextMuted).
+		Label(tx.SidebarHistory(n)).Expanded(open)
+	nav.row(b)
+	if b.Hovered() {
+		b.Background(t.Color.StateHover)
+	}
+	if live && b.Clicked() {
+		open = !open
+		if m.history == nil {
+			m.history = map[string]bool{}
 		}
-		if b.Clicked() {
-			open = !open
-			if m.history == nil {
-				m.history = map[string]bool{}
-			}
-			m.history[g.Dir] = open
-			if open {
-				m.do(Action{Kind: DoHistory, Project: g.Project, Dir: g.Dir})
-			}
+		m.history[g.Dir] = open
+		if open {
+			m.do(Action{Kind: DoHistory, Project: g.Project, Dir: g.Dir})
 		}
-		hf = foldOf(t, b, open)
-		b.Children(func() {
-			icons.Icon(c, icons.History, t.Icon.Small)
-			text(c, tx.SidebarHistory(n), t.Type.Caption, t.Color.TextMuted).Grow(1)
-			icons.Icon(c, icons.ChevronRight, t.Icon.Small).Rotate(90 * hf.progress)
-		})
+	}
+	hf := foldOf(t, b, open)
+	b.Children(func() {
+		icons.Icon(c, icons.History, t.Icon.Small)
+		text(c, tx.SidebarHistory(n), t.Type.Caption, t.Color.TextMuted).Grow(1)
+		icons.Icon(c, icons.ChevronRight, t.Icon.Small).Rotate(90 * hf.progress)
 	})
 	if !open {
 		nav = &listNav{}
 	}
-	hf.body(c, historyBody(g.Dir), theme.Space(.5), func() {
-		shown := g.History[:min(n, maxHistoryRows)]
-		for _, h := range shown {
-			item(c, t, "h-"+g.Dir+"-"+h.Agent+"-"+h.ID, func() {
-				row := historyRow(c, t, m, g, h)
-				// Without tmux the rows are off, and take no focus.
-				if !m.NoTmux {
-					nav.row(row)
-				}
-			})
-		}
-		if n > len(shown) {
-			item(c, t, "more-"+g.Dir, func() {
-				text(c, tx.SidebarHistoryMore(n-len(shown)), t.Type.Caption, t.Color.TextMuted).
-					Padding(theme.Space(1), theme.Space(2), theme.Space(1), theme.Space(7))
-			})
-		}
+	rows := false
+	hf.body(c, historyBody(g.Dir), 0, func(in ui.Element) {
+		rows = sideItems(c, t, in, theme.Space(.5), historyItems(tx, m, g), nav)
 	})
-	return hf.moving
+	return hf.moving || rows
+}
+
+// historyItems are the rows of a project's open history (§9.13), and how
+// many more there are.
+func historyItems(tx locales.Messages, m *Model, g Group) []sideItem {
+	n := len(g.History)
+	shown := g.History[:min(n, maxHistoryRows)]
+	items := make([]sideItem, 0, len(shown)+1)
+	for _, h := range shown {
+		items = append(items, sideItem{"h-" + g.Dir + "-" + h.Agent + "-" + h.ID, func(c *ui.Context, t *theme.Tokens, nav *listNav, live bool) {
+			row := historyRow(c, t, m, g, h, live)
+			// Without tmux the rows are off, and take no focus.
+			if !m.NoTmux {
+				nav.row(row)
+			}
+		}})
+	}
+	if more := n - len(shown); more > 0 {
+		items = append(items, sideItem{"more-" + g.Dir, func(c *ui.Context, t *theme.Tokens, _ *listNav, _ bool) {
+			text(c, tx.SidebarHistoryMore(more), t.Type.Caption, t.Color.TextMuted).
+				Padding(theme.Space(1), theme.Space(2), theme.Space(1), theme.Space(7))
+		}})
+	}
+	return items
 }
 
 // historyBody keys a project's history's rows, which fold under its line.
 type historyBody string
 
-func groupSessionRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, s widget.Session, resumeDir string, menu, resumable []widget.MenuItem, nav *listNav) {
-	item(c, t, s.Name, func() {
-		if cv, ok := g.Resumes[s.Name]; ok && s.State == widget.SessionResumable {
-			// Like a history row, the whole row resumes (§9.13): there is
-			// no session left to show.
-			r := widget.SessionRow(c, s, m.selected(s.Name), resumable)
-			nav.row(r.Row)
-			switch {
-			case (r.Row.Clicked() || r.Resume || r.Menu == resumableResume) && !m.NoTmux:
-				m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: cmp.Or(cv.CWD, resumeDir), Agent: cv.Agent, ID: cv.ID})
-			case r.Menu == resumableForget:
-				m.do(Action{Kind: DoForgetSession, Session: s.Name})
-			}
+// groupSessionRow builds a session's row (§9.2), live while it is in the
+// list: gone, it shows as it was and does nothing.
+func groupSessionRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, s widget.Session, resumeDir string, menu, resumable []widget.MenuItem, nav *listNav, live bool) {
+	if cv, ok := g.Resumes[s.Name]; ok && s.State == widget.SessionResumable {
+		// Like a history row, the whole row resumes (§9.13): there is no
+		// session left to show.
+		r := widget.SessionRow(c, s, m.selected(s.Name), resumable)
+		if !live {
 			return
 		}
-		r := widget.SessionRow(c, s, m.selected(s.Name), menu)
 		nav.row(r.Row)
 		switch {
-		case r.Row.Clicked() || r.Menu == menuOpen:
-			show(m, s.Name)
-		case r.Menu == menuRename:
-			askRename(m, s.Name)
-		case r.Menu == menuCopyName:
-			c.WriteClipboard(s.Name)
-		case r.Menu == menuClose:
-			askClose(m, s.Name)
+		case (r.Row.Clicked() || r.Resume || r.Menu == resumableResume) && !m.NoTmux:
+			m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: cmp.Or(cv.CWD, resumeDir), Agent: cv.Agent, ID: cv.ID})
+		case r.Menu == resumableForget:
+			m.do(Action{Kind: DoForgetSession, Session: s.Name})
 		}
-	})
+		return
+	}
+	r := widget.SessionRow(c, s, m.selected(s.Name), menu)
+	if !live {
+		return
+	}
+	nav.row(r.Row)
+	switch {
+	case r.Row.Clicked() || r.Menu == menuOpen:
+		show(m, s.Name)
+	case r.Menu == menuRename:
+		askRename(m, s.Name)
+	case r.Menu == menuCopyName:
+		c.WriteClipboard(s.Name)
+	case r.Menu == menuClose:
+		askClose(m, s.Name)
+	}
 }
 
 // groupHeader builds a group's header, the head of its card (ADR-0032,
@@ -588,9 +617,9 @@ const maxHistoryRows = 20
 // agent's mark, its title and the day it was last updated. The row is
 // Resume, which makes a session in the project resuming it, and a Resume
 // button takes the day's place while the pointer or the keyboard focus is
-// on the row, as a session row's … does. Its title is the server's. It
-// returns the row.
-func historyRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, h Conversation) ui.Element {
+// on the row, as a session row's … does. Its title is the server's. Gone
+// from the list (live false), it does nothing. It returns the row.
+func historyRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, h Conversation, live bool) ui.Element {
 	tx := locales.In(c.Locale())
 	title := textsafe.Line(h.Title, 64)
 	col := t.Color.Text
@@ -605,7 +634,7 @@ func historyRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, h Conversatio
 	if hovered {
 		row.Background(t.Color.StateHover)
 	}
-	resume := row.Clicked()
+	resume := live && row.Clicked()
 	row.Children(func() {
 		mark := h.Mark
 		if mark == 0 {
@@ -623,7 +652,7 @@ func historyRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, h Conversatio
 			if !shown {
 				b.Opacity(0).IgnoreInput(true)
 			}
-			resume = resume || b.Clicked()
+			resume = resume || live && b.Clicked()
 			if !shown && !h.Updated.IsZero() {
 				ui.Row(c).Absolute().Top(0).Bottom(0).Right(0).AlignItems(ui.Center).Children(func() {
 					text(c, day(c.Locale(), h.Updated), t.Type.Caption, t.Color.TextMuted).SingleLine()

@@ -474,8 +474,8 @@ type worktreeHeadKey struct{ dir, path string }
 // state, and a rule to the card's edge; then + opening the new-session popover
 // in it and its menu's button, shown while the pointer or the keyboard's
 // focus is on the label, or the menu or the popover is open, and else out of
-// the way.
-func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt ProjectWorktree) {
+// the way. Gone from the list (live false), it does nothing as it folds away.
+func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt ProjectWorktree, live bool) {
 	tx := locales.In(c.Locale())
 	key := worktreeHeadKey{g.Dir, wt.Path}
 	// Compact high whether its buttons show or not, lest the rows under it
@@ -506,7 +506,7 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 			branchCol = t.Color.Text
 		}
 		focused = info.FocusVisible()
-		if info.Clicked() {
+		if live && info.Clicked() {
 			worktreeMenuChosen(c, m, g, wt, wtMenuChanges)
 		}
 		rowActive := hovered || info.Hovered() || info.FocusVisible()
@@ -550,10 +550,10 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 			if !addBtn.Hovered() && !addBtn.Pressed() {
 				addBtn.TextColor(t.Color.TextMuted)
 			}
-			if m.forms.newAt == key {
+			if live && m.forms.newAt == key {
 				newSessionPopover(c, t, m, addBtn, newFromWorktree)
 			}
-			if addBtn.Clicked() && !m.NoTmux {
+			if live && addBtn.Clicked() && !m.NoTmux {
 				toggleNewIn(m, key, wt.Path)
 			}
 			moreBtn := widget.IconButton(c.Key("wt-more"), icons.Ellipsis, tx.WorktreeMoreFor(textsafe.Line(title, 64)), widget.Compact()).Shrink(0)
@@ -561,10 +561,14 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 			if !moreBtn.Hovered() && !moreBtn.Pressed() && !*open {
 				moreBtn.TextColor(t.Color.TextMuted)
 			}
-			if moreBtn.Clicked() {
+			if live && moreBtn.Clicked() {
 				*open = !*open
 			}
-			if chosen := widget.Menu(c, moreBtn, open, items); chosen >= 0 {
+			if !live {
+				// Gone, its menu goes with it.
+				*open = false
+			}
+			if chosen := widget.Menu(c, moreBtn, open, items); live && chosen >= 0 {
 				worktreeMenuChosen(c, m, g, wt, chosen)
 			}
 			focused = focused || addBtn.FocusVisible() || moreBtn.FocusVisible()
@@ -577,7 +581,7 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 		}
 	})
 	for _, target := range []ui.Element{info, row} {
-		if chosen := widget.ContextMenu(c, target, items); chosen >= 0 {
+		if chosen := widget.ContextMenu(c, target, items); live && chosen >= 0 {
 			worktreeMenuChosen(c, m, g, wt, chosen)
 		}
 	}
