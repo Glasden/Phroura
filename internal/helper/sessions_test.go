@@ -140,12 +140,13 @@ func TestSessionsClaudeWindows(t *testing.T) {
 	s, home := sessionTestState(t)
 	root := path.Join(home, "claude")
 	head := claudeFixture(t, "/srv/project", sessionTestTime)
-	// Neither a valid middle title nor malformed middle bytes may affect parsing.
+	// Neither a middle title, when the tail has one, nor malformed middle bytes may
+	// affect parsing.
 	body := head + strings.Repeat("x", sessionWindow) + "\n" + `{"type":"ai-title","aiTitle":"middle title"}` + "\n" + strings.Repeat("x", 3*sessionWindow) + "\n"
 	body += `{"type":"ai-title","aiTitle":"tail title"}` + "\n" + `{"timestamp":"2026-10-30T09:00:00Z"}` + "\n{bad line}\n"
 	sessionFile(t, path.Join(root, "projects/p/large.jsonl"), body, sessionTestTime.Add(2*time.Hour))
-	// A complete cwd record only in the middle must not be discovered.
-	noCWD := strings.Repeat("x", sessionWindow+100) + "\n" + head + strings.Repeat("x", 3*sessionWindow) + "\n"
+	// A complete cwd record only beyond what claudeHead reads is not discovered.
+	noCWD := strings.Repeat("x", claudeHeadLimit+100) + "\n" + head + strings.Repeat("x", 3*sessionWindow) + "\n"
 	sessionFile(t, path.Join(root, "projects/p/middle-cwd.jsonl"), noCWD, sessionTestTime)
 	// A truncated head line may look like valid JSON followed by whitespace.
 	truncated := "{}\n" + `{"cwd":"/wrong"}` + strings.Repeat(" ", 3*sessionWindow) + "invalid suffix\n"
@@ -160,6 +161,60 @@ func TestSessionsClaudeWindows(t *testing.T) {
 	got = listSessionAgent(s, proto.AgentClaude, root, 0, "")
 	if len(got) != 1 || got[0].Title != "tail summary" || got[0].UpdatedAt != sessionStamp(sessionTestTime.Add(3*time.Hour)) {
 		t.Fatal("tail mtime fallback failed")
+	}
+}
+
+// TestSessionsClaudeHeadTitle: with no title in the tail, as within a long turn, the
+// title comes from the transcript's start, and so does a first prompt longer than the
+// head, as one with a pasted image is; the user's /rename comes before Claude's title.
+func TestSessionsClaudeHeadTitle(t *testing.T) {
+	image := map[string]any{"type": "image", "source": map[string]any{"type": "base64", "data": strings.Repeat("A", 2*sessionWindow)}}
+	prompt := sessionJSON(t, map[string]any{"type": "user", "cwd": "/srv/project", "timestamp": sessionStamp(sessionTestTime),
+		"message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "[Image #1] fix the quota"}, image}}})
+	filler := func(n int) string {
+		var b strings.Builder
+		for range n {
+			b.WriteString(sessionJSON(t, map[string]any{"type": "assistant", "message": map[string]any{"content": strings.Repeat("z", sessionWindow/2)}}))
+		}
+		return b.String()
+	}
+	tail := sessionJSON(t, map[string]any{"type": "assistant", "timestamp": sessionStamp(sessionTestTime.Add(time.Hour))})
+	for _, tc := range []struct{ name, body, title string }{
+		{"title after a long prompt", prompt + `{"type":"ai-title","aiTitle":"Quota slots"}` + "\n" + filler(6) + tail, "Quota slots"},
+		{"long prompt only", prompt + filler(6) + tail, "[Image #1] fix the quota"},
+		{"rename first", prompt + `{"type":"ai-title","aiTitle":"Quota slots"}` + "\n" + `{"type":"custom-title","customTitle":"mine"}` + "\n" + filler(6) + tail, "mine"},
+		{"rename in the tail", prompt + `{"type":"ai-title","aiTitle":"old"}` + "\n" + filler(6) + `{"type":"ai-title","aiTitle":"Quota slots"}` + "\n" + `{"type":"custom-title","customTitle":"mine"}` + "\n" + tail, "mine"},
+		{"tail title over the head's", prompt + `{"type":"ai-title","aiTitle":"old"}` + "\n" + filler(6) + `{"type":"ai-title","aiTitle":"Quota slots"}` + "\n" + tail, "Quota slots"},
+		{"beyond the limit", prompt + filler(2*claudeHeadLimit/sessionWindow+2) + `{"type":"ai-title","aiTitle":"too far"}` + "\n" + filler(6) + tail, "[Image #1] fix the quota"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, home := sessionTestState(t)
+			root := path.Join(home, ".claude")
+			sessionFile(t, path.Join(root, "projects/p/long.jsonl"), tc.body, sessionTestTime.Add(time.Hour))
+			got := listSessionAgent(s, proto.AgentClaude, root, 0, "")
+			if len(got) != 1 || got[0].Title != tc.title || got[0].CWD != "/srv/project" || got[0].StartedAt != sessionStamp(sessionTestTime) {
+				t.Fatalf("got %+v, want the title %q", got, tc.title)
+			}
+		})
+	}
+	// The tail's title, read once, stands while a turn pushes it out of the tail:
+	// not the older one the start has.
+	s, home := sessionTestState(t)
+	root := path.Join(home, ".claude")
+	name := path.Join(root, "projects/p/long.jsonl")
+	body := prompt + `{"type":"ai-title","aiTitle":"old"}` + "\n" + filler(2*claudeHeadLimit/sessionWindow+2) + `{"type":"ai-title","aiTitle":"Quota slots"}` + "\n" + tail
+	sessionFile(t, name, body, sessionTestTime.Add(time.Hour))
+	if got := listSessionAgent(s, proto.AgentClaude, root, 0, ""); len(got) != 1 || got[0].Title != "Quota slots" {
+		t.Fatalf("got %+v before the turn", got)
+	}
+	sessionFile(t, name, body+filler(6)+tail, sessionTestTime.Add(2*time.Hour))
+	if got := listSessionAgent(s, proto.AgentClaude, root, 0, ""); len(got) != 1 || got[0].Title != "Quota slots" {
+		t.Fatalf("got %+v within the turn", got)
+	}
+	// A new serve has only the start to go by.
+	fresh := &serveState{cli: s.cli}
+	if got := listSessionAgent(fresh, proto.AgentClaude, root, 0, ""); len(got) != 1 || got[0].Title != "old" {
+		t.Fatalf("got %+v from a new serve", got)
 	}
 }
 

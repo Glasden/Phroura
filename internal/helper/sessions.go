@@ -28,6 +28,10 @@ const (
 type sessionRecord struct {
 	value   proto.AgentSession
 	updated time.Time
+	// named is the name the user or the agent gave the conversation, of the titles
+	// that can name it: an adapter whose windows may miss it keeps it from the
+	// transcript's last read.
+	named string
 }
 
 type sessionCacheEntry struct {

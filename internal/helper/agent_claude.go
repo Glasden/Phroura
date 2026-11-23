@@ -34,7 +34,17 @@ func (claudeAgent) ReadTranscript(s *sessionScan, c sessionCandidate) (sessionRe
 			head = nil
 		}
 	}
-	return claudeSession(c.name, head, tail, c.info.ModTime()), true
+	// The windows hold all of a small transcript.
+	var more func(bool) claudeStart
+	if c.info.Size() > 2*sessionWindow {
+		more = func(needTitle bool) claudeStart { return s.claudeHead(c.name, claudeHeadLimit, needTitle) }
+	}
+	// What the last read of the transcript found, before it grew.
+	kept := ""
+	if entry, ok := s.cache.files[c.name]; ok && entry.kind == c.agent && entry.size <= c.info.Size() {
+		kept = entry.record.named
+	}
+	return claudeSession(c.name, head, tail, c.info.ModTime(), kept, more), true
 }
 
 func (claudeAgent) SetupTargets(_ string, env setupEnv) []setupTarget {
