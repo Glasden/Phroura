@@ -543,6 +543,12 @@ func (a *App) historySoon() {
 	}
 	a.historyTimer = a.after(historySoonDelay, func() {
 		a.historyTimer = nil
+		if a.historyBusy {
+			// The list on its way may have read the records before what this one
+			// is for, a conversation's first title: wait for it, not drop this one.
+			a.historySoon()
+			return
+		}
 		a.loadHistory(a.current)
 	})
 }

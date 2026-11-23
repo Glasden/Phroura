@@ -155,6 +155,31 @@ func TestSessionStatus(t *testing.T) {
 	}
 }
 
+// TestHistorySoonWhileBusy: the list a status asks for, due while another is on its
+// way, comes after that one rather than not at all: the one on its way may have read
+// the records before the title it is for.
+func TestHistorySoonWhileBusy(t *testing.T) {
+	f := &fakeServe{}
+	a, p := serveApp(t, f)
+	var timers []func()
+	a.after = func(d time.Duration, fn func()) func() {
+		if d == historySoonDelay {
+			timers = append(timers, fn)
+		}
+		return func() {}
+	}
+	until(t, p.drain, func() bool { return len(f.lists()) == 1 && !a.historyBusy })
+	a.historySoon()
+	a.historyBusy = true
+	timers[0]()
+	if len(timers) != 2 || len(f.lists()) != 1 {
+		t.Fatalf("while busy: %d timers, %d lists", len(timers), len(f.lists()))
+	}
+	a.historyBusy = false
+	timers[1]()
+	until(t, p.drain, func() bool { return len(f.lists()) == 2 && !a.historyBusy })
+}
+
 // TestSessionStatusSideThread replays what Codex 0.162.1 sent in a live run
 // (protocol §5.5, ADR-0009): once an agent process's hooks tell
 // transcripts, an idle of its without one that names another
