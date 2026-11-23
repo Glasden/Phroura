@@ -53,6 +53,9 @@ func TestUsageProtocolVectors(t *testing.T) {
 	if c := r.Usage[1].Credits; c == nil || c.Balance == nil || *c.Balance != 9591.35 || r.Usage[0].Credits != nil {
 		t.Fatalf("credits vector: %+v", c)
 	}
+	if r.Usage[1].Account != "5c1f0e7a92d4b836" || r.Usage[0].Account != "" {
+		t.Fatalf("account vector: %+v", r.Usage)
+	}
 }
 
 func TestUsageParameters(t *testing.T) {
@@ -100,6 +103,20 @@ func TestMergeRecordUsage(t *testing.T) {
 	if newer.Limits[0].Used != 87 {
 		t.Fatal("merge changed its argument")
 	}
+	// The account is the later reading's, or the other's where it tells none.
+	for _, tc := range []struct{ older, newer, want string }{
+		{"aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "bbbbbbbbbbbbbbbb"},
+		{"aaaaaaaaaaaaaaaa", "", "aaaaaaaaaaaaaaaa"},
+		{"", "bbbbbbbbbbbbbbbb", "bbbbbbbbbbbbbbbb"},
+	} {
+		o, n := older, newer
+		o.Account, n.Account = tc.older, tc.newer
+		for _, got := range []AgentUsage{MergeRecordUsage(o, n), MergeRecordUsage(n, o)} {
+			if got.Account != tc.want {
+				t.Errorf("accounts %q, %q: merged %q", tc.older, tc.newer, got.Account)
+			}
+		}
+	}
 	// Resets within a minute are one window's; later by a minute is a later window.
 	for _, tc := range []struct {
 		reset string
@@ -128,6 +145,11 @@ func TestUsageValid(t *testing.T) {
 		func(u *AgentUsage) { u.At = "2026-11-12T00:00:00+00:00" },
 		func(u *AgentUsage) { u.At = "bad" },
 		func(u *AgentUsage) { u.Limits = nil },
+		func(u *AgentUsage) { u.Account = "5C1F0E7A92D4B836" },
+		func(u *AgentUsage) { u.Account = "5c1f0e7a92d4b83" },
+		func(u *AgentUsage) { u.Account = "5c1f0e7a92d4b8360" },
+		func(u *AgentUsage) { u.Account = "5c1f0e7a92d4b83g" },
+		func(u *AgentUsage) { u.Account = "5c1f0e7a92d4b8\u00e9" },
 		func(u *AgentUsage) { u.Limits = append(u.Limits, u.Limits[0]) },
 		func(u *AgentUsage) {
 			u.Limits = append(u.Limits, UsageLimit{Window: 1, Used: 1, ResetsAt: u.Limits[0].ResetsAt})
@@ -161,6 +183,9 @@ func TestUsageValid(t *testing.T) {
 		if bad.Valid() {
 			t.Errorf("accepted invalid window: %+v", bad)
 		}
+	}
+	if u := validUsageFixture(); func() bool { u.Account = "0123456789abcdef"; return !u.Valid() }() {
+		t.Fatal("rejected a valid account")
 	}
 	for _, used := range []float64{0, 100} {
 		u := validUsageFixture()

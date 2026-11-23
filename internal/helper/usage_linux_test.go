@@ -531,6 +531,72 @@ func TestUsageReadCodexMergesRecords(t *testing.T) {
 	}
 }
 
+func usageCodexMeta(fields string) string {
+	return `{"timestamp":"2026-11-23T09:54:46.000Z","type":"session_meta","payload":{"id":"01a207d4-565e-7732-b3cb-70c57155d90b","cwd":"/work",` + fields + `}}` + "\n"
+}
+
+func usageCodexDigest(account, user string) string {
+	sum := sha256.Sum256([]byte(account + "\x00" + user))
+	return fmt.Sprintf("%x", sum)[:proto.UsageAccountLen]
+}
+
+// The account a record's conversation was begun by is read from its first
+// line, and only its digest leaves (ADR-0099).
+func TestUsageReadCodexAccount(t *testing.T) {
+	c := cli{env: testMethodEnv(t)}
+	root := t.TempDir()
+	const ids = `"creator_account_id":"7d1c2b3a-0000-4000-8000-000000000001","creator_user_id":"user-AbCdEf"`
+	want := usageCodexDigest("7d1c2b3a-0000-4000-8000-000000000001", "user-AbCdEf")
+	large := `"base_instructions":{"text":"` + strings.Repeat("x", sessionWindow) + `"}`
+	for _, tc := range []struct {
+		name, meta, want string
+	}{
+		{"whole line", usageCodexMeta(`"cli_version":"0.170.0",` + ids + `,"base_instructions":{"text":"short"}`), want},
+		{"line beyond the window", usageCodexMeta(ids + "," + large), want},
+		{"ids after a line beyond the window", usageCodexMeta(large + "," + ids), ""},
+		{"no user", usageCodexMeta(`"creator_account_id":"7d1c2b3a-0000-4000-8000-000000000001"`), ""},
+		{"null user", usageCodexMeta(`"creator_account_id":"7d1c2b3a-0000-4000-8000-000000000001","creator_user_id":null`), ""},
+		{"empty account", usageCodexMeta(`"creator_account_id":"","creator_user_id":"user-AbCdEf"`), ""},
+		{"number account", usageCodexMeta(`"creator_account_id":7,"creator_user_id":"user-AbCdEf"`), ""},
+		{"NUL in account", usageCodexMeta(`"creator_account_id":"a\u0000b","creator_user_id":"user-AbCdEf"`), ""},
+		{"long account", usageCodexMeta(`"creator_account_id":"` + strings.Repeat("a", maxCodexAccountPart+1) + `","creator_user_id":"user-AbCdEf"`), ""},
+		{"not session_meta", strings.Replace(usageCodexMeta(ids), "session_meta", "turn_context", 1), ""},
+		{"no first line", "not json\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name := path.Join(root, "sessions/2026/11/23/rollout-a.jsonl")
+			writeTestFile(t, name, tc.meta+usageCodexLine("2026-11-23T09:54:51.293Z", usagePro))
+			got, ok := c.readCodexUsage(context.Background(), name)
+			if !ok || got.Account != tc.want || !got.Valid() {
+				t.Fatalf("usage = %+v, found = %t, want account %q", got, ok, tc.want)
+			}
+		})
+	}
+	// An id of another type must not cost the session sessions.list lists.
+	if r := codexSession([]byte(usageCodexMeta(`"creator_account_id":7,"creator_user_id":{}`)), sessionTestTime); r.value.ID == "" {
+		t.Fatal("a session lost to its account's type")
+	}
+
+	// Two directories of one account tell the same; another user of the
+	// workspace, another. A record without the ids keeps the directory's.
+	sub := path.Join(root, "sub/sessions/2026/11/23/rollout-a.jsonl")
+	later := path.Join(root, "sub/sessions/2026/11/23/rollout-b.jsonl")
+	main := path.Join(root, "main/sessions/2026/11/18/rollout-a.jsonl")
+	other := path.Join(root, "other/sessions/2026/11/18/rollout-a.jsonl")
+	writeTestFile(t, sub, usageCodexMeta(ids)+usageCodexLine("2026-11-23T09:54:51Z", usagePro))
+	writeTestFile(t, later, usageCodexLine("2026-11-23T10:00:00Z", usagePro))
+	writeTestFile(t, main, usageCodexMeta(ids)+usageCodexLine("2026-11-18T11:53:40Z", usagePro))
+	writeTestFile(t, other, usageCodexMeta(strings.Replace(ids, "user-AbCdEf", "user-Other", 1))+usageCodexLine("2026-11-18T11:53:40Z", usagePro))
+	got := codexAgent{}.ReadUsage(context.Background(), &c, []string{later, sub, main, other})
+	accounts := map[string]string{}
+	for _, u := range got {
+		accounts[path.Base(u.Home)] = u.Account
+	}
+	if len(got) != 3 || accounts["sub"] != want || accounts["main"] != want || accounts["other"] == want || accounts["other"] == "" {
+		t.Fatalf("accounts %v", accounts)
+	}
+}
+
 func TestUsageReadClaudeCountSortAndTruncate(t *testing.T) {
 	e := testMethodEnv(t)
 	c := cli{env: e}

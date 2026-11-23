@@ -71,20 +71,10 @@ func (s *serveState) usageRead(ctx context.Context, p proto.UsageReadParams) pro
 }
 
 // readUsageTail gives match the lines of the last maxUsageTail bytes of a
-// record, the last first, until it finds the usage in one. name is
-// untrusted: openChatFile opens only a regular file, without following a
-// last symbolic link.
-func (c *cli) readUsageTail(ctx context.Context, name string, match func(line []byte, mtime time.Time) (proto.AgentUsage, bool)) (proto.AgentUsage, bool) {
-	f, info, _, err := openChatFile(name, c.env)
-	if err != nil {
-		return proto.AgentUsage{}, false
-	}
-	defer f.Close()
-	start := max(int64(0), info.Size()-maxUsageTail)
-	if _, err := f.Seek(start, io.SeekStart); err != nil {
-		return proto.AgentUsage{}, false
-	}
-	tail, err := io.ReadAll(io.LimitReader(f, maxUsageTail))
+// record of size bytes, the last first, until it finds the usage in one.
+func readUsageTail(ctx context.Context, f io.ReaderAt, size int64, match func(line []byte) (proto.AgentUsage, bool)) (proto.AgentUsage, bool) {
+	start := max(int64(0), size-maxUsageTail)
+	tail, err := io.ReadAll(io.NewSectionReader(f, start, maxUsageTail))
 	if err != nil {
 		return proto.AgentUsage{}, false
 	}
@@ -99,7 +89,7 @@ func (c *cli) readUsageTail(ctx context.Context, name string, match func(line []
 		} else {
 			tail = tail[:i]
 		}
-		if u, ok := match(line, info.ModTime()); ok {
+		if u, ok := match(line); ok {
 			return u, true
 		}
 	}

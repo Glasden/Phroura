@@ -3,11 +3,16 @@ package helper
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"maps"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"phroura/internal/proto"
@@ -41,9 +46,49 @@ func (c *cli) readCodexUsage(ctx context.Context, name string) (proto.AgentUsage
 	if !proto.ValidUsagePath(home) {
 		return proto.AgentUsage{}, false
 	}
-	return c.readUsageTail(ctx, name, func(line []byte, mtime time.Time) (proto.AgentUsage, bool) {
-		return codexUsageLine(line, home, mtime)
+	// name is untrusted: openChatFile opens only a regular file the user
+	// owns, without following a last symbolic link.
+	f, info, _, err := openChatFile(name, c.env)
+	if err != nil {
+		return proto.AgentUsage{}, false
+	}
+	defer f.Close()
+	u, ok := readUsageTail(ctx, f, info.Size(), func(line []byte) (proto.AgentUsage, bool) {
+		return codexUsageLine(line, home, info.ModTime())
 	})
+	if ok {
+		u.Account = codexUsageAccount(f)
+	}
+	return u, ok
+}
+
+// maxCodexAccountPart is how long each of the ids an account's digest is
+// made of may be (§6.19).
+const maxCodexAccountPart = 256
+
+// codexUsageAccount is the digest of the account and user a record's
+// conversation was begun by, from its first line (§6.19, ADR-0099); ""
+// where it tells none. The ids stay on the server: the terminal needs only
+// to tell whether two directories' are the same.
+func codexUsageAccount(f *os.File) string {
+	head, err := io.ReadAll(io.NewSectionReader(f, 0, sessionWindow))
+	if err != nil {
+		return ""
+	}
+	kind, m, ok := codexMetaLine(head)
+	if !ok || kind != "session_meta" {
+		return ""
+	}
+	var account, user string
+	if json.Unmarshal(m.CreatorAccountID, &account) != nil || json.Unmarshal(m.CreatorUserID, &user) != nil || !codexAccountPart(account) || !codexAccountPart(user) {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(account + "\x00" + user))
+	return hex.EncodeToString(sum[:])[:proto.UsageAccountLen]
+}
+
+func codexAccountPart(s string) bool {
+	return s != "" && len(s) <= maxCodexAccountPart && !strings.ContainsRune(s, 0)
 }
 
 func codexUsageLine(line []byte, home string, mtime time.Time) (proto.AgentUsage, bool) {

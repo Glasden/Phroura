@@ -541,6 +541,54 @@ func TestUsageAccountsJoin(t *testing.T) {
 	}
 }
 
+// After a window resets, a directory not used since shares no window with
+// one used again: the digests of their accounts still tell they are one;
+// different digests are two accounts, the same reset or not (ADR-0099).
+func TestUsageAccountsByDigest(t *testing.T) {
+	week := func(used float64, reset string) []proto.UsageLimit {
+		return []proto.UsageLimit{{Window: proto.UsageSevenDays, Used: used, ResetsAt: reset}}
+	}
+	balance := func(v float64) *proto.UsageCredits { return &proto.UsageCredits{Balance: &v} }
+	const one, two = "5c1f0e7a92d4b836", "0123456789abcdef"
+	entries := map[usageKey]proto.AgentUsage{}
+	for _, u := range []proto.AgentUsage{
+		{Agent: "codex", Home: "/home/u/.codex", At: "2026-11-18T11:53:40Z", Limits: week(63, "2026-11-23T08:49:11Z"), Credits: balance(23022.41), Account: one},
+		{Agent: "codex", Home: "/home/u/.codex-sub", At: "2026-11-23T09:54:51Z", Limits: week(0, "2026-11-30T09:54:49Z"), Credits: balance(8115.72), Account: one},
+	} {
+		entries[usageKey{u.Agent, u.Home}] = u
+	}
+	page := usagePage(entries, nil, "/home/u", true)
+	var codex view.UsageSection
+	for _, s := range page.Sections {
+		if s.Agent == "codex" {
+			codex = s
+		}
+	}
+	if len(codex.Accounts) != 1 {
+		t.Fatalf("one account in two directories: %+v", codex.Accounts)
+	}
+	got := codex.Accounts[0]
+	if !slices.Equal(got.Homes, []string{"~/.codex", "~/.codex-sub"}) || got.Limits[0].Used != 0 || !got.Limits[0].ResetsAt.Equal(time.Date(2026, 11, 30, 9, 54, 49, 0, time.UTC)) || got.Credits == nil || got.Credits.Balance != 8115.72 {
+		t.Fatalf("merged account %+v", got)
+	}
+	if shown := usageView(entries, usageKey{"codex", "/home/u/.codex"}, "/home/u"); len(shown) != 1 || shown[0].Home != "" || shown[0].Limits[0].Used != 0 {
+		t.Fatalf("status bar %+v", shown)
+	}
+
+	// The same reset to the second, other accounts: two.
+	entries[usageKey{"codex", "/home/u/.codex-sub"}] = proto.AgentUsage{Agent: "codex", Home: "/home/u/.codex-sub", At: "2026-11-22T09:00:00Z", Limits: week(90, "2026-11-23T08:49:11Z"), Account: two}
+	if got := usageAccounts(entries, "codex"); len(got) != 2 {
+		t.Fatalf("other accounts joined: %+v", got)
+	}
+	// One without a digest: the reset tells, as before.
+	u := entries[usageKey{"codex", "/home/u/.codex-sub"}]
+	u.Account = ""
+	entries[usageKey{"codex", "/home/u/.codex-sub"}] = u
+	if got := usageAccounts(entries, "codex"); len(got) != 1 || len(got[0]) != 2 {
+		t.Fatalf("one without a digest: %+v", got)
+	}
+}
+
 // Behind another server (ADR-0088), an App keeps the page it showed, which
 // is not on the screen: nothing read for it, nothing asked.
 func TestUsagePageBehind(t *testing.T) {

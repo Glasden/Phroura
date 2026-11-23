@@ -16,26 +16,15 @@ type codexSessionMeta struct {
 	Timestamp      string          `json:"timestamp"`
 	Source         json.RawMessage `json:"source"`
 	ParentThreadID json.RawMessage `json:"parent_thread_id"`
+	// The account and user the conversation was begun by (usage.read,
+	// ADR-0099), raw: a field of another type must not cost the session.
+	CreatorAccountID json.RawMessage `json:"creator_account_id"`
+	CreatorUserID    json.RawMessage `json:"creator_user_id"`
 }
 
 func codexSession(head []byte, mtime time.Time) sessionRecord {
-	if end := bytes.IndexByte(head, '\n'); end >= 0 {
-		head = head[:end]
-	}
-	var row struct {
-		Type    string           `json:"type"`
-		Payload codexSessionMeta `json:"payload"`
-	}
-	if len(head) > sessionWindow {
-		row.Type, row.Payload = codexMetaPrefix(head[:min(len(head), sessionWindow)])
-	} else if json.Unmarshal(head, &row) != nil {
-		if len(head) < sessionWindow {
-			return sessionRecord{}
-		}
-		row.Type, row.Payload = codexMetaPrefix(head)
-	}
-	m := row.Payload
-	if row.Type != "session_meta" || !proto.ValidAgentSessionID(m.ID) || !path.IsAbs(m.CWD) {
+	kind, m, ok := codexMetaLine(head)
+	if !ok || kind != "session_meta" || !proto.ValidAgentSessionID(m.ID) || !path.IsAbs(m.CWD) {
 		return sessionRecord{}
 	}
 	var source, parent string
@@ -51,6 +40,29 @@ func codexSession(head []byte, mtime time.Time) sessionRecord {
 	return sessionRecord{value: proto.AgentSession{
 		ID: m.ID, CWD: m.CWD, StartedAt: sessionStamp(started), UpdatedAt: sessionStamp(mtime),
 	}, updated: mtime}
+}
+
+// codexMetaLine reads the first line of head, the first sessionWindow bytes
+// of a record or fewer: its type and, where it is the record's
+// session_meta, its payload. A line the window cuts gives what
+// codexMetaPrefix finds; a shorter one that is not JSON, nothing.
+func codexMetaLine(head []byte) (string, codexSessionMeta, bool) {
+	if end := bytes.IndexByte(head, '\n'); end >= 0 {
+		head = head[:end]
+	}
+	var row struct {
+		Type    string           `json:"type"`
+		Payload codexSessionMeta `json:"payload"`
+	}
+	if len(head) > sessionWindow {
+		row.Type, row.Payload = codexMetaPrefix(head[:min(len(head), sessionWindow)])
+	} else if json.Unmarshal(head, &row) != nil {
+		if len(head) < sessionWindow {
+			return "", codexSessionMeta{}, false
+		}
+		row.Type, row.Payload = codexMetaPrefix(head)
+	}
+	return row.Type, row.Payload, true
 }
 
 // session_meta can begin with a line larger than our read window. Walk the
@@ -92,6 +104,10 @@ func codexMetaPrefix(prefix []byte) (kind string, m codexSessionMeta) {
 					target = &m.Source
 				case "parent_thread_id":
 					target = &m.ParentThreadID
+				case "creator_account_id":
+					target = &m.CreatorAccountID
+				case "creator_user_id":
+					target = &m.CreatorUserID
 				default:
 					target = new(json.RawMessage)
 				}

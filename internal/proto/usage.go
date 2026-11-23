@@ -26,6 +26,7 @@ const (
 	MaxUsageGroups    = 4
 	MaxUsageGroupName = 64 // bytes
 	MaxUsageCredits   = 1e12
+	UsageAccountLen   = 16 // lowercase hexadecimal digits
 )
 
 // The reasons usage.probe gives where it has no usage (§6.33).
@@ -101,6 +102,10 @@ type AgentUsage struct {
 	// Credits are what the account has to spend beyond its limits (Codex,
 	// agy, ADR-0096); nil where it has none or tells none.
 	Credits *UsageCredits `json:"credits,omitempty"`
+	// Account is the digest of the account the numbers are of, where the
+	// agent tells it (Codex's records, ADR-0099): two directories with the
+	// same are one account, with others not.
+	Account string `json:"account,omitempty"`
 	// creditsAt is when Credits were read, where a merge took them from an
 	// older reading than At (MergeRecordUsage); "" is At. Not sent: a
 	// serve's merged entry reads as of its At.
@@ -178,6 +183,20 @@ func ValidUsagePath(s string) bool {
 	return s != "" && len(s) <= MaxUsagePathBytes && path.IsAbs(s) && path.Clean(s) == s && !hasControl(s)
 }
 
+// ValidUsageAccount reports an account's digest usage.read may give:
+// UsageAccountLen lowercase hexadecimal digits.
+func ValidUsageAccount(s string) bool {
+	if len(s) != UsageAccountLen {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // ValidUsageTime reports whether s is an RFC 3339 time in UTC to the second,
 // as usage.read writes them.
 func ValidUsageTime(s string) bool {
@@ -200,7 +219,8 @@ const usageSameCredits = time.Minute
 // may end and be written after a later one, and a session left idle keeps
 // its numbers. The windows are those of the reading with the later At; each
 // takes the later window of the two, and within one window the larger use.
-// A reset Codex was asked for starts a later window, so it shows.
+// A reset Codex was asked for starts a later window, so it shows. The
+// account is the later reading's, or the other's where it tells none.
 func MergeRecordUsage(a, b AgentUsage) AgentUsage {
 	newer, older := b, a
 	if a.At > b.At {
@@ -215,6 +235,7 @@ func MergeRecordUsage(a, b AgentUsage) AgentUsage {
 		}
 	}
 	merged.Credits, merged.creditsAt = recordCredits(newer, older)
+	merged.Account = cmp.Or(newer.Account, older.Account)
 	return merged
 }
 
@@ -273,7 +294,7 @@ func (l UsageLimit) Valid() bool {
 // windows its own.
 func (u AgentUsage) Valid() bool {
 	if !slices.Contains(UsageAgents, u.Agent) && !slices.Contains(UsageProbeAgents, u.Agent) || !ValidUsagePath(u.Home) || !ValidUsageTime(u.At) ||
-		!validUsageLimits(u.Limits) || u.Credits != nil && !u.Credits.Valid() {
+		!validUsageLimits(u.Limits) || u.Credits != nil && !u.Credits.Valid() || u.Account != "" && !ValidUsageAccount(u.Account) {
 		return false
 	}
 	if u.Groups == nil {

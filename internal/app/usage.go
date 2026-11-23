@@ -530,11 +530,18 @@ func usageNewest(group []proto.AgentUsage) proto.AgentUsage {
 }
 
 // sameUsageAccount reports two configuration directories' usage one
-// account's (ADR-0095): a window of the same length resetting at the same
-// second, not on a whole minute. A window starts with an account's first
-// use after its last reset, which two accounts do not share to the second;
-// Claude rounds its resets, and rounded ones can meet by chance.
+// account's: by the digests of their accounts where both tell one
+// (ADR-0099), else by a window of the same length resetting at the same
+// second, not on a whole minute (ADR-0095). A window starts with an
+// account's first use after its last reset, which two accounts do not
+// share to the second; Claude rounds its resets, and rounded ones can meet
+// by chance. Once a window has reset and one directory been used again,
+// the two share no window until the other is used too: the digest still
+// tells.
 func sameUsageAccount(a, b proto.AgentUsage) bool {
+	if a.Account != "" && b.Account != "" {
+		return a.Account == b.Account
+	}
 	for _, l := range a.Limits {
 		reset, err := time.Parse(time.RFC3339, l.ResetsAt)
 		if err != nil || reset.Second() == 0 {
