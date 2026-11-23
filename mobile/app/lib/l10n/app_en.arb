@@ -1012,6 +1012,32 @@
       }
     }
   },
+  "chatPlaceholderPlan": "Message {agent} (plan mode)",
+  "@chatPlaceholderPlan": {
+    "description": "The input's placeholder while agy is in plan mode (ADR-0100 §7).",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatModePlan": "Plan mode",
+  "@chatModePlan": {
+    "description": "agy's mode chip in the open input: plan mode (ADR-0100 §7)."
+  },
+  "chatModeAcceptEdits": "Accept edits",
+  "@chatModeAcceptEdits": {
+    "description": "agy's mode chip in the open input: edits accepted automatically (ADR-0100 §7)."
+  },
+  "chatModeNote": "{mode}: Antigravity's current mode; switch it with Shift+Tab in the terminal",
+  "@chatModeNote": {
+    "description": "Screen-reader label of agy's mode chip.",
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
   "chatAttachNeedText": "Add a message to send files to {agent}",
   "@chatAttachNeedText": {
     "description": "The input's placeholder with files and no words, for an agent that sends nothing for files alone (ADR-0063).",
@@ -1100,6 +1126,10 @@
   "chatSteer": "Steer: delivered at the next step",
   "@chatSteer": {
     "description": "Screen-reader label of the send button while the agent works and the words go in at its next step (ADR-0098)."
+  },
+  "chatSteerNow": "Goes at once, past withdrawing",
+  "@chatSteerNow": {
+    "description": "Screen-reader label of the send button while agy works: what goes is delivered at once and cannot be withdrawn (ADR-0100)."
   },
   "chatAfterTurn": "After this turn",
   "@chatAfterTurn": {
@@ -2506,6 +2536,18 @@
   "@modelSheetModel": {
     "description": "The model row of the picker's sheet, and the list's label."
   },
+  "modelPlanner": "Planner",
+  "@modelPlanner": {
+    "description": "agy's Orchestrator: the planner role's row in the picker's sheet (ADR-0090)."
+  },
+  "modelExecutor": "Executor",
+  "@modelExecutor": {
+    "description": "agy's Orchestrator: the executor role's row in the picker's sheet (ADR-0090)."
+  },
+  "modelRolesNote": "The planner breaks the task down and decides; the executor carries it out. Both apply to the current Antigravity session.",
+  "@modelRolesNote": {
+    "description": "Under the Orchestrator's roles in the picker's sheet."
+  },
   "modelSearch": "Search models",
   "@modelSearch": {
     "description": "The hint of the field over a long model list, filtering it by name and id (ADR-0081)."
@@ -2550,6 +2592,10 @@
   "modelHintChanged": "Tap outside to close and switch",
   "@modelHintChanged": {
     "description": "Under the effort bar after the level changed."
+  },
+  "modelHintOneLevel": "This model has one level · tap the title to change model",
+  "@modelHintOneLevel": {
+    "description": "Under the effort bar's title for an agy model without levels."
   },
   "modelHintBusy": "Switch when {agent} is idle",
   "@modelHintBusy": {

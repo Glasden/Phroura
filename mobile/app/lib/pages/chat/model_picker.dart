@@ -41,6 +41,11 @@ abstract final class ModelSize {
   static const ultracodeRow = 66.0;
   static const done = 54.0;
 
+  /// agy's Orchestrator roles in the sheet: a role's row of levels, and a
+  /// level's pill in it.
+  static const levelRow = 52.0;
+  static const levelPill = 32.0;
+
   /// The list over the model row: width, corner, a row's least height, and
   /// its right edge in from the screen's.
   static const listWidth = 236.0;
@@ -104,19 +109,40 @@ String modelNameOfId(String id) {
 /// model). Every field is untrusted text.
 @immutable
 class ModelNow {
-  const ModelNow({this.id, this.name, this.effort, this.ultracode = false});
+  const ModelNow({
+    this.id,
+    this.name,
+    this.effort,
+    this.ultracode = false,
+    this.planner,
+    this.executor,
+    this.plannerName,
+  });
 
   factory ModelNow.of(Map<String, Object?>? m) {
     String? str(Object? v) => v is String && v.isNotEmpty ? v : null;
+    ModelRole? role(Object? v) {
+      final id = v is Map ? str(v['id']) : null;
+      return id == null ? null : ModelRole(id, str((v as Map)['effort']));
+    }
+
+    final planner = m?['planner'];
     return ModelNow(
       id: str(m?['id']),
       name: str(m?['name']),
       effort: str(m?['effort']),
       ultracode: m?['ultracode'] == true,
+      planner: role(planner),
+      executor: role(m?['executor']),
+      plannerName: planner is Map ? str(planner['name']) : null,
     );
   }
 
   final String? id;
+
+  /// agy's Orchestrator: its two roles, and the planner's own name (§6.16).
+  final ModelRole? planner, executor;
+  final String? plannerName;
 
   /// The agent's own name for it.
   final String? name;
@@ -131,6 +157,14 @@ class ModelNow {
     if (raw == null) return null;
     final safe = TextSafe.line(raw, _nameMost);
     return safe.isEmpty ? null : safe;
+  }
+
+  /// As [shown], and agy's Orchestrator by its planner too, as the desktop's
+  /// button (ADR-0090).
+  String? shownWithPlanner(ModelCatalog catalog) {
+    final name = shown(catalog);
+    final planner = id == chatOrchestratorModel && plannerName != null ? TextSafe.line(plannerName!, _nameMost) : '';
+    return name == null || planner.isEmpty ? name : '$name · $planner';
   }
 
   /// Claude: the alias of the kind it is on, as its name or id says; null
@@ -149,7 +183,7 @@ class ModelNow {
 /// Codex's id), the level ("auto" is Claude's auto), Ultracode.
 @immutable
 class ModelPick {
-  const ModelPick({this.model, this.effort, this.ultracode = false});
+  const ModelPick({this.model, this.effort, this.ultracode = false, this.planner, this.executor});
 
   /// Where the picker starts: the agent's settings, as far as the catalog
   /// can name them.
@@ -163,9 +197,13 @@ class ModelPick {
       );
     }
     final listed = now.id != null && catalog.models.any((m) => m.id == now.id);
+    final roles = catalog.roles;
+    final orchestrator = listed && now.id == chatOrchestratorModel && roles != null;
     return ModelPick(
       model: listed ? now.id : null,
       effort: listed && e != null && catalog.effortsOf(now.id!).contains(e) ? e : null,
+      planner: orchestrator ? fitRole(now.planner, roles.planners) : null,
+      executor: orchestrator ? fitRole(now.executor, roles.executors) : null,
     );
   }
 
@@ -173,14 +211,27 @@ class ModelPick {
   final String? effort;
   final bool ultracode;
 
-  ModelPick copyWith({String? model, String? effort, bool? ultracode}) =>
-      ModelPick(model: model ?? this.model, effort: effort ?? this.effort, ultracode: ultracode ?? this.ultracode);
+  /// agy's Orchestrator: the roles chosen, both sent together (§6.23).
+  final ModelRole? planner, executor;
+
+  ModelPick copyWith({String? model, String? effort, bool? ultracode, ModelRole? planner, ModelRole? executor}) =>
+      ModelPick(
+        model: model ?? this.model,
+        effort: effort ?? this.effort,
+        ultracode: ultracode ?? this.ultracode,
+        planner: planner ?? this.planner,
+        executor: executor ?? this.executor,
+      );
 
   /// The commands from [from] to this (protocol §6.23): Claude's one by one,
   /// model, level, Ultracode; Codex's one, the model with its level.
   List<ModelChange> changesFrom(ModelPick from, {required bool claude, String? binding}) {
     if (binding != null) {
       if (model == null || this == from) return const [];
+      if (model == chatOrchestratorModel) {
+        final p = planner, e = executor;
+        return p == null || e == null ? const [] : [ModelChange.orchestrator(p, e, binding)];
+      }
       return [ModelChange.live(model!, effort, binding)];
     }
     if (claude) {
@@ -196,10 +247,25 @@ class ModelPick {
 
   @override
   bool operator ==(Object other) =>
-      other is ModelPick && other.model == model && other.effort == effort && other.ultracode == ultracode;
+      other is ModelPick &&
+      other.model == model &&
+      other.effort == effort &&
+      other.ultracode == ultracode &&
+      other.planner == planner &&
+      other.executor == executor;
 
   @override
-  int get hashCode => Object.hash(model, effort, ultracode);
+  int get hashCode => Object.hash(model, effort, ultracode, planner, executor);
+}
+
+/// A role kept when its model is a candidate, with its level if the model has
+/// it, else the first candidate; a level the model lacks becomes its top one,
+/// agy's own choice for the Orchestrator's roles (as the desktop, ADR-0090).
+ModelRole? fitRole(ModelRole? role, List<ModelOption> options) {
+  if (options.isEmpty) return null;
+  final m = options.where((o) => o.id == role?.id).firstOrNull ?? options.first;
+  final effort = role?.id == m.id && m.efforts.contains(role?.effort) ? role?.effort : m.efforts.lastOrNull;
+  return ModelRole(m.id, effort);
 }
 
 /// A level in words: the desktop's names, and Codex's own beyond them.
@@ -633,10 +699,14 @@ class ModelSheet extends StatelessWidget {
     required this.onUltracode,
     required this.onDone,
     this.busy,
+    this.roles = const [],
   });
 
   final bool claude;
   final String modelName, note;
+
+  /// agy's Orchestrator: its planner and executor, under the model's group.
+  final List<SheetRole> roles;
   final bool ultracode;
   final bool listOpen;
   final VoidCallback onList;
@@ -648,6 +718,15 @@ class ModelSheet extends StatelessWidget {
 
   /// The model row's top in the sheet: the list stands over it.
   static double rowTop({required bool busy}) => 10 + 5 + 12 + (busy ? 20 + 12 : 0);
+
+  /// A role's row top, under the model's group: its list stands over it too.
+  static double roleTop({required bool busy, required List<SheetRole> roles, required int index}) {
+    var top = rowTop(busy: busy) + ModelSize.modelRow + 12;
+    for (final r in roles.take(index)) {
+      top += ModelSize.modelRow + (r.levels.isEmpty ? 0 : 1 + ModelSize.levelRow) + 12;
+    }
+    return top;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -778,6 +857,7 @@ class ModelSheet extends StatelessWidget {
                   ],
                 ),
               ),
+              for (final r in roles) ...[const SizedBox(height: 12), _RoleGroup(role: r, can: can)],
               const SizedBox(height: 12),
               Text(
                 note,
@@ -806,6 +886,155 @@ class ModelSheet extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One of agy's Orchestrator roles in the sheet (§5.4): its model, whose row
+/// opens the list over it, and its levels.
+@immutable
+class SheetRole {
+  const SheetRole({
+    required this.label,
+    required this.name,
+    required this.levels,
+    required this.level,
+    required this.open,
+    required this.onList,
+    required this.onLevel,
+  });
+  final String label, name;
+  final List<String> levels;
+  final String? level;
+  final bool open;
+  final VoidCallback onList;
+  final ValueChanged<String> onLevel;
+}
+
+/// A role's group: as the model's, a row with the model's name, and under it
+/// the levels as pills, the picked one inverse (never kiln red).
+class _RoleGroup extends StatelessWidget {
+  const _RoleGroup({required this.role, required this.can});
+  final SheetRole role;
+  final bool can;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final ink = can ? t.color.text : t.color.textMuted;
+    final second = can ? t.color.textSecondary : t.color.textMuted;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.chip,
+        borderRadius: BorderRadius.circular(ModelSize.groupRadius),
+        border: Border.all(color: t.color.hairline),
+      ),
+      child: Column(
+        children: [
+          Semantics(
+            button: true,
+            expanded: role.open,
+            enabled: can,
+            label: '${role.label} ${role.name}',
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: can ? role.onList : null,
+              child: SizedBox(
+                height: ModelSize.modelRow,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 16, right: 14),
+                  child: Row(
+                    children: [
+                      Text(role.label, style: t.body.copyWith(fontSize: 16, color: ink)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          role.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: t.body.copyWith(color: second),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      PhIconView(role.open ? PhIcon.chevronUp : PhIcon.chevronDown, size: 16, color: second),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (role.levels.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Container(height: 1, color: t.color.hairline),
+            ),
+            SizedBox(
+              height: ModelSize.levelRow,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    for (final (i, e) in role.levels.indexed) ...[
+                      if (i > 0) const SizedBox(width: 6),
+                      Expanded(
+                        child: _LevelPill(
+                          words: levelWord(l, e),
+                          label: '${role.label} · ${levelWord(l, e)}',
+                          picked: e == role.level,
+                          onTap: can ? () => role.onLevel(e) : null,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LevelPill extends StatelessWidget {
+  const _LevelPill({required this.words, required this.label, required this.picked, this.onTap});
+  final String words, label;
+  final bool picked;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final can = onTap != null;
+    final ink = picked ? t.color.onInverse : (can ? t.color.textSecondary : t.color.textMuted);
+    return Semantics(
+      button: true,
+      selected: picked,
+      enabled: can,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          height: ModelSize.levelPill,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: picked ? (can ? t.color.inverse : t.color.textMuted) : null,
+            borderRadius: BorderRadius.circular(ModelSize.levelPill / 2),
+          ),
+          child: Text(
+            words,
+            maxLines: 1,
+            overflow: TextOverflow.fade,
+            softWrap: false,
+            style: t.callout.copyWith(fontSize: 14, fontWeight: picked ? FontWeight.w600 : FontWeight.w400, color: ink),
           ),
         ),
       ),

@@ -5,7 +5,8 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:phroura_core/phroura_core.dart' show ChatRow, ChatSearchHit, ChatState, SearchScope;
+import 'package:phroura_core/phroura_core.dart'
+    show ChatRow, ChatSearchHit, ChatState, SearchScope, chatOrchestratorModel;
 
 import '../../glass/controls.dart';
 import '../../glass/glass.dart';
@@ -190,6 +191,11 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   ModelCatalog _catalog = ModelCatalog.empty;
   ModelPick _pickedFrom = const ModelPick(), _picked = const ModelPick();
   bool _listOpen = false;
+
+  /// agy's Orchestrator: the role whose list is open (0 planner, 1 executor),
+  /// and the last one opened, which the closing list still shows.
+  int? _roleList;
+  int _roleListLast = 0;
 
   /// The search over a long model list (ADR-0081): emptied as the list
   /// opens, its keyboard taken down as the list goes.
@@ -1206,6 +1212,20 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   }
 
   AgentKind? get _agent => widget.agent ?? widget.session?.agent;
+
+  /// The input's placeholder: agy's plan mode says so (ADR-0100 §7).
+  String _placeholderFor(L10n l, String agentName) => _agent == AgentKind.agy && widget.handle.mode == 'plan'
+      ? l.chatPlaceholderPlan(agentName)
+      : l.chatPlaceholder(agentName);
+
+  /// agy's mode when it is one to tell; its default and the others are not.
+  String? _modeWords(L10n l) => _agent != AgentKind.agy || widget.record
+      ? null
+      : switch (widget.handle.mode) {
+          'plan' => l.chatModePlan,
+          'accept-edits' => l.chatModeAcceptEdits,
+          _ => null,
+        };
   bool get _claude => _agent == AgentKind.claude;
 
   /// This agent has a model picker (ADR-0024, ADR-0030).
@@ -1214,7 +1234,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       (_agent == AgentKind.claude ||
           _agent == AgentKind.codex ||
           _agent == AgentKind.pi ||
-          _agent == AgentKind.opencode);
+          _agent == AgentKind.opencode ||
+          _agent == AgentKind.agy);
 
   /// What the agent is doing. An OpenCode session tells it on its
   /// subscription; at its home screen, its process does (ADR-0080 §1).
@@ -1237,12 +1258,12 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   /// The settings now, as the record says.
   ModelNow get _now => ModelNow.of(widget.handle.state.model);
 
-  /// /model, and Claude's /effort: in the terminal they raise the agent's
-  /// own picker, which the phone cannot read; the phone's opens (§5.4).
+  /// /model, and Claude's and agy's /effort: in the terminal they raise the
+  /// agent's own picker, which the phone cannot read; the phone's opens (§5.4).
   bool _pickerCommand(String text) {
     final m = RegExp(r'^/(model|effort)(?:\s|$)').firstMatch(text);
     if (m == null || !_hasPicker) return false;
-    return _claude || m[1] == 'model';
+    return m[1] == 'model' || (_agent?.levelCommand ?? false);
   }
 
   /// The effort bar in the input's place; the keyboard stays (§5.4).
@@ -1265,13 +1286,20 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     if (_agent == AgentKind.opencode && from.model != null && from.effort == null) {
       from = from.copyWith(effort: openCodeDefault);
     }
+    // agy's Orchestrator has no one level: its roles are in the sheet (§5.4).
+    final roles = _agent == AgentKind.agy && from.model == chatOrchestratorModel;
+    if (roles) {
+      _sheetFromKeyboard = _focus.hasFocus && _keyboardWanted;
+      _focus.unfocus();
+    }
     setState(() {
       _pickedFrom = from;
       _picked = from;
       _listOpen = false;
-      _picker = _Picker.slider;
+      _roleList = null;
+      _picker = roles ? _Picker.sheet : _Picker.slider;
     });
-    _sliderShown.forward();
+    (roles ? _sheetShown : _sliderShown).forward();
   }
 
   /// The picker went: what changed goes now, unless the agent works.
@@ -1304,11 +1332,17 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   void _closeSheet({bool done = false}) {
     if (_picker != _Picker.sheet) return;
     _modelSearchFocus.unfocus();
-    if (!done && _listOpen) return setState(() => _listOpen = false);
+    if (!done && (_listOpen || _roleList != null)) {
+      return setState(() {
+        _listOpen = false;
+        _roleList = null;
+      });
+    }
     _commit();
     setState(() {
       _picker = _Picker.none;
       _listOpen = false;
+      _roleList = null;
     });
     _sheetShown.reverse();
     if (_sheetFromKeyboard) _focus.requestFocus();
@@ -1321,7 +1355,37 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     } else {
       _modelSearch.clear();
     }
-    setState(() => _listOpen = !_listOpen);
+    setState(() {
+      _listOpen = !_listOpen;
+      _roleList = null;
+    });
+  }
+
+  /// A role's row opens its list, or closes it.
+  void _toggleRole(int i) {
+    setState(() {
+      _listOpen = false;
+      _roleList = _roleList == i ? null : i;
+      _roleListLast = i;
+    });
+  }
+
+  /// Another model for a role keeps the level if it has it, else takes its top.
+  void _pickRole(int i, ModelOption m) {
+    setState(() {
+      final role = fitRole(ModelRole(m.id, (i == 0 ? _picked.planner : _picked.executor)?.effort), [m]);
+      _picked = i == 0 ? _picked.copyWith(planner: role) : _picked.copyWith(executor: role);
+      _roleList = null;
+    });
+  }
+
+  void _pickRoleLevel(int i, String effort) {
+    final role = i == 0 ? _picked.planner : _picked.executor;
+    if (role == null) return;
+    setState(() {
+      final next = ModelRole(role.id, effort);
+      _picked = i == 0 ? _picked.copyWith(planner: next) : _picked.copyWith(executor: next);
+    });
   }
 
   /// Codex's level goes to the model's default with it (ADR-0030).
@@ -1331,9 +1395,18 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       if (_claude) {
         _picked = _picked.copyWith(model: m.id);
       } else if (_agent?.liveModels ?? false) {
-        if (_picked.model != m.id) {
-          // Another model starts at what it decides: Pi's own level, OpenCode's
-          // default variant.
+        final roles = _catalog.roles;
+        if (_picked.model != m.id && m.id == chatOrchestratorModel && roles != null) {
+          // agy's Orchestrator starts at its own roles when it runs them, else
+          // at the first candidates (as the desktop).
+          _picked = ModelPick(
+            model: m.id,
+            planner: fitRole(_pickedFrom.planner, roles.planners),
+            executor: fitRole(_pickedFrom.executor, roles.executors),
+          );
+        } else if (_picked.model != m.id) {
+          // Another model starts at what it decides: Pi's and agy's own level,
+          // OpenCode's default variant.
           final start = _agent == AgentKind.opencode ? openCodeDefault : null;
           _picked = ModelPick(model: m.id, effort: m.id == _pickedFrom.model ? _pickedFrom.effort : start);
         }
@@ -1358,7 +1431,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   String _hint(L10n l, String agent) {
     if (_running) return l.modelHintBusy(agent);
     if (_claude && _picked.effort == 'max') return l.modelHintMax;
-    return _picked.effort != _pickedFrom.effort ? l.modelHintChanged : '';
+    if (_picked.effort != _pickedFrom.effort) return l.modelHintChanged;
+    // agy's single-level model: nothing on the bar to pick (§5.4).
+    final model = _picked.model ?? _now.id;
+    return _agent == AgentKind.agy && model != null && _catalog.effortsOf(model).isEmpty ? l.modelHintOneLevel : '';
   }
 
   /// What the command under way switches to, for the box it raised.
@@ -1635,7 +1711,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     // OpenCode's TUI holds a selection its session lacks; it can be adopted
     // here, as in the terminal (ADR-0080).
     final conflict = composing && switchWords == null && !running ? handle.modelConflict : null;
-    final foldedSide = _foldedSideFor(context, l.chatPlaceholder(_agentName(l, widget.agent ?? session?.agent)));
+    final foldedSide = _foldedSideFor(context, _placeholderFor(l, _agentName(l, widget.agent ?? session?.agent)));
     final picking = _picker != _Picker.none;
     // While the agent works, words steer it when its process takes the
     // chords; the TUI's own queue shows above the input (ADR-0098).
@@ -1693,7 +1769,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final levels = _claude
         ? claudeCatalog.efforts
         : (agentModel.id == null ? const <String>[] : _catalog.effortsOf(agentModel.id!));
-    final shownName = agentModel.shown(_catalog);
+    final shownName = agentModel.shownWithPlanner(_catalog);
     final modelWordsNow = shownName == null && agentModel.effort == null
         ? null
         : modelWords(l, shownName, agentModel.effort, ultracode: agentModel.ultracode);
@@ -1836,7 +1912,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     under: _barOut,
                     placeholder: attachments.isNotEmpty && (_agent?.attachmentsNeedText ?? false)
                         ? l.chatAttachNeedText(agentName)
-                        : l.chatPlaceholder(agentName),
+                        : _placeholderFor(l, agentName),
                     running: running,
                     model: modelWordsNow,
                     gauge: gaugeAt(levels, agentModel.effort),
@@ -1844,6 +1920,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     switching: _switch.busy,
                     onSend: oneTurn && (running || waiting || _stateUntold) ? null : _send,
                     steer: canSteer,
+                    steerNow: _agent?.steerNow ?? false,
+                    mode: _modeWords(l),
                     onAfterTurn: canSteer && (_agent?.chatSteerTurn ?? false) ? _sendAfterTurn : null,
                     onInterrupt: pi ? null : _interrupt,
                     attachments: attachments,
@@ -2315,6 +2393,33 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       keyboard + 8,
     );
     final listMost = size.height - MediaQuery.paddingOf(context).top - Floating.top - listBottom;
+    // agy's Orchestrator: its two roles in the sheet, each with a list over its row.
+    final roleOptions = _catalog.roles;
+    final roleSources = _picked.model == chatOrchestratorModel && roleOptions != null
+        ? [
+            (l.modelPlanner, roleOptions.planners, _picked.planner),
+            (l.modelExecutor, roleOptions.executors, _picked.executor),
+          ]
+        : const <(String, List<ModelOption>, ModelRole?)>[];
+    final sheetRoles = [
+      for (final (i, (label, options, role)) in roleSources.indexed)
+        SheetRole(
+          label: label,
+          name: options.where((m) => m.id == role?.id).firstOrNull?.name ?? role?.id ?? '',
+          levels: options.where((m) => m.id == role?.id).firstOrNull?.efforts ?? const [],
+          level: role?.effort,
+          open: _roleList == i,
+          onList: () => _toggleRole(i),
+          onLevel: (e) => _pickRoleLevel(i, e),
+        ),
+    ];
+    final roleShown = sheetRoles.isEmpty ? null : math.min(_roleListLast, sheetRoles.length - 1);
+    final roleListBottom = roleShown == null
+        ? 0.0
+        : ModelSize.sheetInset +
+              _sheet -
+              ModelSheet.roleTop(busy: busy != null, roles: sheetRoles, index: roleShown) +
+              8;
     return Stack(
       children: [
         if (s > 0) ...[
@@ -2399,7 +2504,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                   },
                   child: ModelSheet(
                     claude: _claude,
-                    note: _claude ? l.modelNoteClaude : l.modelNoteSession(agent),
+                    note: _claude
+                        ? l.modelNoteClaude
+                        : (sheetRoles.isNotEmpty ? l.modelRolesNote : l.modelNoteSession(agent)),
+                    roles: sheetRoles,
                     modelName: _pickName(l) ?? '',
                     ultracode: _picked.ultracode,
                     listOpen: _listOpen,
@@ -2438,6 +2546,34 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
               ),
             ),
           ),
+          if (roleShown != null)
+            Positioned(
+              right: ModelSize.listRight,
+              bottom: roleListBottom,
+              width: ModelSize.listWidth,
+              child: IgnorePointer(
+                ignoring: !(sheet && _roleList != null),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: sheet && _roleList != null ? 1 : 0),
+                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : ModelSize.listMotion,
+                  builder: (context, v, child) => ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: math.max(
+                        ModelSize.listRow * 2,
+                        size.height - MediaQuery.paddingOf(context).top - Floating.top - roleListBottom,
+                      ),
+                    ),
+                    child: ModelList(
+                      catalog: ModelCatalog(models: roleSources[roleShown].$2),
+                      claude: false,
+                      picked: roleSources[roleShown].$3?.id,
+                      onPick: (m) => _pickRole(roleShown, m),
+                      open: v,
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ],
     );

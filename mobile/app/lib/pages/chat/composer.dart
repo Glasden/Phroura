@@ -44,7 +44,9 @@ class Composer extends StatefulWidget {
     this.onRetry,
     this.onFieldTap,
     this.steer = false,
+    this.steerNow = false,
     this.onAfterTurn,
+    this.mode,
   });
 
   final TextEditingController controller;
@@ -125,6 +127,14 @@ class Composer extends StatefulWidget {
   /// (ADR-0098): words still go, steering the turn at its next step. Without
   /// it, or with files in the input, the send is dim while it works.
   final bool steer;
+
+  /// agy: what goes while it works is delivered at once and can't be withdrawn
+  /// (ADR-0100); the send says so to a screen reader.
+  final bool steerNow;
+
+  /// agy's mode in words when it is one to tell (plan, accept edits), in the
+  /// open input's bottom row after the "+" (ADR-0100 §7); null: none.
+  final String? mode;
 
   /// Codex, while it works and takes the chords: queue the words for after
   /// this turn. With words in the input, a capsule saying so takes the
@@ -218,6 +228,7 @@ class _ComposerState extends State<Composer> {
     final send = _SendButton(
       interrupt: interrupt,
       steering: widget.running && widget.steer && !interrupt,
+      steerNow: widget.steerNow,
       sending: widget.sending,
       enabled: canSend || interrupt,
       onTap: interrupt ? widget.onInterrupt : (canSend ? widget.onSend : null),
@@ -267,6 +278,12 @@ class _ComposerState extends State<Composer> {
                     ],
                   ),
                   if (widget.onAttach != null) Positioned(left: edge, bottom: edge, child: plus),
+                  if (widget.mode != null && o > 0)
+                    Positioned(
+                      left: widget.onAttach == null ? edge : edge + button + 6,
+                      bottom: edge + (button - ModeChip.height) / 2,
+                      child: ModeChip(words: widget.mode!, shown: o),
+                    ),
                   if (afterTurn)
                     Positioned(
                       right: edge + button + 4,
@@ -279,7 +296,14 @@ class _ComposerState extends State<Composer> {
                       bottom: edge,
                       child: ConstrainedBox(
                         constraints: BoxConstraints(
-                          maxWidth: math.max(button, box.maxWidth - edge * 2 - button * 2 - 8),
+                          maxWidth: math.max(
+                            button,
+                            box.maxWidth -
+                                edge * 2 -
+                                button * 2 -
+                                8 -
+                                (widget.mode == null ? 0 : ModeChip.widthOf(context, widget.mode!) + 6),
+                          ),
                         ),
                         child: ModelButton(
                           open: o,
@@ -384,12 +408,59 @@ class ModelButton extends StatelessWidget {
   }
 }
 
+/// agy's mode, told and not switched (ADR-0100 §7): a quiet chip, never
+/// kiln red. Faded by its colors, not an Opacity, being on the glass.
+class ModeChip extends StatelessWidget {
+  const ModeChip({super.key, required this.words, this.shown = 1});
+  final String words;
+  final double shown;
+
+  static const height = 26.0;
+  static const _side = 10.0;
+  static TextStyle _style(Tokens t) => t.caption.copyWith(fontSize: 12.5, height: 1.2);
+
+  static double widthOf(BuildContext context, String words) {
+    final painter = TextPainter(
+      text: TextSpan(text: words, style: _style(Tokens.of(context))),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final w = painter.width;
+    painter.dispose();
+    return w + _side * 2 + 2;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    Color fade(Color c) => c.withValues(alpha: c.a * shown.clamp(0.0, 1.0));
+    return Semantics(
+      label: l.chatModeNote(words),
+      excludeSemantics: true,
+      child: Container(
+        height: height,
+        padding: const EdgeInsets.symmetric(horizontal: _side),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: fade(t.chip),
+          borderRadius: BorderRadius.circular(height / 2),
+          border: Border.all(color: fade(t.color.hairline)),
+        ),
+        child: Text(words, maxLines: 1, style: _style(t).copyWith(color: fade(t.color.textSecondary))),
+      ),
+    );
+  }
+}
+
 class _SendButton extends StatelessWidget {
   const _SendButton({
     required this.interrupt,
     required this.sending,
     required this.enabled,
     this.steering = false,
+    this.steerNow = false,
     this.onTap,
   });
   final bool interrupt, sending, enabled;
@@ -397,6 +468,9 @@ class _SendButton extends StatelessWidget {
   /// The agent works and the words steer it (ADR-0098): said so to a screen
   /// reader; it looks like any send.
   final bool steering;
+
+  /// agy's steering is delivered at once (ADR-0100).
+  final bool steerNow;
   final VoidCallback? onTap;
 
   @override
@@ -409,7 +483,9 @@ class _SendButton extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: enabled,
-      label: sending ? l.chatSending : (interrupt ? l.chatInterrupt : (steering ? l.chatSteer : l.chatSend)),
+      label: sending
+          ? l.chatSending
+          : (interrupt ? l.chatInterrupt : (steering ? (steerNow ? l.chatSteerNow : l.chatSteer) : l.chatSend)),
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
