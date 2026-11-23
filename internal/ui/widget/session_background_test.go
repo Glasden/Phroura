@@ -35,7 +35,7 @@ func TestSessionRowBackground(t *testing.T) {
 	tt.Move(title.X+title.W/3, title.Y+title.H/2)
 	tt.Advance(time.Second)
 	tip := msgs.SessionBackgroundTip(msgs.SessionBackgroundSubagents(2) + msgs.ListSeparator() + msgs.SessionBackgroundWorkflows(1))
-	if !tt.HasText("ph-web-1\nClaude Code\n" + tip) {
+	if !tt.HasText("Review the branch\nClaude Code\n" + tip) {
 		t.Fatalf("no %q in the tooltip: %q", tip, tt.Texts())
 	}
 
@@ -44,7 +44,7 @@ func TestSessionRowBackground(t *testing.T) {
 	r, _ := tt.Find("Review the branch")
 	tt.Move(r.X+r.W/3, r.Y+r.H/2)
 	tt.Advance(time.Second)
-	if !tt.HasText("· "+msgs.SessionBackground(1)) || !tt.HasText("ph-web-1\n"+msgs.SessionBackgroundTip(msgs.SessionBackgroundOther(1))) {
+	if !tt.HasText("· "+msgs.SessionBackground(1)) || !tt.HasText("Review the branch\n"+msgs.SessionBackgroundTip(msgs.SessionBackgroundOther(1))) {
 		t.Fatalf("one other task: %q", tt.Texts())
 	}
 

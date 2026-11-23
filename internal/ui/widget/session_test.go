@@ -162,8 +162,8 @@ func TestSessionRowEnd(t *testing.T) {
 	dot(true, "the focus gone")
 }
 
-// §9.2: a row shows its session's title, not the tmux session's name,
-// which its tooltip says.
+// §9.2: a row shows its session's title, not the tmux session's name, and so
+// does its tooltip, in full.
 func TestSessionRowTitle(t *testing.T) {
 	l := &sessionList{sessions: testSessions}
 	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 400, 480, l.view)
@@ -176,8 +176,11 @@ func TestSessionRowTitle(t *testing.T) {
 	}
 	tt.Move(r.X+r.W/3, r.Y+r.H/2)
 	tt.Advance(time.Second)
-	if !tt.HasText("notes\n") || !tt.HasText("3 new items from the agent") {
-		t.Errorf("the tooltip lacks the name or the unread count: %q", tt.Texts())
+	if !tt.HasText("Fix the login redirect\n") || !tt.HasText("3 new items from the agent") {
+		t.Errorf("the tooltip lacks the title or the unread count: %q", tt.Texts())
+	}
+	if tt.HasText("notes\n") {
+		t.Errorf("the tooltip says the tmux session's name: %q", tt.Texts())
 	}
 }
 

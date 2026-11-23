@@ -58,6 +58,21 @@ func TestSessionTipNote(t *testing.T) {
 	}
 }
 
+// §9.2: the tooltip goes by the titles the rows show, the session's and its
+// parent's, not by the names tmux has for them.
+func TestSessionTipTitles(t *testing.T) {
+	msgs := locales.In("en")
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	s := Session{Name: "ph-a-1", Title: "Quota slots", State: SessionRunning, Status: "Claude Code"}
+	if got := sessionTip(msgs, s, now); got != "Quota slots\nClaude Code" {
+		t.Errorf("titled: %q", got)
+	}
+	child := Session{Name: "ph-a-2", Parent: "ph-a-1", ParentTitle: "Quota slots", Child: "auth", State: SessionIdle}
+	if got := sessionTip(msgs, child, now); got != "auth\n"+msgs.SessionChildOf("Quota slots") {
+		t.Errorf("child of a titled parent: %q", got)
+	}
+}
+
 // TestSessionTipDelegation: a delegated child's tooltip says its round and
 // verdict, the sub-agent's claim as its own, and a parent's how many results
 // nobody picked up (ADR-0027); the parent's row has its dot for them, below a
@@ -66,11 +81,11 @@ func TestSessionTipDelegation(t *testing.T) {
 	msgs := locales.In("en")
 	now := time.Date(2026, 11, 8, 10, 0, 0, 0, time.UTC)
 	child := Session{Name: "ph-a-2", Parent: "ph-a-1", Child: "auth", State: SessionIdle, Round: 3, Verdict: SessionVerdictClaimed}
-	if got, want := sessionTip(msgs, child, now), "ph-a-2\n"+msgs.SessionChildOf("ph-a-1")+"\nRound 3: Says done"; got != want {
+	if got, want := sessionTip(msgs, child, now), "auth\n"+msgs.SessionChildOf("ph-a-1")+"\nRound 3: Says done"; got != want {
 		t.Errorf("child tip %q, want %q", got, want)
 	}
 	child.Verdict = SessionVerdictNone
-	if got := sessionTip(msgs, child, now); got != "ph-a-2\n"+msgs.SessionChildOf("ph-a-1")+"\nRound 3" {
+	if got := sessionTip(msgs, child, now); got != "auth\n"+msgs.SessionChildOf("ph-a-1")+"\nRound 3" {
 		t.Errorf("child tip without a verdict %q", got)
 	}
 	parent := Session{Name: "ph-a-1", State: SessionIdle, Unclaimed: 2}

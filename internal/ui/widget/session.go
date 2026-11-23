@@ -41,8 +41,7 @@ const (
 
 // Session is what a session row shows.
 type Session struct {
-	// Name is the tmux session's name: it identifies the row, and the
-	// tooltip's first line says it.
+	// Name is the tmux session's name: it identifies the row.
 	Name string
 	// Title is what the row shows: the name the user gave it, or the title
 	// of the agent's conversation in it; "" shows Name.
@@ -76,6 +75,9 @@ type Session struct {
 	// row goes under its row. A child without a Parent stays in the list by
 	// its directory. Created (RFC 3339) orders a parent's children.
 	Child, Parent, Created string
+	// ParentTitle is what Parent's row is called (DisplayName), for the tooltip;
+	// "" says Parent.
+	ParentTitle string
 	// Spawn is the id of the spawn a child runs (protocol §5.5), "" for any other
 	// session: a delegation's round finds its session by it, as the name may go to
 	// a new session once the child's has closed (ADR-0077).
@@ -241,7 +243,7 @@ type sessionRowState struct {
 // the status marker, or a … button opening menu, as a secondary click and
 // the menu key do: the button takes the marker's place while the row is
 // hovered, its menu is open or the button has the keyboard focus. What the
-// row leaves out, from the tmux session's name to the agent's message, its
+// row leaves out, from the end of a long title to the agent's message, its
 // tooltip says. The selected row lies on Selected, outlined (ADR-0092). Build each row with
 // c.Key of its session's name, or alone in an element keyed so, as the
 // session list's items are (theme.Motion.List).
@@ -506,12 +508,15 @@ func statusDot(c *ui.Context, t *theme.Tokens, color ui.Color, offline, ring boo
 	})
 }
 
-// sessionTip is the tooltip of s's row at now: the tmux session's name,
-// then its state in words and what else the row leaves out, a line each.
+// sessionTip is the tooltip of s's row at now: its title in full, as the row
+// may cut it short, then its state in words and what else the row leaves out, a
+// line each. The tmux session's name is not among them: a session Phroura named
+// shows it until its agent's conversation has a title, and that is the name to
+// go by then.
 func sessionTip(msgs locales.Messages, s Session, now time.Time) string {
-	lines := []string{textsafe.Line(s.Name, 200)}
+	lines := []string{textsafe.Line(s.DisplayName(), 200)}
 	if s.Parent != "" {
-		lines = append(lines, msgs.SessionChildOf(textsafe.Line(s.Parent, 200)))
+		lines = append(lines, msgs.SessionChildOf(textsafe.Line(cmp.Or(s.ParentTitle, s.Parent), 200)))
 	}
 	switch note := sessionNote(msgs, s.Note); {
 	case note != "":

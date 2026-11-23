@@ -352,6 +352,7 @@ type historyBody string
 // groupSessionRow builds a session's row (§9.2), live while it is in the
 // list: gone, it shows as it was and does nothing.
 func groupSessionRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, s widget.Session, resumeDir string, menu, resumable []widget.MenuItem, nav *listNav, live bool) {
+	s = m.withParent(s)
 	if cv, ok := g.Resumes[s.Name]; ok && s.State == widget.SessionResumable {
 		// Like a history row, the whole row resumes (§9.13): there is no
 		// session left to show.
@@ -713,8 +714,13 @@ func (m *Model) selected(name string) bool {
 	return !m.behind && name != "" && name == m.win().shownOf(m)
 }
 
-// session returns the session named name.
+// session returns the session named name, with what its parent's row is called.
 func (m *Model) session(name string) (widget.Session, bool) {
+	s, ok := m.findSession(name)
+	return m.withParent(s), ok
+}
+
+func (m *Model) findSession(name string) (widget.Session, bool) {
 	for _, g := range m.Groups {
 		for _, s := range g.Sessions {
 			if s.Name == name {
@@ -723,6 +729,16 @@ func (m *Model) session(name string) (widget.Session, bool) {
 		}
 	}
 	return widget.Session{}, false
+}
+
+// withParent is s with what its parent's row is called, for its tooltip.
+func (m *Model) withParent(s widget.Session) widget.Session {
+	if s.Parent != "" {
+		if p, ok := m.findSession(s.Parent); ok {
+			s.ParentTitle = p.DisplayName()
+		}
+	}
+	return s
 }
 
 // SessionTitle is what name's session is called in its row and its tab, and
