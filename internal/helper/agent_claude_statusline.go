@@ -112,6 +112,7 @@ func parseStatusline(input []byte) *proto.AgentModelParams {
 
 type statuslineRecord struct {
 	Conn           string          `json:"conn"`
+	PID            int             `json:"pid"`
 	TranscriptPath string          `json:"transcriptPath"`
 	Model          proto.ChatModel `json:"model"`
 }
@@ -131,7 +132,7 @@ func (c *cli) reportStatusline(ctx context.Context, input []byte) {
 	if err != nil {
 		return
 	}
-	record := statuslineRecord{identity, p.Agent.TranscriptPath, p.Model}
+	record := statuslineRecord{identity, reporterPID(c.env), p.Agent.TranscriptPath, p.Model}
 	cache, err := c.openStatuslineCache()
 	if err == nil {
 		defer cache.Close()

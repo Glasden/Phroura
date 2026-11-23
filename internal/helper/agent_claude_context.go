@@ -16,6 +16,7 @@ const maxContextInput = 64 << 10
 
 type contextRecord struct {
 	Conn    string             `json:"conn"`
+	PID     int                `json:"pid"`
 	Context proto.AgentContext `json:"context"`
 }
 
@@ -84,7 +85,7 @@ func (c *cli) reportContext(ctx context.Context, input []byte) {
 	if err != nil {
 		return
 	}
-	record := contextRecord{identity, p.Context}
+	record := contextRecord{identity, reporterPID(c.env), p.Context}
 	// The session ID is also the cache filename: do not even look it up if it
 	// contains the token, so stale entries can never suppress such a report.
 	token, err := readToken(tokenPath(sock))

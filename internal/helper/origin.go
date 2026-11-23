@@ -47,6 +47,22 @@ func DetectOrigin(env Env) proto.Origin {
 	return o
 }
 
+// reporterPID returns the agent process a report comes from, or 0 when no agent
+// is among the ancestors. The report caches key on it with the conversation
+// (§7.5): the terminal keeps reports by tmux session and forgets them when that
+// session goes or its agent ends, so a conversation resumed in another process
+// must be told again even when nothing else changed.
+func reporterPID(env Env) int {
+	if env.ProcRoot == "" {
+		return 0
+	}
+	agent, _ := findAgent(env.ProcRoot, env.getppid())
+	if agent == nil {
+		return 0
+	}
+	return agent.PID
+}
+
 // findAgent walks up the process tree from pid, at most maxAncestors
 // processes, and returns the first coding agent on the way, and whether
 // that process serves several panes. It stops at pid 1, at the tmux

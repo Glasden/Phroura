@@ -190,6 +190,7 @@ func readAgyOrchestrator(env Env, root string, planner, executor *string) {
 
 type agyStatuslineRecord struct {
 	Conn  string `json:"conn"`
+	PID   int    `json:"pid"`
 	State string `json:"state"`
 }
 
@@ -206,7 +207,7 @@ func (c *cli) reportAgyStatusline(ctx context.Context, input []byte) {
 	if err != nil {
 		return
 	}
-	record := agyStatuslineRecord{Conn: identity, State: p.State}
+	record := agyStatuslineRecord{Conn: identity, PID: reporterPID(c.env), State: p.State}
 	cache, err := c.openStatuslineCache()
 	name := "agy-" + p.Agent.SessionID
 	if err == nil {

@@ -148,8 +148,8 @@ func TestAgyStatuslineReportDedupAndSentinel(t *testing.T) {
 		t.Fatal(err)
 	}
 	var fields map[string]any
-	if json.Unmarshal(b, &fields) != nil || len(fields) != 2 || fields["state"] != proto.StateWaiting || fields["conn"] == "" {
-		t.Fatal("cache holds more than connection and state")
+	if json.Unmarshal(b, &fields) != nil || len(fields) != 3 || fields["state"] != proto.StateWaiting || fields["conn"] == "" || fields["pid"] == nil {
+		t.Fatal("cache holds more than connection, agent process and state")
 	}
 	info, err := os.Stat(cache)
 	if err != nil || info.Mode().Perm() != 0600 {
