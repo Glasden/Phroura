@@ -1233,7 +1233,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
   - `sessionId` 是合法的对话 ID（`proto.ValidAgentSessionID`）才给。`transcriptPath` 是这段对话的记录文件，新对话在第一条消息之前文件还不存在，照样给路径。它和 hook 报的 `transcriptPath` 一样按不可信处理（§6.13）。
   - **Claude**（2.1.322 实测，S18）：读 `<配置目录>/sessions/<pid>.json`。配置目录取进程环境里的 `CLAUDE_CONFIG_DIR`（读 `/proc/<pid>/environ`），没有就是进程环境的 `HOME` 下的 `.claude`。文件必须是常规文件、不超过 64 KiB，里面的 `pid` 等于这个进程、`procStart` 等于 `/proc/<pid>/stat` 的 starttime（第 22 个字段）才算数：pid 会被复用，崩溃的进程留下的文件不能算到新进程头上。`status` 的 `idle`、`busy`、`waiting` 对应 `idle`、`running`、`waiting`，`shell` 也报 `idle`，别的值不给 `state`。`shell` 是一轮结束了、还有没结束的后台 Bash（2.1.323 实测）：输入框能直接接下一句，Esc 不停后台命令；Claude 自己的会话列表把它显示成工作中，按它报会让这一轮一直算没结束，后台跑着开发服务器时就是几小时。后台命令结束时 Claude 先写回 `idle`，再自己开一轮处理那条通知。`waiting` 包括权限框、提问框和 TUI 自己的对话框（`/model`、`/resume`、`/config` 这些不触发任何 hook 的）。`transcriptPath` 是 `<配置目录>/projects/<目录名>/<sessionId>.jsonl`，目录名是文件里的 `cwd` 把字母数字以外的字符都换成 `-`；这个文件不存在时，在 `projects/*/` 下找同名文件（恢复的对话可能记在别的目录名下），恰好一个就用它，找的结果按进程和对话 ID 记住，不每次都找；都没有就用算出来的路径。目录名超过 200 字节时 Claude 会截断加哈希，算不出来，只用找到的。
   - `waiting`（可选，ADR-0050）：`state` 是 `waiting` 时 agent 自己记的在等什么：`permission`（权限框）、`question`（提问框）、`dialog`（TUI 自己的对话框，比如用户在终端里开的 `/model`）。Claude 取会话文件的 `waitingFor`：`permission prompt`、`input needed`、`dialog open` 依次对应这三个，别的值省略这个字段。`state` 不是 `waiting` 时不给。
-  - `steer`（可选，ADR-0098）：这个进程能不能在运行中经 `chat.send` 插话（§6.20），只给 `proto.Agents` 的 `ChatSteer` 为真的 agent（Claude、Codex），别的省略。`ready`：进程认得 Phroura 的提交和弦；`restart`：和弦写进配置时进程已经在跑，要重开 agent（只有 Codex，它不重读 `config.toml`）；`setup`：配置里没有和弦或者被占了，要在设置里启用（§7.6 的 `keys` 目标）。serve 按进程环境（`/proc/<pid>/environ`）里的配置目录读：Claude 是 `CLAUDE_CONFIG_DIR`，没有就是 `HOME` 下的 `.claude`，读其中的 `keybindings.json`；Codex 是 `CODEX_HOME`，没有就是 `HOME` 下的 `.codex`，读其中的 `config.toml`。按 §7.6 `keys` 目标的规则认：Claude 的 `Chat` 上下文里 `ctrl+x ctrl+y` 是 `chat:queueSubmit`，单独的 `ctrl+x` 没有绑定，别的上下文里这两个键都没有绑定（提示框的上下文里绑了动作，和弦落在框上就会执行它）；Codex 的 `tui.keymap.composer.submit` 含 `ctrl-x ctrl-y`、`queue` 含 `ctrl-x ctrl-t`，`tui.keymap` 下别的动作没有 `ctrl-x` 开头的键。Codex 认得出和弦时再比 `steer.json`（§2）里这个 `config.toml`（真实路径）的写入时刻和进程的启动时刻（`/proc/<pid>/stat` 的 starttime 加 `/proc/stat` 的 `btime`，到秒）：早于写入时刻报 `restart`；没有记录（用户自己写的和弦）报 `ready`。文件不存在、读不了、超过 1 MiB、不合法或者写法认不出都报 `setup`。解析结果按文件的路径、大小、修改时间和 inode 缓存。Claude 热加载 `keybindings.json`，刚写入的几秒里进程还不认（S34），`chat.send` 按完和弦核对不到会报 `keys`。
+  - `steer`（可选，ADR-0098）：这个进程能不能在运行中经 `chat.send` 插话（§6.20），只给 `proto.Agents` 的 `ChatSteer` 为真的 agent（Claude、Codex、agy），别的省略。`ready`：进程认得 Phroura 的提交和弦；`restart`：和弦写进配置时进程已经在跑，要重开 agent（只有 Codex，它不重读 `config.toml`）；`setup`：配置里没有和弦或者被占了，要在设置里启用（§7.6 的 `keys` 目标）。serve 按进程环境（`/proc/<pid>/environ`）里的配置目录读：Claude 是 `CLAUDE_CONFIG_DIR`，没有就是 `HOME` 下的 `.claude`，读其中的 `keybindings.json`；Codex 是 `CODEX_HOME`，没有就是 `HOME` 下的 `.codex`，读其中的 `config.toml`。按 §7.6 `keys` 目标的规则认：Claude 的 `Chat` 上下文里 `ctrl+x ctrl+y` 是 `chat:queueSubmit`，单独的 `ctrl+x` 没有绑定，别的上下文里这两个键都没有绑定（提示框的上下文里绑了动作，和弦落在框上就会执行它）；Codex 的 `tui.keymap.composer.submit` 含 `ctrl-x ctrl-y`、`queue` 含 `ctrl-x ctrl-t`，`tui.keymap` 下别的动作没有 `ctrl-x` 开头的键。Codex 认得出和弦时再比 `steer.json`（§2）里这个 `config.toml`（真实路径）的写入时刻和进程的启动时刻（`/proc/<pid>/stat` 的 starttime 加 `/proc/stat` 的 `btime`，到秒）：早于写入时刻报 `restart`；没有记录（用户自己写的和弦）报 `ready`。文件不存在、读不了、超过 1 MiB、不合法或者写法认不出都报 `setup`。解析结果按文件的路径、大小、修改时间和 inode 缓存。Claude 热加载 `keybindings.json`，刚写入的几秒里进程还不认（S34），`chat.send` 按完和弦核对不到会报 `keys`。 agy（ADR-0100）不写配置，只用它的默认键 `alt+m`（`prompt.submit_alternate`），没有 `restart`：读进程环境 `HOME` 下的 `.gemini/antigravity-cli/keybindings.json`，文件不存在是默认键位，报 `ready`；存在时要是一个 JSON 对象，值都是字符串数组，`prompt.submit_alternate` 没写或者含 `alt+m`、别的动作都不含 `alt+m` 才报 `ready`，否则（包括读不了、超过 1 MiB、不合法）报 `setup`。键名去掉空白、不分大小写比较。这时的 `setup` 没有设置项可以启用，客户端说明是 agy 的键位改了，运行中不能发。agy 热不热加载这个文件没实测：按了 `alt+m` 输入框没空，`chat.send` 报 `keys`（§6.20）。
   - Claude 的会话文件随版本变化。读不到、对不上或字段不认识时省略对应字段。Codex 的快照状态来自 ADR-0069 的 hook 落盘。
   - **pi**（ADR-0072）：按 agent 的 PID 从受管扩展读取状态和当前记录（附录 B）。校验 Unix socket 对端的用户和 PID，成功时取 `state`、`sessionId`、`transcriptPath`；`state` 是 `waiting` 时 `waiting` 为 `question`，扩展只在 pi 的 `ui_prompt` 对话框开着时等待，同 hook 落盘的说法。扩展不可用时，快照退回 ADR-0069 的 hook 落盘。
   - **OpenCode**（ADR-0071）：按窗格问 TUI 插件（附录 B 之外的私有 socket，同样校验对端），取 `state` 和当前打开的 `sessionId`，不给 `transcriptPath`。插件答了但没有打开会话（TUI 的首页）时不给 `sessionId`，立即生效；首页的按键层没有对话框、菜单、补全，并且有焦点输入框时给 `state: "idle"`（还没开始的对话，§5.5，ADR-0076），否则也不给 `state`。插件没答（超时、socket 不在、回复不合规）时，5 秒内沿用这个窗格上次读到的结果：TUI 忙着画回复或被短暂挂起时，终端不会因此以为 agent 离开了对话、拆掉 Chat 的订阅；超过 5 秒才不给。
@@ -1241,7 +1241,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 
   | 屏幕 | state |
   |---|---|
-  | 光标可见、在输入框里；从输入框的上沿往上，到空行、另一条整行宽的线、屏幕顶或 10 行为止，有一行是"第 0 列一个盲文字符（U+2800 到 U+28FF）、两个空格、接着非空白"（转圈行；它和上沿之间可以隔着 `└ Tip` 行和 `▸` 开头的排队消息行） | `running` |
+  | 光标可见、在输入框里；从输入框的上沿往上，到空行、另一条整行宽的线、屏幕顶或 10 行为止，有一行是"第 0 列一个盲文字符（U+2800 到 U+28FF）、两个空格、接着非空白"（转圈行；它和上沿之间可以隔着 `└ Tip` 行、`▸` 开头的排队消息行和 `  ⎿  Sending to agent...` 行） | `running` |
   | 光标可见、在输入框里，上面没有转圈行 | `idle` |
   | 光标隐藏；最后一条整行宽的线后面没有第二条；线下第一个非空行以 `Requesting permission for:` 开头 | `waiting`，`permission` |
   | 同上，以 `Question N/M:` 开头 | `waiting`，`question` |
@@ -1249,7 +1249,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
   | 同上无顶线，存在从 1 起连续编号的选项与按键底栏，含 `Write-in...`、`Your answer:`、`esc Skip`、`esc Back` 或 `space Toggle` | `waiting`，`question` |
   | 其余（`/help`、`/model`、`/config` 之类的无编号面板、信任框、认不出的对话框） | 不报 |
 
-    这一层只看纯文本和光标，不用颜色。`waiting` 的种类按表给 `permission`、`question`；其余不报。后台任务在跑时，输入框下沿之下还有任务行（`  ● [时:分:秒] <命令> running`）和第三条整行宽的线，再下面才是底栏；取夹着光标所在行的两条线，不受第三条线影响，`idle`、`running` 和空输入框的判断不变。批准框、提问出现时这些任务行不画，表里“最后一条整行宽的线后面没有第二条”的条件照旧成立。转圈行和输入框上沿之间可以隔着 `└ Tip: …` 一行、每条排队消息一行（`▸ <文字>`）；转圈行正上方可以紧贴历史里以 `> ` 开头的用户消息行，中间没有空行，不要求转圈行上方是空行。轮询 tmux 快照时，对声明了按屏幕读状态的能力、不在 copy-mode、没有结束的窗格，按 pane id 各截一次；纯文本、列数、光标位置和可见性一次 tmux 调用取回，有超时，超时当作读不到。只有轮询快照截屏，端口和 spawn 复用的快照不截。`chat.ready`（含 `interrupt`）、`chat.send`、`chat.interrupt`、`chat.prompt`、`chat.keys`、`chat.fill` 每次调用都在同一次 tmux 读取中取光标位置与可见性并复用当次屏幕得出 `agent.state`（ADR-0090 §1、§3）。
+    这一层只看纯文本和光标，不用颜色。`waiting` 的种类按表给 `permission`、`question`；其余不报。后台任务在跑时，输入框下沿之下还有任务行（`  ● [时:分:秒] <命令> running`）和第三条整行宽的线，再下面才是底栏；取夹着光标所在行的两条线，不受第三条线影响，`idle`、`running` 和空输入框的判断不变。批准框、提问出现时这些任务行不画，表里“最后一条整行宽的线后面没有第二条”的条件照旧成立。转圈行和输入框上沿之间可以隔着 `└ Tip: …` 一行、每条排队消息一行（`▸ <文字>`）和正在送出的那一批下面的 `  ⎿  Sending to agent...`（1.5.15，ADR-0100）；转圈行正上方可以紧贴历史里以 `> ` 开头的用户消息行，中间没有空行，不要求转圈行上方是空行。轮询 tmux 快照时，对声明了按屏幕读状态的能力、不在 copy-mode、没有结束的窗格，按 pane id 各截一次；纯文本、列数、光标位置和可见性一次 tmux 调用取回，有超时，超时当作读不到。只有轮询快照截屏，端口和 spawn 复用的快照不截。`chat.ready`（含 `interrupt`）、`chat.send`、`chat.interrupt`、`chat.prompt`、`chat.keys`、`chat.fill` 每次调用都在同一次 tmux 读取中取光标位置与可见性并复用当次屏幕得出 `agent.state`（ADR-0090 §1、§3）。
   - **Codex、pi**（ADR-0069）：它们不记自己的状态，声明了 `HookState`：serve 读它们的 hook 落在 `run/hookstate/` 的最后一条状态（§7.5）。每次轮询快照时列出这个目录，最多看 64 个名字是 `<数字>.json` 的条目；文件必须是当前用户拥有的常规文件、权限 0600、不超过 4 KiB，目录 0700，都不跟随符号链接，否则当作没有。一份文件用在一个窗格上要同时满足：`kind` 等于窗格 agent 的 kind；`pid` 等于窗格 agent 的 pid 或是它的子孙（hook 往上找到的是离自己最近的 agent 进程，serve 往下找到的是离窗格最近的，Codex 可能是 node 包装加二进制两个进程）；`/proc/<pid>/stat` 的 starttime 等于 `procStart`。几份都满足时用 `at` 最新的。取它的 `state`、`waiting`、`sessionId`、`transcriptPath`，再按 §7.5 的规则校验一次。`pid` 已经不存在、或者 starttime 和 `procStart` 不同的文件，serve 删掉：删之前取同一把目录锁，锁被 hook 占着就留到下一次，不等。
     它和别的自述不同：它就是 hook 报过的最后一条，hook 漏掉的转移（Codex 回合因 API 错误结束、Esc 关掉提示框）照样漏掉，不会比终端从 hook 收到的新。所以 `chat.ready`、`chat.send`、`chat.interrupt` 不读它，Codex 照旧靠 `ChatComposer` 放行。客户端照 §5.5 的自述规则合并它。
   - `state` 可以缺而 `sessionId`、`transcriptPath` 在。终端此时只更新已有条目的会话、记录和进程，不改状态、来源和时间、不新建条目；不影响“有没有人告知过状态”的判断（§5.5）。
@@ -2200,7 +2200,7 @@ serve 依次做：
   - **发送**：同 `model`，带 `file` 的 `reset` 带本次向后扫描范围里的值（范围里最后一个压缩点之后没有用量记录时省略，表示不知道）；之后只在和这个订阅上一次发出的值不同时带。经过压缩点时"上一次发出的值"变成不知道，所以压缩之后的第一个用量一定发出。不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `context`。
   - **终端的合并**：`reset` 整个替换，没带就是不知道。不带 `reset` 的事件先处理行、再处理 `context`：`chat.rows` 带来的 `notice: "compacted"` 行清掉已有的 `used`，`context` 带了的字段覆盖、省略的保留（续订时 serve 不知道之前的值）。`chat.history` 拿到的旧行不清。
   - 和其它字段一样是不可信文本；新增可选字段，不升协议版本。
-- 可选的 `queue` 是 agent 的 TUI 里还没送到模型的话（ADR-0098），只有 Claude 主对话的订阅和带 `session` 的 Codex 订阅给。终端照它在 Chat 里显示待发的几条；`chat.sendNow`、`chat.withdraw`（§6.34）操作的就是这个队列：
+- 可选的 `queue` 是 agent 的 TUI 里还没送到模型的话（ADR-0098），只有 Claude 主对话的订阅和带 `session` 的 Codex、agy 订阅给。终端照它在 Chat 里显示待发的几条；`chat.sendNow`、`chat.withdraw`（§6.34）操作的就是这个队列：
 
   ```jsonc
   {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 52000, "end": 52310, "rows": [], "queue": {"items": [{"text": "顺便把 README 也改了", "when": "step", "withdrawable": true}], "sendNow": true}}}
@@ -2210,10 +2210,11 @@ serve 依次做：
   {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 52310, "end": 52800, "rows": [], "queue": {"items": []}}}
   ```
 
-  - `items` 按送达的先后排，最多 32 项，多出的丢掉最晚的。每项的 `text` 是这句话，合法 UTF-8，最多 4096 字节，在 rune 边界截断，截过时 `truncated` 为 `true`（屏幕上只看得到截短的、换不回全文时也是）；`when` 是 `step`（插话：当前工具调用结束后插进这一轮）或 `turn`（这一轮结束后作为新的一轮），终端不认识的按 `step` 显示；`withdrawable` 为 `true` 时 `chat.withdraw` 能把它拉回来，省略为 `false`。`sendNow` 为 `true` 时 `chat.sendNow` 能让 TUI 立即发出，省略为 `false`。
-  - 发送：订阅后的第一条事件带 `queue`（空的也带），之后只在变化时带完整的当前值，省略表示没变。队列变了而没有新行时发 `rows` 为空的事件，Codex 的 `start` 等于 `end`（它从屏幕读，不对应记录的位置）。`ended` 事件和 `chat.history` 结果不带。和别的文字一样是不可信文本。
+  - `items` 按送达的先后排，最多 32 项，多出的丢掉最晚的。每项的 `text` 是这句话，合法 UTF-8，最多 4096 字节，在 rune 边界截断，截过时 `truncated` 为 `true`（屏幕上只看得到截短的、换不回全文时也是）；`when` 是 `step`（插话：当前工具调用结束后插进这一轮；agy 是立即送达，正在跑的命令转到后台）或 `turn`（这一轮结束后作为新的一轮），终端不认识的按 `step` 显示；`withdrawable` 为 `true` 时 `chat.withdraw` 能把它拉回来，省略为 `false`。`sendNow` 为 `true` 时 `chat.sendNow` 能让 TUI 立即发出，省略为 `false`。
+  - 发送：订阅后的第一条事件带 `queue`（空的也带），之后只在变化时带完整的当前值，省略表示没变。队列变了而没有新行时发 `rows` 为空的事件，Codex、agy 的 `start` 等于 `end`（它们从屏幕读，不对应记录的位置）。`ended` 事件和 `chat.history` 结果不带。和别的文字一样是不可信文本。
   - **Claude 的来源**（2.1.330，S34）：记录里 `type` 为 `queue-operation` 的行，按 `operation`：`enqueue` 在末尾加一项，`content` 是原文；`remove`（以 `queued_command` 插进了这一轮，`reason` 是 `absorbed_mid_turn`）去掉 `content` 相同的第一项；`dequeue`（作为一轮开头的用户消息发出，不带 `content`）去掉最早的一项；`popAll`（用户按 ↑ 拉回了输入框，每条一行、带原文）去掉 `content` 相同的第一项。对不上的行跳过，跳过 `isSidechain` 为真的行。订阅时（给不给 `after` 都一样）从文件末尾往前最多 1 MiB 里的这些行重建，之后随追加的行更新；起点恰好在行首时那一行是完整的。重建时只算 `timestamp`（RFC 3339）不早于这个对话的进程启动时刻（§6.5 `steer` 的算法，到秒，同一秒的算）的行：旧进程带着没送出的项退出、新进程续开同一记录时，那些项不再显示，撤回也不会对着它按 ↑（这时 ↑ 是翻历史）；行没有能解析的 `timestamp`、或者读不到启动时刻时照算。最多记 256 项，多的从最早的挤掉、只记挤掉了几个：之后的 `dequeue`，以及按内容对不上的 `remove`、`popAll`，先抵掉这个数。harness 自己入队的照样记在队列里（`dequeue` 要按先后对），只是不显示：`content` 以 `<task-notification>` 开头的，以及按下面"Claude Code Mode 的记录来源"认作 harness 事件的。都是 `step`；用户的项 `withdrawable`（撤回要用的键被改绑时都不是，§6.34）；有用户的项、这个进程的 `ctrl+x ctrl+s` 没被改掉（§6.34）时 `sendNow`。按 §6.5 的规则找这个对话的进程（会话文件的 `sessionId` 是它，`pid`、`procStart` 对得上）：它的状态是 `idle`（含 `shell`）或者没有这样的进程时队列清空，之前的行不再算：空闲时 TUI 不排队，残留只能是进程没了留下的。
   - **Codex 的来源**（0.170.0，S34）：只在屏幕上（TUI 的队列在内存里，`queue_1.sqlite` 是 `codex queue` 用的）。订阅带 `session` 时读这个会话当前窗格的屏幕：窗格的 agent 是 Codex，并且它在 §6.5 的 hook 落盘里报的 `transcriptPath` 等于订阅的 `path`（没有落盘时不比）才读，否则 `items` 为空。按 §6.15 的"Codex 的运行行"看到在运行时每 500 ms 读一次，否则每 2 秒一次；不在运行时队列是空的。从输入框首行往上到运行行为止：以 `• Messages to be submitted after next tool call` 开头的一行下面是插话（`step`，撤不回），以 `• Queued follow-up inputs` 开头的一行下面是排到这一轮之后的（`turn`，`withdrawable`）。每项以 `  ↳ ` 开头，下面缩进四格、不是 `shift+← edit last queued message` 的行是它的续行，用换行接上；空行和 `shift+←` 那一行不算。以 `…` 结尾的按截短的处理。屏幕上的字和 `run/chat/<pane_pid>.sent`（§6.20）里的某条去掉所有空白后相同，或者截短的（以 `…` 结尾）去掉 `…` 后是它的前缀时，换成那条的全文：去掉空白后相同的几条取最近的；截短的前缀对上几条、它们去掉空白后不全相同时不换（分不清是哪一条）。对不上的给屏幕上的字，截短的带 `truncated`。有插话、屏幕上没有排到这一轮之后那一块的标题行（不看读没读出项）、Esc 没被改绑时 `sendNow`；撤回要用的键被改绑时项都不 `withdrawable`（§6.34）。屏幕上有 §6.20 带提交和弦的序列第 8 步列的底栏、或者运行行和输入框之间有认不出的行（§6.15）时 `items` 为空。屏幕不进日志。
+  - **agy 的来源**（1.5.15，S35）：只在屏幕上，同 Codex：订阅带 `session` 时读这个会话当前窗格的屏幕，窗格的 agent 是 agy、并且按 §6.5 读出的记录等于订阅的 `path` 才读，否则 `items` 为空。按 §6.5 的屏幕表是 `running` 时每 500 ms 读一次，否则每 2 秒一次；不是 `running` 时队列是空的（提示框开着时 agy 不画队列）。从输入框上沿往上到转圈行为止，以 `▸ ` 开头的行各是一项，去掉 `▸ `；最后一项去掉末尾的 ` (alt+m to send immediately)`。紧跟在某一项下面、是 `  ⎿  Sending to agent...` 的一行说明它和它上面的项是正在送出的一批（`step`，撤不回），这一行下面的项是排到这一轮之后的（`turn`）。`└ Tip: …` 一行不算；别的认不出的行出现在这一段里时 `items` 为空。以 `...` 结尾的（多行的只露首行、长的截到一行）按截短的处理，换全文的规则同 Codex（截短的去掉末尾的 `...` 再比前缀）。有 `turn` 项、`alt+m` 没被改绑（§6.5 `steer` 是 `ready`）时 `sendNow`。`turn` 项在下面的条件都成立时 `withdrawable`：没有 `step` 项（↑ 落在正在送出的一批上会怎样没实测），每一项都有全文（截短的都换回来了：↑ 一次拉回全部，撤回的结果要带全文），撤回要用的键没被改绑（§6.34）。屏幕不进日志。
 - `end` 之前的内容已经发完。重连时用收到的最后一个 `end` 作为 `after`。
 - `path` 指向了别的文件、文件被删、变短或读出错时，发一条 `ended: true` 的事件，订阅结束，ID 失效。终端可以不带 `after` 重新订阅，可以用同一个 ID。
 - result 回 `{}`，所有内容都走事件，同一个订阅的事件严格按序。终端在调用之前就登记 ID，不存在事件抢在 result 之前到达的问题。
@@ -2453,7 +2454,7 @@ Pi 的前台检查相同，随后读取扩展的状态和草稿，读不到回 `
 
 ### 6.16 `chat.models`
 
-Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex 绑定订阅；第一条消息之前没有订阅，按窗格读（ADR-0082）。Pi、OpenCode 读取当前前台窗格，见 ADR-0079。
+Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex 绑定订阅；第一条消息之前没有订阅，按窗格读（ADR-0082）。Pi、OpenCode、agy 读取当前前台窗格，见 ADR-0079 和下面的 agy 一节（ADR-0090）。
 
 ```jsonc
 // chat.models params
@@ -2487,6 +2488,36 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 {"session": "ph-web-1", "agent": "opencode", "agentSessionId": "ses_7b1", "currentOnly": true}
 {"models": [], "current": {"id": "local/deep", "name": "Deep"}, "binding": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "reason": "modelConflict"}
 ```
+
+**agy**（ADR-0090 第 2 条，ADR-0100 第 7 条）。和 Pi、OpenCode 一样读当前前台窗格，三条 `Orchestrator` 预设在目录里合成一项，选中它时另有 Planner、Executor 两组候选；结果另带 TUI 的模式。
+
+```jsonc
+// agy：有记录时带记录
+{"session": "ph-web-3", "agent": "agy", "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/8f3c2a1b-0c4d-4e5f-9a6b-7c8d9e0f1a2b/.system_generated/logs/transcript_full.jsonl"}
+{"models": [{"id": "gemini-4-neon", "name": "Gemini 4 Neon", "efforts": ["low", "medium", "high", "xhigh"]}, {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "efforts": ["low", "medium", "high", "xhigh"]}, {"id": "orchestrator", "name": "Orchestrator", "efforts": []}, {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "efforts": ["low", "medium", "high"]}, {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "efforts": ["low", "medium", "high"]}, {"id": "gpt-oss-120b", "name": "GPT-OSS 120B", "efforts": ["medium"]}], "current": {"id": "gemini-4-neon", "name": "Gemini 4 Neon", "effort": "high"}, "binding": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "mode": "auto", "orchestrator": {"planners": [{"id": "gemini-4-neon", "name": "Gemini 4 Neon", "efforts": ["low", "medium", "high", "xhigh"]}, {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "efforts": ["low", "medium", "high"]}], "executors": [{"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "efforts": ["low", "medium", "high", "xhigh"]}, {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "efforts": ["low", "medium", "high"]}]}}
+// 第一条消息之前没有记录，按进程认；只读当前值，处在 Orchestrator 时带两个角色
+{"session": "ph-web-3", "agent": "agy", "agentPid": 4321, "currentOnly": true}
+{"models": [], "current": {"id": "orchestrator", "name": "Orchestrator", "planner": {"id": "gemini-4-neon", "name": "Gemini 4 Neon", "effort": "medium"}, "executor": {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "effort": "high"}}, "binding": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "mode": "plan"}
+// 目录还没读过：先回 unknown，serve 在后台读，下一次就有
+{"models": [], "reason": "unknown"}
+```
+
+- **目标**：给 `agent: "agy"`，省略 `subscriptionId`。有记录时带 `transcriptPath`（§5.2 的 agy 记录路径），第一条消息之前没有记录，改带 `agentPid`（§6.5 快照里这个窗格的 agy 进程），两者恰好给一个，不带 `agentSessionId`。serve 按 §6.15 只查这个会话的当前窗格，前台要是 agy；带 `agentPid` 时它要等于前台 agy 的 pid，带 `transcriptPath` 时这个进程按 §6.5 读出的记录要是它（读不出会话的也算不符）。对不上回空 `models` 和 `reason: "changed"`。
+- **目录**：按 §6.27 的 agy 规则读 `agy models`（同样的限时、输出上限、合成系列、名字去掉档位括号），可执行文件另要和前台 agy 进程的 `/proc/<pid>/exe` 是同一个文件（设备号和 inode 相同），否则不跑、当作读不到；家目录取这个进程环境（`/proc/<pid>/environ`）里的 `HOME`，配置根是它下面的 `.gemini`。读到的非空目录按配置根加可执行文件（设备号、inode、大小、修改时间）在 serve 的内存里记 10 分钟，这期间不再跑。读目录时绝不往窗格发键。目录不在内存里时，`currentOnly` 和打开选择器都不等它：serve 在后台开始读（同一个键同时只读一份），这次回空 `models`、不带 `current`，`reason: "unknown"`；客户端照常过 3 秒再读。
+- **合成 `Orchestrator`**：目录里名字是 `Orchestrator` 或以 `Orchestrator (` 开头的项（agy 1.5.15 有三条，id 以 `gemini-pro-orchestrator` 开头）合成一项 `{"id": "orchestrator", "name": "Orchestrator", "efforts": []}`，放在第一条出现的位置，别的项按 §6.27 的顺序。
+- **`orchestrator`**：目录里有 `Orchestrator` 时给。`planners`、`executors` 各是目录里的若干项（同一项原样带 `id`、`name`、`efforts`），按下面的来源取，去掉重复，各至多 16 项：
+  - serve 驱动过这个配置根、这个可执行文件的 `Switch Model` 面板（§6.23）时，用那次在面板上逐个看到的名字，按面板的顺序，对得上目录里某项 `name` 的才要。记在内存里，同目录的生存期。
+  - 没驱动过时从目录推：合成前的 `Orchestrator (<X>)` 各取一个 `<X>`，名字以空格加 `<X>` 结尾的项是 Planner；`id` 以 `claude-opus` 开头的也是 Planner。`id` 以 `-hydrogen` 结尾或以 `claude-sonnet` 开头的是 Executor。
+  - 当前配着的 Planner、Executor（下面读当前值的第 3 步）对得上目录里的项时一定在里面。
+- **`efforts`**：agy 的项可以是空数组（单档的型号和 `Orchestrator`），没有 `defaultEffort`。
+- **`current`**，按顺序：
+  1. **底栏**：窗格的最后一行去掉行尾空白，取最后一处两个以上空格之后的文字（底栏靠右；左边是 `? for shortcuts`、`esc to cancel` 之类的提示）。按 ` · ` 分段；第一段是 `auto`、`plan`、`accept-edits` 之一时是模式，去掉。剩下的：`Orchestrator · <名字> · <档位>` 是协调者，Planner 是这个名字和档位；`<名字> · <档位>` 是普通型号；只有 `<名字>` 时，名字以空格加括号括起的档位结尾（`GPT-OSS 120B (Medium)`）就把括号拆成档位，否则没有档位。档位比较不分大小写，回小写。这一行是 Phroura 的状态栏包装打出来的（§7.5，格式相同）或者用户自己的状态栏时照样按这个读：名字对不上目录里的项（`Orchestrator` 除外）就当没读到。
+  2. **普通型号**：名字等于目录里某一项的 `name`，档位为空或在它的 `efforts` 里时，`current` 是 `{"id", "name", "effort"}`。
+  3. **协调者**：再读 `<配置根>/antigravity-cli/settings.json`（当前用户拥有的常规文件，末段不跟随符号链接，最多 256 KiB）的 `orchestrator.planner`、`orchestrator.executor`，各是 `<名字> (<档位>)` 形式的字符串；没有这一项、读不了或格式不对时，取 agy 的缺省 `Gemini 4 Neon (XHigh)`、`Gemini 4 Hydrogen (XHigh)`。Planner 以底栏为准，Executor 取文件的。`current` 是 `{"id": "orchestrator", "name": "Orchestrator", "planner": {…}, "executor": {…}}`，两个角色各是 `{"id", "name", "effort"}`：名字对得上目录里的项时带它的 `id`，对不上省略 `id`，档位不认识时省略 `effort`。
+  4. 底栏没读到（窗格太窄截掉了、TUI 还没画出来）时不带 `current`，回 `reason: "unknown"`。记录里的型号不用来补：协调者模式下记录只写 Planner 的单模型名（S33），会把协调者冲掉。
+- **`mode`**（可选）：底栏第一段的模式；没有时看输入框（§6.5 的认法）里的灰色占位：以 `Auto mode:`、`Plan mode:`、`Accept-edits mode:` 开头的分别是 `auto`、`plan`、`accept-edits`。都没有时省略（`default` 不报）。客户端只在 `plan`、`accept-edits` 时显示（ADR-0100 第 7 条），不认识的值不显示。
+- **`binding`**：有 `current` 时给。serve 对下面这串字节算 SHA-256，64 个小写十六进制字符：`agy`、窗格的 `pane_id`、前台 agy 的 pid、它的 starttime（`/proc/<pid>/stat` 第 22 个字段）、§6.5 读出的会话 ID（没有为空）、`current` 的 `id`、`effort`，协调者时再加两个角色的 `name`、`effort`，各项之间用 `\n` 分隔。模式不算在里面。
+- 目录项、名字和底栏文字都是不可信文本，终端显示前清洗。命令输出、路径、屏幕和设置文件的内容不进日志和错误。
 
 ### 6.17 `chat.image`
 
@@ -2641,37 +2672,38 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - `attachments`：可选，0–20 个服务器上的绝对路径（ADR-0025 的上限），每个 1–4096 字节、合法 UTF-8、不含控制字符，必须是当前用户能读的常规文件（跟随符号链接）。通常是客户端经 SFTP 传到 `uploads/` 下的文件，serve 不限目录：用户自己在文字里也能写任何路径。
 - `text` 整理后为空、又没有附件时回 `invalid_params`。agent 有 `ChatAttachmentsNeedText`（agy：只有附件时按回车什么都不发，附件留在它的输入框上方）时，带附件而 `text` 整理后为空也回 `invalid_params`，什么都不粘贴（ADR-0063）。
 - `transcriptPath`：可选，客户端正在显示的记录。agent 自己记的 `transcriptPath`（§6.5）和它不同时报 `conversation`：`/clear`、`/resume` 之后，发出去的话会落在用户没在看的对话里。agent 不记、读不到时不比较。
-- `running`（可选，ADR-0098）：agent 在运行时也发，值是送达的时机：`step` 是插话，当前工具调用结束后插进这一轮；`turn` 是排到这一轮之后，作为新的一轮。只有 `proto.Agents` 的 `ChatSteer` 为真的 agent 能带，否则回 `unsupported`；`turn` 还要 `ChatSteerTurn`（只有 Codex：Claude 没有单独的键），否则回 `invalid_params`，别的值也回 `invalid_params`。不带时运行中照旧报 `running`。agent 这时没在运行就照常发（`turn` 也一样：空闲时没有“这一轮之后”）。运行中只收文字，带附件报 `running`。
+- `running`（可选，ADR-0098）：agent 在运行时也发，值是送达的时机：`step` 是插话，当前工具调用结束后插进这一轮；`turn` 是排到这一轮之后，作为新的一轮。只有 `proto.Agents` 的 `ChatSteer` 为真的 agent 能带，否则回 `unsupported`；`turn` 还要 `ChatSteerTurn`（只有 Codex：Claude 没有单独的键，agy 只有回车能排到这一轮之后），否则回 `invalid_params`，别的值也回 `invalid_params`。agy 的 `step` 是立即送达：正在跑的命令转到后台，这句话作为新的一条用户消息，模型马上看到（ADR-0100）。不带时运行中照旧报 `running`。agent 这时没在运行就照常发（`turn` 也一样：空闲时没有“这一轮之后”）。运行中只收文字，带附件报 `running`。
 
 **Pi 的发送（ADR-0072）。** 要带当前对话的 `transcriptPath`，只收文字，斜杠开头的命令留在终端。serve 拿同一把窗格锁，检查窗格模式、前台和记录路径，然后向 Pi 扩展提交文字。扩展在提交时再检查窗格、会话、加载代次和叶节点；等待、正在运行或有 TUI 草稿时拒绝。确认观察到对应的用户消息才回 `sent: true`。扩展不可用或发送结果不明时回 `unknown`，客户端保留草稿，避免自动重发。Pi 不走下面的粘贴序列。
 
-**序列。** Claude、Codex 的进程认得提交和弦时改走下面带提交和弦的序列。每一步失败都停下，报对应的 `reason`：
+**序列。** Claude、Codex、agy 的进程认得提交和弦时改走下面带提交和弦的序列。每一步失败都停下，报对应的 `reason`：
 
 1. 一次 tmux 调用读 `#{pane_id} #{pane_pid}`，拿 `run/chat/<pane_pid>.lock` 的排他锁（`flock`，`LOCK_EX|LOCK_NB`，文件不存在就以 0600 建）。拿不到报 `busy`：另一个 serve（手机和桌面各一个）正在往这个窗格发送或发键，两边交替粘贴会把字搅在一起。锁一直持有到返回。
 2. 按 `chat.ready` 检查（§6.15，不带 `images`）：`inMode`、`noAgent`、`background`；agent 的自述状态要是 `idle`，`waiting`、`running` 照报；按屏幕读状态的 agent（agy）取本次屏幕，之后才看 `conversation`。读不到 agent 自己的状态时，agent 没有 `ChatComposer` 就报 `unknown`：serve 手里没有 hook 的状态，排除不了开着的提示框；有 `ChatComposer` 的（Codex、agy）照旧靠空输入框排除。然后是 `composer`（包括 Claude 的 `!` 模式）和 `draft`（包括 agy 输入框上方等着的附件，§6.15）。整理后的 `text` 含 `\n`、窗格的 `#{bracket_paste_flag}` 为 `0` 时报 `paste`：没有括号粘贴，每个换行都会提交一次。tmux 不认这个格式（输出为空）时不查，和桌面一样照常粘贴。
 3. 报 `draft` 时，agent 有 `ChatClear` 并且锁文件里记的上次清空离现在超过 3 秒，就按一次清空键、把现在的时刻写进锁文件，等 200 ms 回到第 2 步再查一次；仍是 `draft`，或者不能按，就报 `draft`。3 秒的间隔两个 serve 共用：连按两次 Ctrl+C 会让 Claude 退出（S18）。
-4. 依次粘贴每个附件路径，再粘贴 `text`。路径的写法同桌面的粘贴上传：只含字母、数字和 `_-./+@%,=:` 的原样写，否则按 shell 的单引号规则引起来，后面加一个空格，每个路径单独粘贴一次。粘贴是 `load-buffer` 读进一个这次调用独有名字的缓冲区，再 `paste-buffer -p -d -b <名字> -t =<session>:`：括号粘贴，粘完删掉缓冲区；不加 `-r`，tmux 像终端粘贴一样把 `\n` 换成 `\r`（S24 的 P1 验证）。文字不经 tmux 的命令行。
+4. 依次粘贴每个附件路径，再粘贴 `text`。路径的写法同桌面的粘贴上传：只含字母、数字和 `_-./+@%,=:` 的原样写，否则按 shell 的单引号规则引起来，后面加一个空格，每个路径单独粘贴一次。粘贴是 `load-buffer` 读进一个这次调用独有名字的缓冲区，再 `paste-buffer -p -d -b <名字> -t <pane_id>`（第 1 步核对过、加了锁的那个窗格，不按会话名寻址：检查和按键之间用户切了活动窗格，也不会落到别处）：括号粘贴，粘完删掉缓冲区；不加 `-r`，tmux 像终端粘贴一样把 `\n` 换成 `\r`（S24 的 P1 验证）。文字不经 tmux 的命令行。
 5. 路径以 agent 收作图片的扩展名结尾（同 §6.15 的"终端怎么等"）并且 agent 有 `ChatImageWait` 时，粘贴之后每 150 ms 数一次输入框里的图片占位（§6.15 的 `images`；agy 是输入框上方的附件行），够这次已经粘贴的图片数才往下走，最多等 20 秒，等不到报 `images`。别的粘贴之后等 50 ms。
-6. 每次粘贴之前（第一次除外）和按回车之前，重查第 2 步的前台、模式和 agent 自己记的状态（不再查草稿：框里本来就是这次贴的东西）。
-7. `send-keys -t =<session>: Enter`。agent 能读自己的状态时，接着每 50 ms 读一次，等它离开 `idle` 再返回，最多 2 秒，锁一直拿着：按回车后 Claude 还要几百毫秒才改成 `busy`（S24 C1：从调用 `chat.send` 算起 155–364 ms），这段时间里紧跟着的第二次发送会通过检查、排到这一轮后面。按屏幕读状态的 agent（agy）在这一步改为每 50 ms 轮询屏幕，等离开 `idle`，同样最多 2 秒。读不到状态且不声明按屏幕读状态的 agent（Codex）不等。返回 `{"sent": true}`。
+6. 每次粘贴之前（第一次除外）和按回车之前，重查第 2 步的前台、模式和 agent 自己记的状态（不再查草稿：框里本来就是这次贴的东西）。按屏幕读状态的 agent（agy）在这里同样要认得出屏幕，认不出报 `composer`、带 `pasted: true`（粘贴之后开了面板、对话框，回车会落在它上面）；例外是贴了 GIF 之后 agy 把光标藏在输入框的下边线上（§6.15 的附件行）：光标不可见、在第 0 列、所在行是整行宽的 `─`，往上第一条整行宽的 `─` 下一行以 `>` 开头，这时照常往下走。
+7. `send-keys -t <pane_id> Enter`（同第 4 步的窗格）。agent 能读自己的状态时，接着每 50 ms 读一次，等它离开 `idle` 再返回，最多 2 秒，锁一直拿着：按回车后 Claude 还要几百毫秒才改成 `busy`（S24 C1：从调用 `chat.send` 算起 155–364 ms），这段时间里紧跟着的第二次发送会通过检查、排到这一轮后面。按屏幕读状态的 agent（agy）在这一步改为每 50 ms 轮询屏幕，等离开 `idle`，同样最多 2 秒。读不到状态且不声明按屏幕读状态的 agent（Codex）不等。返回 `{"sent": true}`。
 
-**带提交和弦的序列**（Claude、Codex，ADR-0098）。serve 按 §6.5 `steer` 的规则现读这个 agent 进程的配置：`ready` 时，空闲和运行中都走这个序列，提交不用回车，用提示框不认的和弦（S34：Claude 的权限框、提问框、计划框和 Codex 的批准框上都没有反应），检查和回车之间冒出来的提示框也不会被答掉；不是 `ready` 时，空闲照旧走上面的序列，运行中报 `keys`（`setup`）或 `restart`。每一步对不上就停，报对应的 `reason`。粘贴（`paste-buffer -t`）和按键都发给第 1 步核对过、加了锁的 `pane_id`，不按会话名寻址。
+**带提交和弦的序列**（Claude、Codex、agy，ADR-0098、ADR-0100）。serve 按 §6.5 `steer` 的规则现读这个 agent 进程的配置：`ready` 时，空闲和运行中都走这个序列，提交不用回车，用提示框不认的和弦（S34：Claude 的权限框、提问框、计划框和 Codex 的批准框上都没有反应；agy 是单键 `alt+m`，S35：权限框、提问框和它们的输入栏上都没有反应），检查和回车之间冒出来的提示框也不会被答掉；不是 `ready` 时，空闲照旧走上面的序列，运行中报 `keys`（`setup`）或 `restart`。每一步对不上就停，报对应的 `reason`。粘贴（`paste-buffer -t`）和按键都发给第 1 步核对过、加了锁的 `pane_id`，不按会话名寻址。
 
 1. 拿锁，同上第 1 步。
-2. 检查。模式、前台同上。然后是状态：Claude 取自述状态，`waiting` 报 `waiting`，`running` 而没带 `running` 参数报 `running`，读不到报 `unknown`；Codex 认不出光标处的空输入框报 `composer`，认出了再看运行行（§6.15），在运行而没带 `running` 参数报 `running`。然后是 `conversation`。Claude 的输入框按 §6.15 认，认不出和 `!` 模式都报 `composer`（不再"认不出照旧放行"，第 5 步要靠它），有字报 `draft`。`paste` 同上；带了 `running` 参数时窗格必须是括号粘贴（`#{bracket_paste_flag}` 为 `1`），否则不论有没有换行都报 `paste`：没有括号粘贴时粘贴等于逐个按键，检查之后冒出的提示框会把它当作答。运行中带附件报 `running`。
+2. 检查。模式、前台同上。然后是状态：Claude 取自述状态，`waiting` 报 `waiting`，`running` 而没带 `running` 参数报 `running`，读不到报 `unknown`；Codex 认不出光标处的空输入框报 `composer`，认出了再看运行行（§6.15），在运行而没带 `running` 参数报 `running`；agy 取本次屏幕（§6.5 的表），`waiting` 报 `waiting`，不报状态报 `composer`，`running` 而没带 `running` 参数报 `running`。然后是 `conversation`。agy 的输入框按 §6.5 认，有字、上方有等着的附件都报 `draft`（agy 没有清空键）。Claude 的输入框按 §6.15 认，认不出和 `!` 模式都报 `composer`（不再"认不出照旧放行"，第 5 步要靠它），有字报 `draft`。`paste` 同上；带了 `running` 参数时窗格必须是括号粘贴（`#{bracket_paste_flag}` 为 `1`），否则不论有没有换行都报 `paste`：没有括号粘贴时粘贴等于逐个按键，检查之后冒出的提示框会把它当作答。运行中带附件报 `running`。
 3. 报 `draft` 时，agent 空闲才按上面第 3 步清掉再查；运行中不按任何清空键（Claude 的 Ctrl+C 在运行中是打断这一轮），照报 `draft`。
 4. 粘贴，同上第 4、5 步（附件只在空闲时有）。每次粘贴之前（第一次除外）重查第 2 步的模式、前台和状态，不再查草稿。
 5. 最后一次粘贴之后每 50 ms 读一次屏，最多 2 秒，等输入框里是这次的字（见下）：TUI 重绘粘贴要时间，只读一次会把还没画出来的字当成对不上。读到时屏幕上没有提示框、Claude 的自述状态不是 `waiting` 才往下走；认出提示框、或者 2 秒到了还对不上，走第 8 步。附件里有不是图片的（路径作为文字插进框里）时，必须认出最后一个附件的路径或这次的字；只有全是图片、没有文字时，才按图片占位的个数够了算（§6.15 的 `images`）。
-6. 按提交和弦，一次 `send-keys` 发两个键：Claude 是 `C-x C-y`（`chat:queueSubmit`）；Codex 是 `C-x C-y`（`composer.submit`），带了 `running: "turn"` 并且第 2 步看到在运行时是 `C-x C-t`（`composer.queue`）。
-7. 每 50 ms 读一次屏，最多 2 秒，等输入框空了（Claude 按 §6.15 认出输入框、里面没有不是灰显的字；Codex 是光标处的空输入框）：TUI 收下了，进了它的队列，或者这一轮恰好结束、直接发成了新的一轮。第 2 步时 agent 空闲的，接着像上面第 7 步那样等它离开 `idle`，共用这 2 秒。返回 `{"sent": true}`。第 2 步时在运行、并且看得到这句话进了队列时带 `queued: true`：Claude 是按和弦之后记录里追加了 `content` 等于这句话的 `enqueue`（按和弦之前记下自述的 `transcriptPath` 的大小，只读之后追加的，最多 1 MiB）；Codex 是屏幕的待发队列里有了它（§6.13 的认法）。运行中发的，输入框空了之后再看最多 500 ms（同在这 2 秒里）：Claude 的记录是成批写的，`enqueue` 可能晚于输入框清空落盘（ADR-0098 的第 3 级实测）；这段时间里认出提示框、读屏出错都只是不再等，照样返回 `sent: true`。等的期间认出提示框报 `waiting`，2 秒到了字还在输入框里报 `keys`，都带 `pasted: true`：和弦在提示框上没有反应，字留在 TUI 的输入框里。
-8. 第 5 步对不上时，认得出、清得掉的先清掉再报 `waiting`：Codex 提问框的备注栏（底栏以 `tab or esc to clear notes` 开头，上面一行是 `  › ` 加备注）里去掉所有空白后正好是这次的字时按一次 `Tab`（备注栏里 Tab 是清空）；Claude 提问框的 "Type something" 输入栏（§6.29 的认法）里是单行的这次的字时按一次 `C-u`（S31）。按完再读一次屏，确认清掉了才不带 `pasted`。别的情况什么都不按：认出了提示框（Claude 按 §6.14 定位；Codex 认不出光标处的输入框，或者屏幕上有 `Press enter to confirm or esc to cancel`、`enter to submit answer`）报 `waiting`，否则报 `composer`，都带 `pasted: true`，字留在原处由用户处理。权限框、计划框和批准框会整段丢掉粘贴，serve 不据此省掉 `pasted`。这一步绝不按回车、Esc 或和弦。
+6. 按提交和弦，一次 `send-keys` 发两个键：Claude 是 `C-x C-y`（`chat:queueSubmit`）；Codex 是 `C-x C-y`（`composer.submit`），带了 `running: "turn"` 并且第 2 步看到在运行时是 `C-x C-t`（`composer.queue`）。agy 是一个键 `M-m`：空闲时是发送，运行中是立即送达（排队方式是 `send-immediately` 时是排进 agy 的队列，S35）。
+7. 每 50 ms 读一次屏，最多 2 秒，等输入框空了（Claude 按 §6.15 认出输入框、里面没有不是灰显的字；Codex 是光标处的空输入框；agy 按 §6.5 认出输入框、里面没有字）：TUI 收下了，进了它的队列，或者这一轮恰好结束、直接发成了新的一轮。第 2 步时 agent 空闲的，接着像上面第 7 步那样等它离开 `idle`，共用这 2 秒。返回 `{"sent": true}`。第 2 步时在运行、并且看得到这句话进了队列时带 `queued: true`：Claude 是按和弦之后记录里追加了 `content` 等于这句话的 `enqueue`（按和弦之前记下自述的 `transcriptPath` 的大小，只读之后追加的，最多 1 MiB）；Codex、agy 是屏幕的待发队列里有了它（§6.13 的认法；agy 的 `step`、`turn` 都算）。运行中发的，输入框空了之后再看最多 500 ms（同在这 2 秒里）：Claude 的记录是成批写的，`enqueue` 可能晚于输入框清空落盘（ADR-0098 的第 3 级实测）；这段时间里认出提示框、读屏出错都只是不再等，照样返回 `sent: true`。等的期间认出提示框报 `waiting`，2 秒到了字还在输入框里报 `keys`，都带 `pasted: true`：和弦在提示框上没有反应，字留在 TUI 的输入框里。
+8. 第 5 步对不上时，认得出、清得掉的先清掉再报 `waiting`：Codex 提问框的备注栏（底栏以 `tab or esc to clear notes` 开头，上面一行是 `  › ` 加备注）里去掉所有空白后正好是这次的字时按一次 `Tab`（备注栏里 Tab 是清空）；Claude 提问框的 "Type something" 输入栏（§6.29 的认法）里是单行的这次的字时按一次 `C-u`（S31）；agy 提问框的 Write-in 输入栏（`  Your answer:` 下面一行是两个空格加这次的字）或者权限框的附言栏（`No, and tell … what to do differently` 下面一行是 `    > ` 加这次的字）里是单行的这次的字时按一次 `C-u`；agy 的 `keybindings.json`（§6.5 `steer`）里有动作列了 `ctrl+u` 时不按（那可能是用户自己的提交或别的动作），按下面"别的情况"报。按完再读一次屏，确认清掉了才不带 `pasted`。别的情况什么都不按：认出了提示框（Claude 按 §6.14 定位；Codex 认不出光标处的输入框，或者屏幕上有 `Press enter to confirm or esc to cancel`、`enter to submit answer`；agy 按 §6.5 的表是 `waiting`）报 `waiting`，否则报 `composer`，都带 `pasted: true`，字留在原处由用户处理。权限框、计划框和批准框会整段丢掉粘贴，serve 不据此省掉 `pasted`。这一步绝不按回车、Esc 或和弦。
 
-**输入框里是这次的字**（上面第 5 步，§6.34 也用）。把这次的文字和读到的输入框内容都去掉所有空白（换行、空格、制表符）再比：内容以这次的文字结尾就算（前面可以是同一次发送先贴的图片占位和路径），或者内容的最后是 agent 把长粘贴折叠成的占位：Claude 以 `[Pasted text #<数字>` 开头、`]` 结尾，Codex 是 `[Pasted Content <数字> chars]`。屏幕和文字都不进日志。
+**输入框里是这次的字**（上面第 5 步，§6.34 也用）。把这次的文字和读到的输入框内容都去掉所有空白（换行、空格、制表符）再比：内容以这次的文字结尾就算（前面可以是同一次发送先贴的图片占位和路径），或者内容的最后是 agent 把长粘贴折叠成的占位：Claude 以 `[Pasted text #<数字>` 开头、`]` 结尾，Codex 是 `[Pasted Content <数字> chars]`，agy 是 `[Pasted text #<数字> +<数字> lines]`。屏幕和文字都不进日志。
 
 - Claude：按 §6.15 找到输入框，各行去掉两格前缀、去掉灰显（SGR 2）的字和占位文字上反显的光标（§6.15），接起来。
 - Codex：光标可见；从光标所在行往上找第一个以加粗的 `›`（或 Ultra 的 `»`，同空输入框的标记）加空格开头的行，这是首行，它和光标所在行之间的各行都以两个空格开头，连首行最多 20 行；首行去掉两格标记、其余行去掉两格缩进，接起来。首行不能是灰显的占位文字。
+- agy：按 §6.5 找到输入框（夹着光标所在行的两条整行宽的线之间），首行去掉 `> `，其余行去掉两格缩进，接起来。agy 把长粘贴折叠成 `[Pasted text #<数字> +<数字> lines]`。
 
-**发出的文字**（ADR-0098）。Codex 的屏幕会截短待发项，serve 在第 7 步收下之后、还拿着锁时，把整理后的文字记进 `run/chat/<pane_pid>.sent`（0600，打开方式同锁文件）：JSON 数组，每项 `{"text": "…", "at": <Unix 纳秒>}`，最多 16 条、合计不超过 1 MiB，超出丢最早的。两个 serve（桌面、手机）共用，读 `queue` 和撤回时用它换回全文。写不进去不影响结果。清理同锁文件：进程没了就删。只有 Codex 记：Claude 的全文在记录里。
+**发出的文字**（ADR-0098）。Codex 的屏幕会截短待发项，serve 在第 7 步收下之后、还拿着锁时，把整理后的文字记进 `run/chat/<pane_pid>.sent`（0600，打开方式同锁文件）：JSON 数组，每项 `{"text": "…", "at": <Unix 纳秒>}`，最多 16 条、合计不超过 1 MiB，超出丢最早的。两个 serve（桌面、手机）共用，读 `queue` 和撤回时用它换回全文。写不进去不影响结果。清理同锁文件：进程没了就删。Codex、agy 记：Claude 的全文在记录里。
 
 **结果。**
 
@@ -2682,7 +2714,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - 客户端断开时 serve 退出（§6.1），没做的粘贴和回车都不做，已经贴进去的留在输入框里。每张图片最多等 20 秒，带几张图时整个调用可能超过 20 秒的若干倍，客户端的超时按图片数放宽。
 - 残余的竞态：最后一次检查和回车之间只有几毫秒，这时别处开始一轮（终端里有人打字、后台任务的通知叫醒 Claude）才会让回车落到别的东西上；从开始一轮到权限框能收键要 700 ms 以上（S10）。
 
-**`chat.interrupt`。** 同上第 1 步拿锁；按 `chat.ready` 带 `interrupt` 的规则检查（`inMode`、`noAgent`、`background`；agent 自己记的状态要是 `running`，否则报 `waiting`、`idle`；读不到报 `unknown`）；`send-keys -t <pane_id> Escape`（发给已核验并加锁的那个 `pane_id`），返回 `{"sent": true}`。只在 agent 自己说在运行时按：Esc 在提示框上是回答，在目录信任框上是退出。还没有输出就被打断时，Claude 把刚发的那句话放回自己的输入框（S24），下一次 `chat.send` 把它当草稿清掉；客户端要自己留着这句话。 Codex（ADR-0098）按 §6.15 的"Codex 的运行行"检查：在运行、光标处是空的输入框才按，否则报 `idle` 或 `composer`。TUI 的待发队列不空时，Esc 照 TUI 自己的意思（ADR-0098 第 6 条）：Claude 打断当前工具，排着的几条接成一条立即发出；Codex 有插话时打断并立即送出插话，有排到这一轮之后的时打断、把它们退回终端的输入框（下一次发送报 `draft`）。客户端在队列不空时把这一点写在中断按钮的说明里；只想停下的先撤回（§6.34）。
+**`chat.interrupt`。** 同上第 1 步拿锁；按 `chat.ready` 带 `interrupt` 的规则检查（`inMode`、`noAgent`、`background`；agent 自己记的状态要是 `running`，否则报 `waiting`、`idle`；读不到报 `unknown`）；`send-keys -t <pane_id> Escape`（发给已核验并加锁的那个 `pane_id`），返回 `{"sent": true}`。只在 agent 自己说在运行时按：Esc 在提示框上是回答，在目录信任框上是退出。还没有输出就被打断时，Claude 把刚发的那句话放回自己的输入框（S24），下一次 `chat.send` 把它当草稿清掉；客户端要自己留着这句话。 Codex（ADR-0098）按 §6.15 的"Codex 的运行行"检查：在运行、光标处是空的输入框才按，否则报 `idle` 或 `composer`。TUI 的待发队列不空时，Esc 照 TUI 自己的意思（ADR-0098 第 6 条）：Claude 打断当前工具，排着的几条接成一条立即发出；Codex 有插话时打断并立即送出插话，有排到这一轮之后的时打断、把它们退回终端的输入框（下一次发送报 `draft`）。agy（ADR-0100 第 6 条）按屏幕读状态，同 §6.15 的 `interrupt`；队列不空时 Esc 打断这一轮，排着的几条退回 agy 的输入框（下一次发送报 `draft`，S35）。客户端在队列不空时把这一点写在中断按钮的说明里；只想停下的先撤回（§6.34）。
 
 **输入的时刻**（ADR-0093）。`chat.send` 按了回车或提交和弦（Pi、OpenCode 是发送成功）、`chat.sendNow` 按了键、`chat.withdraw` 按了键（§6.34）、`chat.fill` 提交了（§6.29）、`chat.keys` 发了键（§6.21）之后，还拿着锁时把现在的时刻（Unix 纳秒，十进制，一行）写进 `run/chat/<pane_pid>.input`（0600，截断重写，打开方式同锁文件），给 `tmux.lastInput`（§6.31）。写不进去不影响结果。`chat.interrupt` 不写。清理同锁文件：进程没了就删。锁文件里的清空时刻不动，旧的 serve 照样读得懂。
 
@@ -2771,7 +2803,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 ### 6.23 `chat.model`
 
-在服务器上替客户端切换 agent 的模型和思考强度。Claude 和 Codex 由 serve 按 proto 的固定表生成命令（ADR-0056）。Claude 使用 ADR-0024 的 `/model <别名>`、`/effort <级别>`、`/effort ultracode on`、`/effort ultracode off`，Codex 使用 ADR-0030 的 `/model <id> --reasoning=<等级>`。桌面对这两种 agent 仍往自己的 PTY 粘贴同一张表里的命令，只有第一条消息之前的 Codex 经本方法（要靠结果里的 `current` 知道换没换成，ADR-0082）。Pi 和 OpenCode 的桌面选择器以及 Pi 的手机选择器通过本方法操作当前 TUI（ADR-0079）。该方法只开放给终端客户端。
+在服务器上替客户端切换 agent 的模型和思考强度。Claude 和 Codex 由 serve 按 proto 的固定表生成命令（ADR-0056）。Claude 使用 ADR-0024 的 `/model <别名>`、`/effort <级别>`、`/effort ultracode on`、`/effort ultracode off`，Codex 使用 ADR-0030 的 `/model <id> --reasoning=<等级>`。桌面对这两种 agent 仍往自己的 PTY 粘贴同一张表里的命令，只有第一条消息之前的 Codex 经本方法（要靠结果里的 `current` 知道换没换成，ADR-0082）。Pi 和 OpenCode 的桌面选择器以及 Pi 的手机选择器通过本方法操作当前 TUI（ADR-0079），agy 的两端选择器也是（ADR-0090）。该方法只开放给终端客户端。
 
 ```jsonc
 // chat.model params：Claude 换模型，一次只换一项
@@ -2798,6 +2830,14 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 {"sent": false, "reason": "running"}
 // 停在半路：清草稿之后、按回车之前状态变了，命令留在 agent 的输入框里
 {"sent": false, "reason": "waiting", "pasted": true}
+// agy 普通型号：型号和档位一起；换型号时不给档位，agy 用这个系列的默认档位
+{"session": "ph-web-3", "agent": "agy", "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/8f3c2a1b-0c4d-4e5f-9a6b-7c8d9e0f1a2b/.system_generated/logs/transcript_full.jsonl", "binding": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "model": "claude-sonnet-5-5", "effort": "medium"}
+{"sent": true, "current": {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "effort": "medium"}}
+// agy 协调者：两个角色各给型号和档位
+{"session": "ph-web-3", "agent": "agy", "agentPid": 4321, "binding": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "model": "orchestrator", "planner": {"id": "claude-opus-5-5", "effort": "low"}, "executor": {"id": "gemini-4-hydrogen", "effort": "xhigh"}}
+{"sent": true, "current": {"id": "orchestrator", "name": "Orchestrator", "planner": {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "effort": "low"}, "executor": {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "effort": "xhigh"}}}
+// 面板上核对不上：两次 Esc 退回，什么都没改
+{"sent": false, "reason": "unknown"}
 ```
 
 **参数。**
@@ -2806,15 +2846,28 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - 没有模型目录的 agent（`ChatModelCatalog` 为假，即 Claude）：`model`、`effort`、`ultracode` 恰好给一个。`model` 是 `default`、`opus`、`fable`、`sonnet`、`haiku` 之一（别名跟着 agent 指向最新的型号，ADR-0024）；`effort` 是 `auto`、`low`、`medium`、`high`、`xhigh`、`max` 之一；`ultracode` 是布尔值。
 - Codex 的 `model` 和 `effort` 都要给，不能给 `ultracode`。`model` 按 §6.16 的 Codex 格式，`effort` 是 §6.13 列出的 Codex 等级之一。serve 不查目录，能不能切由前台的 Codex 判断（ADR-0030）。
 - Pi、OpenCode 带 §6.16 的窗格目标和 `binding`，写之前重新核对。选择用完整模型 ID 和可选的 `effort`，省略时 Pi 由模型决定，OpenCode 恢复模型默认。OpenCode 首页可以换成 §6.16 首页目录里的任何型号，由插件借 TUI 的最近模型列表完成（附录 B，ADR-0080）；首页目录只有当前型号时，桌面可以单独给 `nativeMenu: true` 打开原生菜单。成功回 `sent: true` 和实际 `current`（打开原生菜单可省略），不生成命令。客户端丢弃已换目标的响应。两端的选择有分歧时，已有会话的文字发送回 `modelConflict`；切换的目标正好是 TUI 当前的选择（`binding` 相符）时，serve 把它写进服务端，两边读回一致回 `sent: true`，即采用终端的选择，别的目标仍回 `modelConflict`。操作结果不明时保留草稿并重读，不自动重试。
+- agy 带 §6.16 的目标（`transcriptPath` 或 `agentPid`）和 `binding`，不带 `agentSessionId`、`nativeMenu`、`ultracode`。普通型号给 `model`（目录里的 `id`，不是 `orchestrator`），`effort` 可选：给了要在这个型号的 `efforts` 里；不给时 serve 发 `/model <id>`，agy 用这个系列自己的默认档位（S33：Argon 是 medium），选择器换型号时就这样发，同 Pi 的"不给档位"。协调者给 `model: "orchestrator"`、`planner`、`executor`，各是 `{"id", "effort"}`：`id` 取 §6.16 `orchestrator` 里对应那一组的项，`effort` 在那一项有 `efforts` 时必须给、要在里面（面板上的档位要逐格按到），不带 `name`；普通型号不能带这两个。`id` 是 1–128 字节的 ASCII 字母、数字和 `._-`，首字节是字母或数字；`effort` 是 `low`、`medium`、`high`、`xhigh`、`max` 之一（`proto.Agents` 的 `ChatEfforts`）。格式不对回 `invalid_params`。拿锁之后 serve 按 §6.16 重读（目录用内存里的，不在时回 `sent: false`、`reason: "unknown"`），算出的 `binding` 不同回 `reason: "changed"`；选的不在目录或那一组候选里、档位不在那一项的 `efforts` 里回 `invalid_params`；和当前完全相同时不发键，回 `sent: true` 和 `current`。
 - 不合规则回 `invalid_params`。
 
-**Claude、Codex 的命令序列。** 同 `chat.send` 的第 1 到第 4 步和第 6 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），再查 `conversation`、`composer`、`draft`，清草稿的规则也一样。生成的命令不查 `ChatTerminalPrefixes`，不加关补全的空格；它只有一行，不查 `paste`。粘贴命令，重查前台、模式和 agent 自己记的状态后 `send-keys -t =<session>: Enter`，立即返回：斜杠命令不开始回合，Claude 可能一直是 `idle`，也可能弹出确认框改成 `waiting`，所以不等它离开 `idle`。Codex 不带 `transcriptPath` 时（第一条消息之前，ADR-0082）例外：按回车之后每 100 毫秒重读一次窗格，直到状态行读出的当前型号（§6.16 按窗格读的读法和目录）和粘贴之前读到的不同，2 秒后不再发起新的读（已经开始的那一次读完为止）；最后一次读得出时结果带 `current`。
+**Claude、Codex 的命令序列。** 同 `chat.send` 的第 1 到第 4 步和第 6 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），再查 `conversation`、`composer`、`draft`，清草稿的规则也一样。生成的命令不查 `ChatTerminalPrefixes`，不加关补全的空格；它只有一行，不查 `paste`。粘贴命令，重查前台、模式和 agent 自己记的状态后 `send-keys -t <pane_id> Enter`（粘贴和按键都发给第 1 步核对过的窗格），立即返回：斜杠命令不开始回合，Claude 可能一直是 `idle`，也可能弹出确认框改成 `waiting`，所以不等它离开 `idle`。Codex 不带 `transcriptPath` 时（第一条消息之前，ADR-0082）例外：按回车之后每 100 毫秒重读一次窗格，直到状态行读出的当前型号（§6.16 按窗格读的读法和目录）和粘贴之前读到的不同，2 秒后不再发起新的读（已经开始的那一次读完为止）；最后一次读得出时结果带 `current`。
+
+**agy 的序列**（ADR-0090 第 2 条，S33、S35）。同 `chat.send` 的第 1、2 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），屏幕上 agy 要是空闲（§6.5 的屏幕认法），再查 `conversation`、`composer`、`draft`（agy 没有清空键，有草稿、输入框上方有附件都报 `draft`）。每次按回车之前重查前台、模式和屏幕状态，同 `chat.send` 第 6 步。之后每次读屏都重查进程（启动时刻变了停下）和它所在的对话：拿锁时还没有对话、之后有了，不算换了对话，agy 在第一条消息之前收到 `/model <id>-<effort>` 就会建对话（第 3 级实测；不带参数、打开面板的那一下没单独量过，按同样处理）。
+
+1. **普通型号**：粘贴 `/model <id>-<effort>`（没给 `effort` 时 `/model <id>`），按回车：带参数的斜杠命令不弹补全，0.2 秒内生效，历史里写一行 `⎿  Model set to …`。之后每 100 ms 按 §6.16 读一次底栏，等读出的 `current` 的型号是目标（给了档位时档位也是），最多 2 秒（已经开始的那一次读完为止）；某一次读不了（窗格一时不在可读的样子）就跳过、接着读；换了对话照样读底栏，它是这个进程的；只有出错或者换了进程才停。回 `sent: true`，带最后一次读出的 `current`（读不出省略）。和目标不同说明 agy 没接受，客户端照 `current` 显示。
+2. **协调者**：单行的 `/model` 改不了两个角色（S33），在 agy 自己的 `Switch Model` 面板里逐格选，由 agy 校验和落盘。每按一个键之后读屏核对，约 40 ms 一个键，对不上走第 3 步：
+   1. 粘贴 `/model`、按回车，等屏幕上同时有 `Switch Model` 和 `Search:`，最多 3 秒。
+   2. `send-keys -l Orchestrator`（搜索框不收括号粘贴），等有一行是 `> Orchestrator`、屏幕上有 `Planner`，最多 2 秒。
+   3. Planner 型号：认 `▸ Planner ◂ [<名字>] ▸ … <i> of <M>`；按 `Left` 直到 `1 of <M>`（最多 16 次，两端夹紧不回绕），再按 `Right` 逐个看方括号里的名字，直到等于目标 Planner 的 `name`（最多 `M` − 1 次）。看过的名字按顺序记下，作为 §6.16 的面板候选。
+   4. `Tab` 到 Planner 的强度：认 `Effort` 后面的档位名，按 `Left`、`Right` 调到目标，最多 8 次；目标没有档位时不调。
+   5. `Tab` 到 Executor 型号，同第 3 小步（认 `▸ Executor ◂ [<名字>] ▸ … <i> of <K>`，记下 Executor 的候选）；`Tab` 到 Executor 的强度，同第 4 小步。
+   6. 再读一次屏，四格都是目标、屏幕上没有提示框（§6.5 的表不是 `waiting`：面板的字还在上面、下面已经冒出提示框时，回车会答掉它）才按回车。等输入框回来（最多 3 秒），之后同第 1 条每 100 ms 按 §6.16 读一次底栏，等读出的是协调者、两个角色都是目标，最多 2 秒：底栏比面板关上晚一步更新（第 3 级实测）。回 `sent: true` 和最后读到的 `current`；和目标不同照样 `sent: true`，客户端照 `current` 显示。整个过程大约 1 到 2 秒，一直拿着锁。
+3. **退回**：第 2 步任何一处对不上（面板没开、没有 `Orchestrator` 这一行、扫完没有目标名字、档位调不到、四格不是目标）就按 `Escape`，约 50 ms 后再按一次（第一次清搜索框，第二次关面板），等输入框回来，回 `sent: false`、`reason: "unknown"`。面板只在按回车时落盘，退回去什么都没改（S33）。这一步绝不按回车。退回之后输入框没回来（屏幕认不出）同样回 `unknown`，带 `pasted: true`，客户端提示去终端看。
 
 **结果。**
 
 - `sent`、`reason`、`pasted` 同 `chat.send`，`reason` 不会是 `command`、`images`、`paste`。
 - `command`：Claude、Codex 成功粘贴时给出命令原文。Claude 客户端等记录里出现文字和它相同的用户行（ADR-0024 的结束条件：确认、Esc 取消、直接生效都会写这一条）；Codex 带 `transcriptPath` 时等 §6.13 的 `model` 变成目标型号和等级，不带时看 `current`。
-- `current`：Pi、OpenCode 切换成功时给出 agent 实际采用的模型和强度。Codex 不带 `transcriptPath` 时给状态行上读到的当前型号，格式同 §6.16 按窗格读的 `current`；和目标不同说明 Codex 拒绝了这次切换（型号不可用、等级不适用）。读不出来时省略，客户端当作已经换成，第一回合的记录（§6.13）会给出实际的值。
+- `current`：Pi、OpenCode 切换成功时给出 agent 实际采用的模型和强度；agy 是按 §6.16 读到的当前值，协调者时带两个角色。Codex 不带 `transcriptPath` 时给状态行上读到的当前型号，格式同 §6.16 按窗格读的 `current`；和目标不同说明 Codex 拒绝了这次切换（型号不可用、等级不适用）。读不出来时省略，客户端当作已经换成，第一回合的记录（§6.13）会给出实际的值。
 
 ```jsonc
 // OpenCode 首页换成目录里的另一个型号（ADR-0080），省略 effort 用模型默认
@@ -3366,7 +3419,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 ### 6.34 `chat.sendNow` / `chat.withdraw`
 
-操作 agent 的 TUI 自己的待发队列（ADR-0098）：让它立即发出排着的话，或者把排着的话撤回客户端的输入框。都对整个队列，不分条：Claude 的立即发送和 ↑ 一次就是全部，Codex 的 Esc 一次送出全部插话，`shift+←` 只能从最后一条往前拉。客户端照 `chat.rows` 的 `queue`（§6.13）里的 `sendNow`、`withdrawable` 决定给不给这两个操作。没有对应的 CLI，agent 调不到。
+操作 agent 的 TUI 自己的待发队列（ADR-0098）：让它立即发出排着的话，或者把排着的话撤回客户端的输入框。都对整个队列，不分条：Claude 的立即发送和 ↑ 一次就是全部，Codex 的 Esc 一次送出全部插话，`shift+←` 只能从最后一条往前拉，agy 的 `alt+m`、↑ 也是一次全部（ADR-0100）。客户端照 `chat.rows` 的 `queue`（§6.13）里的 `sendNow`、`withdrawable` 决定给不给这两个操作。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // chat.sendNow params
@@ -3386,24 +3439,25 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 ```
 
 - `session`、`agent`、`transcriptPath`：同 `chat.send`。`agent` 要有 `proto.Agents` 的 `ChatSendNow`（`chat.withdraw` 是 `ChatWithdraw`），否则回 `unsupported`。
-- **检查**（两个方法相同）：每一步对不上就停，报对应的 `reason`，什么都不按。拿 `chat.send` 的窗格锁（`busy`）；模式、前台（`inMode`、`noAgent`、`background`）；agent 在运行：Claude 的自述状态要是 `running`，否则报 `waiting`、`idle`，读不到报 `unknown`；Codex 认不出光标处的空输入框报 `composer`，按 §6.15 的"Codex 的运行行"不在运行报 `idle`；`conversation`；Claude 按 §6.15 认出输入框（`composer`）、里面没有字（`draft`），屏幕上没有提示框（§6.14 的定位，`waiting`）。要用的键没被改绑（下一条），改了报 `keys`。最后看有没有要操作的，没有报 `empty`。按键都发给核对过、加了锁的 `pane_id`。
-- **键**（ADR-0098 第 8 条）：撤回、立即发送按的键是 TUI 的默认键，用户改绑之后同一个键可能是别的动作（比如提交）。serve 按 §6.5 `steer` 读的那份配置查，不能用就报 `keys`、什么都不按，`chat.rows` 的 `queue` 也跟着不给（项都不 `withdrawable`、`sendNow` 为假）。Claude：任何上下文里 `up`、`ctrl+u`、`backspace` 有用户的绑定（包括 `null`）时不能撤回；`ctrl+x ctrl+s` 见下面的立即发送。Codex：`tui.keymap` 下任何动作的键里有 `shift-left`、`ctrl-u`、`backspace` 时不能撤回，有 `esc` 时不能立即发送，`chat.interrupt` 的 Esc 也报 `keys`。键名比较不分大小写，`escape` 当作 `esc`。
+- **检查**（两个方法相同）：每一步对不上就停，报对应的 `reason`，什么都不按。拿 `chat.send` 的窗格锁（`busy`）；模式、前台（`inMode`、`noAgent`、`background`）；agent 在运行：Claude 的自述状态要是 `running`，否则报 `waiting`、`idle`，读不到报 `unknown`；Codex 认不出光标处的空输入框报 `composer`，按 §6.15 的"Codex 的运行行"不在运行报 `idle`；agy 按本次屏幕（§6.5 的表），`waiting` 报 `waiting`，`idle` 报 `idle`，不报状态报 `unknown`，输入框里有字报 `draft`；`conversation`；Claude 按 §6.15 认出输入框（`composer`）、里面没有字（`draft`），屏幕上没有提示框（§6.14 的定位，`waiting`）。要用的键没被改绑（下一条），改了报 `keys`。最后看有没有要操作的，没有报 `empty`。按键都发给核对过、加了锁的 `pane_id`。
+- **键**（ADR-0098 第 8 条）：撤回、立即发送按的键是 TUI 的默认键，用户改绑之后同一个键可能是别的动作（比如提交）。serve 按 §6.5 `steer` 读的那份配置查，不能用就报 `keys`、什么都不按，`chat.rows` 的 `queue` 也跟着不给（项都不 `withdrawable`、`sendNow` 为假）。Claude：任何上下文里 `up`、`ctrl+u`、`backspace` 有用户的绑定（包括 `null`）时不能撤回；`ctrl+x ctrl+s` 见下面的立即发送。Codex：`tui.keymap` 下任何动作的键里有 `shift-left`、`ctrl-u`、`backspace` 时不能撤回，有 `esc` 时不能立即发送，`chat.interrupt` 的 Esc 也报 `keys`。键名比较不分大小写，`escape` 当作 `esc`。agy：§6.5 `steer` 读的那份 `keybindings.json` 里 `navigation.up` 写了而不含 `up`、`navigation.up` 以外的动作含 `up`、或者任何动作（包括 `navigation.up`）含 `ctrl+u`、`backspace` 时不能撤回（清空按的就是这两个键）；`steer` 不是 `ready`（`alt+m` 改了）时不能立即发送。
 - Claude 的队列按 §6.13 从记录重建：读自述的 `transcriptPath` 末尾最多 1 MiB。
 - 结果里的 `reason` 客户端不认识的按没做处理。错误同 §6.20；文字和屏幕不进日志和错误信息，日志只记结果和 `reason`。
 
 **`chat.sendNow`。**
 
-- 要有可发的：Claude 的队列里有用户的项，并且这个进程的 `keybindings.json`（§6.5 `steer` 读的那份）没有在 `Chat` 上下文把 `ctrl+x ctrl+s` 绑成 `chat:sendNow` 以外的动作、也没有在别的上下文绑它（包括 `null`），改了报 `keys`；Codex 的屏幕上有插话的那一块、没有排到这一轮之后那一块的标题行（两块都在时 Esc 会怎样没实测，不按），并且 Esc 没被改绑（见下面的"键"）。
-- 按键：Claude 按 `C-x C-s`（`chat:sendNow`）：工具在跑时约 3 秒后 Claude 把它转到后台，排着的作为新的用户消息立即送出；输出中立即打断输出、发出（S34）。Codex 按 `Escape`：打断这一轮并立即送出插话，在跑的命令留在后台。按完返回 `{"sent": true}`，不等送达，送到后 `queue` 自己会变。
-- 残余的竞态：Codex 的 Esc 按下前一瞬冒出的批准框会被拒绝；拒绝不是批准，同 `chat.interrupt`。Claude 的和弦在提示框上没有反应。
+- 要有可发的：Claude 的队列里有用户的项，并且这个进程的 `keybindings.json`（§6.5 `steer` 读的那份）没有在 `Chat` 上下文把 `ctrl+x ctrl+s` 绑成 `chat:sendNow` 以外的动作、也没有在别的上下文绑它（包括 `null`），改了报 `keys`；Codex 的屏幕上有插话的那一块、没有排到这一轮之后那一块的标题行（两块都在时 Esc 会怎样没实测，不按），并且 Esc 没被改绑（见下面的"键"）；agy 的屏幕队列里有 `turn` 项，`alt+m` 没被改绑。
+- 按键：Claude 按 `C-x C-s`（`chat:sendNow`）：工具在跑时约 3 秒后 Claude 把它转到后台，排着的作为新的用户消息立即送出；输出中立即打断输出、发出（S34）。Codex 按 `Escape`：打断这一轮并立即送出插话，在跑的命令留在后台。agy 按 `M-m`（输入框是空的）：排着的合成一条立即送出，在跑的命令转到后台（S35）。按完返回 `{"sent": true}`，不等送达，送到后 `queue` 自己会变。
+- 残余的竞态：Codex 的 Esc 按下前一瞬冒出的批准框会被拒绝；拒绝不是批准，同 `chat.interrupt`。Claude 的和弦、agy 的 `alt+m` 在提示框上没有反应。
 
 **`chat.withdraw`。** 把能撤回的全部拉回来，按原来的先后放进 `withdrawn`，再清空 TUI 的输入框。客户端用换行把它们接起来（同 Claude 自己拉回时的样子），接在自己输入框已有的字后面。
 
-- 要有可撤回的：Claude 的队列里有用户的项；Codex 的屏幕上有排到这一轮之后的那一块。Codex 的插话撤不回（TUI 自己也拉不回来），只有插话时报 `empty`。
+- 要有可撤回的：Claude 的队列里有用户的项；Codex 的屏幕上有排到这一轮之后的那一块。Codex 的插话撤不回（TUI 自己也拉不回来），只有插话时报 `empty`。agy 要有 `withdrawable` 的项（§6.13），没有报 `empty`：只有正在送出的一批、有换不回全文的截短项、或者同时有正在送出的一批时都是这样，客户端照 `withdrawable` 不给撤回，提示去终端里按 ↑ 改。
 - **Claude**：记下记录的大小，按一次 `Up`。每 50 ms 读一次之后追加的记录，最多 2 秒，等 `popAll` 行：`withdrawn` 是这些行的 `content`，harness 入队的按 §6.13 去掉，不读屏。等不到时这一下是翻历史（检查之后、按键之前恰好送达了）：输入框里是上一条消息，照样清空，回空的 `withdrawn` 和 `reason: "empty"`。要等的是检查时队列里用户的项数，只数不是 harness 入队的 `popAll` 行（harness 的有没有都不算）；数够之后再等 300 ms，期间来的照样收进来、重新计时，都在这 2 秒之内：几条 `popAll` 不一定一次写完，记录末尾 1 MiB 也可能没覆盖到更早的 `enqueue`，项数会少算。2 秒内只等到一部分时不清，回等到的这几条、`left: true`、`reason: "composer"`。清空之前读一次输入框：去掉空白后比 `withdrawn` 接起来（去掉空白）长，说明框里还有没等到的字，同样不清，回等到的、`left: true`、`reason: "composer"`；短于或等于（长的显示被折叠）照常清。
 - **Codex**：按一次 `S-Left`，每 50 ms 读一次屏，最多 1 秒，等光标处的输入框不再是空的，按 §6.20 "输入框里是这次的字"的 Codex 认法读出里面的字，行之间用换行接；它去掉所有空白后和 `run/chat/<pane_pid>.sent` 里的某条相同时换成那条的全文；对不上、而字里有 `[Pasted Content <数字> chars]` 形状的占位时（长粘贴被折叠，屏幕上没有原文），不清，停下，回之前清掉的、`left: true`、`reason: "draft"`。清空之后再看屏幕，还有排到这一轮之后的那一块就重复，最多 32 次。拉回的总是最后一条，`withdrawn` 最后倒过来排。等不到（这一轮恰好结束，排着的已经发出）就停，回已经拉回的；一条都没有时 `reason: "empty"`。
-- **清空**：每轮按一次 `C-u` 和一次 `BSpace` 再读屏，输入框空了就停（Claude 按 §6.15 认，Codex 是光标处的空输入框），最多 256 轮；清不空报 `composer`，带 `left: true`。Ctrl+U 删到行首，退格并上一行，多行、折行都清得掉（S34）。不用 Ctrl+C：运行中 Claude 会打断这一轮，Codex 的 Ctrl+C 落在提示框上是取消请求。
-- 任何一步读屏认出了提示框（Claude 按 §6.14 定位；Codex 认不出光标处的输入框，或者屏幕上有 §6.20 带提交和弦的序列第 8 步列的底栏）：停下，不再按键，报 `waiting`。已经拉回、还没清掉的照样放进 `withdrawn`，带 `left: true`：字留在 TUI 的输入框里，下一次发送会报 `draft`。按过 `Up` 或 `S-Left` 之后屏幕认不出（包括 Codex 的输入框超过 20 行）、或者认出了提示框，就算这一条还没放进 `withdrawn` 也带 `left: true`：字可能已经拉进了 TUI 的输入框，客户端提示用户去终端看。↑ 落在框上只移动选中项，`C-u`、退格、`S-Left` 不作答（S34）。
+- **agy**：按之前记下 §6.13 读出的项（都是换回了全文的 `turn` 项）。按一次 `Up`，每 50 ms 读一次屏，最多 1 秒，等 `▸` 项都没了、输入框不空，按 §6.20 agy 的认法读出里面的字，去掉所有空白，和记下的项接起来（去掉所有空白）比：相等就是拉回来了，`withdrawn` 是记下的项，清空；以它开头、后面还有字，说明框里还有别的字，不清，回记下的项、`left: true`、`reason: "composer"`；别的情况都不清，回空的 `withdrawn`、`left: true`、`reason: "composer"`，字留在 agy 的输入框里：可能是翻出了历史（检查之后、按键之前恰好送出了），也可能是拉回的这批被改过，清掉就丢了。不只比首行：长的单行拉回后按窗格宽折行（S35 U1）。清空时每一轮读屏之后，框里剩下的字去掉空白后还得是记下的项接起来的开头，不是就停下，报 `composer`、`left: true`（两轮之间用户打了字）。1 秒内 `▸` 项没消失，或者输入框一直是空的：不清，回空的 `withdrawn`、`left: true`、`reason: "unknown"`。
+- **清空**：每轮按一次 `C-u` 和一次 `BSpace` 再读屏，输入框空了就停（Claude 按 §6.15 认，Codex 是光标处的空输入框，agy 按 §6.5 认），最多 256 轮；清不空报 `composer`，带 `left: true`。Ctrl+U 删到行首，退格并上一行，多行、折行都清得掉（S34）。不用 Ctrl+C：运行中 Claude 会打断这一轮，Codex 的 Ctrl+C 落在提示框上是取消请求。
+- 任何一步读屏认出了提示框（Claude 按 §6.14 定位；Codex 认不出光标处的输入框，或者屏幕上有 §6.20 带提交和弦的序列第 8 步列的底栏；agy 按 §6.5 的表是 `waiting`）：停下，不再按键，报 `waiting`。已经拉回、还没清掉的照样放进 `withdrawn`，带 `left: true`：字留在 TUI 的输入框里，下一次发送会报 `draft`。按过 `Up` 或 `S-Left` 之后屏幕认不出（包括 Codex 的输入框超过 20 行）、或者认出了提示框，就算这一条还没放进 `withdrawn` 也带 `left: true`：字可能已经拉进了 TUI 的输入框，客户端提示用户去终端看。↑ 落在框上只移动选中项，`C-u`、退格、`S-Left` 不作答（S34）。
 - 拉回的字放进结果会让它超过 §4.1 的 1 MiB 时：那条不清，留在 TUI 的输入框里，不再按键，`withdrawn` 只带之前清掉的，`left: true`、`reason: "draft"`（这时 `left` 说的是没放进 `withdrawn` 的那条）。按键之前就算得出会超的，回错误 `too_large`，什么都不按；Claude 的队列有被挤掉的项（§6.13 的 256 项上限）时拿不到全部原文，同样回 `too_large`。Claude 按了 `Up` 之后才发现放不下时不清，回放得下的（可能为空）、`left: true`、`reason: "draft"`。
 - 结果：`withdrawn` 总是给，可以是空数组；`reason` 只在没做完、或者没有可撤回的时给；`left` 为 `true` 表示 `withdrawn` 里最后一条还在 TUI 的输入框里，省略为 `false`。按过任何键之后出了错（读屏、tmux 失败）不回错误，回已经放进 `withdrawn` 的、`reason: "unknown"`、`left: true`：清掉的字只在这份结果里。没按过键的错误照常回错误，没有结果，客户端提示用户去终端看输入框。
 
@@ -3580,8 +3634,8 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 
 **`phroura statusline agy [--bar]`**（ADR-0061）：由 agy 可选的 `statusLine` 命令调用，状态变化时调用，最密 300 ms 一次；不报模型设置、窗口或额度。
 
-- **输出**：默认先把 stdin 原样写到 stdout，沿用 Claude 的透传和前 64 KiB 解析上限；`--bar` 时不透传，改为打印一行 `<模式> · <模型> · <强度>`，只为这一行另取 `cycle_mode`、`model.display_name`、`model.effort`。`cycle_mode` 缺了（默认模式）省掉模式一段；`display_name` 末尾和强度相同的括号去掉，解析不了打印空行。原来没有状态栏时，整条底栏换成这一行，内置提示语不再有。
-- **解析和上报**：报告阶段只取 `conversation_id`、`agent_state`、`tool_confirmation_pending`，按 §5.5 的表映射并报 `session.status`；id 为空、不合法或状态不认识就不报。`agent.kind` 是 `agy`，`sessionId` 取 id，`transcriptPath` 由进程环境的 `$HOME/.gemini` 和 id 按 §5.2 拼出并校验，不读输入的 `transcript_path`（它写错了目录和文件名）。除 `--bar` 输出所需的三项之外，账号邮箱、额度及其余输入字段一律不读、不记、不上报；不走 Claude 的用量读取路径。
+- **输出**：默认先把 stdin 原样写到 stdout，沿用 Claude 的透传和前 64 KiB 解析上限；`--bar` 时不透传，改为打印一行 `<模式> · <模型> · <强度>`，和 agy 内置的底栏同样的写法（§6.16 读当前值靠它），只为这一行另取 `cycle_mode`、`model.display_name`、`model.effort`。`cycle_mode` 缺了（默认模式）省掉模式一段；`display_name` 末尾和强度相同的括号去掉。没有 `effort` 的型号（单档的，如 `GPT-OSS 120B (Medium)`）省掉强度一段，名字原样（ADR-0090 第 2 条，S33）。`display_name` 是 `Orchestrator` 或以 `Orchestrator (` 开头时是协调者：它不说实际的 Planner，改读进程环境 `HOME` 下的 `.gemini/antigravity-cli/settings.json`（规则同 §6.16 第 3 步）的 `orchestrator.planner`，没有时取缺省的 `Gemini 4 Neon (XHigh)`，拆成名字和括号里的档位，打印 `<模式> · Orchestrator · <Planner 名字> · <档位小写>`；拆不出档位省掉最后一段。`display_name` 为空、或者任何一个取到的值含换行时打印空行。原来没有状态栏时，整条底栏换成这一行，内置提示语不再有。
+- **解析和上报**：报告阶段只取 `conversation_id`、`agent_state`、`tool_confirmation_pending`，按 §5.5 的表映射并报 `session.status`；id 为空、不合法或状态不认识就不报。`agent.kind` 是 `agy`，`sessionId` 取 id，`transcriptPath` 由进程环境的 `$HOME/.gemini` 和 id 按 §5.2 拼出并校验，不读输入的 `transcript_path`（它写错了目录和文件名）。除 `--bar` 输出所需的三项（协调者时另读 `settings.json` 的 `orchestrator.planner`）之外，账号邮箱、额度及其余输入字段一律不读、不记、不上报；不走 Claude 的用量读取路径。
 - **去重**：`~/.phroura/run/statusline/agy-<conversation_id>` 只记连接的身份和上次成功报的状态；两者都相同就不连接终端，只在 `session.status` 成功后写。连接身份、重连后重报、原子写入、权限属主、符号链接、token 文件不存在和不缓存 token 的约束，同 Claude 的去重缓存；缓存不含输入的其他字段。
 - **硬性要求**：退出码始终为 0，stderr 不输出，错误只写 `logs/hook.log` 的定长消息。输出结束后的报告阶段共用 500 毫秒，超时放弃；超时不继续重试。shell 单独命令结尾的 `|| :` 保证 helper 不存在时也以 0 退出，避免 agy 连续失败 30 次后停用状态栏。
 
@@ -3650,7 +3704,7 @@ phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--age
   - `type` 为 `command`、`command` 非空：命令等于 C，或以 P 开头、S 结尾且中间非空时为 `ok`、action `none`；否则以 P、S 对 `/statusLine/command` 作 `wrap`，原命令的 JSON 编码字节保留。撤销是对应的 `unwrap`，去掉前后缀。
   - `enabled` 为 false、`type` 是别的值，或其余不合上述三种起点的形状：`conflict`，message `statusLine is not a command`，不写。无效 JSON、重复受编辑键按通用规则报 `error`。已安装后的 `enabled: false` 也不自动打开。
   - 终端只接受上述 `wrap`、`unwrap`（包含两个空串起点）、恰好插入只有 `type`、`command` 两个键的上述对象的 `insert`、对应 `delete`、新文件 `create`、pointer `/statusLine` 的 `keep`，按 JSON 值校验；报告只含 Phroura 的三段固定文本，不含用户原命令。已有文件其余字节保留。检查、预览、启用、撤销独立于 hooks，不影响 hook 是否就绪的判断；状态栏本身上报的状态按 §5.5 与 hook 同等对待。
-  - agy 只有一个槽；别的工具重写后检查报未启用，不自动重写。没有原命令时 C 打印 `<模式> · <模型> · <强度>`（§7.5），取代内置底栏。
+  - agy 只有一个槽；别的工具重写后检查报未启用，不自动重写。没有原命令时 C 打印和内置底栏同样写法的一行（§7.5），取代内置底栏。
 - **Codex 规则**（除非 `--no-hooks`，ADR-0011）：写自有文件 `rules/phroura.rules`，kind 为 `rules`，让 `phroura` 的 agent 子命令在 Codex 的沙箱外执行（附录 C）。内容是内嵌的模板：第一行是标记 `# phroura:managed`（后面可以跟说明文字），然后是一条 `prefix_rule(pattern = ["phroura", [<子命令>…]], decision = "allow", justification = …)`，子命令取自 helper 的放行表：只放已实现、只经 socket 和终端对话、结果不会在沙箱外执行 agent 指定内容的子命令（目前是 `ping`、`preview`、`open`、`diff`、`download`、`screenshot`、`tunnel`、`pick`、`copy`、`notify`、`wait`、`cancel`、`status`、`presets`、`handoff`），`secret`、`serve`、`setup`、`hook`、`spawn`、`close`、`__spawn`、`browser` 永不放行。不存在就创建，`rules/` 不存在时在已有的配置目录里新建；第一行是标记就整体替换为当前版本（相同则不写）；存在但第一行不是标记（包括空文件）则 `conflict`，不覆盖用户自己的同名文件。
 - **提交和弦**（`--keys`，ADR-0098）：kind 为 `keys`。让 Chat 在 agent 运行中也能插话（§6.20）：提交不用回车，用提示框不认的和弦。写进 agent 自己读的键位配置，用户的绑定保留。
   - **Claude**：path 是 `<配置目录>/keybindings.json`，要的是 `Chat` 上下文里的一个绑定 K：`"ctrl+x ctrl+y": "chat:queueSubmit"`。文件的结构：顶层是对象；`bindings` 是数组，每项是对象；项的 `context` 是字符串，`bindings` 是对象，值是字符串或 `null`。结构不对、无效 JSON、受编辑的对象里有重复的键，报 `error`。键名比较前转小写、`control` 当作 `ctrl`、去掉多余的空白。
