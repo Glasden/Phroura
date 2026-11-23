@@ -113,9 +113,15 @@ func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuI
 	pinned := m.pinned()
 	var nav listNav
 	at := 0
+	// follow: a card before folds or unfolds, moving the ones after it in
+	// every frame.
+	follow := false
 	for _, g := range m.Groups {
-		// Without tmux, Other holds the one shell: a card as a project's.
-		box := projectCard(c.Key(groupBox{g.Dir, g.Other}), t, !g.Other || m.NoTmux)
+		// Without tmux, Other holds the one shell: a card as a project's, on
+		// top under the line saying so, open, with no header to fold it by.
+		plain := g.Other && m.NoTmux
+		box := projectCard(c.Key(groupBox{g.Dir, g.Other}), t, !g.Other || m.NoTmux, follow)
+		f := foldOf(t, box, !g.Collapsed || plain)
 		h := head{name: groupName(locales.In(c.Locale()), g), at: -1, pinned: len(pinned)}
 		if !g.Other && names[h.name] > 1 {
 			h.name = textsafe.MiddlePath(g.Dir, 32)
@@ -125,7 +131,9 @@ func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuI
 			at++
 		}
 		box.Children(func() {
-			group(c, t, m, g, h, menu, &nav)
+			if group(c, t, m, g, h, f, menu, &nav) {
+				follow = true
+			}
 		})
 	}
 }
@@ -178,33 +186,58 @@ func item(c *ui.Context, t *theme.Tokens, key any, build func()) {
 }
 
 // projectCard is the card a group's header and rows lie on (§9.13, ADR-0092),
-// coming and going with Motion.List: a project's on the card's color, Other's
-// the outline alone, as it is no project.
-func projectCard(c *ui.Context, t *theme.Tokens, filled bool) ui.Element {
+// coming and going with Motion.List, or with Motion.Follow while a card before
+// it folds or unfolds (follow): a project's on the card's color, Other's the
+// outline alone, as it is no project.
+func projectCard(c *ui.Context, t *theme.Tokens, filled, follow bool) ui.Element {
 	pc := t.ProjectCard
+	tr := t.Motion.List()
+	if follow {
+		tr = t.Motion.Follow()
+	}
 	card := ui.Column(c).Gap(theme.Space(.5)).Padding(pc.Padding).Radius(pc.Radius).Border(1, pc.Border).
-		Transition(t.Motion.List())
+		Transition(tr)
 	if filled {
 		card.Background(pc.Background)
 	}
 	return card
 }
 
-// group builds one group (§9.13, ADR-0032): its header, then unless it is
-// collapsed its sessions, and for a project its collapsed history, its rows
-// taking their places in nav.
-func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, menu []widget.MenuItem, nav *listNav) {
+// group builds one group (§9.13, ADR-0032): its header, then its sessions,
+// and for a project its history, which fold away under the header as f
+// closes, their rows taking their places in nav while it is open. It reports
+// whether something in it folds or unfolds.
+func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, f sideFold, menu []widget.MenuItem, nav *listNav) bool {
+	// Without tmux, Other holds the one shell, with no header to fold it by.
+	var fold ui.Element
+	if !(g.Other && m.NoTmux) {
+		fold = groupHeader(c, t, m, g, h, f)
+	}
+	if len(g.Sessions) == 0 && len(g.Worktrees) == 0 && len(g.History) == 0 {
+		return f.moving
+	}
+	if !f.open {
+		// Folding away, its rows are out of the arrows' way.
+		nav = &listNav{}
+	}
+	history := false
+	body := f.body(c, foldBody{}, theme.Space(.5), func() {
+		history = groupBody(c, t, m, g, menu, nav)
+	})
+	if !f.open && fold.Valid() && body.Valid() && body.FocusWithin() {
+		// It folds away with the keyboard in it: the header's name takes it,
+		// as a Chat's fold's line does.
+		fold.Focus()
+	}
+	return f.moving || history
+}
+
+// groupBody builds what a group's header folds (§9.13): its sessions' rows,
+// under their worktrees' labels where it has worktrees, then for a project
+// the line of its history and the history's rows, which fold under that line.
+// It reports whether the history folds or unfolds.
+func groupBody(c *ui.Context, t *theme.Tokens, m *Model, g Group, menu []widget.MenuItem, nav *listNav) bool {
 	tx := locales.In(c.Locale())
-	// Without tmux, Other holds the one shell, on top under the line saying
-	// so: open, with no header to fold it by.
-	plain := g.Other && m.NoTmux
-	collapsed := g.Collapsed && !plain
-	if !plain {
-		groupHeader(c, t, m, g, h, collapsed)
-	}
-	if collapsed {
-		return
-	}
 	// A resumable row's session is gone: resuming makes another (§9.2).
 	resumable := []widget.MenuItem{
 		{Icon: icons.RotateCcw, Label: tx.SessionResume(), Disabled: m.NoTmux},
@@ -237,9 +270,10 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, menu []wid
 	}
 	n := len(g.History)
 	if n == 0 {
-		return
+		return false
 	}
 	open := m.history[g.Dir]
+	var hf sideFold
 	item(c, t, "history-"+g.Dir, func() {
 		b := ui.ButtonBase(c).Height(t.Height.Control).Radius(t.Radius.Md).Padding(0, theme.Space(2)).
 			Gap(theme.Space(2)).AlignItems(ui.Center).TextColor(t.Color.TextMuted).
@@ -258,36 +292,39 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, menu []wid
 				m.do(Action{Kind: DoHistory, Project: g.Project, Dir: g.Dir})
 			}
 		}
-		chevron := icons.ChevronRight
-		if open {
-			chevron = icons.ChevronDown
-		}
+		hf = foldOf(t, b, open)
 		b.Children(func() {
 			icons.Icon(c, icons.History, t.Icon.Small)
 			text(c, tx.SidebarHistory(n), t.Type.Caption, t.Color.TextMuted).Grow(1)
-			icons.Icon(c, chevron, t.Icon.Small)
+			icons.Icon(c, icons.ChevronRight, t.Icon.Small).Rotate(90 * hf.progress)
 		})
 	})
 	if !open {
-		return
+		nav = &listNav{}
 	}
-	shown := g.History[:min(n, maxHistoryRows)]
-	for _, h := range shown {
-		item(c, t, "h-"+g.Dir+"-"+h.Agent+"-"+h.ID, func() {
-			row := historyRow(c, t, m, g, h)
-			// Without tmux the rows are off, and take no focus.
-			if !m.NoTmux {
-				nav.row(row)
-			}
-		})
-	}
-	if n > len(shown) {
-		item(c, t, "more-"+g.Dir, func() {
-			text(c, tx.SidebarHistoryMore(n-len(shown)), t.Type.Caption, t.Color.TextMuted).
-				Padding(theme.Space(1), theme.Space(2), theme.Space(1), theme.Space(7))
-		})
-	}
+	hf.body(c, historyBody(g.Dir), theme.Space(.5), func() {
+		shown := g.History[:min(n, maxHistoryRows)]
+		for _, h := range shown {
+			item(c, t, "h-"+g.Dir+"-"+h.Agent+"-"+h.ID, func() {
+				row := historyRow(c, t, m, g, h)
+				// Without tmux the rows are off, and take no focus.
+				if !m.NoTmux {
+					nav.row(row)
+				}
+			})
+		}
+		if n > len(shown) {
+			item(c, t, "more-"+g.Dir, func() {
+				text(c, tx.SidebarHistoryMore(n-len(shown)), t.Type.Caption, t.Color.TextMuted).
+					Padding(theme.Space(1), theme.Space(2), theme.Space(1), theme.Space(7))
+			})
+		}
+	})
+	return hf.moving
 }
+
+// historyBody keys a project's history's rows, which fold under its line.
+type historyBody string
 
 func groupSessionRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, s widget.Session, resumeDir string, menu, resumable []widget.MenuItem, nav *listNav) {
 	item(c, t, s.Name, func() {
@@ -327,9 +364,11 @@ func groupSessionRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, s widget
 // show while the pointer or the keyboard's focus is on the header and are
 // else out of the way. A project's secondary click opens its menu, the only
 // way to pin or move it: the header does not drag (ADR-0033). Collapsed over
-// the shown session, it shows as that row would, chosen.
-func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, collapsed bool) {
+// the shown session, it shows as that row would, chosen. Its chevron turns as
+// f opens and closes. It returns the name's button.
+func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, f sideFold) ui.Element {
 	tx := locales.In(c.Locale())
+	collapsed := !f.open
 	// Control high and outlined whether chosen or not, lest the card's rows
 	// move as the buttons show or the header is chosen.
 	row := ui.Row(c.Key(groupHead{g.Dir, g.Other})).Height(t.Height.Control).
@@ -339,7 +378,8 @@ func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, coll
 	// buttons in the last frame, which then show as they do for the pointer.
 	keys := ui.Local(row, groupHead{}, func() bool { return false })
 	hovered := row.Hovered()
-	chosen := collapsed && !m.behind && hasSession(g, m.Shown)
+	// Chosen once it has folded, lest it show chosen beside the row folding.
+	chosen := collapsed && f.progress == 0 && !m.behind && hasSession(g, m.Shown)
 	nameCol := t.Color.Text
 	if g.Other {
 		nameCol = t.Color.TextMuted
@@ -383,12 +423,8 @@ func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, coll
 				ui.Box(c.Key("marker")).Shrink(0).Children(func() { widget.GroupMarker(c, g.Sessions) })
 			}
 			// Last, so that nothing moves as it shows.
-			if collapsed || hovered || focused {
-				chevron := icons.ChevronDown
-				if collapsed {
-					chevron = icons.ChevronRight
-				}
-				icon(c, chevron, t.Icon.Small, t.Color.TextMuted).Shrink(0)
+			if collapsed || hovered || focused || f.moving {
+				foldChevron(c, t, f, t.Color.TextMuted)
 			}
 		})
 		if g.Other {
@@ -437,6 +473,7 @@ func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, coll
 		*keys = focused
 		c.Invalidate()
 	}
+	return fold
 }
 
 // hasSession reports whether g holds the session named name.

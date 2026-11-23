@@ -87,6 +87,17 @@ func (m Motion) List() ui.ElementTransition {
 	return ui.ElementTransition{Position: true, Duration: m.Base.Duration, Ease: m.Base.Ease, Enter: fold, Exit: fold}
 }
 
+// Follow returns List's transition for the items after one that folds or
+// unfolds in their list (§9.13): the fold moves the layout in every frame, and
+// they show where it puts them, as a transition of their place, starting
+// again from where it is in every frame, would trail a frame and more behind.
+// They come and go as List's items do. Colors alone is what leaves their place
+// out: they change no colors of their own.
+func (m Motion) Follow() ui.ElementTransition {
+	fold := &ui.Motion{Collapse: true}
+	return ui.ElementTransition{Colors: true, Duration: m.Base.Duration, Ease: m.Base.Ease, Enter: fold, Exit: fold}
+}
+
 // Move returns the transition of an element moving to a new place as
 // the others around it come, go or move, as the tabs making room for one
 // dragged (§9.12), over Base. Give it to the element in every frame, keyed,

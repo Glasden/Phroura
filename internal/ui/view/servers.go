@@ -49,16 +49,33 @@ func serversSidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	})
 }
 
-// serverSection is one server's section: its header, then unless it is
-// folded what the column shows of one server, or before its first
-// connection a line saying where it is.
+// serverSection is one server's section: its header, then what the column
+// shows of one server, or before its first connection a line saying where it
+// is, folding away under the header as one piece (§9.13).
 func serverSection(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, first bool) {
-	tx := locales.In(c.Locale())
-	sm := s.Model
-	serverHeader(c, t, win, s, first)
-	if sm.serverFolded {
+	f, name := serverHeader(c, t, win, s, first)
+	if serverBodyEmpty(s) {
 		return
 	}
+	body := f.body(c, foldBody{}, t.ProjectCard.Gap, func() { serverBody(c, t, s) })
+	if !f.open && body.Valid() && body.FocusWithin() {
+		// It folds away with the keyboard in it: the header's name takes it.
+		name.Focus()
+	}
+}
+
+// serverBodyEmpty reports whether a server's header has nothing under it to
+// fold: its sessions' first list is still to come.
+func serverBodyEmpty(s ServerSection) bool {
+	sm := s.Model
+	return sm.ListHeld && !sm.Start && (sm.Host.Passphrase == nil || s.Current)
+}
+
+// serverBody builds what a server's header folds: what the column shows of
+// one server, or before its first connection a line saying where it is.
+func serverBody(c *ui.Context, t *theme.Tokens, s ServerSection) {
+	tx := locales.In(c.Locale())
+	sm := s.Model
 	line := func(msg string) {
 		para(c, msg, t.Type.Small, t.Color.TextMuted).LineHeight(t.Type.LineHeight).
 			Padding(theme.Space(.5), theme.Space(2), theme.Space(1), theme.Space(2))
@@ -74,8 +91,6 @@ func serverSection(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, 
 		return
 	case sm.Start:
 		line(tx.ServerConnectingLine())
-		return
-	case sm.ListHeld:
 		return
 	}
 	if sm.NoTmux {
@@ -93,8 +108,10 @@ func serverSection(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, 
 // a word saying where it is; folded, the most urgent of its sessions'
 // markers. Then + to add a project on it and its menu's button, shown while
 // the pointer or the keyboard's focus is on the header, or the menu or the
-// add popover is open, and else out of the way.
-func serverHeader(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, first bool) {
+// add popover is open, and else out of the way. It returns the section's
+// fold, which its name opens and closes and its chevron follows, and the
+// name's button.
+func serverHeader(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, first bool) (sideFold, ui.Element) {
 	tx := locales.In(c.Locale())
 	sm := s.Model
 	name := textsafe.Line(s.Name, 64)
@@ -125,18 +142,22 @@ func serverHeader(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, f
 		}
 	}
 	var fold, more ui.Element
+	var f sideFold
 	focused := false
 	row.Children(func() {
+		fold = ui.ButtonBase(c.Key("fold")).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).
+			Gap(theme.Space(1.5)).AlignItems(ui.Center).Justify(ui.Start)
+		focused = fold.FocusVisible()
+		if fold.Clicked() {
+			folded = !folded
+			sm.serverFolded = folded
+		}
 		label := tx.GroupCollapse(name)
 		if folded {
 			label = tx.GroupExpand(name)
 		}
-		fold = ui.ButtonBase(c.Key("fold")).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).
-			Gap(theme.Space(1.5)).AlignItems(ui.Center).Justify(ui.Start).Label(label).Expanded(!folded)
-		focused = fold.FocusVisible()
-		if fold.Clicked() {
-			sm.serverFolded = !folded
-		}
+		fold.Label(label).Expanded(!folded)
+		f = foldOf(t, fold, !folded)
 		fold.Children(func() {
 			dot(c, 6, connColor(t, sm.Host.State))
 			text(c, name, t.Type.Title, nameCol).SingleLine().Shrink(1).MinWidth(0)
@@ -146,12 +167,8 @@ func serverHeader(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, f
 			if folded {
 				ui.Box(c.Key("marker")).Shrink(0).Children(func() { widget.GroupMarker(c, sm.allSessions()) })
 			}
-			if folded || hovered || fold.FocusVisible() {
-				chevron := icons.ChevronDown
-				if folded {
-					chevron = icons.ChevronRight
-				}
-				icon(c, chevron, t.Icon.Small, nameCol).Shrink(0)
+			if folded || hovered || fold.FocusVisible() || f.moving {
+				foldChevron(c, t, f, nameCol)
 			}
 		})
 		acts := ui.Row(c.Key("actions")).Shrink(0).Gap(theme.Space(1)).AlignItems(ui.Center)
@@ -195,6 +212,7 @@ func serverHeader(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, f
 		*keys = focused
 		c.Invalidate()
 	}
+	return f, fold
 }
 
 // serverMenuKey keys the open state of a server header's menu, and
