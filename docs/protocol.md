@@ -2546,7 +2546,7 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 
 ### 6.19 `usage.read`
 
-（ADR-0043）终端读各 agent 账号的额度用量，显示在状态条和设置的额度页上（DESIGN §9.21、§11.7，ADR-0096）。账号按配置目录区分，数据只取现成的：Claude 的来自 `phroura statusline` 写下的文件（§7.5），Codex 的来自记录。不读凭据，不调用量接口。没有对应的 CLI，agent 调不到。要运行 agent 自己的命令才问得到的（agy）见 §6.33。
+（ADR-0043）终端读各 agent 账号的额度用量，显示在状态条和设置的额度页上（DESIGN §9.21、§11.7，ADR-0096）。每个配置目录一项，同一账号的几个目录由终端合成一个（ADR-0095、0099）。数据只取现成的：Claude 的来自 `phroura statusline` 写下的文件（§7.5），Codex 的来自记录。不读凭据，不调用量接口。没有对应的 CLI，agent 调不到。要运行 agent 自己的命令才问得到的（agy）见 §6.33。
 
 ```jsonc
 // usage.read params
@@ -2557,7 +2557,7 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
    "limits": [{"window": 300, "used": 1, "resetsAt": "2026-11-12T10:30:00Z"}, {"window": 10080, "used": 41, "resetsAt": "2026-11-16T19:00:00Z"}]},
   {"agent": "codex", "home": "/home/u/.codex", "at": "2026-11-12T05:40:02Z",
    "limits": [{"window": 10080, "used": 12.5, "resetsAt": "2026-11-16T08:20:00Z"}],
-   "credits": {"balance": 9591.35}}
+   "credits": {"balance": 9591.35}, "account": "5c1f0e7a92d4b836"}
 ]}
 ```
 
@@ -2569,7 +2569,8 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 - 窗口取自 `rate_limits.primary`、`rate_limits.secondary`，`null` 或不是对象的跳过：`window_minutes` 作为 `window`，`used_percent` 作为 `used`，`resets_at`（Unix 秒）作为 `resetsAt`。格式见下面的结果，三项有一项不合格这个窗口就不要。两个窗口的 `window` 相同时只留 `primary`。不按位置认窗口：Pro 套餐只有 `primary`，是 7 天的。
 - `credits` 取自同一行的 `rate_limits.credits`（ADR-0096）：它的 `unlimited` 为 true 时是 `{"unlimited": true}`；否则 `has_credits` 为 true、`balance`（十进制数字的字符串，也接受数）能读成 0–1e12 的有限数时是 `{"balance": <数>}`；`has_credits` 不是 true、字段缺了或格式不对时不带，账号没有 credits。
 - `at` 取这一行顶层的 `timestamp`（RFC 3339），不合格就取文件的 mtime。
-- `home` 是记录路径推出的配置目录（§6.7 的 `TranscriptRoot`）。同一个配置目录的几条记录按窗口合并（ADR-0095）：几个会话各写自己最近一次响应里的数，开始早、结束晚的响应会用旧数写下新时间。窗口取 `at` 最新的那份有的，`at` 也取它的；每个窗口和其余几份里 `window` 相同的比，`resetsAt` 晚一分钟以上的是新窗口、用它，早一分钟以上的不要，相差一分钟以内的取 `used` 大的。`credits` 取 `at` 最新的那份的；另一份的 `at` 和它相差一分钟以内、也有 `balance` 而且更小时，取更小的（余额只减不增，并行会话的读数会互相盖，ADR-0096）。比的是两个余额各自读到的时刻：合并时取了较早那份的余额，再和别的合并时按那份的时刻算，不按合并后的 `at`，否则读数一分钟内接连来时旧余额会一直留着。结果里不带余额的时刻，终端把 serve 合并好的一项当作它 `at` 时读到的。每次交的记录不一样，终端对前后几次读到的同一个配置目录也这样合并。
+- `account` 取自同一条记录的第一行（ADR-0099）：读文件开头最多 64 KiB，第一行顶层 `type` 为 `session_meta`，`payload.creator_account_id` 和 `payload.creator_user_id` 都是 1–256 字节、不含 NUL 的字符串时，`account` 是 `creator_account_id`、一个 NUL 字节、`creator_user_id` 依次拼起来的字节的 SHA-256 的前 16 个小写十六进制字符。第一行超过 64 KiB 时（`base_instructions` 很长）只看读到的部分里 `base_instructions` 之前的完整字段，同 `sessions.list`。取不到就不带。原值不交给终端，终端只比较两项是否相同。
+- `home` 是记录路径推出的配置目录（§6.7 的 `TranscriptRoot`）。同一个配置目录的几条记录按窗口合并（ADR-0095）：几个会话各写自己最近一次响应里的数，开始早、结束晚的响应会用旧数写下新时间。窗口取 `at` 最新的那份有的，`at` 也取它的；每个窗口和其余几份里 `window` 相同的比，`resetsAt` 晚一分钟以上的是新窗口、用它，早一分钟以上的不要，相差一分钟以内的取 `used` 大的。`credits` 取 `at` 最新的那份的；另一份的 `at` 和它相差一分钟以内、也有 `balance` 而且更小时，取更小的（余额只减不增，并行会话的读数会互相盖，ADR-0096）。比的是两个余额各自读到的时刻：合并时取了较早那份的余额，再和别的合并时按那份的时刻算，不按合并后的 `at`，否则读数一分钟内接连来时旧余额会一直留着。结果里不带余额的时刻，终端把 serve 合并好的一项当作它 `at` 时读到的。`account` 取 `at` 最新的那份的，它没有时取另一份的。每次交的记录不一样，终端对前后几次读到的同一个配置目录也这样合并。
 
 **Claude 的读法。** 读 `run/usage/` 下名字是 `claude-` 加 16 个小写十六进制字符的文件，最多 64 个，每个最多 4 KiB，其余的名字不看。目录或文件是符号链接、不是当前用户拥有的、权限不是 0700 和 0600 的不读，目录不存在就是没有。内容是一个 JSON 对象 `{"home": …, "at": …, "limits": […]}`，字段同下面的结果。不合格的、文件名和 `home` 的摘要（§7.5）对不上的，整个文件跳过。
 
@@ -2579,8 +2580,9 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 - `agent` 是 `claude` 或 `codex`。`home` 是配置目录：干净的绝对路径，1–4096 字节，合法 UTF-8，不含控制字符，终端按不可信文本显示。`at` 是这份数据的时间，RFC 3339，UTC，精确到秒。
 - `limits` 有 1–4 项，按 `window` 从小到大排，`window` 不重复。`window` 是窗口的长度，单位分钟，1–525600 的整数。`used` 是已用的百分比，0–100 的数：读到的大于 100 时写成 100，负数、不是数的窗口不要。`resetsAt` 是窗口重置的时刻，RFC 3339，UTC，精确到秒，由正整数的 Unix 秒换算而来。它可能已经过去：serve 照样返回，终端按已重置显示。
 - `credits` 可选，账号的 credits（ADR-0096）：`{"balance": <数>}`，0–1e12 的有限数；或者 `{"unlimited": true}`。两样都有、都没有时不合格。目前只有 Codex 带。
+- `account` 可选：账号的摘要，16 个小写十六进制字符（ADR-0099）。同种 agent 的两项都有 `account` 时，相同就是同一个账号，不同就不是；有一项没有时，终端按重置时刻认（ADR-0095）。目前只有 Codex 带。
 - `groups` 可选：账号的额度按模型分组时，每组一项，1–4 项。`name` 是组名，1–64 字节，合法 UTF-8，不含控制字符，是 agent 的原文，终端按不可信文本显示；`limits` 的规则同上面的 `limits`。有 `groups` 时，`limits` 和第一组的 `limits` 相同。`usage.read` 目前不返回它，§6.33 才有。
-- `credits`、`groups` 不合格时整项不合格。终端只丢掉不合格的项，其余照用。所有的数都是不可信的，只用来显示，不影响任何权限。
+- `credits`、`groups`、`account` 不合格时整项不合格。终端只丢掉不合格的项，其余照用。所有的数都是不可信的，只用来显示，不影响任何权限。
 - 不把路径和记录内容写进日志和错误信息。
 
 ### 6.20 `chat.send` / `chat.interrupt`
