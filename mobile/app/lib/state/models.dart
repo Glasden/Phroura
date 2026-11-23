@@ -21,7 +21,13 @@ enum AgentKind {
 
   /// Whether the model and level are the TUI's own, read and set through its
   /// pane with a binding (protocol §6.16, §6.23; ADR-0079, ADR-0080).
-  bool get liveModels => this == pi || this == opencode;
+  bool get liveModels => this == pi || this == opencode || this == agy;
+
+  /// Whether the model picker offers Planner and Executor (§6.16).
+  bool get modelRoles => this == agy;
+
+  /// Whether /effort opens the picker at the level controls.
+  bool get levelCommand => this == claude || this == agy;
 
   /// Whether the helper expects state from the agent's first screen (protocol
   /// §6.5: Claude's session file, agy's screen). Its process with neither a
@@ -34,10 +40,13 @@ enum AgentKind {
   bool get chatAttachments => this == claude || this == codex || this == agy;
 
   /// Whether the TUI supports steering and queue actions (ADR-0098).
-  bool get chatSteer => this == claude || this == codex;
+  bool get chatSteer => this == claude || this == codex || this == agy;
 
   /// Whether it can queue a follow-up for after the running turn (§6.20).
   bool get chatSteerTurn => this == codex;
+
+  /// Whether steering delivers immediately, past the point of withdrawal (ADR-0100).
+  bool get steerNow => this == agy;
 
   /// Whether a message with files needs words: agy sends nothing for files
   /// alone (ADR-0063).

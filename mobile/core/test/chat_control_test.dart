@@ -77,6 +77,7 @@ void main() {
   final doc = File('../../docs/protocol.md').readAsStringSync();
   final codexReads = firstExample(doc, '### 6.16 `chat.models`');
   final codexWrites = firstExample(doc, '### 6.23 `chat.model`');
+  late final agyReads = objects(firstExample(doc, '**agy**（ADR-0090 第 2 条，ADR-0100 第 7 条）'));
   test('control vectors remain verbatim in protocol.md before parsing', () {
     var total = 0;
     for (final section in [
@@ -102,7 +103,10 @@ void main() {
       expect(doc, contains(block), reason: section);
       final examples = objects(block);
       total += examples.length;
+      // A result is read as its request's agent, as the RPC and the service bridge do.
+      String? agent;
       for (final j in examples) {
+        if (j.containsKey('session')) agent = j['agent'] as String?;
         JsonMap output;
         if (section.startsWith('6.14')) {
           output = j.containsKey('session')
@@ -117,11 +121,11 @@ void main() {
         } else if (section.startsWith('6.16')) {
           output = j.containsKey('session')
               ? ChatModelsParams.fromJson(j).toJson()
-              : ChatModelsResult.fromJson(j).toJson();
+              : ChatModelsResult.fromJson(j, agent: agent).toJson();
         } else if (section.startsWith('6.23')) {
           output = j.containsKey('session')
               ? ChatModelParams.fromJson(j).toJson()
-              : ChatModelResult.fromJson(j).toJson();
+              : ChatModelResult.fromJson(j, agent: agent).toJson();
         } else if (section.startsWith('6.20')) {
           output = j.containsKey('session')
               ? j.containsKey('text')
@@ -139,7 +143,233 @@ void main() {
         expect(output, j, reason: '$section: $j');
       }
     }
-    expect(total, 70);
+    expect(total, 75);
+  });
+  test('agy model examples roundtrip through RPC and the service bridge, which passes the agent', () {
+    for (final j in agyReads) {
+      if (j.containsKey('session')) {
+        final params = ChatModelsParams.fromJson(j);
+        expect(params.validAgy, isTrue);
+        expect(params.toJson(), j);
+      } else {
+        final reply = ChatModelsResult.fromJson(j, agent: 'agy');
+        expect(reply.validLiveFor('agy'), isTrue);
+        expect(reply.toJson(), j);
+        expect(ChatModelsResult.fromJson(reply.toJson(), agent: 'agy').toJson(), j);
+        final current = reply.current;
+        if (current != null) expect(ChatModelSelection.parse(current.toJson(), agent: 'agy')?.toJson(), j['current']);
+      }
+    }
+    final writes = objects(codexWrites);
+    for (var i = 0; i < writes.length; i++) {
+      final j = writes[i];
+      if (j['agent'] != 'agy') continue;
+      final params = ChatModelParams.fromJson(j);
+      expect(params.validAgy, isTrue);
+      expect(params.toJson(), j);
+      final reply = ChatModelResult.fromJson(writes[i + 1], agent: 'agy');
+      expect(reply.current?.validAgy, isTrue);
+      expect(ChatModelResult.fromJson(reply.toJson(), agent: 'agy').toJson(), writes[i + 1]);
+    }
+    final singleLevel = {
+      'sent': true,
+      'current': {'id': 'single-level'},
+    };
+    expect(ChatModelResult.fromJson(singleLevel, agent: 'agy').toJson(), singleLevel);
+    // Without the agent it is not guessed from the shape: Codex's ids have no "/" either.
+    expect(ChatModelResult.fromJson(singleLevel).current, isNull);
+  });
+  test('agy model targets require exactly one clean record path or positive process id', () {
+    final target = agyReads.first, process = agyReads[2];
+    final write = objects(codexWrites).firstWhere((j) => j['agent'] == 'agy');
+    for (final changes in <JsonMap>[
+      {'agentPid': 1},
+      {'transcriptPath': null},
+      {'transcriptPath': '/records//agy.jsonl'},
+      {'transcriptPath': '/records/../agy.jsonl'},
+      {'transcriptPath': 'records/agy.jsonl'},
+      {'agentSessionId': 'session'},
+      {'session': 'bad:target'},
+    ]) {
+      expect(ChatModelsParams.fromJson({...target, ...changes}).validAgy, isFalse, reason: '$changes');
+      expect(ChatModelParams.fromJson({...write, ...changes}).validAgy, isFalse, reason: '$changes');
+    }
+    expect(ChatModelsParams.fromJson({...process, 'agentPid': -1}).validAgy, isFalse);
+    expect(ChatModelsParams.fromJson({...process, 'subscriptionId': 'cs_one'}).validAgy, isFalse);
+  });
+  test('agy validates the whole catalog and keeps empty effort lists', () {
+    final catalog = agyReads[1], currentOnly = agyReads[3];
+    final option = {'id': 'single-level', 'efforts': <String>[]};
+    final orchestrator = {'id': chatOrchestratorModel, 'efforts': <String>[]};
+    final options = [orchestrator, option];
+    final planners = [
+      for (var i = 0; i < 16; i++) {'id': 'model-$i', 'efforts': <String>[]},
+    ];
+    final valid = {
+      ...catalog,
+      'models': options,
+      'orchestrator': {
+        'planners': planners,
+        'executors': [option],
+      },
+      'future': true,
+    };
+    final reply = ChatModelsResult.fromJson(valid, agent: 'agy');
+    expect(reply.validLiveFor('agy'), isTrue);
+    expect(reply.models.last.efforts, isEmpty);
+    expect(reply.orchestrator?.planners, hasLength(16));
+    expect(reply.toJson(), isNot(contains('future')));
+
+    for (final invalid in <JsonMap>[
+      {
+        ...valid,
+        'orchestrator': {
+          'planners': [...planners, option],
+          'executors': [],
+        },
+      },
+      {
+        ...valid,
+        'orchestrator': {
+          'planners': [],
+          'executors': [...planners, option],
+        },
+      },
+      {
+        ...valid,
+        'orchestrator': {
+          'planners': [option, option],
+          'executors': [],
+        },
+      },
+      {
+        ...valid,
+        'orchestrator': {
+          'planners': [orchestrator],
+          'executors': [],
+        },
+      },
+      {
+        ...valid,
+        'orchestrator': {'planners': []},
+      },
+      {
+        ...valid,
+        'models': [option],
+      },
+      {
+        ...valid,
+        'models': [...options, option],
+      },
+      {
+        ...valid,
+        'models': [
+          orchestrator,
+          {'id': 'missing-efforts'},
+        ],
+      },
+      {
+        ...valid,
+        'models': [
+          {
+            ...orchestrator,
+            'efforts': ['medium'],
+          },
+        ],
+      },
+      {
+        ...valid,
+        'models': [
+          {
+            ...option,
+            'efforts': ['medium', 'medium'],
+          },
+        ],
+      },
+      {
+        ...valid,
+        'models': [
+          {
+            ...option,
+            'efforts': ['persistent'],
+          },
+        ],
+      },
+      {
+        ...valid,
+        'models': [
+          {
+            ...option,
+            'efforts': ['high'],
+            'defaultEffort': 'high',
+          },
+        ],
+      },
+      {...valid, 'binding': 'B' * 64},
+      {...valid, 'mode': 'bad mode'},
+      {...valid, 'mode': 'é' * 17},
+      {...valid, 'mode': 'bad\u202e'},
+      {
+        ...currentOnly,
+        'current': {...jsonMap(currentOnly['current']), 'effort': 'high'},
+      },
+      {
+        ...currentOnly,
+        'current': {
+          ...jsonMap(currentOnly['current']),
+          'planner': {'effort': 'high'},
+        },
+      },
+      {
+        ...currentOnly,
+        'current': {...jsonMap(currentOnly['current']), 'id': 'single-level'},
+      },
+    ]) {
+      final r = ChatModelsResult.fromJson(invalid, agent: 'agy');
+      expect(r.reason, 'unknown', reason: '$invalid');
+      expect(r.current, isNull);
+      expect(r.mode, isNull);
+      expect(r.models, isEmpty);
+    }
+    final unknownRole = {
+      ...currentOnly,
+      'current': {
+        ...jsonMap(currentOnly['current']),
+        'planner': {'name': 'New Model'},
+      },
+    };
+    expect(ChatModelsResult.fromJson(unknownRole, agent: 'agy').toJson(), unknownRole);
+  });
+  test('agy writes require both roles for Orchestrator and ordinary writes cannot carry roles', () {
+    final writes = objects(codexWrites).where((j) => j['agent'] == 'agy').toList();
+    final plain = writes.first, orchestrator = writes.last;
+    for (final changes in <JsonMap>[
+      {'effort': 'high'},
+      {'planner': null},
+      {
+        'executor': {'id': 'orchestrator'},
+      },
+      {
+        'planner': {'id': 'gemini-4-neon', 'effort': 'ultra'},
+      },
+      {
+        'planner': {'id': 'gemini-4-neon', 'name': 'Neon'},
+      },
+      {'nativeMenu': true},
+      {'ultracode': false},
+    ]) {
+      expect(ChatModelParams.fromJson({...orchestrator, ...changes}).validAgy, isFalse, reason: '$changes');
+    }
+    expect(ChatModelParams.fromJson({...plain, 'planner': orchestrator['planner']}).validAgy, isFalse);
+    expect(ChatModelParams.fromJson({...plain, 'model': 'provider/model'}).validAgy, isFalse);
+    expect(ChatModelParams.fromJson({...plain, 'effort': null}).validAgy, isTrue);
+    expect(
+      ChatModelParams.fromJson({
+        ...orchestrator,
+        'planner': {'id': 'single-level'},
+      }).validAgy,
+      isTrue,
+    );
   });
   test('running send and queue action examples roundtrip (§6.20 and §6.34)', () {
     final sendExamples = objects(vectors['6.20.3'] as String);
@@ -466,34 +696,36 @@ void main() {
     expect(jsonEncode(log.entries), isNot(contains('顺便把 README 也改了')));
   });
 
-  test('Codex can read transcripts from a helper that rejects the queue session parameter', () async {
-    final oldHelper = await online();
-    oldHelper.handler = (req) {
-      if (req['method'] != 'chat.subscribe') return oldHelper.respond(req);
-      final p = jsonMap(req['params']);
-      if (p.containsKey('session')) return oldHelper.error(req, -32602, 'invalid_params');
-      oldHelper.result(req, {});
-      oldHelper.notify('chat.rows', {
-        'subscriptionId': p['subscriptionId'],
-        'reset': true,
-        'file': 'fixture-file',
-        'end': 10,
-        'rows': [],
-      });
-    };
-    final feed = link.openChat(agent: 'codex', path: '/fixture/rollout.jsonl', session: 'ph-web-1');
-    final initial = await feed.updates.first;
-    expect(initial.queue, isNull);
-    final attempts = oldHelper.calls.where((r) => r['method'] == 'chat.subscribe').map((r) => jsonMap(r['params']));
-    expect(attempts, hasLength(2));
-    expect(attempts.first, {...attempts.last, 'session': 'ph-web-1'});
-    expect(attempts.last, isNot(contains('session')));
+  for (final agent in ['codex', 'agy']) {
+    test('$agent can read transcripts from a helper that rejects the queue session parameter', () async {
+      final oldHelper = await online();
+      oldHelper.handler = (req) {
+        if (req['method'] != 'chat.subscribe') return oldHelper.respond(req);
+        final p = jsonMap(req['params']);
+        if (p.containsKey('session')) return oldHelper.error(req, -32602, 'invalid_params');
+        oldHelper.result(req, {});
+        oldHelper.notify('chat.rows', {
+          'subscriptionId': p['subscriptionId'],
+          'reset': true,
+          'file': 'fixture-file',
+          'end': 10,
+          'rows': [],
+        });
+      };
+      final feed = link.openChat(agent: agent, path: '/fixture/rollout.jsonl', session: 'ph-web-1');
+      final initial = await feed.updates.first;
+      expect(initial.queue, isNull);
+      final attempts = oldHelper.calls.where((r) => r['method'] == 'chat.subscribe').map((r) => jsonMap(r['params']));
+      expect(attempts, hasLength(2));
+      expect(attempts.first, {...attempts.last, 'session': 'ph-web-1'});
+      expect(attempts.last, isNot(contains('session')));
 
-    await oldHelper.disconnect();
-    await until(() => connector.transports.length == 2 && link.status.phase == LinkPhase.online);
-    final restored = connector.transports.last.calls.singleWhere((r) => r['method'] == 'chat.subscribe');
-    expect(jsonMap(restored['params']), {...attempts.first, 'after': 10, 'file': 'fixture-file'});
-  });
+      await oldHelper.disconnect();
+      await until(() => connector.transports.length == 2 && link.status.phase == LinkPhase.online);
+      final restored = connector.transports.last.calls.singleWhere((r) => r['method'] == 'chat.subscribe');
+      expect(jsonMap(restored['params']), {...attempts.first, 'after': 10, 'file': 'fixture-file'});
+    });
+  }
 
   final calls = <String, Future<dynamic> Function(Link)>{
     'chat.prompt': (l) => l.chatPrompt(prompt),

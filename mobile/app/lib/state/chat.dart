@@ -112,6 +112,9 @@ abstract class ChatHandle implements Listenable {
   /// until it is adopted ([ModelConflict.adopt]) or sent from the terminal.
   ModelConflict? get modelConflict;
 
+  /// agy's current TUI mode, from the latest successful model read (§6.16).
+  String? get mode;
+
   /// A subagent's own transcript, read-only (protocol §6.13, ADR-0044), or
   /// null when it cannot be opened. Close it like this one.
   ChatHandle? openAgent(String agentId);
@@ -242,6 +245,8 @@ class UnavailableChat extends ChangeNotifier with Unsearchable implements ChatHa
   Future<ModelSent> switchModel(ModelChange change) async => const ModelSent(Sent.not(NotSent.other));
   @override
   ModelConflict? get modelConflict => null;
+  @override
+  String? get mode => null;
   @override
   ChatHandle? openAgent(String agentId) => null;
   @override

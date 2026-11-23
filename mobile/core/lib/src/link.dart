@@ -714,11 +714,17 @@ class Link {
   }
 
   /// Model changes are submitted once, just like chat.send; never replay them.
-  Future<ChatModelResult> chatModel(ChatModelParams params) async =>
-      ChatModelResult.fromJson(await _chatCall('chat.model', params.toJson()));
+  Future<ChatModelResult> chatModel(ChatModelParams params) async {
+    if (params.agent == 'agy' ? !params.validAgy : params.planner != null || params.executor != null) {
+      throw ArgumentError('Invalid chat model selection');
+    }
+    return ChatModelResult.fromJson(await _chatCall('chat.model', params.toJson()), agent: params.agent);
+  }
 
-  Future<ChatModelsResult> chatModels(ChatModelsParams params) async =>
-      ChatModelsResult.fromJson(await _chatCall('chat.models', params.toJson()));
+  Future<ChatModelsResult> chatModels(ChatModelsParams params) async {
+    if (params.agent == 'agy' && !params.validAgy) throw ArgumentError('Invalid chat model target');
+    return ChatModelsResult.fromJson(await _chatCall('chat.models', params.toJson()), agent: params.agent);
+  }
 
   Future<ChatActionResult> chatInterrupt(ChatInterruptParams params) async =>
       ChatActionResult.fromJson(await _chatCall('chat.interrupt', params.toJson()));
@@ -880,8 +886,8 @@ class ChatFeed {
       try {
         await rpc.call('chat.subscribe', params);
       } on RpcError catch (error) {
-        // Helpers from before ADR-0098 rejected Codex's session parameter.
-        if (_closed || agent != 'codex' || _session == null || error.code != -32602) rethrow;
+        // Older helpers rejected the session parameter for screen queues.
+        if (_closed || (agent != 'codex' && agent != 'agy') || _session == null || error.code != -32602) rethrow;
         params.remove('session');
         await rpc.call('chat.subscribe', params);
       }

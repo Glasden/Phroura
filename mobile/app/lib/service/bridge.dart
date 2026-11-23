@@ -286,11 +286,11 @@ class BridgeBackend implements Backend, SpawnBackend {
 
   @override
   Future<ChatModelResult> chatModel(ChatModelParams p) async =>
-      ChatModelResult.fromJson(await request('chat.model', p.toJson()));
+      ChatModelResult.fromJson(await request('chat.model', p.toJson()), agent: p.agent);
 
   @override
   Future<ChatModelsResult> liveModels(ChatModelsParams p) async =>
-      ChatModelsResult.fromJson(await request('chat.models', p.toJson()));
+      ChatModelsResult.fromJson(await request('chat.models', p.toJson()), agent: p.agent);
 
   @override
   Future<ChatActionResult> chatInterrupt(ChatInterruptParams p) async =>

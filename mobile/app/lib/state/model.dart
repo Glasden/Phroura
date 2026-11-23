@@ -15,13 +15,20 @@ class ModelOption {
   /// none. Claude's `default` is named by the interface, not here.
   final String name;
 
-  /// Codex: the levels this model takes, in the catalog's order. Empty for
-  /// Claude, whose levels are [ModelCatalog.efforts].
+  /// The levels this model takes, in the catalog's order. Claude's levels
+  /// are in [ModelCatalog.efforts]. An agy model can have no level choices.
   final List<String> efforts;
 
   /// Codex: the level a switch to this model takes (ADR-0030), one of
   /// [efforts]; null when the catalog names none.
   final String? defaultEffort;
+}
+
+/// The role choices agy's Orchestrator offers.
+@immutable
+class ModelRoles {
+  const ModelRoles({required this.planners, required this.executors});
+  final List<ModelOption> planners, executors;
 }
 
 /// What an agent's picker can choose from.
@@ -34,6 +41,7 @@ class ModelCatalog {
     this.ultracode = false,
     this.binding,
     this.conflict = false,
+    this.roles,
   });
   final String? binding;
 
@@ -42,6 +50,8 @@ class ModelCatalog {
 
   /// In the order the list shows them.
   final List<ModelOption> models;
+
+  final ModelRoles? roles;
 
   /// The levels for every model, low to high, when a model has none of its
   /// own (Claude).
@@ -85,20 +95,39 @@ const claudeCatalog = ModelCatalog(
   ultracode: true,
 );
 
+/// One role to apply to agy's Orchestrator.
+@immutable
+class ModelRole {
+  const ModelRole(this.id, [this.effort]);
+  final String id;
+  final String? effort;
+
+  @override
+  bool operator ==(Object other) => other is ModelRole && other.id == id && other.effort == effort;
+
+  @override
+  int get hashCode => Object.hash(id, effort);
+}
+
 /// One model switch (protocol §6.23). Claude changes one setting, Codex
 /// sends a model and level together, and Pi applies a bound live selection.
 @immutable
 class ModelChange {
-  const ModelChange.model(String this.model) : effort = null, ultracode = null, binding = null;
-  const ModelChange.effort(String this.effort) : model = null, ultracode = null, binding = null;
-  const ModelChange.ultracode(bool this.ultracode) : model = null, effort = null, binding = null;
-  const ModelChange.codex(String this.model, String this.effort) : ultracode = null, binding = null;
-  const ModelChange.live(String this.model, this.effort, String this.binding) : ultracode = null;
+  const ModelChange.model(String model) : this._(model: model);
+  const ModelChange.effort(String effort) : this._(effort: effort);
+  const ModelChange.ultracode(bool ultracode) : this._(ultracode: ultracode);
+  const ModelChange.codex(String model, String effort) : this._(model: model, effort: effort);
+  const ModelChange.live(String model, String? effort, String binding)
+    : this._(model: model, effort: effort, binding: binding);
+  const ModelChange.orchestrator(ModelRole planner, ModelRole executor, String binding)
+    : this._(model: 'orchestrator', binding: binding, planner: planner, executor: executor);
+  const ModelChange._({this.model, this.effort, this.ultracode, this.binding, this.planner, this.executor});
   final String? binding;
 
   final String? model;
   final String? effort;
   final bool? ultracode;
+  final ModelRole? planner, executor;
 
   @override
   bool operator ==(Object other) =>
@@ -106,10 +135,12 @@ class ModelChange {
       other.model == model &&
       other.effort == effort &&
       other.ultracode == ultracode &&
-      other.binding == binding;
+      other.binding == binding &&
+      other.planner == planner &&
+      other.executor == executor;
 
   @override
-  int get hashCode => Object.hash(model, effort, ultracode, binding);
+  int get hashCode => Object.hash(model, effort, ultracode, binding, planner, executor);
 
   @override
   String toString() => 'ModelChange(model: $model, effort: $effort, ultracode: $ultracode)';

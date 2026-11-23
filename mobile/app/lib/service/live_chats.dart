@@ -58,7 +58,9 @@ class LiveChats implements ChatSource {
       return m;
     }
     final known = _modelNames[key];
-    return known == null ? m : ChatModelSelection(m.id, name: known, effort: m.effort);
+    return known == null
+        ? m
+        : ChatModelSelection(m.id, name: known, effort: m.effort, planner: m.planner, executor: m.executor);
   }
 
   @override
@@ -106,12 +108,17 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   Timer? _modelTimer;
   int _modelRead = 0;
 
-  /// The TUI's selection for Pi, OpenCode, or Codex before its first record.
+  /// The TUI's selection for a live model picker or Codex before its first record.
   ChatModelSelection? _liveModel;
+  ChatModelsResult? _agyCatalog;
+  String? _mode;
+  @override
+  String? get mode => _mode;
   ModelConflict? _conflict;
   @override
   ModelConflict? get modelConflict => _conflict;
   bool get _liveModels => agent != null && AgentKind.of(agent!).liveModels;
+  bool get _agy => agent == 'agy';
   bool get _codexBeforeRecord => agent == 'codex' && _beforeRecord;
 
   /// The generation the catalog of Codex's pane was last read in, null once a
@@ -196,7 +203,9 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     final nextAgent = fixedAgent ?? presence?.kind;
     final openCode = nextAgent == 'opencode';
     final codex = nextAgent == 'codex';
-    final nextTarget = !readOnly && (nextAgent == 'pi' || openCode || codex) ? session?.name : null;
+    final nextTarget = !readOnly && (nextAgent == 'pi' || nextAgent == 'agy' || openCode || codex)
+        ? session?.name
+        : null;
     final foreground = readOnly || session == null ? null : sessionAgentPane(session, activeOnly: true)?.agent;
     final nextSteer = foreground?.kind == nextAgent && nextAgent != null && AgentKind.of(nextAgent).chatSteer
         ? switch (foreground?.steer) {
@@ -244,7 +253,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
       return;
     }
     final enteringFirstRecord = _beforeRecord && sameProcess && nextAgent == agent && nextPath != null;
-    final renamed = codex && sameProcess && nextPath == path && nextTarget != _target;
+    final renamed = (codex || nextAgent == 'agy') && sameProcess && nextPath == path && nextTarget != _target;
     _process = nextProcess;
     _target = nextTarget;
     _beforeRecord = beforeRecord;
@@ -257,6 +266,8 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     final generation = ++_generation;
     _modelTimer?.cancel();
     _liveModel = null;
+    _agyCatalog = null;
+    _mode = null;
     _conflict = null;
     unawaited(_subscription?.cancel());
     final old = _feed;
@@ -339,6 +350,16 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
 
   ChatModelsParams? _modelsParams(String session, {bool currentOnly = false}) {
     if (_codexBeforeRecord) return ChatModelsParams(session: session, agent: 'codex', currentOnly: currentOnly);
+    if (_agy) {
+      final params = ChatModelsParams(
+        session: session,
+        agent: 'agy',
+        transcriptPath: path,
+        agentPid: path == null && _beforeRecord ? _process?.$2 : null,
+        currentOnly: currentOnly,
+      );
+      return params.validAgy ? params : null;
+    }
     if (agent == 'pi') {
       return path == null
           ? null
@@ -357,44 +378,60 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
 
   /// The selection a read tells, and OpenCode's disagreement with its
   /// session, which still tells the TUI's selection (ADR-0080).
-  (ChatModelSelection?, ModelConflict?) _currentOf(ChatModelsResult reply) {
+  (ChatModelSelection?, ModelConflict?, String?) _currentOf(ChatModelsResult reply) {
     final binding = reply.binding, current = reply.current;
-    if (_codexBeforeRecord) return (_paneCurrent(reply), null);
-    if (binding == null || current == null) return (null, null);
-    if (reply.reason == null) return (current, null);
-    if (agent != 'opencode' || reply.reason != 'modelConflict') return (null, null);
+    if (_codexBeforeRecord) return (_paneCurrent(reply), null, null);
+    if (_agy) {
+      if (!reply.validLiveFor('agy') || (reply.reason?.isNotEmpty ?? false)) return (null, null, null);
+      return (current, null, reply.mode?.isEmpty == true ? null : reply.mode);
+    }
+    if (binding == null || current == null) return (null, null, null);
+    if (reply.reason == null) return (current, null, null);
+    if (agent != 'opencode' || reply.reason != 'modelConflict') return (null, null, null);
     // The name comes from the agent: made safe, as the catalog's.
     final name = current.name == null ? null : TextSafe.line(current.name!, 64);
-    return (current, ModelConflict(model: current.id, name: name, effort: current.effort, binding: binding));
+    return (current, ModelConflict(model: current.id, name: name, effort: current.effort, binding: binding), null);
   }
 
-  // Pi and OpenCode poll; Codex reads once on entering its empty chat.
+  // Live model readers poll; Codex reads once on entering its empty chat.
   // Discard answers overtaken by a picker read, write or record change.
   Future<void> _readLiveModel(int generation, String session) async {
+    if (closed || generation != _generation) return;
     final params = _modelsParams(session, currentOnly: true);
     if (params == null) return;
     final read = ++_modelRead;
     ChatModelSelection? current;
     ModelConflict? conflict;
+    String? mode;
     try {
-      (current, conflict) = _currentOf(await backend.liveModels(params));
+      (current, conflict, mode) = _currentOf(await backend.liveModels(params));
     } catch (_) {
       // A disconnected or older helper cannot confirm the current selection.
     }
     if (closed || generation != _generation) return;
-    if (read == _modelRead) _takeLiveModel(current, conflict: conflict);
-    if (_liveModels) _modelTimer = Timer(const Duration(seconds: 3), () => _readLiveModel(generation, session));
+    if (read == _modelRead) _takeLiveModel(current, conflict: conflict, mode: mode);
+    if (!_agy || read == _modelRead) _scheduleModelPoll(generation, session);
   }
 
-  void _takeLiveModel(ChatModelSelection? m, {ModelConflict? conflict}) {
+  void _scheduleModelPoll(int generation, String session) {
+    if (closed || generation != _generation || !_liveModels) return;
+    _modelTimer?.cancel();
+    _modelTimer = Timer(const Duration(seconds: 3), () => _readLiveModel(generation, session));
+  }
+
+  void _takeLiveModel(ChatModelSelection? m, {ModelConflict? conflict, String? mode}) {
     m = owner._named(agent, m);
     final changed =
         _liveModel?.id != m?.id ||
         _liveModel?.name != m?.name ||
         _liveModel?.effort != m?.effort ||
-        _conflict != conflict;
+        _liveModel?.planner != m?.planner ||
+        _liveModel?.executor != m?.executor ||
+        _conflict != conflict ||
+        _mode != mode;
     _liveModel = m;
     _conflict = conflict;
+    _mode = mode;
     _live.model = m?.toJson();
     _stretch?.follow(_live);
     if (changed) notifyListeners();
@@ -588,6 +625,10 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
       return const Sent.not(NotSent.noAgent);
     }
     if (when != null && attachments.isNotEmpty) return const Sent.not(NotSent.other);
+    if (_agy && when != null) {
+      if (when != SendWhen.step) return const Sent.not(NotSent.other);
+      if (_steer != Steer.ready) return Sent.not(_steer == Steer.setup ? NotSent.keys : NotSent.running);
+    }
     final openCode = agent == 'opencode', target = openCode ? _openCodeTarget : null;
     if (openCode && target == null) return const Sent.not(NotSent.noAgent);
     return Sent.send(
@@ -604,7 +645,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         ),
       ),
     );
-  }, pastedOnError: !_liveModels); // Pi and OpenCode leave nothing in their input on an unknown outcome.
+  }, pastedOnError: !_liveModels || _agy); // Pi and OpenCode have no pending paste on an unknown outcome.
 
   @override
   Future<ModelCatalog> models() async {
@@ -616,12 +657,23 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     final params = _modelsParams(session.name);
     if (params == null && (agent != 'codex' || feed == null)) return ModelCatalog.empty;
     final generation = _generation;
-    final read = _codexBeforeRecord ? _modelRead : null;
+    final agy = _agy;
+    if (agy) {
+      _modelTimer?.cancel();
+      _agyCatalog = null;
+    }
+    final read = agy ? ++_modelRead : (_codexBeforeRecord ? _modelRead : null);
     try {
       final catalog = params != null ? await backend.liveModels(params) : await feed!.models(session: session.name);
       if (closed || generation != _generation) return ModelCatalog.empty;
-      if (live) {
-        final (current, conflict) = _currentOf(catalog);
+      if (agy) {
+        if (read != _modelRead) return ModelCatalog.empty;
+        final (current, _, mode) = _currentOf(catalog);
+        if (current != null && catalog.models.isNotEmpty) _agyCatalog = catalog;
+        _takeLiveModel(current, mode: mode);
+        if (current == null) return ModelCatalog.empty;
+      } else if (live) {
+        final (current, conflict, _) = _currentOf(catalog);
         // An older helper tells the disagreement alone (ADR-0080).
         if (openCode && current == null && catalog.reason == 'modelConflict') return ModelCatalog.conflicted;
         if (current == null && catalog.models.isEmpty) return ModelCatalog.empty;
@@ -642,21 +694,94 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         _paneCatalog = null;
       }
       if (catalog.models.isEmpty) return ModelCatalog.empty;
+      final roles = agy ? catalog.orchestrator : null;
       return ModelCatalog(
         binding: live ? catalog.binding : null,
-        models: [
-          for (final m in catalog.models)
-            ModelOption(
-              id: m.id,
-              name: TextSafe.line(m.name ?? '', 64).isEmpty ? m.id : TextSafe.line(m.name ?? '', 64),
-              // OpenCode's model default is a stop of its own, first.
-              efforts: openCode ? [openCodeDefault, ...m.efforts.where((e) => e != openCodeDefault)] : m.efforts,
-              defaultEffort: m.defaultEffort,
-            ),
-        ],
+        models: [for (final m in catalog.models) _modelOption(m, openCode: openCode)],
+        roles: roles == null
+            ? null
+            : ModelRoles(
+                planners: [for (final m in roles.planners) _modelOption(m)],
+                executors: [for (final m in roles.executors) _modelOption(m)],
+              ),
       );
     } catch (_) {
+      if (agy && !closed && generation == _generation && read == _modelRead) _takeLiveModel(null);
       return ModelCatalog.empty;
+    } finally {
+      if (agy && read == _modelRead) _scheduleModelPoll(generation, session.name);
+    }
+  }
+
+  ModelOption _modelOption(ChatModelOption m, {bool openCode = false}) {
+    final name = TextSafe.line(m.name ?? '', 64);
+    return ModelOption(
+      id: m.id,
+      name: name.isEmpty ? m.id : name,
+      // OpenCode's model default is a stop of its own, first.
+      efforts: openCode ? [openCodeDefault, ...m.efforts.where((e) => e != openCodeDefault)] : m.efforts,
+      defaultEffort: m.defaultEffort,
+    );
+  }
+
+  static bool _roleOffered(ModelRole? wanted, List<ChatModelOption> options) =>
+      wanted != null &&
+      options.any(
+        (m) => m.id == wanted.id && (m.efforts.isEmpty ? wanted.effort == null : m.efforts.contains(wanted.effort)),
+      );
+
+  static bool _roleTaken(ModelRole? wanted, ChatModelRole? current) =>
+      wanted != null && current?.id == wanted.id && (wanted.effort == null || current?.effort == wanted.effort);
+
+  Future<Sent> _switchAgyModel(String session, ModelChange change) async {
+    final target = _modelsParams(session), catalog = _agyCatalog;
+    if (target == null || catalog == null || change.binding != catalog.binding) return const Sent.not(NotSent.changed);
+    final planner = change.planner, executor = change.executor, roles = catalog.orchestrator;
+    final orchestrator = change.model == chatOrchestratorModel;
+    final params = ChatModelParams(
+      session: session,
+      agent: 'agy',
+      transcriptPath: target.transcriptPath,
+      agentPid: target.agentPid,
+      binding: change.binding,
+      model: change.model,
+      effort: change.effort,
+      ultracode: change.ultracode,
+      planner: planner == null ? null : ChatModelRole(id: planner.id, effort: planner.effort),
+      executor: executor == null ? null : ChatModelRole(id: executor.id, effort: executor.effort),
+    );
+    if (!params.validAgy ||
+        !catalog.models.any(
+          (m) => m.id == change.model && (change.effort == null || m.efforts.contains(change.effort)),
+        ) ||
+        (orchestrator &&
+            (roles == null || !_roleOffered(planner, roles.planners) || !_roleOffered(executor, roles.executors)))) {
+      return const Sent.not(NotSent.other);
+    }
+    final generation = _generation, read = ++_modelRead;
+    _agyCatalog = null;
+    _modelTimer?.cancel();
+    try {
+      final result = await backend.chatModel(params);
+      if (!result.sent || (result.reason?.isNotEmpty ?? false)) {
+        return Sent.not(NotSent.of(result.reason), pasted: result.pasted);
+      }
+      final current = result.current;
+      if (closed ||
+          generation != _generation ||
+          current == null ||
+          !current.validAgy ||
+          current.id != change.model ||
+          result.pasted ||
+          (result.command?.isNotEmpty ?? false) ||
+          (change.effort != null && current.effort != change.effort) ||
+          (orchestrator && (!_roleTaken(planner, current.planner) || !_roleTaken(executor, current.executor)))) {
+        return Sent.not(NotSent.unknown, pasted: result.pasted);
+      }
+      if (read == _modelRead) _takeLiveModel(current, mode: _mode);
+      return const Sent.ok();
+    } finally {
+      if (read == _modelRead) _scheduleModelPoll(generation, session);
     }
   }
 
@@ -669,6 +794,8 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     final sent = await sentResult(() async {
       final session = backendSession(backend, sessionId);
       if (closed || readOnly || session == null || agent == null) return const Sent.not(NotSent.noAgent);
+      if (_agy) return _switchAgyModel(session.name, change);
+      if (change.planner != null || change.executor != null) return const Sent.not(NotSent.other);
       final target = openCode ? _openCodeTarget : null;
       if (live && (change.binding == null || (openCode ? target == null : path == null))) {
         return const Sent.not(NotSent.changed);
@@ -725,7 +852,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
       }
       command = result.command;
       return const Sent.ok();
-    }, pastedOnError: !live);
+    }, pastedOnError: !live || _agy);
     return ModelSent(sent, command: command);
   }
 
@@ -800,6 +927,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     closed = true;
     _queue = const ChatQueue();
     _steer = null;
+    _mode = null;
     _modelTimer?.cancel();
     _wake();
     _generation++;

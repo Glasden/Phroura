@@ -11,6 +11,7 @@ import 'package:phroura/state/chat.dart';
 import 'package:phroura/state/fake/fake_chat.dart';
 import 'package:phroura/state/fake/fake_prompts.dart';
 import 'package:phroura/state/fake/scenario.dart';
+import 'package:phroura/state/models.dart';
 import 'package:phroura/state/settings.dart';
 import 'package:phroura_core/phroura_core.dart';
 
@@ -70,6 +71,24 @@ class _Silent extends FakeChat {
 }
 
 void main() {
+  test('agy exposes picker roles, immediate steering and a configurable fake mode', () {
+    expect(AgentKind.values.where((agent) => agent.liveModels), [AgentKind.pi, AgentKind.agy, AgentKind.opencode]);
+    expect(AgentKind.values.where((agent) => agent.modelRoles), [AgentKind.agy]);
+    expect(AgentKind.values.where((agent) => agent.levelCommand), [AgentKind.claude, AgentKind.agy]);
+    expect(AgentKind.values.where((agent) => agent.chatSteer), [AgentKind.claude, AgentKind.codex, AgentKind.agy]);
+    expect(AgentKind.values.where((agent) => agent.chatSteerTurn), [AgentKind.codex]);
+    expect(AgentKind.values.where((agent) => agent.steerNow), [AgentKind.agy]);
+    final handle = FakeChat(const [], mode: 'plan');
+    addTearDown(handle.close);
+    expect(handle.mode, 'plan');
+    var notifications = 0;
+    handle.addListener(() => notifications++);
+    handle.setMode('plan');
+    handle.setMode('accept-edits');
+    expect(handle.mode, 'accept-edits');
+    expect(notifications, 1);
+  });
+
   testWidgets('the input is short until the keyboard is wanted, and open while it holds words', (tester) async {
     await pumpChat(tester, chatStore(), 'attach');
     var r = _composer(tester);

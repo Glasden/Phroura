@@ -124,6 +124,7 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
     this.readOnly = false,
     this._steer,
     this._queue = const ChatQueue(),
+    this._mode,
   }) : earlier = [...?earlier],
        _codex = (model?['id'] as String? ?? '').startsWith('gpt-') {
     state.apply(ChatUpdate(reset: true, rows: rows, agents: agents, delegations: delegations, model: model));
@@ -160,6 +161,7 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   final bool readOnly, _codex;
   Steer? _steer;
   ChatQueue _queue;
+  String? _mode;
   final _modelTimers = <Timer>[];
 
   @override
@@ -167,6 +169,15 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
 
   @override
   ChatQueue get queue => closed || readOnly ? const ChatQueue() : _queue;
+
+  @override
+  String? get mode => closed || readOnly ? null : _mode;
+
+  void setMode(String? mode) {
+    if (_mode == mode) return;
+    _mode = mode;
+    notifyListeners();
+  }
 
   /// For the tests: what the snapshot says of the chords, and the TUI's queue.
   void setSteer(Steer? steer) {

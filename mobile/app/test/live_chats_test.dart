@@ -69,7 +69,7 @@ void main() {
     backend.snapshot.value = TmuxSnapshot(
       sessions: [testSession(kind: 'agy', steer: 'ready')],
     );
-    expect(h.steer, isNull);
+    expect(h.steer, Steer.ready);
   });
 
   test('queue is replaced by feed updates and cleared on end, error, path switch and close', () async {
@@ -205,7 +205,7 @@ void main() {
     backend.feeds.single.add(const ChatUpdate(queue: _queue));
     expect(readOnly.steer, isNull);
     final live = chats.open(r'$1');
-    for (final session in [testSession(kind: 'agy'), testSession(agent: false)]) {
+    for (final session in [testSession(kind: 'pi'), testSession(agent: false)]) {
       backend.snapshot.value = TmuxSnapshot(sessions: [session]);
       if (session.windows.single.panes.single.agent != null) {
         backend.feeds.last.add(const ChatUpdate(queue: _queue));
@@ -220,6 +220,56 @@ void main() {
     }
     expect(backend.sendNowRequests, isEmpty);
     expect(backend.withdrawRequests, isEmpty);
+  });
+
+  test('agy steers immediately when ready and uses the subscribed screen queue', () async {
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'agy', state: 'running', steer: 'setup')],
+    );
+    final h = chats.open(r'$1');
+    expect((await h.send('steer', when: SendWhen.step)).reason, NotSent.keys);
+    expect(backend.sendRequests, isEmpty);
+    final feed = backend.feeds.single;
+    expect(feed.session, 'ph-test-1');
+
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'agy', state: 'running', steer: 'ready')],
+    );
+    expect(backend.feeds.single, same(feed));
+    expect((await h.send('follow up', when: SendWhen.turn)).reason, NotSent.other);
+    expect((await h.send('steer', attachments: ['/file'], when: SendWhen.step)).sent, isFalse);
+    final steered = await h.send('steer', when: SendWhen.step);
+    expect((steered.sent, steered.queued), (true, false));
+    expect(backend.sendRequests.single.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'agy',
+      'transcriptPath': '/records/main.jsonl',
+      'text': 'steer',
+      'running': 'step',
+    });
+    expect(h.queue.items, isEmpty);
+    feed.add(
+      const ChatUpdate(
+        queue: ChatQueue(
+          sendNow: true,
+          items: [
+            ChatQueueItem(text: 'sending', when: 'step'),
+            ChatQueueItem(text: 'queued from terminal', when: 'turn', withdrawable: true),
+          ],
+        ),
+      ),
+    );
+    expect(h.queue.items.map((item) => item.withdrawable), [false, true]);
+    expect(h.queue.sendNow, isTrue);
+    expect((await h.sendNow()).sent, isTrue);
+    backend.onWithdraw = (_) async => const ChatWithdrawResult(withdrawn: ['queued from terminal']);
+    expect((await h.withdraw()).texts, ['queued from terminal']);
+    const queueTarget = {'session': 'ph-test-1', 'agent': 'agy', 'transcriptPath': '/records/main.jsonl'};
+    expect(backend.sendNowRequests.single.toJson(), queueTarget);
+    expect(backend.withdrawRequests.single.toJson(), queueTarget);
+    expect(h.queue.items, hasLength(2));
+    feed.add(const ChatUpdate(queue: ChatQueue()));
+    expect(h.queue.items, isEmpty);
   });
 
   test('steer demo has a running Codex chat and exercises both queue actions', () async {
@@ -613,6 +663,181 @@ void main() {
         const ChatModelResult(sent: true, current: ChatModelSelection('local/smart', effort: 'off'));
     expect((await h.switchModel(ModelChange.live('local/smart', 'high', binding))).sent.sent, isFalse);
     h.close();
+  });
+
+  testWidgets('agy model polling uses the PID before its first record and the transcript afterward', (tester) async {
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'agy', pid: 4321, transcript: null, sessionId: null)],
+    );
+    final binding = 'a' * 64;
+    backend.onLiveModels = (_) async => ChatModelsResult(
+      binding: binding,
+      current: const ChatModelSelection('neon', effort: 'high'),
+    );
+    final h = chats.open(r'$1');
+    addTearDown(h.close);
+    await tester.pump();
+    expect(backend.liveModelRequests.single.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'agy',
+      'agentPid': 4321,
+      'currentOnly': true,
+    });
+    await tester.pump(const Duration(seconds: 2));
+    expect(backend.liveModelRequests, hasLength(1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(backend.liveModelRequests, hasLength(2));
+    expect(backend.liveModelRequests.last.currentOnly, isTrue);
+
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'agy', pid: 4321)]);
+    await tester.pump();
+    expect(backend.liveModelRequests.last.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'agy',
+      'transcriptPath': '/records/main.jsonl',
+      'currentOnly': true,
+    });
+    expect(backend.feeds.single.session, 'ph-test-1');
+    expect(h.state.model?['id'], 'neon');
+    backend.feeds.single.add(const ChatUpdate(reset: true, model: {'id': 'historical'}));
+    expect(h.state.model?['id'], 'neon');
+
+    final conversation = h.conversationKey;
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'agy', pid: 4321, name: 'ph-renamed-1')],
+    );
+    await tester.pump();
+    expect(h.conversationKey, same(conversation));
+    expect(backend.liveModelRequests.last.session, 'ph-renamed-1');
+    expect(backend.feeds.last.session, 'ph-renamed-1');
+    h.close();
+  });
+
+  testWidgets('agy mode comes from the latest successful read and changes notify listeners', (tester) async {
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'agy')]);
+    final binding = 'a' * 64;
+    const current = ChatModelSelection('neon', effort: 'high');
+    ChatModelsResult ok(String? mode) => ChatModelsResult(binding: binding, current: current, mode: mode);
+    final initial = Completer<ChatModelsResult>();
+    var next = ok('accept-edits');
+    backend.onLiveModels = (p) => backend.liveModelRequests.length == 1 ? initial.future : Future.value(next);
+    final h = chats.open(r'$1');
+    addTearDown(h.close);
+    final modes = <String?>[];
+    h.addListener(() => modes.add(h.mode));
+    await h.models();
+    expect(h.mode, 'accept-edits');
+    initial.complete(ok('plan'));
+    await tester.pump();
+    expect(h.mode, 'accept-edits', reason: 'the older poll was overtaken by the catalog read');
+
+    next = ok('future-mode');
+    await tester.pump(const Duration(seconds: 3));
+    expect(h.mode, 'future-mode');
+    next = ok(null);
+    await tester.pump(const Duration(seconds: 3));
+    expect(h.mode, isNull);
+    next = ok('plan');
+    await tester.pump(const Duration(seconds: 3));
+    expect(h.mode, 'plan');
+    next = ChatModelsResult(binding: binding, current: current, mode: 'accept-edits', reason: 'unknown');
+    expect(await h.models(), same(ModelCatalog.empty));
+    expect(h.mode, isNull);
+
+    next = ok('plan');
+    await tester.pump(const Duration(seconds: 3));
+    expect(h.mode, 'plan');
+    next = ok('invalid mode');
+    await tester.pump(const Duration(seconds: 3));
+    expect(h.mode, isNull);
+    next = ok('plan');
+    await tester.pump(const Duration(seconds: 3));
+    expect(h.mode, 'plan');
+    backend.onLiveModels = (_) async => throw const LinkFailure('unavailable');
+    await tester.pump(const Duration(seconds: 3));
+    expect(h.mode, isNull);
+    expect(modes, ['accept-edits', 'future-mode', null, 'plan', null, 'plan', null, 'plan', null]);
+    h.close();
+  });
+
+  test('agy checks bound Orchestrator roles and accepts the default effort for an ordinary switch', () async {
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'agy', pid: 4321, sessionId: null, transcript: null)],
+    );
+    final binding = 'a' * 64;
+    const neon = ChatModelOption(id: 'neon', name: 'Neon', efforts: ['high', 'medium']);
+    const single = ChatModelOption(id: 'single', name: 'Single', efforts: []);
+    const orchestrator = ChatModelOption(id: 'orchestrator', name: 'Orchestrator', efforts: []);
+    const plain = ChatModelSelection('neon', effort: 'high');
+    backend.onLiveModels = (p) async => ChatModelsResult(
+      binding: binding,
+      current: plain,
+      mode: 'plan',
+      models: p.currentOnly ? [] : const [neon, single, orchestrator],
+      orchestrator: p.currentOnly ? null : const ChatModelRoleOptions(planners: [neon], executors: [single]),
+    );
+    final h = chats.open(r'$1');
+    final catalog = await h.models();
+    expect(backend.liveModelRequests.last.toJson(), {'session': 'ph-test-1', 'agent': 'agy', 'agentPid': 4321});
+    expect(catalog.models.map((m) => m.efforts), [
+      ['high', 'medium'],
+      [],
+      [],
+    ]);
+    expect(catalog.roles?.planners.single.id, 'neon');
+    expect(catalog.roles?.executors.single.name, 'Single');
+    expect(catalog.binding, binding);
+
+    final choice = ModelChange.orchestrator(const ModelRole('neon', 'medium'), const ModelRole('single'), binding);
+    final missingEffort = ModelChange.orchestrator(const ModelRole('neon'), const ModelRole('single'), binding);
+    expect((await h.switchModel(missingEffort)).sent.reason, NotSent.other);
+    expect((await h.switchModel(ModelChange.live('orchestrator', 'high', binding))).sent.reason, NotSent.other);
+    expect(backend.modelRequests, isEmpty);
+
+    ChatModelSelection selection({String plannerEffort = 'medium', String executor = 'single'}) => ChatModelSelection(
+      'orchestrator',
+      name: 'Orchestrator',
+      planner: ChatModelRole(id: 'neon', effort: plannerEffort),
+      executor: ChatModelRole(id: executor, effort: 'low'),
+    );
+    var reported = selection(executor: 'other');
+    backend.onModel = (_) async => ChatModelResult(sent: true, current: reported);
+    expect((await h.switchModel(choice)).sent.reason, NotSent.unknown);
+    expect(h.state.model?['id'], 'neon');
+    expect(backend.modelRequests.single.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'agy',
+      'agentPid': 4321,
+      'binding': binding,
+      'model': 'orchestrator',
+      'planner': {'id': 'neon', 'effort': 'medium'},
+      'executor': {'id': 'single'},
+    });
+    await h.models();
+    reported = selection(plannerEffort: 'high');
+    expect((await h.switchModel(choice)).sent.reason, NotSent.unknown);
+    await h.models();
+    reported = selection();
+    expect((await h.switchModel(choice)).sent.sent, isTrue);
+    expect(h.state.model, reported.toJson());
+    expect(h.mode, 'plan');
+
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'agy', pid: 4321)]);
+    await h.models();
+    reported = const ChatModelSelection('neon', effort: 'medium');
+    expect((await h.switchModel(ModelChange.live('neon', null, binding))).sent.sent, isTrue);
+    expect(backend.modelRequests.last.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'agy',
+      'transcriptPath': '/records/main.jsonl',
+      'binding': binding,
+      'model': 'neon',
+    });
+    expect(h.state.model?['effort'], 'medium');
+    await h.models();
+    reported = const ChatModelSelection('single');
+    expect((await h.switchModel(ModelChange.live('single', null, binding))).sent.sent, isTrue);
+    expect(h.state.model, {'id': 'single'});
   });
 
   test('Codex reads this session catalog, cleans names and keeps levels/defaults', () async {

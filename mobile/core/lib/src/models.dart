@@ -727,6 +727,8 @@ class ChatModelParams {
     this.agentSessionId,
     this.agentPid,
     this.nativeMenu = false,
+    this.planner,
+    this.executor,
   });
   final String session, agent;
   final String? transcriptPath, model, effort;
@@ -734,6 +736,19 @@ class ChatModelParams {
   final String? binding, agentSessionId;
   final int? agentPid;
   final bool nativeMenu;
+  final ChatModelRole? planner, executor;
+
+  /// agy's structured write target and selection (§6.23).
+  bool get validAgy =>
+      agent == 'agy' &&
+      _AgyModels.validTarget(session, transcriptPath, agentSessionId, agentPid) &&
+      _AgyModels.validBinding(binding) &&
+      ultracode == null &&
+      !nativeMenu &&
+      (model == chatOrchestratorModel
+          ? _AgyModels.absent(effort) && planner?._validChoice == true && executor?._validChoice == true
+          : _AgyModels.validId(model) && _AgyModels.validEffort(effort) && planner == null && executor == null);
+
   factory ChatModelParams.fromJson(JsonMap j) => ChatModelParams(
     session: j['session'] as String,
     agent: j['agent'] as String,
@@ -744,7 +759,9 @@ class ChatModelParams {
     binding: j['binding'] as String?,
     agentSessionId: j['agentSessionId'] as String?,
     agentPid: j['agentPid'] as int?,
-    nativeMenu: j['nativeMenu'] == true,
+    nativeMenu: j['nativeMenu'] as bool? ?? false,
+    planner: j['planner'] == null ? null : ChatModelRole.fromJson(jsonMap(j['planner'])),
+    executor: j['executor'] == null ? null : ChatModelRole.fromJson(jsonMap(j['executor'])),
   );
   JsonMap toJson() => {
     'session': session,
@@ -757,6 +774,8 @@ class ChatModelParams {
     if (agentSessionId != null) 'agentSessionId': agentSessionId,
     if (agentPid != null) 'agentPid': agentPid,
     if (nativeMenu) 'nativeMenu': true,
+    if (planner != null) 'planner': planner!.toJson(),
+    if (executor != null) 'executor': executor!.toJson(),
   };
 }
 
@@ -766,13 +785,19 @@ class ChatModelResult {
   final String? reason, command;
   final ChatModelSelection? current;
   bool get accepted => sent && reason == null;
-  factory ChatModelResult.fromJson(JsonMap j) => ChatModelResult(
+  factory ChatModelResult.fromJson(JsonMap j, {String? agent}) => ChatModelResult(
     sent: j['sent'] as bool? ?? false,
     reason: j['reason'] as String?,
     pasted: j['pasted'] as bool? ?? false,
     command: j['command'] as String?,
-    current: ChatModelSelection.parse(j['current']) ?? ChatModelSelection.parse(j['current'], live: false),
+    current: _parseCurrent(j['current'], agent),
   );
+
+  static ChatModelSelection? _parseCurrent(Object? raw, String? agent) {
+    if (agent == 'agy') return ChatModelSelection.parse(raw, agent: agent);
+    return ChatModelSelection.parse(raw, live: true) ?? ChatModelSelection.parse(raw, live: false);
+  }
+
   JsonMap toJson() => {
     'sent': sent,
     if (reason != null) 'reason': reason,
@@ -796,6 +821,13 @@ class ChatModelsParams {
   final String? subscriptionId, agent, transcriptPath, agentSessionId;
   final int? agentPid;
   final bool currentOnly;
+
+  /// agy's read target (§6.16).
+  bool get validAgy =>
+      agent == 'agy' &&
+      _AgyModels.absent(subscriptionId) &&
+      _AgyModels.validTarget(session, transcriptPath, agentSessionId, agentPid);
+
   factory ChatModelsParams.fromJson(JsonMap j) => ChatModelsParams(
     subscriptionId: j['subscriptionId'] as String?,
     session: j['session'] as String,
@@ -803,7 +835,7 @@ class ChatModelsParams {
     transcriptPath: j['transcriptPath'] as String?,
     agentPid: j['agentPid'] as int?,
     agentSessionId: j['agentSessionId'] as String?,
-    currentOnly: j['currentOnly'] == true,
+    currentOnly: j['currentOnly'] as bool? ?? false,
   );
   JsonMap toJson() => {
     if (subscriptionId != null) 'subscriptionId': subscriptionId,
@@ -816,17 +848,68 @@ class ChatModelsParams {
   };
 }
 
+const chatOrchestratorModel = 'orchestrator';
+
+class ChatModelRole {
+  const ChatModelRole({this.id, this.name, this.effort});
+  final String? id, name, effort;
+
+  bool get _validId => _AgyModels.validId(id) && id != chatOrchestratorModel;
+  bool get _validChoice => _validId && _AgyModels.absent(name) && _AgyModels.validEffort(effort);
+  bool get _validCurrent =>
+      (_validId || _AgyModels.absent(id) && !_AgyModels.absent(name)) &&
+      _AgyModels.validName(name) &&
+      _AgyModels.validEffort(effort);
+
+  factory ChatModelRole.fromJson(JsonMap j) =>
+      ChatModelRole(id: j['id'] as String?, name: j['name'] as String?, effort: j['effort'] as String?);
+
+  JsonMap toJson() => {'id': ?id, 'name': ?name, 'effort': ?effort};
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChatModelRole && other.id == id && other.name == name && other.effort == effort;
+
+  @override
+  int get hashCode => Object.hash(id, name, effort);
+}
+
+class ChatModelRoleOptions {
+  const ChatModelRoleOptions({required this.planners, required this.executors});
+  final List<ChatModelOption> planners, executors;
+
+  bool get _valid => _AgyModels.validOptions(planners, roles: true) && _AgyModels.validOptions(executors, roles: true);
+
+  factory ChatModelRoleOptions.fromJson(JsonMap j) => ChatModelRoleOptions(
+    planners: _AgyModels.parseOptions(j['planners'], roles: true),
+    executors: _AgyModels.parseOptions(j['executors'], roles: true),
+  );
+
+  JsonMap toJson() => {
+    'planners': planners.map((m) => m.toJson()).toList(),
+    'executors': executors.map((m) => m.toJson()).toList(),
+  };
+}
+
 class ChatModelSelection {
-  const ChatModelSelection(this.id, {this.name, this.effort});
+  const ChatModelSelection(this.id, {this.name, this.effort, this.planner, this.executor});
   final String id;
   final String? name, effort;
-  static final _forbidden = RegExp(r'[\s\p{Cc}\p{Cf}]', unicode: true);
+  final ChatModelRole? planner, executor;
+  static final _forbidden = RegExp(r'[\s\p{Cc}\p{Cf}\p{Cs}]', unicode: true);
   // As Go's hasControl: control and format characters, and the replacement character.
-  static final _control = RegExp(r'[\p{Cc}\p{Cf}\uFFFD]', unicode: true);
+  static final _control = RegExp(r'[\p{Cc}\p{Cf}\p{Cs}\uFFFD]', unicode: true);
   static bool validToken(String s, int limit) =>
       s.isNotEmpty && utf8.encode(s).length <= limit && !_forbidden.hasMatch(s);
   static bool validId(String id) => validToken(id, 256) && id.indexOf('/') > 0 && id.indexOf('/') < id.length - 1;
-  static ChatModelSelection? parse(Object? raw, {bool live = true}) {
+  bool get validAgy =>
+      _AgyModels.validName(name) &&
+      (id == chatOrchestratorModel
+          ? _AgyModels.absent(effort) && planner?._validCurrent == true && executor?._validCurrent == true
+          : _AgyModels.validId(id) && _AgyModels.validEffort(effort) && planner == null && executor == null);
+
+  /// Parses state.model's live selection, or an explicitly requested wire variant.
+  static ChatModelSelection? parse(Object? raw, {bool? live, String? agent}) {
     if (raw is! Map) return null;
     final id = raw['id'], name = raw['name'], effort = raw['effort'];
     if (id is! String ||
@@ -834,7 +917,22 @@ class ChatModelSelection {
         (effort != null && effort is! String)) {
       return null;
     }
-    if (live) {
+    if (agent == 'agy') {
+      try {
+        final selection = ChatModelSelection(
+          id,
+          name: name as String?,
+          effort: effort as String?,
+          planner: raw['planner'] == null ? null : ChatModelRole.fromJson(jsonMap(raw['planner'])),
+          executor: raw['executor'] == null ? null : ChatModelRole.fromJson(jsonMap(raw['executor'])),
+        );
+        return selection.validAgy ? selection : null;
+      } on TypeError {
+        return null;
+      }
+    }
+    if (raw['planner'] != null || raw['executor'] != null) return null;
+    if (live != false) {
       if (!validId(id) || (effort is String && !validToken(effort, 64))) return null;
     } else if (!ChatModelOption._validId(id) ||
         !ChatModelOption._efforts.contains(effort) ||
@@ -844,7 +942,13 @@ class ChatModelSelection {
     return ChatModelSelection(id, name: name as String?, effort: effort as String?);
   }
 
-  JsonMap toJson() => {'id': id, if (name != null) 'name': name, if (effort != null) 'effort': effort};
+  JsonMap toJson() => {
+    'id': id,
+    'name': ?name,
+    'effort': ?effort,
+    if (planner != null) 'planner': planner!.toJson(),
+    if (executor != null) 'executor': executor!.toJson(),
+  };
 }
 
 /// A model catalog entry (§6.16). Display names still need TextSafe at the UI.
@@ -878,12 +982,55 @@ class ChatModelOption {
 }
 
 class ChatModelsResult {
-  const ChatModelsResult({this.models = const [], this.binding, this.current, this.reason});
+  const ChatModelsResult({
+    this.models = const [],
+    this.binding,
+    this.current,
+    this.reason,
+    this.mode,
+    this.orchestrator,
+  });
   final List<ChatModelOption> models;
-  final String? binding, reason;
+  final String? binding, reason, mode;
   final ChatModelSelection? current;
-  factory ChatModelsResult.fromJson(JsonMap j) {
+  final ChatModelRoleOptions? orchestrator;
+
+  /// Validates the full live catalog for the requesting agent (§6.16).
+  bool validLiveFor(String agent) {
+    final current = this.current, roles = orchestrator, mode = this.mode;
+    if (_AgyModels.absent(reason) && (current == null || !_AgyModels.validBinding(binding))) return false;
+    if (agent == 'agy') {
+      return (current == null || current.validAgy) &&
+          (_AgyModels.absent(binding) || _AgyModels.validBinding(binding)) &&
+          (_AgyModels.absent(mode) || ChatModelSelection.validToken(mode!, 32)) &&
+          _AgyModels.validOptions(models) &&
+          (roles == null || models.any((m) => m.id == chatOrchestratorModel) && roles._valid);
+    }
+    return roles == null &&
+        _AgyModels.absent(mode) &&
+        models.length <= 512 &&
+        (current == null ||
+            current.planner == null &&
+                current.executor == null &&
+                ChatModelSelection.validId(current.id) &&
+                _AgyModels.validName(current.name) &&
+                (_AgyModels.absent(current.effort) || ChatModelSelection.validToken(current.effort!, 64))) &&
+        models.map((m) => m.id).toSet().length == models.length &&
+        models.every(
+          (m) =>
+              ChatModelSelection.validId(m.id) &&
+              _AgyModels.validName(m.name) &&
+              m.efforts.length <= 32 &&
+              m.efforts.toSet().length == m.efforts.length &&
+              m.efforts.every((e) => ChatModelSelection.validToken(e, 64)) &&
+              (_AgyModels.absent(m.defaultEffort) || m.efforts.contains(m.defaultEffort)),
+        );
+  }
+
+  factory ChatModelsResult.fromJson(JsonMap j, {String? agent}) {
     final binding = j['binding'];
+    // agy's catalog has its own shape (§6.16): only the request tells it.
+    if (agent == 'agy') return _parseAgy(j);
     final current = ChatModelSelection.parse(j['current'], live: binding != null);
     final live =
         current != null && binding is String && binding.length == 64 && RegExp(r'^[0-9a-f]+$').hasMatch(binding);
@@ -899,12 +1046,93 @@ class ChatModelsResult {
       ),
     );
   }
+
+  static ChatModelsResult _parseAgy(JsonMap j) {
+    const invalid = ChatModelsResult(reason: 'unknown');
+    try {
+      final current = ChatModelSelection.parse(j['current'], agent: 'agy');
+      if (current == null && j['current'] != null) return invalid;
+      final result = ChatModelsResult(
+        models: _AgyModels.parseOptions(j['models']),
+        current: current,
+        binding: j['binding'] as String?,
+        reason: j['reason'] as String?,
+        mode: j['mode'] as String?,
+        orchestrator: j['orchestrator'] == null ? null : ChatModelRoleOptions.fromJson(jsonMap(j['orchestrator'])),
+      );
+      return result.validLiveFor('agy') ? result : invalid;
+    } on TypeError {
+      return invalid;
+    } on FormatException {
+      return invalid;
+    }
+  }
+
   JsonMap toJson() => {
     'models': models.map((m) => m.toJson()).toList(),
     if (binding != null) 'binding': binding,
     if (current != null) 'current': current!.toJson(),
     if (reason != null) 'reason': reason,
+    if (mode != null) 'mode': mode,
+    if (orchestrator != null) 'orchestrator': orchestrator!.toJson(),
   };
+}
+
+abstract final class _AgyModels {
+  static final _id = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$');
+  static final _binding = RegExp(r'^[0-9a-f]{64}$');
+  static const _efforts = {'low', 'medium', 'high', 'xhigh', 'max'};
+
+  static bool absent(String? s) => s == null || s.isEmpty;
+  static bool validId(String? s) => s != null && s.isNotEmpty && _id.stringMatch(s) == s;
+  static bool validBinding(String? s) => s != null && s.isNotEmpty && _binding.stringMatch(s) == s;
+  static bool validEffort(String? s) => absent(s) || _efforts.contains(s);
+  static bool validName(String? s) =>
+      s == null || (utf8.encode(s).length <= 64 && !ChatModelSelection._control.hasMatch(s));
+
+  static bool validTarget(String session, String? path, String? sessionId, int? pid) {
+    if (session.isEmpty ||
+        session.runes.length > 256 ||
+        session.contains(RegExp(r'[.:]')) ||
+        ChatModelSelection._control.hasMatch(session) ||
+        !absent(sessionId)) {
+      return false;
+    }
+    if (path == null || path.isEmpty) return pid != null && pid > 0;
+    return (pid == null || pid == 0) &&
+        path.startsWith('/') &&
+        utf8.encode(path).length <= 16384 &&
+        !path.contains(RegExp(r'[\x00\p{Cs}]', unicode: true)) &&
+        (path == '/' || path.substring(1).split('/').every((part) => part.isNotEmpty && part != '.' && part != '..'));
+  }
+
+  static bool validOptions(List<ChatModelOption> options, {bool roles = false}) =>
+      options.length <= (roles ? 16 : 512) &&
+      options.map((m) => m.id).toSet().length == options.length &&
+      options.every(
+        (m) =>
+            validId(m.id) &&
+            validName(m.name) &&
+            absent(m.defaultEffort) &&
+            (m.id != chatOrchestratorModel || !roles && m.efforts.isEmpty) &&
+            m.efforts.toSet().length == m.efforts.length &&
+            m.efforts.every(_efforts.contains),
+      );
+
+  static List<ChatModelOption> parseOptions(Object? raw, {bool roles = false}) {
+    if (raw is! List || raw.length > (roles ? 16 : 512)) throw const FormatException('Invalid live model list');
+    return List.unmodifiable(
+      raw.map((item) {
+        final j = jsonMap(item);
+        return ChatModelOption(
+          id: j['id'] as String,
+          name: j['name'] as String?,
+          efforts: List<String>.unmodifiable(j['efforts'] as List),
+          defaultEffort: j['defaultEffort'] as String?,
+        );
+      }),
+    );
+  }
 }
 
 class ChatInterruptParams {
