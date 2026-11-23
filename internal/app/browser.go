@@ -395,9 +395,19 @@ func (b *connBrowser) NewTab(ctx context.Context, ep *cdpgate.Endpoint, load str
 func (b *connBrowser) CloseTab(ep *cdpgate.Endpoint, target string) {
 	b.a.o.Platform.Post(func() {
 		if tab := b.a.browserTabOf(ep, target); tab != nil {
-			b.a.destroyRightTab(tab.id)
+			b.a.destroyAgentBrowserTab(tab)
 		}
 	})
+}
+
+func (a *App) destroyAgentBrowserTab(tab *previewTab) {
+	right := a.rightPane(tab.owner)
+	chosen := right.Chosen >= 0 && right.Chosen < len(right.Tabs) && right.Tabs[right.Chosen].ID == tab.id
+	a.destroyRightTab(tab.id)
+	// A browser client closing its own tab must not select the session's stats.
+	if chosen && right.Chosen >= 0 && right.Tabs[right.Chosen].Kind == view.TabStats {
+		right.Chosen = -1
+	}
 }
 
 // CheckURL is §5.7's address rules for a command's URL (cdpgate.Host).
@@ -530,7 +540,7 @@ func (a *App) browserTabFound(tab *previewTab, target, load string) {
 		return
 	}
 	if target == "" {
-		a.destroyRightTab(tab.id)
+		a.destroyAgentBrowserTab(tab)
 		return
 	}
 	tab.browser.target = target

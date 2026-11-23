@@ -54,6 +54,17 @@ func setupPreviewFixture(o deploy.SetupOptions) proto.SetupReport {
 		case t.Kind == proto.SetupPlugin:
 			t.Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 31, Pointer: "/" + proto.ClaudeEnabledPlugins + "/" + proto.ClaudeEnabledPluginKey, Text: "true"}}
 			t.Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Line: 31, Lines: 1, Pointer: "/" + proto.ClaudeEnabledPlugins + "/" + proto.ClaudeEnabledPluginKey}}
+		case t.Kind == proto.SetupOTel && spec.JSONPointers:
+			for _, entry := range proto.ClaudeOTelEnv() {
+				if strings.Contains(entry.Value, proto.SetupOTelTokenPlaceholder) {
+					pointer, value := "/env/"+entry.Key, fmt.Sprintf("%q", entry.Value)
+					t.Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 32, Pointer: pointer, Text: value}}
+					t.Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Line: 32, Lines: 1, Pointer: pointer, Text: value}}
+				}
+			}
+		case t.Kind == proto.SetupOTel:
+			t.Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 12, Text: proto.CodexOTelBlock}}
+			t.Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Line: 12, Lines: 5, Text: proto.CodexOTelBlock}}
 		case t.Kind == proto.SetupStatusline:
 			agent, _ := proto.LookupAgent(t.Agent)
 			wrap := proto.SetupChange{Op: proto.SetupOpWrap, Line: 30, Pointer: "/statusLine/command", Text: agent.Statusline.Prefix, Suffix: agent.Statusline.Suffix}
@@ -185,6 +196,8 @@ func TestSetupSingleCheckMapsFilesAndNotes(t *testing.T) {
 		{proto.SetupMessageTmuxMissing, view.SetupNoteTmuxMissing},
 		{proto.SetupMessageTmuxTooOld, view.SetupNoteTmuxOld},
 		{proto.SetupMessageTooManyChanges, view.SetupNoteTooMany},
+		{proto.SetupMessageClaudeOTelConflict, view.SetupNoteClaudeOTel},
+		{proto.SetupMessageCodexOTelConflict, view.SetupNoteCodexOTel},
 		{proto.SetupMessageAlreadyConfigured, view.SetupNoteNone},
 	} {
 		if got := setupFileModel(proto.SetupTarget{Message: tc.message}, ""); got.Note != tc.note {
@@ -223,13 +236,15 @@ func TestSetupDisplaySanitizesWithoutChangingSavedDigest(t *testing.T) {
 	}
 }
 
-func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
+func TestSetupActionsUseSavedDirectionalExpectations(t *testing.T) {
 	for _, action := range []view.Action{
 		{Kind: view.DoSetupPath}, {Kind: view.DoSetupPathRemove}, {Kind: view.DoSetupTmux}, {Kind: view.DoSetupTmuxRemove},
 		{Kind: view.DoSetupAgent, Agent: proto.AgentClaude}, {Kind: view.DoSetupAgentRemove, Agent: proto.AgentClaude},
 		{Kind: view.DoSetupStatusline, Agent: proto.AgentClaude}, {Kind: view.DoSetupStatuslineRemove, Agent: proto.AgentClaude},
 		{Kind: view.DoSetupStatusline, Agent: proto.AgentAgy}, {Kind: view.DoSetupStatuslineRemove, Agent: proto.AgentAgy},
 		{Kind: view.DoSetupPlugin, Agent: proto.AgentClaude}, {Kind: view.DoSetupPluginRemove, Agent: proto.AgentClaude},
+		{Kind: view.DoSetupOTel, Agent: proto.AgentClaude}, {Kind: view.DoSetupOTelRemove, Agent: proto.AgentClaude},
+		{Kind: view.DoSetupOTel, Agent: proto.AgentCodex}, {Kind: view.DoSetupOTelRemove, Agent: proto.AgentCodex},
 	} {
 		t.Run(fmt.Sprint(action.Kind), func(t *testing.T) {
 			a, p, c := readySetup(t)
@@ -264,6 +279,11 @@ func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
 				slices.ContainsFunc(a.m.Setup.Agent.Targets, func(tg view.SetupTarget) bool { return tg.Kind == proto.SetupPlugin }) {
 				t.Fatal("plugin targets mixed with another setup item")
 			}
+			if len(a.m.Setup.OTel.Targets) == 0 || slices.ContainsFunc(a.m.Setup.OTel.Targets, func(tg view.SetupTarget) bool {
+				return tg.Kind != proto.SetupOTel || len(tg.Add) == 0 || !strings.Contains(tg.Add[0].Text, proto.SetupOTelTokenPlaceholder)
+			}) || slices.ContainsFunc(a.m.Setup.Agent.Targets, func(tg view.SetupTarget) bool { return tg.Kind == proto.SetupOTel }) {
+				t.Fatal("OTel targets or placeholder missing from the OTel item")
+			}
 			if len(a.m.Setup.Statusline.Targets) == 0 || slices.ContainsFunc(a.m.Setup.Statusline.Targets, func(tg view.SetupTarget) bool { return tg.Kind != proto.SetupStatusline }) ||
 				slices.ContainsFunc(a.m.Setup.Agent.Targets, func(tg view.SetupTarget) bool { return tg.Kind == proto.SetupStatusline }) ||
 				a.m.Setup.Statusline.Targets[0].Add[0].Suffix != proto.ClaudeStatuslineSuffix {
@@ -284,6 +304,8 @@ func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
 				state = a.m.Setup.Statusline.State
 			case view.DoSetupPlugin, view.DoSetupPluginRemove:
 				state = a.m.Setup.Plugin.State
+			case view.DoSetupOTel, view.DoSetupOTelRemove:
+				state = a.m.Setup.OTel.State
 			default:
 				state = a.m.Setup.Agent.State
 			}
@@ -300,11 +322,15 @@ func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
 				t.Fatal("mutation was not followed by one full check", calls)
 			}
 			got := calls[1]
-			remove := action.Kind == view.DoSetupPathRemove || action.Kind == view.DoSetupTmuxRemove || action.Kind == view.DoSetupAgentRemove || action.Kind == view.DoSetupStatuslineRemove || action.Kind == view.DoSetupPluginRemove
+			remove := action.Kind == view.DoSetupPathRemove || action.Kind == view.DoSetupTmuxRemove || action.Kind == view.DoSetupAgentRemove || action.Kind == view.DoSetupStatuslineRemove || action.Kind == view.DoSetupPluginRemove || action.Kind == view.DoSetupOTelRemove
 			statusline := action.Kind == view.DoSetupStatusline || action.Kind == view.DoSetupStatuslineRemove
 			plugin := action.Kind == view.DoSetupPlugin || action.Kind == view.DoSetupPluginRemove
-			if got.Check || got.Remove != remove || got.Statusline != statusline || got.Plugin != plugin || !calls[0].Statusline || !calls[0].Plugin {
+			otel := action.Kind == view.DoSetupOTel || action.Kind == view.DoSetupOTelRemove
+			if got.Check || got.Remove != remove || got.Statusline != statusline || got.Plugin != plugin || got.OTel != otel || !calls[0].Statusline || !calls[0].Plugin || !calls[0].OTel {
 				t.Fatal(got)
+			}
+			if otel && (!slices.Equal(got.Agents, []string{action.Agent}) || !slices.Equal(got.Dirs[action.Agent], calls[0].Dirs[action.Agent]) || got.Keys || got.Path || got.Tmux) {
+				t.Fatal("OTel write was not restricted to the selected agent and optional target", got)
 			}
 			expected := map[string]string{}
 			for _, target := range before.Targets {
@@ -323,7 +349,9 @@ func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
 			// binds its own target's changes to the path, never the other's.
 			if action.Agent == proto.AgentClaude {
 				want := proto.SetupHooks
-				if plugin {
+				if otel {
+					want = proto.SetupOTel
+				} else if plugin {
 					want = proto.SetupPlugin
 				} else if statusline {
 					want = proto.SetupStatusline

@@ -189,6 +189,10 @@ func openPathField(c *ui.Context, t *theme.Tokens, m *Model, st *openState) ui.E
 	if openRow(c, t, icons.Globe, tx.OpenPreview()) {
 		st.mode, st.path, st.focus = openPreview, "", true
 	}
+	if name := m.Shown; m.statsEntry(name) && openRow(c, t, icons.Activity, tx.OpenStats()) {
+		st.open = false
+		m.do(Action{Kind: DoStatsShow, Session: name})
+	}
 	return in
 }
 

@@ -108,12 +108,12 @@ func setupDirs(home string, agents []view.Agent, hooks map[string][]string, hist
 		}
 		o.Dirs[spec.Kind] = dirs
 	}
-	o.Check, o.Path, o.Tmux, o.Statusline, o.Plugin, o.Keys, o.Home = true, true, true, true, true, true, home
+	o.Check, o.Path, o.Tmux, o.Statusline, o.Plugin, o.Keys, o.OTel, o.Home = true, true, true, true, true, true, true, home
 	return o, true
 }
 
 func sameSetupDirs(a, b deploy.SetupOptions) bool {
-	if a.Tmux != b.Tmux || a.Path != b.Path || a.Statusline != b.Statusline || a.Plugin != b.Plugin || a.Keys != b.Keys || a.Home != b.Home || len(a.Dirs) != len(b.Dirs) {
+	if a.Tmux != b.Tmux || a.Path != b.Path || a.Statusline != b.Statusline || a.Plugin != b.Plugin || a.Keys != b.Keys || a.OTel != b.OTel || a.Home != b.Home || len(a.Dirs) != len(b.Dirs) {
 		return false
 	}
 	for kind, dirs := range a.Dirs {
@@ -144,6 +144,7 @@ func (a *App) resetSetup(c *connection) {
 		Agent:      view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
 		Statusline: view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
 		Plugin:     view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
+		OTel:       view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
 		Tmux:       view.SetupTmux{SetupItem: view.SetupItem{State: view.SetupUnavailable}}}
 	if c != nil {
 		a.setup = &setupConnection{c: c}
@@ -203,6 +204,7 @@ func (a *App) checkSetup(force bool) {
 		item := view.SetupItem{State: view.SetupFailed, Failure: view.SetupFailureDirectories}
 		a.m.Setup.Path.SetupItem, a.m.Setup.Agent.SetupItem = item, item
 		a.m.Setup.Statusline.SetupItem, a.m.Setup.Tmux.SetupItem, a.m.Setup.Plugin.SetupItem = item, item, item
+		a.m.Setup.OTel.SetupItem = item
 		s.report = nil
 		a.showSetup()
 		return
@@ -268,23 +270,28 @@ func (a *App) setupApply(action view.Action, keysOnly bool) {
 		default:
 			return
 		}
-	case view.DoSetupStatusline, view.DoSetupStatuslineRemove, view.DoSetupPlugin, view.DoSetupPluginRemove:
+	case view.DoSetupStatusline, view.DoSetupStatuslineRemove, view.DoSetupPlugin, view.DoSetupPluginRemove, view.DoSetupOTel, view.DoSetupOTelRemove:
 		spec, valid := proto.LookupAgent(action.Agent)
-		targetKind := proto.SetupStatusline
-		plugin := kind == view.DoSetupPlugin || kind == view.DoSetupPluginRemove
-		if plugin {
+		var targetKind string
+		switch kind {
+		case view.DoSetupStatusline, view.DoSetupStatuslineRemove:
+			targetKind = proto.SetupStatusline
+		case view.DoSetupPlugin, view.DoSetupPluginRemove:
 			targetKind = proto.SetupPlugin
+		case view.DoSetupOTel, view.DoSetupOTelRemove:
+			targetKind = proto.SetupOTel
 		}
 		if !valid || !slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Kind == targetKind }) {
 			return
 		}
-		apply.Statusline, apply.Plugin, apply.Agents = !plugin, plugin, []string{action.Agent}
+		apply.Statusline, apply.Plugin, apply.OTel = targetKind == proto.SetupStatusline, targetKind == proto.SetupPlugin, targetKind == proto.SetupOTel
+		apply.Agents = []string{action.Agent}
 		apply.Dirs = map[string][]string{action.Agent: slices.Clone(o.Dirs[action.Agent])}
 
 	default:
 		return
 	}
-	apply.Remove = kind == view.DoSetupPathRemove || kind == view.DoSetupTmuxRemove || kind == view.DoSetupAgentRemove || kind == view.DoSetupStatuslineRemove || kind == view.DoSetupPluginRemove
+	apply.Remove = kind == view.DoSetupPathRemove || kind == view.DoSetupTmuxRemove || kind == view.DoSetupAgentRemove || kind == view.DoSetupStatuslineRemove || kind == view.DoSetupPluginRemove || kind == view.DoSetupOTelRemove
 	available := false
 	for _, target := range s.report.Targets {
 		// A tmux target without a file (tmux unusable, nothing found) has
@@ -345,6 +352,8 @@ func setupActionTarget(t proto.SetupTarget, action view.Action) bool {
 		return t.Agent == action.Agent && t.Kind == proto.SetupStatusline
 	case view.DoSetupPlugin, view.DoSetupPluginRemove:
 		return t.Agent == action.Agent && t.Kind == proto.SetupPlugin
+	case view.DoSetupOTel, view.DoSetupOTelRemove:
+		return t.Agent == action.Agent && t.Kind == proto.SetupOTel
 	}
 	return false
 }
@@ -382,6 +391,8 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, action view.Ac
 			setupAgentItem(&a.m.Setup.Statusline, action.Agent, item)
 		case view.DoSetupPlugin, view.DoSetupPluginRemove:
 			setupAgentItem(&a.m.Setup.Plugin, action.Agent, item)
+		case view.DoSetupOTel, view.DoSetupOTelRemove:
+			setupAgentItem(&a.m.Setup.OTel, action.Agent, item)
 		}
 	} else {
 		a.m.Setup.Run = view.SetupRun{}
@@ -389,6 +400,7 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, action view.Ac
 		a.m.Setup.Path.SetupItem, a.m.Setup.Agent.SetupItem, a.m.Setup.Tmux.SetupItem = item, item, item
 		a.m.Setup.Statusline.SetupItem = item
 		a.m.Setup.Plugin.SetupItem = item
+		a.m.Setup.OTel.SetupItem = item
 	}
 	a.m.Setup.Agent.Dirs = setupModelDirs(o, s.home)
 	c, home, helper := s.c, s.home, s.helper
@@ -441,6 +453,7 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, action view.Ac
 			a.m.Setup.Agent = setupAgentModel(report, checkErr, home)
 			a.m.Setup.Statusline = setupStatuslineModel(report, checkErr, home)
 			a.m.Setup.Plugin = setupPluginModel(report, checkErr, home)
+			a.m.Setup.OTel = setupAgentTargets(report, checkErr, home, proto.SetupOTel)
 			a.m.Setup.Tmux = setupTmuxModel(report, checkErr, home)
 			a.m.Setup.Agent.Dirs = setupModelDirs(o, home)
 			if writing && applyErr == nil {
@@ -473,6 +486,8 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, action view.Ac
 					setupAgentItem(&a.m.Setup.Statusline, action.Agent, item)
 				case view.DoSetupPlugin, view.DoSetupPluginRemove:
 					setupAgentItem(&a.m.Setup.Plugin, action.Agent, item)
+				case view.DoSetupOTel, view.DoSetupOTelRemove:
+					setupAgentItem(&a.m.Setup.OTel, action.Agent, item)
 				}
 			}
 			a.showSetup()
@@ -554,6 +569,8 @@ var setupNotes = map[string]view.SetupNote{
 	proto.SetupMessageStatuslineConflict: view.SetupNoteStatuslineConflict,
 	proto.SetupMessagePluginTaken:        view.SetupNotePluginTaken,
 	proto.SetupMessagePluginOff:          view.SetupNotePluginOff,
+	proto.SetupMessageClaudeOTelConflict: view.SetupNoteClaudeOTel,
+	proto.SetupMessageCodexOTelConflict:  view.SetupNoteCodexOTel,
 	proto.SetupMessageClaudeKeysTaken:    view.SetupNoteKeysTaken,
 	proto.SetupMessageClaudeKeysPrefix:   view.SetupNoteKeysPrefix,
 	proto.SetupMessageCodexKeysPrefix:    view.SetupNoteKeysPrefix,

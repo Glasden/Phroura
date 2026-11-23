@@ -368,6 +368,7 @@ func agentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	agentEnable(c.Key(a.Kind+"/enable"), t, m, a)
 	agentStatusline(c.Key(a.Kind+"/statusline"), t, m, a)
 	agentPlugin(c.Key(a.Kind+"/plugin"), t, m, a)
+	agentOTel(c.Key(a.Kind+"/otel"), t, m, a)
 	ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
 	agentLaunch(c.Key(a.Kind), t, m, a)
 }

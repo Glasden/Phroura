@@ -785,6 +785,9 @@ const (
 	// TabAgents is a session's subagents (ADR-0067): one at most, which only the
 	// user opens.
 	TabAgents
+	// TabStats is a session's data (ADR-0101): one at most, which only the user
+	// opens.
+	TabStats
 )
 
 // RightTab is one tab of the right island.
@@ -810,6 +813,7 @@ type RightTab struct {
 	Image   *Image     // for TabImage
 	Browse  *Browse    // for TabBrowse
 	Agents  *AgentsTab // for TabAgents
+	Stats   *StatsTab  // for TabStats
 }
 
 // Preview is a web preview (§9.11.2).
@@ -1777,6 +1781,8 @@ const (
 	SetupNoteKeysTaken          // conflict: the submit chord does something else (ADR-0098)
 	SetupNoteKeysPrefix         // conflict: another binding starts with the chord's ctrl+x
 	SetupNoteKeysPlace          // conflict: the keymap is written in a form setup does not edit
+	SetupNoteClaudeOTel         // conflict: Claude's settings already configure telemetry (ADR-0101)
+	SetupNoteCodexOTel          // conflict: Codex's config.toml already has its own [otel] (ADR-0101)
 )
 
 // SetupChange is one change of protocol §7.6, as the settings pages show
@@ -1862,7 +1868,7 @@ type SetupAgent struct {
 // SetupRun is the write or undo running, for its item's spinner.
 type SetupRun struct {
 	Kind  ActionKind // DoSetupPath, DoSetupPathRemove, ...; zero for none
-	Agent string     // for DoSetupAgent, DoSetupStatusline, DoSetupPlugin and their undos
+	Agent string     // for DoSetupAgent, DoSetupStatusline, DoSetupPlugin, DoSetupOTel and their undos
 }
 
 // Setup is shared by the first-setup card and Settings' Terminal and
@@ -1876,7 +1882,10 @@ type Setup struct {
 	Statusline SetupAgent
 	// Plugin is the other optional target (ADR-0038: Claude's Phroura plugin,
 	// which reports the auto-compact threshold), shown like Statusline.
-	Plugin        SetupAgent
+	Plugin SetupAgent
+	// OTel is the third (ADR-0101: OTel logs to the stats process, for the
+	// session data tab), shown like Statusline.
+	OTel          SetupAgent
 	Tmux          SetupTmux
 	TmuxConfig    string
 	Memory        SetupMemory
@@ -2056,6 +2065,10 @@ const (
 	// shown (ADR-0038); DoSetupPluginRemove undoes it.
 	DoSetupPlugin
 	DoSetupPluginRemove
+	// DoSetupOTel points Agent's OTel logs at the stats process in its
+	// directories shown (ADR-0101, setup --otel); DoSetupOTelRemove undoes it.
+	DoSetupOTel
+	DoSetupOTelRemove
 	// The right island's tab menu (§9.11.1), for Tab.
 	DoPinTab
 	DoUnpinTab
@@ -2240,6 +2253,9 @@ const (
 	// DoAgentsShow opens Session's subagents tab and chooses it, the right island
 	// showing (ADR-0067): the user's doing only.
 	DoAgentsShow
+	// DoStatsShow opens Session's data tab and chooses it, the right island
+	// showing (ADR-0101): the user's doing only.
+	DoStatsShow
 	// DoChatCopy puts Name on the clipboard: a message of a Chat.
 	DoChatCopy
 	// DoChatLink opens Path, a link in a reply in Session's Chat, once it is parsed.

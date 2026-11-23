@@ -56,6 +56,7 @@ type sessionCandidate struct {
 }
 
 type sessionScan struct {
+	statsRoots statsRoots
 	ctx        context.Context
 	cache      *sessionCache
 	seen       map[string]bool
@@ -70,6 +71,7 @@ func (s *serveState) sessionsList(ctx context.Context, p proto.SessionsListParam
 	defer cancel()
 	since, _ := time.Parse(time.RFC3339, p.Since)
 	scan := s.scanSessions(ctx, p, since)
+	s.rememberStatsRoots(ctx, scan.statsRoots)
 	defer scan.pruneCache()
 	best := make(map[string]sessionRecord)
 	ordered := []sessionRecord{}
@@ -116,7 +118,7 @@ func (s *serveState) scanSessions(ctx context.Context, p proto.SessionsListParam
 	if s.sessions == nil {
 		s.sessions = &sessionCache{files: make(map[string]sessionCacheEntry)}
 	}
-	scan := &sessionScan{ctx: ctx, cache: s.sessions, seen: make(map[string]bool)}
+	scan := &sessionScan{ctx: ctx, cache: s.sessions, seen: make(map[string]bool), statsRoots: make(statsRoots)}
 	agents := p.Agents
 	if len(agents) == 0 {
 		agents = proto.SessionAgents
@@ -135,6 +137,7 @@ func (s *serveState) scanSessions(ctx context.Context, p proto.SessionsListParam
 					continue
 				}
 				rootsSeen[key] = true
+				scan.statsRoots.add(agent, root)
 				reader.FindTranscripts(scan, root, since)
 			}
 		}

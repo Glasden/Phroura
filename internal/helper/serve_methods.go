@@ -58,6 +58,21 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.subagentsUnsubscribe(p.SubscriptionID)
 		}
+	case proto.MethodStatsSubscribe:
+		var p proto.StatsSubscribeParams
+		if err = decodeStatsSubscribe(req, &p); err == nil {
+			result, err = s.statsSubscribe(ctx, req, p)
+		}
+	case proto.MethodStatsUnsubscribe:
+		var p proto.StatsUnsubscribeParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.statsUnsubscribe(p.SubscriptionID)
+		}
+	case proto.MethodStatsSummary:
+		var p proto.StatsSummaryParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.statsSummary(ctx, req, p)
+		}
 	case proto.MethodChatUnsubscribe:
 		var p proto.ChatUnsubscribeParams
 		if err = decodeMethod(req, &p); err == nil {

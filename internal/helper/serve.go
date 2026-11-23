@@ -15,7 +15,7 @@ import (
 	"phroura/internal/version"
 )
 
-const usageServe = "usage: phroura serve (--stdio | --unattended) [--tmux-socket PATH]"
+const usageServe = "usage: phroura serve (--stdio | --unattended | --stats) [--tmux-socket PATH]"
 
 // stdioStream closes the streams when the protocol closes the connection.
 // In particular, a refused hello must unblock a pending stdin read.
@@ -35,7 +35,7 @@ func (s stdioStream) Close() error {
 }
 
 func (c *cli) serve(args []string) int {
-	f, err := parseArgs(args, flagSpec{"stdio": false, "unattended": false, "tmux-socket": true})
+	f, err := parseArgs(args, flagSpec{"stdio": false, "unattended": false, "stats": false, "tmux-socket": true})
 	if err != nil {
 		return c.usageError(err.Error(), usageServe)
 	}
@@ -43,8 +43,14 @@ func (c *cli) serve(args []string) int {
 		fmt.Fprintln(c.stdout, usageServe)
 		return proto.ExitOK
 	}
-	if f.bools["stdio"] == f.bools["unattended"] || len(f.args) != 0 {
-		return c.usageError("serve requires one of --stdio or --unattended and no positional arguments", usageServe)
+	modes := 0
+	for _, option := range []string{"stdio", "unattended", "stats"} {
+		if f.bools[option] {
+			modes++
+		}
+	}
+	if modes != 1 || len(f.args) != 0 {
+		return c.usageError("serve requires one of --stdio, --unattended or --stats and no positional arguments", usageServe)
 	}
 	if socket, given := f.values["tmux-socket"]; given && (socket == "" || strings.ContainsRune(socket, 0)) {
 		return c.usageError("--tmux-socket requires a nonempty path without NUL", usageServe)
@@ -53,6 +59,12 @@ func (c *cli) serve(args []string) int {
 	s.tmux.selfStates = &s.selfStates
 	if f.bools["unattended"] {
 		return s.serveUnattended()
+	}
+	if f.bools["stats"] {
+		if _, given := f.values["tmux-socket"]; given {
+			return c.usageError("--stats does not take --tmux-socket", usageServe)
+		}
+		return s.serveStats()
 	}
 	input := c.env.Stdin
 	if input == nil {
@@ -105,6 +117,8 @@ type serveState struct {
 	maintenance    bool
 	chats          map[string]*chatSubscription
 	subagents      map[string]*subagentsSubscription
+	statsSubs      map[string]*statsSubscription
+	statsSummaries statsSummaryQueue
 	watches        map[string]*fileWatch
 	nextWatch      int
 	sessions       *sessionCache
@@ -120,6 +134,7 @@ type serveState struct {
 
 	unattendedChecking   bool // under mu
 	unattendedCheckAgain bool
+	statsChecking        bool // under mu
 
 	// Rounds of delegations once settled, and those whose end.json is being
 	// written (ADR-0027); under spawnMu.
@@ -168,6 +183,7 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 			return nil, proto.Errorf(proto.CodeProtocolMismatch, "incompatible protocol version").With("expected", proto.Version)
 		}
 		req.AfterReply(func() {
+			s.scheduleStatsCheck()
 			if !s.maintenance {
 				s.startMaintenance(ctx)
 				s.startChatInputMaintenance(ctx)

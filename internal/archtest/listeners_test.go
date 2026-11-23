@@ -22,8 +22,9 @@ var listenerMethods = map[string]bool{
 	"Listen": true, "ListenPacket": true, "ListenAndServe": true, "ListenAndServeTLS": true,
 }
 
-// Scan all platforms, including aliased and dot imports. Only tunnel owns
-// production listeners; its tests check the actual bound addresses. Without
+// Scan all platforms, including aliased and dot imports. Only tunnel and the
+// helper's loopback_listen.go own production listeners; their tests check the
+// actual bound addresses. Without
 // type information, method names are checked in files importing net or net/http.
 func localListenerCalls(root string) ([]string, error) {
 	var violations []string
@@ -34,6 +35,11 @@ func localListenerCalls(root string) ([]string, error) {
 			}
 			if name == filepath.Join(root, "internal", "tunnel") && entry.IsDir() {
 				return filepath.SkipDir
+			}
+			// The helper's one listener hard-codes 127.0.0.1 and has its own
+			// bound-address test (TestListenLoopbackOnly, ADR-0101).
+			if name == filepath.Join(root, "internal", "helper", "loopback_listen.go") {
+				return nil
 			}
 			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 				return nil

@@ -1,0 +1,3 @@
+{"type":"user","isSidechain":true,"timestamp":"2026-11-23T10:00:20Z","message":{"content":"synthetic child prompt"}}
+{"type":"api-request","id":"child-api","timestamp":"2026-11-23T10:00:21Z","querySource":"agent:worker","params":{"model":"unpriced-fixture"}}
+{"type":"assistant","isSidechain":true,"requestId":"req_child","requestRef":"child-api","timestamp":"2026-11-23T10:00:22Z","apiBlockIndex":0,"message":{"model":"unpriced-fixture","content":[{"type":"text","text":"synthetic child response"}],"usage":{"input_tokens":6,"output_tokens":5}}}

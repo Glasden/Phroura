@@ -4,9 +4,19 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 const MethodAgentContext = "agent.context"
+
+const (
+	MaxContextCategories        = 24
+	MaxContextCategoryNameBytes = 64
+	ContextCategoryUsed         = "used"
+	ContextCategoryFree         = "free"
+	ContextCategoryBuffer       = "buffer"
+	ContextCategoryDeferred     = "deferred"
+)
 
 // AgentContextParams reports Claude's own compaction settings (protocol §5.5).
 type AgentContextParams struct {
@@ -20,10 +30,18 @@ type ContextAgent struct {
 }
 
 type AgentContext struct {
-	Window        int  `json:"window"`
-	CompactWindow int  `json:"compactWindow"`
-	AutoCompact   bool `json:"autoCompact"`
-	Threshold     *int `json:"threshold,omitempty"`
+	Window        int               `json:"window"`
+	CompactWindow int               `json:"compactWindow"`
+	AutoCompact   bool              `json:"autoCompact"`
+	Threshold     *int              `json:"threshold,omitempty"`
+	Categories    []ContextCategory `json:"categories,omitempty"`
+}
+
+// ContextCategory is one part of Claude's context breakdown, in Claude's order.
+type ContextCategory struct {
+	Name   string `json:"name"`
+	Tokens int    `json:"tokens"`
+	Kind   string `json:"kind"`
 }
 
 func (c *AgentContext) UnmarshalJSON(b []byte) error {
@@ -31,7 +49,10 @@ func (c *AgentContext) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	type plain AgentContext
-	var v plain
+	var v struct {
+		plain
+		Categories json.RawMessage `json:"categories"`
+	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
 	}
@@ -44,8 +65,32 @@ func (c *AgentContext) UnmarshalJSON(b []byte) error {
 			return Errorf(CodeInvalidParams, "threshold requires autoCompact")
 		}
 	}
-	*c = AgentContext(v)
+	*c = AgentContext(v.plain)
+	c.Categories = decodeContextCategories(v.Categories)
 	return nil
+}
+
+func decodeContextCategories(raw json.RawMessage) []ContextCategory {
+	var items []struct {
+		Name   string `json:"name"`
+		Tokens *int   `json:"tokens"`
+		Kind   string `json:"kind"`
+	}
+	if !utf8.Valid(raw) || json.Unmarshal(raw, &items) != nil || len(items) > MaxContextCategories {
+		return nil
+	}
+	var categories []ContextCategory
+	for _, item := range items {
+		if len(item.Name) == 0 || len(item.Name) > MaxContextCategoryNameBytes ||
+			item.Tokens == nil || *item.Tokens < 0 || *item.Tokens > MaxChatContextTokens || item.Kind == "" {
+			return nil
+		}
+		switch item.Kind {
+		case ContextCategoryUsed, ContextCategoryFree, ContextCategoryBuffer, ContextCategoryDeferred:
+			categories = append(categories, ContextCategory{Name: item.Name, Tokens: *item.Tokens, Kind: item.Kind})
+		}
+	}
+	return categories
 }
 
 func (p *AgentContextParams) Validate() *Error {

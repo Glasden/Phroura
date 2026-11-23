@@ -229,7 +229,7 @@ type App struct {
 	nextTerminal, nextPreview    int
 	nextFile                     int
 	nextBrowse                   int
-	nextAgents                   int
+	nextAgents, nextStats        int
 	nextDiff, nextDownload       int
 	diffSeq                      uint64                  // orders diff tabs' openings and the user's choices in them
 	gitJobs                      map[string]*diffTab     // UI thread: the Git tabs' running writes by job ID (ADR-0031)
@@ -321,6 +321,8 @@ type App struct {
 	// which boardSerial numbers.
 	boardIDs    map[string]*chatState
 	boardSerial uint64
+	statsIDs    map[string]*statsTab
+	statsSerial uint64
 	savedShown  string
 	savedPanes  *panes.Layout
 
@@ -495,6 +497,7 @@ func (a *App) AfterFrame() {
 	a.syncTitle()
 	if !a.shutdown {
 		a.syncChats()
+		a.syncStats()
 		a.syncDiffTurns()
 	}
 	a.syncTabMemory()
@@ -841,7 +844,7 @@ func (a *App) do(action view.Action) {
 		a.previewTunnel(action.ID)
 	case view.DoPortPreview:
 		a.previewPort(action.Port)
-	case view.DoSetupPlugin, view.DoSetupPluginRemove, view.DoSetupPath, view.DoSetupAgent, view.DoSetupTmux, view.DoSetupPathRemove, view.DoSetupAgentRemove, view.DoSetupTmuxRemove, view.DoSetupStatusline, view.DoSetupStatuslineRemove, view.DoSetupDismiss, view.DoSetupRecheck, view.DoSetupRestore:
+	case view.DoSetupPlugin, view.DoSetupPluginRemove, view.DoSetupOTel, view.DoSetupOTelRemove, view.DoSetupPath, view.DoSetupAgent, view.DoSetupTmux, view.DoSetupPathRemove, view.DoSetupAgentRemove, view.DoSetupTmuxRemove, view.DoSetupStatusline, view.DoSetupStatuslineRemove, view.DoSetupDismiss, view.DoSetupRecheck, view.DoSetupRestore:
 		a.setupAction(action)
 	case view.DoAllow, view.DoAllowAlways, view.DoDeny, view.DoCancel, view.DoSaveSecret:
 		a.permissionAction(action)
@@ -940,6 +943,8 @@ func (a *App) do(action view.Action) {
 		a.chatSubShow(action.Session, action.ID, action.Name)
 	case view.DoAgentsShow:
 		a.openAgentsTab(action.Session)
+	case view.DoStatsShow:
+		a.openStatsTab(action.Session)
 	case view.DoChatImage:
 		a.chatImage(action.Session, action.Tab, action.Image)
 	case view.DoChatImageFull:

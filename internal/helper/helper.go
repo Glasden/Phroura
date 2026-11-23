@@ -57,6 +57,8 @@ type Env struct {
 	Exec func(program string, argv, env []string) error
 	// startUnattended launches a detached stand-in. Run callers may inject it.
 	startUnattended func(Env, string) error
+	// startStats launches a detached stats process. Tests may inject it.
+	startStats func(Env) error
 }
 
 func (e Env) getenv(key string) string {
@@ -109,6 +111,7 @@ func (e Env) homeDir() (string, error) {
 func Main(args []string, stdout, stderr io.Writer) int {
 	env := osEnv()
 	env.startUnattended = startUnattended
+	env.startStats = startStats
 	return Run(env, args, stdout, stderr)
 }
 

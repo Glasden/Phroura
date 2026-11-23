@@ -47,12 +47,22 @@ func TestAgentSpecs(t *testing.T) {
 			}
 		}
 		files := make(map[string]bool)
-		for _, f := range s.SetupFiles {
+		for i, f := range s.SetupFiles {
 			if got := LookupSetupFile(s.Kind, f.Kind); got != f {
 				t.Errorf("LookupSetupFile(%q, %q) = %+v, want %+v", s.Kind, f.Kind, got, f)
 			}
-			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs && !(s.Kind == AgentCodex && (f.Kind == SetupNotify || f.Kind == SetupRules)) && !(f.Kind == SetupStatusline && s.Statusline.Command != "" || s.Kind == AgentClaude && f.Kind == SetupPlugin) && !(f.Kind == SetupKeys && s.ChatSteer)) || f.Optional != (f.Kind == SetupStatusline || f.Kind == SetupPlugin || f.Kind == SetupKeys) {
+			otel := f.Kind == SetupOTel && (s.Kind == AgentClaude || s.Kind == AgentCodex)
+			allowed := f.Kind == SetupHooks || f.Kind == SetupDocs ||
+				s.Kind == AgentCodex && (f.Kind == SetupNotify || f.Kind == SetupRules) ||
+				f.Kind == SetupStatusline && s.Statusline.Command != "" ||
+				f.Kind == SetupPlugin && s.Kind == AgentClaude ||
+				f.Kind == SetupKeys && s.ChatSteer || otel
+			optional := f.Kind == SetupStatusline || f.Kind == SetupPlugin || f.Kind == SetupKeys || otel
+			if files[f.Kind] || !allowed || f.Optional != optional {
 				t.Errorf("%s has invalid or duplicate setup target kind %q", s.Kind, f.Kind)
+			}
+			if otel && (i == 0 || s.SetupFiles[i-1].Kind != SetupKeys || i != len(s.SetupFiles)-1) {
+				t.Errorf("%s must report OTel last, after keys", s.Kind)
 			}
 			files[f.Kind] = true
 			if f.Name == "" || path.IsAbs(f.Name) || strings.Contains(f.Name, "\\") || slices.Contains(strings.Split(f.Name, "/"), "..") {
@@ -61,6 +71,9 @@ func TestAgentSpecs(t *testing.T) {
 			if name, ok := s.SetupFileOf(f.Kind); !ok || name != f.Name {
 				t.Errorf("%s.SetupFileOf(%q) = %q, %v", s.Kind, f.Kind, name, ok)
 			}
+		}
+		if files[SetupOTel] != (s.Kind == AgentClaude || s.Kind == AgentCodex) {
+			t.Errorf("%s: unexpected OTel setup support %t", s.Kind, files[SetupOTel])
 		}
 		if len(s.SetupFiles) > 0 {
 			setupKinds = append(setupKinds, s.Kind)

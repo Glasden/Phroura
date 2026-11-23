@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -49,7 +50,9 @@ const (
 	SetupPlugin     = "plugin"
 	// SetupKeys is the submit chords Chat sends with while the agent runs (ADR-0098),
 	// reported only with --keys.
-	SetupKeys      = "keys"
+	SetupKeys = "keys"
+	// SetupOTel configures the local stats receiver, reported only with --otel.
+	SetupOTel      = "otel"
 	SetupNotify    = "notify" // Codex's notify line in config.toml
 	SetupRules     = "rules"  // Codex's owned rules/phroura.rules file
 	SetupDocs      = "docs"
@@ -85,7 +88,7 @@ const (
 
 	SetupKeepPosition = "position" // Codex: other groups follow; deleting would shift their approval keys
 	SetupKeepShared   = "shared"   // Codex: the handler shares its group with others
-	SetupKeepModified = "modified" // Codex: the notify statement carries comments
+	SetupKeepModified = "modified" // the installed configuration has user changes
 	SetupKeepSymlink  = "symlink"  // the file to delete is a symbolic link
 )
 
@@ -377,4 +380,51 @@ const (
 
 func ClaudePluginMarketplace(home string) any {
 	return map[string]any{"source": map[string]string{"source": "directory", "path": path.Join(home, ClaudePluginDir)}}
+}
+
+// OTel setup templates use placeholders in reports and replace them on write (§7.6).
+const (
+	SetupMessageClaudeOTelConflict = "telemetry is already configured"
+	SetupMessageCodexOTelConflict  = "otel is already configured in config.toml"
+	SetupOTelTokenPlaceholder      = "<otel token>"
+	SetupOTelPortPlaceholder       = "<otel port>"
+	MinSetupOTelPort               = 20000
+	MaxSetupOTelPort               = 32767
+
+	StatsDir        = ".phroura/stats"
+	StatsOTelFile   = StatsDir + "/otel.json"
+	StatsRootsFile  = StatsDir + "/roots.json"
+	StatsCursorFile = StatsDir + "/cursor.json"
+	StatsPricesFile = ".phroura/prices.json"
+	StatsSocketFile = ".phroura/run/stats.sock"
+	StatsTokenFile  = ".phroura/run/stats.token"
+
+	CodexOTelBegin = "# phroura:begin otel"
+	CodexOTelEnd   = "# phroura:end otel"
+	CodexOTelBlock = CodexOTelBegin + "\n" +
+		"[otel]\n" +
+		"log_user_prompt = false\n" +
+		`exporter = { otlp-http = { endpoint = "http://127.0.0.1:` + SetupOTelPortPlaceholder + `/v1/logs", protocol = "json", headers = { authorization = "Bearer ` + SetupOTelTokenPlaceholder + `" } } }` + "\n" +
+		CodexOTelEnd + "\n"
+)
+
+// ClaudeOTelEnv returns the ordered env entries used for Claude's OTel setup.
+func ClaudeOTelEnv() [6]struct{ Key, Value string } {
+	return [6]struct{ Key, Value string }{
+		{"CLAUDE_CODE_ENABLE_TELEMETRY", "1"},
+		{"OTEL_LOGS_EXPORTER", "otlp"},
+		{"OTEL_METRICS_EXPORTER", "none"},
+		{"OTEL_EXPORTER_OTLP_PROTOCOL", "http/json"},
+		{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "http://127.0.0.1:" + SetupOTelPortPlaceholder + "/v1/logs"},
+		{"OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer " + SetupOTelTokenPlaceholder},
+	}
+}
+
+// RenderSetupOTel fills a write template using a validated configuration.
+// Its result belongs in the agent's configuration file.
+func RenderSetupOTel(template string, config StatsOTelConfig) string {
+	return strings.NewReplacer(
+		SetupOTelPortPlaceholder, strconv.Itoa(config.Port),
+		SetupOTelTokenPlaceholder, config.Token,
+	).Replace(template)
 }

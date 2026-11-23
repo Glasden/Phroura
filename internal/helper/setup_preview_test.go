@@ -225,6 +225,9 @@ func TestSetupPreviewMatchesExecutionAndRoundTrips(t *testing.T) {
 	}
 	for _, agent := range []string{proto.AgentClaude, proto.AgentCodex} {
 		for _, target := range lookupAdapter(agent).(setupInstaller).SetupTargets(path.Join(home, agent), env) {
+			if target.Kind == proto.SetupOTel {
+				continue // OTel's placeholder previews are exercised with a receiver config.
+			}
 			old := "user text\n"
 			isJSON := target.Kind == proto.SetupHooks || target.Kind == proto.SetupStatusline || target.Kind == proto.SetupPlugin
 			if isJSON {

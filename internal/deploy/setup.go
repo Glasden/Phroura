@@ -34,15 +34,20 @@ type SetupOptions struct {
 	Check                bool
 	Tmux, Path, NoAgents bool
 	Remove               bool
-	// Statusline, Plugin and Keys add optional targets to a check. Apply and
+	// Statusline, Plugin, Keys and OTel add optional targets to a check. Apply and
 	// remove handle one optional target kind at a time, with hooks and docs disabled.
 	Statusline bool
 	Plugin     bool
 	Keys       bool
+	OTel       bool
 	Agents     []string
 	Dirs       map[string][]string
 	Expect     map[string]string
 	Home       string
+}
+
+func (o SetupOptions) hasOptionalTargets() bool {
+	return o.Statusline || o.Plugin || o.Keys || o.OTel
 }
 
 func RunSetup(ctx context.Context, client *ssh.Client, helperPath string, opts SetupOptions) (proto.SetupReport, error) {
@@ -61,7 +66,7 @@ func validSetupDirectories(o SetupOptions) bool {
 	if o.NoAgents && (!(o.Tmux || o.Path) || len(o.Agents) > 0 || len(o.Dirs) > 0) {
 		return false
 	}
-	if (o.Statusline || o.Plugin || o.Keys) && !validOptionalSetup(o) || o.Plugin && !absoluteSetupDir(o.Home) {
+	if o.hasOptionalTargets() && !validOptionalSetup(o) || o.Plugin && !absoluteSetupDir(o.Home) {
 		return false
 	}
 	for _, kind := range o.Agents {
@@ -130,12 +135,12 @@ func runSetup(parent context.Context, ex executor, helper string, o SetupOptions
 	for _, item := range []struct {
 		kind      string
 		requested bool
-	}{{proto.SetupStatusline, o.Statusline}, {proto.SetupPlugin, o.Plugin}, {proto.SetupKeys, o.Keys}} {
+	}{{proto.SetupStatusline, o.Statusline}, {proto.SetupPlugin, o.Plugin}, {proto.SetupKeys, o.Keys}, {proto.SetupOTel, o.OTel}} {
 		if item.requested {
 			command += " --" + item.kind
 		}
 	}
-	if !o.Check && (o.Statusline || o.Plugin || o.Keys) {
+	if !o.Check && o.hasOptionalTargets() {
 		command += " --no-hooks --no-docs"
 	}
 	if o.NoAgents {
@@ -321,7 +326,7 @@ func validOptionalSetup(o SetupOptions) bool {
 		return false
 	}
 	n := 0
-	for kind, requested := range map[string]bool{proto.SetupStatusline: o.Statusline, proto.SetupPlugin: o.Plugin, proto.SetupKeys: o.Keys} {
+	for kind, requested := range map[string]bool{proto.SetupStatusline: o.Statusline, proto.SetupPlugin: o.Plugin, proto.SetupKeys: o.Keys, proto.SetupOTel: o.OTel} {
 		if !requested {
 			continue
 		}
@@ -346,8 +351,8 @@ func SetupFilesOf(spec proto.AgentSpec, o SetupOptions) []proto.SetupFile {
 	var files []proto.SetupFile
 	for _, f := range spec.SetupFiles {
 		requested := f.Kind == proto.SetupStatusline && o.Statusline ||
-			f.Kind == proto.SetupPlugin && o.Plugin || f.Kind == proto.SetupKeys && o.Keys
-		if f.Optional && requested || !f.Optional && (o.Check || !o.Statusline && !o.Plugin && !o.Keys) {
+			f.Kind == proto.SetupPlugin && o.Plugin || f.Kind == proto.SetupKeys && o.Keys || f.Kind == proto.SetupOTel && o.OTel
+		if f.Optional && requested || !f.Optional && (o.Check || !o.hasOptionalTargets()) {
 			files = append(files, f)
 		}
 	}
@@ -414,6 +419,9 @@ func validSetupChanges(t proto.SetupTarget, configDir, home string) bool {
 				return false
 			}
 			if t.Kind == proto.SetupKeys && !validKeysChange(file, c) {
+				return false
+			}
+			if t.Kind == proto.SetupOTel && !validOTelChange(file, c) {
 				return false
 			}
 		}

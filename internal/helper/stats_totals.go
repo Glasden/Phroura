@@ -1,0 +1,50 @@
+package helper
+
+import (
+	"math"
+
+	"phroura/internal/proto"
+)
+
+// addStatsTotal keeps the ledger's request and failure counts separate and
+// keeps a priced zero distinguishable from a group with no priced requests.
+func addStatsTotal(t *proto.StatsTotals, row statsMergedRequest, prices proto.StatsPrices) (proto.StatsCost, *proto.Error) {
+	if row.Error != nil {
+		t.Failed++
+		return proto.StatsCost{}, nil
+	}
+	cost, err := prices.Cost(row.StatsRequestData, false)
+	if err != nil {
+		return cost, err
+	}
+	counts := [...]struct {
+		dst   *int64
+		value int64
+	}{
+		{&t.Requests, 1},
+		{&t.Input, row.Input}, {&t.CacheRead, row.CacheRead}, {&t.CacheWrite5m, row.CacheWrite5m},
+		{&t.CacheWrite1h, row.CacheWrite1h}, {&t.CacheWrite, row.CacheWrite}, {&t.Output, row.Output},
+		{&t.Reasoning, row.Reasoning}, {&t.WebSearch, row.WebSearch}, {&t.Unpriced, cost.Unpriced},
+	}
+	for _, count := range counts {
+		if count.value > math.MaxInt64-*count.dst {
+			return cost, statsTotalTooLarge()
+		}
+		*count.dst += count.value
+	}
+	if cost.Cost != nil {
+		if t.Cost == nil {
+			t.Cost, t.NoCacheCost = new(int64), new(int64)
+		}
+		if *cost.Cost > math.MaxInt64-*t.Cost || *cost.NoCacheCost > math.MaxInt64-*t.NoCacheCost {
+			return cost, statsTotalTooLarge()
+		}
+		*t.Cost += *cost.Cost
+		*t.NoCacheCost += *cost.NoCacheCost
+	}
+	return cost, nil
+}
+
+func statsTotalTooLarge() *proto.Error {
+	return proto.Errorf(proto.CodeTooLarge, "stats totals exceed integer range")
+}

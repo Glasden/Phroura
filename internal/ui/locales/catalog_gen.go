@@ -28251,3 +28251,3255 @@ func ChatQueueSendNowBackgroundTip() string { return In(i18n.Locale()).ChatQueue
 func (msgs Messages) ChatQueueSendNowBackgroundTip() string {
 	return Catalog.Format(msgs.locale, "chatQueueSendNowBackgroundTip", nil)
 }
+
+// TabStats says "Session data"
+// in the language the app shows.
+//
+// Title of a session's data tab in the right pane: technical data of its
+// agent conversation (time to first token, speed, context, cost at API
+// prices, cache rate).
+func TabStats() string { return In(i18n.Locale()).TabStats() }
+
+// TabStats says "Session data"
+// in the language of msgs.
+//
+// Title of a session's data tab in the right pane: technical data of its
+// agent conversation (time to first token, speed, context, cost at API
+// prices, cache rate).
+func (msgs Messages) TabStats() string {
+	return Catalog.Format(msgs.locale, "tabStats", nil)
+}
+
+// PaletteStats says "Show session data"
+// in the language the app shows.
+//
+// Command palette entry that opens the shown session's data tab in the
+// right pane.
+func PaletteStats() string { return In(i18n.Locale()).PaletteStats() }
+
+// PaletteStats says "Show session data"
+// in the language of msgs.
+//
+// Command palette entry that opens the shown session's data tab in the
+// right pane.
+func (msgs Messages) PaletteStats() string {
+	return Catalog.Format(msgs.locale, "paletteStats", nil)
+}
+
+// OpenStats says "Session data"
+// in the language the app shows.
+//
+// Item of the right pane's + menu that opens the shown session's data tab.
+func OpenStats() string { return In(i18n.Locale()).OpenStats() }
+
+// OpenStats says "Session data"
+// in the language of msgs.
+//
+// Item of the right pane's + menu that opens the shown session's data tab.
+func (msgs Messages) OpenStats() string {
+	return Catalog.Format(msgs.locale, "openStats", nil)
+}
+
+// ChatContextOpenStats says "Click for session data"
+// in the language the app shows.
+//
+// Last line of the Chat context ring's tooltip: clicking the ring opens the
+// session's data tab.
+func ChatContextOpenStats() string { return In(i18n.Locale()).ChatContextOpenStats() }
+
+// ChatContextOpenStats says "Click for session data"
+// in the language of msgs.
+//
+// Last line of the Chat context ring's tooltip: clicking the ring opens the
+// session's data tab.
+func (msgs Messages) ChatContextOpenStats() string {
+	return Catalog.Format(msgs.locale, "chatContextOpenStats", nil)
+}
+
+// StatsNoAgentTitle says "No agent in this session"
+// in the language the app shows.
+//
+// Empty state of the session data tab when the session runs no agent.
+func StatsNoAgentTitle() string { return In(i18n.Locale()).StatsNoAgentTitle() }
+
+// StatsNoAgentTitle says "No agent in this session"
+// in the language of msgs.
+//
+// Empty state of the session data tab when the session runs no agent.
+func (msgs Messages) StatsNoAgentTitle() string {
+	return Catalog.Format(msgs.locale, "statsNoAgentTitle", nil)
+}
+
+// StatsNoAgentDesc says "Session data comes from an agent's conversation records."
+// in the language the app shows.
+//
+// Description under statsNoAgentTitle.
+func StatsNoAgentDesc() string { return In(i18n.Locale()).StatsNoAgentDesc() }
+
+// StatsNoAgentDesc says "Session data comes from an agent's conversation records."
+// in the language of msgs.
+//
+// Description under statsNoAgentTitle.
+func (msgs Messages) StatsNoAgentDesc() string {
+	return Catalog.Format(msgs.locale, "statsNoAgentDesc", nil)
+}
+
+// StatsNoRecordTitle says "No conversation to read"
+// in the language the app shows.
+//
+// Empty state of the session data tab when the server cannot read the
+// conversation's record, or the agent keeps none it reads.
+func StatsNoRecordTitle() string { return In(i18n.Locale()).StatsNoRecordTitle() }
+
+// StatsNoRecordTitle says "No conversation to read"
+// in the language of msgs.
+//
+// Empty state of the session data tab when the server cannot read the
+// conversation's record, or the agent keeps none it reads.
+func (msgs Messages) StatsNoRecordTitle() string {
+	return Catalog.Format(msgs.locale, "statsNoRecordTitle", nil)
+}
+
+// StatsNoRecordDesc says "The server can't read this conversation's record."
+// in the language the app shows.
+//
+// Description under statsNoRecordTitle.
+func StatsNoRecordDesc() string { return In(i18n.Locale()).StatsNoRecordDesc() }
+
+// StatsNoRecordDesc says "The server can't read this conversation's record."
+// in the language of msgs.
+//
+// Description under statsNoRecordTitle.
+func (msgs Messages) StatsNoRecordDesc() string {
+	return Catalog.Format(msgs.locale, "statsNoRecordDesc", nil)
+}
+
+// StatsLoading says "Loading…"
+// in the language the app shows.
+//
+// Shown in the session data tab until the first snapshot of its data
+// arrives.
+func StatsLoading() string { return In(i18n.Locale()).StatsLoading() }
+
+// StatsLoading says "Loading…"
+// in the language of msgs.
+//
+// Shown in the session data tab until the first snapshot of its data
+// arrives.
+func (msgs Messages) StatsLoading() string {
+	return Catalog.Format(msgs.locale, "statsLoading", nil)
+}
+
+// SettingsOTelTitle says "Complete session data with OTel"
+// in the language the app shows.
+//
+// Title of the optional settings block that points Claude Code's or Codex's
+// OpenTelemetry logs at Phroura on the server. OTel is OpenTelemetry; keep
+// it.
+func SettingsOTelTitle() string { return In(i18n.Locale()).SettingsOTelTitle() }
+
+// SettingsOTelTitle says "Complete session data with OTel"
+// in the language of msgs.
+//
+// Title of the optional settings block that points Claude Code's or Codex's
+// OpenTelemetry logs at Phroura on the server. OTel is OpenTelemetry; keep
+// it.
+func (msgs Messages) SettingsOTelTitle() string {
+	return Catalog.Format(msgs.locale, "settingsOTelTitle", nil)
+}
+
+// SettingsOTelAbout says "Session data gains the side requests its records leave out (compaction, titles and more) and measured time to first t…"
+// in the language the app shows.
+//
+// Description of the OTel settings block: what it brings, what it changes,
+// and what is not sent. settings.json, env, config.toml and [otel] are file
+// and key names; keep them.
+func SettingsOTelAbout() string { return In(i18n.Locale()).SettingsOTelAbout() }
+
+// SettingsOTelAbout says "Session data gains the side requests its records leave out (compaction, titles and more) and measured time to first t…"
+// in the language of msgs.
+//
+// Description of the OTel settings block: what it brings, what it changes,
+// and what is not sent. settings.json, env, config.toml and [otel] are file
+// and key names; keep them.
+func (msgs Messages) SettingsOTelAbout() string {
+	return Catalog.Format(msgs.locale, "settingsOTelAbout", nil)
+}
+
+// SetupClaudeOTelConflict says "The env of settings.json already configures telemetry; Phroura left it as it is."
+// in the language the app shows.
+//
+// Conflict note of the OTel settings block for Claude Code: the user's own
+// telemetry settings are there.
+func SetupClaudeOTelConflict() string { return In(i18n.Locale()).SetupClaudeOTelConflict() }
+
+// SetupClaudeOTelConflict says "The env of settings.json already configures telemetry; Phroura left it as it is."
+// in the language of msgs.
+//
+// Conflict note of the OTel settings block for Claude Code: the user's own
+// telemetry settings are there.
+func (msgs Messages) SetupClaudeOTelConflict() string {
+	return Catalog.Format(msgs.locale, "setupClaudeOTelConflict", nil)
+}
+
+// SetupCodexOTelConflict says "config.toml already has its own [otel] table; Phroura left it as it is."
+// in the language the app shows.
+//
+// Conflict note of the OTel settings block for Codex: the user's own [otel]
+// table is there.
+func SetupCodexOTelConflict() string { return In(i18n.Locale()).SetupCodexOTelConflict() }
+
+// SetupCodexOTelConflict says "config.toml already has its own [otel] table; Phroura left it as it is."
+// in the language of msgs.
+//
+// Conflict note of the OTel settings block for Codex: the user's own [otel]
+// table is there.
+func (msgs Messages) SetupCodexOTelConflict() string {
+	return Catalog.Format(msgs.locale, "setupCodexOTelConflict", nil)
+}
+
+// StatsSpanHoursMinutes says "{h, plural, one {# h} other {# h}} {m, plural, one {# min} other {# min}}"
+// in the language the app shows.
+//
+// A long while in the session data tab: hours and minutes.
+func StatsSpanHoursMinutes(h int, m int) string { return In(i18n.Locale()).StatsSpanHoursMinutes(h, m) }
+
+// StatsSpanHoursMinutes says "{h, plural, one {# h} other {# h}} {m, plural, one {# min} other {# min}}"
+// in the language of msgs.
+//
+// A long while in the session data tab: hours and minutes.
+func (msgs Messages) StatsSpanHoursMinutes(h int, m int) string {
+	return Catalog.Format(msgs.locale, "statsSpanHoursMinutes", map[string]any{"h": h, "m": m})
+}
+
+// StatsSpanMinutes says "{m, plural, one {# min} other {# min}}"
+// in the language the app shows.
+//
+// A while in minutes, in the session data tab.
+func StatsSpanMinutes(m int) string { return In(i18n.Locale()).StatsSpanMinutes(m) }
+
+// StatsSpanMinutes says "{m, plural, one {# min} other {# min}}"
+// in the language of msgs.
+//
+// A while in minutes, in the session data tab.
+func (msgs Messages) StatsSpanMinutes(m int) string {
+	return Catalog.Format(msgs.locale, "statsSpanMinutes", map[string]any{"m": m})
+}
+
+// StatsSpanSeconds says "{s, plural, one {# s} other {# s}}"
+// in the language the app shows.
+//
+// A while in seconds, in the session data tab.
+func StatsSpanSeconds(s int) string { return In(i18n.Locale()).StatsSpanSeconds(s) }
+
+// StatsSpanSeconds says "{s, plural, one {# s} other {# s}}"
+// in the language of msgs.
+//
+// A while in seconds, in the session data tab.
+func (msgs Messages) StatsSpanSeconds(s int) string {
+	return Catalog.Format(msgs.locale, "statsSpanSeconds", map[string]any{"s": s})
+}
+
+// StatsBegan says "started {time}"
+// in the language the app shows.
+//
+// Part of the session data tab's subtitle: when the conversation began, a
+// time of day.
+func StatsBegan(time_ string) string { return In(i18n.Locale()).StatsBegan(time_) }
+
+// StatsBegan says "started {time}"
+// in the language of msgs.
+//
+// Part of the session data tab's subtitle: when the conversation began, a
+// time of day.
+func (msgs Messages) StatsBegan(time_ string) string {
+	return Catalog.Format(msgs.locale, "statsBegan", map[string]any{"time": time_})
+}
+
+// StatsRequestCount says "{n, plural, one {# request} other {# requests}}"
+// in the language the app shows.
+//
+// Part of the session data tab's subtitle: how many API requests the
+// conversation made.
+func StatsRequestCount(n int) string { return In(i18n.Locale()).StatsRequestCount(n) }
+
+// StatsRequestCount says "{n, plural, one {# request} other {# requests}}"
+// in the language of msgs.
+//
+// Part of the session data tab's subtitle: how many API requests the
+// conversation made.
+func (msgs Messages) StatsRequestCount(n int) string {
+	return Catalog.Format(msgs.locale, "statsRequestCount", map[string]any{"n": n})
+}
+
+// StatsCompactionCount says "{n, plural, one {# compaction} other {# compactions}}"
+// in the language the app shows.
+//
+// Part of the session data tab's subtitle: how many times the context was
+// compacted.
+func StatsCompactionCount(n int) string { return In(i18n.Locale()).StatsCompactionCount(n) }
+
+// StatsCompactionCount says "{n, plural, one {# compaction} other {# compactions}}"
+// in the language of msgs.
+//
+// Part of the session data tab's subtitle: how many times the context was
+// compacted.
+func (msgs Messages) StatsCompactionCount(n int) string {
+	return Catalog.Format(msgs.locale, "statsCompactionCount", map[string]any{"n": n})
+}
+
+// StatsOTelOn says "OTel connected"
+// in the language the app shows.
+//
+// Chip in the session data tab's head: the data includes the agent's
+// OpenTelemetry logs. OTel is OpenTelemetry; keep it.
+func StatsOTelOn() string { return In(i18n.Locale()).StatsOTelOn() }
+
+// StatsOTelOn says "OTel connected"
+// in the language of msgs.
+//
+// Chip in the session data tab's head: the data includes the agent's
+// OpenTelemetry logs. OTel is OpenTelemetry; keep it.
+func (msgs Messages) StatsOTelOn() string {
+	return Catalog.Format(msgs.locale, "statsOTelOn", nil)
+}
+
+// StatsOTelOnTip says "Side requests and measured times to first token come from OTel."
+// in the language the app shows.
+//
+// Tooltip of statsOTelOn.
+func StatsOTelOnTip() string { return In(i18n.Locale()).StatsOTelOnTip() }
+
+// StatsOTelOnTip says "Side requests and measured times to first token come from OTel."
+// in the language of msgs.
+//
+// Tooltip of statsOTelOn.
+func (msgs Messages) StatsOTelOnTip() string {
+	return Catalog.Format(msgs.locale, "statsOTelOnTip", nil)
+}
+
+// StatsOTelOff says "Records only"
+// in the language the app shows.
+//
+// Chip in the session data tab's head: the data comes from the
+// conversation's records alone, without OpenTelemetry; clicking it opens
+// the setting.
+func StatsOTelOff() string { return In(i18n.Locale()).StatsOTelOff() }
+
+// StatsOTelOff says "Records only"
+// in the language of msgs.
+//
+// Chip in the session data tab's head: the data comes from the
+// conversation's records alone, without OpenTelemetry; clicking it opens
+// the setting.
+func (msgs Messages) StatsOTelOff() string {
+	return Catalog.Format(msgs.locale, "statsOTelOff", nil)
+}
+
+// StatsOTelOffTip says "{agent} sends no OTel logs to Phroura, so side requests and measured times to first token are missing. Click to conne…"
+// in the language the app shows.
+//
+// Tooltip of statsOTelOff. agent is the brand name, as Claude Code.
+func StatsOTelOffTip(agent string) string { return In(i18n.Locale()).StatsOTelOffTip(agent) }
+
+// StatsOTelOffTip says "{agent} sends no OTel logs to Phroura, so side requests and measured times to first token are missing. Click to conne…"
+// in the language of msgs.
+//
+// Tooltip of statsOTelOff. agent is the brand name, as Claude Code.
+func (msgs Messages) StatsOTelOffTip(agent string) string {
+	return Catalog.Format(msgs.locale, "statsOTelOffTip", map[string]any{"agent": agent})
+}
+
+// StatsOTelNoneTip says "{agent} has no OTel: the data comes from its records alone."
+// in the language the app shows.
+//
+// Tooltip of statsOTelOff for an agent without OpenTelemetry (agy).
+func StatsOTelNoneTip(agent string) string { return In(i18n.Locale()).StatsOTelNoneTip(agent) }
+
+// StatsOTelNoneTip says "{agent} has no OTel: the data comes from its records alone."
+// in the language of msgs.
+//
+// Tooltip of statsOTelOff for an agent without OpenTelemetry (agy).
+func (msgs Messages) StatsOTelNoneTip(agent string) string {
+	return Catalog.Format(msgs.locale, "statsOTelNoneTip", map[string]any{"agent": agent})
+}
+
+// StatsTileCost says "API cost"
+// in the language the app shows.
+//
+// Name of the first number of the session data tab: what the requests would
+// cost at API prices.
+func StatsTileCost() string { return In(i18n.Locale()).StatsTileCost() }
+
+// StatsTileCost says "API cost"
+// in the language of msgs.
+//
+// Name of the first number of the session data tab: what the requests would
+// cost at API prices.
+func (msgs Messages) StatsTileCost() string {
+	return Catalog.Format(msgs.locale, "statsTileCost", nil)
+}
+
+// StatsTileCache says "Cache hits"
+// in the language the app shows.
+//
+// Name of the second number: the share of input read from the prompt cache.
+func StatsTileCache() string { return In(i18n.Locale()).StatsTileCache() }
+
+// StatsTileCache says "Cache hits"
+// in the language of msgs.
+//
+// Name of the second number: the share of input read from the prompt cache.
+func (msgs Messages) StatsTileCache() string {
+	return Catalog.Format(msgs.locale, "statsTileCache", nil)
+}
+
+// StatsTileTTFT says "First token"
+// in the language the app shows.
+//
+// Name of the third number: the median time to first token.
+func StatsTileTTFT() string { return In(i18n.Locale()).StatsTileTTFT() }
+
+// StatsTileTTFT says "First token"
+// in the language of msgs.
+//
+// Name of the third number: the median time to first token.
+func (msgs Messages) StatsTileTTFT() string {
+	return Catalog.Format(msgs.locale, "statsTileTTFT", nil)
+}
+
+// StatsTileSpeed says "Speed"
+// in the language the app shows.
+//
+// Name of the fourth number: the median output speed in tokens per second.
+func StatsTileSpeed() string { return In(i18n.Locale()).StatsTileSpeed() }
+
+// StatsTileSpeed says "Speed"
+// in the language of msgs.
+//
+// Name of the fourth number: the median output speed in tokens per second.
+func (msgs Messages) StatsTileSpeed() string {
+	return Catalog.Format(msgs.locale, "statsTileSpeed", nil)
+}
+
+// StatsCacheSaved says "Cache saved {cost}"
+// in the language the app shows.
+//
+// Under the API cost: how much less it cost than without the prompt cache.
+// cost is a dollar amount.
+func StatsCacheSaved(cost string) string { return In(i18n.Locale()).StatsCacheSaved(cost) }
+
+// StatsCacheSaved says "Cache saved {cost}"
+// in the language of msgs.
+//
+// Under the API cost: how much less it cost than without the prompt cache.
+// cost is a dollar amount.
+func (msgs Messages) StatsCacheSaved(cost string) string {
+	return Catalog.Format(msgs.locale, "statsCacheSaved", map[string]any{"cost": cost})
+}
+
+// StatsInputTokens says "Input {tokens} tokens"
+// in the language the app shows.
+//
+// Under the cache hit rate: all the input tokens, as 11M.
+func StatsInputTokens(tokens string) string { return In(i18n.Locale()).StatsInputTokens(tokens) }
+
+// StatsInputTokens says "Input {tokens} tokens"
+// in the language of msgs.
+//
+// Under the cache hit rate: all the input tokens, as 11M.
+func (msgs Messages) StatsInputTokens(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsInputTokens", map[string]any{"tokens": tokens})
+}
+
+// StatsMedianP90 says "Median · p90 {value}"
+// in the language the app shows.
+//
+// Under the median time to first token: its 90th percentile, as 3.1 s.
+func StatsMedianP90(value string) string { return In(i18n.Locale()).StatsMedianP90(value) }
+
+// StatsMedianP90 says "Median · p90 {value}"
+// in the language of msgs.
+//
+// Under the median time to first token: its 90th percentile, as 3.1 s.
+func (msgs Messages) StatsMedianP90(value string) string {
+	return Catalog.Format(msgs.locale, "statsMedianP90", map[string]any{"value": value})
+}
+
+// StatsMedianP10 says "Median · p10 {value}"
+// in the language the app shows.
+//
+// Under the median speed: its 10th percentile (the slow end), as 102.
+func StatsMedianP10(value string) string { return In(i18n.Locale()).StatsMedianP10(value) }
+
+// StatsMedianP10 says "Median · p10 {value}"
+// in the language of msgs.
+//
+// Under the median speed: its 10th percentile (the slow end), as 102.
+func (msgs Messages) StatsMedianP10(value string) string {
+	return Catalog.Format(msgs.locale, "statsMedianP10", map[string]any{"value": value})
+}
+
+// StatsUnpriced says "{model} has no price"
+// in the language the app shows.
+//
+// Under an API cost that can't be worked out: the model the price table
+// doesn't list. model is a model ID.
+func StatsUnpriced(model string) string { return In(i18n.Locale()).StatsUnpriced(model) }
+
+// StatsUnpriced says "{model} has no price"
+// in the language of msgs.
+//
+// Under an API cost that can't be worked out: the model the price table
+// doesn't list. model is a model ID.
+func (msgs Messages) StatsUnpriced(model string) string {
+	return Catalog.Format(msgs.locale, "statsUnpriced", map[string]any{"model": model})
+}
+
+// StatsNeedsOTel says "Needs OTel"
+// in the language the app shows.
+//
+// Under a number that needs the agent's OpenTelemetry logs.
+func StatsNeedsOTel() string { return In(i18n.Locale()).StatsNeedsOTel() }
+
+// StatsNeedsOTel says "Needs OTel"
+// in the language of msgs.
+//
+// Under a number that needs the agent's OpenTelemetry logs.
+func (msgs Messages) StatsNeedsOTel() string {
+	return Catalog.Format(msgs.locale, "statsNeedsOTel", nil)
+}
+
+// StatsTTFTNotKept says "{agent} keeps it in its database only"
+// in the language the app shows.
+//
+// Under a missing time to first token for agy, which keeps it only in a
+// database Phroura does not read.
+func StatsTTFTNotKept(agent string) string { return In(i18n.Locale()).StatsTTFTNotKept(agent) }
+
+// StatsTTFTNotKept says "{agent} keeps it in its database only"
+// in the language of msgs.
+//
+// Under a missing time to first token for agy, which keeps it only in a
+// database Phroura does not read.
+func (msgs Messages) StatsTTFTNotKept(agent string) string {
+	return Catalog.Format(msgs.locale, "statsTTFTNotKept", map[string]any{"agent": agent})
+}
+
+// StatsNoRequests says "No requests yet"
+// in the language the app shows.
+//
+// The conversation has made no API request yet.
+func StatsNoRequests() string { return In(i18n.Locale()).StatsNoRequests() }
+
+// StatsNoRequests says "No requests yet"
+// in the language of msgs.
+//
+// The conversation has made no API request yet.
+func (msgs Messages) StatsNoRequests() string {
+	return Catalog.Format(msgs.locale, "statsNoRequests", nil)
+}
+
+// StatsContextTitle says "Context"
+// in the language the app shows.
+//
+// Section of the session data tab: the model's context window and what
+// fills it.
+func StatsContextTitle() string { return In(i18n.Locale()).StatsContextTitle() }
+
+// StatsContextTitle says "Context"
+// in the language of msgs.
+//
+// Section of the session data tab: the model's context window and what
+// fills it.
+func (msgs Messages) StatsContextTitle() string {
+	return Catalog.Format(msgs.locale, "statsContextTitle", nil)
+}
+
+// StatsContextTrend says "Trend and compactions"
+// in the language the app shows.
+//
+// Link from the context section to its detail page.
+func StatsContextTrend() string { return In(i18n.Locale()).StatsContextTrend() }
+
+// StatsContextTrend says "Trend and compactions"
+// in the language of msgs.
+//
+// Link from the context section to its detail page.
+func (msgs Messages) StatsContextTrend() string {
+	return Catalog.Format(msgs.locale, "statsContextTrend", nil)
+}
+
+// StatsToCompact says "{tokens} to auto-compaction"
+// in the language the app shows.
+//
+// Beside the context heading: how many tokens are left before the agent
+// compacts the context.
+func StatsToCompact(tokens string) string { return In(i18n.Locale()).StatsToCompact(tokens) }
+
+// StatsToCompact says "{tokens} to auto-compaction"
+// in the language of msgs.
+//
+// Beside the context heading: how many tokens are left before the agent
+// compacts the context.
+func (msgs Messages) StatsToCompact(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsToCompact", map[string]any{"tokens": tokens})
+}
+
+// StatsToCompactShort says "To auto-compaction"
+// in the language the app shows.
+//
+// Top line in the middle of the context ring when near auto-compaction.
+func StatsToCompactShort() string { return In(i18n.Locale()).StatsToCompactShort() }
+
+// StatsToCompactShort says "To auto-compaction"
+// in the language of msgs.
+//
+// Top line in the middle of the context ring when near auto-compaction.
+func (msgs Messages) StatsToCompactShort() string {
+	return Catalog.Format(msgs.locale, "statsToCompactShort", nil)
+}
+
+// StatsOfWhole says "{percent} · of {whole}"
+// in the language the app shows.
+//
+// Bottom line in the middle of the context ring: the share of the window
+// used and the window.
+func StatsOfWhole(percent string, whole string) string {
+	return In(i18n.Locale()).StatsOfWhole(percent, whole)
+}
+
+// StatsOfWhole says "{percent} · of {whole}"
+// in the language of msgs.
+//
+// Bottom line in the middle of the context ring: the share of the window
+// used and the window.
+func (msgs Messages) StatsOfWhole(percent string, whole string) string {
+	return Catalog.Format(msgs.locale, "statsOfWhole", map[string]any{"percent": percent, "whole": whole})
+}
+
+// StatsUsedOfWhole says "{used} used · of {whole}"
+// in the language the app shows.
+//
+// Bottom line in the middle of the context ring when near auto-compaction.
+func StatsUsedOfWhole(used string, whole string) string {
+	return In(i18n.Locale()).StatsUsedOfWhole(used, whole)
+}
+
+// StatsUsedOfWhole says "{used} used · of {whole}"
+// in the language of msgs.
+//
+// Bottom line in the middle of the context ring when near auto-compaction.
+func (msgs Messages) StatsUsedOfWhole(used string, whole string) string {
+	return Catalog.Format(msgs.locale, "statsUsedOfWhole", map[string]any{"used": used, "whole": whole})
+}
+
+// StatsTokensOf says "{tokens} tokens"
+// in the language the app shows.
+//
+// Bottom line in the middle of the context ring for one category, as 21.7k
+// tokens.
+func StatsTokensOf(tokens string) string { return In(i18n.Locale()).StatsTokensOf(tokens) }
+
+// StatsTokensOf says "{tokens} tokens"
+// in the language of msgs.
+//
+// Bottom line in the middle of the context ring for one category, as 21.7k
+// tokens.
+func (msgs Messages) StatsTokensOf(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsTokensOf", map[string]any{"tokens": tokens})
+}
+
+// StatsRingModel says "The whole circle is the model's window, {window}."
+// in the language the app shows.
+//
+// Caption under the context ring.
+func StatsRingModel(window string) string { return In(i18n.Locale()).StatsRingModel(window) }
+
+// StatsRingModel says "The whole circle is the model's window, {window}."
+// in the language of msgs.
+//
+// Caption under the context ring.
+func (msgs Messages) StatsRingModel(window string) string {
+	return Catalog.Format(msgs.locale, "statsRingModel", map[string]any{"window": window})
+}
+
+// StatsRingModelTick says "The whole circle is the model's window, {window}; the tick is auto-compaction ({threshold})."
+// in the language the app shows.
+//
+// Caption under the context ring.
+func StatsRingModelTick(window string, threshold string) string {
+	return In(i18n.Locale()).StatsRingModelTick(window, threshold)
+}
+
+// StatsRingModelTick says "The whole circle is the model's window, {window}; the tick is auto-compaction ({threshold})."
+// in the language of msgs.
+//
+// Caption under the context ring.
+func (msgs Messages) StatsRingModelTick(window string, threshold string) string {
+	return Catalog.Format(msgs.locale, "statsRingModelTick", map[string]any{"window": window, "threshold": threshold})
+}
+
+// StatsRingCompact says "The whole circle is the compaction window, {window}."
+// in the language the app shows.
+//
+// Caption under the context ring when the circle stands for the compaction
+// window.
+func StatsRingCompact(window string) string { return In(i18n.Locale()).StatsRingCompact(window) }
+
+// StatsRingCompact says "The whole circle is the compaction window, {window}."
+// in the language of msgs.
+//
+// Caption under the context ring when the circle stands for the compaction
+// window.
+func (msgs Messages) StatsRingCompact(window string) string {
+	return Catalog.Format(msgs.locale, "statsRingCompact", map[string]any{"window": window})
+}
+
+// StatsRingCompactTick says "The whole circle is the compaction window, {window}; the tick is auto-compaction ({threshold})."
+// in the language the app shows.
+//
+// Caption under the context ring.
+func StatsRingCompactTick(window string, threshold string) string {
+	return In(i18n.Locale()).StatsRingCompactTick(window, threshold)
+}
+
+// StatsRingCompactTick says "The whole circle is the compaction window, {window}; the tick is auto-compaction ({threshold})."
+// in the language of msgs.
+//
+// Caption under the context ring.
+func (msgs Messages) StatsRingCompactTick(window string, threshold string) string {
+	return Catalog.Format(msgs.locale, "statsRingCompactTick", map[string]any{"window": window, "threshold": threshold})
+}
+
+// StatsCategoryUsed says "Used"
+// in the language the app shows.
+//
+// Context category: the part of the window in use.
+func StatsCategoryUsed() string { return In(i18n.Locale()).StatsCategoryUsed() }
+
+// StatsCategoryUsed says "Used"
+// in the language of msgs.
+//
+// Context category: the part of the window in use.
+func (msgs Messages) StatsCategoryUsed() string {
+	return Catalog.Format(msgs.locale, "statsCategoryUsed", nil)
+}
+
+// StatsCategoryFree says "Free"
+// in the language the app shows.
+//
+// Context category: the free part of the window.
+func StatsCategoryFree() string { return In(i18n.Locale()).StatsCategoryFree() }
+
+// StatsCategoryFree says "Free"
+// in the language of msgs.
+//
+// Context category: the free part of the window.
+func (msgs Messages) StatsCategoryFree() string {
+	return Catalog.Format(msgs.locale, "statsCategoryFree", nil)
+}
+
+// StatsCategorySystem says "System prompt"
+// in the language the app shows.
+//
+// Context category reported by Claude Code.
+func StatsCategorySystem() string { return In(i18n.Locale()).StatsCategorySystem() }
+
+// StatsCategorySystem says "System prompt"
+// in the language of msgs.
+//
+// Context category reported by Claude Code.
+func (msgs Messages) StatsCategorySystem() string {
+	return Catalog.Format(msgs.locale, "statsCategorySystem", nil)
+}
+
+// StatsCategoryTools says "System tools"
+// in the language the app shows.
+//
+// Context category reported by Claude Code: the built-in tool definitions.
+func StatsCategoryTools() string { return In(i18n.Locale()).StatsCategoryTools() }
+
+// StatsCategoryTools says "System tools"
+// in the language of msgs.
+//
+// Context category reported by Claude Code: the built-in tool definitions.
+func (msgs Messages) StatsCategoryTools() string {
+	return Catalog.Format(msgs.locale, "statsCategoryTools", nil)
+}
+
+// StatsCategoryMCP says "MCP tools"
+// in the language the app shows.
+//
+// Context category reported by Claude Code. MCP is a protocol name; keep
+// it.
+func StatsCategoryMCP() string { return In(i18n.Locale()).StatsCategoryMCP() }
+
+// StatsCategoryMCP says "MCP tools"
+// in the language of msgs.
+//
+// Context category reported by Claude Code. MCP is a protocol name; keep
+// it.
+func (msgs Messages) StatsCategoryMCP() string {
+	return Catalog.Format(msgs.locale, "statsCategoryMCP", nil)
+}
+
+// StatsCategoryAgents says "Custom agents"
+// in the language the app shows.
+//
+// Context category reported by Claude Code.
+func StatsCategoryAgents() string { return In(i18n.Locale()).StatsCategoryAgents() }
+
+// StatsCategoryAgents says "Custom agents"
+// in the language of msgs.
+//
+// Context category reported by Claude Code.
+func (msgs Messages) StatsCategoryAgents() string {
+	return Catalog.Format(msgs.locale, "statsCategoryAgents", nil)
+}
+
+// StatsCategoryMemory says "Memory files"
+// in the language the app shows.
+//
+// Context category reported by Claude Code: CLAUDE.md and similar files.
+func StatsCategoryMemory() string { return In(i18n.Locale()).StatsCategoryMemory() }
+
+// StatsCategoryMemory says "Memory files"
+// in the language of msgs.
+//
+// Context category reported by Claude Code: CLAUDE.md and similar files.
+func (msgs Messages) StatsCategoryMemory() string {
+	return Catalog.Format(msgs.locale, "statsCategoryMemory", nil)
+}
+
+// StatsCategorySkills says "Skills"
+// in the language the app shows.
+//
+// Context category reported by Claude Code. Skills is a feature name; keep
+// it.
+func StatsCategorySkills() string { return In(i18n.Locale()).StatsCategorySkills() }
+
+// StatsCategorySkills says "Skills"
+// in the language of msgs.
+//
+// Context category reported by Claude Code. Skills is a feature name; keep
+// it.
+func (msgs Messages) StatsCategorySkills() string {
+	return Catalog.Format(msgs.locale, "statsCategorySkills", nil)
+}
+
+// StatsCategoryMessages says "Messages"
+// in the language the app shows.
+//
+// Context category reported by Claude Code: the conversation itself.
+func StatsCategoryMessages() string { return In(i18n.Locale()).StatsCategoryMessages() }
+
+// StatsCategoryMessages says "Messages"
+// in the language of msgs.
+//
+// Context category reported by Claude Code: the conversation itself.
+func (msgs Messages) StatsCategoryMessages() string {
+	return Catalog.Format(msgs.locale, "statsCategoryMessages", nil)
+}
+
+// StatsCategoryBuffer says "Autocompact buffer"
+// in the language the app shows.
+//
+// Context category reported by Claude Code: room kept free for
+// auto-compaction.
+func StatsCategoryBuffer() string { return In(i18n.Locale()).StatsCategoryBuffer() }
+
+// StatsCategoryBuffer says "Autocompact buffer"
+// in the language of msgs.
+//
+// Context category reported by Claude Code: room kept free for
+// auto-compaction.
+func (msgs Messages) StatsCategoryBuffer() string {
+	return Catalog.Format(msgs.locale, "statsCategoryBuffer", nil)
+}
+
+// StatsTimeTitle says "Where the time went"
+// in the language the app shows.
+//
+// Section of the session data tab: the conversation's time split into
+// waiting for the first token, generating, and the rest.
+func StatsTimeTitle() string { return In(i18n.Locale()).StatsTimeTitle() }
+
+// StatsTimeTitle says "Where the time went"
+// in the language of msgs.
+//
+// Section of the session data tab: the conversation's time split into
+// waiting for the first token, generating, and the rest.
+func (msgs Messages) StatsTimeTitle() string {
+	return Catalog.Format(msgs.locale, "statsTimeTitle", nil)
+}
+
+// StatsTimeline says "Timeline"
+// in the language the app shows.
+//
+// Link from the time section to the requests page.
+func StatsTimeline() string { return In(i18n.Locale()).StatsTimeline() }
+
+// StatsTimeline says "Timeline"
+// in the language of msgs.
+//
+// Link from the time section to the requests page.
+func (msgs Messages) StatsTimeline() string {
+	return Catalog.Format(msgs.locale, "statsTimeline", nil)
+}
+
+// StatsWaiting says "Waiting for first token"
+// in the language the app shows.
+//
+// Legend item: time spent waiting for the first token of replies.
+func StatsWaiting() string { return In(i18n.Locale()).StatsWaiting() }
+
+// StatsWaiting says "Waiting for first token"
+// in the language of msgs.
+//
+// Legend item: time spent waiting for the first token of replies.
+func (msgs Messages) StatsWaiting() string {
+	return Catalog.Format(msgs.locale, "statsWaiting", nil)
+}
+
+// StatsGenerating says "Generating"
+// in the language the app shows.
+//
+// Legend item: time spent generating replies.
+func StatsGenerating() string { return In(i18n.Locale()).StatsGenerating() }
+
+// StatsGenerating says "Generating"
+// in the language of msgs.
+//
+// Legend item: time spent generating replies.
+func (msgs Messages) StatsGenerating() string {
+	return Catalog.Format(msgs.locale, "statsGenerating", nil)
+}
+
+// StatsToolsAndRest says "Tools and the rest"
+// in the language the app shows.
+//
+// Legend item: time outside the model: running tools, the user, and the
+// rest.
+func StatsToolsAndRest() string { return In(i18n.Locale()).StatsToolsAndRest() }
+
+// StatsToolsAndRest says "Tools and the rest"
+// in the language of msgs.
+//
+// Legend item: time outside the model: running tools, the user, and the
+// rest.
+func (msgs Messages) StatsToolsAndRest() string {
+	return Catalog.Format(msgs.locale, "statsToolsAndRest", nil)
+}
+
+// StatsModelTime says "Model"
+// in the language the app shows.
+//
+// Legend item when waiting and generating cannot be told apart: all the
+// time spent in the model.
+func StatsModelTime() string { return In(i18n.Locale()).StatsModelTime() }
+
+// StatsModelTime says "Model"
+// in the language of msgs.
+//
+// Legend item when waiting and generating cannot be told apart: all the
+// time spent in the model.
+func (msgs Messages) StatsModelTime() string {
+	return Catalog.Format(msgs.locale, "statsModelTime", nil)
+}
+
+// StatsRest says "The rest"
+// in the language the app shows.
+//
+// Legend item: time outside the model.
+func StatsRest() string { return In(i18n.Locale()).StatsRest() }
+
+// StatsRest says "The rest"
+// in the language of msgs.
+//
+// Legend item: time outside the model.
+func (msgs Messages) StatsRest() string {
+	return Catalog.Format(msgs.locale, "statsRest", nil)
+}
+
+// StatsNoSplit says "Without times to first token, waiting and generating can't be told apart."
+// in the language the app shows.
+//
+// Note under the time bar.
+func StatsNoSplit() string { return In(i18n.Locale()).StatsNoSplit() }
+
+// StatsNoSplit says "Without times to first token, waiting and generating can't be told apart."
+// in the language of msgs.
+//
+// Note under the time bar.
+func (msgs Messages) StatsNoSplit() string {
+	return Catalog.Format(msgs.locale, "statsNoSplit", nil)
+}
+
+// StatsRecentTitle says "Recent requests"
+// in the language the app shows.
+//
+// Section of the session data tab: the request in flight and the latest
+// ones.
+func StatsRecentTitle() string { return In(i18n.Locale()).StatsRecentTitle() }
+
+// StatsRecentTitle says "Recent requests"
+// in the language of msgs.
+//
+// Section of the session data tab: the request in flight and the latest
+// ones.
+func (msgs Messages) StatsRecentTitle() string {
+	return Catalog.Format(msgs.locale, "statsRecentTitle", nil)
+}
+
+// StatsAllRequests says "{n, plural, one {All #} other {All #}}"
+// in the language the app shows.
+//
+// Link from the recent requests to the requests page, with how many there
+// are.
+func StatsAllRequests(n int) string { return In(i18n.Locale()).StatsAllRequests(n) }
+
+// StatsAllRequests says "{n, plural, one {All #} other {All #}}"
+// in the language of msgs.
+//
+// Link from the recent requests to the requests page, with how many there
+// are.
+func (msgs Messages) StatsAllRequests(n int) string {
+	return Catalog.Format(msgs.locale, "statsAllRequests", map[string]any{"n": n})
+}
+
+// StatsColTime says "Time"
+// in the language the app shows.
+//
+// Column of the request table: when the request was sent.
+func StatsColTime() string { return In(i18n.Locale()).StatsColTime() }
+
+// StatsColTime says "Time"
+// in the language of msgs.
+//
+// Column of the request table: when the request was sent.
+func (msgs Messages) StatsColTime() string {
+	return Catalog.Format(msgs.locale, "statsColTime", nil)
+}
+
+// StatsColSource says "Source"
+// in the language the app shows.
+//
+// Column of the request table: the main thread, a subagent or a side
+// request.
+func StatsColSource() string { return In(i18n.Locale()).StatsColSource() }
+
+// StatsColSource says "Source"
+// in the language of msgs.
+//
+// Column of the request table: the main thread, a subagent or a side
+// request.
+func (msgs Messages) StatsColSource() string {
+	return Catalog.Format(msgs.locale, "statsColSource", nil)
+}
+
+// StatsColTTFT says "First token"
+// in the language the app shows.
+//
+// Column of the request table: time to first token.
+func StatsColTTFT() string { return In(i18n.Locale()).StatsColTTFT() }
+
+// StatsColTTFT says "First token"
+// in the language of msgs.
+//
+// Column of the request table: time to first token.
+func (msgs Messages) StatsColTTFT() string {
+	return Catalog.Format(msgs.locale, "statsColTTFT", nil)
+}
+
+// StatsColSpeed says "Speed"
+// in the language the app shows.
+//
+// Column of the request table: output tokens per second.
+func StatsColSpeed() string { return In(i18n.Locale()).StatsColSpeed() }
+
+// StatsColSpeed says "Speed"
+// in the language of msgs.
+//
+// Column of the request table: output tokens per second.
+func (msgs Messages) StatsColSpeed() string {
+	return Catalog.Format(msgs.locale, "statsColSpeed", nil)
+}
+
+// StatsColCost says "Cost"
+// in the language the app shows.
+//
+// Column of the request table: cost at API prices.
+func StatsColCost() string { return In(i18n.Locale()).StatsColCost() }
+
+// StatsColCost says "Cost"
+// in the language of msgs.
+//
+// Column of the request table: cost at API prices.
+func (msgs Messages) StatsColCost() string {
+	return Catalog.Format(msgs.locale, "statsColCost", nil)
+}
+
+// StatsInFlight says "Requesting · {span}"
+// in the language the app shows.
+//
+// A request still waiting for its reply, and for how long, as 3 s.
+func StatsInFlight(span string) string { return In(i18n.Locale()).StatsInFlight(span) }
+
+// StatsInFlight says "Requesting · {span}"
+// in the language of msgs.
+//
+// A request still waiting for its reply, and for how long, as 3 s.
+func (msgs Messages) StatsInFlight(span string) string {
+	return Catalog.Format(msgs.locale, "statsInFlight", map[string]any{"span": span})
+}
+
+// StatsFailed says "Failed"
+// in the language the app shows.
+//
+// A request that failed.
+func StatsFailed() string { return In(i18n.Locale()).StatsFailed() }
+
+// StatsFailed says "Failed"
+// in the language of msgs.
+//
+// A request that failed.
+func (msgs Messages) StatsFailed() string {
+	return Catalog.Format(msgs.locale, "statsFailed", nil)
+}
+
+// StatsSourceMain says "Main thread"
+// in the language the app shows.
+//
+// A request's source: the agent's own conversation.
+func StatsSourceMain() string { return In(i18n.Locale()).StatsSourceMain() }
+
+// StatsSourceMain says "Main thread"
+// in the language of msgs.
+//
+// A request's source: the agent's own conversation.
+func (msgs Messages) StatsSourceMain() string {
+	return Catalog.Format(msgs.locale, "statsSourceMain", nil)
+}
+
+// StatsSourceSubagent says "Subagent"
+// in the language the app shows.
+//
+// A request's source: a subagent the agent started.
+func StatsSourceSubagent() string { return In(i18n.Locale()).StatsSourceSubagent() }
+
+// StatsSourceSubagent says "Subagent"
+// in the language of msgs.
+//
+// A request's source: a subagent the agent started.
+func (msgs Messages) StatsSourceSubagent() string {
+	return Catalog.Format(msgs.locale, "statsSourceSubagent", nil)
+}
+
+// StatsSourceCompact says "Compaction"
+// in the language the app shows.
+//
+// A request's source: compacting the context.
+func StatsSourceCompact() string { return In(i18n.Locale()).StatsSourceCompact() }
+
+// StatsSourceCompact says "Compaction"
+// in the language of msgs.
+//
+// A request's source: compacting the context.
+func (msgs Messages) StatsSourceCompact() string {
+	return Catalog.Format(msgs.locale, "statsSourceCompact", nil)
+}
+
+// StatsSourceTitle says "Session title"
+// in the language the app shows.
+//
+// A request's source: naming the session.
+func StatsSourceTitle() string { return In(i18n.Locale()).StatsSourceTitle() }
+
+// StatsSourceTitle says "Session title"
+// in the language of msgs.
+//
+// A request's source: naming the session.
+func (msgs Messages) StatsSourceTitle() string {
+	return Catalog.Format(msgs.locale, "statsSourceTitle", nil)
+}
+
+// StatsSourceMemories says "Memories"
+// in the language the app shows.
+//
+// A request's source: extracting memories.
+func StatsSourceMemories() string { return In(i18n.Locale()).StatsSourceMemories() }
+
+// StatsSourceMemories says "Memories"
+// in the language of msgs.
+//
+// A request's source: extracting memories.
+func (msgs Messages) StatsSourceMemories() string {
+	return Catalog.Format(msgs.locale, "statsSourceMemories", nil)
+}
+
+// StatsSourceSuggestion says "Prompt suggestion"
+// in the language the app shows.
+//
+// A request's source: suggesting the next prompt.
+func StatsSourceSuggestion() string { return In(i18n.Locale()).StatsSourceSuggestion() }
+
+// StatsSourceSuggestion says "Prompt suggestion"
+// in the language of msgs.
+//
+// A request's source: suggesting the next prompt.
+func (msgs Messages) StatsSourceSuggestion() string {
+	return Catalog.Format(msgs.locale, "statsSourceSuggestion", nil)
+}
+
+// StatsSourceAway says "Away summary"
+// in the language the app shows.
+//
+// A request's source: summing up while the user was away.
+func StatsSourceAway() string { return In(i18n.Locale()).StatsSourceAway() }
+
+// StatsSourceAway says "Away summary"
+// in the language of msgs.
+//
+// A request's source: summing up while the user was away.
+func (msgs Messages) StatsSourceAway() string {
+	return Catalog.Format(msgs.locale, "statsSourceAway", nil)
+}
+
+// StatsSourceWebFetch says "Web fetch"
+// in the language the app shows.
+//
+// A request's source: reading a fetched web page.
+func StatsSourceWebFetch() string { return In(i18n.Locale()).StatsSourceWebFetch() }
+
+// StatsSourceWebFetch says "Web fetch"
+// in the language of msgs.
+//
+// A request's source: reading a fetched web page.
+func (msgs Messages) StatsSourceWebFetch() string {
+	return Catalog.Format(msgs.locale, "statsSourceWebFetch", nil)
+}
+
+// StatsBack says "Back to session data"
+// in the language the app shows.
+//
+// Accessible label of the back button in the head of a session data detail
+// page.
+func StatsBack() string { return In(i18n.Locale()).StatsBack() }
+
+// StatsBack says "Back to session data"
+// in the language of msgs.
+//
+// Accessible label of the back button in the head of a session data detail
+// page.
+func (msgs Messages) StatsBack() string {
+	return Catalog.Format(msgs.locale, "statsBack", nil)
+}
+
+// StatsPageBill says "Bill"
+// in the language the app shows.
+//
+// Name of the session data detail page that breaks down the API cost.
+func StatsPageBill() string { return In(i18n.Locale()).StatsPageBill() }
+
+// StatsPageBill says "Bill"
+// in the language of msgs.
+//
+// Name of the session data detail page that breaks down the API cost.
+func (msgs Messages) StatsPageBill() string {
+	return Catalog.Format(msgs.locale, "statsPageBill", nil)
+}
+
+// StatsPageTTFT says "Time to first token"
+// in the language the app shows.
+//
+// Name of the detail page about time to first token.
+func StatsPageTTFT() string { return In(i18n.Locale()).StatsPageTTFT() }
+
+// StatsPageTTFT says "Time to first token"
+// in the language of msgs.
+//
+// Name of the detail page about time to first token.
+func (msgs Messages) StatsPageTTFT() string {
+	return Catalog.Format(msgs.locale, "statsPageTTFT", nil)
+}
+
+// StatsPageSpeed says "Output speed"
+// in the language the app shows.
+//
+// Name of the detail page about output speed.
+func StatsPageSpeed() string { return In(i18n.Locale()).StatsPageSpeed() }
+
+// StatsPageSpeed says "Output speed"
+// in the language of msgs.
+//
+// Name of the detail page about output speed.
+func (msgs Messages) StatsPageSpeed() string {
+	return Catalog.Format(msgs.locale, "statsPageSpeed", nil)
+}
+
+// StatsPageContext says "Context"
+// in the language the app shows.
+//
+// Name of the detail page about the context window.
+func StatsPageContext() string { return In(i18n.Locale()).StatsPageContext() }
+
+// StatsPageContext says "Context"
+// in the language of msgs.
+//
+// Name of the detail page about the context window.
+func (msgs Messages) StatsPageContext() string {
+	return Catalog.Format(msgs.locale, "statsPageContext", nil)
+}
+
+// StatsPageRequests says "Requests"
+// in the language the app shows.
+//
+// Name of the detail page listing the requests.
+func StatsPageRequests() string { return In(i18n.Locale()).StatsPageRequests() }
+
+// StatsPageRequests says "Requests"
+// in the language of msgs.
+//
+// Name of the detail page listing the requests.
+func (msgs Messages) StatsPageRequests() string {
+	return Catalog.Format(msgs.locale, "statsPageRequests", nil)
+}
+
+// StatsAtAPIPrices says "At API prices"
+// in the language the app shows.
+//
+// Label over the total on the bill page: the cost is worked out at API list
+// prices.
+func StatsAtAPIPrices() string { return In(i18n.Locale()).StatsAtAPIPrices() }
+
+// StatsAtAPIPrices says "At API prices"
+// in the language of msgs.
+//
+// Label over the total on the bill page: the cost is worked out at API list
+// prices.
+func (msgs Messages) StatsAtAPIPrices() string {
+	return Catalog.Format(msgs.locale, "statsAtAPIPrices", nil)
+}
+
+// StatsNoCacheCost says "{cost} without the cache"
+// in the language the app shows.
+//
+// Beside the total on the bill page: what it would cost without prompt
+// caching.
+func StatsNoCacheCost(cost string) string { return In(i18n.Locale()).StatsNoCacheCost(cost) }
+
+// StatsNoCacheCost says "{cost} without the cache"
+// in the language of msgs.
+//
+// Beside the total on the bill page: what it would cost without prompt
+// caching.
+func (msgs Messages) StatsNoCacheCost(cost string) string {
+	return Catalog.Format(msgs.locale, "statsNoCacheCost", map[string]any{"cost": cost})
+}
+
+// StatsTokCacheRead says "Cache reads"
+// in the language the app shows.
+//
+// Receipt line: input tokens read from the prompt cache.
+func StatsTokCacheRead() string { return In(i18n.Locale()).StatsTokCacheRead() }
+
+// StatsTokCacheRead says "Cache reads"
+// in the language of msgs.
+//
+// Receipt line: input tokens read from the prompt cache.
+func (msgs Messages) StatsTokCacheRead() string {
+	return Catalog.Format(msgs.locale, "statsTokCacheRead", nil)
+}
+
+// StatsTokCacheWrite says "Cache writes"
+// in the language the app shows.
+//
+// Receipt line: input tokens written to the prompt cache.
+func StatsTokCacheWrite() string { return In(i18n.Locale()).StatsTokCacheWrite() }
+
+// StatsTokCacheWrite says "Cache writes"
+// in the language of msgs.
+//
+// Receipt line: input tokens written to the prompt cache.
+func (msgs Messages) StatsTokCacheWrite() string {
+	return Catalog.Format(msgs.locale, "statsTokCacheWrite", nil)
+}
+
+// StatsTokInput says "Uncached input"
+// in the language the app shows.
+//
+// Receipt line: input tokens neither read from nor written to the cache.
+func StatsTokInput() string { return In(i18n.Locale()).StatsTokInput() }
+
+// StatsTokInput says "Uncached input"
+// in the language of msgs.
+//
+// Receipt line: input tokens neither read from nor written to the cache.
+func (msgs Messages) StatsTokInput() string {
+	return Catalog.Format(msgs.locale, "statsTokInput", nil)
+}
+
+// StatsTokOutput says "Output"
+// in the language the app shows.
+//
+// Receipt line: output tokens.
+func StatsTokOutput() string { return In(i18n.Locale()).StatsTokOutput() }
+
+// StatsTokOutput says "Output"
+// in the language of msgs.
+//
+// Receipt line: output tokens.
+func (msgs Messages) StatsTokOutput() string {
+	return Catalog.Format(msgs.locale, "statsTokOutput", nil)
+}
+
+// StatsTokSearch says "Web searches"
+// in the language the app shows.
+//
+// Receipt line: web searches the model ran.
+func StatsTokSearch() string { return In(i18n.Locale()).StatsTokSearch() }
+
+// StatsTokSearch says "Web searches"
+// in the language of msgs.
+//
+// Receipt line: web searches the model ran.
+func (msgs Messages) StatsTokSearch() string {
+	return Catalog.Format(msgs.locale, "statsTokSearch", nil)
+}
+
+// StatsSearchCount says "{n, plural, one {# search} other {# searches}}"
+// in the language the app shows.
+//
+// How many web searches, on the receipt.
+func StatsSearchCount(n int) string { return In(i18n.Locale()).StatsSearchCount(n) }
+
+// StatsSearchCount says "{n, plural, one {# search} other {# searches}}"
+// in the language of msgs.
+//
+// How many web searches, on the receipt.
+func (msgs Messages) StatsSearchCount(n int) string {
+	return Catalog.Format(msgs.locale, "statsSearchCount", map[string]any{"n": n})
+}
+
+// StatsPerThousand says "thousand"
+// in the language the app shows.
+//
+// Unit of the web search price: dollars per thousand searches, as in
+// $10/thousand.
+func StatsPerThousand() string { return In(i18n.Locale()).StatsPerThousand() }
+
+// StatsPerThousand says "thousand"
+// in the language of msgs.
+//
+// Unit of the web search price: dollars per thousand searches, as in
+// $10/thousand.
+func (msgs Messages) StatsPerThousand() string {
+	return Catalog.Format(msgs.locale, "statsPerThousand", nil)
+}
+
+// StatsWrite5m says "5 min"
+// in the language the app shows.
+//
+// Cache write lifetime of five minutes.
+func StatsWrite5m() string { return In(i18n.Locale()).StatsWrite5m() }
+
+// StatsWrite5m says "5 min"
+// in the language of msgs.
+//
+// Cache write lifetime of five minutes.
+func (msgs Messages) StatsWrite5m() string {
+	return Catalog.Format(msgs.locale, "statsWrite5m", nil)
+}
+
+// StatsWrite1h says "1 h"
+// in the language the app shows.
+//
+// Cache write lifetime of one hour.
+func StatsWrite1h() string { return In(i18n.Locale()).StatsWrite1h() }
+
+// StatsWrite1h says "1 h"
+// in the language of msgs.
+//
+// Cache write lifetime of one hour.
+func (msgs Messages) StatsWrite1h() string {
+	return Catalog.Format(msgs.locale, "statsWrite1h", nil)
+}
+
+// StatsReasoningOf says "thinking {tokens}"
+// in the language the app shows.
+//
+// Part of the output line: how much of the output was thinking.
+func StatsReasoningOf(tokens string) string { return In(i18n.Locale()).StatsReasoningOf(tokens) }
+
+// StatsReasoningOf says "thinking {tokens}"
+// in the language of msgs.
+//
+// Part of the output line: how much of the output was thinking.
+func (msgs Messages) StatsReasoningOf(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsReasoningOf", map[string]any{"tokens": tokens})
+}
+
+// StatsTotal says "Total"
+// in the language the app shows.
+//
+// Last line of the receipt.
+func StatsTotal() string { return In(i18n.Locale()).StatsTotal() }
+
+// StatsTotal says "Total"
+// in the language of msgs.
+//
+// Last line of the receipt.
+func (msgs Messages) StatsTotal() string {
+	return Catalog.Format(msgs.locale, "statsTotal", nil)
+}
+
+// StatsDarkerDearer says "The darker, the dearer each token"
+// in the language the app shows.
+//
+// Note on the total line: darker swatches cost more per token.
+func StatsDarkerDearer() string { return In(i18n.Locale()).StatsDarkerDearer() }
+
+// StatsDarkerDearer says "The darker, the dearer each token"
+// in the language of msgs.
+//
+// Note on the total line: darker swatches cost more per token.
+func (msgs Messages) StatsDarkerDearer() string {
+	return Catalog.Format(msgs.locale, "statsDarkerDearer", nil)
+}
+
+// StatsSubscriptionNote says "On a subscription, this isn't charged on top."
+// in the language the app shows.
+//
+// Note under the receipt: the cost is at API prices, a subscription does
+// not pay it.
+func StatsSubscriptionNote() string { return In(i18n.Locale()).StatsSubscriptionNote() }
+
+// StatsSubscriptionNote says "On a subscription, this isn't charged on top."
+// in the language of msgs.
+//
+// Note under the receipt: the cost is at API prices, a subscription does
+// not pay it.
+func (msgs Messages) StatsSubscriptionNote() string {
+	return Catalog.Format(msgs.locale, "statsSubscriptionNote", nil)
+}
+
+// StatsPriceSource says "Prices copied from {host} on {date}."
+// in the language the app shows.
+//
+// Where the price table came from. date is YYYY-MM-DD; host is a website.
+func StatsPriceSource(host string, date string) string {
+	return In(i18n.Locale()).StatsPriceSource(host, date)
+}
+
+// StatsPriceSource says "Prices copied from {host} on {date}."
+// in the language of msgs.
+//
+// Where the price table came from. date is YYYY-MM-DD; host is a website.
+func (msgs Messages) StatsPriceSource(host string, date string) string {
+	return Catalog.Format(msgs.locale, "statsPriceSource", map[string]any{"host": host, "date": date})
+}
+
+// StatsPriceFileError says "~/.phroura/stats/prices.json has an error; the built-in prices are used."
+// in the language the app shows.
+//
+// The user's price file could not be read.
+func StatsPriceFileError() string { return In(i18n.Locale()).StatsPriceFileError() }
+
+// StatsPriceFileError says "~/.phroura/stats/prices.json has an error; the built-in prices are used."
+// in the language of msgs.
+//
+// The user's price file could not be read.
+func (msgs Messages) StatsPriceFileError() string {
+	return Catalog.Format(msgs.locale, "statsPriceFileError", nil)
+}
+
+// StatsUnpricedTokens says "{tokens} tokens have no price and are not counted."
+// in the language the app shows.
+//
+// Tokens of models the price table lacks.
+func StatsUnpricedTokens(tokens string) string { return In(i18n.Locale()).StatsUnpricedTokens(tokens) }
+
+// StatsUnpricedTokens says "{tokens} tokens have no price and are not counted."
+// in the language of msgs.
+//
+// Tokens of models the price table lacks.
+func (msgs Messages) StatsUnpricedTokens(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsUnpricedTokens", map[string]any{"tokens": tokens})
+}
+
+// StatsPerRequestCost says "Cost of each request"
+// in the language the app shows.
+//
+// Section of the bill page: a chart of each request's cost over time.
+func StatsPerRequestCost() string { return In(i18n.Locale()).StatsPerRequestCost() }
+
+// StatsPerRequestCost says "Cost of each request"
+// in the language of msgs.
+//
+// Section of the bill page: a chart of each request's cost over time.
+func (msgs Messages) StatsPerRequestCost() string {
+	return Catalog.Format(msgs.locale, "statsPerRequestCost", nil)
+}
+
+// StatsDashedCompaction says "Dashed: auto-compaction"
+// in the language the app shows.
+//
+// Beside a chart heading: dashed lines mark auto-compactions.
+func StatsDashedCompaction() string { return In(i18n.Locale()).StatsDashedCompaction() }
+
+// StatsDashedCompaction says "Dashed: auto-compaction"
+// in the language of msgs.
+//
+// Beside a chart heading: dashed lines mark auto-compactions.
+func (msgs Messages) StatsDashedCompaction() string {
+	return Catalog.Format(msgs.locale, "statsDashedCompaction", nil)
+}
+
+// StatsRewriteMark says "rewrote the cache after compaction"
+// in the language the app shows.
+//
+// Label by the dearest bar when it is the first request after a compaction.
+func StatsRewriteMark() string { return In(i18n.Locale()).StatsRewriteMark() }
+
+// StatsRewriteMark says "rewrote the cache after compaction"
+// in the language of msgs.
+//
+// Label by the dearest bar when it is the first request after a compaction.
+func (msgs Messages) StatsRewriteMark() string {
+	return Catalog.Format(msgs.locale, "statsRewriteMark", nil)
+}
+
+// StatsCacheReadNow says "At {context} of context, each request now pays {cost} just to read the cache."
+// in the language the app shows.
+//
+// Sentence under the per-request cost chart.
+func StatsCacheReadNow(context string, cost string) string {
+	return In(i18n.Locale()).StatsCacheReadNow(context, cost)
+}
+
+// StatsCacheReadNow says "At {context} of context, each request now pays {cost} just to read the cache."
+// in the language of msgs.
+//
+// Sentence under the per-request cost chart.
+func (msgs Messages) StatsCacheReadNow(context string, cost string) string {
+	return Catalog.Format(msgs.locale, "statsCacheReadNow", map[string]any{"context": context, "cost": cost})
+}
+
+// StatsRewriteAfter says "The first request after the latest compaction wrote {tokens} to the cache, for {cost}."
+// in the language the app shows.
+//
+// Sentence under the per-request cost chart.
+func StatsRewriteAfter(tokens string, cost string) string {
+	return In(i18n.Locale()).StatsRewriteAfter(tokens, cost)
+}
+
+// StatsRewriteAfter says "The first request after the latest compaction wrote {tokens} to the cache, for {cost}."
+// in the language of msgs.
+//
+// Sentence under the per-request cost chart.
+func (msgs Messages) StatsRewriteAfter(tokens string, cost string) string {
+	return Catalog.Format(msgs.locale, "statsRewriteAfter", map[string]any{"tokens": tokens, "cost": cost})
+}
+
+// StatsByMessage says "By your messages"
+// in the language the app shows.
+//
+// Section of the bill page: cost grouped by the user's messages.
+func StatsByMessage() string { return In(i18n.Locale()).StatsByMessage() }
+
+// StatsByMessage says "By your messages"
+// in the language of msgs.
+//
+// Section of the bill page: cost grouped by the user's messages.
+func (msgs Messages) StatsByMessage() string {
+	return Catalog.Format(msgs.locale, "statsByMessage", nil)
+}
+
+// StatsMessageCount says "{n, plural, one {# message} other {# messages}}"
+// in the language the app shows.
+//
+// Beside the by-message heading.
+func StatsMessageCount(n int) string { return In(i18n.Locale()).StatsMessageCount(n) }
+
+// StatsMessageCount says "{n, plural, one {# message} other {# messages}}"
+// in the language of msgs.
+//
+// Beside the by-message heading.
+func (msgs Messages) StatsMessageCount(n int) string {
+	return Catalog.Format(msgs.locale, "statsMessageCount", map[string]any{"n": n})
+}
+
+// StatsTurnLive says "in progress"
+// in the language the app shows.
+//
+// A message whose turn is still going.
+func StatsTurnLive() string { return In(i18n.Locale()).StatsTurnLive() }
+
+// StatsTurnLive says "in progress"
+// in the language of msgs.
+//
+// A message whose turn is still going.
+func (msgs Messages) StatsTurnLive() string {
+	return Catalog.Format(msgs.locale, "statsTurnLive", nil)
+}
+
+// StatsEarlierMessages says "{n, plural, one {# earlier message} other {# earlier messages}}, {cost}"
+// in the language the app shows.
+//
+// Under the latest messages: the rest, and their cost.
+func StatsEarlierMessages(n int, cost string) string {
+	return In(i18n.Locale()).StatsEarlierMessages(n, cost)
+}
+
+// StatsEarlierMessages says "{n, plural, one {# earlier message} other {# earlier messages}}, {cost}"
+// in the language of msgs.
+//
+// Under the latest messages: the rest, and their cost.
+func (msgs Messages) StatsEarlierMessages(n int, cost string) string {
+	return Catalog.Format(msgs.locale, "statsEarlierMessages", map[string]any{"n": n, "cost": cost})
+}
+
+// StatsBySource says "By source"
+// in the language the app shows.
+//
+// Section of the bill page: cost by the main thread, subagents and side
+// requests.
+func StatsBySource() string { return In(i18n.Locale()).StatsBySource() }
+
+// StatsBySource says "By source"
+// in the language of msgs.
+//
+// Section of the bill page: cost by the main thread, subagents and side
+// requests.
+func (msgs Messages) StatsBySource() string {
+	return Catalog.Format(msgs.locale, "statsBySource", nil)
+}
+
+// StatsOTelOnlyNote says "Dashed ones come from OTel only; {agent}'s records don't have them."
+// in the language the app shows.
+//
+// Note under the by-source list.
+func StatsOTelOnlyNote(agent string) string { return In(i18n.Locale()).StatsOTelOnlyNote(agent) }
+
+// StatsOTelOnlyNote says "Dashed ones come from OTel only; {agent}'s records don't have them."
+// in the language of msgs.
+//
+// Note under the by-source list.
+func (msgs Messages) StatsOTelOnlyNote(agent string) string {
+	return Catalog.Format(msgs.locale, "statsOTelOnlyNote", map[string]any{"agent": agent})
+}
+
+// StatsMedian says "Median"
+// in the language the app shows.
+//
+// The median of a measure, on the session data pages.
+func StatsMedian() string { return In(i18n.Locale()).StatsMedian() }
+
+// StatsMedian says "Median"
+// in the language of msgs.
+//
+// The median of a measure, on the session data pages.
+func (msgs Messages) StatsMedian() string {
+	return Catalog.Format(msgs.locale, "statsMedian", nil)
+}
+
+// StatsTTFTMeaning says "From sending the request to the first token"
+// in the language the app shows.
+//
+// Beside the median time to first token.
+func StatsTTFTMeaning() string { return In(i18n.Locale()).StatsTTFTMeaning() }
+
+// StatsTTFTMeaning says "From sending the request to the first token"
+// in the language of msgs.
+//
+// Beside the median time to first token.
+func (msgs Messages) StatsTTFTMeaning() string {
+	return Catalog.Format(msgs.locale, "statsTTFTMeaning", nil)
+}
+
+// StatsSpeedMeaning says "Output speed after the first token"
+// in the language the app shows.
+//
+// Beside the median output speed.
+func StatsSpeedMeaning() string { return In(i18n.Locale()).StatsSpeedMeaning() }
+
+// StatsSpeedMeaning says "Output speed after the first token"
+// in the language of msgs.
+//
+// Beside the median output speed.
+func (msgs Messages) StatsSpeedMeaning() string {
+	return Catalog.Format(msgs.locale, "statsSpeedMeaning", nil)
+}
+
+// StatsWaitedTotal says "Waited in all"
+// in the language the app shows.
+//
+// Total time spent waiting for first tokens.
+func StatsWaitedTotal() string { return In(i18n.Locale()).StatsWaitedTotal() }
+
+// StatsWaitedTotal says "Waited in all"
+// in the language of msgs.
+//
+// Total time spent waiting for first tokens.
+func (msgs Messages) StatsWaitedTotal() string {
+	return Catalog.Format(msgs.locale, "statsWaitedTotal", nil)
+}
+
+// StatsGeneratedTotal says "Generated in all"
+// in the language the app shows.
+//
+// Total time spent generating.
+func StatsGeneratedTotal() string { return In(i18n.Locale()).StatsGeneratedTotal() }
+
+// StatsGeneratedTotal says "Generated in all"
+// in the language of msgs.
+//
+// Total time spent generating.
+func (msgs Messages) StatsGeneratedTotal() string {
+	return Catalog.Format(msgs.locale, "statsGeneratedTotal", nil)
+}
+
+// StatsDistribution says "Distribution"
+// in the language the app shows.
+//
+// Section: how the values spread.
+func StatsDistribution() string { return In(i18n.Locale()).StatsDistribution() }
+
+// StatsDistribution says "Distribution"
+// in the language of msgs.
+//
+// Section: how the values spread.
+func (msgs Messages) StatsDistribution() string {
+	return Catalog.Format(msgs.locale, "statsDistribution", nil)
+}
+
+// StatsTTFTMeasured says "measured by OTel"
+// in the language the app shows.
+//
+// Times to first token are measured from OTel.
+func StatsTTFTMeasured() string { return In(i18n.Locale()).StatsTTFTMeasured() }
+
+// StatsTTFTMeasured says "measured by OTel"
+// in the language of msgs.
+//
+// Times to first token are measured from OTel.
+func (msgs Messages) StatsTTFTMeasured() string {
+	return Catalog.Format(msgs.locale, "statsTTFTMeasured", nil)
+}
+
+// StatsTTFTAllDerived says "worked out from the records"
+// in the language the app shows.
+//
+// Times to first token are derived from the records.
+func StatsTTFTAllDerived() string { return In(i18n.Locale()).StatsTTFTAllDerived() }
+
+// StatsTTFTAllDerived says "worked out from the records"
+// in the language of msgs.
+//
+// Times to first token are derived from the records.
+func (msgs Messages) StatsTTFTAllDerived() string {
+	return Catalog.Format(msgs.locale, "statsTTFTAllDerived", nil)
+}
+
+// StatsTTFTSomeDerived says "{n} worked out from the records"
+// in the language the app shows.
+//
+// How many times to first token are derived from the records.
+func StatsTTFTSomeDerived(n string) string { return In(i18n.Locale()).StatsTTFTSomeDerived(n) }
+
+// StatsTTFTSomeDerived says "{n} worked out from the records"
+// in the language of msgs.
+//
+// How many times to first token are derived from the records.
+func (msgs Messages) StatsTTFTSomeDerived(n string) string {
+	return Catalog.Format(msgs.locale, "statsTTFTSomeDerived", map[string]any{"n": n})
+}
+
+// StatsOverTime says "Over time"
+// in the language the app shows.
+//
+// Section: each request over time.
+func StatsOverTime() string { return In(i18n.Locale()).StatsOverTime() }
+
+// StatsOverTime says "Over time"
+// in the language of msgs.
+//
+// Section: each request over time.
+func (msgs Messages) StatsOverTime() string {
+	return Catalog.Format(msgs.locale, "statsOverTime", nil)
+}
+
+// StatsRewriteTTFT says "The first request after the latest compaction wrote {tokens} to the cache; its first token took {seconds}."
+// in the language the app shows.
+//
+// Note under the time to first token over time.
+func StatsRewriteTTFT(tokens string, seconds string) string {
+	return In(i18n.Locale()).StatsRewriteTTFT(tokens, seconds)
+}
+
+// StatsRewriteTTFT says "The first request after the latest compaction wrote {tokens} to the cache; its first token took {seconds}."
+// in the language of msgs.
+//
+// Note under the time to first token over time.
+func (msgs Messages) StatsRewriteTTFT(tokens string, seconds string) string {
+	return Catalog.Format(msgs.locale, "statsRewriteTTFT", map[string]any{"tokens": tokens, "seconds": seconds})
+}
+
+// StatsByContext says "By context size"
+// in the language the app shows.
+//
+// Section: medians grouped by the size of the context.
+func StatsByContext() string { return In(i18n.Locale()).StatsByContext() }
+
+// StatsByContext says "By context size"
+// in the language of msgs.
+//
+// Section: medians grouped by the size of the context.
+func (msgs Messages) StatsByContext() string {
+	return Catalog.Format(msgs.locale, "statsByContext", nil)
+}
+
+// StatsByOutput says "By output length"
+// in the language the app shows.
+//
+// Section: medians grouped by output length.
+func StatsByOutput() string { return In(i18n.Locale()).StatsByOutput() }
+
+// StatsByOutput says "By output length"
+// in the language of msgs.
+//
+// Section: medians grouped by output length.
+func (msgs Messages) StatsByOutput() string {
+	return Catalog.Format(msgs.locale, "statsByOutput", nil)
+}
+
+// StatsMedianCount says "Median · requests"
+// in the language the app shows.
+//
+// Beside a grouped section: each row shows the median and the request
+// count.
+func StatsMedianCount() string { return In(i18n.Locale()).StatsMedianCount() }
+
+// StatsMedianCount says "Median · requests"
+// in the language of msgs.
+//
+// Beside a grouped section: each row shows the median and the request
+// count.
+func (msgs Messages) StatsMedianCount() string {
+	return Catalog.Format(msgs.locale, "statsMedianCount", nil)
+}
+
+// StatsUnder says "Under {tokens}"
+// in the language the app shows.
+//
+// A size group: under the amount, as 100k.
+func StatsUnder(tokens string) string { return In(i18n.Locale()).StatsUnder(tokens) }
+
+// StatsUnder says "Under {tokens}"
+// in the language of msgs.
+//
+// A size group: under the amount, as 100k.
+func (msgs Messages) StatsUnder(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsUnder", map[string]any{"tokens": tokens})
+}
+
+// StatsAbove says "{tokens} and up"
+// in the language the app shows.
+//
+// A size group: from the amount up.
+func StatsAbove(tokens string) string { return In(i18n.Locale()).StatsAbove(tokens) }
+
+// StatsAbove says "{tokens} and up"
+// in the language of msgs.
+//
+// A size group: from the amount up.
+func (msgs Messages) StatsAbove(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsAbove", map[string]any{"tokens": tokens})
+}
+
+// StatsUnderTok says "Under {n} tok"
+// in the language the app shows.
+//
+// An output length group: under n tokens.
+func StatsUnderTok(n string) string { return In(i18n.Locale()).StatsUnderTok(n) }
+
+// StatsUnderTok says "Under {n} tok"
+// in the language of msgs.
+//
+// An output length group: under n tokens.
+func (msgs Messages) StatsUnderTok(n string) string {
+	return Catalog.Format(msgs.locale, "statsUnderTok", map[string]any{"n": n})
+}
+
+// StatsAboveTok says "{n} tok and up"
+// in the language the app shows.
+//
+// An output length group: n tokens and up.
+func StatsAboveTok(n string) string { return In(i18n.Locale()).StatsAboveTok(n) }
+
+// StatsAboveTok says "{n} tok and up"
+// in the language of msgs.
+//
+// An output length group: n tokens and up.
+func (msgs Messages) StatsAboveTok(n string) string {
+	return Catalog.Format(msgs.locale, "statsAboveTok", map[string]any{"n": n})
+}
+
+// StatsSlowest says "The slowest {n}"
+// in the language the app shows.
+//
+// Section: the slowest requests.
+func StatsSlowest(n string) string { return In(i18n.Locale()).StatsSlowest(n) }
+
+// StatsSlowest says "The slowest {n}"
+// in the language of msgs.
+//
+// Section: the slowest requests.
+func (msgs Messages) StatsSlowest(n string) string {
+	return Catalog.Format(msgs.locale, "statsSlowest", map[string]any{"n": n})
+}
+
+// StatsContextOutput says "Context {tokens} · output {n} tok"
+// in the language the app shows.
+//
+// A request: its context and output.
+func StatsContextOutput(tokens string, n string) string {
+	return In(i18n.Locale()).StatsContextOutput(tokens, n)
+}
+
+// StatsContextOutput says "Context {tokens} · output {n} tok"
+// in the language of msgs.
+//
+// A request: its context and output.
+func (msgs Messages) StatsContextOutput(tokens string, n string) string {
+	return Catalog.Format(msgs.locale, "statsContextOutput", map[string]any{"tokens": tokens, "n": n})
+}
+
+// StatsDerived says "derived"
+// in the language the app shows.
+//
+// A time to first token worked out from the record, not measured.
+func StatsDerived() string { return In(i18n.Locale()).StatsDerived() }
+
+// StatsDerived says "derived"
+// in the language of msgs.
+//
+// A time to first token worked out from the record, not measured.
+func (msgs Messages) StatsDerived() string {
+	return Catalog.Format(msgs.locale, "statsDerived", nil)
+}
+
+// StatsTTFTHow says "Without OTel the time to first token is worked out from the records: only when the first block is thinking or a tool …"
+// in the language the app shows.
+//
+// How times to first token are derived.
+func StatsTTFTHow() string { return In(i18n.Locale()).StatsTTFTHow() }
+
+// StatsTTFTHow says "Without OTel the time to first token is worked out from the records: only when the first block is thinking or a tool …"
+// in the language of msgs.
+//
+// How times to first token are derived.
+func (msgs Messages) StatsTTFTHow() string {
+	return Catalog.Format(msgs.locale, "statsTTFTHow", nil)
+}
+
+// StatsSpeedHow says "Speed = output tokens ÷ (end − start − time to first token). Requests without a time to first token have no spee…"
+// in the language the app shows.
+//
+// How the speed is worked out.
+func StatsSpeedHow() string { return In(i18n.Locale()).StatsSpeedHow() }
+
+// StatsSpeedHow says "Speed = output tokens ÷ (end − start − time to first token). Requests without a time to first token have no spee…"
+// in the language of msgs.
+//
+// How the speed is worked out.
+func (msgs Messages) StatsSpeedHow() string {
+	return Catalog.Format(msgs.locale, "statsSpeedHow", nil)
+}
+
+// StatsOutputMix says "What's in the output"
+// in the language the app shows.
+//
+// Section of the speed page: how the output splits into thinking and the
+// rest.
+func StatsOutputMix() string { return In(i18n.Locale()).StatsOutputMix() }
+
+// StatsOutputMix says "What's in the output"
+// in the language of msgs.
+//
+// Section of the speed page: how the output splits into thinking and the
+// rest.
+func (msgs Messages) StatsOutputMix() string {
+	return Catalog.Format(msgs.locale, "statsOutputMix", nil)
+}
+
+// StatsThinking says "Thinking"
+// in the language the app shows.
+//
+// Output tokens spent thinking.
+func StatsThinking() string { return In(i18n.Locale()).StatsThinking() }
+
+// StatsThinking says "Thinking"
+// in the language of msgs.
+//
+// Output tokens spent thinking.
+func (msgs Messages) StatsThinking() string {
+	return Catalog.Format(msgs.locale, "statsThinking", nil)
+}
+
+// StatsTextAndTools says "Text and tool calls"
+// in the language the app shows.
+//
+// Output tokens that are text or tool calls.
+func StatsTextAndTools() string { return In(i18n.Locale()).StatsTextAndTools() }
+
+// StatsTextAndTools says "Text and tool calls"
+// in the language of msgs.
+//
+// Output tokens that are text or tool calls.
+func (msgs Messages) StatsTextAndTools() string {
+	return Catalog.Format(msgs.locale, "statsTextAndTools", nil)
+}
+
+// StatsLastInput says "This request's input"
+// in the language the app shows.
+//
+// Label over the context page number: the input of the latest request.
+func StatsLastInput() string { return In(i18n.Locale()).StatsLastInput() }
+
+// StatsLastInput says "This request's input"
+// in the language of msgs.
+//
+// Label over the context page number: the input of the latest request.
+func (msgs Messages) StatsLastInput() string {
+	return Catalog.Format(msgs.locale, "statsLastInput", nil)
+}
+
+// StatsCompactsAt says "compacts at {tokens}"
+// in the language the app shows.
+//
+// Beside the context number: the context is compacted automatically at this
+// size.
+func StatsCompactsAt(tokens string) string { return In(i18n.Locale()).StatsCompactsAt(tokens) }
+
+// StatsCompactsAt says "compacts at {tokens}"
+// in the language of msgs.
+//
+// Beside the context number: the context is compacted automatically at this
+// size.
+func (msgs Messages) StatsCompactsAt(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsCompactsAt", map[string]any{"tokens": tokens})
+}
+
+// StatsCategory says "Category"
+// in the language the app shows.
+//
+// Column of the context category table.
+func StatsCategory() string { return In(i18n.Locale()).StatsCategory() }
+
+// StatsCategory says "Category"
+// in the language of msgs.
+//
+// Column of the context category table.
+func (msgs Messages) StatsCategory() string {
+	return Catalog.Format(msgs.locale, "statsCategory", nil)
+}
+
+// StatsOfWindow says "Of window"
+// in the language the app shows.
+//
+// Column: the category's share of the model window.
+func StatsOfWindow() string { return In(i18n.Locale()).StatsOfWindow() }
+
+// StatsOfWindow says "Of window"
+// in the language of msgs.
+//
+// Column: the category's share of the model window.
+func (msgs Messages) StatsOfWindow() string {
+	return Catalog.Format(msgs.locale, "statsOfWindow", nil)
+}
+
+// StatsToCompactShortOf says "{tokens} to compaction"
+// in the language the app shows.
+//
+// In the total row: how far from auto-compaction.
+func StatsToCompactShortOf(tokens string) string {
+	return In(i18n.Locale()).StatsToCompactShortOf(tokens)
+}
+
+// StatsToCompactShortOf says "{tokens} to compaction"
+// in the language of msgs.
+//
+// In the total row: how far from auto-compaction.
+func (msgs Messages) StatsToCompactShortOf(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsToCompactShortOf", map[string]any{"tokens": tokens})
+}
+
+// StatsTrend says "Trend"
+// in the language the app shows.
+//
+// Section of the context page: context over time.
+func StatsTrend() string { return In(i18n.Locale()).StatsTrend() }
+
+// StatsTrend says "Trend"
+// in the language of msgs.
+//
+// Section of the context page: context over time.
+func (msgs Messages) StatsTrend() string {
+	return Catalog.Format(msgs.locale, "statsTrend", nil)
+}
+
+// StatsCompactsAround says "compacts around {tokens}"
+// in the language the app shows.
+//
+// Beside the trend heading.
+func StatsCompactsAround(tokens string) string { return In(i18n.Locale()).StatsCompactsAround(tokens) }
+
+// StatsCompactsAround says "compacts around {tokens}"
+// in the language of msgs.
+//
+// Beside the trend heading.
+func (msgs Messages) StatsCompactsAround(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsCompactsAround", map[string]any{"tokens": tokens})
+}
+
+// StatsAutoCompactAt says "Auto-compaction {tokens}"
+// in the language the app shows.
+//
+// Label of the threshold line on the trend chart.
+func StatsAutoCompactAt(tokens string) string { return In(i18n.Locale()).StatsAutoCompactAt(tokens) }
+
+// StatsAutoCompactAt says "Auto-compaction {tokens}"
+// in the language of msgs.
+//
+// Label of the threshold line on the trend chart.
+func (msgs Messages) StatsAutoCompactAt(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsAutoCompactAt", map[string]any{"tokens": tokens})
+}
+
+// StatsCompactionLog says "Compactions"
+// in the language the app shows.
+//
+// Section of the context page: the list of compactions.
+func StatsCompactionLog() string { return In(i18n.Locale()).StatsCompactionLog() }
+
+// StatsCompactionLog says "Compactions"
+// in the language of msgs.
+//
+// Section of the context page: the list of compactions.
+func (msgs Messages) StatsCompactionLog() string {
+	return Catalog.Format(msgs.locale, "statsCompactionLog", nil)
+}
+
+// StatsTimes says "{n, plural, one {# time} other {# times}}"
+// in the language the app shows.
+//
+// Beside the compactions heading.
+func StatsTimes(n int) string { return In(i18n.Locale()).StatsTimes(n) }
+
+// StatsTimes says "{n, plural, one {# time} other {# times}}"
+// in the language of msgs.
+//
+// Beside the compactions heading.
+func (msgs Messages) StatsTimes(n int) string {
+	return Catalog.Format(msgs.locale, "statsTimes", map[string]any{"n": n})
+}
+
+// StatsCompactAuto says "auto"
+// in the language the app shows.
+//
+// A compaction the agent started by itself.
+func StatsCompactAuto() string { return In(i18n.Locale()).StatsCompactAuto() }
+
+// StatsCompactAuto says "auto"
+// in the language of msgs.
+//
+// A compaction the agent started by itself.
+func (msgs Messages) StatsCompactAuto() string {
+	return Catalog.Format(msgs.locale, "statsCompactAuto", nil)
+}
+
+// StatsCompactManual says "manual"
+// in the language the app shows.
+//
+// A compaction the user asked for.
+func StatsCompactManual() string { return In(i18n.Locale()).StatsCompactManual() }
+
+// StatsCompactManual says "manual"
+// in the language of msgs.
+//
+// A compaction the user asked for.
+func (msgs Messages) StatsCompactManual() string {
+	return Catalog.Format(msgs.locale, "statsCompactManual", nil)
+}
+
+// StatsRewroteCache says "the next request rewrote {tokens} of cache"
+// in the language the app shows.
+//
+// Under a compaction: the first request after it wrote this much to the
+// cache.
+func StatsRewroteCache(tokens string) string { return In(i18n.Locale()).StatsRewroteCache(tokens) }
+
+// StatsRewroteCache says "the next request rewrote {tokens} of cache"
+// in the language of msgs.
+//
+// Under a compaction: the first request after it wrote this much to the
+// cache.
+func (msgs Messages) StatsRewroteCache(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsRewroteCache", map[string]any{"tokens": tokens})
+}
+
+// StatsFirstTokenIn says "first token {seconds}"
+// in the language the app shows.
+//
+// A time to first token, as 3.3 s.
+func StatsFirstTokenIn(seconds string) string { return In(i18n.Locale()).StatsFirstTokenIn(seconds) }
+
+// StatsFirstTokenIn says "first token {seconds}"
+// in the language of msgs.
+//
+// A time to first token, as 3.3 s.
+func (msgs Messages) StatsFirstTokenIn(seconds string) string {
+	return Catalog.Format(msgs.locale, "statsFirstTokenIn", map[string]any{"seconds": seconds})
+}
+
+// StatsCompactRequest says "Compaction request"
+// in the language the app shows.
+//
+// The request that did the compaction.
+func StatsCompactRequest() string { return In(i18n.Locale()).StatsCompactRequest() }
+
+// StatsCompactRequest says "Compaction request"
+// in the language of msgs.
+//
+// The request that did the compaction.
+func (msgs Messages) StatsCompactRequest() string {
+	return Catalog.Format(msgs.locale, "statsCompactRequest", nil)
+}
+
+// StatsContextHow says "The parts come from {agent} through Phroura's plugin. The circle is the model window by default; Settings can make it…"
+// in the language the app shows.
+//
+// Note at the end of the context page.
+func StatsContextHow(agent string) string { return In(i18n.Locale()).StatsContextHow(agent) }
+
+// StatsContextHow says "The parts come from {agent} through Phroura's plugin. The circle is the model window by default; Settings can make it…"
+// in the language of msgs.
+//
+// Note at the end of the context page.
+func (msgs Messages) StatsContextHow(agent string) string {
+	return Catalog.Format(msgs.locale, "statsContextHow", map[string]any{"agent": agent})
+}
+
+// StatsContextNoParts says "{agent} doesn't report what the context is made of; only the used part is shown, not estimated."
+// in the language the app shows.
+//
+// Note on the context page for agents without categories.
+func StatsContextNoParts(agent string) string { return In(i18n.Locale()).StatsContextNoParts(agent) }
+
+// StatsContextNoParts says "{agent} doesn't report what the context is made of; only the used part is shown, not estimated."
+// in the language of msgs.
+//
+// Note on the context page for agents without categories.
+func (msgs Messages) StatsContextNoParts(agent string) string {
+	return Catalog.Format(msgs.locale, "statsContextNoParts", map[string]any{"agent": agent})
+}
+
+// StatsWhoAll says "All {n}"
+// in the language the app shows.
+//
+// Requests filter: all requests, with how many.
+func StatsWhoAll(n string) string { return In(i18n.Locale()).StatsWhoAll(n) }
+
+// StatsWhoAll says "All {n}"
+// in the language of msgs.
+//
+// Requests filter: all requests, with how many.
+func (msgs Messages) StatsWhoAll(n string) string {
+	return Catalog.Format(msgs.locale, "statsWhoAll", map[string]any{"n": n})
+}
+
+// StatsWhoMain says "Main {n}"
+// in the language the app shows.
+//
+// Requests filter: the main thread, with how many.
+func StatsWhoMain(n string) string { return In(i18n.Locale()).StatsWhoMain(n) }
+
+// StatsWhoMain says "Main {n}"
+// in the language of msgs.
+//
+// Requests filter: the main thread, with how many.
+func (msgs Messages) StatsWhoMain(n string) string {
+	return Catalog.Format(msgs.locale, "statsWhoMain", map[string]any{"n": n})
+}
+
+// StatsWhoSide says "Side {n}"
+// in the language the app shows.
+//
+// Requests filter: side requests (titles, compaction, suggestions…), with
+// how many.
+func StatsWhoSide(n string) string { return In(i18n.Locale()).StatsWhoSide(n) }
+
+// StatsWhoSide says "Side {n}"
+// in the language of msgs.
+//
+// Requests filter: side requests (titles, compaction, suggestions…), with
+// how many.
+func (msgs Messages) StatsWhoSide(n string) string {
+	return Catalog.Format(msgs.locale, "statsWhoSide", map[string]any{"n": n})
+}
+
+// StatsWhenRecent says "Last 2 min"
+// in the language the app shows.
+//
+// Requests filter: the last two minutes.
+func StatsWhenRecent() string { return In(i18n.Locale()).StatsWhenRecent() }
+
+// StatsWhenRecent says "Last 2 min"
+// in the language of msgs.
+//
+// Requests filter: the last two minutes.
+func (msgs Messages) StatsWhenRecent() string {
+	return Catalog.Format(msgs.locale, "statsWhenRecent", nil)
+}
+
+// StatsWhenTurn says "This turn"
+// in the language the app shows.
+//
+// Requests filter: the latest message's requests.
+func StatsWhenTurn() string { return In(i18n.Locale()).StatsWhenTurn() }
+
+// StatsWhenTurn says "This turn"
+// in the language of msgs.
+//
+// Requests filter: the latest message's requests.
+func (msgs Messages) StatsWhenTurn() string {
+	return Catalog.Format(msgs.locale, "statsWhenTurn", nil)
+}
+
+// StatsWhenAll says "All"
+// in the language the app shows.
+//
+// Requests filter: all the time.
+func StatsWhenAll() string { return In(i18n.Locale()).StatsWhenAll() }
+
+// StatsWhenAll says "All"
+// in the language of msgs.
+//
+// Requests filter: all the time.
+func (msgs Messages) StatsWhenAll() string {
+	return Catalog.Format(msgs.locale, "statsWhenAll", nil)
+}
+
+// StatsNoRequestsHere says "No requests here."
+// in the language the app shows.
+//
+// The requests filter keeps none.
+func StatsNoRequestsHere() string { return In(i18n.Locale()).StatsNoRequestsHere() }
+
+// StatsNoRequestsHere says "No requests here."
+// in the language of msgs.
+//
+// The requests filter keeps none.
+func (msgs Messages) StatsNoRequestsHere() string {
+	return Catalog.Format(msgs.locale, "statsNoRequestsHere", nil)
+}
+
+// StatsYou says "You:"
+// in the language the app shows.
+//
+// Before the user's message in the waterfall.
+func StatsYou() string { return In(i18n.Locale()).StatsYou() }
+
+// StatsYou says "You:"
+// in the language of msgs.
+//
+// Before the user's message in the waterfall.
+func (msgs Messages) StatsYou() string {
+	return Catalog.Format(msgs.locale, "statsYou", nil)
+}
+
+// StatsNoFirstToken says "First token unknown"
+// in the language the app shows.
+//
+// Waterfall legend: a request whose wait and generation cannot be told
+// apart.
+func StatsNoFirstToken() string { return In(i18n.Locale()).StatsNoFirstToken() }
+
+// StatsNoFirstToken says "First token unknown"
+// in the language of msgs.
+//
+// Waterfall legend: a request whose wait and generation cannot be told
+// apart.
+func (msgs Messages) StatsNoFirstToken() string {
+	return Catalog.Format(msgs.locale, "statsNoFirstToken", nil)
+}
+
+// StatsSideRequest says "Side request"
+// in the language the app shows.
+//
+// Waterfall legend: a side request from OTel.
+func StatsSideRequest() string { return In(i18n.Locale()).StatsSideRequest() }
+
+// StatsSideRequest says "Side request"
+// in the language of msgs.
+//
+// Waterfall legend: a side request from OTel.
+func (msgs Messages) StatsSideRequest() string {
+	return Catalog.Format(msgs.locale, "statsSideRequest", nil)
+}
+
+// StatsTools says "Tools"
+// in the language the app shows.
+//
+// Waterfall legend: time between main requests, running tools.
+func StatsTools() string { return In(i18n.Locale()).StatsTools() }
+
+// StatsTools says "Tools"
+// in the language of msgs.
+//
+// Waterfall legend: time between main requests, running tools.
+func (msgs Messages) StatsTools() string {
+	return Catalog.Format(msgs.locale, "statsTools", nil)
+}
+
+// StatsToolGap says "tools {span}"
+// in the language the app shows.
+//
+// Over a long gap between main requests in the waterfall, as tools 64 s.
+func StatsToolGap(span string) string { return In(i18n.Locale()).StatsToolGap(span) }
+
+// StatsToolGap says "tools {span}"
+// in the language of msgs.
+//
+// Over a long gap between main requests in the waterfall, as tools 64 s.
+func (msgs Messages) StatsToolGap(span string) string {
+	return Catalog.Format(msgs.locale, "statsToolGap", map[string]any{"span": span})
+}
+
+// StatsTokOut says "{n} tok"
+// in the language the app shows.
+//
+// Output tokens of a request, as 420 tok.
+func StatsTokOut(n string) string { return In(i18n.Locale()).StatsTokOut(n) }
+
+// StatsTokOut says "{n} tok"
+// in the language of msgs.
+//
+// Output tokens of a request, as 420 tok.
+func (msgs Messages) StatsTokOut(n string) string {
+	return Catalog.Format(msgs.locale, "statsTokOut", map[string]any{"n": n})
+}
+
+// StatsNoTTFTShort says "first token unknown"
+// in the language the app shows.
+//
+// A request without a time to first token.
+func StatsNoTTFTShort() string { return In(i18n.Locale()).StatsNoTTFTShort() }
+
+// StatsNoTTFTShort says "first token unknown"
+// in the language of msgs.
+//
+// A request without a time to first token.
+func (msgs Messages) StatsNoTTFTShort() string {
+	return Catalog.Format(msgs.locale, "statsNoTTFTShort", nil)
+}
+
+// StatsColOutput says "Output"
+// in the language the app shows.
+//
+// Column of the request table: output tokens.
+func StatsColOutput() string { return In(i18n.Locale()).StatsColOutput() }
+
+// StatsColOutput says "Output"
+// in the language of msgs.
+//
+// Column of the request table: output tokens.
+func (msgs Messages) StatsColOutput() string {
+	return Catalog.Format(msgs.locale, "statsColOutput", nil)
+}
+
+// StatsColContext says "Context"
+// in the language the app shows.
+//
+// Column of the request table: input tokens.
+func StatsColContext() string { return In(i18n.Locale()).StatsColContext() }
+
+// StatsColContext says "Context"
+// in the language of msgs.
+//
+// Column of the request table: input tokens.
+func (msgs Messages) StatsColContext() string {
+	return Catalog.Format(msgs.locale, "statsColContext", nil)
+}
+
+// StatsShowMore says "Show {n} more"
+// in the language the app shows.
+//
+// Accessible label of the button that lists more requests.
+func StatsShowMore(n string) string { return In(i18n.Locale()).StatsShowMore(n) }
+
+// StatsShowMore says "Show {n} more"
+// in the language of msgs.
+//
+// Accessible label of the button that lists more requests.
+func (msgs Messages) StatsShowMore(n string) string {
+	return Catalog.Format(msgs.locale, "statsShowMore", map[string]any{"n": n})
+}
+
+// StatsMoreRequests says "{more} more · show {n}"
+// in the language the app shows.
+//
+// Button under the request table.
+func StatsMoreRequests(more string, n string) string {
+	return In(i18n.Locale()).StatsMoreRequests(more, n)
+}
+
+// StatsMoreRequests says "{more} more · show {n}"
+// in the language of msgs.
+//
+// Button under the request table.
+func (msgs Messages) StatsMoreRequests(more string, n string) string {
+	return Catalog.Format(msgs.locale, "statsMoreRequests", map[string]any{"more": more, "n": n})
+}
+
+// StatsFailedRateLimit says "Rate limited"
+// in the language the app shows.
+//
+// A request failed: rate limited or out of quota.
+func StatsFailedRateLimit() string { return In(i18n.Locale()).StatsFailedRateLimit() }
+
+// StatsFailedRateLimit says "Rate limited"
+// in the language of msgs.
+//
+// A request failed: rate limited or out of quota.
+func (msgs Messages) StatsFailedRateLimit() string {
+	return Catalog.Format(msgs.locale, "statsFailedRateLimit", nil)
+}
+
+// StatsFailedOverloaded says "Overloaded"
+// in the language the app shows.
+//
+// A request failed: the API was overloaded.
+func StatsFailedOverloaded() string { return In(i18n.Locale()).StatsFailedOverloaded() }
+
+// StatsFailedOverloaded says "Overloaded"
+// in the language of msgs.
+//
+// A request failed: the API was overloaded.
+func (msgs Messages) StatsFailedOverloaded() string {
+	return Catalog.Format(msgs.locale, "statsFailedOverloaded", nil)
+}
+
+// StatsFailedServer says "Server error {status}"
+// in the language the app shows.
+//
+// A request failed with a server error status.
+func StatsFailedServer(status string) string { return In(i18n.Locale()).StatsFailedServer(status) }
+
+// StatsFailedServer says "Server error {status}"
+// in the language of msgs.
+//
+// A request failed with a server error status.
+func (msgs Messages) StatsFailedServer(status string) string {
+	return Catalog.Format(msgs.locale, "statsFailedServer", map[string]any{"status": status})
+}
+
+// StatsFailedStatus says "Failed · {status}"
+// in the language the app shows.
+//
+// A request failed with an HTTP status.
+func StatsFailedStatus(status string) string { return In(i18n.Locale()).StatsFailedStatus(status) }
+
+// StatsFailedStatus says "Failed · {status}"
+// in the language of msgs.
+//
+// A request failed with an HTTP status.
+func (msgs Messages) StatsFailedStatus(status string) string {
+	return Catalog.Format(msgs.locale, "statsFailedStatus", map[string]any{"status": status})
+}
+
+// StatsRequestAt says "Request at {time}"
+// in the language the app shows.
+//
+// Heading of the chosen request detail.
+func StatsRequestAt(time_ string) string { return In(i18n.Locale()).StatsRequestAt(time_) }
+
+// StatsRequestAt says "Request at {time}"
+// in the language of msgs.
+//
+// Heading of the chosen request detail.
+func (msgs Messages) StatsRequestAt(time_ string) string {
+	return Catalog.Format(msgs.locale, "statsRequestAt", map[string]any{"time": time_})
+}
+
+// StatsCopyID says "Copy request ID"
+// in the language the app shows.
+//
+// Tooltip and label of the request ID button.
+func StatsCopyID() string { return In(i18n.Locale()).StatsCopyID() }
+
+// StatsCopyID says "Copy request ID"
+// in the language of msgs.
+//
+// Tooltip and label of the request ID button.
+func (msgs Messages) StatsCopyID() string {
+	return Catalog.Format(msgs.locale, "statsCopyID", nil)
+}
+
+// StatsInput says "Input"
+// in the language the app shows.
+//
+// Row of the request detail: input tokens.
+func StatsInput() string { return In(i18n.Locale()).StatsInput() }
+
+// StatsInput says "Input"
+// in the language of msgs.
+//
+// Row of the request detail: input tokens.
+func (msgs Messages) StatsInput() string {
+	return Catalog.Format(msgs.locale, "statsInput", nil)
+}
+
+// StatsUncached says "Uncached"
+// in the language the app shows.
+//
+// Uncached input tokens, in the request detail legend.
+func StatsUncached() string { return In(i18n.Locale()).StatsUncached() }
+
+// StatsUncached says "Uncached"
+// in the language of msgs.
+//
+// Uncached input tokens, in the request detail legend.
+func (msgs Messages) StatsUncached() string {
+	return Catalog.Format(msgs.locale, "statsUncached", nil)
+}
+
+// StatsLifeNote says " ({life})"
+// in the language the app shows.
+//
+// After cache writes: their lifetime, as (1 h).
+func StatsLifeNote(life string) string { return In(i18n.Locale()).StatsLifeNote(life) }
+
+// StatsLifeNote says " ({life})"
+// in the language of msgs.
+//
+// After cache writes: their lifetime, as (1 h).
+func (msgs Messages) StatsLifeNote(life string) string {
+	return Catalog.Format(msgs.locale, "statsLifeNote", map[string]any{"life": life})
+}
+
+// StatsRetried says "{n, plural, one {retried once} other {retried # times}}"
+// in the language the app shows.
+//
+// A failed request was retried.
+func StatsRetried(n int) string { return In(i18n.Locale()).StatsRetried(n) }
+
+// StatsRetried says "{n, plural, one {retried once} other {retried # times}}"
+// in the language of msgs.
+//
+// A failed request was retried.
+func (msgs Messages) StatsRetried(n int) string {
+	return Catalog.Format(msgs.locale, "statsRetried", map[string]any{"n": n})
+}
+
+// StatsNotBilled says "not billed"
+// in the language the app shows.
+//
+// A failed request costs nothing.
+func StatsNotBilled() string { return In(i18n.Locale()).StatsNotBilled() }
+
+// StatsNotBilled says "not billed"
+// in the language of msgs.
+//
+// A failed request costs nothing.
+func (msgs Messages) StatsNotBilled() string {
+	return Catalog.Format(msgs.locale, "statsNotBilled", nil)
+}
+
+// StatsFromOTel says "OTel's api_error event"
+// in the language the app shows.
+//
+// Where the data on a request came from.
+func StatsFromOTel() string { return In(i18n.Locale()).StatsFromOTel() }
+
+// StatsFromOTel says "OTel's api_error event"
+// in the language of msgs.
+//
+// Where the data on a request came from.
+func (msgs Messages) StatsFromOTel() string {
+	return Catalog.Format(msgs.locale, "statsFromOTel", nil)
+}
+
+// StatsFromRecord says "The record's error line"
+// in the language the app shows.
+//
+// Where the data on a request came from.
+func StatsFromRecord() string { return In(i18n.Locale()).StatsFromRecord() }
+
+// StatsFromRecord says "The record's error line"
+// in the language of msgs.
+//
+// Where the data on a request came from.
+func (msgs Messages) StatsFromRecord() string {
+	return Catalog.Format(msgs.locale, "statsFromRecord", nil)
+}
+
+// StatsFromBoth says "The record's error line; OTel has an api_error for it"
+// in the language the app shows.
+//
+// Where the data on a request came from.
+func StatsFromBoth() string { return In(i18n.Locale()).StatsFromBoth() }
+
+// StatsFromBoth says "The record's error line; OTel has an api_error for it"
+// in the language of msgs.
+//
+// Where the data on a request came from.
+func (msgs Messages) StatsFromBoth() string {
+	return Catalog.Format(msgs.locale, "statsFromBoth", nil)
+}
+
+// StatsWhoLabel says "Whose requests"
+// in the language the app shows.
+//
+// Accessible label of the filter by source on the requests page.
+func StatsWhoLabel() string { return In(i18n.Locale()).StatsWhoLabel() }
+
+// StatsWhoLabel says "Whose requests"
+// in the language of msgs.
+//
+// Accessible label of the filter by source on the requests page.
+func (msgs Messages) StatsWhoLabel() string {
+	return Catalog.Format(msgs.locale, "statsWhoLabel", nil)
+}
+
+// StatsWhenLabel says "Time range"
+// in the language the app shows.
+//
+// Accessible label of the filter by time on the requests page.
+func StatsWhenLabel() string { return In(i18n.Locale()).StatsWhenLabel() }
+
+// StatsWhenLabel says "Time range"
+// in the language of msgs.
+//
+// Accessible label of the filter by time on the requests page.
+func (msgs Messages) StatsWhenLabel() string {
+	return Catalog.Format(msgs.locale, "statsWhenLabel", nil)
+}
+
+// StatsModelChanges says "{n, plural, one {model changed once} other {model changed # times}}"
+// in the language the app shows.
+//
+// In the data tab head: how many times the model changed.
+func StatsModelChanges(n int) string { return In(i18n.Locale()).StatsModelChanges(n) }
+
+// StatsModelChanges says "{n, plural, one {model changed once} other {model changed # times}}"
+// in the language of msgs.
+//
+// In the data tab head: how many times the model changed.
+func (msgs Messages) StatsModelChanges(n int) string {
+	return Catalog.Format(msgs.locale, "statsModelChanges", map[string]any{"n": n})
+}
+
+// StatsTTFTTurnOnly says "{n, plural, one {whole turn · only #} other {whole turns · #}}"
+// in the language the app shows.
+//
+// Under the time to first token tile when only whole turns' first tokens
+// are known (Codex).
+func StatsTTFTTurnOnly(n int) string { return In(i18n.Locale()).StatsTTFTTurnOnly(n) }
+
+// StatsTTFTTurnOnly says "{n, plural, one {whole turn · only #} other {whole turns · #}}"
+// in the language of msgs.
+//
+// Under the time to first token tile when only whole turns' first tokens
+// are known (Codex).
+func (msgs Messages) StatsTTFTTurnOnly(n int) string {
+	return Catalog.Format(msgs.locale, "statsTTFTTurnOnly", map[string]any{"n": n})
+}
+
+// StatsTTFTInDB says "Only in its database"
+// in the language the app shows.
+//
+// Under the time to first token tile: the agent keeps it only in its
+// database.
+func StatsTTFTInDB() string { return In(i18n.Locale()).StatsTTFTInDB() }
+
+// StatsTTFTInDB says "Only in its database"
+// in the language of msgs.
+//
+// Under the time to first token tile: the agent keeps it only in its
+// database.
+func (msgs Messages) StatsTTFTInDB() string {
+	return Catalog.Format(msgs.locale, "statsTTFTInDB", nil)
+}
+
+// StatsSpeedNeedsTTFT says "Needs times to first token"
+// in the language the app shows.
+//
+// Under the speed tile: no speed without times to first token.
+func StatsSpeedNeedsTTFT() string { return In(i18n.Locale()).StatsSpeedNeedsTTFT() }
+
+// StatsSpeedNeedsTTFT says "Needs times to first token"
+// in the language of msgs.
+//
+// Under the speed tile: no speed without times to first token.
+func (msgs Messages) StatsSpeedNeedsTTFT() string {
+	return Catalog.Format(msgs.locale, "statsSpeedNeedsTTFT", nil)
+}
+
+// StatsNothingSent says "Nothing sent yet"
+// in the language the app shows.
+//
+// Beside the context heading before the first message.
+func StatsNothingSent() string { return In(i18n.Locale()).StatsNothingSent() }
+
+// StatsNothingSent says "Nothing sent yet"
+// in the language of msgs.
+//
+// Beside the context heading before the first message.
+func (msgs Messages) StatsNothingSent() string {
+	return Catalog.Format(msgs.locale, "statsNothingSent", nil)
+}
+
+// StatsNoWindowSub says "{agent} doesn't report the window"
+// in the language the app shows.
+//
+// Beside the context heading when the window is unknown.
+func StatsNoWindowSub(agent string) string { return In(i18n.Locale()).StatsNoWindowSub(agent) }
+
+// StatsNoWindowSub says "{agent} doesn't report the window"
+// in the language of msgs.
+//
+// Beside the context heading when the window is unknown.
+func (msgs Messages) StatsNoWindowSub(agent string) string {
+	return Catalog.Format(msgs.locale, "statsNoWindowSub", map[string]any{"agent": agent})
+}
+
+// StatsNeverCompacted says "Never compacted"
+// in the language the app shows.
+//
+// Beside the context heading when no compaction happened.
+func StatsNeverCompacted() string { return In(i18n.Locale()).StatsNeverCompacted() }
+
+// StatsNeverCompacted says "Never compacted"
+// in the language of msgs.
+//
+// Beside the context heading when no compaction happened.
+func (msgs Messages) StatsNeverCompacted() string {
+	return Catalog.Format(msgs.locale, "statsNeverCompacted", nil)
+}
+
+// StatsBeforeFirst says "What's taken before the first message: the system prompt, tool definitions, MCP and memory files."
+// in the language the app shows.
+//
+// Under the ring before the first message.
+func StatsBeforeFirst() string { return In(i18n.Locale()).StatsBeforeFirst() }
+
+// StatsBeforeFirst says "What's taken before the first message: the system prompt, tool definitions, MCP and memory files."
+// in the language of msgs.
+//
+// Under the ring before the first message.
+func (msgs Messages) StatsBeforeFirst() string {
+	return Catalog.Format(msgs.locale, "statsBeforeFirst", nil)
+}
+
+// StatsNearNote says "The yellow arc is what's left before auto-compaction ({tokens}). Compacting sends a side request, and the first reque…"
+// in the language the app shows.
+//
+// Under the ring near auto-compaction.
+func StatsNearNote(tokens string) string { return In(i18n.Locale()).StatsNearNote(tokens) }
+
+// StatsNearNote says "The yellow arc is what's left before auto-compaction ({tokens}). Compacting sends a side request, and the first reque…"
+// in the language of msgs.
+//
+// Under the ring near auto-compaction.
+func (msgs Messages) StatsNearNote(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsNearNote", map[string]any{"tokens": tokens})
+}
+
+// StatsNoPartsShort says " {agent} doesn't report what the context is made of."
+// in the language the app shows.
+//
+// After the ring note when the agent reports no categories. Starts with a
+// space in languages that separate sentences with one.
+func StatsNoPartsShort(agent string) string { return In(i18n.Locale()).StatsNoPartsShort(agent) }
+
+// StatsNoPartsShort says " {agent} doesn't report what the context is made of."
+// in the language of msgs.
+//
+// After the ring note when the agent reports no categories. Starts with a
+// space in languages that separate sentences with one.
+func (msgs Messages) StatsNoPartsShort(agent string) string {
+	return Catalog.Format(msgs.locale, "statsNoPartsShort", map[string]any{"agent": agent})
+}
+
+// StatsLastInputPeak says "the last request's input · up to {tokens}"
+// in the language the app shows.
+//
+// Beside the context number when the window is unknown.
+func StatsLastInputPeak(tokens string) string { return In(i18n.Locale()).StatsLastInputPeak(tokens) }
+
+// StatsLastInputPeak says "the last request's input · up to {tokens}"
+// in the language of msgs.
+//
+// Beside the context number when the window is unknown.
+func (msgs Messages) StatsLastInputPeak(tokens string) string {
+	return Catalog.Format(msgs.locale, "statsLastInputPeak", map[string]any{"tokens": tokens})
+}
+
+// StatsNoWindowNote says "Without the window there's no ring, and no guess at what it's made of."
+// in the language the app shows.
+//
+// Note where the ring would be when the window is unknown.
+func StatsNoWindowNote() string { return In(i18n.Locale()).StatsNoWindowNote() }
+
+// StatsNoWindowNote says "Without the window there's no ring, and no guess at what it's made of."
+// in the language of msgs.
+//
+// Note where the ring would be when the window is unknown.
+func (msgs Messages) StatsNoWindowNote() string {
+	return Catalog.Format(msgs.locale, "statsNoWindowNote", nil)
+}
+
+// StatsInputMix says "What's in the input"
+// in the language the app shows.
+//
+// Section that stands for the time section when there are no times to first
+// token.
+func StatsInputMix() string { return In(i18n.Locale()).StatsInputMix() }
+
+// StatsInputMix says "What's in the input"
+// in the language of msgs.
+//
+// Section that stands for the time section when there are no times to first
+// token.
+func (msgs Messages) StatsInputMix() string {
+	return Catalog.Format(msgs.locale, "statsInputMix", nil)
+}
+
+// StatsNoCacheWrites says "{agent} doesn't report cache writes. "
+// in the language the app shows.
+//
+// Note of the input section. Ends with a space in languages that separate
+// sentences with one.
+func StatsNoCacheWrites(agent string) string { return In(i18n.Locale()).StatsNoCacheWrites(agent) }
+
+// StatsNoCacheWrites says "{agent} doesn't report cache writes. "
+// in the language of msgs.
+//
+// Note of the input section. Ends with a space in languages that separate
+// sentences with one.
+func (msgs Messages) StatsNoCacheWrites(agent string) string {
+	return Catalog.Format(msgs.locale, "statsNoCacheWrites", map[string]any{"agent": agent})
+}
+
+// StatsTokensInstead says "Without times to first token there's no telling where the time went, so this section shows tokens."
+// in the language the app shows.
+//
+// Note of the input section.
+func StatsTokensInstead() string { return In(i18n.Locale()).StatsTokensInstead() }
+
+// StatsTokensInstead says "Without times to first token there's no telling where the time went, so this section shows tokens."
+// in the language of msgs.
+//
+// Note of the input section.
+func (msgs Messages) StatsTokensInstead() string {
+	return Catalog.Format(msgs.locale, "statsTokensInstead", nil)
+}
+
+// StatsColModel says "Model"
+// in the language the app shows.
+//
+// Column of the request rows: the model.
+func StatsColModel() string { return In(i18n.Locale()).StatsColModel() }
+
+// StatsColModel says "Model"
+// in the language of msgs.
+//
+// Column of the request rows: the model.
+func (msgs Messages) StatsColModel() string {
+	return Catalog.Format(msgs.locale, "statsColModel", nil)
+}
+
+// StatsColCache says "Cache"
+// in the language the app shows.
+//
+// Column of the request rows: the share of the input read from the cache.
+func StatsColCache() string { return In(i18n.Locale()).StatsColCache() }
+
+// StatsColCache says "Cache"
+// in the language of msgs.
+//
+// Column of the request rows: the share of the input read from the cache.
+func (msgs Messages) StatsColCache() string {
+	return Catalog.Format(msgs.locale, "statsColCache", nil)
+}
+
+// StatsFirstRequestsDesc says "After the first message, each request's time to first token, speed and cost show here."
+// in the language the app shows.
+//
+// Under "No requests yet" in the recent requests.
+func StatsFirstRequestsDesc() string { return In(i18n.Locale()).StatsFirstRequestsDesc() }
+
+// StatsFirstRequestsDesc says "After the first message, each request's time to first token, speed and cost show here."
+// in the language of msgs.
+//
+// Under "No requests yet" in the recent requests.
+func (msgs Messages) StatsFirstRequestsDesc() string {
+	return Catalog.Format(msgs.locale, "statsFirstRequestsDesc", nil)
+}
+
+// StatsRequestFailedAt says "Request at {time} failed"
+// in the language the app shows.
+//
+// Heading of a failed request detail.
+func StatsRequestFailedAt(time_ string) string { return In(i18n.Locale()).StatsRequestFailedAt(time_) }
+
+// StatsRequestFailedAt says "Request at {time} failed"
+// in the language of msgs.
+//
+// Heading of a failed request detail.
+func (msgs Messages) StatsRequestFailedAt(time_ string) string {
+	return Catalog.Format(msgs.locale, "statsRequestFailedAt", map[string]any{"time": time_})
+}
+
+// StatsRowStatus says "Status"
+// in the language the app shows.
+//
+// Row of a failed request detail.
+func StatsRowStatus() string { return In(i18n.Locale()).StatsRowStatus() }
+
+// StatsRowStatus says "Status"
+// in the language of msgs.
+//
+// Row of a failed request detail.
+func (msgs Messages) StatsRowStatus() string {
+	return Catalog.Format(msgs.locale, "statsRowStatus", nil)
+}
+
+// StatsRowWords says "Message"
+// in the language the app shows.
+//
+// Row of a failed request detail: the error's own words.
+func StatsRowWords() string { return In(i18n.Locale()).StatsRowWords() }
+
+// StatsRowWords says "Message"
+// in the language of msgs.
+//
+// Row of a failed request detail: the error's own words.
+func (msgs Messages) StatsRowWords() string {
+	return Catalog.Format(msgs.locale, "statsRowWords", nil)
+}
+
+// StatsRowRetry says "Retries"
+// in the language the app shows.
+//
+// Row of a failed request detail.
+func StatsRowRetry() string { return In(i18n.Locale()).StatsRowRetry() }
+
+// StatsRowRetry says "Retries"
+// in the language of msgs.
+//
+// Row of a failed request detail.
+func (msgs Messages) StatsRowRetry() string {
+	return Catalog.Format(msgs.locale, "statsRowRetry", nil)
+}
+
+// StatsRowFrom says "Source"
+// in the language the app shows.
+//
+// Row of a failed request detail: where it was seen.
+func StatsRowFrom() string { return In(i18n.Locale()).StatsRowFrom() }
+
+// StatsRowFrom says "Source"
+// in the language of msgs.
+//
+// Row of a failed request detail: where it was seen.
+func (msgs Messages) StatsRowFrom() string {
+	return Catalog.Format(msgs.locale, "statsRowFrom", nil)
+}
+
+// StatsNoRetry says "None."
+// in the language the app shows.
+//
+// A failed request was not retried.
+func StatsNoRetry() string { return In(i18n.Locale()).StatsNoRetry() }
+
+// StatsNoRetry says "None."
+// in the language of msgs.
+//
+// A failed request was not retried.
+func (msgs Messages) StatsNoRetry() string {
+	return Catalog.Format(msgs.locale, "statsNoRetry", nil)
+}
+
+// StatsNotBilledLong says "Not billed, and not in the token totals"
+// in the language the app shows.
+//
+// A failed request costs nothing.
+func StatsNotBilledLong() string { return In(i18n.Locale()).StatsNotBilledLong() }
+
+// StatsNotBilledLong says "Not billed, and not in the token totals"
+// in the language of msgs.
+//
+// A failed request costs nothing.
+func (msgs Messages) StatsNotBilledLong() string {
+	return Catalog.Format(msgs.locale, "statsNotBilledLong", nil)
+}
+
+// StatsRetriedOK says "{n, plural, one {Retried once, then succeeded} other {Retried # times, then succeeded}}"
+// in the language the app shows.
+//
+// Heading of the retries in a request detail.
+func StatsRetriedOK(n int) string { return In(i18n.Locale()).StatsRetriedOK(n) }
+
+// StatsRetriedOK says "{n, plural, one {Retried once, then succeeded} other {Retried # times, then succeeded}}"
+// in the language of msgs.
+//
+// Heading of the retries in a request detail.
+func (msgs Messages) StatsRetriedOK(n int) string {
+	return Catalog.Format(msgs.locale, "statsRetriedOK", map[string]any{"n": n})
+}
+
+// StatsAttemptN says "Attempt {n}"
+// in the language the app shows.
+//
+// One try of a retried request.
+func StatsAttemptN(n string) string { return In(i18n.Locale()).StatsAttemptN(n) }
+
+// StatsAttemptN says "Attempt {n}"
+// in the language of msgs.
+//
+// One try of a retried request.
+func (msgs Messages) StatsAttemptN(n string) string {
+	return Catalog.Format(msgs.locale, "statsAttemptN", map[string]any{"n": n})
+}
+
+// StatsWaited says "waited {span}"
+// in the language the app shows.
+//
+// The wait between two tries.
+func StatsWaited(span string) string { return In(i18n.Locale()).StatsWaited(span) }
+
+// StatsWaited says "waited {span}"
+// in the language of msgs.
+//
+// The wait between two tries.
+func (msgs Messages) StatsWaited(span string) string {
+	return Catalog.Format(msgs.locale, "statsWaited", map[string]any{"span": span})
+}
+
+// StatsAttemptsOTelOnly says "The retries are only in OTel; the record shows only the last, successful one."
+// in the language the app shows.
+//
+// Note under the retries.
+func StatsAttemptsOTelOnly() string { return In(i18n.Locale()).StatsAttemptsOTelOnly() }
+
+// StatsAttemptsOTelOnly says "The retries are only in OTel; the record shows only the last, successful one."
+// in the language of msgs.
+//
+// Note under the retries.
+func (msgs Messages) StatsAttemptsOTelOnly() string {
+	return Catalog.Format(msgs.locale, "statsAttemptsOTelOnly", nil)
+}

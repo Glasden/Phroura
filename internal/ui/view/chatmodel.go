@@ -176,6 +176,9 @@ type ChatCompaction struct {
 	CompactWindow int // the window auto-compaction measures against
 	AutoCompact   bool
 	Threshold     int
+	// Categories is what the context is made of, as the plugin last broke it
+	// down (§5.5): nil when it did not. Only the data tab shows it (ADR-0101).
+	Categories []proto.ContextCategory
 }
 
 // ChatImageKey is an image a tool's result in a Chat carries (ADR-0039), or a

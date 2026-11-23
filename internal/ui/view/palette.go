@@ -105,6 +105,11 @@ func paletteItems(c *ui.Context, t *theme.Tokens, m *Model) []paletteItem {
 		name := m.Shown
 		add(icons.Bot, tx.PaletteAgents(), en.PaletteAgents(), "", func() { m.do(Action{Kind: DoAgentsShow, Session: name}) })
 	}
+	// Its data (ADR-0101), for an agent whose records the data tab reads.
+	if m.statsEntry(m.Shown) {
+		name := m.Shown
+		add(icons.Activity, tx.PaletteStats(), en.PaletteStats(), "", func() { m.do(Action{Kind: DoStatsShow, Session: name}) })
+	}
 	if live && connected {
 		add(icons.Upload, tx.PaletteUploadImage(), en.PaletteUploadImage(), "", func() {
 			m.do(Action{Kind: DoUploadClipboardImage, Session: m.Shown})

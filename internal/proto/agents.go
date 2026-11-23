@@ -178,6 +178,10 @@ type AgentSpec struct {
 	// UsageProbe says that usage.probe runs its own command for its account's
 	// usage, for the usage page (§6.33, ADR-0096).
 	UsageProbe bool
+	// Stats says that the session stats ledger reads its records (§6.35, ADR-0101);
+	// StatsOTel, that it sends OTel logs the receiver keeps; StatsOTelIDs, that
+	// those carry the request IDs of its records (Codex's do not, S36).
+	Stats, StatsOTel, StatsOTelIDs bool
 	// Spawn declares tui mode of agent.spawn (ADR-0016): its helper adapter
 	// has the capabilities, and hooks tell its turns. exec mode needs none.
 	Spawn bool
@@ -239,8 +243,9 @@ func CoordinatorWaitOf(kind string) string {
 // Agents lists registered kinds in detection and setup order.
 var Agents = []AgentSpec{
 	{
-		ChatEfforts:      []string{ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortAuto},
-		Kind:             AgentClaude,
+		ChatEfforts: []string{ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortAuto},
+		Kind:        AgentClaude,
+		Stats:       true, StatsOTel: true, StatsOTelIDs: true,
 		Statusline:       StatuslineSpec{Prefix: ClaudeStatuslinePrefix, Suffix: ClaudeStatuslineSuffix, Command: ClaudeStatuslineCommand, UserMerged: true},
 		StatuslineWindow: true,
 		Chat:             true,
@@ -275,6 +280,7 @@ var Agents = []AgentSpec{
 			{Kind: SetupStatusline, Name: "settings.json", JSONPointers: true, Optional: true},
 			{Kind: SetupPlugin, Name: "settings.json", JSONPointers: true, Optional: true},
 			{Kind: SetupKeys, Name: "keybindings.json", JSONPointers: true, Optional: true},
+			{Kind: SetupOTel, Name: "settings.json", JSONPointers: true, Optional: true},
 		},
 		SetupMaxDirs: MaxSessionRoots, SetupEnv: "CLAUDE_CONFIG_DIR", SetupDefault: ".claude",
 		// Background Bash wakes an idle session without touching a draft (W1).
@@ -283,8 +289,9 @@ var Agents = []AgentSpec{
 		Interrupt:       AgentInterrupt{TUIKey: InterruptNone, TUIConfirm: InterruptByTranscript, ExecSignal: "INT", ExecResult: InterruptReadsAborted},
 	},
 	{
-		ChatEfforts:            []string{ChatEffortNone, ChatEffortMinimal, ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortUltra, ChatEffortPersistent},
-		Kind:                   AgentCodex,
+		ChatEfforts: []string{ChatEffortNone, ChatEffortMinimal, ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortUltra, ChatEffortPersistent},
+		Kind:        AgentCodex,
+		Stats:       true, StatsOTel: true,
 		HookState:              true,
 		Chat:                   true,
 		ChatSearch:             true,
@@ -317,6 +324,7 @@ var Agents = []AgentSpec{
 			{Kind: SetupRules, Name: "rules/phroura.rules", Owned: true},
 			{Kind: SetupDocs, Name: "AGENTS.md"},
 			{Kind: SetupKeys, Name: "config.toml", Optional: true},
+			{Kind: SetupOTel, Name: "config.toml", Optional: true},
 		},
 		SetupMaxDirs: 1, SetupEnv: "CODEX_HOME", SetupDefault: ".codex",
 		// No measured push; codex exec exits 1 on Ctrl+C, like a failure.
@@ -347,7 +355,7 @@ var Agents = []AgentSpec{
 	},
 	{
 		Statusline: StatuslineSpec{Prefix: "{ $HOME/.phroura/bin/phroura statusline agy 2>/dev/null || cat; } | {\n", Suffix: "\n}", Command: "$HOME/.phroura/bin/phroura statusline agy --bar 2>/dev/null || :", EmptyValues: true},
-		Kind:       AgentAgy, Hooks: true, Chat: true, ChatSearch: true, Sessions: true,
+		Kind:       AgentAgy, Stats: true, Hooks: true, Chat: true, ChatSearch: true, Sessions: true,
 		ChatSend: true, ChatComposer: true, ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
 		ChatPrompt: true, ChatKeys: true, ChatFill: true, ChatInterrupt: true,
 		SelfWaitingNotify: true, ChatInferInterrupt: true,

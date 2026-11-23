@@ -444,4 +444,5 @@ func components(t *Tokens) {
 		DropFill: colorx.WithAlpha(c.Inverse, .10), DropBorder: c.Border,
 	}
 	t.Chat = chat(t)
+	t.Stats = stats(t)
 }

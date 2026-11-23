@@ -16,7 +16,8 @@ type segmentMatch struct{ selected *int }
 // choice. The chosen segment lies on an Overlay block with a fine shadow,
 // which slides to the segment chosen next (Match, Motion.Base). Name the
 // control for assistive technology with Label. It reads the options
-// Disabled and Locked.
+// Disabled, Locked and Compact, which narrows the items to fit two
+// controls on a row of a side island.
 func Segmented(c *ui.Context, selected *int, labels []string, o ...Opt) ui.Element {
 	t := theme.Of(c)
 	s := t.Segmented
@@ -27,7 +28,11 @@ func Segmented(c *ui.Context, selected *int, labels []string, o ...Opt) ui.Eleme
 	slide := ui.ElementTransition{Match: segmentMatch{selected}, Duration: t.Motion.Base.Duration, Ease: t.Motion.Base.Ease}
 	track.Children(func() {
 		for i, label := range labels {
-			seg := p.Segment(i).Height(s.ItemHeight).Padding(0, t.Space(3)).Radius(s.ItemRadius)
+			pad := t.Space(3)
+			if cfg.compact {
+				pad = t.Space(2)
+			}
+			seg := p.Segment(i).Height(s.ItemHeight).Padding(0, pad).Radius(s.ItemRadius)
 			tip, locked := cfg.locked[i]
 			if locked {
 				seg.Disabled(true).Tooltip(tip)

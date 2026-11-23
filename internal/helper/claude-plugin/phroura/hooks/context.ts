@@ -9,6 +9,10 @@ async function report($: EngineInterface) {
   if (!b || typeof b.isAutoCompactEnabled !== 'boolean') return
   const autoCompact = b.isAutoCompactEnabled
   if (autoCompact && b.autoCompactThreshold === undefined) return
+  // The ring in the session stats tab (ADR-0101); Phroura branches on kind, never on name.
+  const categories = Array.isArray(b.categories)
+    ? b.categories.map((c) => ({ name: c.name, tokens: Math.round(c.tokens), kind: c.kind }))
+    : undefined
   const home = await $.env.get('HOME')
   if (!home || !home.startsWith('/')) return
   const stdin = JSON.stringify({
@@ -18,6 +22,7 @@ async function report($: EngineInterface) {
       compactWindow: b.rawMaxTokens,
       autoCompact,
       ...(autoCompact ? { threshold: b.autoCompactThreshold } : {}),
+      ...(categories ? { categories } : {}),
     },
   })
   await $.process.run([home + '/.phroura/bin/phroura', 'context'], { stdin, timeoutMs: 3000 })

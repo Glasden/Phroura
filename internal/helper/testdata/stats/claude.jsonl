@@ -1,0 +1,17 @@
+{"type":"user","cwd":"/synthetic/project","timestamp":"2026-11-23T10:00:00Z","message":{"content":[{"type":"text","text":"fixture\u0007prompt"}]}}
+{"type":"user","timestamp":"2026-11-23T10:00:01Z","isMeta":true,"message":{"content":"hidden"}}
+{"type":"api-request","id":"a1","timestamp":"2026-11-23T10:00:02Z","querySource":"repl_main_thread","params":{"model":"claude-fixture","output_config":{"effort":"high"}}}
+{"type":"assistant","requestId":"req_1","requestRef":"a1","timestamp":"2026-11-23T10:00:04.200Z","apiBlockIndex":0,"thinkingDurationMs":700,"message":{"model":"claude-fixture","content":[{"type":"thinking","thinking":"synthetic"}],"usage":{"input_tokens":1,"output_tokens":2}}}
+{"type":"assistant","isVirtual":true,"requestId":"req_virtual","timestamp":"2026-11-23T10:00:04.300Z","message":{"model":"claude-fixture","usage":{"input_tokens":100}}}
+broken JSON
+{"type":"assistant","requestId":"req_1","requestRef":"a1","timestamp":"2026-11-23T10:00:05Z","apiBlockIndex":1,"message":{"model":"claude-fixture","content":[{"type":"text","text":"synthetic"}],"usage":{"input_tokens":3,"output_tokens":22,"cache_read_input_tokens":161,"cache_creation":{"ephemeral_5m_input_tokens":29,"ephemeral_1h_input_tokens":37},"output_tokens_details":{"thinking_tokens":7},"server_tool_use":{"web_search_requests":2},"speed":"fast"}}}
+{"type":"user","timestamp":"2026-11-23T10:00:06Z","message":{"content":[{"type":"tool_result","tool_use_id":"tool_1","content":"tool output"}]}}
+{"type":"api-request","id":"a2","timestamp":"2026-11-23T10:00:07Z","querySource":"sdk"}
+{"type":"assistant","requestId":"req_2","requestRef":"a2","timestamp":"2026-11-23T10:00:09Z","apiBlockIndex":0,"toolInputStreamMs":200,"message":{"model":"claude-fixture","content":[{"type":"tool_use","name":"fixture"}],"usage":{"input_tokens":9,"output_tokens":2,"cache_creation_input_tokens":40}}}
+{"type":"api-request","id":"a3","timestamp":"2026-11-23T10:00:10Z","querySource":"agent:fixture"}
+{"type":"assistant","requestId":"req_3","requestRef":"a3","timestamp":"2026-11-23T10:00:11Z","apiBlockIndex":0,"thinkingDurationMs":10,"message":{"model":"claude-fixture","content":[{"type":"text","text":"synthetic"}],"usage":{"input_tokens":4,"output_tokens":9}}}
+{"type":"assistant","requestId":"req_synthetic","timestamp":"2026-11-23T10:00:12Z","message":{"model":"<synthetic>","usage":{"input_tokens":100}}}
+{"type":"api-request","id":"a4","timestamp":"2026-11-23T10:00:13Z","querySource":"sdk"}
+{"type":"assistant","uuid":"fixture-failure","isApiErrorMessage":true,"requestRef":"a4","apiErrorStatus":429,"error":"rate_limit","timestamp":"2026-11-23T10:00:14Z","message":{"model":"<synthetic>","content":[{"type":"text","text":"failed\u000bfixture"},{"type":"text","text":"skip-me"}]}}
+{"type":"system","subtype":"compact_boundary","timestamp":"2026-11-23T10:00:15Z","compactMetadata":{"trigger":"auto","preTokens":1000,"postTokens":100}}
+{"type":"api-request","id":"a5","timestamp":"2026-11-23T10:00:16Z","querySource":"repl_main_thread","params":{"model":"claude-fixture"}}

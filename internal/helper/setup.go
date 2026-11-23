@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"crypto/rand"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
@@ -21,7 +22,7 @@ var setupSkill []byte
 //go:embed agentdocs/AGENTS.md
 var setupAgents []byte
 
-const usageSetup = "usage: phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--statusline] [--plugin] [--keys] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]..."
+const usageSetup = "usage: phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--statusline] [--plugin] [--keys] [--otel] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]..."
 
 func (c *cli) setup(args []string) int {
 	// parseArgs intentionally keeps only the last value. Extract repeatable
@@ -104,7 +105,7 @@ func (c *cli) setup(args []string) int {
 		}
 		dirs[kind] = append(dirs[kind], value)
 	}
-	f, err := parseArgs(rest, flagSpec{"check": false, "dry-run": false, "json": false, "no-hooks": false, "no-docs": false, "statusline": false, "plugin": false, "keys": false, "tmux": false, "no-agents": false, "path": false, "remove": false})
+	f, err := parseArgs(rest, flagSpec{"check": false, "dry-run": false, "json": false, "no-hooks": false, "no-docs": false, "statusline": false, "plugin": false, "keys": false, "otel": false, "tmux": false, "no-agents": false, "path": false, "remove": false})
 	if err != nil {
 		return c.usageError("invalid setup arguments", usageSetup)
 	}
@@ -124,7 +125,7 @@ func (c *cli) setup(args []string) int {
 	if len(expectations) > 0 && (f.bools["check"] || f.bools["dry-run"]) {
 		return c.usageError("--expect requires apply or remove", usageSetup)
 	}
-	for _, flag := range []string{proto.SetupStatusline, proto.SetupPlugin, proto.SetupKeys} {
+	for _, flag := range []string{proto.SetupStatusline, proto.SetupPlugin, proto.SetupKeys, proto.SetupOTel} {
 		if !f.bools[flag] {
 			continue
 		}
@@ -142,12 +143,17 @@ func (c *cli) setup(args []string) int {
 				message = "--statusline requires an agent with a status line"
 			case proto.SetupKeys:
 				message = "--keys requires Claude or Codex"
+			case proto.SetupOTel:
+				message = "--otel requires Claude or Codex"
 			}
 			return c.usageError(message, usageSetup)
 		}
 		if !f.bools["check"] && !f.bools["dry-run"] {
 			if !f.bools["no-hooks"] {
 				return c.usageError("--"+flag+" requires --no-hooks when writing or removing", usageSetup)
+			}
+			if f.bools["otel"] && (f.bools["statusline"] || f.bools["plugin"] || f.bools["keys"]) {
+				return c.usageError("--otel cannot be written or removed with --statusline, --plugin or --keys", usageSetup)
 			}
 			if f.bools["keys"] && (f.bools["statusline"] || f.bools["plugin"]) {
 				return c.usageError("--keys cannot be written or removed with --statusline or --plugin", usageSetup)
@@ -411,9 +417,7 @@ func setupFile(agent, name, mode string, target setupTarget, expectations ...str
 	}
 	if addErr == nil && mode != proto.SetupRemove {
 		if missing {
-			if target.Name != "" && proto.LookupSetupFile(agent, target.Kind).JSONPointers {
-				next = []byte(setupJSONText(next) + "\n")
-			}
+			next = setupCreateContent(agent, target, next)
 			additions = []proto.SetupChange{{Op: proto.SetupOpCreate, Text: strings.ReplaceAll(string(next), "\r\n", "\n")}}
 		}
 		if target.DeleteFile && len(additions) > 0 {
@@ -523,12 +527,28 @@ func setupFile(agent, name, mode string, target setupTarget, expectations ...str
 	if missing {
 		t.Status, t.Action, t.Message = proto.SetupMissing, proto.SetupCreate, proto.SetupMessageFileMissing
 	}
-	if target.ExistingOnly && len(removals) == 0 || (target.Kind == proto.SetupStatusline || target.Kind == proto.SetupPlugin || target.Kind == proto.SetupKeys) && !missing {
+	if target.ExistingOnly && len(removals) == 0 ||
+		!missing && (target.Kind == proto.SetupStatusline || target.Kind == proto.SetupPlugin || target.Kind == proto.SetupKeys ||
+			target.Kind == proto.SetupOTel && additions[0].Op == proto.SetupOpInsert) {
 		t.Status, t.Action, t.Message = proto.SetupMissing, proto.SetupUpdate, proto.SetupMessageConfigurationMissing
 	}
 	if check {
 		t.Add = append(t.Add, additions...)
 		return t
+	}
+	if target.Kind == proto.SetupOTel {
+		// Its plan uses placeholders. The writer renders only the new content
+		// after the expectation check, leaving existing bytes untouched.
+		next, err = target.Transform(input)
+		if err != nil {
+			return fail(err)
+		}
+		if missing {
+			next = setupCreateContent(agent, target, next)
+		}
+		if len(next) > tmuxSetupLimit {
+			return fail(errors.New(proto.SetupMessageSizeLimit))
+		}
 	}
 	// Record mkdirs as they succeed, including if a later file write fails.
 	for _, ch := range additions {
@@ -541,7 +561,7 @@ func setupFile(agent, name, mode string, target setupTarget, expectations ...str
 		t.Add = append(t.Add, ch)
 		t.Changed = true
 	}
-	if err := setupWriteChecked(resolved, next, info); err != nil {
+	if err := setupWriteCheckedMode(resolved, next, info, target.Kind == proto.SetupOTel); err != nil {
 		return fail(err)
 	}
 	for _, ch := range additions {
@@ -556,6 +576,13 @@ func setupFile(agent, name, mode string, target setupTarget, expectations ...str
 	return t
 }
 
+func setupCreateContent(agent string, target setupTarget, data []byte) []byte {
+	if target.Name != "" && proto.LookupSetupFile(agent, target.Kind).JSONPointers {
+		return []byte(setupJSONText(data) + "\n")
+	}
+	return data
+}
+
 // Errors exposed to agents belong to the protocol's closed diagnostic set.
 func setupMessage(err error) string {
 	switch err.Error() {
@@ -563,6 +590,7 @@ func setupMessage(err error) string {
 		proto.SetupMessageAgentNotRun, proto.SetupMessageNamedHooksConflict, proto.SetupMessageFileMissing,
 		proto.SetupMessageStatuslineConflict,
 		proto.SetupMessagePluginTaken, proto.SetupMessagePluginOff,
+		proto.SetupMessageClaudeOTelConflict, proto.SetupMessageCodexOTelConflict,
 		proto.SetupMessageDirectoryMissing,
 		proto.SetupMessageConfigurationMissing,
 		proto.SetupMessageAlreadyConfigured,
@@ -677,6 +705,10 @@ func setupWrite(name string, data []byte) error {
 	return setupWriteChecked(name, data, info)
 }
 func setupWriteChecked(name string, data []byte, before os.FileInfo) error {
+	return setupWriteCheckedMode(name, data, before, false)
+}
+
+func setupWriteCheckedMode(name string, data []byte, before os.FileInfo, private bool) error {
 	mode := os.FileMode(0o600)
 	if before != nil {
 		if !before.Mode().IsRegular() {
@@ -684,10 +716,22 @@ func setupWriteChecked(name string, data []byte, before os.FileInfo) error {
 		}
 		mode = before.Mode() & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
 	}
+	if private {
+		mode &^= 0o077
+	}
 	if err := os.MkdirAll(setupParent(name), 0o700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(setupParent(name), ".phroura-setup-*")
+	var f *os.File
+	var err error
+	if private {
+		// CreateTemp always starts at 0600, which can exceed the target's
+		// owner permissions (for example, when replacing a read-only file).
+		temp := setupParent(name) + ".phroura-setup-" + rand.Text()
+		f, err = os.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode&0o600)
+	} else {
+		f, err = os.CreateTemp(setupParent(name), ".phroura-setup-*")
+	}
 	if err != nil {
 		return err
 	}

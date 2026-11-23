@@ -99,6 +99,9 @@ type chatServe struct {
 	boardUnsubs []string
 	boardActive map[string]bool
 	boardErr    error
+	statsSubs   []proto.StatsSubscribeParams
+	statsUnsubs []string
+	statsAnswer func(*proto.Request, proto.StatsSubscribeParams) error
 }
 
 // chatSessions are "one" and "two" as tmux shows them with an agent of kind in each,
@@ -116,6 +119,7 @@ func chatSessions(kind string) []proto.TmuxSession {
 func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 	cc, peer := net.Pipe()
 	active, boards := map[string]bool{}, map[string]bool{}
+	stats := map[string]bool{}
 	srv := proto.NewConn(peer, proto.ConnOptions{First: proto.MethodHello, Handler: func(_ context.Context, r *proto.Request) (any, error) {
 		switch r.Method {
 		case proto.MethodHello:
@@ -194,6 +198,35 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				return nil, proto.Errorf(proto.CodeNotFound, "subagents subscription does not exist")
 			}
 			delete(boards, p.SubscriptionID)
+			return struct{}{}, nil
+		case proto.MethodStatsSubscribe:
+			var p proto.StatsSubscribeParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.statsSubs = append(f.statsSubs, p)
+			answer := f.statsAnswer
+			f.mu.Unlock()
+			if answer != nil {
+				if err := answer(r, p); err != nil {
+					return nil, err
+				}
+			}
+			stats[p.SubscriptionID] = true
+			return struct{}{}, nil
+		case proto.MethodStatsUnsubscribe:
+			var p proto.StatsUnsubscribeParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.statsUnsubs = append(f.statsUnsubs, p.SubscriptionID)
+			if !stats[p.SubscriptionID] {
+				return nil, proto.Errorf(proto.CodeNotFound, "stats subscription does not exist")
+			}
+			delete(stats, p.SubscriptionID)
 			return struct{}{}, nil
 		case proto.MethodChatHistory:
 			var p proto.ChatHistoryParams

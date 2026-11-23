@@ -81,6 +81,8 @@ type chatState struct {
 	sub *chatState
 	// board is the subscription to the conversation's subagents (subagents.go).
 	board subagentsWatch
+	// statsGone records a final stats failure until this conversation changes.
+	statsGone bool
 }
 
 // liveModel is an agent.model as the app keeps it for a session: the record it is
@@ -274,6 +276,8 @@ func (a *App) chatFollow(name string, cs *chatState, kind, file string, base vie
 	switched := !agentChanged && cs.path != "" && file != cs.path
 	if agentChanged || file != cs.path {
 		cs.follows++
+		cs.statsGone = false
+		a.statsForget(name)
 	}
 	a.paneModelStop(cs, true)
 	cs.base = base
@@ -383,6 +387,7 @@ func (a *App) chatDrop(name string) {
 	a.chatSubDrop(cs)
 	a.boardForget(cs)
 	a.chatAttachDrop(cs)
+	a.statsForget(name)
 	a.chatEndSubscription(cs)
 	a.chatStopRetry(cs)
 	a.chatPromptStop(cs)
@@ -462,6 +467,7 @@ func (a *App) chatShow(name string, on bool) {
 // still queued for it find it closed. UI thread.
 func (a *App) chatsNotReady(c *connection) {
 	c.chatQueue = nil
+	a.statsNotReady()
 	for _, cs := range a.chats {
 		a.chatLost(cs)
 		a.chatPromptStop(cs)
@@ -893,7 +899,7 @@ func (a *App) chatContextFor(name string, cs *chatState) {
 	if c.Threshold != nil {
 		threshold = *c.Threshold
 	}
-	cs.pane.Compaction = view.ChatCompaction{Known: true, Window: c.Window, CompactWindow: c.CompactWindow, AutoCompact: c.AutoCompact, Threshold: threshold}
+	cs.pane.Compaction = view.ChatCompaction{Known: true, Window: c.Window, CompactWindow: c.CompactWindow, AutoCompact: c.AutoCompact, Threshold: threshold, Categories: slices.Clone(c.Categories)}
 }
 
 func (a *App) chatNoteInterrupted(name, kind string) {

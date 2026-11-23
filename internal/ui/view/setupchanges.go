@@ -21,6 +21,9 @@ const (
 	revealPath  = "path"
 	revealTmux  = "tmux"
 	revealAgent = "agent"
+	// revealOTel is an agent's OTel block, which the data tab's source chip asks for
+	// (ADR-0101).
+	revealOTel = "otel"
 )
 
 // reveal scrolls e into view in the frame the card asked for it.
@@ -862,6 +865,20 @@ func agentPlugin(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 	})
 }
 
+// agentOTel is the block that points the agent's OTel logs at the stats process
+// (ADR-0101): Claude Code's and Codex's.
+func agentOTel(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
+	agentOptional(c, t, m, a, optionalTarget{
+		kind: proto.SetupOTel, item: m.Setup.OTel, write: DoSetupOTel, undo: DoSetupOTelRemove,
+		title: locales.Messages.SettingsOTelTitle, about: locales.Messages.SettingsOTelAbout,
+		notes: map[SetupNote]func(locales.Messages) string{
+			SetupNoteClaudeOTel: locales.Messages.SetupClaudeOTelConflict,
+			SetupNoteCodexOTel:  locales.Messages.SetupCodexOTelConflict,
+		},
+		reveal: revealOTel,
+	})
+}
+
 // optionalTarget is one of an agent's optional setup targets: its kind in
 // protocol §7.6, what the check said of it, its actions and words, and what
 // its conflicts say by the helper's message.
@@ -871,6 +888,7 @@ type optionalTarget struct {
 	write, undo  ActionKind
 	title, about func(locales.Messages) string
 	notes        map[SetupNote]func(locales.Messages) string
+	reveal       string // what Settings.Reveal names it by, "" nothing
 }
 
 // agentOptional is an optional target's block, for an agent that has it:
@@ -915,7 +933,11 @@ func agentOptional(c *ui.Context, t *theme.Tokens, m *Model, a *Agent, o optiona
 			b.writeLabel = tx.SetupUpdate()
 		}
 	}
-	ui.Column(c).MaxWidth(880).Children(func() {
+	e := ui.Column(c).MaxWidth(880)
+	if o.reveal != "" {
+		reveal(m, e, o.reveal)
+	}
+	e.Children(func() {
 		setupBlock(c, t, state, func() {
 			text(c, o.title(tx), t.Type.Heading, t.Color.Text).Shrink(1).MinWidth(0)
 		}, status, notes, func() {

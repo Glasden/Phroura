@@ -80,6 +80,7 @@ var ChannelBMethods = []string{
 	MethodPresetsSet, MethodTmuxLastInput,
 	MethodSpawnsAccept, MethodSpawnsStop, MethodSpawnsAnswer,
 	MethodSpawnsOffer, MethodSpawnsWait, MethodSpawnsDecide,
+	MethodStatsSubscribe, MethodStatsUnsubscribe, MethodStatsSummary,
 }
 
 // The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and
@@ -89,6 +90,7 @@ const (
 	ServeCommand    = "serve"
 	ServeStdio      = "--stdio"
 	ServeTmuxSocket = "--tmux-socket"
+	ServeStats      = "--stats"
 )
 
 // Limits of channel B's params (§6.5, §6.7).

@@ -73,6 +73,14 @@ Windows 本机：Phroura 终端                          服务器
   launch.json                       0600  桌面同步过来的启动设置（§6.26，ADR-0068），serve 写
   presets.json                      0600  桌面发布过来的子代理预设（§6.30，ADR-0093），serve 写；手机代接和无人代接照它定级别（ADR-0097）
   steer.json                        0600  setup 把 Codex 的提交和弦写进哪个 `config.toml`、在什么时刻（§7.6，ADR-0098），setup 写；serve 据此判断进程要不要重开
+  prices.json                       0600  用户自己写的价目，覆盖或补充内嵌的（§6.35，ADR-0101），Phroura 不写
+  stats/                            0700  会话数据的账本和统计进程的状态（§6.35，ADR-0101），永久保留
+    records-<YYYY-MM>.jsonl         0600  从 agent 记录里读出的逐请求账本，只追加；过去的月份压成 `.jsonl.gz`
+    otel-<YYYY-MM>.jsonl            0600  OTel 接收端收下的逐请求账本，同上
+    receiver-<YYYY-MM>.jsonl        0600  接收端什么时候在听，同上
+    cursor.json                     0600  每份记录读到了哪里
+    roots.json                      0600  要扫的 agent 配置目录，serve 写
+    otel.json                       0600  接收端的端口和 token，setup 写（§7.6）
   run/                              0700
     phroura.sock                    0600  通道 A 的 socket，由 sshd 创建
     token                           0600  通道 A 的认证 token，每次连接重新生成
@@ -80,6 +88,8 @@ Windows 本机：Phroura 终端                          服务器
     phone.token                     0600  它的 token，serve 每次开始代接时重新生成
     unattended.sock                 0600  无人代接的 socket（§5.9，ADR-0097），常驻的 `serve --unattended` 创建
     unattended.token                0600  它的 token，每次起来时重新生成
+    stats.sock                      0600  统计进程的 socket（§6.35，ADR-0101），常驻的 `serve --stats` 创建
+    stats.token                     0600  它的 token，每次起来时重新生成
     claims/<requestId>              0600  转交给手机的一批由哪边处理（§5.8），1 小时后清理
     statusline/<sessionId>          0600  `phroura statusline` 上次报出的值（§7.5），7 天后清理
     statusline/agy-<conversation_id> 0600  `phroura statusline agy` 上次成功上报的连接身份和状态（§7.5），7 天后清理
@@ -794,7 +804,8 @@ agy 的状态栏映射如下；`idle` 不带 `turnEnd`，回合结束仍由 `Sto
 // params
 {
   "agent": {"kind": "claude", "sessionId": "8f3c2a"},
-  "context": {"window": 1000000, "compactWindow": 400000, "autoCompact": true, "threshold": 367000}
+  "context": {"window": 1000000, "compactWindow": 400000, "autoCompact": true, "threshold": 367000,
+              "categories": [{"name": "System prompt", "tokens": 3100, "kind": "used"}, {"name": "System tools", "tokens": 14200, "kind": "used"}, {"name": "Memory files", "tokens": 9800, "kind": "used"}, {"name": "Messages", "tokens": 138500, "kind": "used"}, {"name": "Free space", "tokens": 201400, "kind": "free"}, {"name": "Autocompact buffer", "tokens": 33000, "kind": "buffer"}]}
 }
 // result
 {}
@@ -803,8 +814,9 @@ agy 的状态栏映射如下；`idle` 不带 `turnEnd`，回合结束仍由 `Sto
 - `agent.kind` 目前只能是 `claude`；`sessionId` 必填，长度和字符同 `session.status` 的 `agent`。没有 `transcriptPath`：模块拿不到路径，Claude 的记录文件名就是会话 ID。
 - `context.window`：模型的完整窗口（`$.session.usage()` 的 `context.window`，和状态栏的 `context_window_size` 是同一个数）。`compactWindow`：压缩窗口（breakdown 的 `rawMaxTokens`），等于模型窗口，或设置、环境变量等给的更小的值。`autoCompact`：自动压缩开没开（`isAutoCompactEnabled`）。`threshold`：用量到多少时自动压缩（`autoCompactThreshold`）。
 - `window`、`compactWindow`、`autoCompact` 必填；`autoCompact` 为 `true` 时 `threshold` 必填，为 `false` 时必须省略。三个数都是 1–100000000 的整数，写法同 §6.13 的"模型设置的格式"。彼此的大小不校验：算法是 Claude 的，会变。不合格回 `invalid_params`。
+- `categories`：可选，上下文的构成（breakdown 的 `categories`），给会话数据标签的圆环（ADR-0101，DESIGN §9.11.10）。模块每项只取 `name`、`tokens`、`kind`，按 Claude 给的顺序。`name` 是 Claude 的原文（如 `System prompt`、`Messages`、`Free space`），1–64 字节，按不可信文本显示，终端认得的名字换成 locales 里的说法；`tokens` 是 0–100000000 的整数；`kind` 是 `used`、`free`、`buffer`、`deferred` 之一，终端按 `kind` 分，不按名字。`kind` 认不得的项丢掉；多于 24 项、某项格式不对时整个 `categories` 丢掉，其余照收，不回 `invalid_params`：名字和分类是 Claude 的，会变，不能让它拖垮上面的窗口和刻度。
 - 终端按 origin 解析会话（同 `session.status`，解析不到时静默忽略，仍返回成功），为每个会话记下最近一次报告，替换之前的；会话改名时跟着改，会话没了就删，同 `agent.model` 记下的值。会话的 Chat 正在读的记录是 Claude 的、文件名去掉 `.jsonl` 等于 `sessionId` 时用它，Chat 换记录或重建时重新对照。`/clear`、`/resume` 换了会话 ID，模块随即重报（§7.6），所以不按 agent 进程沿用。
-- 它只给 Chat 的上下文圆环用：窗口取这里的 `window`，没有时取模型设置的 `window`；刻度取 `threshold`；设置里选了按压缩窗口画时整圈是 `compactWindow`（ADR-0038）。不改会话状态，不发通知，不标"有更新"，不提供 Chat 的入口，不授权发送。
+- 它只用来画圆环。Chat 的上下文圆环：窗口取这里的 `window`，没有时取模型设置的 `window`；刻度取 `threshold`；设置里选了按压缩窗口画时整圈是 `compactWindow`（ADR-0038）。会话数据标签的圆环另用 `categories`（ADR-0101）。不改会话状态，不发通知，不标"有更新"，不提供 Chat 的入口，不授权发送。
 - hello 的 `origin.via` 为 `"hook"`。新增方法，不升协议版本。
 
 #### `agent.spawn`
@@ -1085,6 +1097,7 @@ agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连�
 - 第一条消息必须是 `hello`，否则按 §4.4 回 `unauthorized` 并退出。通道 B 不用 token：exec 通道本身就要求 SSH 认证。
 - 每个 SSH 连接一个 serve 实例。stdin 收到 EOF 时退出（SSH 断开会自然触发），退出前释放 inotify 监听。
 - `serve --unattended` 是无人代接的常驻进程（§5.9），不走通道 B，不属于任何连接。
+- `serve --stats` 是统计进程（§6.35），同样不走通道 B，不属于任何连接。
 - serve 意外退出时，终端按 1s、2s、4s… 退避重启（上限 30s），重新 `hello` 并恢复全部订阅。
 - 方向：终端发请求；serve 回响应，并主动发**通知**（事件）。serve 不向终端发请求。
 
@@ -1110,7 +1123,7 @@ agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连�
 - `shmDir` 是 §2 的 `/dev/shm/phroura-<uid>`，hello 时不创建。
 - git 的写操作（`git.run`）要 2.25 以上：`--pathspec-from-file` 从这一版起才有。终端据 `git.version` 决定显示不显示写的入口。
 
-hello 之后，serve 立即执行一次清理（§6.11）。
+hello 之后，serve 立即执行一次清理（§6.11），并在后台检查统计进程（§6.35）。
 
 ### 6.3 方法与事件总表
 
@@ -1154,6 +1167,8 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `tmux.lastInput` | 用户最后一次在一个会话里输入的时刻，给续接的下限（§6.31，ADR-0093） | — |
 | `spawns.accept` / `spawns.stop` / `spawns.answer` | 手机开始、停止代接派活；答复代接的卡片（§6.32，ADR-0093） | `spawns.pending`、`spawns.ended`、`spawns.state` |
 | `spawns.offer` / `spawns.wait` / `spawns.decide` | 桌面把要确认的一批转交给手机代接、等它的结论；桌面这边先答时认领并撤回（§6.32，ADR-0093） | — |
+| `stats.subscribe` / `stats.unsubscribe` | 订阅一个 agent 会话的逐请求数据，给会话数据标签（§6.36，ADR-0101） | `stats.changed` |
+| `stats.summary` | 按时间范围和分组合计账本（§6.37，ADR-0101） | — |
 
 ### 6.4 `ports.subscribe`
 
@@ -3461,6 +3476,223 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - 拉回的字放进结果会让它超过 §4.1 的 1 MiB 时：那条不清，留在 TUI 的输入框里，不再按键，`withdrawn` 只带之前清掉的，`left: true`、`reason: "draft"`（这时 `left` 说的是没放进 `withdrawn` 的那条）。按键之前就算得出会超的，回错误 `too_large`，什么都不按；Claude 的队列有被挤掉的项（§6.13 的 256 项上限）时拿不到全部原文，同样回 `too_large`。Claude 按了 `Up` 之后才发现放不下时不清，回放得下的（可能为空）、`left: true`、`reason: "draft"`。
 - 结果：`withdrawn` 总是给，可以是空数组；`reason` 只在没做完、或者没有可撤回的时给；`left` 为 `true` 表示 `withdrawn` 里最后一条还在 TUI 的输入框里，省略为 `false`。按过任何键之后出了错（读屏、tmux 失败）不回错误，回已经放进 `withdrawn` 的、`reason: "unknown"`、`left: true`：清掉的字只在这份结果里。没按过键的错误照常回错误，没有结果，客户端提示用户去终端看输入框。
 
+### 6.35 统计进程（`serve --stats`）
+
+（ADR-0101）服务器上一个常驻进程，把各 agent 的请求记进逐请求的账本 `stats/`：每 60 秒扫一次 agent 的记录，并接收 agent 发来的 OTel 日志。它不属于任何 SSH 连接，设备都不在时照样记。账本给 `stats.subscribe`（§6.36）补 OTel 的数据、给 `stats.summary`（§6.37）做合计；agent 调不到它。
+
+**进程。** `~/.phroura/bin/phroura serve --stats`，不读 stdin、不写 stdout，日志写 serve.log。
+
+1. 确保 `~/.phroura/run/` 安全，同 §5.8 第 1 步。`stats/` 不存在就建成 0700；是符号链接、属主不是自己或权限不是 0700 时记日志、退出。
+2. 先用现有的 `run/stats.token` 对现有的 `stats.sock` 打一次 hello（至多 10 秒）：回了、`helper` 和自己的版本相同，说明已经有同版本的进程在跑（两个 serve 几乎同时拉起时会这样），自己退出，两个文件都不碰。这一步和下面两步同一时间只有一个进程在做。否则生成 32 字节随机 token，base64url 编码，写 `run/stats.token`（0600，同目录临时文件再 rename）。
+3. 删除残留的 `run/stats.sock`，监听它，权限 0600。连接级的规则同 §5.8。
+4. 每 2 秒比一次 `stats.sock` 的 inode：被换掉或删掉就关掉接收端、写完手上的账本行后退出，不碰这两个文件。同样每 2 秒看一次 `stats/otel.json` 的 inode 和 mtime，变了就按新的内容重开接收端，文件没了就关掉。
+5. 收到 SIGTERM、SIGHUP 时同样写完手上的账本行再退出；inode 还是自己的才删 socket 和 token。
+
+**谁拉起。** serve 每次 `hello` 之后在后台检查一次，不耽误回复，同一个 serve 同时只做一次；连接和 hello 至多等 10 秒。连 `stats.sock` 打 hello（token 读 `run/stats.token`）：回了、`helper` 和自己的版本相同，就不动；否则拉起一个新的：执行自己的可执行文件 `serve --stats`，新会话（`setsid`），stdin、stdout、stderr 接 `/dev/null`，环境同自己。新的接管 socket，旧的随之退出。起不来记 serve.log，不报给终端。
+
+- 服务器重启或进程没了之后，要等任一台设备连上一次才有它。这期间 OTel 事件丢了（见下面的"覆盖"），记录里的请求下次扫描时补上。
+- 没有开关：没接 OTel 时，它只是每分钟扫一次记录。
+
+**方法。** 只接 `hello`、`stats.scan`，别的回 `method_not_found`。
+
+```jsonc
+// → stats.sock
+{"jsonrpc":"2.0","id":0,"method":"hello","params":{"protocol":1,"helper":"0.1.0","token":"k7Q…"}}
+// ←
+{"jsonrpc":"2.0","id":0,"result":{"protocol":1,"helper":"0.1.0","otel":{"port":43190,"listening":true}}}
+// → 立刻扫一次，扫完才回
+{"jsonrpc":"2.0","id":1,"method":"stats.scan","params":{}}
+// ←
+{"jsonrpc":"2.0","id":1,"result":{"scannedAt":"2026-11-23T13:40:00Z"}}
+```
+
+- hello 的 `token` 不对回 `unauthorized` 并关闭连接，`protocol` 不同回 `protocol_mismatch`。`otel` 只在 `stats/otel.json` 合格时带，`listening` 是接收端此刻有没有在听。
+- `stats.scan`：正在扫的时候再来的请求等这一次，扫完回 `scannedAt`（RFC 3339，UTC，到秒）。最多等 30 秒，超时回 `not_ready`，扫描照样做完。
+
+**OTel 接收端。** `stats/otel.json`（0600）由 setup 的 `otel` 目标写（§7.6）：`{"port": 43190, "token": "<32 字节随机数的 base64url>"}`。`port` 是 1024–65535 的整数，`token` 是 43 个 base64url 字符。文件不存在、不合格（包括超过 8 KiB，setup 用同一个上限）、是符号链接、属主或权限不对时不开接收端。
+
+- 只听 `127.0.0.1:<port>`（不变量 5），HTTP/1.1。端口被占时记一次 serve.log，之后每 5 秒再试：换版时旧进程最多 2 秒后才放开端口。
+- 只接 `POST /v1/logs`（OTLP/HTTP 的日志），别的路径回 404，别的方法回 405。`Authorization` 必须恰好是 `Bearer <token>`（定长比较），否则回 401。`Content-Type` 必须是 `application/json`（可以带参数），否则回 415：helper 只用标准库，不解 protobuf。`Content-Encoding` 可以是 `gzip`。请求体超过 1 MiB（解压后也算）回 413。读一个请求最多 10 秒。同时最多 16 条连接（空闲的 keep-alive 也算），多出的留在内核的接受队列里等。
+- 合格的请求一律回 200、`Content-Type: application/json`、正文 `{}`，内容解析不了、写不进账本也是：回别的状态码只会让 agent 重试。
+- token 不进日志、错误信息和任何输出（不变量 3）。
+- **解析**：按 OTLP 的 JSON 映射读 `resourceLogs[].resource.attributes`（取 `service.name`）和 `resourceLogs[].scopeLogs[].logRecords[].attributes`。属性值取 `stringValue`、`intValue`（JSON 里是字符串或整数）、`doubleValue`、`boolValue`，别的类型当作没有。请求体是合法 JSON 时，一条 logRecord 结构不对、或者要用的数值属性解析不了、超出 int64，只跳过这一条，不钳位。只留下表里的事件，留下的只取表里的属性；提示词、工具参数、错误的原文、邮箱、组织和账号的 ID 都不落盘。
+
+| 事件 | 条件 | 取哪些属性 |
+|---|---|---|
+| `api_request` | `service.name` 为 `claude-code` | `event.timestamp`、`session.id`、`request_id`、`query_source`、`model`、`speed`、`effort`、`duration_ms`、`ttft_ms`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_creation_tokens`、`cache_creation_5m_tokens`、`cache_creation_1h_tokens`、`cost_usd_micros`、`attempt`；`user.account_uuid` 只用来算摘要 |
+| `api_error` | `service.name` 为 `claude-code` | `event.timestamp`、`session.id`、`request_id`、`query_source`、`model`、`status_code`、`duration_ms`、`attempt` |
+| `codex.sse_event` | `event.kind` 为 `response.completed` | `event.timestamp`、`conversation.id`、`model`、`model_reasoning_effort`、`duration_ms`、`ttft_ms`、`input_token_count`、`cached_token_count`、`cache_write_token_count`、`output_token_count`、`reasoning_token_count` |
+
+- **写账本**：每个留下的事件写一行到 `otel-YYYY-MM.jsonl`，格式见下面的"账本"。`event.timestamp` 作 `end`。`api_request`、`codex.sse_event` 有 `duration_ms` 时 `start` = `end` − `duration_ms`；`api_error` 不算 `start`，记 `durationMs`。Claude 的 `input_tokens` 是没命中缓存的输入；Codex 的 `input_token_count` 含缓存命中，减掉 `cached_token_count` 才是 `input`（S36）。
+- **账本的上限**：一个月的 OTel 账本（`otel-YYYY-MM.jsonl` 和它的 `.gz`，按磁盘上的字节）加上这一批超过 256 MiB 时，整批不写，涉及几个月就看几个月，每个进程为此只记一次日志。256 MiB 约是"后果"里估算的月用量的 13 倍，只防失控的发送方。一批最多等账本的锁 10 秒。
+
+**覆盖。** 接收端开始听时、之后每 5 分钟，在 `receiver-YYYY-MM.jsonl` 写一行 `{"at": "<现在>", "up": true}`；停止听时写 `{"at": "<现在>", "up": false}`：先关掉监听和已有的连接、放弃还在等锁的批次（已经拿到锁的写完），再写这一行，等账本的锁最多 1 秒，写不成记一次日志，这段覆盖按上一条 `up` 行的 6 分钟到期。写 `up: true` 也最多等 1 秒。每条 `up` 为 true 的行覆盖从它的 `at` 到下一行的 `at`，但最多 6 分钟。这些区间的并集之外，OTel 的数据可能缺了（`stats.summary` 的 `gaps`）。
+
+**扫描记录。** 每 60 秒一次，`stats.scan` 时也扫。
+
+- **哪些配置目录**：`stats/roots.json`（0600），`{"claude": [...], "codex": [...], "agy": [...]}`，都是展开后的绝对路径，每种最多 32 个。serve 每次处理 `sessions.list` 时，把它展开出的、存在的配置目录并进去（同一个目录只记一次，内容变了才写）。默认目录（`~/.claude`、`$CODEX_HOME` 或 `~/.codex`、`~/.gemini`）总是扫。
+- **哪些文件**：Claude 是 `<root>/projects/*/*.jsonl` 和旁边 `<会话>/subagents/` 下的 `agent-*.jsonl`、`workflows/*/agent-*.jsonl`；Codex 是 `<root>/sessions/YYYY/MM/DD/rollout-*.jsonl`；agy 是 §6.7 的 `transcript_full.jsonl`，子 agent 的也算。和 `sessions.list` 不同，`claude -p`、SDK、Codex 的 `exec`、子代理和子 agent 的记录都算：它们一样花钱。
+- **增量**：`stats/cursor.json`（0600）按路径记每个文件的设备号、inode 和读到的字节位置。每次只读位置之后新写的部分，一个文件一次最多 16 MiB，剩下的下一次接着读；没写完的最后一行等写完再读；超过 4 MiB 的一行跳过。文件变短或换了 inode 就从头读。一次扫描最多读 256 MiB，读不完的下次接着读。账本行写完之后才更新 cursor（同目录临时文件再 rename）。
+- **还没完的请求**：Claude 一个请求的回复分几行写，每行带同一个 `requestId`。文件里出现了它后面的、不属于这个请求的行，或者文件 10 分钟没变，这个请求才算完；cursor 停在第一个没完的请求的第一行，下次从那里读。
+- **去重**：进程起来时读入本月和上个月两份 `records-*` 里的 `(agent, id)`，已经有的不再写。更早的重复在读账本时去掉（下面的"合并"）。
+- **Claude**：`type` 为 `assistant`、带 `requestId` 和对象 `message.usage`、`message.model` 不是 `<synthetic>` 的行属于一个请求，同一 `requestId` 取最后一行的 `usage`。Code Mode 的虚拟行跳过（§6.13）。
+  - `id` 是 `requestId`，`session` 是记录名。`requestRef` 指向的 `api-request` 行的 `timestamp` 作 `start`，它的 `querySource` 定 `source`（`repl_main_thread` 是 `main`，其余原样），`params.output_config.effort` 作 `effort`；最后一行的 `timestamp` 作 `end`。`subagents/` 里的记录 `source` 是 `subagent`，`parent` 是所属会话的 ID。
+  - token：`usage.input_tokens` 作 `input`，`cache_read_input_tokens` 作 `cacheRead`，`cache_creation.ephemeral_5m_input_tokens`、`ephemeral_1h_input_tokens` 作 `cacheWrite5m`、`cacheWrite1h`（没有分档时 `cache_creation_input_tokens` 作 `cacheWrite`），`output_tokens` 作 `output`，`output_tokens_details.thinking_tokens` 作 `reasoning`，`server_tool_use.web_search_requests` 作 `webSearch`，`speed` 作 `speed`。`usage.iterations` 多于一项时另记 `iterations`（ADR-0101 验证项 4）。
+  - **推算 TTFT**：第 0 块（`apiBlockIndex` 为 0）是思考时，`ttft` = 它的 `timestamp` − `thinkingDurationMs` − `start`；是工具调用时减 `toolInputStreamMs`；`ttftKind` 为 `derived`。是正文、或者算出来不是正数时不算。
+  - **失败的请求**：`isApiErrorMessage` 为 true 的行记成失败的请求：`id` 取它的 `requestId`，没有就取 `err:` 加行的 `uuid`；`error` 是 `{"status": <apiErrorStatus>, "type": <error>}`，`error` 是 1–64 字节的 `[a-z0-9_]` 时才带 `type`；没有 token。
+  - 没有 `api-request` 行的版本：`start` 省略，不推算 TTFT。
+- **Codex**：`type` 为 `token_usage_record` 的行是一个请求。`id` 是 `payload.response_id`，`session` 是 `payload.session_id`，`end` 是这一行的 `timestamp`，`start` 是它前面最后一条输入（`response_item` 里 `role` 为 `user` 的 `message`，或者 `function_call_output`、`custom_tool_call_output`）的时刻。
+  - token：`payload.usage` 的 `input_tokens` − `cached_input_tokens` 作 `input`，`cached_input_tokens` 作 `cacheRead`，`cache_write_input_tokens` 作 `cacheWrite`，`output_tokens` 作 `output`，`reasoning_output_tokens` 作 `reasoning`。
+  - 模型和强度取它前面最近的设置（§6.13 的"Codex 的模型设置来源"）。`task_complete` 的 `time_to_first_token_ms` 记到这一轮的第一个请求上，`ttftKind` 为 `turn`。
+  - `session_meta` 的 `payload.source` 是对象（子代理）或带 `parent_thread_id` 时 `source` 是 `subagent`、`parent` 是父线程；是 `exec` 时 `source` 是 `exec`；其余是 `main`。
+- **agy**：`type` 为 `PLANNER_RESPONSE` 的行是一个请求，`id` 是 `<对话 ID>:<step_index>`，`end` 是 `created_at`（只到秒），没有 `start` 和 TTFT。`input_tokens` 作 `input`（本来就不含缓存读，S36），`cache_read_tokens` 作 `cacheRead`，`output_tokens` 作 `output`。子 agent 的记录 `source` 是 `subagent`。
+- `cwd` 取记录里的工作目录（同 §6.7）。某一行解析失败只跳过这一行。
+
+**账本。** `stats/` 下按月的两份只追加的 JSONL：`records-YYYY-MM.jsonl` 来自记录，`otel-YYYY-MM.jsonl` 来自 OTel，月份按 `end` 的 UTC 月。每行一个请求：
+
+```jsonc
+// 记录里的
+{"agent":"claude","id":"req_011CWz3k9Y","session":"8f3c2a","source":"main","model":"claude-opus-5-5","effort":"xhigh","cwd":"/home/u/proj","start":"2026-11-23T12:39:40.120Z","end":"2026-11-23T12:39:51.268Z","ttft":6197,"ttftKind":"derived","input":2,"cacheRead":291400,"cacheWrite1h":7493,"output":582,"reasoning":311}
+// OTel 里的同一个请求
+{"agent":"claude","id":"req_011CWz3k9Y","session":"8f3c2a","source":"main","model":"claude-opus-5-5","effort":"xhigh","start":"2026-11-23T12:39:40.058Z","end":"2026-11-23T12:39:51.270Z","ttft":6210,"ttftKind":"measured","input":2,"cacheRead":291400,"cacheWrite1h":7493,"output":582,"agentCost":129872,"attempt":1,"account":"5c1f0e7a92d4b836"}
+// 只在 OTel 里有的旁路请求
+{"agent":"claude","id":"req_011CWz2pQ8","session":"8f3c2a","source":"compact","model":"claude-opus-5-5","start":"2026-11-23T11:45:20.410Z","end":"2026-11-23T11:45:57.900Z","ttft":2950,"ttftKind":"measured","input":3,"cacheRead":120000,"output":9800,"agentCost":220012,"attempt":1,"account":"5c1f0e7a92d4b836"}
+// Codex 的 OTel 没有 id
+{"agent":"codex","session":"01a20817-cf46-7392-824b-e056fe5e6474","model":"gpt-6.2-astra","effort":"high","start":"2026-11-23T11:08:32.100Z","end":"2026-11-23T11:08:36.357Z","ttft":2770,"ttftKind":"measured","input":7815,"cacheRead":13440,"output":284}
+// 失败的请求
+{"agent":"claude","id":"req_011CWz4b2Q","session":"8f3c2a","source":"main","model":"claude-opus-5-5","end":"2026-11-23T12:41:36.000Z","error":{"status":429,"type":"rate_limit"}}
+```
+
+- `agent`：`claude`、`codex`、`agy`。`id`：同一 agent 里请求的编号，1–256 字节的可打印 ASCII，Claude 是 `req_` 编号，Codex 是记录里的 `response_id`，agy 是"对话:步骤"；Codex 的 OTel 行和没有 `request_id` 的 `api_error` 没有。`session`：agent 的会话 ID（Claude 是记录名，Codex 是线程 ID，agy 是对话 ID）。`parent`：子代理所属的会话。
+- `source`：`main`、`subagent`、`sdk`、`exec`，或者 agent 自己给旁路请求起的名字（Claude 的 `query_source`，如 `compact`、`generate_session_title`），1–64 字节的 `[a-z0-9_.-]`；Codex 的 OTel 里认不出的旁路请求记 `side`（见下面的"合并"）。Claude 的 `query_source` 是 `repl_main_thread` 的记 `main`，以 `agent:` 开头的（子代理）记 `subagent`，其余不合这个格式的记 `other`。
+- `model`、`effort`：agent 的原文，规则同 §6.13 的"模型设置的格式"；`speed` 是 1–32 字节的 `[a-z_]`。`cwd`：干净的绝对路径。`account`：账号的摘要，16 个小写十六进制字符；Claude 的是 `user.account_uuid` 的 UTF-8 字节的 SHA-256 的前缀，Codex 的同 §6.19。
+- `start`、`end`：RFC 3339，UTC，精确到毫秒（agy 到秒），`end` 必有。`ttft`：毫秒，正整数；`ttftKind`：`measured`（OTel 测的）、`derived`（从记录推算的）、`turn`（Codex 整轮的）。`durationMs`：只在没有 `start` 时带（OTel 的失败尝试）。
+- token 都是 0–10¹² 的整数，没有的和是 0 的都省略：`input`（没命中缓存的输入）、`cacheRead`、`cacheWrite5m`、`cacheWrite1h`、`cacheWrite`（不分档的）、`output`（含思考）、`reasoning`（`output` 里思考的部分）、`webSearch`（次数）。`iterations`：Claude 一个请求有几次迭代时，每项一个 `{model, input, cacheRead, cacheWrite5m, cacheWrite1h, output}`，计价时每项按自己的模型算再相加（`longContext` 也按每项判断），`webSearch` 按请求的 `model` 算；有一项的模型没有单价，整个请求算没有单价。顶层的 token 是各项之和。
+- `agentCost`：Claude 的 OTel 带的 `cost_usd_micros`，只用来对账。`attempt`：OTel 的第几次尝试，从 1 起。`error`：失败的请求或尝试，`{"status": <HTTP 状态码>, "type": <类型>}`，`type` 可以没有。
+- 不存提示词、回复、工具参数、错误的原文、邮箱和组织 ID。
+- 账本永久保留。一个月过去后，统计进程把那个月的两份压成 `.jsonl.gz`：先写临时文件，验证能解压、行数相同再删原文件。格式改变时只加字段，不改旧字段的意思。
+
+**合并。** 读账本的地方（`stats.subscribe` 补 OTel、`stats.summary`）都按这些规则：
+
+- 一份里同一 `(agent, id)` 出现几次时取最后一行。
+- 同一 `(agent, id)` 记录和 OTel 里都有时合成一个请求：token 以记录的为准；`start`、`end`、`ttft` 以 OTel 的为准（`ttftKind` 为 `measured`）；`agentCost`、`account`、`attempt` 取 OTel 的。同一个 token 字段两边都有而不相等时照样合并，`stats.summary` 计进 `mismatched`。
+- Codex 的 OTel 行没有 `id`：`session` 相同、`end` 相差 1 秒以内、`input`、`cacheRead`、`output` 都相同的记录行认作同一个请求；认不出的算旁路请求，`source` 为 `side`（S36）。
+- 只在 OTel 里有的 Claude 请求，是旁路请求（`source` 是它的 `query_source`），或者是记录里还没扫到的。`stats.summary` 先等一次扫描再算。
+- OTel 的失败尝试（`api_error`）挂到同一 `id` 的请求上；没有同 `id` 的请求时，单独算一个失败的请求。
+
+**价目和费用。** 账本不存美元，费用在读的时候按价目算（ADR-0101 第 5 条）。
+
+- 价目表内嵌在 helper 里，按模型 ID 匹配：先找完全相同的，再去掉末尾的 `-YYYYMMDD` 和方括号后缀（如 `[1m]`）找。一个模型可以有几段，按 `from`（生效日期）选请求的 `end` 那天适用的一段。每段写明从哪里抄的、哪天抄的，不凭记忆写。
+- 用户可以在 `~/.phroura/prices.json` 里覆盖或补充（Phroura 不写这个文件）。同一个模型，文件里有的整个替换内嵌的：
+
+  ```jsonc
+  {"models": {
+    "my-gateway-model": [{"from": "2026-11-01", "input": 2.5, "cacheRead": 0.25, "output": 15, "fast": 2, "webSearch": 10,
+                          "longContext": {"above": 200000, "input": 5, "cacheRead": 0.5, "output": 22.5},
+                          "source": "公司网关的价目页", "copiedAt": "2026-11-20"}]
+  }}
+  ```
+
+  - 单价是每百万 token 的美元数，0–10000 的有限数。`input`、`output` 必有。缓存的单价没有时：`cacheRead` 按 `input` 算；`cacheWrite5m`、`cacheWrite1h`、`cacheWrite` 先找同名的，再找 `cacheWrite`，再找 `cacheWrite5m`，都没有按 `input` 算。
+  - `fast`：`speed` 为 `fast` 时各种 token 的单价乘的倍数，`webSearch` 不乘。`webSearch`：每千次搜索的美元数。`longContext`：一个请求的 `input` 加 `cacheRead` 加各种缓存写超过 `above` 时，整个请求改用这组单价。组里 `above`（正整数）、`input`、`output` 必有，缓存的单价缺了照上面的规则在这一组里补；`fast`、`webSearch` 用外面的。
+  - `source`（1–256 字节，合法 UTF-8，不含控制字符）、`copiedAt`（`YYYY-MM-DD`）必有，终端照样显示。
+  - 文件不存在是常态。不是 JSON、超过 256 KiB、有一项不合格时整份不用，`stats.*` 的结果带 `priceFileError: true`。
+- **费用** = 各类 token × 各自的单价，单位微美元（10⁻⁶ 美元），每个请求四舍五入成整数。失败的请求不计费。认不出模型的请求不算费用，它的 token 计进 `unpriced`。
+- **不用缓存的费用**（会话数据的"缓存省下多少"）：`cacheRead` 和各种缓存写都按 `input` 的单价算，其余照旧。
+
+### 6.36 `stats.subscribe` / `stats.unsubscribe`
+
+（ADR-0101）一个 agent 会话的逐请求数据，给右栏的会话数据标签（DESIGN §9.11.10）。serve 直接读这个会话的记录，再从账本里补这个会话的 OTel 数据（§6.35 的"合并"），按价目算好费用。读账本时只留这个会话（和认出的子代理）的行，别的会话追加的行只推进读到的位置，不引起重算。中栏显示终端时也能订阅。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// stats.subscribe params
+{"subscriptionId": "st_1", "agent": "claude", "path": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"}
+// stats.subscribe result
+{}
+// 第一条带 reset：全部的当前值
+{"jsonrpc":"2.0","method":"stats.changed","params":{"subscriptionId":"st_1","reset":true,"otel":"on",
+  "totals":{"requests":468,"input":6620,"cacheRead":108150000,"cacheWrite1h":1687500,"output":525000,"reasoning":96000,"cost":45656480,"noCacheCost":449876480},
+  "prices":{"claude-opus-5-5":{"input":4,"cacheRead":0.2,"cacheWrite5m":5,"cacheWrite1h":8,"output":20,"source":"https://platform.claude.com/docs/en/about-claude/pricing","copiedAt":"2026-11-23"}},
+  "requests":[
+    {"id":"req_011CWz2pQ8","source":"compact","model":"claude-opus-5-5","start":"2026-11-23T11:45:20.410Z","end":"2026-11-23T11:45:57.900Z","ttft":2950,"ttftKind":"measured","input":3,"cacheRead":120000,"output":9800,"cost":220012,"turn":1,"from":"otel"},
+    {"id":"req_011CWz3k9Y","source":"main","model":"claude-opus-5-5","effort":"xhigh","start":"2026-11-23T12:39:40.058Z","end":"2026-11-23T12:39:51.270Z","ttft":6210,"ttftKind":"measured","input":2,"cacheRead":291400,"cacheWrite1h":7493,"output":582,"reasoning":311,"cost":129872,"turn":3,"from":"both"}
+  ],
+  "turns":[{"n":1,"at":"2026-11-23T09:43:12Z","text":"继续 ADR-0090 的第二阶段"},{"n":3,"at":"2026-11-23T12:24:10Z","text":"把审核提的两处修掉再跑一遍"}],
+  "compactions":[{"at":"2026-11-23T11:45:58Z","trigger":"auto","pre":370585,"post":36927}],
+  "live":{"start":"2026-11-23T12:41:33.200Z","source":"main","model":"claude-opus-5-5"}}}
+// 之后只带变了的：进行中的请求有了回复
+{"jsonrpc":"2.0","method":"stats.changed","params":{"subscriptionId":"st_1","otel":"on",
+  "totals":{"requests":469,"input":6623,"cacheRead":108448000,"cacheWrite1h":1689900,"output":525910,"reasoning":96400,"cost":45753492,"noCacheCost":451096292},
+  "requests":[{"id":"req_011CWz4a7M","source":"main","model":"claude-opus-5-5","effort":"xhigh","start":"2026-11-23T12:41:33.200Z","end":"2026-11-23T12:41:41.870Z","ttft":2280,"ttftKind":"derived","input":3,"cacheRead":298000,"cacheWrite1h":2400,"output":910,"reasoning":400,"cost":97012,"turn":3,"from":"record"}],
+  "live":null}}
+// stats.unsubscribe params
+{"subscriptionId": "st_1"}
+// stats.unsubscribe result
+{}
+```
+
+- `subscriptionId` 匹配 `^st_[0-9A-Za-z_-]{1,64}$`，由终端生成；同一个 ID 的订阅还在时回 `invalid_params`。一个 serve 最多 8 个（`proto.MaxStatsSubscriptions`），和别的订阅分开算，超出回 `too_large`。
+- `agent` 是 `claude`、`codex`、`agy` 之一，别的回 `unsupported`。`path` 的规则同 `chat.subscribe` 的主对话（布局、符号链接、属主、FIFO），不符合回 `not_found`，错误信息不带路径。文件还不存在不算错，订阅照样成功，之后照常读。Claude 另读这个会话旁边 `subagents/` 下的记录，算进来，`source` 为 `subagent`。
+- **事件。** 订阅的结果发出之后读一遍，发第一条 `stats.changed`：`reset` 为 true，带全部的当前值，没有的省略（`requests` 省略就是还没有请求）。之后 serve 每秒看一次记录的大小和账本里新的 OTel 行，有变化才发，最多每秒一条，不带 `reset`：
+  - `requests`、`turns`、`compactions` 是新增的和变了的项（按 `id`、`n`、`at` 认），终端并进已有的。
+  - `totals`、`otel` 每条都带，是完整的当前值。
+  - `prices`、`window`、`priceFileError` 变了才带，是完整的当前值。
+  - `live` 变了才带：对象是现在进行中的请求，`null` 是没有了。
+  - 记录变短、换了文件，或者合并让已经发出的请求不再成立（比如一个只在 OTel 里的请求后来对上了记录里的）时，重新发一条 `reset`。
+- **分批。** 一条消息不能超过 1 MiB（§4.1）。`reset` 装不下时拆成几条：第一条带 `reset`，除最后一条外都带 `more: true`，终端收到不带 `more` 的那条才画。`requests` 最多 5000 个，多了只发最近的 5000 个，`dropped` 是没发的个数；`totals` 照样算全部。
+- 数值字段是 0 的省略。`cost`、`noCacheCost` 除外：有单价就带，是 0 也带，省略表示没有单价。
+- **`otel`**：
+  - `on`：账本里有这个会话的 OTel 数据。
+  - `off`：这个会话最近一个请求结束已经超过 60 秒，OTel 里还是没有它：没接 OTel，或者接收端没在听。
+  - `unknown`：还说不准：还没有请求，或者刚结束不到 60 秒。
+  - `none`：这种 agent 没有 OTel（agy）。
+  - 按数据判断，不看进程的环境：Claude 把 `settings.json` 的 `env` 用在自己的进程里，`/proc/<pid>/environ` 里没有（2026-11-23 实测）。
+- **`requests`** 的每项是 §6.35 合并之后的账本行，去掉 `agent`、`session`、`cwd`、`account`、`agentCost`，另加：
+  - `cost`：费用，微美元。没有单价的、失败的省略。
+  - `turn`：属于第几条用户消息（`turns` 的 `n`）：开始（没有开始时刻就用结束）之前最近的一条。第一条消息之前的省略。
+  - `from`：`record`（只在记录里）、`otel`（只在 OTel 里，多半是旁路请求）、`both`。
+  - `subagent`：子代理的 ID，Claude `subagents/agent-<id>.jsonl` 的 `<id>`。
+  - `attempts`：OTel 里这个请求之前失败的尝试，每项 `{"end", "durationMs", "status"}`，按时间排，最多 16 项。
+  - `error`：失败的请求另带 `message`：agent 写进记录的错误原文（Claude 合成消息的第一个 `text` 块），去掉控制字符，最多 200 字符，终端按不可信文本显示。账本里不存它，只在订阅里读。
+  - 按 `end` 从早到晚排，同一 `id` 只出现一次。没有 `id` 的（Codex 的 OTel 行、没有 `request_id` 的失败尝试）由 serve 补一个：`otel:` 加它的 `end`，同一个 `end` 再出现时依次加 `#2`、`#3`。
+- **`turns`**：用户发出的消息，每项 `{"n": 序号（从 1 起）, "at": 时刻, "text": 开头最多 120 字符}`。Claude 是 `type` 为 `user`、不是 `isMeta`、内容不是工具结果的行（同 §6.13 的用户消息），Codex 是 `user_message`，agy 是 `USER_INPUT`。`text` 去掉控制字符，按不可信文本显示。最多 2000 项，多了只留最近的。
+- **`compactions`**：每项 `{"at", "trigger", "pre", "post"}`。Claude 取 `subtype` 为 `compact_boundary` 的行的 `compactMetadata`：`trigger`（`auto`、`manual`）、`preTokens`、`postTokens`。Codex 是 `compacted`，只有 `at`。最多 256 项。
+- **`live`**：进行中的请求，`{"start", "source", "model"}`。只有 Claude 有：最后一条 `api-request` 行还没有 assistant 行用 `requestRef` 指回它、后面也没有错误行，并且是 10 分钟之内写的。
+- **`window`**：Codex 记录里最近一条 `task_started` 的 `model_context_window`。Claude 的窗口、阈值和上下文的构成在终端那边（`agent.model`、`agent.context`，§5.5）；agy 不报窗口。
+- **`totals`**：全部请求（含没发的）的合计：`requests`（不算失败的）、`failed`、各类 token、`cost`、`noCacheCost`（不用缓存的费用，微美元，§6.35）、`unpriced`（没有单价的请求的 token 数：`input`、`cacheRead`、各种缓存写和 `output` 相加）。没有单价的请求不进 `cost` 和 `noCacheCost`。
+- **`prices`**：这个会话用到的、有单价的模型，各自现在适用的那一段（§6.35 的格式，不带 `from`）。终端拿它列账单的分项。`priceFileError: true`：`prices.json` 有而不合格，这次只用了内嵌的。
+- 读不到（目录没了、格式变了）不是错误，当作没有。订阅一直到 `stats.unsubscribe`、通道 B 关闭或 serve 退出，之后不会自己恢复：终端在下一个 serve 上重新订阅，从 `reset` 收起。
+- `stats.unsubscribe`：ID 不存在回 `not_found`。返回后不再有它的事件；已经在路上的，终端按 ID 丢掉。
+- 慢的磁盘不能拖住通道 B：读和合并放在订阅自己的 worker 里。记录按位置增量读（同 §6.13），账本里的 OTel 行按 `otel-*.jsonl` 的大小增量读，只读请求时间范围涉及的月份。
+- 记录和 OTel 的内容是不可信文本，只用来显示，不影响任何权限。serve 的日志只记 ID 和失败的原因，不记路径和内容。新增的方法，不升协议版本。
+
+### 6.37 `stats.summary`
+
+（ADR-0101 第 7 条）按时间范围和分组合计账本，给以后的长期统计。页面放在哪、长什么样另写 ADR，这里只定接口。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// stats.summary params
+{"from": "2026-11-01T00:00:00Z", "to": "2026-12-01T00:00:00Z", "by": ["day", "agent"], "utcOffset": 480}
+// stats.summary result
+{"rows": [
+  {"key": {"day": "2026-11-23", "agent": "claude"}, "requests": 2410, "failed": 3, "input": 41200, "cacheRead": 512300000, "cacheWrite1h": 8120000, "output": 2310000, "reasoning": 402000, "cost": 213784800, "noCacheCost": 2128044800},
+  {"key": {"day": "2026-11-23", "agent": "codex"}, "requests": 377, "input": 1820000, "cacheRead": 30100000, "output": 210000, "reasoning": 98000, "unpriced": 32130000}
+ ],
+ "gaps": [{"from": "2026-11-01T00:00:00Z", "to": "2026-11-23T12:53:21Z"}],
+ "scannedAt": "2026-11-23T13:40:00Z"}
+```
+
+- `from`、`to`：RFC 3339，`from` 早于 `to`，相差不超过 400 天。按请求的 `end` 筛，含 `from`、不含 `to`。
+- `by`：0–3 项，不重复，从 `day`、`month`、`agent`、`model`、`cwd`、`account`、`source` 里选，`day` 和 `month` 不能同用。空数组只要一行总计。
+- `utcOffset`：分钟，−840–840 的整数，只影响 `day`、`month` 的分界，默认 0。
+- 不合格回 `invalid_params`。
+- **处理**：先叫统计进程扫一次（`stats.scan`，最多等 30 秒；进程不在或超时就用账本现有的），再读范围涉及的月份（`.gz` 也读），按 §6.35 合并、计价、分组。
+- `rows`：一组一行。`key` 里是分组的值：`day` 写 `YYYY-MM-DD`，`month` 写 `YYYY-MM`，没有 `account`、`cwd` 的写空字符串。其余字段同 `stats.subscribe` 的 `totals`，组里一个有单价的请求都没有时省略 `cost` 和 `noCacheCost`。按 `key` 排，最多 5000 行，超出回 `too_large`。
+- `gaps`：范围内 OTel 接收端没在听的时段（§6.35 的"覆盖"），这些时段里旁路请求可能缺了，主请求不受影响。从来没有接过 OTel 时是整个范围。
+- `mismatched`：记录和 OTel 的 token 对不上的请求数，0 时省略。`scannedAt`：最近一次扫描完成的时刻，从没扫过时省略。`priceFileError` 同 `stats.subscribe`。
+- 回复的顺序同 §6.27：serve 收下后接着处理后面的请求，算完才回复。同一时间只算一个，后来的排队。一次最多读 4 GiB（按解压后算；归档恢复时为校验原文件前缀读的字节也算），超过回 `too_large`。统计进程不在时读 `stats/cursor.json` 另有 128 MiB 的上限。
+- 新增的方法，不升协议版本。
+
 ## 7. CLI 规范
 
 ### 7.1 命令
@@ -3507,6 +3739,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 | `phroura setup …` | 本地执行（§7.6） | ✗ |
 | `phroura version [--json]` | 本地执行 | ✗ |
 | `phroura serve --stdio [--tmux-socket PATH]` | 通道 B（终端内部使用） | — |
+| `phroura serve --stats` | 统计进程（§6.35，终端内部使用） | — |
 
 - `version --json` 输出 `{"version": "0.1.0", "protocol": 1, "sha256": "<十六进制>"}`。`sha256` 是正在运行的可执行文件（`/proc/self/exe`）的哈希，终端部署时用它判断服务器上的 helper 是不是内嵌的那份（§3）；读不了时为空字符串。
 - 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。`preview` 也默认传 60：目标是否需要确认取决于终端的设置（§5.3），CLI 无从得知；不需要确认时终端忽略 `wait`。`screenshot`、`tunnel open`、`tunnel close` 同理。`notify`、`tunnel list` 的方法没有 `wait` 参数，CLI 也没有 `--wait`：默认是 `auto`，用户在设置里改成 `confirm` 时终端立即返回待处理结果，CLI 打印 `pending <requestId> — run: phroura wait <requestId>`、退出码 5，agent 再用 `phroura wait` 等用户。
@@ -3643,12 +3876,12 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 
 - **硬性要求**：无论成功失败都以退出码 0 退出；stdout、stderr 都不输出任何内容；错误只写 `logs/hook.log`，规则同 hook。stdin 最多读 64 KiB、最多等 300 毫秒，读不完整或不是一个 JSON 对象就什么都不报。连接、hello 和 `agent.context` 共用 500 毫秒，超时放弃。
 - **解析**：按 `agent.context` 的规则校验，不合格就不报，不改写、不补字段。
-- **去重**：`~/.phroura/run/context/<sessionId>` 记着上次成功报出的值，一行 JSON：`{"conn": "<token 文件的 inode>-<mtime 的纳秒数>", "pid": <agent 进程号>, "context": {…}}`。`conn`、`pid` 和 `context` 都和这次相同就不连接终端，`pid` 同 `statusline` 的去重。什么时候写、文件和目录的权限、终端不在线时不连接也不写，都同 `statusline` 的去重；`sessionId` 含有 token（不分大小写）时照样报告，但不写缓存。模块每个回合都调用它，这一层让大多数调用不连接终端；终端重连后，token 文件变了，下一个回合会再报一次。
+- **去重**：`~/.phroura/run/context/<sessionId>` 记着上次成功报出的值，一行 JSON：`{"conn": "<token 文件的 inode>-<mtime 的纳秒数>", "pid": <agent 进程号>, "context": {…}}`。`conn`、`pid` 和 `context` 都和这次相同就不连接终端，`pid` 同 `statusline` 的去重。什么时候写、文件和目录的权限、终端不在线时不连接也不写，都同 `statusline` 的去重；`sessionId` 含有 token（不分大小写）时照样报告，但不写缓存。模块每个回合都调用它，这一层让窗口和刻度没变的调用不连接终端（带了 `categories` 之后 `Messages` 每个回合都变，多数回合会报一次，一个回合一次连接）；终端重连后，token 文件变了，下一个回合会再报一次。
 
 ### 7.6 `setup`
 
 ```sh
-phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--statusline] [--plugin] [--keys] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]...
+phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--statusline] [--plugin] [--keys] [--otel] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]...
 ```
 
 本地安装 agent 的 hook 和说明，可选写入推荐的 tmux 配置和 PATH 的标记块，也能把它们撤销；不连接终端，沙箱配置只写 Codex 的规则文件（ADR-0011）。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--agent-dir KIND=DIR` 可重复，在第一个 `=` 处切开；KIND 必须是支持 setup 的 agent（目前为 `claude`、`codex`、`pi`、`agy`、`opencode`），否则是用法错误。`--claude-dir DIR` 等同 `--agent-dir claude=DIR`，`--codex-dir DIR` 等同 `--agent-dir codex=DIR`，旧写法永久保留，新旧写法可以混用、合并计数。同一 agent 的重复路径只处理一次；Claude 最多 32 个目录（`MaxSessionRoots`），Codex、pi、agy 和 OpenCode 各最多一个（超出时经 `--codex-dir` 报 `--codex-dir may only be given once`，其余报 `<kind> takes at most N directories`）。空目录参数、位置参数、未知参数和 `--check`、`--dry-run`、`--remove` 中任意两个同用是用法错误；用法错误的消息不回显参数值。
@@ -3660,6 +3893,8 @@ phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--age
 `--plugin` 为选中的每个 Claude 配置目录增加插件目标（ADR-0038），不给时不处理也不报告。没选中 Claude 或带 `--no-agents` 时是用法错误；写入或撤销时必须同时带 `--no-hooks`，也不能和 `--statusline` 同用：hook、状态栏、插件是同一个 `settings.json` 的三个目标，`--expect` 按路径对应。`--check`、`--dry-run` 没有这个限制。
 
 `--keys` 为选中的 Claude、Codex 配置目录增加提交和弦目标（kind `keys`，ADR-0098），不给时不处理也不报告。没有选中 Claude 或 Codex、或带 `--no-agents` 时是用法错误；写入或撤销时必须同时带 `--no-hooks`，也不能和 `--statusline`、`--plugin` 同用：Codex 的和弦和 notify 在同一个 `config.toml` 里，`--expect` 按路径对应，一次只能处理其中一个。`--check`、`--dry-run` 没有这个限制。终端检查时总是带上它，在 agent 页把它和 hook 一起作为默认的设置项显示（不是可选项）；启用时 hook 和和弦分两次执行，执行和弦时带 `--no-hooks --no-docs --keys`。
+
+`--otel` 为选中的 Claude、Codex 配置目录增加 OTel 目标（kind `otel`，ADR-0101），不给时不处理也不报告。没有选中 Claude 或 Codex、或带 `--no-agents` 时是用法错误；写入或撤销时必须同时带 `--no-hooks`，也不能和 `--statusline`、`--plugin`、`--keys` 同用：理由同 `--keys`，Claude 的在 hook、状态栏、插件的那个 `settings.json` 里，Codex 的在 notify、和弦的那个 `config.toml` 里。`--check`、`--dry-run` 没有这个限制。终端检查时总是带上它，在 agent 页作为可选项显示（DESIGN §11.4），执行时带 `--no-hooks --no-docs --otel`。
 
 `--remove` 撤销所选目标里 Phroura 写的内容（见下面的"撤销"），不写入新内容。
 
@@ -3684,7 +3919,7 @@ phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--age
   - 终端只接受这几种变更，别的报告整份作废：`wrap`、`unwrap`（pointer 为 `/statusLine/command`，`text`、`suffix` 为 P、S）；`insert`、`delete`（pointer 为 `/statusLine`，值恰好是 `{"type": "command", "command": C}`，`delete` 也可以不给 `text`）；`create`（恰好是上面的新文件）；`keep`（pointer 为 `/statusLine`）。值按 JSON 记号逐个比较，多出的键、重复的键都不算。
 - **Claude 插件**（`--plugin`，ADR-0038）：kind 为 `plugin`，path 是 hook 的那个 `settings.json`，只看顶层的 `extraKnownMarketplaces` 和 `enabledPlugins`。M 是 `{"source": {"source": "directory", "path": "<home>/.phroura/claude-plugin"}}`（绝对路径，不用 `$HOME`），是 `extraKnownMarketplaces` 里键 `phroura` 的值；E 是 `enabledPlugins` 里键 `phroura@phroura` 的值 `true`。2.1.322 实测（spike S20）：只写这两项，新启动的 Claude 直接加载，不弹确认；它自己在配置目录的 `plugins/known_marketplaces.json` 记下这个 marketplace，那是 Claude 的文件，setup 不写也不删。
   - **插件文件**在 `~/.phroura/claude-plugin/`：`.claude-plugin/marketplace.json`、`phroura/.claude-plugin/plugin.json`、`phroura/hooks/hooks.json`、`phroura/hooks/context.ts`，内容是 helper 内嵌的。这是 Phroura 的目录，不是用户的配置，不进变更。写入时先把这四个文件更新成内嵌的版本（目录 0700、文件 0600，相同的不写，同目录临时文件再 rename），再改 `settings.json`；目录或文件是符号链接、属主不对、写不好时报 `error`、不改 `settings.json`，免得 Claude 找不到 marketplace。serve 也会更新它（§6.11）。撤销不删这个目录：别的配置目录可能还指着它，留着也不会被加载。
-  - **模块**（`context.ts`）在 `session.start`、`session.measure`、`command.run`、`config.set` 之后各取一次 `$.session.id()` 和 `$.session.usage({breakdown: 'summary'})`，写成 `agent.context` 的 params，交给 `$.process.run(["<HOME>/.phroura/bin/phroura", "context"])` 的 stdin。`session.measure` 每个主线程回合一次，有时只报 `cost` 变了，所以不看 `changed`；`session.start` 每个进程只有一次，`/clear`、`/resume` 换会话 ID 时只有 `command.run`；`/model` 之后 `config.set` 当场就能取到新阈值（S20）。模块不记上次报的值，去重在 `phroura context`（§7.5）。先 `await next(e)`，上报放进 `$.clock.after(0, …)`，一次只跑一个，不让命令和回合等它；出错就算了。不改任何事件，不画界面，不读别的。
+  - **模块**（`context.ts`）在 `session.start`、`session.measure`、`command.run`、`config.set` 之后各取一次 `$.session.id()` 和 `$.session.usage({breakdown: 'summary'})`，写成 `agent.context` 的 params（breakdown 的 `categories` 每项只取 `name`、`tokens`、`kind`），交给 `$.process.run(["<HOME>/.phroura/bin/phroura", "context"])` 的 stdin。`session.measure` 每个主线程回合一次，有时只报 `cost` 变了，所以不看 `changed`；`session.start` 每个进程只有一次，`/clear`、`/resume` 换会话 ID 时只有 `command.run`；`/model` 之后 `config.set` 当场就能取到新阈值（S20）。模块不记上次报的值，去重在 `phroura context`（§7.5）。先 `await next(e)`，上报放进 `$.clock.after(0, …)`，一次只跑一个，不让命令和回合等它；出错就算了。不改任何事件，不画界面，不读别的。
   - 状态：M、E 都在：`ok`。文件不存在：`missing`、action `create`，新建只含 `{"extraKnownMarketplaces": {"phroura": M}, "enabledPlugins": {"phroura@phroura": true}}` 的文件，格式同 hook 的新文件。缺哪个插哪个：`missing`、action `update`；对象在就插进对象末尾（pointer `/extraKnownMarketplaces/phroura`、`/enabledPlugins/phroura@phroura`），对象不在就在顶层对象末尾插入只含这个键的对象（pointer `/extraKnownMarketplaces`、`/enabledPlugins`），插入规则同 hook。
   - `extraKnownMarketplaces.phroura` 存在而值和 M 不同：`conflict`，message `phroura marketplace is taken`，不写。`enabledPlugins["phroura@phroura"]` 为 `false`：`conflict`，message `plugin turned off in Claude`：用户在 Claude 的 `/plugin` 里关掉了它，Phroura 不替用户打开。两个键所在的值不是对象、`phroura@phroura` 的值不是布尔，或者重复的键：`error`。
   - 撤销：`extraKnownMarketplaces.phroura` 的值等于 M 时删掉；`enabledPlugins["phroura@phroura"]` 是布尔、且 marketplace 那个键不在或等于 M 时删掉，不论真假。只删成员，对象因此变空时留下 `{}`。
@@ -3720,6 +3955,31 @@ phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--age
     - 写入之后在 `steer.json`（§2）里记下这个 `config.toml` 的真实路径和写入时刻：`{"codex": {"/home/u/.codex/config.toml": "2026-11-22T13:00:00Z"}}`（UTC，RFC 3339，到秒，最多 32 条，多了丢最早的；目录、文件的规矩同 `claude-plugin/`）。Codex 不重读 `config.toml`，在这之前启动的进程要重开（§6.5 的 `steer` 报 `restart`）。`steer.json` 是 Phroura 的文件，不进变更；记不下不影响写入的结果，只是 serve 不知道要重开，按完和弦核对不到时报 `keys`。撤销时删掉这一条。
     - 撤销：值恰好是 `["enter", "ctrl-x ctrl-y"]`（`["tab", "ctrl-x ctrl-t"]`）的那一行整行删：用户原来写的就是默认值时，删掉也还是默认值。别的单行数组以 `, "ctrl-x ctrl-y"` 结尾（逗号和引号两边的空白不计）的，`unwrap` 去掉它。因此变空的 `[tui.keymap.composer]` 表（表头行恰好是它，下面到下一个表或文件末尾只有空行）连表头一起删；它后面到文件末尾没有别的内容、表头前一行是空行时，这个空行也删（安装时加的分隔行）。原文件没有末尾换行时，撤销后多一个末尾换行。行上有注释的不删，报 `keep`、reason `modified`。
     - 终端只接受这几种变更，别的报告整份作废：`insert`（`text` 恰好是上面的一行、两行，或者表头加两行，键名按上面三种位置之一）；`wrap`、`unwrap`（`text` 为空串，JSON 里省略即空串，同 `--expect` 的摘要；`suffix` 恰好是 `, "ctrl-x ctrl-y"` 或 `, "ctrl-x ctrl-t"`）；`delete`（`text` 可以不给，给了只能是上面的一行、表头行或空行）；`create`（恰好是上面的新文件）；`keep`。
+- **OTel**（`--otel`，ADR-0101）：kind 为 `otel`。让 Claude Code、Codex 把每个请求的用量和首字时间发给统计进程的接收端（§6.35）。两家都只在启动时读这些设置，写好之后只对新启动的 agent 进程有效。agy、pi、OpenCode 没有这个目标。
+  - **端口和 token** 在 `~/.phroura/stats/otel.json`（§2、§6.35）。写入时文件不存在就先建：端口在 20000–32767 里随机选一个此刻在 127.0.0.1 上绑得上的（避开 Linux 默认的临时端口 32768–60999），token 是 32 字节随机数的 base64url（不补 `=`）。目录、文件的规矩同 `claude-plugin/`；这是 Phroura 的文件，不进变更；建不好时报 `error`、不改 agent 的配置。检查、预览不建它，文件不在时当作端口和 token 都对不上。撤销不删它：别的配置目录可能还指着它，留着只是接收端开着、没有数据进来。`otel.json` 最大 8 KiB，和接收端同一个上限。
+  - **含 token 的文件只留属主权限**：写入的内容含真实 token 时，目标文件的最终权限是原来的去掉组和其他人的位（0644 变 0600，0444 变 0400），新建的是 0600，临时文件从创建起就不宽于最终权限。撤销后的文件不再含 token，保持撤销前的权限。
+  - **报告里不出现 token**（不变量 3）：变更的 `text` 里 token 一律写成 `<otel token>`，端口写成 `<otel port>`，helper 写文件时才换成 `otel.json` 里的值。所以变更摘要不随端口和 token 变，终端也能逐字核对。
+  - **Claude**：path 是 hook 的那个 `settings.json`，只看顶层 `env` 里的六个键，值都是字符串：`CLAUDE_CODE_ENABLE_TELEMETRY` 为 `"1"`，`OTEL_LOGS_EXPORTER` 为 `"otlp"`，`OTEL_METRICS_EXPORTER` 为 `"none"`，`OTEL_EXPORTER_OTLP_PROTOCOL` 为 `"http/json"`，`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` 为 `"http://127.0.0.1:<otel port>/v1/logs"`，`OTEL_EXPORTER_OTLP_HEADERS` 为 `"Authorization=Bearer <otel token>"`。Claude 把它们用在自己的进程里，不传给子进程（S36）。提示词和工具参数默认不发，setup 不写打开它们的键。
+    - 六个都在、值相同：`ok`。文件不存在：`missing`、action `create`，新建只含 `{"env": {…六个键…}}` 的文件，格式同 hook 的新文件。缺的插进 `env` 末尾（pointer `/env/<键>`），没有 `env` 时在顶层对象末尾插入只含六个键的对象（pointer `/env`）：`missing`、action `update`，插入规则同 hook。
+    - 其余四个相同，端点和头是上面的形状（端口是整数，token 是 43 个 base64url 字符）、只是和 `otel.json` 对不上：`outdated`、action `update`，`replace` 这两个值（pointer `/env/<键>`）。
+    - 冲突，都不写，message `telemetry is already configured`：`env` 里有上面以外的 `OTEL_` 开头的键，`CLAUDE_CODE_ENABLE_TELEMETRY` 不是 `"1"`，或者六个键里有值不同、又不属于上一条的。用户自己接了 OTel，Phroura 不改（DESIGN §11.4）。`env` 不是对象、六个键的值不是字符串、有重复的键：`error`。
+    - 撤销：六个键都在、端点和头和 `otel.json` 一致、其余四个相同时六个一起删，`env` 因此变空时留下 `{}`。只有一部分对得上时都不删，对得上的每个报 `keep`、reason `modified`：比如用户另外关掉了 telemetry，删掉剩下的会改到用户自己的设置。`otel.json` 不在时端点和头算对不上。
+    - 终端只接受这几种变更，别的报告整份作废：`insert`（pointer `/env/<六个键之一>`，值恰好是上面的；或 `/env`，值恰好是六个键按上面顺序组成的对象）；`replace`（pointer 是端点或头，值恰好是上面的）；`delete`（六个 pointer 之一；`text` 可以不给，给了只能是上面的值）；`create`（恰好是上面的新文件）；`keep`。值按 JSON 记号逐个比较。
+  - **Codex**：path 是 `<配置目录>/config.toml`，和 notify、和弦同一个文件。在文件末尾追加标记块（与原文空一行），写法 S36 用 `-c` 验证过：
+
+    ```toml
+    # phroura:begin otel
+    [otel]
+    log_user_prompt = false
+    exporter = { otlp-http = { endpoint = "http://127.0.0.1:<otel port>/v1/logs", protocol = "json", headers = { authorization = "Bearer <otel token>" } } }
+    # phroura:end otel
+    ```
+
+    - 读法同上面的"Codex 的批准"：逐行读，跳过多行字符串，键按 TOML 1.1 归一；超过 1 MiB、读不懂的行报 `error`。开始和结束标记成对、唯一且顺序正确，否则 `error`（同 PATH）。
+    - 块的内容相同：`ok`。文件不存在：`missing`、action `create`，新建只含这个块的文件。没有块：`missing`、action `update`，`insert` 在末尾。块在而内容不同（端口、token 变了，或者旧版的块）：`outdated`，`replace` 整块，块外字节逐字节保留。
+    - 冲突，都不写，message `otel is already configured in config.toml`：块外已经有 `[otel]` 或它的子表，根上有 `otel` 开头的点号键，或者 `otel` 写成了内联表。
+    - 撤销：删整块，空行的处理同 tmux 和 `AGENTS.md` 的标记块；块里的内容改没改过都整块删。
+    - 终端只接受这几种变更，别的报告整份作废：`insert`、`replace`（`text` 恰好是上面的块）；`delete`（`text` 可以不给，给了只能是上面的块）；`create`（恰好是这个块）。
 - **说明**（除非 `--no-docs`）：将内嵌 skill 写入 Claude Code、pi 配置目录的 `skills/phroura/SKILL.md` 和 agy 配置根的 `config/skills/phroura/SKILL.md`（三者用同一份，agy 要求 `config/` 已存在）。`skills/phroura/` 是 Phroura 的目录：这个文件不论内容一律整体替换为当前版本（相同则不写），撤销时也一律删掉（ADR-0010）。在 Codex `AGENTS.md` 中追加或替换 `<!-- phroura:begin -->` … `<!-- phroura:end -->` 块。两个标记必须各占一行（去掉行首行尾的空白和行尾 `\r` 后等于标记），成对、唯一且顺序正确，否则 `error`，不写（ADR-0010 起收紧：以前不要求独占一行）。追加时与原文空一行，替换时块外字节完全保留，撤销按整行删（见下面的"撤销"）。说明列出 agent 用的命令（ping、preview、open、diff、download、secret、screenshot、tunnel、pick、copy、notify、wait、cancel、browser、handoff）和 JSON 输出与退出码（附录 C）；`status` 由 hook 调用，不写进说明。
 - **PATH**（`--path`，§3 第 5 条）：目标依次是 `~/.bashrc`、`~/.zshrc`，agent 为空、kind 为 `path`。文件不存在报告 `skipped`（message `file missing`），不创建。标记块是 §3 第 5 条的三行，开始和结束标记各占一行（比较时去掉行尾 `\r`）、成对、唯一且顺序正确，否则 `error`、不写（以前的 `deploy/path.go` 只看开始标记，只有开始标记或有两个块时跳过；现在收紧为 `error`）；块内容完全一致为 `ok`，不同为 `outdated`（替换块，块外字节逐字节保留），没有块为 `missing`、action `update`、message `configuration missing`（追加在文件末尾，不加空行；文件不以换行结尾时先补一个换行）。读取和写入前生成的新内容上限 1 MiB。
 - **写入**：内容相同则完全不写；需要写时使用目标同目录的临时文件再 rename，保留原权限位，新文件权限为 `0600`。rename 之前再看一次目标，大小、修改时间或 inode 和读取时不同就放弃，报告 `error`，message `target changed while writing`。目标为符号链接时更新指向的文件，保留链接；悬空或循环链接报告 `error`。插入的行用文件里第一个换行的风格（`\r\n` 或 `\n`），新文件用 `\n`。旧说明文件/块不备份。各文件独立执行：某个文件失败仍检查和处理其余目标，不提供跨文件事务；除了上面的两道检查（`--expect` 和 rename 前的比较），不支持与其他配置写入者并发修改。
@@ -3760,13 +4020,14 @@ set -g mouse on
 - **Codex 的 `hooks.json`**：十个事件各自判断。事件数组末尾连续的、按 JSON 值恰好是 `{"hooks": [我们的处理器]}`（处理器含 `"timeout": 3`；`PreToolUse` 还带写入时的 `matcher`）的组，从末尾删掉：删数组的末尾不改变任何别的组和处理器的下标（ADR-0009 的信任键）。恰好是我们的组、但后面还有别的组的，不删，报一项 `keep`，reason `position`；我们的处理器和别的处理器在同一组里的，不删，报 `keep`，reason `shared`。只是命令里含 `phroura hook codex` 子串的处理器是用户的，不动、不报。事件数组因此为空时删这个事件；`hooks` 因此为空时留下空的 `"hooks": {}`（Codex 对没有 `hooks` 键的文件的行为没验证过）。撤销不改 `config.toml` 里的信任记录（helper 永不写信任状态）：以后在同一位置写回相同的处理器，Codex 可能直接认这条旧记录，也可能要重新批准；用户在 `/hooks` 里关掉过的（`enabled = false`）也留在那个位置的键上。
 - **Codex 的 `config.toml`**：删掉和我们写的数组相同的顶层 `notify` 语句的整行（"相同"同写入，允许空白和单引号）。语句的行上或多行数组中间有注释的，不删，报 `keep`，reason `modified`：整行删会带走用户的注释。不是我们的 notify 不动、不报。
 - **提交和弦**（`--keys`）：Claude 的 `keybindings.json`、Codex 的 `config.toml` 按上面"提交和弦"一条里的撤销规则；Codex 的同时删掉 `steer.json` 里这个文件的记录。
+- **OTel**（`--otel`）：按上面"OTel"一条里的撤销规则；`stats/otel.json` 不删。
 - **说明文件、pi 扩展和 Codex 规则**：删 `skills/phroura/SKILL.md`（agy 是 `config/skills/phroura/SKILL.md`；不看内容，`skills/phroura/` 是 Phroura 的目录）；删 `extensions/phroura.ts`、`rules/phroura.rules`，只在它们第一行是 Phroura 的标记时。只删普通文件（按 Lstat，不跟随链接）：路径本身是符号链接的不删，报 `keep`，reason `symlink`。删完后，`skills/phroura/`、`skills/`、`extensions/`、`rules/` 是真目录（Lstat）且因此变空的，逐个删掉（rmdir，不递归，不删符号链接，不删配置目录本身，agy 到已有的 `config/` 为止，不删 `config/`）。
 - **tmux**：扫描上面三个候选配置文件，每个有标记块的文件都删块；没有块的候选文件不出现在撤销的报告里。不依赖 tmux 可执行文件。**不改正在运行的 tmux**：配置文件以外可能有设置同一选项的地方（`source-file`、插件、`/etc/tmux.conf`、运行中手动设的），helper 分不清哪些值是 Phroura 设的；已经生效的扩展按键、passthrough、剪贴板、焦点事件要等 tmux 的服务器重启才还原，界面按 `running` 提示。
 - **符号链接的块文件和 JSON 文件**（`.bashrc`、`tmux.conf`、`settings.json` 等）：同写入，改链接指向的文件，保留链接。
 
 撤销的报告：`mode` 为 `remove`，文件目标带 `remove`（实际执行的变更，含 `keep`）。删过内容为 `ok`、`changed` 为 true，action 为 `update`（改了文件）或 `delete`（删了文件）；没有可删的为 `ok`、action `none`；只剩 `keep` 的也是 `ok`，`keep` 不算失败。文件或配置目录不存在为 `skipped`；文件解析不了、标记不对、读写失败为 `error`；`--expect` 不符为 `conflict`。Codex 的 `hooks` 撤销后不再检查批准。
 
-**变更**（ADR-0010）：`--json` 时，文件目标（kind 为 `hooks`、`statusline`、`plugin`、`keys`、`notify`、`rules`、`docs`、`path`、`tmux`）带变更数组，`directory` 目标不带：
+**变更**（ADR-0010）：`--json` 时，文件目标（kind 为 `hooks`、`statusline`、`plugin`、`keys`、`otel`、`notify`、`rules`、`docs`、`path`、`tmux`）带变更数组，`directory` 目标不带：
 
 - check 和 dry-run 必须同时带 `add` 和 `remove`，可以是空数组，不能缺（缺了终端按无效报告处理，不会出现没有预览的"启用"）。`add` 是现在执行写入会做的变更，`remove` 是现在执行 `--remove` 会做的变更，和执行用同一个函数算出。两者互相独立，都相对于同一份变更前的文件，不是先后两步。
 - apply 的报告带 `add`，remove 的报告带 `remove`，都是实际执行了的变更。
@@ -3795,7 +4056,7 @@ set -g mouse on
   - `delete`、`remove`：被删的内容和 Phroura 现在写的相同时才给（按行的内容去掉行尾 `\r` 后逐字节相同；JSON 按值相同，text 按上面的写法），否则不给：改过的旧块、旧版的说明文件、用户的行都不进报告。
   - `wrap`、`unwrap`：Phroura 的前缀，总是给；原值不给。
   - `keep`、`mkdir`、`rmdir` 不带 text。
-- `reason`：只用于 `keep`。`position`：Codex 的组后面还有别的组，删了会改变它们的下标、让它们失去批准；`shared`：Codex 的处理器和别的处理器同组；`modified`：Codex 的 notify 语句或和弦那一行上有注释，Claude 的 `statusLine` 除了我们写的两个键还有别的，或 agy 的 `phroura` 键、状态栏值已被改过；`symlink`：要删的文件是符号链接。
+- `reason`：只用于 `keep`。`position`：Codex 的组后面还有别的组，删了会改变它们的下标、让它们失去批准；`shared`：Codex 的处理器和别的处理器同组；`modified`：Codex 的 notify 语句或和弦那一行上有注释，Claude 的 `statusLine` 除了我们写的两个键还有别的，或 agy 的 `phroura` 键、状态栏值已被改过，或 Claude 的 OTel 键只有一部分对得上；`symlink`：要删的文件是符号链接。
 
 位置和 Phroura 的文本是精确的；为插入或删除而增删的分隔逗号、缩进和换行，追加时补的结尾换行和隔开的空行，不单独列出。JSON 的删除按容器计算：同一个容器里要删的成员，中间没有留下的成员的连成一段；段前有留下的成员时，删掉从那个成员的末尾到段末尾的字节；段前没有、段后有时，删掉从段开头到下一个留下的成员开头的字节；成员全删了而容器留下（Codex 的 `hooks`）时，括号之间清空成 `{}`。删完同样用解析器重新验证，不合法或和预期的值不同就报 `error`、不写。
 
@@ -3822,9 +4083,9 @@ tmux 还没写入、服务器在运行，写入会追加标记块并执行三条
 {"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"update","changed":false,"message":"configuration missing","options":["extended-keys","terminal-features","focus-events"],"running":true,"add":[{"op":"insert","line":69,"text":"# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\nset -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on\nset -g mouse on\n# phroura:end\n"},{"op":"run","text":"tmux set-option -s extended-keys on"},{"op":"run","text":"tmux set-option -as terminal-features 'xterm*:extkeys'"},{"op":"run","text":"tmux set-option -g focus-events on"}],"remove":[]}]}
 ```
 
-默认执行，stdout 为每个目标一行简短英文。`--check` 只检查状态；`--dry-run` 同样不写，报告将创建/更新的文件；`--remove` 撤销。`--no-hooks` 排除 hook（含 agy 的 hooks）、notify、pi 扩展和 Codex 规则目标，`--no-docs` 排除说明目标，不输出它们的条目。目标按 Claude 参数顺序（hook、说明、状态栏、插件、和弦）、Codex（hooks、notify、规则、说明、和弦）、pi（扩展、说明）、agy（hooks、说明、状态栏）输出；缺少目录只输出一条 `kind: "directory"`；然后是 PATH（`.bashrc`、`.zshrc`），tmux 目标最后输出。
+默认执行，stdout 为每个目标一行简短英文。`--check` 只检查状态；`--dry-run` 同样不写，报告将创建/更新的文件；`--remove` 撤销。`--no-hooks` 排除 hook（含 agy 的 hooks）、notify、pi 扩展和 Codex 规则目标，`--no-docs` 排除说明目标，不输出它们的条目。目标按 Claude 参数顺序（hook、说明、状态栏、插件、和弦、OTel）、Codex（hooks、notify、规则、说明、和弦、OTel）、pi（扩展、说明）、agy（hooks、说明、状态栏）输出；缺少目录只输出一条 `kind: "directory"`；然后是 PATH（`.bashrc`、`.zshrc`），tmux 目标最后输出。
 
-`--json` 的 stdout 是一个 JSON 对象（末尾换行），即使部分目标失败也完整输出：`mode` 为 `apply` / `check` / `dry-run` / `remove`；`targets` 为数组，每项固定含 `agent`（支持 setup 的 agent，PATH 和 tmux 目标为空）、`kind`（`hooks` / `statusline` / `plugin` / `keys` / `notify` / `rules` / `docs` / `directory` / `path` / `tmux`；`keys` 只用于 Claude 的 `keybindings.json` 和 Codex 的 `config.toml`，`notify` 只用于 Codex 的 `config.toml`，`rules` 只用于 Codex 的 `rules/phroura.rules`）、`path`（绝对路径，tmux 目标没有已存在的配置文件且不可用时可为空）、`status`、`action`（`none` / `create` / `update` / `delete`；`delete` 只出现在撤销里）、`changed`（本次是否实际写入、删除或执行 tmux set）和英文 `message`；文件目标另有 `add`、`remove`、`resolved`（见上面的"变更"）。状态：`ok`（已符合，包括执行成功）、`missing`（文件缺少）、`outdated`（需更新）、`untrusted`（文件已是最新，但要用户在 agent 里批准才会执行；目前只有 Codex 的 `hooks`）、`conflict`、`skipped`、`error`。apply 写好 Codex 的 `hooks.json` 后状态为 `untrusted`，`changed` 为 true。check / dry-run 的 `missing`、`outdated` 不算失败；apply 成功后状态为 `ok`，保留实际执行的 action。错误或冲突同时按 §7.2 写 stderr，固定诊断不包含配置值。message 是固定英文短句的封闭集合（本节出现的这些，新增 `agy has not been run here`、`hooks.json has a phroura entry that phroura did not write`，以及提交和弦的 `ctrl+x ctrl+y is taken`、`ctrl+x is taken`、`ctrl-x is taken`、`cannot place keys in config.toml`），终端可以按它区分同一状态下的不同情形，认不出的按通用说明显示，不显示原文。
+`--json` 的 stdout 是一个 JSON 对象（末尾换行），即使部分目标失败也完整输出：`mode` 为 `apply` / `check` / `dry-run` / `remove`；`targets` 为数组，每项固定含 `agent`（支持 setup 的 agent，PATH 和 tmux 目标为空）、`kind`（`hooks` / `statusline` / `plugin` / `keys` / `otel` / `notify` / `rules` / `docs` / `directory` / `path` / `tmux`；`keys` 只用于 Claude 的 `keybindings.json` 和 Codex 的 `config.toml`，`otel` 只用于 Claude 的 `settings.json` 和 Codex 的 `config.toml`，`notify` 只用于 Codex 的 `config.toml`，`rules` 只用于 Codex 的 `rules/phroura.rules`）、`path`（绝对路径，tmux 目标没有已存在的配置文件且不可用时可为空）、`status`、`action`（`none` / `create` / `update` / `delete`；`delete` 只出现在撤销里）、`changed`（本次是否实际写入、删除或执行 tmux set）和英文 `message`；文件目标另有 `add`、`remove`、`resolved`（见上面的"变更"）。状态：`ok`（已符合，包括执行成功）、`missing`（文件缺少）、`outdated`（需更新）、`untrusted`（文件已是最新，但要用户在 agent 里批准才会执行；目前只有 Codex 的 `hooks`）、`conflict`、`skipped`、`error`。apply 写好 Codex 的 `hooks.json` 后状态为 `untrusted`，`changed` 为 true。check / dry-run 的 `missing`、`outdated` 不算失败；apply 成功后状态为 `ok`，保留实际执行的 action。错误或冲突同时按 §7.2 写 stderr，固定诊断不包含配置值。message 是固定英文短句的封闭集合（本节出现的这些，新增 `agy has not been run here`、`hooks.json has a phroura entry that phroura did not write`，以及提交和弦的 `ctrl+x ctrl+y is taken`、`ctrl+x is taken`、`ctrl-x is taken`、`cannot place keys in config.toml`、OTel 的 `telemetry is already configured`、`otel is already configured in config.toml`），终端可以按它区分同一状态下的不同情形，认不出的按通用说明显示，不显示原文。
 
 ```json
 {"mode":"check","targets":[{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/phroura/SKILL.md","status":"missing","action":"create","changed":false,"message":"file missing","add":[{"op":"mkdir","path":"/home/u/.claude/skills"},{"op":"mkdir","path":"/home/u/.claude/skills/phroura"},{"op":"create","text":"…SKILL.md 的全文…"}],"remove":[]},{"agent":"codex","kind":"directory","path":"/home/u/.codex","status":"skipped","action":"none","changed":false,"message":"directory missing"}]}
@@ -4171,6 +4432,7 @@ agent-browser 的 CLI 和 daemon 之间走 Unix socket，agent 的沙箱开着�
 | 预览页调用应用能力 | 以 `Untrusted` 页面加载，不能调用 Go 绑定；新窗口和外链交给系统浏览器。 |
 | 终端输出中的恶意转义序列触发动作 | v1 不开放 OSC 通道；以后开放的条件见附录 D。 |
 | 敏感值进入日志 | secret 值、剪贴板全文、token 一律不写日志。 |
+| 服务器上的其它用户往 OTel 接收端灌数据（ADR-0101） | 接收端只听 `127.0.0.1`，要 Bearer token（定长比较）；token 在 0700 目录的 0600 文件里，不进 setup 的报告和任何日志。只收白名单里的事件和字段，提示词、工具参数、邮箱不落盘。**不防**：同 uid 的进程读得到 token，能伪造用量；账本只用来显示，不影响任何权限和上限。回环端口证明不了接收方是谁：服务器重启后、统计进程起来之前，别的本地服务先占了这个端口时，agent 会把 token 和事件发给它（统计进程只能重试绑定）。 |
 | 被注入的 agent 操作浏览器（ADR-0035） | 默认关；每个会话要用户允许一次。调试端口不出本机，agent 只经网关看到、操作自己建的标签；网关逐条放行方法，本机文件、cookie、别的标签、前台都碰不到。局域网的 host 逐个确认，本机的服务只放行隧道的端口。用户接管期间网关关掉请求日志，密码不进 agent 的输出。**不防**：允许之后，agent 能以用户的登录状态访问公网网站（标签和预览共用 profile）；用户交还标签后，页面上的一切它都读得到；调试端口开着时，本机任何进程都能连它（只在回环上）。 |
 | 被注入的 agent 派发子 agent | 启动命令只来自终端编译的预设（桌面本机的设置；手机代接、无人代接时是桌面经通道 B 发布到服务器的 `presets.json`，§5.8、§5.9），agent 只能选名字。**不防**能写 `~/.phroura` 的 agent：它改得动 `presets.json`，也换得掉 hook 每次在沙箱外执行的 `~/.phroura/bin/phroura`（ADR-0097）。无人代接只启动免确认的一批，没有回答卡片的方法，agent 冒充不了"允许"；桌面转交的内容和认领文件被伪造，只能让手机按它自己的规则处理一批，或者让卡片提前结束；默认要确认，卡片显示最终命令行；硬上限按连接计；布局和焦点不归 agent 决定。子 agent 的回复按不可信数据处理，委派的声明和事实分开放，文本里标 `(untrusted)`。委派的 check 由父 agent 自己的 CLI 在它自己的沙箱里运行，终端和 serve 从不执行；事实的 git 调用不执行仓库配置的任何程序（§6.12）。`agent.spawn` 不进 Codex 的放行表（ADR-0011），沙箱里的 agent 要经过 Codex 自己的批准。费用不防，只靠上限和界面看得见。 |
 | 被注入的 agent 在仓库里放 hook、过滤器，等用户点提交 | git 的读（§6.8、§6.12）不执行仓库配置的任何程序，凡是自动发生的调用只走读。写（`git.run`）只由用户在 Git 标签里的点击发出，按用户自己的环境执行，hook、过滤器、签名照常运行，和用户在自己的 shell 里敲同一条命令一样：面板没有多开一个口子，也没有防住。在意的用户应该让 agent 的沙箱不能写 `.git`。通道 A 没有 git 的写，agent 不能经终端代办（ADR-0031）。作业输出可能带凭据，只显示在面板里，不进日志。 |

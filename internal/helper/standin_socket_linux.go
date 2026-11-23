@@ -46,6 +46,12 @@ func (c *cli) publishedChannelToken(name string) string {
 }
 
 func (c *cli) openStandinSocket(socketName, tokenName string) (*standinSocket, error) {
+	return c.publishStandinSocket(socketName, tokenName, nil)
+}
+
+// publishStandinSocket returns nil without changing the published files
+// when the optional peer check succeeds under the publication lock.
+func (c *cli) publishStandinSocket(socketName, tokenName string, peerCurrent func() bool) (*standinSocket, error) {
 	home, err := c.env.homeDir()
 	if err != nil {
 		return nil, err
@@ -73,6 +79,9 @@ func (c *cli) openStandinSocket(socketName, tokenName string) (*standinSocket, e
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
+	}
+	if old != nil && peerCurrent != nil && peerCurrent() {
+		return nil, nil
 	}
 	var random [32]byte
 	if _, err := rand.Read(random[:]); err != nil {

@@ -455,7 +455,9 @@ func chatWhere(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPan
 			}
 		}
 		grow(c)
-		chatContextRing(c, t, m, p)
+		if chatContextRing(c, t, m, p) {
+			open(Action{Kind: DoStatsShow, Session: s.active})
+		}
 	})
 }
 

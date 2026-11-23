@@ -62,6 +62,7 @@ func (codexAgent) SetupTargets(dir string, env setupEnv) []setupTarget {
 			AfterSetup: func(mode string, result proto.SetupTarget, now func() time.Time) {
 				finishCodexKeysSetup(env.Home, mode, result, now)
 			}},
+		setupOTelTarget(env.Home, "config.toml", nil, setupCodexOTel),
 	}
 }
 

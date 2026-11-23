@@ -51,11 +51,20 @@ func setupBlockPlan(old []byte, beginMarker, endMarker, block string, gap, stric
 	if err != nil {
 		return nil, nil, err
 	}
+	if !remove && begin >= 0 && string(old[begin:end]) == strings.ReplaceAll(block, "\n", setupNewline(old)) {
+		return old, nil, nil
+	}
+	next, changes := setupSpliceBlock(old, begin, end, block, block, gap, remove)
+	return next, changes, nil
+}
+
+// begin and end delimit the markers, excluding the final line ending.
+func setupSpliceBlock(old []byte, begin, end int, block, content string, gap, remove bool) ([]byte, []proto.SetupChange) {
 	nl := setupNewline(old)
-	written := strings.ReplaceAll(block, "\n", nl)
+	written := strings.ReplaceAll(content, "\n", nl)
 	if remove {
 		if begin < 0 {
-			return old, nil, nil
+			return old, nil
 		}
 		start := bytes.LastIndexByte(old[:begin], '\n') + 1
 		stop := end
@@ -83,16 +92,13 @@ func setupBlockPlan(old []byte, beginMarker, endMarker, block string, gap, stric
 				ch.Lines++
 			}
 		}
-		return append(bytes.Clone(old[:start]), old[stop:]...), []proto.SetupChange{ch}, nil
+		return append(bytes.Clone(old[:start]), old[stop:]...), []proto.SetupChange{ch}
 	}
 	if begin >= 0 {
-		if bytes.Equal(old[begin:end], []byte(written)) {
-			return old, nil, nil
-		}
 		next := append(bytes.Clone(old[:begin]), written...)
 		next = append(next, old[end:]...)
 		ch := proto.SetupChange{Op: proto.SetupOpReplace, Line: setupLine(old, begin), Lines: setupLine(old, end-1) - setupLine(old, begin) + 1, Text: block + "\n"}
-		return next, []proto.SetupChange{ch}, nil
+		return next, []proto.SetupChange{ch}
 	}
 	next := bytes.Clone(old)
 	if len(next) > 0 {
@@ -105,7 +111,7 @@ func setupBlockPlan(old []byte, beginMarker, endMarker, block string, gap, stric
 	}
 	next = append(next, written...)
 	next = append(next, nl...)
-	return next, []proto.SetupChange{{Op: proto.SetupOpInsert, Line: setupLines(old) + 1, Text: block + "\n"}}, nil
+	return next, []proto.SetupChange{{Op: proto.SetupOpInsert, Line: setupLines(old) + 1, Text: block + "\n"}}
 }
 func setupDocsPlan(old []byte, remove bool) ([]byte, []proto.SetupChange, error) {
 	return setupBlockPlan(old, setupBegin, setupEnd, setupBegin+"\n"+string(setupAgents)+setupEnd, true, false, remove)
