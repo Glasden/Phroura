@@ -17,6 +17,7 @@ func TestChatModelsProtocolVectors(t *testing.T) {
 		t.Fatal("missing section")
 	}
 	section, _, _ = strings.Cut(section, "### 6.17 ")
+	agy, _ := LookupAgent(AgentAgy)
 	var params, result bool
 	for line := range strings.Lines(section) {
 		line = strings.TrimSpace(line)
@@ -29,7 +30,7 @@ func TestChatModelsProtocolVectors(t *testing.T) {
 		}
 		if strings.HasPrefix(line, `{"models":`) {
 			var r ChatModelsResult
-			if err := json.Unmarshal([]byte(line), &r); err != nil || !r.Valid() && !r.ValidLive() {
+			if err := json.Unmarshal([]byte(line), &r); err != nil || !r.Valid() && !r.ValidLive() && !r.ValidLiveFor(agy) {
 				t.Fatalf("invalid catalog result: %v", err)
 			}
 			result = true

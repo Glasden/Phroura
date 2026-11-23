@@ -1,0 +1,14 @@
+  Antigravity CLI 1.5.15
+  user@example.com (Plan)
+  Gemini 3.8 Flash (Low)
+  /home/u/proj
+────────────────────────────────────────────────────────────
+> Use your shell tool to run exactly `sleep 40 && echo SLEPT`, then reply with only the word DONE.
+○ Running (sleep 40 && echo SLEPT) (ctrl+o to expand)
+⣽  Running command...
+▸ Reply with only IMMEDIATE_ONE.
+  ⎿  Sending to agent...
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Press up to edit queued messages                                                         auto · Gemini 3.8 Flash · low

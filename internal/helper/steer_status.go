@@ -25,6 +25,9 @@ type agentSteerState struct {
 	// their default behavior. They are independent of the submit chords.
 	SendNow  bool
 	Withdraw bool
+	// PromptClearRebound: Ctrl+U has another action, so a prompt's own field is
+	// not cleared with it (§6.20 step 8). Only agy reads this from its file.
+	PromptClearRebound bool
 }
 
 // agentSteer reads the configuration the agent process with this PID uses.
@@ -66,8 +69,18 @@ func readAgentSteer(env Env, cache *steerConfigCache, kind string, pid int) agen
 	if config == "" {
 		return unavailable
 	}
-	name := path.Join(config, proto.LookupSetupFile(kind, proto.SetupKeys).Name)
-	return reader.ReadSteerConfig(env, cache, name, pid)
+	name := proto.LookupSetupFile(kind, proto.SetupKeys).Name
+	if spec.ChatSteerDefaultKey {
+		source, ok := reader.(interface{ DefaultSteerConfigFile() string })
+		if !ok {
+			return unavailable
+		}
+		name = source.DefaultSteerConfigFile()
+	}
+	if name == "" {
+		return unavailable
+	}
+	return reader.ReadSteerConfig(env, cache, path.Join(config, name), pid)
 }
 
 func steerProcessConfig(env Env, proc string, spec proto.AgentSpec) string {
@@ -78,11 +91,10 @@ func steerProcessConfig(env Env, proc string, spec proto.AgentSpec) string {
 	var config, home string
 	for field := range strings.SplitSeq(string(data), "\x00") {
 		key, value, _ := strings.Cut(field, "=")
-		switch key {
-		case spec.SetupEnv:
-			config = value
-		case "HOME":
+		if key == "HOME" {
 			home = value
+		} else if key != "" && key == spec.SetupEnv {
+			config = value
 		}
 	}
 	if config == "" && path.IsAbs(home) {

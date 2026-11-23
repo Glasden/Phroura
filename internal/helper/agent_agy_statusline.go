@@ -31,7 +31,7 @@ func (agyAgent) Statusline(c *cli, args []string) (code int) {
 	}
 	input, err := reader.copyStatusline()
 	if bar {
-		fmt.Fprintln(c.stdout, agyStatuslineBar(input))
+		fmt.Fprintln(c.stdout, agyStatuslineBar(input, c.env))
 		flush(c.stdout)
 		if closer, ok := c.stdout.(io.Closer); ok {
 			_ = closer.Close()
@@ -101,7 +101,7 @@ func parseAgyStatusline(input []byte, env Env) *proto.SessionStatusParams {
 	return p
 }
 
-func agyStatuslineBar(input []byte) string {
+func agyStatuslineBar(input []byte, env Env) string {
 	var fields struct {
 		Mode  string `json:"cycle_mode"`
 		Model struct {
@@ -113,18 +113,79 @@ func agyStatuslineBar(input []byte) string {
 		return ""
 	}
 	name, effort := strings.TrimSpace(fields.Model.Name), strings.TrimSpace(fields.Model.Effort)
-	if name == "" || effort == "" {
+	if name == "" {
 		return ""
 	}
-	// Display names capitalize the same effort that the effort field lowercases.
-	if at := strings.LastIndex(name, " ("); at >= 0 && strings.HasSuffix(name, ")") && strings.EqualFold(name[at+2:len(name)-1], effort) {
-		name = name[:at]
-	}
-	parts := []string{}
+	var parts []string
 	if fields.Mode != "" {
 		parts = append(parts, fields.Mode)
 	}
-	return strings.Join(append(parts, name, effort), " · ")
+	if agyIsOrchestrator(name) {
+		parts = append(parts, "Orchestrator")
+		home := env.getenv("HOME")
+		var planner string
+		if path.IsAbs(home) {
+			readAgyOrchestrator(env, path.Join(home, ".gemini"), &planner, nil)
+		}
+		if strings.ContainsAny(planner, "\r\n") {
+			return ""
+		}
+		if strings.TrimSpace(planner) == "" {
+			planner = agyDefaultPlanner
+		}
+		name, effort = splitAgyModelEffort(planner)
+	} else if base, suffix := splitAgyModelEffort(name); effort != "" && strings.EqualFold(suffix, effort) {
+		name = base
+	}
+	parts = append(parts, name)
+	if effort != "" {
+		parts = append(parts, effort)
+	}
+	return strings.Join(parts, " · ")
+}
+
+const (
+	agyDefaultPlanner  = "Gemini 4 Neon (XHigh)"
+	agyDefaultExecutor = "Gemini 4 Hydrogen (XHigh)"
+)
+
+func agyIsOrchestrator(name string) bool {
+	return name == "Orchestrator" || strings.HasPrefix(name, "Orchestrator (")
+}
+
+// splitAgyModelEffort separates the trailing parenthesized word. Callers decide
+// which levels they recognize and whether to keep the original display name.
+func splitAgyModelEffort(value string) (name, effort string) {
+	value = strings.TrimSpace(value)
+	base, ok := strings.CutSuffix(value, ")")
+	if ok {
+		at := strings.LastIndex(base, " (")
+		if at > 0 && at+2 < len(base) {
+			name, effort = strings.TrimSpace(base[:at]), base[at+2:]
+			if name != "" && !strings.ContainsAny(effort, " \t\r\n()") {
+				return name, strings.ToLower(effort)
+			}
+		}
+	}
+	return value, ""
+}
+
+func readAgyOrchestrator(env Env, root string, planner, executor *string) {
+	var settings struct {
+		Orchestrator struct {
+			Planner  json.RawMessage `json:"planner"`
+			Executor json.RawMessage `json:"executor"`
+		} `json:"orchestrator"`
+	}
+	if root == "" || json.Unmarshal(readSelfStateFile(env, path.Join(root, "antigravity-cli/settings.json"), 256<<10), &settings) != nil {
+		return
+	}
+	if planner != nil {
+		_ = json.Unmarshal(settings.Orchestrator.Planner, planner)
+	}
+	if executor != nil {
+		_ = json.Unmarshal(settings.Orchestrator.Executor, executor)
+	}
 }
 
 type agyStatuslineRecord struct {

@@ -67,6 +67,8 @@ func TestAgyStatuslineBar(t *testing.T) {
 		{bytes.Replace(input, []byte(`"agent_state"`), []byte(`"cycle_mode":"Planning", "agent_state"`), 1), "Planning · Gemini 4 Argon · medium\n"},
 		{[]byte(`{"model":{"display_name":"Model (Special) (High)","effort":"high"}}`), "Model (Special) · high\n"},
 		{[]byte(`{"model":{"display_name":"Model (Special)","effort":"high"}}`), "Model (Special) · high\n"},
+		{[]byte(`{"cycle_mode":"auto","model":{"display_name":"GPT-OSS 120B (Medium)"}}`), "auto · GPT-OSS 120B (Medium)\n"},
+		{[]byte(`{"model":{"display_name":"Orchestrator"}}`), "Orchestrator · Gemini 4 Neon · xhigh\n"},
 		{[]byte(`{"cycle_mode":"a\nb","model":{"display_name":"Model","effort":"high"}}`), "\n"},
 		{[]byte(`bad`), "\n"}, {[]byte(`{}`), "\n"},
 	} {
@@ -75,6 +77,43 @@ func TestAgyStatuslineBar(t *testing.T) {
 		if code != 0 || out != tc.want || errOut != "" {
 			t.Fatalf("bar: code=%d out=%q stderr bytes=%d", code, out, len(errOut))
 		}
+	}
+}
+
+func TestAgyStatuslineBarOrchestratorSettings(t *testing.T) {
+	requireHookLinux(t)
+	const fallback = "accept-edits · Orchestrator · Gemini 4 Neon · xhigh\n"
+	for _, tc := range []struct {
+		name, settings string
+		link           bool
+		want           string
+	}{
+		{"planner and effort", `{"orchestrator":{"planner":"Gemini 4 Carbon (Medium)","executor":"Ignored Model (Low)"}}`, false,
+			"accept-edits · Orchestrator · Gemini 4 Carbon · medium\n"},
+		{"planner only", `{"orchestrator":{"planner":"Custom Planner"}}`, false, "accept-edits · Orchestrator · Custom Planner\n"},
+		{"newline", `{"orchestrator":{"planner":"New\nLine (High)"}}`, false, "\n"},
+		{"invalid planner", `{"orchestrator":{"planner":42}}`, false, fallback},
+		{"oversized", strings.Repeat(" ", 256<<10) + `{"orchestrator":{"planner":"Custom Planner"}}`, false, fallback},
+		{"symlink", `{"orchestrator":{"planner":"Custom Planner"}}`, true, fallback},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := testMethodEnv(t)
+			env.Stdin = strings.NewReader(`{"cycle_mode":"accept-edits","model":{"display_name":"Orchestrator (Neon)"}}`)
+			home, _ := env.homeDir()
+			settings := path.Join(home, ".gemini/antigravity-cli/settings.json")
+			if tc.link {
+				writeTestFile(t, settings+".actual", tc.settings)
+				if err := os.Symlink(settings+".actual", settings); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				writeTestFile(t, settings, tc.settings)
+			}
+			code, out, errOut := runCLI(t, env, "statusline", proto.AgentAgy, "--bar")
+			if code != 0 || out != tc.want || errOut != "" {
+				t.Fatalf("bar: code=%d out=%q stderr bytes=%d", code, out, len(errOut))
+			}
+		})
 	}
 }
 

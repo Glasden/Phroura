@@ -62,7 +62,7 @@ func (s *serveState) chatModel(ctx context.Context, p proto.ChatModelParams) (pr
 		}
 		before = reader.paneChatModel(pane, models)
 	}
-	if err := s.pasteChat(ctx, p.Session, command, false); err != nil {
+	if err := s.pasteChatTo(ctx, chatPaneTarget(initial, p.Session), command, false); err != nil {
 		return result, err
 	}
 	result.Pasted = true

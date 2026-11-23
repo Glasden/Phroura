@@ -42,8 +42,9 @@ func TestChatSendRunningValidation(t *testing.T) {
 	for _, p := range []ChatSendParams{
 		{Session: "ph-web-1", Agent: AgentClaude, Text: "x", Running: ChatRunningStep},
 		{Session: "ph-web-1", Agent: AgentCodex, Text: "x", Running: ChatRunningTurn},
+		{Session: "ph-web-1", Agent: AgentAgy, Text: "x", Running: ChatRunningStep},
 		// Agents without ChatSteer are the handler's unsupported, not invalid params.
-		{Session: "ph-web-1", Agent: AgentAgy, Text: "x", Running: ChatRunningTurn},
+		{Session: "ph-web-1", Agent: AgentPi, Text: "x", Running: ChatRunningTurn},
 		{Session: "ph-web-1", Agent: "future", Text: "x", Running: ChatRunningStep},
 	} {
 		if e := p.Validate(); e != nil {
@@ -52,6 +53,8 @@ func TestChatSendRunningValidation(t *testing.T) {
 	}
 	for _, p := range []ChatSendParams{
 		{Session: "ph-web-1", Agent: AgentCodex, Text: "x", Running: "now"},
+		// agy only has Enter to queue for after the turn (ADR-0100).
+		{Session: "ph-web-1", Agent: AgentAgy, Text: "x", Running: ChatRunningTurn},
 	} {
 		if e := p.Validate(); e == nil || e.Code != CodeInvalidParams {
 			t.Errorf("accepted %+v", p)

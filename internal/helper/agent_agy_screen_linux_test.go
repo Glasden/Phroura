@@ -75,7 +75,11 @@ func agyTestPresenceTarget(t *testing.T) string {
 
 func (f *agyChatFixture) setScreen(t *testing.T, fixture agyScreenFixture) {
 	t.Helper()
-	rows := agyScreenRows(t, fixture)
+	f.setScreenRows(t, fixture, agyScreenRows(t, fixture))
+}
+
+func (f *agyChatFixture) setScreenRows(t *testing.T, fixture agyScreenFixture, rows []string) {
+	t.Helper()
 	header := fmt.Sprintf("100 0 0 %d %d %d %d %d", fixture.Cols, fixture.Rows, fixture.CursorX, fixture.CursorY, boolInt(fixture.CursorVisible))
 	styled := strings.Join(rows, "\n") + "\n"
 	writeTestFile(t, f.ready, header+"\n"+styled)
@@ -125,7 +129,12 @@ func TestAgyChatScreenChecks(t *testing.T) {
 			// The check immediately before Enter must also use its own screen state,
 			// without interpreting this call's pasted draft as a preexisting draft.
 			_, reason, err = f.s.checkChatSend(context.Background(), params, initial, false, params.Text)
-			if fixture.State != proto.StateWaiting && fixture.State != proto.StateRunning {
+			switch fixture.State {
+			case proto.StateWaiting, proto.StateRunning:
+			case "":
+				// Not recognized after the paste either (a panel opened meanwhile): no Enter.
+				wantReason = proto.ChatReadyComposer
+			default:
 				wantReason = ""
 			}
 			if err != nil || reason != wantReason {

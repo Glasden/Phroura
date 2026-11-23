@@ -50,6 +50,9 @@ type ChatModelsResult struct {
 	Current *ChatModelSelection `json:"current,omitempty"`
 	Binding string              `json:"binding,omitempty"`
 	Reason  string              `json:"reason,omitempty"`
+	// Mode and Orchestrator come only from an agent with ChatModelRoles (agy, §6.16).
+	Mode         string                `json:"mode,omitempty"`
+	Orchestrator *ChatModelRoleOptions `json:"orchestrator,omitempty"`
 }
 
 func validLiveModelTarget(agent, file, id string, pid int) bool {
@@ -60,6 +63,9 @@ func validLiveModelTarget(agent, file, id string, pid int) bool {
 	if spec.ChatAPI {
 		return file == "" && ((id == "" && pid > 0) || (ValidOpenCodeSessionID(id) && pid == 0))
 	}
+	if spec.ChatModelRoles {
+		return validRolesTarget(file, id, pid)
+	}
 	return validAbsolutePath(file) && path.Clean(file) == file && id == "" && pid == 0
 }
 
@@ -69,6 +75,9 @@ type ChatModelSelection struct {
 	ID     string `json:"id"`
 	Name   string `json:"name,omitempty"`
 	Effort string `json:"effort,omitempty"`
+	// Planner and Executor are there exactly when ID is ChatModelOrchestrator (agy).
+	Planner  *ChatModelRole `json:"planner,omitempty"`
+	Executor *ChatModelRole `json:"executor,omitempty"`
 }
 
 func validModelToken(s string, limit int) bool {
@@ -89,13 +98,22 @@ var chatModelBinding = regexp.MustCompile(`^[0-9a-f]{64}$`)
 func ValidChatModelBinding(s string) bool { return chatModelBinding.MatchString(s) }
 
 func (m *ChatModelSelection) Valid() bool {
-	return m != nil && ValidLiveChatModelID(m.ID) && ValidChatModelName(m.Name) && (m.Effort == "" || ValidLiveChatEffort(m.Effort))
+	return m != nil && m.Planner == nil && m.Executor == nil && ValidLiveChatModelID(m.ID) && ValidChatModelName(m.Name) && (m.Effort == "" || ValidLiveChatEffort(m.Effort))
 }
 
 // ValidCodex validates the model Codex's status line shows (ADR-0082): one of its
 // catalog's IDs, maybe that one's name, and the level it shows.
 func (m *ChatModelSelection) ValidCodex() bool {
-	return m != nil && ValidCodexChatModelID(m.ID) && ValidChatModelName(m.Name) && ValidCodexChatEffort(m.Effort)
+	return m != nil && m.Planner == nil && m.Executor == nil && ValidCodexChatModelID(m.ID) && ValidChatModelName(m.Name) && ValidCodexChatEffort(m.Effort)
+}
+
+// ValidFor validates a live selection from the agent spec describes: agy's
+// (ChatModelRoles) has plain IDs, its own levels and the Orchestrator's roles.
+func (m *ChatModelSelection) ValidFor(spec AgentSpec) bool {
+	if spec.ChatModelRoles {
+		return m.validRoles(spec)
+	}
+	return m.Valid()
 }
 
 func (m ChatModelOption) ValidLive() bool {
@@ -110,8 +128,16 @@ func (m ChatModelOption) ValidLive() bool {
 	return m.DefaultEffort == "" || slices.Contains(m.Efforts, m.DefaultEffort)
 }
 
+// ValidLiveFor validates a live catalog from the agent spec describes (§6.16).
+func (r ChatModelsResult) ValidLiveFor(spec AgentSpec) bool {
+	if spec.ChatModelRoles {
+		return r.validRoles(spec)
+	}
+	return r.ValidLive()
+}
+
 func (r ChatModelsResult) ValidLive() bool {
-	if r.Models == nil || len(r.Models) > MaxLiveChatModels || (r.Current != nil && !r.Current.Valid()) {
+	if r.Models == nil || len(r.Models) > MaxLiveChatModels || (r.Current != nil && !r.Current.Valid()) || r.Orchestrator != nil || r.Mode != "" {
 		return false
 	}
 	if r.Reason == "" && (r.Current == nil || !ValidChatModelBinding(r.Binding)) {
@@ -161,7 +187,7 @@ func (m ChatModelOption) Valid() bool {
 // Valid validates a Codex catalog: by subscription, or by pane before the first
 // message, when it may tell the current model its status line shows (ADR-0082).
 func (r ChatModelsResult) Valid() bool {
-	if r.Models == nil || len(r.Models) > MaxChatModels || r.Binding != "" || r.Reason != "" || r.Current != nil && !r.Current.ValidCodex() {
+	if r.Models == nil || len(r.Models) > MaxChatModels || r.Binding != "" || r.Reason != "" || r.Orchestrator != nil || r.Mode != "" || r.Current != nil && !r.Current.ValidCodex() {
 		return false
 	}
 	seen := make(map[string]bool, len(r.Models))

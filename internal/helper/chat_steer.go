@@ -12,6 +12,7 @@ type chatSteerScreen struct {
 	text                             string
 	queue                            []chatScreenQueueItem
 	turnQueueVisible                 bool
+	queueUnrecognized                bool
 }
 
 func chatRunningReason(state string) string {
@@ -182,7 +183,7 @@ func (s *serveState) rejectChatChord(ctx context.Context, p proto.ChatSendParams
 		return result, nil
 	}
 	key := adapter.ChatPromptCleanupKey(pane, text)
-	if key == "" {
+	if key == "" || key == "C-u" && s.agentSteer(p.Agent, pane.agentPID).PromptClearRebound {
 		return result, nil
 	}
 	if err := s.sendChatKeyTo(ctx, pane.paneID, key); err != nil {

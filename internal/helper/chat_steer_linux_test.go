@@ -208,8 +208,8 @@ func TestChatSteerSendFallback(t *testing.T) {
 	}{
 		{name: "Claude old caller", agent: proto.AgentClaude, steer: proto.SteerReady, running: true, reason: "running"},
 		{name: "Codex old caller", agent: proto.AgentCodex, steer: proto.SteerReady, running: true, reason: "running"},
-		{name: "Claude setup idle", agent: proto.AgentClaude, steer: proto.SteerSetup, timing: "step", key: "=ph-app-1: Enter"},
-		{name: "Codex restart idle", agent: proto.AgentCodex, steer: proto.SteerRestart, timing: "turn", key: "=ph-app-1: Enter"},
+		{name: "Claude setup idle", agent: proto.AgentClaude, steer: proto.SteerSetup, timing: "step", key: "%1 Enter"},
+		{name: "Codex restart idle", agent: proto.AgentCodex, steer: proto.SteerRestart, timing: "turn", key: "%1 Enter"},
 		{name: "Claude setup running", agent: proto.AgentClaude, steer: proto.SteerSetup, timing: "step", running: true, reason: "keys"},
 		{name: "Codex restart running", agent: proto.AgentCodex, steer: proto.SteerRestart, timing: "turn", running: true, reason: "restart"},
 		{name: "Claude running draft", agent: proto.AgentClaude, steer: proto.SteerReady, timing: "step", running: true, draft: true, reason: "draft"},
@@ -440,7 +440,7 @@ func TestChatSendMixedAttachmentsRequireFilePath(t *testing.T) {
 					if chord {
 						f.assertSteerKeys(t, "%1 C-x C-y")
 					} else {
-						f.assertSteerKeys(t, "=ph-app-1: Enter")
+						f.assertSteerKeys(t, "%1 Enter")
 					}
 				}
 			})

@@ -68,9 +68,12 @@ func TestAgentSpecs(t *testing.T) {
 				t.Errorf("%s has no setup directory limit or default", s.Kind)
 			}
 		}
-		if s.ChatSteer != slices.ContainsFunc(s.SetupFiles, func(f SetupFile) bool { return f.Kind == SetupKeys }) || s.ChatSteer && !s.ChatSend ||
-			(s.ChatSteerTurn || s.ChatSendNow || s.ChatWithdraw || s.ChatQueueScreen) && !s.ChatSteer {
+		if (s.ChatSteer && !s.ChatSteerDefaultKey) != slices.ContainsFunc(s.SetupFiles, func(f SetupFile) bool { return f.Kind == SetupKeys }) || s.ChatSteer && !s.ChatSend ||
+			(s.ChatSteerTurn || s.ChatSendNow || s.ChatWithdraw || s.ChatQueueScreen || s.ChatSteerDefaultKey) && !s.ChatSteer {
 			t.Errorf("%s declares sending while running without its chords or a send", s.Kind)
+		}
+		if s.ChatModelRoles && (!s.ChatModelLive || len(s.ChatEfforts) == 0 || s.ChatAPI) {
+			t.Errorf("%s declares model roles without a live picker or levels", s.Kind)
 		}
 		if s.ChatBeforeRecord && (!s.Chat || !s.ChatSend) {
 			t.Errorf("%s offers a Chat before its record with no Chat to send from", s.Kind)
@@ -280,6 +283,26 @@ func TestAgyCoreSpec(t *testing.T) {
 	for _, record := range []string{"/home/u/.gemini/antigravity/brain/" + id + "/.system_generated/logs/transcript_full.jsonl", "/home/u/.gemini/antigravity-ide/brain/" + id + "/.system_generated/logs/transcript_full.jsonl", strings.ToUpper("/root" + suffix), "/root/../else" + suffix} {
 		if spec.TranscriptRoot(record) != "" || spec.RecordID(record) != "" {
 			t.Fatal("bad path accepted", record)
+		}
+	}
+}
+
+// TestChatSendHasAWay: the terminal sends from Chat by the agent's own service, by serve's
+// keys (ADR-0098, ADR-0100), or by its extension, and interrupts by the first two; an agent
+// that offers either with no way to do it would take the user's send and do nothing.
+func TestChatSendHasAWay(t *testing.T) {
+	for _, spec := range Agents {
+		ways := 0
+		for _, way := range []bool{spec.ChatAPI, spec.ChatSteer, spec.ChatDirectSend} {
+			if way {
+				ways++
+			}
+		}
+		if spec.ChatSend && ways != 1 || !spec.ChatSend && ways != 0 {
+			t.Errorf("%s: ChatSend %v with %d ways to send", spec.Kind, spec.ChatSend, ways)
+		}
+		if spec.ChatInterrupt && !spec.ChatAPI && !spec.ChatSteer {
+			t.Errorf("%s: ChatInterrupt with no way to interrupt", spec.Kind)
 		}
 	}
 }

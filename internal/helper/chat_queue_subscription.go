@@ -148,7 +148,11 @@ func (c *chatScreenQueuePane) accepts(ctx context.Context, env Env, pid int, kin
 	if c.agent == nil || c.agent.Kind != kind {
 		return false
 	}
-	// Re-resolve the record every time: /new changes it in the same process.
+	// Re-resolve the record every time: the running TUI can change records.
+	if reader, ok := lookupAdapter(kind).(selfStateReader); ok {
+		_, _, current, _ := reader.ReadSelfState(env, c.agent.PID, nil)
+		return current != "" && current == record
+	}
 	agent := *c.agent
 	readAgentHookState(readHookStates(ctx, env), &agent)
 	return agent.State == "" || agent.TranscriptPath == record

@@ -37,6 +37,9 @@ type ChatModelParams struct {
 	Model          string `json:"model,omitempty"`
 	Effort         string `json:"effort,omitempty"`
 	Ultracode      *bool  `json:"ultracode,omitempty"`
+	// Planner and Executor go with Model ChatModelOrchestrator only (agy, §6.23).
+	Planner  *ChatModelRole `json:"planner,omitempty"`
+	Executor *ChatModelRole `json:"executor,omitempty"`
 }
 
 func (p *ChatModelParams) Validate() *Error {
@@ -47,6 +50,12 @@ func (p *ChatModelParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "invalid chat transcript path")
 	}
 	spec, known := LookupAgent(p.Agent)
+	if spec.ChatModelLive && spec.ChatModelRoles {
+		return p.validateRoles(spec)
+	}
+	if p.Planner != nil || p.Executor != nil {
+		return Errorf(CodeInvalidParams, "unexpected orchestrator roles")
+	}
 	if spec.ChatModelLive {
 		if !validLiveModelTarget(p.Agent, p.TranscriptPath, p.AgentSessionID, p.AgentPID) || !ValidChatModelBinding(p.Binding) || p.Ultracode != nil {
 			return Errorf(CodeInvalidParams, "invalid live chat model target")

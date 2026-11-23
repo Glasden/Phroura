@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -38,6 +39,9 @@ func (s *serveState) checkChatQueue(ctx context.Context, p proto.ChatQueueParams
 	}
 	if reason != "" {
 		return target, reason, nil
+	}
+	if _, readsState := composer.(screenStateReader); readsState && screen.composer && !screen.empty {
+		return target, proto.ChatReadyDraft, nil
 	}
 	if chatConversationChanged(p.TranscriptPath, agent) {
 		return target, proto.ChatReasonConversation, nil
@@ -285,9 +289,18 @@ func (s *serveState) captureWithdrawScreen(ctx context.Context, p proto.ChatWith
 }
 
 func (s *serveState) clearWithdrawnChat(ctx context.Context, p proto.ChatWithdrawParams, target chatQueueTarget, result *chatWithdrawal, screen chatSteerScreen) (chatSteerScreen, string, error) {
+	return s.clearWithdrawnChatOf(ctx, p, target, result, screen, "")
+}
+
+// clearWithdrawnChatOf with batch (the withdrawn texts without white space) stops
+// once what is left is not the start of it: the user typed between two rounds.
+func (s *serveState) clearWithdrawnChatOf(ctx context.Context, p proto.ChatWithdrawParams, target chatQueueTarget, result *chatWithdrawal, screen chatSteerScreen, batch string) (chatSteerScreen, string, error) {
 	for range maxChatWithdrawClears {
 		if screen.empty || !screen.composer {
 			break
+		}
+		if batch != "" && !strings.HasPrefix(batch, withoutSpace(screen.text)) {
+			return screen, proto.ChatReadyComposer, nil
 		}
 		if err := s.withdrawChatKeys(ctx, target.pane, result, "C-u", "BSpace"); err != nil {
 			return screen, "", err

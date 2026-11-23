@@ -17,6 +17,22 @@ func agyRule(row string, cols int) bool {
 // tmux trims blank cells at the right, including the blank after an empty >.
 func agyComposerFirst(row string) bool { return row == ">" || strings.HasPrefix(row, "> ") }
 
+// ChatComposerParked: the cursor is hidden on the input box's bottom line, as agy
+// leaves it under the notice for a pasted GIF (ADR-0063). A panel or dialog opened
+// over the box puts it elsewhere.
+func (agyAgent) ChatComposerParked(pane chatReadyPane) bool {
+	plain := pane.plainScreen()
+	if plain == nil || plain.cursorVisible || plain.cursorX != 0 || plain.cursorY < 2 || plain.cursorY >= len(plain.rows) || !agyRule(plain.rows[plain.cursorY], plain.cols) {
+		return false
+	}
+	for i := plain.cursorY - 1; i >= 0; i-- {
+		if agyRule(plain.rows[i], plain.cols) {
+			return i < plain.cursorY-1 && agyComposerFirst(plain.rows[i+1])
+		}
+	}
+	return false
+}
+
 // agyComposerBox locates the nearest rules enclosing the cursor. Task rows and
 // their third rule are outside these bounds and do not describe the composer.
 func agyComposerBox(rows []string, cols, x, y int) (top, bottom int, ok bool) {
@@ -44,21 +60,29 @@ func agyComposerBox(rows []string, cols, x, y int) (top, bottom int, ok bool) {
 }
 
 func agySpinner(rows []string, cols, top int) bool {
+	spinner, _ := agyRunningArea(rows, cols, top)
+	return spinner >= 0
+}
+
+// agyRunningArea finds the spinner above the composer. Queued rows can
+// temporarily outlast it during a redraw, so also report their presence.
+func agyRunningArea(rows []string, cols, top int) (spinner int, queueRows bool) {
 	for i := top - 1; i >= 0 && top-i <= 10; i-- {
 		row := rows[i]
 		if strings.TrimSpace(row) == "" || agyRule(row, cols) {
 			break
 		}
+		queueRows = queueRows || strings.HasPrefix(row, agyQueuePrefix)
 		r, size := utf8.DecodeRuneInString(row)
 		if r < 0x2800 || r > 0x28ff || !strings.HasPrefix(row[size:], "  ") {
 			continue
 		}
 		next, n := utf8.DecodeRuneInString(row[size+2:])
 		if n > 0 && !unicode.IsSpace(next) {
-			return true
+			return i, queueRows
 		}
 	}
-	return false
+	return -1, queueRows
 }
 
 var agyQuestion = regexp.MustCompile(`^Question [0-9]+/[0-9]+:`)
@@ -111,9 +135,13 @@ func (agyAgent) EmptyChatComposer(rows []string, cols, cursorX, cursorY int) boo
 	if !ok || cursorY != top+1 || bottom != cursorY+1 || agySpinner(plain, cols, top) {
 		return false
 	}
+	return agyComposerPlaceholder(rows[cursorY]) && !agyComposerCompletion(plain, cols, bottom)
+}
+
+func agyComposerPlaceholder(row string) bool {
 	marker, valid, cell := false, true, 0
 	var text strings.Builder
-	walkStyledRow(rows[cursorY], func(r rune, style screenCellStyle) {
+	walkStyledRow(row, func(r rune, style screenCellStyle) {
 		if cell == 0 {
 			marker = r == '>' && style.colored && !style.bold
 		} else {
@@ -125,18 +153,19 @@ func (agyAgent) EmptyChatComposer(rows []string, cols, cursorX, cursorY int) boo
 		cell++
 	})
 	tail := strings.TrimSpace(text.String())
-	if !marker || !valid || strings.HasPrefix(tail, "/") || strings.HasPrefix(tail, "@") {
-		return false
-	}
+	return marker && valid && !strings.HasPrefix(tail, "/") && !strings.HasPrefix(tail, "@")
+}
+
+func agyComposerCompletion(plain []string, cols, bottom int) bool {
 	for i := bottom + 1; i < len(plain); i++ {
 		if agyRule(plain[i], cols) {
 			break
 		}
 		if i == bottom+1 && strings.HasPrefix(strings.TrimSpace(plain[i]), "> ") || strings.Contains(plain[i], " Navigate") {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // agy 1.5.9 lists what goes with the next message right above the composer's upper

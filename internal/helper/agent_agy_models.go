@@ -3,6 +3,7 @@ package helper
 import (
 	"context"
 	"io"
+	"os"
 	"os/exec"
 	"path"
 	"slices"
@@ -22,14 +23,25 @@ func (agyAgent) AgentModelOptions(ctx context.Context, env Env) []proto.AgentMod
 	if executable == "" || !path.IsAbs(home) {
 		return nil
 	}
+	var environ []string
+	if env.Environ != nil {
+		environ = env.Environ()
+	}
+	return runAgyModelCatalog(ctx, executable, home, environ, nil)
+}
+
+func runAgyModelCatalog(ctx context.Context, executable, home string, environ []string, pinned *os.File) []proto.AgentModelOption {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, executable, "models")
-	cmd.Dir = home
-	cmd.Env = []string{}
-	if env.Environ != nil {
-		cmd.Env = append(cmd.Env, env.Environ()...)
+	if pinned != nil {
+		// Execute the inode verified against the running TUI even if an
+		// updater replaces the installed name before exec.
+		cmd.Path = "/proc/self/fd/3"
+		cmd.ExtraFiles = []*os.File{pinned}
 	}
+	cmd.Dir = home
+	cmd.Env = append([]string{}, environ...)
 	// A nil Stdin is /dev/null. Keep command output out of diagnostics.
 	cmd.Stderr = io.Discard
 	cmd.WaitDelay = 150 * time.Millisecond

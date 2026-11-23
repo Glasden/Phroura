@@ -1,0 +1,14 @@
+● Ran (sleep 40 && echo SLEPT) (ctrl+o to expand)
+────────────────────────────────────────────────────────────
+> Reply with only QUEUED_E.
+  Reply with only QUEUED_F.
+  QUEUED_E
+  QUEUED_F
+────────────────────────────────────────────────────────────
+> Use your shell tool to run exactly `sleep 40 && echo SLEPT`, then reply with only the word DONE.
+  ⎿  Interrupted · What should Antigravity CLI do instead?
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> Reply with only QUEUED_G.
+  Reply with only QUEUED_H.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                           auto · Gemini 3.8 Flash · low

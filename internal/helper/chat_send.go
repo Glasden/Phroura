@@ -120,6 +120,12 @@ func chatConversationChanged(want string, agent proto.PaneAgent) bool {
 	return want != "" && agent.TranscriptPath != "" && want != agent.TranscriptPath
 }
 
+// chatComposerParker is a screen-state TUI that can hide the cursor on its input
+// box after a paste (agy's GIF notice): the box is still there, its state unknown.
+type chatComposerParker interface {
+	ChatComposerParked(pane chatReadyPane) bool
+}
+
 type chatSendCheck struct {
 	pane    chatReadyPane
 	running bool
@@ -145,6 +151,7 @@ func (s *serveState) checkChatSendPane(ctx context.Context, p proto.ChatSendPara
 	}
 	adapter := lookupAdapter(p.Agent)
 	readiness, screenReadiness := adapter.(chatScreenReadiness)
+	_, screenState := adapter.(screenStateReader)
 	check.running = agent.State == proto.StateRunning
 	if screenReadiness {
 		screen := readiness.ChatSteerScreen(pane, agent.State)
@@ -166,6 +173,13 @@ func (s *serveState) checkChatSendPane(ctx context.Context, p proto.ChatSendPara
 			reason = proto.ChatReasonRestart
 		}
 		return check, reason, nil
+	}
+	// The screen is the only state such a TUI has: one not recognized, before the
+	// paste or after it (a dialog or /help opened meanwhile), gets no Enter.
+	if screenState && agent.State == "" {
+		if parked, ok := adapter.(chatComposerParker); first || !ok || !parked.ChatComposerParked(pane) {
+			return check, proto.ChatReadyComposer, nil
+		}
 	}
 	if chatConversationChanged(p.TranscriptPath, agent) {
 		return check, proto.ChatReasonConversation, nil
@@ -192,10 +206,11 @@ func (s *serveState) checkChatSendPane(ctx context.Context, p proto.ChatSendPara
 			return check, proto.ChatReadyDraft, nil
 		}
 	}
-	if first && hasComposer && !screenReadiness && (!pane.cursorVisible || !composer.EmptyChatComposer(pane.rows, pane.cols, pane.cursorX, pane.cursorY)) {
+	if first && hasComposer && !screenReadiness && !checkSteerComposer && (!pane.cursorVisible || !composer.EmptyChatComposer(pane.rows, pane.cols, pane.cursorX, pane.cursorY)) {
 		return check, proto.ChatReadyComposer, nil
 	}
-	if first && !checkSteerComposer {
+	// A screen-state TUI may show pending attachments outside its composer.
+	if first && (!checkSteerComposer || screenState) {
 		if draft, ok := adapter.(chatDraft); ok && draft.ChatDraft(pane.rows, pane.cols, pane.cursorY) {
 			return check, proto.ChatReadyDraft, nil
 		}
@@ -296,10 +311,7 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 	}
 	initial.agentPID = check.pane.agentPID
 	chord := keys != nil && keys.Steer == proto.SteerReady
-	target := "=" + p.Session + ":"
-	if chord {
-		target = initial.paneID
-	}
+	target := chatPaneTarget(initial, p.Session)
 	images := 0
 	lastFile := ""
 	for i, input := range inputs {
@@ -454,7 +466,16 @@ func (s *serveState) enterChatSendPane(ctx context.Context, p proto.ChatSendPara
 	if err != nil || reason != "" {
 		return last.pane, reason, err
 	}
-	return last.pane, "", s.sendChatKey(ctx, p.Session, "Enter")
+	return last.pane, "", s.sendChatKeyTo(ctx, chatPaneTarget(last.pane, p.Session), "Enter")
+}
+
+// chatPaneTarget is the pane every check compared: keys go to it, not to whichever
+// pane is active by the time they are sent.
+func chatPaneTarget(pane chatReadyPane, session string) string {
+	if pane.paneID != "" {
+		return pane.paneID
+	}
+	return "=" + session + ":"
 }
 
 // waitChatTurn holds the caller's lock until the agent's own state leaves idle,
@@ -479,10 +500,6 @@ func (s *serveState) waitChatTurn(ctx context.Context, kind string, pid int, pan
 			return
 		}
 	}
-}
-
-func (s *serveState) pasteChat(ctx context.Context, session, text string, preserveLF bool) error {
-	return s.pasteChatTo(ctx, "="+session+":", text, preserveLF)
 }
 
 func (s *serveState) pasteChatTo(ctx context.Context, target, text string, preserveLF bool) error {
@@ -516,10 +533,6 @@ func (s *serveState) pasteChatTo(ctx context.Context, target, text string, prese
 		return chatActionError(err)
 	}
 	return nil
-}
-
-func (s *serveState) sendChatKey(ctx context.Context, session, key string) error {
-	return s.sendChatKeyTo(ctx, "="+session+":", key)
 }
 
 func (s *serveState) sendChatKeyTo(ctx context.Context, target string, keys ...string) error {

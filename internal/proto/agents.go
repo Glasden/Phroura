@@ -90,10 +90,13 @@ type AgentSpec struct {
 	ChatInterrupt bool // send the TUI's interrupt key (§6.15)
 	// ChatSteer says that chat.send also sends while the agent runs, into its TUI's own
 	// send queue, with a submit chord that prompts ignore (§6.20, ADR-0098); it needs a
-	// SetupKeys file. ChatSteerTurn: it can also queue for after the turn. ChatSendNow
+	// SetupKeys file, or ChatSteerDefaultKey. ChatSteerTurn: it can also queue for after the turn. ChatSendNow
 	// and ChatWithdraw act on that queue (§6.34). ChatQueueScreen: the queue shows only
 	// on the screen, so its Chat subscription takes the session to read it (§6.13).
 	ChatSteer, ChatSteerTurn, ChatSendNow, ChatWithdraw, ChatQueueScreen bool
+	// ChatSteerDefaultKey says that the TUI's own default key already submits only in
+	// its composer: nothing to set up, the process's key bindings checked (agy, ADR-0100).
+	ChatSteerDefaultKey bool
 	// SelfWaitingNotify says that the agent has no hook for waiting prompts, so an
 	// observed transition of a known session into waiting notifies the user (§5.5, ADR-0090).
 	SelfWaitingNotify bool
@@ -140,6 +143,11 @@ type AgentSpec struct {
 	ChatModelCatalog bool
 	// ChatModelLive uses the running agent's selection and structured apply result.
 	ChatModelLive bool
+	// ChatModelRoles: its live catalog has plain IDs (agy's /model argument) with
+	// levels from ChatEfforts, an Orchestrator item with Planner and Executor roles
+	// and the TUI's mode; before its first record the target is its process (§6.16,
+	// ADR-0090). It needs ChatModelLive and ChatEfforts.
+	ChatModelRoles bool
 	// ChatEfforts are its effort levels (§6.13); nil takes any protocol level.
 	ChatEfforts []string
 	// ModelCatalog says that agent.models lists its models for the preset
@@ -345,6 +353,11 @@ var Agents = []AgentSpec{
 		SelfWaitingNotify: true, ChatInferInterrupt: true,
 		ChatBeforeRecord: true, ModelCatalog: true, UsageProbe: true,
 		ChatAttachments: true, ChatImageWait: true, ChatAttachmentsNeedText: true,
+		// ADR-0090 §2: live picker with the Orchestrator's roles.
+		ChatModel: true, ChatModelCatalog: true, ChatModelLive: true, ChatModelRoles: true,
+		ChatEfforts: []string{ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax},
+		// ADR-0100: alt+m inserts at once; no after-the-turn queueing.
+		ChatSteer: true, ChatSteerDefaultKey: true, ChatSendNow: true, ChatWithdraw: true, ChatQueueScreen: true,
 		Launch: LaunchConfig{Command: "agy", Resume: "agy --conversation {id}", Roots: []string{"~/.gemini"}},
 		// agy also attaches these (ADR-0063): their rows count with the others.
 		ChatImageNames: []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".svg"},
