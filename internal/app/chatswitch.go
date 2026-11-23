@@ -134,14 +134,14 @@ func (a *App) chatModels(name string) {
 
 // chatModelChoose submits only a model and effort advertised to this Chat. Keep
 // its draft and attachments in place, and wait for Codex's thread settings event.
-func (a *App) chatModelChoose(name, id, effort string) {
+func (a *App) chatModelChoose(name, id, effort string, roles *[2]proto.ChatModelRole) {
 	cs := a.chats[name]
 	if cs == nil {
 		return
 	}
 	spec, _ := proto.LookupAgent(cs.agent)
 	if spec.ChatModelLive {
-		a.chooseLiveModel(name, id, effort, false)
+		a.chooseLiveModel(name, id, effort, roles, false)
 		return
 	}
 	if paneModels(cs) {
@@ -168,7 +168,7 @@ func (a *App) chatModelChoose(name, id, effort string) {
 	}
 	a.noteInput(name)
 	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
-		a.chatPaste(cs, term, []chatInput{{text: command}}, func() {
+		a.chatPasteCommand(cs, term, command, func() {
 			a.chatSwitchBegin(cs, command)
 			cs.send.switchModel = proto.ChatModel{ID: id, Effort: effort}
 		})

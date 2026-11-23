@@ -45,6 +45,9 @@ func (a *App) syncChatModel(c *connection, name string, cs *chatState, visible b
 	}
 	target := proto.ChatModelsParams{Session: name, Agent: cs.agent}
 	switch {
+	case spec.ChatModelRoles && cs.path == "":
+		// agy before its first message: its process in the pane (ADR-0090).
+		target.AgentPID = cs.proc.pid
 	case !spec.ChatAPI:
 		target.TranscriptPath = cs.path
 	case cs.path != "":
@@ -87,7 +90,8 @@ func (a *App) readLiveModel(cs *chatState, w *chatModelWatch, currentOnly bool) 
 			if a.shutdown || cs.modelWatch != w || read != w.read {
 				return
 			}
-			valid := err == nil && result.ValidLive()
+			spec, _ := proto.LookupAgent(p.Agent)
+			valid := err == nil && result.ValidLiveFor(spec)
 			retry := !currentOnly && !w.retried && (!valid || result.Reason == proto.ChatReasonUnknown || result.Reason == proto.ChatReasonChanged)
 			w.cancel = a.after(chatModelPoll, func() {
 				w.cancel = nil
@@ -106,6 +110,10 @@ func (a *App) readLiveModel(cs *chatState, w *chatModelWatch, currentOnly bool) 
 			if valid {
 				cs.pane.ModelConflict = result.Reason == proto.ChatReasonModelConflict
 				a.applyLiveSelection(cs, result.Current)
+				if result.Reason == "" {
+					// Each read tells the mode it saw; one without a selection saw nothing.
+					cs.pane.Mode = result.Mode
+				}
 				if currentOnly && w.binding != "" {
 					// The adopt row shows this read's selection and sends its binding;
 					// once the two sides agree again, the catalog's is back.
@@ -115,7 +123,7 @@ func (a *App) readLiveModel(cs *chatState, w *chatModelWatch, currentOnly bool) 
 					}
 				}
 				if !currentOnly {
-					cs.pane.ModelOptions = result.Models
+					cs.pane.ModelOptions, cs.pane.ModelRoles = result.Models, result.Orchestrator
 					w.binding, w.catalog = result.Binding, result.Binding
 					// The native menu is the fallback where the plugin cannot change
 					// the home screen's model itself (ADR-0080).
@@ -123,6 +131,7 @@ func (a *App) readLiveModel(cs *chatState, w *chatModelWatch, currentOnly bool) 
 				}
 			} else {
 				a.applyLiveSelection(cs, nil)
+				cs.pane.Mode = ""
 			}
 			a.AfterFrame()
 		})
@@ -154,16 +163,25 @@ func (a *App) applyLiveSelection(cs *chatState, m *proto.ChatModelSelection) {
 			name = cs.pane.AgentModel.Name
 		}
 	}
-	cs.pane.AgentModel = view.ChatModelState{ID: m.ID, Name: name, Effort: m.Effort}
+	state := view.ChatModelState{ID: m.ID, Name: name, Effort: m.Effort}
+	if m.Planner != nil && m.Executor != nil {
+		state.Planner, state.Executor = *m.Planner, *m.Executor
+	}
+	cs.pane.AgentModel = state
 }
 
-func (a *App) chooseLiveModel(name, id, effort string, nativeMenu bool) {
+func (a *App) chooseLiveModel(name, id, effort string, roles *[2]proto.ChatModelRole, nativeMenu bool) {
 	cs := a.chats[name]
 	if cs == nil || !cs.pane.On || cs.send.busy || cs.pane.ModelsLoading || cs.modelWatch == nil {
 		return
 	}
 	w := cs.modelWatch
 	current := cs.pane.AgentModel
+	spec, _ := proto.LookupAgent(cs.agent)
+	orch := spec.ChatModelRoles && id == proto.ChatModelOrchestrator
+	if orch != (roles != nil) || orch && (effort != "" || !chatRolesOffered(cs.pane.ModelRoles, roles)) {
+		return
+	}
 	// Where OpenCode's TUI and its session disagree, the one choice that can go is
 	// the TUI's own: writing it to the session adopts it (ADR-0080).
 	adopt := !nativeMenu && cs.pane.ModelConflict && current.ID == id && current.Effort == effort
@@ -175,7 +193,7 @@ func (a *App) chooseLiveModel(name, id, effort string, nativeMenu bool) {
 		if !cs.pane.ModelMenuReady {
 			return
 		}
-	} else if !adopt && (current.ID == id && current.Effort == effort || !slices.ContainsFunc(cs.pane.ModelOptions, func(m proto.ChatModelOption) bool {
+	} else if !adopt && (current.ID == id && current.Effort == effort && (!orch || chatRolesSame(current, roles)) || !slices.ContainsFunc(cs.pane.ModelOptions, func(m proto.ChatModelOption) bool {
 		return m.ID == id && (effort == "" || slices.Contains(m.Efforts, effort))
 	})) {
 		// The TUI's selection came from the server, which checks it again.
@@ -184,6 +202,9 @@ func (a *App) chooseLiveModel(name, id, effort string, nativeMenu bool) {
 	p := proto.ChatModelParams{Session: name, Agent: cs.agent, TranscriptPath: w.target.TranscriptPath,
 		AgentSessionID: w.target.AgentSessionID, AgentPID: w.target.AgentPID,
 		Model: id, Effort: effort, Binding: w.binding, NativeMenu: nativeMenu}
+	if orch {
+		p.Planner, p.Executor = &proto.ChatModelRole{ID: roles[0].ID, Effort: roles[0].Effort}, &proto.ChatModelRole{ID: roles[1].ID, Effort: roles[1].Effort}
+	}
 	if p.Validate() != nil {
 		return
 	}
@@ -207,8 +228,10 @@ func (a *App) chooseLiveModel(name, id, effort string, nativeMenu bool) {
 				return
 			}
 			w.binding, w.catalog = "", ""
-			applied := result.Current.Valid() && result.Current.ID == id &&
-				(result.Current.Effort == effort || p.TranscriptPath != "" && effort == "" && result.Current.Effort != "")
+			// agy given no level takes the model's own (protocol §6.23).
+			applied := result.Current.ValidFor(spec) && result.Current.ID == id &&
+				(result.Current.Effort == effort || effort == "" && result.Current.Effort != "" && (p.TranscriptPath != "" || spec.ChatModelRoles)) &&
+				(!orch || chatRolesTaken(result.Current, roles))
 			if err != nil || !result.Sent || result.Pasted || result.Command != "" || result.Reason != "" || !nativeMenu && !applied {
 				why := view.ChatSendSwitchLost
 				if result.Reason == proto.ChatReasonModelConflict {
@@ -231,4 +254,33 @@ func (a *App) chooseLiveModel(name, id, effort string, nativeMenu bool) {
 			a.readLiveModel(cs, w, !cs.pane.ModelsLoading)
 		})
 	})
+}
+
+// chatRolesOffered says that both of the Orchestrator's roles are among the candidates the
+// picker showed, each at a level its model has (ADR-0090).
+func chatRolesOffered(options *proto.ChatModelRoleOptions, roles *[2]proto.ChatModelRole) bool {
+	if options == nil || roles == nil {
+		return false
+	}
+	offered := func(r proto.ChatModelRole, list []proto.ChatModelOption) bool {
+		return slices.ContainsFunc(list, func(o proto.ChatModelOption) bool {
+			return o.ID == r.ID && (r.Effort == "" || slices.Contains(o.Efforts, r.Effort))
+		})
+	}
+	return offered(roles[0], options.Planners) && offered(roles[1], options.Executors)
+}
+
+// chatRolesSame says that the agent already runs these roles.
+func chatRolesSame(m view.ChatModelState, roles *[2]proto.ChatModelRole) bool {
+	return roles != nil && m.Planner.ID == roles[0].ID && m.Planner.Effort == roles[0].Effort &&
+		m.Executor.ID == roles[1].ID && m.Executor.Effort == roles[1].Effort
+}
+
+// chatRolesTaken says that the agent read back runs the roles chosen: a role given no
+// level takes whatever its model's is.
+func chatRolesTaken(m *proto.ChatModelSelection, roles *[2]proto.ChatModelRole) bool {
+	took := func(r *proto.ChatModelRole, want proto.ChatModelRole) bool {
+		return r != nil && r.ID == want.ID && (want.Effort == "" || r.Effort == want.Effort)
+	}
+	return m != nil && roles != nil && took(m.Planner, roles[0]) && took(m.Executor, roles[1])
 }

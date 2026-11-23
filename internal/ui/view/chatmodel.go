@@ -150,6 +150,9 @@ type ChatModelState struct {
 	// Effort is the level of thinking: the one the last request went with, or the one the
 	// user set since, auto among them.
 	Effort string
+	// Planner and Executor are the Orchestrator's roles while ID is
+	// proto.ChatModelOrchestrator (agy, ADR-0090), zero otherwise; untrusted.
+	Planner, Executor proto.ChatModelRole
 	// Ultracode says that the agent runs dynamic workflows on every task.
 	Ultracode bool
 	// Window is the context window in tokens; 0 means unknown. It comes from the
@@ -283,7 +286,13 @@ type ChatPane struct {
 	// record's rows don't carry it, so a reset of the rows keeps it.
 	Compaction ChatCompaction
 	// ModelOptions is the catalog for the active pane. nil means it is unavailable.
-	ModelOptions   []proto.ChatModelOption
+	ModelOptions []proto.ChatModelOption
+	// ModelRoles are the Orchestrator's Planner and Executor candidates, from the last
+	// catalog read (agy, ADR-0090); nil when it has none.
+	ModelRoles *proto.ChatModelRoleOptions
+	// Mode is the agent's TUI mode as the last read told (agy: auto, plan,
+	// accept-edits), untrusted; the box shows only the ones it knows (ADR-0100).
+	Mode           string
 	ModelMenuReady bool
 	ModelConflict  bool
 	ModelsLoading  bool
@@ -337,6 +346,9 @@ type ChatPane struct {
 	pickerOpen  bool
 	modelQuery  string
 	searchShown bool
+	// orch is the Orchestrator's roles as the picker chooses them, till Apply sends
+	// them: on, it shows them in place of the levels (ADR-0090).
+	orch chatOrchDraft
 	// begun says that the conversation of this record has begun as the Chat showed it:
 	// something in it, a send that reached the agent (Sent past sentFrom), or the
 	// agent's prompt. Till then the box waits in the middle under the agent's mark; once
@@ -452,6 +464,7 @@ func (p *ChatPane) ForgetLiveModel() {
 	p.AgentModel = ChatModelState{}
 	p.ModelOptions = nil
 	p.ModelsLoading, p.ModelMenuReady, p.ModelConflict, p.pickerOpen = false, false, false, false
+	p.ModelRoles, p.Mode, p.orch = nil, "", chatOrchDraft{}
 }
 
 // Items are the rows the list shows, for tests and the app.

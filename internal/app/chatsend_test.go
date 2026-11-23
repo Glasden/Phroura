@@ -4,7 +4,6 @@ import (
 	"context"
 	"net"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 
@@ -83,12 +82,6 @@ func (f *chatServe) readyChecks() []proto.ChatReadyParams {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.readies)
-}
-
-func (f *chatServe) answerReady(res proto.ChatReadyResult, err error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.ready = func(proto.ChatReadyParams) (proto.ChatReadyResult, error) { return res, err }
 }
 
 func TestPiChatSendsThroughHelper(t *testing.T) {
@@ -195,19 +188,6 @@ func chatPTYSending(t *testing.T) (*chatHarness, *view.ChatPane, *chatTerm) {
 	return h, pane, ct
 }
 
-// send has the user send text from "one"'s Chat, and waits for what came of the
-// server's check: kept back, or pasted with its Enter on the way.
-func (h *chatHarness) send(t *testing.T, pane *view.ChatPane, text string) {
-	t.Helper()
-	n, enters := len(h.f.readyChecks()), len(h.enterTimers())
-	pane.Draft = text
-	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: text})
-	until(t, h.p.drain, func() bool {
-		return len(h.f.readyChecks()) > n && (!h.a.chats["one"].send.busy || len(h.enterTimers()) > enters)
-	})
-	h.a.AfterFrame()
-}
-
 // enter lets the Enter on its way after a paste go.
 func (h *chatHarness) enter(t *testing.T) {
 	t.Helper()
@@ -219,55 +199,6 @@ func (h *chatHarness) enter(t *testing.T) {
 	enters[0].fn()
 	h.p.drain()
 	h.a.AfterFrame()
-}
-
-// TestChatSendPastesThenEnter: with nothing in the way the server checks the pane, the
-// text is pasted as typing would, the box empties, and Enter follows a moment after.
-func TestChatSendPastesThenEnter(t *testing.T) {
-	h, pane, ct := chatPTYSending(t)
-	h.send(t, pane, "run the tests\nand tell me")
-	if got := h.f.readyChecks(); len(got) != 1 || got[0] != (proto.ChatReadyParams{Session: "one", Agent: proto.AgentAgy}) {
-		t.Fatalf("checks %+v", got)
-	}
-	paste := "\x1b[200~run the tests\nand tell me\x1b[201~"
-	until(t, h.p.drain, func() bool { return len(ct.input()) >= len(paste) })
-	if ct.input() != paste || pane.Draft != "" {
-		t.Fatalf("input %q, draft %q", ct.input(), pane.Draft)
-	}
-	// Till Enter goes, another send waits: it would paste into this one.
-	if !pane.Sending {
-		t.Fatal("not sending till Enter")
-	}
-	h.send2(t, pane)
-	h.enter(t)
-	until(t, h.p.drain, func() bool { return ct.input() == paste+"\r" })
-	if pane.Sending {
-		t.Fatal("still sending after Enter")
-	}
-}
-
-// send2 has the user send again at once, which must change nothing.
-func (h *chatHarness) send2(t *testing.T, pane *view.ChatPane) {
-	t.Helper()
-	n := len(h.f.readyChecks())
-	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "again"})
-	h.p.drain()
-	if len(h.f.readyChecks()) != n || len(h.enterTimers()) != 1 {
-		t.Fatalf("a send while one was on its way: %d checks, %d Enters", len(h.f.readyChecks()), len(h.enterTimers()))
-	}
-}
-
-// TestChatSendStaysAPaste: text that holds the end of a bracketed paste, as text copied
-// from a page into the box can, stays one paste: what follows it isn't typed, and its
-// carriage return doesn't send it before the Enter that is checked.
-func TestChatSendStaysAPaste(t *testing.T) {
-	h, pane, ct := chatPTYSending(t)
-	h.send(t, pane, "look\x1b[201~\rrm -rf x\r")
-	until(t, h.p.drain, func() bool { return strings.HasSuffix(ct.input(), "\x1b[201~") })
-	got := strings.TrimSuffix(strings.TrimPrefix(ct.input(), "\x1b[200~"), "\x1b[201~")
-	if strings.ContainsAny(got, "\x1b\r") {
-		t.Fatalf("input %q", ct.input())
-	}
 }
 
 // TestChatSendKeptBack: what stands in the way keeps the text in the box, and nothing
@@ -333,30 +264,6 @@ func TestChatSendKeptBack(t *testing.T) {
 	}
 }
 
-// TestChatSendRefusalPasses: what the server said shows for a while, then goes; another
-// send asks again.
-func TestChatSendRefusalPasses(t *testing.T) {
-	h, pane, ct := chatPTYSending(t)
-	h.f.answerReady(proto.ChatReadyResult{Reason: proto.ChatReadyInMode}, nil)
-	h.send(t, pane, "hello")
-	if pane.Send != view.ChatSendMode {
-		t.Fatalf("send %v", pane.Send)
-	}
-	for _, timer := range *h.timers {
-		if !timer.stopped && timer.d == chatRefusedFor {
-			timer.stopped = true
-			timer.fn()
-		}
-	}
-	h.p.drain()
-	if pane.Send != view.ChatSendReady {
-		t.Fatalf("still %v", pane.Send)
-	}
-	h.f.answerReady(proto.ChatReadyResult{Ready: true}, nil)
-	h.send(t, pane, "hello")
-	until(t, h.p.drain, func() bool { return ct.input() != "" })
-}
-
 // holdReady has the server's check wait for the returned func.
 func (h *chatHarness) holdReady() (release func()) {
 	hold := make(chan struct{})
@@ -369,43 +276,15 @@ func (h *chatHarness) holdReady() (release func()) {
 	return func() { close(hold) }
 }
 
-// TestChatSendChecksAgainAfterTheServer: a hook that came while the server checked keeps
-// the text back: the agent waits, and Enter would answer it, or runs, and can come to a
-// prompt before the terminal knows.
-func TestChatSendChecksAgainAfterTheServer(t *testing.T) {
-	for _, tc := range []struct {
-		state string
-		want  view.ChatSend
-	}{{proto.StateWaiting, view.ChatSendWaiting}, {proto.StateRunning, view.ChatSendRunning}} {
-		t.Run(tc.state, func(t *testing.T) {
-			h, pane, ct := chatPTYSending(t)
-			release := h.holdReady()
-			pane.Draft = "hello"
-			h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
-			until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) == 1 })
-			h.a.AfterFrame()
-			if !pane.Sending {
-				t.Fatal("not on its way")
-			}
-			h.status(tc.state)
-			release()
-			until(t, h.p.drain, func() bool { return !h.a.chats["one"].send.busy })
-			h.a.AfterFrame()
-			if ct.input() != "" || pane.Draft != "hello" || pane.Send != tc.want {
-				t.Fatalf("input %q, draft %q, send %v", ct.input(), pane.Draft, pane.Send)
-			}
-		})
-	}
-}
-
-// TestChatSendHoldsEnterAsATurnBegins: a turn began between the paste and Enter, and can be
-// at a prompt already: Enter stays back, and the Chat says so, as the agent runs too.
-func TestChatSendHoldsEnterAsATurnBegins(t *testing.T) {
+// TestChatCommandHoldsEnterAsATurnBegins: a turn began between the picker command's paste
+// and its Enter, and can be at a prompt already: Enter stays back, and the Chat says so.
+func TestChatCommandHoldsEnterAsATurnBegins(t *testing.T) {
 	for _, state := range []string{proto.StateWaiting, proto.StateRunning} {
 		t.Run(state, func(t *testing.T) {
-			h, pane, ct := chatPTYSending(t)
-			h.send(t, pane, "hello")
-			paste := "\x1b[200~hello\x1b[201~"
+			h, pane, ct := chatSending(t)
+			h.a.chatCommand("one", "/model sonnet")
+			until(t, h.p.drain, func() bool { return len(h.enterTimers()) == 1 })
+			paste := bracketed("/model sonnet")
 			until(t, h.p.drain, func() bool { return ct.input() == paste })
 			h.status(state)
 			h.enter(t)
@@ -417,10 +296,11 @@ func TestChatSendHoldsEnterAsATurnBegins(t *testing.T) {
 	}
 }
 
-func TestChatSendHoldsEnterWhenSwitchingToTerminal(t *testing.T) {
-	h, pane, ct := chatPTYSending(t)
-	h.send(t, pane, "hello")
-	paste := "\x1b[200~hello\x1b[201~"
+func TestChatCommandHoldsEnterWhenSwitchingToTerminal(t *testing.T) {
+	h, _, ct := chatSending(t)
+	h.a.chatCommand("one", "/model sonnet")
+	until(t, h.p.drain, func() bool { return len(h.enterTimers()) == 1 })
+	paste := bracketed("/model sonnet")
 	until(t, h.p.drain, func() bool { return ct.input() == paste })
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
 	h.enter(t)
@@ -434,22 +314,6 @@ func TestChatSendLosesHookBindingOnDisconnect(t *testing.T) {
 	h.a.retire(h.c)
 	if st := h.a.statuses["one"]; st.state != proto.StateIdle || st.chatRecord != "" {
 		t.Fatalf("status after disconnect: %+v", st)
-	}
-}
-
-// TestChatInterruptChecksAgainAfterTheServer: the turn ended while the server checked:
-// Esc would reach the agent's box, or a prompt, and doesn't go.
-func TestChatInterruptChecksAgainAfterTheServer(t *testing.T) {
-	h, _, ct := chatPTYSending(t)
-	h.status(proto.StateRunning)
-	release := h.holdReady()
-	h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
-	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) == 1 })
-	h.status(proto.StateIdle)
-	release()
-	until(t, h.p.drain, func() bool { return !h.a.chats["one"].send.busy })
-	if ct.input() != "" {
-		t.Fatalf("input %q", ct.input())
 	}
 }
 
@@ -483,29 +347,6 @@ func TestChatInterrupt(t *testing.T) {
 	}
 	if ct.input() != "" || len(h.f.readyChecks()) != 0 || h.a.chats["one"].prompt.soon.IsZero() {
 		t.Fatalf("input %q, readiness checks %v, probe due %v", ct.input(), h.f.readyChecks(), h.a.chats["one"].prompt.soon)
-	}
-}
-
-// TestChatSendAfterARename: what the server found by the session's old name is not of the
-// session by its new one, as another can take the old: nothing goes, the text stays.
-func TestChatSendAfterARename(t *testing.T) {
-	h, pane, ct := chatPTYSending(t)
-	hold := make(chan struct{})
-	h.f.mu.Lock()
-	h.f.ready = func(proto.ChatReadyParams) (proto.ChatReadyResult, error) {
-		<-hold
-		return proto.ChatReadyResult{Ready: true}, nil
-	}
-	h.f.mu.Unlock()
-	pane.Draft = "hello"
-	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
-	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) == 1 })
-	h.a.renameView("one", "two")
-	close(hold)
-	until(t, h.p.drain, func() bool { return !h.a.chats["two"].send.busy })
-	h.a.AfterFrame()
-	if ct.input() != "" || pane.Draft != "hello" || pane.Send != view.ChatSendFailed {
-		t.Fatalf("input %q, draft %q, send %v", ct.input(), pane.Draft, pane.Send)
 	}
 }
 

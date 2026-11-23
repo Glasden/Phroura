@@ -58,20 +58,33 @@ func TestChatBeforeRecordSendsTheFirstMessage(t *testing.T) {
 	if pane.Send != view.ChatSendReady {
 		t.Fatalf("send %v", pane.Send)
 	}
-	h.send(t, pane, "hello")
-	if got := h.f.readyChecks(); len(got) != 1 || got[0] != (proto.ChatReadyParams{Session: "one", Agent: proto.AgentAgy}) {
-		t.Fatalf("checks %+v", got)
+	// serve sends it (ADR-0100), and has no record to check it by.
+	hold := make(chan struct{})
+	h.f.mu.Lock()
+	h.f.send = func(proto.ChatSendParams) (proto.ChatSendResult, error) {
+		<-hold
+		return proto.ChatSendResult{Sent: true}, nil
+	}
+	h.f.mu.Unlock()
+	pane.Draft = "hello"
+	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
+	until(t, h.p.drain, func() bool { return len(h.f.sendCalls()) == 1 })
+	if got := h.f.sendCalls()[0]; got.Session != "one" || got.Agent != proto.AgentAgy || got.TranscriptPath != "" || got.Text != "hello" || got.Running != "" {
+		t.Fatalf("send %+v", got)
 	}
 	cs := h.a.chats["one"]
 	generation := cs.generation
 	// The record named while the send is on its way, as soon as it could be: it goes
 	// on. The record comes by its PreInvocation hook, or the next snapshot's lock, as here.
 	h.agy(agySelf(4712, proto.StateIdle, agyRecord))
-	if cs.path != agyRecord || cs.generation != generation || !pane.Sending || pane.Sent != 1 {
-		t.Fatalf("path %q, generation %d of %d, sending %v, sent %d", cs.path, cs.generation, generation, pane.Sending, pane.Sent)
+	if cs.path != agyRecord || cs.generation != generation || !pane.Sending {
+		t.Fatalf("path %q, generation %d of %d, sending %v", cs.path, cs.generation, generation, pane.Sending)
 	}
-	h.enter(t)
-	until(t, h.p.drain, func() bool { return ct.input() == bracketed("hello")+"\r" })
+	close(hold)
+	until(t, h.p.drain, func() bool { return !pane.Sending })
+	if pane.Draft != "" || pane.Sent != 1 || ct.input() != "" || len(h.f.readyChecks()) != 0 {
+		t.Fatalf("draft %q, sent %d, terminal %q, ready calls %v", pane.Draft, pane.Sent, ct.input(), h.f.readyChecks())
+	}
 	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
 	if sub := h.f.subscribes()[0]; sub.Agent != proto.AgentAgy || sub.Path != agyRecord || sub.After != nil {
 		t.Fatalf("subscribed %+v", sub)

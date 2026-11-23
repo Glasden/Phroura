@@ -965,9 +965,9 @@ func (a *App) do(action view.Action) {
 	case view.DoChatModels:
 		a.chatModels(action.Session)
 	case view.DoChatModelChoose:
-		a.chatModelChoose(action.Session, action.ID, action.Name)
+		a.chatModelChoose(action.Session, action.ID, action.Name, action.Roles)
 	case view.DoChatModelMenu:
-		a.chooseLiveModel(action.Session, "", "", true)
+		a.chooseLiveModel(action.Session, "", "", nil, true)
 	case view.DoAgentModels:
 		a.agentModels(action.Agent, action.On)
 	case view.DoUsageProbe:

@@ -28057,3 +28057,197 @@ func NoticeWorktreeRemovedBranchKept(name string) string {
 func (msgs Messages) NoticeWorktreeRemovedBranchKept(name string) string {
 	return Catalog.Format(msgs.locale, "noticeWorktreeRemovedBranchKept", map[string]any{"name": name})
 }
+
+// ChatModelPlanner says "Planner"
+// in the language the app shows.
+//
+// Heading in the Chat model picker over agy Orchestrator's planner models:
+// the model that plans and decides.
+func ChatModelPlanner() string { return In(i18n.Locale()).ChatModelPlanner() }
+
+// ChatModelPlanner says "Planner"
+// in the language of msgs.
+//
+// Heading in the Chat model picker over agy Orchestrator's planner models:
+// the model that plans and decides.
+func (msgs Messages) ChatModelPlanner() string {
+	return Catalog.Format(msgs.locale, "chatModelPlanner", nil)
+}
+
+// ChatModelExecutor says "Executor"
+// in the language the app shows.
+//
+// Heading in the Chat model picker over agy Orchestrator's executor models:
+// the model that carries out the plan.
+func ChatModelExecutor() string { return In(i18n.Locale()).ChatModelExecutor() }
+
+// ChatModelExecutor says "Executor"
+// in the language of msgs.
+//
+// Heading in the Chat model picker over agy Orchestrator's executor models:
+// the model that carries out the plan.
+func (msgs Messages) ChatModelExecutor() string {
+	return Catalog.Format(msgs.locale, "chatModelExecutor", nil)
+}
+
+// ChatModelApply says "Apply"
+// in the language the app shows.
+//
+// Button in the Chat model picker that sends the Orchestrator's chosen
+// planner and executor to agy.
+func ChatModelApply() string { return In(i18n.Locale()).ChatModelApply() }
+
+// ChatModelApply says "Apply"
+// in the language of msgs.
+//
+// Button in the Chat model picker that sends the Orchestrator's chosen
+// planner and executor to agy.
+func (msgs Messages) ChatModelApply() string {
+	return Catalog.Format(msgs.locale, "chatModelApply", nil)
+}
+
+// ChatModelOrchestratorNote says "The planner breaks the task down and decides; the executor carries it out"
+// in the language the app shows.
+//
+// Note beside the Apply button under agy Orchestrator's two roles in the
+// Chat model picker.
+func ChatModelOrchestratorNote() string { return In(i18n.Locale()).ChatModelOrchestratorNote() }
+
+// ChatModelOrchestratorNote says "The planner breaks the task down and decides; the executor carries it out"
+// in the language of msgs.
+//
+// Note beside the Apply button under agy Orchestrator's two roles in the
+// Chat model picker.
+func (msgs Messages) ChatModelOrchestratorNote() string {
+	return Catalog.Format(msgs.locale, "chatModelOrchestratorNote", nil)
+}
+
+// ChatModelRolesTip says "Planner: {planner}. Executor: {executor}"
+// in the language the app shows.
+//
+// Tooltip of Chat's model button while agy runs its Orchestrator. planner
+// and executor are each a model name and a level, as Gemini 4 Neon · High.
+func ChatModelRolesTip(planner string, executor string) string {
+	return In(i18n.Locale()).ChatModelRolesTip(planner, executor)
+}
+
+// ChatModelRolesTip says "Planner: {planner}. Executor: {executor}"
+// in the language of msgs.
+//
+// Tooltip of Chat's model button while agy runs its Orchestrator. planner
+// and executor are each a model name and a level, as Gemini 4 Neon · High.
+func (msgs Messages) ChatModelRolesTip(planner string, executor string) string {
+	return Catalog.Format(msgs.locale, "chatModelRolesTip", map[string]any{"planner": planner, "executor": executor})
+}
+
+// ChatModePlan says "Plan mode"
+// in the language the app shows.
+//
+// Small label beside Chat's message box: agy is in plan mode, where it
+// plans before it changes anything.
+func ChatModePlan() string { return In(i18n.Locale()).ChatModePlan() }
+
+// ChatModePlan says "Plan mode"
+// in the language of msgs.
+//
+// Small label beside Chat's message box: agy is in plan mode, where it
+// plans before it changes anything.
+func (msgs Messages) ChatModePlan() string {
+	return Catalog.Format(msgs.locale, "chatModePlan", nil)
+}
+
+// ChatModeAcceptEdits says "Accept edits"
+// in the language the app shows.
+//
+// Small label beside Chat's message box: agy is in accept-edits mode, where
+// its file edits are approved without asking.
+func ChatModeAcceptEdits() string { return In(i18n.Locale()).ChatModeAcceptEdits() }
+
+// ChatModeAcceptEdits says "Accept edits"
+// in the language of msgs.
+//
+// Small label beside Chat's message box: agy is in accept-edits mode, where
+// its file edits are approved without asking.
+func (msgs Messages) ChatModeAcceptEdits() string {
+	return Catalog.Format(msgs.locale, "chatModeAcceptEdits", nil)
+}
+
+// ChatModeTip says "Antigravity's current mode. Shift+Tab in Terminal switches it"
+// in the language the app shows.
+//
+// Tooltip of the mode label beside Chat's message box.
+func ChatModeTip() string { return In(i18n.Locale()).ChatModeTip() }
+
+// ChatModeTip says "Antigravity's current mode. Shift+Tab in Terminal switches it"
+// in the language of msgs.
+//
+// Tooltip of the mode label beside Chat's message box.
+func (msgs Messages) ChatModeTip() string {
+	return Catalog.Format(msgs.locale, "chatModeTip", nil)
+}
+
+// ChatComposerPlaceholderPlan says "Message {agent} (plan mode)"
+// in the language the app shows.
+//
+// Placeholder of Chat's message box while agy is in plan mode. agent is the
+// agent's name.
+func ChatComposerPlaceholderPlan(agent string) string {
+	return In(i18n.Locale()).ChatComposerPlaceholderPlan(agent)
+}
+
+// ChatComposerPlaceholderPlan says "Message {agent} (plan mode)"
+// in the language of msgs.
+//
+// Placeholder of Chat's message box while agy is in plan mode. agent is the
+// agent's name.
+func (msgs Messages) ChatComposerPlaceholderPlan(agent string) string {
+	return Catalog.Format(msgs.locale, "chatComposerPlaceholderPlan", map[string]any{"agent": agent})
+}
+
+// ChatSendSteerNow says "Steer: goes in now, can't be withdrawn"
+// in the language the app shows.
+//
+// Send button's name in Chat while agy works: the text goes to the agent at
+// once, its running command moving to the background, and can't be taken
+// back.
+func ChatSendSteerNow() string { return In(i18n.Locale()).ChatSendSteerNow() }
+
+// ChatSendSteerNow says "Steer: goes in now, can't be withdrawn"
+// in the language of msgs.
+//
+// Send button's name in Chat while agy works: the text goes to the agent at
+// once, its running command moving to the background, and can't be taken
+// back.
+func (msgs Messages) ChatSendSteerNow() string {
+	return Catalog.Format(msgs.locale, "chatSendSteerNow", nil)
+}
+
+// ChatSteerKeysChanged says "Antigravity's alt+m is bound to something else, so Chat can't send while it works"
+// in the language the app shows.
+//
+// Status line in Chat while agy works: the user rebound agy's alt+m key,
+// which Chat uses to send while it works.
+func ChatSteerKeysChanged() string { return In(i18n.Locale()).ChatSteerKeysChanged() }
+
+// ChatSteerKeysChanged says "Antigravity's alt+m is bound to something else, so Chat can't send while it works"
+// in the language of msgs.
+//
+// Status line in Chat while agy works: the user rebound agy's alt+m key,
+// which Chat uses to send while it works.
+func (msgs Messages) ChatSteerKeysChanged() string {
+	return Catalog.Format(msgs.locale, "chatSteerKeysChanged", nil)
+}
+
+// ChatQueueSendNowBackgroundTip says "Send what's queued now; the running command moves to the background"
+// in the language the app shows.
+//
+// Tooltip of Send now over agy's queued messages in Chat.
+func ChatQueueSendNowBackgroundTip() string { return In(i18n.Locale()).ChatQueueSendNowBackgroundTip() }
+
+// ChatQueueSendNowBackgroundTip says "Send what's queued now; the running command moves to the background"
+// in the language of msgs.
+//
+// Tooltip of Send now over agy's queued messages in Chat.
+func (msgs Messages) ChatQueueSendNowBackgroundTip() string {
+	return Catalog.Format(msgs.locale, "chatQueueSendNowBackgroundTip", nil)
+}

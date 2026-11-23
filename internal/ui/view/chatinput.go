@@ -247,6 +247,10 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 			m.do(Action{Kind: DoChatAttach, Session: name})
 			back()
 		}
+		if w := chatModeWord(tx, p); w != "" {
+			// Quiet, as it is no warning: the mode decides what the agent may do (ADR-0100).
+			chipText(c, t, t.Chip.Port, w).Shrink(0).Tooltip(tx.ChatModeTip())
+		}
 		grow(c)
 		if spec.ChatModel {
 			chatPicker(c, t, m, p, name)
@@ -261,6 +265,10 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 		send := tx.ChatSend()
 		if steer {
 			send = tx.ChatSendSteer()
+			if spec.ChatSteerDefaultKey {
+				// agy's goes in at once, its running command going to the background.
+				send = tx.ChatSendSteerNow()
+			}
 			if spec.ChatSteerTurn {
 				// Codex's follow-up waits for the turn's end and can come back; its steer
 				// can't (ADR-0098).
@@ -319,7 +327,30 @@ func chatPlaceholder(tx locales.Messages, m *Model, p *ChatPane, name string) st
 	if len(p.Attachments) > 0 && p.chatSpec().ChatAttachmentsNeedText {
 		return tx.ChatAttachNeedText(AgentInfoOf(p.Agent).Name)
 	}
+	if p.chatSpec().ChatModelRoles && p.Mode == chatModePlan {
+		return tx.ChatComposerPlaceholderPlan(AgentInfoOf(p.Agent).Name)
+	}
 	return tx.ChatComposerPlaceholder(AgentInfoOf(p.Agent).Name)
+}
+
+// The TUI modes the box names (ADR-0100): agy's default, auto, goes unsaid.
+const (
+	chatModePlan        = "plan"
+	chatModeAcceptEdits = "accept-edits"
+)
+
+// chatModeWord names the agent's TUI mode by the box, "" for none to name.
+func chatModeWord(tx locales.Messages, p *ChatPane) string {
+	if !p.chatSpec().ChatModelRoles {
+		return ""
+	}
+	switch p.Mode {
+	case chatModePlan:
+		return tx.ChatModePlan()
+	case chatModeAcceptEdits:
+		return tx.ChatModeAcceptEdits()
+	}
+	return ""
 }
 
 // chatStatus builds the line above the box, only for what nothing else in the Chat says:
@@ -524,6 +555,10 @@ func chatSteerWhy(tx locales.Messages, p *ChatPane) (why string, setup bool) {
 	}
 	switch p.Steer {
 	case proto.SteerSetup:
+		if p.chatSpec().ChatSteerDefaultKey {
+			// Nothing to turn on: the user gave agy's alt+m to something else.
+			return tx.ChatSteerKeysChanged(), false
+		}
 		return tx.ChatSteerSetup(), true
 	case proto.SteerRestart:
 		return tx.ChatSteerRestart(), false
@@ -570,6 +605,8 @@ func chatQueueTray(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name s
 				tip := tx.ChatQueueSendNowTip()
 				if spec.ChatSteerTurn {
 					tip = tx.ChatQueueSendNowSteerTip()
+				} else if spec.ChatSteerDefaultKey {
+					tip = tx.ChatQueueSendNowBackgroundTip()
 				}
 				if widget.Button(c, widget.Ghost, tx.ChatQueueSendNow(), widget.Compact(), widget.Disabled(p.Sending)).
 					Shrink(0).Tooltip(tip).Clicked() {

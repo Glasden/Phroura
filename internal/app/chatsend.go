@@ -32,22 +32,11 @@ const (
 	// Claude's is Ctrl+C, and a second one within about a second of the first exits it
 	// (S18: at 0.75 s it did, at 1.05 s not; typing in between does not disarm it).
 	chatClearEvery = 3 * time.Second
-	// chatImagePoll is how often the server looks for an image's placeholder in the
-	// agent's input box, and chatImageWaitMost how long after the image's paste it
-	// stops: Claude took 2.4 s for a 6 MB screenshot (ADR-0042).
-	chatImagePoll     = 150 * time.Millisecond
+	// chatImageWaitMost is how much longer than a call a send with images may take on the
+	// server, which waits for the agent to attach each: Claude took 2.4 s for a 6 MB
+	// screenshot (ADR-0042).
 	chatImageWaitMost = 20 * time.Second
 )
-
-// chatInput is one paste of a send: an attachment's path, or the text. image says that
-// the agent attaches it as an image only once it has read the file, so that the send
-// waits for its placeholder before it goes on (ADR-0042). draft is the box's text the
-// paste is of, which goes back to the box if the send stops before it.
-type chatInput struct {
-	text  string
-	image bool
-	draft string
-}
 
 // chatSendState is the app's side of sending from one Chat.
 type chatSendState struct {
@@ -57,9 +46,6 @@ type chatSendState struct {
 	gen           int
 	modelApplying bool
 	serverAction  bool // serve owns this action even if the user opens the terminal
-	// unsent is the box's text that the send on its way has not pasted yet, which goes
-	// back to the box if the send ends before it does (chatSendRestore).
-	unsent string
 	// refused is what kept the last send back, while it shows; clear cancels it.
 	refused view.ChatSend
 	clear   func()
@@ -249,24 +235,12 @@ func (a *App) chatSendClear(cs *chatState) {
 }
 
 // chatSendForget drops a send on its way, and what the last one said: the Chat stopped,
-// or reads another record, or the user went to the terminal. The text it had not pasted
-// goes back to the box. UI thread.
+// or reads another record, or the user went to the terminal. UI thread.
 func (a *App) chatSendForget(cs *chatState) {
-	a.chatSendRestore(cs)
 	a.chatSendClear(cs)
 	a.chatSwitchEnd(cs)
 	cs.send.busy, cs.send.modelApplying, cs.send.serverAction = false, false, false
 	cs.send.gen++
-}
-
-// chatSendRestore puts the text a send did not paste back into the Chat's box, when the
-// user has written nothing there since: the agent never got it, and the send emptied the
-// box as it began (ADR-0042). Attachments don't go back. UI thread.
-func (a *App) chatSendRestore(cs *chatState) {
-	if cs.send.unsent != "" && cs.pane.Draft == "" {
-		cs.pane.Draft = cs.send.unsent
-	}
-	cs.send.unsent = ""
 }
 
 // chatSend takes the user's send of text from a session's Chat. What stands in the way
@@ -297,48 +271,10 @@ func (a *App) chatSend(name, text string, afterTurn bool) {
 		a.chatSendSteer(name, cs, spec, draft, afterTurn)
 		return
 	}
+	// Every agent that sends from Chat goes by one of these (TestChatSendHasAWay).
 	if spec.ChatDirectSend {
 		a.chatSendDirect(name, cs, text)
-		return
 	}
-	var inputs []chatInput
-	if spec.ChatAttachments {
-		var ok bool
-		inputs, ok = a.chatAttachInputs(cs, spec)
-		if !ok {
-			return
-		}
-		// Attachments alone send nothing to it (ADR-0063): the view keeps them back.
-		if text == "" && len(inputs) > 0 && spec.ChatAttachmentsNeedText {
-			return
-		}
-	}
-	if text != "" {
-		inputs = append(inputs, chatInput{text: text, draft: draft})
-	}
-	if len(inputs) == 0 {
-		return
-	}
-	revision := cs.attach.revision
-	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
-		if spec.ChatAttachments {
-			if cs.attach.revision != revision {
-				return
-			}
-			if _, ok := a.chatAttachInputs(cs, spec); !ok {
-				return
-			}
-		}
-		a.chatPaste(cs, term, inputs, nil)
-		cs.pane.Draft = ""
-		cs.pane.Sent++
-		if spec.ChatAttachments {
-			// Sent paths remain on the server for the agent and its record.
-			cs.pane.Attachments = nil
-			cs.attach.files = nil
-			cs.attach.revision++
-		}
-	})
 }
 
 // chatSendDirect submits once through the helper. Leave the draft in place until
@@ -417,82 +353,39 @@ func (a *App) chatCommand(name, command string) {
 	}
 	a.noteInput(name)
 	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
-		a.chatPaste(cs, term, []chatInput{{text: command}}, func() { a.chatSwitchBegin(cs, command) })
+		a.chatPasteCommand(cs, term, command, func() { a.chatSwitchBegin(cs, command) })
 	})
 }
 
-// chatPaste delivers one or more prepared inputs to a checked terminal, with Enter
-// after the final paste. After an image's path it waits for the agent to have attached
-// the image (chatImageWait), after anything else chatEnterAfter. The caller owns the
-// draft, attachments, and command state. UI thread.
-func (a *App) chatPaste(cs *chatState, term *terminal.Terminal, inputs []chatInput, submitted func()) {
+// chatPasteCommand pastes a command of the model picker into a checked terminal, and
+// Enter after chatEnterAfter if nothing came up in between: an Enter that comes with the
+// end of the paste can be taken as part of it. The caller owns the command's state. UI
+// thread.
+func (a *App) chatPasteCommand(cs *chatState, term *terminal.Terminal, command string, submitted func()) {
 	gen, c := cs.send.gen, a.current
-	step, images := 0, 0
-	cs.send.unsent = ""
-	for _, in := range inputs {
-		if in.draft != "" {
-			cs.send.unsent = in.draft
-		}
-	}
-	// going says that this send is still the one on its way, to the same session's
-	// terminal on the same connection, and gives the session's name. It clears busy:
-	// the step it is for sets it again if it waits for more.
-	going := func() (string, bool) {
+	term.Paste(command)
+	cs.send.busy = true
+	a.after(chatEnterAfter, func() {
 		if cs.send.gen != gen {
-			return "", false
+			return
 		}
 		cs.send.busy = false
 		if a.shutdown {
-			return "", false
-		}
-		name, ok := a.chatName(cs)
-		if !ok || a.current != c || !a.live(c) {
-			a.chatSendRestore(cs)
-			return "", false
-		}
-		if tab := a.terminals[name]; tab == nil || tab.term != term {
-			a.chatSendRestore(cs)
-			return "", false
-		}
-		return name, true
-	}
-	// stop ends the send with why on the status line. The box's text goes back to the
-	// box when it wasn't pasted yet and the user has written nothing since: the agent
-	// never got it, and the status line sends the user to the terminal.
-	stop := func(why view.ChatSend) {
-		a.logf("chat send: Enter held back")
-		a.chatSendRefused(cs, why)
-		a.chatSendRestore(cs)
-	}
-	var next func()
-	paste := func() {
-		in := inputs[step]
-		term.Paste(in.text)
-		step++
-		if in.draft != "" {
-			cs.send.unsent = ""
-		}
-		cs.send.busy = true
-		if in.image {
-			images++
-			a.chatImageWait(cs, images, a.now().Add(chatImageWaitMost), going, next, stop)
 			return
 		}
-		a.after(chatEnterAfter, next)
-	}
-	next = func() {
-		name, ok := going()
-		if !ok {
+		// Still the same session's terminal on the same connection.
+		name, ok := a.chatName(cs)
+		if !ok || a.current != c || !a.live(c) {
+			return
+		}
+		if tab := a.terminals[name]; tab == nil || tab.term != term {
 			return
 		}
 		defer a.AfterFrame()
-		// Every step can reach a prompt that appeared since the previous paste.
+		// A prompt can have come up since the paste.
 		if a.chatSendBlock(name, cs) != view.ChatSendReady {
-			stop(view.ChatSendHeld)
-			return
-		}
-		if step < len(inputs) {
-			paste()
+			a.logf("chat send: Enter held back")
+			a.chatSendRefused(cs, view.ChatSendHeld)
 			return
 		}
 		term.Send([]byte{'\r'})
@@ -500,63 +393,7 @@ func (a *App) chatPaste(cs *chatState, term *terminal.Terminal, inputs []chatInp
 		if submitted != nil {
 			submitted()
 		}
-	}
-	paste()
-}
-
-// chatImageWait has the server look, every chatImagePoll, for images placeholders in the
-// agent's input box (protocol §6.15, ADR-0042): the agent attaches a pasted image only
-// once it has read it, and what is pasted before that, Enter too, goes before the image.
-// Once they are there, next goes on with the send. A turn beginning stops it as between
-// any two steps; anything else the server says, a failed call, or no placeholders by
-// deadline stops it too, what was pasted left in the agent's box for the user to see
-// to. going and stop are chatPaste's. UI thread.
-func (a *App) chatImageWait(cs *chatState, images int, deadline time.Time, going func() (string, bool), next func(), stop func(view.ChatSend)) {
-	c := a.current
-	var poll func()
-	poll = func() {
-		name, ok := going()
-		if !ok {
-			return
-		}
-		defer a.AfterFrame()
-		if a.chatSendBlock(name, cs) != view.ChatSendReady {
-			stop(view.ChatSendHeld)
-			return
-		}
-		cs.send.busy = true
-		serve := c.chatQueue.serve
-		p := proto.ChatReadyParams{Session: name, Agent: cs.agent, Images: images}
-		a.worker(func() {
-			ctx, cancel := context.WithTimeout(c.ctx, chatCallTimeout)
-			res, err := serve.Ready(ctx, p)
-			cancel()
-			a.o.Platform.Post(func() {
-				now, ok := going()
-				if !ok {
-					return
-				}
-				defer a.AfterFrame()
-				switch {
-				case err == nil && now == name && res.Ready && res.Reason == "":
-					next()
-				case err == nil && now == name && res.Reason == proto.ChatReadyImages && a.now().Before(deadline):
-					cs.send.busy = true
-					a.after(chatImagePoll, poll)
-				case err == nil && now == name && (res.Reason == proto.ChatReadyWaiting || res.Reason == proto.ChatReadyRunning):
-					stop(view.ChatSendHeld)
-				default:
-					if err != nil {
-						a.logf("chat send: image check failed (%s)", codeReason(err))
-					} else {
-						a.logf("chat send: image not attached")
-					}
-					stop(view.ChatSendImages)
-				}
-			})
-		})
-	}
-	a.after(chatImagePoll, poll)
+	})
 }
 
 // chatInterrupt asks the running agent in a session's foreground pane to stop. UI thread.
@@ -575,13 +412,7 @@ func (a *App) chatInterrupt(name string) {
 	}
 	if spec.ChatSteer {
 		a.chatInterruptSteer(name, cs)
-		return
 	}
-	a.chatChecked(name, cs, view.ChatSendRunning, func(term *terminal.Terminal) {
-		term.Send([]byte{0x1b})
-		// No hook tells of a turn stopped this way: the agent's record does.
-		a.chatProbeSoon(cs)
-	})
 }
 
 // chatAPIAction keeps the user's draft until the service confirms an admission.

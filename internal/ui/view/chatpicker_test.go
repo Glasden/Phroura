@@ -146,6 +146,13 @@ func TestChatPickerCommand(t *testing.T) {
 			t.Errorf("%q taken for the picker's", s)
 		}
 	}
+	// Of the agents with a catalog, agy has /effort as well; Codex and Pi only /model.
+	for kind, effort := range map[string]bool{proto.AgentAgy: true, proto.AgentCodex: false, proto.AgentPi: false} {
+		spec, _ := proto.LookupAgent(kind)
+		if !chatPickerCommand(spec, "/model gemini-4-neon") || chatPickerCommand(spec, "/effort high") != effort {
+			t.Errorf("%s: /model or /effort", kind)
+		}
+	}
 }
 
 // TestChatModelName: the agent's name for its model first, else one made of the id as

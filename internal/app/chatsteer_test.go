@@ -41,8 +41,8 @@ func TestChatSteerFromForegroundSnapshot(t *testing.T) {
 		t.Fatalf("agent %s, steer %q", pane.Agent, pane.Steer)
 	}
 	// A matching agent without ChatSteer cannot offer it either.
-	h.a.applyTmux(steerSnapshot(proto.AgentAgy, proto.StateRunning, agyRecord, proto.SteerReady))
-	if pane.Agent != proto.AgentAgy || pane.Steer != "" {
+	h.a.applyTmux(steerSnapshot(proto.AgentPi, proto.StateRunning, piChatRecord, proto.SteerReady))
+	if pane.Agent != proto.AgentPi || pane.Steer != "" {
 		t.Fatalf("agent %s, steer %q", pane.Agent, pane.Steer)
 	}
 	snapshot := steerSnapshot(proto.AgentClaude, proto.StateRunning, chatRecord, proto.SteerReady)
@@ -62,6 +62,8 @@ func TestChatSteerSendsWithoutTerminal(t *testing.T) {
 	for _, agent := range []struct{ kind, path string }{
 		{proto.AgentClaude, chatRecord},
 		{proto.AgentCodex, codexChatRecord},
+		// agy before its first message has no record (ADR-0062); alt+m sends both ways (ADR-0100).
+		{proto.AgentAgy, agyRecord},
 	} {
 		t.Run(agent.kind, func(t *testing.T) {
 			h := chatApp(t)

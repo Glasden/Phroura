@@ -50,7 +50,8 @@ func chatPickerCommand(spec proto.AgentSpec, text string) bool {
 	}
 	t := strings.TrimLeftFunc(text, unicode.IsSpace)
 	for _, cmd := range []string{chatModelCmd, chatEffortCmd} {
-		if cmd == chatEffortCmd && spec.ChatModelCatalog {
+		// Of the agents with a catalog only agy has a command of its own for the level (ADR-0090).
+		if cmd == chatEffortCmd && spec.ChatModelCatalog && !spec.ChatModelRoles {
 			continue
 		}
 		if rest, ok := strings.CutPrefix(t, cmd); ok {
@@ -67,6 +68,11 @@ func chatOpenPicker(m *Model, p *ChatPane, name string) {
 		return
 	}
 	p.pickerOpen, p.modelQuery = true, ""
+	p.orch = chatOrchDraft{}
+	if p.chatSpec().ChatModelRoles && p.AgentModel.ID == proto.ChatModelOrchestrator {
+		// The roles it runs show, ready to change (ADR-0090).
+		chatOrchStart(p)
+	}
 	if p.chatSpec().ChatModelCatalog {
 		m.do(Action{Kind: DoChatModels, Session: name})
 	}
@@ -268,9 +274,17 @@ func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	if !catalog && am.Ultracode {
 		label += " · " + tx.ChatUltracode()
 	}
+	tip := tx.ChatModelPicker()
+	if spec.ChatModelRoles && am.ID == proto.ChatModelOrchestrator {
+		// The Planner is the one agy's own bar names; both show over it (ADR-0090).
+		if am.Planner.ID != "" || am.Planner.Name != "" {
+			label += " · " + chatRoleName(am.Planner)
+		}
+		tip = tx.ChatModelRolesTip(chatRoleWord(tx, am.Planner), chatRoleWord(tx, am.Executor))
+	}
 	b := ui.ButtonBase(c).Height(t.Height.Control).Shrink(1).MinWidth(0).Padding(0, t.Space(1.5), 0, t.Space(2.5)).
 		Gap(t.Space(1)).Radius(t.Radius.Md).AlignItems(ui.Center).Label(tx.ChatModelPicker()).
-		Description(label).Tooltip(tx.ChatModelPicker()).Transition(t.Motion.Colors())
+		Description(label).Tooltip(tip).Transition(t.Motion.Colors())
 	fg := t.Color.TextSecondary
 	if b.Hovered() || p.pickerOpen {
 		b.Background(t.Color.StateHover)
@@ -444,6 +458,11 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 		efforts = p.ModelOptions[i].Efforts
 	}
 	pick := func(option proto.ChatModelOption) {
+		if spec.ChatModelRoles && option.ID == proto.ChatModelOrchestrator {
+			// Its roles come first; Apply sends them (ADR-0090).
+			chatOrchStart(p)
+			return
+		}
 		effort := option.DefaultEffort
 		if live {
 			effort = ""
@@ -499,7 +518,9 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 			for _, option := range g.options {
 				current := am.ID == option.ID
 				label := chatModelName(ChatModelState{ID: option.ID, Name: option.Name})
-				if chatPickerRow(c, t, option.ID, label, "", enabled, current, inset) && !current {
+				// The Orchestrator it runs opens its roles again.
+				again := spec.ChatModelRoles && option.ID == proto.ChatModelOrchestrator && !p.orch.on
+				if chatPickerRow(c, t, option.ID, label, "", enabled, current, inset) && (!current || again) {
 					pick(option)
 				}
 			}
@@ -509,7 +530,9 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 		p.pickerOpen = false
 		m.do(Action{Kind: DoChatModelMenu, Session: name})
 	}
-	if len(efforts) != 0 {
+	if spec.ChatModelRoles && p.orch.on && p.ModelRoles != nil {
+		chatOrchPicker(c, t, m, p, name, can && !p.ModelConflict, inset, heading, line)
+	} else if len(efforts) != 0 {
 		line()
 		if spec.ChatAPI && live {
 			heading(tx.ChatModelVariant())
@@ -521,21 +544,7 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 		}
 		ui.Row(c).Wrap().Gap(t.Space(1)).Margin(0, inset, t.Space(1.5), inset).Children(func() {
 			for _, effort := range efforts {
-				label := chatChoiceWord(tx, spec, effort)
-				b := ui.ButtonBase(c.Key("effort-"+effort)).Height(t.Segmented.ItemHeight).Radius(t.Radius.Md).
-					Padding(0, t.Space(2.5)).AlignItems(ui.Center).Label(label).Disabled(!can || p.ModelConflict)
-				fg := t.Color.TextSecondary
-				if effort == am.Effort {
-					b.Background(t.Color.StateActive)
-					fg = t.Segmented.SelectedText
-				} else if b.Hovered() {
-					b.Background(t.Color.StateHover)
-				}
-				if !can {
-					b.Opacity(t.Opacity.Disabled)
-				}
-				b.Children(func() { text(c, label, t.Type.Label, fg) })
-				if b.Clicked() && can && !p.ModelConflict && effort != am.Effort {
+				if chatChoiceChip(c, t, "effort-"+effort, chatChoiceWord(tx, spec, effort), "", effort == am.Effort, can && !p.ModelConflict) {
 					choose(am.ID, effort)
 				}
 			}

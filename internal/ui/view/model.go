@@ -1898,9 +1898,12 @@ type Action struct {
 	Agent   string // an agent's kind, of Settings.Agents
 	// Tab is a right island tab's ID; for DoChatHistory and the DoChatImage ones,
 	// the subagents tab whose record asks, "" for the conversation's Chat.
-	Tab    string
-	Name   string // a session's name the user typed; the host, for DoConnect and DoForgetHost; the revision, for DoDiffBase and DoDiffFork
-	ID     string // conversation ID for DoResume; tunnel ID for DoTunnelClose; model ID for DoChatModelChoose; a subagent's for DoChatAgentShow
+	Tab  string
+	Name string // a session's name the user typed; the host, for DoConnect and DoForgetHost; the revision, for DoDiffBase and DoDiffFork
+	ID   string // conversation ID for DoResume; tunnel ID for DoTunnelClose; model ID for DoChatModelChoose; a subagent's for DoChatAgentShow
+	// Roles are the Orchestrator's Planner and Executor for DoChatModelChoose with ID
+	// proto.ChatModelOrchestrator (agy, ADR-0090); by a pointer, as Action stays comparable.
+	Roles  *[2]proto.ChatModelRole
 	Method string // a channel A method, for DoRevokeGrant
 	Host   string // remote host for DoTunnelCreate
 	Port   int    // the remote port, for DoPort*; zero dismisses the current prompt

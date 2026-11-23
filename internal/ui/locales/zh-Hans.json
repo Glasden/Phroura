@@ -1852,5 +1852,17 @@
   "noticeWorktreeBusy": "这个仓库已有正在进行的 Git 操作，请稍后再试。",
   "noticeWorktreeChanged": "该 worktree 状态已变化，请确认当前分支后再试。",
   "noticeWorktreeInUse": "仍有打开的会话处于该 worktree 中，请先关闭或使用强制清理。",
-  "noticeWorktreeRemovedBranchKept": "已清理 worktree，但保留了本地分支 {name}"
+  "noticeWorktreeRemovedBranchKept": "已清理 worktree，但保留了本地分支 {name}",
+  "chatModelPlanner": "规划",
+  "chatModelExecutor": "执行",
+  "chatModelApply": "应用",
+  "chatModelOrchestratorNote": "规划模型拆解任务、做决定，执行模型动手完成",
+  "chatModelRolesTip": "规划：{planner}；执行：{executor}",
+  "chatModePlan": "计划模式",
+  "chatModeAcceptEdits": "自动接受编辑",
+  "chatModeTip": "Antigravity 当前的模式，在终端里按 Shift+Tab 切换",
+  "chatComposerPlaceholderPlan": "发消息给 {agent}（计划模式）",
+  "chatSendSteerNow": "插话：立即送到，撤不回",
+  "chatSteerKeysChanged": "Antigravity 的 alt+m 改成了别的键位，运行中不能从 Chat 发",
+  "chatQueueSendNowBackgroundTip": "立即发出排队的消息，正在跑的命令转到后台"
 }

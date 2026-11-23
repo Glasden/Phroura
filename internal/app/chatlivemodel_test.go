@@ -369,3 +369,91 @@ func TestLiveModelNameOutlivesTheRead(t *testing.T) {
 		t.Fatalf("the newer name went %q", got)
 	}
 }
+
+// TestAgyPickerBeforeRecordRolesAndMode: agy's picker reads its process before the first
+// message (protocol §6.16), shows the TUI's mode, and sends the Orchestrator's two roles
+// together, only ones among its candidates; a plain model goes with no level, and agy's
+// own level for it counts as taken (§6.23, ADR-0090).
+func TestAgyPickerBeforeRecordRolesAndMode(t *testing.T) {
+	h := chatApp(t)
+	binding := strings.Repeat("c", 64)
+	neon := proto.ChatModelOption{ID: "gemini-4-neon", Name: "Gemini 4 Neon", Efforts: []string{"low", "high", "xhigh"}}
+	hydrogen := proto.ChatModelOption{ID: "gemini-4-hydrogen", Name: "Gemini 4 Hydrogen", Efforts: []string{"low", "xhigh"}}
+	orch := proto.ChatModelOption{ID: proto.ChatModelOrchestrator, Name: "Orchestrator", Efforts: []string{}}
+	role := func(o proto.ChatModelOption, effort string) *proto.ChatModelRole {
+		return &proto.ChatModelRole{ID: o.ID, Name: o.Name, Effort: effort}
+	}
+	var mu sync.Mutex
+	current := proto.ChatModelSelection{ID: proto.ChatModelOrchestrator, Name: "Orchestrator", Planner: role(neon, "xhigh"), Executor: role(hydrogen, "xhigh")}
+	writes := make(chan proto.ChatModelParams, 4)
+	h.f.mu.Lock()
+	h.f.models = func(p proto.ChatModelsParams) (proto.ChatModelsResult, error) {
+		if p.Agent != proto.AgentAgy || p.AgentPID != 4712 || p.TranscriptPath != "" || p.AgentSessionID != "" {
+			return proto.ChatModelsResult{}, proto.Errorf(proto.CodeInvalidParams, "unexpected target")
+		}
+		mu.Lock()
+		value := current
+		mu.Unlock()
+		r := proto.ChatModelsResult{Models: []proto.ChatModelOption{}, Current: &value, Binding: binding, Mode: "plan"}
+		if !p.CurrentOnly {
+			r.Models = []proto.ChatModelOption{neon, orch, hydrogen}
+			r.Orchestrator = &proto.ChatModelRoleOptions{Planners: []proto.ChatModelOption{neon}, Executors: []proto.ChatModelOption{hydrogen, neon}}
+		}
+		return r, nil
+	}
+	h.f.model = func(p proto.ChatModelParams) (proto.ChatModelResult, error) {
+		writes <- p
+		mu.Lock()
+		defer mu.Unlock()
+		if p.Model == proto.ChatModelOrchestrator {
+			current.Planner, current.Executor = role(neon, p.Planner.Effort), role(neon, p.Executor.Effort)
+		} else {
+			current = proto.ChatModelSelection{ID: neon.ID, Name: neon.Name, Effort: "high"}
+		}
+		value := current
+		return proto.ChatModelResult{Sent: true, Current: &value}, nil
+	}
+	h.f.mu.Unlock()
+	h.agy(agySelf(4712, proto.StateIdle, ""))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	pane := h.a.m.Chats["one"]
+	until(t, h.p.drain, func() bool { return pane.AgentModel.ID == proto.ChatModelOrchestrator && pane.Mode == "plan" })
+	if pane.AgentModel.Planner.Name != "Gemini 4 Neon" || pane.AgentModel.Executor.Effort != "xhigh" || pane.ModelRoles != nil {
+		t.Fatalf("model %+v, roles %+v", pane.AgentModel, pane.ModelRoles)
+	}
+	h.a.do(view.Action{Kind: view.DoChatModels, Session: "one"})
+	until(t, h.p.drain, func() bool { return pane.ModelRoles != nil && !pane.ModelsLoading })
+	choose := func(id, effort string, roles *[2]proto.ChatModelRole) {
+		h.a.do(view.Action{Kind: view.DoChatModelChoose, Session: "one", ID: id, Name: effort, Roles: roles})
+		h.p.drain()
+	}
+	choose(proto.ChatModelOrchestrator, "", nil)                                                                      // no roles
+	choose(proto.ChatModelOrchestrator, "", &[2]proto.ChatModelRole{{ID: hydrogen.ID, Effort: "low"}, {ID: neon.ID}}) // not a planner
+	choose(proto.ChatModelOrchestrator, "", &[2]proto.ChatModelRole{{ID: neon.ID, Effort: "max"}, {ID: neon.ID}})     // no such level
+	choose(proto.ChatModelOrchestrator, "", &[2]proto.ChatModelRole{{ID: neon.ID, Effort: "xhigh"}, {ID: hydrogen.ID, Effort: "xhigh"}})
+	choose(neon.ID, "", &[2]proto.ChatModelRole{{ID: neon.ID, Effort: "low"}, {ID: neon.ID, Effort: "low"}}) // roles on a plain model
+	if len(writes) != 0 || pane.Sending {
+		t.Fatalf("%d writes, sending %v", len(writes), pane.Sending)
+	}
+	choose(proto.ChatModelOrchestrator, "", &[2]proto.ChatModelRole{{ID: neon.ID, Effort: "low"}, {ID: neon.ID, Effort: "high"}})
+	until(t, h.p.drain, func() bool { return len(writes) == 1 && !pane.Sending })
+	p := <-writes
+	if p.AgentPID != 4712 || p.TranscriptPath != "" || p.Binding != binding || p.Model != proto.ChatModelOrchestrator || p.Effort != "" ||
+		p.Planner == nil || *p.Planner != (proto.ChatModelRole{ID: neon.ID, Effort: "low"}) || p.Executor == nil || *p.Executor != (proto.ChatModelRole{ID: neon.ID, Effort: "high"}) {
+		t.Fatalf("applied %+v", p)
+	}
+	if pane.Send == view.ChatSendSwitchLost || pane.AgentModel.Executor.ID != neon.ID || pane.AgentModel.Planner.Effort != "low" {
+		t.Fatalf("send %v, model %+v", pane.Send, pane.AgentModel)
+	}
+	// A write ends its catalog's binding: the picker opens again for the next.
+	h.a.do(view.Action{Kind: view.DoChatModels, Session: "one"})
+	until(t, h.p.drain, func() bool { return h.a.chats["one"].modelWatch.binding != "" && !pane.ModelsLoading })
+	choose(neon.ID, "", nil)
+	until(t, h.p.drain, func() bool { return len(writes) == 1 && !pane.Sending })
+	if p := <-writes; p.Model != neon.ID || p.Effort != "" || p.Planner != nil || p.Executor != nil {
+		t.Fatalf("applied %+v", p)
+	}
+	if pane.Send == view.ChatSendSwitchLost || pane.AgentModel.ID != neon.ID || pane.AgentModel.Effort != "high" {
+		t.Fatalf("send %v, model %+v", pane.Send, pane.AgentModel)
+	}
+}

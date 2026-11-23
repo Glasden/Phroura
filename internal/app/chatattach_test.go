@@ -515,7 +515,7 @@ func TestChatAttachNeedsText(t *testing.T) {
 	h.a.chatSend("one", " ", false)
 	h.p.drain()
 	h.a.AfterFrame()
-	if ct.input() != "" || len(pane.Attachments) != 1 || pane.Sent != 0 || len(h.f.readyChecks()) != 0 {
+	if ct.input() != "" || len(pane.Attachments) != 1 || pane.Sent != 0 || len(h.f.readyChecks()) != 0 || len(h.f.sendCalls()) != 0 {
 		t.Fatal("attachments alone went to agy")
 	}
 }
@@ -550,25 +550,6 @@ func TestChatAttachSendRequiresReadyAndSameHost(t *testing.T) {
 				t.Fatal("invalid path not reported")
 			}
 		})
-	}
-}
-
-func TestChatAttachSequenceHoldsWhenTurnStarts(t *testing.T) {
-	h, pane, ct := chatPTYSending(t)
-	chatReadyAttachments(h, "/uploads/one.txt", "/uploads/two.txt")
-	h.send(t, pane, "body")
-	want := bracketed("/uploads/one.txt ")
-	until(t, h.p.drain, func() bool { return ct.input() == want })
-	h.enter(t)
-	want += bracketed("/uploads/two.txt ")
-	until(t, h.p.drain, func() bool { return ct.input() == want })
-	h.status(proto.StateRunning)
-	h.enter(t)
-	if ct.input() != want || pane.Send != view.ChatSendHeld || pane.Sending || len(h.enterTimers()) != 0 {
-		t.Fatalf("input %q send %v sending %v", ct.input(), pane.Send, pane.Sending)
-	}
-	if pane.Draft != "body" {
-		t.Fatalf("unsent text not back in the box: %q", pane.Draft)
 	}
 }
 
@@ -608,30 +589,12 @@ func TestChatAttachSendAfterReconnect(t *testing.T) {
 	if block := h.a.chatSendBlock("one", cs); block != view.ChatSendReady {
 		t.Fatalf("reconnected send blocked: %v, available %v, setup %v, status %+v", block, cs.pane.Available, h.a.chatSetup(cs), h.a.statuses["one"])
 	}
-	claude, _ := proto.LookupAgent(proto.AgentClaude)
-	if _, ok := h.a.chatAttachInputs(cs, claude); !ok {
+	if paths, ok := h.a.chatAttachPaths(cs); !ok || len(paths) != 1 {
 		t.Fatalf("reconnected attachments: %+v", cs.pane.Attachments)
 	}
 	h.sendViaServe(t, pane, "", false)
 	if got := h.f.sendCalls(); len(got) != 1 || !slices.Equal(got[0].Attachments, []string{"/uploads/one.txt"}) || ct.input() != "" {
 		t.Fatalf("sends %+v, terminal input %q", got, ct.input())
-	}
-}
-
-func TestChatAttachChangedWhileSendChecks(t *testing.T) {
-	h, pane, ct := chatPTYSending(t)
-	chatReadyAttachments(h, "/uploads/one.txt")
-	release := h.holdReady()
-	pane.Draft = "body"
-	h.a.chatSend("one", "body", false)
-	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) == 1 })
-	// This check needs no SFTP connection; transfer cleanup is covered separately.
-	h.c.files = nil
-	h.a.chatAttachRemove("one", pane.Attachments[0].ID)
-	release()
-	until(t, h.p.drain, func() bool { return !h.a.chats["one"].send.busy })
-	if ct.input() != "" || pane.Draft != "body" || pane.Sent != 0 {
-		t.Fatal("changed attachments sent")
 	}
 }
 
@@ -652,5 +615,21 @@ func TestChatAttachSentFilesRemainOnServer(t *testing.T) {
 	data, err := os.ReadFile(remote)
 	if err != nil || string(data) != "keep" {
 		t.Fatalf("sent upload removed: %q %v", data, err)
+	}
+}
+
+// TestChatSendImageOnlyUsesServe: an image alone goes to Claude by serve, which pastes it
+// and waits for its placeholder (ADR-0042, protocol §6.20).
+func TestChatSendImageOnlyUsesServe(t *testing.T) {
+	h, pane, ct := chatSending(t)
+	chatReadyAttachments(h, "/uploads/a.webp")
+	h.sendViaServe(t, pane, "", false)
+	got := h.f.sendCalls()
+	if len(got) != 1 || got[0].Text != "" || !slices.Equal(got[0].Attachments, []string{"/uploads/a.webp"}) {
+		t.Fatalf("sends %+v", got)
+	}
+	if pane.Sending || pane.Sent != 1 || len(pane.Attachments) != 0 || len(h.f.readyChecks()) != 0 || ct.input() != "" {
+		t.Fatalf("sending %v, sent %d, attachments %+v, ready calls %v, terminal %q",
+			pane.Sending, pane.Sent, pane.Attachments, h.f.readyChecks(), ct.input())
 	}
 }

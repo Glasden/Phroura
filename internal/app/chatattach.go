@@ -381,26 +381,6 @@ func (a *App) chatAttachDrop(cs *chatState) {
 	a.chatAttachStart(cs)
 }
 
-// chatAttachInputs is what a send pastes for the box's attachments, one path a paste
-// in the order added, or false when they can't go. imageWait, the agent's
-// ChatImageWait, marks the image paths the send waits for (ADR-0042). UI thread.
-func (a *App) chatAttachInputs(cs *chatState, spec proto.AgentSpec) ([]chatInput, bool) {
-	paths, ok := a.chatAttachPaths(cs)
-	if !ok || len(paths) == 0 {
-		return nil, ok
-	}
-	texts, ok := uploadInput(paths)
-	if !ok {
-		a.chatSendRefused(cs, view.ChatSendFailed)
-		return nil, false
-	}
-	inputs := make([]chatInput, len(texts))
-	for i, text := range texts {
-		inputs[i] = chatInput{text: text, image: spec.ChatImageWait && spec.ChatImagePath(paths[i])}
-	}
-	return inputs, true
-}
-
 // chatAttachPaths returns the uploaded server paths in the order the user added them.
 func (a *App) chatAttachPaths(cs *chatState) ([]string, bool) {
 	if !view.ChatAttachReadyAll(cs.pane.Attachments) {
