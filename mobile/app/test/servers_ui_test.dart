@@ -154,10 +154,10 @@ void main() {
       await settle(tester);
       expect(two.servers.removed, ['sg']);
       expect(find.byType(ServerPage), findsNothing);
-      // One left: its card, as before.
-      expect(find.byType(ServerCard), findsOneWidget);
-      expect(find.byType(ServerRow), findsNothing);
-      expect(find.text('主机指纹'), findsOneWidget);
+      // One left: still a row into its detail (ADR-0105).
+      expect(find.byType(ServerRow), findsOneWidget);
+      expect(find.byType(ServerCard), findsNothing);
+      expect(find.text('主机指纹'), findsNothing);
     });
 
     testWidgets('the other one removed: this detail stays, without "remove"', (tester) async {
@@ -264,7 +264,7 @@ void main() {
       Navigator.of(tester.element(find.byType(KeysPage))).pop();
       await settle(tester);
       expect(tester.takeException(), isNull);
-      expect(find.byType(ServerCard), findsOneWidget);
+      expect(find.byType(ServerRow), findsOneWidget);
     });
 
     testWidgets('keep-alive: a track each under its name; the screen-off line once', (tester) async {

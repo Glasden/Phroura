@@ -2200,7 +2200,7 @@
   "@settingsTitle": {
     "description": "Title of the settings page (DESIGN-mobile §14). settings* keys go after this one."
   },
-  "settingsIntro": "Only this phone. Agent, hook and terminal settings are on the desktop.",
+  "settingsIntro": "Tap a server for its connection, fingerprint and sub-agents; the rest is this phone's. Agent, hook and terminal settings are on the desktop.",
   "@settingsIntro": {
     "description": "Line under the settings title (§14.1)."
   },
@@ -2249,19 +2249,7 @@
   "settingsKey": "This phone's key",
   "settingsKeyNone": "No key yet",
   "settingsHostKey": "Host fingerprint",
-  "settingsHostKeyCheckedOn": "Checked · {month}/{day}",
-  "@settingsHostKeyCheckedOn": {
-    "placeholders": {
-      "month": {
-        "type": "String"
-      },
-      "day": {
-        "type": "String"
-      }
-    }
-  },
   "settingsHostKeyChecked": "Checked",
-  "settingsHostKeyNone": "Not checked yet",
   "settingsNotifyWaiting": "When waiting for you",
   "settingsNotifyWaitingNote": "The agent stops to ask you or wants approval",
   "settingsNotifyTurn": "When a turn ends",
@@ -2312,10 +2300,6 @@
     }
   },
   "settingsAboutHelperUnknown": "Not connected yet",
-  "settingsKeysTitle": "Key and fingerprint",
-  "@settingsKeysTitle": {
-    "description": "Title of the sub-page of §14.4."
-  },
   "settingsKeysHow": "Add this line to {file} on the server. The leading {restrict} turns off forwarding and terminals: the phone only needs exec.",
   "@settingsKeysHow": {
     "placeholders": {

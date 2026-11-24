@@ -30,6 +30,9 @@ void main() {
     testWidgets('spawn settings $name', (tester) async {
       final store = storeFor(Scenario.spawning, theme, material);
       await pumpApp(tester, store, home: const SettingsPage());
+      // In the server's detail (§17.4, ADR-0105).
+      await tester.tap(find.byType(ServerRow).first);
+      await settle(tester);
       expect(find.text('由手机接派活'), findsOneWidget);
       await Scrollable.ensureVisible(tester.element(find.text('允许的位置')), alignment: .55);
       await settle(tester);
@@ -58,6 +61,8 @@ void main() {
   testWidgets('revoking an allowed place empties the list', (tester) async {
     final store = storeFor(Scenario.spawning, ThemeChoice.dark, GlassMaterial.solid);
     await pumpApp(tester, store, home: const SettingsPage());
+    await tester.tap(find.byType(ServerRow).first);
+    await settle(tester);
     // Which presets ask follows the desktop: no list of them here (ADR-0097).
     expect(find.text('免确认的预设'), findsNothing);
     await tester.ensureVisible(find.text('允许的位置'));

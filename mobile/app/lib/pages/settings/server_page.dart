@@ -19,7 +19,7 @@ import 'settings_page.dart' show HelperRow, ServerCard, confirmRemoveServer;
 Future<void> openServer(BuildContext context, PhoneServer server) =>
     pushPage(context, (_) => ServerPage(server: server));
 
-/// One server of several (§16.5): its card, and under it the failure card
+/// One server (§16.5, ADR-0105): its card, and under it the failure card
 /// when it can't connect; its own last 24 hours; its fingerprint; its
 /// helper; removing it. It stays while the phone keeps the server, set up
 /// or being set up again (its fingerprint forgotten, its address changed),
@@ -93,7 +93,7 @@ class _ServerPageState extends State<ServerPage> {
         return SettingsScaffold(
           title: TextSafe.line(v.server, serverNameShown),
           children: [
-            ServerCard(view: v, source: _link, landing: false, failureBelow: true),
+            ServerCard(view: v, source: _link, failureBelow: true),
             if (v.state == LinkState.failed) ...[
               const SizedBox(height: Space.card),
               FailureCard(view: v, source: _link),

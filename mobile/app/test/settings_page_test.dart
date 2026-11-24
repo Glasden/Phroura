@@ -5,6 +5,7 @@ import 'package:phroura/pages/settings/appearance_page.dart';
 import 'package:phroura/pages/settings/keep_alive_page.dart';
 import 'package:phroura/pages/settings/keys_page.dart';
 import 'package:phroura/pages/settings/parts.dart';
+import 'package:phroura/pages/settings/server_page.dart';
 import 'package:phroura/pages/settings/settings_page.dart';
 import 'package:phroura/state/connection.dart';
 import 'package:phroura/state/device.dart';
@@ -64,6 +65,13 @@ FakeDevice _device(PhoneStore s) => s.device as FakeDevice;
 
 Finder _button(String label) => find.widgetWithText(SettingsButton, label);
 
+/// Opens the only server's detail from the home page (§16.5, ADR-0105).
+Future<void> _openServer(WidgetTester tester) async {
+  await tester.tap(find.byType(ServerRow));
+  await settle(tester);
+  expect(find.byType(ServerPage), findsOneWidget);
+}
+
 /// Scrolls the page's list until [finder] shows.
 Future<void> _reach(WidgetTester tester, Finder finder) async {
   await tester.scrollUntilVisible(finder, 200, scrollable: find.byType(Scrollable).first);
@@ -89,9 +97,13 @@ void main() {
       final s = store.settings;
       expect(find.text('设置'), findsOneWidget);
       expect(find.text('ED25519 · SHA256:4kPqZ…9wLm'), findsOneWidget);
-      expect(find.text('已核对 · 11 月 13 日'), findsOneWidget);
+      // The server is a row however many there are; its fingerprint, helper
+      // and spawn settings are in its detail (ADR-0105).
+      expect(find.byType(ServerRow), findsOneWidget);
+      expect(find.byType(ServerCard), findsNothing);
+      expect(find.text('主机指纹'), findsNothing);
+      expect(find.text('由手机接派活'), findsNothing);
 
-      // The spawn group (§17.4) comes first: its switch is the first.
       await _reach(tester, find.text('子代理一轮结束时'));
       await tester.tap(find.text('在等你时'));
       await settle(tester);
@@ -140,6 +152,7 @@ void main() {
     testWidgets('disconnect and connect call the source (§14.3)', (tester) async {
       final store = _store();
       await pumpApp(tester, store, home: const SettingsPage());
+      await _openServer(tester);
       expect(find.text('已连接 · 2:14:08'), findsOneWidget);
       await tester.tap(_button('断开'));
       await settle(tester);
@@ -171,6 +184,7 @@ void main() {
     testWidgets('changing the server: the first run\'s form, the fingerprint checked again (§14.3)', (tester) async {
       final store = _store();
       await pumpApp(tester, store, home: const SettingsPage());
+      await _openServer(tester);
       await tester.tap(_button('修改服务器…'));
       await settle(tester);
       expect(find.text('修改服务器'), findsOneWidget);
@@ -195,22 +209,23 @@ void main() {
       await tester.tap(find.text('连接'));
       await settle(tester);
       expect(_link(store).connects, 1);
-      expect(find.text('设置'), findsOneWidget);
+      expect(find.byType(ServerPage), findsOneWidget);
     });
   });
 
   testWidgets('naming the server: the same form, and nothing reconnects (§14.3)', (tester) async {
     final store = _store();
     await pumpApp(tester, store, home: const SettingsPage());
+    await _openServer(tester);
     await tester.tap(_button('修改服务器…'));
     await settle(tester);
     await tester.enterText(find.byType(TextField).at(3), '香港开发机');
     await tester.pump();
     await tester.tap(find.text('完成'));
     await settle(tester);
-    expect(find.text('设置'), findsOneWidget);
+    expect(find.byType(ServerPage), findsOneWidget);
     expect(_link(store).value.server, '香港开发机');
-    expect(find.text('香港开发机'), findsOneWidget);
+    expect(find.text('香港开发机'), findsWidgets);
     expect(find.text('ubuntu@dev-hk.example:22'), findsOneWidget);
     expect((_link(store).servers, _link(store).connects, _link(store).disconnects), (0, 0, 0));
 
@@ -229,7 +244,9 @@ void main() {
       await pumpApp(tester, store, home: const SettingsPage());
       await tester.tap(find.text('这台手机的钥匙'));
       await settle(tester);
-      expect(find.text('钥匙和指纹'), findsOneWidget);
+      // The key's page alone (ADR-0105): its title names it.
+      expect(find.byType(KeysPage), findsOneWidget);
+      expect(find.byType(HostKeyCard), findsNothing);
 
       await tester.tap(_button('复制这一行'));
       await tester.pump();
@@ -249,7 +266,16 @@ void main() {
       expect(_link(store).newKeys, 1);
       expect(find.textContaining('phroura-phone-2', findRichText: true), findsWidgets);
 
-      await _reach(tester, _button('忘掉这个指纹…'));
+      // The fingerprint is in the server's detail.
+      await tester.tap(find.bySemanticsLabel('返回'));
+      await settle(tester);
+      await _openServer(tester);
+      await tester.scrollUntilVisible(
+        _button('忘掉这个指纹…'),
+        200,
+        scrollable: find.descendant(of: find.byType(ServerPage), matching: find.byType(Scrollable)).first,
+      );
+      await settle(tester);
       await tester.tap(_button('忘掉这个指纹…'));
       await settle(tester);
       expect(find.text('忘掉 dev-hk 的指纹？'), findsOneWidget);
@@ -393,9 +419,23 @@ void main() {
       testWidgets('settings server form $look', (tester) async {
         final store = _store(theme: theme, material: material);
         await pumpApp(tester, store, home: const SettingsPage());
+        await _openServer(tester);
         await tester.tap(_button('修改服务器…'));
         await settle(tester);
         await shot(tester, 'settings-server-form-$look');
+      });
+      // The only server's detail (§16.5, ADR-0105): what was on the home page.
+      testWidgets('settings server $look', (tester) async {
+        final store = _store(theme: theme, material: material);
+        await pumpApp(tester, store, home: const SettingsPage());
+        await _openServer(tester);
+        await shot(tester, 'settings-server-$look');
+        await tester.drag(
+          find.descendant(of: find.byType(ServerPage), matching: find.byType(Scrollable)).first,
+          const Offset(0, -3000),
+        );
+        await settle(tester);
+        await shot(tester, 'settings-server-end-$look');
       });
     }
 

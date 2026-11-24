@@ -20,12 +20,12 @@ import 'appearance_page.dart';
 import 'keep_alive_page.dart';
 import 'keys_page.dart';
 import 'parts.dart';
-import 'spawn_settings.dart';
 import 'server_page.dart';
 
-/// Settings (DESIGN-mobile §14, canvas G1): only this phone's. The server
-/// card, then four groups: connection, notifications, appearance and chat,
-/// about. It grows out of the server capsule (§14.1).
+/// Settings (DESIGN-mobile §14, canvas G1, ADR-0105): the servers, a row
+/// each into its detail, however many there are; then four groups of this
+/// phone's: connection, notifications, appearance and chat, about. It grows
+/// out of the server capsule (§14.1).
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -67,11 +67,6 @@ class _SettingsPageState extends State<SettingsPage> {
     await openServerForm(context, source, adding: true);
   }
 
-  /// The one being added under the only server's card (§16.5).
-  Future<void> _removeAdding(ConnectionSource adding, ServersSource servers) async {
-    if (await confirmRemoveServer(context, adding.value)) servers.removeAdding();
-  }
-
   @override
   Widget build(BuildContext context) {
     final store = _store;
@@ -88,39 +83,26 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// The server (§14.3): one's card; with several, a row each that opens
-  /// its detail, the unfinished one last; and a way to add one more (§16.5).
-  List<Widget> _servers(BuildContext context, ServersSource servers, ConnectionSource first) {
-    final l = L10n.of(context);
+  /// The servers (§16.5, ADR-0105): a row each that opens its detail, one
+  /// alone too, the unfinished one last; and a way to add one more. The only
+  /// one set up, or being set up again, takes the capsule's dot (§14.1).
+  List<Widget> _servers(BuildContext context, ServersSource servers) {
     final unfinished = _addOpen ? null : servers.adding;
     final room = (servers.adding == null || _addOpen) && servers.all.length < serversMost;
-    if (servers.several) {
-      return [
-        SettingsGroup(
-          children: [
-            for (final s in servers.all) ServerRow(view: s.connection.value, onTap: () => openServer(context, s)),
-            if (unfinished != null)
-              ServerRow(
-                view: unfinished.value,
-                onTap: () =>
-                    openServer(context, PhoneServer(id: '', connection: unfinished, sessions: _store.sessions)),
-              ),
-          ],
-        ),
-        if (room) AddServerButton(onTap: _add),
-      ];
-    }
+    final alone = servers.all.length <= 1;
     return [
-      ServerCard(view: first.value, source: first),
-      // A second one left unfinished: its card under the first (§16.5).
-      if (unfinished != null && !identical(unfinished, first)) ...[
-        ServerCard(view: unfinished.value, source: unfinished, landing: false, top: Space.card),
-        DangerAction(
-          label: l.settingsRemoveServer,
-          note: l.settingsRemoveServerNote,
-          onTap: () => _removeAdding(unfinished, servers),
-        ),
-      ],
+      SettingsGroup(
+        children: [
+          for (final s in servers.all)
+            ServerRow(view: s.connection.value, landing: alone, onTap: () => openServer(context, s)),
+          if (unfinished != null)
+            ServerRow(
+              view: unfinished.value,
+              landing: servers.all.isEmpty,
+              onTap: () => openServer(context, PhoneServer(id: '', connection: unfinished, sessions: _store.sessions)),
+            ),
+        ],
+      ),
       if (room) AddServerButton(onTap: _add),
     ];
   }
@@ -134,7 +116,6 @@ class _SettingsPageState extends State<SettingsPage> {
     final links = servers.all.isEmpty ? [?servers.adding] : [for (final s in servers.all) s.connection];
     if (links.isEmpty) return const SizedBox.shrink();
     final v = links.first.value;
-    final several = servers.all.length > 1;
     return SettingsScaffold(
       contentTop: Floating.top + Floating.control + Floating.gap,
       fade: 84,
@@ -147,63 +128,22 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: Text(l.settingsIntro, style: t.callout.copyWith(color: t.color.textMuted)),
           ),
         ),
-        ..._servers(context, servers, links.first),
-        // One server: its spawn settings under it (§17.4); several, in each
-        // one's detail.
-        if (!servers.several && servers.all.isNotEmpty) SpawnGroup(serverId: servers.all.first.id),
+        ..._servers(context, servers),
+        // This phone's from here (ADR-0105): each server's fingerprint,
+        // helper and spawn settings are in its detail (§16.5, §17.4).
         GroupLabel(l.settingsGroupConnection),
-        SettingsGroup(
-          children: [
-            SettingsRow(
-              icon: PhIcon.keyRound,
-              title: l.settingsKey,
-              subtitle: _keyLine(context, v),
-              chevron: true,
-              onTap: () => openKeys(context),
-            ),
-            // With several, each fingerprint is in its server's detail (§16.5).
-            if (!several)
-              SettingsRow(
-                icon: PhIcon.shieldCheck,
-                title: l.settingsHostKey,
-                subtitle: v.trustedHostKey == null
-                    ? l.settingsHostKeyNone
-                    : v.hostKeyTrustedAt == null
-                    ? l.settingsHostKeyChecked
-                    : l.settingsHostKeyCheckedOn('${v.hostKeyTrustedAt!.month}', '${v.hostKeyTrustedAt!.day}'),
-                chevron: true,
-                onTap: () => openKeys(context),
-              ),
-          ],
-        ),
-        GroupLabel(l.settingsGroupNotify),
         ListenableBuilder(
-          listenable: Listenable.merge([store.settings, store.device]),
+          listenable: store.device,
           builder: (context, _) {
-            final s = store.settings;
             final wanting = store.device.value.wanting;
             return SettingsGroup(
               children: [
-                SwitchRow(
-                  icon: PhIcon.bell,
-                  title: l.settingsNotifyWaiting,
-                  subtitle: l.settingsNotifyWaitingNote,
-                  value: s.notifyWaiting,
-                  onChanged: (on) => s.notifyWaiting = on,
-                ),
-                SwitchRow(
-                  icon: PhIcon.checkCheck,
-                  title: l.settingsNotifyTurn,
-                  subtitle: l.settingsNotifyTurnNote,
-                  value: s.notifyTurnEnded,
-                  onChanged: (on) => s.notifyTurnEnded = on,
-                ),
-                SwitchRow(
-                  icon: PhIcon.bot,
-                  title: l.settingsNotifySubagents,
-                  subtitle: l.settingsNotifySubagentsNote,
-                  value: s.notifySubagents,
-                  onChanged: (on) => s.notifySubagents = on,
+                SettingsRow(
+                  icon: PhIcon.keyRound,
+                  title: l.settingsKey,
+                  subtitle: _keyLine(context, v),
+                  chevron: true,
+                  onTap: () => openKeys(context),
                 ),
                 SettingsRow(
                   icon: PhIcon.smartphone,
@@ -226,6 +166,38 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                   chevron: true,
                   onTap: () => openKeepAlive(context),
+                ),
+              ],
+            );
+          },
+        ),
+        GroupLabel(l.settingsGroupNotify),
+        ListenableBuilder(
+          listenable: store.settings,
+          builder: (context, _) {
+            final s = store.settings;
+            return SettingsGroup(
+              children: [
+                SwitchRow(
+                  icon: PhIcon.bell,
+                  title: l.settingsNotifyWaiting,
+                  subtitle: l.settingsNotifyWaitingNote,
+                  value: s.notifyWaiting,
+                  onChanged: (on) => s.notifyWaiting = on,
+                ),
+                SwitchRow(
+                  icon: PhIcon.checkCheck,
+                  title: l.settingsNotifyTurn,
+                  subtitle: l.settingsNotifyTurnNote,
+                  value: s.notifyTurnEnded,
+                  onChanged: (on) => s.notifyTurnEnded = on,
+                ),
+                SwitchRow(
+                  icon: PhIcon.bot,
+                  title: l.settingsNotifySubagents,
+                  subtitle: l.settingsNotifySubagentsNote,
+                  value: s.notifySubagents,
+                  onChanged: (on) => s.notifySubagents = on,
                 ),
               ],
             );
@@ -265,8 +237,8 @@ class _SettingsPageState extends State<SettingsPage> {
           },
         ),
         GroupLabel(l.settingsGroupAbout),
-        // With several, each helper is in its server's detail (§16.5).
-        _About(app: v.appVersion, helpers: several ? const [] : [v]),
+        // Each server's helper is in its detail (§16.5).
+        _About(app: v.appVersion),
       ],
     );
   }
@@ -381,14 +353,7 @@ class AddServerButton extends StatelessWidget {
 /// The server (§14.3): its name, `user@host:port`, how the connection is,
 /// "disconnect" or, once stopped, "connect", and "change server…".
 class ServerCard extends StatelessWidget {
-  const ServerCard({
-    super.key,
-    required this.view,
-    required this.source,
-    this.landing = true,
-    this.top = 0,
-    this.failureBelow = false,
-  });
+  const ServerCard({super.key, required this.view, required this.source, this.top = 0, this.failureBelow = false});
   final ConnectionView view;
   final ConnectionSource source;
 
@@ -397,9 +362,6 @@ class ServerCard extends StatelessWidget {
   /// "disconnect".
   final bool failureBelow;
 
-  /// The capsule's dot lands on its mark (§14.1): with one server only
-  /// (§16.1).
-  final bool landing;
   final double top;
 
   @override
@@ -443,7 +405,7 @@ class ServerCard extends StatelessWidget {
             ),
           ],
         ),
-        _LinkLine(view: v, landing: landing, reason: failureBelow),
+        _LinkLine(view: v, reason: failureBelow),
         Transform.translate(
           offset: const Offset(0, -2),
           child: Wrap(
@@ -476,12 +438,10 @@ class ServerCard extends StatelessWidget {
 
 /// How the connection is, with the capsule's mark (§10.3): connected and for
 /// how long; connecting or reconnecting; can't connect; stopped by the user,
-/// who is told it will not come back by itself (§14.3). The capsule's dot
-/// flies to the mark as settings grows out of the capsule, and back (§14.1).
+/// who is told it will not come back by itself (§14.3).
 class _LinkLine extends StatelessWidget {
-  const _LinkLine({required this.view, required this.landing, this.reason = false});
+  const _LinkLine({required this.view, this.reason = false});
   final ConnectionView view;
-  final bool landing;
 
   /// Can't connect says why (§16.5).
   final bool reason;
@@ -513,7 +473,7 @@ class _LinkLine extends StatelessWidget {
     );
     return Row(
       children: [
-        if (landing) GrowLanding(child: mark) else mark,
+        mark,
         const SizedBox(width: 8),
         Expanded(child: words),
       ],
@@ -563,18 +523,22 @@ Widget linkWords(
   };
 }
 
-/// A server's row with several (§16.5): its mark, its name, how it is, and
-/// the arrow into its detail.
+/// A server's row (§16.5): its mark, its name, how it is, and the arrow
+/// into its detail.
 class ServerRow extends StatelessWidget {
-  const ServerRow({super.key, required this.view, required this.onTap});
+  const ServerRow({super.key, required this.view, required this.onTap, this.landing = false});
   final ConnectionView view;
   final VoidCallback onTap;
+
+  /// The capsule's dot lands on its mark (§14.1): the only server's.
+  final bool landing;
 
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
+    final mark = ServerMark(view.state, size: 8);
     return SettingsRow(
-      leading: ServerMark(view.state, size: 8),
+      leading: landing ? GrowLanding(child: mark) : mark,
       title: TextSafe.line(view.server, serverNameShown),
       subtitle: linkWords(
         context,
@@ -602,13 +566,10 @@ Future<bool> confirmRemoveServer(BuildContext context, ConnectionView v) {
   );
 }
 
-/// The app's version, and the helper's with its protocol (§14.1).
+/// The app's version (§14.1); each server's helper is in its detail.
 class _About extends StatelessWidget {
-  const _About({required this.app, required this.helpers});
+  const _About({required this.app});
   final String? app;
-
-  /// The one server's; with several none, each in its detail (§16.5).
-  final List<ConnectionView> helpers;
 
   @override
   Widget build(BuildContext context) {
@@ -622,7 +583,6 @@ class _About extends StatelessWidget {
           minHeight: SettingsSize.aboutRow,
           trailing: Text(TextSafe.line(app ?? '', rowTextMost), style: mono),
         ),
-        for (final v in helpers) HelperRow(view: v, title: l.settingsAboutHelper),
       ],
     );
   }

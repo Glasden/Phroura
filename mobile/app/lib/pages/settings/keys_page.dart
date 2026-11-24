@@ -55,31 +55,19 @@ class _KeysPageState extends State<KeysPage> with CopyFeedback {
       listenable: _servers,
       builder: (context, _) {
         if (_links.isEmpty) return const SizedBox.shrink();
-        // With several, the fingerprints are in each server's detail (§16.5).
-        final several = _servers.several;
+        // The key's alone, its title naming it: each fingerprint is in its
+        // server's detail (§16.5, ADR-0105).
         return ListenableBuilder(
           listenable: Listenable.merge(_links),
           builder: (context, _) {
             final v = _source.value;
             return SettingsScaffold(
-              title: several ? l.settingsKey : l.settingsKeysTitle,
+              title: l.settingsKey,
               children: [
-                // With several, the page is the key's alone: its title names it.
-                if (!several) GroupLabel(l.settingsKey, top: 0),
                 _keyCard(context, v),
                 if (v.publicKeyLine != null) ...[
                   _lostCard(context, v),
                   DangerAction(label: l.settingsNewKey, note: l.settingsNewKeyNote, onTap: () => _newKey(v)),
-                ],
-                if (!several) ...[
-                  GroupLabel(l.settingsHostKey, top: v.publicKeyLine == null ? SettingsSize.labelTop : 26),
-                  HostKeyCard(view: v),
-                  if (v.trustedHostKey != null)
-                    DangerAction(
-                      label: l.settingsForget,
-                      note: l.settingsForgetNote,
-                      onTap: () => confirmForgetHostKey(context, v, _source),
-                    ),
                 ],
               ],
             );
