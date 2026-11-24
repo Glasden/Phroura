@@ -2133,7 +2133,7 @@ serve 依次做：
 
 - **产物和 agy 自己的文件**（ADR-0090 第 6 条、ADR-0110 §8）。上表"写""改"两类的 `toolUse` 行另有两个可选字段，都只看这一行自己的参数和记录的路径，不读别的文件：
   - `agentDir`：摘要的路径是干净的绝对路径，并且在这份记录所在的 `brain/` 之下（记录路径里 `/brain/` 及之前的部分，任何对话的目录都算）时为 `true`，否则省略。这类文件是 agy 的计划书、草稿和产物，不在工作区：Chat 的变更卡片、`turns.subscribe` 的 `files` 都不算它（ADR-0039 的卡片只说仓库的改动）。
-  - `artifact`：这次写、改的是给用户看的产物文档时带，`{"path", "summary", "feedback"}`。满足任一条件就算：参数里的 `ArtifactMetadata` 是对象，而且其中的 `UserFacing` 不是 `false`（缺省、`null` 都算）；或者摘要路径的上一级目录正好是这份记录所属对话的目录（`brain/<id>`），文件名不以 `.` 开头、不以 `.metadata.json` 结尾（agy 自己写的旁注文件）。`path` 是摘要的路径，要是干净的绝对路径、合法 UTF-8、不含控制字符、最长 4096 字节，不合格的整个省略 `artifact`。`summary` 取 `ArtifactMetadata.Summary` 的非空字符串，空白折叠成一个空格、最多 300 个 rune，没有就省略；`feedback` 在 `ArtifactMetadata.RequestFeedback` 为 `true` 时为 `true`，否则省略。结果是不是错误不影响这两个字段，终端自己看配对的结果。
+  - `artifact`：这次写、改的是给用户看的产物文档时带，`{"path", "summary", "feedback"}`。`ArtifactMetadata.UserFacing` 显式为 `false` 的不算；其余满足任一条件就算：参数里的 `ArtifactMetadata` 是对象（`UserFacing` 缺省、`null` 都算）；或者摘要路径的上一级目录正好是这份记录所属对话的目录（`brain/<id>`），文件名不以 `.` 开头、不以 `.metadata.json` 结尾（agy 自己写的旁注文件）。`path` 是摘要的路径，要是干净的绝对路径、合法 UTF-8、不含控制字符、最长 4096 字节，不合格的整个省略 `artifact`。`summary` 取 `ArtifactMetadata.Summary` 的非空字符串，空白折叠成一个空格、最多 300 个 rune，没有就省略；`feedback` 在 `ArtifactMetadata.RequestFeedback` 为 `true` 时为 `true`，否则省略。结果是不是错误不影响这两个字段，终端自己看配对的结果。
 
 - 行的 `at` 取 `created_at`（秒精度）；回合摘要也按适配器取这个时间。
 - 工具结果和用户行的图片见上表和 §6.17（ADR-0063 取代第一版的“恒为 0”，ADR-0090 第 7 条取代“`logs/media/` 下的不取”）；“上一轮”见 §6.18；子 agent 的记录不提供。
