@@ -41,22 +41,21 @@ type statsDelegatedPromptRow struct {
 	Payload json.RawMessage
 }
 
+func (r statsDelegatedPromptRow) isClaudeRequest() bool {
+	// Older records have only the assistant entry. An API failure can also
+	// be recorded with model <synthetic> and no request ID.
+	return !r.IsVirtual && (r.Type == "api-request" || r.Type == "assistant" &&
+		(r.IsAPIErrorMessage || r.RequestID != "" && r.Message.Model != "<synthetic>" &&
+			len(r.Message.Usage) > 0 && r.Message.Usage[0] == '{'))
+}
+
 func (claudeAgent) StatsDelegatedPrompt(line []byte) (prompt string, request bool) {
 	var row statsDelegatedPromptRow
-	if json.Unmarshal(line, &row) != nil {
+	if json.Unmarshal(line, &row) != nil || row.IsVirtual {
 		return "", false
 	}
-	switch row.Type {
-	case "api-request":
-		return "", !row.IsVirtual
-	case "assistant":
-		// Older records have only the assistant entry for a request.
-		return "", !row.IsVirtual && (row.IsAPIErrorMessage || row.RequestID != "" && row.Message.Model != "<synthetic>" &&
-			len(row.Message.Usage) > 0 && row.Message.Usage[0] == '{')
-	case "user":
-		if !row.IsMeta {
-			return claudeUserText(row.Message.Content), false
-		}
+	if row.Type == "user" && !row.IsMeta {
+		return claudeUserText(row.Message.Content), false
 	}
-	return "", false
+	return "", row.isClaudeRequest()
 }

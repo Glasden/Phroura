@@ -390,6 +390,7 @@ func TestUsageReadClaudeAccounts(t *testing.T) {
 	writeTestFile(t, path.Join(defaultHome, ".claude.json"), config("discarded-default-shadow"))
 	writeTestFile(t, path.Join(customHome, ".claude.json"), config(customUUID))
 	writeTestFile(t, path.Join(userHome, "invalid/.claude.json"), `{"oauthAccount":{"accountUuid":123}}`)
+	writeTestFile(t, path.Join(userHome, "malformed/.claude.json"), "{\"oauthAccount\":{\"accountUuid\":\"bad\xff\"}}")
 	writeTestFile(t, path.Join(userHome, "oversized/.claude.json"), config(customUUID)+strings.Repeat(" ", maxClaudeUsageConfig))
 	if err := os.Mkdir(linkedHome, 0700); err != nil {
 		t.Fatal(err)
@@ -403,6 +404,7 @@ func TestUsageReadClaudeAccounts(t *testing.T) {
 		linkedHome:                       "",
 		path.Join(userHome, "missing"):   "",
 		path.Join(userHome, "invalid"):   "",
+		path.Join(userHome, "malformed"): "",
 		path.Join(userHome, "oversized"): "",
 	}
 	ctx := context.Background()

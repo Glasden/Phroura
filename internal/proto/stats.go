@@ -264,10 +264,10 @@ func (r *StatsLedgerLine) Validate() *Error {
 	return nil
 }
 
-// ClaudeStatsAccount hashes the UTF-8 bytes of user.account_uuid. An empty
-// field or invalid UTF-8 yields no account digest.
+// ClaudeStatsAccount hashes the UTF-8 bytes of user.account_uuid. Reject empty
+// and invalid values, including replacement runes introduced by JSON decoding.
 func ClaudeStatsAccount(accountUUID string) string {
-	if accountUUID == "" || !utf8.ValidString(accountUUID) {
+	if accountUUID == "" || !utf8.ValidString(accountUUID) || strings.ContainsRune(accountUUID, utf8.RuneError) {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(accountUUID))

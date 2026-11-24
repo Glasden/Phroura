@@ -500,7 +500,9 @@ func (s *statsScanner) scanFile(candidate statsCandidate, old statsFileCursor, n
 		row := request.StatsLedgerLine
 		key := statsKey(row)
 		if index, ok := staged[key]; ok {
-			rows[index] = row
+			if rows[index].Session == row.Session {
+				rows[index] = row
+			}
 			continue
 		}
 		if seen, ok := s.seen[key]; ok && !seen.rewrites(row) {

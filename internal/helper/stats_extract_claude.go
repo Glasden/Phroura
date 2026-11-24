@@ -61,6 +61,14 @@ type statsClaudeUsage struct {
 	} `json:"server_tool_use"`
 }
 
+type statsClaudeReplyUsage struct {
+	statsClaudeUsage
+	Iterations []struct {
+		Model string
+		statsClaudeUsage
+	}
+}
+
 func (u statsClaudeUsage) counts() proto.StatsTokenCounts {
 	t := proto.StatsTokenCounts{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, Reasoning: u.OutputDetails.Thinking, WebSearch: u.ToolUse.Search}
 	if u.Creation == nil {
@@ -88,26 +96,15 @@ func statsClaudeTranscript(name string) statsTranscript {
 
 func (c *statsExtractor) claudeLine(line []byte, offset int64) {
 	var l struct {
-		Type, Subtype, CWD, Timestamp, UUID, ID, QuerySource, RequestID, RequestRef, Error string
-		IsVirtual, IsAPIErrorMessage, IsMeta, IsCompactSummary, IsVisibleInTranscriptOnly  bool
-		InterruptedMessageID                                                               string
-		APIErrorStatus                                                                     int
-		APIBlockIndex                                                                      *int
-		ThinkingDurationMs, ToolInputStreamMs                                              *float64
-		Params                                                                             json.RawMessage
-		AccountUUID                                                                        json.RawMessage
-		Message                                                                            struct {
-			Model string
-			Usage *struct {
-				statsClaudeUsage
-				Iterations []struct {
-					Model string
-					statsClaudeUsage
-				}
-			}
-			Content json.RawMessage
-		}
-		CompactMetadata struct {
+		statsDelegatedPromptRow
+		Subtype, CWD, Timestamp, UUID, ID, QuerySource, RequestRef, Error string
+		IsCompactSummary, IsVisibleInTranscriptOnly                       bool
+		InterruptedMessageID                                              string
+		APIErrorStatus                                                    int
+		APIBlockIndex                                                     *int
+		ThinkingDurationMs, ToolInputStreamMs                             *float64
+		Params, AccountUUID                                               json.RawMessage
+		CompactMetadata                                                   struct {
 			Trigger               string
 			PreTokens, PostTokens int64
 		}
@@ -115,9 +112,20 @@ func (c *statsExtractor) claudeLine(line []byte, offset int64) {
 	if json.Unmarshal(line, &l) != nil || l.Type == "" || l.IsVirtual {
 		return
 	}
+	state := &c.cursor.Claude
+	request := l.isClaudeRequest()
+	if request {
+		// A carried reply resumes past this line, so its checkpoint must
+		// already close the window for recognizing the delegation prompt.
+		state.FirstRequestSeen = true
+	}
+	var usage statsClaudeReplyUsage
+	if len(l.Message.Usage) > 0 && json.Unmarshal(l.Message.Usage, &usage) != nil {
+		return
+	}
 	at := statsRecordStamp(l.Timestamp, time.Millisecond)
 	c.observe(at)
-	reply := l.Type == "assistant" && !l.IsAPIErrorMessage && l.RequestID != "" && l.Message.Usage != nil && l.Message.Model != "<synthetic>" && at != ""
+	reply := l.Type == "assistant" && request && !l.IsAPIErrorMessage && at != ""
 	if l.Type == "assistant" && !reply && !l.IsAPIErrorMessage && l.RequestID != "" && c.pending != nil && c.pending.row.ID == l.RequestID {
 		return
 	}
@@ -125,12 +133,6 @@ func (c *statsExtractor) claudeLine(line []byte, offset int64) {
 	// their results between the reply's blocks, so a result does not end it.
 	if c.pending != nil && (!reply || c.pending.row.ID != l.RequestID) && (l.Type != "user" || !claudeOnlyToolResults(l.Message.Content)) {
 		c.emitClaude()
-	}
-	state := &c.cursor.Claude
-	if l.Type == "assistant" && l.RequestID != "" {
-		// A carried reply resumes past this line, so its checkpoint must
-		// already close the window for recognizing the delegation prompt.
-		state.FirstRequestSeen = true
 	}
 	before := c.cursor
 	before.Offset = offset
@@ -202,14 +204,13 @@ func (c *statsExtractor) claudeLine(line []byte, offset int64) {
 			if l.RequestRef != "" {
 				p.ref = l.RequestRef
 			}
-			u := l.Message.Usage
-			p.row.StatsTokenCounts = u.counts()
-			if statsSpeedFormat.MatchString(u.Speed) {
-				p.row.Speed = u.Speed
+			p.row.StatsTokenCounts = usage.counts()
+			if statsSpeedFormat.MatchString(usage.Speed) {
+				p.row.Speed = usage.Speed
 			}
-			if len(u.Iterations) > 1 {
+			if len(usage.Iterations) > 1 {
 				p.row.Input, p.row.CacheRead, p.row.CacheWrite5m, p.row.CacheWrite1h, p.row.CacheWrite, p.row.Output = 0, 0, 0, 0, 0, 0
-				for _, iteration := range u.Iterations {
+				for _, iteration := range usage.Iterations {
 					t := iteration.counts()
 					// The iteration wire format has only the two cache-write tiers.
 					t.CacheWrite5m += t.CacheWrite

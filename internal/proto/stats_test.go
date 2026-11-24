@@ -266,7 +266,7 @@ func TestStatsLedgerValidation(t *testing.T) {
 	if digest := ClaudeStatsAccount("abc"); digest != "ba7816bf8f01cfea" || !ValidUsageAccount(digest) {
 		t.Fatalf("Claude account digest = %q", digest)
 	}
-	if ClaudeStatsAccount("") != "" || ClaudeStatsAccount("\xff") != "" {
+	if ClaudeStatsAccount("") != "" || ClaudeStatsAccount("\xff") != "" || ClaudeStatsAccount("abc\ufffd") != "" {
 		t.Fatal("hashed an absent or invalid Claude account value")
 	}
 }
@@ -403,7 +403,7 @@ func TestStatsSummaryRankingValidation(t *testing.T) {
 	const window = `"from":"2026-11-23T00:00:00Z","to":"2026-11-24T00:00:00Z"`
 	for _, fields := range []string{
 		`"by":["project"],"projects":[]`,
-		`"by":["agent","session","origin"],"filter":{"account":"","project":""},"projects":["/"]`,
+		`"by":["agent","session","origin"],"filter":{"account":"","project":"","model":""},"projects":["/"]`,
 		`"order":"tokens","limit":1,"offset":0,"scan":false`,
 		`"order":"requests","offset":5001`,
 	} {
@@ -437,6 +437,7 @@ func TestStatsSummaryResultMetadata(t *testing.T) {
 	const times = `"first":"2026-11-23T00:00:00.120Z","last":"2026-11-23T00:00:00.12Z"`
 	checkChatVector(t, json.RawMessage(`{"rows":[],"total":0,"roots":{}}`), &StatsSummaryResult{})
 	checkChatVector(t, json.RawMessage(`{"rows":[{"key":{"session":"fixture","origin":"direct","project":""},"requests":1,"sessions":1,"session":{},`+times+`}]}`), &StatsSummaryResult{})
+	checkChatVector(t, json.RawMessage(`{"rows":[{"key":{"session":"fixture"},"sessions":0,"session":{"title":"`+strings.Repeat("界", 200)+`"}}]}`), &StatsSummaryResult{})
 	for _, raw := range []string{
 		`{"rows":[],"total":null}`, `{"rows":[],"total":-1}`, `{"rows":[],"total":5001}`,
 		`{"rows":[{"key":{}}],"total":0}`,

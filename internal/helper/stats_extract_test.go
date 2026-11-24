@@ -131,6 +131,8 @@ func TestStatsExtractClaudeAccount(t *testing.T) {
 		{name: "owner between requests", after: statsFixtureOwner, secondAccount: digest},
 		{name: "empty first owner", before: `{"type":"session-owner","accountUuid":""}` + "\n", after: statsFixtureOwner, secondAccount: digest},
 		{name: "non-string first owner", before: `{"type":"session-owner","accountUuid":17}` + "\n", after: statsFixtureOwner, secondAccount: digest},
+		{name: "invalid UTF-8 owner", before: "{\"type\":\"session-owner\",\"accountUuid\":\"bad\xff\"}\n"},
+		{name: "replacement rune keeps the account", before: statsFixtureOwner, after: `{"type":"session-owner","accountUuid":"bad\ufffd"}` + "\n", firstAccount: digest, secondAccount: digest},
 		{name: "later owner takes over", before: statsFixtureOwner, after: `{"type":"session-owner","accountUuid":"another-fixture"}` + "\n", firstAccount: digest, secondAccount: proto.ClaudeStatsAccount("another-fixture")},
 		{name: "empty later owner keeps the account", before: statsFixtureOwner, after: `{"type":"session-owner","accountUuid":""}` + "\n", firstAccount: digest, secondAccount: digest},
 	} {

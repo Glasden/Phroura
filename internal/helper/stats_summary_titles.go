@@ -171,9 +171,10 @@ func (s *sessionScan) statsSummaryDelegatedTitle(agent, name, prefix string) str
 		}
 		_, brief, _ := strings.Cut(prompt, "\n")
 		for line := range strings.SplitSeq(brief, "\n") {
-			if strings.TrimSpace(line) != "" {
-				return proto.SessionTitle(strings.TrimLeftFunc(line, func(r rune) bool { return r == '#' || unicode.IsSpace(r) }))
+			if strings.HasPrefix(line, "[phroura] ") || strings.TrimSpace(line) == "" {
+				continue
 			}
+			return proto.SessionTitle(strings.TrimLeftFunc(line, func(r rune) bool { return r == '#' || unicode.IsSpace(r) }))
 		}
 		break
 	}

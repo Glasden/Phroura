@@ -13,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"phroura/internal/delegation"
 	"phroura/internal/proto"
 	"phroura/internal/version"
 )
@@ -260,6 +261,25 @@ func TestStatsSummaryQueueAndScan(t *testing.T) {
 		case <-peer.ctx.Done():
 			t.Fatal("summary did not reply")
 		}
+	}
+}
+
+func TestStatsSummaryQueueLimit(t *testing.T) {
+	// Hold the queue in the state it has while the worker is reading the ledger.
+	s := &serveState{statsSummaries: statsSummaryQueue{running: true}}
+	p := proto.StatsSummaryParams{From: "2026-11-01T00:00:00Z", To: "2026-12-01T00:00:00Z"}
+	const limit = 16
+	for i := range limit {
+		if _, err := s.statsSummary(t.Context(), &proto.Request{}, p); err != nil {
+			t.Fatalf("request %d rejected before the queue filled: %v", i+1, err)
+		}
+	}
+	_, err := s.statsSummary(t.Context(), &proto.Request{}, p)
+	if pe := requireCode(t, err, proto.CodeRateLimited); pe.Message != "too many stats.summary requests queued" {
+		t.Errorf("unexpected error message: %q", pe.Message)
+	}
+	if got := len(s.statsSummaries.pending); got != limit {
+		t.Errorf("queued %d requests, want %d", got, limit)
 	}
 }
 
@@ -529,7 +549,7 @@ func TestStatsSummaryDelegatedPageTitles(t *testing.T) {
 	}
 	marked := codexItem("user",
 		map[string]string{"type": "input_image"},
-		map[string]string{"type": "input_text", "text": marker + "\n\n# Codex brief\n" + body},
+		map[string]string{"type": "input_text", "text": marker + "\n\n" + delegation.Prompt("usage-audit", 1, "# usage-audit\n\n正文\n"+body, "", nil)},
 		map[string]string{"type": "input_text", "text": "Private second block"})
 	sessionFile(t, codexFile, codexFixture(t, codexID, nil)+
 		codexItem("user", map[string]string{"type": "input_text", "text": "Environment context"})+
@@ -543,7 +563,7 @@ func TestStatsSummaryDelegatedPageTitles(t *testing.T) {
 	reads := make(map[string]int)
 	s.statsSummaries.titles = &sessionCache{files: make(map[string]sessionCacheEntry), onRead: func(name string) { reads[name]++ }}
 	p.By, p.Order, p.Limit = []string{proto.StatsBySession}, proto.StatsOrderTokens, new(1)
-	for i, wantTitle := range []string{"Claude brief", "Codex brief", ""} {
+	for i, wantTitle := range []string{"Claude brief", "usage-audit", ""} {
 		p.Offset = new(i)
 		got := requireStatsSummary(t, s, p)
 		if len(got.Rows) != 1 || got.Rows[0].Session.Title != wantTitle {
@@ -562,6 +582,50 @@ func TestStatsSummaryDelegatedPageTitles(t *testing.T) {
 			wantTitle == "" && strings.Contains(string(wire), `"title":`) {
 			t.Fatalf("page %d exposed content beyond the selected title", i)
 		}
+	}
+}
+
+func TestStatsClaudeDelegationRequestBoundary(t *testing.T) {
+	const parent = "ph-project-2"
+	marker := fmt.Sprintf(proto.SpawnPromptSource, parent)
+	prefix, _, _ := strings.Cut(proto.SpawnPromptSource, "%s")
+	record := statsClaudeTranscript("/fixture/projects/project/session-fixture.jsonl")
+	marked := statsFixtureUser(record.Agent, fmt.Sprintf("%q", marker+"\n# Fixture brief"))
+	virtualUser := strings.Replace(marked, `"type":"user"`, `"type":"user","isVirtual":true`, 1)
+	assistant := statsFixtureRequest(record.Agent, record.Session, "previous")
+	for _, tc := range []struct {
+		name, transcript string
+		delegated        bool
+	}{
+		{"api-request", `{"type":"api-request","id":"a1","timestamp":"2026-11-23T10:00:01Z"}` + "\n" + marked, false},
+		{"legacy assistant", assistant + marked, false},
+		{"api error without request ID", `{"type":"assistant","isApiErrorMessage":true,"uuid":"failed","timestamp":"2026-11-23T10:00:01Z","message":{"model":"<synthetic>"}}` + "\n" + marked, false},
+		{"synthetic assistant", strings.Replace(assistant, `"claude-fixture"`, `"<synthetic>"`, 1) + marked, true},
+		{"assistant without usage", `{"type":"assistant","requestId":"partial","message":{"model":"claude-fixture","usage":null}}` + "\n" + marked, true},
+		{"assistant with invalid token data", strings.Replace(assistant, `"input_tokens":10`, `"input_tokens":"invalid"`, 1) + marked, false},
+		{"virtual api-request and assistant", `{"type":"api-request","isVirtual":true}` + "\n" + strings.Replace(assistant, `"type":"assistant"`, `"type":"assistant","isVirtual":true`, 1) + marked, true},
+		{"virtual user", virtualUser, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := tc.transcript + statsFixtureRequest(record.Agent, record.Session, "last")
+			quiet := statsFixtureTime.Add(-statsClaudeQuiet)
+			out, _ := statsExtractFixture(t, []byte(data), record, statsExtractCursor{}, statsFixtureTime, quiet, proto.MaxStatsScanFileBytes)
+			wantOrigin, wantParent, wantTitle := "", "", ""
+			if tc.delegated {
+				wantOrigin, wantParent, wantTitle = proto.StatsOriginDelegated, parent, "Fixture brief"
+			}
+			if n := len(out.Requests); n == 0 {
+				t.Error("transcript yielded no requests")
+			} else if r := out.Requests[n-1]; r.ID != "last" || r.Origin != wantOrigin || r.DelegatedBy != wantParent {
+				t.Errorf("final request=%+v, want origin %q and parent %q", r, wantOrigin, wantParent)
+			}
+			scan := &sessionScan{ctx: t.Context(), cache: &sessionCache{}}
+			file := path.Join(t.TempDir(), "fixture.jsonl")
+			sessionFile(t, file, data, statsFixtureTime)
+			if got := scan.statsSummaryDelegatedTitle(record.Agent, file, prefix); got != wantTitle {
+				t.Errorf("title=%q, want %q", got, wantTitle)
+			}
+		})
 	}
 }
 

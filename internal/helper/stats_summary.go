@@ -10,6 +10,8 @@ import (
 	"phroura/internal/proto"
 )
 
+const maxStatsSummaryPending = 16
+
 type statsSummaryJob struct {
 	params proto.StatsSummaryParams
 	reply  func(any, error)
@@ -29,6 +31,9 @@ func (s *serveState) statsSummary(ctx context.Context, req *proto.Request, p pro
 	q := &s.statsSummaries
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if len(q.pending) >= maxStatsSummaryPending {
+		return nil, proto.Errorf(proto.CodeRateLimited, "too many stats.summary requests queued")
+	}
 	if !q.running {
 		if !s.worker(ctx, func() { s.drainStatsSummaries(ctx) }) {
 			return nil, proto.ErrClosed

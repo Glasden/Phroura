@@ -104,6 +104,37 @@ func TestStatsScanRereadsUnderNewerRules(t *testing.T) {
 	}
 }
 
+func TestStatsScanStagedRewritesKeepSession(t *testing.T) {
+	home, dir := statsTestDirectory(t)
+	ctx := t.Context()
+	at := time.Date(2026, 11, 23, 10, 0, 5, 0, time.UTC)
+	const parent = "ph-project-2"
+	const agent = proto.AgentCodex
+	seed := statsTestRow(agent, "copied", "original", at, 10)
+	if err := appendStatsLedger(ctx, dir, statsRecords, []proto.StatsLedgerLine{seed}); err != nil {
+		t.Fatal(err)
+	}
+	marked := fmt.Sprintf("%q", fmt.Sprintf(proto.SpawnPromptSource, parent))
+	refresh := statsFixtureRequest(agent, "original", "refresh")
+	data := statsFixtureUser(agent, marked) + statsFixtureRequest(agent, "original", "copied") +
+		statsFixtureRequest(agent, "fork", "copied") + refresh + strings.Replace(refresh, `"input_tokens":10`, `"input_tokens":20`, 1)
+	statsWriteFixture(t, path.Join(home, ".codex/sessions/2026/11/23/rollout-fixture.jsonl"), []byte(data))
+	scanner := &statsScanner{ctx: ctx, serve: &serveState{cli: &cli{env: statsTestEnv(home)}}, dir: dir}
+	if _, err := scanner.scan(); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := readStatsLedger(ctx, dir, statsRecords, at.Add(-time.Hour), at.Add(time.Hour), nil)
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("ledger rows=%+v, err=%v", rows, err)
+	}
+	if r := rows[1]; r.ID != "copied" || r.Session != "original" || r.Origin != proto.StatsOriginDelegated || r.DelegatedBy != parent {
+		t.Errorf("delegation backfill moved to another session: %+v", r)
+	}
+	if r := rows[2]; r.ID != "refresh" || r.Session != "original" || r.Input != 20 {
+		t.Errorf("same-session rewrite did not retain the later row: %+v", r)
+	}
+}
+
 func TestStatsScanBackfillsAccountAndOrigin(t *testing.T) {
 	home, dir := statsTestDirectory(t)
 	ctx := context.Background()
