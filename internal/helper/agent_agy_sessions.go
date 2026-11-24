@@ -49,17 +49,36 @@ func (agyAgent) ReadTranscript(s *sessionScan, c sessionCandidate) (sessionRecor
 	if !agyUserPrefix.Match(head) {
 		return sessionRecord{}, true
 	}
+	first, _, complete := bytes.Cut(head, []byte{'\n'})
+	if (complete || len(head) < sessionWindow) && !json.Valid(first) {
+		return sessionRecord{}, true
+	}
+	at, content := agyFirstInput(head, first)
+	// A workflow's agent, not a conversation of the user's (ADR-0110).
+	if agyWorkflowAgentRequest(content) {
+		return sessionRecord{}, true
+	}
 	id := path.Base(path.Dir(path.Dir(path.Dir(c.name))))
 	meta := s.agySessionIndexes(c.root)[id]
 	if !path.IsAbs(meta.CWD) {
 		return sessionRecord{}, false
 	}
-	// Decode only complete fields before the potentially huge user content.
-	var at, content string
-	first, _, complete := bytes.Cut(head, []byte{'\n'})
-	if (complete || len(head) < sessionWindow) && !json.Valid(first) {
-		return sessionRecord{}, true
-	}
+	return agySessionRecord(id, meta, at, content, c.info.ModTime()), true
+}
+
+// agyWorkflowAgentSuffix is what agy 1.5.16 ends the request of a workflow's
+// agent with (§6.7, ADR-0110).
+const agyWorkflowAgentSuffix = "\n\nWhen you are done, call the finish tool with your result."
+
+// agyWorkflowAgentRequest: the first user request ends with the workflow agent's
+// sentence. A request cut by the read window does not, and is listed.
+func agyWorkflowAgentRequest(content string) bool {
+	return strings.HasSuffix(agyEnvelope(content, "USER_REQUEST"), agyWorkflowAgentSuffix)
+}
+
+// agyFirstInput decodes only the complete fields of the first line before the
+// potentially huge user content.
+func agyFirstInput(head, first []byte) (at, content string) {
 	d := json.NewDecoder(bytes.NewReader(first))
 	_, _ = d.Token()
 	for d.More() {
@@ -88,11 +107,11 @@ func (agyAgent) ReadTranscript(s *sessionScan, c sessionCandidate) (sessionRecor
 		default:
 			var ignored json.RawMessage
 			if d.Decode(&ignored) != nil {
-				return agySessionRecord(id, meta, at, content, c.info.ModTime()), true
+				return at, content
 			}
 		}
 	}
-	return agySessionRecord(id, meta, at, content, c.info.ModTime()), true
+	return at, content
 }
 
 func agySessionRecord(id string, meta proto.AgentSession, at, content string, mtime time.Time) sessionRecord {

@@ -173,3 +173,38 @@ func TestAgySessionsBoundsAndFiltering(t *testing.T) {
 		t.Fatal("symlink record", got)
 	}
 }
+
+// A workflow's agent starts with a user request too; agy ends it with a fixed
+// sentence (ADR-0110). Only a complete request in the head window is skipped.
+func TestAgySessionsSkipWorkflowAgents(t *testing.T) {
+	s, home := sessionTestState(t)
+	root := path.Join(home, "config")
+	agentID, longID := "eeeeeeee-0000-4000-8000-000000000005", "ffffffff-0000-4000-8000-000000000006"
+	sessionFile(t, path.Join(root, "antigravity-cli/cache/last_conversations.json"), sessionJSON(t, map[string]string{"/srv": agySessionsTestID, "/a": agentID, "/b": longID}), sessionTestTime)
+	sessionFile(t, agyTranscript(root, agySessionsTestID), agyTestFirst("Mention the finish tool.\\n\\nWhen you are done, call the finish tool with your result. Thanks"), sessionTestTime)
+	sessionFile(t, agyTranscript(root, agentID), agyTestFirst("Read src/add.py and return its function signature line only.\\n\\nWhen you are done, call the finish tool with your result."), sessionTestTime)
+	sessionFile(t, agyTranscript(root, longID), agyTestFirst(strings.Repeat("x", 2*sessionWindow)+"\\n\\nWhen you are done, call the finish tool with your result."), sessionTestTime)
+	s.sessions = &sessionCache{files: make(map[string]sessionCacheEntry)}
+	reads := make(map[string]int)
+	s.sessions.onRead = func(name string) { reads[name]++ }
+	for range 2 {
+		got := listSessionAgent(s, proto.AgentAgy, root, 0, "")
+		ids := make([]string, 0, len(got))
+		for _, r := range got {
+			ids = append(ids, r.ID)
+		}
+		if len(got) != 2 || strings.Contains(strings.Join(ids, " "), agentID) {
+			t.Fatalf("sessions %v", ids)
+		}
+	}
+	if reads[agyTranscript(root, agentID)] != 1 {
+		t.Fatal("a workflow agent is remembered, not read again", reads)
+	}
+	// Remembered even without a cwd in the indexes.
+	orphan := "abababab-0000-4000-8000-000000000007"
+	sessionFile(t, agyTranscript(root, orphan), agyTestFirst("Do it.\\n\\nWhen you are done, call the finish tool with your result."), sessionTestTime)
+	listSessionAgent(s, proto.AgentAgy, root, 0, "")
+	if _, ok := s.sessions.files[agyTranscript(root, orphan)]; !ok {
+		t.Fatal("workflow agent without a cwd not cached")
+	}
+}
