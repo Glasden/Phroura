@@ -46,7 +46,12 @@ func (s *serveState) subagentsSubscribe(ctx context.Context, req *proto.Request,
 		return nil, chatNotFound()
 	}
 	if f != nil {
+		selector, ok := a.(chatRecordSelector)
+		child := ok && selector.ChatSubagentRecord(f) != nil
 		f.Close()
+		if child {
+			return nil, chatNotFound()
+		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	sub := &subagentsSubscription{cancel: cancel, done: make(chan struct{})}

@@ -42,11 +42,16 @@ func agyEnvelope(content, tag string) string {
 		return ""
 	}
 	body := content[start+len(open):]
-	body, _, ok := strings.Cut(body, "</"+tag+">")
-	if !ok {
+	close := "</" + tag + ">"
+	end := strings.Index(body, close)
+	if tag == "SYSTEM_MESSAGE" {
+		// A reply or tool output can quote the closing tag.
+		end = strings.LastIndex(body, close)
+	}
+	if end < 0 {
 		return ""
 	}
-	return strings.TrimSpace(body)
+	return strings.TrimSpace(body[:end])
 }
 
 type agyChatCall struct {
@@ -72,14 +77,19 @@ var agyUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 var agyTaskSender = regexp.MustCompile(`/task-([0-9]+)$`)
 
 func (agyAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
+	return agyChatRows(line, false), nil, nil
+}
+
+func agyChatRows(line []byte, subagent bool) []proto.ChatRow {
 	var r agyChatRecord
 	if json.Unmarshal(line, &r) != nil {
-		return nil, nil, nil
+		return nil
 	}
 	var rows []proto.ChatRow
 	switch r.Type {
 	case "USER_INPUT":
 		text, images := agyEnvelope(r.Content, "USER_REQUEST"), agyChatImages(r.Media, nil)
+		text = strings.TrimSuffix(text, agyWorkflowAgentSuffix)
 		if text != "" || images > 0 {
 			rows = append(rows, proto.ChatRow{Kind: proto.ChatKindUser, Text: text, Images: images})
 		}
@@ -108,6 +118,12 @@ func (agyAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *prot
 			Kind: proto.ChatKindToolResult, ToolID: "s" + strconv.FormatInt(r.Step, 10), Text: text,
 			Error: r.Status == "ERROR" || r.Status == "INVALID", Images: agyChatImages(r.Media, nil),
 		}
+		first, _, _ := strings.Cut(text, "\n")
+		if strings.HasPrefix(first, `Workflow "`) ||
+			strings.HasPrefix(first, "Tool is running as a background task with task id: ") ||
+			strings.HasPrefix(first, "Encountered error in ") && strings.Contains(first, " execution: workflow execution failed") {
+			row.Ref = row.ToolID
+		}
 		if m := agyExitCode.FindStringSubmatch(text); m != nil {
 			n, err := strconv.ParseInt(m[1], 10, 64)
 			row.Error = row.Error || err != nil || n != 0
@@ -121,7 +137,7 @@ func (agyAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *prot
 		}
 		rows = append(rows, row)
 	case "SYSTEM_MESSAGE":
-		rows = append(rows, agyChatNotice(r.Content))
+		rows = append(rows, agyChatNotice(r.Content, subagent))
 	case "ERROR_MESSAGE":
 		text := r.Error
 		if text == "" {
@@ -135,7 +151,7 @@ func (agyAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *prot
 	for i := range rows {
 		rows[i].At = at
 	}
-	return rows, nil, nil
+	return rows
 }
 
 func agyResultText(text string) string {
@@ -172,7 +188,7 @@ func (agyAgent) ChatContext(line []byte) *proto.ChatContext {
 	return &proto.ChatContext{Used: used}
 }
 
-func agyChatNotice(content string) proto.ChatRow {
+func agyChatNotice(content string, subagent bool) proto.ChatRow {
 	body := agyEnvelope(content, "SYSTEM_MESSAGE")
 	if body == "" {
 		body = content
@@ -201,17 +217,58 @@ func agyChatNotice(content string) proto.ChatRow {
 		n, err := strconv.ParseUint(match[1], 10, 63)
 		if err == nil {
 			row.Notice, row.ToolID = proto.ChatNoticeTask, "s"+strconv.FormatUint(n, 10)
+			row.Ref = row.ToolID
 			result, _, _ := strings.Cut(rest, "\n")
 			row.Text = text
 			if result != "" {
 				row.Text += "\n" + result
 			}
 			row.Text = chatCut(row.Text, proto.MaxChatTextBytes)
+			row.Task = agyBackgroundTask(text, rest)
 		}
 	} else if agyUUID.MatchString(sender) {
+		if subagent {
+			return proto.ChatRow{Kind: proto.ChatKindUser, Text: row.Text}
+		}
+		row.Notice, row.Ref = proto.ChatNoticeTask, sender
+		row.Task = agyTaskResult("", row.Text)
+	} else if sender == "system" && strings.HasPrefix(row.Text, "[swarm] ") {
 		row.Notice = proto.ChatNoticeWake
 	}
 	return row
+}
+
+func agyBackgroundTask(first, result string) *proto.ChatTask {
+	if strings.HasPrefix(result, "Log: file://") {
+		result = ""
+	} else {
+		result, _, _ = strings.Cut(result, "\nLog: file://")
+	}
+	status := ""
+	switch {
+	case strings.HasSuffix(first, " finished with result:"):
+		status = "completed"
+		if strings.HasPrefix(result, `Workflow "`) {
+			if _, output, ok := strings.Cut(result, "\nOutput:\n"); ok {
+				result = output
+			} else if strings.HasSuffix(result, "\nOutput:") {
+				result = ""
+			}
+		}
+	case strings.HasSuffix(first, " failed with result:"):
+		status = "failed"
+		result = strings.TrimPrefix(result, "Encountered error in tool execution: ")
+	case strings.HasSuffix(first, " was canceled with result:"):
+		status = "killed"
+	}
+	return agyTaskResult(status, result)
+}
+
+func agyTaskResult(status, result string) *proto.ChatTask {
+	// Task blocks allow only newlines and tabs among control characters.
+	result = claudeTaskPlain(result)
+	cut := chatCut(result, proto.MaxChatTaskResult)
+	return &proto.ChatTask{Status: status, Result: cut, ResultTruncated: len(cut) < len(result)}
 }
 
 func agyChatTool(name string, raw json.RawMessage, id string) proto.ChatRow {

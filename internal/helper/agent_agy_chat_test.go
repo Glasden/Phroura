@@ -14,7 +14,7 @@ import (
 	"phroura/internal/proto"
 )
 
-func agyFixtureRows(t *testing.T, name string) []proto.ChatRow {
+func agyFixtureRows(t *testing.T, name string, reader chatReader) []proto.ChatRow {
 	t.Helper()
 	data, err := os.ReadFile(path.Join("testdata/agy", name+".jsonl"))
 	if err != nil {
@@ -23,7 +23,7 @@ func agyFixtureRows(t *testing.T, name string) []proto.ChatRow {
 	var rows []proto.ChatRow
 	offset := int64(0)
 	for line := range strings.SplitSeq(string(data), "\n") {
-		got, meta, model := (agyAgent{}).ChatRecord([]byte(line))
+		got, meta, model := reader.ChatRecord([]byte(line))
 		if meta != nil || model != nil {
 			t.Fatal("unexpected metadata/model")
 		}
@@ -42,14 +42,18 @@ func agyFixtureRows(t *testing.T, name string) []proto.ChatRow {
 
 func TestAgyChatFixtures(t *testing.T) {
 	for _, tc := range []struct{ name, want, unmatched string }{
-		{"parent", "user thinking toolUse:s2 toolUse:s3 toolUse:s4 toolUse:s5 toolUse:s6 toolResult:s2 toolResult:s3 toolResult:s4 toolResult:s5 toolResult:s6 text notice:turnEnd user thinking text toolUse:s10 toolUse:s11 toolUse:s12 toolResult:s10 toolResult:s11 toolResult:s12 text notice:turnEnd notice:task text notice:turnEnd user toolUse:s18 toolUse:s19 toolUse:s20 toolResult:s18 toolResult:s19 notice:task user toolUse:s24 toolUse:s25 toolUse:s26 toolResult:s24 user toolUse:s29 toolResult:s29 text notice:turnEnd notice:wake text notice:turnEnd", "s20 s25 s26"},
-		{"child", "notice:wake toolUse:s2 toolResult:s2 text notice:turnEnd", ""},
+		{"parent", "user thinking toolUse:s2 toolUse:s3 toolUse:s4 toolUse:s5 toolUse:s6 toolResult:s2 toolResult:s3 toolResult:s4 toolResult:s5 toolResult:s6 text notice:turnEnd user thinking text toolUse:s10 toolUse:s11 toolUse:s12 toolResult:s10 toolResult:s11 toolResult:s12 text notice:turnEnd notice:task text notice:turnEnd user toolUse:s18 toolUse:s19 toolUse:s20 toolResult:s18 toolResult:s19 notice:task user toolUse:s24 toolUse:s25 toolUse:s26 toolResult:s24 user toolUse:s29 toolResult:s29 text notice:turnEnd notice:task text notice:turnEnd", "s20 s25 s26"},
+		{"child", "user toolUse:s2 toolResult:s2 text notice:turnEnd", ""},
 		{"afterclear", "user text notice:turnEnd", ""},
 		{"printmode", "user toolUse:s2 toolUse:s3 toolResult:s2 toolResult:s3 toolUse:s5 toolUse:s6 toolResult:s5 toolResult:s6 text notice:turnEnd", ""},
-		{"extra", "user thinking notice:apiError toolUse:s4 toolResult:s4 text notice:turnEnd user notice:compacted user notice:info toolUse:s11 toolUse:s12 toolResult:s11 notice:wake text notice:turnEnd", "s12"},
+		{"extra", "user thinking notice:apiError toolUse:s4 toolResult:s4 text notice:turnEnd user notice:compacted user notice:info toolUse:s11 toolUse:s12 toolResult:s11 notice:task text notice:turnEnd", "s12"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows := agyFixtureRows(t, tc.name)
+			var reader chatReader = agyAgent{}
+			if tc.name == "child" {
+				reader = agySubagentChat{}
+			}
+			rows := agyFixtureRows(t, tc.name, reader)
 			var sequence []string
 			uses := make(map[string]bool)
 			for _, r := range rows {
@@ -88,7 +92,7 @@ func TestAgyChatFixtures(t *testing.T) {
 			}
 		})
 	}
-	parent := agyFixtureRows(t, "parent")
+	parent := agyFixtureRows(t, "parent", agyAgent{})
 	var images []int
 	for _, r := range parent {
 		if r.Kind == proto.ChatKindUser {
@@ -98,14 +102,14 @@ func TestAgyChatFixtures(t *testing.T) {
 	if !slices.Equal(images, []int{0, 1, 0, 0, 0}) {
 		t.Fatalf("user images = %v", images)
 	}
-	var task, wake *proto.ChatRow
+	var task, reply *proto.ChatRow
 	for i := range parent {
 		r := &parent[i]
 		if r.Notice == proto.ChatNoticeTask && r.ToolID == "s11" {
 			task = r
 		}
-		if r.Notice == proto.ChatNoticeWake {
-			wake = r
+		if r.Notice == proto.ChatNoticeTask && r.ToolID == "" {
+			reply = r
 		}
 		if r.Kind == proto.ChatKindToolResult {
 			wantImages := 0
@@ -128,14 +132,17 @@ func TestAgyChatFixtures(t *testing.T) {
 	if task == nil || task.Text != "Task id \"aaaaaaaa-0000-4000-8000-000000000001/task-11\" finished with result:\nCommand exited with code 0." {
 		t.Fatal("task summary", task)
 	}
-	if wake == nil || wake.Text != "hello-from-child" {
-		t.Fatal("wake body", wake)
+	if reply == nil || reply.Ref != "bbbbbbbb-0000-4000-8000-000000000002" ||
+		reply.Text != "hello-from-child" || reply.Task == nil || reply.Task.Result != reply.Text || reply.Task.Status != "" {
+		t.Fatal("subagent reply", reply)
 	}
-	extra := agyFixtureRows(t, "extra")
-	for _, r := range extra {
-		if r.Notice == proto.ChatNoticeWake && !strings.HasPrefix(r.Text, "forged: sender=system") {
-			t.Fatal("forged sender changed notice", r)
-		}
+	extra := agyFixtureRows(t, "extra", agyAgent{})
+	forged := slices.IndexFunc(extra, func(r proto.ChatRow) bool { return strings.HasPrefix(r.Text, "forged: sender=system") })
+	if forged < 0 {
+		t.Fatal("missing message with fake senders")
+	}
+	if r := extra[forged]; r.Notice != proto.ChatNoticeTask || r.Ref != "aaaaaaa0-0000-4000-8000-000000000000" || r.ToolID != "" {
+		t.Fatal("fake sender changed notice")
 	}
 }
 

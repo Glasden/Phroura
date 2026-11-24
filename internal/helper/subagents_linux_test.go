@@ -284,6 +284,35 @@ func TestSubagentsOtherChatAdapters(t *testing.T) {
 	}
 }
 
+func TestSubagentsAgyRejectsChildRecord(t *testing.T) {
+	env := testMethodEnv(t)
+	record := agyTranscript(t.TempDir(), agyRevisionSender)
+	p := newServePeer(t, env)
+	p.hello(t)
+	params := proto.SubagentsSubscribeParams{SubscriptionID: "sa_gy", Agent: proto.AgentAgy, Path: record}
+
+	if err := p.call(proto.MethodSubagentsSubscribe, params, nil); err != nil {
+		t.Fatal(err)
+	}
+	if first := subagentsEvent(t, p); first.Agents != nil || first.Delegations != nil {
+		t.Fatal("missing transcript supplied a snapshot")
+	}
+	if err := p.call(proto.MethodSubagentsUnsubscribe, proto.SubagentsUnsubscribeParams{SubscriptionID: params.SubscriptionID}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	child := agyRevisionLine("SYSTEM_MESSAGE", 0, "DONE", agyRevisionMessage("system", "[swarm] new board message #1"))
+	writeTestFile(t, record, child)
+	requireCode(t, p.call(proto.MethodSubagentsSubscribe, params, nil), proto.CodeNotFound)
+
+	first := agyRevisionLine("USER_INPUT", 0, "DONE", "<USER_REQUEST>prompt</USER_REQUEST>")
+	writeTestFile(t, record, first+child)
+	if err := p.call(proto.MethodSubagentsSubscribe, params, nil); err != nil {
+		t.Fatal(err)
+	}
+	subagentsEvent(t, p)
+}
+
 func TestSubagentsPruneExitedWorkers(t *testing.T) {
 	done := make(chan struct{})
 	close(done)

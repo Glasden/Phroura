@@ -22,6 +22,12 @@ type chatContextReader interface {
 	ChatContext(line []byte) *proto.ChatContext
 }
 
+// chatRecordSelector recognizes a subagent transcript that shares the main
+// transcript's layout. The file has already passed openChatFile's checks.
+type chatRecordSelector interface {
+	ChatSubagentRecord(f *os.File) chatReader
+}
+
 type chatRecordContext struct {
 	usage     *proto.ChatContext
 	compacted bool
@@ -150,6 +156,11 @@ func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p pr
 	missing := errors.Is(err, errChatMissing)
 	if err != nil && !missing {
 		return nil, err
+	}
+	if selector, ok := a.(chatRecordSelector); ok && f != nil {
+		if reader := selector.ChatSubagentRecord(f); reader != nil {
+			a = reader
+		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	c := &chatSubscription{
