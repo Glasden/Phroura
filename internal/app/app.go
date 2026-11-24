@@ -225,6 +225,9 @@ type App struct {
 	shotTurn                     chan struct{} // held by the screenshot capturing
 	rights                       map[string]*view.RightPane
 	rightSession                 string
+	nextOpenAsk                  int
+	pendingOpen                  func(string)
+	newOpenAskID                 func() int
 	watched                      string                 // what view.Model.Watched last said
 	spawnRounds                  map[string]*spawnRound // by the tmux id of the session whose children they are
 	nextTerminal, nextPreview    int
@@ -427,6 +430,7 @@ func defaultModel() view.Model {
 		Host: view.Host{State: view.ConnIdle}, Start: true,
 		Panes: widget.Panes{Left: tok.Layout.Sidebar.Default, Right: tok.Layout.RightPane.Default},
 		Right: view.RightPane{Chosen: -1}, Ended: map[string]bool{}, NoSlot: map[string]bool{},
+		Docs: view.RightPane{Chosen: -1},
 		Setup: view.Setup{TmuxConfig: RecommendedTmuxConfig,
 			Path:  view.SetupPath{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
 			Agent: view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
@@ -642,6 +646,7 @@ func (a *App) Shutdown() {
 		a.retryTimer = nil
 	}
 	a.m.Terminal = nil
+	a.cancelOpenAsk()
 	a.clearRightTabs()
 	a.AfterFrame()
 }
@@ -988,12 +993,16 @@ func (a *App) do(action view.Action) {
 	case view.DoCloseTab:
 		a.noteDiffClosed(action.Tab)
 		a.destroyRightTab(action.Tab)
+	case view.DoOpenWhere:
+		a.answerOpenAsk(action.Item, action.Name)
+	case view.DoTabToCenter, view.DoTabToRight:
+		a.moveDocument(action)
 	case view.DoPinTab, view.DoUnpinTab, view.DoCloseOtherTabs:
 		a.tabMenu(action)
 	case view.DoInsertPath:
 		a.insertPath(action.Path)
 	case view.DoOpenPath:
-		a.openTypedPath(action.Path)
+		a.openTypedPath(action.Path, action.Tab)
 	case view.DoOpenComplete:
 		a.completePath(action.Path)
 	case view.DoOpenPreview:

@@ -65,6 +65,7 @@ type Shell struct {
 	stateLoaded, configLoaded   bool
 	configGeneration            uint64
 	closeConfirmed              bool
+	nextOpenAsk                 int
 	// state is published by the initial loader before it closes
 	// stateOpened, and before its Post.
 	state         *localstate.State
@@ -577,6 +578,13 @@ func (s *Shell) newApp(target string) *App {
 	o.Platform = p
 	a = New(o)
 	p.a = a
+	a.newOpenAskID = func() int {
+		for _, other := range s.apps {
+			other.cancelOpenAsk()
+		}
+		s.nextOpenAsk++
+		return s.nextOpenAsk
+	}
 	a.m.Do = func(action view.Action) { s.doFrom(a, action) }
 	a.m.Hosts = s.hosts
 	s.hosted[a] = &hosted{}

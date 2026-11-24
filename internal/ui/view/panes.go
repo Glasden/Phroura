@@ -37,6 +37,11 @@ func (w *Center) syncTabs() {
 		front := ""
 		if s := l.FocusStack(); s != nil {
 			front = s.Active
+			// A stack of docs alone leaves the session shown as it was: the right
+			// island, the status bar and the drawer stay its (ADR-0108 §1).
+			if front == "" && len(s.Docs) > 0 && slices.Contains(l.Members(), w.shown()) {
+				front = w.shown()
+			}
 		}
 		w.setShown(front)
 		if l.Root == nil || l.Plain() {
@@ -76,6 +81,10 @@ func (w *Center) showTab(k string) {
 	delete(w.dropped, k)
 	if l := w.layout(); l != nil {
 		l.Open(k)
+		// The session, not a doc over it (ADR-0108 §1).
+		if s := l.StackOf(k); s != nil {
+			l.HideDoc(s.ID)
+		}
 		w.syncTabs()
 		return
 	}
@@ -290,6 +299,9 @@ func (m *Model) Watched() string {
 	if m.focusOverview() {
 		return ""
 	}
+	if s := m.win().layout().FocusStack(); s != nil && s.Doc != "" {
+		return ""
+	}
 	return m.win().shownOf(m)
 }
 
@@ -300,6 +312,9 @@ func (m *Model) ActivateTab(stackID, key string) {
 	defer w.userMoved()
 	if l := w.layout(); l != nil {
 		l.Activate(stackID, key)
+		// A session's tab clicked shows the session again, over a doc too
+		// (ADR-0108 §1).
+		l.HideDoc(stackID)
 		w.syncTabs()
 		return
 	}
@@ -388,7 +403,14 @@ func (m *Model) ReorderTab(stackID string, from, to int) {
 func (m *Model) MoveTab(key, stackID string, at int) {
 	w := m.win()
 	if l := w.layout(); l != nil {
-		l.Move(key, stackID, at)
+		if isDoc(key) {
+			// at counts the stack's tabs, its sessions' first (ADR-0108 §1).
+			if s := l.Stack(stackID); s != nil {
+				l.MoveDoc(key, stackID, at-len(s.Members))
+			}
+		} else {
+			l.Move(key, stackID, at)
+		}
 		w.syncTabs()
 		return
 	}
@@ -415,11 +437,20 @@ func (m *Model) SplitTab(key, stackID string, side panes.Side) bool {
 		l = panes.New(w.mounted(), w.shown())
 		stackID = l.Focus
 	}
-	if !l.CanSplit(key, stackID, side, w.paneArea, w.paneMetrics) {
-		return false
-	}
-	if _, ok := l.Split(key, stackID, side); !ok {
-		return false
+	if isDoc(key) {
+		if !l.CanSplitDoc(key, stackID, side, w.paneArea, w.paneMetrics) {
+			return false
+		}
+		if _, ok := l.SplitDoc(key, stackID, side); !ok {
+			return false
+		}
+	} else {
+		if !l.CanSplit(key, stackID, side, w.paneArea, w.paneMetrics) {
+			return false
+		}
+		if _, ok := l.Split(key, stackID, side); !ok {
+			return false
+		}
 	}
 	w.setLayout(l)
 	w.syncTabs()
@@ -598,6 +629,9 @@ func (m *Model) CanSplitTab(key, stackID string, side panes.Side) bool {
 		if stackID == "" {
 			stackID = l.Focus
 		}
+	}
+	if isDoc(key) {
+		return l.CanSplitDoc(key, stackID, side, w.paneArea, w.paneMetrics)
 	}
 	return l.CanSplit(key, stackID, side, w.paneArea, w.paneMetrics)
 }
@@ -926,6 +960,8 @@ func (w *Center) drawn() []string {
 	for _, s := range l.Stacks() {
 		r := rects[s.ID]
 		switch v := s.Shows(); {
+		case s.Doc != "":
+			// A doc lies over its members (ADR-0108 §1).
 		case v == panes.ViewOverview:
 		case v == panes.ViewGrid && len(w.paneMetrics.Cells(r, s.Members, s.Active).Cells) >= 2:
 			for _, cell := range w.paneMetrics.Cells(r, s.Members, s.Active).Cells {

@@ -117,6 +117,9 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 			*b.dst = b.saved.V
 		}
 	}
+	if where := v.Preview.OpenIn; where.Present && (where.V == view.OpenInRight || where.V == view.OpenInCenter) {
+		s.OpenIn = where.V
+	}
 	if x := v.General.MaxIntervalSeconds; x.Present && x.V >= view.MinMaxRetry && x.V <= view.MaxMaxRetry {
 		s.MaxRetry = x.V
 	}
@@ -367,6 +370,10 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	}
 	v.Terminal = localsettings.Terminal{HoverHints: override(s.HoverHints, true)}
 	v.Preview = localsettings.Preview{AutoBrowse: override(s.AutoBrowse, true), AutoChanges: override(s.AutoChanges, true), Wrap: override(s.PreviewWrap, false), AutoZoomImage: override(s.AutoZoomImage, false), BrowseTree: override(s.BrowseTree, true), DiffTree: override(s.DiffTree, true), BrowserControl: override(s.BrowserControl, false)}
+	switch s.OpenIn {
+	case view.OpenInRight, view.OpenInCenter:
+		v.Preview.OpenIn = localsettings.Of(s.OpenIn)
+	}
 	if s.Cursor >= 0 && s.Cursor < len(settingsCursors) {
 		v.Terminal.Cursor = override(settingsCursors[s.Cursor], settingsCursors[0])
 	}

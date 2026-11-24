@@ -17,6 +17,7 @@ type rightTab interface {
 
 type rightTabState struct {
 	id, owner string
+	session   string // the opening session while owner is centerOwner
 	order     uint64 // registration order, independent of tab-strip reordering
 	// Source metadata for the Unassigned list (DESIGN §9.11.7).
 	agent, dir string
@@ -28,9 +29,19 @@ type rightTabState struct {
 
 func (s *rightTabState) tabState() *rightTabState { return s }
 
+func (s *rightTabState) sessionName() string {
+	if s.owner == centerOwner {
+		return s.session
+	}
+	return s.owner
+}
+
 // rightPane returns the owner's pane without selecting it. Only UI callers
 // access these panes; AfterFrame saves the view's own selection changes.
 func (a *App) rightPane(owner string) *view.RightPane {
+	if owner == centerOwner {
+		return &a.m.Docs
+	}
 	if owner == a.rightSession {
 		return &a.m.Right
 	}
@@ -109,6 +120,8 @@ func (a *App) destroyRightTab(id string) {
 	}
 	if tab.tabState().owner == unownedOwner {
 		a.syncUnowned()
+	} else if tab.tabState().owner == centerOwner {
+		a.m.CloseDoc(id)
 	}
 }
 
@@ -120,6 +133,15 @@ func (a *App) openedFrom(tab, from rightTab) {
 	right := a.rightPane(tab.tabState().owner)
 	if i := slices.IndexFunc(right.Tabs, func(t view.RightTab) bool { return t.ID == tab.tabState().id }); i >= 0 {
 		right.Tabs[i].Opener = from.tabState().id
+	}
+}
+
+func (a *App) noteUserOpener(tab, from rightTab) {
+	owner := tab.tabState().owner
+	if from != nil && from.tabState().owner == owner {
+		a.openedFrom(tab, from)
+	} else if owner != centerOwner {
+		a.rightPane(owner).ForgetOpeners()
 	}
 }
 

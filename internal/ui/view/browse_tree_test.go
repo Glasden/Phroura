@@ -358,7 +358,7 @@ func TestBrowseTreeMenu(t *testing.T) {
 	if a := lastAction(t, got); a != (Action{Kind: DoAddProject, Dir: search}) {
 		t.Errorf("Create project here: %+v", a)
 	}
-	choose("search.test.ts", tx.MenuOpen(), DoBrowseOpen, search+"/search.test.ts")
+	choose("search.test.ts", tx.OpenInRight(), DoBrowseOpen, search+"/search.test.ts")
 	choose("search.test.ts", tx.MenuShowChanges(), DoBrowseChanges, search+"/search.test.ts")
 	choose("search.test.ts", tx.MenuDownload(), DoDownload, search+"/search.test.ts")
 	if err := tt.RightClick("search.test.ts"); err != nil {

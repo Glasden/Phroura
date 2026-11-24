@@ -55,46 +55,124 @@ func (tab *fileTab) release(_ *App) {
 	}
 }
 
-// openFile receives server paths, never local paths. All tab ownership is
-// UI-only. The user's opening it here is from outside the tabs (openedFrom).
+// openFile receives a known server file from outside the tabs.
 func (a *App) openFile(owner, p string, line int, user bool) {
-	if _, err := a.openFileTab(owner, p, line, user); err == nil && user {
-		a.rightPane(owner).ForgetOpeners()
+	if user {
+		a.openUserFile(owner, p, line, nil, view.OpenInAsk, a.now())
+	} else {
+		_, _ = a.openFileTab(owner, p, line, false)
 	}
 }
 
+func (a *App) openUserFile(owner, p string, line int, from rightTab, where string, started time.Time) {
+	if a.shutdown || !serverPath(p) {
+		return
+	}
+	p = path.Clean(p)
+	a.AfterFrame()
+	// The right island in sight, for what a doc of the center opens.
+	right := a.rightFor(owner, from)
+	existing := func() *fileTab {
+		if owner != unownedOwner {
+			if tab := a.fileIn(centerOwner, p); tab != nil {
+				return tab
+			}
+		}
+		return a.fileIn(right, p)
+	}
+	finish := func(tab *fileTab) {
+		a.showDocument(tab)
+		a.zoomOpened(tab.owner, tab)
+		a.noteUserOpener(tab, from)
+	}
+	if tab := existing(); tab != nil {
+		a.targetFile(tab, line, true)
+		finish(tab)
+		return
+	}
+	if where == view.OpenInAsk {
+		where = a.m.Settings.OpenIn
+	}
+	if owner == unownedOwner {
+		where = view.OpenInRight
+	}
+	a.askOpenWhere(started, textsafe.Line(path.Base(p), 48), where, func(where string) {
+		if tab := existing(); tab != nil {
+			a.targetFile(tab, line, true)
+			finish(tab)
+			return
+		}
+		pane := right
+		if where == view.OpenInCenter {
+			pane = centerOwner
+		}
+		_, root := a.projectDirOf(owner)
+		if file, ok := from.(*fileTab); ok {
+			root = file.file.Root
+		}
+		if tab, err := a.newFileTab(pane, owner, p, root, line, true); err == nil {
+			finish(tab)
+		}
+	})
+}
+
+func (a *App) fileIn(owner, p string) *fileTab {
+	for _, model := range a.rightPane(owner).Tabs {
+		if tab, ok := a.rightTabs[model.ID].(*fileTab); ok && tab.file.Path == p {
+			return tab
+		}
+	}
+	return nil
+}
+
 func (a *App) openFileTab(owner, p string, line int, user bool) (*fileTab, error) {
-	if a.shutdown || !path.IsAbs(p) || strings.ContainsRune(p, 0) {
+	if a.shutdown || !serverPath(p) {
 		return nil, proto.Errorf(proto.CodeNotReady, "file view is unavailable")
 	}
 	p = path.Clean(p)
 	a.AfterFrame()
-	right := a.rightPane(owner)
-	for i, model := range right.Tabs {
-		tab, ok := a.rightTabs[model.ID].(*fileTab)
-		if ok && tab.file.Path == p {
-			// A text the user edits stays where they are in it, whatever an
-			// agent opens (AGENTS.md invariant 4).
-			if (user || line > 0) && (user || tab.file.Edit == nil) {
-				tab.file.Line, tab.file.Column, tab.file.Target = max(0, line), 0, true
-				// A tail's lines are not the file's: a line is read in the
-				// head, as a new tab opened at a line reads it.
-				if line > 0 && tab.tail && tab.file.Edit == nil {
-					tab.tail, tab.keepTop = false, 0
-					a.readFile(tab, user)
-				}
-			}
-			if user {
-				right.Chosen = i
-				a.m.Panes.RightHidden = false
-				a.zoomOpened(owner, tab)
-			}
+	if !user {
+		if tab := a.fileIn(centerOwner, p); tab != nil {
+			a.targetFile(tab, line, false)
 			return tab, nil
 		}
 	}
-	_, root := a.projectDirOf(owner)
+	tab := a.fileIn(owner, p)
+	if tab != nil {
+		a.targetFile(tab, line, user)
+	} else {
+		_, root := a.projectDirOf(owner)
+		var err error
+		tab, err = a.newFileTab(owner, owner, p, root, line, user)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if user {
+		a.showDocument(tab)
+		a.zoomOpened(owner, tab)
+	}
+	return tab, nil
+}
+
+func (a *App) targetFile(tab *fileTab, line int, user bool) {
+	// An agent leaves the caret and scroll position of an edited file alone.
+	if !user && (line <= 0 || tab.file.Edit != nil) {
+		return
+	}
+	tab.file.Line, tab.file.Column, tab.file.Target = max(0, line), 0, true
+	if line > 0 && tab.tail && tab.file.Edit == nil {
+		tab.tail, tab.keepTop = false, 0
+		a.readFile(tab, user)
+	}
+}
+
+func (a *App) newFileTab(owner, session, p, root string, line int, user bool) (*fileTab, error) {
 	tab := &fileTab{rightTabState: rightTabState{id: a.nextTab("f", &a.nextFile), owner: owner},
 		file: &view.File{Path: p, Root: root, Line: max(0, line), Target: true}, tail: fsx.LogLike(path.Base(p)) && line <= 0}
+	if owner == centerOwner {
+		tab.session = session
+	}
 	model := view.RightTab{ID: tab.id, Kind: view.TabFile, Title: path.Base(p), Agent: !user, File: tab.file}
 	if imagePath(p) {
 		tab.image = &view.Image{Path: p, Root: root}
@@ -102,11 +180,6 @@ func (a *App) openFileTab(owner, p string, line int, user bool) (*fileTab, error
 	}
 	if err := a.registerRightTab(tab, model); err != nil {
 		return nil, err
-	}
-	if user {
-		right.Chosen = len(right.Tabs) - 1
-		a.m.Panes.RightHidden = false
-		a.zoomOpened(owner, tab)
 	}
 	a.readFile(tab, user)
 	a.subscribeFile(tab, a.current)
@@ -150,11 +223,11 @@ func (a *App) fileAction(act view.Action) {
 		tab.file.Target = !tab.tail && tab.file.Line > 0
 		a.readFile(tab, true)
 	case view.DoFileReveal:
-		if browse, err := a.openBrowseTab(tab.owner, path.Dir(tab.file.Path), path.Base(tab.file.Path), true); err == nil {
+		if browse, err := a.openBrowseTab(tab.sessionName(), path.Dir(tab.file.Path), path.Base(tab.file.Path), true); err == nil {
 			a.openedFrom(browse, tab)
 		}
 	case view.DoFileDiff:
-		a.openDiffFrom(tab, path.Dir(tab.file.Path), tab.file.Path)
+		a.openDiffFrom(tab, path.Dir(tab.file.Path), tab.file.Path, view.OpenInRight, a.now())
 	case view.DoFileDownload:
 		a.downloadFile(tab.file.Path)
 	case view.DoImageCopy:
@@ -353,7 +426,7 @@ func (a *App) readFile(tab *fileTab, user bool) {
 				return
 			}
 			if result.directory && user {
-				owner := tab.owner
+				owner := tab.sessionName()
 				a.destroyRightTab(tab.id)
 				a.openBrowse(owner, p, "")
 				return
@@ -373,6 +446,9 @@ func (a *App) readFile(tab *fileTab, user bool) {
 			result.file.Line, result.file.Column, result.file.Target = tab.file.Line, tab.file.Column, tab.file.Target
 			result.file.CanDiff = fileCanDiff(c)
 			result.file.Change, result.file.ChangedAt = tab.file.Change, tab.file.ChangedAt
+			// The user's choice of the preview or the source outlives a reading
+			// again, as an agent writing the file brings (ADR-0107).
+			result.file.KeepView(tab.file)
 			*tab.file = result.file
 			if tab.file.State == view.FileLoaded {
 				tab.file.KeepTop = tab.keepTop

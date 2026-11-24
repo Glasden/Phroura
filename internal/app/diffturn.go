@@ -99,7 +99,7 @@ func (a *App) chatTurn(owner string) (*diffTurn, bool) {
 // Until its first listing comes the tab shows what it showed. A commit open
 // over the changes closes, as History gives way to them.
 func (a *App) diffTurnOn(tab *diffTab) {
-	t, ok := a.chatTurn(tab.owner)
+	t, ok := a.chatTurn(tab.sessionName())
 	if !ok {
 		return
 	}
@@ -152,7 +152,7 @@ func (a *App) syncDiffTurns() {
 		if !ok {
 			continue
 		}
-		cs := a.chats[tab.owner]
+		cs := a.chats[tab.sessionName()]
 		var key view.ChatKey
 		has := false
 		if cs != nil && cs.file != "" && cs.path != "" {

@@ -176,11 +176,11 @@ func (m *Model) attachShows() (z zoomShown, ok bool) {
 func (m *Model) zoomShows(tx locales.Messages) (z zoomShown, ok bool) {
 	st := &m.zoom
 	if st.tab != "" {
-		i := m.tabIndex(st.tab)
-		if i < 0 {
+		tb := m.tabByID(st.tab)
+		if tb == nil {
 			return z, false
 		}
-		im := m.Right.Tabs[i].Image
+		im := tb.Image
 		if im == nil || im.State != FileLoading && (im.State != FileLoaded || im.Bitmap == nil) {
 			return z, false
 		}

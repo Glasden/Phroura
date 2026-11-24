@@ -82,6 +82,9 @@ func agentOwner(owner *proto.SessionInfo) string {
 
 func (a *App) agentFileSource(tab rightTab, origin proto.Origin) {
 	state := tab.tabState()
+	if state.owner == centerOwner {
+		return
+	}
 	if state.at.IsZero() {
 		state.dir, state.at = origin.CWD, a.now()
 		if origin.Agent != nil {
@@ -116,7 +119,7 @@ func (f connectionFiles) ShowFile(ctx context.Context, p proto.FileOpenParams, o
 			var file *fileTab
 			file, err = a.openFileTab(agentOwner(owner), p.Path, line, false)
 			tab = file
-			if err == nil && line > 0 {
+			if err == nil && line > 0 && file.file.Edit == nil {
 				// The caret goes to the column with the line, the
 				// first frame with the text.
 				file.file.Column = 0
@@ -231,6 +234,11 @@ func (f connectionFiles) ShowDiff(ctx context.Context, p proto.DiffOpenParams, o
 
 // Used by completion events to link activity entries to the owning tab.
 func (a *App) agentFileTab(owner, method, target string) string {
+	if method == proto.MethodFileOpen {
+		if tab := a.fileIn(centerOwner, path.Clean(target)); tab != nil {
+			return tab.id
+		}
+	}
 	pane := a.rightPane(owner)
 	i := slices.IndexFunc(pane.Tabs, func(t view.RightTab) bool {
 		switch method {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"path"
 	"slices"
 
 	"phroura/internal/textsafe"
@@ -41,17 +42,25 @@ func (a *App) tabMenu(action view.Action) {
 
 // openTypedPath resolves the picker input from the shown session's project.
 // The file opener owns stat and subsequent I/O. UI thread.
-func (a *App) openTypedPath(text string) {
-	if a.m.Shown == "" || a.m.Shown == unownedOwner {
+func (a *App) openTypedPath(text, source string) {
+	owner := a.m.Shown
+	from := a.rightTabs[source]
+	if from != nil {
+		owner = from.tabState().sessionName()
+	}
+	if owner == unownedOwner || owner == "" && !path.IsAbs(text) {
 		return
 	}
-	_, base := a.projectDirOf(a.m.Shown)
+	_, base := a.projectDirOf(owner)
+	if file, ok := from.(*fileTab); ok {
+		base = file.file.Root
+	}
 	abs, err := resolveTypedPath(text, a.serverHome, base)
 	if err != nil {
 		a.logf("typed path is invalid or its base directory is unavailable")
 		return
 	}
-	a.openServerPath(a.m.Shown, abs)
+	a.openServerPath(owner, abs, from)
 }
 
 // completePath lists the layer of the path typed in the "+" menu, layer

@@ -89,11 +89,34 @@ type menuKey struct{}
 // lies on StateHover and keeps to Text and TextSecondary (§5.2), but for a
 // danger item, which lies on Danger 12%.
 func Menu(c *ui.Context, anchor ui.Element, open *bool, items []MenuItem) int {
-	st := ui.Local(anchor, menuKey{}, func() menuState { return menuState{hi: -1, hover: -1} })
-	return menu(c, anchor, open, items, st)
+	return MenuWith(c, anchor, open, items, MenuOptions{})
 }
 
-func menu(c *ui.Context, anchor ui.Element, open *bool, items []MenuItem, st *menuState) int {
+// MenuOptions add to a menu what Menu's has not.
+type MenuOptions struct {
+	// Label names the menu for assistive technology.
+	Label string
+	// Head is a line above the items, in Caption and TextMuted: what the
+	// menu is about, as the file a choice opens.
+	Head string
+	// Foot builds controls below the items, after a line, as a checkbox
+	// that goes with the choice.
+	Foot func()
+	// First highlights the first item as the menu opens, from the pointer
+	// too, for Enter to take it.
+	First bool
+}
+
+// MenuWith is Menu with opts.
+func MenuWith(c *ui.Context, anchor ui.Element, open *bool, items []MenuItem, opts MenuOptions) int {
+	st := ui.Local(anchor, menuKey{}, func() menuState { return menuState{hi: -1, hover: -1} })
+	if opts.First && *open && !st.wasOpen {
+		st.keys = true
+	}
+	return menu(c, anchor, open, items, st, opts)
+}
+
+func menu(c *ui.Context, anchor ui.Element, open *bool, items []MenuItem, st *menuState, opts MenuOptions) int {
 	t := theme.Of(c)
 	opening := *open && !st.wasOpen
 	if opening {
@@ -108,19 +131,30 @@ func menu(c *ui.Context, anchor ui.Element, open *bool, items []MenuItem, st *me
 	panel := ui.PopoverBase(keyOverlay(c, *open, st), anchor, open, func(panel ui.Element) {
 		popoverPanel(t, panel)
 		panel.Role(ui.RoleMenu).FocusRing(false).MinWidth(t.Layout.MenuMin).Padding(t.Space(1))
+		if opts.Label != "" {
+			panel.Label(opts.Label)
+		}
 		menuKeys(panel, items, st, &chosen)
 		// A row without an icon keeps the icons' room while others have
 		// one, so the labels line up.
 		iconRoom := slices.ContainsFunc(items, func(it MenuItem) bool { return it.Icon != 0 })
 		panel.Children(func() {
+			if opts.Head != "" {
+				ui.Text(c, opts.Head).SingleLine().MaxWidth(t.Layout.MenuMin*1.5).FontSize(t.Type.Caption.Size).
+					TextColor(t.Color.TextMuted).Padding(t.Space(1), t.Space(2.5), t.Space(1.5), t.Space(2.5))
+			}
 			for i, it := range items {
 				if it.Separator {
-					ui.Box(c).Height(1).Shrink(0).Margin(t.Space(1), t.Space(1)).Background(t.Color.Hairline)
+					menuLine(c, t)
 					continue
 				}
 				if menuRow(c, t, it, i, st, iconRoom) {
 					chosen = i
 				}
+			}
+			if opts.Foot != nil {
+				menuLine(c, t)
+				ui.Row(c).Padding(t.Space(1), t.Space(2.5)).AlignItems(ui.Center).Children(opts.Foot)
 			}
 		})
 	})
@@ -137,6 +171,11 @@ func menu(c *ui.Context, anchor ui.Element, open *bool, items []MenuItem, st *me
 		st.keys = false
 	}
 	return chosen
+}
+
+// menuLine is the line between a menu's groups.
+func menuLine(c *ui.Context, t *theme.Tokens) {
+	ui.Box(c).Height(1).Shrink(0).Margin(t.Space(1), t.Space(1)).Background(t.Color.Hairline)
 }
 
 // menuKeys gives the panel the menu's keys.
@@ -313,7 +352,7 @@ func ContextMenu(c *ui.Context, target ui.Element, items []MenuItem) int {
 				AttachTo(target, ui.AnchorTopLeft, ui.AnchorTopLeft).Margin(st.y, 0, 0, st.x)
 		})
 	}
-	chosen := menu(c, anchor, &st.open, items, &st.menu)
+	chosen := menu(c, anchor, &st.open, items, &st.menu, MenuOptions{})
 	if clicked && !st.open && chosen < 0 {
 		// A secondary click on the target while the menu shows, its press
 		// and release in the same frame, as when the main thread was busy:

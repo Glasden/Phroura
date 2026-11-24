@@ -391,6 +391,9 @@ type ChatPane struct {
 	// results of subagents their notices' cards have (ADR-0046).
 	replies map[ChatKey]*chatReplyView
 	results map[ChatKey]*chatResultView
+	// mdTexts: what the list keeps of the other texts it shows as Markdown, the
+	// plans and prompts of tool calls and the briefs of delegations (ADR-0107).
+	mdTexts map[string]*mdText
 	// open holds the items of the work the user opened, by their keys.
 	open map[ChatKey]bool
 	// cards says that a turn that changed files ends in a card of its changes

@@ -71,6 +71,8 @@ type Center struct {
 	movedTo string
 	// kbEver says that the keyboard has been in the window.
 	kbEver bool
+	// ask is the question where a file the user opened goes (openAsk).
+	ask openAskState
 }
 
 // userMoved is the user's doing having moved the focus: the window's current
@@ -289,6 +291,11 @@ func (w *Center) part(m *Model) *panes.Layout {
 			s.Members[i], _ = w.own(m, k)
 		}
 		s.Active, _ = w.own(m, s.Active)
+		// Its own docs too (ADR-0108): Clean kept only them.
+		for i, k := range s.Docs {
+			s.Docs[i], _ = w.own(m, k)
+		}
+		s.Doc, _ = w.own(m, s.Doc)
 	}
 	return l
 }
@@ -389,6 +396,10 @@ func (w *Center) keyed(m *Model, l *panes.Layout) *panes.Layout {
 			s.Members[i] = w.key(m, name)
 		}
 		s.Active = w.key(m, s.Active)
+		for i, name := range s.Docs {
+			s.Docs[i] = w.key(m, name)
+		}
+		s.Doc = w.key(m, s.Doc)
 	}
 	return out
 }
@@ -662,7 +673,8 @@ func (w *Center) Snapshot() *panes.Layout {
 	case w.solo != nil:
 		return nil
 	case w.tree != nil:
-		return w.tree.Clone()
+		// The docs are this run's only (ADR-0108 §1).
+		return w.tree.StripDocs()
 	case len(w.tabs) == 0:
 		return nil
 	}

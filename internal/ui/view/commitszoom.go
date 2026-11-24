@@ -60,8 +60,9 @@ func historyZoom(c *ui.Context, t *theme.Tokens, m *Model) {
 	st := &m.graph
 	var d *Diff
 	if st.open {
-		if i := m.tabIndex(st.tab); i >= 0 {
-			d = m.Right.Tabs[i].Diff
+		// The Git tab may be the center's (ADR-0108).
+		if tb := m.tabByID(st.tab); tb != nil {
+			d = tb.Diff
 		}
 		if d == nil || d.State != DiffReady {
 			st.open = false
@@ -172,7 +173,7 @@ func historyZoomBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, width fl
 				empty(c, t, icons.GitCompare, tx.HistoryZoomPick(), "", "", nil)
 				return
 			}
-			above := diffHeadHeight + compareHead(c, t, m, d, act, false)
+			above := diffHeadHeight + compareHead(c, t, m, d, act, false, m.graph.tab)
 			if len(d.Files) == 0 {
 				none := tx.CompareNoFiles()
 				if d.Compare.Commit != nil {

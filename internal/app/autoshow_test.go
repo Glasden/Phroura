@@ -20,7 +20,10 @@ import (
 
 // quietRight turns automatic showing off for a test about something else,
 // whose right pane starts empty as it always did.
-func quietRight(a *App) { a.m.Settings.AutoBrowse, a.m.Settings.AutoChanges = false, false }
+func quietRight(a *App) {
+	a.m.Settings.AutoBrowse, a.m.Settings.AutoChanges = false, false
+	a.m.Settings.OpenIn = view.OpenInRight
+}
 
 func worktree(p string, changes int, state string) proto.GitWorktree {
 	return proto.GitWorktree{Path: p, Branch: "b", Changes: &changes, State: &state}

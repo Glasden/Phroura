@@ -14,6 +14,7 @@ import (
 	"phroura/internal/fsx"
 	"phroura/internal/proto"
 	"phroura/internal/textsafe"
+	"phroura/internal/ui/locales"
 	"phroura/internal/ui/view"
 )
 
@@ -120,8 +121,7 @@ func (a *App) selectDiffTab(tab *diffTab) {
 }
 
 func (a *App) chooseDiffTab(tab *diffTab) {
-	a.selectDiffTab(tab)
-	a.m.Panes.RightHidden = false
+	a.showDocument(tab)
 }
 
 // openDiff is the user's showing changes from outside the tabs (openedFrom).
@@ -134,19 +134,124 @@ func (a *App) openDiff(owner, dir, target string) (*diffTab, error) {
 	return tab, err
 }
 
-// openDiffFrom is the user's showing changes from the tab from, which closing
-// them goes back to.
-func (a *App) openDiffFrom(from rightTab, dir, target string) {
-	if tab, err := a.openDiffTab(from.tabState().owner, dir, target, "HEAD", false, false, false); err == nil {
+// openDiffFrom shows working-tree changes from a file or file-browsing tab.
+func (a *App) openDiffFrom(from rightTab, dir, target, where string, started time.Time) {
+	a.openUserDiff(a.rightFor(from.tabState().sessionName(), from), dir, target, "", where, started, func(tab *diffTab) {
 		// The working tree's changes, as asked: not the last turn's.
 		off := false
 		tab.turnChoice = &off
 		a.diffTurnOff(tab, true)
-		a.openedFrom(tab, from)
+		a.noteUserOpener(tab, from)
+	})
+}
+
+func (tab *diffTab) repoPath() string {
+	if tab.diff.Repo != "" {
+		return tab.diff.Repo
 	}
+	return tab.requestRepo
+}
+
+func (a *App) diffIn(owner, dir string) *diffTab {
+	for _, model := range a.rightPane(owner).Tabs {
+		if tab, ok := a.rightTabs[model.ID].(*diffTab); ok && (tab.diff.Repo == dir || tab.requestRepo == dir) {
+			return tab
+		}
+	}
+	return nil
+}
+
+// openUserDiff checks both panes before asking where the new tab goes. A Git
+// request from a subdirectory or alias can name an already-open worktree.
+func (a *App) openUserDiff(owner, dir, target, fallback, where string, started time.Time, opened func(*diffTab)) {
+	if a.shutdown || !serverPath(dir) || target != "" && !serverPath(target) {
+		return
+	}
+	dir = path.Clean(dir)
+	a.AfterFrame()
+	if where == view.OpenInAsk {
+		where = a.m.Settings.OpenIn
+	}
+	if owner == unownedOwner {
+		where = view.OpenInRight
+	}
+	existingPane := func(root string) (string, bool) {
+		if owner != unownedOwner && a.diffIn(centerOwner, root) != nil {
+			return centerOwner, true
+		}
+		return owner, a.diffIn(owner, root) != nil
+	}
+	open := func(root, where string) {
+		pane, exists := existingPane(root)
+		if !exists && where == view.OpenInCenter {
+			pane = centerOwner
+		}
+		if tab, err := a.openDiffIn(pane, owner, root, target, "HEAD", false, false, false); err == nil {
+			opened(tab)
+		}
+	}
+	ready := func(root string, resolved bool) {
+		if _, exists := existingPane(root); exists {
+			open(root, view.OpenInRight)
+			return
+		}
+		title := locales.TabDiffTitle(textsafe.Line(path.Base(root), 48))
+		a.askOpenWhere(started, title, where, func(answer string) {
+			if answer == view.OpenInCenter && !resolved {
+				a.resolveDiffRoot(root, fallback, func(root string) { open(root, answer) })
+				return
+			}
+			open(root, answer)
+		})
+	}
+	rightMatch := a.diffIn(owner, dir) != nil
+	centerPossible := owner != unownedOwner && slices.ContainsFunc(a.m.Docs.Tabs, func(t view.RightTab) bool { return t.Diff != nil })
+	centerMatch := centerPossible && a.diffIn(centerOwner, dir) != nil
+	rightPossible := slices.ContainsFunc(a.rightPane(owner).Tabs, func(t view.RightTab) bool { return t.Diff != nil })
+	if centerMatch || !centerPossible && (rightMatch || where == view.OpenInRight || where == view.OpenInAsk && !rightPossible) {
+		ready(dir, false)
+		return
+	}
+	a.resolveDiffRoot(dir, fallback, func(root string) { ready(root, true) })
+}
+
+func (a *App) resolveDiffRoot(dir, fallback string, ready func(string)) {
+	c := a.current
+	if c == nil || !a.live(c) || c.serveClient() == nil {
+		ready(dir)
+		return
+	}
+	serve := c.serveClient()
+	if _, ok := serve.Hello(); !ok {
+		ready(dir)
+		return
+	}
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+		defer cancel()
+		params := proto.GitChangesParams{Repo: dir, Base: "HEAD", Split: true}
+		result, err := serve.GitChanges(ctx, params)
+		if isNotFound(err) && fallback != "" && fallback != dir {
+			params.Repo = fallback
+			result, err = serve.GitChanges(ctx, params)
+		}
+		root := dir
+		if err == nil && serverPath(result.Root) {
+			root = path.Clean(result.Root)
+		}
+		a.o.Platform.Post(func() {
+			if a.live(c) {
+				ready(root)
+			}
+		})
+	})
 }
 
 func (a *App) openDiffTab(owner, dir, target, base string, staged, agent, keep bool) (*diffTab, error) {
+	return a.openDiffIn(owner, owner, dir, target, base, staged, agent, keep)
+}
+
+func (a *App) openDiffIn(owner, session, dir, target, base string, staged, agent, keep bool) (*diffTab, error) {
 	if a.shutdown || !serverPath(dir) || target != "" && !serverPath(target) {
 		return nil, proto.Errorf(proto.CodeNotReady, "diff view is unavailable")
 	}
@@ -196,10 +301,11 @@ func (a *App) openDiffTab(owner, dir, target, base string, staged, agent, keep b
 	if err != nil {
 		return nil, err
 	}
-	if !agent {
-		a.chooseDiffTab(tab)
+	if owner == centerOwner {
+		tab.session = session
 	}
 	if !agent {
+		a.chooseDiffTab(tab)
 		a.requestDiff(tab)
 	}
 	return tab, nil
@@ -219,6 +325,7 @@ func (a *App) newDiffTab(owner, dir, target, base string, staged, agent bool) (*
 }
 
 func (a *App) changesAction(act view.Action) {
+	started := a.now()
 	switch act.Kind {
 	case view.DoOpenChanges:
 		owner := a.m.Shown
@@ -243,21 +350,19 @@ func (a *App) changesAction(act view.Action) {
 				dir = path.Dir(target)
 			}
 		}
-		tab, err := a.openDiff(owner, dir, target)
-		if err != nil {
-			return
-		}
-		if !tab.listed {
-			tab.fallback, tab.plain = group, true
-		}
-		// The latest card shows its turn's changes, an earlier one and the
-		// menu the working tree's (ADR-0040).
-		if act.On {
-			a.diffTurnOn(tab)
-		} else {
-			a.diffTurnOff(tab, true)
-		}
-		tab.turnChoice = &act.On
+		a.openUserDiff(owner, dir, target, group, view.OpenInAsk, started, func(tab *diffTab) {
+			a.noteUserOpener(tab, nil)
+			if !tab.listed {
+				tab.fallback, tab.plain = group, true
+			}
+			// The latest card shows its turn's changes (ADR-0040).
+			if act.On {
+				a.diffTurnOn(tab)
+			} else {
+				a.diffTurnOff(tab, true)
+			}
+			tab.turnChoice = &act.On
+		})
 	case view.DoBrowseChanges, view.DoDownload:
 		tab, _ := a.rightTabs[act.Tab].(*browseTab)
 		if tab == nil {
@@ -281,7 +386,7 @@ func (a *App) changesAction(act view.Action) {
 				}
 			}
 		}
-		a.openDiffFrom(tab, dir, act.Path)
+		a.openDiffFrom(tab, dir, act.Path, view.OpenInAsk, started)
 	case view.DoDiffMode, view.DoHistoryScope, view.DoHistoryMore, view.DoHistoryRetry, view.DoHistoryOpen, view.DoCompareClose:
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {

@@ -32,13 +32,29 @@ func fileView(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
 	if f.Part == PartTail {
 		line = 0
 	}
+	// A Markdown file shows its preview (ADR-0107 §3), but where lines count: opened
+	// at a line, read in part, or edited.
+	md, block, isMD := f.markdown()
+	if isMD && f.Target && f.Line > 0 {
+		f.md.Source = true
+	}
+	why := mdWhy(tx, block)
+	if isMD && why == "" && f.Part != PartAll {
+		why = tx.MdPartial()
+	}
+	preview := isMD && f.Edit == nil && !f.md.Source && why == ""
 	fileHead(c, t, m, id, f.Path, f.Root, f.Symlink, func() {
-		if line > 0 {
+		if line > 0 && !preview {
 			chipText(c, t, t.Chip.Port, tx.FileLine(line)).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...).
 				Margin(0, theme.Space(1), 0, 0)
 		}
 		if f.State == FileLoaded && f.Code != nil {
-			wrapToggle(c, t, m)
+			if isMD && f.Edit == nil {
+				mdSwitch(c, &f.md, why).Margin(0, theme.Space(1.5), 0, theme.Space(1))
+			}
+			if !preview {
+				wrapToggle(c, t, m)
+			}
 			fileEditButtons(c, t, m, id, f)
 		}
 	})
@@ -57,7 +73,7 @@ func fileView(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
 			if widget.Button(c, widget.Ghost, tx.FileReload(), widget.Compact()).Clicked() {
 				if f.Dirty() {
 					// Reading it again would lose what was typed: ask.
-					m.Right.askLeave(id, leaveReload)
+					m.paneOf(id).askLeave(id, leaveReload)
 				} else {
 					act(DoFileReload)
 				}
@@ -84,7 +100,10 @@ func fileView(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
 			}
 		})
 	}
-	if code(c, t, f, m.Settings.PreviewWrap) && f.Dirty() && !f.Edit.Saving {
+	switch {
+	case preview:
+		mdPage(c, t, &f.md, md, 0, 0, func(link string) { m.mdFileLink(&f.md, id, f.Path, md, link) })
+	case code(c, t, f, m.Settings.PreviewWrap) && f.Dirty() && !f.Edit.Saving:
 		act(DoFileSave)
 	}
 	lang := f.Lang
@@ -140,7 +159,7 @@ func fileEditButtons(c *ui.Context, t *theme.Tokens, m *Model, id string, f *Fil
 	if widget.Button(c, widget.Ghost, tx.FileEditDone(), widget.Compact(), widget.Disabled(f.Edit.Saving)).Shrink(0).
 		Margin(0, theme.Space(1), 0, 0).Clicked() {
 		if dirty {
-			m.Right.askLeave(id, leaveEnd)
+			m.paneOf(id).askLeave(id, leaveEnd)
 		} else {
 			m.do(Action{Kind: DoFileEditEnd, Tab: id})
 		}
@@ -167,7 +186,7 @@ func fileSaveNotice(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File
 		strip(c, t, icons.TriangleAlert, t.Color.Warning, tx.FileSaveChanged(), func() {
 			button(tx.FileSaveOverwrite(), DoFileSaveOver)()
 			if widget.Button(c, widget.Ghost, tx.FileReload(), widget.Compact(), widget.Disabled(f.Edit.Saving)).Clicked() {
-				m.Right.askLeave(id, leaveReload)
+				m.paneOf(id).askLeave(id, leaveReload)
 			}
 		})
 	case FileSaveGone:
@@ -205,10 +224,11 @@ func (rp *RightPane) askLeave(id string, why leaveWhy) {
 	rp.leave = fileLeave{open: true, id: id, why: why}
 }
 
-// fileLeaveDialog asks before the unsaved changes of a file are lost
-// (ADR-0059): save them and go on, go on without, or stay. Save has the
-// focus: Enter loses nothing. Reading the file again cannot save first.
-func fileLeaveDialog(c *ui.Context, m *Model, rp *RightPane) {
+// fileLeaveDialog asks before the unsaved changes of a file of rp are lost
+// (ADR-0059): save them and go on, go on without, or stay; key tells its
+// dialog from the other panes'. Save has the focus: Enter loses nothing.
+// Reading the file again cannot save first.
+func fileLeaveDialog(c *ui.Context, m *Model, rp *RightPane, key string) {
 	l := &rp.leave
 	i := -1
 	if l.id != "" {
@@ -229,7 +249,7 @@ func fileLeaveDialog(c *ui.Context, m *Model, rp *RightPane) {
 	if l.why == leaveReload {
 		title = tx.FileReloadTitle(name)
 	}
-	widget.Dialog(c.Key("file-leave"), &l.open, title, func() ui.Element {
+	widget.Dialog(c.Key("file-leave"+key), &l.open, title, func() ui.Element {
 		widget.DialogText(c, tx.FileLeaveBody())
 		var cancel, discard, save ui.Element
 		widget.DialogActions(c, func() {
@@ -386,6 +406,67 @@ func code(c *ui.Context, t *theme.Tokens, f *File, wrap bool) bool {
 		editor.View(c, st).Fill()
 	})
 	return save
+}
+
+// mdPage builds a Markdown file as it reads (ADR-0107): in a box as the code lies
+// in, top and bottom under and over what is around it, as wide as a column of
+// text reads well at most, in the middle of a wide viewer.
+func mdPage(c *ui.Context, t *theme.Tokens, d *mdText, s string, top, bottom float32, link func(string)) {
+	box := ui.Box(c).Grow(1).Shrink(1).MinHeight(0).Margin(top, theme.Space(2.5), bottom, theme.Space(2.5)).
+		Radius(t.Radius.Lg).Background(t.Color.Stage).Border(1, t.Color.Hairline).Clip()
+	box.Children(func() {
+		ui.Scroll(c.Key("md-preview")).Fill().Children(func() {
+			ui.Row(c).Justify(ui.Center).Padding(theme.Space(4), theme.Space(5)).Children(func() {
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(chatWidth(c, t)).Children(func() {
+					mdView(c, t, d, s, false, t.Chat.Markdown, t.Color.Text, link)
+				})
+			})
+		})
+	})
+}
+
+// mdFileLink follows a link clicked in the preview d of the server's Markdown
+// file at file, whose text is s (ADR-0107 §2): a heading's anchor scrolls to it; a
+// web address opens in the system's browser, asking first when the link's text
+// does not show its host, as the Chat does; a path of the server's opens as the
+// user's opening, from the project of tab, the tab showing it (ADR-0108 §1).
+func (m *Model) mdFileLink(d *mdText, tab, file, s, link string) {
+	switch kind, to := mdFileLink(file, link); kind {
+	case mdLinkAnchor:
+		o := d.opts()
+		o.Anchor = to
+		o.AnchorVersion++
+	case mdLinkWeb:
+		if host, asks := chatLinkAsks(s, to); asks {
+			m.mdLink = mdLinkAsk{open: true, url: to, host: host}
+			return
+		}
+		m.do(Action{Kind: DoChatLink, Path: to})
+	case mdLinkPath:
+		m.do(Action{Kind: DoOpenPath, Path: to, Tab: tab})
+	}
+}
+
+// mdLinkAsk is the question before a web address clicked in a file's preview
+// opens, its text not showing its host.
+type mdLinkAsk struct {
+	open      bool
+	url, host string
+}
+
+// mdLinkDialog asks about the address mdLink holds, as chatLinkDialog does.
+func mdLinkDialog(c *ui.Context, m *Model) {
+	if !m.mdLink.open {
+		return
+	}
+	tx := locales.In(c.Locale())
+	if widget.ConfirmDialog(c.Key("md-link"), &m.mdLink.open, widget.Confirm{
+		Title:  tx.ChatLinkTitle(),
+		Body:   tx.ChatLinkBody(m.mdLink.host),
+		Action: tx.ChatLinkOpen(),
+	}) {
+		m.do(Action{Kind: DoChatLink, Path: m.mdLink.url})
+	}
 }
 
 // byteColumn is where column, from 1 in characters, falls on line of

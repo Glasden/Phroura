@@ -315,7 +315,15 @@ func filesSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
 			sectionTitle(c, t, tx.SettingsPreviewTitle(), "", nil)
 			settingsList(c, t, func() {
-				settingsItem(c, t, true, tx.SettingsAutoBrowse(), tx.SettingsAutoBrowseNote(), func() {
+				// Where the user's files and Git tabs open (ADR-0108 §2).
+				settingsItem(c, t, true, tx.SettingsOpenIn(), tx.SettingsOpenInNote(), func() {
+					widget.Select(c, &s.OpenIn, []widget.Option[string]{
+						{Value: OpenInAsk, Label: tx.OpenInAsk()},
+						{Value: OpenInRight, Label: tx.OpenInRightShort()},
+						{Value: OpenInCenter, Label: tx.OpenInCenterShort()},
+					}).Width(160).Label(tx.SettingsOpenIn())
+				})
+				settingsItem(c, t, false, tx.SettingsAutoBrowse(), tx.SettingsAutoBrowseNote(), func() {
 					widget.Switch(c, &s.AutoBrowse, "").Label(tx.SettingsAutoBrowse())
 				})
 				settingsItem(c, t, false, tx.SettingsAutoChanges(), tx.SettingsAutoChangesNote(), func() {

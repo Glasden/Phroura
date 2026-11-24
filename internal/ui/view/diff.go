@@ -94,7 +94,7 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 					return
 				}
 				act(k)
-			}, true)
+			}, true, id)
 			if len(d.Files) == 0 {
 				none := tx.CompareNoFiles()
 				if d.Compare.Commit != nil {
@@ -198,9 +198,62 @@ func diffHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 		}
 		grow(c)
 		counts(c, t, added, removed)
+		diffMdHead(c, d)
 		treeToggle(c, t, &m.Settings.DiffTree)
 		wrapToggle(c, t, m)
 	})
+}
+
+// markdown is the new version of the chosen file, which the user can choose to see
+// as Markdown over its change (ADR-0107 §1), and why it cannot; ok is false unless
+// the file is Markdown, loaded and not deleted.
+func (d *Diff) markdown() (s string, b mdBlock, ok bool) {
+	if d.Chosen < 0 || d.Chosen >= len(d.Files) {
+		return "", mdOK, false
+	}
+	f := d.Files[d.Chosen]
+	if key := diffFileKey(f); key != d.mdFile {
+		d.mdFile, d.mdShow, d.md = key, false, mdText{}
+	}
+	body := d.Body
+	if f.Status == 'D' || !mdIsFile(f.Path) || body.State != FileLoaded || body.Unknown || body.Code == nil || body.Code.New == nil {
+		return "", mdOK, false
+	}
+	buf := body.Code.New
+	if v := buf.Version() + 1; buf != d.mdBuf || v != d.mdAt {
+		d.mdBuf, d.mdAt, d.mdText, d.mdBlock = buf, v, "", mdTooLong
+		if buf.Len() <= chatMarkdownMost {
+			d.mdText = buf.String()
+			d.mdBlock = mdBlocked(d.mdText)
+		}
+	}
+	return d.mdText, d.mdBlock, true
+}
+
+// diffMdSwitch builds the control choosing between a Markdown file's change and
+// the preview of its new version (ADR-0107 §1), the change first: the preview's
+// segment disabled with why while why says it cannot show.
+func diffMdSwitch(c *ui.Context, d *Diff, why string) {
+	tx := locales.In(c.Locale())
+	d.md.seg = 0
+	if d.mdShow && why == "" {
+		d.md.seg = 1
+	}
+	segs := []widget.IconSegment{
+		{Icon: icons.GitCompare, Label: tx.MdDiff()},
+		{Icon: icons.Eye, Label: tx.MdPreview(), Why: why},
+	}
+	track := widget.IconSegmented(c, &d.md.seg, segs).Label(tx.MdDiffView()).Shrink(0)
+	if track.Changed() && (why == "" || d.md.seg == 0) {
+		d.mdShow = d.md.seg == 1
+	}
+}
+
+// diffMdHead builds diffMdSwitch for the chosen file, if it is Markdown.
+func diffMdHead(c *ui.Context, d *Diff) {
+	if _, b, ok := d.markdown(); ok {
+		diffMdSwitch(c, d, mdWhy(locales.In(c.Locale()), b))
+	}
 }
 
 // wrapToggle is the button a viewer's header has for whether long lines
@@ -806,6 +859,12 @@ func diffBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 		case b.State != FileLoaded || b.Code == nil:
 			empty(c, t, icons.TriangleAlert, tx.DiffFileFailed(), "", tx.FileRetry(), func() { act(DoDiffChoose) })
 		default:
+			if s, blk, ok := d.markdown(); ok && d.mdShow && blk == mdOK {
+				// Its links go from where the file is in the worktree.
+				file := path.Join(d.Repo, f.Path)
+				mdPage(c, t, &d.md, s, top, theme.Space(2.5), func(link string) { m.mdFileLink(&d.md, id, file, s, link) })
+				return
+			}
 			diffCode(c, t, b.Code, f.Path, top, m.Settings.PreviewWrap, bar)
 		}
 	})

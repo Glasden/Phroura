@@ -116,6 +116,31 @@ func TestChatBarSettingsStorage(t *testing.T) {
 	}
 }
 
+func TestPreviewOpenInStorage(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "settings.json")
+	file(t, name, `{"preview":{"openIn":"unknown","future":true}}`)
+	s := openStore(t, name)
+	v := s.Snapshot()
+	if v.Preview.OpenIn.Present {
+		t.Fatal("accepted an unknown open location")
+	}
+	for _, where := range []string{"ask", "right", "center"} {
+		v.Preview.OpenIn = Of(where)
+		s.Set(v)
+		closeStore(t, s)
+		s = openStore(t, name)
+		if got := s.Snapshot().Preview.OpenIn; got != v.Preview.OpenIn {
+			t.Fatalf("reopened with %+v, want %q", got, where)
+		}
+	}
+	v.Preview.OpenIn = Value[string]{}
+	s.Set(v)
+	closeStore(t, s)
+	if got := obj(disk(t, name)["preview"]); !sameJSON(raw(got), json.RawMessage(`{"future":true}`)) {
+		t.Fatalf("reset: %s", raw(got))
+	}
+}
+
 func TestChatBarSettingsEmptyAndDefault(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "settings.json")
 	s := openStore(t, name)
@@ -273,6 +298,7 @@ func TestEqualCoversNewSectionFields(t *testing.T) {
 		"autoZoomImage":      func(v *Snapshot) { v.Preview.AutoZoomImage = Of(true) },
 		"browseTree":         func(v *Snapshot) { v.Preview.BrowseTree = Of(false) },
 		"diffTree":           func(v *Snapshot) { v.Preview.DiffTree = Of(false) },
+		"openIn":             func(v *Snapshot) { v.Preview.OpenIn = Of("center") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			var zero, changed Snapshot

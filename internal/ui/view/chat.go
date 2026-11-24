@@ -2,12 +2,12 @@ package view
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"phroura/internal/proto"
@@ -453,7 +453,16 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 func chatActions(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatItem, hover bool, side ui.Align) {
 	ui.Row(c).Height(t.Height.Compact).Shrink(0).Justify(side).AlignItems(ui.Center).Margin(t.Space(.5), 0, 0, 0).Children(func() {
 		if hover && it.Text != "" {
+			// The copy button at the message's side, the one between its preview and
+			// its source (ADR-0107 §3) next to it.
+			why := mdWhy(locales.In(c.Locale()), p.reply(it).blocked(it.Text))
+			if side == ui.End {
+				mdFlip(c, &p.reply(it).mdText, why, widget.Compact())
+			}
 			chatCopy(c, t, m, p, it.Key(), 0, it.Text, widget.Compact())
+			if side != ui.End {
+				mdFlip(c, &p.reply(it).mdText, why, widget.Compact())
+			}
 		}
 	})
 }
@@ -489,7 +498,14 @@ func chatUser(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 		ui.Column(c).Shrink(1).MinWidth(0).MaxWidthPercent(t.Chat.UserWidth).Background(t.Color.Raised).
 			Radius(t.Radius.Lg).Padding(t.Space(2), pad).Gap(t.Space(2)).Children(func() {
 			if it.Text != "" {
-				chatPlain(c, t, it.Text, t.Color.Text)
+				// Markdown, as the agent's reply is (ADR-0107 §1), in the bubble's own
+				// theme: its code blocks lie on Stage, not on the bubble's Raised.
+				r, s := p.reply(it), it.Text
+				if r.blocked(s) != mdOK {
+					chatPlain(c, t, s, t.Color.Text)
+				} else {
+					mdView(c, t, &r.mdText, s, r.Source, t.Chat.UserMarkdown, t.Color.Text, func(url string) { m.chatLink(p, name, s, url) })
+				}
 			}
 			if it.Images > 0 {
 				chatUserShots(c, t, m, p, name, it, room)
@@ -499,37 +515,32 @@ func chatUser(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 	})
 }
 
-// chatReply builds what the agent said: Markdown, the one place outside of plain text
-// (§3.2 rule 7).
+// chatReply builds what the agent said: Markdown (§3.2 rule 7, ADR-0107), or its
+// source as the user chose; as its text when it is too long for Markdown or holds
+// what Markdown would make invisible.
 func chatReply(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, it *ChatItem) {
-	r := p.reply(it)
-	if r.plain {
-		chatPlain(c, t, it.Text, t.Color.Text)
+	r, reply := p.reply(it), it.Text
+	if r.blocked(reply) != mdOK {
+		chatPlain(c, t, reply, t.Color.Text)
 	} else {
-		reply := it.Text
-		r.md.Theme = t.Chat.Markdown
-		r.md.OnLink = func(url string) { m.chatLink(p, name, reply, url) }
-		markdown.View(c, reply, &r.md)
+		mdView(c, t, &r.mdText, reply, r.Source, t.Chat.Markdown, t.Color.Text, func(url string) { m.chatLink(p, name, reply, url) })
 	}
 	chatCut(c, t, it.Truncated)
 }
 
-// chatReplyView is what the list keeps of a reply it has shown. Options of its own
-// let a click on a link tell whose it was: chatLinkAsks reads that reply, and no other
-// can answer for it.
+// chatReplyView is what the list keeps of a reply, or of a message of the user's, it
+// has shown. Options of its own let a click on a link tell whose it was: chatLinkAsks
+// reads that text, and no other can answer for it.
 type chatReplyView struct {
-	md markdown.Options
-	// plain: it shows as its text, being too long for Markdown or holding what
-	// Markdown would make invisible.
-	plain bool
+	mdText
 }
 
-// reply is what the list keeps of a reply, worked out as it first shows.
+// reply is what the list keeps of a reply or a message of the user's.
 func (p *ChatPane) reply(it *ChatItem) *chatReplyView {
 	key := it.Key()
 	r := p.replies[key]
 	if r == nil {
-		r = &chatReplyView{plain: len(it.Text) > chatMarkdownMost || chatHidesInMarkdown(it.Text)}
+		r = &chatReplyView{}
 		if p.replies == nil {
 			p.replies = map[ChatKey]*chatReplyView{}
 		}
@@ -637,6 +648,111 @@ func chatBlock(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key ChatKe
 	})
 }
 
+// chatToolInput builds what a tool call was given: a plan (ExitPlanMode) and what a
+// subagent is asked (Agent, Task) as Markdown (ADR-0107 §1), the rest as it is.
+func chatToolInput(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatItem) {
+	tx := locales.In(c.Locale())
+	name := m.chatName(p)
+	switch it.Tool {
+	case "ExitPlanMode":
+		chatMdBlock(c, t, m, p, name, it.Key(), 0, tx.ChatPlan(), it.Text, it.Truncated)
+		return
+	case "Agent", "Task":
+		if prompt, rest, ok := chatAgentPrompt(it.Text); ok {
+			chatMdBlock(c, t, m, p, name, it.Key(), 0, tx.ChatAgentPrompt(), prompt, it.Truncated && rest == "")
+			if rest != "" {
+				chatBlock(c, t, m, p, it.Key(), 2, tx.ChatInput(), rest, t.Color.TextSecondary, it.Truncated)
+			}
+			return
+		}
+	}
+	chatBlock(c, t, m, p, it.Key(), 0, tx.ChatInput(), it.Text, t.Color.TextSecondary, it.Truncated)
+}
+
+// chatName is the session whose Chat p is, "" for none of this server's: a link in
+// what it shows opens from there.
+func (m *Model) chatName(p *ChatPane) string {
+	for name, q := range m.Chats {
+		if q == p || q.Sub != nil && q.Sub.Pane == p {
+			return name
+		}
+	}
+	return ""
+}
+
+// chatAgentFields are the fields of an Agent or Task call's input other than its
+// prompt, as the server writes them, one "key: value" a line (protocol §6.13).
+var chatAgentFields = []string{"description", "subagent_type", "model", "run_in_background", "isolation", "name",
+	"team_name", "mode", "cwd", "resume"}
+
+// chatAgentPrompt takes what a subagent is asked out of an Agent or Task call's
+// input as the server writes it, one "key: value" a line in the call's order
+// (protocol §6.13): its prompt, which runs over lines up to the fields that end the
+// input, and the rest of its fields; ok is false with no prompt. A line of the
+// prompt's that reads as a field does not end it unless all after it do too.
+func chatAgentPrompt(s string) (prompt, rest string, ok bool) {
+	lines := strings.Split(s, "\n")
+	field := func(line string) bool {
+		k, _, found := strings.Cut(line, ": ")
+		return found && slices.Contains(chatAgentFields, k)
+	}
+	at := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "prompt: ") })
+	if at < 0 {
+		return "", s, false
+	}
+	end := len(lines)
+	for end > at+1 && field(lines[end-1]) {
+		end--
+	}
+	in := append([]string{strings.TrimPrefix(lines[at], "prompt: ")}, lines[at+1:end]...)
+	out := append(slices.Clone(lines[:at]), lines[end:]...)
+	prompt = strings.TrimSpace(strings.Join(in, "\n"))
+	return prompt, strings.Join(out, "\n"), prompt != ""
+}
+
+// chatMdKey is what keeps the view of a part of an item's that shows as Markdown.
+func chatMdKey(key ChatKey, part int) string {
+	return strconv.FormatInt(key.Offset, 10) + ":" + strconv.Itoa(key.Index) + ":" + strconv.Itoa(part)
+}
+
+// mdText is what the list keeps of a text of its that shows as Markdown, by key.
+func (p *ChatPane) mdText(key string) *mdText {
+	d := p.mdTexts[key]
+	if d == nil {
+		if p.mdTexts == nil {
+			p.mdTexts = map[string]*mdText{}
+		}
+		d = &mdText{}
+		p.mdTexts[key] = d
+	}
+	return d
+}
+
+// chatMdBlock builds a text an agent wrote for the tool it called, as chatBlock
+// does, but as Markdown (ADR-0107): on Raised, with the buttons choosing between
+// its preview and its source and copying it on its caption.
+func chatMdBlock(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, key ChatKey, part int, caption, s string, cut bool) {
+	tx := locales.In(c.Locale())
+	d := p.mdText(chatMdKey(key, part))
+	why := mdWhy(tx, d.blocked(s))
+	block := ui.Column(c).Gap(t.Space(1))
+	hover := block.Hovered()
+	block.Children(func() {
+		ui.Row(c).Height(t.Button.Height).AlignItems(ui.Center).Children(func() {
+			text(c, caption, t.Type.Caption, t.Color.TextMuted)
+			grow(c)
+			if hover && s != "" {
+				mdFlip(c, d, why)
+				chatCopy(c, t, m, p, key, part, s)
+			}
+		})
+		ui.Column(c).Background(t.Color.Raised).Radius(t.Radius.Md).Padding(t.Space(2), t.Space(2.5)).Children(func() {
+			mdView(c, t, d, s, d.Source || why != "", t.Chat.BlockMarkdown, t.Color.TextSecondary, func(url string) { m.chatLink(p, name, s, url) })
+			chatCut(c, t, cut)
+		})
+	})
+}
+
 // chatThinking builds what the agent reasoned, folded: plain text, as what it says
 // isn't its reply and may be a rewrite of what it thought (ADR-0023).
 func chatThinking(c *ui.Context, t *theme.Tokens, p *ChatPane, it *ChatItem) {
@@ -679,7 +795,7 @@ func chatTool(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatIte
 		}
 	}, func() {
 		if it.Kind == proto.ChatKindToolUse {
-			chatBlock(c, t, m, p, it.Key(), 0, tx.ChatInput(), it.Text, t.Color.TextSecondary, it.Truncated)
+			chatToolInput(c, t, m, p, it)
 		}
 		if res != nil {
 			col := t.Color.TextSecondary

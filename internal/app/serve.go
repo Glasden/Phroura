@@ -791,6 +791,9 @@ func (a *App) renameView(old, name string) {
 		a.m.NoSlot[name] = true
 	}
 	for _, p := range a.rightTabs {
+		if p.tabState().owner == centerOwner && p.tabState().session == old {
+			p.tabState().session = name
+		}
 		if p.tabState().owner == old {
 			p.tabState().owner = name
 			switch t := p.(type) {

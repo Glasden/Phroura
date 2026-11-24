@@ -293,12 +293,17 @@ func tabMenu(tx locales.Messages, tb RightTab) []widget.MenuItem {
 	if tb.Pinned {
 		pin = widget.MenuItem{Icon: icons.PinOff, Label: tx.TabUnpin()}
 	}
-	return []widget.MenuItem{
+	items := []widget.MenuItem{
 		pin,
 		{Separator: true},
 		{Icon: icons.X, Label: tx.TabClose()},
 		{Label: tx.TabCloseOthers()},
 	}
+	// Files, images and Git tabs can go to the center (ADR-0108 §4).
+	if tb.Kind == TabFile || tb.Kind == TabImage || tb.Kind == TabDiff {
+		items = append(items, widget.MenuItem{Separator: true}, widget.MenuItem{Icon: icons.PanelTop, Label: tx.TabToCenter()})
+	}
+	return items
 }
 
 // tabMenuChosen does item of tab i's menu, and returns the tab to close
@@ -318,6 +323,8 @@ func (rp *RightPane) tabMenuChosen(m *Model, i, item, closed int) int {
 	case 3:
 		// The app closes them, but the pinned ones, and chooses tab i.
 		m.do(Action{Kind: DoCloseOtherTabs, Tab: tb.ID})
+	case 5:
+		m.do(Action{Kind: DoTabToCenter, Tab: tb.ID})
 	}
 	return closed
 }

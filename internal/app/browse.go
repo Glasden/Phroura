@@ -356,7 +356,7 @@ func (a *App) browseAction(act view.Action) {
 		tab.browse.TreeSelect = ""
 		a.browseGo(tab, act.Path)
 	case view.DoBrowseOpen:
-		a.statBrowsePath(tab, act.Path)
+		a.statBrowsePath(tab, act.Path, act.Name)
 	case view.DoBrowseRefresh:
 		tab.gitNext = time.Time{}
 		tab.stopGitTimer()
@@ -378,7 +378,8 @@ func (a *App) browseAction(act view.Action) {
 	}
 }
 
-func (a *App) statBrowsePath(tab *browseTab, p string) {
+func (a *App) statBrowsePath(tab *browseTab, p, where string) {
+	started := a.now()
 	c := a.current
 	if !serverPath(p) || c == nil || !a.live(c) || c.files == nil {
 		return
@@ -397,8 +398,8 @@ func (a *App) statBrowsePath(tab *browseTab, p string) {
 			} else if directory(info) {
 				tab.user = true
 				a.browseGo(tab, p)
-			} else if file, err := a.openFileTab(tab.owner, p, 0, true); err == nil {
-				a.openedFrom(file, tab)
+			} else {
+				a.openUserFile(tab.owner, p, 0, tab, where, started)
 			}
 		})
 	})
@@ -452,7 +453,8 @@ func (a *App) browseTermDir(tab *browseTab) {
 }
 
 // openServerPath is the stat handoff for the tab menu's resolved input.
-func (a *App) openServerPath(owner, p string) {
+func (a *App) openServerPath(owner, p string, from rightTab) {
+	started := a.now()
 	missing := func() { a.linkToasts = append(a.linkToasts, linkToast{}) }
 	c := a.current
 	if a.shutdown {
@@ -473,9 +475,10 @@ func (a *App) openServerPath(owner, p string) {
 			if err != nil || info.Kind == fsx.Symlink && info.TargetErr != nil {
 				missing()
 			} else if directory(info) {
-				a.openBrowse(owner, p, "")
+				// The right island in sight, for a link of a doc of the center.
+				a.openBrowse(a.rightFor(owner, from), p, "")
 			} else {
-				a.openFile(owner, p, 0, true)
+				a.openUserFile(owner, p, 0, from, view.OpenInAsk, started)
 			}
 		})
 	})

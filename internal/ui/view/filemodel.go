@@ -113,6 +113,29 @@ type File struct {
 	targetAt time.Time
 	// tailShown is the text whose end the view went to, for a tail read.
 	tailShown *editor.State
+	// md is what the viewer keeps of a Markdown file's preview (ADR-0107): its
+	// text and why it cannot show as Markdown, as of the buffer's version mdAt-1.
+	md      mdText
+	mdText  string
+	mdBlock mdBlock
+	mdAt    uint64
+}
+
+// markdown is the text of a Markdown file as its preview shows it (ADR-0107 §1),
+// and why it cannot: ok is false for a file that is not Markdown or not read.
+// Past what shows as Markdown its text is not taken out of the buffer at all.
+func (f *File) markdown() (s string, b mdBlock, ok bool) {
+	if f.State != FileLoaded || f.Code == nil || f.Code.Buffer == nil || !mdIsFile(f.Path) {
+		return "", mdOK, false
+	}
+	if v := f.Code.Buffer.Version() + 1; v != f.mdAt {
+		f.mdText, f.mdBlock, f.mdAt = "", mdTooLong, v
+		if f.Code.Buffer.Len() <= chatMarkdownMost {
+			f.mdText = f.Code.Buffer.String()
+			f.mdBlock = mdBlocked(f.mdText)
+		}
+	}
+	return f.mdText, f.mdBlock, true
 }
 
 // FileReadOnly is why a file's text cannot be edited.
@@ -158,6 +181,15 @@ func (f *File) Dirty() bool {
 		f.dirty, f.dirtyAt = f.Code.Buffer.Modified(), v
 	}
 	return f.dirty
+}
+
+// KeepView carries into f, the file read anew, what the view keeps of old, the
+// file as it was: the choice of the preview or the source of its Markdown and the
+// preview's state (ADR-0107).
+func (f *File) KeepView(old *File) {
+	if old != nil {
+		f.md = old.md
+	}
 }
 
 // MarkSaved makes the text as it is the saved one.

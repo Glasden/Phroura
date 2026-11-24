@@ -21,6 +21,7 @@ import (
 	"phroura/internal/textsafe/urltext"
 	"phroura/internal/tunnel"
 	"phroura/internal/ui/locales"
+	"phroura/internal/ui/view"
 	"phroura/internal/ui/widget"
 )
 
@@ -213,6 +214,7 @@ func (a *App) showLinkToasts(c *ui.Context) {
 func (a *App) linkToastID() string { return "path-link\x00" + a.o.Host }
 
 func (a *App) openPathLink(tab *terminalTab, text string) {
+	started := a.now()
 	owner := ""
 	for name, terminal := range a.terminals {
 		if terminal == tab {
@@ -252,7 +254,7 @@ func (a *App) openPathLink(tab *terminalTab, text string) {
 		missing()
 		return
 	}
-	deadline := a.now().Add(3 * time.Second)
+	deadline := started.Add(3 * time.Second)
 	done := false // UI thread only, including the timer callbacks
 	resolving := false
 	slow := a.after(300*time.Millisecond, func() {
@@ -292,7 +294,7 @@ func (a *App) openPathLink(tab *terminalTab, text string) {
 			}
 			switch result.Kind {
 			case "file":
-				a.openFile(owner, *result.Path, result.Line, true)
+				a.openUserFile(owner, *result.Path, result.Line, nil, view.OpenInAsk, started)
 			case "dir":
 				a.openBrowse(owner, *result.Path, "")
 			default:

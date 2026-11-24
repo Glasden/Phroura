@@ -1,6 +1,7 @@
 package view
 
 import (
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -210,7 +211,7 @@ func historyScope(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind))
 // of the message. Without back there is no way back in it: the list of
 // commits shows beside it. It returns its height past the header's two
 // rows, as of the last frame.
-func compareHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), back bool) float32 {
+func compareHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), back bool, id string) float32 {
 	tx := locales.In(c.Locale())
 	cmp := d.Compare
 	added, removed := 0, 0
@@ -241,6 +242,7 @@ func compareHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Act
 		}
 		grow(c)
 		counts(c, t, added, removed)
+		diffMdHead(c, d)
 		treeToggle(c, t, &m.Settings.DiffTree)
 		wrapToggle(c, t, m)
 	})
@@ -248,6 +250,11 @@ func compareHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Act
 	if commit == nil {
 		return 0
 	}
+	msg := textsafe.Block(cmp.Message, 8000)
+	if strings.TrimSpace(msg) == "" {
+		msg = ""
+	}
+	why := mdWhy(tx, d.msgMd.blocked(msg))
 	about := ui.Column(c.Key("commit-about")).Shrink(0).Padding(0, theme.Space(4), theme.Space(2), theme.Space(4)).Gap(theme.Space(1.5))
 	about.Children(func() {
 		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
@@ -265,14 +272,29 @@ func compareHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Act
 					text(c, tx.CommitLocal(), t.Type.Caption, st.Text)
 				}).Padding(0, theme.Space(2), 0, theme.Space(1.5)).Tooltip(tx.HistoryLocal())
 			}
+			// The message as Markdown or as it was written (ADR-0107 §3).
+			if msg != "" {
+				grow(c)
+				mdFlip(c, &d.msgMd, why, widget.Compact()).Shrink(0)
+			}
 		})
 		if commit.Merge {
 			text(c, tx.CommitMerge(), t.Type.Caption, t.Color.TextMuted)
 		}
-		if msg := textsafe.Block(cmp.Message, 8000); strings.TrimSpace(msg) != "" {
+		if msg != "" {
 			line := t.Type.Small.Size * t.Type.LineHeight
 			ui.Scroll(c.Key("commit-message")).MaxHeight(commitMessageLines * line).Children(func() {
-				para(c, msg, t.Type.Small, t.Color.TextSecondary)
+				if why != "" || d.msgMd.Source {
+					para(c, msg, t.Type.Small, t.Color.TextSecondary).Selectable()
+					return
+				}
+				// Its links go from the repository's root.
+				file := path.Join(d.Repo, "COMMIT_EDITMSG")
+				ui.Column(c.Key("md")).Children(func() {
+					mdView(c, t, &d.msgMd, msg, false, t.Chat.ResultMarkdown, t.Color.TextSecondary, func(link string) {
+						m.mdFileLink(&d.msgMd, id, file, msg, link)
+					})
+				})
 			})
 		}
 	})

@@ -17,6 +17,11 @@ type Chat struct {
 	// ResultMarkdown is what a subagent's result shows in on its card (ADR-0046):
 	// Markdown's, in Small and TextSecondary, as the rest of a card's body.
 	ResultMarkdown *markdown.Theme
+	// UserMarkdown is what the user's messages show in on their Raised bubble, and
+	// BlockMarkdown what a tool call's plan or prompt shows in on its Raised block,
+	// in Small (ADR-0107): their code blocks lie on Stage, which tells them from
+	// the Raised around them.
+	UserMarkdown, BlockMarkdown *markdown.Theme
 	// Width is the most the column of text takes on the screen, divided by the
 	// window's zoom (ADR-0026), whatever the Chat's own (ADR-0029), and Inset the
 	// room around it.
@@ -107,8 +112,12 @@ func chat(t *Tokens) Chat {
 	}
 	result := *md
 	result.FontSize, result.Text = t.Type.Small.Size, c.TextSecondary
+	user := *md
+	user.CodeBlockBackground = c.Stage
+	block := user
+	block.FontSize = t.Type.Small.Size
 	return Chat{
-		Markdown: md, ResultMarkdown: &result,
+		Markdown: md, ResultMarkdown: &result, UserMarkdown: &user, BlockMarkdown: &block,
 		// Width is on the screen, at any zoom of the window's or the Chat's own.
 		Width: 840, Inset: t.Space(4), UserWidth: 85, Attach: t.Space(13), AttachName: t.Space(40),
 		Line: t.Height.Compact + t.Space(1), Indent: t.Icon.Small + t.Space(2),

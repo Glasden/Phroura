@@ -583,7 +583,7 @@ func TestServerPathOutcomes(t *testing.T) {
 	for _, pth := range []string{"/dir", "/file", "/missing", "/denied", "/unsafe"} {
 		t.Run(pth, func(t *testing.T) {
 			a, p, _ := browseApp(t, &browseServer{dirs: map[string]fileTestList{"/dir": {}}, fileServer: fileServer{data: map[string][]byte{"/file": []byte("hello")}}})
-			a.openServerPath("one", pth)
+			a.openServerPath("one", pth, nil)
 			until(t, p.drain, func() bool { return len(a.rightTabs) > 0 || len(a.linkToasts) > 0 })
 			switch pth {
 			case "/dir":

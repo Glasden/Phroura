@@ -32479,3 +32479,363 @@ func AboutHelperOpen() string { return In(i18n.Locale()).AboutHelperOpen() }
 func (msgs Messages) AboutHelperOpen() string {
 	return Catalog.Format(msgs.locale, "aboutHelperOpen", nil)
 }
+
+// MdPreview says "Preview"
+// in the language the app shows.
+//
+// Segment of the control between a Markdown text as it reads and its source
+// (ADR-0107), and its tooltip.
+func MdPreview() string { return In(i18n.Locale()).MdPreview() }
+
+// MdPreview says "Preview"
+// in the language of msgs.
+//
+// Segment of the control between a Markdown text as it reads and its source
+// (ADR-0107), and its tooltip.
+func (msgs Messages) MdPreview() string {
+	return Catalog.Format(msgs.locale, "mdPreview", nil)
+}
+
+// MdSource says "Source"
+// in the language the app shows.
+//
+// Segment of the control between a Markdown text as it reads and its source
+// (ADR-0107), and its tooltip: the text as written, marks and all.
+func MdSource() string { return In(i18n.Locale()).MdSource() }
+
+// MdSource says "Source"
+// in the language of msgs.
+//
+// Segment of the control between a Markdown text as it reads and its source
+// (ADR-0107), and its tooltip: the text as written, marks and all.
+func (msgs Messages) MdSource() string {
+	return Catalog.Format(msgs.locale, "mdSource", nil)
+}
+
+// MdView says "Preview or source"
+// in the language the app shows.
+//
+// Accessible name of the control choosing between a Markdown text as it
+// reads and its source.
+func MdView() string { return In(i18n.Locale()).MdView() }
+
+// MdView says "Preview or source"
+// in the language of msgs.
+//
+// Accessible name of the control choosing between a Markdown text as it
+// reads and its source.
+func (msgs Messages) MdView() string {
+	return Catalog.Format(msgs.locale, "mdView", nil)
+}
+
+// MdShowSource says "Show source"
+// in the language the app shows.
+//
+// Tooltip of the button under a message of Chat showing its Markdown source
+// in place of how it reads.
+func MdShowSource() string { return In(i18n.Locale()).MdShowSource() }
+
+// MdShowSource says "Show source"
+// in the language of msgs.
+//
+// Tooltip of the button under a message of Chat showing its Markdown source
+// in place of how it reads.
+func (msgs Messages) MdShowSource() string {
+	return Catalog.Format(msgs.locale, "mdShowSource", nil)
+}
+
+// MdShowPreview says "Show preview"
+// in the language the app shows.
+//
+// Tooltip of the button under a message of Chat showing its Markdown as it
+// reads in place of its source.
+func MdShowPreview() string { return In(i18n.Locale()).MdShowPreview() }
+
+// MdShowPreview says "Show preview"
+// in the language of msgs.
+//
+// Tooltip of the button under a message of Chat showing its Markdown as it
+// reads in place of its source.
+func (msgs Messages) MdShowPreview() string {
+	return Catalog.Format(msgs.locale, "mdShowPreview", nil)
+}
+
+// MdTooLong says "Over 64 KB: shown as its source"
+// in the language the app shows.
+//
+// Why a Markdown text shows only as its source: too long to lay out each
+// frame.
+func MdTooLong() string { return In(i18n.Locale()).MdTooLong() }
+
+// MdTooLong says "Over 64 KB: shown as its source"
+// in the language of msgs.
+//
+// Why a Markdown text shows only as its source: too long to lay out each
+// frame.
+func (msgs Messages) MdTooLong() string {
+	return Catalog.Format(msgs.locale, "mdTooLong", nil)
+}
+
+// MdHides says "Rendering would hide some of its characters: shown as its source"
+// in the language the app shows.
+//
+// Why a Markdown text shows only as its source: character references in it
+// would turn into invisible characters.
+func MdHides() string { return In(i18n.Locale()).MdHides() }
+
+// MdHides says "Rendering would hide some of its characters: shown as its source"
+// in the language of msgs.
+//
+// Why a Markdown text shows only as its source: character references in it
+// would turn into invisible characters.
+func (msgs Messages) MdHides() string {
+	return Catalog.Format(msgs.locale, "mdHides", nil)
+}
+
+// MdPartial says "Only part of the file was read: shown as its source"
+// in the language the app shows.
+//
+// Why a Markdown file shows only as its source: the viewer read only its
+// start or its end.
+func MdPartial() string { return In(i18n.Locale()).MdPartial() }
+
+// MdPartial says "Only part of the file was read: shown as its source"
+// in the language of msgs.
+//
+// Why a Markdown file shows only as its source: the viewer read only its
+// start or its end.
+func (msgs Messages) MdPartial() string {
+	return Catalog.Format(msgs.locale, "mdPartial", nil)
+}
+
+// ChatPlan says "Plan"
+// in the language the app shows.
+//
+// Chat: caption of the plan a plan-mode agent proposed (ExitPlanMode),
+// shown as Markdown in its tool call.
+func ChatPlan() string { return In(i18n.Locale()).ChatPlan() }
+
+// ChatPlan says "Plan"
+// in the language of msgs.
+//
+// Chat: caption of the plan a plan-mode agent proposed (ExitPlanMode),
+// shown as Markdown in its tool call.
+func (msgs Messages) ChatPlan() string {
+	return Catalog.Format(msgs.locale, "chatPlan", nil)
+}
+
+// ChatAgentPrompt says "Prompt"
+// in the language the app shows.
+//
+// Chat: caption of what an agent asked a subagent to do (the Agent or Task
+// tool's prompt), shown as Markdown in its tool call.
+func ChatAgentPrompt() string { return In(i18n.Locale()).ChatAgentPrompt() }
+
+// ChatAgentPrompt says "Prompt"
+// in the language of msgs.
+//
+// Chat: caption of what an agent asked a subagent to do (the Agent or Task
+// tool's prompt), shown as Markdown in its tool call.
+func (msgs Messages) ChatAgentPrompt() string {
+	return Catalog.Format(msgs.locale, "chatAgentPrompt", nil)
+}
+
+// MdDiff says "Changes"
+// in the language the app shows.
+//
+// Git tab: segment showing a Markdown file's changes, beside the segment
+// showing its new version as Markdown.
+func MdDiff() string { return In(i18n.Locale()).MdDiff() }
+
+// MdDiff says "Changes"
+// in the language of msgs.
+//
+// Git tab: segment showing a Markdown file's changes, beside the segment
+// showing its new version as Markdown.
+func (msgs Messages) MdDiff() string {
+	return Catalog.Format(msgs.locale, "mdDiff", nil)
+}
+
+// MdDiffView says "Changes or preview"
+// in the language the app shows.
+//
+// Git tab: accessible name of the control choosing between a Markdown
+// file's changes and the preview of its new version.
+func MdDiffView() string { return In(i18n.Locale()).MdDiffView() }
+
+// MdDiffView says "Changes or preview"
+// in the language of msgs.
+//
+// Git tab: accessible name of the control choosing between a Markdown
+// file's changes and the preview of its new version.
+func (msgs Messages) MdDiffView() string {
+	return Catalog.Format(msgs.locale, "mdDiffView", nil)
+}
+
+// DocToRight says "Move to the right pane"
+// in the language the app shows.
+//
+// Menu item of a file or Git tab in the center: moves it into the shown
+// session's right pane.
+func DocToRight() string { return In(i18n.Locale()).DocToRight() }
+
+// DocToRight says "Move to the right pane"
+// in the language of msgs.
+//
+// Menu item of a file or Git tab in the center: moves it into the shown
+// session's right pane.
+func (msgs Messages) DocToRight() string {
+	return Catalog.Format(msgs.locale, "docToRight", nil)
+}
+
+// TabToCenter says "Move to the center"
+// in the language the app shows.
+//
+// Menu item of a file, image or Git tab in the right pane: moves it into
+// the center pane, beside the terminals.
+func TabToCenter() string { return In(i18n.Locale()).TabToCenter() }
+
+// TabToCenter says "Move to the center"
+// in the language of msgs.
+//
+// Menu item of a file, image or Git tab in the right pane: moves it into
+// the center pane, beside the terminals.
+func (msgs Messages) TabToCenter() string {
+	return Catalog.Format(msgs.locale, "tabToCenter", nil)
+}
+
+// OpenAskTitle says "Where to open {name}"
+// in the language the app shows.
+//
+// Accessible name of the small menu asking where a file or Git tab the user
+// opened goes. name is what opens, as its tab will be called.
+func OpenAskTitle(name string) string { return In(i18n.Locale()).OpenAskTitle(name) }
+
+// OpenAskTitle says "Where to open {name}"
+// in the language of msgs.
+//
+// Accessible name of the small menu asking where a file or Git tab the user
+// opened goes. name is what opens, as its tab will be called.
+func (msgs Messages) OpenAskTitle(name string) string {
+	return Catalog.Format(msgs.locale, "openAskTitle", map[string]any{"name": name})
+}
+
+// OpenInRight says "Open in the right pane"
+// in the language the app shows.
+//
+// Item of the menu asking where a file or Git tab opens, and of a file's
+// menu in the file browser.
+func OpenInRight() string { return In(i18n.Locale()).OpenInRight() }
+
+// OpenInRight says "Open in the right pane"
+// in the language of msgs.
+//
+// Item of the menu asking where a file or Git tab opens, and of a file's
+// menu in the file browser.
+func (msgs Messages) OpenInRight() string {
+	return Catalog.Format(msgs.locale, "openInRight", nil)
+}
+
+// OpenInCenter says "Open in the center"
+// in the language the app shows.
+//
+// Item of the menu asking where a file or Git tab opens, and of a file's
+// menu in the file browser: as a tab in the center, beside the terminals.
+func OpenInCenter() string { return In(i18n.Locale()).OpenInCenter() }
+
+// OpenInCenter says "Open in the center"
+// in the language of msgs.
+//
+// Item of the menu asking where a file or Git tab opens, and of a file's
+// menu in the file browser: as a tab in the center, beside the terminals.
+func (msgs Messages) OpenInCenter() string {
+	return Catalog.Format(msgs.locale, "openInCenter", nil)
+}
+
+// OpenAskRemember says "Remember my choice"
+// in the language the app shows.
+//
+// Checkbox in the menu asking where a file opens: the choice becomes the
+// setting, and the menu no longer asks.
+func OpenAskRemember() string { return In(i18n.Locale()).OpenAskRemember() }
+
+// OpenAskRemember says "Remember my choice"
+// in the language of msgs.
+//
+// Checkbox in the menu asking where a file opens: the choice becomes the
+// setting, and the menu no longer asks.
+func (msgs Messages) OpenAskRemember() string {
+	return Catalog.Format(msgs.locale, "openAskRemember", nil)
+}
+
+// SettingsOpenIn says "Where files and changes open"
+// in the language the app shows.
+//
+// Settings, Files and preview: where files and Git tabs the user opens go.
+func SettingsOpenIn() string { return In(i18n.Locale()).SettingsOpenIn() }
+
+// SettingsOpenIn says "Where files and changes open"
+// in the language of msgs.
+//
+// Settings, Files and preview: where files and Git tabs the user opens go.
+func (msgs Messages) SettingsOpenIn() string {
+	return Catalog.Format(msgs.locale, "settingsOpenIn", nil)
+}
+
+// SettingsOpenInNote says "For files and Git tabs you open. Those agents open always go to the right pane."
+// in the language the app shows.
+//
+// Settings, Files and preview: the note under where files open.
+func SettingsOpenInNote() string { return In(i18n.Locale()).SettingsOpenInNote() }
+
+// SettingsOpenInNote says "For files and Git tabs you open. Those agents open always go to the right pane."
+// in the language of msgs.
+//
+// Settings, Files and preview: the note under where files open.
+func (msgs Messages) SettingsOpenInNote() string {
+	return Catalog.Format(msgs.locale, "settingsOpenInNote", nil)
+}
+
+// OpenInAsk says "Ask each time"
+// in the language the app shows.
+//
+// Settings choice for where files open: a small menu asks at each click.
+func OpenInAsk() string { return In(i18n.Locale()).OpenInAsk() }
+
+// OpenInAsk says "Ask each time"
+// in the language of msgs.
+//
+// Settings choice for where files open: a small menu asks at each click.
+func (msgs Messages) OpenInAsk() string {
+	return Catalog.Format(msgs.locale, "openInAsk", nil)
+}
+
+// OpenInRightShort says "Right pane"
+// in the language the app shows.
+//
+// Settings choice for where files open: the right pane.
+func OpenInRightShort() string { return In(i18n.Locale()).OpenInRightShort() }
+
+// OpenInRightShort says "Right pane"
+// in the language of msgs.
+//
+// Settings choice for where files open: the right pane.
+func (msgs Messages) OpenInRightShort() string {
+	return Catalog.Format(msgs.locale, "openInRightShort", nil)
+}
+
+// OpenInCenterShort says "Center"
+// in the language the app shows.
+//
+// Settings choice for where files open: a tab in the center pane, beside
+// the terminals.
+func OpenInCenterShort() string { return In(i18n.Locale()).OpenInCenterShort() }
+
+// OpenInCenterShort says "Center"
+// in the language of msgs.
+//
+// Settings choice for where files open: a tab in the center pane, beside
+// the terminals.
+func (msgs Messages) OpenInCenterShort() string {
+	return Catalog.Format(msgs.locale, "openInCenterShort", nil)
+}

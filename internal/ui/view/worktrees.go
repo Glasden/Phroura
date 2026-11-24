@@ -3,6 +3,7 @@ package view
 import (
 	"cmp"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -230,7 +231,7 @@ func worktreeNameTaken(m *Model, repo, name string) bool {
 			}
 		}
 	}
-	for _, rt := range m.Right.Tabs {
+	for _, rt := range slices.Concat(m.Right.Tabs, m.Docs.Tabs) {
 		if rt.Diff == nil {
 			continue
 		}

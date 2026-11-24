@@ -809,6 +809,7 @@ func TestWorktreeCancelRetargetAndNoShownActions(t *testing.T) {
 	})
 
 	// 1. DoOpenChanges and DoBrowseProject when m.Shown == "" open visible tabs in m.Right (not Unowned).
+	a.m.Settings.OpenIn = view.OpenInRight
 	a.m.Shown = ""
 	a.m.Panes.RightHidden = true
 	a.do(view.Action{Kind: view.DoBrowseProject, Dir: featDir})

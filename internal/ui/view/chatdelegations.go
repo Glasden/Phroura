@@ -513,7 +513,9 @@ func chatBrief(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, card ui.El
 		return
 	}
 	ui.Column(c.Key("brief")).Shrink(0).Children(func() {
-		chatFoldText(c, t, p, card, "brief:"+r.ID, head, max(t.Chat.BriefLines, 1), tx.ChatDelegationBriefMore(), tx.ChatFoldLess(), t.Color.TextSecondary)
+		// Markdown, as the parent wrote it (ADR-0107 §1).
+		chatMdFold(c, t, p, card, p.mdText("brief:"+r.ID), "brief:"+r.ID, head, max(t.Chat.BriefLines, 1), tx.ChatDelegationBriefMore(), tx.ChatFoldLess(),
+			func(url string) { m.chatLink(p, m.chatName(p), head, url) })
 		if r.BriefPath != "" && p.delsOpen["brief:"+r.ID] {
 			row := chatChangeRow(c, t).Label(tx.ChatDelegationBriefOpen())
 			if row.Clicked() {

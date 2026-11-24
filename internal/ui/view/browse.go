@@ -902,8 +902,21 @@ func entryMenu(c *ui.Context, m *Model, id string, b *Browse, dir string, e Entr
 	case open != nil && e.Dir:
 		add(widget.MenuItem{Icon: icons.ChevronDown, Label: tx.MenuExpand(), Shortcut: "Enter"}, send(DoBrowseExpand))
 		add(widget.MenuItem{Icon: openIcon, Label: tx.MenuOpenAsRoot()}, send(DoBrowseGo))
-	default:
+	case e.Dir:
 		add(widget.MenuItem{Icon: openIcon, Label: tx.MenuOpen(), Shortcut: "Enter"}, send(DoBrowseOpen))
+	default:
+		// A file says where it goes (ADR-0108 §3); Enter goes as the setting
+		// says, the right island when it asks.
+		in := func(where string) func() {
+			return func() { m.do(Action{Kind: DoBrowseOpen, Tab: id, Path: full, Name: where}) }
+		}
+		center := m.Settings.OpenIn == OpenInCenter
+		right, mid := "Enter", ""
+		if center {
+			right, mid = "", "Enter"
+		}
+		add(widget.MenuItem{Icon: icons.PanelRight, Label: tx.OpenInRight(), Shortcut: right}, in(OpenInRight))
+		add(widget.MenuItem{Icon: icons.PanelTop, Label: tx.OpenInCenter(), Shortcut: mid}, in(OpenInCenter))
 	}
 	if e.Dir && m.groupForSessionDir(full) == nil {
 		// As a folder chosen in the add-project popover (§9.13): added

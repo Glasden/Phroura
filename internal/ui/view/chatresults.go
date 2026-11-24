@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
@@ -201,10 +200,25 @@ func chatResultPhases(c *ui.Context, t *theme.Tokens, tx locales.Messages, w *pr
 // out under its edge.
 func chatResultReply(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, card ui.Element, r *chatResultView, key, result string) {
 	tx := locales.In(c.Locale())
+	ui.Column(c).Shrink(0).Padding(t.Space(2.5), t.Space(3), t.Space(1), t.Space(3)).Children(func() {
+		chatMdFold(c, t, p, card, &r.mdText, key, result, max(t.Chat.ResultLines, 1), tx.ChatResultMore(), tx.ChatFoldLess(),
+			func(url string) { m.chatLink(p, name, result, url) })
+	})
+}
+
+// chatMdFold builds Markdown on a card (ADR-0107): in the card's Small, lines lines
+// tall until opened under a row that says more or less, the rest faded out under its
+// edge; or its source, as the user chose with the button that comes up at its corner
+// as the pointer is on it; or as its text when it cannot show as Markdown. key keeps
+// what the user chose; card scrolls into view as it opens.
+func chatMdFold(c *ui.Context, t *theme.Tokens, p *ChatPane, card ui.Element, d *mdText, key, s string, lines int, more, less string, link func(string)) {
+	tx := locales.In(c.Locale())
 	k := t.Chat.ResultMarkdown
-	clamp := t.Type.Small.Size * k.LineHeight * float32(max(t.Chat.ResultLines, 1))
+	clamp := t.Type.Small.Size * k.LineHeight * float32(lines)
 	open := p.delsOpen[key]
-	wrap := ui.Column(c.Key(key)).Shrink(0).Padding(t.Space(2.5), t.Space(3), t.Space(1), t.Space(3))
+	why := mdWhy(tx, d.blocked(s))
+	wrap := ui.Column(c.Key(key)).Shrink(0)
+	hover := wrap.Hovered()
 	progress := wrap.AnimateTo("open", chatB2F(open), ui.Animation{Duration: t.Motion.Base.Duration, Ease: t.Motion.Base.Ease})
 	// How tall it all is, as the last frame laid it out: until one did, a guess by
 	// its lines.
@@ -212,7 +226,7 @@ func chatResultReply(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 	laid := ui.Local(wrap, "laid", func() bool { return false })
 	long := *full > clamp+1
 	if *full == 0 {
-		long = chatResultLong(result, max(t.Chat.ResultLines, 1))
+		long = chatResultLong(s, lines)
 	}
 	wrap.Children(func() {
 		clip := ui.Column(c).Shrink(0)
@@ -220,13 +234,11 @@ func chatResultReply(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		clip.Children(func() {
 			inner = ui.Column(c).Shrink(0)
 			inner.Children(func() {
-				if r.plain {
-					para(c, result, t.Type.Small, t.Color.TextSecondary).Selectable()
+				if why != "" {
+					para(c, s, t.Type.Small, t.Color.TextSecondary).Selectable()
 					return
 				}
-				r.md.Theme = k
-				r.md.OnLink = func(url string) { m.chatLink(p, name, result, url) }
-				markdown.View(c, result, &r.md)
+				mdView(c, t, d, s, d.Source, k, t.Color.TextSecondary, link)
 			})
 			// The text fades out under the fold's edge, not over the row that opens it.
 			if long && progress < .5 {
@@ -240,18 +252,23 @@ func chatResultReply(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 			*full, *laid = h, true
 			c.After(time.Millisecond)
 		}
-		if !long {
-			return
-		}
-		if progress < 1 {
-			h := clamp
-			if *full > clamp {
-				h += (*full - clamp) * progress
+		if long {
+			if progress < 1 {
+				h := clamp
+				if *full > clamp {
+					h += (*full - clamp) * progress
+				}
+				clip.ClipY().Height(h)
 			}
-			clip.ClipY().Height(h)
+			if chatResultToggle(c, t, card, open, progress, more, less) {
+				p.toggleDelegationOpen(key)
+			}
 		}
-		if chatResultToggle(c, t, card, open, progress, tx.ChatResultMore(), tx.ChatFoldLess()) {
-			p.toggleDelegationOpen(key)
+		// The button between its preview and its source, over its corner while the
+		// pointer is on it, as a code block's copy button is: last, for what comes
+		// and goes with the pointer not to move what is before it.
+		if hover && why == "" {
+			ui.Box(c.Key("flip")).Absolute().Top(0).Right(0).Children(func() { mdFlip(c, d, why, widget.Compact()) })
 		}
 	})
 }
@@ -368,7 +385,7 @@ func (p *ChatPane) resultView(it *ChatItem, result string) *chatResultView {
 	key := it.Key()
 	r := p.results[key]
 	if r == nil {
-		r = &chatResultView{chatReplyView: chatReplyView{plain: len(result) > chatMarkdownMost || chatHidesInMarkdown(result)}}
+		r = &chatResultView{}
 		if rows, cut, ok := chatOutline(result); ok {
 			r.rows, r.cut = rows, cut
 		}

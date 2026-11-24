@@ -366,6 +366,26 @@ func TestChatCardSettings(t *testing.T) {
 	}
 }
 
+func TestPreviewOpenInSettingsProjection(t *testing.T) {
+	if defaultSettings().OpenIn != view.OpenInAsk {
+		t.Fatal("opening location defaults to asking")
+	}
+	for _, where := range []string{"ask", "right", "center", "unknown"} {
+		v := localsettings.Snapshot{Preview: localsettings.Preview{OpenIn: localsettings.Of(where)}}
+		got := settingsFromDisk(v)
+		switch where {
+		case "right", "center":
+			if got.OpenIn != where || settingsProjection(got).Preview.OpenIn != v.Preview.OpenIn {
+				t.Fatalf("%q did not round trip", where)
+			}
+		default:
+			if got.OpenIn != view.OpenInAsk || settingsProjection(got).Preview.OpenIn.Present {
+				t.Fatalf("%q did not normalize to the default", where)
+			}
+		}
+	}
+}
+
 func TestTerminalSettingsDefaultsMappingAndInvalidCursor(t *testing.T) {
 	defaults := defaultSettings()
 	if defaults.Cursor != 0 || !defaults.HoverHints {

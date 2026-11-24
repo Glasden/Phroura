@@ -292,12 +292,12 @@ func TestReplaceTailWorksRepliesOutAnew(t *testing.T) {
 		return nil
 	}
 	earlier := reply(1)
-	if reply(2).plain {
+	if reply(2).blocked("Checking") != mdOK {
 		t.Fatal("a plain first chunk shows as text")
 	}
 	p.results = map[ChatKey]*chatResultView{{Offset: 1}: {}, {Offset: 2}: {}}
 	p.ReplaceTail(2, []proto.ChatRow{{Offset: 2, Kind: proto.ChatKindText, Text: "Checked &#x202E;x"}})
-	if !reply(2).plain {
+	if reply(2).blocked("Checked &#x202E;x") == mdOK {
 		t.Fatal("a reference Markdown would make a control character still shows as Markdown")
 	}
 	if reply(1) != earlier || p.results[ChatKey{Offset: 1}] == nil || p.results[ChatKey{Offset: 2}] != nil {

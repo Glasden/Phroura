@@ -656,7 +656,8 @@ func TestBrowseMenu(t *testing.T) {
 		tt.Frame()
 	}
 	for item, kind := range map[string]ActionKind{
-		tx.MenuOpen():        DoBrowseOpen,
+		tx.OpenInRight():     DoBrowseOpen,
+		tx.OpenInCenter():    DoBrowseOpen,
 		tx.MenuInsertPath():  DoInsertPath,
 		tx.MenuShowChanges(): DoBrowseChanges,
 		tx.MenuDownload():    DoDownload,
@@ -664,6 +665,14 @@ func TestBrowseMenu(t *testing.T) {
 		got = nil
 		choose("search.test.ts", item)
 		if a := lastAction(t, got); a.Kind != kind || a.Path != file || a.Tab != browseTab {
+			t.Errorf("%s: %+v", item, a)
+		}
+	}
+	// A file says where it opens (ADR-0108 §3).
+	for item, where := range map[string]string{tx.OpenInRight(): OpenInRight, tx.OpenInCenter(): OpenInCenter} {
+		got = nil
+		choose("search.test.ts", item)
+		if a := lastAction(t, got); a.Name != where {
 			t.Errorf("%s: %+v", item, a)
 		}
 	}

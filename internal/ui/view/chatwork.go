@@ -773,7 +773,7 @@ func chatItemBody(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *Cha
 		}
 		diff := res != nil && res.Patch != "" && !failed
 		if it.Kind == proto.ChatKindToolUse && !diff {
-			chatBlock(c, t, m, p, it.Key(), 0, tx.ChatInput(), it.Text, t.Color.TextSecondary, it.Truncated)
+			chatToolInput(c, t, m, p, it)
 		}
 		if diff {
 			chatPatch(c, t, m, p, it.Key(), res.Patch)

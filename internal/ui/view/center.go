@@ -21,6 +21,10 @@ type stackPane struct {
 	id      string
 	members []string
 	active  string
+	// docs are the files and Git tabs it holds after its members, and doc the one
+	// it shows over them, "" for its members (ADR-0108 §1).
+	docs []string
+	doc  string
 	// view is how it shows its members now (viewOf), and chosen what the user
 	// has it at, which a grid with no room for two cells draws as its tabs.
 	view, chosen panes.View
@@ -57,6 +61,7 @@ type tabDrag struct {
 // stays (ADR-0015); every stack is built in every frame for the same reason.
 func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	w := m.win()
+	w.pruneDocs()
 	m.followFocus(c)
 	ti := t.TerminalIsland
 	// A server not connected yet has the start page, unless the window has
@@ -132,7 +137,7 @@ func stackRoot(c *ui.Context, t *theme.Tokens, m *Model, s *panes.Stack, r panes
 	arrived := within && !*had && !focused
 	*had = within
 	root.Children(func() {
-		stackView(c, t, m, stackPane{id: s.ID, members: s.Members, active: s.Active, view: m.viewOf(s, r), chosen: s.Shows(), focus: focused, many: !l.Single(), rect: r, arrived: arrived})
+		stackView(c, t, m, stackPane{id: s.ID, members: s.Members, active: s.Active, docs: s.Docs, doc: s.Doc, view: m.viewOf(s, r), chosen: s.Shows(), focus: focused, many: !l.Single(), rect: r, arrived: arrived})
 	})
 }
 
@@ -237,6 +242,11 @@ func (m *Model) followFocus(c *ui.Context) {
 	}
 	held := w.focus.held
 	w.focus.stack, w.focus.back, w.focus.held = id, false, ""
+	if f := w.layout().FocusStack(); f != nil && f.Doc != "" {
+		// A doc over the stack takes it (docView holds the handle).
+		m.termFocus().Focus(c)
+		return
+	}
 	om, name := w.member(front)
 	// One its server has not opened has nothing to take the keyboard: asked
 	// now, the handle would wait and take it from wherever it is then, as the
@@ -275,10 +285,12 @@ func stackView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 	if s.id == "" {
 		s.active = m.win().shown() // the strip chooses at once with no tree
 	}
-	switch s.view {
-	case panes.ViewOverview:
+	switch {
+	case s.doc != "":
+		docView(c, t, m, s)
+	case s.view == panes.ViewOverview:
 		stackOverview(c, t, m, s)
-	case panes.ViewGrid:
+	case s.view == panes.ViewGrid:
 		stackGrid(c, t, m, s)
 	default:
 		memberView(c, t, m, s, s.active, t.Height.TabBar, true)
@@ -436,20 +448,29 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 			}
 			// In an overview no tab is chosen, so that each is one to click: its
 			// card says which is selected.
-			if key == s.active && s.view != panes.ViewOverview {
+			if key == s.active && s.view != panes.ViewOverview && s.doc == "" {
 				chosen = i
+			}
+		}
+		// The docs after the members (ADR-0108 §1), with their icons always.
+		nm := len(s.members)
+		for i, key := range s.docs {
+			tabs = append(tabs, m.docTab(tx, s, key))
+			if key == s.doc {
+				chosen = nm + i
 			}
 		}
 		was := chosen
 		o := widget.TabStripOptions{Compact: compact, Inactive: s.many && !s.focus}
 		// Without tmux nothing splits, and one tab alone has nowhere to go: a
 		// tab of a server with none stays in its bar (ADR-0089 §7).
-		if s.many || len(s.members) > 1 {
+		if s.many || len(tabs) > 1 {
 			o.Handoff = func(i int) any {
-				if w.anyPlain(m, s.members[i:i+1]) {
+				key := s.tabKey(i)
+				if w.anyPlain(m, []string{key}) {
 					return nil
 				}
-				return tabValue{s.members[i]}
+				return tabValue{key}
 			}
 		}
 		r := widget.TabStripWith(c, &chosen, tabs, o)
@@ -467,13 +488,18 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 			if m.win().tabDrag == nil {
 				m.win().tabDrag = &tabDrag{From: s.id}
 			}
-			m.win().tabDrag.Session, m.win().tabDrag.live = s.members[r.Handed], true
+			m.win().tabDrag.Session, m.win().tabDrag.live = s.tabKey(r.Handed), true
 		}
 		closed := r.Closed
-		if r.MenuTab >= 0 {
+		if r.MenuTab >= nm {
+			m.docTabMenuChosen(s, s.docs[r.MenuTab-nm], r.MenuItem, len(tabs[r.MenuTab].Menu))
+		} else if r.MenuTab >= 0 {
 			closed = m.centerTabMenuChosen(s, r.MenuTab, r.MenuItem, len(tabs[r.MenuTab].Menu), closed)
 		}
-		if chosen != was && chosen >= 0 {
+		if chosen != was && chosen >= nm {
+			key := s.docs[chosen-nm]
+			m.later(func() { m.showDoc(s.id, key) })
+		} else if chosen != was && chosen >= 0 {
 			name := s.members[chosen]
 			if s.view == panes.ViewOverview {
 				m.later(func() { m.expandMember(s.id, name) })
@@ -483,7 +509,7 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 		}
 		// Another server's tab clicked as it shows: the user takes it up all the
 		// same (ADR-0089 §3).
-		if i := r.Reselected; i >= 0 && i < len(s.members) {
+		if i := r.Reselected; i >= 0 && i < nm {
 			if om, _ := w.member(s.members[i]); om != nil && om != m {
 				m.later(func() {
 					m.focusHere(s.id)
@@ -494,12 +520,20 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 		}
 		if r.MoveFrom >= 0 {
 			// The user's order (§9.12), kept with the window's tabs
-			// (§2.2); the tab shown stays shown.
+			// (§2.2); the tab shown stays shown. Sessions stay before docs.
 			from, to := r.MoveFrom, r.MoveTo
-			m.later(func() { m.ReorderTab(s.id, from, to) })
+			switch {
+			case from < nm && to <= nm:
+				m.later(func() { m.ReorderTab(s.id, from, to) })
+			case from >= nm && to >= nm:
+				m.later(func() { m.reorderDocs(s.id, from-nm, to-nm) })
+			}
 			closed = -1
 		}
-		if closed >= 0 {
+		if closed >= nm {
+			key := s.docs[closed-nm]
+			m.later(func() { m.closeDoc(key) })
+		} else if closed >= 0 {
 			name := s.members[closed]
 			m.later(func() { m.userClose(name) })
 		}
@@ -525,7 +559,7 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 		// The chip of the shown member's subagents (ADR-0067), before the branch;
 		// beside other stacks only where the tabs leave it room, as the branch.
 		om, active := w.member(s.active)
-		if s.view != panes.ViewOverview && om != nil && !w.held[s.active] {
+		if s.view != panes.ViewOverview && s.doc == "" && om != nil && !w.held[s.active] {
 			if ch, ok := om.agentsChipOf(tx, active); ok {
 				if need := m.agentsChipWidth(t, ch); !s.many || need <= left {
 					agentsChip(c, t, om, s, ch)
@@ -545,10 +579,11 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 				branchButton(c, t, m, branch)
 			}
 		}
-		if s.view != panes.ViewOverview && om != nil && !w.held[s.active] && om.chatEntry(active) {
+		// While a doc shows, what its members show is not for here (ADR-0108 §1).
+		if s.view != panes.ViewOverview && s.doc == "" && om != nil && !w.held[s.active] && om.chatEntry(active) {
 			chatSwitch(c, t, om, s, row)
 		}
-		if m.canSwitchView(s.members) {
+		if s.doc == "" && m.canSwitchView(s.members) {
 			viewSwitch(c, t, m, s, row)
 		}
 		if m.win().tabDrag != nil {
@@ -581,6 +616,24 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 	// so nothing arrives, and the press cleared the keyboard wherever it was.
 	if s.many && row.Clicked() {
 		m.later(func() { m.FocusStack(s.id) })
+	}
+}
+
+// tabKey is the key of the stack's tab i: its members' first, then its docs'.
+func (s stackPane) tabKey(i int) string {
+	if i < len(s.members) {
+		return s.members[i]
+	}
+	return s.docs[i-len(s.members)]
+}
+
+// reorderDocs moves a stack's doc tab from before tab to, among its docs, at the
+// user's doing (§9.12).
+func (m *Model) reorderDocs(stackID string, from, to int) {
+	w := m.win()
+	if l := w.layout(); l != nil {
+		l.ReorderDocs(stackID, from, to)
+		w.syncTabs()
 	}
 }
 
@@ -728,10 +781,10 @@ func (m *Model) tabsFit(t *theme.Tokens, tx locales.Messages, s stackPane) (comp
 	if m.canSwitchView(s.members) {
 		room -= widget.IconSegmentedWidth(t, len(viewChoices)) + theme.Space(1.5)
 	}
-	if om, active := w.member(s.active); s.view != panes.ViewOverview && om != nil && !w.held[s.active] && om.chatEntry(active) {
+	if om, active := w.member(s.active); s.view != panes.ViewOverview && s.doc == "" && om != nil && !w.held[s.active] && om.chatEntry(active) {
 		room -= widget.IconSegmentedWidth(t, 2) + theme.Space(1.5)
 	}
-	n := float32(len(s.members))
+	n := float32(len(s.members) + len(s.docs))
 	list := 2*theme.Space(1.5) + theme.Space(.5)*max(n-1, 0)
 	const dot = 6
 	tabGap, closeButton := theme.Space(1.5), t.Height.Control-2*theme.Space(1.25)
@@ -742,7 +795,17 @@ func (m *Model) tabsFit(t *theme.Tokens, tx locales.Messages, s stackPane) (comp
 			want += m.textWidth(t, server, t.Type.Label) + tabGap
 		}
 	}
-	if want <= room && s.view == panes.ViewTabs {
+	for _, key := range s.docs {
+		title := ""
+		if _, tb := w.doc(key); tb != nil {
+			title = tabTitle(tx, *tb)
+		}
+		want += theme.Space(2.5) + t.Icon.Small + tabGap + m.textWidth(t, title, t.Type.Label) + tabGap + closeButton + theme.Space(1)
+		if server := w.serverLabel(key); server != "" {
+			want += m.textWidth(t, server, t.Type.Label) + tabGap
+		}
+	}
+	if want <= room && (s.view == panes.ViewTabs || s.doc != "") {
 		return false, room - want
 	}
 	return true, room - list - n*t.Height.Control
@@ -810,7 +873,7 @@ func dropZones(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 				zone := *z
 				m.afterStacks(func() {
 					if zone.join {
-						m.userMove(v.Session, s.id, len(s.members))
+						m.userMove(v.Session, s.id, len(s.members)+len(s.docs))
 					} else {
 						m.userSplit(v.Session, s.id, zone.side)
 					}

@@ -96,8 +96,14 @@ func Window(c *ui.Context, m *Model) {
 	historyZoom(c, t, m)
 	windowShortcuts(c, m)
 	closeDialog(c, m)
-	fileLeaveDialog(c, m, &m.Right)
+	fileLeaveDialog(c, m, &m.Right, "")
+	// The center's docs are every server's (ADR-0108 §1).
+	for _, om := range m.win().models {
+		fileLeaveDialog(c, om, &om.Docs, "-docs-"+om.server)
+	}
+	openAsk(c, t, m, root)
 	unsavedDialog(c, m)
+	mdLinkDialog(c, m)
 	behindDialogs(c, t, m)
 	m.noteAbout()
 }

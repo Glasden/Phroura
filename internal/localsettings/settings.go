@@ -78,11 +78,12 @@ func (c Chat) equal(b Chat) bool {
 		c.Bar.Present == b.Bar.Present && slices.Equal(c.Bar.Left, b.Bar.Left) && slices.Equal(c.Bar.Right, b.Bar.Right)
 }
 
-// Preview is the right pane's file viewer, images and changes (DESIGN §9.11.3, §9.11.4, §9.11.8).
+// Preview holds the preferences for the file viewer, images and changes.
 // BrowserControl is letting agents drive web tabs (ADR-0035); absent is off.
 type Preview struct {
 	AutoBrowse, AutoChanges, Wrap, AutoZoomImage, BrowseTree, DiffTree Value[bool]
 	BrowserControl                                                     Value[bool]
+	OpenIn                                                             Value[string]
 }
 
 // General holds StatusUsage too: the agents' usage in the status bar
@@ -327,7 +328,12 @@ func decode(fields object) Snapshot {
 		AgentCards:      read(chat, "agentCards", oneOf("hidden", "line", "compact", "full")),
 		DelegationCards: read(chat, "delegationCards", oneOf("line", "compact", "full"))}
 	preview := obj(fields["preview"])
-	v.Preview = Preview{read[bool](preview, "autoBrowse", nil), read[bool](preview, "autoChanges", nil), read[bool](preview, "wrap", nil), read[bool](preview, "autoZoomImage", nil), read[bool](preview, "browseTree", nil), read[bool](preview, "diffTree", nil), read[bool](preview, "browserControl", nil)}
+	v.Preview = Preview{
+		AutoBrowse: read[bool](preview, "autoBrowse", nil), AutoChanges: read[bool](preview, "autoChanges", nil),
+		Wrap: read[bool](preview, "wrap", nil), AutoZoomImage: read[bool](preview, "autoZoomImage", nil),
+		BrowseTree: read[bool](preview, "browseTree", nil), DiffTree: read[bool](preview, "diffTree", nil),
+		BrowserControl: read[bool](preview, "browserControl", nil), OpenIn: read(preview, "openIn", oneOf("ask", "right", "center")),
+	}
 	v.Agents = decodeAgents(fields["agents"])
 	servers, present := fields["servers"]
 	v.Servers, v.ServersRead = decodeServers(servers, present)
@@ -602,6 +608,7 @@ func updateFields(current, original object, v Snapshot, cur Snapshot) object {
 	put(preview, "browseTree", v.Preview.BrowseTree)
 	put(preview, "diffTree", v.Preview.DiffTree)
 	put(preview, "browserControl", v.Preview.BrowserControl)
+	put(preview, "openIn", v.Preview.OpenIn)
 	putObject(fields, "preview", preview, 1)
 	putAgents(fields, v.Agents, 1)
 	if v.Servers != nil || v.ServersRead {

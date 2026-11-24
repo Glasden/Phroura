@@ -244,6 +244,15 @@ type Model struct {
 
 	// Right is the right island's tabs of the shown session (§9.11).
 	Right RightPane
+	// Docs are this server's files, images and Git tabs in the center
+	// (ADR-0108): the app keeps them as it does a session's right tabs, and
+	// the tree's stacks name them (panes.Stack.Docs, by docName). Chosen goes
+	// unused.
+	Docs RightPane
+	// OpenAsk asks where a file or a Git tab the user opened goes (ADR-0108
+	// §3), nil while nothing is asked: the app sets it, and the view answers
+	// with DoOpenWhere and clears it.
+	OpenAsk *OpenAsk
 	// Picker is the folder picker the new session popover opens (§9.13) while
 	// it shows, nil otherwise: the view asks for a folder with DoPickerGo,
 	// the app fills it in, and the view sets it back to nil as it closes.
@@ -283,6 +292,9 @@ type Model struct {
 	// zoom is the full-window image view (§9.11.4), of a tab's image or of a
 	// Chat's (ADR-0039).
 	zoom imageZoomState
+	// mdLink asks before a web address clicked in a file's Markdown preview opens
+	// (ADR-0107 §2).
+	mdLink mdLinkAsk
 	// graph is the full-window history (§9.8).
 	graph historyZoomState
 
@@ -960,6 +972,18 @@ type Diff struct {
 	// underH is the height of what lay under the body in the last frame:
 	// the commit box and the job's line, which the list leaves room for.
 	underH float32
+	// md is the preview of the chosen Markdown file's new version, which the
+	// user can choose over its change (ADR-0107 §1): mdShow while chosen, for
+	// mdFile, the file it was chosen for; another file shows its change again.
+	// mdBuf, mdAt, mdText and mdBlock keep the text it last read.
+	md      mdText
+	msgMd   mdText // the compared commit's message, as Markdown (ADR-0107 §1)
+	mdShow  bool
+	mdFile  string
+	mdBuf   *editor.Buffer
+	mdAt    uint64
+	mdText  string
+	mdBlock mdBlock
 }
 
 // CommitBox is a Git tab's commit box (§9.8, ADR-0031).
@@ -1628,6 +1652,10 @@ type Settings struct {
 	// CloseAction is what closing the window does: CloseAsk, CloseQuit or
 	// CloseToTray (§9.19).
 	CloseAction int
+	// OpenIn is where the files and Git tabs the user opens go (ADR-0108 §2):
+	// OpenInAsk, OpenInRight or OpenInCenter. Agents' go to the right island
+	// whatever it says.
+	OpenIn string
 	// AutoSplit opens a stack beside a session for the children its agent spawns,
 	// showing them this way (ADR-0017).
 	AutoSplit AutoSplit
@@ -1911,7 +1939,7 @@ type Action struct {
 	// Tab is a right island tab's ID; for DoChatHistory and the DoChatImage ones,
 	// the subagents tab whose record asks, "" for the conversation's Chat.
 	Tab  string
-	Name string // a session's name the user typed; the host, for DoConnect and DoForgetHost; the revision, for DoDiffBase and DoDiffFork
+	Name string // a session's name the user typed; the host, for DoConnect and DoForgetHost; the revision, for DoDiffBase and DoDiffFork; where a file goes, for DoBrowseOpen and DoOpenWhere (OpenInRight, OpenInCenter, "" as Settings.OpenIn says)
 	ID   string // conversation ID for DoResume; tunnel ID for DoTunnelClose; model ID for DoChatModelChoose; a subagent's for DoChatAgentShow
 	// Speed is a Codex service tier for DoChatModelChoose, "" to leave the speed as
 	// it is (ADR-0103).
@@ -2326,7 +2354,34 @@ const (
 	// DoRemoveWorktree removes the linked Git worktree at Path (forcing when On
 	// is true, and deleting Branch when DeleteBranch is true).
 	DoRemoveWorktree
+	// DoTabToCenter moves the shown session's right tab Tab, a file, an image or
+	// a Git tab, into the center and shows it in the focus stack (ADR-0108 §4);
+	// DoTabToRight moves the center's doc Tab into the shown session's right
+	// island and shows it there, the island showing too.
+	DoTabToCenter
+	DoTabToRight
+	// DoOpenWhere answers the OpenAsk whose ID is Item (ADR-0108 §3): Name is
+	// OpenInRight or OpenInCenter, "" for the user going without choosing,
+	// which opens nothing.
+	DoOpenWhere
 )
+
+// Where the user's files and Git tabs open (Settings.OpenIn, ADR-0108 §2), and
+// what DoOpenWhere and DoBrowseOpen's Name say.
+const (
+	OpenInAsk    = ""
+	OpenInRight  = "right"
+	OpenInCenter = "center"
+)
+
+// OpenAsk is the question where what the user opened goes (ADR-0108 §3).
+type OpenAsk struct {
+	// ID tells it from the questions before it: DoOpenWhere gives it back as
+	// Item.
+	ID int
+	// Title is what opens, as its tab will be called.
+	Title string
+}
 
 // do sends a to m.Do.
 func (m *Model) do(a Action) {

@@ -309,7 +309,9 @@ func (a *App) noteDiffClosed(id string) {
 	if !ok || tab.owner == unownedOwner || tab.diff.Repo == "" || len(tab.diff.Files) == 0 {
 		return
 	}
-	a.autoFor(tab.owner).markShown(tab.diff.Repo)
+	if owner := tab.sessionName(); owner != "" {
+		a.autoFor(owner).markShown(tab.diff.Repo)
+	}
 }
 
 // syncAutoBrowse gives the project's folder its one chance to open, once the
