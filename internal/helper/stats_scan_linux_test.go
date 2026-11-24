@@ -87,7 +87,7 @@ func TestStatsScanRereadsUnderNewerRules(t *testing.T) {
 		t.Fatalf("only the stale row is written again: %+v", raw)
 	}
 	cursor, err := readStatsCursor(dir)
-	if f := cursor.Files[rollout]; err != nil || f.Version != statsExtractVersions[proto.AgentCodex] || f.Offset != int64(len(data)) {
+	if f := cursor.Files[rollout]; err != nil || f.Version != (codexAgent{}).StatsExtractVersion() || f.Offset != int64(len(data)) {
 		t.Fatalf("cursor=%+v, err=%v", f, err)
 	}
 	merged, err := readMergedStatsLedger(ctx, dir, from, to, &statsReadBudget{Left: proto.MaxStatsSummaryReadBytes})

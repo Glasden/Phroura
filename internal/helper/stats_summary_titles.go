@@ -3,7 +3,6 @@ package helper
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"io"
 	"os"
 	"path"
@@ -20,6 +19,19 @@ const statsSummaryDelegatedTitleLimit = 1 << 20
 type statsSummaryTitleTarget struct {
 	key       statsSummarySessionKey
 	delegated bool
+}
+
+type statsTitleCandidateFinder interface {
+	FindStatsTitleCandidates(scan *sessionScan, root string, ids map[string]bool)
+}
+
+type statsTitleRecordReader interface {
+	// False skips a candidate based on its path before reading it.
+	ReadStatsTitleRecord(scan *sessionScan, candidate sessionCandidate, ids map[string]bool) (sessionRecord, bool)
+}
+
+type statsDelegatedPromptReader interface {
+	StatsDelegatedPrompt(line []byte) (prompt string, request bool)
 }
 
 func statsSummaryRoots(env Env, home string, configured statsRoots, agentFilter string) statsRoots {
@@ -68,18 +80,21 @@ func (q *statsSummaryQueue) fillTitles(ctx context.Context, roots statsRoots, ta
 	}
 	best := make(map[statsSummarySessionKey]sessionRecord, len(targets))
 	for _, agent := range proto.SessionAgents {
-		reader, ok := lookupAdapter(agent).(sessionReader)
+		adapter := lookupAdapter(agent)
+		reader, ok := adapter.(sessionReader)
 		ids := wanted[agent]
 		if !ok || len(ids) == 0 {
 			continue
 		}
+		finder, _ := adapter.(statsTitleCandidateFinder)
+		titleReader, _ := adapter.(statsTitleRecordReader)
 		for _, root := range roots[agent] {
 			if ctx.Err() != nil {
 				break
 			}
 			scan.candidates = scan.candidates[:0]
-			if agent == proto.AgentClaude {
-				statsSummaryClaudeCandidates(scan, root, ids)
+			if finder != nil {
+				finder.FindStatsTitleCandidates(scan, root, ids)
 			} else {
 				reader.FindTranscripts(scan, root, time.Time{})
 			}
@@ -88,22 +103,13 @@ func (q *statsSummaryQueue) fillTitles(ctx context.Context, roots statsRoots, ta
 					break
 				}
 				var record sessionRecord
-				switch agent {
-				case proto.AgentCodex:
-					if id := statsCodexTranscript(candidate.name).Session; id != "" && !ids[id] {
+				if titleReader != nil {
+					var matched bool
+					record, matched = titleReader.ReadStatsTitleRecord(scan, candidate, ids)
+					if !matched {
 						continue
 					}
-					record = statsSummaryCodexRecord(scan, candidate)
-					if ids[record.value.ID] {
-						scan.describe(candidate, &record.value)
-					}
-				case proto.AgentAgy:
-					id := path.Base(path.Dir(path.Dir(path.Dir(candidate.name))))
-					if !ids[id] {
-						continue
-					}
-					record = scan.transcript(candidate)
-				default:
+				} else {
 					record = scan.transcript(candidate)
 				}
 				if !ids[record.value.ID] {
@@ -175,104 +181,8 @@ func (s *sessionScan) statsSummaryDelegatedTitle(agent, name, prefix string) str
 }
 
 func statsSummaryDelegatedPrompt(agent string, line []byte) (prompt string, request bool) {
-	var row struct {
-		Type, RequestID                      string
-		IsMeta, IsVirtual, IsAPIErrorMessage bool
-		Message                              struct {
-			Model          string
-			Content, Usage json.RawMessage
-		}
-		Payload json.RawMessage
-	}
-	if json.Unmarshal(line, &row) != nil {
-		return "", false
-	}
-	switch agent {
-	case proto.AgentClaude:
-		switch row.Type {
-		case "api-request":
-			return "", !row.IsVirtual
-		case "assistant":
-			// Older records have only the assistant entry for a request.
-			return "", !row.IsVirtual && (row.IsAPIErrorMessage || row.RequestID != "" && row.Message.Model != "<synthetic>" &&
-				len(row.Message.Usage) > 0 && row.Message.Usage[0] == '{')
-		case "user":
-			if !row.IsMeta {
-				return claudeUserText(row.Message.Content), false
-			}
-		}
-	case proto.AgentCodex:
-		switch row.Type {
-		case "token_usage_record":
-			return "", true
-		case "response_item":
-			return statsSummaryCodexUserText(row.Payload), false
-		}
+	if reader, ok := lookupAdapter(agent).(statsDelegatedPromptReader); ok {
+		return reader.StatsDelegatedPrompt(line)
 	}
 	return "", false
-}
-
-func statsSummaryCodexUserText(payload json.RawMessage) string {
-	var message struct {
-		Type, Role string
-		Content    json.RawMessage
-	}
-	if json.Unmarshal(payload, &message) != nil || message.Type != "message" || message.Role != "user" {
-		return ""
-	}
-	var text string
-	if json.Unmarshal(message.Content, &text) == nil {
-		return text
-	}
-	var blocks []struct{ Type, Text string }
-	if json.Unmarshal(message.Content, &blocks) == nil {
-		for _, block := range blocks {
-			if block.Type == "input_text" {
-				return block.Text
-			}
-		}
-	}
-	return ""
-}
-
-func statsSummaryClaudeCandidates(scan *sessionScan, root string, ids map[string]bool) {
-	base := path.Join(root, "projects")
-	scan.readDir(base, func(dir os.DirEntry) {
-		if !dir.IsDir() {
-			return
-		}
-		project := path.Join(base, dir.Name())
-		scan.readDir(project, func(entry os.DirEntry) {
-			if id, ok := strings.CutSuffix(entry.Name(), ".jsonl"); ok && ids[id] {
-				scan.addCandidate(path.Join(project, entry.Name()), root, proto.AgentClaude, entry, time.Time{})
-			}
-		})
-	})
-}
-
-// Codex titles are indexed separately. Use the sessions.list metadata decoder
-// to identify the rollout, including exec and subagent records in the ledger.
-func statsSummaryCodexRecord(scan *sessionScan, candidate sessionCandidate) sessionRecord {
-	if entry, ok := scan.cached(candidate.name, candidate.info); ok && entry.kind == candidate.agent {
-		return entry.record
-	}
-	f, err := openRegularFile(candidate.name)
-	if err != nil {
-		return sessionRecord{}
-	}
-	defer f.Close()
-	if scan.cache.onRead != nil {
-		scan.cache.onRead(candidate.name)
-	}
-	head, err := io.ReadAll(io.LimitReader(f, sessionWindow))
-	if err != nil || scan.ctx.Err() != nil {
-		return sessionRecord{}
-	}
-	kind, meta, ok := codexMetaLine(head)
-	var record sessionRecord
-	if ok && kind == "session_meta" && proto.ValidAgentSessionID(meta.ID) {
-		record.value.ID, record.updated = meta.ID, candidate.info.ModTime()
-	}
-	scan.store(candidate.name, candidate.info, sessionCacheEntry{kind: candidate.agent, record: record})
-	return record
 }

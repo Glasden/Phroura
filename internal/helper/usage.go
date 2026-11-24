@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"io"
 	"math"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -19,7 +18,6 @@ const (
 	maxUsageTail            = 1 << 20
 	maxUsageFile            = 4 << 10
 	maxStatuslineUsageFiles = 64 // per agent
-	maxClaudeUsageConfig    = 16 << 20
 )
 
 type usageRecord struct {
@@ -32,6 +30,10 @@ type usageRecord struct {
 type statuslineUsageStore interface {
 	writeUsageForAgent(ctx context.Context, agent string, record usageRecord, session string)
 	readUsageForAgent(ctx context.Context, agent string) []proto.AgentUsage
+}
+
+type usageAccountReader interface {
+	ReadUsageAccount(env Env, home string) string
 }
 
 func (c *cli) writeStatuslineUsage(ctx context.Context, agent string, record usageRecord, session string) {
@@ -93,27 +95,11 @@ func (s *serveState) usageRead(ctx context.Context, p proto.UsageReadParams) pro
 		if ctx.Err() != nil {
 			break
 		}
-		if usage[i].Agent == proto.AgentClaude {
-			usage[i].Account = readClaudeUsageAccount(s.cli.env, usage[i].Home)
+		if reader, ok := lookupAdapter(usage[i].Agent).(usageAccountReader); ok {
+			usage[i].Account = reader.ReadUsageAccount(s.cli.env, usage[i].Home)
 		}
 	}
 	return proto.UsageReadResult{Usage: usage}
-}
-
-func readClaudeUsageAccount(env Env, home string) string {
-	config := path.Join(home, ".claude.json")
-	if userHome, err := env.homeDir(); err == nil && home == path.Join(userHome, ".claude") {
-		config = path.Join(userHome, ".claude.json")
-	}
-	var data struct {
-		OAuthAccount struct {
-			AccountUUID string `json:"accountUuid"`
-		} `json:"oauthAccount"`
-	}
-	if json.Unmarshal(readAgentCatalogFile(env, config, maxClaudeUsageConfig), &data) != nil {
-		return ""
-	}
-	return proto.ClaudeStatsAccount(data.OAuthAccount.AccountUUID)
 }
 
 // readUsageTail gives match the lines of the last maxUsageTail bytes of a

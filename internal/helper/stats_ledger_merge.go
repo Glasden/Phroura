@@ -22,6 +22,10 @@ type statsMergedRequest struct {
 	Mismatched bool
 }
 
+type statsOTelSpeedNormalizer interface {
+	NormalizeStatsOTelSpeed(speed string) string
+}
+
 const statsCodexMatchWindow = time.Second
 
 // mergeStatsLedger retains the record-only display metadata, counts a token
@@ -70,9 +74,9 @@ func mergeStatsLedger(records []statsExtractedRequest, otel []proto.StatsLedgerL
 	for i, row := range otel {
 		// Delegation metadata comes only from records (§6.35).
 		row.Origin, row.DelegatedBy = "", ""
-		if row.Agent == proto.AgentClaude {
+		if normalizer, ok := lookupAdapter(row.Agent).(statsOTelSpeedNormalizer); ok {
 			// Rows received before the receiver mapped it still say "normal".
-			row.Speed = statsClaudeOTelSpeed(row.Speed)
+			row.Speed = normalizer.NormalizeStatsOTelSpeed(row.Speed)
 		}
 		key := statsKey(row)
 		if row.Error != nil {

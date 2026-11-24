@@ -257,13 +257,12 @@ type statsFileCursor struct {
 	statsExtractCursor
 }
 
-// statsExtractVersions are the extraction rules' versions by agent (§6.35): a
-// file read under an older one is read again from the start, and the rows that
-// repair one already written are written again (statsSeenRequest.rewrites);
-// reading the ledger, the later row replaces the earlier. Claude 1 reads the
-// account and delegation. Codex 1 reads speed and the first session_meta's
-// subagent, and Codex 2 reads delegation.
-var statsExtractVersions = map[string]int{proto.AgentClaude: 1, proto.AgentCodex: 2}
+// A file read under older extraction rules is read again from the start (§6.35).
+// Rows that repair a previous entry are written again (statsSeenRequest.rewrites)
+// and replace it when the ledger is read. The default version is zero.
+type statsExtractVersioner interface {
+	StatsExtractVersion() int
+}
 
 type statsScanCursor struct {
 	ScannedAt string                     `json:"scannedAt,omitempty"`
@@ -471,7 +470,10 @@ func (s *statsScanner) scanFile(candidate statsCandidate, old statsFileCursor, n
 	}
 	defer f.Close()
 	dev, ino := statsFileIdentity(info)
-	version := statsExtractVersions[candidate.record.Agent]
+	version := 0
+	if adapter, ok := lookupAdapter(candidate.record.Agent).(statsExtractVersioner); ok {
+		version = adapter.StatsExtractVersion()
+	}
 	if old.Device != dev || old.Inode != ino || old.Size > info.Size() || old.Claude.Carry != nil && old.Claude.Carry.Offset > info.Size() || old.Offset > info.Size() || old.Offset < 0 {
 		old = statsFileCursor{Device: dev, Inode: ino, Version: version}
 	}
