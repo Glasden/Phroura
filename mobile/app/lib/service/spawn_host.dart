@@ -96,7 +96,7 @@ class SpawnHost {
       final SpawnSettings settings = (key: key, preferences: _preferences, state: _state);
       if (!force && settings == _publishedSettings) return;
       _publishedSettings = settings;
-      toUi({'type': 'spawnSettings', 'settings': settings});
+      toUi({'type': 'spawnSettings', 'settings': spawnSettingsJson(settings)});
     }
   }
 
@@ -106,28 +106,23 @@ class SpawnHost {
     toUi({
       'type': 'spawnReset',
       'handles': [for (final pending in _pending.values) pending.entry.handle],
-      'ended': Map<String, SpawnEnding>.of(_ended),
+      'ended': {for (final e in _ended.entries) e.key: spawnEndingJson(e.value)},
     });
     for (final pending in _pending.values) {
       _publishCard(pending);
     }
   }
 
-  void _publishCard(_PendingCard pending) => toUi({'type': 'spawnCard', 'entry': pending.entry});
+  void _publishCard(_PendingCard pending) =>
+      toUi({'type': 'spawnCard', 'entry': spawnEntryJson(pending.entry, pending.data)});
 
   void _add(SpawnsPendingParams data) {
     if (_pending.containsKey(data.requestId)) return;
     final tmuxId = _link?.snapshot?.sessions.where((s) => s.name == data.session).firstOrNull?.id;
-    final card = SpawnCard(
-      serverId: server,
-      requestId: data.requestId,
-      session: data.session,
+    final card = spawnCardOf(
+      server: server,
+      data: data,
       sessionId: tmuxId == null || tmuxId.isEmpty ? null : sessionKey(server, tmuxId),
-      agent: data.agent,
-      offered: data.offered,
-      quiet: data.quiet,
-      expiresAt: data.expiresAt,
-      children: List.unmodifiable(data.children.map(_projectChild)),
     );
     final pending = _PendingCard(
       (handle: '$_instance:${++_next}', card: card, receivedAt: DateTime.now()),
@@ -142,36 +137,6 @@ class SpawnHost {
     }
   }
 
-  SpawnChild _projectChild(SpawnsPendingChild c) {
-    return SpawnChild(
-      name: c.name,
-      kind: c.kind,
-      preset: c.preset,
-      mode: c.mode,
-      level: c.level,
-      command: c.command,
-      resume: c.resume,
-      delegateCommand: c.delegateCommand,
-      delegateResume: c.delegateResume,
-      system: c.system,
-      systemPayload: c.systemPayload,
-      systemCut: c.systemCut,
-      run: c.run,
-      cwd: c.cwd,
-      worktree: c.worktree,
-      repo: c.repo,
-      others: c.others,
-      prompt: c.prompt,
-      promptBytes: c.promptBytes,
-      round: c.round,
-      replaces: c.replaces,
-      recentInput: c.recentInput,
-      outside: c.outside,
-      writes: c.writes,
-      checks: c.checks,
-    );
-  }
-
   void _pruneEnded() {
     final now = DateTime.now();
     _ended.removeWhere((_, end) => !end.until.isAfter(now));
@@ -183,7 +148,7 @@ class SpawnHost {
     _pruneEnded();
     final SpawnEnding ending = (reason: reason, until: DateTime.now().add(const Duration(seconds: 30)));
     _ended[id] = ending;
-    toUi({'type': 'spawnEnd', 'handle': pending.entry.handle, 'requestId': id, 'ending': ending});
+    toUi({'type': 'spawnEnd', 'handle': pending.entry.handle, 'requestId': id, 'ending': spawnEndingJson(ending)});
     if (pending.notice case final notice?) {
       toService({'type': 'spawnCancel', 'id': notice.id, 'tag': notice.tag});
     }

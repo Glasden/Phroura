@@ -175,7 +175,7 @@ class BridgeBackend implements Backend, SpawnBackend {
     };
     switch (j['type']) {
       case 'spawnSettings':
-        final next = j['settings'] as SpawnSettings;
+        final next = spawnSettingsFromJson(jsonMap(j['settings']));
         if (settings != null && settings.key != next.key) {
           cards.clear();
           ended.clear();
@@ -184,15 +184,15 @@ class BridgeBackend implements Backend, SpawnBackend {
       case 'spawnReset':
         final handles = (j['handles'] as List).toSet();
         cards.removeWhere((id, _) => !handles.contains(id));
-        ended.addAll(j['ended'] as Map<String, SpawnEnding>);
+        ended.addAll({for (final e in jsonMap(j['ended']).entries) e.key: spawnEndingFromJson(jsonMap(e.value))});
       case 'spawnCard':
         if (_status.value.phase != LinkPhase.online) return;
-        final entry = j['entry'] as SpawnEntry;
+        final entry = spawnEntryFromJson(jsonMap(j['entry']));
         cards.putIfAbsent(entry.handle, () => entry);
         ended.remove(entry.card.requestId);
       case 'spawnEnd':
         cards.remove(j['handle']);
-        ended[j['requestId'] as String] = j['ending'] as SpawnEnding;
+        ended[j['requestId'] as String] = spawnEndingFromJson(jsonMap(j['ending']));
     }
     _spawnView.value = SpawnView(settings: settings, cards: Map.unmodifiable(cards), ended: Map.unmodifiable(ended));
   }

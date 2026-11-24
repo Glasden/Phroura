@@ -11,6 +11,8 @@ import 'package:phroura/service/link_isolate.dart';
 import 'package:phroura/service/notices.dart';
 import 'package:phroura_core/phroura_core.dart';
 
+import 'support/wire.dart';
+
 const _key = 'PRIVATE-SENTINEL';
 const _searchPath = '/search.jsonl';
 const _searchHit = {'offset': 100, 'index': 1, 'kind': 'toolUse', 'tool': 'Read', 'match': 'login'};
@@ -189,7 +191,7 @@ List<String?> _subscribed(_Transport t) =>
 // The spawned entries below find the test's "interface" the way the phone's
 // link isolate finds the real one: a port under a name.
 const _uiName = 'phroura-test/link-isolate-ui';
-void _toNamedUi(JsonMap j) => IsolateNameServer.lookupPortByName(_uiName)?.send(j);
+void _toNamedUi(JsonMap j) => wired((j) => IsolateNameServer.lookupPortByName(_uiName)?.send(j))(j);
 void _linkEntry(LinkIsolateStart start) => runLinkHost(start, toUi: _toNamedUi, connector: _Connector.new);
 void _shortProbeEntry(LinkIsolateStart start) =>
     runLinkHost(start, toUi: _toNamedUi, connector: _Connector.new, ownerProbe: const Duration(milliseconds: 300));
@@ -199,7 +201,7 @@ void main() {
   test('LinkHost: configure, what each side is told, notices, language and shutdown', () async {
     final ui = <JsonMap>[], service = <JsonMap>[];
     final connector = _Connector();
-    final host = LinkHost(toUi: ui.add, toService: service.add, connector: () => connector);
+    final host = LinkHost(toUi: wired(ui.add), toService: service.add, connector: () => connector);
     host.receive({..._configure(), 'id': 1});
     await _until(() => ui.any((j) => _phase(j) == 'online'));
     expect(connector.targets.single.privateKeyPem, _key);
@@ -265,7 +267,7 @@ void main() {
   test('LinkHost: renamed on the phone, the ongoing notification calls the server so', () async {
     final ui = <JsonMap>[], service = <JsonMap>[];
     final connector = _Connector();
-    final host = LinkHost(toUi: ui.add, toService: service.add, connector: () => connector);
+    final host = LinkHost(toUi: wired(ui.add), toService: service.add, connector: () => connector);
     final l = noticeL10n('en');
     String? body() => service.where((j) => j['type'] == 'ongoing').lastOrNull?['body'] as String?;
     host.receive({..._configure(), 'id': 1});
@@ -279,7 +281,7 @@ void main() {
   test('LinkHost: a notice calls the session what the interface\'s listing named it', () async {
     final ui = <JsonMap>[], service = <JsonMap>[];
     final connector = _Connector();
-    final host = LinkHost(toUi: ui.add, toService: service.add, connector: () => connector);
+    final host = LinkHost(toUi: wired(ui.add), toService: service.add, connector: () => connector);
     host.receive({..._configure(), 'id': 1});
     await _until(() => ui.any((j) => _phase(j) == 'online'));
     // A filtered listing says nothing of the conversations it leaves out.
@@ -314,7 +316,7 @@ void main() {
   test('LinkHost: a reload halts first, keeps the Chats and does not put settings back', () async {
     final ui = <JsonMap>[], service = <JsonMap>[];
     final connector = _Connector();
-    final host = LinkHost(toUi: ui.add, toService: service.add, connector: () => connector);
+    final host = LinkHost(toUi: wired(ui.add), toService: service.add, connector: () => connector);
     host.receive(_configure());
     await _until(() => ui.any((j) => _phase(j) == 'online'));
     host.receive({
@@ -385,7 +387,7 @@ void main() {
   test('LinkHost: drop closes the link and leaves the notification alone', () async {
     final ui = <JsonMap>[], service = <JsonMap>[];
     final connector = _Connector();
-    final host = LinkHost(toUi: ui.add, toService: service.add, connector: () => connector);
+    final host = LinkHost(toUi: wired(ui.add), toService: service.add, connector: () => connector);
     host.receive(_configure());
     await _until(() => ui.any((j) => _phase(j) == 'online'));
     final ongoing = service.where((j) => j['type'] == 'ongoing').length;
@@ -402,7 +404,7 @@ void main() {
   test('LinkHost: routes same-session traffic and only replaces the server that was halted', () async {
     final ui = <JsonMap>[], service = <JsonMap>[];
     final connector = _Connector();
-    final host = LinkHost(toUi: ui.add, toService: service.add, connector: () => connector);
+    final host = LinkHost(toUi: wired(ui.add), toService: service.add, connector: () => connector);
     addTearDown(() async {
       host.receive({'op': 'shutdown'});
       await host.closed;

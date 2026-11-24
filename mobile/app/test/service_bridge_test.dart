@@ -11,6 +11,8 @@ import 'package:phroura/service/local_backend.dart';
 import 'package:phroura/state/prompt.dart';
 import 'package:phroura_core/phroura_core.dart';
 
+import 'support/wire.dart';
+
 class _Log implements EventSink {
   @override
   void add(String kind, [JsonMap data = const {}]) {}
@@ -783,7 +785,7 @@ void main() {
   });
   test('a Chat that sync cannot reopen hears so instead of waiting for rows', () async {
     final sent = <JsonMap>[];
-    final bridge = LinkBridge(sent.add);
+    final bridge = LinkBridge(wired(sent.add));
     await bridge.receive({
       'op': 'sync',
       'client': 'ui',

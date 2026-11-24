@@ -18,6 +18,8 @@ import 'package:phroura/service/task.dart';
 import 'package:phroura/state/spawns.dart';
 import 'package:phroura_core/phroura_core.dart';
 
+import 'support/wire.dart';
+
 const _request = 'rq_9f2c4e1a7b3d5f60819a2b3c4d5e6f70';
 const _fp = '9c1d0b4e6f703f2a';
 const _server = 'dev';
@@ -159,7 +161,7 @@ Future<void> _until(bool Function() done) async {
 }
 
 const _portName = 'phroura-test/spawns';
-void _sendToUi(JsonMap j) => IsolateNameServer.lookupPortByName(_portName)?.send(j);
+void _sendToUi(JsonMap j) => wired((j) => IsolateNameServer.lookupPortByName(_portName)?.send(j))(j);
 ServeConnector _announcingConnector() => _Connector(announce: true);
 void _entry(LinkIsolateStart start) => runLinkHost(start, toUi: _sendToUi, connector: _announcingConnector);
 
@@ -195,9 +197,9 @@ void main() {
     final service = <JsonMap>[];
     final connector = _Connector();
     late LinkHost host;
-    final backend = BridgeBackend(send: (j) => host.receive({...j, 'server': _server}));
+    final backend = BridgeBackend(send: wired((j) => host.receive({...j, 'server': _server})));
     host = LinkHost(
-      toUi: backend.receive,
+      toUi: wired(backend.receive),
       toService: (j) {
         service.add(j);
         if (j['type'] == 'spawnSave') unawaited(storage.write(j['key'] as String, j['data'] as String));
