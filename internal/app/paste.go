@@ -47,19 +47,26 @@ func uploadInput(paths []string) ([]string, bool) {
 	return inputs, true
 }
 
+// terminalPaste counts as typing once something goes into the terminal (§6.31):
+// text now, files and images when pasteFinished pastes their paths.
 func (a *App) terminalPaste(tab *terminalTab, d transfer.Data) bool {
-	a.noteInput(a.tabName(tab))
 	if files, _ := d.Files(); len(files) > 0 {
 		a.pasteFiles(tab, files)
 		return true
 	}
-	if text, _ := d.Read(transfer.Text); len(bytes.TrimSpace(text)) > 0 {
+	text, _ := d.Read(transfer.Text)
+	if len(bytes.TrimSpace(text)) > 0 {
+		a.noteTerminalInput(tab.connection, a.tabName(tab))
 		return false
 	}
 	if png, _ := d.Read(transfer.PNG); len(png) > 0 {
 		name := "paste-" + a.now().Format("150405") + ".png"
 		a.preparePaste(tab, func() ([]LocalFile, error) { return []LocalFile{imageFile(name, png)}, nil }, false)
 		return true
+	}
+	if len(text) > 0 {
+		// Only whitespace, which the terminal pastes all the same.
+		a.noteTerminalInput(tab.connection, a.tabName(tab))
 	}
 	return false
 }
@@ -214,6 +221,7 @@ func (a *App) pasteFinished(b *pasteBatch, uploaded []fsx.Uploaded, err error) {
 			for _, input := range inputs {
 				a.pasteText(b.tab.term, input)
 			}
+			a.noteTerminalInput(b.connection, name)
 		} else {
 			a.removeUploads(b.connection, files)
 			if !a.shutdown && present && live && target && !b.canceled && !valid {

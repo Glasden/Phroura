@@ -21,6 +21,16 @@ func (c *Client) TmuxLastInput(ctx context.Context, p proto.TmuxLastInputParams)
 	return spawnCall[proto.TmuxLastInputResult](ctx, c, proto.MethodTmuxLastInput, p)
 }
 
+// TmuxNoteInput reports typing in a session (§6.31). Its timeout gives the
+// report up without restarting serve (callNoClose).
+func (c *Client) TmuxNoteInput(ctx context.Context, p proto.TmuxNoteInputParams) error {
+	conn, err := c.current()
+	if err != nil {
+		return err
+	}
+	return callNoClose(ctx, conn, proto.MethodTmuxNoteInput, p)
+}
+
 func (c *Client) SpawnsOffer(ctx context.Context, p proto.SpawnsOfferParams) (proto.SpawnsOfferResult, error) {
 	return spawnCall[proto.SpawnsOfferResult](ctx, c, proto.MethodSpawnsOffer, p)
 }

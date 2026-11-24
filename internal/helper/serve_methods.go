@@ -299,6 +299,11 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.tmuxLastInput(ctx, req, p)
 		}
+	case proto.MethodTmuxNoteInput:
+		var p proto.TmuxNoteInputParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.tmuxNoteInput(ctx, p)
+		}
 	case proto.MethodSpawnsAccept:
 		var p proto.SpawnsAcceptParams
 		if err = decodeMethod(req, &p); err == nil {

@@ -39,11 +39,7 @@ func (h *chatHarness) term(t *testing.T, name string) *chatTerm {
 	term, err := terminal.New(terminal.Options{
 		Conn: client,
 		OnKey: func(mods ui.Modifiers, key ui.Key) bool {
-			h.a.noteInput(h.a.tabName(tab))
-			if h.a.terminalPromptKey(tab, mods, key) {
-				return true
-			}
-			return h.a.terminalSearchKey(tab, mods, key)
+			return h.a.terminalKey(tab, mods, key)
 		},
 	})
 	if err != nil {

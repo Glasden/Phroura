@@ -114,6 +114,7 @@ func TestPasteContentPriority(t *testing.T) {
 		{"image", "", true, false, true, "paste-123456.png"},
 		{"whitespace", " \t\n", true, false, true, "paste-123456.png"},
 		{"empty", "", false, false, false, ""},
+		{"only whitespace", " \t", false, false, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPasteFixture(t)
@@ -133,6 +134,12 @@ func TestPasteContentPriority(t *testing.T) {
 				}
 			} else if len(f.pasted) != 0 {
 				t.Fatal(f.pasted)
+			}
+			// Typing once something went in: the text the terminal pastes, or
+			// the uploaded paths (§6.31).
+			noted := !(connectionSpawner{f.a, f.c}).LastInput("one").IsZero()
+			if want := tc.uploaded != "" || !tc.taken && tc.text != ""; noted != want {
+				t.Fatalf("input noted %v, want %v", noted, want)
 			}
 		})
 	}

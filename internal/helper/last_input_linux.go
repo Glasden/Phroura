@@ -2,6 +2,7 @@ package helper
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path"
 	"strconv"
@@ -14,15 +15,39 @@ import (
 
 // The caller holds the pane's .lock throughout the action and this write.
 func (s *serveState) recordChatInput(pid int) {
+	_ = s.writePaneInput(context.Background(), pid, 0)
+}
+
+// Terminal input only needs the timestamp file's own lock.
+func (s *serveState) recordTerminalInput(ctx context.Context, pid int) error {
+	return s.writePaneInput(ctx, pid, 5)
+}
+
+func (s *serveState) writePaneInput(ctx context.Context, pid, retries int) error {
 	dir, err := s.chatLockDir(true)
 	if err != nil {
-		return
+		return err
 	}
 	defer dir.Close()
-	input, err := openChatPaneLock(dir, strconv.Itoa(pid)+".input", true)
-	if err == nil {
-		defer input.Close()
-		_ = input.recordClear(s.chatTime())
+	name := strconv.Itoa(pid) + ".input"
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		input, err := openChatPaneLock(dir, name, true)
+		if err == nil {
+			defer input.Close()
+			return input.recordClear(s.chatTime())
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+			return err
+		}
+		if attempt == retries {
+			return nil
+		}
+		if err := s.waitChat(ctx, 10*time.Millisecond); err != nil {
+			return err
+		}
 	}
 }
 

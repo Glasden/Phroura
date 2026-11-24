@@ -180,20 +180,3 @@ func TestDelegationRows(t *testing.T) {
 		}
 	}
 }
-
-// TestTypedInputWithoutKey: what an input method commits reaches the PTY with no
-// key event, so the PTY's writer notes it as typing (§5.3); what the terminal
-// writes by itself does not count, and the PTY keeps its Resize for the view.
-func TestTypedInputWithoutKey(t *testing.T) {
-	for _, typed := range []string{"x", "中文", "\r", "\x03"} {
-		if !typedInput([]byte(typed)) {
-			t.Errorf("%q was not typing", typed)
-		}
-	}
-	for _, own := range []string{"", "\x1b[I", "\x1b[O", "\x1b[?62;22c", "\x1b[12;1R", "\x1b]11;rgb:0000/0000/0000\x1b\\", "\x1b[<0;10;5M", "\x1b[200~text\x1b[201~"} {
-		if typedInput([]byte(own)) {
-			t.Errorf("%q counted as typing", own)
-		}
-	}
-	var _ interface{ Resize(cols, rows int) error } = typedConn{}
-}

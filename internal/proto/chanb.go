@@ -51,6 +51,7 @@ const (
 	NotifyFSChanged        = "fs.changed"
 	MethodPresetsSet       = "presets.set"
 	MethodTmuxLastInput    = "tmux.lastInput"
+	MethodTmuxNoteInput    = "tmux.noteInput"
 	MethodSpawnsAccept     = "spawns.accept"
 	MethodSpawnsStop       = "spawns.stop"
 	MethodSpawnsAnswer     = "spawns.answer"
@@ -77,7 +78,7 @@ var ChannelBMethods = []string{
 	MethodSubagentsSubscribe, MethodSubagentsUnsubscribe,
 	MethodLaunchSet, MethodLaunchGet, MethodLaunchStart,
 	MethodAgentModels, MethodChatSearch, MethodSessionsSearch,
-	MethodPresetsSet, MethodTmuxLastInput,
+	MethodPresetsSet, MethodTmuxLastInput, MethodTmuxNoteInput,
 	MethodSpawnsAccept, MethodSpawnsStop, MethodSpawnsAnswer,
 	MethodSpawnsOffer, MethodSpawnsWait, MethodSpawnsDecide,
 	MethodStatsSubscribe, MethodStatsUnsubscribe, MethodStatsSummary,

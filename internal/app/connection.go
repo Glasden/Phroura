@@ -57,7 +57,8 @@ type connection struct {
 	retiring     bool          // UI thread; cleanup is owned by App.workers after removal
 	closeOnce    sync.Once
 
-	channelStarting bool // under mu; preset publication needs the channel's token check
+	inputReports    map[string]terminalInputReport // under mu, shared by paste and PTY writers
+	channelStarting bool                           // under mu; preset publication needs the channel's token check
 	// restore reopens the tabs of the connection this one replaced, or
 	// those remembered from the last run, once its helper is checked
 	// (ADR-0005's order); nil when nothing waits. helperChecked is set
@@ -729,7 +730,8 @@ func (a *App) prepareTerminal(c *connection, name, id string, attachOnly bool) f
 		// Its resizeConn serializes Resize calls on a goroutine (terminal.go),
 		// so a view resizing this PTY never performs SSH I/O itself.
 		term, err := a.o.NewTerminal(terminal.Options{
-			Conn: typedConn{PTY: p, typed: func() { a.noteInput(*tab.session.Load()) }}, Font: font.font(), Cursor: cursor,
+			Conn: typedConn{PTY: p, keyAt: &tab.keyAt, typed: func() { a.noteTerminalInput(c, *tab.session.Load()) }},
+			Font: font.font(), Cursor: cursor,
 			Theme: light.Terminal.Theme, DarkTheme: dark.Terminal.Theme, Padding: light.Terminal.Padding,
 			OpenLink: func(link string) bool { return a.openTerminalLink(tab, link) },
 			OnTitle:  func(title string) { a.terminalTitle(tab, title) },
@@ -737,11 +739,7 @@ func (a *App) prepareTerminal(c *connection, name, id string, attachOnly bool) f
 			OnPaste:  func(d transfer.Data) bool { return a.terminalPaste(tab, d) },
 			OnSearch: func(s terminal.SearchStatus) { a.terminalSearchStatus(tab, s) },
 			OnKey: func(mods ui.Modifiers, key ui.Key) bool {
-				a.noteInput(a.tabName(tab))
-				if a.terminalPromptKey(tab, mods, key) {
-					return true
-				}
-				return a.terminalSearchKey(tab, mods, key)
+				return a.terminalKey(tab, mods, key)
 			},
 			OnExit: func(_ int) {
 				a.terminalExited(c, tab)
@@ -791,25 +789,112 @@ func (a *App) prepareTerminal(c *connection, name, id string, attachOnly bool) f
 // terminalOpenTimeout bounds a queue entry even if SSH never answers it.
 const terminalOpenTimeout = 15 * time.Second
 
-// typedConn is a terminal's PTY that notes the user's typing OnKey does not
-// see: the text an input method commits comes without a key, and so does every
-// key's text on Linux (mygo's terminal.Options.OnKey). What the terminal writes
-// by itself, answers to a program's queries, focus and pointer reports, begins
-// with ESC, as keys other than text do, which OnKey sees.
+// terminalKey timestamps keys passed on to the program so the PTY writer can
+// tell a key's escape sequence from the terminal's own (§6.31): not the keys
+// Phroura takes, nor the terminal's shortcuts (copy, paste, zoom, scrolling),
+// which send nothing, or nothing a key did. Any key says the user is at the
+// desktop. UI thread.
+func (a *App) terminalKey(tab *terminalTab, mods ui.Modifiers, key ui.Key) bool {
+	now := time.Now()
+	a.notePresence(now)
+	if a.terminalPromptKey(tab, mods, key) || a.terminalSearchKey(tab, mods, key) {
+		return true
+	}
+	// The terminal sends nothing for a key with Super, which is the app's.
+	if key != ui.KeyUnknown && mods&ui.Super == 0 && !terminalShortcut(mods, key) {
+		tab.keyAt.Store(monoNow())
+	}
+	return false
+}
+
+// terminalShortcuts are the keys the terminal binds itself: Phroura sets no
+// Keybinds of its own.
+var terminalShortcuts = terminal.DefaultKeybinds()
+
+// terminalShortcut reports a binding that always takes its key. A performable
+// one (scrolling, Control+C without a selection) passes the key on to the
+// program when it has nothing to do.
+func terminalShortcut(mods ui.Modifiers, key ui.Key) bool {
+	return slices.ContainsFunc(terminalShortcuts, func(k terminal.Keybind) bool {
+		return !k.Performable && k.Mods == mods && k.Key == key
+	})
+}
+
+// monoNow is keyAt's clock, monotonic and never 0, so that a change of the
+// wall clock moves no key into or out of typedInput's second.
+func monoNow() int64 { return int64(time.Since(monoBase)) + 1 }
+
+var monoBase = time.Now()
+
+// typedConn recognizes input from what the terminal writes to the PTY.
 type typedConn struct {
 	*pty.PTY
+	keyAt *atomic.Int64
 	typed func()
 }
 
 func (c typedConn) Write(b []byte) (int, error) {
-	if typedInput(b) {
+	keyAt, now := c.keyAt.Load(), monoNow()
+	n, err := c.PTY.Write(b)
+	if typedInput(b[:n], keyAt, now) {
 		c.typed()
 	}
-	return c.PTY.Write(b)
+	return n, err
 }
 
-// typedInput reports whether the terminal wrote b as text typed (typedConn).
-func typedInput(b []byte) bool { return len(b) > 0 && b[0] != 0x1b }
+// typedInput reports whether a write of the terminal was the user's input
+// (§6.31): keyAt and now are monoNow's, keyAt 0 for no key passed on yet.
+func typedInput(b []byte, keyAt, now int64) bool {
+	for {
+		n := terminalReportLen(b)
+		if n == 0 {
+			break
+		}
+		b = b[n:]
+	}
+	if len(b) == 0 {
+		return false
+	}
+	if b[0] != 0x1b {
+		return true
+	}
+	since := now - keyAt
+	return keyAt != 0 && since >= 0 && since <= int64(time.Second)
+}
+
+// terminalReportLen recognizes one complete focus or mouse report.
+func terminalReportLen(b []byte) int {
+	if len(b) < 3 || b[0] != 0x1b || b[1] != '[' {
+		return 0
+	}
+	switch b[2] {
+	case 'I', 'O':
+		return 3
+	case 'M':
+		if len(b) >= 6 {
+			return 6
+		}
+	case '<':
+		i := 3
+		for field := range 3 {
+			start := i
+			for i < len(b) && '0' <= b[i] && b[i] <= '9' {
+				i++
+			}
+			if i == start || i == len(b) {
+				return 0
+			}
+			if field == 2 && (b[i] == 'M' || b[i] == 'm') {
+				return i + 1
+			}
+			if b[i] != ';' {
+				return 0
+			}
+			i++
+		}
+	}
+	return 0
+}
 
 // openPTY cannot cancel x/crypto's channel opening or PTY requests. Abandon
 // the wait without closing the shared client; a late PTY is closed by its

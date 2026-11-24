@@ -426,6 +426,26 @@ func callCtx(ctx context.Context, conn *proto.Conn, method string, params, resul
 	return nil
 }
 
+// callNoClose is call for a request nothing waits on: when ctx ends first it
+// gives the answer up and leaves the connection open. serve answers one
+// request at a time, so such a request queued behind a long one (chat.send
+// waits up to 20 seconds for an image) is no stuck serve, and closing would
+// take that call down with it (§6.31). Unlike callCtx it returns only once
+// the request is written: a peer that stopped reading holds its caller, which
+// reports again only after it returns, until the SSH connection ends, instead
+// of leaving one more blocked write behind at every timeout.
+func callNoClose(ctx context.Context, conn *proto.Conn, method string, params any) error {
+	err := conn.Call(ctx, method, params, nil)
+	if e, ok := proto.AsError(err); ok {
+		return e
+	}
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, proto.ErrTooLarge) {
+		return err
+	}
+	// Transport and decoder errors must not echo the request or remote text.
+	return proto.ErrClosed
+}
+
 // Hello returns this serve's hello only while it is ready.
 func (c *Client) Hello() (proto.ServeHelloResult, bool) {
 	c.mu.Lock()

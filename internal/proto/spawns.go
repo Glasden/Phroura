@@ -260,6 +260,20 @@ type TmuxLastInputResult struct {
 	At string `json:"at,omitempty"`
 }
 
+// TmuxNoteInputParams reports terminal input in a session (§6.31).
+type TmuxNoteInputParams struct {
+	Session string `json:"session"`
+}
+
+func (p *TmuxNoteInputParams) Validate() *Error {
+	if !validTarget(p.Session) {
+		return Errorf(CodeInvalidParams, "invalid tmux session name")
+	}
+	return nil
+}
+
+type TmuxNoteInputResult struct{}
+
 // SpawnsPlace is exactly one allowed repository or directory (§6.32).
 type SpawnsPlace struct {
 	Repo *string `json:"repo,omitempty"`

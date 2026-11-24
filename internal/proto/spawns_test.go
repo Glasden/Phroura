@@ -24,7 +24,10 @@ func TestSpawnsProtocolVectors(t *testing.T) {
 			&AgentSpawnOfferParams{}, &PendingResult{}, &AgentSpawnResult{},
 		}},
 		{"### 6.30 ", "### 6.31 ", []any{&PresetsSetParams{}, &PresetsSetResult{}}},
-		{"### 6.31 ", "### 6.32 ", []any{&TmuxLastInputParams{}, &TmuxLastInputResult{}, &TmuxLastInputResult{}}},
+		{"### 6.31 ", "### 6.32 ", []any{
+			&TmuxLastInputParams{}, &TmuxLastInputResult{}, &TmuxLastInputResult{},
+			&TmuxNoteInputParams{}, &TmuxNoteInputResult{},
+		}},
 		{"### 6.32 ", "### 6.33 ", []any{
 			&SpawnsAcceptParams{}, &SpawnsAcceptResult{},
 			&SpawnsStopParams{}, &SpawnsStopResult{},
@@ -78,11 +81,11 @@ func TestRequestOfferedVector(t *testing.T) {
 
 func TestSpawnsChannelBMethods(t *testing.T) {
 	methods := []string{
-		MethodPresetsSet, MethodTmuxLastInput, MethodSpawnsAccept, MethodSpawnsStop,
+		MethodPresetsSet, MethodTmuxLastInput, MethodTmuxNoteInput, MethodSpawnsAccept, MethodSpawnsStop,
 		MethodSpawnsAnswer, MethodSpawnsOffer, MethodSpawnsWait, MethodSpawnsDecide,
 	}
 	want := []string{
-		"presets.set", "tmux.lastInput", "spawns.accept", "spawns.stop",
+		"presets.set", "tmux.lastInput", "tmux.noteInput", "spawns.accept", "spawns.stop",
 		"spawns.answer", "spawns.offer", "spawns.wait", "spawns.decide",
 	}
 	if !slices.Equal(methods, want) {
@@ -327,6 +330,12 @@ func TestTmuxLastInputValidation(t *testing.T) {
 		{Session: "ph-auth-1", ID: "$5"},
 	} {
 		checkInvalidSpawnParams(t, &p)
+	}
+}
+
+func TestTmuxNoteInputValidation(t *testing.T) {
+	for _, name := range []string{"", "bad:pane", "bad.window", "ph\nname", strings.Repeat("a", 257)} {
+		checkInvalidSpawnParams(t, &TmuxNoteInputParams{Session: name})
 	}
 }
 

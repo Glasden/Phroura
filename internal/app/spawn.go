@@ -62,9 +62,18 @@ func (s connectionSpawner) LastInputFor(ctx context.Context, p proto.TmuxLastInp
 	return local
 }
 
-// noteInput records that the user typed into a session's terminal or sent from
-// its Chat: a delegation's next round closes that session, so it then needs a
-// card (§5.3). Any goroutine: the terminal's writer calls it too (typedConn).
+const inputHistoryTTL = 10 * time.Minute
+
+// The first terminal input of every terminalInputInterval goes to serve; after
+// a failed report the next one waits terminalInputRetry, so that a serve that
+// keeps refusing gets one call a second at most, not one per key (§6.31).
+const (
+	terminalInputInterval = 10 * time.Second
+	terminalInputRetry    = time.Second
+)
+
+// noteInput records local terminal or Chat input for the delegation card
+// (§5.3). It can run on the UI thread or the terminal's writer.
 func (a *App) noteInput(session string) {
 	if session == "" {
 		return
@@ -76,15 +85,84 @@ func (a *App) noteInput(session string) {
 	}
 	now := time.Now()
 	a.inputAt[session] = now
-	if a.o.desktopInput != nil {
-		a.o.desktopInput.Store(now.UnixNano())
-	}
+	a.notePresence(now)
 	// Bounded: entries past the floor say nothing any more.
 	for name, at := range a.inputAt {
-		if now.Sub(at) > 10*time.Minute {
+		if now.Sub(at) > inputHistoryTTL {
 			delete(a.inputAt, name)
 		}
 	}
+}
+
+// notePresence tells the phone that the user is at the desktop, so that its
+// spawn offers stay quiet (ADR-0093): any key in a terminal does, typing or not.
+func (a *App) notePresence(now time.Time) {
+	if a.o.desktopInput != nil {
+		a.o.desktopInput.Store(now.UnixNano())
+	}
+}
+
+// terminalInputReport is a session's last report to serve: serve, as the
+// connection may restart it, so that one serve's report never stands for
+// another's.
+type terminalInputReport struct {
+	at       time.Time
+	inFlight bool
+	serve    *chanb.Client
+}
+
+// noteTerminalInput also reports the first input in each reporting interval to
+// serve (§6.31). Reservation and completion share the connection's mutex.
+func (a *App) noteTerminalInput(c *connection, session string) {
+	a.noteInput(session)
+	if session == "" || c == nil || c.ctx.Err() != nil {
+		return
+	}
+	serve := c.serveClient()
+	if serve == nil {
+		return
+	}
+	if _, ready := serve.Hello(); !ready {
+		return
+	}
+	now := a.now()
+	c.mu.Lock()
+	if c.serve != serve {
+		c.mu.Unlock()
+		return
+	}
+	// A previous serve's entries, in flight or not, say nothing about this one.
+	for name, report := range c.inputReports {
+		if report.serve != serve || !report.inFlight && now.Sub(report.at) > inputHistoryTTL {
+			delete(c.inputReports, name)
+		}
+	}
+	if last, reported := c.inputReports[session]; reported && (last.inFlight || now.Sub(last.at) < terminalInputInterval) {
+		c.mu.Unlock()
+		return
+	}
+	if c.inputReports == nil {
+		c.inputReports = make(map[string]terminalInputReport)
+	}
+	reservation := terminalInputReport{at: now, inFlight: true, serve: serve}
+	c.inputReports[session] = reservation
+	c.mu.Unlock()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+		defer cancel()
+		err := serve.TmuxNoteInput(ctx, proto.TmuxNoteInputParams{Session: session})
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.inputReports[session] != reservation {
+			return // dropped with its serve, and maybe reserved again since
+		}
+		if err != nil {
+			c.inputReports[session] = terminalInputReport{at: a.now().Add(terminalInputRetry - terminalInputInterval), serve: serve}
+		} else {
+			c.inputReports[session] = terminalInputReport{at: now, serve: serve}
+		}
+	}()
 }
 
 // presetFingerprint is §5.5's presetFp: what a preset compiles to, so that a

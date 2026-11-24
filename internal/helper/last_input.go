@@ -3,8 +3,6 @@ package helper
 import (
 	"context"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"phroura/internal/proto"
@@ -32,63 +30,42 @@ func (s *serveState) tmuxLastInput(ctx context.Context, _ *proto.Request, p prot
 	return result, nil
 }
 
-func (s *serveState) lastInputTimes(ctx context.Context, sessions []proto.TmuxSession) map[string]time.Time {
-	last := make(map[string]time.Time, len(sessions))
-	if len(sessions) == 0 {
-		return last
+func (s *serveState) tmuxNoteInput(ctx context.Context, p proto.TmuxNoteInputParams) (any, error) {
+	if err := p.Validate(); err != nil {
+		return nil, err
 	}
-	for _, session := range sessions {
-		last[session.Name] = s.lastChatInput(session)
-	}
-	s.addSessionActivity(ctx, sessions, last)
-	sep := proto.NewTmuxSep()
-	out, err := s.tmux.query(ctx, "list-clients", "-F", "#{client_session}"+sep+"#{client_activity}"+sep)
+	snapshot, err := s.tmux.snapshot(ctx)
 	if err != nil {
-		return last
+		return nil, err
 	}
-	for _, line := range strings.Split(proto.TmuxPrinted(string(out), sep), "\n") {
-		fields := strings.Split(line, sep)
-		if len(fields) != 3 || fields[2] != "" {
+	i := slices.IndexFunc(snapshot.Sessions, func(session proto.TmuxSession) bool {
+		return session.Name == p.Session
+	})
+	if i < 0 {
+		return nil, proto.Errorf(proto.CodeNotFound, "session does not exist")
+	}
+	for _, window := range snapshot.Sessions[i].Windows {
+		if !window.Active {
 			continue
 		}
-		current, found := last[fields[0]]
-		sec, err := strconv.ParseInt(fields[1], 10, 64)
-		if err == nil && sec > 0 && found {
-			if at := time.Unix(sec, 0); at.After(current) {
-				last[fields[0]] = at
+		for _, pane := range window.Panes {
+			if pane.Active && pane.PID > 0 {
+				if err := s.recordTerminalInput(ctx, pane.PID); err != nil {
+					return nil, proto.Errorf(proto.CodeInternalError, "could not record terminal input")
+				}
+				return proto.TmuxNoteInputResult{}, nil
 			}
 		}
 	}
-	return last
+	return nil, proto.Errorf(proto.CodeNotFound, "active pane does not exist")
 }
 
-func (s *serveState) addSessionActivity(ctx context.Context, sessions []proto.TmuxSession, last map[string]time.Time) {
-	sep := proto.NewTmuxSep()
-	format := "#{session_id}" + sep + "#{session_created}" + sep + "#{session_activity}" + sep
-	out, err := s.tmux.query(ctx, "list-sessions", "-F", format)
-	if err != nil {
-		return
-	}
-	byID := make(map[string]proto.TmuxSession, len(sessions))
+func (s *serveState) lastInputTimes(_ context.Context, sessions []proto.TmuxSession) map[string]time.Time {
+	last := make(map[string]time.Time, len(sessions))
 	for _, session := range sessions {
-		byID[session.ID] = session
+		last[session.Name] = s.lastChatInput(session)
 	}
-	for _, line := range strings.Split(proto.TmuxPrinted(string(out), sep), "\n") {
-		fields := strings.Split(line, sep)
-		if len(fields) != 4 || fields[3] != "" {
-			continue
-		}
-		session, found := byID[fields[0]]
-		created, createdErr := strconv.ParseInt(fields[1], 10, 64)
-		activity, activityErr := strconv.ParseInt(fields[2], 10, 64)
-		if !found || createdErr != nil || activityErr != nil || activity <= 0 || activity == created ||
-			time.Unix(created, 0).UTC().Format(time.RFC3339) != session.Created {
-			continue
-		}
-		if at := time.Unix(activity, 0); at.After(last[session.Name]) {
-			last[session.Name] = at
-		}
-	}
+	return last
 }
 
 func (s *serveState) startChatInputMaintenance(ctx context.Context) {

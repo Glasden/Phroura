@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -150,8 +151,9 @@ func TestLastInputTmuxAndChatIdentity(t *testing.T) {
 		t.Fatalf("latest chat input: %v, %v", last, err)
 	}
 	writeTestFile(t, path.Join(f.run, "chat", "100.input"), "incomplete\n")
-	if err := f.server.call(proto.MethodTmuxLastInput, query, &last); err != nil || last.At != query.Created {
-		t.Fatalf("fallback to attached input: %v, %v", last, err)
+	last = proto.TmuxLastInputResult{}
+	if err := f.server.call(proto.MethodTmuxLastInput, query, &last); err != nil || last.At != "" {
+		t.Fatalf("unknown input with an unreadable timestamp: %v, %v", last, err)
 	}
 	query.Created = newer.UTC().Format(time.RFC3339)
 	requireCode(t, f.server.call(proto.MethodTmuxLastInput, query, nil), proto.CodeNotFound)
@@ -160,7 +162,7 @@ func TestLastInputTmuxAndChatIdentity(t *testing.T) {
 	requireCode(t, noTmux.call(proto.MethodTmuxLastInput, query, nil), proto.CodeUnsupported)
 }
 
-func TestLastInputTmuxSessionActivityAfterDetach(t *testing.T) {
+func TestLastInputIgnoresTmuxActivity(t *testing.T) {
 	f := newStandinFixture(t)
 	query := proto.TmuxLastInputParams{Session: standinTestParent, ID: "$1", Created: standinTestCreated}
 	check := func(want string) {
@@ -170,23 +172,117 @@ func TestLastInputTmuxSessionActivityAfterDetach(t *testing.T) {
 			t.Fatalf("last input = %q, %v, want %q", result.At, err, want)
 		}
 	}
-	writeTestFile(t, f.sessions, paneRecord("$1", standinTestCreatedUnix, standinTestCreatedUnix))
-	check("")
-	writeTestFile(t, f.sessions, paneRecord("$1", "1793448001", "1793448120")+
-		paneRecord("$1", standinTestCreatedUnix, "invalid")+paneRecord("$2", standinTestCreatedUnix, "1793448120"))
-	check("")
 	writeTestFile(t, f.sessions, paneRecord("$1", standinTestCreatedUnix, "1793448060"))
-	check("2026-10-31T12:01:00Z")
-	if err := os.Remove(f.clients); err != nil {
-		t.Fatal(err)
-	}
-	check("2026-10-31T12:01:00Z")
 	writeTestFile(t, f.clients, paneRecord(standinTestParent, "1793448120"))
-	check("2026-10-31T12:02:00Z")
-	if err := os.Remove(f.sessions); err != nil {
+	check("")
+	at := time.Unix(1793448010, 123)
+	writeTestFile(t, path.Join(f.run, "chat", "100.input"), strconv.FormatInt(at.UnixNano(), 10)+"\n")
+	check(at.UTC().Format(time.RFC3339Nano))
+	writeTestFile(t, f.sessions, "malformed sessions output\n")
+	writeTestFile(t, f.clients, "malformed clients output\n")
+	check(at.UTC().Format(time.RFC3339Nano))
+}
+
+func TestNoteInputActivePane(t *testing.T) {
+	f := newStandinFixture(t)
+	pane := func(window, windowActive, id, pid, active string) string {
+		return paneRecord(standinTestParent, "$1", f.home, standinTestCreatedUnix, "1", window, "sh", windowActive,
+			id, pid, f.home, "sh", active, standinTestSocket)
+	}
+	writeTestFile(t, f.rows, pane("@2", "0", "%2", "102", "1")+
+		pane("@0", "1", "%3", "103", "0")+pane("@0", "1", "%1", "100", "1")+
+		f.pane(standinTestOther, "$2", "%4", "104"))
+	at := time.Unix(1793448010, 123)
+	s := &serveState{cli: &cli{env: f.env}, tmux: tmuxRunner{env: f.env}, chatNow: func() time.Time { return at }}
+	lock, busy, err := s.lockChatPane(100)
+	if err != nil || busy {
+		t.Fatalf("lock pane for Chat: busy=%v err=%v", busy, err)
+	}
+	defer lock.Close()
+	params := proto.TmuxNoteInputParams{Session: standinTestParent}
+	if result, err := s.tmuxNoteInput(t.Context(), params); err != nil || result != (proto.TmuxNoteInputResult{}) {
+		t.Fatalf("note input with .lock held: %v, %v", result, err)
+	}
+	file := path.Join(f.run, "chat", "100.input")
+	data, err := os.ReadFile(file)
+	if want := strconv.FormatInt(at.UnixNano(), 10) + "\n"; err != nil || string(data) != want {
+		t.Fatalf("input timestamp = %q, %v, want %q", data, err, want)
+	}
+	for _, name := range []string{"102.input", "103.input", "104.input"} {
+		if _, err := os.Stat(path.Join(f.run, "chat", name)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected write to %s: %v", name, err)
+		}
+	}
+	query := proto.TmuxLastInputParams{Session: standinTestParent, ID: "$1", Created: standinTestCreated}
+	var last proto.TmuxLastInputResult
+	if err := f.server.call(proto.MethodTmuxLastInput, query, &last); err != nil || last.At != at.UTC().Format(time.RFC3339Nano) {
+		t.Fatalf("last input after note: %v, %v", last, err)
+	}
+	if err := os.Chmod(file, 0644); err != nil {
 		t.Fatal(err)
 	}
-	check("2026-10-31T12:02:00Z")
+	e := requireCode(t, f.server.call(proto.MethodTmuxNoteInput, params, nil), proto.CodeInternalError)
+	if e.Message != "could not record terminal input" {
+		t.Fatalf("write error exposed unexpected text: %v", e)
+	}
+	writeTestFile(t, f.rows, pane("@2", "0", "%2", "102", "1")+
+		pane("@0", "1", "%3", "103", "0")+pane("@0", "1", "%1", "0", "1"))
+	requireCode(t, f.server.call(proto.MethodTmuxNoteInput, params, nil), proto.CodeNotFound)
+	params.Session = "ph-parent"
+	requireCode(t, f.server.call(proto.MethodTmuxNoteInput, params, nil), proto.CodeNotFound)
+	params.Session = "ph-parent:0"
+	requireCode(t, f.server.call(proto.MethodTmuxNoteInput, params, nil), proto.CodeInvalidParams)
+	noTmux := newServePeer(t, testMethodEnv(t))
+	noTmux.hello(t)
+	params.Session = standinTestParent
+	requireCode(t, noTmux.call(proto.MethodTmuxNoteInput, params, nil), proto.CodeUnsupported)
+}
+
+func TestNoteInputBusyFile(t *testing.T) {
+	f := newStandinFixture(t)
+	s := &serveState{cli: &cli{env: f.env}}
+	dir, err := s.chatLockDir(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	file, err := openChatPaneLock(dir, "100.input", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	at := time.Unix(1793448010, 123)
+	if err := file.recordClear(at); err != nil {
+		t.Fatal(err)
+	}
+	var result json.RawMessage
+	params := proto.TmuxNoteInputParams{Session: standinTestParent}
+	if err := f.server.call(proto.MethodTmuxNoteInput, params, &result); err != nil || string(result) != "{}" {
+		t.Fatalf("note input with .input held: %s, %v", result, err)
+	}
+	waits := 0
+	s.chatDelay = func(_ context.Context, delay time.Duration) error {
+		waits++
+		if delay != 10*time.Millisecond {
+			t.Errorf("retry delay = %v, want 10ms", delay)
+		}
+		return nil
+	}
+	if err := s.recordTerminalInput(t.Context(), 100); err != nil || waits != 5 {
+		t.Fatalf("busy write = %v after %d waits, want nil after 5", err, waits)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s.chatDelay = func(ctx context.Context, _ time.Duration) error {
+		cancel()
+		return ctx.Err()
+	}
+	if err := s.recordTerminalInput(ctx, 100); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled write error = %v", err)
+	}
+	if got := file.lastClear(); !got.Equal(at) {
+		t.Fatalf("busy writes changed timestamp to %v, want %v", got, at)
+	}
 }
 
 func TestLastInputCleanupMatchesChatLocks(t *testing.T) {

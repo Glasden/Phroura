@@ -875,3 +875,60 @@ func TestLaunchSetAfterHelloBeforeSubscriptionsReady(t *testing.T) {
 		t.Fatalf("launch after hello: %v", err)
 	}
 }
+
+// TestNoteInputTimeoutKeepsServe: a report queued behind a long call gives up
+// at its timeout without closing the connection, so the call ahead of it
+// finishes and serve is not restarted (§6.31).
+func TestNoteInputTimeoutKeepsServe(t *testing.T) {
+	release := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	notes := make(chan string, 2)
+	f := newFake(func(ctx context.Context, req *proto.Request) (any, error) {
+		switch req.Method {
+		case proto.MethodHello:
+			return helloResult(false), nil
+		case proto.MethodTmuxKillSession:
+			entered <- struct{}{}
+			<-release
+			return struct{}{}, nil
+		case proto.MethodTmuxNoteInput:
+			var p proto.TmuxNoteInputParams
+			if err := req.Decode(&p); err != nil {
+				return nil, err
+			}
+			notes <- p.Session
+			return proto.TmuxNoteInputResult{}, nil
+		}
+		return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
+	})
+	r := newRecorder()
+	o := r.options()
+	o.Dial = f.dial
+	ctx := testContext(t)
+	c := Start(ctx, nil, o)
+	r.state(t, Ready)
+	killed := make(chan error, 1)
+	go func() { killed <- c.KillSession(ctx, "ph-a-1") }()
+	receive(t, entered)
+	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if err := c.TmuxNoteInput(short, proto.TmuxNoteInputParams{Session: "ph-b-1"}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("report queued behind a long call: %v", err)
+	}
+	close(release)
+	if err := receive(t, killed); err != nil {
+		t.Fatalf("the call ahead of the report failed: %v", err)
+	}
+	if got := receive(t, notes); got != "ph-b-1" {
+		t.Fatalf("given-up report reached serve as %q", got)
+	}
+	if err := c.TmuxNoteInput(ctx, proto.TmuxNoteInputParams{Session: "ph-b-1"}); err != nil {
+		t.Fatalf("report after the long call: %v", err)
+	}
+	receive(t, notes)
+	if dials := f.dials.Load(); dials != 1 {
+		t.Fatalf("serve was restarted: %d dials", dials)
+	}
+	c.Close()
+	f.stopped(t)
+}
