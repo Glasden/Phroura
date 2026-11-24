@@ -136,13 +136,15 @@ func TestFSSetupDirectoryLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Inside a repository the limit falls back to polling instead of failing.
+	if repo := findGitRoot(root); repo != "" {
+		t.Fatalf("temp dir %s is inside the git tree %s", root, repo)
+	}
 	// The root itself is a watched directory, making this 20001 directories.
 	p := proto.FSWatchParams{Path: root, Ignore: []string{".git"}}
 	_, err := newWatchBackend(context.Background(), p)
 	requireCode(t, err, proto.CodeTooLarge)
-	if err := os.Mkdir(path.Join(root, ".git"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, path.Join(root, ".git/HEAD"), "ref: refs/heads/main\n")
 	backend, err := newWatchBackend(context.Background(), p)
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +163,25 @@ func TestFSSetupDirectoryLimit(t *testing.T) {
 	backend.close()
 	if backend.mode() != "poll" {
 		t.Fatal("timed setup did not fall back")
+	}
+}
+
+// Git keeps looking upward past a .git directory without HEAD, such as the
+// empty shells Claude Code's sandbox leaves in writable directories.
+func TestFindGitRootSkipsEmptyGitDirectory(t *testing.T) {
+	repo := t.TempDir()
+	writeTestFile(t, path.Join(repo, ".git/HEAD"), "ref: refs/heads/main\n")
+	shell := path.Join(repo, "tmp")
+	if err := os.MkdirAll(path.Join(shell, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := findGitRoot(path.Join(shell, "work")); got != repo {
+		t.Fatalf("root=%q, want %q", got, repo)
+	}
+	linked := path.Join(shell, "linked")
+	writeTestFile(t, path.Join(linked, ".git"), "gitdir: "+path.Join(repo, ".git/worktrees/linked")+"\n")
+	if got := findGitRoot(linked); got != linked {
+		t.Fatalf("gitfile root=%q, want %q", got, linked)
 	}
 }
 func TestFSPollLimitAndEnd(t *testing.T) {

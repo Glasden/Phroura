@@ -94,7 +94,7 @@ func (s *serveState) resolvePath(ctx context.Context, p proto.PathResolveParams)
 
 func findGitRoot(dir string) string {
 	for path.IsAbs(dir) {
-		if _, err := os.Lstat(path.Join(dir, ".git")); err == nil {
+		if isGitMarker(path.Join(dir, ".git")) {
 			return dir
 		}
 		parent := path.Dir(dir)
@@ -104,4 +104,20 @@ func findGitRoot(dir string) string {
 		dir = parent
 	}
 	return ""
+}
+
+// isGitMarker accepts any .git that is not a directory (the gitfile of a
+// linked worktree or submodule), but a directory only when it has HEAD. Git
+// skips other .git directories and keeps looking upward; Claude Code's
+// sandbox leaves empty ones in writable directories such as /tmp.
+func isGitMarker(dotgit string) bool {
+	info, err := os.Lstat(dotgit)
+	if err != nil {
+		return false
+	}
+	if !info.IsDir() {
+		return true
+	}
+	_, err = os.Lstat(path.Join(dotgit, "HEAD"))
+	return err == nil
 }

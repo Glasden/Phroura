@@ -195,7 +195,7 @@ func TestFSWatchNonrecursivePoll(t *testing.T) {
 	e := testMethodEnv(t)
 	root := t.TempDir()
 	// A git marker must not turn a shallow watch into git status polling.
-	os.Mkdir(path.Join(root, ".git"), 0700)
+	writeTestFile(t, path.Join(root, ".git/HEAD"), "ref: refs/heads/main\n")
 	os.Mkdir(path.Join(root, "sub"), 0700)
 	writeTestFile(t, path.Join(root, "file"), "original")
 	p := newServePeer(t, e)

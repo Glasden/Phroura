@@ -16,7 +16,7 @@ import (
 func TestFSNonrecursivePollMetadataAndNoGit(t *testing.T) {
 	e := testMethodEnv(t)
 	root := t.TempDir()
-	os.Mkdir(path.Join(root, ".git"), 0700)
+	writeTestFile(t, path.Join(root, ".git/HEAD"), "ref: refs/heads/main\n")
 	os.Mkdir(path.Join(root, "sub"), 0700)
 	outside := t.TempDir()
 	os.Symlink(outside, path.Join(root, "link"))
