@@ -3130,7 +3130,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 // agent.models params
 {"agent": "codex"}
 // agent.models result
-{"models": [{"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low"}, {"id": "gpt-6-luna", "name": "GPT-6-Luna", "efforts": ["low", "medium", "high", "xhigh", "max"], "defaultEffort": "medium"}]}
+{"models": [{"id": "gpt-6.2-sol", "name": "GPT-6.2-Sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low", "tiers": ["priority", "ultrafast"]}, {"id": "gpt-6-luna", "name": "GPT-6-Luna", "efforts": ["low", "medium", "high", "xhigh", "max"], "defaultEffort": "medium", "tiers": ["priority"]}]}
 // agy：同一系列的 id 合成一项
 {"models": [{"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "efforts": ["low", "medium", "high", "xhigh"]}, {"id": "gemini-pro-orchestrator-g1-pro", "name": "Orchestrator (Argon)"}]}
 // claude：别名，加上 Claude Code 缓存里的额外选项
@@ -3145,9 +3145,10 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
   - `name`：显示名，最多 64 字节、不含控制字符，不合格或和 `id` 相同时省略。是不可信文本，终端清洗后显示。
   - `efforts`：这个模型支持的思考强度，1–16 项，每项 1–16 个小写字母（`ValidPresetEffort`），不重复，不合格的那一档丢掉。不知道时省略，终端按模板的全部档位处理。原样返回 agent 说的（Codex 的 `ultra` 也在），哪些能进预设由终端按模板定（ADR-0018）。
   - `defaultEffort`：在 `efforts` 里时才返回。
+  - `tiers`：标准以外这个模型支持的服务等级，0–8 项（`MaxAgentModelTiers`），每项 1–32 字节的 `[a-z_]`，不重复，不合格的那一档丢掉；不知道或一档都没有时省略，终端按模板的全部档位处理。原样返回 agent 的叫法，模板里哪一档对应哪个名字由终端定（ADR-0102）。
 - **回复的顺序**：通道 B 的请求逐个处理，这个方法例外：serve 收下后马上接着处理后面的请求，读完才回复，回复可能排在后来请求的回复之后（`agy models` 要联网）。终端按 `id` 对回复，不依赖它的位置。
 - **环境**：用 serve 自己的环境，不取 §6.8"环境"那份登录 shell 的环境（那要以交互方式跑一次用户的 rc）。`CODEX_HOME`、`CLAUDE_CONFIG_DIR` 取 serve 环境里的，只认绝对路径；家目录取 serve 的 `HOME`。可执行文件先在 serve 的 `PATH` 里找，找不到再看 `$HOME/.local/bin/` 下的同名文件，要是当前用户能执行的常规文件。外部命令继承 serve 的环境（Codex 的内置目录除外，见下）。
-- **`codex`**：先读 `$CODEX_HOME/models_cache.json`（没设或不是绝对路径时 `~/.codex/models_cache.json`），规则同 §6.16：当前用户拥有的常规文件，末段不跟随符号链接，最多 4 MiB，只取 `visibility` 为 `list` 的，按 `priority` 从小到大、同优先级保留目录顺序，`efforts` 取 `supported_reasoning_levels` 的顺序，`defaultEffort` 取 `default_reasoning_level`。读不到或一项都没有时，按上面的规则找 `codex`，在隔离目录里运行 `debug models --bundled`（隔离的环境同 §6.16），限时 2 秒，在自己的会话里，结束或超时时连它起的进程一起杀（npm 装的 `codex` 是起原生程序的包装）。一项里个别字段类型不对时只丢那个字段（显示名、默认档位、某一档），不丢整项。
+- **`codex`**：先读 `$CODEX_HOME/models_cache.json`（没设或不是绝对路径时 `~/.codex/models_cache.json`），规则同 §6.16：当前用户拥有的常规文件，末段不跟随符号链接，最多 4 MiB，只取 `visibility` 为 `list` 的，按 `priority` 从小到大、同优先级保留目录顺序，`efforts` 取 `supported_reasoning_levels` 的顺序，`defaultEffort` 取 `default_reasoning_level`，`tiers` 取 `service_tiers` 里每项的 `id`、按目录顺序（Codex 只按它判断一个模型能不能用某档，`additional_speed_tiers` 不算）。读不到或一项都没有时，按上面的规则找 `codex`，在隔离目录里运行 `debug models --bundled`（隔离的环境同 §6.16），限时 2 秒，在自己的会话里，结束或超时时连它起的进程一起杀（npm 装的 `codex` 是起原生程序的包装）。一项里个别字段类型不对时只丢那个字段（显示名、默认档位、某一档强度或服务等级），不丢整项。
 - **`agy`**：按上面的规则找 `agy`，在家目录里运行 `agy models`，限时 15 秒，在自己的会话里（setsid），结束或超时时连它起的进程一起杀（1.5.10 实测正常退出后不留进程），stdin 是 `/dev/null`，stdout 最多读 1 MiB，stderr 丢弃；退出码非 0、超时、超出上限都算取不到。stdout 里含一个制表符的行是 `<id>\t<显示名>`，其余行（"Fetching available models..."）跳过。id 以 `-low`、`-medium`、`-high`、`-xhigh`、`-max` 结尾、去掉后还剩东西的，按去掉后的系列合成一项：`efforts` 是出现过的档位，按 low、medium、high、xhigh、max 排；`name` 取第一次出现的那行的显示名，去掉末尾的空格加括号（"Gemini 4 Hydrogen (High)" → "Gemini 4 Hydrogen"），括号里不是档位名时不去。不以档位结尾的 id 照原样一项，没有 `efforts`。系列 id 和不带档位的 id 相同时合成一项。顺序按每个系列第一次出现的位置。不写 `defaultEffort`。
 - **`claude`**：先是固定的别名 `opus`、`fable`、`sonnet`、`haiku`，名字 Opus、Fable、Sonnet、Haiku（`proto.ClaudeModelAliases`）。再读 `$CLAUDE_CONFIG_DIR/.claude.json`（没设或不是绝对路径时 `~/.claude.json`），读法同 Codex 的缓存（拥有者、末段不跟随符号链接），最多 16 MiB；取顶层 `additionalModelOptionsCache` 数组里每项的 `value` 作 `id`、`label` 作 `name`，排在别名后面，和别名重复的跳过。读不到、不是数组、某一项不合格都只是少了那些项。不写 `efforts`。
 - 服务器上没装、读不出、超时都返回空 `models`，不报错。读文件、运行命令的细节（路径、输出、退出码）不进日志和错误信息。
