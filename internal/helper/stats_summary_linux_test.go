@@ -2,11 +2,13 @@ package helper
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -362,6 +364,19 @@ func TestStatsSummarySessionOriginAndProject(t *testing.T) {
 	}
 }
 
+func TestStatsSummaryEmptySourceIsDirect(t *testing.T) {
+	main := statsTestRow(proto.AgentAgy, "agy-main:1", "agy-main", statsFixtureTime, 1)
+	side := statsTestRow(proto.AgentAgy, "agy-side:1", "agy-side", statsFixtureTime, 2)
+	side.Source = "compact"
+	s, _, _, p := statsSummaryFixture(t, []proto.StatsLedgerLine{main, side})
+	p.By = []string{proto.StatsByOrigin}
+	p.Filter = map[string]string{proto.StatsByOrigin: proto.StatsOriginDirect}
+	got := requireStatsSummary(t, s, p)
+	if len(got.Rows) != 1 || got.Rows[0].Key[proto.StatsByOrigin] != proto.StatsOriginDirect || got.Rows[0].Input != main.Input {
+		t.Fatalf("empty-source main request did not match direct: %+v", got.Rows)
+	}
+}
+
 func TestStatsSummaryOrderAndPage(t *testing.T) {
 	var rows []proto.StatsLedgerLine
 	add := func(session, model string, requests int, counts proto.StatsTokenCounts) {
@@ -474,6 +489,103 @@ func TestStatsSummaryPageTitlesAndRoots(t *testing.T) {
 	requireStatsSummary(t, s, p)
 	if reads[claudeFile] != 1 || reads[codexFile] != 1 || reads[index] != 1 {
 		t.Errorf("unchanged title inputs were read again: %v", reads)
+	}
+}
+
+func TestStatsSummaryDelegatedPageTitles(t *testing.T) {
+	const (
+		claudeID = "claude-brief"
+		codexID  = "01a20817-cf46-7392-824b-e056fe5e6474"
+		lateID   = "01a20817-cf46-7392-824b-e056fe5e6475"
+		body     = "private-fixture-brief-body"
+	)
+	claude := statsTestRow(proto.AgentClaude, "req_brief", claudeID, statsFixtureTime, 40)
+	codex := statsTestRow(proto.AgentCodex, "resp_brief", codexID, statsFixtureTime, 30)
+	late := statsTestRow(proto.AgentCodex, "resp_late", lateID, statsFixtureTime, 20)
+	claude.Origin, codex.Origin, late.Origin = proto.StatsOriginDelegated, proto.StatsOriginDelegated, proto.StatsOriginDelegated
+	codex.DelegatedBy = "ph-fixture-1"
+	s, home, _, p := statsSummaryFixture(t, []proto.StatsLedgerLine{claude, codex, late})
+	marker := fmt.Sprintf(proto.SpawnPromptSource, "ph-fixture-1")
+	claudeFile := path.Join(home, ".claude/projects/fixture", claudeID+".jsonl")
+	claudeUser := func(content any, meta bool) string {
+		return sessionJSON(t, map[string]any{
+			"type": "user", "cwd": "/workspace/fixture", "isMeta": meta,
+			"message": map[string]any{"content": content},
+		})
+	}
+	sessionFile(t, claudeFile, claudeUser(marker+"\n# Meta prompt", true)+
+		claudeUser([]map[string]string{
+			{"type": "text", "text": marker + "\r\n \t\r\n\t## \tClaude  brief \u202e\r\n" + body},
+			{"type": "text", "text": "Private second block"},
+		}, false), statsFixtureTime)
+
+	codexRoot := path.Join(home, ".codex")
+	codexFile := path.Join(codexRoot, "sessions/2026/11/23/rollout-2026-11-23T12-00-00-"+codexID+".jsonl")
+	lateFile := path.Join(codexRoot, "sessions/2026/11/23/rollout-2026-11-23T12-00-00-"+lateID+".jsonl")
+	codexItem := func(role string, blocks ...map[string]string) string {
+		return sessionJSON(t, map[string]any{"type": "response_item", "payload": map[string]any{
+			"type": "message", "role": role, "content": blocks,
+		}})
+	}
+	marked := codexItem("user",
+		map[string]string{"type": "input_image"},
+		map[string]string{"type": "input_text", "text": marker + "\n\n# Codex brief\n" + body},
+		map[string]string{"type": "input_text", "text": "Private second block"})
+	sessionFile(t, codexFile, codexFixture(t, codexID, nil)+
+		codexItem("user", map[string]string{"type": "input_text", "text": "Environment context"})+
+		codexItem("developer", map[string]string{"type": "input_text", "text": marker + "\n# Developer context"})+
+		marked+codexItem("user", map[string]string{"type": "input_text", "text": marker + "\n# Later prompt"}), statsFixtureTime)
+	sessionFile(t, lateFile, codexFixture(t, lateID, nil)+`{"type":"token_usage_record"}`+"\n"+marked, statsFixtureTime)
+	sessionFile(t, path.Join(codexRoot, "history.jsonl"),
+		sessionJSON(t, map[string]string{"session_id": codexID, "text": marker + "\n# Old history title"})+
+			sessionJSON(t, map[string]string{"session_id": lateID, "text": marker + "\n# Old history title"}), statsFixtureTime)
+
+	reads := make(map[string]int)
+	s.statsSummaries.titles = &sessionCache{files: make(map[string]sessionCacheEntry), onRead: func(name string) { reads[name]++ }}
+	p.By, p.Order, p.Limit = []string{proto.StatsBySession}, proto.StatsOrderTokens, new(1)
+	for i, wantTitle := range []string{"Claude brief", "Codex brief", ""} {
+		p.Offset = new(i)
+		got := requireStatsSummary(t, s, p)
+		if len(got.Rows) != 1 || got.Rows[0].Session.Title != wantTitle {
+			t.Fatalf("page %d did not return the expected title %q", i, wantTitle)
+		}
+		if i == 0 && (reads[claudeFile] != 2 || reads[codexFile] != 0 || reads[lateFile] != 0) ||
+			i == 1 && (reads[codexFile] != 2 || reads[lateFile] != 0) ||
+			i == 2 && reads[lateFile] != 2 {
+			t.Fatalf("page %d read transcripts outside the page or missed its prompt lookup: %v", i, reads)
+		}
+		wire, err := json.Marshal(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(wire), body) || strings.Contains(string(wire), marker) ||
+			wantTitle == "" && strings.Contains(string(wire), `"title":`) {
+			t.Fatalf("page %d exposed content beyond the selected title", i)
+		}
+	}
+}
+
+func TestStatsSummaryDelegatedTitleBounds(t *testing.T) {
+	prefix, _, _ := strings.Cut(proto.SpawnPromptSource, "%s")
+	marker := fmt.Sprintf(proto.SpawnPromptSource, "ph-fixture-1")
+	user := func(content string) string {
+		return sessionJSON(t, map[string]any{"type": "user", "message": map[string]string{"content": content}})
+	}
+	scan := &sessionScan{ctx: t.Context(), cache: &sessionCache{}}
+	file := path.Join(t.TempDir(), "fixture.jsonl")
+	marked := user(marker + "\n# Valid brief")
+	for _, tc := range []struct{ name, transcript string }{
+		{"after-api-request", `{"type":"api-request"}` + "\n" + marked},
+		{"after-legacy-assistant-request", `{"type":"assistant","requestId":"req_fixture","message":{"model":"example","usage":{}}}` + "\n" + marked},
+		{"after-byte-cap", user(strings.Repeat("x", statsSummaryDelegatedTitleLimit)) + marked},
+		{"first-marked-prompt-has-no-title", user(marker+"\n##\nPrivate body") + marked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sessionFile(t, file, tc.transcript, statsFixtureTime)
+			if scan.statsSummaryDelegatedTitle(proto.AgentClaude, file, prefix) != "" {
+				t.Fatal("expected no title")
+			}
+		})
 	}
 }
 

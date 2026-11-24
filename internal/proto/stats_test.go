@@ -33,17 +33,6 @@ func TestStatsProtocolVectors(t *testing.T) {
 				}
 				payload, kind, value := statsVector(t, raw, fields, counts)
 				counts[kind]++
-				if kind == "summary params" && counts[kind] == 2 && fields["projects"] != nil {
-					// The ranking example includes projects without grouping or
-					// filtering by project, which the parameter rules reject.
-					p := value.(*StatsSummaryParams)
-					if err := json.Unmarshal(payload, p); err != nil {
-						t.Fatal(err)
-					}
-					rejectStats(t, p)
-					delete(fields, "projects")
-					payload, _ = json.Marshal(fields)
-				}
 				checkChatVector(t, payload, value)
 			}
 			if !reflect.DeepEqual(counts, section.counts) {

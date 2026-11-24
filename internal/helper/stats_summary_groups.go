@@ -69,7 +69,7 @@ type statsSummaryGroup struct {
 	firstKey    statsSummarySessionKey
 }
 
-func groupStatsSummary(ctx context.Context, merged []statsMergedRequest, p proto.StatsSummaryParams, prices proto.StatsPrices, result *proto.StatsSummaryResult) ([]statsSummarySessionKey, error) {
+func groupStatsSummary(ctx context.Context, merged []statsMergedRequest, p proto.StatsSummaryParams, prices proto.StatsPrices, result *proto.StatsSummaryResult) ([]statsSummaryTitleTarget, error) {
 	sessions := statsSummarySessions(ctx, merged, p.Projects)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -146,7 +146,7 @@ func groupStatsSummary(ctx context.Context, merged []statsMergedRequest, p proto
 		keys = keys[:min(*p.Limit, len(keys))]
 	}
 
-	var titleKeys []statsSummarySessionKey
+	var titleTargets []statsSummaryTitleTarget
 	bySession := slices.Contains(p.By, proto.StatsBySession)
 	result.Rows = make([]proto.StatsSummaryRow, 0, len(keys))
 	for _, key := range keys {
@@ -162,11 +162,11 @@ func groupStatsSummary(ctx context.Context, merged []statsMergedRequest, p proto
 		if bySession {
 			info := sessions[group.firstKey]
 			row.Session = &info.StatsSummarySession
-			titleKeys = append(titleKeys, group.firstKey)
+			titleTargets = append(titleTargets, statsSummaryTitleTarget{group.firstKey, info.delegated})
 		}
 		result.Rows = append(result.Rows, row)
 	}
-	return titleKeys, nil
+	return titleTargets, nil
 }
 
 func compareStatsSummaryTotals(a, b proto.StatsTotals, order string) int {
@@ -228,7 +228,7 @@ func statsGroupValue(row statsMergedRequest, group string, zone *time.Location, 
 			return proto.StatsOriginDelegated
 		}
 		switch row.Source {
-		case "main", "sdk", "exec":
+		case "", "main", "sdk", "exec":
 			return proto.StatsOriginDirect
 		case "subagent":
 			return proto.StatsOriginSubagent

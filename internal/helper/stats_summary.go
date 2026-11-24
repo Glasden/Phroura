@@ -102,11 +102,11 @@ func (s *serveState) readStatsSummary(ctx context.Context, p proto.StatsSummaryP
 		prices, result.PriceFileError = loadStatsPrices(home)
 	}
 	result.Roots = statsSummaryRoots(s.cli.env, home, configured, p.Filter[proto.StatsByAgent])
-	keys, err := groupStatsSummary(ctx, merged, p, prices, &result)
+	titleTargets, err := groupStatsSummary(ctx, merged, p, prices, &result)
 	if err != nil {
 		return result, err
 	}
-	s.statsSummaries.fillTitles(ctx, result.Roots, keys, result.Rows)
+	s.statsSummaries.fillTitles(ctx, result.Roots, titleTargets, result.Rows)
 	return result, ctx.Err()
 }
 
