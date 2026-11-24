@@ -775,7 +775,7 @@ agy 的状态栏映射如下；`idle` 不带 `turnEnd`，回合结束仍由 `Sto
 
 #### `agent.model`
 
-由 `phroura statusline` 调用（§7.5，ADR-0037），报告 agent 此刻的模型设置：Claude Code 交给状态栏命令的输入是它自己算好的值，新对话在第一条消息之前也有。
+由 `phroura statusline` 调用（§7.5，ADR-0037），报告 agent 此刻的模型设置：Claude Code 交给状态栏命令的输入是它自己算好的值，新对话在第一条消息之前也有。agy 的 `phroura statusline agy` 只报 `window`（ADR-0090 第 4 条）。
 
 ```jsonc
 // params
@@ -2103,7 +2103,7 @@ serve 依次做：
 |---|---|
 | `USER_INPUT` | `user`：取 `<USER_REQUEST>` 和 `</USER_REQUEST>` 之间的文字，外面的 `<ADDITIONAL_METADATA>`、`<USER_SETTINGS_CHANGE>` 丢掉。`images` 按顺序数 `media` 数组里 `mime_type`（不分大小写）是 `image/png`、`image/jpeg`、`image/gif`、`image/webp` 的对象，别的类型（agy 也收 BMP、TIFF、SVG）、不是对象或 `uri` 不是字符串的项不算，最多 20（ADR-0063）。文字和图片都没有就跳过 |
 | `PLANNER_RESPONSE` | 依次是 `thinking`、`text`、每个 `tool_calls` 一行 `toolUse`；**有正文而没有 `tool_calls`** 时再补一行 `turnEnd`。正文和调用都没有的（模型空回包，后面跟着 `ERROR_MESSAGE` 和重试）不补 |
-| `GENERIC` | `toolResult`：文字取 `content`，去掉开头连续的 `Created At: `、`Completed At: ` 行（通常重复成四行）。置错误的情形：`status` 为 `ERROR`、`INVALID`；或剩下的第一行是 `Command exited with code N` 而 N 不为 0。`RUNNING` 表示转成了后台任务，不是进行中 |
+| `GENERIC` | `toolResult`：文字取 `content`，去掉开头连续的 `Created At: `、`Completed At: ` 行（通常重复成四行）。置错误的情形：`status` 为 `ERROR`、`INVALID`；或剩下的第一行是 `Command exited with code N` 而 N 不为 0。`RUNNING` 表示转成了后台任务，不是进行中。`images` 按 `USER_INPUT` 同样的规则数 `media`（工具读到的图片，如 `read_file` 读的 PNG，ADR-0090 第 7 条） |
 | `SYSTEM_MESSAGE` | `content` 是一段固定的说明加 `<SYSTEM_MESSAGE>` 包着的正文；看正文第一行 `[Message] timestamp=… sender=<x> priority=… content=…` 里的 `sender`（只认这一行里 `content=` 之前的那一个，后面是不可信的文字）：以 `/task-<N>` 结尾是 `task` 通知，裸 UUID 是 `wake` 通知（子 agent 的回信），`system` 或没有这个头是 `info` 通知（比如重启后"后台任务已停"）。`task` 和 `wake` 开一个没有用户消息的回合，`info` 不开 |
 | `ERROR_MESSAGE` | `apiError` 通知，文字取 `error` 字段，没有就取 `content` 去掉 `Error: ` |
 | `CHECKPOINT` | `compacted` 通知 |
@@ -2124,8 +2124,17 @@ serve 依次做：
   正文是参数逐项列出的通用格式。改文件的增删行数写在**结果行**上，取自结果文字里的 `(+a/-r lines)`，两个数同时给。按工具名归类的表有三处（终端的工具分类、helper 的回合摘要、手机端的回合），三处都加上这些名字，记录里的名字不改写。
 
 - 行的 `at` 取 `created_at`（秒精度）；回合摘要也按适配器取这个时间。
-- 工具结果不带图片（`logs/media/` 下的不取）；不提供模型选择器、“上一轮”比较、子 agent 的记录。用户行的图片见上表和 §6.17（ADR-0063，取代第一版的“恒为 0”）。
-- Esc 中断只留下用户消息，没有中断标记；`/rewind` 不删旧行，新的步骤复用旧下标，旧步骤照实留在上面；`/fork` 的记录只有 fork 之后的步骤，之前历史在父会话。Esc 后才结束的后台任务，`task` 通知可能到下一条用户消息才写，排在消息前面，成为只有通知的回合。桌面、手机和 helper 都按 `user`、`task`、`wake` 三种开头划分回合。
+- 工具结果和用户行的图片见上表和 §6.17（ADR-0063 取代第一版的“恒为 0”，ADR-0090 第 7 条取代“`logs/media/` 下的不取”）；“上一轮”见 §6.18；子 agent 的记录不提供。
+- Esc 中断只留下用户消息，没有中断标记；`/rewind` 不删旧行，新的步骤复用旧下标，serve 只给有效的行（见下面的“agy 的回退”）；`/fork` 的记录只有 fork 之后的步骤，之前历史在父会话。Esc 后才结束的后台任务，`task` 通知可能到下一条用户消息才写，排在消息前面，成为只有通知的回合。桌面、手机和 helper 都按 `user`、`task`、`wake` 三种开头划分回合。
+
+**agy 的回退**（ADR-0106，S33 和本机记录实测）。`/rewind` 之后 agy 不删记录里的旧行，回退后的第一条新消息复用被回退那条用户消息原来的 `step_index`，后面的步骤接着往后编（实测 `…, 6, 7, 6, 7`）。serve 据此只把**有效的行**当作这段对话：
+
+- 一行顶层的 `step_index` 是非负整数时是它的步骤号；没有、格式不对或超过 16 MiB 的行没有步骤号，总是有效，也不引起回退。
+- 按文件顺序看：`type` 为 `USER_INPUT`、步骤号不大于此前有效行里最大的步骤号的一行是一次回退：此前有效行里步骤号不小于它的都变成无效，它自己有效。别的类型的行步骤号变小不算回退：本机较早的记录里有 `PLANNER_RESPONSE` 晚于它自己的一个结果行写入的情形（步骤号 `5, 4, 6`），不是回退。
+- 订阅开始时（给不给 `after` 都一样）serve 从文件开头读一遍，只取每行的步骤号和 `type`，建出有效行的表，之后随追加的行更新。给了 `after` 续订时，表建到 `after` 为止，之后的行照下一条在读到时处理。
+- `reset`、追加的行、`meta`、`model`、`context` 只从有效行算；`chat.history`（往前和用 `after` 往后）跳过无效行，规则和上限不变，无效行的字节也计入扫描量；`chat.search` 只匹配有效行；`chat.image` 的 `offset` 是无效行时回 `not_found`。
+- 订阅中读到一次回退时，这一批里还没发出的行不再单独发，改发一条带 `file` 的 `reset`：`end` 是回退那一行的末尾，往回取有效行，规则同订阅时的 `reset`（`meta`、`model`、`context` 重新算）；`agents`、`delegations`、`queue` 带这个订阅当前的值（同第一次 `reset`：没有时省略，`queue` 空的也带）。之后照常追加。
+- `chat.turnChanges`、`chat.turnFile` 不看订阅，照样读给出的行；`sessions.search` 按整个文件搜。
 
 **配对。** 调用和结果可能隔很远，往前翻历史时还可能先拿到结果。serve 逐行解析、不做配对，由终端按 `toolId` 合并。
 
@@ -2151,16 +2160,20 @@ serve 依次做：
 - 给了 `after`：文件还是 `file` 那一个、`after` 不超过文件大小且正好是行首时，直接从 `after` 续，不发 `reset`，有新内容才发事件。否则当作没给，发 `reset`。
 - `file` 是文件的身份（设备号和 inode），对终端不透明，只用来原样传回。
 - 只处理以 `\n` 结尾的完整行。没写完的行留到下次，`end` 不越过它。不产生行的记录也计入位置；没有改变 `meta`、`model` 或 `context` 时不单独发事件，所以重连时可能重新扫描一小段。
-- 可选的 `meta` 是到 `end` 为止最后一条带会话信息的记录给出的值。Claude 跳过 `isSidechain` 为真的记录，取顶层 `cwd` 和 `gitBranch`。`cwd` 必须是干净的绝对路径（`path.IsAbs(p)` 且 `path.Clean(p) == p`）、合法 UTF-8，不含 NUL 和控制字符，最长 4096 字节；不合法的记录当作不带会话信息。
+- 可选的 `meta` 是到 `end` 为止最后一条带会话信息的记录给出的值。Claude 跳过 `isSidechain` 为真的记录，取顶层 `cwd` 和 `gitBranch`。agy 的记录不带会话信息，由 serve 自己查（见下面的“agy 的 `meta`”）。`cwd` 必须是干净的绝对路径（`path.IsAbs(p)` 且 `path.Clean(p) == p`）、合法 UTF-8，不含 NUL 和控制字符，最长 4096 字节；不合法的记录当作不带会话信息。
 - `meta.branch` 原样取记录中的分支，Claude 在分离头指针时写 `HEAD`。没有该字段或为空字符串时省略。含控制字符、不是合法 UTF-8 或超过 256 字节时，整条记录当作不带会话信息。`cwd` 和 `branch` 总是来自同一条记录。
 - 带 `file` 的 `reset` 取本次向后扫描范围里最新的 `meta`，范围里没有则省略，表示不知道。之后只在和这个订阅上一次发出的值不同时带 `meta`，省略表示没变；只改变 `meta` 的记录也可以发 `rows` 为空、`start < end` 的事件，`start` 仍等于上一条事件的 `end`。
+- **agy 的 `meta`**（ADR-0090 第 4 条，ADR-0106）：只给主对话记录的订阅，不来自记录行。
+  - `cwd`：订阅带 `session`、这个会话当前窗格的前台 agent 是 agy、并且按 §6.5 读出的记录等于订阅的 `path` 时，取这个 agy 进程的工作目录（`/proc/<pid>/cwd`）；否则取 agy 自己的索引里这段对话的工作区，读法同 §6.7 `sessions.list` 的 agy 一条；都没有就不给 `meta`。
+  - `branch`：从 `cwd` 往上找 `.git`，规则同 `path.resolve` 找仓库根（`.git` 是目录时要有 `HEAD`，不是目录的都算）。`.git` 是目录时读它下面的 `HEAD`；是文件时内容要是一行 `gitdir: <路径>`（相对路径相对 `.git` 所在的目录），读那个目录下的 `HEAD`。`HEAD` 是 `ref: refs/heads/<名字>` 时取 `<名字>`，是 40 或 64 个十六进制字符（分离头指针）时取 `HEAD`，同 Claude；别的省略。`.git` 文件和 `HEAD` 各读最多 4 KiB，必须是常规文件，读不了就省略 `branch`。不运行 git。
+  - 格式校验同上，不合格就不给。带 `file` 的 `reset` 时查一次；之后 serve 最多每 2 秒再查一次（按工作目录和 `HEAD` 文件的身份、大小、修改时间缓存），和上一次发出的不同时照上面的规则发。工作目录和分支不进日志。
 - 不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `meta`。会话信息和其他字段一样是不可信文本，终端显示前要清洗；这是新增可选字段，不升协议版本。
 - 可选的 `model` 是记录到 `end` 为止说的 agent 的模型设置。六个字段各自取到 `end` 为止最后一条给出它的记录，没有记录给出的字段省略；跳过 `isSidechain` 为真的记录：
   - `id`：模型 id；`name`：显示名。
   - `effort`：思考强度。Claude 支持 `low`、`medium`、`high`、`xhigh`、`max`、`auto`；Codex 支持 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`ultra`、`persistent`。
   - `ultracode`：Claude 的布尔开关，开着为 `true`；`false` 是明确关着，省略是不知道。Codex 省略这个字段。
   - `speed`：速度（ADR-0103）。Claude 是 `fast`、`standard`（快速开关）；Codex 是 `standard`、`priority`、`ultrafast`（服务等级，同 §6.16 目录的 `tiers`）。省略是不知道。
-  - `window`：上下文窗口的大小，单位 token（ADR-0038）。Claude 的记录不给，只来自状态栏（§5.5 `agent.model`），Phroura 插件报的那个（§5.5 `agent.context`）只给圆环用、不进模型设置；Codex 见下面的来源，是 Codex 自己的可用窗口（模型窗口的 95%）。
+  - `window`：上下文窗口的大小，单位 token（ADR-0038）。Claude、agy 的记录不给，只来自状态栏（§5.5 `agent.model`），Phroura 插件报的那个（§5.5 `agent.context`）只给圆环用、不进模型设置；Codex 见下面的来源，是 Codex 自己的可用窗口（模型窗口的 95%）。
   - `window` 是一个模型的：它属于写下它时生效的模型。按记录的先后，给出另一个 `id`（和之前的 `id` 不同，之前没有 `id` 不算）而同一条记录没给 `window` 时，之前的 `window` 作废，直到下一条给出它的记录。Codex 在回合开始时先写 `task_started`（带窗口）、再写这个回合的 `turn_context`（带 `id`），所以回合开始就换了模型时，这个回合的窗口要等到第一条 `token_count`；回合之间用 `/model` 换的，等到下一回合的 `task_started`。向后扫描的 `reset` 按同样的先后判断，得出的值和从扫描范围的开头向前读到 `end` 相同。
 - 可选的 `agents` 是这个对话里 agent 自己分派的子代理和工作流现在的样子（ADR-0044），只有读得出它们的 agent 才带，现在只有 Claude。它不来自记录行，来自记录旁边的文件，所以和 `start`、`end` 无关：
   - `subagents`：直接分派的子代理，按开始的先后排。`id`；`toolId` 是分派它的那次工具调用，终端用来对上 `toolUse` 行；嵌套的带 `parent`（父代理的 `id`），它的 `toolId` 在父代理的记录里；Code Mode 的代码分派的另带 `scriptToolId`，是外层 `REPL` 调用的 `toolId`：代码里的调用要到结束才写进记录（见上面的 Code Mode），在那之前终端只对得上它，记录里有外层调用时一直放在那里（ADR-0052）；`type` 是代理的类型，`label` 是分派时写的描述，`model` 是分派时指定的模型，没有的省略；`state` 见下；`startedAt`、`endedAt` 是它开始和结束的时刻（ADR-0067），`endedAt` 只在 `done`、`failed`、`stopped` 时有，读不到时省略。
@@ -2214,6 +2227,7 @@ serve 依次做：
 - 可选的 `context` 是记录到 `end` 为止说的上下文用量（ADR-0038），目前只有一个字段 `used`：最近一次请求的上下文 token 数，0–100000000 的整数，格式不合的当作没给。它只取到 `end` 为止最后一个压缩点之后的记录；压缩点之后还没有用量记录时是"不知道"。跳过 `isSidechain` 为真的记录。
   - **Claude 的来源**（2.1.322，Claude 给状态栏算 `total_input_tokens` 的同一套规则）：`type` 为 `assistant`、`message.model` 不是 `<synthetic>`（API 错误等合成的消息，用量全是 0）、`isUnmetered` 不为 `true`、`message.usage` 是对象的记录。`usage.iterations` 是数组时，从后往前找第一个 `type` 不是 `advisor_message`、`compaction` 的元素；它的 `type` 是 `message` 或 `fallback_message`，且 `input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens` 都是非负整数时改用它。`used` 是选中的那份用量的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`；顶层用量缺的字段按 0，有却不是非负整数的整条不给。同一条消息按内容块分成几行写、每行带同样的用量，取哪行都一样。压缩点是 `compact_boundary`（产生 `notice: "compacted"` 的记录）。
   - **Codex 的来源**（0.167.0）：`event_msg` 中 `token_count` 的 `payload.info.last_token_usage.total_tokens`（Codex 的 `tokens_in_context_window`）；`info` 为 `null` 的不给。压缩点是 `compacted`。
+  - **agy 的来源**（1.5.14，S33，ADR-0090 第 4 条）：`type` 为 `PLANNER_RESPONSE` 的行，`input_tokens + cache_read_tokens + output_tokens`（S33 实测等于状态栏 `context_window.current_usage` 的三项之和）。三个字段都没有的行不给；有却不是非负整数的整行不给；缺的按 0。压缩点是 `CHECKPOINT`（`compacted`）。只看有效的行（见“agy 的回退”）。
   - **发送**：同 `model`，带 `file` 的 `reset` 带本次向后扫描范围里的值（范围里最后一个压缩点之后没有用量记录时省略，表示不知道）；之后只在和这个订阅上一次发出的值不同时带。经过压缩点时"上一次发出的值"变成不知道，所以压缩之后的第一个用量一定发出。不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `context`。
   - **终端的合并**：`reset` 整个替换，没带就是不知道。不带 `reset` 的事件先处理行、再处理 `context`：`chat.rows` 带来的 `notice: "compacted"` 行清掉已有的 `used`，`context` 带了的字段覆盖、省略的保留（续订时 serve 不知道之前的值）。`chat.history` 拿到的旧行不清。
   - 和其它字段一样是不可信文本；新增可选字段，不升协议版本。
@@ -2554,6 +2568,7 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 - `subscriptionId` 必须是这个 serve 上的活订阅，读的是订阅打开的那个文件；不存在、已结束或文件还没出现回 `not_found`。
 - `offset` 是 `chat.rows` 里那条 `toolResult` 或 `user` 的 `offset`，必须是行首且小于文件大小，否则回 `invalid_params`；从这里到下一个 `\n` 是一条完整的记录行（没写完的行回 `not_found`），超过 16 MiB 回 `too_large`。`toolId` 给出时是那条结果的 `toolId`，1–128 字节（和行里 `toolId` 的上限相同），取这条结果的图片；省略（或为空字符串）时取这一行用户消息的图片。`image` 是第几张（从 0 起），按那一行 `images` 的数法数。`from` 省略为 0，≥ 0。
 - **工具结果的图片**，适配器在这一行里找：Claude 是 `type` 为 `user` 的记录，`message.content` 里 `tool_use_id` 等于 `toolId` 的 `tool_result`，它的 `content` 数组里 `source.type` 为 `base64` 的 `image` 块，`source.media_type` 是类型；Codex 是 `response_item` 里 `type` 为 `function_call_output` 或 `custom_tool_call_output`、`call_id` 等于 `toolId` 的记录，`output` 数组里 `image_url` 以 `data:` 开头的 `input_image`，`data:<类型>;base64,` 之后是数据。不读服务器上的同名文件。找不到这一条、没有第 `image` 张、数据不是合法的 base64 或解码后为空，都回 `not_found`。远程地址的图片不取，也不计数。
+  - agy（ADR-0090 第 7 条，ADR-0106）的图片不在记录里，在文件里：这一行要是 `type` 为 `GENERIC`、`step_index` 等于 `toolId` 去掉开头的 `s` 的记录，按 `toolResult` 行 `images` 的数法数 `media`，取第 `image` 张的 `uri`。`uri` 去掉开头的 `file://`（没有也收）后要是干净的绝对路径，最后一段匹配 `^[0-9A-Za-z][0-9A-Za-z._-]{0,254}$`，往上依次是 `media`、`logs`、`.system_generated`、`<id>`，`<id>` 等于订阅的记录所在对话的目录名。serve 不打开 `uri` 这个路径，而是打开订阅的记录旁边的 `media/<最后一段>`：配置目录经过符号链接或假的 HOME 时，`uri` 的前缀可能和订阅的路径不同。最后一段不跟随符号链接，必须是当前用户拥有的常规文件。不满足或不存在回 `not_found`，超过 20 MiB 回 `too_large`；类型按文件开头的字节认（同下面 Codex 的 `local_image`），不看 `mime_type`，认不出回 `unsupported`。每块只读文件头和这一块的字节，路径不进日志和错误信息。
 - **用户消息的图片**，按 `user` 行 `images` 的数法数到第 `image` 张：
   - Claude 是 `type` 为 `user` 的记录，`message.content` 数组顶层（不进 `tool_result`）`type` 为 `image` 的块，按出现的顺序；排队的消息（`type` 为 `attachment`、`attachment.type` 为 `queued_command`、`commandMode` 为 `prompt` 或 `task-notification`）看 `attachment.prompt` 数组。这一块 `source.type` 为 `base64` 时取 `source.data`，`source.media_type` 是类型；别的来源回 `not_found`。
   - Codex 是 `event_msg` 里的用户消息：`item_completed` 的 `item.type` 为 `UserMessage` 时，`item.content` 里 `type` 为 `image` 或 `local_image` 的块按出现的顺序；旧记录的 `user_message` 先数 `images` 再数 `local_images`，只数字符串元素。`image` 取 `image_url`（旧记录是字符串本身），以 `data:` 开头时按上面的 data URL 解，别的回 `not_found`。`local_image` 取 `path`（旧记录是字符串本身）：记录里只有路径，serve 读服务器上的这个文件（ADR-0041）。路径必须是合法 UTF-8、无控制字符、最长 4096 字节、以 `/` 开头且 `path.Clean` 后不变；打开后必须是常规文件（符号链接按目标算）。不满足、不存在、读不了都回 `not_found`，超过 20 MiB 回 `too_large`；类型按文件开头的字节认（PNG、JPEG、GIF、WebP），认不出回 `unsupported`。每块只读文件头和这一块的字节。
@@ -2585,6 +2600,12 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 - 每条 change 是一条记录行：`offset` 是 `chat.rows` 里那条 `toolResult` 的 `offset`，读法同 §6.17（行首、小于文件大小、到下一个 `\n` 是完整的一行，最长 16 MiB）。和 §6.17 不同，一条 change 找不到或不合规只让这个文件成为 `unknown`，不让整个调用失败。
 - **Claude**：`type` 为 `user`、`message.content` 里恰好一个 `tool_result` 且它的 `tool_use_id` 等于 `toolId` 的记录，顶层 `toolUseResult` 是对象、`filePath` 等于 `path`。回合开始前的内容是**第一条** change 的 `toolUseResult.originalFile`：字符串是当时的内容，`null` 是当时不存在。没有这个字段、类型不对、或第一条不符合上面的条件，就是 `unknown`；后面的 change 不读。
 - **Codex**：`type` 为 `event_msg`、`payload.type` 为 `item_completed`、`payload.item.type` 为 `FileChange` 的记录；`toolId` 按最后一个 `:` 分成 `item.id` 和序号，序号是 `item.changes` 的键按字典序排好后的第几个（从 0 起，同 §6.13 的 `<id>:<序号>`）。那一项的键等于 `path`，或者它是带 `move_path` 的 `update` 且 `move_path` 等于 `path`。每条都要读，从现在的内容开始从最后一条往前撤销：`add` 之前不存在；`delete` 之前是它的 `content`；`update` 之前是把 `unified_diff` 反着打到之后的内容上（之后的内容不存在就推不出）。反着打时从后往前处理每个 hunk：hunk 的新侧（上下文行和 `+` 行，按 `\ No newline at end of file` 处理行尾）应当从 hunk 头的新起始行开始逐行吻合，换成旧侧（上下文行和 `-` 行）；对不上时在全文里找和新侧吻合、离那一行最近的位置，距离相同的有两处以上、或者一处也没有，就是 `unknown`。任何一条找不到、不合规、`status` 不是 `completed`，也是 `unknown`。改名之前对旧路径的改动算旧路径的，不跟着改名追。
+- **agy**（ADR-0090 第 7 条，ADR-0106）：每条 change 的行是 `type` 为 `GENERIC`、`step_index` 等于 `toolId` 去掉 `s` 的结果行，`status` 为 `DONE`。调用本身在步骤号为 p 的 `PLANNER_RESPONSE` 里，是它的第 i 个调用（p+1+i 等于结果的步骤号，同 §6.13 的配对）：serve 从结果行往前找这一行，最多 256 行、16 MiB；没找到时再往后找最多 16 行（较早的记录里有调用晚于结果写入的）。两个方向遇到 `USER_INPUT`（有没有步骤号都算）都停在它前面：那边是别的回合，或者 `/rewind` 收回的、步骤号相同的那一轮；遇到超过 16 MiB 的行也停，认不出它是不是用户消息。调用的工具名、路径参数（`Path`、`TargetFile`，前一个优先）要和 `path` 对得上。从现在的内容开始，从最后一条往前撤销：
+  - `edit_file`（`Target`、`Replacement`）：结果文字（去掉开头的 `Created At: `、`Completed At: ` 行）的第一行是 `Made N replacement` 或 `Made N replacements` 开头时，撤销到这一步时的内容里 `Replacement` 恰好在 N 处开始（互相重叠的也各算一处），就把这 N 处都换回 `Target`；重叠时分不出换的是哪几处（`X` 换成 `aa` 后 `aXa` 成了 `aaaa`），也是 `unknown`。`Replacement` 为空、次数不对、结果不是这句，都是 `unknown`。
+  - `replace_file_content`（`TargetContent`、`ReplacementContent`）：同上，N 为 1；`AllowMultiple` 为真时 `unknown`。
+  - `multi_replace_file_content`（`ReplacementChunks` 数组，每块 `TargetContent`、`ReplacementContent`）：从最后一块往前，每块的 `ReplacementContent` 恰好出现一次就换回，否则 `unknown`。
+  - `write_file`（`Content`、`Overwrite`）、`write_to_file`（`CodeContent`、`Overwrite`）：撤销到这一步时的内容要等于写入的内容，否则 `unknown`。`Overwrite` 不为真时，之前不存在；为真时记录里没有旧内容：它前面还有这个文件的 change、而且前一条也是这两种写入时，之前就是前一条写入的内容，否则 `unknown`。
+  - 别的工具、找不到调用、参数不是字符串，都是 `unknown`。
 - **现在的内容**按 `path` 读服务器上的文件，跟随符号链接（agent 改的是链接指向的文件）：不存在为 `null`；不是普通文件就是 `unknown`。
 - **大小和二进制**：同 `git.fileVersions`。一边超过 384 KiB 时这一边不给内容，`truncated` 为真；不是合法 UTF-8 或含 NUL 字节时不给内容，`binary` 为真。`chat.turnFile` 的结果编码后超过 `git.fileVersions` 的上限时，两边都不给，`truncated` 为真。
 - **`status`**：`added`（之前不存在、现在存在）、`deleted`（之前存在、现在不存在）、`modified`（两边都存在且内容不同）、`unchanged`（两边相同，或两边都不存在）、`unknown`（推不出回合开始前的内容）。比较内容时每边读到 16 MiB 为止，超过的算不同。
@@ -2594,7 +2615,7 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 
 ### 6.19 `usage.read`
 
-（ADR-0043）终端读各 agent 账号的额度用量，显示在状态条和设置的额度页上（DESIGN §9.21、§11.7，ADR-0096）。每个配置目录一项，同一账号的几个目录由终端合成一个（ADR-0095、0099）。数据只取现成的：Claude 的来自 `phroura statusline` 写下的文件（§7.5），Codex 的来自记录。不读凭据，不调用量接口。没有对应的 CLI，agent 调不到。要运行 agent 自己的命令才问得到的（agy）见 §6.33。
+（ADR-0043）终端读各 agent 账号的额度用量，显示在状态条和设置的额度页上（DESIGN §9.21、§11.7，ADR-0096）。每个配置目录一项，同一账号的几个目录由终端合成一个（ADR-0095、0099）。数据只取现成的：Claude 和 agy 的来自 `phroura statusline` 写下的文件（§7.5），Codex 的来自记录。不读凭据，不调用量接口。没有对应的 CLI，agent 调不到。运行 agent 自己的命令才问得到的（agy 的分组和 credits）见 §6.33。
 
 ```jsonc
 // usage.read params
@@ -2605,7 +2626,9 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
    "limits": [{"window": 300, "used": 1, "resetsAt": "2026-11-12T10:30:00Z"}, {"window": 10080, "used": 41, "resetsAt": "2026-11-16T19:00:00Z"}]},
   {"agent": "codex", "home": "/home/u/.codex", "at": "2026-11-12T05:40:02Z",
    "limits": [{"window": 10080, "used": 12.5, "resetsAt": "2026-11-16T08:20:00Z"}],
-   "credits": {"balance": 9591.35}, "account": "5c1f0e7a92d4b836"}
+   "credits": {"balance": 9591.35}, "account": "5c1f0e7a92d4b836"},
+  {"agent": "agy", "home": "/home/u/.gemini", "at": "2026-11-12T05:47:10Z",
+   "limits": [{"window": 300, "used": 0, "resetsAt": "2026-11-12T09:41:22Z"}, {"window": 10080, "used": 8.1, "resetsAt": "2026-11-18T10:14:39Z"}]}
 ]}
 ```
 
@@ -2622,10 +2645,12 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 
 **Claude 的读法。** 读 `run/usage/` 下名字是 `claude-` 加 16 个小写十六进制字符的文件，最多 64 个，每个最多 4 KiB，其余的名字不看。目录或文件是符号链接、不是当前用户拥有的、权限不是 0700 和 0600 的不读，目录不存在就是没有。内容是一个 JSON 对象 `{"home": …, "at": …, "limits": […]}`，字段同下面的结果。不合格的、文件名和 `home` 的摘要（§7.5）对不上的，整个文件跳过。
 
+**agy 的读法**（ADR-0090 第 4 条）。读 `run/usage/` 下名字是 `agy-` 加 16 个小写十六进制字符的文件，由 `phroura statusline agy` 写（§7.5）；个数、大小、权限、内容和校验的规则同 Claude，`agy-` 和 `claude-` 的文件各自最多 64 个。
+
 **结果。**
 
-- `usage` 里每种 agent 的每个配置目录最多一项，最多 32 项，先 Claude 后 Codex，同种的按 `home` 排序。一个也没有时是空数组。
-- `agent` 是 `claude` 或 `codex`。`home` 是配置目录：干净的绝对路径，1–4096 字节，合法 UTF-8，不含控制字符，终端按不可信文本显示。`at` 是这份数据的时间，RFC 3339，UTC，精确到秒。
+- `usage` 里每种 agent 的每个配置目录最多一项，最多 32 项，按 Claude、Codex、agy 的顺序，同种的按 `home` 排序。一个也没有时是空数组。
+- `agent` 是 `claude`、`codex` 或 `agy`。`home` 是配置目录：干净的绝对路径，1–4096 字节，合法 UTF-8，不含控制字符，终端按不可信文本显示。`at` 是这份数据的时间，RFC 3339，UTC，精确到秒。
 - `limits` 有 1–4 项，按 `window` 从小到大排，`window` 不重复。`window` 是窗口的长度，单位分钟，1–525600 的整数。`used` 是已用的百分比，0–100 的数：读到的大于 100 时写成 100，负数、不是数的窗口不要。`resetsAt` 是窗口重置的时刻，RFC 3339，UTC，精确到秒，由正整数的 Unix 秒换算而来。它可能已经过去：serve 照样返回，终端按已重置显示。
 - `credits` 可选，账号的 credits（ADR-0096）：`{"balance": <数>}`，0–1e12 的有限数；或者 `{"unlimited": true}`。两样都有、都没有时不合格。目前只有 Codex 带。
 - `account` 可选：账号的摘要，16 个小写十六进制字符（ADR-0099）。同种 agent 的两项都有 `account` 时，相同就是同一个账号，不同就不是；有一项没有时，终端按重置时刻认（ADR-0095）。目前只有 Codex 带。
@@ -3903,11 +3928,12 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 - **补报上下文**：终端只在内存里记 `agent.context`，插件的模块又只在会话开始、回合结束、命令和改设置之后报（ADR-0038），终端重启或重连时空闲着的对话要到下一个回合才有压缩点。所以每次运行还看 `phroura context` 的去重缓存 `~/.phroura/run/context/<session_id>`：记录合格、`pid` 和这次相同、`conn` 和这次不同（上次是对别的连接报的），并且这次没给 `context_window_size` 或者它等于记录的 `window` 时，在同一个连接上把记录里的 `context` 作为 `agent.context` 再报一次（`agent.kind` 为 `claude`，`sessionId` 取这次的 `session_id`），排在 `agent.model` 之后；模型设置命中去重时只报这一项，`agent.model` 失败时不报，终端的 hello 不含 `agent.context` 时不报。成功后把那个缓存改写成这次的 `conn`，`pid` 和 `context` 不变，写法同 `context` 的去重。`pid` 不同是对话换了进程，交给新进程的模块在 `session.start` 报；窗口不同是换了模型，记录里的压缩设置已经过时。缓存目录不存在时不建（没装插件），`session_id` 含有 token 时不读。补报和 `agent.model` 共用那 500 毫秒。
 - **用量**（ADR-0043）：另取 `rate_limits.five_hour`（`window` 为 300）和 `rate_limits.seven_day`（`window` 为 10080），各取 `used_percentage` 作为 `used`、`resets_at`（Unix 秒）作为 `resetsAt`，格式和换算同 §6.19 的结果；不合格的窗口不要，`rate_limits` 别的键不看。`home` 是 `transcript_path` 推出的配置目录（§6.7 的 `TranscriptRoot`），推不出就不写。至少有一个窗口时写 `~/.phroura/run/usage/claude-<摘要>`，摘要是 `home` 的 UTF-8 字节的 SHA-256 的前 16 个小写十六进制字符；内容是一行 JSON `{"home": "…", "at": "<现在，RFC 3339，UTC，精确到秒>", "limits": [...]}`。已有合格的文件时先按窗口合并（ADR-0095）：同一配置目录的每个 Claude Code 进程报的都是它自己最近一次响应里的数，每次重画状态栏都报，闲着的进程可能是几小时前的。输入的 `session_id` 是合格的会话 ID（§6.7）时，`~/.phroura/run/usage/claude-session-<session_id>` 记着这个会话上次报的每个窗口：一行 JSON `{"limits": [...]}`，格式同上，1–4 项按 `window` 从小到大，不合格就当没记过。这次的某个窗口和它记的完全相同时是重画，不改文件里的这一项。其余的窗口（变了，或者没记过）：文件里没有这个 `window` 就加上；有的话，`resetsAt` 晚出半个窗口以上的是新窗口、用它，早出半个窗口以上的不要，相差不到半个窗口的是同一窗口，`used` 大的用它，会话记过、这次的 `used` 比文件里的小 1 以上时也用它（重置券刷新了窗口或还回了一部分），其余的不要。这次没有的窗口保留文件里的。合并后 `limits` 和文件里的相同时，只有这次报的每个窗口都和合并结果相同、`at` 离现在又有 60 秒以上时才写：状态栏几秒刷新一次，不能每次都写，60 秒重写一次让 `at` 说明这个数还有人确认过，报着别的数的进程不算确认。会话 ID 合格时，最后把这次的窗口并进它的记录（同一 `window` 的换掉），和原来不同或原来没有就写回。和终端在不在线无关，不连接终端，先于报告模型设置去做。写法、权限和属主的规则同上面的去重缓存。一个窗口都没有时不写，已有的文件也不删。
 
-**`phroura statusline agy [--bar]`**（ADR-0061）：由 agy 可选的 `statusLine` 命令调用，状态变化时调用，最密 300 ms 一次；不报模型设置、窗口或额度。
+**`phroura statusline agy [--bar]`**（ADR-0061、0090）：由 agy 可选的 `statusLine` 命令调用，状态变化时调用，最密 300 ms 一次；报状态和模型的上下文窗口，记下额度用量，不报其余的模型设置。
 
 - **输出**：默认先把 stdin 原样写到 stdout，沿用 Claude 的透传和前 64 KiB 解析上限；`--bar` 时不透传，改为打印一行 `<模式> · <模型> · <强度>`，和 agy 内置的底栏同样的写法（§6.16 读当前值靠它），只为这一行另取 `cycle_mode`、`model.display_name`、`model.effort`。`cycle_mode` 缺了（默认模式）省掉模式一段；`display_name` 末尾和强度相同的括号去掉。没有 `effort` 的型号（单档的，如 `GPT-OSS 120B (Medium)`）省掉强度一段，名字原样（ADR-0090 第 2 条，S33）。`display_name` 是 `Orchestrator` 或以 `Orchestrator (` 开头时是协调者：它不说实际的 Planner，改读进程环境 `HOME` 下的 `.gemini/antigravity-cli/settings.json`（规则同 §6.16 第 3 步）的 `orchestrator.planner`，没有时取缺省的 `Gemini 4 Neon (XHigh)`，拆成名字和括号里的档位，打印 `<模式> · Orchestrator · <Planner 名字> · <档位小写>`；拆不出档位省掉最后一段。`display_name` 为空、或者任何一个取到的值含换行时打印空行。原来没有状态栏时，整条底栏换成这一行，内置提示语不再有。
-- **解析和上报**：报告阶段只取 `conversation_id`、`agent_state`、`tool_confirmation_pending`，按 §5.5 的表映射并报 `session.status`；id 为空、不合法或状态不认识就不报。`agent.kind` 是 `agy`，`sessionId` 取 id，`transcriptPath` 由进程环境的 `$HOME/.gemini` 和 id 按 §5.2 拼出并校验，不读输入的 `transcript_path`（它写错了目录和文件名）。除 `--bar` 输出所需的三项（协调者时另读 `settings.json` 的 `orchestrator.planner`）之外，账号邮箱、额度及其余输入字段一律不读、不记、不上报；不走 Claude 的用量读取路径。
-- **去重**：`~/.phroura/run/statusline/agy-<conversation_id>` 只记连接的身份、agent 进程号和上次成功报的状态（`{"conn": …, "pid": …, "state": …}`）；三者都相同就不连接终端，只在 `session.status` 成功后写。连接身份、`pid`、重连后重报、原子写入、权限属主、符号链接、token 文件不存在和不缓存 token 的约束，同 Claude 的去重缓存；缓存不含输入的其他字段。
+- **解析和上报**：报告阶段只取 `conversation_id`、`agent_state`、`tool_confirmation_pending`、`context_window.context_window_size` 和 `quota`。状态按 §5.5 的表映射并报 `session.status`，状态不认识就不报这一项。`context_window_size` 是 1–100000000 的整数时作为窗口（ADR-0090 第 4 条），报 `agent.model`，`model` 里只有 `window`：agy 记录和底栏里的型号名和状态栏的 `model.id` 不是一套写法，不从这里报，终端按字段合并（§5.5）；终端的 hello 不含 `agent.model` 时不报。两项的 `agent.kind` 都是 `agy`，`sessionId` 取 id，`transcriptPath` 由进程环境的 `$HOME/.gemini` 和 id 按 §5.2 拼出并校验，不读输入的 `transcript_path`（它写错了目录和文件名）；id 为空或不合法时什么都不报，也不记用量。除这些和 `--bar` 输出所需的三项（协调者时另读 `settings.json` 的 `orchestrator.planner`）之外，账号邮箱、套餐及其余输入字段一律不读、不记、不上报。
+- **去重**：`~/.phroura/run/statusline/agy-<conversation_id>` 记连接的身份、agent 进程号和上次成功报的状态和窗口（`{"conn": …, "pid": …, "state": …, "window": …}`）。这次没认出状态或没给窗口时，那一项沿用记着的。四者都相同就不连接终端；否则连接，报变了的那一项（连接身份或 `pid` 变了时，认得出的两项都报，没报的那一项不沿用前一个连接记着的），先状态后窗口。写进去的是这个连接已经收下的。哪一项报失败（包括超时：终端可能已经收下、只是回复没到；两次上报只用到 500 毫秒预算的最后 50 毫秒之前，留给写缓存），那一项就从记录里清掉，下次不管是什么都重报：状态失败时只清状态、别的不写；状态成功、窗口失败时写进新的状态，窗口清掉。写的时候重读一次缓存，只改这次动过的项：同一对话的另一次刷新可能已经写过；缓存里是别的连接或进程的记录时换成这一个的。终端的 `hello` 结果里没有 `session.status` 或 `agent.model` 时，那一项不报，但照样记进去，算作对这个连接报过：否则每次刷新都要白连一次。连接身份、`pid`、重连后重报、原子写入、权限属主、符号链接、token 文件不存在和不缓存 token 的约束，同 Claude 的去重缓存；缓存不含输入的其他字段。
+- **用量**（ADR-0090 第 4 条）：`quota` 里只看 `gemini-5h`（`window` 为 300）和 `gemini-weekly`（`window` 为 10080），别的键（第三方型号的 `3p-5h`、`3p-weekly`）不看。各取 `remaining_fraction`（0–1 的数）算 `used` = (1 − `remaining_fraction`) × 100，四舍五入到 6 位小数（否则 0.34 算出 65.99999999999999，合并时会被当成比 67 少了不止一个点），`reset_time`（RFC 3339）换成 UTC、精确到秒作为 `resetsAt`；不合格的窗口不要，`reset_in_seconds` 不看。`home` 是进程环境的 `$HOME/.gemini`，不合 §6.19 `home` 的格式就不写。至少有一个窗口时写 `~/.phroura/run/usage/agy-<摘要>`，摘要的算法、内容、按窗口合并、`agy-session-<conversation_id>` 记着这个会话上次报的窗口、60 秒确认一次、写法和权限，都同上面 Claude 的“用量”。和终端在不在线无关，先于连接终端去做，和上报共用那 500 毫秒。
 - **硬性要求**：退出码始终为 0，stderr 不输出，错误只写 `logs/hook.log` 的定长消息。输出结束后的报告阶段共用 500 毫秒，超时放弃；超时不继续重试。shell 单独命令结尾的 `|| :` 保证 helper 不存在时也以 0 退出，避免 agy 连续失败 30 次后停用状态栏。
 
 **`phroura context`**（ADR-0038）：由 Phroura 插件的模块（§7.6 的插件目标）经 `$.process.run` 调用，stdin 是模块写的一个 JSON 对象，就是 `agent.context` 的 params。和 hook 一样不写进给 agent 的说明。
