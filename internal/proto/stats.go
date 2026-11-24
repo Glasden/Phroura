@@ -32,6 +32,9 @@ const (
 	MaxStatsSummaryRows      = 5000
 	MaxStatsSummaryDays      = 400
 	MaxStatsSummaryGroups    = 3
+	MaxStatsSummaryProjects  = 64
+	MaxStatsSummaryLimit     = 200
+	MaxStatsSummaryTitle     = 200 // Unicode code points
 	MaxStatsUTCOffset        = 840 // minutes, in either direction
 	MaxStatsRequestIDBytes   = 256
 	MaxStatsTokens           = 1_000_000_000_000
@@ -524,31 +527,54 @@ func validateStatsRequests(requests []StatsRequest) *Error {
 }
 
 type StatsSummaryParams struct {
-	From      string   `json:"from"`
-	To        string   `json:"to"`
-	By        []string `json:"by,omitzero"`
-	UTCOffset int      `json:"utcOffset,omitempty"`
+	From      string            `json:"from"`
+	To        string            `json:"to"`
+	By        []string          `json:"by,omitzero"`
+	UTCOffset int               `json:"utcOffset,omitempty"`
+	Projects  []string          `json:"projects,omitzero"`
+	Filter    map[string]string `json:"filter,omitzero"`
+	Order     string            `json:"order,omitempty"`
+	Limit     *int              `json:"limit,omitempty"`
+	Offset    *int              `json:"offset,omitempty"`
+	Scan      *bool             `json:"scan,omitempty"`
 }
 
 func (p *StatsSummaryParams) UnmarshalJSON(b []byte) error {
-	if err := rejectNullStatsFields(b, "by", "utcOffset"); err != nil {
+	if err := rejectNullStatsFields(b, "by", "utcOffset", "projects", "filter", "order", "limit", "offset", "scan"); err != nil {
 		return err
 	}
 	type plain StatsSummaryParams
-	var wire plain
+	var params plain
+	wire := struct {
+		*plain
+		Filter map[string]*string `json:"filter"`
+		Order  *string            `json:"order"`
+	}{plain: &params}
 	if err := json.Unmarshal(b, &wire); err != nil {
 		return err
 	}
-	*p = StatsSummaryParams(wire)
+	if wire.Order != nil {
+		if *wire.Order == "" {
+			return Errorf(CodeInvalidParams, "invalid stats summary order")
+		}
+		params.Order = *wire.Order
+	}
+	filter, err := statsStringFields(wire.Filter)
+	if err != nil {
+		return err
+	}
+	params.Filter = filter
+	*p = StatsSummaryParams(params)
 	return nil
 }
 
 func (p *StatsSummaryParams) Validate() *Error {
 	from, fromOK := parseStatsTime(p.From)
 	to, toOK := parseStatsTime(p.To)
+	day, month := slices.Contains(p.By, StatsByDay), slices.Contains(p.By, StatsByMonth)
 	if !fromOK || !toOK || !from.Before(to) || to.Sub(from) > MaxStatsSummaryDays*24*time.Hour ||
 		len(p.By) > MaxStatsSummaryGroups || p.UTCOffset < -MaxStatsUTCOffset || p.UTCOffset > MaxStatsUTCOffset ||
-		slices.Contains(p.By, StatsByDay) && slices.Contains(p.By, StatsByMonth) {
+		day && month {
 		return Errorf(CodeInvalidParams, "invalid stats summary parameters")
 	}
 	for i, group := range p.By {
@@ -556,12 +582,46 @@ func (p *StatsSummaryParams) Validate() *Error {
 			return Errorf(CodeInvalidParams, "invalid stats summary grouping")
 		}
 	}
+	_, projectFilter := p.Filter[StatsByProject]
+	if (projectFilter || slices.Contains(p.By, StatsByProject)) != (p.Projects != nil) || len(p.Projects) > MaxStatsSummaryProjects {
+		return Errorf(CodeInvalidParams, "invalid stats summary projects")
+	}
+	for i, project := range p.Projects {
+		if !validStatsPath(project) || slices.Contains(p.Projects[:i], project) {
+			return Errorf(CodeInvalidParams, "invalid stats summary project path")
+		}
+	}
+	for group, value := range p.Filter {
+		switch group {
+		case StatsByAgent, StatsByModel, StatsByOrigin, StatsByProject, StatsByAccount, StatsBySession:
+			if validStatsGroupValue(group, value) {
+				continue
+			}
+		}
+		return Errorf(CodeInvalidParams, "invalid stats summary filter")
+	}
+	switch p.Order {
+	case "":
+		if p.Limit != nil || p.Offset != nil {
+			return Errorf(CodeInvalidParams, "stats summary pagination requires order")
+		}
+	case StatsOrderCost, StatsOrderTokens, StatsOrderRequests:
+		if day || month {
+			return Errorf(CodeInvalidParams, "invalid stats summary grouping for order")
+		}
+	default:
+		return Errorf(CodeInvalidParams, "invalid stats summary order")
+	}
+	if p.Limit != nil && (*p.Limit < 1 || *p.Limit > MaxStatsSummaryLimit) || p.Offset != nil && *p.Offset < 0 {
+		return Errorf(CodeInvalidParams, "invalid stats summary pagination")
+	}
 	return nil
 }
 
 func validStatsGroup(group string) bool {
 	switch group {
-	case StatsByDay, StatsByMonth, StatsByAgent, StatsByModel, StatsByCWD, StatsByAccount, StatsBySource:
+	case StatsByDay, StatsByMonth, StatsByAgent, StatsByModel, StatsByCWD, StatsByAccount, StatsBySource,
+		StatsBySession, StatsByOrigin, StatsByProject:
 		return true
 	}
 	return false
@@ -570,6 +630,60 @@ func validStatsGroup(group string) bool {
 type StatsSummaryRow struct {
 	Key map[string]string `json:"key"`
 	StatsTotals
+	Sessions int                  `json:"sessions"`
+	First    string               `json:"first,omitempty"`
+	Last     string               `json:"last,omitempty"`
+	Session  *StatsSummarySession `json:"session,omitempty"`
+}
+
+func (r *StatsSummaryRow) UnmarshalJSON(b []byte) error {
+	if err := rejectNullStatsFields(b, "sessions", "first", "last", "session"); err != nil {
+		return err
+	}
+	type plain StatsSummaryRow
+	var row plain
+	wire := struct {
+		*plain
+		Key map[string]*string `json:"key"`
+	}{plain: &row}
+	if err := json.Unmarshal(b, &wire); err != nil {
+		return err
+	}
+	key, err := statsStringFields(wire.Key)
+	if err != nil {
+		return err
+	}
+	row.Key = key
+	*r = StatsSummaryRow(row)
+	return nil
+}
+
+func statsStringFields(wire map[string]*string) (map[string]string, error) {
+	if wire == nil {
+		return nil, nil
+	}
+	fields := make(map[string]string, len(wire))
+	for key, value := range wire {
+		if value == nil {
+			return nil, Errorf(CodeInvalidParams, "stats field must have a value")
+		}
+		fields[key] = *value
+	}
+	return fields, nil
+}
+
+type StatsSummarySession struct {
+	Title       string `json:"title,omitempty"`
+	CWD         string `json:"cwd,omitempty"`
+	DelegatedBy string `json:"delegatedBy,omitempty"`
+}
+
+func (s *StatsSummarySession) UnmarshalJSON(b []byte) error {
+	if err := rejectNullStatsFields(b, "title", "cwd", "delegatedBy"); err != nil {
+		return err
+	}
+	type plain StatsSummarySession
+	return json.Unmarshal(b, (*plain)(s))
 }
 
 type StatsGap struct {
@@ -578,15 +692,26 @@ type StatsGap struct {
 }
 
 type StatsSummaryResult struct {
-	Rows           []StatsSummaryRow `json:"rows"`
-	Gaps           []StatsGap        `json:"gaps,omitzero"`
-	Mismatched     int64             `json:"mismatched,omitempty"`
-	ScannedAt      string            `json:"scannedAt,omitempty"`
-	PriceFileError bool              `json:"priceFileError,omitempty"`
+	Rows           []StatsSummaryRow   `json:"rows"`
+	Total          *int                `json:"total,omitempty"`
+	Roots          map[string][]string `json:"roots,omitzero"`
+	Gaps           []StatsGap          `json:"gaps,omitzero"`
+	Mismatched     int64               `json:"mismatched,omitempty"`
+	ScannedAt      string              `json:"scannedAt,omitempty"`
+	PriceFileError bool                `json:"priceFileError,omitempty"`
+}
+
+func (r *StatsSummaryResult) UnmarshalJSON(b []byte) error {
+	if err := rejectNullStatsFields(b, "total", "roots"); err != nil {
+		return err
+	}
+	type plain StatsSummaryResult
+	return json.Unmarshal(b, (*plain)(r))
 }
 
 func (r *StatsSummaryResult) Validate() *Error {
 	if r.Rows == nil || len(r.Rows) > MaxStatsSummaryRows || r.Mismatched < 0 ||
+		r.Total != nil && (*r.Total < len(r.Rows) || *r.Total > MaxStatsSummaryRows || len(r.Rows) > MaxStatsSummaryLimit) ||
 		r.ScannedAt != "" && !validStatsTime(r.ScannedAt, 0) {
 		return Errorf(CodeInvalidParams, "invalid stats summary result")
 	}
@@ -602,6 +727,38 @@ func (r *StatsSummaryResult) Validate() *Error {
 		for group, value := range row.Key {
 			if !validStatsGroupValue(group, value) {
 				return Errorf(CodeInvalidParams, "invalid stats summary group value")
+			}
+		}
+		// Older summaries omit all three aggregation fields.
+		if row.Sessions < 0 || int64(row.Sessions)-row.Requests > row.Failed {
+			return Errorf(CodeInvalidParams, "invalid stats summary session count")
+		}
+		if row.Sessions != 0 || row.First != "" || row.Last != "" {
+			first, firstOK := parseUTCStatsTime(row.First, 3)
+			last, lastOK := parseUTCStatsTime(row.Last, 3)
+			if row.Sessions == 0 || !firstOK || !lastOK || last.Before(first) {
+				return Errorf(CodeInvalidParams, "invalid stats summary request times")
+			}
+		}
+		_, bySession := row.Key[StatsBySession]
+		if (row.Session != nil) != bySession {
+			return Errorf(CodeInvalidParams, "invalid stats summary session metadata")
+		}
+		if session := row.Session; session != nil &&
+			(!validStatsText(session.Title, MaxStatsSummaryTitle) ||
+				session.CWD != "" && !validStatsPath(session.CWD) ||
+				session.DelegatedBy != "" && !validTarget(session.DelegatedBy)) {
+			return Errorf(CodeInvalidParams, "invalid stats summary session metadata")
+		}
+	}
+	for agent, roots := range r.Roots {
+		// The default root is additional to the configured directory cap.
+		if !SupportsStats(agent) || len(roots) == 0 || len(roots) > MaxStatsRootsPerAgent+1 {
+			return Errorf(CodeInvalidParams, "invalid stats summary roots")
+		}
+		for i, root := range roots {
+			if !validStatsPath(root) || !ValidSessionRoot(root) || slices.Contains(roots[:i], root) {
+				return Errorf(CodeInvalidParams, "invalid stats summary root path")
 			}
 		}
 	}
@@ -625,12 +782,19 @@ func validStatsGroupValue(group, value string) bool {
 		return SupportsStats(value)
 	case StatsByModel:
 		return validChatText(value, MaxChatModelIDBytes)
-	case StatsByCWD:
+	case StatsByCWD, StatsByProject:
 		return value == "" || validStatsPath(value)
 	case StatsByAccount:
 		return value == "" || ValidUsageAccount(value)
 	case StatsBySource:
 		return value == "" || statsSource.MatchString(value)
+	case StatsBySession:
+		return ValidAgentSessionID(value)
+	case StatsByOrigin:
+		switch value {
+		case StatsOriginDelegated, StatsOriginSide, StatsOriginSubagent, StatsOriginDirect:
+			return true
+		}
 	}
 	return false
 }

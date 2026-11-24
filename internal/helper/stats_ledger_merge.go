@@ -2,6 +2,7 @@ package helper
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 
@@ -67,6 +68,8 @@ func mergeStatsLedger(records []statsExtractedRequest, otel []proto.StatsLedgerL
 	failureIndexes := make(map[failureKey]int)
 	failures := make([]proto.StatsLedgerLine, 0)
 	for i, row := range otel {
+		// Delegation metadata comes only from records (§6.35).
+		row.Origin, row.DelegatedBy = "", ""
 		if row.Agent == proto.AgentClaude {
 			// Rows received before the receiver mapped it still say "normal".
 			row.Speed = statsClaudeOTelSpeed(row.Speed)
@@ -193,6 +196,8 @@ func (r *statsMergedRequest) addOTel(otel proto.StatsLedgerLine) {
 		r.TTFT, r.TTFTKind = otel.TTFT, otel.TTFTKind
 	}
 	r.AgentCost, r.Attempt = otel.AgentCost, otel.Attempt
+	// Origin and DelegatedBy come from the record. Older records may also
+	// lack Account, and an OTel row with an account takes precedence.
 	if otel.Account != "" {
 		r.Account = otel.Account
 	}
@@ -227,8 +232,7 @@ func readMergedStatsLedger(ctx context.Context, dir *statsDirectory, from, to ti
 	if !from.Before(to) {
 		return nil, nil
 	}
-	start := statsMonthStart(from.Add(-statsCodexMatchWindow))
-	end := statsMonthStart(to.Add(statsCodexMatchWindow-time.Nanosecond)).AddDate(0, 1, 0)
+	start, end := statsMergedLedgerRange(from, to)
 	rows, err := readStatsLedger(ctx, dir, statsRecords, start, end, budget)
 	if err != nil {
 		return nil, err
@@ -249,5 +253,16 @@ func readMergedStatsLedger(ctx context.Context, dir *statsDirectory, from, to ti
 			result = append(result, row)
 		}
 	}
+	// Narrow queries can discard most of the months used for matching.
+	// Keep those discarded rows out of the range's cached backing array.
+	if len(result) < cap(merged)/2 {
+		return slices.Clone(result), nil
+	}
+	clear(merged[len(result):])
 	return result, nil
+}
+
+func statsMergedLedgerRange(from, to time.Time) (start, end time.Time) {
+	return statsMonthStart(from.Add(-statsCodexMatchWindow)),
+		statsMonthStart(to.Add(statsCodexMatchWindow-time.Nanosecond)).AddDate(0, 1, 0)
 }

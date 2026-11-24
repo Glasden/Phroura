@@ -21,7 +21,7 @@ func TestStatsProtocolVectors(t *testing.T) {
 		{"### 6.35 ", "### 6.36 ", map[string]int{"hello params": 1, "hello result": 1, "scan params": 1, "scan result": 1, "ledger": 6, "price file": 1}},
 		{"### 6.36 ", statsSummarySubscribeSection, map[string]int{"subscribe": 1, "unsubscribe": 1, "subscription result": 2, "event": 2}},
 		{statsSummarySubscribeSection, "### 6.37 ", map[string]int{"subscribe": 1, "subscription result": 1, "event": 2}},
-		{"### 6.37 ", "## 7. ", map[string]int{"summary params": 1, "summary result": 1}},
+		{"### 6.37 ", "## 7. ", map[string]int{"summary params": 2, "summary result": 2}},
 	}
 	for _, section := range sections {
 		t.Run(section.start, func(t *testing.T) {
@@ -33,6 +33,17 @@ func TestStatsProtocolVectors(t *testing.T) {
 				}
 				payload, kind, value := statsVector(t, raw, fields, counts)
 				counts[kind]++
+				if kind == "summary params" && counts[kind] == 2 && fields["projects"] != nil {
+					// The ranking example includes projects without grouping or
+					// filtering by project, which the parameter rules reject.
+					p := value.(*StatsSummaryParams)
+					if err := json.Unmarshal(payload, p); err != nil {
+						t.Fatal(err)
+					}
+					rejectStats(t, p)
+					delete(fields, "projects")
+					payload, _ = json.Marshal(fields)
+				}
 				checkChatVector(t, payload, value)
 			}
 			if !reflect.DeepEqual(counts, section.counts) {
@@ -383,7 +394,7 @@ func TestStatsSummaryValidation(t *testing.T) {
 			t.Errorf("accepted %s", raw)
 		}
 	}
-	checkChatVector(t, json.RawMessage(`{"rows":[{"key":{},"cost":0,"noCacheCost":0}]}`), &StatsSummaryResult{})
+	checkChatVector(t, json.RawMessage(`{"rows":[{"key":{},"cost":0,"noCacheCost":0,"sessions":0}]}`), &StatsSummaryResult{})
 	for _, r := range []StatsSummaryResult{
 		{},
 		{Rows: make([]StatsSummaryRow, MaxStatsSummaryRows+1)},
@@ -396,6 +407,71 @@ func TestStatsSummaryValidation(t *testing.T) {
 		{Rows: []StatsSummaryRow{}, ScannedAt: "2026-11-23T13:40:00.123Z"},
 	} {
 		rejectStats(t, &r)
+	}
+}
+
+func TestStatsSummaryRankingValidation(t *testing.T) {
+	const window = `"from":"2026-11-23T00:00:00Z","to":"2026-11-24T00:00:00Z"`
+	for _, fields := range []string{
+		`"by":["project"],"projects":[]`,
+		`"by":["agent","session","origin"],"filter":{"account":"","project":""},"projects":["/"]`,
+		`"order":"tokens","limit":1,"offset":0,"scan":false`,
+		`"order":"requests","offset":5001`,
+	} {
+		checkChatVector(t, json.RawMessage("{"+window+","+fields+"}"), &StatsSummaryParams{})
+	}
+	for _, fields := range []string{
+		`"by":["project"]`, `"filter":{"project":""}`, `"projects":[]`,
+		`"by":["session"],"projects":["/project"]`, `"by":["project"],"projects":["a"]`,
+		`"by":["project"],"projects":["/a/../b"]`, `"by":["project"],"projects":["/a","/a"]`,
+		`"by":["project"],"projects":[null]`, `"projects":null`,
+		`"filter":null`, `"filter":{"account":null}`, `"filter":{"agent":"pi"}`,
+		`"filter":{"source":"main"}`, `"filter":{"day":"2026-11-23"}`, `"filter":{"origin":"unknown"}`,
+		`"filter":{"account":"wrong"}`, `"filter":{"session":"../unsafe"}`, `"filter":{"model":42}`,
+		`"order":""`, `"order":"name"`, `"order":null`, `"order":"cost","by":["day"]`,
+		`"order":"tokens","by":["month"]`, `"limit":5`, `"offset":0`,
+		`"order":"cost","limit":0`, `"order":"cost","limit":201`, `"order":"cost","limit":null`,
+		`"order":"cost","offset":-1`, `"order":"cost","offset":1.5`, `"order":"cost","offset":null`,
+		`"scan":null`, `"scan":"false"`,
+	} {
+		var p StatsSummaryParams
+		if err := json.Unmarshal([]byte("{"+window+","+fields+"}"), &p); err == nil && p.Validate() == nil {
+			t.Errorf("accepted %s", fields)
+		}
+	}
+	p := StatsSummaryParams{From: "2026-11-23T00:00:00Z", To: "2026-11-24T00:00:00Z",
+		By: []string{StatsByProject}, Projects: make([]string, MaxStatsSummaryProjects+1)}
+	rejectStats(t, &p)
+}
+
+func TestStatsSummaryResultMetadata(t *testing.T) {
+	const times = `"first":"2026-11-23T00:00:00.120Z","last":"2026-11-23T00:00:00.12Z"`
+	checkChatVector(t, json.RawMessage(`{"rows":[],"total":0,"roots":{}}`), &StatsSummaryResult{})
+	checkChatVector(t, json.RawMessage(`{"rows":[{"key":{"session":"fixture","origin":"direct","project":""},"requests":1,"sessions":1,"session":{},`+times+`}]}`), &StatsSummaryResult{})
+	for _, raw := range []string{
+		`{"rows":[],"total":null}`, `{"rows":[],"total":-1}`, `{"rows":[],"total":5001}`,
+		`{"rows":[{"key":{}}],"total":0}`,
+		`{"rows":[],"roots":null}`, `{"rows":[],"roots":{"claude":null}}`,
+		`{"rows":[],"roots":{"claude":["/test","/test"]}}`, `{"rows":[],"roots":{"codex":["relative"]}}`,
+		`{"rows":[],"roots":{"pi":["/test"]}}`,
+		`{"rows":[{"key":{"project":null}}]}`,
+		`{"rows":[{"key":{},"sessions":null}]}`, `{"rows":[{"key":{},"sessions":-1}]}`,
+		`{"rows":[{"key":{},"sessions":2,"requests":1,` + times + `}]}`,
+		`{"rows":[{"key":{},"sessions":1,"requests":1}]}`,
+		`{"rows":[{"key":{},"sessions":1,"requests":1,"first":"2026-11-24T00:00:00Z","last":"2026-11-23T00:00:00Z"}]}`,
+		`{"rows":[{"key":{},"first":null}]}`, `{"rows":[{"key":{},"last":null}]}`,
+		`{"rows":[{"key":{},"session":{}}]}`, `{"rows":[{"key":{"session":"fixture"}}]}`,
+		`{"rows":[{"key":{"session":"fixture"},"session":null}]}`,
+		`{"rows":[{"key":{"session":"fixture"},"session":{"title":null}}]}`,
+		`{"rows":[{"key":{"session":"fixture"},"session":{"title":"bad\n title"}}]}`,
+		`{"rows":[{"key":{"session":"fixture"},"session":{"title":"` + strings.Repeat("界", MaxStatsSummaryTitle+1) + `"}}]}`,
+		`{"rows":[{"key":{"session":"fixture"},"session":{"cwd":"relative"}}]}`,
+		`{"rows":[{"key":{"session":"fixture"},"session":{"delegatedBy":"bad:target"}}]}`,
+	} {
+		var result StatsSummaryResult
+		if err := json.Unmarshal([]byte(raw), &result); err == nil && result.Validate() == nil {
+			t.Errorf("accepted %s", raw)
+		}
 	}
 }
 
@@ -497,6 +573,9 @@ func TestStatsProtocolCosts(t *testing.T) {
 	for _, raw := range chatSectionVectors(t, "### 6.37 ", "## 7. ") {
 		if err := json.Unmarshal(raw, &summary); err != nil {
 			t.Fatal(err)
+		}
+		if summary.Rows != nil {
+			break // the day/agent example uses the same price table as §6.36
 		}
 	}
 	if len(summary.Rows) != 2 {

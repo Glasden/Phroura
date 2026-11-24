@@ -1,11 +1,9 @@
 package helper
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"os"
-	"slices"
 	"sync"
 	"time"
 
@@ -21,6 +19,10 @@ type statsSummaryQueue struct {
 	mu      sync.Mutex
 	pending []statsSummaryJob
 	running bool
+
+	ledger      *statsSummaryLedger
+	ledgerTimer *time.Timer
+	titles      *sessionCache // owned by the summary worker
 }
 
 func (s *serveState) statsSummary(ctx context.Context, req *proto.Request, p proto.StatsSummaryParams) (any, error) {
@@ -57,25 +59,26 @@ func (s *serveState) drainStatsSummaries(ctx context.Context) {
 
 func (s *serveState) readStatsSummary(ctx context.Context, p proto.StatsSummaryParams) (proto.StatsSummaryResult, error) {
 	result := proto.StatsSummaryResult{}
-	scanned := s.cli.requestStatsScan(ctx)
+	var scanned string
+	if p.Scan == nil || *p.Scan {
+		scanned = s.cli.requestStatsScan(ctx)
+	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 
 	var merged []statsMergedRequest
+	var configured statsRoots
 	from, to := sessionTime(p.From), sessionTime(p.To)
 	dir, err := s.cli.openStatsDir(false)
 	switch {
 	case err == nil:
 		defer dir.Close()
-		budget := &statsReadBudget{Left: proto.MaxStatsSummaryReadBytes}
-		merged, err = readMergedStatsLedger(ctx, dir, from, to, budget)
-		if err == nil {
-			result.Gaps, err = readStatsGaps(ctx, dir, from, to, budget)
-		}
+		merged, result.Gaps, err = s.statsSummaries.readLedger(ctx, dir, from, to)
 		if err != nil {
 			return result, statsSummaryReadError(err)
 		}
+		configured, _ = loadStatsRoots(dir)
 		if scanned == "" {
 			if cursor, err := readStatsCursor(dir); err == nil {
 				completed := proto.StatsScanResult{ScannedAt: cursor.ScannedAt}
@@ -85,6 +88,7 @@ func (s *serveState) readStatsSummary(ctx context.Context, p proto.StatsSummaryP
 			}
 		}
 	case os.IsNotExist(err), errors.Is(err, errors.ErrUnsupported):
+		s.statsSummaries.clearLedger()
 		result.Gaps = []proto.StatsGap{{
 			From: from.UTC().Format(time.RFC3339Nano), To: to.UTC().Format(time.RFC3339Nano),
 		}}
@@ -97,8 +101,13 @@ func (s *serveState) readStatsSummary(ctx context.Context, p proto.StatsSummaryP
 	if err == nil {
 		prices, result.PriceFileError = loadStatsPrices(home)
 	}
-	result.Rows, result.Mismatched, err = groupStatsSummary(ctx, merged, p, prices)
-	return result, err
+	result.Roots = statsSummaryRoots(s.cli.env, home, configured, p.Filter[proto.StatsByAgent])
+	keys, err := groupStatsSummary(ctx, merged, p, prices, &result)
+	if err != nil {
+		return result, err
+	}
+	s.statsSummaries.fillTitles(ctx, result.Roots, keys, result.Rows)
+	return result, ctx.Err()
 }
 
 func (c *cli) requestStatsScan(ctx context.Context) string {
@@ -123,73 +132,4 @@ func statsSummaryReadError(err error) error {
 		return proto.Errorf(proto.CodeTooLarge, "stats ledger exceeds read limit")
 	}
 	return proto.Errorf(proto.CodeInternalError, "could not read stats ledger")
-}
-
-func groupStatsSummary(ctx context.Context, merged []statsMergedRequest, p proto.StatsSummaryParams, prices proto.StatsPrices) ([]proto.StatsSummaryRow, int64, error) {
-	type groupKey [proto.MaxStatsSummaryGroups]string
-	groups := make(map[groupKey]*proto.StatsTotals)
-	if len(p.By) == 0 {
-		groups[groupKey{}] = new(proto.StatsTotals)
-	}
-	zone := time.FixedZone("", p.UTCOffset*60)
-	var mismatched int64
-	for _, row := range merged {
-		if err := ctx.Err(); err != nil {
-			return nil, 0, err
-		}
-		var key groupKey
-		for i, group := range p.By {
-			key[i] = statsGroupValue(row, group, zone)
-		}
-		totals := groups[key]
-		if totals == nil {
-			if len(groups) == proto.MaxStatsSummaryRows {
-				return nil, 0, proto.Errorf(proto.CodeTooLarge, "too many stats summary rows")
-			}
-			totals = new(proto.StatsTotals)
-			groups[key] = totals
-		}
-		if _, err := addStatsTotal(totals, row, prices); err != nil {
-			return nil, 0, err
-		}
-		if row.Mismatched {
-			mismatched++
-		}
-	}
-	keys := make([]groupKey, 0, len(groups))
-	for key := range groups {
-		keys = append(keys, key)
-	}
-	slices.SortFunc(keys, func(a, b groupKey) int {
-		return slices.CompareFunc(a[:], b[:], cmp.Compare[string])
-	})
-	rows := make([]proto.StatsSummaryRow, 0, len(keys))
-	for _, key := range keys {
-		values := make(map[string]string, len(p.By))
-		for i, group := range p.By {
-			values[group] = key[i]
-		}
-		rows = append(rows, proto.StatsSummaryRow{Key: values, StatsTotals: *groups[key]})
-	}
-	return rows, mismatched, nil
-}
-
-func statsGroupValue(row statsMergedRequest, group string, zone *time.Location) string {
-	switch group {
-	case proto.StatsByDay:
-		return sessionTime(row.End).In(zone).Format(time.DateOnly)
-	case proto.StatsByMonth:
-		return sessionTime(row.End).In(zone).Format(statsMonthLayout)
-	case proto.StatsByAgent:
-		return row.Agent
-	case proto.StatsByModel:
-		return row.Model
-	case proto.StatsByCWD:
-		return row.CWD
-	case proto.StatsByAccount:
-		return row.Account
-	case proto.StatsBySource:
-		return row.Source
-	}
-	return ""
 }

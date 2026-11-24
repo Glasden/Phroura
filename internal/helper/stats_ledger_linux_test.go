@@ -211,6 +211,34 @@ func TestStatsMerge(t *testing.T) {
 	}
 }
 
+func TestStatsMergeRecordOriginAndAccount(t *testing.T) {
+	at := statsFixtureTime
+	record := statsTestRow(proto.AgentClaude, "req_fixture", "fixture", at, 1)
+	record.Account, record.Origin, record.DelegatedBy = "0123456789abcdef", proto.StatsOriginDelegated, "ph-fixture-1"
+	otel := statsTestRow(record.Agent, record.ID, record.Session, at, 1)
+	otel.Origin, otel.DelegatedBy = proto.StatsOriginDelegated, "ph-wrong-1"
+	for _, test := range []struct{ otel, account string }{
+		{"", record.Account},
+		{"1234567890abcdef", "1234567890abcdef"},
+	} {
+		otel.Account = test.otel
+		rows := mergeStatsLedger([]statsExtractedRequest{{StatsLedgerLine: record}}, []proto.StatsLedgerLine{otel})
+		if len(rows) != 1 || rows[0].From != proto.StatsFromBoth || rows[0].Account != test.account ||
+			rows[0].Origin != record.Origin || rows[0].DelegatedBy != record.DelegatedBy {
+			t.Fatalf("wrong merged metadata for OTel account %q: %+v", test.otel, rows)
+		}
+	}
+	record.Origin, record.DelegatedBy = "", ""
+	rows := mergeStatsLedger([]statsExtractedRequest{{StatsLedgerLine: record}}, []proto.StatsLedgerLine{otel})
+	if len(rows) != 1 || rows[0].Origin != "" || rows[0].DelegatedBy != "" {
+		t.Fatalf("merged request used OTel delegation metadata: %+v", rows)
+	}
+	rows = mergeStatsLedger(nil, []proto.StatsLedgerLine{otel})
+	if len(rows) != 1 || rows[0].Origin != "" || rows[0].DelegatedBy != "" {
+		t.Fatalf("OTel-only request carried delegation metadata: %+v", rows)
+	}
+}
+
 func TestStatsMergeClaudeOTelNormalSpeed(t *testing.T) {
 	if statsClaudeOTelSpeed("normal") != "standard" || statsClaudeOTelSpeed("fast") != "fast" || statsClaudeOTelSpeed("Bad") != "" {
 		t.Fatal("Claude OTel speeds")

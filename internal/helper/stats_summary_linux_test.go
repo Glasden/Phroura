@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"phroura/internal/proto"
@@ -112,6 +115,11 @@ func TestStatsSummaryEmptyInvalidAndTooLarge(t *testing.T) {
 		{From: p.From, To: p.To, By: []string{proto.StatsByDay, proto.StatsByMonth}},
 		{From: p.From, To: p.To, By: []string{proto.StatsByModel, proto.StatsByModel}},
 		{From: p.From, To: p.To, By: []string{"unsupported"}},
+		{From: p.From, To: p.To, By: []string{proto.StatsByProject}},
+		{From: p.From, To: p.To, By: []string{proto.StatsBySession}, Projects: []string{"/fixture"}},
+		{From: p.From, To: p.To, Limit: new(5)},
+		{From: p.From, To: p.To, Offset: new(0)},
+		{From: p.From, To: p.To, By: []string{proto.StatsByDay}, Order: proto.StatsOrderCost},
 		{From: p.From, To: p.To, UTCOffset: 841},
 	} {
 		requireCode(t, peer.call(proto.MethodStatsSummary, invalid, nil), proto.CodeInvalidParams)
@@ -133,6 +141,8 @@ func TestStatsSummaryEmptyInvalidAndTooLarge(t *testing.T) {
 	}
 	p.By = []string{proto.StatsByCWD}
 	requireCode(t, peer.call(proto.MethodStatsSummary, p, nil), proto.CodeTooLarge)
+	p.Order, p.Limit, p.Offset = proto.StatsOrderRequests, new(1), new(proto.MaxStatsSummaryRows)
+	requireCode(t, peer.call(proto.MethodStatsSummary, p, nil), proto.CodeTooLarge)
 	_, err = readMergedStatsLedger(context.Background(), dir, sessionTime(p.From), sessionTime(p.To), &statsReadBudget{Left: 10})
 	if !errors.Is(err, errStatsReadLimit) {
 		t.Fatalf("shared read budget: %v", err)
@@ -141,7 +151,11 @@ func TestStatsSummaryEmptyInvalidAndTooLarge(t *testing.T) {
 }
 
 func TestStatsSummaryQueueAndScan(t *testing.T) {
-	home := t.TempDir()
+	home, dir := statsTestDirectory(t)
+	cursorTime := statsFixtureTime.Add(-time.Minute).Format(time.RFC3339)
+	if err := dir.writeJSON(path.Base(proto.StatsCursorFile), statsScanCursor{ScannedAt: cursorTime}); err != nil {
+		t.Fatal(err)
+	}
 	env := statsTestEnv(home)
 	cli := &cli{env: env}
 	socket, err := cli.openStandinSocket(path.Base(proto.StatsSocketFile), path.Base(proto.StatsTokenFile))
@@ -189,6 +203,19 @@ func TestStatsSummaryQueueAndScan(t *testing.T) {
 	peer := newServePeer(t, env)
 	peer.hello(t)
 	params := proto.StatsSummaryParams{From: "2026-11-01T00:00:00Z", To: "2026-12-01T00:00:00Z"}
+	var skipped proto.StatsSummaryResult
+	noScan := params
+	noScan.Scan = new(false)
+	fastSkip, stopSkip := context.WithTimeout(peer.ctx, 2*time.Second)
+	defer stopSkip()
+	if err := peer.conn.Call(fastSkip, proto.MethodStatsSummary, noScan, &skipped); err != nil || skipped.ScannedAt != cursorTime {
+		t.Fatalf("scan:false returned scannedAt %q, err %v", skipped.ScannedAt, err)
+	}
+	select {
+	case <-started:
+		t.Fatal("scan:false requested a scan")
+	default:
+	}
 	call := func() <-chan error {
 		done := make(chan error, 1)
 		go func() {
@@ -232,4 +259,333 @@ func TestStatsSummaryQueueAndScan(t *testing.T) {
 			t.Fatal("summary did not reply")
 		}
 	}
+}
+
+func statsSummaryFixture(t *testing.T, rows []proto.StatsLedgerLine) (*serveState, string, *statsDirectory, proto.StatsSummaryParams) {
+	t.Helper()
+	home, dir := statsTestDirectory(t)
+	if err := appendStatsLedger(t.Context(), dir, statsRecords, rows); err != nil {
+		t.Fatal(err)
+	}
+	s := &serveState{cli: &cli{env: statsTestEnv(home)}}
+	t.Cleanup(s.statsSummaries.clearLedger)
+	return s, home, dir, proto.StatsSummaryParams{
+		From: sessionStamp(statsFixtureTime.Add(-time.Hour)), To: sessionStamp(statsFixtureTime.Add(time.Hour)), Scan: new(false),
+	}
+}
+
+func requireStatsSummary(t *testing.T, s *serveState, p proto.StatsSummaryParams) proto.StatsSummaryResult {
+	t.Helper()
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.readStatsSummary(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := result.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestStatsSummarySessionOriginAndProject(t *testing.T) {
+	row := func(i int, session, source, cwd string) proto.StatsLedgerLine {
+		r := statsTestRow(proto.AgentClaude, fmt.Sprintf("req_%d", i), session, statsFixtureTime.Add(time.Duration(i)*time.Second), 1)
+		r.Source, r.CWD, r.Model = source, cwd, "other-model"
+		return r
+	}
+	start := row(1, "parent", "main", "")
+	firstCWD := row(2, "parent", "main", "/a/b/nested")
+	child := row(3, "child", "subagent", "/somewhere")
+	child.Parent, child.Model, child.Account = "parent", "filtered-model", "1234567890abcdef"
+	side := row(4, "parent", "compact", "/a/bc")
+	side.Model, side.Account = child.Model, child.Account
+	delegated := row(5, "parent", "exec", "/somewhere")
+	delegated.Origin, delegated.DelegatedBy = proto.StatsOriginDelegated, "ph-first-1"
+	last := row(6, "parent", "main", "")
+	last.Origin, last.DelegatedBy = proto.StatsOriginDelegated, "ph-last-1"
+	directSDK := row(7, "direct", "sdk", "/a/bc")
+	directExec := row(8, "direct", "exec", "/a")
+	plainSide := row(9, "plain", "compact", "/outside")
+	plainChild := row(10, "child-alone", "subagent", "/another")
+	failed := row(11, "child-alone", "subagent", "")
+	failed.Input, failed.Error = 0, &proto.StatsLedgerError{Status: 429}
+	s, _, _, p := statsSummaryFixture(t, []proto.StatsLedgerLine{
+		last, side, start, delegated, child, firstCWD, directSDK, directExec, plainSide, plainChild, failed,
+	})
+	p.By = []string{proto.StatsByOrigin, proto.StatsByProject}
+	p.Projects = []string{"/a", "/a/b"}
+	got := requireStatsSummary(t, s, p)
+	type wantGroup struct {
+		origin, project  string
+		requests, failed int64
+		first, last      string
+	}
+	want := []wantGroup{
+		{proto.StatsOriginDelegated, "/a/b", 6, 0, start.End, last.End},
+		{proto.StatsOriginDirect, "/a", 2, 0, directSDK.End, directExec.End},
+		{proto.StatsOriginSide, "", 1, 0, plainSide.End, plainSide.End},
+		{proto.StatsOriginSubagent, "", 1, 1, plainChild.End, failed.End},
+	}
+	if len(got.Rows) != len(want) {
+		t.Fatalf("got %d rows, want %d", len(got.Rows), len(want))
+	}
+	for i, r := range got.Rows {
+		w := want[i]
+		if r.Key[proto.StatsByOrigin] != w.origin || r.Key[proto.StatsByProject] != w.project ||
+			r.Sessions != 1 || r.Requests != w.requests || r.Failed != w.failed || r.First != w.first || r.Last != w.last {
+			t.Errorf("row %d = %+v, want %+v", i, r, w)
+		}
+	}
+	total := requireStatsSummary(t, s, proto.StatsSummaryParams{From: p.From, To: p.To, Scan: p.Scan}).Rows[0]
+	if total.Sessions != 4 || total.First != start.End || total.Last != failed.End {
+		t.Errorf("wrong total metadata: %+v", total)
+	}
+	p.By = []string{proto.StatsBySession}
+	p.Filter = map[string]string{
+		proto.StatsByOrigin: proto.StatsOriginDelegated, proto.StatsByAgent: proto.AgentClaude,
+		proto.StatsByProject: "/a/b", proto.StatsByModel: child.Model, proto.StatsByAccount: child.Account, proto.StatsBySession: "parent",
+	}
+	got = requireStatsSummary(t, s, p)
+	if len(got.Rows) != 1 {
+		t.Fatalf("filtered rows=%+v", got.Rows)
+	}
+	r := got.Rows[0]
+	if r.Key[proto.StatsBySession] != "parent" || r.Sessions != 1 || r.Requests != 2 ||
+		r.First != child.End || r.Last != side.End || r.Session.CWD != firstCWD.CWD || r.Session.DelegatedBy != delegated.DelegatedBy {
+		t.Errorf("filtered row=%+v, session=%+v", r, r.Session)
+	}
+	p.Filter[proto.StatsByModel] = firstCWD.Model
+	if r := requireStatsSummary(t, s, p); len(r.Rows) != 0 {
+		t.Errorf("nonmatching model passed other filters: %+v", r.Rows)
+	}
+}
+
+func TestStatsSummaryOrderAndPage(t *testing.T) {
+	var rows []proto.StatsLedgerLine
+	add := func(session, model string, requests int, counts proto.StatsTokenCounts) {
+		for i := range requests {
+			r := statsTestRow(proto.AgentClaude, fmt.Sprintf("req_%s-%d", session, i), session, statsFixtureTime, 0)
+			r.Source, r.Model, r.StatsTokenCounts = "main", model, counts
+			rows = append(rows, r)
+		}
+	}
+	add("expensive", "claude-fixture", 1, proto.StatsTokenCounts{Input: 10})
+	add("bursty", "claude-fixture", 3, proto.StatsTokenCounts{CacheRead: 5})
+	add("unknown", "unpriced-fixture", 2, proto.StatsTokenCounts{Output: 32, Reasoning: 32})
+	add("another", "unpriced-fixture", 1, proto.StatsTokenCounts{Output: 80})
+	add("cached", "claude-fixture", 1, proto.StatsTokenCounts{CacheRead: 1})
+	add("zero", "claude-fixture", 1, proto.StatsTokenCounts{})
+	s, home, _, p := statsSummaryFixture(t, rows)
+	statsTestPrices(t, home)
+	p.By = []string{proto.StatsBySession}
+	sessions := func(result proto.StatsSummaryResult) []string {
+		var ids []string
+		for _, r := range result.Rows {
+			ids = append(ids, r.Key[proto.StatsBySession])
+		}
+		return ids
+	}
+	for _, test := range []struct {
+		order string
+		ids   []string
+	}{
+		{"", []string{"another", "bursty", "cached", "expensive", "unknown", "zero"}},
+		{proto.StatsOrderCost, []string{"expensive", "bursty", "cached", "zero", "another", "unknown"}},
+		{proto.StatsOrderTokens, []string{"another", "unknown", "bursty", "expensive", "cached", "zero"}},
+		{proto.StatsOrderRequests, []string{"bursty", "unknown", "another", "cached", "expensive", "zero"}},
+	} {
+		p.Order = test.order
+		got := requireStatsSummary(t, s, p)
+		if got.Total != nil || !slices.Equal(sessions(got), test.ids) {
+			t.Errorf("%q: got %v, want %v", p.Order, sessions(got), test.ids)
+		}
+	}
+	p.Order, p.Limit, p.Offset = proto.StatsOrderCost, new(2), new(3)
+	got := requireStatsSummary(t, s, p)
+	if got.Total == nil || *got.Total != 6 || !slices.Equal(sessions(got), []string{"zero", "another"}) {
+		t.Fatalf("page = %+v", got)
+	}
+	p.Offset = new(200)
+	got = requireStatsSummary(t, s, p)
+	if got.Total == nil || *got.Total != 6 || len(got.Rows) != 0 || got.Rows == nil {
+		t.Fatalf("past last page = %+v", got)
+	}
+	p.Filter = map[string]string{proto.StatsBySession: "absent"}
+	got = requireStatsSummary(t, s, p)
+	if got.Total == nil || *got.Total != 0 || len(got.Rows) != 0 {
+		t.Fatalf("empty filtered page = %+v", got)
+	}
+	p.Filter, p.Offset, p.Limit = nil, new(5), nil
+	if got = requireStatsSummary(t, s, p); got.Total != nil || !slices.Equal(sessions(got), []string{"unknown"}) {
+		t.Fatalf("offset without limit = %+v", got)
+	}
+}
+
+func TestStatsSummaryPageTitlesAndRoots(t *testing.T) {
+	const codexID = "01a20817-cf46-7392-824b-e056fe5e6474"
+	claude := statsTestRow(proto.AgentClaude, "req_rank", "claude-fixture", statsFixtureTime, 40)
+	codex := statsTestRow(proto.AgentCodex, "resp_rank", codexID, statsFixtureTime, 30)
+	missing := statsTestRow(proto.AgentCodex, "resp_missing", "missing", statsFixtureTime, 5)
+	s, home, dir, p := statsSummaryFixture(t, []proto.StatsLedgerLine{claude, codex, missing})
+	claudeRoot, codexDefault := path.Join(home, ".claude"), path.Join(home, ".codex")
+	codexRoot := path.Join(home, "other-codex")
+	if err := os.MkdirAll(codexDefault, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.writeJSON(path.Base(proto.StatsRootsFile), statsRoots{
+		proto.AgentClaude: {claudeRoot}, proto.AgentCodex: {codexRoot, path.Join(home, "does-not-exist")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	claudeFile := path.Join(claudeRoot, "projects/fixture/claude-fixture.jsonl")
+	customTitle := sessionJSON(t, map[string]any{"type": "custom-title", "customTitle": " Claude\n\t fixture "})
+	sessionFile(t, claudeFile, claudeFixture(t, "/workspace/fixture", statsFixtureTime)+customTitle, statsFixtureTime)
+	codexFile := path.Join(codexRoot, "sessions/2026/11/23/rollout-2026-11-23T12-00-00-"+codexID+".jsonl")
+	sessionFile(t, codexFile, codexFixture(t, codexID, map[string]any{"source": "exec"}), statsFixtureTime)
+	index := path.Join(codexRoot, "session_index.jsonl")
+	sessionFile(t, index, sessionJSON(t, map[string]string{"id": codexID, "thread_name": " Codex\n fixture "})+
+		sessionJSON(t, map[string]string{"id": "missing", "thread_name": "Stale index entry"}), statsFixtureTime)
+	sessionFile(t, path.Join(codexRoot, "history.jsonl"),
+		sessionJSON(t, map[string]string{"session_id": codexID, "text": "fallback title"}), statsFixtureTime)
+	reads := make(map[string]int)
+	s.statsSummaries.titles = &sessionCache{files: make(map[string]sessionCacheEntry), onRead: func(name string) { reads[name]++ }}
+	p.By, p.Order, p.Limit = []string{proto.StatsBySession}, proto.StatsOrderTokens, new(1)
+	first := requireStatsSummary(t, s, p)
+	if len(first.Rows) != 1 || first.Rows[0].Session.Title != "Claude fixture" || reads[claudeFile] != 1 || reads[codexFile] != 0 || reads[index] != 0 {
+		t.Fatalf("Claude page=%+v, title reads=%v", first.Rows, reads)
+	}
+	if len(first.Roots) != 2 || !slices.Equal(first.Roots[proto.AgentClaude], []string{claudeRoot}) ||
+		!slices.Equal(first.Roots[proto.AgentCodex], []string{codexDefault, codexRoot}) {
+		t.Fatalf("roots=%v", first.Roots)
+	}
+	p.Filter = map[string]string{proto.StatsByAgent: proto.AgentCodex}
+	next := requireStatsSummary(t, s, p)
+	if len(next.Rows) != 1 || next.Rows[0].Session.Title != "Codex fixture" || len(next.Roots) != 1 ||
+		!slices.Equal(next.Roots[proto.AgentCodex], []string{codexDefault, codexRoot}) {
+		t.Fatalf("Codex page=%+v, roots=%v", next.Rows, next.Roots)
+	}
+	p.Offset = new(1)
+	if next = requireStatsSummary(t, s, p); len(next.Rows) != 1 || next.Rows[0].Session.Title != "" {
+		t.Fatalf("stale index yielded a title: %+v", next.Rows)
+	}
+	p.Offset = nil
+	requireStatsSummary(t, s, p)
+	if reads[claudeFile] != 1 || reads[codexFile] != 1 || reads[index] != 1 {
+		t.Errorf("unchanged title inputs were read again: %v", reads)
+	}
+}
+
+func TestStatsSummaryLedgerCache(t *testing.T) {
+	ctx := t.Context()
+	at := statsFixtureTime
+	r := statsTestRow(proto.AgentClaude, "req_one", "fixture", at, 1)
+	s, home, dir, p := statsSummaryFixture(t, []proto.StatsLedgerLine{r})
+	q := &s.statsSummaries
+	from, to := sessionTime(p.From), sessionTime(p.To)
+	read := func(from, to time.Time) ([]statsMergedRequest, []proto.StatsGap) {
+		t.Helper()
+		got, gaps, err := q.readLedger(ctx, dir, from, to)
+		if err != nil || len(got) == 0 {
+			t.Fatalf("ledger range %v–%v: got %d rows, err %v", from, to, len(got), err)
+		}
+		return got, gaps
+	}
+	a, _ := read(from, to)
+	b, _ := read(from.In(time.FixedZone("test", 3600)), to)
+	if &a[0] != &b[0] {
+		t.Fatal("second read decoded the unchanged ledger")
+	}
+	b, _ = read(from.Add(time.Second), to)
+	if &a[0] == &b[0] {
+		t.Fatal("changed from did not invalidate cache")
+	}
+	c, _ := read(from.Add(time.Second), to.Add(time.Second))
+	if &b[0] == &c[0] {
+		t.Fatal("changed to did not invalidate cache")
+	}
+	r.ID, r.Input = "req_two", 2
+	if err := appendStatsLedger(ctx, dir, statsRecords, []proto.StatsLedgerLine{r}); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := read(from.Add(time.Second), to.Add(time.Second))
+	if len(d) != 2 || &d[0] == &c[0] {
+		t.Fatal("changed ledger data left cache valid")
+	}
+	r.ID, r.Input = "req_otel", 3
+	if err := appendStatsLedger(ctx, dir, statsOTel, []proto.StatsLedgerLine{r}); err != nil {
+		t.Fatal(err)
+	}
+	e, _ := read(from.Add(time.Second), to.Add(time.Second))
+	if len(e) != 3 {
+		t.Fatal("new OTel ledger left cache valid")
+	}
+	if err := appendStatsCoverage(ctx, dir, at, true); err != nil {
+		t.Fatal(err)
+	}
+	f, gaps := read(from.Add(time.Second), to.Add(time.Second))
+	if &e[0] == &f[0] || len(gaps) != 2 {
+		t.Fatalf("new coverage left cache valid: gaps=%v", gaps)
+	}
+	file := path.Join(home, proto.StatsDir, statsMonthName(statsRecords, at))
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := file + ".replacement"
+	if err := os.WriteFile(replacement, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(replacement, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, file); err != nil {
+		t.Fatal(err)
+	}
+	g, _ := read(from.Add(time.Second), to.Add(time.Second))
+	if &f[0] == &g[0] {
+		t.Fatal("inode replacement left cache valid")
+	}
+	if err := os.Chtimes(file, info.ModTime(), info.ModTime().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	h, _ := read(from.Add(time.Second), to.Add(time.Second))
+	if &g[0] == &h[0] {
+		t.Fatal("mtime change left cache valid")
+	}
+}
+
+func TestStatsSummaryCacheIdleExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var q statsSummaryQueue
+		entry := new(statsSummaryLedger)
+		q.mu.Lock()
+		q.keepLedger(entry)
+		q.mu.Unlock()
+		time.Sleep(statsSummaryCacheIdle - time.Second)
+		q.mu.Lock()
+		q.keepLedger(entry)
+		q.mu.Unlock()
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		q.mu.Lock()
+		got := q.ledger
+		q.mu.Unlock()
+		if got != entry {
+			t.Fatal("a refreshed cache entry expired early")
+		}
+		time.Sleep(statsSummaryCacheIdle)
+		synctest.Wait()
+		q.mu.Lock()
+		got = q.ledger
+		q.mu.Unlock()
+		if got != nil {
+			t.Fatal("idle cache entry retained")
+		}
+	})
 }
