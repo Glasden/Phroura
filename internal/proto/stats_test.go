@@ -18,7 +18,7 @@ func TestStatsProtocolVectors(t *testing.T) {
 		start, end string
 		counts     map[string]int
 	}{
-		{"### 6.35 ", "### 6.36 ", map[string]int{"hello params": 1, "hello result": 1, "scan params": 1, "scan result": 1, "ledger": 5, "price file": 1}},
+		{"### 6.35 ", "### 6.36 ", map[string]int{"hello params": 1, "hello result": 1, "scan params": 1, "scan result": 1, "ledger": 6, "price file": 1}},
 		{"### 6.36 ", statsSummarySubscribeSection, map[string]int{"subscribe": 1, "unsubscribe": 1, "subscription result": 2, "event": 2}},
 		{statsSummarySubscribeSection, "### 6.37 ", map[string]int{"subscribe": 1, "subscription result": 1, "event": 2}},
 		{"### 6.37 ", "## 7. ", map[string]int{"summary params": 1, "summary result": 1}},

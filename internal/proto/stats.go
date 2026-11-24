@@ -69,6 +69,20 @@ const (
 	StatsByCWD     = "cwd"
 	StatsByAccount = "account"
 	StatsBySource  = "source"
+	StatsBySession = "session"
+	StatsByOrigin  = "origin"
+	StatsByProject = "project"
+
+	// The origins of stats.summary (§6.37, ADR-0111); the ledger records only
+	// StatsOriginDelegated, the others are worked out when grouping.
+	StatsOriginDelegated = "delegated"
+	StatsOriginSide      = "side"
+	StatsOriginSubagent  = "subagent"
+	StatsOriginDirect    = "direct"
+
+	StatsOrderCost     = "cost"
+	StatsOrderTokens   = "tokens"
+	StatsOrderRequests = "requests"
 )
 
 var (
@@ -224,6 +238,11 @@ type StatsLedgerLine struct {
 	StatsRequestData
 	AgentCost int64             `json:"agentCost,omitempty"`
 	Error     *StatsLedgerError `json:"error,omitempty"`
+	// Origin is StatsOriginDelegated on the record rows of a session spawn
+	// or delegate started, DelegatedBy the tmux session that sent it (§6.35,
+	// ADR-0111).
+	Origin      string `json:"origin,omitempty"`
+	DelegatedBy string `json:"delegatedBy,omitempty"`
 }
 
 func (r *StatsLedgerLine) Validate() *Error {
@@ -233,6 +252,7 @@ func (r *StatsLedgerLine) Validate() *Error {
 		r.ID == "" && r.Error == nil && (!spec.StatsOTel || spec.StatsOTelIDs) ||
 		r.CWD != "" && !validStatsPath(r.CWD) ||
 		r.Account != "" && !ValidUsageAccount(r.Account) ||
+		r.Origin != "" && r.Origin != StatsOriginDelegated || r.DelegatedBy != "" && (r.Origin == "" || !validTarget(r.DelegatedBy)) ||
 		r.Effort != "" && !ValidAgentChatEffort(r.Agent, r.Effort) ||
 		!r.StatsRequestData.valid() || r.AgentCost < 0 ||
 		r.Error != nil && (!r.Error.valid() || r.StatsTokenCounts != (StatsTokenCounts{}) || len(r.Iterations) != 0) {

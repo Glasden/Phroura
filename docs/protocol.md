@@ -2643,7 +2643,7 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 - `account` 取自同一条记录的第一行（ADR-0099）：读文件开头最多 64 KiB，第一行顶层 `type` 为 `session_meta`，`payload.creator_account_id` 和 `payload.creator_user_id` 都是 1–256 字节、不含 NUL 的字符串时，`account` 是 `creator_account_id`、一个 NUL 字节、`creator_user_id` 依次拼起来的字节的 SHA-256 的前 16 个小写十六进制字符。第一行超过 64 KiB 时（`base_instructions` 很长）只看读到的部分里 `base_instructions` 之前的完整字段，同 `sessions.list`。取不到就不带。原值不交给终端，终端只比较两项是否相同。
 - `home` 是记录路径推出的配置目录（§6.7 的 `TranscriptRoot`）。同一个配置目录的几条记录按窗口合并（ADR-0095）：几个会话各写自己最近一次响应里的数，开始早、结束晚的响应会用旧数写下新时间。窗口取 `at` 最新的那份有的，`at` 也取它的；每个窗口和其余几份里 `window` 相同的比，`resetsAt` 晚一分钟以上的是新窗口、用它，早一分钟以上的不要，相差一分钟以内的取 `used` 大的。`credits` 取 `at` 最新的那份的；另一份的 `at` 和它相差一分钟以内、也有 `balance` 而且更小时，取更小的（余额只减不增，并行会话的读数会互相盖，ADR-0096）。比的是两个余额各自读到的时刻：合并时取了较早那份的余额，再和别的合并时按那份的时刻算，不按合并后的 `at`，否则读数一分钟内接连来时旧余额会一直留着。结果里不带余额的时刻，终端把 serve 合并好的一项当作它 `at` 时读到的。`account` 取 `at` 最新的那份的，它没有时取另一份的。每次交的记录不一样，终端对前后几次读到的同一个配置目录也这样合并。
 
-**Claude 的读法。** 读 `run/usage/` 下名字是 `claude-` 加 16 个小写十六进制字符的文件，最多 64 个，每个最多 4 KiB，其余的名字不看。目录或文件是符号链接、不是当前用户拥有的、权限不是 0700 和 0600 的不读，目录不存在就是没有。内容是一个 JSON 对象 `{"home": …, "at": …, "limits": […]}`，字段同下面的结果。不合格的、文件名和 `home` 的摘要（§7.5）对不上的，整个文件跳过。
+**Claude 的读法。** 读 `run/usage/` 下名字是 `claude-` 加 16 个小写十六进制字符的文件，最多 64 个，每个最多 4 KiB，其余的名字不看。目录或文件是符号链接、不是当前用户拥有的、权限不是 0700 和 0600 的不读，目录不存在就是没有。内容是一个 JSON 对象 `{"home": …, "at": …, "limits": […]}`，字段同下面的结果。不合格的、文件名和 `home` 的摘要（§7.5）对不上的，整个文件跳过。`account` 由 serve 补上（ADR-0111）：`home` 是 `~/.claude` 时读 `~/.claude.json`（Claude 没设 `CLAUDE_CONFIG_DIR` 时的位置），其余读 `<home>/.claude.json`，读法同 §6.27 的 Claude 目录（拥有者、末段不跟随符号链接），最多 16 MiB；顶层 `oauthAccount.accountUuid` 是非空字符串时按 `proto.ClaudeStatsAccount` 取摘要，和账本里 Claude 行的 `account` 是同一种，终端靠它把本周期的范围对到账本上。读不到就不带。原值不交给终端。
 
 **agy 的读法**（ADR-0090 第 4 条）。读 `run/usage/` 下名字是 `agy-` 加 16 个小写十六进制字符的文件，由 `phroura statusline agy` 写（§7.5）；个数、大小、权限、内容和校验的规则同 Claude，`agy-` 和 `claude-` 的文件各自最多 64 个。
 
@@ -2653,7 +2653,7 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 - `agent` 是 `claude`、`codex` 或 `agy`。`home` 是配置目录：干净的绝对路径，1–4096 字节，合法 UTF-8，不含控制字符，终端按不可信文本显示。`at` 是这份数据的时间，RFC 3339，UTC，精确到秒。
 - `limits` 有 1–4 项，按 `window` 从小到大排，`window` 不重复。`window` 是窗口的长度，单位分钟，1–525600 的整数。`used` 是已用的百分比，0–100 的数：读到的大于 100 时写成 100，负数、不是数的窗口不要。`resetsAt` 是窗口重置的时刻，RFC 3339，UTC，精确到秒，由正整数的 Unix 秒换算而来。它可能已经过去：serve 照样返回，终端按已重置显示。
 - `credits` 可选，账号的 credits（ADR-0096）：`{"balance": <数>}`，0–1e12 的有限数；或者 `{"unlimited": true}`。两样都有、都没有时不合格。目前只有 Codex 带。
-- `account` 可选：账号的摘要，16 个小写十六进制字符（ADR-0099）。同种 agent 的两项都有 `account` 时，相同就是同一个账号，不同就不是；有一项没有时，终端按重置时刻认（ADR-0095）。目前只有 Codex 带。
+- `account` 可选：账号的摘要，16 个小写十六进制字符（ADR-0099）。同种 agent 的两项都有 `account` 时，相同就是同一个账号，不同就不是；有一项没有时，终端按重置时刻认（ADR-0095）。Codex 和 Claude 带（ADR-0099、0111）。
 - `groups` 可选：账号的额度按模型分组时，每组一项，1–4 项。`name` 是组名，1–64 字节，合法 UTF-8，不含控制字符，是 agent 的原文，终端按不可信文本显示；`limits` 的规则同上面的 `limits`。有 `groups` 时，`limits` 和第一组的 `limits` 相同。`usage.read` 目前不返回它，§6.33 才有。
 - `credits`、`groups`、`account` 不合格时整项不合格。终端只丢掉不合格的项，其余照用。所有的数都是不可信的，只用来显示，不影响任何权限。
 - 不把路径和记录内容写进日志和错误信息。
@@ -3583,21 +3583,23 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - **哪些配置目录**：`stats/roots.json`（0600），`{"claude": [...], "codex": [...], "agy": [...]}`，都是展开后的绝对路径，每种最多 32 个。serve 每次处理 `sessions.list` 时，把它展开出的、存在的配置目录并进去（同一个目录只记一次，内容变了才写）。默认目录（`~/.claude`、`$CODEX_HOME` 或 `~/.codex`、`~/.gemini`）总是扫。
 - **哪些文件**：Claude 是 `<root>/projects/*/*.jsonl` 和旁边 `<会话>/subagents/` 下的 `agent-*.jsonl`、`workflows/*/agent-*.jsonl`；Codex 是 `<root>/sessions/YYYY/MM/DD/rollout-*.jsonl`；agy 是 §6.7 的 `transcript_full.jsonl`，子 agent 的也算。和 `sessions.list` 不同，`claude -p`、SDK、Codex 的 `exec`、子代理和子 agent 的记录都算：它们一样花钱。
 - **增量**：`stats/cursor.json`（0600）按路径记每个文件的设备号、inode 和读到的字节位置。每次只读位置之后新写的部分，一个文件一次最多 16 MiB，剩下的下一次接着读；没写完的最后一行等写完再读；超过 4 MiB 的一行跳过。文件变短或换了 inode 就从头读。一次扫描最多读 256 MiB，读不完的下次接着读。账本行写完之后才更新 cursor（同目录临时文件再 rename）。
-- **抽取规则改了**：cursor 按文件记抽取规则的版本（`version`），每种 agent 一个版本号（现在 Codex 是 1：`speed` 和子代理的 `session_meta`，其余是 0）。版本落后的文件改记新版本，从头再读一遍，按下面的"去重"决定哪些行再写。记录已经被删的请求保持原样。
+- **抽取规则改了**：cursor 按文件记抽取规则的版本（`version`），每种 agent 一个版本号（现在 Claude 是 1：`account` 和委派；Codex 是 2：1 是 `speed` 和子代理的 `session_meta`，2 是委派；agy 是 0）。版本落后的文件改记新版本，从头再读一遍，按下面的"去重"决定哪些行再写。记录已经被删的请求保持原样。
 - **还没完的请求**：Claude 一个请求的回复分几行写，每行带同一个 `requestId`。文件里出现了它后面的、不属于这个请求的行，或者文件 10 分钟没变，这个请求才算完；cursor 停在第一个没完的请求的第一行，下次从那里读。
-- **去重**：进程起来时读入本月和上个月两份 `records-*` 里的 `(agent, id)`，已经有的不再写，除非新抽出的行补上了旧行缺的：旧行没有 `speed` 而新行有；旧行把子代理记成 `main`（`parent` 已经对了）而新行是 `subagent`；新行带了这一轮的 `turn` TTFT 而旧行没有。会话不同的同一个请求（resume、fork 的副本）一律不再写。补写的行在读账本时替换先写的，更早的重复也在读账本时去掉（下面的"合并"）；两个月以前的行不在比较的范围里，重读时照样再写一行。
+- **去重**：进程起来时读入本月和上个月两份 `records-*` 里的 `(agent, id)`，已经有的不再写，除非新抽出的行补上了旧行缺的：旧行没有 `speed` 而新行有；旧行把子代理记成 `main`（`parent` 已经对了）而新行是 `subagent`；新行带了这一轮的 `turn` TTFT 而旧行没有；旧行没有 `account` 而新行有；旧行没有 `origin` 而新行有（ADR-0111）。会话不同的同一个请求（resume、fork 的副本）一律不再写。补写的行在读账本时替换先写的，更早的重复也在读账本时去掉（下面的"合并"）；两个月以前的行不在比较的范围里，重读时照样再写一行。
 - **Claude**：`type` 为 `assistant`、带 `requestId` 和对象 `message.usage`、`message.model` 不是 `<synthetic>` 的行属于一个请求，同一 `requestId` 取最后一行的 `usage`。Code Mode 的虚拟行跳过（§6.13）。
   - `id` 是 `requestId`，`session` 是记录名。`requestRef` 指向的 `api-request` 行的 `timestamp` 作 `start`，它的 `querySource` 定 `source`（`repl_main_thread` 是 `main`，其余原样），`params.output_config.effort` 作 `effort`；最后一行的 `timestamp` 作 `end`。`subagents/` 里的记录 `source` 是 `subagent`，`parent` 是所属会话的 ID。
   - token：`usage.input_tokens` 作 `input`，`cache_read_input_tokens` 作 `cacheRead`，`cache_creation.ephemeral_5m_input_tokens`、`ephemeral_1h_input_tokens` 作 `cacheWrite5m`、`cacheWrite1h`（没有分档时 `cache_creation_input_tokens` 作 `cacheWrite`），`output_tokens` 作 `output`，`output_tokens_details.thinking_tokens` 作 `reasoning`，`server_tool_use.web_search_requests` 作 `webSearch`，`speed` 作 `speed`。`usage.iterations` 多于一项时另记 `iterations`（ADR-0101 验证项 4）。
   - **推算 TTFT**：第 0 块（`apiBlockIndex` 为 0）是思考时，`ttft` = 它的 `timestamp` − `thinkingDurationMs` − `start`；是工具调用时减 `toolInputStreamMs`；`ttftKind` 为 `derived`。是正文、或者算出来不是正数时不算。
   - **失败的请求**：`isApiErrorMessage` 为 true 的行记成失败的请求：`id` 取它的 `requestId`，没有就取 `err:` 加行的 `uuid`；`error` 是 `{"status": <apiErrorStatus>, "type": <error>}`，`error` 是 1–64 字节的 `[a-z0-9_]` 时才带 `type`；没有 token。
   - 没有 `api-request` 行的版本：`start` 省略，不推算 TTFT。
+  - `account`：文件里第一条 `type` 为 `session-owner` 的行的 `accountUuid`，算法同 OTel 的 `user.account_uuid`（`proto.ClaudeStatsAccount`），这一行之后的请求都带上；没有这种行、或者 `accountUuid` 不是非空字符串时不带。`organizationUuid` 等其余字段不读。原值不写进账本（ADR-0111）。
 - **Codex**：`type` 为 `token_usage_record` 的行是一个请求。`id` 是 `payload.response_id`，`session` 是 `payload.session_id`，`end` 是这一行的 `timestamp`，`start` 是它前面最后一条输入（`response_item` 里 `role` 为 `user` 的 `message`，或者 `function_call_output`、`custom_tool_call_output`）的时刻。
   - token：`payload.usage` 的 `input_tokens` − `cached_input_tokens` 作 `input`，`cached_input_tokens` 作 `cacheRead`，`cache_write_input_tokens` 作 `cacheWrite`，`output_tokens` 作 `output`，`reasoning_output_tokens` 作 `reasoning`。
   - 模型和强度取它前面最近的设置（§6.13 的"Codex 的模型设置来源"）。`speed` 取它前面最近一条 `thread_settings_applied` 的 `payload.thread_settings.service_tier`：`priority` 记作 `fast`（和 Claude 共用价目表的 `fast` 倍率），`default` 记作 `standard`，别的值原样（`ultrafast`、`flex`），不合 `speed` 格式的和没有这种行的不写（ADR-0103）。记录写的是生效的档位，服务器限流时的降级看不出来（S37）。`task_complete` 的 `time_to_first_token_ms` 记到这一轮的第一个请求上，`ttftKind` 为 `turn`。
   - `session_meta` 的 `payload.source` 是对象（子代理）或带 `parent_thread_id` 时 `source` 是 `subagent`、`parent` 是父线程；是 `exec` 时 `source` 是 `exec`；其余是 `main`。只看文件里第一条读得出的：子代理的记录在自己的 `session_meta` 后面紧跟一条抄来的父线程的（0.170.0）。
 - **agy**：`type` 为 `PLANNER_RESPONSE` 的行是一个请求，`id` 是 `<对话 ID>:<step_index>`，`end` 是 `created_at`（只到秒），没有 `start` 和 TTFT。`input_tokens` 作 `input`（本来就不含缓存读，S36），`cache_read_tokens` 作 `cacheRead`，`output_tokens` 作 `output`。子 agent 的记录 `source` 是 `subagent`。
 - `cwd` 取记录里的工作目录（同 §6.7）。某一行解析失败只跳过这一行。
+- **委派**（ADR-0111）：会话由 `spawn`、`delegate` 开出时，首条用户消息以 `proto.SpawnPromptSource` 的第一行起头。第一个请求之前的用户消息里有一条的文本以这一行在 `%s` 之前的部分（`[phroura] This task was sent by the agent in session `）开头时，这个文件之后的请求都记 `origin: "delegated"`；紧跟着的、到 `, not typed by the user here.` 为止的部分是合格的 tmux 会话名（同 `spawn` 的 `parentName`）时记作 `delegatedBy`，不合格只是不带 `delegatedBy`。用户消息：Claude 是 `type` 为 `user`、`isMeta` 不为 true 的行；Codex 是 `response_item` 里 `role` 为 `user` 的 `message`（AGENTS.md 和环境说明也是这种消息，排在前面）。文本是字符串内容，或者第一个文本块。只看文本开头，不存消息的其他内容。Claude 的 `subagents/` 和 agy 的记录不认。这一行的格式因此不能随便改，改了要同时认旧的。
 
 **账本。** `stats/` 下按月的两份只追加的 JSONL：`records-YYYY-MM.jsonl` 来自记录，`otel-YYYY-MM.jsonl` 来自 OTel，月份按 `end` 的 UTC 月。每行一个请求：
 
@@ -3606,6 +3608,8 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 {"agent":"claude","id":"req_011CWz3k9Y","session":"8f3c2a","source":"main","model":"claude-opus-5-5","effort":"xhigh","cwd":"/home/u/proj","start":"2026-11-23T12:39:40.120Z","end":"2026-11-23T12:39:51.268Z","ttft":6197,"ttftKind":"derived","input":2,"cacheRead":291400,"cacheWrite1h":7493,"output":582,"reasoning":311}
 // OTel 里的同一个请求
 {"agent":"claude","id":"req_011CWz3k9Y","session":"8f3c2a","source":"main","model":"claude-opus-5-5","effort":"xhigh","start":"2026-11-23T12:39:40.058Z","end":"2026-11-23T12:39:51.270Z","ttft":6210,"ttftKind":"measured","input":2,"cacheRead":291400,"cacheWrite1h":7493,"output":582,"agentCost":129872,"attempt":1,"account":"5c1f0e7a92d4b836"}
+// 委派开出的会话（Codex 的记录）
+{"agent":"codex","id":"resp_0e5d6c7b8a","session":"01a20817-cf46-7392-824b-e056fe5e6474","source":"main","model":"gpt-6.2-astra","effort":"high","speed":"fast","cwd":"/home/u/proj","start":"2026-11-23T11:08:31.904Z","end":"2026-11-23T11:08:36.351Z","ttft":2770,"ttftKind":"turn","input":7815,"cacheRead":13440,"output":284,"account":"5c1f0e7a92d4b836","origin":"delegated","delegatedBy":"ph-proj-2"}
 // 只在 OTel 里有的旁路请求
 {"agent":"claude","id":"req_011CWz2pQ8","session":"8f3c2a","source":"compact","model":"claude-opus-5-5","start":"2026-11-23T11:45:20.410Z","end":"2026-11-23T11:45:57.900Z","ttft":2950,"ttftKind":"measured","input":3,"cacheRead":120000,"output":9800,"agentCost":220012,"attempt":1,"account":"5c1f0e7a92d4b836"}
 // Codex 的 OTel 没有 id
@@ -3616,7 +3620,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 - `agent`：`claude`、`codex`、`agy`。`id`：同一 agent 里请求的编号，1–256 字节的可打印 ASCII，Claude 是 `req_` 编号，Codex 是记录里的 `response_id`，agy 是"对话:步骤"；Codex 的 OTel 行和没有 `request_id` 的 `api_error` 没有。`session`：agent 的会话 ID（Claude 是记录名，Codex 是线程 ID，agy 是对话 ID）。`parent`：子代理所属的会话。
 - `source`：`main`、`subagent`、`sdk`、`exec`，或者 agent 自己给旁路请求起的名字（Claude 的 `query_source`，如 `compact`、`generate_session_title`），1–64 字节的 `[a-z0-9_.-]`；Codex 的 OTel 里认不出的旁路请求记 `side`（见下面的"合并"）。Claude 的 `query_source` 是 `repl_main_thread` 的记 `main`，以 `agent:` 开头的（子代理）记 `subagent`，其余不合这个格式的记 `other`。
-- `model`、`effort`：agent 的原文，规则同 §6.13 的"模型设置的格式"；`speed` 是 1–32 字节的 `[a-z_]`，Claude 是 `usage.speed` 的原文（`standard`、`fast`），Codex 见上（`standard`、`fast`、`ultrafast` 等）。`cwd`：干净的绝对路径。`account`：账号的摘要，16 个小写十六进制字符；Claude 的是 `user.account_uuid` 的 UTF-8 字节的 SHA-256 的前缀，Codex 的同 §6.19。
+- `model`、`effort`：agent 的原文，规则同 §6.13 的"模型设置的格式"；`speed` 是 1–32 字节的 `[a-z_]`，Claude 是 `usage.speed` 的原文（`standard`、`fast`），Codex 见上（`standard`、`fast`、`ultrafast` 等）。`cwd`：干净的绝对路径。`account`：账号的摘要，16 个小写十六进制字符；Claude 的是 `user.account_uuid`（记录里是 `session-owner` 行的 `accountUuid`）的 UTF-8 字节的 SHA-256 的前缀，Codex 的同 §6.19。`origin`：只有 `delegated` 一个值，见上面的"委派"；`delegatedBy`：派它的 tmux 会话名。这两个只在记录里的行上有。
 - `start`、`end`：RFC 3339，UTC，精确到毫秒（agy 到秒），`end` 必有。`ttft`：毫秒，正整数；`ttftKind`：`measured`（OTel 测的）、`derived`（从记录推算的）、`turn`（Codex 整轮的）。`durationMs`：只在没有 `start` 时带（OTel 的失败尝试）。
 - token 都是 0–10¹² 的整数，没有的和是 0 的都省略：`input`（没命中缓存的输入）、`cacheRead`、`cacheWrite5m`、`cacheWrite1h`、`cacheWrite`（不分档的）、`output`（含思考）、`reasoning`（`output` 里思考的部分）、`webSearch`（次数）。`iterations`：Claude 一个请求有几次迭代时，每项一个 `{model, input, cacheRead, cacheWrite5m, cacheWrite1h, output}`，计价时每项按自己的模型算再相加（`longContext` 也按每项判断），`webSearch` 按请求的 `model` 算；有一项的模型没有单价，整个请求算没有单价。顶层的 token 是各项之和。
 - `agentCost`：Claude 的 OTel 带的 `cost_usd_micros`，只用来对账。`attempt`：OTel 的第几次尝试，从 1 起。`error`：失败的请求或尝试，`{"status": <HTTP 状态码>, "type": <类型>}`，`type` 可以没有。
@@ -3626,7 +3630,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 **合并。** 读账本的地方（`stats.subscribe` 补 OTel、`stats.summary`）都按这些规则：
 
 - 一份里同一 `(agent, id)` 出现几次时取最后一行。
-- 同一 `(agent, id)` 记录和 OTel 里都有时合成一个请求：token 以记录的为准；`start`、`end`、`ttft` 以 OTel 的为准（`ttftKind` 为 `measured`）；`agentCost`、`account`、`attempt` 取 OTel 的。同一个 token 字段两边都有而不相等时照样合并，`stats.summary` 计进 `mismatched`。
+- 同一 `(agent, id)` 记录和 OTel 里都有时合成一个请求：token 以记录的为准；`start`、`end`、`ttft` 以 OTel 的为准（`ttftKind` 为 `measured`）；`agentCost`、`attempt` 取 OTel 的，`account` OTel 的有就取它的，没有取记录的；`origin`、`delegatedBy` 取记录的。同一个 token 字段两边都有而不相等时照样合并，`stats.summary` 计进 `mismatched`。
 - Codex 的 OTel 行没有 `id`：`session` 相同、`end` 相差 1 秒以内、`input`、`cacheRead`、`output` 都相同的记录行认作同一个请求；认不出的算旁路请求，`source` 为 `side`（S36）。
 - 只在 OTel 里有的 Claude 请求，是旁路请求（`source` 是它的 `query_source`），或者是记录里还没扫到的。`stats.summary` 先等一次扫描再算。
 - OTel 的失败尝试（`api_error`）挂到同一 `id` 的请求上；没有同 `id` 的请求时，单独算一个失败的请求。
@@ -3746,30 +3750,56 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 ### 6.37 `stats.summary`
 
-（ADR-0101 第 7 条）按时间范围和分组合计账本，给以后的长期统计。页面放在哪、长什么样另写 ADR，这里只定接口。没有对应的 CLI，agent 调不到。
+（ADR-0101 第 7 条、ADR-0111）按时间范围和分组合计账本，给设置里的"用量"页（DESIGN §11.9）。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // stats.summary params
 {"from": "2026-11-01T00:00:00Z", "to": "2026-12-01T00:00:00Z", "by": ["day", "agent"], "utcOffset": 480}
 // stats.summary result
 {"rows": [
-  {"key": {"day": "2026-11-23", "agent": "claude"}, "requests": 2410, "failed": 3, "input": 41200, "cacheRead": 512300000, "cacheWrite1h": 8120000, "output": 2310000, "reasoning": 402000, "cost": 213784800, "noCacheCost": 2128044800},
-  {"key": {"day": "2026-11-23", "agent": "codex"}, "requests": 377, "input": 1820000, "cacheRead": 30100000, "output": 210000, "reasoning": 98000, "unpriced": 32130000}
+  {"key": {"day": "2026-11-23", "agent": "claude"}, "requests": 2410, "failed": 3, "input": 41200, "cacheRead": 512300000, "cacheWrite1h": 8120000, "output": 2310000, "reasoning": 402000, "cost": 213784800, "noCacheCost": 2128044800, "sessions": 14, "first": "2026-11-23T00:12:09.311Z", "last": "2026-11-23T15:58:40.020Z"},
+  {"key": {"day": "2026-11-23", "agent": "codex"}, "requests": 377, "input": 1820000, "cacheRead": 30100000, "output": 210000, "reasoning": 98000, "unpriced": 32130000, "sessions": 9, "first": "2026-11-23T02:40:51.775Z", "last": "2026-11-23T13:31:02.904Z"}
  ],
  "gaps": [{"from": "2026-11-01T00:00:00Z", "to": "2026-11-23T12:53:21Z"}],
+ "roots": {"claude": ["/home/u/.claude"], "codex": ["/home/u/.codex", "/home/u/.codex-sub"]},
  "scannedAt": "2026-11-23T13:40:00Z"}
+
+// 会话排行的一页：只看 Codex，按项目归，按金额排
+{"from": "2026-10-25T16:00:00Z", "to": "2026-11-24T16:00:00Z", "by": ["session"], "utcOffset": 480, "scan": false,
+ "filter": {"agent": "codex"}, "projects": ["/home/u/proj", "/home/u/proj/web"], "order": "cost", "limit": 20, "offset": 0}
+{"rows": [
+  {"key": {"session": "01a20817-cf46-7392-824b-e056fe5e6474"}, "requests": 412, "input": 3018000, "cacheRead": 61200000, "output": 402000, "reasoning": 211000, "cost": 41250000, "noCacheCost": 190220000, "sessions": 1, "first": "2026-11-23T11:08:36.351Z", "last": "2026-11-23T12:40:09.118Z",
+   "session": {"title": "实现 stats.summary 的分页", "cwd": "/home/u/proj", "delegatedBy": "ph-proj-2"}}
+ ],
+ "total": 273,
+ "roots": {"codex": ["/home/u/.codex", "/home/u/.codex-sub"]},
+ "scannedAt": "2026-11-24T15:20:00Z"}
 ```
 
 - `from`、`to`：RFC 3339，`from` 早于 `to`，相差不超过 400 天。按请求的 `end` 筛，含 `from`、不含 `to`。
-- `by`：0–3 项，不重复，从 `day`、`month`、`agent`、`model`、`cwd`、`account`、`source` 里选，`day` 和 `month` 不能同用。空数组只要一行总计。
+- `by`：0–3 项，不重复，从 `day`、`month`、`agent`、`model`、`cwd`、`account`、`source`、`session`、`origin`、`project` 里选，`day` 和 `month` 不能同用。空数组只要一行总计。
+  - `session`：卷起来的会话。`source` 为 `subagent` 且有 `parent` 的请求按 `parent` 归，其余按 `session`。下面说的"会话"都是卷起来的。
+  - `origin`：发起方式，`delegated`、`side`、`subagent`、`direct` 之一，从前往后先符合哪条算哪种：会话里（这次读到的、范围内的请求中）有一个请求带 `origin: "delegated"` 时，整个会话的请求都是 `delegated`；`source` 不是 `main`、`subagent`、`sdk`、`exec` 的是 `side`；`source` 为 `subagent` 的是 `subagent`；其余是 `direct`。
+  - `project`：要同时给 `projects`。一个会话归进它最早（`end` 最早）一个带 `cwd` 的请求的 `cwd` 所在的、最深的那个 `projects` 前缀（路径相同或者在它下面），归不进的是空字符串。只看范围内的请求，在 `filter` 之前算，所以同一个会话不会被拆开，筛选也不改变它的归属。
+- `projects`：0–64 个干净的绝对路径，不重复，服务器上的路径。只有 `by` 或 `filter` 用到 `project` 时才能给，用到时必须给。
+- `filter`：对象，键从 `agent`、`model`、`origin`、`project`、`account`、`session` 里选，值是字符串，格式同对应分组的值（`account`、`project` 可以是空字符串）。给了几个键就要同时满足。`origin`、`project`、`session` 按上面的规则先算出来再比。
+- `order`：`cost`、`tokens`、`requests` 之一，都是从大到小，同值按 `key` 排；没有 `cost` 的组按 0 排在有的后面。`tokens` 是 `input`、`cacheRead`、`cacheWrite5m`、`cacheWrite1h`、`cacheWrite`、`output` 之和（`reasoning` 已含在 `output` 里）。不给时按 `key` 排。
+- `limit`：1–200；`offset`：0 起的整数，默认 0。只能和 `order` 一起用。`order`、`limit` 都不能和含 `day`、`month` 的 `by` 一起用。
+- `scan`：默认 true；false 时不叫统计进程扫描，直接读账本现有的。同一页接连发的几个查询，第一个扫描，其余用 false，可以用上下面的缓存。
 - `utcOffset`：分钟，−840–840 的整数，只影响 `day`、`month` 的分界，默认 0。
 - 不合格回 `invalid_params`。
-- **处理**：先叫统计进程扫一次（`stats.scan`，最多等 30 秒；进程不在或超时就用账本现有的），再读范围涉及的月份（`.gz` 也读），按 §6.35 合并、计价、分组。
-- `rows`：一组一行。`key` 里是分组的值：`day` 写 `YYYY-MM-DD`，`month` 写 `YYYY-MM`，没有 `account`、`cwd` 的写空字符串。其余字段同 `stats.subscribe` 的 `totals`，组里一个有单价的请求都没有时省略 `cost` 和 `noCacheCost`。按 `key` 排，最多 5000 行，超出回 `too_large`。
+- **处理**：`scan` 不是 false 时先叫统计进程扫一次（`stats.scan`，最多等 30 秒；进程不在或超时就用账本现有的），再读范围涉及的月份（`.gz` 也读），按 §6.35 合并、计价、分组。
+- **缓存**：serve 记住最近一次读到的合并结果，连同它的 `from`、`to` 和读过的每个账本文件的 inode、大小、修改时刻。下一个查询的 `from`、`to` 相同、这些文件都没变（也没有新的文件）时直接用它，只重新分组；否则重读。只记一份，10 分钟没用就丢掉。
+- `rows`：一组一行。`key` 里是分组的值：`day` 写 `YYYY-MM-DD`，`month` 写 `YYYY-MM`，没有 `account`、`cwd` 的和归不进项目的写空字符串。其余字段同 `stats.subscribe` 的 `totals`，组里一个有单价的请求都没有时省略 `cost` 和 `noCacheCost`。另有：
+  - `sessions`：组里有几个会话（卷起来的）。
+  - `first`、`last`：组里最早、最晚一个请求的 `end`。
+  - `session`：只在 `by` 含 `session` 时有，三个字段都可以没有。`title` 是这个会话的标题，取法同 `sessions.list` 的同种 agent（§6.7），只给这次返回的行去取，读不到就省略；按不可信文本处理，最多 200 个字符。`cwd` 是上面 `project` 用的那个 `cwd`。`delegatedBy` 是会话里的请求带的 `delegatedBy`（有几个不同时取 `end` 最早的）。
+  - 不给 `limit` 时最多 5000 行，超出回 `too_large`；给了时最多 `limit` 行，从第 `offset` 组起，另带 `total`：一共有几组（超过 5000 组时同样回 `too_large`）。
 - `gaps`：范围内 OTel 接收端没在听的时段（§6.35 的"覆盖"），这些时段里旁路请求可能缺了，主请求不受影响。从来没有接过 OTel 时是整个范围。
+- `roots`：统计进程扫的记录目录（§6.35 的"哪些配置目录"：`roots.json` 里的加上默认目录，只列存在的），按 agent 分，没有的 agent 省略。`filter` 给了 `agent` 时只列那一种。终端用它决定列出哪些 harness、在页脚写统计了哪些目录。
 - `mismatched`：记录和 OTel 的 token 对不上的请求数，0 时省略。`scannedAt`：最近一次扫描完成的时刻，从没扫过时省略。`priceFileError` 同 `stats.subscribe`。
 - 回复的顺序同 §6.27：serve 收下后接着处理后面的请求，算完才回复。同一时间只算一个，后来的排队。一次最多读 4 GiB（按解压后算；归档恢复时为校验原文件前缀读的字节也算），超过回 `too_large`。统计进程不在时读 `stats/cursor.json` 另有 128 MiB 的上限。
-- 新增的方法，不升协议版本。
+- 新增的方法和这些新增的参数、字段，都不升协议版本。
 
 ## 7. CLI 规范
 
