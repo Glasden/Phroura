@@ -1,0 +1,8 @@
+Created At: 2026-11-24T13:31:34Z
+Completed At: 2026-11-24T13:32:04Z
+Workflow "Probe workflow seven" completed.
+Logs:
+- [phase] Quick
+- hello
+Output:
+quick done

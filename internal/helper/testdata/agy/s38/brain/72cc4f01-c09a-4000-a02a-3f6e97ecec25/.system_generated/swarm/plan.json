@@ -1,0 +1,18 @@
+{
+  "goal": {
+    "title": "Document add.py and mul.py in docs",
+    "line": "Write one-sentence descriptions for src/add.py and src/mul.py."
+  },
+  "tasks": {
+    "adddoc": "Write docs/add.md describing src/add.py",
+    "muldoc": "Write docs/mul.md describing src/mul.py"
+  },
+  "threads": [
+    {
+      "id": "t-docs",
+      "title": "Module documentation",
+      "goal": "Create docs/add.md and docs/mul.md with one-sentence descriptions.",
+      "tasks": ["adddoc", "muldoc"]
+    }
+  ]
+}

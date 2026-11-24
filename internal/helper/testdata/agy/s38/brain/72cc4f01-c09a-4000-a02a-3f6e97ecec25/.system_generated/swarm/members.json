@@ -1,0 +1,69 @@
+{
+  "title": "Document add.py and mul.py",
+  "members": {
+    "adddoc": {
+      "conversation_id": "d767f10e-a7d0-4de3-88f5-0a691ba39082",
+      "role": "worker",
+      "desired_state": "KILLED",
+      "desired_model": "gemini-4-carbon-medium",
+      "applied_model": "gemini-4-carbon-medium",
+      "workspace_mode": "inherit",
+      "phase": "KILLED",
+      "wake_mode": "working",
+      "wait_since": 3,
+      "last_read_seq": 3,
+      "last_nudged_seq": 3,
+      "last_park_blocked_seq": 0,
+      "killed": true,
+      "model": "gemini-4-carbon-medium"
+    },
+    "coordinator": {
+      "conversation_id": "72cc4f01-c09a-4000-a02a-3f6e97ecec25",
+      "role": "coordinator",
+      "desired_state": "RUNNING",
+      "desired_model": "gemini-4-carbon-medium",
+      "applied_model": "gemini-4-carbon-medium",
+      "workspace_mode": "inherit",
+      "phase": "RUNNING",
+      "wake_mode": "mentions",
+      "wait_since": 6,
+      "last_read_seq": 6,
+      "last_nudged_seq": 6,
+      "last_park_blocked_seq": 0,
+      "killed": false,
+      "model": "gemini-4-carbon-medium"
+    },
+    "monitor": {
+      "conversation_id": "1f52a0e7-60d4-47c8-859a-cb52accd0906",
+      "role": "worker",
+      "desired_state": "RUNNING",
+      "desired_model": "gemini-4-carbon-medium",
+      "applied_model": "gemini-4-carbon-medium",
+      "workspace_mode": "inherit",
+      "phase": "RUNNING",
+      "wake_mode": "anything",
+      "wait_since": 6,
+      "last_read_seq": 6,
+      "last_nudged_seq": 6,
+      "last_park_blocked_seq": 0,
+      "killed": false,
+      "model": "gemini-4-carbon-medium"
+    },
+    "muldoc": {
+      "conversation_id": "90091f13-44bc-4568-8718-d1acf6709ee0",
+      "role": "worker",
+      "desired_state": "KILLED",
+      "desired_model": "gemini-4-carbon-medium",
+      "applied_model": "gemini-4-carbon-medium",
+      "workspace_mode": "inherit",
+      "phase": "KILLED",
+      "wake_mode": "working",
+      "wait_since": 4,
+      "last_read_seq": 4,
+      "last_nudged_seq": 4,
+      "last_park_blocked_seq": 0,
+      "killed": true,
+      "model": "gemini-4-carbon-medium"
+    }
+  }
+}

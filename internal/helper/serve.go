@@ -117,6 +117,7 @@ type serveState struct {
 	maintenance    bool
 	chats          map[string]*chatSubscription
 	subagents      map[string]*subagentsSubscription
+	swarmBoards    map[string]*swarmBoardSubscription
 	statsSubs      map[string]*statsSubscription
 	statsSummaries statsSummaryQueue
 	watches        map[string]*fileWatch

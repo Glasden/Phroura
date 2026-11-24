@@ -1,0 +1,6 @@
+- [phase] Slow
+- ['read three 1', 'read three 2']
+- [agent:self] Slow reader 1: done (b1047670-0ded-4e9c-9a34-0e1ad37c9632): "read three 1"
+- [agent:self] Slow reader 2: done (8d9bf008-1a42-46d7-a0af-c29143c0aa61): "read three 2"
+- [phase] Fail
+- [agent:self] Refuser: error (aa0cdd06-5a3f-4a39-9fa5-acff7b7a568c): agent "aa0cdd06-5a3f-4a39-9fa5-acff7b7a568c": the agent ended without calling finish

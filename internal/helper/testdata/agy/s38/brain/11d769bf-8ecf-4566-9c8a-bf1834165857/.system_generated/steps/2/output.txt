@@ -1,0 +1,11 @@
+Workflow "Probe workflow" completed.
+Logs:
+- [phase] Read
+- got 3 signatures
+- [agent:self] Reader src/add.py: done (9397547f-01fd-4837-b7b1-8493b784d123): "def add(a, b):"
+- [agent:self] Reader src/mul.py: done (4e0ac9ba-ee65-4ac7-a01d-6feef0fd545c): "def mul(a, b):"
+- [agent:self] Reader src/sub.py: done (4c028276-b9a5-4c5a-a0ae-c3e1032a9bec): "def sub(a, b):"
+- [phase] Combine
+- [agent:self] Combiner: done (4447a510-6458-4e8e-b910-1d0bb8cfa76d): "The functions `add(a, b)`, `mul(a, b)`, and `sub(a, b)` each take two parameters, `a` and `b`."
+Output:
+The functions `add(a, b)`, `mul(a, b)`, and `sub(a, b)` each take two parameters, `a` and `b`.

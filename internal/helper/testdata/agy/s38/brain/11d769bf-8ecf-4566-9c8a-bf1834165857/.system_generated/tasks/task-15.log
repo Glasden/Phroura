@@ -1,0 +1,3 @@
+- [phase] Long
+- [agent:self] Long reader 1: error (5b34f914-bec7-459f-a017-85172ab1428b): agent "5b34f914-bec7-459f-a017-85172ab1428b": the agent ended without calling finish
+- [agent:self] Long reader 2: error (bd904459-aaf7-4e7a-a372-e41f57a08094): agent "bd904459-aaf7-4e7a-a372-e41f57a08094": the agent ended without calling finish

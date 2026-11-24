@@ -40,6 +40,7 @@ type chatAgentsCache struct {
 	// grow: such a record is not opened again till its agent ends.
 	journals map[string]*claudeJournal
 	starts   map[string]time.Time
+	agy      agyAgentsCache
 }
 type chatAgentsFile struct {
 	info  os.FileInfo

@@ -58,6 +58,21 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.subagentsUnsubscribe(p.SubscriptionID)
 		}
+	case proto.MethodSwarmSubscribe:
+		var p proto.SwarmSubscribeParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.swarmSubscribe(ctx, req, p)
+		}
+	case proto.MethodSwarmUnsubscribe:
+		var p proto.SwarmUnsubscribeParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.swarmUnsubscribe(p.SubscriptionID)
+		}
+	case proto.MethodSwarmHistory:
+		var p proto.SwarmHistoryParams
+		if err = decodeSwarmHistory(req, &p); err == nil {
+			result, err = s.swarmHistory(ctx, req, p)
+		}
 	case proto.MethodStatsSubscribe:
 		var p proto.StatsSubscribeParams
 		if err = decodeStatsSubscribe(req, &p); err == nil {

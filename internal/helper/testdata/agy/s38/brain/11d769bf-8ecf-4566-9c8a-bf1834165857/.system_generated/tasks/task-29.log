@@ -1,0 +1,4 @@
+- [phase] Multi turn
+- [agent:self] Turn taker: done, turn 2 (b1f18a72-edf8-4c3c-be8a-5ccbad354a13): "def mul(a, b):"
+Output:
+def add(a, b): def mul(a, b):

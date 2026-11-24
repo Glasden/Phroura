@@ -1,0 +1,3 @@
+- [phase] Exit test
+- [agent:self] Exit reader 1: error (20ef356b-42d0-4405-8218-f934651650a1): agent "20ef356b-42d0-4405-8218-f934651650a1": the agent's trajectory was not found
+- [agent:self] Exit reader 2: error (45b44b97-f6fe-4462-a5d2-eee83f9551a9): agent "45b44b97-f6fe-4462-a5d2-eee83f9551a9": the agent's trajectory was not found
