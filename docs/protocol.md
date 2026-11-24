@@ -1167,7 +1167,7 @@ hello 之后，serve 立即执行一次清理（§6.11），并在后台检查�
 | `tmux.lastInput` | 用户最后一次在一个会话里输入的时刻，给续接的下限（§6.31，ADR-0093） | — |
 | `spawns.accept` / `spawns.stop` / `spawns.answer` | 手机开始、停止代接派活；答复代接的卡片（§6.32，ADR-0093） | `spawns.pending`、`spawns.ended`、`spawns.state` |
 | `spawns.offer` / `spawns.wait` / `spawns.decide` | 桌面把要确认的一批转交给手机代接、等它的结论；桌面这边先答时认领并撤回（§6.32，ADR-0093） | — |
-| `stats.subscribe` / `stats.unsubscribe` | 订阅一个 agent 会话的逐请求数据，给会话数据标签（§6.36，ADR-0101） | `stats.changed` |
+| `stats.subscribe` / `stats.unsubscribe` | 订阅一个 agent 会话的逐请求数据，给会话数据标签；`summary` 只要合计和摘要数，给 Chat 的信息栏（§6.36，ADR-0101、0104） | `stats.changed` |
 | `stats.summary` | 按时间范围和分组合计账本（§6.37，ADR-0101） | — |
 
 ### 6.4 `ports.subscribe`
@@ -3675,6 +3675,33 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - `stats.unsubscribe`：ID 不存在回 `not_found`。返回后不再有它的事件；已经在路上的，终端按 ID 丢掉。
 - 慢的磁盘不能拖住通道 B：读和合并放在订阅自己的 worker 里。记录按位置增量读（同 §6.13），账本里的 OTel 行按 `otel-*.jsonl` 的大小增量读，只读请求时间范围涉及的月份。
 - 记录和 OTel 的内容是不可信文本，只用来显示，不影响任何权限。serve 的日志只记 ID 和失败的原因，不记路径和内容。新增的方法，不升协议版本。
+
+**摘要订阅**（ADR-0104）。参数带 `"summary": true` 时只发合计和几个摘要数，给 Chat 输入框里的信息栏（DESIGN §9.20）：
+
+```jsonc
+// stats.subscribe params：只要摘要
+{"subscriptionId": "st_2", "agent": "claude", "path": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "summary": true}
+// stats.subscribe result
+{}
+// 第一条带 reset
+{"jsonrpc":"2.0","method":"stats.changed","params":{"subscriptionId":"st_2","reset":true,"otel":"on",
+  "totals":{"requests":468,"input":6620,"cacheRead":108150000,"cacheWrite1h":1687500,"output":525000,"reasoning":96000,"cost":45656480,"noCacheCost":449876480},
+  "summary":{"turns":19,"compactions":1,"ttft":2950,"speed":61.8}}}
+// 之后变了才发，三项每条都带
+{"jsonrpc":"2.0","method":"stats.changed","params":{"subscriptionId":"st_2","otel":"on",
+  "totals":{"requests":469,"input":6623,"cacheRead":108448000,"cacheWrite1h":1689900,"output":525910,"reasoning":96400,"cost":45753492,"noCacheCost":451096292},
+  "summary":{"turns":19,"compactions":1,"ttft":2910,"speed":62.4}}}
+```
+
+- `summary` 省略或为 false 是上面的完整订阅。摘要订阅和完整订阅分开计数：完整的最多 8 个，摘要的最多 16 个（`proto.MaxStatsSummaries`），超出回 `too_large`。两种订阅的 ID 共用一个名字空间。
+- 读法、合并、费用、`otel`、`totals` 和完整订阅完全一样，只是不发 `requests`、`turns`、`compactions`、`prices`、`priceFileError`、`window`、`live`，也没有 `more`、`dropped`：一条一定装得下。
+- **`summary`** 的字段都可选，没有的省略，一个都没有时是 `{}`：
+  - `turns`：用户消息的条数，即完整订阅 `turns` 最后一项的 `n`，不受 2000 项的限制。
+  - `compactions`：压缩的次数，即完整订阅 `compactions` 的个数，不受 256 项的限制。
+  - `ttft`：首字时间的中位，毫秒。取没有失败、`ttft` 大于 0、`ttftKind` 不是 `turn` 的请求；个数为偶数时取中间两个的平均，可以带小数。
+  - `speed`：生成速度的中位，token 每秒：输出除以从首字到结束的时间（DESIGN §9.11.10），只算有首字时间、输出大于 0、时长大于首字时间的请求；取中位的规则同 `ttft`。
+  - 中位数的算法在 proto 里，会话数据标签和 serve 共用，同一份数据两边算出的数一样。
+- **事件**：第一条带 `reset`。之后 serve 每秒看一次，`totals`、`otel`、`summary` 有一样变了才发，三项每条都带，是完整的当前值，最多每秒一条。完整订阅要重发 `reset` 的情形（记录变短、换了文件、合并推翻了已发的请求），这里同样重发一条 `reset`。
 
 ### 6.37 `stats.summary`
 

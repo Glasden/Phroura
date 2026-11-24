@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -50,6 +51,20 @@ func statsPeerSubscribe(t *testing.T, peer *servePeer, agent, id, record string)
 		t.Fatal(err)
 	}
 	return statsPeerEvent(t, peer, id)
+}
+
+func statsPeerSubscribeSummary(t *testing.T, peer *servePeer, agent, id, record string) proto.StatsChangedParams {
+	t.Helper()
+	if err := peer.call(proto.MethodStatsSubscribe, proto.StatsSubscribeParams{
+		SubscriptionID: id, Agent: agent, Path: record, Summary: true,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	event := statsPeerEvent(t, peer, id)
+	if !event.Reset || event.Summary == nil {
+		t.Fatalf("expected a summary reset, got %+v", event)
+	}
+	return event
 }
 
 func statsTestPrices(t *testing.T, home string) {
@@ -183,6 +198,9 @@ func TestStatsSubscribeOTelOnlyIDsAndMatchReset(t *testing.T) {
 		initial.Requests[0].ID != base || initial.Requests[1].ID != base+"#2" {
 		t.Fatalf("initial=%+v", initial)
 	}
+	summaryPeer := newServePeer(t, statsTestEnv(home))
+	summaryPeer.hello(t)
+	statsPeerSubscribeSummary(t, summaryPeer, proto.AgentCodex, id, name)
 	// Keep both display IDs occupied even after the first event matches.
 	// Reusing a display ID for different telemetry still needs a reset.
 	third := other
@@ -200,6 +218,10 @@ func TestStatsSubscribeOTelOnlyIDsAndMatchReset(t *testing.T) {
 	}
 	if request := statsEventRequest(t, reset, "resp_2"); request.Speed != "fast" {
 		t.Fatalf("record speed=%q, want fast", request.Speed)
+	}
+	summary := statsPeerEvent(t, summaryPeer, id)
+	if !summary.Reset || summary.Summary == nil || !reflect.DeepEqual(summary.Totals, reset.Totals) {
+		t.Fatalf("expected summary reset after matching OTel, got %+v", summary)
 	}
 }
 
@@ -315,6 +337,26 @@ func TestStatsSubscribeLimitsAndPaths(t *testing.T) {
 	}
 	requireCode(t, call(proto.AgentClaude, "st_limit_0", name), proto.CodeInvalidParams)
 	requireCode(t, call(proto.AgentClaude, "st_over", name), proto.CodeTooLarge)
+	subscribeSummary := func(id string) error {
+		return peer.call(proto.MethodStatsSubscribe, proto.StatsSubscribeParams{
+			SubscriptionID: id, Agent: proto.AgentClaude, Path: name, Summary: true,
+		}, nil)
+	}
+	requireCode(t, subscribeSummary("st_limit_0"), proto.CodeInvalidParams)
+	for i := range proto.MaxStatsSummaries {
+		id := fmt.Sprintf("st_summary_%d", i)
+		empty := statsPeerSubscribeSummary(t, peer, proto.AgentClaude, id, name)
+		if *empty.Summary != (proto.StatsSummary{}) || empty.OTel != proto.StatsOTelUnknown {
+			t.Fatalf("missing record summary=%+v, OTel=%s", *empty.Summary, empty.OTel)
+		}
+	}
+	requireCode(t, subscribeSummary("st_summary_over"), proto.CodeTooLarge)
+	requireCode(t, call(proto.AgentClaude, "st_summary_0", name), proto.CodeInvalidParams)
+	requireCode(t, call(proto.AgentClaude, "st_over", name), proto.CodeTooLarge)
+	if err := peer.call(proto.MethodStatsUnsubscribe, proto.StatsUnsubscribeParams{SubscriptionID: "st_summary_0"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	statsPeerSubscribeSummary(t, peer, proto.AgentClaude, "st_summary_over", name)
 	if err := peer.call(proto.MethodStatsUnsubscribe, proto.StatsUnsubscribeParams{SubscriptionID: "st_limit_0"}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -322,6 +364,147 @@ func TestStatsSubscribeLimitsAndPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	statsPeerEvent(t, peer, "st_reusable")
+}
+
+func TestStatsSubscribeSummaryTracksFull(t *testing.T) {
+	home, dir := statsTestDirectory(t)
+	statsTestPrices(t, home)
+	name := path.Join(home, ".claude/projects/project/session-fixture.jsonl")
+	statsWriteFixture(t, name, statsFixture(t, "claude"))
+	fullPeer, summaryPeer := newServePeer(t, statsTestEnv(home)), newServePeer(t, statsTestEnv(home))
+	fullPeer.hello(t)
+	summaryPeer.hello(t)
+	const fullID, summaryID = "st_details", "st_summary"
+	full := statsPeerSubscribe(t, fullPeer, proto.AgentClaude, fullID, name)
+	initial := statsPeerSubscribeSummary(t, summaryPeer, proto.AgentClaude, summaryID, name)
+	want := proto.SummarizeStatsRequests(full.Requests)
+	want.Turns, want.Compactions = 1, 1
+	if full.Summary != nil || full.Live.Request == nil || len(full.Prices) == 0 || want.TTFT == 0 || want.Speed == 0 ||
+		*initial.Summary != want || initial.OTel != full.OTel || !reflect.DeepEqual(initial.Totals, full.Totals) {
+		t.Fatalf("initial summary=%+v, want %+v with full subscription totals and OTel", initial, want)
+	}
+
+	// A live request only changes the full subscription. Wait until the full
+	// worker sees the change and give the summary worker another poll to see it.
+	statsAppendRecord(t, name, []byte(`{"type":"api-request","id":"a6","timestamp":"2026-11-23T10:00:20Z","querySource":"repl_main_thread","params":{"model":"claude-fixture"}}`+"\n"))
+	live := statsPeerEvent(t, fullPeer, fullID)
+	if live.Reset || live.Live.Request == nil || live.Live.Request.Start == full.Live.Request.Start {
+		t.Fatalf("expected a live-only change, got %+v", live)
+	}
+	timer := time.NewTimer(statsPoll + 100*time.Millisecond)
+	defer timer.Stop()
+	select {
+	case event := <-summaryPeer.notifications:
+		t.Fatalf("notification after a live-only change: %s", event.method)
+	case <-timer.C:
+	}
+
+	otel := statsTestRow(proto.AgentClaude, "req_1", "session-fixture", time.Date(2026, 11, 23, 10, 0, 5, 0, time.UTC), 3)
+	otel.TTFT, otel.TTFTKind = 1600, proto.StatsTTFTMeasured
+	if err := appendStatsLedger(summaryPeer.ctx, dir, statsOTel, []proto.StatsLedgerLine{otel}); err != nil {
+		t.Fatal(err)
+	}
+	fullDelta := statsPeerEvent(t, fullPeer, fullID)
+	updated := statsPeerEvent(t, summaryPeer, summaryID)
+	if fullDelta.Reset || len(fullDelta.Requests) != 1 || fullDelta.Requests[0].ID != otel.ID || updated.Reset || updated.Summary == nil {
+		t.Fatalf("expected OTel deltas, full=%+v summary=%+v", fullDelta, updated)
+	}
+	for i := range full.Requests {
+		if full.Requests[i].ID == otel.ID {
+			full.Requests[i] = fullDelta.Requests[0]
+		}
+	}
+	want = proto.SummarizeStatsRequests(full.Requests)
+	want.Turns, want.Compactions = 1, 1
+	if *updated.Summary != want || updated.OTel != proto.StatsOTelOn || !reflect.DeepEqual(updated.Totals, fullDelta.Totals) {
+		t.Fatalf("updated summary=%+v, want %+v with full subscription totals and OTel on", updated, want)
+	}
+
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := name + ".new"
+	statsWriteFixture(t, replacement, data)
+	if err := os.Rename(replacement, name); err != nil {
+		t.Fatal(err)
+	}
+	replaced := statsPeerEvent(t, summaryPeer, summaryID)
+	if !replaced.Reset || replaced.Summary == nil || *replaced.Summary != want || replaced.OTel != updated.OTel ||
+		!reflect.DeepEqual(replaced.Totals, updated.Totals) {
+		t.Fatalf("expected reset with unchanged values after replacing the file, got %+v", replaced)
+	}
+	if event := statsPeerEvent(t, fullPeer, fullID); !event.Reset || len(event.Requests) != len(full.Requests) {
+		t.Fatalf("expected full subscription reset after replacing the file, got %+v", event)
+	}
+
+	if err := os.Truncate(name, 0); err != nil {
+		t.Fatal(err)
+	}
+	fullReset := statsPeerEvent(t, fullPeer, fullID)
+	reset := statsPeerEvent(t, summaryPeer, summaryID)
+	want = proto.SummarizeStatsRequests(fullReset.Requests)
+	if !fullReset.Reset || !reset.Reset || reset.Summary == nil || *reset.Summary != want ||
+		reset.OTel != fullReset.OTel || !reflect.DeepEqual(reset.Totals, fullReset.Totals) {
+		t.Fatalf("summary after truncation=%+v, want reset with %+v and full subscription totals and OTel", reset, want)
+	}
+}
+
+func TestStatsSubscribeSummaryRetention(t *testing.T) {
+	home, dir := statsTestDirectory(t)
+	name := path.Join(home, ".codex/sessions/2026/11/23/rollout-fixture.jsonl")
+	const session = "summary-fixture"
+	const turns, compactions = proto.MaxStatsTurns + 3, proto.MaxStatsCompactions + 2
+	var record bytes.Buffer
+	fmt.Fprintf(&record, `{"type":"session_meta","timestamp":%q,"payload":{"id":%q}}`+"\n", statsFixtureTime.Format(time.RFC3339), session)
+	for range turns {
+		fmt.Fprintf(&record, `{"type":"event_msg","timestamp":%q,"payload":{"type":"user_message","message":"fixture"}}`+"\n", statsFixtureTime.Format(time.RFC3339))
+	}
+	for i := range compactions {
+		at := statsFixtureTime.Add(time.Duration(i) * time.Second).Format(time.RFC3339)
+		fmt.Fprintf(&record, `{"type":"compacted","timestamp":%q}`+"\n", at)
+	}
+	statsWriteFixture(t, name, record.Bytes())
+
+	rows := make([]proto.StatsLedgerLine, proto.MaxStatsRequests+1)
+	for i := range rows {
+		row := statsTestRow(proto.AgentCodex, "", session, statsFixtureTime.Add(time.Duration(i)*time.Millisecond), 10)
+		row.DurationMs, row.Output, row.TTFTKind = 1000, 20, proto.StatsTTFTMeasured
+		row.TTFT = 100
+		if i > proto.MaxStatsRequests/2 {
+			row.TTFT = 300
+		}
+		rows[i] = row
+	}
+	if err := appendStatsLedger(context.Background(), dir, statsOTel, rows); err != nil {
+		t.Fatal(err)
+	}
+	peer := newServePeer(t, statsTestEnv(home))
+	peer.hello(t)
+	const fullID = "st_retention_full"
+	full := statsPeerSubscribe(t, peer, proto.AgentCodex, fullID, name)
+	var requests []proto.StatsRequest
+	var retainedTurns, retainedCompactions int
+	for part := full; ; part = statsPeerEvent(t, peer, fullID) {
+		requests = append(requests, part.Requests...)
+		retainedTurns += len(part.Turns)
+		retainedCompactions += len(part.Compactions)
+		if !part.More {
+			break
+		}
+	}
+	if len(requests) != proto.MaxStatsRequests || retainedTurns != proto.MaxStatsTurns || retainedCompactions != proto.MaxStatsCompactions || full.Dropped != 1 {
+		t.Fatalf("retained requests=%d turns=%d compactions=%d dropped=%d", len(requests), retainedTurns, retainedCompactions, full.Dropped)
+	}
+	want := proto.SummarizeStatsRequests(requests)
+	if want.TTFT != 200 || want.Speed <= 20/.9 {
+		t.Fatalf("fixture should give both medians from the retained requests: %+v", want)
+	}
+	want.Turns, want.Compactions = turns, compactions
+	summary := statsPeerSubscribeSummary(t, peer, proto.AgentCodex, "st_retention_summary", name)
+	if *summary.Summary != want || summary.OTel != full.OTel || !reflect.DeepEqual(summary.Totals, full.Totals) || summary.Totals.Requests != int64(len(rows)) {
+		t.Fatalf("summary=%+v, want %+v with totals for all requests and OTel", summary, want)
+	}
 }
 
 func TestStatsSubscribeBatchAndDropped(t *testing.T) {

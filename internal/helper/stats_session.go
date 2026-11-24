@@ -410,6 +410,17 @@ func (v *statsSessionView) snapshot(ctx context.Context, now time.Time) (proto.S
 	return next, nil
 }
 
+func (v *statsSessionView) summary(requests []proto.StatsRequest) proto.StatsSummary {
+	summary := proto.SummarizeStatsRequests(requests)
+	if main := v.records[v.params.Path]; main != nil {
+		if n := len(main.turns); n > 0 {
+			summary.Turns = main.turns[n-1].N
+		}
+		summary.Compactions = int64(len(main.compactions))
+	}
+	return summary
+}
+
 func statsSessionOTel(supported, hasOTel bool, rows []statsMergedRequest, now time.Time) string {
 	switch {
 	case !supported:

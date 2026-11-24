@@ -25,48 +25,20 @@ func statsTime(s string) time.Time {
 	return t
 }
 
-// statsStart is when request r was sent: its start, or its end less its duration
-// (Codex's OTel rows), zero when neither is known (agy).
 func statsStart(r *proto.StatsRequest) time.Time {
-	if r.Start != "" {
-		return statsTime(r.Start)
-	}
-	if r.DurationMs > 0 {
-		return statsTime(r.End).Add(-time.Duration(r.DurationMs) * time.Millisecond)
-	}
-	return time.Time{}
+	return proto.StatsRequestStart(r)
 }
 
-// statsDuration is how long request r took, 0 when that is not known.
 func statsDuration(r *proto.StatsRequest) time.Duration {
-	if r.DurationMs > 0 {
-		return time.Duration(r.DurationMs) * time.Millisecond
-	}
-	start := statsStart(r)
-	if start.IsZero() {
-		return 0
-	}
-	return max(statsTime(r.End).Sub(start), 0)
+	return proto.StatsRequestDuration(r)
 }
 
-// statsTTFT is request r's time to first token, 0 when not known. A whole turn's
-// (Codex without OTel, ttftKind turn) is not one request's and does not count.
 func statsTTFT(r *proto.StatsRequest) time.Duration {
-	if r.Error != nil || r.TTFT <= 0 || r.TTFTKind == proto.StatsTTFTTurn {
-		return 0
-	}
-	return time.Duration(r.TTFT) * time.Millisecond
+	return proto.StatsRequestTTFT(r)
 }
 
-// statsSpeed is how fast request r wrote its output, in tokens a second: its
-// output over the time from its first token to its end (DESIGN §9.11.10). A
-// request with no time to first token has no speed.
 func statsSpeed(r *proto.StatsRequest) (float64, bool) {
-	ttft, d := statsTTFT(r), statsDuration(r)
-	if ttft <= 0 || r.Output <= 0 || d <= ttft {
-		return 0, false
-	}
-	return float64(r.Output) / (d - ttft).Seconds(), true
+	return proto.StatsRequestSpeed(r)
 }
 
 // statsInput is all the input of counts: uncached, read from the cache and
@@ -104,15 +76,7 @@ func statsDistOf(vals []float64) statsDist {
 
 // q is the quantile f of the values, interpolated between the two nearest.
 func (d statsDist) q(f float64) float64 {
-	if d.n == 0 {
-		return 0
-	}
-	x := f * float64(d.n-1)
-	i := int(math.Floor(x))
-	if i+1 >= d.n {
-		return d.sorted[d.n-1]
-	}
-	return d.sorted[i] + (d.sorted[i+1]-d.sorted[i])*(x-float64(i))
+	return proto.StatsQuantile(d.sorted, f)
 }
 
 // ttfts is the spread of the requests' times to first token, in milliseconds, and

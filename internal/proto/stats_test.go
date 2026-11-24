@@ -2,6 +2,7 @@ package proto
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"reflect"
 	"slices"
@@ -10,13 +11,16 @@ import (
 	"time"
 )
 
+const statsSummarySubscribeSection = "**摘要订阅**（ADR-0104）"
+
 func TestStatsProtocolVectors(t *testing.T) {
 	sections := []struct {
 		start, end string
 		counts     map[string]int
 	}{
 		{"### 6.35 ", "### 6.36 ", map[string]int{"hello params": 1, "hello result": 1, "scan params": 1, "scan result": 1, "ledger": 5, "price file": 1}},
-		{"### 6.36 ", "### 6.37 ", map[string]int{"subscribe": 1, "unsubscribe": 1, "subscription result": 2, "event": 2}},
+		{"### 6.36 ", statsSummarySubscribeSection, map[string]int{"subscribe": 1, "unsubscribe": 1, "subscription result": 2, "event": 2}},
+		{statsSummarySubscribeSection, "### 6.37 ", map[string]int{"subscribe": 1, "subscription result": 1, "event": 2}},
 		{"### 6.37 ", "## 7. ", map[string]int{"summary params": 1, "summary result": 1}},
 	}
 	for _, section := range sections {
@@ -108,6 +112,68 @@ func TestStatsLiveWireStates(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"subscriptionId":"st_1",`+contents+`}`), &event); err == nil {
 			t.Errorf("accepted invalid event: %s", contents)
 		}
+	}
+}
+
+func TestStatsSummaryEventValidation(t *testing.T) {
+	valid := StatsChangedParams{SubscriptionID: "st_summary", OTel: StatsOTelOn, Summary: &StatsSummary{}}
+	checkChatVector(t, json.RawMessage(`{"subscriptionId":"st_summary","otel":"on","totals":{},"summary":{}}`), &valid)
+	for _, s := range []StatsSummary{
+		{Turns: -1}, {Turns: maxStatsSummaryCount + 1},
+		{Compactions: -1}, {Compactions: maxStatsSummaryCount + 1},
+		{TTFT: -1}, {TTFT: math.NaN()}, {TTFT: math.Inf(1)}, {TTFT: math.Inf(-1)},
+		{Speed: -1}, {Speed: math.NaN()}, {Speed: math.Inf(1)}, {Speed: math.Inf(-1)},
+	} {
+		p := valid
+		p.Summary = &s
+		rejectStats(t, &p)
+	}
+	for _, tc := range []struct {
+		field string
+		value string
+		edit  func(*StatsChangedParams)
+	}{
+		{"requests", `[]`, func(p *StatsChangedParams) { p.Requests = []StatsRequest{} }},
+		{"turns", `[]`, func(p *StatsChangedParams) { p.Turns = []StatsTurn{} }},
+		{"compactions", `[]`, func(p *StatsChangedParams) { p.Compactions = []StatsCompaction{} }},
+		{"prices", `{}`, func(p *StatsChangedParams) { p.Prices = map[string]StatsPrice{} }},
+		{"priceFileError", `false`, func(p *StatsChangedParams) { p.PriceFileError = new(bool) }},
+		{"window", `0`, func(p *StatsChangedParams) { p.Window = 1 }},
+		{"live", `null`, func(p *StatsChangedParams) { p.Live.Present = true }},
+		{"more", `false`, func(p *StatsChangedParams) { p.More = true }},
+		{"dropped", `0`, func(p *StatsChangedParams) { p.Dropped = 1 }},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			p := valid
+			tc.edit(&p)
+			rejectStats(t, &p)
+			for _, extra := range []string{`"` + tc.field + `":` + tc.value, `"` + strings.ToUpper(tc.field) + `":null`} {
+				raw := []byte(`{"subscriptionId":"st_summary","otel":"on","totals":{},"summary":{},` + extra + `}`)
+				err, ok := AsError(json.Unmarshal(raw, &p))
+				if !ok || err.Code != CodeInvalidParams {
+					t.Errorf("expected invalid_params for %s, got %v", raw, err)
+				}
+			}
+		})
+	}
+	for _, summary := range []string{`null`, `[]`, `{"speed":1e400}`} {
+		var p StatsChangedParams
+		err, ok := AsError(json.Unmarshal([]byte(`{"subscriptionId":"st_summary","otel":"on","totals":{},"summary":`+summary+`}`), &p))
+		if !ok || err.Code != CodeInvalidParams {
+			t.Errorf("expected invalid_params for summary %s, got %v", summary, err)
+		}
+	}
+	raw := []byte(`{"subscriptionId":"st_summary","otel":"on","totals":{},"live":false,"summary":{}}`)
+	var invalid StatsChangedParams
+	if err, ok := AsError(json.Unmarshal(raw, &invalid)); !ok || err.Code != CodeInvalidParams {
+		t.Errorf("expected invalid_params for summary with malformed live field, got %v", err)
+	}
+	p := valid
+	p.Live.Request = &StatsLiveRequest{}
+	rejectStats(t, &p)
+	valid.Summary = &StatsSummary{Turns: maxStatsSummaryCount, Compactions: maxStatsSummaryCount, TTFT: 0.5}
+	if err := valid.Validate(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -393,7 +459,7 @@ func TestStatsSocketSetup(t *testing.T) {
 
 func TestStatsProtocolCosts(t *testing.T) {
 	var batches []StatsChangedParams
-	for _, raw := range chatSectionVectors(t, "### 6.36 ", "### 6.37 ") {
+	for _, raw := range chatSectionVectors(t, "### 6.36 ", statsSummarySubscribeSection) {
 		var msg struct {
 			Method string
 			Params StatsChangedParams

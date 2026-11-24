@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -21,6 +22,7 @@ const (
 	MethodStatsScan        = "stats.scan"
 
 	MaxStatsSubscriptions    = 8
+	MaxStatsSummaries        = 16 // summary subscriptions, counted apart (ADR-0104)
 	MaxStatsRequests         = 5000
 	MaxStatsTurns            = 2000
 	MaxStatsCompactions      = 256
@@ -93,6 +95,8 @@ type StatsSubscribeParams struct {
 	SubscriptionID string `json:"subscriptionId"`
 	Agent          string `json:"agent"`
 	Path           string `json:"path"`
+	// Summary asks for the totals and StatsSummary alone (ADR-0104).
+	Summary bool `json:"summary,omitempty"`
 }
 
 func (p *StatsSubscribeParams) Validate() *Error {
@@ -368,19 +372,67 @@ type StatsChangedParams struct {
 	Turns          []StatsTurn           `json:"turns,omitempty"`
 	Compactions    []StatsCompaction     `json:"compactions,omitempty"`
 	Window         int                   `json:"window,omitempty"`
+	// Summary is a summary subscription's numbers (ADR-0104); nil in a full one.
+	Summary *StatsSummary `json:"summary,omitempty"`
+}
+
+// StatsSummary is what a summary subscription tells besides the totals (protocol
+// §6.36, ADR-0104): how many user messages and compactions, and the medians of the
+// time to first token, in milliseconds, and of the speed, in tokens a second. A zero
+// field is one not known.
+type StatsSummary struct {
+	Turns       int64   `json:"turns,omitempty"`
+	Compactions int64   `json:"compactions,omitempty"`
+	TTFT        float64 `json:"ttft,omitempty"`
+	Speed       float64 `json:"speed,omitempty"`
+}
+
+// Bound aggregate counts independently of the retained detail lists.
+const maxStatsSummaryCount = 1_000_000_000_000
+
+func (s StatsSummary) valid() bool {
+	return s.Turns >= 0 && s.Turns <= maxStatsSummaryCount &&
+		s.Compactions >= 0 && s.Compactions <= maxStatsSummaryCount &&
+		s.TTFT >= 0 && !math.IsInf(s.TTFT, 0) && s.Speed >= 0 && !math.IsInf(s.Speed, 0)
 }
 
 func (p *StatsChangedParams) UnmarshalJSON(b []byte) error {
 	type plain StatsChangedParams
 	wire := struct {
 		plain
-		Totals *StatsTotals `json:"totals"`
+		Totals  *StatsTotals    `json:"totals"`
+		Summary json.RawMessage `json:"summary"`
 	}{}
 	if err := json.Unmarshal(b, &wire); err != nil {
+		// A malformed detail field can fail before the decoder reaches summary.
+		var header struct {
+			Summary json.RawMessage `json:"summary"`
+		}
+		if json.Unmarshal(b, &header) == nil && header.Summary != nil {
+			return Errorf(CodeInvalidParams, "invalid stats summary event")
+		}
 		return err
 	}
 	if wire.Totals == nil {
 		return Errorf(CodeInvalidParams, "stats event requires totals")
+	}
+	if wire.Summary != nil {
+		if err := json.Unmarshal(wire.Summary, &wire.plain.Summary); err != nil || wire.plain.Summary == nil {
+			return Errorf(CodeInvalidParams, "invalid stats event summary")
+		}
+		// The decoded Go values alone cannot detect a forbidden key with an
+		// explicit zero or null value. Match keys as encoding/json does.
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(b, &fields); err != nil {
+			return err
+		}
+		for key := range fields {
+			for _, name := range [...]string{"requests", "turns", "compactions", "prices", "priceFileError", "window", "live", "more", "dropped"} {
+				if strings.EqualFold(key, name) {
+					return Errorf(CodeInvalidParams, "stats summary event contains detail fields")
+				}
+			}
+		}
 	}
 	*p = StatsChangedParams(wire.plain)
 	p.Totals = *wire.Totals
@@ -400,6 +452,13 @@ func (p *StatsChangedParams) Validate() *Error {
 	}
 	if err := p.Totals.Validate(); err != nil {
 		return err
+	}
+	if p.Summary != nil {
+		if !p.Summary.valid() || p.Requests != nil || p.Turns != nil || p.Compactions != nil || p.Prices != nil ||
+			p.PriceFileError != nil || p.Window != 0 || p.Live.Present || p.Live.Request != nil || p.More || p.Dropped != 0 {
+			return Errorf(CodeInvalidParams, "invalid stats summary event")
+		}
+		return nil
 	}
 	for model, price := range p.Prices {
 		if model == "" || !validChatText(model, MaxChatModelIDBytes) || price.From != "" || !price.validDetails() {

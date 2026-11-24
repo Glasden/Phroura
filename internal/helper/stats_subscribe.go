@@ -12,17 +12,21 @@ import (
 const statsPoll = time.Second
 
 type statsSubscription struct {
-	cancel context.CancelFunc
-	ctx    context.Context
-	wire   sync.Mutex
+	cancel  context.CancelFunc
+	ctx     context.Context
+	summary bool
+	wire    sync.Mutex
 }
 
 // Only the channel B handler owns the registry. Each worker owns the files,
 // cursors, and last published snapshot of its subscription.
 func (s *serveState) statsSubscribe(ctx context.Context, req *proto.Request, p proto.StatsSubscribeParams) (any, error) {
+	count := 0
 	for id, sub := range s.statsSubs {
 		if sub.ctx.Err() != nil {
 			delete(s.statsSubs, id)
+		} else if sub.summary == p.Summary {
+			count++
 		}
 	}
 	if s.statsSubs[p.SubscriptionID] != nil {
@@ -36,14 +40,18 @@ func (s *serveState) statsSubscribe(ctx context.Context, req *proto.Request, p p
 	if !reader.ChatPath(p.Path) {
 		return nil, statsTranscriptNotFound()
 	}
-	if len(s.statsSubs) >= proto.MaxStatsSubscriptions {
+	limit := proto.MaxStatsSubscriptions
+	if p.Summary {
+		limit = proto.MaxStatsSummaries
+	}
+	if count >= limit {
 		return nil, proto.Errorf(proto.CodeTooLarge, "too many stats subscriptions")
 	}
 
 	// Even the validation open may wait on the filesystem. Reply once it
 	// completes, then send the first reset on the same worker.
 	ctx, cancel := context.WithCancel(ctx)
-	sub := &statsSubscription{cancel: cancel, ctx: ctx}
+	sub := &statsSubscription{cancel: cancel, ctx: ctx, summary: p.Summary}
 	if s.statsSubs == nil {
 		s.statsSubs = make(map[string]*statsSubscription)
 	}
@@ -113,7 +121,7 @@ func statsTranscriptNotFound() *proto.Error {
 
 func (s *serveState) statsSubscriptionLoop(ctx context.Context, req *proto.Request, sub *statsSubscription, p proto.StatsSubscribeParams, spec proto.AgentSpec, reader chatReader) {
 	view := newStatsSessionView(p, spec, reader)
-	var emitted *proto.StatsChangedParams
+	var previous, previousSummary *proto.StatsChangedParams
 	reset := true
 	logged := false
 	for ctx.Err() == nil {
@@ -123,7 +131,10 @@ func (s *serveState) statsSubscriptionLoop(ctx context.Context, req *proto.Reque
 		if reset || changed || logged {
 			next, err := view.snapshot(ctx, now)
 			if err == nil && ctx.Err() == nil {
-				delta, send := statsChanges(emitted, next, reset)
+				delta, send := statsChanges(previous, next, reset)
+				if p.Summary {
+					delta, send = statsSummaryChanges(previousSummary, next, view.summary(next.Requests), delta.Reset)
+				}
 				if send {
 					var events []proto.StatsChangedParams
 					events, err = statsNotifications(next, delta)
@@ -140,10 +151,17 @@ func (s *serveState) statsSubscriptionLoop(ctx context.Context, req *proto.Reque
 								return
 							}
 						}
-						emitted = &next
 					}
 				}
 				if err == nil {
+					if send || p.Summary {
+						// Track the full snapshot for reset detection even when
+						// a change to details alone leaves the summary unchanged.
+						previous = &next
+					}
+					if p.Summary {
+						previousSummary = &delta
+					}
 					reset = false
 				}
 			}

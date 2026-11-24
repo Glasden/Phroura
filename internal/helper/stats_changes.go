@@ -14,6 +14,14 @@ func statsChangeBaseline(event proto.StatsChangedParams) proto.StatsChangedParam
 	return proto.StatsChangedParams{SubscriptionID: event.SubscriptionID, OTel: event.OTel, Totals: event.Totals}
 }
 
+func statsSummaryChanges(previous *proto.StatsChangedParams, snapshot proto.StatsChangedParams, summary proto.StatsSummary, reset bool) (proto.StatsChangedParams, bool) {
+	next := statsChangeBaseline(snapshot)
+	next.Summary = &summary
+	next.Reset = reset || previous == nil
+	return next, next.Reset || *previous.Summary != summary || previous.OTel != next.OTel ||
+		!reflect.DeepEqual(previous.Totals, next.Totals)
+}
+
 func statsChanges(previous *proto.StatsChangedParams, next proto.StatsChangedParams, reset bool) (proto.StatsChangedParams, bool) {
 	if previous == nil || reset {
 		next.Reset = true

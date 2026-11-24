@@ -33,3 +33,37 @@ func TestStatsDeltaClearsOptionalFields(t *testing.T) {
 		t.Fatal("unchanged snapshots must not emit a delta")
 	}
 }
+
+func TestStatsSummaryChanges(t *testing.T) {
+	snapshot := proto.StatsChangedParams{
+		SubscriptionID: "st_summary", OTel: proto.StatsOTelUnknown,
+		Totals: proto.StatsTotals{Requests: 1, Cost: new(int64(10)), NoCacheCost: new(int64(20))},
+		Live:   proto.StatsLiveUpdate{Present: true},
+	}
+	summary := proto.StatsSummary{Turns: 1}
+	previous, send := statsSummaryChanges(nil, snapshot, summary, false)
+	if !send || !previous.Reset || previous.Validate() != nil {
+		t.Fatalf("expected a valid initial summary reset, got %+v", previous)
+	}
+	snapshot.Totals.Cost = new(int64(10))
+	if _, send := statsSummaryChanges(&previous, snapshot, summary, false); send {
+		t.Fatal("unchanged values announced again")
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*proto.StatsChangedParams, *proto.StatsSummary)
+	}{
+		{"OTel", func(p *proto.StatsChangedParams, _ *proto.StatsSummary) { p.OTel = proto.StatsOTelOn }},
+		{"totals", func(p *proto.StatsChangedParams, _ *proto.StatsSummary) { p.Totals.Cost = new(int64(11)) }},
+		{"summary", func(_ *proto.StatsChangedParams, s *proto.StatsSummary) { s.Turns++ }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			next, nextSummary := snapshot, summary
+			tc.edit(&next, &nextSummary)
+			event, send := statsSummaryChanges(&previous, next, nextSummary, false)
+			if !send || event.Reset || event.Validate() != nil {
+				t.Fatalf("expected a valid summary update, got %+v", event)
+			}
+		})
+	}
+}
