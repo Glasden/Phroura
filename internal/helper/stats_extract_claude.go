@@ -118,7 +118,9 @@ func (c *statsExtractor) claudeLine(line []byte, offset int64) {
 	if l.Type == "assistant" && !reply && !l.IsAPIErrorMessage && l.RequestID != "" && c.pending != nil && c.pending.row.ID == l.RequestID {
 		return
 	}
-	if c.pending != nil && (!reply || c.pending.row.ID != l.RequestID) {
+	// Claude Code starts tools while a reply is still streaming and writes
+	// their results between the reply's blocks, so a result does not end it.
+	if c.pending != nil && (!reply || c.pending.row.ID != l.RequestID) && (l.Type != "user" || !claudeOnlyToolResults(l.Message.Content)) {
 		c.emitClaude()
 	}
 	before := c.cursor
@@ -243,6 +245,19 @@ func (c *statsExtractor) claudeLine(line []byte, offset int64) {
 		}
 		c.out.Compactions = append(c.out.Compactions, x)
 	}
+}
+
+func claudeOnlyToolResults(content json.RawMessage) bool {
+	var blocks []struct{ Type string }
+	if json.Unmarshal(content, &blocks) != nil || len(blocks) == 0 {
+		return false
+	}
+	for _, b := range blocks {
+		if b.Type != "tool_result" {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *statsExtractor) claudeLink(r *statsExtractedRequest, ref string) {

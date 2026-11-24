@@ -63,7 +63,7 @@ func TestStatsExtractClaude(t *testing.T) {
 		first.StatsTokenCounts != (proto.StatsTokenCounts{Input: 3, CacheRead: 161, CacheWrite5m: 29, CacheWrite1h: 37, Output: 22, Reasoning: 7, WebSearch: 2}) {
 		t.Fatalf("first=%+v", first)
 	}
-	if tool.TTFT != 1800 || tool.Source != "sdk" || tool.CacheWrite != 40 || text.TTFT != 0 || text.Source != "subagent" {
+	if tool.TTFT != 1800 || tool.End != "2026-11-23T10:00:09.5Z" || tool.Source != "sdk" || tool.CacheWrite != 40 || text.TTFT != 0 || text.Source != "subagent" {
 		t.Fatalf("tool=%+v, text=%+v", tool, text)
 	}
 	if failure.ID != "err:fixture-failure" || failure.Error == nil || failure.Error.Status != 429 ||

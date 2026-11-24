@@ -8,6 +8,8 @@ broken JSON
 {"type":"user","timestamp":"2026-11-23T10:00:06Z","message":{"content":[{"type":"tool_result","tool_use_id":"tool_1","content":"tool output"}]}}
 {"type":"api-request","id":"a2","timestamp":"2026-11-23T10:00:07Z","querySource":"sdk"}
 {"type":"assistant","requestId":"req_2","requestRef":"a2","timestamp":"2026-11-23T10:00:09Z","apiBlockIndex":0,"toolInputStreamMs":200,"message":{"model":"claude-fixture","content":[{"type":"tool_use","name":"fixture"}],"usage":{"input_tokens":9,"output_tokens":2,"cache_creation_input_tokens":40}}}
+{"type":"user","timestamp":"2026-11-23T10:00:09.100Z","message":{"content":[{"type":"tool_result","tool_use_id":"tool_2","content":"tool output"}]}}
+{"type":"assistant","requestId":"req_2","requestRef":"a2","timestamp":"2026-11-23T10:00:09.500Z","apiBlockIndex":1,"toolInputStreamMs":50,"message":{"model":"claude-fixture","content":[{"type":"tool_use","name":"fixture"}],"usage":{"input_tokens":9,"output_tokens":2,"cache_creation_input_tokens":40}}}
 {"type":"api-request","id":"a3","timestamp":"2026-11-23T10:00:10Z","querySource":"agent:fixture"}
 {"type":"assistant","requestId":"req_3","requestRef":"a3","timestamp":"2026-11-23T10:00:11Z","apiBlockIndex":0,"thinkingDurationMs":10,"message":{"model":"claude-fixture","content":[{"type":"text","text":"synthetic"}],"usage":{"input_tokens":4,"output_tokens":9}}}
 {"type":"assistant","requestId":"req_synthetic","timestamp":"2026-11-23T10:00:12Z","message":{"model":"<synthetic>","usage":{"input_tokens":100}}}
