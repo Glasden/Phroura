@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"math"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ const (
 	maxUsageTail            = 1 << 20
 	maxUsageFile            = 4 << 10
 	maxStatuslineUsageFiles = 64 // per agent
+	maxClaudeUsageConfig    = 16 << 20
 )
 
 type usageRecord struct {
@@ -87,7 +89,31 @@ func (s *serveState) usageRead(ctx context.Context, p proto.UsageReadParams) pro
 	if len(usage) > proto.MaxUsageEntries {
 		usage = usage[:proto.MaxUsageEntries]
 	}
+	for i := range usage {
+		if ctx.Err() != nil {
+			break
+		}
+		if usage[i].Agent == proto.AgentClaude {
+			usage[i].Account = readClaudeUsageAccount(s.cli.env, usage[i].Home)
+		}
+	}
 	return proto.UsageReadResult{Usage: usage}
+}
+
+func readClaudeUsageAccount(env Env, home string) string {
+	config := path.Join(home, ".claude.json")
+	if userHome, err := env.homeDir(); err == nil && home == path.Join(userHome, ".claude") {
+		config = path.Join(userHome, ".claude.json")
+	}
+	var data struct {
+		OAuthAccount struct {
+			AccountUUID string `json:"accountUuid"`
+		} `json:"oauthAccount"`
+	}
+	if json.Unmarshal(readAgentCatalogFile(env, config, maxClaudeUsageConfig), &data) != nil {
+		return ""
+	}
+	return proto.ClaudeStatsAccount(data.OAuthAccount.AccountUUID)
 }
 
 // readUsageTail gives match the lines of the last maxUsageTail bytes of a

@@ -3,6 +3,7 @@ package helper
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path"
@@ -47,6 +48,51 @@ type statsExtractCursor struct {
 	Codex    statsCodexState  `json:"codex,omitzero"`
 	AgyRead  bool             `json:"agyRead,omitempty"`
 	AgyChild bool             `json:"agyChild,omitempty"`
+}
+
+type statsDelegationState struct {
+	FirstRequestSeen bool   `json:"firstRequestSeen,omitempty"`
+	Origin           string `json:"origin,omitempty"`
+	DelegatedBy      string `json:"delegatedBy,omitempty"`
+}
+
+func (s statsDelegationState) wantsPrompt() bool {
+	return !s.FirstRequestSeen && s.Origin == ""
+}
+
+func (s *statsDelegationState) readPrompt(content json.RawMessage, blockType string) {
+	prefix, suffix, _ := strings.Cut(proto.SpawnPromptSource, "%s")
+	line, _, _ := strings.Cut(statsPromptText(content, blockType), "\n")
+	rest, found := strings.CutPrefix(line, prefix)
+	if !found {
+		return
+	}
+	s.Origin = proto.StatsOriginDelegated
+	parent, _, found := strings.Cut(rest, suffix)
+	// The existing-session name check is the same one spawn uses for parentName.
+	if found && (&proto.TmuxKillSessionParams{Name: parent}).Validate() == nil {
+		s.DelegatedBy = strings.Clone(parent)
+	}
+}
+
+func statsPromptText(content json.RawMessage, blockType string) string {
+	var text string
+	if json.Unmarshal(content, &text) == nil {
+		return text
+	}
+	var blocks []struct {
+		Type string
+		Text json.RawMessage
+	}
+	if json.Unmarshal(content, &blocks) == nil {
+		for _, block := range blocks {
+			if block.Type == blockType {
+				_ = json.Unmarshal(block.Text, &text)
+				return text
+			}
+		}
+	}
+	return ""
 }
 
 // extractStats reads a snapshot of a regular file. The caller owns checking

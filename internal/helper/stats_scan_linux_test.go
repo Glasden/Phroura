@@ -2,6 +2,7 @@ package helper
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path"
 	"strings"
@@ -103,6 +104,108 @@ func TestStatsScanRereadsUnderNewerRules(t *testing.T) {
 	}
 }
 
+func TestStatsScanBackfillsAccountAndOrigin(t *testing.T) {
+	home, dir := statsTestDirectory(t)
+	ctx := context.Background()
+	const parent = "ph-project-2"
+	digest := proto.ClaudeStatsAccount(statsFixtureAccount)
+	claude := path.Join(home, ".claude/projects/project/claude-fixture.jsonl")
+	codex := path.Join(home, ".codex/sessions/2026/11/23/rollout-fixture.jsonl")
+	prompt := fmt.Sprintf("%q", fmt.Sprintf(proto.SpawnPromptSource, parent))
+	claudeData := statsFixtureOwner + statsFixtureUser(proto.AgentClaude, prompt) +
+		statsFixtureRequest(proto.AgentClaude, "claude-fixture", "needs-account") +
+		statsFixtureRequest(proto.AgentClaude, "claude-fixture", "needs-origin") +
+		statsFixtureRequest(proto.AgentClaude, "claude-fixture", "already-complete")
+	codexData := statsFixtureUser(proto.AgentCodex, prompt) +
+		statsFixtureRequest(proto.AgentCodex, "codex-fixture", "needs-origin") +
+		statsFixtureRequest(proto.AgentCodex, "codex-fixture", "already-complete")
+	statsWriteFixture(t, claude, []byte(claudeData))
+	statsWriteFixture(t, codex, []byte(codexData))
+	at := time.Date(2026, 11, 23, 10, 0, 5, 0, time.UTC)
+	newRow := func(agent, session, id, account, origin string) proto.StatsLedgerLine {
+		r := statsTestRow(agent, id, session, at, 10)
+		r.Source, r.Account, r.Origin = "main", account, origin
+		if origin != "" {
+			r.DelegatedBy = parent
+		}
+		return r
+	}
+	seed := []proto.StatsLedgerLine{
+		newRow(proto.AgentClaude, "claude-fixture", "needs-account", "", proto.StatsOriginDelegated),
+		newRow(proto.AgentClaude, "claude-fixture", "needs-origin", digest, ""),
+		newRow(proto.AgentClaude, "claude-fixture", "already-complete", digest, proto.StatsOriginDelegated),
+		newRow(proto.AgentCodex, "codex-fixture", "needs-origin", "", ""),
+		newRow(proto.AgentCodex, "codex-fixture", "already-complete", "", proto.StatsOriginDelegated),
+	}
+	if err := appendStatsLedger(ctx, dir, statsRecords, seed); err != nil {
+		t.Fatal(err)
+	}
+	stale := statsScanCursor{Files: make(map[string]statsFileCursor)}
+	for file, version := range map[string]int{claude: 0, codex: 1} {
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dev, ino := statsFileIdentity(info)
+		stale.Files[file] = statsFileCursor{Device: dev, Inode: ino, Size: info.Size(), Version: version, statsExtractCursor: statsExtractCursor{Offset: info.Size()}}
+	}
+	cursorFile := path.Base(proto.StatsCursorFile)
+	writeStaleCursor := func() {
+		t.Helper()
+		if err := dir.writeJSON(cursorFile, stale); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newScanner := func() *statsScanner {
+		return &statsScanner{ctx: ctx, serve: &serveState{cli: &cli{env: statsTestEnv(home)}}, dir: dir}
+	}
+	scan := func(scanner *statsScanner) []proto.StatsLedgerLine {
+		t.Helper()
+		if _, err := scanner.scan(); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := readStatsLedger(ctx, dir, statsRecords, at.Add(-time.Hour), at.Add(time.Hour), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	writeStaleCursor()
+	scanner := newScanner()
+	rows := scan(scanner)
+	if len(rows) != len(seed)+3 {
+		t.Fatalf("backfilled rows=%+v", rows)
+	}
+	for _, r := range rows[len(seed):] {
+		wantAccount := ""
+		if r.Agent == proto.AgentClaude {
+			wantAccount = digest
+		}
+		if r.ID == "already-complete" || r.Account != wantAccount || r.Origin != proto.StatsOriginDelegated || r.DelegatedBy != parent {
+			t.Fatalf("backfilled row=%+v", r)
+		}
+	}
+	cursor, err := readStatsCursor(dir)
+	if err != nil || cursor.Files[claude].Version != 1 || cursor.Files[codex].Version != 2 ||
+		cursor.Files[claude].Offset != int64(len(claudeData)) || cursor.Files[codex].Offset != int64(len(codexData)) {
+		t.Fatalf("cursor=%+v, err=%v", cursor, err)
+	}
+	writeStaleCursor()
+	scanner = newScanner()
+	if got := len(scan(scanner)); got != len(rows) {
+		t.Fatalf("reread after restart wrote more rows: %d, want %d", got, len(rows))
+	}
+	if got := len(scan(scanner)); got != len(rows) {
+		t.Fatalf("idle scan wrote more rows: %d, want %d", got, len(rows))
+	}
+	statsWriteFixture(t, claude, []byte(claudeData+statsFixtureRequest(proto.AgentClaude, "claude-fixture", "appended")))
+	more := scan(scanner)
+	if len(more) != len(rows)+1 || more[len(rows)].ID != "appended" || more[len(rows)].Account != digest ||
+		more[len(rows)].Origin != proto.StatsOriginDelegated || more[len(rows)].DelegatedBy != parent {
+		t.Fatalf("rows after idle scan=%+v", more)
+	}
+}
+
 // Without cursor.json the files are read as new ones: the rows that repair the
 // written ones are written all the same.
 func TestStatsScanRepairsWithoutCursor(t *testing.T) {
@@ -145,7 +248,14 @@ func TestStatsSeenRewrites(t *testing.T) {
 			row(func(r *proto.StatsLedgerLine) { r.Source, r.Parent = "subagent", "root" }), true},
 		{"the main thread's own row", written, row(func(r *proto.StatsLedgerLine) { r.Source, r.Parent = "subagent", "root" }), false},
 		{"turn TTFT", written, row(func(r *proto.StatsLedgerLine) { r.TTFTKind = proto.StatsTTFTTurn }), true},
+		{"missing account", written, row(func(r *proto.StatsLedgerLine) { r.Account = "abcdef0123456789" }), true},
+		{"existing account", statsSeenRequest{session: "root", hasAccount: true}, row(func(r *proto.StatsLedgerLine) { r.Account = "abcdef0123456789" }), false},
+		{"missing origin", written, row(func(r *proto.StatsLedgerLine) { r.Origin = proto.StatsOriginDelegated }), true},
+		{"existing origin", statsSeenRequest{session: "root", hasOrigin: true}, row(func(r *proto.StatsLedgerLine) { r.Origin, r.DelegatedBy = proto.StatsOriginDelegated, "ph-project-2" }), false},
 		{"another session", written, row(func(r *proto.StatsLedgerLine) { r.Session, r.Speed = "fork", "fast" }), false},
+		{"another session with account and origin", written, row(func(r *proto.StatsLedgerLine) {
+			r.Session, r.Account, r.Origin = "fork", "abcdef0123456789", proto.StatsOriginDelegated
+		}), false},
 	} {
 		if got := tc.written.rewrites(tc.row); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)

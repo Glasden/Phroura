@@ -13,6 +13,7 @@ import (
 )
 
 type statsCodexState struct {
+	statsDelegationState
 	Source, Parent, Account, InputAt, Model, Effort string
 	Session                                         string
 	Speed                                           string `json:"speed,omitempty"`
@@ -104,10 +105,17 @@ func (c *statsExtractor) codexLine(line []byte) {
 		}
 	case "response_item":
 		var p struct{ Type, Role string }
-		if at != "" && json.Unmarshal(l.Payload, &p) == nil {
-			switch {
-			case p.Type == "message" && p.Role == "user", p.Type == "function_call_output", p.Type == "custom_tool_call_output":
-				state.InputAt = at
+		if json.Unmarshal(l.Payload, &p) != nil {
+			return
+		}
+		user := p.Type == "message" && p.Role == "user"
+		if at != "" && (user || p.Type == "function_call_output" || p.Type == "custom_tool_call_output") {
+			state.InputAt = at
+		}
+		if user && state.wantsPrompt() {
+			var prompt struct{ Content json.RawMessage }
+			if json.Unmarshal(l.Payload, &prompt) == nil {
+				state.readPrompt(prompt.Content, "input_text")
 			}
 		}
 	case "turn_context":
@@ -120,6 +128,7 @@ func (c *statsExtractor) codexLine(line []byte) {
 			}
 		}
 	case "token_usage_record":
+		state.FirstRequestSeen = true
 		var p struct {
 			ID      string `json:"response_id"`
 			Session string `json:"session_id"`
@@ -130,6 +139,7 @@ func (c *statsExtractor) codexLine(line []byte) {
 		}
 		r := c.base(p.ID, at)
 		r.Session, r.Parent, r.Account = p.Session, state.Parent, state.Account
+		r.Origin, r.DelegatedBy = state.Origin, state.DelegatedBy
 		if state.Source != "" {
 			r.Source = state.Source
 		}

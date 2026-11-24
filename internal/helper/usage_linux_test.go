@@ -376,6 +376,60 @@ func TestUsageReadClaudeCacheSafety(t *testing.T) {
 	}
 }
 
+func TestUsageReadClaudeAccounts(t *testing.T) {
+	env := testMethodEnv(t)
+	c := &cli{env: env}
+	s := serveState{cli: c}
+	userHome := env.getenv("HOME")
+	defaultHome := path.Join(userHome, ".claude")
+	customHome := path.Join(userHome, "custom")
+	linkedHome := path.Join(userHome, "linked")
+	const customUUID = "50e75d70-27ae-449f-ae5a-989a9ca2140f"
+	config := func(uuid string) string { return fmt.Sprintf(`{"oauthAccount":{"accountUuid":%q}}`, uuid) }
+	writeTestFile(t, path.Join(userHome, ".claude.json"), config(statsFixtureAccount))
+	writeTestFile(t, path.Join(defaultHome, ".claude.json"), config("discarded-default-shadow"))
+	writeTestFile(t, path.Join(customHome, ".claude.json"), config(customUUID))
+	writeTestFile(t, path.Join(userHome, "invalid/.claude.json"), `{"oauthAccount":{"accountUuid":123}}`)
+	writeTestFile(t, path.Join(userHome, "oversized/.claude.json"), config(customUUID)+strings.Repeat(" ", maxClaudeUsageConfig))
+	if err := os.Mkdir(linkedHome, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path.Join(customHome, ".claude.json"), path.Join(linkedHome, ".claude.json")); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		defaultHome:                      proto.ClaudeStatsAccount(statsFixtureAccount),
+		customHome:                       proto.ClaudeStatsAccount(customUUID),
+		linkedHome:                       "",
+		path.Join(userHome, "missing"):   "",
+		path.Join(userHome, "invalid"):   "",
+		path.Join(userHome, "oversized"): "",
+	}
+	ctx := context.Background()
+	for home := range want {
+		input := strings.Replace(usageClaudeInput, usageClaudeTranscript, path.Join(home, "projects/project/session.jsonl"), 1)
+		c.reportUsage(ctx, []byte(input))
+	}
+	got := s.usageRead(ctx, proto.UsageReadParams{})
+	if len(got.Usage) != len(want) {
+		t.Fatalf("usage entries=%d, want %d", len(got.Usage), len(want))
+	}
+	for _, entry := range got.Usage {
+		if account, ok := want[entry.Home]; !ok || !entry.Valid() || entry.Account != account {
+			t.Fatalf("entry=%+v, want account %q", entry, account)
+		}
+	}
+	// When the default config is absent, its old in-directory copy is ignored.
+	if err := os.Remove(path.Join(userHome, ".claude.json")); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range s.usageRead(ctx, proto.UsageReadParams{}).Usage {
+		if entry.Home == defaultHome && entry.Account != "" {
+			t.Fatalf("default configuration used the shadow copy: %+v", entry)
+		}
+	}
+}
+
 func TestUsageReadEmptyDoesNotCreateDirectory(t *testing.T) {
 	e := testMethodEnv(t)
 	s := serveState{cli: &cli{env: e}}

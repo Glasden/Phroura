@@ -17,6 +17,8 @@ type statsClaudeAPI struct {
 }
 
 type statsClaudeState struct {
+	statsDelegationState
+	Account  string            `json:"account,omitempty"`
 	Recent   []statsClaudeAPI  `json:"recent,omitempty"`
 	Awaiting bool              `json:"awaiting,omitempty"`
 	Carry    *statsClaudeCarry `json:"carry,omitempty"`
@@ -93,6 +95,7 @@ func (c *statsExtractor) claudeLine(line []byte, offset int64) {
 		APIBlockIndex                                                                      *int
 		ThinkingDurationMs, ToolInputStreamMs                                              *float64
 		Params                                                                             json.RawMessage
+		AccountUUID                                                                        json.RawMessage
 		Message                                                                            struct {
 			Model string
 			Usage *struct {
@@ -123,13 +126,28 @@ func (c *statsExtractor) claudeLine(line []byte, offset int64) {
 	if c.pending != nil && (!reply || c.pending.row.ID != l.RequestID) && (l.Type != "user" || !claudeOnlyToolResults(l.Message.Content)) {
 		c.emitClaude()
 	}
+	state := &c.cursor.Claude
+	if l.Type == "assistant" && l.RequestID != "" {
+		// A carried reply resumes past this line, so its checkpoint must
+		// already close the window for recognizing the delegation prompt.
+		state.FirstRequestSeen = true
+	}
 	before := c.cursor
 	before.Offset = offset
 	if cwd := statsCWD(l.CWD); cwd != "" {
 		c.cursor.CWD = cwd
 	}
-	state := &c.cursor.Claude
 	switch l.Type {
+	case "session-owner":
+		// Claude writes one as the record starts and again as it is resumed:
+		// each says whose the requests after it are, and a later one, after
+		// logging in again, can name another account.
+		var uuid string
+		if json.Unmarshal(l.AccountUUID, &uuid) == nil {
+			if account := proto.ClaudeStatsAccount(uuid); account != "" {
+				state.Account = account
+			}
+		}
 	case "api-request":
 		if at == "" || l.ID == "" || len(l.ID) > proto.MaxStatsRequestIDBytes {
 			return
@@ -158,7 +176,7 @@ func (c *statsExtractor) claudeLine(line []byte, offset int64) {
 			if id == "" {
 				return
 			}
-			r := c.base(id, at)
+			r := c.claudeRequest(id, at)
 			c.claudeLink(&r, l.RequestRef)
 			if l.Message.Model != "<synthetic>" {
 				r.Model = statsModel(l.Message.Model)
@@ -179,7 +197,7 @@ func (c *statsExtractor) claudeLine(line []byte, offset int64) {
 				c.pending = &statsClaudeRequest{before: before}
 			}
 			p := c.pending
-			p.row = c.base(l.RequestID, at)
+			p.row = c.claudeRequest(l.RequestID, at)
 			p.row.Model = statsModel(l.Message.Model)
 			if l.RequestRef != "" {
 				p.ref = l.RequestRef
@@ -219,6 +237,9 @@ func (c *statsExtractor) claudeLine(line []byte, offset int64) {
 			}
 		}
 	case "user":
+		if !l.IsMeta && c.record.Subagent == "" && c.record.Parent == "" && state.wantsPrompt() {
+			state.readPrompt(l.Message.Content, "text")
+		}
 		if !c.display || l.IsMeta || l.IsCompactSummary || l.IsVisibleInTranscriptOnly || l.InterruptedMessageID != "" {
 			return
 		}
@@ -245,6 +266,13 @@ func (c *statsExtractor) claudeLine(line []byte, offset int64) {
 		}
 		c.out.Compactions = append(c.out.Compactions, x)
 	}
+}
+
+func (c *statsExtractor) claudeRequest(id, at string) statsExtractedRequest {
+	r := c.base(id, at)
+	s := c.cursor.Claude
+	r.Account, r.Origin, r.DelegatedBy = s.Account, s.Origin, s.DelegatedBy
+	return r
 }
 
 func claudeOnlyToolResults(content json.RawMessage) bool {

@@ -102,9 +102,9 @@ type AgentUsage struct {
 	// Credits are what the account has to spend beyond its limits (Codex,
 	// agy, ADR-0096); nil where it has none or tells none.
 	Credits *UsageCredits `json:"credits,omitempty"`
-	// Account is the digest of the account the numbers are of, where the
-	// agent tells it (Codex's records, ADR-0099): two directories with the
-	// same are one account, with others not.
+	// Account is the digest of the account these numbers describe, read from
+	// Codex's records or Claude's configuration (ADR-0099, ADR-0111). For one
+	// agent, directories with matching digests use the same account.
 	Account string `json:"account,omitempty"`
 	// creditsAt is when Credits were read, where a merge took them from an
 	// older reading than At (MergeRecordUsage); "" is At. Not sent: a
