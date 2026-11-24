@@ -3,6 +3,7 @@ package helper
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"regexp"
 
@@ -21,6 +22,19 @@ func (a agyAgent) ChatSubagentRecord(f *os.File) (chatReader, bool) {
 		return nil, ready
 	}
 	return agySubagentChat{agent: a}, true
+}
+
+// ChatMainRecord: agy shares a path layout between main and child records. A
+// missing record can still have delegations, but an unfinished head or a child's
+// record must not publish that conversation's snapshots.
+func (agyAgent) ChatMainRecord(env Env, record string) bool {
+	f, _, _, err := openChatFile(record, env)
+	if err != nil {
+		return errors.Is(err, errChatMissing)
+	}
+	defer f.Close()
+	child, ready := agySubagentHead(f)
+	return ready && !child
 }
 
 func agySubagentHead(f *os.File) (child, ready bool) {

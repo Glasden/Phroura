@@ -318,6 +318,14 @@ type chatConversationReader interface {
 	ChatConversation(string) (string, bool)
 }
 
+// chatMainRecordReader says whether a record may carry the snapshots of its
+// conversation's background work (§6.25): not a child's record, nor one whose
+// head is still unwritten. It reads the record's head only.
+type chatMainRecordReader interface {
+	chatReader
+	ChatMainRecord(env Env, record string) bool
+}
+
 // promptFormReader optionally recognizes a numbered selection form in plain
 // rows of a pane cols wide.
 type promptFormReader interface {

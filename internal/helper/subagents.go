@@ -110,7 +110,7 @@ func (s *serveState) subagentsLoop(ctx context.Context, req *proto.Request, p pr
 			return
 		}
 		next := proto.SubagentsChangedParams{SubscriptionID: p.SubscriptionID}
-		if subagentsMainRecord(s.cli.env, p) {
+		if subagentsMainRecord(s.cli.env, p, a) {
 			if reader, ok := a.(chatAgentsReader); ok {
 				value := limitAgentsSnapshot(reader.ChatAgents(s.cli.env, p.Path, &agentsCache))
 				if value.Valid() && !value.Empty() {
@@ -151,18 +151,9 @@ func (s *serveState) subagentsLoop(ctx context.Context, req *proto.Request, p pr
 	}
 }
 
-// agy shares a path layout between main and child records. A missing
-// transcript can still have delegations, but an unfinished head or a
-// child transcript must not publish that conversation's snapshots.
-func subagentsMainRecord(env Env, p proto.SubagentsSubscribeParams) bool {
-	if p.Agent != proto.AgentAgy {
-		return true
-	}
-	f, _, _, err := openChatFile(p.Path, env)
-	if err != nil {
-		return errors.Is(err, errChatMissing)
-	}
-	defer f.Close()
-	child, ready := agySubagentHead(f)
-	return ready && !child
+// subagentsMainRecord says whether the subscription's record publishes snapshots,
+// as its adapter tells; every record does whose adapter can't tell a child's.
+func subagentsMainRecord(env Env, p proto.SubagentsSubscribeParams, a chatReader) bool {
+	r, ok := a.(chatMainRecordReader)
+	return !ok || r.ChatMainRecord(env, p.Path)
 }
