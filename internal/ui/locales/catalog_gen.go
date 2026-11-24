@@ -25060,6 +25060,324 @@ func (msgs Messages) AgentsChipNeeds(count int) string {
 	return Catalog.Format(msgs.locale, "agentsChipNeeds", map[string]any{"count": count})
 }
 
+// NotifySubagentWaitingBody says "A subagent needs your approval"
+// in the language the app shows.
+//
+// The desktop notification body when an agy subagent waits for the user to
+// approve a tool in the terminal.
+func NotifySubagentWaitingBody() string { return In(i18n.Locale()).NotifySubagentWaitingBody() }
+
+// NotifySubagentWaitingBody says "A subagent needs your approval"
+// in the language of msgs.
+//
+// The desktop notification body when an agy subagent waits for the user to
+// approve a tool in the terminal.
+func (msgs Messages) NotifySubagentWaitingBody() string {
+	return Catalog.Format(msgs.locale, "notifySubagentWaitingBody", nil)
+}
+
+// SessionSubagentWaiting says "A subagent needs approval"
+// in the language the app shows.
+//
+// A session row's status line when one of its agent's subagents waits for
+// approval.
+func SessionSubagentWaiting() string { return In(i18n.Locale()).SessionSubagentWaiting() }
+
+// SessionSubagentWaiting says "A subagent needs approval"
+// in the language of msgs.
+//
+// A session row's status line when one of its agent's subagents waits for
+// approval.
+func (msgs Messages) SessionSubagentWaiting() string {
+	return Catalog.Format(msgs.locale, "sessionSubagentWaiting", nil)
+}
+
+// ChatAgentIdle says "Standing by"
+// in the language the app shows.
+//
+// A swarm or swarm member's state: it finished its turn and waits for posts
+// that mention it.
+func ChatAgentIdle() string { return In(i18n.Locale()).ChatAgentIdle() }
+
+// ChatAgentIdle says "Standing by"
+// in the language of msgs.
+//
+// A swarm or swarm member's state: it finished its turn and waits for posts
+// that mention it.
+func (msgs Messages) ChatAgentIdle() string {
+	return Catalog.Format(msgs.locale, "chatAgentIdle", nil)
+}
+
+// ChatItemSwarm says "Swarm"
+// in the language the app shows.
+//
+// What a swarm (agy's team of agents on a shared message board) is called
+// when it has no title.
+func ChatItemSwarm() string { return In(i18n.Locale()).ChatItemSwarm() }
+
+// ChatItemSwarm says "Swarm"
+// in the language of msgs.
+//
+// What a swarm (agy's team of agents on a shared message board) is called
+// when it has no title.
+func (msgs Messages) ChatItemSwarm() string {
+	return Catalog.Format(msgs.locale, "chatItemSwarm", nil)
+}
+
+// ChatSwarmMembers says "{count, plural, one {# member} other {# members}}"
+// in the language the app shows.
+//
+// How many members a swarm has.
+func ChatSwarmMembers(count int) string { return In(i18n.Locale()).ChatSwarmMembers(count) }
+
+// ChatSwarmMembers says "{count, plural, one {# member} other {# members}}"
+// in the language of msgs.
+//
+// How many members a swarm has.
+func (msgs Messages) ChatSwarmMembers(count int) string {
+	return Catalog.Format(msgs.locale, "chatSwarmMembers", map[string]any{"count": count})
+}
+
+// ChatSwarmPosts says "{count, plural, one {# post} other {# posts}}"
+// in the language the app shows.
+//
+// How many posts a swarm's message board has.
+func ChatSwarmPosts(count int) string { return In(i18n.Locale()).ChatSwarmPosts(count) }
+
+// ChatSwarmPosts says "{count, plural, one {# post} other {# posts}}"
+// in the language of msgs.
+//
+// How many posts a swarm's message board has.
+func (msgs Messages) ChatSwarmPosts(count int) string {
+	return Catalog.Format(msgs.locale, "chatSwarmPosts", map[string]any{"count": count})
+}
+
+// ChatSwarmBoardOpen says "View board"
+// in the language the app shows.
+//
+// Button on a swarm's card and its row in the subagents tab: opens the
+// swarm's message board.
+func ChatSwarmBoardOpen() string { return In(i18n.Locale()).ChatSwarmBoardOpen() }
+
+// ChatSwarmBoardOpen says "View board"
+// in the language of msgs.
+//
+// Button on a swarm's card and its row in the subagents tab: opens the
+// swarm's message board.
+func (msgs Messages) ChatSwarmBoardOpen() string {
+	return Catalog.Format(msgs.locale, "chatSwarmBoardOpen", nil)
+}
+
+// ChatSwarmLabel says "Swarm {name}: {state}"
+// in the language the app shows.
+//
+// What assistive technology hears of a swarm's card: its name and state.
+func ChatSwarmLabel(name string, state string) string {
+	return In(i18n.Locale()).ChatSwarmLabel(name, state)
+}
+
+// ChatSwarmLabel says "Swarm {name}: {state}"
+// in the language of msgs.
+//
+// What assistive technology hears of a swarm's card: its name and state.
+func (msgs Messages) ChatSwarmLabel(name string, state string) string {
+	return Catalog.Format(msgs.locale, "chatSwarmLabel", map[string]any{"name": name, "state": state})
+}
+
+// ChatSwarmNoPosts says "No posts yet"
+// in the language the app shows.
+//
+// A swarm's message board has no posts yet.
+func ChatSwarmNoPosts() string { return In(i18n.Locale()).ChatSwarmNoPosts() }
+
+// ChatSwarmNoPosts says "No posts yet"
+// in the language of msgs.
+//
+// A swarm's message board has no posts yet.
+func (msgs Messages) ChatSwarmNoPosts() string {
+	return Catalog.Format(msgs.locale, "chatSwarmNoPosts", nil)
+}
+
+// AgentsBoard says "Message board"
+// in the language the app shows.
+//
+// The row in the subagents tab, and the title of the view, of a swarm's
+// message board.
+func AgentsBoard() string { return In(i18n.Locale()).AgentsBoard() }
+
+// AgentsBoard says "Message board"
+// in the language of msgs.
+//
+// The row in the subagents tab, and the title of the view, of a swarm's
+// message board.
+func (msgs Messages) AgentsBoard() string {
+	return Catalog.Format(msgs.locale, "agentsBoard", nil)
+}
+
+// SwarmBoardLoading says "Reading the board…"
+// in the language the app shows.
+//
+// The message board while its posts are being read.
+func SwarmBoardLoading() string { return In(i18n.Locale()).SwarmBoardLoading() }
+
+// SwarmBoardLoading says "Reading the board…"
+// in the language of msgs.
+//
+// The message board while its posts are being read.
+func (msgs Messages) SwarmBoardLoading() string {
+	return Catalog.Format(msgs.locale, "swarmBoardLoading", nil)
+}
+
+// SwarmBoardGoneTitle says "Can’t read the board"
+// in the language the app shows.
+//
+// The message board can't be read.
+func SwarmBoardGoneTitle() string { return In(i18n.Locale()).SwarmBoardGoneTitle() }
+
+// SwarmBoardGoneTitle says "Can’t read the board"
+// in the language of msgs.
+//
+// The message board can't be read.
+func (msgs Messages) SwarmBoardGoneTitle() string {
+	return Catalog.Format(msgs.locale, "swarmBoardGoneTitle", nil)
+}
+
+// SwarmBoardGoneDesc says "The helper on the server may be older, or this conversation has no swarm."
+// in the language the app shows.
+//
+// Why the message board can't be read.
+func SwarmBoardGoneDesc() string { return In(i18n.Locale()).SwarmBoardGoneDesc() }
+
+// SwarmBoardGoneDesc says "The helper on the server may be older, or this conversation has no swarm."
+// in the language of msgs.
+//
+// Why the message board can't be read.
+func (msgs Messages) SwarmBoardGoneDesc() string {
+	return Catalog.Format(msgs.locale, "swarmBoardGoneDesc", nil)
+}
+
+// SwarmBoardOlder says "{count, plural, one {Show # earlier post} other {Show # earlier posts}}"
+// in the language the app shows.
+//
+// Button at the top of the message board: show older posts.
+func SwarmBoardOlder(count int) string { return In(i18n.Locale()).SwarmBoardOlder(count) }
+
+// SwarmBoardOlder says "{count, plural, one {Show # earlier post} other {Show # earlier posts}}"
+// in the language of msgs.
+//
+// Button at the top of the message board: show older posts.
+func (msgs Messages) SwarmBoardOlder(count int) string {
+	return Catalog.Format(msgs.locale, "swarmBoardOlder", map[string]any{"count": count})
+}
+
+// SwarmBoardList says "Posts on the board"
+// in the language the app shows.
+//
+// What assistive technology hears of the list of posts on the message
+// board.
+func SwarmBoardList() string { return In(i18n.Locale()).SwarmBoardList() }
+
+// SwarmBoardList says "Posts on the board"
+// in the language of msgs.
+//
+// What assistive technology hears of the list of posts on the message
+// board.
+func (msgs Messages) SwarmBoardList() string {
+	return Catalog.Format(msgs.locale, "swarmBoardList", nil)
+}
+
+// SwarmCoordinator says "coordinator"
+// in the language the app shows.
+//
+// A small tag next to the coordinator's name on the message board.
+func SwarmCoordinator() string { return In(i18n.Locale()).SwarmCoordinator() }
+
+// SwarmCoordinator says "coordinator"
+// in the language of msgs.
+//
+// A small tag next to the coordinator's name on the message board.
+func (msgs Messages) SwarmCoordinator() string {
+	return Catalog.Format(msgs.locale, "swarmCoordinator", nil)
+}
+
+// ChatApprovalTitle says "{who} needs approval for {tool}"
+// in the language the app shows.
+//
+// Bar above the Chat's box: a subagent waits for the user to approve a tool
+// in the terminal.
+func ChatApprovalTitle(who string, tool string) string {
+	return In(i18n.Locale()).ChatApprovalTitle(who, tool)
+}
+
+// ChatApprovalTitle says "{who} needs approval for {tool}"
+// in the language of msgs.
+//
+// Bar above the Chat's box: a subagent waits for the user to approve a tool
+// in the terminal.
+func (msgs Messages) ChatApprovalTitle(who string, tool string) string {
+	return Catalog.Format(msgs.locale, "chatApprovalTitle", map[string]any{"who": who, "tool": tool})
+}
+
+// ChatApprovalMore says "{count, plural, one {# more waiting} other {# more waiting}}"
+// in the language the app shows.
+//
+// Under the approval bar: how many other subagents also wait for approval.
+func ChatApprovalMore(count int) string { return In(i18n.Locale()).ChatApprovalMore(count) }
+
+// ChatApprovalMore says "{count, plural, one {# more waiting} other {# more waiting}}"
+// in the language of msgs.
+//
+// Under the approval bar: how many other subagents also wait for approval.
+func (msgs Messages) ChatApprovalMore(count int) string {
+	return Catalog.Format(msgs.locale, "chatApprovalMore", map[string]any{"count": count})
+}
+
+// ChatApprovalOpen says "Handle in terminal"
+// in the language the app shows.
+//
+// Button on the approval bar: shows the terminal, where the user approves.
+func ChatApprovalOpen() string { return In(i18n.Locale()).ChatApprovalOpen() }
+
+// ChatApprovalOpen says "Handle in terminal"
+// in the language of msgs.
+//
+// Button on the approval bar: shows the terminal, where the user approves.
+func (msgs Messages) ChatApprovalOpen() string {
+	return Catalog.Format(msgs.locale, "chatApprovalOpen", nil)
+}
+
+// AgentsApproval says "Needs approval · {tool}"
+// in the language the app shows.
+//
+// End of a subagent's row in the subagents tab: it waits for approval of a
+// tool.
+func AgentsApproval(tool string) string { return In(i18n.Locale()).AgentsApproval(tool) }
+
+// AgentsApproval says "Needs approval · {tool}"
+// in the language of msgs.
+//
+// End of a subagent's row in the subagents tab: it waits for approval of a
+// tool.
+func (msgs Messages) AgentsApproval(tool string) string {
+	return Catalog.Format(msgs.locale, "agentsApproval", map[string]any{"tool": tool})
+}
+
+// AgentsApprovalUnmatched says "A subagent needs your approval. Handle it in the terminal."
+// in the language the app shows.
+//
+// Top line of the subagents tab: a subagent that matches no row waits for
+// approval.
+func AgentsApprovalUnmatched() string { return In(i18n.Locale()).AgentsApprovalUnmatched() }
+
+// AgentsApprovalUnmatched says "A subagent needs your approval. Handle it in the terminal."
+// in the language of msgs.
+//
+// Top line of the subagents tab: a subagent that matches no row waits for
+// approval.
+func (msgs Messages) AgentsApprovalUnmatched() string {
+	return Catalog.Format(msgs.locale, "agentsApprovalUnmatched", nil)
+}
+
 // AgentsChipRunning says "{count, plural, one {# running} other {# running}}"
 // in the language the app shows.
 //

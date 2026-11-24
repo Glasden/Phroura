@@ -60,6 +60,14 @@ func (p *ChatPane) subShown(tx locales.Messages) (name, about, state string, liv
 					return name, about, s.State, g.live
 				}
 			}
+			for i := range g.swarms {
+				sw := &g.swarms[i]
+				for k := range sw.Members {
+					if mb := &sw.Members[k]; mb.ID == sub.ID {
+						return mb.Name, chatJoin(chatSwarmName(tx, sw), mb.Role, mb.Model), mb.State, g.live
+					}
+				}
+			}
 			continue
 		}
 		if i, ok := g.byRun[sub.Run]; ok {

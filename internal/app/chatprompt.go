@@ -82,7 +82,9 @@ type chatPromptState struct {
 // chatAwaits says whether a Chat looks for a prompt on its session's screen: the
 // session waits, or a command of the model picker waits for its result (ADR-0024).
 func (a *App) chatAwaits(name string, cs *chatState) bool {
-	return a.statuses[name].state == proto.StateWaiting || cs.send.switching != ""
+	// A subagent's wait for approval is no prompt of the Chat's (ADR-0110 §7).
+	st := a.statuses[name]
+	return st.state == proto.StateWaiting && st.waiting != proto.AgentWaitingSubagent || cs.send.switching != ""
 }
 
 // chatTold says whether a hook of the Chat's agent or its own record told what it is

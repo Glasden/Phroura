@@ -31,7 +31,11 @@ func (a *App) chatSubShow(name, id, run string) {
 		return
 	}
 	tab := a.openAgentsTab(name)
-	if tab == nil || cs.sub != nil && cs.sub.path == file {
+	if tab == nil {
+		return
+	}
+	a.swarmClose(cs)
+	if cs.sub != nil && cs.sub.path == file {
 		return
 	}
 	a.chatSubDrop(cs)

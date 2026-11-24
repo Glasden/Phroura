@@ -79,7 +79,7 @@ func TestChatCodeModeSubagents(t *testing.T) {
 	p.SetAgents(agents)
 	in := func(turn int) []int {
 		tr := &p.turns[turn]
-		subs, _ := p.agentsIn(tr.from, tr.tail)
+		subs := p.agentsIn(tr.from, tr.tail).subs
 		return subs
 	}
 	if got := in(0); !slices.Equal(got, []int{0, 1}) {

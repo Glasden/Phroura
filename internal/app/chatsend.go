@@ -100,6 +100,9 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 	}
 	st, ok := a.statuses[name]
 	told := ok && (st.hook || st.self) && st.kind == cs.agent
+	// A subagent of agy's waits for approval under the parent's composer, which is in
+	// use: the server sends to it as the parent stands (ADR-0110 §7).
+	subagent := st.state == proto.StateWaiting && st.waiting == proto.AgentWaitingSubagent
 	switch {
 	case !told:
 		// Neither a hook of this agent's nor its own record told what it is doing: it
@@ -114,9 +117,9 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 		}
 		// The server lets a send of this agent's through only to its empty composer,
 		// which no prompt leaves on the screen: that is what the send goes by (ADR-0034).
-	case st.state == proto.StateWaiting:
+	case st.state == proto.StateWaiting && !subagent:
 		return view.ChatSendWaiting
-	case st.state != proto.StateIdle && st.state != proto.StateRunning:
+	case st.state != proto.StateIdle && st.state != proto.StateRunning && !subagent:
 		return view.ChatSendEnded
 	case st.chatRecord != cs.path:
 		return view.ChatSendUnknown

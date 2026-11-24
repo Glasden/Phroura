@@ -99,12 +99,20 @@ type chatServe struct {
 	boardUnsubs []string
 	boardActive map[string]bool
 	boardErr    error
-	statsSubs   []proto.StatsSubscribeParams
-	statsUnsubs []string
-	statsAnswer func(*proto.Request, proto.StatsSubscribeParams) error
-	turnsSubs   []proto.TurnsSubscribeParams
-	turnsUnsubs int
-	turnsResult proto.TurnsSubscribeResult
+	// swarms are the subscriptions to a swarm's board asked for (ADR-0110), swarmUnsubs
+	// their ends; swarmErr fails them, swarmHistory answers swarm.history, and
+	// histories are what it was asked.
+	swarms       []proto.SwarmSubscribeParams
+	swarmUnsubs  []string
+	swarmErr     error
+	swarmHistory func(proto.SwarmHistoryParams) (proto.SwarmHistoryResult, error)
+	histories    []proto.SwarmHistoryParams
+	statsSubs    []proto.StatsSubscribeParams
+	statsUnsubs  []string
+	statsAnswer  func(*proto.Request, proto.StatsSubscribeParams) error
+	turnsSubs    []proto.TurnsSubscribeParams
+	turnsUnsubs  int
+	turnsResult  proto.TurnsSubscribeResult
 	// unsubsLimited is how many stats.unsubscribe calls to come are rate limited, not
 	// done; turnsErr fails turns.subscribe, as one that took the subscription and
 	// failed on its reply does.
@@ -229,6 +237,40 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			}
 			delete(boards, p.SubscriptionID)
 			return struct{}{}, nil
+		case proto.MethodSwarmSubscribe:
+			var p proto.SwarmSubscribeParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.swarms = append(f.swarms, p)
+			if f.swarmErr != nil {
+				return nil, f.swarmErr
+			}
+			return struct{}{}, nil
+		case proto.MethodSwarmUnsubscribe:
+			var p proto.SwarmUnsubscribeParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.swarmUnsubs = append(f.swarmUnsubs, p.SubscriptionID)
+			return struct{}{}, nil
+		case proto.MethodSwarmHistory:
+			var p proto.SwarmHistoryParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.histories = append(f.histories, p)
+			answer := f.swarmHistory
+			f.mu.Unlock()
+			if answer == nil {
+				return nil, proto.Errorf(proto.CodeNotFound, "swarm subscription does not exist")
+			}
+			return answer(p)
 		case proto.MethodStatsSubscribe:
 			var p proto.StatsSubscribeParams
 			if err := r.Decode(&p); err != nil {
@@ -432,6 +474,35 @@ func (f *chatServe) board(t *testing.T, e proto.SubagentsChangedParams) {
 	if err := s.Notify(proto.NotifySubagentsChanged, e); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// swarmPosts sends a swarm.posts event.
+func (f *chatServe) swarmPosts(t *testing.T, e proto.SwarmPostsParams) {
+	t.Helper()
+	f.mu.Lock()
+	s := f.server
+	f.mu.Unlock()
+	if err := s.Notify(proto.NotifySwarmPosts, e); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *chatServe) swarmSubscribes() []proto.SwarmSubscribeParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.swarms)
+}
+
+func (f *chatServe) swarmUnsubscribes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.swarmUnsubs)
+}
+
+func (f *chatServe) swarmHistories() []proto.SwarmHistoryParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.histories)
 }
 
 func (f *chatServe) boardSubscribes() []proto.SubagentsSubscribeParams {

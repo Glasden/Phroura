@@ -40,6 +40,10 @@ type chatAgents struct {
 	byScript map[string][]int
 	kids     map[string][]int
 	byRun    map[string]int
+	// swarms is the swarm the conversation coordinates (ADR-0110 §5), and bySwarm
+	// it by the call that added its first member.
+	swarms  []proto.ChatSwarm
+	bySwarm map[string]int
 	// live says that a subscription stands behind the snapshot: what it says runs
 	// was running a second ago. Without one it is as old as the subscription's end.
 	live bool
@@ -91,6 +95,9 @@ func chatAgentsOf(a *proto.ChatAgents) chatAgents {
 			w.Agents = agents
 			g.flows = append(g.flows, w)
 		}
+		for _, sw := range a.Swarms {
+			g.swarms = append(g.swarms, chatSwarmSafe(sw))
+		}
 	}
 	for i, s := range g.subs {
 		switch {
@@ -118,7 +125,37 @@ func chatAgentsOf(a *proto.ChatAgents) chatAgents {
 		}
 		g.byRun[w.Run] = i
 	}
+	for i, sw := range g.swarms {
+		if sw.ToolID == "" {
+			continue
+		}
+		if g.bySwarm == nil {
+			g.bySwarm = map[string]int{}
+		}
+		g.bySwarm[sw.ToolID] = i
+	}
 	return g
+}
+
+// chatSwarmSafe cleans a swarm's text for the screen: all of it is the agents'.
+func chatSwarmSafe(sw proto.ChatSwarm) proto.ChatSwarm {
+	sw.Title = textsafe.Line(sw.Title, proto.MaxChatAgentNameBytes)
+	sw.Goal = textsafe.Line(sw.Goal, proto.MaxChatAgentNoteBytes)
+	if sw.Last != nil {
+		last := *sw.Last
+		last.Agent = textsafe.Line(last.Agent, proto.MaxChatSwarmMemberBytes)
+		last.Text = textsafe.Line(last.Text, proto.MaxChatSwarmLastTextBytes)
+		sw.Last = &last
+	}
+	members := make([]proto.ChatSwarmMember, len(sw.Members))
+	for i, m := range sw.Members {
+		m.Name = textsafe.Line(m.Name, proto.MaxChatSwarmMemberBytes)
+		m.Role = textsafe.Line(m.Role, proto.MaxChatAgentNameBytes)
+		m.Model = textsafe.Line(m.Model, proto.MaxChatAgentNameBytes)
+		members[i] = m
+	}
+	sw.Members = members
+	return sw
 }
 
 // PauseAgents says that no subscription stands behind the snapshot any more: it
@@ -127,7 +164,7 @@ func (p *ChatPane) PauseAgents() { p.agents.live, p.dels.live = false, false }
 
 // Agents is the snapshot the pane holds, for tests and the app.
 func (p *ChatPane) Agents() proto.ChatAgents {
-	return proto.ChatAgents{Subagents: p.agents.subs, Workflows: p.agents.flows}
+	return proto.ChatAgents{Subagents: p.agents.subs, Workflows: p.agents.flows, Swarms: p.agents.swarms}
 }
 
 // subagentOf is the subagent a call started, nil for none the snapshot knows.
@@ -157,6 +194,18 @@ func (p *ChatPane) workflowOf(it *ChatItem) *proto.ChatWorkflow {
 	return nil
 }
 
+// swarmOf is the swarm whose first member a call added, nil for none the snapshot
+// knows.
+func (p *ChatPane) swarmOf(it *ChatItem) *proto.ChatSwarm {
+	if it.Kind != proto.ChatKindToolUse || it.ToolID == "" {
+		return nil
+	}
+	if i, ok := p.agents.bySwarm[it.ToolID]; ok {
+		return &p.agents.swarms[i]
+	}
+	return nil
+}
+
 // byItsScript says that a subagent goes with the call of the code that started it:
 // that call is loaded.
 func (p *ChatPane) byItsScript(s *proto.ChatSubagent) bool {
@@ -167,28 +216,37 @@ func (p *ChatPane) byItsScript(s *proto.ChatSubagent) bool {
 	return ok && k < len(p.items)
 }
 
-// agentsIn are the subagents and the workflows that the calls of the items from
-// to to started, in the calls' order, as places in the snapshot.
-func (p *ChatPane) agentsIn(from, to int) (subs, flows []int) {
+// chatAgentsAt are the subagents, the workflows and the swarms that a stretch of
+// the record's calls started, as places in the snapshot.
+type chatAgentsAt struct{ subs, flows, swarms []int }
+
+func (a chatAgentsAt) empty() bool { return len(a.subs)+len(a.flows)+len(a.swarms) == 0 }
+
+// agentsIn are the subagents, the workflows and the swarms that the calls of the
+// items from to to started, in the calls' order.
+func (p *ChatPane) agentsIn(from, to int) (at chatAgentsAt) {
 	g := &p.agents
-	if len(g.byTool) == 0 && len(g.byRun) == 0 {
-		return nil, nil
+	if len(g.byTool) == 0 && len(g.byRun) == 0 && len(g.bySwarm) == 0 {
+		return at
 	}
 	for k := from; k < to; k++ {
 		it := &p.items[k]
 		// A subagent that Code Mode code started goes with the code's call, which the
 		// record has from the start; its own call only once it ended (§6.13).
 		if s := p.subagentOf(it); s != nil && !p.byItsScript(s) {
-			subs = append(subs, g.byTool[it.ToolID])
+			at.subs = append(at.subs, g.byTool[it.ToolID])
 		}
 		if it.Kind == proto.ChatKindToolUse && it.ToolID != "" {
-			subs = append(subs, g.byScript[it.ToolID]...)
+			at.subs = append(at.subs, g.byScript[it.ToolID]...)
 		}
 		if w := p.workflowOf(it); w != nil {
-			flows = append(flows, g.byRun[w.Run])
+			at.flows = append(at.flows, g.byRun[w.Run])
+		}
+		if sw := p.swarmOf(it); sw != nil {
+			at.swarms = append(at.swarms, g.bySwarm[it.ToolID])
 		}
 	}
-	return subs, flows
+	return at
 }
 
 // chatAgentRow is a row of a list of subagents: which, and how deep under the one
@@ -226,24 +284,25 @@ func (p *ChatPane) toggleAgentsMore(key chatAgentsKey) {
 }
 
 // chatAgentsUnder builds, under the line of the segment or the work of key, the
-// subagents and the workflows its calls started, indent in, as far as its text: a
-// row for each subagent, a card for each workflow, the cards of each delegation's
-// round (ADR-0045). open shows an agent's own record.
-func chatAgentsUnder(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key chatAgentsKey, subs, flows, dels []int, indent float32, open chatSubOpen) {
+// subagents, the workflows and the swarms its calls started, indent in, as far as
+// its text: a row for each subagent, a card for each workflow and swarm, the cards
+// of each delegation's round (ADR-0045). open shows an agent's own record, board a
+// swarm's board.
+func chatAgentsUnder(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key chatAgentsKey, at chatAgentsAt, dels []int, indent float32, open chatSubOpen, board func()) {
 	tx := locales.In(c.Locale())
 	if p.levels.agents == ChatCardsHidden {
-		subs, flows = nil, nil
+		at = chatAgentsAt{}
 	}
 	// The line of each kind, where the settings have one, opens into the rows and the
 	// cards it stands for (ADR-0060).
 	lineKey := strconv.FormatInt(key.Offset, 10) + ":" + strconv.Itoa(key.Index) + ":" + strconv.FormatBool(key.Turn)
 	ui.Column(c.Key("chat-agents")).Shrink(0).Gap(t.Space(2)).Padding(t.Space(.5), 0, t.Space(1.5), indent).Children(func() {
-		native := func() { chatNativeUnder(c, t, tx, p, key, subs, flows, open) }
+		native := func() { chatNativeUnder(c, t, tx, p, key, at, open, board) }
 		switch {
-		case len(subs)+len(flows) == 0:
+		case at.empty():
 		case p.levels.agents == ChatCardsLine:
 			ui.Column(c.Key("agents-line")).Shrink(0).Children(func() {
-				chatCardsFold(c, t, p, chatAgentsLine(t, tx, p, "agents:"+lineKey, subs, flows), native)
+				chatCardsFold(c, t, p, chatAgentsLine(t, tx, p, "agents:"+lineKey, at), native)
 			})
 		default:
 			native()
@@ -262,10 +321,10 @@ func chatAgentsUnder(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key 
 	})
 }
 
-// chatNativeUnder builds the native subagents subs and the workflows flows a line of
-// the work started, in full: a row for each subagent, a card for each workflow.
-func chatNativeUnder(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, key chatAgentsKey, subs, flows []int, open chatSubOpen) {
-	rows := p.agentRows(subs)
+// chatNativeUnder builds the native subagents, workflows and swarms a line of the
+// work started, in full: a row for each subagent, a card for each workflow and swarm.
+func chatNativeUnder(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, key chatAgentsKey, at chatAgentsAt, open chatSubOpen, board func()) {
+	rows := p.agentRows(at.subs)
 	ui.Column(c.Key("native")).Shrink(0).Gap(t.Space(2)).Children(func() {
 		if len(rows) > 0 {
 			// Its rows reach as far left as a line of the work's hover does, past
@@ -289,9 +348,13 @@ func chatNativeUnder(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *Cha
 				}
 			})
 		}
-		for _, i := range flows {
+		for _, i := range at.flows {
 			w := &p.agents.flows[i]
 			chatWorkflowCard(c.Key(w.Run), t, tx, p, chatAgentsKey{ChatKey: key.ChatKey, Turn: key.Turn, Run: w.Run}, w, open)
+		}
+		for _, i := range at.swarms {
+			sw := &p.agents.swarms[i]
+			chatSwarmCard(c.Key("swarm:"+sw.ID), t, tx, p, chatAgentsKey{ChatKey: key.ChatKey, Turn: key.Turn, Run: "swarm:" + sw.ID}, sw, open, board)
 		}
 	})
 }
@@ -313,6 +376,8 @@ func chatAgentStateWord(tx locales.Messages, state string, flow bool) string {
 		return tx.ChatAgentStopped()
 	case proto.ChatAgentInterrupted:
 		return tx.ChatAgentInterrupted()
+	case proto.ChatAgentIdle:
+		return tx.ChatAgentIdle()
 	}
 	return ""
 }

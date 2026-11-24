@@ -2289,6 +2289,11 @@ const (
 	// DoAgentsShow opens Session's subagents tab and chooses it, the right island
 	// showing (ADR-0067): the user's doing only.
 	DoAgentsShow
+	// DoSwarmBoardShow opens, in Session's subagents tab, the board of its
+	// conversation's swarm, or with On false goes back to the tab's list (ADR-0110 §6).
+	DoSwarmBoardShow
+	// DoSwarmHistory asks for older posts of the board Session's subagents tab shows.
+	DoSwarmHistory
 	// DoStatsShow opens Session's data tab and chooses it, the right island
 	// showing (ADR-0101): the user's doing only.
 	DoStatsShow

@@ -172,6 +172,7 @@ type agentsTab struct {
 func (t *agentsTab) release(a *App) {
 	if cs := a.chats[t.owner]; cs != nil {
 		a.chatSubDrop(cs)
+		a.swarmClose(cs)
 	}
 }
 

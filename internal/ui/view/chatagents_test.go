@@ -28,7 +28,8 @@ func TestChatAgentsMatchTheRecord(t *testing.T) {
 	p.SetAgents(a)
 
 	tr := &p.turns[0]
-	subs, flows := p.agentsIn(tr.from, tr.tail)
+	at := p.agentsIn(tr.from, tr.tail)
+	subs, flows := at.subs, at.flows
 	if !slices.Equal(subs, []int{0, 1}) || !slices.Equal(flows, []int{0}) {
 		t.Fatalf("subagents %v, workflows %v", subs, flows)
 	}
@@ -74,7 +75,7 @@ func TestChatAgentsMatchTheRecord(t *testing.T) {
 	}
 
 	p.SetAgents(nil)
-	if subs, flows := p.agentsIn(tr.from, tr.tail); len(subs)+len(flows) != 0 || !p.Agents().Empty() {
+	if at := p.agentsIn(tr.from, tr.tail); !at.empty() || !p.Agents().Empty() {
 		t.Fatal("a snapshot outlived the one that replaced it")
 	}
 	p.SetAgents(chatAgentsRunning("en"))

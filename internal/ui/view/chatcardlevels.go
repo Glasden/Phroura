@@ -82,9 +82,9 @@ func (p *ChatPane) SetCardLevels(agents, dels ChatCards) {
 }
 
 // agentsShownIn are agentsIn as far as they show: none where their cards are hidden.
-func (p *ChatPane) agentsShownIn(from, to int) (subs, flows []int) {
+func (p *ChatPane) agentsShownIn(from, to int) chatAgentsAt {
 	if p.levels.agents == ChatCardsHidden {
-		return nil, nil
+		return chatAgentsAt{}
 	}
 	return p.agentsIn(from, to)
 }
@@ -259,7 +259,7 @@ func chatAgentStatePart(t *theme.Tokens, tx locales.Messages, state string, flow
 // chatAgentStateRank orders native agents' states on a line.
 func chatAgentStateRank(state string) int {
 	switch state {
-	case proto.ChatAgentRunning:
+	case proto.ChatAgentRunning, proto.ChatAgentIdle:
 		return 0
 	case proto.ChatAgentFailed:
 		return 1
@@ -402,11 +402,12 @@ func chatCardsFold(c *ui.Context, t *theme.Tokens, p *ChatPane, l chatCardsLine,
 	}
 }
 
-// chatAgentsLine is the line of the native subagents subs and the workflows flows a
+// chatAgentsLine is the line of the native subagents, workflows and swarms a
 // segment's calls started: their marks and names, that they started, and how they
 // stand, counted by state where they stand apart. The subagents they started in
-// turn are in neither.
-func chatAgentsLine(t *theme.Tokens, tx locales.Messages, p *ChatPane, key string, subs, flows []int) chatCardsLine {
+// turn are in none.
+func chatAgentsLine(t *theme.Tokens, tx locales.Messages, p *ChatPane, key string, at chatAgentsAt) chatCardsLine {
+	subs, flows := at.subs, at.flows
 	l := chatCardsLine{key: key, verb: tx.ChatCardsStarted(), end: true, still: !p.agents.live}
 	var names []string
 	var tally chatStateTally
@@ -428,6 +429,12 @@ func chatAgentsLine(t *theme.Tokens, tx locales.Messages, p *ChatPane, key strin
 		names = append(names, name)
 		// Several that failed say it as subagents do, unless they are workflows alone.
 		tally.add(w.State, chatAgentStateRank(w.State), chatAgentStatePart(t, tx, w.State, true), chatAgentStatePart(t, tx, w.State, flowsOnly))
+	}
+	for _, i := range at.swarms {
+		sw := &p.agents.swarms[i]
+		l.marks = chatAddMark(l.marks, icons.MessagesSquare)
+		names = append(names, chatSwarmName(tx, sw))
+		tally.add(sw.State, chatAgentStateRank(sw.State), chatAgentStatePart(t, tx, sw.State, true), chatAgentStatePart(t, tx, sw.State, flowsOnly))
 	}
 	l.names, l.state = chatNames(tx, names), tally.parts(tx, false)
 	return l

@@ -81,6 +81,9 @@ type chatState struct {
 	sub *chatState
 	// board is the subscription to the conversation's subagents (subagents.go).
 	board subagentsWatch
+	// swarm is the subscription to its swarm's board while the subagents tab shows it
+	// (swarmboard.go).
+	swarm swarmWatch
 	// statsGone records a final stats failure until this conversation changes.
 	statsGone bool
 }
@@ -364,6 +367,7 @@ func (a *App) chatForget(cs *chatState) {
 	// A subagent's record is of the conversation that goes, and so is what its
 	// subagents are doing.
 	a.chatSubDrop(cs)
+	a.swarmClose(cs)
 	a.boardForget(cs)
 	cs.generation++
 	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
@@ -404,6 +408,7 @@ func (a *App) chatDrop(name string) {
 	}
 	cs.stopModelWatch()
 	a.chatSubDrop(cs)
+	a.swarmClose(cs)
 	a.boardForget(cs)
 	a.chatAttachDrop(cs)
 	a.statsForget(name)
@@ -584,6 +589,7 @@ func (a *App) syncChats() {
 			a.chatEndSubscription(cs)
 		}
 		a.chatSubSync(c, name, cs, tab, ready)
+		a.swarmSync(c, cs, tab, ready)
 		// The chip shows for the member a stack shows, terminal or Chat (ADR-0067).
 		a.boardSync(c, cs, !api && (seen || tab), ready)
 		if shows {

@@ -211,15 +211,15 @@ func chatWork(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 		if m.Settings.ChatImages {
 			refs = p.segmentImages(tr.from, tr.tail)
 		}
-		subs, flows := p.agentsShownIn(tr.from, tr.tail)
+		at := p.agentsShownIn(tr.from, tr.tail)
 		dels := p.delegationsIn(tr.from, tr.tail)
-		if len(refs) > 0 || len(subs) > 0 || len(flows) > 0 || len(dels) > 0 {
+		if len(refs) > 0 || !at.empty() || len(dels) > 0 {
 			under = func() {
 				if len(refs) > 0 {
 					chatShots(c, t, m, p, name, refs, 0)
 				}
-				if len(subs) > 0 || len(flows) > 0 || len(dels) > 0 {
-					chatAgentsUnder(c, t, m, p, chatAgentsKey{ChatKey: tr.key(p.items), Turn: true}, subs, flows, dels, 0, m.chatSubOpener(name))
+				if !at.empty() || len(dels) > 0 {
+					chatAgentsUnder(c, t, m, p, chatAgentsKey{ChatKey: tr.key(p.items), Turn: true}, at, dels, 0, m.chatSubOpener(name), m.swarmBoardOpener(name))
 				}
 			}
 		}
@@ -373,15 +373,15 @@ func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 	if m.Settings.ChatImages {
 		refs = p.segmentImages(part.from, part.to)
 	}
-	subs, flows := p.agentsShownIn(part.from, part.to)
+	at := p.agentsShownIn(part.from, part.to)
 	dels := p.delegationsIn(part.from, part.to)
-	if len(refs) > 0 || len(subs) > 0 || len(flows) > 0 || len(dels) > 0 {
+	if len(refs) > 0 || !at.empty() || len(dels) > 0 {
 		under = func() {
 			if len(refs) > 0 {
 				chatShots(c, t, m, p, name, refs, t.Chat.Indent)
 			}
-			if len(subs) > 0 || len(flows) > 0 || len(dels) > 0 {
-				chatAgentsUnder(c, t, m, p, chatAgentsKey{ChatKey: key}, subs, flows, dels, t.Chat.Indent, m.chatSubOpener(name))
+			if !at.empty() || len(dels) > 0 {
+				chatAgentsUnder(c, t, m, p, chatAgentsKey{ChatKey: key}, at, dels, t.Chat.Indent, m.chatSubOpener(name), m.swarmBoardOpener(name))
 			}
 		}
 	}

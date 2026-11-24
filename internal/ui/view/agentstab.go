@@ -62,6 +62,7 @@ const (
 	boardSub boardKind = iota
 	boardFlow
 	boardRound
+	boardSwarm
 )
 
 // boardItem is a row of the tab's list at its top level: a subagent no other
@@ -75,10 +76,12 @@ type boardItem struct {
 }
 
 // boardItems are the tab's two groups, the latest first in each, and what the
-// chip says of them: how many wait on the user, and the marks of what there is.
+// chip says of them: how many wait on the user, whether any of what runs is at work
+// rather than standing by, and the marks of what there is.
 type boardItems struct {
 	running, ended []boardItem
 	needs          int
+	working        bool
 	marks          []icons.Name
 }
 
@@ -107,12 +110,21 @@ func (b *chatBoard) items() boardItems {
 		}
 		subs = true
 		running := s.State == proto.ChatAgentRunning
+		out.working = out.working || running
 		add(boardItem{kind: boardSub, i: i, at: boardAt(running, s.StartedAt, s.EndedAt)}, running)
 	}
 	for i := range g.flows {
 		w := &g.flows[i]
 		running := w.State == proto.ChatAgentRunning
+		out.working = out.working || running
 		add(boardItem{kind: boardFlow, i: i, at: boardAt(running, w.StartedAt, w.EndedAt)}, running)
+	}
+	// A swarm standing by hasn't ended: it waits for posts (ADR-0110 §5).
+	for i := range g.swarms {
+		sw := &g.swarms[i]
+		running := sw.State == proto.ChatAgentRunning || sw.State == proto.ChatAgentIdle
+		out.working = out.working || sw.State == proto.ChatAgentRunning
+		add(boardItem{kind: boardSwarm, i: i, at: boardAt(running, sw.StartedAt, sw.EndedAt)}, running)
 	}
 	// A delegation's latest round is the one of its name that started last: a name
 	// delegated again after its last delegation closed starts over at round 1
@@ -134,6 +146,7 @@ func (b *chatBoard) items() boardItems {
 		i := latest[name]
 		r := &b.dels.rounds[i]
 		running := boardRoundRunning(r)
+		out.working = out.working || running
 		if r.Verdict == proto.VerdictNeedsUser {
 			out.needs++
 		}
@@ -167,6 +180,9 @@ func (b *chatBoard) items() boardItems {
 	}
 	if len(g.flows) > 0 {
 		out.marks = append(out.marks, icons.Workflow)
+	}
+	if len(g.swarms) > 0 {
+		out.marks = append(out.marks, icons.MessagesSquare)
 	}
 	if mark != 0 {
 		out.marks = append(out.marks, mark)
@@ -211,6 +227,8 @@ func agentsView(c *ui.Context, t *theme.Tokens, m *Model, id string, a *AgentsTa
 		empty(c, t, icons.Bot, tx.AgentsNoChatTitle(), tx.AgentsNoChatDesc(), "", nil)
 	case p.Sub != nil && p.Sub.Pane != nil:
 		agentsRecord(c, t, m, a, p)
+	case p.SwarmBoard != nil:
+		agentsSwarmBoard(c, t, m, a, p)
 	case !p.board.got:
 		ui.Column(c).Fill().Center().Children(func() { text(c, tx.AgentsLoading(), t.Type.Small, t.Color.TextMuted) })
 	default:
@@ -224,12 +242,21 @@ func agentsList(c *ui.Context, t *theme.Tokens, m *Model, a *AgentsTab, p *ChatP
 	tx := locales.In(c.Locale())
 	b := &p.board
 	items := b.items()
-	if len(items.running)+len(items.ended) == 0 {
+	bl := p.blockedAt()
+	if len(items.running)+len(items.ended) == 0 && len(bl.unmatched) == 0 {
 		empty(c, t, icons.Bot, tx.AgentsEmptyTitle(), tx.AgentsEmptyDesc(), "", nil)
 		return
 	}
 	ui.Scroll(c.Key("agents")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		ui.Column(c).Padding(theme.Space(2)).Gap(theme.Space(.5)).Children(func() {
+			// What waits for approval and matches no row is the session's (ADR-0110 §7).
+			if len(bl.unmatched) > 0 {
+				ui.Row(c.Key("approval")).Height(t.Height.MenuRow).Shrink(0).Padding(0, theme.Space(2)).Gap(theme.Space(2)).
+					AlignItems(ui.Center).Children(func() {
+					dot(c, theme.Space(2), t.Color.AccentDot)
+					text(c, tx.AgentsApprovalUnmatched(), t.Type.Small, t.Color.AccentInk).Shrink(1).MinWidth(0)
+				})
+			}
 			for _, g := range []struct {
 				title string
 				items []boardItem
@@ -239,9 +266,11 @@ func agentsList(c *ui.Context, t *theme.Tokens, m *Model, a *AgentsTab, p *ChatP
 				for _, it := range g.items {
 					switch it.kind {
 					case boardSub:
-						agentsSubRows(c, t, m, a.Session, b, it.i, 0)
+						agentsSubRows(c, t, m, a.Session, b, &bl, it.i, 0)
 					case boardFlow:
-						agentsFlowRows(c, t, m, a, b, it.i)
+						agentsFlowRows(c, t, m, a, b, &bl, it.i)
+					case boardSwarm:
+						agentsSwarmRows(c, t, m, a, b, &bl, it.i)
 					case boardRound:
 						agentsRoundRow(c, t, m, b, it.i)
 					}
@@ -303,26 +332,30 @@ func agentsRow(c *ui.Context, t *theme.Tokens, l agentsLine, end func()) bool {
 
 // agentsSubRows builds subagent i's row and, under it, those it started, as deep
 // as a Chat follows them.
-func agentsSubRows(c *ui.Context, t *theme.Tokens, m *Model, session string, b *chatBoard, i, depth int) {
+func agentsSubRows(c *ui.Context, t *theme.Tokens, m *Model, session string, b *chatBoard, bl *chatBlockedAt, i, depth int) {
 	tx := locales.In(c.Locale())
 	s := &b.agents.subs[i]
 	name, about := chatSubagentName(tx, s)
 	l := agentsLine{mark: icons.Bot, name: name, about: about, label: tx.ChatAgentLabel(name, chatAgentStateWord(tx, s.State, false)),
 		tip: tx.ChatSubOpen(), inset: float32(depth) * t.Chat.Indent}
-	if agentsRow(c.Key("sub-"+s.ID), t, l, func() { agentsEnd(c, t, tx, b, s.State, false, s.StartedAt, s.EndedAt) }) {
+	end := func() { agentsEnd(c, t, tx, b, s.State, false, s.StartedAt, s.EndedAt) }
+	if w, ok := bl.byID[s.ID]; ok {
+		end = func() { agentsBlockedEnd(c, t, tx, w) }
+	}
+	if agentsRow(c.Key("sub-"+s.ID), t, l, end) {
 		m.do(Action{Kind: DoChatAgentShow, Session: session, ID: s.ID})
 	}
 	if depth+1 >= chatAgentDepthMost {
 		return
 	}
 	for _, k := range b.agents.kids[s.ID] {
-		agentsSubRows(c, t, m, session, b, k, depth+1)
+		agentsSubRows(c, t, m, session, b, bl, k, depth+1)
 	}
 }
 
 // agentsFlowRows builds workflow i's row, which unfolds and folds it, and while it
 // is unfolded those of its agents.
-func agentsFlowRows(c *ui.Context, t *theme.Tokens, m *Model, a *AgentsTab, b *chatBoard, i int) {
+func agentsFlowRows(c *ui.Context, t *theme.Tokens, m *Model, a *AgentsTab, b *chatBoard, bl *chatBlockedAt, i int) {
 	tx := locales.In(c.Locale())
 	w := &b.agents.flows[i]
 	open, set := a.folds[w.Run]
@@ -359,9 +392,71 @@ func agentsFlowRows(c *ui.Context, t *theme.Tokens, m *Model, a *AgentsTab, b *c
 		if agent.ID != "" {
 			l.tip = tx.ChatSubOpen()
 		}
-		if agentsRow(c.Key("flow-"+w.Run+"-"+agent.ID), t, l, func() { chatAgentState(c, t, tx, agent.State, false, b.agents.live) }) {
+		end := func() { chatAgentState(c, t, tx, agent.State, false, b.agents.live) }
+		if wb, ok := bl.byID[agent.ID]; ok && agent.ID != "" {
+			end = func() { agentsBlockedEnd(c, t, tx, wb) }
+		}
+		if agentsRow(c.Key("flow-"+w.Run+"-"+agent.ID), t, l, end) {
 			m.do(Action{Kind: DoChatAgentShow, Session: a.Session, ID: agent.ID, Name: w.Run})
 		}
+	}
+}
+
+// agentsBlockedEnd builds the end of a row whose agent waits for approval: the
+// kiln red, as it waits on the user (DESIGN §5).
+func agentsBlockedEnd(c *ui.Context, t *theme.Tokens, tx locales.Messages, b proto.PaneBlocked) {
+	dot(c, theme.Space(2), t.Color.AccentDot)
+	text(c, tx.AgentsApproval(b.Tool), t.Type.Small, t.Color.AccentInk).Tooltip(b.Detail)
+}
+
+// agentsSwarmRows builds swarm i's row, which unfolds and folds it, and while it is
+// unfolded the rows of its members and of its board (ADR-0110 §5).
+func agentsSwarmRows(c *ui.Context, t *theme.Tokens, m *Model, a *AgentsTab, b *chatBoard, bl *chatBlockedAt, i int) {
+	tx := locales.In(c.Locale())
+	sw := &b.agents.swarms[i]
+	key := "swarm:" + sw.ID
+	open, set := a.folds[key]
+	if !set {
+		open = sw.State == proto.ChatAgentRunning || sw.State == proto.ChatAgentIdle
+	}
+	name := chatSwarmName(tx, sw)
+	tip := tx.AgentsUnfold()
+	if open {
+		tip = tx.AgentsFold()
+	}
+	l := agentsLine{mark: icons.MessagesSquare, name: name, about: chatJoin(tx.ChatSwarmMembers(len(sw.Members)), tx.ChatSwarmPosts(sw.Posts)),
+		label: tx.ChatSwarmLabel(name, chatAgentStateWord(tx, sw.State, true)), tip: tip, flow: true, open: open}
+	if agentsRow(c.Key("swarm-"+sw.ID), t, l, func() { agentsEnd(c, t, tx, b, sw.State, true, sw.StartedAt, sw.EndedAt) }) {
+		if a.folds == nil {
+			a.folds = map[string]bool{}
+		}
+		a.folds[key] = !open
+	}
+	if !open {
+		return
+	}
+	for k := range sw.Members {
+		mb := &sw.Members[k]
+		l := agentsLine{mark: icons.Bot, name: mb.Name, about: chatJoin(mb.Role, mb.Model),
+			label: tx.ChatAgentLabel(mb.Name, chatAgentStateWord(tx, mb.State, false)), tip: tx.ChatSubOpen(), inset: t.Chat.Indent}
+		end := func() { chatAgentState(c, t, tx, mb.State, false, b.agents.live) }
+		if wb, ok := bl.byID[mb.ID]; ok {
+			end = func() { agentsBlockedEnd(c, t, tx, wb) }
+		}
+		if agentsRow(c.Key("swarm-"+sw.ID+"-"+mb.ID), t, l, end) {
+			m.do(Action{Kind: DoChatAgentShow, Session: a.Session, ID: mb.ID})
+		}
+	}
+	board := agentsLine{mark: icons.MessageSquareText, name: tx.AgentsBoard(), about: tx.ChatSwarmPosts(sw.Posts),
+		label: tx.AgentsBoard(), tip: tx.ChatSwarmBoardOpen(), inset: t.Chat.Indent}
+	if agentsRow(c.Key("swarm-"+sw.ID+"-board"), t, board, func() {
+		if last := sw.Last; last != nil {
+			if at, ok := proto.ParseChatAgentTime(last.Time); ok {
+				text(c, agentsAgo(c, tx, at), t.Type.Small, t.Color.TextMuted)
+			}
+		}
+	}) {
+		m.do(Action{Kind: DoSwarmBoardShow, Session: a.Session, On: true})
 	}
 }
 
@@ -415,6 +510,11 @@ func agentsRoundRow(c *ui.Context, t *theme.Tokens, m *Model, b *chatBoard, i in
 // here is in the kiln red, as nothing of it waits on the user (DESIGN §5).
 func agentsEnd(c *ui.Context, t *theme.Tokens, tx locales.Messages, b *chatBoard, state string, flow bool, started, ended string) {
 	live := b.agents.live
+	if state == proto.ChatAgentIdle {
+		// Standing by: neither a time it has run nor one it ended.
+		chatAgentState(c, t, tx, state, flow, live)
+		return
+	}
 	if state == proto.ChatAgentRunning {
 		at, ok := proto.ParseChatAgentTime(started)
 		if !ok {
@@ -471,24 +571,37 @@ type agentsChipInfo struct {
 	marks          []icons.Name
 	word           string
 	needs, running bool
-	live           bool
+	// spin says that some of what runs is at work: a swarm standing by is no reason
+	// to turn.
+	spin bool
+	live bool
 }
 
 // agentsChipOf is what the chip says of name's subagents, and whether it shows: only
 // for a conversation that has some.
 func (m *Model) agentsChipOf(tx locales.Messages, name string) (agentsChipInfo, bool) {
 	p := m.Chats[name]
-	if p == nil || !p.board.got || m.NoTmux || m.Ended[name] || m.NoSlot[name] {
+	if p == nil || m.NoTmux || m.Ended[name] || m.NoSlot[name] {
 		return agentsChipInfo{}, false
 	}
-	items := p.board.items()
-	if len(items.running)+len(items.ended) == 0 {
+	// Subagents waiting for approval count as soon as the screen shows them, the
+	// snapshot or none (ADR-0110 §7).
+	var items boardItems
+	if p.board.got {
+		items = p.board.items()
+	}
+	needs := items.needs + len(p.blocked)
+	if len(items.running)+len(items.ended) == 0 && needs == 0 {
 		return agentsChipInfo{}, false
 	}
-	ch := agentsChipInfo{marks: items.marks, live: p.board.agents.live}
+	marks := items.marks
+	if len(marks) == 0 {
+		marks = []icons.Name{icons.Bot}
+	}
+	ch := agentsChipInfo{marks: marks, live: p.board.agents.live, spin: items.working}
 	switch {
-	case items.needs > 0:
-		ch.word, ch.needs = tx.AgentsChipNeeds(items.needs), true
+	case needs > 0:
+		ch.word, ch.needs = tx.AgentsChipNeeds(needs), true
 	case len(items.running) > 0:
 		ch.word, ch.running = tx.AgentsChipRunning(len(items.running)), true
 	default:
@@ -500,7 +613,7 @@ func (m *Model) agentsChipOf(tx locales.Messages, name string) (agentsChipInfo, 
 // agentsChipWidth is how wide the chip is, with its margin.
 func (m *Model) agentsChipWidth(t *theme.Tokens, ch agentsChipInfo) float32 {
 	w := theme.Space(1) + 2*theme.Space(1.5) + float32(len(ch.marks))*(t.Icon.Small+theme.Space(1)) + theme.Space(1) + m.textWidth(t, ch.word, t.Type.Small)
-	if ch.needs || ch.running {
+	if ch.needs || ch.running && ch.spin {
 		w += t.Icon.Small + theme.Space(1)
 	}
 	return w
@@ -528,7 +641,9 @@ func agentsChip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, ch agents
 				dot(c, theme.Space(2), t.Color.AccentDot)
 				text(c, ch.word, t.Type.Small, t.Color.AccentInk)
 			case ch.running:
-				widget.Spinner(c, t.Icon.Small, fg, time.Time{}, !ch.live)
+				if ch.spin {
+					widget.Spinner(c, t.Icon.Small, fg, time.Time{}, !ch.live)
+				}
 				text(c, ch.word, t.Type.Small, fg)
 			default:
 				text(c, ch.word, t.Type.Small, fg)

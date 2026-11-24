@@ -46,6 +46,10 @@ type agentStatus struct {
 	// chatRecord binds the input state to the transcript the hook reported.
 	chatRecord  string
 	chatProcess agentProcess
+	// waiting is what the agent's own record or screen said it waits on (protocol
+	// §6.5's waiting), "" from a hook: agy's proto.AgentWaitingSubagent leaves its
+	// composer in use (ADR-0110 §7).
+	waiting string
 	// self says that the agent's own record told its state (ADR-0034, applySelf): what
 	// a Chat may send on as on a hook's word, with no hook for the prompts needed, as
 	// the record tells of them. selfSet says that the state shown came from it and not
@@ -319,6 +323,15 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 			st.idleSince = at
 		}
 	}
+	if hasState {
+		waiting := ""
+		if state == proto.StateWaiting {
+			waiting = ag.Waiting
+		}
+		if st.waiting != waiting {
+			st.waiting, changed = waiting, true
+		}
+	}
 	if id := ag.SessionID; id != st.id && proto.ValidAgentSessionID(id) {
 		st.id, changed = id, true
 	}
@@ -380,7 +393,11 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	a.gitAgentsChanged()
 	a.editSession(name, func(row *widget.Session) { a.showStatus(row, st) })
 	if notifyWait && a.m.Settings.NotifyWaiting && a.outOfSight(name) {
-		a.notifySession(name, locales.In(i18n.Locale()).NotifyWaitingBody())
+		body := locales.In(i18n.Locale()).NotifyWaitingBody()
+		if st.waiting == proto.AgentWaitingSubagent {
+			body = locales.In(i18n.Locale()).NotifySubagentWaitingBody()
+		}
+		a.notifySession(name, body)
 	}
 	if st.id != "" && (state == proto.StateIdle || a.conversationTitle(st) == "") {
 		a.historySoon()
@@ -423,6 +440,15 @@ func (a *App) applySelfSnapshot(s proto.TmuxSnapshot) {
 		agents[name] = ag
 		a.paneMoved(name, ag, now)
 		a.applySelf(name, *ag, now)
+	}
+	// What waits on the user's approval is what the screen shows now, whatever a
+	// hook said since: the Chat, the subagents tab and the chip say it (ADR-0110 §7).
+	for name, cs := range a.chats {
+		var blocked []proto.PaneBlocked
+		if ag := agents[name]; ag != nil && ag.Waiting == proto.AgentWaitingSubagent && proto.ShownAgentKind(ag.Kind) == cs.agent {
+			blocked = ag.Blocked
+		}
+		cs.pane.SetBlocked(blocked)
 	}
 	a.chatPaneSweep(s, agents)
 }
@@ -469,6 +495,10 @@ func (a *App) showStatus(row *widget.Session, st agentStatus) {
 		// Idle, the agent's name and for how long (§9.2). Waiting, what shows is the
 		// agent's own words in quotes: with none, nothing.
 		row.Status = view.AgentInfoOf(st.kind).Name
+	}
+	if row.Status == "" && st.state == proto.StateWaiting && st.waiting == proto.AgentWaitingSubagent {
+		// No words of the agent's: what the screen showed (ADR-0110 §7).
+		row.Status = locales.In(i18n.Locale()).SessionSubagentWaiting()
 	}
 	row.Background = widget.SessionBackground{}
 	if st.state == proto.StateIdle {

@@ -983,9 +983,17 @@ func chatTaskNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name 
 }
 
 // taskAgents are the subagent and the workflow a task notice is of, as the snapshot
-// knows them: by the call that started it.
+// knows them: by the call that started it, or for agy's subagent replies, which
+// name no call, by the subagent its ref names (protocol §6.13).
 func (p *ChatPane) taskAgents(it *ChatItem) (*proto.ChatSubagent, *proto.ChatWorkflow) {
 	if it.ToolID == "" {
+		if it.Ref != "" {
+			for i := range p.agents.subs {
+				if s := &p.agents.subs[i]; s.ID == it.Ref {
+					return s, nil
+				}
+			}
+		}
 		return nil, nil
 	}
 	if i, ok := p.agents.byTool[it.ToolID]; ok {

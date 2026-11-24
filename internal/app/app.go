@@ -326,6 +326,10 @@ type App struct {
 	// which boardSerial numbers.
 	boardIDs    map[string]*chatState
 	boardSerial uint64
+	// swarmIDs are the chats by their subscriptions to their swarm's board (ADR-0110
+	// §6), which swarmSerial numbers.
+	swarmIDs    map[string]*chatState
+	swarmSerial uint64
 	statsIDs    map[string]*statsTab
 	statsSerial uint64
 	barStats    chatBarStats
@@ -955,6 +959,10 @@ func (a *App) do(action view.Action) {
 		a.chatSubShow(action.Session, action.ID, action.Name)
 	case view.DoAgentsShow:
 		a.openAgentsTab(action.Session)
+	case view.DoSwarmBoardShow:
+		a.swarmShow(action.Session, action.On)
+	case view.DoSwarmHistory:
+		a.swarmHistory(action.Session)
 	case view.DoStatsShow:
 		a.openStatsTab(action.Session, action.Name)
 	case view.DoChatImage:

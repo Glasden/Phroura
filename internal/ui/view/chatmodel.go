@@ -310,6 +310,12 @@ type ChatPane struct {
 	ModelsLoading  bool
 	// Prompt is the agent's prompt on the screen, while the session waits.
 	Prompt ChatPrompt
+	// SwarmBoard is the board of the conversation's swarm that its subagents tab
+	// shows, nil while it shows none (ADR-0110 §6).
+	SwarmBoard *SwarmBoard
+	// blocked are agy's subagents waiting for the user's approval, as the screen
+	// showed them last (ADR-0110 §7), made safe: empty while none waits.
+	blocked []proto.PaneBlocked
 	// Images are the images of tools' results the app took for the list's tiles
 	// (ADR-0039), by their keys; a key not in it is one the view asks for as its
 	// tile shows.

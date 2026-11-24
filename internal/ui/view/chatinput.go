@@ -94,6 +94,7 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 					chatWhere(c, t, m, s, p)
 					return
 				}
+				chatApprovalBar(c, t, m, p, name)
 				chatStatus(c, t, m, p, name)
 				chatQueueTray(c, t, m, p, name, func() {
 					if own {
@@ -326,7 +327,10 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 // there is (ADR-0024).
 func chatWaits(m *Model, p *ChatPane, name string) bool {
 	st, _ := m.session(name)
-	return st.State == widget.SessionWaiting || st.State == widget.SessionPending || p.Send == ChatSendWaiting ||
+	// agy's subagents waiting for approval leave the box in use: the bar above it says
+	// so, not the line (ADR-0110 §7).
+	waiting := st.State == widget.SessionWaiting && len(p.blocked) == 0
+	return waiting || st.State == widget.SessionPending || p.Send == ChatSendWaiting ||
 		p.Send == ChatSendSwitching && p.promptOpen()
 }
 

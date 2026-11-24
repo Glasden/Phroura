@@ -125,6 +125,13 @@ func (a *App) startServe(c *connection, helper string) {
 				}
 			})
 		},
+		OnSwarmPosts: func(p proto.SwarmPostsParams) {
+			a.o.Platform.Post(func() {
+				if live() {
+					a.swarmPosts(p)
+				}
+			})
+		},
 		OnStats: func(p proto.StatsChangedParams) {
 			a.o.Platform.Post(func() {
 				if live() {
