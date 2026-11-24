@@ -425,6 +425,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         _liveModel?.id != m?.id ||
         _liveModel?.name != m?.name ||
         _liveModel?.effort != m?.effort ||
+        _liveModel?.speed != m?.speed ||
         _liveModel?.planner != m?.planner ||
         _liveModel?.executor != m?.executor ||
         _conflict != conflict ||
@@ -721,6 +722,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
       // OpenCode's model default is a stop of its own, first.
       efforts: openCode ? [openCodeDefault, ...m.efforts.where((e) => e != openCodeDefault)] : m.efforts,
       defaultEffort: m.defaultEffort,
+      tiers: m.tiers,
     );
   }
 
@@ -804,7 +806,13 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
       // serve would send it to whichever Codex is the pane's now, with a record of
       // its own or not.
       if (agent == 'codex' && (codexBeforeRecord || _paneCatalog != null)) {
-        final listed = _paneOptions.any((o) => o.id == change.model && o.efforts.contains(change.effort));
+        final speed = change.speed;
+        final listed = _paneOptions.any(
+          (o) =>
+              o.id == change.model &&
+              o.efforts.contains(change.effort) &&
+              (speed == null || speed == 'standard' || o.tiers.contains(speed)),
+        );
         if (_paneCatalog != generation || !listed) return const Sent.not(NotSent.changed);
       }
       // OpenCode's default stop sends no variant (protocol §6.23).
@@ -819,6 +827,8 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
           model: change.model,
           effort: effort,
           ultracode: change.ultracode,
+          fast: change.fast,
+          speed: change.speed,
           binding: change.binding,
         ),
       );
@@ -829,11 +839,15 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         if (model == null || effort == null) return const Sent.not(NotSent.other);
         // chat.model's result doesn't say whose rules its current follows: Codex's here.
         final told = result.current == null ? null : ChatModelSelection.parse(result.current!.toJson(), live: false);
-        final current = told ?? ChatModelSelection(model, effort: effort);
+        final current = told ?? ChatModelSelection(model, effort: effort, speed: change.speed);
         ++_modelRead;
         _takeLiveModel(current);
         // ModelSwitch can confirm immediately from state.model.
-        return current.id == model && current.effort == effort ? const Sent.ok() : const Sent.not(NotSent.other);
+        return current.id == model &&
+                current.effort == effort &&
+                (change.speed == null || current.speed == change.speed)
+            ? const Sent.ok()
+            : const Sent.not(NotSent.other);
       }
       if (live) {
         final current = result.current;

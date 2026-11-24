@@ -2556,7 +2556,7 @@
   "@modelNoMatch": {
     "description": "The model list when no model matches the search."
   },
-  "modelSheetClaude": "Model and Ultracode",
+  "modelSheetClaude": "Model, Ultracode and fast mode",
   "@modelSheetClaude": {
     "description": "Screen-reader label of Claude's picker sheet."
   },
@@ -2568,13 +2568,46 @@
   "@modelUltracodeNote": {
     "description": "Under the Ultracode switch."
   },
-  "modelNoteClaude": "Claude Code keeps the model and effort as the default for new sessions; Max and Ultracode apply to this session only.",
+  "modelFast": "Fast mode",
+  "@modelFast": {
+    "description": "Claude's fast mode switch in the picker sheet (/fast on, /fast off)."
+  },
+  "modelFastNote": "Faster output at a higher rate; may switch to Opus",
+  "@modelFastNote": {
+    "description": "Under the fast mode switch."
+  },
+  "modelSpeed": "Speed",
+  "@modelSpeed": {
+    "description": "Label of Codex's row of speeds (service tiers) in the picker sheet."
+  },
+  "modelSpeedStandard": "Standard",
+  "@modelSpeedStandard": {
+    "description": "Codex's standard service tier."
+  },
+  "modelSpeedFast": "Fast",
+  "@modelSpeedFast": {
+    "description": "Codex's priority service tier, and Claude's fast mode after the model's name."
+  },
+  "modelSpeedUltrafast": "Ultrafast",
+  "@modelSpeedUltrafast": {
+    "description": "Codex's ultrafast service tier."
+  },
+  "modelNoteClaude": "Claude Code keeps the model, effort and fast mode as the default for new sessions; Max and Ultracode apply to this session only.",
   "@modelNoteClaude": {
     "description": "Small print under Claude's picker sheet."
   },
   "modelNoteSession": "Changes apply to the current {agent} session.",
   "@modelNoteSession": {
     "description": "Scope of the Pi or Codex model selection.",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "modelNoteSpeed": "Changes apply to the current {agent} session. Fast and Ultrafast answer sooner and count usage at a higher rate.",
+  "@modelNoteSpeed": {
+    "description": "Small print under Codex's picker sheet when the model has speeds.",
     "placeholders": {
       "agent": {
         "type": "String"

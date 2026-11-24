@@ -262,7 +262,7 @@ void main() {
     await settle(tester);
     expect(find.byType(ModelSheet), findsOneWidget);
     expect(_inputOverPicker(tester), isFalse, reason: 'the sheet stands over the input');
-    expect(find.text('Claude Code 会把模型和强度存为新会话的默认值；最高和 Ultracode 只对本会话生效。'), findsOneWidget);
+    expect(find.text('Claude Code 会把模型、强度和快速模式存为新会话的默认值；最高和 Ultracode 只对本会话生效。'), findsOneWidget);
 
     await tester.tap(find.text('模型'));
     await tester.pump();
@@ -286,6 +286,98 @@ void main() {
     expect(find.text('正在切换…'), findsNothing);
   });
 
+  testWidgets('the sheet turns fast mode on after the rest, and the title says so (ADR-0103)', (tester) async {
+    final store = chatStore();
+    await pumpChat(tester, store, 'attach');
+    final chat = chatOf(store, 'attach');
+    await _openBar(tester);
+    await tester.tap(find.text('Opus 5.5 高'));
+    await tester.pump();
+    await settle(tester);
+    expect(find.text('快速模式'), findsOneWidget);
+    expect(find.text('速度'), findsNothing, reason: "Claude's speed is the switch, not Codex's row");
+    await tester.tap(find.text('Ultracode').first);
+    await tester.pump();
+    await tester.tap(find.text('快速模式'));
+    await tester.pump();
+    await tester.tap(find.text('完成'));
+    await tester.pump();
+    await settle(tester);
+    await settle(tester);
+    expect(_userRows(chat), ['/effort ultracode on', '/fast on']);
+    expect(chat.state.model?['speed'], 'fast');
+    final semantics = tester.ensureSemantics();
+    expect(
+      find.bySemanticsLabel(RegExp('Opus 5.5 高 · Ultracode · 快速')),
+      findsOneWidget,
+      reason: 'the model button says fast mode',
+    );
+    semantics.dispose();
+
+    await _openBar(tester);
+    expect(find.text('· 快速'), findsOneWidget, reason: "the bar's title too");
+    await tester.tap(find.text('Opus 5.5 高'));
+    await tester.pump();
+    await settle(tester);
+    await tester.tap(find.text('快速模式'));
+    await tester.pump();
+    await tester.tap(find.text('完成'));
+    await tester.pump();
+    await settle(tester);
+    expect(_userRows(chat).last, '/fast off');
+    expect(chat.state.model?['speed'], 'standard');
+  });
+
+  testWidgets("Codex: the sheet has the model's speeds and sends one only when it changed (ADR-0103)", (tester) async {
+    final store = chatStore();
+    await pumpChat(tester, store, r'$7');
+    final chat = chatOf(store, r'$7');
+    await _openBar(tester);
+    await tester.tap(find.text('GPT-6-Astra 高'));
+    await tester.pump();
+    await settle(tester);
+    // GPT-6-Astra has the priority tier only.
+    expect(find.text('速度'), findsOneWidget);
+    expect(find.text('标准'), findsOneWidget);
+    expect(find.text('快速'), findsOneWidget);
+    expect(find.text('极速'), findsNothing);
+    expect(find.text('更改应用于当前 Codex 会话。快速和极速响应更快，用量按更高的倍率计。'), findsOneWidget);
+    await tester.tap(find.text('快速'));
+    await tester.pump();
+    expect(find.text('· 快速'), findsNothing, reason: 'the sheet covers the title; it says it once back');
+
+    await tester.tap(find.text('模型'));
+    await tester.pump();
+    await settle(tester);
+    await tester.tap(find.text('GPT-6.1-Sol'));
+    await tester.pump();
+    await settle(tester);
+    expect(find.text('极速'), findsOneWidget, reason: 'GPT-6.1-Sol has ultrafast too');
+    await tester.tap(find.text('极速'));
+    await tester.pump();
+    await tester.tap(find.text('完成'));
+    await tester.pump();
+    await settle(tester);
+    expect(chat.state.model?['id'], 'gpt-6.1-sol');
+    expect(chat.state.model?['effort'], 'high');
+    expect(chat.state.model?['speed'], 'ultrafast');
+    expect(find.text('正在切换…'), findsNothing);
+
+    // A model without tiers has no speed row.
+    await _openBar(tester);
+    expect(find.text('· 极速'), findsOneWidget, reason: "the bar's title says the speed");
+    await tester.tap(find.text('GPT-6.1-Sol 高'));
+    await tester.pump();
+    await settle(tester);
+    await tester.tap(find.text('模型'));
+    await tester.pump();
+    await settle(tester);
+    await tester.tap(find.text('GPT-6.1-Terra'));
+    await tester.pump();
+    await settle(tester);
+    expect(find.text('速度'), findsNothing);
+  });
+
   testWidgets("Codex: the bar has the model's levels; a model takes its default level", (tester) async {
     final store = chatStore();
     await pumpChat(tester, store, r'$7');
@@ -299,7 +391,7 @@ void main() {
     await tester.tap(find.text('GPT-6-Astra Ultra'));
     await tester.pump();
     await settle(tester);
-    expect(find.text('更改应用于当前 Codex 会话。'), findsOneWidget);
+    expect(find.text('更改应用于当前 Codex 会话。快速和极速响应更快，用量按更高的倍率计。'), findsOneWidget);
     expect(find.text('Ultracode'), findsNothing);
     await tester.tap(find.text('模型'));
     await tester.pump();
@@ -436,6 +528,26 @@ void main() {
       ModelChange.ultracode(true),
     ]);
     expect(from.changesFrom(from, claude: true), isEmpty);
+    // Fast mode goes last: /fast on may change the model (ADR-0103).
+    expect(const ModelPick(model: 'sonnet', ultracode: true, fast: true).changesFrom(from, claude: true), const [
+      ModelChange.model('sonnet'),
+      ModelChange.ultracode(true),
+      ModelChange.fast(true),
+    ]);
+    const astra = ModelPick(model: 'gpt-6-astra', effort: 'high', speed: 'standard');
+    expect(astra.copyWith(speed: 'priority').changesFrom(astra, claude: false), const [
+      ModelChange.codex('gpt-6-astra', 'high', 'priority'),
+    ]);
+    expect(astra.copyWith(effort: 'max').changesFrom(astra, claude: false), const [
+      ModelChange.codex('gpt-6-astra', 'max'),
+    ], reason: 'an unchanged speed is not sent');
+    expect(const ModelPick(model: 'gpt-6-astra', effort: 'max').changesFrom(astra, claude: false), const [
+      ModelChange.codex('gpt-6-astra', 'max'),
+    ], reason: 'nor an unknown one');
+    expect(codexSpeeds(const ['priority', 'flex']), ['standard', 'priority']);
+    expect(codexSpeeds(const ['ultrafast', 'priority']), ['standard', 'priority', 'ultrafast']);
+    expect(codexSpeeds(const ['flex']), isEmpty, reason: 'flex is never offered');
+    expect(codexSpeeds(const []), isEmpty);
     expect(
       const ModelPick(
         model: 'gpt-6.1-terra',
@@ -518,6 +630,36 @@ void main() {
       await tester.pump();
       await settle(tester);
       await shot(tester, 'model-j4-list-$look');
+    });
+
+    testWidgets('model j6 speed $look', (tester) async {
+      await open(tester, 'attach');
+      await _openBar(tester);
+      await tester.tap(find.text('Opus 5.5 高'));
+      await tester.pump();
+      await settle(tester);
+      await tester.tap(find.text('快速模式'));
+      await tester.pump();
+      await settle(tester);
+      await shot(tester, 'model-j6-claude-fast-$look');
+    });
+
+    testWidgets('model j6 codex speed $look', (tester) async {
+      await open(tester, r'$7');
+      await _openBar(tester);
+      await tester.tap(find.text('GPT-6-Astra 高'));
+      await tester.pump();
+      await settle(tester);
+      await tester.tap(find.text('模型'));
+      await tester.pump();
+      await settle(tester);
+      await tester.tap(find.text('GPT-6.1-Sol'));
+      await tester.pump();
+      await settle(tester);
+      await tester.tap(find.text('极速'));
+      await tester.pump();
+      await settle(tester);
+      await shot(tester, 'model-j6-codex-speed-$look');
     });
 
     testWidgets('model j5 switching $look', (tester) async {

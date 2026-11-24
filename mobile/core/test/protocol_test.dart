@@ -12,16 +12,7 @@ void main() {
   test('frozen protocol vectors remain verbatim in protocol.md', () {
     final doc = File('../../docs/protocol.md').readAsStringSync();
     for (final entry in copies.entries) {
-      final block = entry.value as String;
-      // chat_control_test also parses the updated blocks with Codex pane examples.
-      final excerpts = switch (entry.key) {
-        '6.16.0' => block.split('\n// Pi：'),
-        '6.23.0' => block.split(RegExp(r'\n// Codex：型号和等级一起\n[^\n]+\n')),
-        _ => [block],
-      };
-      for (final excerpt in excerpts) {
-        expect(doc, contains(excerpt), reason: entry.key);
-      }
+      expect(doc, contains(entry.value as String), reason: entry.key);
     }
   });
   test('hello and tmux session examples', () {
@@ -38,13 +29,16 @@ void main() {
   });
   test('every chat.rows, history and ChatRow vector roundtrips', () {
     int updates = 0, rows = 0;
+    final speeds = <Object?>[];
     for (final key in ['6.13.0', '6.13.1']) {
       for (final line in (copies[key] as String).split('\n')) {
         if (!line.startsWith('{')) continue;
         final j = jsonMap(jsonDecode(line));
         if (j['method'] == 'chat.rows') {
-          final u = ChatUpdate.fromJson(jsonMap(j['params']));
+          final params = jsonMap(j['params']);
+          final u = ChatUpdate.fromJson(params, agent: params['subscriptionId'] == 'cs_4' ? 'codex' : null);
           expect(ChatUpdate.fromJson(u.toJson()).toJson(), u.toJson());
+          if (u.model?.containsKey('speed') == true) speeds.add(u.model!['speed']);
           updates++;
         } else if (j.containsKey('offset')) {
           final r = ChatRow.fromJson(j);
@@ -60,6 +54,7 @@ void main() {
     }
     expect(updates, greaterThan(10));
     expect(rows, greaterThan(10));
+    expect(speeds, ['priority']);
   });
   test('OpenCode subscribes by session and reloads the latest page on reconnect (§6.13)', () async {
     final subscription = jsonMap(jsonDecode(copies['6.13.3'] as String));
@@ -359,6 +354,29 @@ void main() {
     state.apply(const ChatUpdate(model: {'name': 'B', 'window': 200}));
     state.apply(const ChatUpdate(model: {'name': 'C'}));
     expect(state.model, {'name': 'C', 'effort': 'high'});
+  });
+  test('model speed merges fieldwise and reset replaces it', () {
+    final state = ChatState();
+    void apply(JsonMap model, {bool reset = false}) =>
+        state.apply(ChatUpdate.fromJson({'model': model, if (reset) 'reset': true}, agent: 'claude'));
+
+    apply({'id': 'a', 'speed': 'fast'});
+    apply({'id': 'b', 'effort': 'high'});
+    expect(state.model, {'id': 'b', 'effort': 'high', 'speed': 'fast'});
+    for (final speed in [null, true, 'priority', 'ultrafast', 'unknown']) {
+      apply({'effort': 'low', 'speed': speed});
+      expect(state.model, {'id': 'b', 'effort': 'low', 'speed': 'fast'});
+    }
+    state.apply(const ChatUpdate(model: {'speed': 1}));
+    expect(state.model?['speed'], 'fast');
+    apply({'speed': 'standard'});
+    expect(state.model?['speed'], 'standard');
+    apply({'id': 'c', 'speed': 'unknown'}, reset: true);
+    expect(state.model, {'id': 'c'});
+    apply({'speed': 'fast'}, reset: true);
+    expect(state.model, {'speed': 'fast'});
+    apply({'speed': 'priority'}, reset: true);
+    expect(state.model, isNull);
   });
   test('chat accumulator applies reset, row identity, metadata, compaction', () {
     final state = ChatState();

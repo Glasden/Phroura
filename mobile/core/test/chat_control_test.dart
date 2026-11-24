@@ -75,8 +75,8 @@ final fill = ChatFillParams(session: 'ph-web-1', agent: 'claude', token: 'a' * 6
 void main() {
   final vectors = jsonMap(jsonDecode(File('test/fixtures/protocol_vectors.json').readAsStringSync()));
   final doc = File('../../docs/protocol.md').readAsStringSync();
-  final codexReads = firstExample(doc, '### 6.16 `chat.models`');
-  final codexWrites = firstExample(doc, '### 6.23 `chat.model`');
+  final codexReads = vectors['6.16.0'] as String;
+  final codexWrites = vectors['6.23.0'] as String;
   late final agyReads = objects(firstExample(doc, '**agy**（ADR-0090 第 2 条，ADR-0100 第 7 条）'));
   test('control vectors remain verbatim in protocol.md before parsing', () {
     var total = 0;
@@ -95,11 +95,7 @@ void main() {
       '6.23.1',
       '6.29.0',
     ]) {
-      final block = switch (section) {
-        '6.16.0' => codexReads,
-        '6.23.0' => codexWrites,
-        _ => vectors[section] as String,
-      };
+      final block = vectors[section] as String;
       expect(doc, contains(block), reason: section);
       final examples = objects(block);
       total += examples.length;
@@ -143,7 +139,7 @@ void main() {
         expect(output, j, reason: '$section: $j');
       }
     }
-    expect(total, 75);
+    expect(total, 78);
   });
   test('agy model examples roundtrip through RPC and the service bridge, which passes the agent', () {
     for (final j in agyReads) {
@@ -436,14 +432,32 @@ void main() {
     expect(params.toJson(), {'session': 'ph-web-2', 'agent': 'codex'});
     final models = ChatModelsResult.fromJson(reads[read + 1]);
     expect(models.binding, isNull);
-    expect(models.current?.toJson(), {'id': 'gpt-6.1-sol', 'name': 'GPT-6.1-Sol', 'effort': 'high'});
+    expect(models.models.single.tiers, ['priority']);
+    expect(models.current?.toJson(), {
+      'id': 'gpt-6.1-sol',
+      'name': 'GPT-6.1-Sol',
+      'effort': 'high',
+      'speed': 'priority',
+    });
 
     final writes = objects(codexWrites);
     final write = writes.indexWhere((j) => j['agent'] == 'codex' && !j.containsKey('transcriptPath'));
     final target = ChatModelParams.fromJson(writes[write]);
     final result = ChatModelResult.fromJson(writes[write + 1]);
     expect(result.accepted, isTrue);
-    expect(result.current?.toJson(), {'id': target.model, 'name': 'GPT-6.2-Sol', 'effort': target.effort});
+    expect(result.current?.speed, 'standard');
+    expect(result.current?.id, target.model);
+    expect(result.current?.effort, target.effort);
+
+    final fast = ChatModelParams.fromJson(writes.singleWhere((j) => j.containsKey('fast')));
+    expect(fast.fast, isTrue);
+    expect(fast.valid, isTrue);
+    final withSpeed = writes.indexWhere((j) => j['speed'] == 'ultrafast');
+    final change = ChatModelParams.fromJson(writes[withSpeed]);
+    expect(change.speed, 'ultrafast');
+    expect(change.valid, isTrue);
+    final switched = ChatModelResult.fromJson(writes[withSpeed + 1], agent: change.agent);
+    expect(switched.command, '/model gpt-6.2-sol --reasoning=high --speed=ultrafast');
   });
   test('Codex status line selections require a valid id, effort and optional name', () {
     ChatModelSelection? read(JsonMap current) => ChatModelsResult.fromJson({'current': current}).current;
@@ -452,6 +466,15 @@ void main() {
     final named = {...valid, 'name': 'é' * 32};
     expect(read(named)?.toJson(), named);
     expect(write(valid)?.toJson(), valid);
+    for (final speed in ['standard', 'priority', 'ultrafast']) {
+      final selected = {...named, 'speed': speed};
+      expect(read(selected)?.toJson(), selected);
+      expect(write(selected)?.toJson(), selected);
+    }
+    for (final speed in [null, '', 'fast', 'flex', 'PRIORITY', 1]) {
+      expect(read({...named, 'speed': speed})?.toJson(), named);
+      expect(write({...valid, 'speed': speed})?.toJson(), valid);
+    }
     for (final invalid in <JsonMap>[
       {...valid, 'id': '-bad'},
       {...valid, 'id': 'a' * 129},
@@ -471,6 +494,10 @@ void main() {
     expect(read(live), isNull);
     expect(write(live)?.toJson(), live);
     expect(ChatModelsResult.fromJson({'binding': 'a' * 64, 'current': live}).current?.toJson(), live);
+    expect(write({...live, 'speed': 'priority'})?.toJson(), live);
+    const qualified = {'id': 'vendor/model', 'effort': 'high', 'speed': 'priority'};
+    expect(write(qualified)?.toJson(), qualified);
+    expect(ChatModelResult.fromJson({'current': qualified}, agent: 'pi').current?.speed, isNull);
   });
   test('OpenCode model reads expose the TUI selection and conflict binding for adoption', () {
     final reads = objects(vectors['6.16.1'] as String);
@@ -573,10 +600,14 @@ void main() {
     expect(const ChatActionResult(sent: true).accepted, isTrue);
   });
 
-  test('model switches preserve false Ultracode and ignore unknown fields', () {
+  test('model switches preserve false flags and ignore unknown fields', () {
     for (final enabled in [true, false]) {
-      final params = {'session': 's', 'agent': 'claude', 'ultracode': enabled};
-      expect(ChatModelParams.fromJson({...params, 'future': true}).toJson(), params);
+      for (final flag in ['ultracode', 'fast']) {
+        final params = {'session': 's', 'agent': 'claude', flag: enabled};
+        final decoded = ChatModelParams.fromJson({...params, 'future': true});
+        expect(decoded.toJson(), params);
+        expect(decoded.valid, isTrue);
+      }
     }
     expect(ChatModelsParams.fromJson({...models.toJson(), 'future': true}).toJson(), models.toJson());
     expect(ChatModelResult.fromJson({'sent': true, 'command': '/model opus', 'future': true}).toJson(), {
@@ -584,6 +615,42 @@ void main() {
       'command': '/model opus',
     });
     expect(const ChatModelResult().accepted, isFalse);
+  });
+  test('catalog validates tiers, retaining the first eight distinct valid values', () {
+    final longest = 'a' * 32;
+    final entry = {
+      'id': 'gpt-6.1-sol',
+      'efforts': ['high'],
+      'tiers': [
+        'priority',
+        'priority',
+        'UPPER',
+        '',
+        'a' * 33,
+        'bad\n',
+        'é',
+        1,
+        'ultrafast',
+        longest,
+        'a_b',
+        'b',
+        'c',
+        'd',
+        'e',
+        'f',
+      ],
+    };
+    final option = ChatModelOption.fromJson(entry);
+    expect(option.tiers, ['priority', 'ultrafast', longest, 'a_b', 'b', 'c', 'd', 'e']);
+    expect(option.toJson()['tiers'], option.tiers);
+    for (final invalid in [
+      'priority',
+      [],
+      [null, 'bad-value'],
+    ]) {
+      expect(ChatModelOption.fromJson({...entry, 'tiers': invalid}).toJson(), isNot(contains('tiers')));
+    }
+    expect(ChatModelOption.fromJson(entry, live: true).tiers, isEmpty);
   });
   test('catalog drops malformed entries and levels, deduplicates levels and checks defaults', () {
     final decoded = ChatModelsResult.fromJson({
@@ -673,6 +740,67 @@ void main() {
     await until(() => link.status.phase == LinkPhase.online);
     return connector.transports.last;
   }
+
+  test('chat.model sends valid speed changes and rejects incompatible fields before RPC', () async {
+    const claude = {'session': 's', 'agent': 'claude'};
+    const codex = {'session': 's', 'agent': 'codex', 'model': 'gpt-6.2-sol', 'effort': 'high'};
+    final t = await online();
+    t.handler = (request) => t.result(request, {'sent': true});
+    final valid = <JsonMap>[
+      {...claude, 'fast': false},
+      for (final speed in ['standard', 'priority', 'ultrafast']) {...codex, 'speed': speed},
+    ];
+    for (final j in valid) {
+      final params = ChatModelParams.fromJson(j);
+      expect((await link.chatModel(params)).accepted, isTrue);
+    }
+    for (final j in <JsonMap>[
+      {...claude, 'speed': 'standard', 'model': 'opus'},
+      for (final field in [
+        {'model': 'opus'},
+        {'effort': 'high'},
+        {'ultracode': false},
+        {'speed': 'standard'},
+      ])
+        {...claude, 'fast': false, ...field},
+      {...codex, 'fast': false},
+      {...codex, 'speed': 'priority', 'fast': true},
+      {...codex, 'speed': 'flex'},
+      {...codex, 'speed': 'fast'},
+      {...codex, 'speed': 'priority', 'model': null},
+      {...codex, 'speed': 'priority', 'effort': null},
+      {...codex, 'speed': 'priority', 'ultracode': false},
+      for (final agent in ['agy', 'pi', 'opencode']) ...[
+        {'session': 's', 'agent': agent, 'agentPid': 42, 'binding': 'a' * 64, 'model': 'valid', 'fast': false},
+        {'session': 's', 'agent': agent, 'agentPid': 42, 'binding': 'a' * 64, 'model': 'valid', 'speed': 'standard'},
+      ],
+    ]) {
+      await expectLater(link.chatModel(ChatModelParams.fromJson(j)), throwsArgumentError, reason: '$j');
+    }
+    expect(t.calls.where((r) => r['method'] == 'chat.model').map((r) => r['params']), valid);
+  });
+
+  test('chat.rows validates model speed using the subscription agent', () async {
+    final feed = link.openChat(agent: 'codex', path: '/fixture/rollout.jsonl');
+    final state = ChatState();
+    final received = <ChatUpdate>[];
+    final sub = feed.updates.listen((update) {
+      received.add(update);
+      state.apply(update);
+    });
+    addTearDown(sub.cancel);
+    final t = await online();
+    for (final speed in ['priority', 'fast']) {
+      t.notify('chat.rows', {
+        'subscriptionId': feed.subscriptionId,
+        'model': {'speed': speed},
+      });
+    }
+    await until(() => received.length == 2);
+    expect(received.first.model?['speed'], 'priority');
+    expect(received.last.toJson(), isNot(contains('model')));
+    expect(state.model?['speed'], 'priority');
+  });
 
   test('chat.rows queue examples reach the ChatFeed as complete updates (§6.13)', () async {
     final feed = link.openChat(agent: 'codex', path: '/fixture/rollout.jsonl', session: 'ph-web-1');

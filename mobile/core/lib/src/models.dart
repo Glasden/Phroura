@@ -355,7 +355,7 @@ class ChatUpdate {
 
   /// Complete original object, including fields unknown to this client.
   final JsonMap raw;
-  factory ChatUpdate.fromJson(JsonMap j) => ChatUpdate(
+  factory ChatUpdate.fromJson(JsonMap j, {String? agent}) => ChatUpdate(
     subscriptionId: j['subscriptionId'] as String? ?? '',
     reset: j['reset'] as bool? ?? false,
     replace: j['replace'] == true,
@@ -370,7 +370,7 @@ class ChatUpdate {
     ended: j['ended'] as bool? ?? false,
     agents: optionalMap(j['agents']),
     delegations: optionalMap(j['delegations']),
-    model: optionalMap(j['model']),
+    model: _validModelUpdate(optionalMap(j['model']), agent),
     context: optionalMap(j['context']),
     meta: optionalMap(j['meta']),
     queue: switch (j['queue']) {
@@ -399,9 +399,26 @@ class ChatUpdate {
       if (queue != null) 'queue': queue!.toJson(),
     };
     if (state == null) json.remove('state');
+    if (model == null) json.remove('model');
     if (queue == null) json.remove('queue');
     return json;
   }
+}
+
+const _claudeSpeeds = {'fast', 'standard'};
+const _codexSpeeds = {'standard', 'priority', 'ultrafast'};
+
+JsonMap? _validModelUpdate(JsonMap? model, String? agent) {
+  if (model == null || !model.containsKey('speed')) return model;
+  final speed = model['speed'];
+  final valid = switch (agent) {
+    'claude' => _claudeSpeeds.contains(speed),
+    'codex' => _codexSpeeds.contains(speed),
+    null => _claudeSpeeds.contains(speed) || _codexSpeeds.contains(speed),
+    _ => false,
+  };
+  if (valid) return model;
+  return model.length == 1 ? null : ({...model}..remove('speed'));
 }
 
 class ChatHistoryPage {
@@ -523,8 +540,8 @@ class ChatState {
       if (row.notice == 'compacted') context = null;
     }
     if (update.meta != null) meta = update.meta;
-    if (update.model != null) {
-      final incoming = update.model!;
+    final incoming = _validModelUpdate(update.model, null);
+    if (incoming != null) {
       final merged = <String, Object?>{...?model};
       if (incoming['id'] != null && merged['id'] != null && incoming['id'] != merged['id']) {
         if (!incoming.containsKey('name')) merged.remove('name');
@@ -723,6 +740,8 @@ class ChatModelParams {
     this.model,
     this.effort,
     this.ultracode,
+    this.speed,
+    this.fast,
     this.binding,
     this.agentSessionId,
     this.agentPid,
@@ -731,8 +750,8 @@ class ChatModelParams {
     this.executor,
   });
   final String session, agent;
-  final String? transcriptPath, model, effort;
-  final bool? ultracode;
+  final String? transcriptPath, model, effort, speed;
+  final bool? ultracode, fast;
   final String? binding, agentSessionId;
   final int? agentPid;
   final bool nativeMenu;
@@ -744,10 +763,30 @@ class ChatModelParams {
       _AgyModels.validTarget(session, transcriptPath, agentSessionId, agentPid) &&
       _AgyModels.validBinding(binding) &&
       ultracode == null &&
+      speed == null &&
+      fast == null &&
       !nativeMenu &&
       (model == chatOrchestratorModel
           ? _AgyModels.absent(effort) && planner?._validChoice == true && executor?._validChoice == true
           : _AgyModels.validId(model) && _AgyModels.validEffort(effort) && planner == null && executor == null);
+
+  /// Checks local selection constraints before sending; the server validates the target and selection (§6.23).
+  bool get valid {
+    if (agent == 'agy') return validAgy;
+    if (planner != null || executor != null) return false;
+    if (agent == 'claude') {
+      return speed == null && [model, effort, ultracode, fast].nonNulls.length == 1;
+    }
+    if (fast != null) return false;
+    if (speed == null) return true;
+    final id = model;
+    return agent == 'codex' &&
+        _codexSpeeds.contains(speed) &&
+        id != null &&
+        ChatModelOption._validId(id) &&
+        ChatModelOption._efforts.contains(effort) &&
+        ultracode == null;
+  }
 
   factory ChatModelParams.fromJson(JsonMap j) => ChatModelParams(
     session: j['session'] as String,
@@ -756,6 +795,8 @@ class ChatModelParams {
     model: j['model'] as String?,
     effort: j['effort'] as String?,
     ultracode: j['ultracode'] as bool?,
+    speed: j['speed'] as String?,
+    fast: j['fast'] as bool?,
     binding: j['binding'] as String?,
     agentSessionId: j['agentSessionId'] as String?,
     agentPid: j['agentPid'] as int?,
@@ -770,6 +811,8 @@ class ChatModelParams {
     if (model != null) 'model': model,
     if (effort != null) 'effort': effort,
     if (ultracode != null) 'ultracode': ultracode,
+    if (speed != null) 'speed': speed,
+    if (fast != null) 'fast': fast,
     if (binding != null) 'binding': binding,
     if (agentSessionId != null) 'agentSessionId': agentSessionId,
     if (agentPid != null) 'agentPid': agentPid,
@@ -795,7 +838,9 @@ class ChatModelResult {
 
   static ChatModelSelection? _parseCurrent(Object? raw, String? agent) {
     if (agent == 'agy') return ChatModelSelection.parse(raw, agent: agent);
-    return ChatModelSelection.parse(raw, live: true) ?? ChatModelSelection.parse(raw, live: false);
+    final codex = ChatModelSelection.parse(raw, live: false, agent: agent);
+    if (agent == 'codex' || codex?.speed != null) return codex;
+    return ChatModelSelection.parse(raw, live: true, agent: agent) ?? codex;
   }
 
   JsonMap toJson() => {
@@ -892,9 +937,9 @@ class ChatModelRoleOptions {
 }
 
 class ChatModelSelection {
-  const ChatModelSelection(this.id, {this.name, this.effort, this.planner, this.executor});
+  const ChatModelSelection(this.id, {this.name, this.effort, this.speed, this.planner, this.executor});
   final String id;
-  final String? name, effort;
+  final String? name, effort, speed;
   final ChatModelRole? planner, executor;
   static final _forbidden = RegExp(r'[\s\p{Cc}\p{Cf}\p{Cs}]', unicode: true);
   // As Go's hasControl: control and format characters, and the replacement character.
@@ -939,13 +984,22 @@ class ChatModelSelection {
         (name is String && _control.hasMatch(name))) {
       return null;
     }
-    return ChatModelSelection(id, name: name as String?, effort: effort as String?);
+    final speed = raw['speed'];
+    return ChatModelSelection(
+      id,
+      name: name as String?,
+      effort: effort as String?,
+      speed: live == false && (agent == null || agent == 'codex') && _codexSpeeds.contains(speed)
+          ? speed as String
+          : null,
+    );
   }
 
   JsonMap toJson() => {
     'id': id,
     'name': ?name,
     'effort': ?effort,
+    'speed': ?speed,
     if (planner != null) 'planner': planner!.toJson(),
     if (executor != null) 'executor': executor!.toJson(),
   };
@@ -953,24 +1007,42 @@ class ChatModelSelection {
 
 /// A model catalog entry (§6.16). Display names still need TextSafe at the UI.
 class ChatModelOption {
-  const ChatModelOption({required this.id, this.name, required this.efforts, this.defaultEffort});
+  const ChatModelOption({
+    required this.id,
+    this.name,
+    required this.efforts,
+    this.defaultEffort,
+    this.tiers = const [],
+  });
   final String id;
   final String? name, defaultEffort;
   final List<String> efforts;
+  final List<String> tiers;
   static final _id = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$');
+  static final _tier = RegExp(r'^[a-z_]{1,32}$');
   static const _efforts = {'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'};
   static bool _validId(String id) => _id.stringMatch(id) == id;
   bool get valid => _validId(id) && efforts.isNotEmpty;
-  factory ChatModelOption.fromJson(JsonMap j, {bool live = false}) {
+  factory ChatModelOption.fromJson(JsonMap j, {bool live = false, String? agent}) {
     final efforts = <String>[
       for (final value in j['efforts'] is List ? j['efforts'] as List : const [])
         if (value is String && (live ? ChatModelSelection.validToken(value, 64) : _efforts.contains(value))) value,
     ].toSet().toList();
+    final rawTiers = j['tiers'];
+    final tiers = !live && (agent == null || agent == 'codex') && rawTiers is List
+        ? List<String>.unmodifiable(
+            {
+              for (final value in rawTiers)
+                if (value is String && _tier.stringMatch(value) == value) value,
+            }.take(8),
+          )
+        : const <String>[];
     return ChatModelOption(
       id: j['id'] is String ? j['id'] as String : '',
       name: j['name'] is String ? j['name'] as String : null,
       efforts: List.unmodifiable(efforts.take(live ? 32 : _efforts.length)),
       defaultEffort: efforts.contains(j['defaultEffort']) ? j['defaultEffort'] as String : null,
+      tiers: tiers,
     );
   }
   JsonMap toJson() => {
@@ -978,6 +1050,7 @@ class ChatModelOption {
     if (name != null) 'name': name,
     'efforts': efforts,
     if (defaultEffort != null) 'defaultEffort': defaultEffort,
+    if (tiers.isNotEmpty) 'tiers': tiers,
   };
 }
 
@@ -1031,7 +1104,7 @@ class ChatModelsResult {
     final binding = j['binding'];
     // agy's catalog has its own shape (§6.16): only the request tells it.
     if (agent == 'agy') return _parseAgy(j);
-    final current = ChatModelSelection.parse(j['current'], live: binding != null);
+    final current = ChatModelSelection.parse(j['current'], live: binding != null, agent: agent);
     final live =
         current != null && binding is String && binding.length == 64 && RegExp(r'^[0-9a-f]+$').hasMatch(binding);
     return ChatModelsResult(
@@ -1041,7 +1114,7 @@ class ChatModelsResult {
       models: List.unmodifiable(
         [
           for (final value in j['models'] is List ? j['models'] as List : const [])
-            if (value is Map) ChatModelOption.fromJson(jsonMap(value), live: live),
+            if (value is Map) ChatModelOption.fromJson(jsonMap(value), live: live, agent: agent),
         ].where((model) => live ? ChatModelSelection.validId(model.id) : model.valid).take(live ? 512 : 64),
       ),
     );

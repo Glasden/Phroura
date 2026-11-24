@@ -402,9 +402,9 @@ class Link {
       }
     }
     if (method == 'chat.rows') {
-      final update = ChatUpdate.fromJson(params);
-      final feed = _feeds[update.subscriptionId];
+      final feed = _feeds[params['subscriptionId']];
       if (feed == null || feed._closed) return;
+      final update = ChatUpdate.fromJson(params, agent: feed.agent);
       feed._accept(update);
       _log('chat.rows', {
         'subscriptionId': update.subscriptionId,
@@ -715,9 +715,7 @@ class Link {
 
   /// Model changes are submitted once, just like chat.send; never replay them.
   Future<ChatModelResult> chatModel(ChatModelParams params) async {
-    if (params.agent == 'agy' ? !params.validAgy : params.planner != null || params.executor != null) {
-      throw ArgumentError('Invalid chat model selection');
-    }
+    if (!params.valid) throw ArgumentError('Invalid chat model selection');
     return ChatModelResult.fromJson(await _chatCall('chat.model', params.toJson()), agent: params.agent);
   }
 

@@ -5,7 +5,13 @@ import 'prompt.dart' show Sent;
 /// One model the picker offers (ADR-0056, DESIGN-mobile §5.4).
 @immutable
 class ModelOption {
-  const ModelOption({required this.id, required this.name, this.efforts = const [], this.defaultEffort});
+  const ModelOption({
+    required this.id,
+    required this.name,
+    this.efforts = const [],
+    this.defaultEffort,
+    this.tiers = const [],
+  });
 
   /// What chat.model takes (protocol §6.23): Claude's alias, Codex's catalog
   /// id.
@@ -22,6 +28,10 @@ class ModelOption {
   /// Codex: the level a switch to this model takes (ADR-0030), one of
   /// [efforts]; null when the catalog names none.
   final String? defaultEffort;
+
+  /// Codex: the service tiers this model has besides standard, as the catalog
+  /// names them (protocol §6.16, ADR-0103).
+  final List<String> tiers;
 }
 
 /// The role choices agy's Orchestrator offers.
@@ -39,6 +49,7 @@ class ModelCatalog {
     this.efforts = const [],
     this.auto = false,
     this.ultracode = false,
+    this.fast = false,
     this.binding,
     this.conflict = false,
     this.roles,
@@ -62,6 +73,9 @@ class ModelCatalog {
 
   /// Claude: the sheet has the Ultracode switch.
   final bool ultracode;
+
+  /// Claude: the sheet has the fast mode switch (ADR-0103).
+  final bool fast;
 
   /// The levels [model] takes: its own, else the catalog's.
   List<String> effortsOf(String model) {
@@ -93,6 +107,7 @@ const claudeCatalog = ModelCatalog(
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   auto: true,
   ultracode: true,
+  fast: true,
 );
 
 /// One role to apply to agy's Orchestrator.
@@ -116,17 +131,35 @@ class ModelChange {
   const ModelChange.model(String model) : this._(model: model);
   const ModelChange.effort(String effort) : this._(effort: effort);
   const ModelChange.ultracode(bool ultracode) : this._(ultracode: ultracode);
-  const ModelChange.codex(String model, String effort) : this._(model: model, effort: effort);
+  const ModelChange.fast(bool fast) : this._(fast: fast);
+
+  /// Codex's model and level, and a speed only when the user changed it
+  /// (ADR-0103): without one Codex keeps its own.
+  const ModelChange.codex(String model, String effort, [String? speed])
+    : this._(model: model, effort: effort, speed: speed);
   const ModelChange.live(String model, String? effort, String binding)
     : this._(model: model, effort: effort, binding: binding);
   const ModelChange.orchestrator(ModelRole planner, ModelRole executor, String binding)
     : this._(model: 'orchestrator', binding: binding, planner: planner, executor: executor);
-  const ModelChange._({this.model, this.effort, this.ultracode, this.binding, this.planner, this.executor});
+  const ModelChange._({
+    this.model,
+    this.effort,
+    this.ultracode,
+    this.fast,
+    this.speed,
+    this.binding,
+    this.planner,
+    this.executor,
+  });
   final String? binding;
 
   final String? model;
   final String? effort;
   final bool? ultracode;
+
+  /// Claude's fast mode (/fast on, /fast off); Codex's service tier.
+  final bool? fast;
+  final String? speed;
   final ModelRole? planner, executor;
 
   @override
@@ -135,15 +168,17 @@ class ModelChange {
       other.model == model &&
       other.effort == effort &&
       other.ultracode == ultracode &&
+      other.fast == fast &&
+      other.speed == speed &&
       other.binding == binding &&
       other.planner == planner &&
       other.executor == executor;
 
   @override
-  int get hashCode => Object.hash(model, effort, ultracode, binding, planner, executor);
+  int get hashCode => Object.hash(model, effort, ultracode, fast, speed, binding, planner, executor);
 
   @override
-  String toString() => 'ModelChange(model: $model, effort: $effort, ultracode: $ultracode)';
+  String toString() => 'ModelChange(model: $model, effort: $effort, ultracode: $ultracode, fast: $fast, speed: $speed)';
 }
 
 /// OpenCode's default variant as a stop of the picker: the level that sends

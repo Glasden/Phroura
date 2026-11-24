@@ -332,13 +332,18 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
     final JsonMap model;
     if (_codex) {
       final option = _codexCatalog.models.where((m) => m.id == change.model).firstOrNull;
-      if (option == null || !option.efforts.contains(change.effort) || change.ultracode != null) {
+      final speed = change.speed;
+      if (option == null ||
+          !option.efforts.contains(change.effort) ||
+          change.ultracode != null ||
+          change.fast != null ||
+          (speed != null && speed != 'standard' && !option.tiers.contains(speed))) {
         return const ModelSent(Sent.not(NotSent.other));
       }
-      command = '/model ${change.model} --reasoning=${change.effort}';
-      model = {'id': change.model, 'effort': change.effort};
+      command = '/model ${change.model} --reasoning=${change.effort}${speed == null ? '' : ' --speed=$speed'}';
+      model = {'id': change.model, 'effort': change.effort, 'speed': ?speed};
     } else {
-      if ([change.model, change.effort, change.ultracode].where((v) => v != null).length != 1) {
+      if (change.speed != null || [change.model, change.effort, change.ultracode, change.fast].nonNulls.length != 1) {
         return const ModelSent(Sent.not(NotSent.other));
       }
       if (change.model != null) {
@@ -358,6 +363,9 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
         }
         command = '/effort ${change.effort}';
         model = {'effort': change.effort};
+      } else if (change.fast != null) {
+        command = '/fast ${change.fast! ? 'on' : 'off'}';
+        model = {'speed': change.fast! ? 'fast' : 'standard'};
       } else {
         command = '/effort ultracode ${change.ultracode! ? 'on' : 'off'}';
         model = {'ultracode': change.ultracode};
@@ -466,6 +474,7 @@ const _codexCatalog = ModelCatalog(
       name: 'GPT-6.1-Sol',
       efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
       defaultEffort: 'high',
+      tiers: ['priority', 'ultrafast'],
     ),
     ModelOption(
       id: 'gpt-6.1-terra',
@@ -478,6 +487,7 @@ const _codexCatalog = ModelCatalog(
       name: 'GPT-6-Astra',
       efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
       defaultEffort: 'high',
+      tiers: ['priority'],
     ),
     ModelOption(
       id: 'gpt-6-luna',
@@ -581,7 +591,7 @@ class _Fixture {
   String _lines(int n, String Function(int) line) => [for (var i = 1; i <= n; i++) line(i)].join('\n');
 
   final opus = const <String, Object?>{'id': 'claude-opus-5-5', 'name': 'Opus 5.5', 'effort': 'high'};
-  final codex = const <String, Object?>{'id': 'gpt-6-astra', 'effort': 'high'};
+  final codex = const <String, Object?>{'id': 'gpt-6-astra', 'effort': 'high', 'speed': 'standard'};
 
   static const web = '/home/u/atlas/web';
   static const api = '/home/u/atlas/api';

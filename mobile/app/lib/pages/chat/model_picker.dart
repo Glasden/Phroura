@@ -39,6 +39,11 @@ abstract final class ModelSize {
   static const groupRadius = 22.0;
   static const modelRow = 56.0;
   static const ultracodeRow = 66.0;
+
+  /// Claude's fast mode switch, as Ultracode's; Codex's speeds, a row of pills
+  /// under the model (ADR-0103).
+  static const fastRow = 66.0;
+  static const speedRow = 52.0;
   static const done = 54.0;
 
   /// agy's Orchestrator roles in the sheet: a role's row of levels, and a
@@ -114,6 +119,7 @@ class ModelNow {
     this.name,
     this.effort,
     this.ultracode = false,
+    this.speed,
     this.planner,
     this.executor,
     this.plannerName,
@@ -132,6 +138,7 @@ class ModelNow {
       name: str(m?['name']),
       effort: str(m?['effort']),
       ultracode: m?['ultracode'] == true,
+      speed: str(m?['speed']),
       planner: role(planner),
       executor: role(m?['executor']),
       plannerName: planner is Map ? str(planner['name']) : null,
@@ -148,6 +155,11 @@ class ModelNow {
   final String? name;
   final String? effort;
   final bool ultracode;
+
+  /// Claude's fast mode ("fast", "standard") or Codex's service tier
+  /// ("standard", "priority", "ultrafast"), protocol §6.13; null while
+  /// nothing said it.
+  final String? speed;
 
   /// What it shows by: the agent's name, else the catalog's for its id
   /// (Codex), else one made of its id; made safe. Null when nothing says.
@@ -183,7 +195,15 @@ class ModelNow {
 /// Codex's id), the level ("auto" is Claude's auto), Ultracode.
 @immutable
 class ModelPick {
-  const ModelPick({this.model, this.effort, this.ultracode = false, this.planner, this.executor});
+  const ModelPick({
+    this.model,
+    this.effort,
+    this.ultracode = false,
+    this.fast = false,
+    this.speed,
+    this.planner,
+    this.executor,
+  });
 
   /// Where the picker starts: the agent's settings, as far as the catalog
   /// can name them.
@@ -194,14 +214,17 @@ class ModelPick {
         model: now.kindIn(catalog),
         effort: e != null && (catalog.efforts.contains(e) || (catalog.auto && e == 'auto')) ? e : null,
         ultracode: now.ultracode,
+        fast: now.speed == 'fast',
       );
     }
     final listed = now.id != null && catalog.models.any((m) => m.id == now.id);
+    final tiers = catalog.models.where((m) => m.id == now.id).firstOrNull?.tiers ?? const <String>[];
     final roles = catalog.roles;
     final orchestrator = listed && now.id == chatOrchestratorModel && roles != null;
     return ModelPick(
       model: listed ? now.id : null,
       effort: listed && e != null && catalog.effortsOf(now.id!).contains(e) ? e : null,
+      speed: listed && codexSpeeds(tiers).contains(now.speed) ? now.speed : null,
       planner: orchestrator ? fitRole(now.planner, roles.planners) : null,
       executor: orchestrator ? fitRole(now.executor, roles.executors) : null,
     );
@@ -211,20 +234,36 @@ class ModelPick {
   final String? effort;
   final bool ultracode;
 
+  /// Claude's fast mode; Codex's speed, one of [codexSpeeds], null while
+  /// unknown (ADR-0103).
+  final bool fast;
+  final String? speed;
+
   /// agy's Orchestrator: the roles chosen, both sent together (§6.23).
   final ModelRole? planner, executor;
 
-  ModelPick copyWith({String? model, String? effort, bool? ultracode, ModelRole? planner, ModelRole? executor}) =>
-      ModelPick(
-        model: model ?? this.model,
-        effort: effort ?? this.effort,
-        ultracode: ultracode ?? this.ultracode,
-        planner: planner ?? this.planner,
-        executor: executor ?? this.executor,
-      );
+  ModelPick copyWith({
+    String? model,
+    String? effort,
+    bool? ultracode,
+    bool? fast,
+    String? speed,
+    ModelRole? planner,
+    ModelRole? executor,
+  }) => ModelPick(
+    model: model ?? this.model,
+    effort: effort ?? this.effort,
+    ultracode: ultracode ?? this.ultracode,
+    fast: fast ?? this.fast,
+    speed: speed ?? this.speed,
+    planner: planner ?? this.planner,
+    executor: executor ?? this.executor,
+  );
 
   /// The commands from [from] to this (protocol §6.23): Claude's one by one,
-  /// model, level, Ultracode; Codex's one, the model with its level.
+  /// model, level, Ultracode, fast mode last, as /fast on may change the model
+  /// (ADR-0103); Codex's one, the model with its level, and the speed only
+  /// when it changed.
   List<ModelChange> changesFrom(ModelPick from, {required bool claude, String? binding}) {
     if (binding != null) {
       if (model == null || this == from) return const [];
@@ -239,10 +278,14 @@ class ModelPick {
         if (model != null && model != from.model) ModelChange.model(model!),
         if (effort != null && effort != from.effort) ModelChange.effort(effort!),
         if (ultracode != from.ultracode) ModelChange.ultracode(ultracode),
+        if (fast != from.fast) ModelChange.fast(fast),
       ];
     }
-    if (model == null || effort == null || (model == from.model && effort == from.effort)) return const [];
-    return [ModelChange.codex(model!, effort!)];
+    final speedChanged = speed != null && speed != from.speed;
+    if (model == null || effort == null || (model == from.model && effort == from.effort && !speedChanged)) {
+      return const [];
+    }
+    return [ModelChange.codex(model!, effort!, speedChanged ? speed : null)];
   }
 
   @override
@@ -251,12 +294,36 @@ class ModelPick {
       other.model == model &&
       other.effort == effort &&
       other.ultracode == ultracode &&
+      other.fast == fast &&
+      other.speed == speed &&
       other.planner == planner &&
       other.executor == executor;
 
   @override
-  int get hashCode => Object.hash(model, effort, ultracode, planner, executor);
+  int get hashCode => Object.hash(model, effort, ultracode, fast, speed, planner, executor);
 }
+
+/// The speeds the picker offers a Codex model of these service tiers
+/// (ADR-0103): standard, then priority and ultrafast as far as it has them;
+/// none when it has neither. Flex, which subscriptions can't use, is never
+/// one.
+List<String> codexSpeeds(List<String> tiers) {
+  final speeds = [
+    'standard',
+    for (final t in const ['priority', 'ultrafast'])
+      if (tiers.contains(t)) t,
+  ];
+  return speeds.length > 1 ? speeds : const [];
+}
+
+/// A speed in words: Codex's priority tier and Claude's fast mode are both
+/// Fast; null for one it does not know.
+String? speedWord(L10n l, String? speed) => switch (speed) {
+  'standard' => l.modelSpeedStandard,
+  'fast' || 'priority' => l.modelSpeedFast,
+  'ultrafast' => l.modelSpeedUltrafast,
+  _ => null,
+};
 
 /// A role kept when its model is a candidate, with its level if the model has
 /// it, else the first candidate; a level the model lacks becomes its top one,
@@ -311,11 +378,12 @@ typedef ModelGroup = ({String provider, List<ModelOption> models});
   return (groups: [for (final g in groups.entries) (provider: g.key, models: g.value)], many: providers.length > 1);
 }
 
-/// "Opus 5.5 很高 · Ultracode": the settings in words.
-String modelWords(L10n l, String? name, String? effort, {bool ultracode = false}) {
+/// "Opus 5.5 很高 · Ultracode · 快速": the settings in words; a standard
+/// speed goes unsaid.
+String modelWords(L10n l, String? name, String? effort, {bool ultracode = false, String? speed}) {
   final s = [?name, if (effort != null) levelWord(l, effort)].join(' ');
-  if (!ultracode) return s;
-  return s.isEmpty ? 'Ultracode' : '$s · Ultracode';
+  final fast = speed == 'standard' ? null : speedWord(l, speed);
+  return [if (s.isNotEmpty) s, if (ultracode) 'Ultracode', ?fast].join(' · ');
 }
 
 /// Where the gauge's needle points: [effort]'s place among [levels], 0 to 1;
@@ -621,9 +689,19 @@ class _EffortSliderState extends State<EffortSlider> {
 /// Over the bar: the settings picked, which open the sheet, and a line of
 /// what happens next.
 class SliderTitle extends StatelessWidget {
-  const SliderTitle({super.key, required this.words, this.ultracode = false, required this.hint, required this.onTap});
+  const SliderTitle({
+    super.key,
+    required this.words,
+    this.ultracode = false,
+    this.speed,
+    required this.hint,
+    required this.onTap,
+  });
   final String words;
   final bool ultracode;
+
+  /// The speed picked in words, when it isn't standard (ADR-0103).
+  final String? speed;
   final String hint;
   final VoidCallback onTap;
 
@@ -655,10 +733,10 @@ class SliderTitle extends StatelessWidget {
                         style: t.title.copyWith(fontSize: 21, height: 1.2),
                       ),
                     ),
-                    if (ultracode) ...[
+                    for (final extra in [if (ultracode) 'Ultracode', ?speed]) ...[
                       const SizedBox(width: 6),
                       Text(
-                        '· Ultracode',
+                        '· $extra',
                         style: t.body.copyWith(fontSize: 16, fontWeight: FontWeight.w500, color: t.color.textSecondary),
                       ),
                     ],
@@ -686,7 +764,8 @@ class SliderTitle extends StatelessWidget {
 }
 
 /// The sheet (§5.4): strong glass from the bottom, the model row, Claude's
-/// Ultracode switch, a note, and "done".
+/// Ultracode and fast mode switches or Codex's speeds (ADR-0103), a note, and
+/// "done".
 class ModelSheet extends StatelessWidget {
   const ModelSheet({
     super.key,
@@ -698,9 +777,16 @@ class ModelSheet extends StatelessWidget {
     required this.onList,
     required this.onUltracode,
     required this.onDone,
+    this.fast = false,
+    this.onFast,
+    this.speeds = const [],
+    this.speed,
+    this.onSpeed = _noSpeed,
     this.busy,
     this.roles = const [],
   });
+
+  static void _noSpeed(String _) {}
 
   final bool claude;
   final String modelName, note;
@@ -712,6 +798,16 @@ class ModelSheet extends StatelessWidget {
   final VoidCallback onList;
   final ValueChanged<bool> onUltracode;
   final VoidCallback onDone;
+
+  /// Claude's fast mode switch.
+  final bool fast;
+  final ValueChanged<bool>? onFast;
+
+  /// Codex's speeds for the model picked, [codexSpeeds]; none hides the row.
+  /// [speed] is the one picked, null while unknown.
+  final List<String> speeds;
+  final String? speed;
+  final ValueChanged<String> onSpeed;
 
   /// Why nothing can change now; null when it can.
   final String? busy;
@@ -811,45 +907,47 @@ class ModelSheet extends StatelessWidget {
                       ),
                     ),
                     if (claude) ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Container(height: 1, color: t.color.hairline),
+                      const _GroupLine(),
+                      _SwitchRow(
+                        title: 'Ultracode',
+                        note: l.modelUltracodeNote,
+                        height: ModelSize.ultracodeRow,
+                        value: ultracode,
+                        onChanged: can ? onUltracode : null,
                       ),
-                      MergeSemantics(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: can ? () => onUltracode(!ultracode) : null,
-                          child: SizedBox(
-                            height: ModelSize.ultracodeRow,
-                            child: Padding(
-                              padding: const EdgeInsets.only(left: 16, right: 14),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text('Ultracode', style: t.body.copyWith(fontSize: 16, color: ink)),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          l.modelUltracodeNote,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: t.caption.copyWith(height: 1.35, color: t.color.textMuted),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  PhSwitch(
-                                    value: ultracode,
-                                    onChanged: can ? onUltracode : null,
-                                    semanticLabel: 'Ultracode',
-                                  ),
-                                ],
+                      const _GroupLine(),
+                      _SwitchRow(
+                        title: l.modelFast,
+                        note: l.modelFastNote,
+                        height: ModelSize.fastRow,
+                        value: fast,
+                        onChanged: can ? onFast : null,
+                      ),
+                    ],
+                    if (speeds.isNotEmpty) ...[
+                      const _GroupLine(),
+                      SizedBox(
+                        height: ModelSize.speedRow,
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 16, right: 10),
+                          child: Row(
+                            children: [
+                              ExcludeSemantics(
+                                child: Text(l.modelSpeed, style: t.body.copyWith(fontSize: 16, color: ink)),
                               ),
-                            ),
+                              const SizedBox(width: 14),
+                              for (final (i, s) in speeds.indexed) ...[
+                                if (i > 0) const SizedBox(width: 6),
+                                Expanded(
+                                  child: _LevelPill(
+                                    words: speedWord(l, s) ?? s,
+                                    label: '${l.modelSpeed} · ${speedWord(l, s) ?? s}',
+                                    picked: s == speed,
+                                    onTap: can ? () => onSpeed(s) : null,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ),
@@ -886,6 +984,77 @@ class ModelSheet extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The hairline between a group's rows.
+class _GroupLine extends StatelessWidget {
+  const _GroupLine();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: Container(height: 1, color: Tokens.of(context).color.hairline),
+  );
+}
+
+/// A row of the model's group with a switch: its title and note, the whole
+/// row a target; dim while [onChanged] is null.
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({
+    required this.title,
+    required this.note,
+    required this.height,
+    required this.value,
+    required this.onChanged,
+  });
+  final String title, note;
+  final double height;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final change = onChanged;
+    return MergeSemantics(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: change == null ? null : () => change(!value),
+        // At least [height]; a note of two lines makes it taller.
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: height),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: t.body.copyWith(fontSize: 16, color: change == null ? t.color.textMuted : t.color.text),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        note,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.caption.copyWith(height: 1.35, color: t.color.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                PhSwitch(value: value, onChanged: change, semanticLabel: title),
+              ],
+            ),
           ),
         ),
       ),
@@ -1370,7 +1539,11 @@ class ModelSwitch extends ChangeNotifier {
     final codex = c.model != null && c.effort != null;
     bool done() {
       final s = handle.state;
-      if (codex) return s.model?['id'] == c.model && s.model?['effort'] == c.effort;
+      if (codex) {
+        return s.model?['id'] == c.model &&
+            s.model?['effort'] == c.effort &&
+            (c.speed == null || s.model?['speed'] == c.speed);
+      }
       if (command == null) return false;
       for (final r in s.rows.reversed) {
         if (from != null && (r.offset < from.$1 || r.offset == from.$1 && r.index <= from.$2)) break;

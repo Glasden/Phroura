@@ -1414,7 +1414,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
         final keep = _picked.effort != null && m.efforts.contains(_picked.effort)
             ? _picked.effort
             : m.efforts.firstOrNull;
-        _picked = ModelPick(model: m.id, effort: m.defaultEffort ?? keep);
+        // A speed the user picked stays when the model has it (ADR-0103).
+        final speed = codexSpeeds(m.tiers).contains(_picked.speed) ? _picked.speed : null;
+        _picked = ModelPick(model: m.id, effort: m.defaultEffort ?? keep, speed: speed);
       }
       _listOpen = false;
     });
@@ -1442,6 +1444,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final c = _switch.change;
     if (c == null) return null;
     if (c.ultracode != null) return 'Ultracode';
+    if (c.fast != null) return l.modelFast;
     if (c.model == null) return c.effort == null ? null : levelWord(l, c.effort!);
     final m = _catalog.models.where((m) => m.id == c.model).firstOrNull;
     return m == null ? c.model : optionName(l, m, claude: _claude);
@@ -1772,7 +1775,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final shownName = agentModel.shownWithPlanner(_catalog);
     final modelWordsNow = shownName == null && agentModel.effort == null
         ? null
-        : modelWords(l, shownName, agentModel.effort, ultracode: agentModel.ultracode);
+        : modelWords(l, shownName, agentModel.effort, ultracode: agentModel.ultracode, speed: agentModel.speed);
 
     final listsWere = _listsUp;
     _listsUp = false;
@@ -2401,6 +2404,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
             (l.modelExecutor, roleOptions.executors, _picked.executor),
           ]
         : const <(String, List<ModelOption>, ModelRole?)>[];
+    // Codex: the speeds of the model picked (ADR-0103); live catalogs have none.
+    final speeds = _claude || (_agent?.liveModels ?? false)
+        ? const <String>[]
+        : codexSpeeds(_catalog.models.where((m) => m.id == (_picked.model ?? _now.id)).firstOrNull?.tiers ?? const []);
     final sheetRoles = [
       for (final (i, (label, options, role)) in roleSources.indexed)
         SheetRole(
@@ -2448,6 +2455,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     child: SliderTitle(
                       words: modelWords(l, _pickName(l), _picked.effort),
                       ultracode: _claude && _picked.ultracode,
+                      speed: _claude
+                          ? (_picked.fast ? speedWord(l, 'fast') : null)
+                          : (_picked.speed == 'standard' ? null : speedWord(l, _picked.speed)),
                       hint: _hint(l, agent),
                       onTap: _openSheet,
                     ),
@@ -2506,7 +2516,11 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     claude: _claude,
                     note: _claude
                         ? l.modelNoteClaude
-                        : (sheetRoles.isNotEmpty ? l.modelRolesNote : l.modelNoteSession(agent)),
+                        : sheetRoles.isNotEmpty
+                        ? l.modelRolesNote
+                        : speeds.isNotEmpty
+                        ? l.modelNoteSpeed(agent)
+                        : l.modelNoteSession(agent),
                     roles: sheetRoles,
                     modelName: _pickName(l) ?? '',
                     ultracode: _picked.ultracode,
@@ -2514,6 +2528,11 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     busy: busy,
                     onList: _toggleList,
                     onUltracode: (v) => setState(() => _picked = _picked.copyWith(ultracode: v)),
+                    fast: _picked.fast,
+                    onFast: (v) => setState(() => _picked = _picked.copyWith(fast: v)),
+                    speeds: speeds,
+                    speed: _picked.speed,
+                    onSpeed: (v) => setState(() => _picked = _picked.copyWith(speed: v)),
                     onDone: () => _closeSheet(done: true),
                   ),
                 ),
