@@ -445,4 +445,5 @@ func components(t *Tokens) {
 	}
 	t.Chat = chat(t)
 	t.Stats = stats(t)
+	t.Series = series(t.Dark)
 }

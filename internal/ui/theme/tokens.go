@@ -81,6 +81,7 @@ type Tokens struct {
 	TerminalIsland TerminalIsland
 	Chat           Chat
 	Stats          Stats
+	Series         Series
 
 	// UI is the theme mygo's built-in controls draw with (§4.2). Its
 	// address is what Apply sets and what Of looks up.

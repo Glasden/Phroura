@@ -27,6 +27,11 @@ var raw = struct {
 	Blue257, Blue512             ui.Color
 	Magenta240, Magenta490       ui.Color
 	Cyan233, Cyan491             ui.Color
+
+	// The categorical colors of the usage page's charts, dark then light,
+	// in the fixed order of theme.Series (ADR-0111, DESIGN §5.6).
+	SeriesBlue349, SeriesMagenta350, SeriesGreen350, SeriesViolet354, SeriesGold334, SeriesTeal344 ui.Color
+	SeriesBlue449, SeriesMagenta440, SeriesGreen449, SeriesViolet470, SeriesGold399, SeriesTeal399 ui.Color
 }{
 	Gray0:   ui.Hex("#FFFFFF"),
 	Gray15:  ui.Hex("#FBFAF7"),
@@ -73,4 +78,17 @@ var raw = struct {
 	Magenta490: ui.Hex("#87479A"),
 	Cyan233:    ui.Hex("#74C5B4"),
 	Cyan491:    ui.Hex("#1D7568"),
+
+	SeriesBlue349:    ui.Hex("#5593D6"),
+	SeriesMagenta350: ui.Hex("#CC689E"),
+	SeriesGreen350:   ui.Hex("#5DA356"),
+	SeriesViolet354:  ui.Hex("#9D79CF"),
+	SeriesGold334:    ui.Hex("#B88C2E"),
+	SeriesTeal344:    ui.Hex("#24A5A1"),
+	SeriesBlue449:    ui.Hex("#2F74BB"),
+	SeriesMagenta440: ui.Hex("#B14984"),
+	SeriesGreen449:   ui.Hex("#44833E"),
+	SeriesViolet470:  ui.Hex("#7C54AE"),
+	SeriesGold399:    ui.Hex("#A4780E"),
+	SeriesTeal399:    ui.Hex("#129390"),
 }
