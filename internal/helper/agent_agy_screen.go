@@ -155,11 +155,12 @@ func agyBlockedTrayRow(row string) (proto.PaneBlocked, bool) {
 		if depth != 0 {
 			continue
 		}
-		kind, role, hasRole := strings.Cut(tail[:i], ": ")
+		// Type before the first ": ", the role after it, if any.
+		kind, role, _ := strings.Cut(tail[:i], ": ")
 		_, status, blocked := strings.Cut(tail[i+1:], "  Blocked · ")
 		tool, _, _ := strings.Cut(status, " · ")
 		tool = strings.TrimSpace(tool)
-		if hasRole && blocked && strings.TrimSpace(kind) != "" && tool != "" {
+		if blocked && strings.TrimSpace(kind) != "" && tool != "" {
 			return proto.PaneBlocked{Type: kind, Role: role, Tool: tool}, true
 		}
 		break
