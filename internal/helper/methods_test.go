@@ -112,7 +112,7 @@ func TestResolvePaths(t *testing.T) {
 	cwd := path.Join(root, "src")
 	p := newServePeer(t, env)
 	p.hello(t)
-	for _, text := range []string{"app.ts:42:7", "app.ts(42,7)", "app.ts#L42", "a/app.ts:42:7", "b/app.ts:42:7", path.Join(root, "src/app.ts:42:7")} {
+	for _, text := range []string{"app.ts:42:7", "app.ts(42,7)", "app.ts#L42", "app.ts#L42-L50", "app.ts#L42-50", "a/app.ts:42:7", "b/app.ts:42:7", path.Join(root, "src/app.ts:42:7")} {
 		var result proto.PathResolveResult
 		if err := p.call(proto.MethodPathResolve, proto.PathResolveParams{Text: text, CWD: &cwd}, &result); err != nil {
 			t.Fatal(err)

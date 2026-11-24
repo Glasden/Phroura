@@ -617,6 +617,7 @@ func TestChatLinkAsks(t *testing.T) {
 		{"one honest, one not", "[good.example](https://good.example/page) and [the docs](https://good.example/page)", good, true, "good.example"},
 		{"not found", "nothing like it", good, true, "good.example"},
 		{"a path", "see [main.go](src/main.go)", "src/main.go", false, ""},
+		{"a file URL", "see [agents.go](file:///workspace/internal/proto/agents.go)", "file:///workspace/internal/proto/agents.go", false, ""},
 		// What the parser decodes: the address the click gives is not in the source.
 		{"a reference in the address", "[good.example](https://evil&#46;example/)", "https://evil.example/", true, "evil.example"},
 		{"an escape in the address", `[good.example](https://evil\.example/)`, "https://evil.example/", true, "evil.example"},

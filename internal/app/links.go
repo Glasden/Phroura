@@ -36,6 +36,41 @@ const (
 var linkScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 var fileLink = regexp.MustCompile(`^[\w@+-][\w.@+-]*\.\w+(?::\d+(?::\d+)?)?$`)
 
+// fileLine is the #L19 or #L19-L20 an agent puts after the path of a file: URL.
+var fileLine = regexp.MustCompile(`^L[0-9]{1,9}(?:-L?[0-9]{1,9})?$`)
+
+// winDrive is the C: a file: URL of a Windows path starts with.
+var winDrive = regexp.MustCompile(`^/[A-Za-z]:`)
+
+// fileURLText is the text path.resolve takes for link, a file: URL that names a path
+// of the server's, and whether link is one (ADR-0090 §6). Agents link their files so,
+// Antigravity always, with the lines as #L19-L20. The host is empty or localhost: one
+// of another machine's names nothing on the server, and neither does a Windows path.
+// The file is the server's, so nothing of it reaches this machine's handler of URLs.
+func fileURLText(link string) (string, bool) {
+	if len(link) < len("file:") || !strings.EqualFold(link[:len("file:")], "file:") {
+		return "", false
+	}
+	u, err := url.Parse(link)
+	if err != nil || u.Opaque != "" || u.User != nil || u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+		return "", false
+	}
+	// Path comes percent-decoded: what it decodes to is checked as the raw link was.
+	p := u.Path
+	if !path.IsAbs(p) || winDrive.MatchString(p) || !utf8.ValidString(p) {
+		return "", false
+	}
+	for _, r := range p {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return "", false
+		}
+	}
+	if fileLine.MatchString(u.Fragment) {
+		p += "#" + u.Fragment
+	}
+	return p, true
+}
+
 // classifyLink treats terminal text and OSC 8 targets as untrusted input.
 // No rejected target may reach the platform's system URL handler.
 func classifyLink(link string) (linkKind, *url.URL) {
@@ -46,6 +81,9 @@ func classifyLink(link string) (linkKind, *url.URL) {
 		if unicode.IsControl(r) || unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) {
 			return linkDiscard, nil
 		}
+	}
+	if _, ok := fileURLText(link); ok {
+		return linkPath, nil
 	}
 	if !linkScheme.MatchString(link) || fileLink.MatchString(link) {
 		if strings.Contains(link, "/") || fileLink.MatchString(link) {
@@ -89,6 +127,9 @@ func (a *App) openTerminalLink(tab *terminalTab, link string) bool {
 	case linkExternal:
 		a.o.Platform.OpenExternal(u.String())
 	case linkPath:
+		if text, ok := fileURLText(link); ok {
+			link = text
+		}
 		a.openPathLink(tab, link)
 	}
 	return true
@@ -143,6 +184,8 @@ type linkToast struct {
 	resolving bool
 	close     bool
 	dir       string
+	// unsupported: a link of a Chat's that opens nothing, as one of another scheme.
+	unsupported bool
 }
 
 func (a *App) showLinkToasts(c *ui.Context) {
@@ -155,6 +198,8 @@ func (a *App) showLinkToasts(c *ui.Context) {
 		title := tx.LinkNotFoundNoDir()
 		if n.resolving {
 			title = tx.LinkResolving()
+		} else if n.unsupported {
+			title = tx.LinkUnsupported()
 		} else if n.dir != "" {
 			title = tx.LinkNotFound(textsafe.MiddlePath(n.dir, 64))
 		}

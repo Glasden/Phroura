@@ -1393,6 +1393,8 @@
   "@linkNotFound": {"description": "Toast when a path the user Ctrl+clicked in the terminal isn't on the server, or the lookup took over 3 seconds. dir is the folder it was looked up in.", "placeholders": {"dir": {"type": "String", "example": "~/atlas-web"}}},
   "linkNotFoundNoDir": "Path not found",
   "@linkNotFoundNoDir": {"description": "Toast when a path the user Ctrl+clicked in the terminal isn't on the server and the folder it was looked up in is unknown."},
+  "linkUnsupported": "Phroura can't open this kind of link",
+  "@linkUnsupported": {"description": "Toast when the user clicks a link in a Chat reply that Phroura doesn't open, as one of a scheme other than http, https or file."},
   "linkTip": "Ctrl+click to open",
   "@linkTip": {"description": "Tooltip under a path or link in the terminal while Ctrl is held over it (DESIGN §9.12)."},
   "linkTipLine": "Ctrl+click to open · line {line}",

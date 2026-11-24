@@ -1351,7 +1351,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 {"path": null}
 ```
 
-- **识别的格式**：`file`、`file:line`、`file:line:col`、`file(line,col)`、`file#Lline`；git diff 风格的 `a/`、`b/` 前缀会去掉再试。
+- **识别的格式**：`file`、`file:line`、`file:line:col`、`file(line,col)`、`file#Lline`、`file#Lline-Lend`（取起始行，`-` 后的 `L` 可省）；git diff 风格的 `a/`、`b/` 前缀会去掉再试。
 - **解析顺序**（取第一个存在的）：
   1. 绝对路径或 `~` 开头 → 直接使用；
   2. 窗格的 `pane_current_path`；

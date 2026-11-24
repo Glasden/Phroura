@@ -26,7 +26,9 @@ func linkTip(c *ui.Context, slot ui.Element, term *terminal.Terminal) {
 		return
 	}
 	kind, _ := classifyLink(link)
-	if kind == linkDiscard || (kind == linkPath) != isPath {
+	// mygo takes a file: URL for a web address; it opens as a path.
+	_, fileURL := fileURLText(link)
+	if kind == linkDiscard || (kind == linkPath && !fileURL) != isPath {
 		return
 	}
 	tx := locales.In(c.Locale())

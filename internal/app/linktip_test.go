@@ -14,8 +14,8 @@ import (
 )
 
 // TestLinkTip checks the tip under a link Ctrl is held over (DESIGN
-// §9.12): the line a path goes to, none for links the app discards, and
-// none without Ctrl.
+// §9.12): the line a path goes to, none for links the app discards, one
+// for a file: URL that opens as the server's path, and none without Ctrl.
 func TestLinkTip(t *testing.T) {
 	client, server := net.Pipe()
 	t.Cleanup(func() { client.Close(); server.Close() })
@@ -24,7 +24,7 @@ func TestLinkTip(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { term.Close() })
-	term.Feed([]byte("see src/lib/search.ts:42 now\r\nfile:///etc/passwd\r\nhttps://example.com/docs\r\n"))
+	term.Feed([]byte("see src/lib/search.ts:42 now\r\nfile://host/etc/passwd\r\nfile:///etc/hosts\r\nhttps://example.com/docs\r\n"))
 	env := uitest.Envs[1] // dark, English
 	tx := locales.In(env.Locale)
 	tt := uitest.New(t, env, 900, 400, func(c *ui.Context, _ *theme.Tokens) {
@@ -68,13 +68,19 @@ func TestLinkTip(t *testing.T) {
 	if tt.HasText(tx.LinkTipLine(42)) {
 		t.Fatal("the tip stayed without Ctrl")
 	}
-	if !find(1, "file:") {
+	if !find(1, "file://host") {
 		t.Fatal("no file: link found")
 	}
 	if tt.HasText(tx.LinkTip()) {
 		t.Fatal("a discarded link has a tip")
 	}
-	if !find(2, "example.com") {
+	if !find(2, "file:///etc/hosts") {
+		t.Fatal("no local file: link found")
+	}
+	if !tt.HasText(tx.LinkTip()) {
+		t.Fatalf("no tip for a file: URL: %v", tt.Texts())
+	}
+	if !find(3, "example.com") {
 		t.Fatal("no URL found")
 	}
 	if !tt.HasText(tx.LinkTip()) {

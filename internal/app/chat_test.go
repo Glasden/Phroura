@@ -1557,6 +1557,11 @@ func TestChatLinksOpenAsParsed(t *testing.T) {
 	if h.p.externalCalls != 1 || h.p.external != "https://example.com/a" {
 		t.Fatalf("opened %d: %q", h.p.externalCalls, h.p.external)
 	}
+	// What opens nothing says so, once for the one link of another scheme: the file
+	// is the server's, never this machine's, and there is no tab to open it from.
+	if len(h.a.linkToasts) != 1 || !h.a.linkToasts[0].unsupported {
+		t.Fatalf("toasts %+v", h.a.linkToasts)
+	}
 	// No tab to preview or to resolve from: neither takes one for granted.
 	h.a.do(view.Action{Kind: view.DoChatLink, Session: "one", Path: "http://localhost:3000/"})
 	h.a.do(view.Action{Kind: view.DoChatLink, Session: "one", Path: "src/main.go"})

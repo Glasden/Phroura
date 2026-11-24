@@ -100,6 +100,36 @@ func TestPathLinkOutcomesAndTimers(t *testing.T) {
 	}
 }
 
+// TestChatFileURLOpensTheServerFile: a reply's file: URL, as Antigravity writes them,
+// is looked up as the path it names, lines and all, and opens in the session's right
+// island at its first line (ADR-0090 §6).
+func TestChatFileURLOpensTheServerFile(t *testing.T) {
+	target := "/project/a b.go"
+	a, p, c := fileApp(t, &fileServer{data: map[string][]byte{target: []byte("package main")}})
+	f := &fileServe{pathParams: make(chan proto.PathResolveParams, 1), result: proto.PathResolveResult{Path: &target, Kind: "file", Line: 19}}
+	startFileServe(a, c, f)
+	readyFileServe(t, p, c)
+	a.tmux = &proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("one", "/project", 0, window(true, pane("%4", "agy", "", true)))}}
+	a.m.Groups = []view.Group{{Project: "project", Dir: "/project", Sessions: []widget.Session{{Name: "one"}}}}
+	a.sessionDirs = map[string]string{"one": "/project"}
+	a.terminals["one"] = &terminalTab{connection: c}
+	a.after = func(time.Duration, func()) func() { return func() {} }
+	a.do(view.Action{Kind: view.DoChatLink, Session: "one", Path: "file:///project/a%20b.go#L19-L20"})
+	until(t, p.drain, func() bool { return len(f.pathParams) > 0 })
+	if params := <-f.pathParams; params.Text != "/project/a b.go#L19-L20" {
+		t.Fatalf("resolved %q", params.Text)
+	}
+	a.workers.Wait()
+	p.drain()
+	models := a.rightPane("one").Tabs
+	if len(models) != 1 || models[0].File.Path != target || models[0].File.Line != 19 {
+		t.Fatalf("opened %+v", models)
+	}
+	if len(a.linkToasts) != 0 {
+		t.Fatalf("toasts %+v", a.linkToasts)
+	}
+}
+
 func TestPathLinkFallbackAndUnavailable(t *testing.T) {
 	a, p, c := fileApp(t, &fileServer{})
 	a.m.Groups = []view.Group{{Project: "project", Dir: "/project", Sessions: []widget.Session{{Name: "one"}}}}

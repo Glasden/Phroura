@@ -690,6 +690,7 @@
   "linkResolving": "正在查找…",
   "linkNotFound": "找不到这个路径 · 在 {dir} 下",
   "linkNotFoundNoDir": "找不到这个路径",
+  "linkUnsupported": "Phroura 打不开这种链接",
   "linkTip": "Ctrl+点击打开",
   "linkTipLine": "Ctrl+点击打开 · 第 {line} 行",
   "sidebarNewShellSession": "新建 shell 会话",

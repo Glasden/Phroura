@@ -818,10 +818,18 @@ func (a *App) chatHistory(name, tab string) {
 }
 
 // chatLink opens a link of a reply as the terminal's are, for a session whose tab may
-// not be up: only what needs nothing of a tab opens then.
+// not be up: only what needs nothing of a tab opens then. A link there looks like one
+// to click, unlike text in the terminal: one that opens nothing says so.
 func (a *App) chatLink(name, link string) {
 	tab := a.terminals[name]
-	if kind, _ := classifyLink(link); tab == nil && kind != linkExternal {
+	kind, _ := classifyLink(link)
+	if kind == linkDiscard {
+		if !a.shutdown {
+			a.linkToasts = append(a.linkToasts, linkToast{unsupported: true})
+		}
+		return
+	}
+	if tab == nil && kind != linkExternal {
 		return
 	}
 	a.openTerminalLink(tab, link)

@@ -11,7 +11,7 @@ import (
 	"phroura/internal/proto"
 )
 
-var pathLocation = regexp.MustCompile(`^(.*?)(?::([0-9]+)(?::([0-9]+))?|\(([0-9]+),([0-9]+)\)|#L([0-9]+))$`)
+var pathLocation = regexp.MustCompile(`^(.*?)(?::([0-9]+)(?::([0-9]+))?|\(([0-9]+),([0-9]+)\)|#L([0-9]+)(?:-L?[0-9]+)?)$`)
 
 func (s *serveState) resolvePath(ctx context.Context, p proto.PathResolveParams) proto.PathResolveResult {
 	text := p.Text

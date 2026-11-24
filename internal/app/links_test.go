@@ -34,6 +34,17 @@ func TestClassifyLink(t *testing.T) {
 		{"http://localhost/?#", linkLoopback, "http://localhost/?"},
 		{"file:///C:/Windows/calc.exe", linkDiscard, ""},
 		{"FILE://server/share", linkDiscard, ""},
+		// A file: URL names a path of the server's, never this machine's (ADR-0090 §6).
+		{"file:///workspace/a.go", linkPath, ""},
+		{"FILE://LOCALHOST/workspace/a.go#L19-L20", linkPath, ""},
+		{"file:///workspace/%E4%B8%AD%20a.go", linkPath, ""},
+		{"file:///c:/Windows/calc.exe", linkDiscard, ""},
+		{"file:///C%3A/Windows/calc.exe", linkDiscard, ""},
+		{"file://user@localhost/a.go", linkDiscard, ""},
+		{"file:a.go", linkDiscard, ""},
+		{"file:///a%0Ab.go", linkDiscard, ""},
+		{"file:///a%E2%80%AEb.go", linkDiscard, ""},
+		{"file:///a%FF.go", linkDiscard, ""},
 		{"mailto:user@example.com", linkDiscard, ""},
 		{"ftp://localhost/a", linkDiscard, ""},
 		{"javascript:alert(1)", linkDiscard, ""},
@@ -138,6 +149,29 @@ func TestTerminalOpenLink(t *testing.T) {
 	until(t, h.p.drain, func() bool { return h.a.m.Right.Chosen == 0 })
 	if len(h.p.pages) != 1 || len(h.p.pages[0].urls) != 1 || len(c.tunnels.List()) != 1 || h.a.m.Panes.RightHidden {
 		t.Fatal("repeat link did not reuse the preview and tunnel")
+	}
+}
+
+// TestFileURLText: what path.resolve is given for a file: URL, its line as it reads.
+func TestFileURLText(t *testing.T) {
+	for _, tc := range []struct{ link, text string }{
+		{"file:///workspace/phroura/internal/proto/agents.go", "/workspace/phroura/internal/proto/agents.go"},
+		{"file:///workspace/a.js#L19-L20", "/workspace/a.js#L19-L20"},
+		{"file://localhost/workspace/a.js#L7", "/workspace/a.js#L7"},
+		{"file:///workspace/a%20b/%E4%B8%AD.md", "/workspace/a b/中.md"},
+		{"file:///workspace/a.md#heading", "/workspace/a.md"},
+		{"file:///workspace/a.md?x=1#L3", "/workspace/a.md#L3"},
+		{"file:/workspace/a.md", "/workspace/a.md"},
+	} {
+		got, ok := fileURLText(tc.link)
+		if !ok || got != tc.text {
+			t.Errorf("fileURLText(%q) = %q, %v; want %q", tc.link, got, ok, tc.text)
+		}
+	}
+	for _, link := range []string{"src/a.go", "https://example.com/a.go", "file://host/a.go", "file:a.go", "file:///C:/a.go", "file:///a%00.go"} {
+		if got, ok := fileURLText(link); ok {
+			t.Errorf("fileURLText(%q) = %q, want none", link, got)
+		}
 	}
 }
 

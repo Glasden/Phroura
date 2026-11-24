@@ -10754,6 +10754,22 @@ func (msgs Messages) LinkNotFoundNoDir() string {
 	return Catalog.Format(msgs.locale, "linkNotFoundNoDir", nil)
 }
 
+// LinkUnsupported says "Phroura can't open this kind of link"
+// in the language the app shows.
+//
+// Toast when the user clicks a link in a Chat reply that Phroura doesn't
+// open, as one of a scheme other than http, https or file.
+func LinkUnsupported() string { return In(i18n.Locale()).LinkUnsupported() }
+
+// LinkUnsupported says "Phroura can't open this kind of link"
+// in the language of msgs.
+//
+// Toast when the user clicks a link in a Chat reply that Phroura doesn't
+// open, as one of a scheme other than http, https or file.
+func (msgs Messages) LinkUnsupported() string {
+	return Catalog.Format(msgs.locale, "linkUnsupported", nil)
+}
+
 // LinkTip says "Ctrl+click to open"
 // in the language the app shows.
 //
