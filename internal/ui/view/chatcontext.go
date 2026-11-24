@@ -195,8 +195,10 @@ func chatRingWords(tx locales.Messages, locale string, r chatRing, agent string)
 		lines = append(lines, tx.ChatContextToCompact(n(r.threshold-r.used)))
 	}
 	switch {
-	case r.window <= 0 && agentReportsWindow(agent):
+	case r.window <= 0 && agentReportsWindow(agent) && agent == chatPluginAgent():
 		lines = append(lines, tx.ChatContextNoWindow())
+	case r.window <= 0 && agentReportsWindow(agent):
+		lines = append(lines, tx.ChatContextNoWindowStatusline(AgentInfoOf(agent).Name))
 	case r.fellBack:
 		lines = append(lines, tx.ChatContextFellBack())
 	}
@@ -204,7 +206,8 @@ func chatRingWords(tx locales.Messages, locale string, r chatRing, agent string)
 }
 
 // agentReportsWindow says that kind tells the window only through an
-// optional setup target, its status line or Phroura's plugin: Claude Code.
+// optional setup target: its status line, or Phroura's plugin (Claude Code,
+// agy).
 func agentReportsWindow(kind string) bool {
 	spec, ok := proto.LookupAgent(kind)
 	return ok && spec.StatuslineWindow

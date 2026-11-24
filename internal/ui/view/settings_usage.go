@@ -41,6 +41,9 @@ type UsageSection struct {
 	// protocol's usage.probe reasons, or UsageOffline; "" once it told, or
 	// before any ask.
 	Reason string
+	// Statusline says that its status line input tells its limits too
+	// (UsageFromProbe, agy): an account shows those until asking answers.
+	Statusline bool
 }
 
 // UsageOffline is a section's Reason while there is no server to ask.
@@ -80,7 +83,7 @@ func usageSection(c *ui.Context, t *theme.Tokens, m *Model, sec UsageSection, no
 		ui.Row(c).MinHeight(t.Height.Compact).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
 			icon(c, AgentInfoOf(sec.Agent).Icon, t.Icon.Medium, t.Color.TextSecondary)
 			text(c, name, t.Type.Heading, t.Color.Text).Shrink(0)
-			text(c, usageSourceText(tx, sec.Source, name), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+			text(c, usageSourceText(tx, sec, name), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 			grow(c)
 			if sec.Source == UsageFromProbe {
 				usageProbeControl(c, t, m, sec)
@@ -146,12 +149,14 @@ func usageNone(c *ui.Context, t *theme.Tokens, m *Model, sec UsageSection) {
 	})
 }
 
-func usageSourceText(tx locales.Messages, source UsageSource, name string) string {
-	switch source {
-	case UsageFromStatusline:
+func usageSourceText(tx locales.Messages, sec UsageSection, name string) string {
+	switch {
+	case sec.Source == UsageFromStatusline:
 		return tx.UsagePageFromStatusline()
-	case UsageFromRecords:
+	case sec.Source == UsageFromRecords:
 		return tx.UsagePageFromRecords()
+	case sec.Statusline:
+		return tx.UsagePageFromProbeStatusline(name)
 	}
 	return tx.UsagePageFromProbe(name)
 }

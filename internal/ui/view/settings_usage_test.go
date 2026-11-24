@@ -30,7 +30,7 @@ func usagePageSample(now time.Time) UsagePage {
 				{Window: week, Used: 12.4, ResetsAt: now.Add(3*24*time.Hour + 20*time.Hour)},
 			}, Credits: &UsageCredits{Balance: 9591.35}},
 		}},
-		{Agent: "agy", Source: UsageFromProbe, Accounts: []AgentUsage{
+		{Agent: "agy", Source: UsageFromProbe, Statusline: true, Accounts: []AgentUsage{
 			{Agent: "agy", Homes: []string{"~/.gemini"}, At: now.Add(-40 * time.Second),
 				Groups: []UsageGroup{
 					{Name: "Gemini Models", Limits: []UsageLimit{
@@ -59,7 +59,7 @@ var usageScreens = []screen{
 		model: usageGroupModel,
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SettingsUsage(), tx.SettingsStatusUsage(), "Claude Code", "Codex", AgentInfoOf("agy").Name,
-				tx.UsagePageFromStatusline(), tx.UsagePageFromRecords(), tx.UsagePageFromProbe(AgentInfoOf("agy").Name), tx.UsagePageRefresh(),
+				tx.UsagePageFromStatusline(), tx.UsagePageFromRecords(), tx.UsagePageFromProbeStatusline(AgentInfoOf("agy").Name), tx.UsagePageRefresh(),
 				"~/.claude-profiles/work", "~/.codex", "~/.codex-sub", "Gemini Models", "Claude and GPT models",
 				tx.UsageCredits(), "9,591.35", "86%", "100%", tx.UsagePageUnused(), tx.UsagePageReset()}
 		}},
@@ -71,7 +71,7 @@ var usageScreens = []screen{
 			m.UsagePage = UsagePage{Sections: []UsageSection{
 				{Agent: "claude", Source: UsageFromStatusline},
 				{Agent: "codex", Source: UsageFromRecords},
-				{Agent: "agy", Source: UsageFromProbe, Asking: true},
+				{Agent: "agy", Source: UsageFromProbe, Statusline: true, Asking: true},
 			}}
 			return m
 		},

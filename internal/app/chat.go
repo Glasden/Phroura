@@ -129,7 +129,23 @@ func (a *App) applyModel(m chana.Model) {
 	model := p.Model
 	cs.live = &model
 	a.chatModelTake(cs, &model, false)
+	cs.liveWindowTake()
 	a.AfterFrame()
+}
+
+// liveWindowTake has the Chat of an agent whose picker reads the running TUI
+// (ChatModelLive) take the window its status line told (agy, ADR-0090 §4):
+// the selection the picker reads has none, and chatModelTake leaves such a
+// Chat's model alone. The window stays as the selection changes: the status
+// line tells it again once it is another. UI thread.
+func (cs *chatState) liveWindowTake() {
+	spec, _ := proto.LookupAgent(cs.agent)
+	if !spec.ChatModelLive || !spec.StatuslineWindow || !cs.pane.Available {
+		return
+	}
+	if cs.live != nil && cs.live.Window != 0 {
+		cs.pane.AgentModel.Window = cs.live.Window
+	}
 }
 
 // chatIDPrefix is the start of a subscription's ID (protocol §6.13).
@@ -213,6 +229,7 @@ func (a *App) chatNote(name, kind, file string, proc agentProcess, same bool, mo
 		cs.path = file
 		a.chatLiveFor(name, cs)
 		a.chatModelTake(cs, cs.live, false)
+		cs.liveWindowTake()
 	}
 	if cs.path != file || agentChanged || apiProcessChanged {
 		var base view.ChatModelState
@@ -356,6 +373,7 @@ func (a *App) chatForget(cs *chatState) {
 	cs.pane.Context = view.ChatContext{}
 	cs.pane.AgentModel = cs.base
 	a.chatModelTake(cs, cs.live, false)
+	cs.liveWindowTake()
 	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
 	a.chatStopRetry(cs)
 	// What was sent to the record before is not this one's to wait for.

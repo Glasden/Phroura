@@ -35,6 +35,8 @@ func (cs *chatState) stopModelWatch() {
 	}
 	cs.modelWatch = nil
 	cs.pane.ForgetLiveModel()
+	// The window came from the status line, not from this watch.
+	cs.liveWindowTake()
 }
 
 func (a *App) syncChatModel(c *connection, name string, cs *chatState, visible bool) {
@@ -147,6 +149,7 @@ const maxLiveModelNames = 256
 func (a *App) applyLiveSelection(cs *chatState, m *proto.ChatModelSelection) {
 	if m == nil {
 		cs.pane.AgentModel = view.ChatModelState{}
+		cs.liveWindowTake()
 		return
 	}
 	key := cs.agent + " " + m.ID
@@ -168,6 +171,7 @@ func (a *App) applyLiveSelection(cs *chatState, m *proto.ChatModelSelection) {
 		state.Planner, state.Executor = *m.Planner, *m.Executor
 	}
 	cs.pane.AgentModel = state
+	cs.liveWindowTake()
 }
 
 func (a *App) chooseLiveModel(name, id, effort string, roles *[2]proto.ChatModelRole, nativeMenu bool) {

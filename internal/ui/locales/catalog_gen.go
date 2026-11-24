@@ -22058,14 +22058,14 @@ func (msgs Messages) SettingsStatuslineAbout() string {
 	return Catalog.Format(msgs.locale, "settingsStatuslineAbout", nil)
 }
 
-// SettingsAgyStatuslineTitle says "Approval prompts from the status line"
+// SettingsAgyStatuslineTitle says "State, context window and limits from the status line"
 // in the language the app shows.
 //
 // Settings, Agents: optional Antigravity status line block title
 // (ADR-0061).
 func SettingsAgyStatuslineTitle() string { return In(i18n.Locale()).SettingsAgyStatuslineTitle() }
 
-// SettingsAgyStatuslineTitle says "Approval prompts from the status line"
+// SettingsAgyStatuslineTitle says "State, context window and limits from the status line"
 // in the language of msgs.
 //
 // Settings, Agents: optional Antigravity status line block title
@@ -22366,6 +22366,26 @@ func ChatContextNoWindow() string { return In(i18n.Locale()).ChatContextNoWindow
 // Settings, Agents, Claude Code has the two optional blocks that report it.
 func (msgs Messages) ChatContextNoWindow() string {
 	return Catalog.Format(msgs.locale, "chatContextNoWindow", nil)
+}
+
+// ChatContextNoWindowStatusline says "Turn on the status line for {agent} in Settings to see the window"
+// in the language the app shows.
+//
+// Chat, the context ring's tooltip for an agent other than Claude whose
+// optional status line reports the window (agy), when the window is not
+// known: Settings, the agent's page has the status line block.
+func ChatContextNoWindowStatusline(agent string) string {
+	return In(i18n.Locale()).ChatContextNoWindowStatusline(agent)
+}
+
+// ChatContextNoWindowStatusline says "Turn on the status line for {agent} in Settings to see the window"
+// in the language of msgs.
+//
+// Chat, the context ring's tooltip for an agent other than Claude whose
+// optional status line reports the window (agy), when the window is not
+// known: Settings, the agent's page has the status line block.
+func (msgs Messages) ChatContextNoWindowStatusline(agent string) string {
+	return Catalog.Format(msgs.locale, "chatContextNoWindowStatusline", map[string]any{"agent": agent})
 }
 
 // ChatContextFellBack says "No compaction window known: the ring shows the model's window"
@@ -24200,6 +24220,26 @@ func UsagePageFromProbe(agent string) string { return In(i18n.Locale()).UsagePag
 // from: its own command, run on the server as the page opens.
 func (msgs Messages) UsagePageFromProbe(agent string) string {
 	return Catalog.Format(msgs.locale, "usagePageFromProbe", map[string]any{"agent": agent})
+}
+
+// UsagePageFromProbeStatusline says "Asked of {agent} itself, or from its status line until then"
+// in the language the app shows.
+//
+// Settings, usage group: like usagePageFromProbe, for an agent whose status
+// line input also tells its limits (agy): the account shows what the status
+// line told until asking it answers.
+func UsagePageFromProbeStatusline(agent string) string {
+	return In(i18n.Locale()).UsagePageFromProbeStatusline(agent)
+}
+
+// UsagePageFromProbeStatusline says "Asked of {agent} itself, or from its status line until then"
+// in the language of msgs.
+//
+// Settings, usage group: like usagePageFromProbe, for an agent whose status
+// line input also tells its limits (agy): the account shows what the status
+// line told until asking it answers.
+func (msgs Messages) UsagePageFromProbeStatusline(agent string) string {
+	return Catalog.Format(msgs.locale, "usagePageFromProbeStatusline", map[string]any{"agent": agent})
 }
 
 // UsagePageAsking says "Asking {agent}…"

@@ -482,7 +482,7 @@ func usagePage(entries map[usageKey]proto.AgentUsage, probes map[string]*usagePr
 		if !spec.Usage && !spec.UsageProbe {
 			continue
 		}
-		sec := view.UsageSection{Agent: spec.Kind, Source: view.UsageFromStatusline}
+		sec := view.UsageSection{Agent: spec.Kind, Source: view.UsageFromStatusline, Statusline: spec.Usage && spec.UsageProbe}
 		switch {
 		case spec.UsageProbe:
 			sec.Source = view.UsageFromProbe

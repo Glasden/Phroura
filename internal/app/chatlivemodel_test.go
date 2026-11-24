@@ -370,6 +370,44 @@ func TestLiveModelNameOutlivesTheRead(t *testing.T) {
 	}
 }
 
+// TestLiveWindowFromStatusLine: agy's picker reads a selection with no window;
+// the one its status line told (agent.model, ADR-0090 §4) stays as the selection
+// is read again, changes, or goes unread, and only agents whose status line
+// tells it take one this way.
+func TestLiveWindowFromStatusLine(t *testing.T) {
+	a := &App{}
+	cs := &chatState{agent: proto.AgentAgy, pane: &view.ChatPane{Available: true}}
+	cs.live = &proto.ChatModel{Window: 1048576}
+	a.applyLiveSelection(cs, &proto.ChatModelSelection{ID: "gemini-4-neon", Effort: "xhigh"})
+	if got := cs.pane.AgentModel; got.ID != "gemini-4-neon" || got.Window != 1048576 {
+		t.Fatalf("selection %+v", got)
+	}
+	a.applyLiveSelection(cs, &proto.ChatModelSelection{ID: "claude-sonnet-5-5", Effort: "high"})
+	if got := cs.pane.AgentModel.Window; got != 1048576 {
+		t.Fatalf("window %d after another selection, before the status line tells", got)
+	}
+	cs.live = &proto.ChatModel{Window: 1000000}
+	cs.liveWindowTake()
+	if got := cs.pane.AgentModel; got.ID != "claude-sonnet-5-5" || got.Window != 1000000 {
+		t.Fatalf("after the status line %+v", got)
+	}
+	a.applyLiveSelection(cs, nil)
+	if got := cs.pane.AgentModel; got.ID != "" || got.Window != 1000000 {
+		t.Fatalf("unread selection %+v", got)
+	}
+	// Another watch (its record bound) forgets what the picker read, not the window.
+	cs.modelWatch = &chatModelWatch{}
+	cs.stopModelWatch()
+	if got := cs.pane.AgentModel; got.Window != 1000000 {
+		t.Fatalf("window %d after the watch stopped", got.Window)
+	}
+	open := &chatState{agent: proto.AgentOpenCode, pane: &view.ChatPane{Available: true}, live: &proto.ChatModel{Window: 1000}}
+	a.applyLiveSelection(open, &proto.ChatModelSelection{ID: "local/deep"})
+	if got := open.pane.AgentModel.Window; got != 0 {
+		t.Fatalf("an agent whose status line tells no window took %d", got)
+	}
+}
+
 // TestAgyPickerBeforeRecordRolesAndMode: agy's picker reads its process before the first
 // message (protocol §6.16), shows the TUI's mode, and sends the Orchestrator's two roles
 // together, only ones among its candidates; a plain model goes with no level, and agy's

@@ -11,8 +11,9 @@ import (
 )
 
 func TestAgyStatuslineSettings(t *testing.T) {
-	if agentReportsWindow(proto.AgentAgy) || !agentReportsWindow(proto.AgentClaude) {
-		t.Fatal("window reporting inferred from setup target")
+	// Declared by the spec (ADR-0090 §4), not inferred from the setup target.
+	if !agentReportsWindow(proto.AgentAgy) || !agentReportsWindow(proto.AgentClaude) || agentReportsWindow(proto.AgentCodex) {
+		t.Fatal("window reporting not as the agents declare")
 	}
 	for _, locale := range []string{"en", "zh-Hans"} {
 		t.Run(locale, func(t *testing.T) {
