@@ -3,6 +3,7 @@ package localsettings
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -83,6 +84,66 @@ func TestInvalidSectionValuesAreAbsent(t *testing.T) {
 		if !s.Snapshot().Equal(Snapshot{}) {
 			t.Fatalf("invalid values were not absent: %s", data)
 		}
+	}
+}
+
+func TestChatBarSettingsStorage(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "settings.json")
+	file(t, name, `{"chat":{"bar":{"left":["turn","future-item",null,23,"","with space"],"right":["ring"],"future":{"x":1}},"future":true}}`)
+	s := openStore(t, name)
+	v := s.Snapshot()
+	if !v.Chat.Bar.Present || !slices.Equal(v.Chat.Bar.Left, []string{"turn", "future-item"}) || !slices.Equal(v.Chat.Bar.Right, []string{"ring"}) {
+		t.Fatalf("decoded bar: %+v", v.Chat.Bar)
+	}
+	v.Chat.Bar.Left = []string{"ttft"}
+	s.Set(v)
+	v.Chat.Bar.Left[0], v.Chat.Bar.Right[0] = "mutated", "mutated"
+	clone := s.Snapshot()
+	clone.Chat.Bar.Left[0], clone.Chat.Bar.Right[0] = "mutated", "mutated"
+	closeStore(t, s)
+	if got := obj(disk(t, name)["chat"]); !sameJSON(raw(got), json.RawMessage(`{"bar":{"left":["ttft"],"right":["ring"],"future":{"x":1}},"future":true}`)) {
+		t.Fatalf("updated chat: %s", raw(got))
+	}
+	s = openStore(t, name)
+	bar := s.Snapshot().Chat.Bar
+	if !bar.Present || !slices.Equal(bar.Left, []string{"ttft"}) || !slices.Equal(bar.Right, []string{"ring"}) {
+		t.Fatalf("round-tripped bar: %+v", bar)
+	}
+	s.Set(Snapshot{})
+	closeStore(t, s)
+	if got := obj(disk(t, name)["chat"]); !sameJSON(raw(got), json.RawMessage(`{"bar":{"future":{"x":1}},"future":true}`)) {
+		t.Fatalf("reset removed unknown data: %s", raw(got))
+	}
+}
+
+func TestChatBarSettingsEmptyAndDefault(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "settings.json")
+	s := openStore(t, name)
+	s.Set(Snapshot{Chat: Chat{Bar: ChatBar{Present: true, Left: []string{}, Right: []string{}}}})
+	closeStore(t, s)
+	if got := obj(disk(t, name)["chat"])["bar"]; !sameJSON(got, json.RawMessage(`{"left":[],"right":[]}`)) {
+		t.Fatalf("empty bar on disk: %s", got)
+	}
+	s = openStore(t, name)
+	bar := s.Snapshot().Chat.Bar
+	if !bar.Present || bar.Left == nil || bar.Right == nil || len(bar.Left)+len(bar.Right) != 0 {
+		t.Fatalf("empty bar decoded as %+v", bar)
+	}
+	s.Set(Snapshot{})
+	closeStore(t, s)
+	if _, present := obj(disk(t, name)["chat"])["bar"]; present {
+		t.Fatal("default bar was written")
+	}
+}
+
+func TestChatBarSettingsInvalidShape(t *testing.T) {
+	for _, value := range []string{`null`, `false`, `[]`, `{}`, `{"right":[]}`, `{"left":[]}`, `{"left":null,"right":[]}`, `{"left":[],"right":{}}`} {
+		t.Run(value, func(t *testing.T) {
+			got := decode(obj(json.RawMessage(`{"chat":{"bar":` + value + `,"contextRing":"compact"}}`))).Chat
+			if got.Bar.Present || got.ContextRing != Of("compact") {
+				t.Fatalf("invalid bar affected settings: %+v", got)
+			}
+		})
 	}
 }
 

@@ -37,6 +37,8 @@ type Options struct {
 	OnSubagents func(proto.SubagentsChangedParams)
 	// OnStats takes a stats.changed event (§6.36).
 	OnStats func(proto.StatsChangedParams)
+	// OnTurns takes a turns.changed event (§6.22).
+	OnTurns func(proto.TurnsChangedParams)
 	OnFS    func(FSEvent)
 	// OnGitJob receives git.job: a write's end (ADR-0031).
 	OnGitJob func(proto.GitJob)
@@ -202,6 +204,10 @@ func (c *Client) serve() (err error, stable bool) {
 		}
 		if method == proto.NotifyStatsChanged {
 			c.statsChanged(params)
+			return
+		}
+		if method == proto.NotifyTurnsChanged {
+			c.turnsChanged(params)
 			return
 		}
 		if method == proto.NotifyFSChanged {

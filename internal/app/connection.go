@@ -108,6 +108,7 @@ func (c *connection) close() {
 
 func (a *App) retire(c *connection) {
 	if a.current == c {
+		a.chatBarNotReady()
 		a.clearSpawnExpiry()
 		a.resetWorktreeQueue()
 		// The models were this connection's; a read still out is dropped.

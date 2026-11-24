@@ -239,8 +239,9 @@ func chatRunWith(t *testing.T, edit func(m *Model), opts ...uitest.Option) (*ui.
 	return tt, m, tok
 }
 
-// chatScrollTo scrolls the list up until it shows the text s whole, for a click on it
-// to land on it.
+// chatScrollTo scrolls the list until it shows the text s whole and clear of the
+// button back to the latest, for a click on it to land on it: down when s is in the
+// list's lower half, up otherwise.
 func chatScrollTo(t *testing.T, tt *ui.Tester, s string) {
 	t.Helper()
 	list, ok := tt.Find(locales.In("en").ChatList())
@@ -249,13 +250,25 @@ func chatScrollTo(t *testing.T, tt *ui.Tester, s string) {
 	}
 	for range 30 {
 		// What the list clips shows as no height.
-		if r, ok := tt.Find(s); ok && r.H > 0 && r.Y >= list.Y && r.Y+r.H <= list.Y+list.H {
+		r, ok := tt.Find(s)
+		if ok && r.H > 0 && r.Y >= list.Y && r.Y+r.H <= list.Y+list.H && chatClear(tt, r) {
 			return
 		}
-		tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, -100)
+		dy := float32(-100)
+		if ok && r.Y > list.Y+list.H/2 {
+			dy = 100
+		}
+		tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, dy)
 		chatSettle(tt)
 	}
 	t.Fatalf("the list doesn't come to %q", s)
+}
+
+// chatClear reports whether r is clear of the button back to the latest, which floats
+// over the list's foot while it is scrolled up.
+func chatClear(tt *ui.Tester, r ui.Rect) bool {
+	b, ok := tt.Find(locales.In("en").ChatToLatest())
+	return !ok || b.H <= 0 || r.Y+r.H <= b.Y || r.Y >= b.Y+b.H || r.X+r.W <= b.X || r.X >= b.X+b.W
 }
 
 // chatSettle lets what moves come to rest.
@@ -906,7 +919,7 @@ func TestChatSegmentScrollsInPlace(t *testing.T) {
 	for range 20 {
 		tt.Scroll(at.X+at.W/2, at.Y+at.H/2, 0, 200)
 		chatSettle(tt)
-		if r, ok := tt.Find(last); ok && r.H > 0 {
+		if r, ok := tt.Find(last); ok && r.H >= at.H-.5 {
 			break
 		}
 	}

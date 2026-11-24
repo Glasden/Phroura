@@ -667,10 +667,24 @@ var screens = []screen{
 			return chatCardsAt(m, ChatCardsLine, ChatCardsCompact)
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsChat(), tx.SettingsChatOpenTitle(), tx.SettingsChatOpen(), tx.SettingsContextRing(), tx.SettingsContextRingWhole(),
-				tx.SettingsContextRingCompactNote(), tx.SettingsContextRingPlugin(), tx.SettingsChatCards(),
+			return []string{tx.SettingsChat(), tx.SettingsChatOpenTitle(), tx.SettingsChatOpen(), tx.SettingsChatCards(),
 				tx.SettingsChatChanges(), tx.SettingsChatImages(), tx.SettingsChatAgentCards(), tx.SettingsChatDelegationCards(),
 				tx.SettingsChatCardsSample(), tx.SettingsChatCardsSampleAgent(), tx.ChatDelegationChanged(2)}
+		}},
+	// The info bar's group (§11.8, ADR-0104): the bar's halves as the user moved
+	// them, the tray of the rest, the preview, and the context ring's full circle.
+	{name: "settings-bar", w: 1440, h: 1300,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := settingsModel(t, l, now)
+			m.Settings.Group = setBar
+			m.Settings.ChatRing = ChatRingCompact
+			m.Settings.ChatBar = ChatBar{Left: []string{ChatBarTurn, ChatBarState}, Right: []string{ChatBarCost, ChatBarCache, ChatBarRing}}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SettingsBar(), tx.SettingsBarAbout(), tx.SettingsReset(), tx.SettingsBarLeft(), tx.SettingsBarRight(),
+				tx.SettingsBarItemTurn(), tx.SettingsBarItemSpeed(), tx.SettingsQuickPreview(), tx.ChatBarTurn("19"), tx.ChatBarCache("91%"),
+				tx.SettingsContextRing(), tx.SettingsContextRingWhole(), tx.SettingsContextRingCompactNote(), tx.SettingsContextRingPlugin()}
 		}},
 	// Codex's tab: enabled, its hooks waiting for approval, one of them left
 	// alone by undoing (§11.4).

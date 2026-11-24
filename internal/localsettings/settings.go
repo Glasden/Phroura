@@ -57,10 +57,25 @@ type Terminal struct {
 // same but "hidden", absent "compact" (ADR-0060).
 type Chat struct {
 	ContextRing               Value[string]
+	Bar                       ChatBar
 	ChangeSummary, ReadImages Value[bool]
 	OpenInChat                Value[bool]
 	AgentCards                Value[string]
 	DelegationCards           Value[string]
+}
+
+// ChatBar holds the two sides of the input box's information bar. Present
+// distinguishes an explicit choice (including an empty bar) from the default.
+type ChatBar struct {
+	Present     bool
+	Left, Right []string
+}
+
+func (c Chat) equal(b Chat) bool {
+	return c.ContextRing == b.ContextRing && c.ChangeSummary == b.ChangeSummary &&
+		c.ReadImages == b.ReadImages && c.OpenInChat == b.OpenInChat &&
+		c.AgentCards == b.AgentCards && c.DelegationCards == b.DelegationCards &&
+		c.Bar.Present == b.Bar.Present && slices.Equal(c.Bar.Left, b.Bar.Left) && slices.Equal(c.Bar.Right, b.Bar.Right)
 }
 
 // Preview is the right pane's file viewer, images and changes (DESIGN §9.11.3, §9.11.4, §9.11.8).
@@ -116,6 +131,8 @@ type Snapshot struct {
 }
 
 func (v Snapshot) clone() Snapshot {
+	v.Chat.Bar.Left = slices.Clone(v.Chat.Bar.Left)
+	v.Chat.Bar.Right = slices.Clone(v.Chat.Bar.Right)
 	v.Presets = slices.Clone(v.Presets)
 	v.Subagents = v.Subagents.clone()
 	v.Quick = slices.Clone(v.Quick)
@@ -139,7 +156,7 @@ func (v Snapshot) Equal(b Snapshot) bool {
 	if !v.Subagents.Equal(b.Subagents) || v.ServersRead != b.ServersRead || !maps.EqualFunc(v.Servers, b.Servers, Server.Equal) {
 		return false
 	}
-	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || v.Chat != b.Chat || v.Preview != b.Preview || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || !agentsEqual(v.Agents, b.Agents) {
+	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || !v.Chat.equal(b.Chat) || v.Preview != b.Preview || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || !agentsEqual(v.Agents, b.Agents) {
 		return false
 	}
 	if v.General != b.General || v.Notifications != b.Notifications || v.Ports != b.Ports ||
@@ -241,6 +258,30 @@ func array(m object, key string) []string {
 
 var permissionKey = regexp.MustCompile(`^[a-z][a-z.]{0,63}$`)
 var shortcutKey = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]{0,63}$`)
+var chatBarItem = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+
+func readChatBar(chat object) ChatBar {
+	bar := readObject(chat["bar"])
+	side := func(key string) []string {
+		var entries []json.RawMessage
+		if json.Unmarshal(bar[key], &entries) != nil || entries == nil {
+			return nil
+		}
+		items := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			var item string
+			if json.Unmarshal(entry, &item) == nil && chatBarItem.MatchString(item) {
+				items = append(items, item)
+			}
+		}
+		return items
+	}
+	left, right := side("left"), side("right")
+	if left == nil || right == nil {
+		return ChatBar{}
+	}
+	return ChatBar{Present: true, Left: left, Right: right}
+}
 
 func stringMap(m object, keyValid, valueValid func(string) bool) map[string]Value[string] {
 	values := map[string]Value[string]{}
@@ -280,6 +321,7 @@ func decode(fields object) Snapshot {
 	v.Terminal = Terminal{Cursor: read(terminal, "cursor", oneOf("block", "bar", "underline")), HoverHints: read[bool](terminal, "hoverHints", nil)}
 	chat := obj(fields["chat"])
 	v.Chat = Chat{ContextRing: read(chat, "contextRing", oneOf("model", "compact")),
+		Bar:           readChatBar(chat),
 		ChangeSummary: read[bool](chat, "changeSummary", nil), ReadImages: read[bool](chat, "readImages", nil),
 		OpenInChat:      read[bool](chat, "openInChat", nil),
 		AgentCards:      read(chat, "agentCards", oneOf("hidden", "line", "compact", "full")),
@@ -538,6 +580,14 @@ func updateFields(current, original object, v Snapshot, cur Snapshot) object {
 	putObject(fields, "terminal", terminal, 1)
 	chat := obj(fields["chat"])
 	put(chat, "contextRing", v.Chat.ContextRing)
+	bar := obj(chat["bar"])
+	delete(bar, "left")
+	delete(bar, "right")
+	if v.Chat.Bar.Present {
+		bar["left"] = raw(append([]string{}, v.Chat.Bar.Left...))
+		bar["right"] = raw(append([]string{}, v.Chat.Bar.Right...))
+	}
+	putObject(chat, "bar", bar, 2)
 	put(chat, "changeSummary", v.Chat.ChangeSummary)
 	put(chat, "readImages", v.Chat.ReadImages)
 	put(chat, "openInChat", v.Chat.OpenInChat)

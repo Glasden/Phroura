@@ -102,6 +102,14 @@ type chatServe struct {
 	statsSubs   []proto.StatsSubscribeParams
 	statsUnsubs []string
 	statsAnswer func(*proto.Request, proto.StatsSubscribeParams) error
+	turnsSubs   []proto.TurnsSubscribeParams
+	turnsUnsubs int
+	turnsResult proto.TurnsSubscribeResult
+	// unsubsLimited is how many stats.unsubscribe calls to come are rate limited, not
+	// done; turnsErr fails turns.subscribe, as one that took the subscription and
+	// failed on its reply does.
+	unsubsLimited int
+	turnsErr      error
 }
 
 // chatSessions are "one" and "two" as tmux shows them with an agent of kind in each,
@@ -120,14 +128,36 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 	cc, peer := net.Pipe()
 	active, boards := map[string]bool{}, map[string]bool{}
 	stats := map[string]bool{}
+	tmuxSubscribed := false
 	srv := proto.NewConn(peer, proto.ConnOptions{First: proto.MethodHello, Handler: func(_ context.Context, r *proto.Request) (any, error) {
 		switch r.Method {
 		case proto.MethodHello:
 			return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: true}, Git: proto.Tool{Available: true}}, nil
 		case proto.MethodTmuxSubscribe:
+			tmuxSubscribed = true
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			return proto.TmuxSnapshot{Sessions: slices.Clone(f.sessions)}, nil
+		case proto.MethodTurnsSubscribe:
+			if !tmuxSubscribed {
+				return nil, proto.Errorf(proto.CodeInvalidParams, "turns requires tmux.subscribe on this serve")
+			}
+			var p proto.TurnsSubscribeParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.turnsSubs = append(f.turnsSubs, p)
+			if f.turnsErr != nil {
+				return nil, f.turnsErr
+			}
+			return f.turnsResult, nil
+		case proto.MethodTurnsUnsubscribe:
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.turnsUnsubs++
+			return proto.TurnsUnsubscribeResult{}, nil
 		case proto.MethodPortsSubscribe:
 			return proto.PortsSnapshot{Ports: []proto.Port{}}, nil
 		case proto.MethodSessionsList:
@@ -223,6 +253,10 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.statsUnsubs = append(f.statsUnsubs, p.SubscriptionID)
+			if f.unsubsLimited > 0 {
+				f.unsubsLimited--
+				return nil, proto.Errorf(proto.CodeRateLimited, "too many requests")
+			}
 			if !stats[p.SubscriptionID] {
 				return nil, proto.Errorf(proto.CodeNotFound, "stats subscription does not exist")
 			}
@@ -508,8 +542,12 @@ type chatHarness struct {
 // chatApp is an app on a ready channel B, showing the session "one" of "one" and "two".
 func chatApp(t *testing.T) *chatHarness {
 	t.Helper()
+	return chatAppWithServe(t, &chatServe{sessions: chatSessions(proto.AgentClaude)})
+}
+
+func chatAppWithServe(t *testing.T, f *chatServe) *chatHarness {
+	t.Helper()
 	a, p, c := fileApp(t, &fileServer{})
-	f := &chatServe{sessions: chatSessions(proto.AgentClaude)}
 	timers := &[]*fakeTimer{}
 	a.after = func(d time.Duration, fn func()) func() {
 		timer := &fakeTimer{d: d, fn: fn}

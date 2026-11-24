@@ -122,3 +122,12 @@ message-circle
 # 文件浏览的写（ADR-0059）
 folder-input
 folder-plus
+# Chat 的信息栏（ADR-0104）
+messages-square
+chart-pie
+receipt
+database
+arrow-left-right
+fold-vertical
+timer
+gauge

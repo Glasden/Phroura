@@ -106,6 +106,14 @@ const (
 	MessageCircle
 	FolderInput
 	FolderPlus
+	MessagesSquare
+	ChartPie
+	Receipt
+	Database
+	ArrowLeftRight
+	FoldVertical
+	Timer
+	Gauge
 	Claude
 	OpenAI
 	PiAgent
@@ -221,6 +229,14 @@ var iconNames = [...]string{
 	"message-circle",
 	"folder-input",
 	"folder-plus",
+	"messages-square",
+	"chart-pie",
+	"receipt",
+	"database",
+	"arrow-left-right",
+	"fold-vertical",
+	"timer",
+	"gauge",
 	"claude",
 	"openai",
 	"pi",
@@ -330,6 +346,14 @@ var svgSHA256 = [...]string{
 	"a8bdb732f386a00e9dd026dfa6c849639b88acd0d54ba1870f7f6d286c619758",
 	"83547b7f11a821f71cf65eaeb8bdb733b9f0d5dcd0e4b59538f3ce1e2333f945",
 	"db2b624b7dc761495d5776529dd60e02744b5fb76b451df26427e7ee3120681d",
+	"c47653942cabf6a7d69eb2ef80451000f3d720ec0181fe22d9e2ea839de7c1a2",
+	"3009e8892a08a916c7f9c959a3e4554cf04ae55824a10b92f762c8bdfca0a71d",
+	"80cbc2e13b7d9645d2af4e2b195be9d5e64a4a2dc2d35ae4608de4209036d755",
+	"29fd0d06f41badc5c097dadfe7807ea3275ca1ae5abb1ed2752478376be6eff0",
+	"9dee5dcdfae9c1f58dfd59bdb3d15fd10fe980967350166df40ece45390064da",
+	"84071365352b4f6619b3b5d8cf73c3178922cd53171c4193d6ac37daa99aba96",
+	"a8b665cfdedac76584e1545888276a4a1ebe69ddb445f1d49e8e529ec4e2f30d",
+	"de9fd0c5594bd3035ee4286065f748788b14bcef85530022862663eae4a91cb3",
 	"0df6406e25065ccab1eaab2f2783872f6717390fcfb73a17d51b5725d8d130c3",
 	"357d6a754b4337e3708b602ac6235756b840b1377cfbf3228efa6bfe13af8b72",
 	"405b181cb67fef002b378b6bcd9e68ac50f8e4ee2c1c4f8e1c80a1dcad8c97e1",

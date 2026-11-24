@@ -170,6 +170,9 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 			s.ChatRing = index
 		}
 	}
+	if bar := v.Chat.Bar; bar.Present {
+		s.ChatBar = view.ChatBarOf(bar.Left, bar.Right)
+	}
 	if x := v.Chat.AgentCards; x.Present {
 		if index := slices.Index(settingsAgentCards[:], x.V); index >= 0 {
 			s.ChatAgentCards = index
@@ -369,6 +372,9 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	}
 	if s.ChatRing >= 0 && s.ChatRing < len(settingsChatRings) {
 		v.Chat.ContextRing = override(settingsChatRings[s.ChatRing], settingsChatRings[view.ChatRingModel])
+	}
+	if bar := s.ChatBar; !bar.IsDefault() && !bar.Equal(view.DefaultChatBar()) {
+		v.Chat.Bar = localsettings.ChatBar{Present: true, Left: slices.Clone(bar.Left), Right: slices.Clone(bar.Right)}
 	}
 	v.Chat.ChangeSummary, v.Chat.ReadImages = override(s.ChatChanges, true), override(s.ChatImages, true)
 	v.Chat.OpenInChat = override(s.ChatOpen, false)

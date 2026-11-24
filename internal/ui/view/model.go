@@ -1568,6 +1568,9 @@ type Settings struct {
 	// ChatRing is what the Chat's context ring's full circle stands for,
 	// ChatRingModel or ChatRingCompact (ADR-0038).
 	ChatRing int
+	// ChatBar is which items the Chat's info bar shows (ADR-0104), the zero value
+	// for settings that never chose: read it through Bar.
+	ChatBar ChatBar
 	// ChatChanges shows a card of a turn's changes as it ends, ChatImages the
 	// images the agent read under their segments (ADR-0039).
 	ChatChanges, ChatImages bool

@@ -277,6 +277,7 @@ func (a *App) chatFollow(name string, cs *chatState, kind, file string, base vie
 	if agentChanged || file != cs.path {
 		cs.follows++
 		cs.statsGone = false
+		cs.pane.BarStats, cs.pane.BarTurn = nil, nil
 		a.statsForget(name)
 	}
 	a.paneModelStop(cs, true)
@@ -468,6 +469,7 @@ func (a *App) chatShow(name string, on bool) {
 func (a *App) chatsNotReady(c *connection) {
 	c.chatQueue = nil
 	a.statsNotReady()
+	a.chatBarNotReady()
 	for _, cs := range a.chats {
 		a.chatLost(cs)
 		a.chatPromptStop(cs)
@@ -540,14 +542,11 @@ func (a *App) chatEndSubscription(cs *chatState) {
 // behind each open Chat at the size of its pane: nothing else tells it, with no
 // terminal view built. UI thread.
 func (a *App) syncChats() {
-	if len(a.chats) == 0 {
-		return
-	}
 	c := a.current
 	ready := c != nil && a.live(c) && c.chatQueue != nil
 	visible := a.m.VisibleSessions()
 	for name, cs := range a.chats {
-		alive := !a.m.NoTmux && !a.m.Ended[name] && !a.m.NoSlot[name]
+		alive := a.chatPaneAlive(name)
 		seen := alive && slices.Contains(visible, name)
 		tab := alive && a.agentsTabShown(name)
 		shows := cs.pane.On && seen
@@ -579,6 +578,11 @@ func (a *App) syncChats() {
 		a.chatSendSync(name, cs)
 		a.chatImagesPump(cs)
 	}
+	a.syncChatBar(c, visible, ready)
+}
+
+func (a *App) chatPaneAlive(name string) bool {
+	return !a.m.NoTmux && !a.m.Ended[name] && !a.m.NoSlot[name]
 }
 
 // chatWhere says under a Chat's box where its agent works: as the record says last,

@@ -292,6 +292,11 @@ type ChatPane struct {
 	// Compaction is the plugin's report, kept apart from Context: the
 	// record's rows don't carry it, so a reset of the rows keeps it.
 	Compaction ChatCompaction
+	// BarStats is the conversation's stats summary for the info bar (ADR-0104), nil
+	// while none has come or the bar shows nothing of it. BarTurn is its latest turn
+	// as the turns' summaries tell (protocol §6.22), nil likewise. The app fills both.
+	BarStats *ChatBarStats
+	BarTurn  *proto.Turn
 	// ModelOptions is the catalog for the active pane. nil means it is unavailable.
 	ModelOptions []proto.ChatModelOption
 	// ModelRoles are the Orchestrator's Planner and Executor candidates, from the last

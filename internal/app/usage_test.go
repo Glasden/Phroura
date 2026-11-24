@@ -393,9 +393,9 @@ func usageAgy() *proto.AgentUsage {
 // openUsagePage shows the settings' usage group.
 func openUsagePage(t *testing.T, a *App) {
 	t.Helper()
-	a.m.Page, a.m.Settings.Group = view.PageSettings, 5 // Usage
+	a.m.Page, a.m.Settings.Group = view.PageSettings, 6 // Usage
 	if !a.m.UsagePageOpen() {
-		t.Fatal("group 5 is not the usage group")
+		t.Fatal("group 6 is not the usage group")
 	}
 }
 

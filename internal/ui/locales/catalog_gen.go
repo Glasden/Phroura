@@ -22540,13 +22540,13 @@ func (msgs Messages) SettingsContextRing() string {
 	return Catalog.Format(msgs.locale, "settingsContextRing", nil)
 }
 
-// SettingsContextRingAbout says "At the right end of the line under the Chat's message box: how much of the context the last request took. Where its o…"
+// SettingsContextRingAbout says "How much of the context the last request took: the ring on the info bar and the large one in the session data both dr…"
 // in the language the app shows.
 //
 // Settings, Chat: what the context ring is, under its heading.
 func SettingsContextRingAbout() string { return In(i18n.Locale()).SettingsContextRingAbout() }
 
-// SettingsContextRingAbout says "At the right end of the line under the Chat's message box: how much of the context the last request took. Where its o…"
+// SettingsContextRingAbout says "How much of the context the last request took: the ring on the info bar and the large one in the session data both dr…"
 // in the language of msgs.
 //
 // Settings, Chat: what the context ring is, under its heading.
@@ -22660,6 +22660,568 @@ func SettingsContextRingSample() string { return In(i18n.Locale()).SettingsConte
 // sample ring.
 func (msgs Messages) SettingsContextRingSample() string {
 	return Catalog.Format(msgs.locale, "settingsContextRingSample", nil)
+}
+
+// ChatBarTurn says "Turn {n}"
+// in the language the app shows.
+//
+// Chat info bar: which user message of the conversation this is.
+func ChatBarTurn(n string) string { return In(i18n.Locale()).ChatBarTurn(n) }
+
+// ChatBarTurn says "Turn {n}"
+// in the language of msgs.
+//
+// Chat info bar: which user message of the conversation this is.
+func (msgs Messages) ChatBarTurn(n string) string {
+	return Catalog.Format(msgs.locale, "chatBarTurn", map[string]any{"n": n})
+}
+
+// ChatBarTurnTip says "Your message number {n} in this conversation"
+// in the language the app shows.
+//
+// Chat info bar: tooltip of the turn item.
+func ChatBarTurnTip(n string) string { return In(i18n.Locale()).ChatBarTurnTip(n) }
+
+// ChatBarTurnTip says "Your message number {n} in this conversation"
+// in the language of msgs.
+//
+// Chat info bar: tooltip of the turn item.
+func (msgs Messages) ChatBarTurnTip(n string) string {
+	return Catalog.Format(msgs.locale, "chatBarTurnTip", map[string]any{"n": n})
+}
+
+// ChatBarWaiting says "Needs you"
+// in the language the app shows.
+//
+// Chat info bar: the latest turn waits for the user.
+func ChatBarWaiting() string { return In(i18n.Locale()).ChatBarWaiting() }
+
+// ChatBarWaiting says "Needs you"
+// in the language of msgs.
+//
+// Chat info bar: the latest turn waits for the user.
+func (msgs Messages) ChatBarWaiting() string {
+	return Catalog.Format(msgs.locale, "chatBarWaiting", nil)
+}
+
+// ChatBarDone says "Done"
+// in the language the app shows.
+//
+// Chat info bar: the latest turn ended.
+func ChatBarDone() string { return In(i18n.Locale()).ChatBarDone() }
+
+// ChatBarDone says "Done"
+// in the language of msgs.
+//
+// Chat info bar: the latest turn ended.
+func (msgs Messages) ChatBarDone() string {
+	return Catalog.Format(msgs.locale, "chatBarDone", nil)
+}
+
+// ChatBarInterrupted says "Interrupted"
+// in the language the app shows.
+//
+// Chat info bar: the user interrupted the latest turn.
+func ChatBarInterrupted() string { return In(i18n.Locale()).ChatBarInterrupted() }
+
+// ChatBarInterrupted says "Interrupted"
+// in the language of msgs.
+//
+// Chat info bar: the user interrupted the latest turn.
+func (msgs Messages) ChatBarInterrupted() string {
+	return Catalog.Format(msgs.locale, "chatBarInterrupted", nil)
+}
+
+// ChatBarFailed says "Failed"
+// in the language the app shows.
+//
+// Chat info bar: the latest turn ended with an error.
+func ChatBarFailed() string { return In(i18n.Locale()).ChatBarFailed() }
+
+// ChatBarFailed says "Failed"
+// in the language of msgs.
+//
+// Chat info bar: the latest turn ended with an error.
+func (msgs Messages) ChatBarFailed() string {
+	return Catalog.Format(msgs.locale, "chatBarFailed", nil)
+}
+
+// ChatBarRunningFor says "{duration} so far"
+// in the language the app shows.
+//
+// Chat info bar: how long the turn at work has run.
+func ChatBarRunningFor(duration string) string { return In(i18n.Locale()).ChatBarRunningFor(duration) }
+
+// ChatBarRunningFor says "{duration} so far"
+// in the language of msgs.
+//
+// Chat info bar: how long the turn at work has run.
+func (msgs Messages) ChatBarRunningFor(duration string) string {
+	return Catalog.Format(msgs.locale, "chatBarRunningFor", map[string]any{"duration": duration})
+}
+
+// ChatBarTook says "took {duration}"
+// in the language the app shows.
+//
+// Chat info bar: how long the latest turn took.
+func ChatBarTook(duration string) string { return In(i18n.Locale()).ChatBarTook(duration) }
+
+// ChatBarTook says "took {duration}"
+// in the language of msgs.
+//
+// Chat info bar: how long the latest turn took.
+func (msgs Messages) ChatBarTook(duration string) string {
+	return Catalog.Format(msgs.locale, "chatBarTook", map[string]any{"duration": duration})
+}
+
+// ChatBarSteps says "{count, plural, one {# step} other {# steps}}"
+// in the language the app shows.
+//
+// Chat info bar: how many tool calls the latest turn made.
+func ChatBarSteps(count int) string { return In(i18n.Locale()).ChatBarSteps(count) }
+
+// ChatBarSteps says "{count, plural, one {# step} other {# steps}}"
+// in the language of msgs.
+//
+// Chat info bar: how many tool calls the latest turn made.
+func (msgs Messages) ChatBarSteps(count int) string {
+	return Catalog.Format(msgs.locale, "chatBarSteps", map[string]any{"count": count})
+}
+
+// ChatBarStepsAtLeast says "{count}+ steps"
+// in the language the app shows.
+//
+// Chat info bar: steps counted, the turn having begun before what the
+// server read.
+func ChatBarStepsAtLeast(count string) string { return In(i18n.Locale()).ChatBarStepsAtLeast(count) }
+
+// ChatBarStepsAtLeast says "{count}+ steps"
+// in the language of msgs.
+//
+// Chat info bar: steps counted, the turn having begun before what the
+// server read.
+func (msgs Messages) ChatBarStepsAtLeast(count string) string {
+	return Catalog.Format(msgs.locale, "chatBarStepsAtLeast", map[string]any{"count": count})
+}
+
+// ChatBarStateTip says "This turn began at {time}"
+// in the language the app shows.
+//
+// Chat info bar: tooltip of the turn state item.
+func ChatBarStateTip(time_ string) string { return In(i18n.Locale()).ChatBarStateTip(time_) }
+
+// ChatBarStateTip says "This turn began at {time}"
+// in the language of msgs.
+//
+// Chat info bar: tooltip of the turn state item.
+func (msgs Messages) ChatBarStateTip(time_ string) string {
+	return Catalog.Format(msgs.locale, "chatBarStateTip", map[string]any{"time": time_})
+}
+
+// ChatBarCostTip says "API equivalent: this conversation at API prices; a subscription pays nothing more"
+// in the language the app shows.
+//
+// Chat info bar: tooltip of the API cost item.
+func ChatBarCostTip() string { return In(i18n.Locale()).ChatBarCostTip() }
+
+// ChatBarCostTip says "API equivalent: this conversation at API prices; a subscription pays nothing more"
+// in the language of msgs.
+//
+// Chat info bar: tooltip of the API cost item.
+func (msgs Messages) ChatBarCostTip() string {
+	return Catalog.Format(msgs.locale, "chatBarCostTip", nil)
+}
+
+// ChatBarCache says "Cache hits {percent}"
+// in the language the app shows.
+//
+// Chat info bar: share of the input read from the cache.
+func ChatBarCache(percent string) string { return In(i18n.Locale()).ChatBarCache(percent) }
+
+// ChatBarCache says "Cache hits {percent}"
+// in the language of msgs.
+//
+// Chat info bar: share of the input read from the cache.
+func (msgs Messages) ChatBarCache(percent string) string {
+	return Catalog.Format(msgs.locale, "chatBarCache", map[string]any{"percent": percent})
+}
+
+// ChatBarCacheTip says "Share of all input read from the cache"
+// in the language the app shows.
+//
+// Chat info bar: tooltip of the cache item.
+func ChatBarCacheTip() string { return In(i18n.Locale()).ChatBarCacheTip() }
+
+// ChatBarCacheTip says "Share of all input read from the cache"
+// in the language of msgs.
+//
+// Chat info bar: tooltip of the cache item.
+func (msgs Messages) ChatBarCacheTip() string {
+	return Catalog.Format(msgs.locale, "chatBarCacheTip", nil)
+}
+
+// ChatBarRequests says "{count, plural, one {# request} other {# requests}}"
+// in the language the app shows.
+//
+// Chat info bar: requests the conversation made.
+func ChatBarRequests(count int) string { return In(i18n.Locale()).ChatBarRequests(count) }
+
+// ChatBarRequests says "{count, plural, one {# request} other {# requests}}"
+// in the language of msgs.
+//
+// Chat info bar: requests the conversation made.
+func (msgs Messages) ChatBarRequests(count int) string {
+	return Catalog.Format(msgs.locale, "chatBarRequests", map[string]any{"count": count})
+}
+
+// ChatBarRequestsTip says "Requests this conversation sent to the model, failed ones too"
+// in the language the app shows.
+//
+// Chat info bar: tooltip of the requests item.
+func ChatBarRequestsTip() string { return In(i18n.Locale()).ChatBarRequestsTip() }
+
+// ChatBarRequestsTip says "Requests this conversation sent to the model, failed ones too"
+// in the language of msgs.
+//
+// Chat info bar: tooltip of the requests item.
+func (msgs Messages) ChatBarRequestsTip() string {
+	return Catalog.Format(msgs.locale, "chatBarRequestsTip", nil)
+}
+
+// ChatBarCompactions says "{count, plural, one {Compacted once} other {Compacted # times}}"
+// in the language the app shows.
+//
+// Chat info bar: how many times the context was compacted.
+func ChatBarCompactions(count int) string { return In(i18n.Locale()).ChatBarCompactions(count) }
+
+// ChatBarCompactions says "{count, plural, one {Compacted once} other {Compacted # times}}"
+// in the language of msgs.
+//
+// Chat info bar: how many times the context was compacted.
+func (msgs Messages) ChatBarCompactions(count int) string {
+	return Catalog.Format(msgs.locale, "chatBarCompactions", map[string]any{"count": count})
+}
+
+// ChatBarCompactionsNone says "Never compacted"
+// in the language the app shows.
+//
+// Chat info bar: the context was never compacted.
+func ChatBarCompactionsNone() string { return In(i18n.Locale()).ChatBarCompactionsNone() }
+
+// ChatBarCompactionsNone says "Never compacted"
+// in the language of msgs.
+//
+// Chat info bar: the context was never compacted.
+func (msgs Messages) ChatBarCompactionsNone() string {
+	return Catalog.Format(msgs.locale, "chatBarCompactionsNone", nil)
+}
+
+// ChatBarCompactionsTip says "Times this conversation's context was compacted"
+// in the language the app shows.
+//
+// Chat info bar: tooltip of the compactions item.
+func ChatBarCompactionsTip() string { return In(i18n.Locale()).ChatBarCompactionsTip() }
+
+// ChatBarCompactionsTip says "Times this conversation's context was compacted"
+// in the language of msgs.
+//
+// Chat info bar: tooltip of the compactions item.
+func (msgs Messages) ChatBarCompactionsTip() string {
+	return Catalog.Format(msgs.locale, "chatBarCompactionsTip", nil)
+}
+
+// ChatBarTTFT says "First token {seconds}"
+// in the language the app shows.
+//
+// Chat info bar: median time to first token.
+func ChatBarTTFT(seconds string) string { return In(i18n.Locale()).ChatBarTTFT(seconds) }
+
+// ChatBarTTFT says "First token {seconds}"
+// in the language of msgs.
+//
+// Chat info bar: median time to first token.
+func (msgs Messages) ChatBarTTFT(seconds string) string {
+	return Catalog.Format(msgs.locale, "chatBarTTFT", map[string]any{"seconds": seconds})
+}
+
+// ChatBarTTFTTip says "Median time to first token: from sending a request to its first token"
+// in the language the app shows.
+//
+// Chat info bar: tooltip of the time to first token item.
+func ChatBarTTFTTip() string { return In(i18n.Locale()).ChatBarTTFTTip() }
+
+// ChatBarTTFTTip says "Median time to first token: from sending a request to its first token"
+// in the language of msgs.
+//
+// Chat info bar: tooltip of the time to first token item.
+func (msgs Messages) ChatBarTTFTTip() string {
+	return Catalog.Format(msgs.locale, "chatBarTTFTTip", nil)
+}
+
+// ChatBarSpeed says "{rate} tok/s"
+// in the language the app shows.
+//
+// Chat info bar: median speed of generation.
+func ChatBarSpeed(rate string) string { return In(i18n.Locale()).ChatBarSpeed(rate) }
+
+// ChatBarSpeed says "{rate} tok/s"
+// in the language of msgs.
+//
+// Chat info bar: median speed of generation.
+func (msgs Messages) ChatBarSpeed(rate string) string {
+	return Catalog.Format(msgs.locale, "chatBarSpeed", map[string]any{"rate": rate})
+}
+
+// ChatBarSpeedTip says "Median speed: output tokens a second"
+// in the language the app shows.
+//
+// Chat info bar: tooltip of the speed item.
+func ChatBarSpeedTip() string { return In(i18n.Locale()).ChatBarSpeedTip() }
+
+// ChatBarSpeedTip says "Median speed: output tokens a second"
+// in the language of msgs.
+//
+// Chat info bar: tooltip of the speed item.
+func (msgs Messages) ChatBarSpeedTip() string {
+	return Catalog.Format(msgs.locale, "chatBarSpeedTip", nil)
+}
+
+// SettingsBar says "Info bar"
+// in the language the app shows.
+//
+// Settings: the group of the Chat info bar, and its title.
+func SettingsBar() string { return In(i18n.Locale()).SettingsBar() }
+
+// SettingsBar says "Info bar"
+// in the language of msgs.
+//
+// Settings: the group of the Chat info bar, and its title.
+func (msgs Messages) SettingsBar() string {
+	return Catalog.Format(msgs.locale, "settingsBar", nil)
+}
+
+// SettingsBarAbout says "The last line of the Chat's message box. Drag to reorder, into the left or the right half; drag back down to remove. …"
+// in the language the app shows.
+//
+// Settings, Info bar: what the editor does, under the title.
+func SettingsBarAbout() string { return In(i18n.Locale()).SettingsBarAbout() }
+
+// SettingsBarAbout says "The last line of the Chat's message box. Drag to reorder, into the left or the right half; drag back down to remove. …"
+// in the language of msgs.
+//
+// Settings, Info bar: what the editor does, under the title.
+func (msgs Messages) SettingsBarAbout() string {
+	return Catalog.Format(msgs.locale, "settingsBarAbout", nil)
+}
+
+// SettingsBarLeft says "Left"
+// in the language the app shows.
+//
+// Settings, Info bar: caption of the left half.
+func SettingsBarLeft() string { return In(i18n.Locale()).SettingsBarLeft() }
+
+// SettingsBarLeft says "Left"
+// in the language of msgs.
+//
+// Settings, Info bar: caption of the left half.
+func (msgs Messages) SettingsBarLeft() string {
+	return Catalog.Format(msgs.locale, "settingsBarLeft", nil)
+}
+
+// SettingsBarRight says "Right"
+// in the language the app shows.
+//
+// Settings, Info bar: caption of the right half.
+func SettingsBarRight() string { return In(i18n.Locale()).SettingsBarRight() }
+
+// SettingsBarRight says "Right"
+// in the language of msgs.
+//
+// Settings, Info bar: caption of the right half.
+func (msgs Messages) SettingsBarRight() string {
+	return Catalog.Format(msgs.locale, "settingsBarRight", nil)
+}
+
+// SettingsBarDropHere says "Drop items here"
+// in the language the app shows.
+//
+// Settings, Info bar: an empty half.
+func SettingsBarDropHere() string { return In(i18n.Locale()).SettingsBarDropHere() }
+
+// SettingsBarDropHere says "Drop items here"
+// in the language of msgs.
+//
+// Settings, Info bar: an empty half.
+func (msgs Messages) SettingsBarDropHere() string {
+	return Catalog.Format(msgs.locale, "settingsBarDropHere", nil)
+}
+
+// SettingsBarPoolEmpty says "All of them are on the bar"
+// in the language the app shows.
+//
+// Settings, Info bar: the pool when every item is on the bar.
+func SettingsBarPoolEmpty() string { return In(i18n.Locale()).SettingsBarPoolEmpty() }
+
+// SettingsBarPoolEmpty says "All of them are on the bar"
+// in the language of msgs.
+//
+// Settings, Info bar: the pool when every item is on the bar.
+func (msgs Messages) SettingsBarPoolEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsBarPoolEmpty", nil)
+}
+
+// SettingsBarAddLeft says "Add to the left"
+// in the language the app shows.
+//
+// Settings, Info bar: menu item of an item.
+func SettingsBarAddLeft() string { return In(i18n.Locale()).SettingsBarAddLeft() }
+
+// SettingsBarAddLeft says "Add to the left"
+// in the language of msgs.
+//
+// Settings, Info bar: menu item of an item.
+func (msgs Messages) SettingsBarAddLeft() string {
+	return Catalog.Format(msgs.locale, "settingsBarAddLeft", nil)
+}
+
+// SettingsBarAddRight says "Add to the right"
+// in the language the app shows.
+//
+// Settings, Info bar: menu item of an item.
+func SettingsBarAddRight() string { return In(i18n.Locale()).SettingsBarAddRight() }
+
+// SettingsBarAddRight says "Add to the right"
+// in the language of msgs.
+//
+// Settings, Info bar: menu item of an item.
+func (msgs Messages) SettingsBarAddRight() string {
+	return Catalog.Format(msgs.locale, "settingsBarAddRight", nil)
+}
+
+// SettingsBarRemove says "Remove from the bar"
+// in the language the app shows.
+//
+// Settings, Info bar: menu item of an item on the bar.
+func SettingsBarRemove() string { return In(i18n.Locale()).SettingsBarRemove() }
+
+// SettingsBarRemove says "Remove from the bar"
+// in the language of msgs.
+//
+// Settings, Info bar: menu item of an item on the bar.
+func (msgs Messages) SettingsBarRemove() string {
+	return Catalog.Format(msgs.locale, "settingsBarRemove", nil)
+}
+
+// SettingsBarItemTurn says "Turn number"
+// in the language the app shows.
+//
+// Settings, Info bar: name of the turn item.
+func SettingsBarItemTurn() string { return In(i18n.Locale()).SettingsBarItemTurn() }
+
+// SettingsBarItemTurn says "Turn number"
+// in the language of msgs.
+//
+// Settings, Info bar: name of the turn item.
+func (msgs Messages) SettingsBarItemTurn() string {
+	return Catalog.Format(msgs.locale, "settingsBarItemTurn", nil)
+}
+
+// SettingsBarItemState says "This turn"
+// in the language the app shows.
+//
+// Settings, Info bar: name of the latest turn's state item.
+func SettingsBarItemState() string { return In(i18n.Locale()).SettingsBarItemState() }
+
+// SettingsBarItemState says "This turn"
+// in the language of msgs.
+//
+// Settings, Info bar: name of the latest turn's state item.
+func (msgs Messages) SettingsBarItemState() string {
+	return Catalog.Format(msgs.locale, "settingsBarItemState", nil)
+}
+
+// SettingsBarItemCost says "API equivalent"
+// in the language the app shows.
+//
+// Settings, Info bar: name of the API cost item.
+func SettingsBarItemCost() string { return In(i18n.Locale()).SettingsBarItemCost() }
+
+// SettingsBarItemCost says "API equivalent"
+// in the language of msgs.
+//
+// Settings, Info bar: name of the API cost item.
+func (msgs Messages) SettingsBarItemCost() string {
+	return Catalog.Format(msgs.locale, "settingsBarItemCost", nil)
+}
+
+// SettingsBarItemCache says "Cache hits"
+// in the language the app shows.
+//
+// Settings, Info bar: name of the cache item.
+func SettingsBarItemCache() string { return In(i18n.Locale()).SettingsBarItemCache() }
+
+// SettingsBarItemCache says "Cache hits"
+// in the language of msgs.
+//
+// Settings, Info bar: name of the cache item.
+func (msgs Messages) SettingsBarItemCache() string {
+	return Catalog.Format(msgs.locale, "settingsBarItemCache", nil)
+}
+
+// SettingsBarItemRequests says "Requests"
+// in the language the app shows.
+//
+// Settings, Info bar: name of the requests item.
+func SettingsBarItemRequests() string { return In(i18n.Locale()).SettingsBarItemRequests() }
+
+// SettingsBarItemRequests says "Requests"
+// in the language of msgs.
+//
+// Settings, Info bar: name of the requests item.
+func (msgs Messages) SettingsBarItemRequests() string {
+	return Catalog.Format(msgs.locale, "settingsBarItemRequests", nil)
+}
+
+// SettingsBarItemCompactions says "Compactions"
+// in the language the app shows.
+//
+// Settings, Info bar: name of the compactions item.
+func SettingsBarItemCompactions() string { return In(i18n.Locale()).SettingsBarItemCompactions() }
+
+// SettingsBarItemCompactions says "Compactions"
+// in the language of msgs.
+//
+// Settings, Info bar: name of the compactions item.
+func (msgs Messages) SettingsBarItemCompactions() string {
+	return Catalog.Format(msgs.locale, "settingsBarItemCompactions", nil)
+}
+
+// SettingsBarItemTTFT says "Time to first token"
+// in the language the app shows.
+//
+// Settings, Info bar: name of the time to first token item.
+func SettingsBarItemTTFT() string { return In(i18n.Locale()).SettingsBarItemTTFT() }
+
+// SettingsBarItemTTFT says "Time to first token"
+// in the language of msgs.
+//
+// Settings, Info bar: name of the time to first token item.
+func (msgs Messages) SettingsBarItemTTFT() string {
+	return Catalog.Format(msgs.locale, "settingsBarItemTTFT", nil)
+}
+
+// SettingsBarItemSpeed says "Speed"
+// in the language the app shows.
+//
+// Settings, Info bar: name of the speed item.
+func SettingsBarItemSpeed() string { return In(i18n.Locale()).SettingsBarItemSpeed() }
+
+// SettingsBarItemSpeed says "Speed"
+// in the language of msgs.
+//
+// Settings, Info bar: name of the speed item.
+func (msgs Messages) SettingsBarItemSpeed() string {
+	return Catalog.Format(msgs.locale, "settingsBarItemSpeed", nil)
 }
 
 // SettingsPluginTitle says "Auto-compact point from the Phroura plugin"

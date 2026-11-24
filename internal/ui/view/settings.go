@@ -20,6 +20,7 @@ const (
 	setAppearance
 	setTerminal
 	setChat
+	setBar
 	setAgents
 	setUsage
 	setSubagents
@@ -47,7 +48,7 @@ func (m *Model) UsagePageOpen() bool {
 // settingsGroupNames names the settings groups, by their constants.
 func settingsGroupNames(tx locales.Messages) []string {
 	return []string{
-		setGeneral: tx.SettingsGeneral(), setAppearance: tx.SettingsAppearance(), setTerminal: tx.SettingsTerminal(), setChat: tx.SettingsChat(),
+		setGeneral: tx.SettingsGeneral(), setAppearance: tx.SettingsAppearance(), setTerminal: tx.SettingsTerminal(), setChat: tx.SettingsChat(), setBar: tx.SettingsBar(),
 		setAgents: tx.SettingsAgents(), setUsage: tx.SettingsUsage(), setSubagents: tx.SettingsSubagents(), setPermissions: tx.SettingsPermissions(), setNotifications: tx.SettingsNotifications(),
 		setTunnels: tx.SettingsTunnels(), setSecrets: tx.SettingsSecrets(), setShortcuts: tx.SettingsShortcuts(), setAbout: tx.SettingsAbout(),
 	}
@@ -127,6 +128,8 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 					subagentSettings(c, t, m)
 				case setTerminal:
 					terminalSettings(c, t, m)
+				case setBar:
+					barSettings(c, t, m)
 				case setChat:
 					chatSettings(c, t, m)
 				case setPermissions:

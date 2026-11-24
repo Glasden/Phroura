@@ -86,6 +86,7 @@ func chatAgentsModel(t testing.TB, l lang, now time.Time) *Model {
 	p := m.Chats[m.Shown]
 	p.Send, p.Images = ChatSendReady, nil
 	p.Reset(chatAgentsRows(l, now))
+	p.BarTurn = chatBarTurnOf(p.Rows())
 	p.SetAgents(chatAgentsRunning(l))
 	return m
 }

@@ -220,6 +220,7 @@ func TestChatAgentsFoldPastTheFirst(t *testing.T) {
 	if !tt.HasText("nested 5") || tt.HasText("verify:filters.css") {
 		t.Fatalf("the subagents' rest: %q", tt.Texts())
 	}
+	chatScrollTo(t, tt, tx.ChatAgentsMore(2))
 	if err := tt.Click(tx.ChatAgentsMore(2)); err != nil {
 		t.Fatal(err)
 	}

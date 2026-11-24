@@ -100,55 +100,30 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 						m.termHandle(s.id).Focus(c)
 					}
 				})
-				box := ui.Column(c.Key("chat-box")).Background(t.Color.Raised).Radius(t.Radius.Xl).
-					Padding(t.Space(3), t.Space(2), t.Space(2), t.Space(3.5)).Gap(t.Space(1))
+				// The box holds what the user writes over the bar (ADR-0104), whose rule
+				// goes across it short of the border.
+				box := ui.Column(c.Key("chat-box")).Background(t.Color.Raised).Radius(t.Radius.Xl)
 				border := t.Color.Border
 				if box.FocusWithin() {
 					border = t.Color.FocusRing
 				}
 				box.Border(1, border)
 				box.Children(func() {
-					if attachments {
-						chatAttachments(c, t, m, p, name)
-					}
-					least := chatComposerLines
-					if p.promptOpen() {
-						least = chatComposerLinesPrompt
-					}
-					in := ui.TextAreaBase(c, &p.Draft).Lines(least, chatComposerLinesMost).Margin(0, t.Space(1.5), 0, 0).
-						FontSize(t.Type.Reading.Size).LineHeight(t.Chat.Markdown.LineHeight).FocusRing(false).
-						Placeholder(chatPlaceholder(tx, m, p, name)).Label(tx.ChatComposer()).
-						ReadOnly(p.Sending)
-					in.OnTextKey(func(k ui.TextKey) bool { return chatComposerKey(m, p, name, k) })
-					if attachments {
-						in.OnPaste(func(text string) bool {
-							// The app handles files and pictures when the clipboard holds no
-							// text (ADR-0025). Any text goes into the box, even a path.
-							if text != "" {
-								return false
-							}
-							m.do(Action{Kind: DoChatAttachPaste, Session: name})
-							return true
+					ui.Column(c).Padding(t.Space(3), t.Space(2), t.Space(2), t.Space(3.5)).Gap(t.Space(1)).Children(func() {
+						chatComposer(c, t, m, s, p, name, own, keyboard, attachments)
+					})
+					// Not before the conversation begins: a new Chat's box in the middle
+					// stands alone (ADR-0104).
+					if p.begun {
+						st, _ := m.session(name)
+						chatInfoBar(c, t, m, p, m.Settings.Bar(), st.State == widget.SessionWaiting, c.Now(), true, func(act Action) {
+							act.Session = name // the session's own name; s.active is the shared tree's key
+							m.later(func() {
+								m.FocusStack(s.id)
+								m.do(act)
+							})
 						})
 					}
-					p.sentSeen = p.Sent
-					if own {
-						in.Bind(m.termHandle(s.id))
-						if keyboard {
-							in.AutoFocus()
-						}
-						if p.promptBack {
-							in.Focus()
-						}
-					}
-					p.promptBack = false
-					chatToolbar(c, t, m, p, name, func() {
-						// The button clicked can go as it acts, as the interrupt does as the
-						// agent stops: the keyboard would be nowhere (§8 rule 6).
-						if own {
-							m.termHandle(s.id).Focus(c)
-						}
-					})
 				})
 				chatWhere(c, t, m, s, p)
 			})
@@ -158,10 +133,60 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 		if readOnly {
 			return t.Height.Compact + t.Space(6)
 		}
-		// Before its first frame: two lines, the bar under them and the line under the box.
+		// Before its first frame: two lines, the bar under them, the info bar once the
+		// conversation has begun, and the line under the box.
 		p.dockH = t.Height.TabBar + t.Space(26)
+		if p.begun {
+			p.dockH += t.Height.Compact
+		}
 	}
 	return p.dockH
+}
+
+// chatComposer is the box's own: the attachments, the text and the bar under it.
+func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane, name string, own, keyboard, attachments bool) {
+	tx := locales.In(c.Locale())
+	if attachments {
+		chatAttachments(c, t, m, p, name)
+	}
+	least := chatComposerLines
+	if p.promptOpen() {
+		least = chatComposerLinesPrompt
+	}
+	in := ui.TextAreaBase(c, &p.Draft).Lines(least, chatComposerLinesMost).Margin(0, t.Space(1.5), 0, 0).
+		FontSize(t.Type.Reading.Size).LineHeight(t.Chat.Markdown.LineHeight).FocusRing(false).
+		Placeholder(chatPlaceholder(tx, m, p, name)).Label(tx.ChatComposer()).
+		ReadOnly(p.Sending)
+	in.OnTextKey(func(k ui.TextKey) bool { return chatComposerKey(m, p, name, k) })
+	if attachments {
+		in.OnPaste(func(text string) bool {
+			// The app handles files and pictures when the clipboard holds no
+			// text (ADR-0025). Any text goes into the box, even a path.
+			if text != "" {
+				return false
+			}
+			m.do(Action{Kind: DoChatAttachPaste, Session: name})
+			return true
+		})
+	}
+	p.sentSeen = p.Sent
+	if own {
+		in.Bind(m.termHandle(s.id))
+		if keyboard {
+			in.AutoFocus()
+		}
+		if p.promptBack {
+			in.Focus()
+		}
+	}
+	p.promptBack = false
+	chatToolbar(c, t, m, p, name, func() {
+		// The button clicked can go as it acts, as the interrupt does as the
+		// agent stops: the keyboard would be nowhere (§8 rule 6).
+		if own {
+			m.termHandle(s.id).Focus(c)
+		}
+	})
 }
 
 // chatComposerKey takes the keys that type nothing in the box. It can run between
@@ -427,7 +452,7 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 // tab of the agent's directory, which is where the branch is, a worktree's maybe.
 // They open for this stack's session, which takes the focus first.
 func chatWhere(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane) {
-	if p.Dir == "" && p.Branch == "" && !chatRingOf(p, m.Settings.ChatRing).shown() {
+	if p.Dir == "" && p.Branch == "" {
 		return
 	}
 	tx := locales.In(c.Locale())
@@ -453,10 +478,6 @@ func chatWhere(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPan
 			if chatWhereButton(c, t, "chat-branch", icons.GitBranch, branch, tx.BranchOpenGit(branch), tx.BranchOpenGitTip(), false) {
 				open(Action{Kind: DoOpenChanges, Dir: p.Dir})
 			}
-		}
-		grow(c)
-		if chatContextRing(c, t, m, p) {
-			open(Action{Kind: DoStatsShow, Session: s.active})
 		}
 	})
 }

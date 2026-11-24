@@ -135,6 +135,7 @@ func chatDelegationsModel(t testing.TB, l lang, now time.Time) *Model {
 	p := m.Chats[m.Shown]
 	p.Send, p.Images = ChatSendReady, nil
 	p.Reset(chatDelegationRows(l, now))
+	p.BarTurn = chatBarTurnOf(p.Rows())
 	p.SetDelegations(chatDelegationsRunning(l, now))
 	return m
 }
@@ -149,6 +150,7 @@ func chatDelegationsDoneModel(t testing.TB, l lang, now time.Time) *Model {
 	p := m.Chats[m.Shown]
 	p.Send, p.Images = ChatSendReady, nil
 	p.Reset(append(chatDelegationRows(l, now), chatDelegationReported(l, now)...))
+	p.BarTurn = chatBarTurnOf(p.Rows())
 	p.SetDelegations(chatDelegationsSettled(l, now))
 	p.delsOpen = map[string]bool{"tail:sp_3f9a1c0d2b4e6f70:1": true}
 	return m
@@ -186,6 +188,7 @@ func chatAgentResultsModel(t testing.TB, l lang, now time.Time) *Model {
 	m := chatAgentsModel(t, l, now)
 	p := m.Chats[m.Shown]
 	p.Reset(chatAgentResultRows(l, now))
+	p.BarTurn = chatBarTurnOf(p.Rows())
 	over := chatAgentsOver(l)
 	over.Workflows[0].File = chatAgentResultFile
 	p.SetAgents(over)

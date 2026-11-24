@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -125,6 +126,30 @@ func TestStatsTabVisibleSubscription(t *testing.T) {
 	_, unsubs = h.waitStatsCalls(t, 5, 5)
 	if unsubs[4] != subs[4].SubscriptionID || h.a.statsTabFor("renamed") != nil {
 		t.Fatal("closing stats did not release its subscription")
+	}
+}
+
+func TestStatsTabOpensRequestedPage(t *testing.T) {
+	h := chatApp(t)
+	check := func(page string) {
+		t.Helper()
+		tab := h.a.statsTabFor("one")
+		want := &view.StatsTab{Session: "one"}
+		want.Open(page)
+		if h.a.statsTabShown() != tab || tab == nil || !reflect.DeepEqual(tab.model, want) {
+			t.Fatalf("stats tab did not open page %q", page)
+		}
+	}
+	h.a.do(view.Action{Kind: view.DoStatsShow, Session: "one", Name: view.StatsPageTTFT})
+	check(view.StatsPageTTFT)
+	tab := h.a.statsTabFor("one")
+	h.a.do(view.Action{Kind: view.DoAgentsShow, Session: "one"})
+	h.a.do(view.Action{Kind: view.DoStatsShow, Session: "one", Name: view.StatsPageRequests})
+	check(view.StatsPageRequests)
+	h.a.do(view.Action{Kind: view.DoStatsShow, Session: "one"})
+	check(view.StatsPageRequests)
+	if h.a.statsTabFor("one") != tab {
+		t.Fatal("selecting another page replaced the tab")
 	}
 }
 

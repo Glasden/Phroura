@@ -85,6 +85,33 @@ func chatFixtureRows(l lang, now time.Time) []proto.ChatRow {
 	}
 }
 
+// chatBarTurnOf is the latest turn of rows much as turns.subscribe tells it
+// (protocol §6.22), for the info bar (ADR-0104): from the last user message on, its
+// tool calls its steps, ended as a turn's end or an interruption after it says.
+func chatBarTurnOf(rows []proto.ChatRow) *proto.Turn {
+	start := -1
+	for i, r := range rows {
+		if r.Kind == proto.ChatKindUser {
+			start = i
+		}
+	}
+	if start < 0 {
+		return nil
+	}
+	t := &proto.Turn{Origin: "user", StartedAt: rows[start].At}
+	for _, r := range rows[start+1:] {
+		switch {
+		case r.Kind == proto.ChatKindToolUse:
+			t.Steps++
+		case r.Notice == proto.ChatNoticeInterrupted:
+			t.End, t.DurationMs = "interrupted", r.DurationMs
+		case r.Notice == proto.ChatNoticeTurnEnd && t.End != "interrupted":
+			t.End, t.DurationMs = "done", r.DurationMs
+		}
+	}
+	return t
+}
+
 // chatModel is the main window with its first session showing its Chat.
 func chatModel(t testing.TB, l lang, now time.Time) *Model {
 	m := mainModel(t, l, now, false)
@@ -96,6 +123,12 @@ func chatModel(t testing.TB, l lang, now time.Time) *Model {
 		Context:    ChatContext{Used: 184000, UsedKnown: true},
 		Compaction: ChatCompaction{Known: true, Window: 1000000, CompactWindow: 400000, AutoCompact: true, Threshold: 367000}}
 	p.Reset(chatFixtureRows(l, now))
+	// The info bar's (ADR-0104): the second user message, its turn at its first step.
+	cost, noCache := int64(1_284_310), int64(9_406_220)
+	p.BarStats = &ChatBarStats{OTel: proto.StatsOTelOn, Totals: proto.StatsTotals{Requests: 14,
+		StatsTokenCounts: proto.StatsTokenCounts{Input: 42, CacheRead: 1_960_000, CacheWrite1h: 186_000, Output: 9_800},
+		Cost:             &cost, NoCacheCost: &noCache}, Summary: proto.StatsSummary{Turns: 2, TTFT: 2410, Speed: 58.6}}
+	p.BarTurn = chatBarTurnOf(chatFixtureRows(l, now))
 	// The screenshot the user's message carries (ADR-0041), as the app has it once
 	// taken: the 4:3 of a window's.
 	p.Images = map[ChatImageKey]*ChatImage{{Offset: 1000}: {State: ChatImageReady, Thumb: chatFixtureShot(t, 2),
@@ -164,8 +197,10 @@ var chatScreens = []screen{
 			p := m.Chats[m.Shown]
 			p.Send, p.Branch = ChatSendReady, ""
 			p.Reset(nil)
-			// No usage before the first reply: the ring is its faint outline alone.
+			// No record yet: nothing for the info bar but the ring, its faint outline
+			// alone with no usage before the first reply.
 			p.Context = ChatContext{}
+			p.BarStats, p.BarTurn = nil, nil
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatComposer(), "~/atlas/web"} }},
@@ -220,6 +255,7 @@ var chatScreens = []screen{
 				{Offset: 11, Kind: proto.ChatKindText, Text: l.s("回复也可能被截断。", "A reply can be cut too."), Truncated: true},
 				{Offset: 12, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(4100000)},
 			})
+			p.BarTurn = chatBarTurnOf(p.Rows())
 			p.work = map[ChatKey]bool{{Offset: 3}: true}
 			p.segs = map[ChatKey]bool{{Offset: 3}: true}
 			p.open = map[ChatKey]bool{{Offset: 3}: true}
@@ -299,6 +335,7 @@ var chatScreens = []screen{
 			for i, row := range rows {
 				if row.Notice == proto.ChatNoticeTurnEnd {
 					p.Reset(rows[:i+1])
+					p.BarTurn = chatBarTurnOf(rows[:i+1])
 					break
 				}
 			}

@@ -89,47 +89,6 @@ func (r chatRing) near() bool {
 	return r.usedKnown && r.threshold > 0 && float64(r.used) >= float64(r.threshold)*chatRingNear
 }
 
-// chatContextRing draws the ring at the right end of the line under the box: the
-// pie is the last request's context of the whole, the outline changes where
-// Claude auto-compacts. Nothing is written beside it; hovering or focusing it says the
-// numbers. With no window known it is the count alone. For an agent the data tab
-// reads, it is a button that opens that tab (ADR-0101): it reports the click.
-func chatContextRing(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane) bool {
-	r := chatRingOf(p, m.Settings.ChatRing)
-	if !r.shown() {
-		return false
-	}
-	opens := proto.SupportsStats(p.Agent)
-	tx := locales.In(c.Locale())
-	lines := chatRingWords(tx, c.Locale(), r, p.Agent)
-	if opens {
-		lines = append(lines, tx.ChatContextOpenStats())
-	}
-	tip := lines[0]
-	for _, l := range lines[1:] {
-		tip += "\n" + l
-	}
-	var box ui.Element
-	if opens {
-		box = ui.ButtonBase(c.Key("chat-ring-open"))
-	} else {
-		box = ui.Box(c.Key("chat-ring")).Focusable()
-	}
-	box.Shrink(0).Label(lines[0]).Tooltip(tip).
-		Padding(0, t.Space(1.5)).Height(t.Chip.Height).AlignItems(ui.Center).Radius(t.Chip.Radius)
-	if box.Hovered() {
-		box.Background(t.Color.StateHover)
-	}
-	box.Children(func() {
-		if r.whole <= 0 {
-			text(c, chatTokens(tx, c.Locale(), r.used), t.Type.Small, t.Color.TextMuted).FontFeatures(t.Type.Tabular...)
-			return
-		}
-		chatRingGlyph(c, t, r)
-	})
-	return opens && box.Clicked()
-}
-
 // chatRingGlyph is the ring itself, Chat.Ring across.
 func chatRingGlyph(c *ui.Context, t *theme.Tokens, r chatRing) ui.Element {
 	k := t.Chat

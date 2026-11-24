@@ -396,7 +396,13 @@ func TestChatResultCard(t *testing.T) {
 	did = nil
 	// The card's head, not the subagent's row under the turn that started it.
 	chatScrollTo(t, tt, "Find the callers of the search page")
+	list, _ := tt.Find(tx.ChatList())
 	head, _ := tt.Find(sub)
+	for i := 0; i < 20 && (head.Y+16 > list.Y+list.H || !chatClear(tt, ui.Rect{X: head.X, Y: head.Y, W: head.W, H: 16})); i++ {
+		tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, 50)
+		chatSettle(tt)
+		head, _ = tt.Find(sub)
+	}
 	tt.ClickAt(head.X+head.W/2, head.Y+8)
 	chatSettle(tt)
 	if len(did) != 1 || did[0].Kind != DoChatAgentShow || did[0].ID != "a1" {

@@ -510,6 +510,12 @@ func (s *Shell) newApp(target string) *App {
 	}
 	var a *App
 	o.Current = func() bool { return s.app == a }
+	o.windowPage = func() view.Page {
+		if s.app != nil {
+			return s.app.m.Page
+		}
+		return s.idle.Page
+	}
 	o.Connected = func() {
 		now := s.o.now()
 		s.changeState(func(state *localstate.State) { state.Touch(target, now) })

@@ -16,8 +16,7 @@ type statsTab struct {
 	rightTabState
 	model        *view.StatsTab
 	subscription string
-	retry        func()
-	wait         time.Duration
+	statsBackoff
 }
 
 func (t *statsTab) release(a *App) { a.statsEnd(t) }
@@ -33,7 +32,7 @@ func (a *App) statsTabFor(owner string) *statsTab {
 
 // openStatsTab is called only by DoStatsShow. Viewing the data leaves keyboard
 // focus where the user had it.
-func (a *App) openStatsTab(owner string) {
+func (a *App) openStatsTab(owner, page string) {
 	if owner == "" || owner == unownedOwner {
 		return
 	}
@@ -48,6 +47,9 @@ func (a *App) openStatsTab(owner string) {
 	right.Chosen = slices.IndexFunc(right.Tabs, func(t view.RightTab) bool { return t.ID == tab.id })
 	right.Inbox, a.m.Panes.RightHidden = false, false
 	right.ForgetOpeners()
+	if page != "" {
+		tab.model.Open(page)
+	}
 }
 
 func (a *App) statsTabShown() *statsTab {
@@ -87,9 +89,13 @@ func (a *App) syncStats() {
 	}
 }
 
-func (a *App) statsSubscribe(c *connection, tab *statsTab, cs *chatState) {
+func (a *App) nextStatsID() string {
 	a.statsSerial++
-	id := statsIDPrefix + strconv.FormatUint(a.statsSerial, 10)
+	return statsIDPrefix + strconv.FormatUint(a.statsSerial, 10)
+}
+
+func (a *App) statsSubscribe(c *connection, tab *statsTab, cs *chatState) {
+	id := a.nextStatsID()
 	// A first event can arrive before the reply.
 	tab.subscription = id
 	if a.statsIDs == nil {
@@ -115,35 +121,40 @@ func (a *App) statsSubscribe(c *connection, tab *statsTab, cs *chatState) {
 				cs.statsGone = true
 				tab.model.Data.Gone()
 			} else {
-				a.statsRetryLater(tab)
+				a.statsRetryLater(&tab.statsBackoff)
 			}
 			a.AfterFrame()
 		})
 	})
 }
 
-func (a *App) statsRetryLater(tab *statsTab) {
-	tab.wait = min(max(tab.wait*2, chatRetryFirst), chatRetryMost)
+type statsBackoff struct {
+	retry func()
+	wait  time.Duration
+}
+
+func (a *App) statsRetryLater(b *statsBackoff) {
+	b.wait = min(max(b.wait*2, chatRetryFirst), chatRetryMost)
 	pending := true
-	cancel := a.after(tab.wait, func() {
+	cancel := a.after(b.wait, func() {
 		if !pending {
 			return
 		}
-		tab.retry = nil
+		b.retry = nil
 		if !a.shutdown {
 			a.AfterFrame()
 		}
 	})
-	tab.retry = func() {
+	b.retry = func() {
 		pending = false
 		cancel()
 	}
 }
 
-func (t *statsTab) stopRetry() {
-	if t.retry != nil {
-		t.retry()
-		t.retry = nil
+func (b *statsBackoff) stopRetry() {
+	if b.retry != nil {
+		b.retry()
+		b.retry = nil
 	}
 }
 
@@ -163,6 +174,17 @@ func (a *App) statsEnd(tab *statsTab) {
 	}
 	a.statsLost(tab)
 	c := a.current
+	a.statsUnsubscribe(c, id)
+}
+
+// statsUnsubscribeTries is how many times an unsubscribe is tried again on the serve
+// it was for, the serve not having done it: one left there holds one of the serve's
+// places (protocol §6.36) till the serve ends.
+const statsUnsubscribeTries = 4
+
+func (a *App) statsUnsubscribe(c *connection, id string) { a.statsUnsubscribeTry(c, id, 0) }
+
+func (a *App) statsUnsubscribeTry(c *connection, id string, tries int) {
 	if c == nil || !a.live(c) || c.chatQueue == nil {
 		return
 	}
@@ -170,9 +192,24 @@ func (a *App) statsEnd(tab *statsTab) {
 	q.add(a.worker, func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chatCallTimeout)
 		defer cancel()
-		if err := q.serve.StatsUnsubscribe(ctx, id); err != nil {
-			a.logf("stats unsubscribe failed (%s)", codeReason(err))
+		err := q.serve.StatsUnsubscribe(ctx, id)
+		if err == nil {
+			return
 		}
+		a.logf("stats unsubscribe failed (%s)", codeReason(err))
+		if e, _ := proto.AsError(err); e != nil && chatFailureFinal(e.Code) || tries >= statsUnsubscribeTries {
+			return
+		}
+		a.o.Platform.Post(func() {
+			if a.shutdown || !a.live(c) || c.chatQueue != q {
+				return
+			}
+			a.after(chatRetryFirst<<tries, func() {
+				if !a.shutdown && a.live(c) && c.chatQueue == q {
+					a.statsUnsubscribeTry(c, id, tries+1)
+				}
+			})
+		})
 	})
 }
 
@@ -199,5 +236,7 @@ func (a *App) statsChanged(p proto.StatsChangedParams) {
 		tab.wait = 0
 		tab.model.Data.Apply(p, a.now())
 		a.AfterFrame()
+		return
 	}
+	a.chatBarStatsChanged(p)
 }

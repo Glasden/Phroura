@@ -251,7 +251,7 @@ func TestQuickNormalization(t *testing.T) {
 // only when it is not the model's window, and an unknown value is the default
 // (ADR-0038).
 func TestChatRingSetting(t *testing.T) {
-	if d := defaultSettings(); d.ChatRing != view.ChatRingModel || settingsProjection(d).Chat != (localsettings.Chat{}) {
+	if d := defaultSettings(); d.ChatRing != view.ChatRingModel || !reflect.DeepEqual(settingsProjection(d).Chat, localsettings.Chat{}) {
 		t.Fatal("the model window is not the unsaved default")
 	}
 	for want, ring := range map[int]string{view.ChatRingModel: "model", view.ChatRingCompact: "compact"} {
@@ -273,13 +273,49 @@ func TestChatRingSetting(t *testing.T) {
 	}
 }
 
+func TestChatBarSettingsProjection(t *testing.T) {
+	settings := settingsFromDisk(localsettings.Snapshot{})
+	if !settings.ChatBar.IsDefault() || !settings.Bar().Equal(view.DefaultChatBar()) || settingsProjection(settings).Chat.Bar.Present {
+		t.Fatal("absent bar did not use the unsaved default")
+	}
+	settings.ChatBar = view.DefaultChatBar()
+	if settingsProjection(settings).Chat.Bar.Present {
+		t.Fatal("explicit default was projected to disk")
+	}
+
+	disk := localsettings.Snapshot{Chat: localsettings.Chat{Bar: localsettings.ChatBar{
+		Present: true, Left: []string{"cost", "future-item", "cost", "turn"}, Right: []string{"turn", "ttft"},
+	}}}
+	settings = settingsFromDisk(disk)
+	want := view.ChatBar{Left: []string{"cost", "turn"}, Right: []string{"ttft"}}
+	if !settings.Bar().Equal(want) {
+		t.Fatalf("bar not cleaned: %+v", settings.ChatBar)
+	}
+	projected := settingsProjection(settings)
+	bar := projected.Chat.Bar
+	if !bar.Present || !slices.Equal(bar.Left, want.Left) || !slices.Equal(bar.Right, want.Right) {
+		t.Fatalf("bar projection: %+v", bar)
+	}
+	settings.ChatBar.Left[0] = "ring"
+	if bar.Left[0] != "cost" {
+		t.Fatal("the projection retained a settings slice")
+	}
+
+	disk.Chat.Bar.Left, disk.Chat.Bar.Right = []string{}, []string{}
+	settings = settingsFromDisk(disk)
+	bar = settingsProjection(settings).Chat.Bar
+	if settings.ChatBar.IsDefault() || !bar.Present || bar.Left == nil || bar.Right == nil || len(bar.Left)+len(bar.Right) != 0 {
+		t.Fatalf("empty bar became the default: %+v", bar)
+	}
+}
+
 // TestChatCardLevelSettings: native subagents' cards are one line by default and
 // delegations' compact, neither saved; the other levels are, and come back; an
 // unknown or out-of-range one is the default, and delegations' are never hidden
 // (ADR-0060).
 func TestChatCardLevelSettings(t *testing.T) {
 	d := defaultSettings()
-	if d.AgentCards() != view.ChatCardsLine || d.DelegationCards() != view.ChatCardsCompact || settingsProjection(d).Chat != (localsettings.Chat{}) {
+	if d.AgentCards() != view.ChatCardsLine || d.DelegationCards() != view.ChatCardsCompact || !reflect.DeepEqual(settingsProjection(d).Chat, localsettings.Chat{}) {
 		t.Fatal("the levels' defaults are wrong, or saved")
 	}
 	for want, level := range map[view.ChatCards]string{view.ChatCardsHidden: "hidden", view.ChatCardsLine: "line", view.ChatCardsCompact: "compact", view.ChatCardsFull: "full"} {

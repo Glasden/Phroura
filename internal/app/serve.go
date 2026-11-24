@@ -132,6 +132,13 @@ func (a *App) startServe(c *connection, helper string) {
 				}
 			})
 		},
+		OnTurns: func(p proto.TurnsChangedParams) {
+			a.o.Platform.Post(func() {
+				if live() {
+					a.chatBarTurnsChanged(p)
+				}
+			})
+		},
 		OnGitJob: func(j proto.GitJob) {
 			a.o.Platform.Post(func() {
 				if live() {

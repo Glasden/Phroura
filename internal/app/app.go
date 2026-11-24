@@ -126,7 +126,8 @@ type Page interface {
 }
 
 type Options struct {
-	desktopInput *atomic.Int64 // shared by the window's Apps for quiet spawn offers
+	desktopInput *atomic.Int64    // shared by the window's Apps for quiet spawn offers
+	windowPage   func() view.Page // the page drawn by the shared window, on the UI thread
 	// Connected runs on the UI thread after the first successful connection.
 	Connected func()
 	// Current reports whether this App is the window's current server's
@@ -323,6 +324,8 @@ type App struct {
 	boardSerial uint64
 	statsIDs    map[string]*statsTab
 	statsSerial uint64
+	barStats    chatBarStats
+	barTurns    *chatBarTurns
 	savedShown  string
 	savedPanes  *panes.Layout
 
@@ -624,6 +627,7 @@ func (a *App) Shutdown() {
 	a.stopSearch(true)
 	a.dropPastes(nil, nil, false)
 	a.shutdown = true
+	a.chatBarNotReady()
 	a.clearSpawnExpiry()
 	a.stopWorktreePoll()
 	a.syncIcon()
@@ -944,7 +948,7 @@ func (a *App) do(action view.Action) {
 	case view.DoAgentsShow:
 		a.openAgentsTab(action.Session)
 	case view.DoStatsShow:
-		a.openStatsTab(action.Session)
+		a.openStatsTab(action.Session, action.Name)
 	case view.DoChatImage:
 		a.chatImage(action.Session, action.Tab, action.Image)
 	case view.DoChatImageFull:

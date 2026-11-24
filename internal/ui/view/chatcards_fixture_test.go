@@ -99,6 +99,7 @@ func chatCardsModel(t testing.TB, l lang, now time.Time) *Model {
 	p := m.Chats[m.Shown]
 	p.Send = ChatSendReady
 	p.Reset(chatCardsRows(l, now))
+	p.BarTurn = chatBarTurnOf(p.Rows())
 	light, dark := chatFixtureDesign(t, false), chatFixtureDesign(t, true)
 	p.Images = map[ChatImageKey]*ChatImage{
 		{Offset: 310, ToolID: "t11"}: {State: ChatImageReady, Thumb: light, Width: 960, Height: 600, Format: "png", Size: 84 << 10},
