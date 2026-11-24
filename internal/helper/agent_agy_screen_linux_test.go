@@ -567,3 +567,16 @@ func TestAgyChatSendAttachments(t *testing.T) {
 		})
 	}
 }
+
+func TestChatSendApprovalWithUnrecognizedAttachments(t *testing.T) {
+	idle := agySubagentScreen(t, "subagent-needs-approval")
+	idle.rows[idle.cursorY] = "\x1b[32m>\x1b[39m"
+	idle = agyWithSubagentActivity(idle, "  ▸ 📎 1 media att…")
+	f := newAgyChatFixture(t)
+	f.setSteerPane(t, idle)
+	got, err := f.s.chatSend(t.Context(), proto.ChatSendParams{Session: "ph-app-1", Agent: proto.AgentAgy, Text: "message"})
+	if err != nil || got.Sent || got.Reason != proto.ChatReadyDraft {
+		t.Fatalf("send=%+v, err=%v", got, err)
+	}
+	f.assertSteerKeys(t)
+}

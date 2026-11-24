@@ -184,3 +184,68 @@ func TestSwarmBoardPostTimeAndNormalization(t *testing.T) {
 		}
 	}
 }
+
+func TestSwarmBoardRetentionAndInitialWindow(t *testing.T) {
+	env, _, brain := agyS38Fixture(t)
+	dir := path.Join(agySys(brain, agyS38Swarm), "swarm")
+	file := path.Join(dir, "board.jsonl")
+	const prefixLines = 21
+	const totalPosts = 310
+	var board strings.Builder
+	board.WriteString(swarmBoardPostLine(1, "older than the read window"))
+	for range prefixLines - 2 {
+		board.WriteString("skipped\n")
+	}
+	board.WriteString(strings.Repeat("x", 20<<20) + "\n")
+	for i := 2; i <= totalPosts; i++ {
+		board.WriteString(swarmBoardPostLine(i, strings.Repeat("x", proto.MaxSwarmPostTextBytes)))
+	}
+	writeTestFile(t, file, board.String())
+	var view swarmBoardPoll
+	reset, from := view.poll(context.Background(), env, dir, true)
+	if !reset || from != 0 || view.count != totalPosts-1 {
+		t.Fatalf("subscription parse count=%d, want %d", view.count, totalPosts-1)
+	}
+	var summary agyBoard
+	summary.poll(context.Background(), env, file, true, true, func() {}, func(proto.SwarmPost) {})
+	if summary.count != prefixLines+totalPosts-1 || summary.last.Seq != totalPosts {
+		t.Fatalf("snapshot physical prefix count=%d, last=%d", summary.count, summary.last.Seq)
+	}
+	var retained []proto.SwarmPost
+	for _, post := range view.posts {
+		retained = append(retained, post.SwarmPost)
+	}
+	encoded, _ := json.Marshal(retained)
+	if len(encoded) > swarmRetainedBytes || len(encoded)+view.posts[0].bytes+1 <= swarmRetainedBytes ||
+		view.posts[len(view.posts)-1].Seq != totalPosts {
+		t.Fatalf("retention bytes=%d, posts=%d", len(encoded), len(view.posts))
+	}
+	head := view.posts[0].Seq
+	event := swarmBoardEvent("sw_test", view.posts, reset, from)
+	if !event.Reset || *event.More+len(event.Posts) != len(view.posts) {
+		t.Fatalf("reset advertises evicted posts: reset=%v more=%v", event.Reset, event.More)
+	}
+	if page := swarmBoardPage(view.posts, head, 200); len(page.Posts) != 0 || page.More != 0 {
+		t.Fatalf("history advertised evicted posts: %+v", page)
+	}
+	agyAppendFixture(t, file, swarmBoardPostLine(totalPosts+1, strings.Repeat("x", proto.MaxSwarmPostTextBytes)))
+	reset, from = view.poll(context.Background(), env, dir, true)
+	delta := swarmBoardEvent("sw_test", view.posts, reset, from)
+	if delta.Reset || len(delta.Posts) != 1 || delta.Posts[0].Seq != totalPosts+1 || view.posts[0].Seq <= head {
+		t.Fatalf("retention after append failed: reset=%v posts=%d", delta.Reset, len(delta.Posts))
+	}
+}
+
+func TestSwarmBoardMainPrefixWithoutCompleteLine(t *testing.T) {
+	env, _, brain := agyS38Fixture(t)
+	record := agyRecordPath(brain, agyS38Swarm)
+	writeTestFile(t, record, `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"`)
+	var head swarmBoardRecord
+	if err := head.refresh(env, record); err != nil || !head.main {
+		t.Fatalf("main record prefix was rejected: %v", err)
+	}
+	writeTestFile(t, record, `{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","content":"`)
+	if err := head.refresh(env, record); err == nil || head.main {
+		t.Fatal("subagent record prefix was accepted as main")
+	}
+}

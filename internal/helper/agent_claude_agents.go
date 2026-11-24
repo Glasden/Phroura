@@ -3,6 +3,7 @@ package helper
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -33,6 +34,7 @@ const (
 // is opened or parsed again. Identity and ownership supplement (mtime, size),
 // so replacement by a symlink or a different file cannot retain old data.
 type chatAgentsCache struct {
+	ctx   context.Context // subscription lifetime when read from a live worker
 	files map[string]chatAgentsFile
 	seen  map[string]bool
 	// journals are the workflows' journals as far as they were read, and starts

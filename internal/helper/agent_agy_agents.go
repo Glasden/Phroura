@@ -1,7 +1,7 @@
 package helper
 
 import (
-	"os"
+	"context"
 	"path"
 	"slices"
 	"strings"
@@ -44,7 +44,11 @@ func (a agyAgent) ChatAgents(env Env, record string, cache *chatAgentsCache) pro
 		c.board = agyBoard{}
 		return proto.ChatAgents{}
 	}
-	started := c.process.refresh(env, root, id)
+	ctx := cache.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	started := c.process.refresh(ctx, env, root, id)
 	swarm, members := c.agySwarm(env, brain, id, idx, started)
 
 	out := proto.ChatAgents{
@@ -118,7 +122,7 @@ func (c *agyAgentsCache) agySubagents(env Env, brain, rootID string, rootIndex *
 	var walk func(string, int)
 	walk = func(parent string, depth int) {
 		dir := path.Join(agySys(brain, parent), "subagents")
-		entries, _ := os.ReadDir(dir)
+		entries := agyAgentDirectory(dir)
 		if len(entries) == 0 {
 			return
 		}

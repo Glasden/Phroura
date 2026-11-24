@@ -118,10 +118,7 @@ func agyChatRows(line []byte, subagent bool) []proto.ChatRow {
 			Kind: proto.ChatKindToolResult, ToolID: "s" + strconv.FormatInt(r.Step, 10), Text: text,
 			Error: r.Status == "ERROR" || r.Status == "INVALID", Images: agyChatImages(r.Media, nil),
 		}
-		first, _, _ := strings.Cut(text, "\n")
-		if strings.HasPrefix(first, `Workflow "`) ||
-			strings.HasPrefix(first, "Tool is running as a background task with task id: ") ||
-			strings.HasPrefix(first, "Encountered error in ") && strings.Contains(first, " execution: workflow execution failed") {
+		if agyWorkflowResultRef(text) {
 			row.Ref = row.ToolID
 		}
 		if m := agyExitCode.FindStringSubmatch(text); m != nil {

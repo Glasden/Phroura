@@ -63,7 +63,7 @@ func (c *agyAgentsCache) agySwarm(env Env, brain, id string, idx *agyAgentsIndex
 	if s.Title == "" {
 		s.Title = plan.Goal.Title
 	}
-	c.board.poll(context.Background(), env, path.Join(dir, "board.jsonl"), true, func() {}, func(proto.SwarmPost) {})
+	c.board.poll(context.Background(), env, path.Join(dir, "board.jsonl"), true, true, func() {}, func(proto.SwarmPost) {})
 	s.Posts = c.board.count
 	if s.Posts > 0 {
 		s.Last = &c.board.last

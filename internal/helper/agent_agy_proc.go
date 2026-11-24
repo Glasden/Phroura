@@ -16,9 +16,12 @@ type agyProcessCache struct {
 	pending <-chan time.Time
 }
 
-func (c *agyProcessCache) refresh(env Env, root, id string) time.Time {
+func (c *agyProcessCache) refresh(parent context.Context, env Env, root, id string) time.Time {
 	if env.ProcRoot == "" {
 		return time.Time{}
+	}
+	if parent.Err() != nil {
+		return c.started
 	}
 	if c.pending != nil {
 		select {
@@ -32,7 +35,7 @@ func (c *agyProcessCache) refresh(env Env, root, id string) time.Time {
 	}
 	// Half the poll: a busy host can take a while to list /proc, and a scan
 	// that always times out would call every running agent interrupted.
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
 	defer cancel()
 	result := make(chan time.Time, 1)
 	c.pending = result
@@ -49,7 +52,7 @@ func (c *agyProcessCache) refresh(env Env, root, id string) time.Time {
 }
 
 func agyFindProcess(ctx context.Context, env Env, root, id string) time.Time {
-	tree := scanProcesses(env.ProcRoot)
+	tree := scanProcesses(ctx, env.ProcRoot)
 	var latest time.Time
 	for pid, proc := range tree.processes {
 		if ctx.Err() != nil {

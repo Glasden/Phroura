@@ -127,7 +127,8 @@ func (c *chatSubscription) validRecord(offset int64) bool {
 // yet. Extend their private snapshot through those bytes, so they see rewinds
 // in that suffix without advancing the worker's cursor or suppressing its reset.
 func (c *chatSubscription) recordValidity(ctx context.Context, f *os.File, size int64) (chatRecordValidity, error) {
-	reader, ok := c.reader.(chatStepReader)
+	_, selected := c.record()
+	reader, ok := selected.(chatStepReader)
 	if !ok {
 		return nil, nil
 	}

@@ -27,7 +27,8 @@ func (s *serveState) chatModels(ctx context.Context, p proto.ChatModelsParams) (
 		return result, chatNotFound()
 	default:
 	}
-	catalog, ok := chat.reader.(chatModelCatalog)
+	_, reader := chat.record()
+	catalog, ok := reader.(chatModelCatalog)
 	if !ok {
 		return result, proto.Errorf(proto.CodeUnsupported, "agent model catalog is unavailable")
 	}

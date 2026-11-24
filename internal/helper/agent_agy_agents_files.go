@@ -16,7 +16,28 @@ import (
 	"phroura/internal/proto"
 )
 
-const agyAgentFileLimit = 64 << 10
+const (
+	agyAgentFileLimit      = 64 << 10
+	agyRecordTailLimit     = 1 << 20
+	agyAgentDirectoryLimit = 1000
+)
+
+func agyAgentDirectory(name string) []os.DirEntry {
+	dir, err := openDirectory(name)
+	if err != nil {
+		return nil
+	}
+	defer dir.Close()
+	var entries []os.DirEntry
+	for len(entries) < agyAgentDirectoryLimit {
+		batch, err := dir.ReadDir(min(64, agyAgentDirectoryLimit-len(entries)))
+		entries = append(entries, batch...)
+		if err != nil || len(batch) == 0 {
+			break
+		}
+	}
+	return entries
+}
 
 func agyOwnedFile(env Env, name string) os.FileInfo {
 	info, err := os.Lstat(name)
@@ -101,85 +122,77 @@ func agyReadRecordTail(f *os.File, info os.FileInfo) agyRecordTail {
 	var out agyRecordTail
 	out.mtime = info.ModTime()
 	size := info.Size()
-	if size == 0 {
+	begin := max(int64(0), size-agyRecordTailLimit)
+	tail := make([]byte, size-begin)
+	if _, err := f.ReadAt(tail, begin); err != nil {
 		return out
 	}
-	reverse := chatReverse{f: f}
-	ctx := context.Background()
-	// A record is only complete after its newline is present.
-	var last [1]byte
-	if _, err := f.ReadAt(last[:], size-1); err != nil {
-		return out
-	}
-	if last[0] != '\n' {
-		start, err := reverse.previous(ctx, size)
-		if err != nil {
+	// A record is only complete after its newline is present. Drop the
+	// leading fragment too when the window starts inside the file.
+	end := bytes.LastIndexByte(tail, '\n')
+	if begin > 0 {
+		first := bytes.IndexByte(tail, '\n')
+		if first == end {
 			return out
 		}
-		size = start
+		tail, begin, end = tail[first+1:], begin+int64(first+1), end-first-1
 	}
-	modelStart := max(int64(0), info.Size()-agyAgentFileLimit)
-	var results map[int64]string
-	for end := size; end > 0 && (out.kind == "" || end > modelStart || results != nil); {
-		start, err := reverse.previous(ctx, end)
-		if err != nil || start >= end {
-			break
-		}
-		length := end - start - 1
-		end = start
-		if length > proto.MaxChatLineBytes || start < modelStart && out.kind != "" && results == nil {
-			continue
-		}
-		line := make([]byte, length)
-		if _, err := f.ReadAt(line, start); err != nil {
-			break
-		}
-		var row struct {
-			Kind   string `json:"type"`
-			Step   *int64 `json:"step_index"`
-			At     string `json:"created_at"`
-			Model  string `json:"model"`
-			Status string `json:"status"`
-			Calls  []struct {
-				Name string `json:"name"`
-			} `json:"tool_calls"`
-		}
-		if !utf8.Valid(line) || json.Unmarshal(line, &row) != nil || row.Kind == "" {
+	modelStart := max(int64(0), size-agyAgentFileLimit)
+	results := make(map[int64]string)
+	var planner *agyTailStep
+	canWait := true
+	for end >= 0 {
+		start := bytes.LastIndexByte(tail[:end], '\n') + 1
+		line := tail[start:end]
+		end = start - 1
+		var row agyTailStep
+		if !agyJSONLine(line) || json.Unmarshal(line, &row) != nil || row.Kind == "" {
 			continue
 		}
 		if out.kind == "" {
 			out.kind = row.Kind
 			out.at, _ = time.Parse(time.RFC3339Nano, row.At)
 			out.finalReply = row.Kind == "PLANNER_RESPONSE" && len(row.Calls) == 0
-			if row.Kind == "GENERIC" {
-				results = make(map[int64]string)
-			}
+			canWait = row.Kind == "GENERIC" || row.Kind == "PLANNER_RESPONSE" && len(row.Calls) > 0
 		}
-		if results != nil {
-			switch row.Kind {
-			case "GENERIC":
-				if row.Step != nil && *row.Step >= 0 {
-					results[*row.Step] = row.Status
-				}
-			case "PLANNER_RESPONSE":
-				if row.Step != nil && *row.Step >= 0 {
-					out.waitComplete = agyCompletedWait(*row.Step, len(row.Calls), results, func(i int) bool {
-						return row.Calls[i].Name == "swarm_wait"
-					})
-				}
-				results = nil
-			default:
-				// A new message or another kind of step means the
-				// recent turn is no longer parked in this batch.
-				results = nil
-			}
-		}
-		if start >= modelStart && row.Kind == "PLANNER_RESPONSE" && row.Model != "" {
+		if out.model == "" && begin+int64(start) >= modelStart && row.Kind == "PLANNER_RESPONSE" {
 			out.model = row.Model
+		}
+		if canWait {
+			switch {
+			case row.Kind == "GENERIC":
+				if row.Step != nil && *row.Step >= 0 {
+					if _, exists := results[*row.Step]; !exists {
+						results[*row.Step] = row.Status
+					}
+				}
+			case row.Kind == "PLANNER_RESPONSE" && planner == nil && len(row.Calls) > 0 && row.Step != nil && *row.Step >= 0:
+				planner = &row
+			default:
+				canWait = false
+			}
+		}
+		if !canWait && (out.model != "" || begin+int64(start) < modelStart) {
 			break
 		}
 	}
+	if planner != nil {
+		out.waitComplete = agyCompletedWait(*planner.Step, len(planner.Calls), results, func(i int) bool {
+			return planner.Calls[i].Name == "swarm_wait"
+		})
+	}
 	return out
+}
+
+type agyTailStep struct {
+	Kind   string `json:"type"`
+	Step   *int64 `json:"step_index"`
+	At     string `json:"created_at"`
+	Model  string `json:"model"`
+	Status string `json:"status"`
+	Calls  []struct {
+		Name string `json:"name"`
+	} `json:"tool_calls"`
 }
 
 func agyCompletedWait(step int64, count int, results map[int64]string, isWait func(int) bool) bool {

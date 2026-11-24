@@ -2,6 +2,8 @@ package helper
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"phroura/internal/proto"
 )
@@ -326,5 +329,80 @@ func TestAgyAgentsSubagentsSubscription(t *testing.T) {
 	event := subagentsEvent(t, peer)
 	if event.SubscriptionID != p.SubscriptionID || event.Agents == nil || len(event.Agents.Subagents) == 0 {
 		t.Fatalf("missing agy snapshot: %+v", event)
+	}
+}
+
+func TestAgyAgentsRecordAndDirectoryBounds(t *testing.T) {
+	env, _, brain := agyS38Fixture(t)
+	file := agyRecordPath(brain, agyS38Killed)
+	old := `{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-11-24T13:00:00Z","model":"old"}` + "\n"
+	writeTestFile(t, file, old+strings.Repeat("x", agyRecordTailLimit)+"\n")
+	f, info, _, err := openChatFile(file, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if tail := agyReadRecordTail(f, info); tail.kind != "" || tail.idle() || tail.model != "" || !tail.at.IsZero() {
+		t.Fatalf("row outside last MiB leaked into tail: %+v", tail)
+	}
+	dir := t.TempDir()
+	for i := range agyAgentDirectoryLimit + 27 {
+		writeTestFile(t, path.Join(dir, fmt.Sprint(i)), "")
+	}
+	if entries := agyAgentDirectory(dir); len(entries) != 1000 {
+		t.Fatalf("read %d entries, want 1000", len(entries))
+	}
+}
+
+func TestAgyAgentsWorkflowResultRefAndErrorBound(t *testing.T) {
+	const id = agyS38Workflow
+	const errorPrefix = "Encountered error in step execution: workflow execution failed: "
+	errorText := errorPrefix + strings.Repeat("é", 650) + "\nmore error detail"
+	for _, tt := range []struct {
+		text, status  string
+		ref, workflow bool
+	}{
+		{"ordinary tool error", "ERROR", false, false},
+		{errorText, "ERROR", true, true},
+		{agyBackgroundTaskPrefix + id + "/task-4", "RUNNING", true, false},
+		{agyBackgroundTaskPrefix + id + "/task-5", "RUNNING", true, true},
+		{`Workflow "Review" completed.`, "DONE", true, true},
+	} {
+		wire, err := json.Marshal(map[string]any{"step_index": 5, "type": "GENERIC", "status": tt.status, "content": tt.text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, _, _ := (agyAgent{}).ChatRecord(wire)
+		if len(rows) != 1 || (rows[0].Ref != "") != tt.ref || agyWorkflowResultRef(tt.text) != tt.ref {
+			t.Fatalf("ref=%v workflow=%v rows=%+v", tt.ref, tt.workflow, rows)
+		}
+		got := agyIndexResult(id, 5, tt.status, "", tt.text)
+		if (got != nil) != tt.workflow {
+			t.Fatalf("ref=%v workflow=%v result=%+v", tt.ref, tt.workflow, got)
+		}
+		if got != nil && tt.status == "ERROR" && (len(got.errorText) > 1024 || strings.Contains(got.errorText, "\n") || !utf8.ValidString(got.errorText)) {
+			t.Fatalf("workflow error failed to truncate, length=%d", len(got.errorText))
+		}
+	}
+}
+
+func TestAgyAgentsCancelledProcessScanKeepsPreviousHolder(t *testing.T) {
+	env, root, _ := agyS38Fixture(t)
+	const at = "2026-11-24T13:16:48Z"
+	agyS38Process(t, env, root, agyS38Parent, at)
+	var cache agyProcessCache
+	if got := cache.refresh(t.Context(), env, root, agyS38Parent); got.Format(time.RFC3339) != at {
+		t.Fatalf("initial holder starts at %v", got)
+	}
+	if err := os.Remove(path.Join(env.ProcRoot, "41/fd/7")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got := cache.refresh(ctx, env, root, agyS38Parent); got.Format(time.RFC3339) != at || cache.pending != nil {
+		t.Fatalf("cancelled refresh replaced cached holder with %v", got)
+	}
+	if got := cache.refresh(t.Context(), env, root, agyS38Parent); !got.IsZero() {
+		t.Fatalf("completed scan did not clear departed holder: %v", got)
 	}
 }

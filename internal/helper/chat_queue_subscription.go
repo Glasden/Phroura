@@ -143,7 +143,7 @@ func (q *chatSubscriptionQueue) stop() {
 func (c *chatScreenQueuePane) accepts(ctx context.Context, env Env, pid int, kind, record string, now time.Time) bool {
 	if pid != c.pid || !now.Before(c.validUntil) {
 		c.pid, c.validUntil = pid, now.Add(chatScreenQueuePaneTTL)
-		c.agent = scanProcesses(env.ProcRoot).agent(pid)
+		c.agent = scanProcesses(ctx, env.ProcRoot).agent(pid)
 	}
 	if c.agent == nil || c.agent.Kind != kind {
 		return false
@@ -181,6 +181,9 @@ func (q *chatSubscriptionQueue) standalone(change *proto.ChatQueue) bool {
 func (q *chatSubscriptionQueue) notify(req *proto.Request, event proto.ChatRowsParams, change *proto.ChatQueue) error {
 	event.Queue = change
 	err := req.Notify(proto.NotifyChatRows, event)
+	if errors.Is(err, proto.ErrTooLarge) && (event.Agents != nil || event.Delegations != nil) {
+		return q.notifySeparateSnapshots(req, event, change)
+	}
 	if change != nil && errors.Is(err, proto.ErrTooLarge) {
 		// Queue text and rows fit separately. Preserve the reset and first
 		// queue even when escaping their texts puts the combined frame over 1 MiB.
@@ -198,4 +201,30 @@ func (q *chatSubscriptionQueue) notify(req *proto.Request, event proto.ChatRowsP
 		q.emitted = change
 	}
 	return err
+}
+
+// On a full frame, send transcript rows before the snapshots at their new
+// cursor. A reset keeps its file identity and row data on the first frame.
+func (q *chatSubscriptionQueue) notifySeparateSnapshots(req *proto.Request, event proto.ChatRowsParams, change *proto.ChatQueue) error {
+	agents, delegations := event.Agents, event.Delegations
+	event.Agents, event.Delegations = nil, nil
+	if event.Reset || len(event.Rows) > 0 || event.Meta != nil || event.Model != nil || event.Context != nil || change != nil {
+		if err := q.notify(req, event, change); err != nil {
+			return err
+		}
+	}
+	snapshot := proto.ChatRowsParams{
+		SubscriptionID: event.SubscriptionID, Start: event.End, End: event.End,
+		Rows: []proto.ChatRow{}, Agents: agents, Delegations: delegations,
+	}
+	err := req.Notify(proto.NotifyChatRows, snapshot)
+	if !errors.Is(err, proto.ErrTooLarge) || agents == nil || delegations == nil {
+		return err
+	}
+	snapshot.Delegations = nil
+	if err := req.Notify(proto.NotifyChatRows, snapshot); err != nil {
+		return err
+	}
+	snapshot.Agents, snapshot.Delegations = nil, delegations
+	return req.Notify(proto.NotifyChatRows, snapshot)
 }

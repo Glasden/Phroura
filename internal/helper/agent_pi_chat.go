@@ -330,7 +330,7 @@ func piChatSuffix(next, previous *piChatNode) ([]chatRecordRange, bool) {
 }
 
 func (a piAgent) chatBranchLoop(ctx context.Context, s *serveState, req *proto.Request, p proto.ChatSubscribeParams, c *chatSubscription, initial os.FileInfo, identity string, finish func()) {
-	f := c.record()
+	f, _ := c.record()
 	tree := piChatTree{forward: chatForward{f: f}, entries: make(map[string]*piChatNode)}
 	var selected *piChatNode
 	var branch []chatRecordRange

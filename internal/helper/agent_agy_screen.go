@@ -345,6 +345,12 @@ func (agyAgent) ChatImageChips(rows []string, cols, cursorY int) (count int, ok 
 	if !ok || top == 0 {
 		return 0, false
 	}
+	activityTop, _ := agyApprovalBlock(plain, top)
+	blocked := activityTop != top
+	top = activityTop
+	if top == 0 {
+		return 0, false
+	}
 	above := plain[top-1]
 	if m := agyAttachedRow.FindStringSubmatch(above); m != nil {
 		return agyAttachedCount(m[1])
@@ -357,6 +363,12 @@ func (agyAgent) ChatImageChips(rows []string, cols, cursorY int) (count int, ok 
 		// can't be told from history.
 		if cut := strings.TrimSuffix(above, "…"); len(cut) >= len("  (ctrl") && strings.HasPrefix(agyAttachedCollapse, cut) {
 			return 0, false
+		}
+		if blocked {
+			// Only an explicit gap or a recognized composer activity row
+			// establishes that the notice has no attachments above it.
+			spinner, queued := agyRunningArea(plain[top-1:top], cols, 1)
+			return 0, strings.TrimSpace(above) == "" || agyRule(above, cols) || spinner >= 0 || queued
 		}
 		return 0, true
 	}

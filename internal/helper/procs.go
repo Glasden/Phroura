@@ -1,7 +1,7 @@
 package helper
 
 import (
-	"os"
+	"context"
 	"path"
 	"sort"
 	"strconv"
@@ -22,31 +22,35 @@ type processTree struct {
 	processes map[int]*paneProcess
 }
 
-func scanProcesses(root string) processTree {
+func scanProcesses(ctx context.Context, root string) processTree {
 	tree := processTree{root: root, processes: map[int]*paneProcess{}}
-	if root == "" {
+	if root == "" || ctx.Err() != nil {
 		return tree
 	}
-	entries, err := os.ReadDir(root)
+	dir, err := openDirectory(root)
 	if err != nil {
 		return tree
 	}
-	parents := map[int]int{}
-	for _, entry := range entries {
-		name := entry.Name()
-		pid, err := strconv.Atoi(name)
-		if err != nil || pid <= 0 || name != strconv.Itoa(pid) || !entry.IsDir() {
-			continue
+	defer dir.Close()
+	for ctx.Err() == nil {
+		entries, err := dir.ReadDir(64)
+		for _, entry := range entries {
+			name := entry.Name()
+			pid, err := strconv.Atoi(name)
+			if err != nil || pid <= 0 || name != strconv.Itoa(pid) || !entry.IsDir() {
+				continue
+			}
+			comm, ppid, ok := readStat(path.Join(root, name, "stat"))
+			if ok {
+				tree.processes[pid] = &paneProcess{comm: comm, parent: ppid}
+			}
 		}
-		comm, ppid, ok := readStat(path.Join(root, name, "stat"))
-		if !ok {
-			continue
+		if err != nil || len(entries) == 0 {
+			break
 		}
-		tree.processes[pid] = &paneProcess{comm: comm, parent: ppid}
-		parents[pid] = ppid
 	}
-	for pid, ppid := range parents {
-		if parent := tree.processes[ppid]; parent != nil {
+	for pid, proc := range tree.processes {
+		if parent := tree.processes[proc.parent]; parent != nil {
 			parent.children = append(parent.children, pid)
 		}
 	}

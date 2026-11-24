@@ -131,3 +131,33 @@ func TestAgySwarmWaitRequiresAllResults(t *testing.T) {
 		t.Fatalf("wake message left member parked: %+v", tail)
 	}
 }
+
+func TestAgySwarmWaitOutOfOrder(t *testing.T) {
+	env, _, brain := agyS38Fixture(t)
+	file := agyRecordPath(brain, agyS38Killed)
+	head := `{"step_index":0,"type":"SYSTEM_MESSAGE"}` + "\n"
+	wait := `{"step_index":5,"type":"GENERIC","status":"DONE"}` + "\n"
+	planner := `{"step_index":4,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"swarm_wait"},{"name":"other"}]}` + "\n"
+	other := `{"step_index":6,"type":"GENERIC","status":"ERROR"}` + "\n"
+	for _, tt := range []struct {
+		name, rows string
+		idle       bool
+	}{
+		{"5,4,6", wait + planner + other, true},
+		{"5,4", wait + planner, false},
+		{"5,6,4", wait + other + planner, true},
+		{"failed wait", strings.Replace(wait, "DONE", "ERROR", 1) + planner + other, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			writeTestFile(t, file, head+tt.rows)
+			f, info, _, err := openChatFile(file, env)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if tail := agyReadRecordTail(f, info); tail.idle() != tt.idle {
+				t.Fatalf("tail idle=%t, want %t", tail.idle(), tt.idle)
+			}
+		})
+	}
+}

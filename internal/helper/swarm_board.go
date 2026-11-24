@@ -6,12 +6,15 @@ import (
 	"errors"
 	"os"
 	"path"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"phroura/internal/proto"
 )
+
+const swarmRetainedBytes = 4 << 20
 
 // Only an adapter with a swarm on disk implements this optional capability.
 type swarmBoardReader interface {
@@ -30,7 +33,7 @@ type swarmBoardSubscription struct {
 	cancel context.CancelFunc
 	wire   sync.Mutex
 	// The worker publishes completed polls, including the older posts needed
-	// for history. Appending leaves the published prefix immutable.
+	// for history, as an immutable snapshot.
 	posts atomic.Pointer[[]swarmBoardPost]
 }
 
@@ -159,7 +162,9 @@ func (r *swarmBoardRecord) refresh(env Env, name string) error {
 		return err
 	}
 	defer f.Close()
-	r.info, r.main = info, agyReadFirstRecord(f, info.Size()).kind == "USER_INPUT"
+	var head [256]byte
+	n, _ := f.ReadAt(head[:], 0)
+	r.info, r.main = info, agyUserPrefix.Match(head[:n])
 	if !r.main {
 		return chatNotFound()
 	}
@@ -171,6 +176,7 @@ type swarmBoardPoll struct {
 	configInfo os.FileInfo
 	local      bool
 	posts      []swarmBoardPost
+	postBytes  int // encoded post sizes plus one separator per post
 }
 
 func (v *swarmBoardPoll) poll(ctx context.Context, env Env, dir string, main bool) (bool, int) {
@@ -187,17 +193,28 @@ func (v *swarmBoardPoll) poll(ctx context.Context, env Env, dir string, main boo
 		v.local = agyReadObject[agySwarmConfig](env, config, agyAgentFileLimit).local()
 	}
 	v.configInfo = info
-	reset, initial := wasLocal != v.local, len(v.posts)
-	v.agyBoard.poll(ctx, env, path.Join(dir, "board.jsonl"), v.local, func() {
-		reset, v.posts = true, nil
+	reset, firstNew := wasLocal != v.local, len(v.posts)
+	v.agyBoard.poll(ctx, env, path.Join(dir, "board.jsonl"), v.local, false, func() {
+		reset, v.posts, v.postBytes = true, nil, 0
 	}, func(post proto.SwarmPost) {
 		data, _ := json.Marshal(post)
 		v.posts = append(v.posts, swarmBoardPost{post, len(data)})
+		v.postBytes += len(data) + 1
+		for v.postBytes+1 > swarmRetainedBytes {
+			v.postBytes -= v.posts[0].bytes + 1
+			v.posts[0] = swarmBoardPost{}
+			v.posts = v.posts[1:]
+			if firstNew == 0 {
+				reset = true // a new post was already evicted
+			} else {
+				firstNew--
+			}
+		}
 	})
 	if reset {
 		return true, 0
 	}
-	return false, initial
+	return false, firstNew
 }
 
 func (sub *swarmBoardSubscription) watch(req *proto.Request, env Env, p proto.SwarmSubscribeParams, dir string, record swarmBoardRecord) {
@@ -206,9 +223,9 @@ func (sub *swarmBoardSubscription) watch(req *proto.Request, env Env, p proto.Sw
 	ctx := sub.ctx
 	for ctx.Err() == nil {
 		reset, firstNew := view.poll(ctx, env, dir, record.main)
-		published := view.posts
-		sub.posts.Store(&published)
 		if first || reset || firstNew < len(view.posts) {
+			published := slices.Clone(view.posts)
+			sub.posts.Store(&published)
 			event := swarmBoardEvent(p.SubscriptionID, view.posts, first || reset, firstNew)
 			sub.wire.Lock()
 			send := ctx.Err() == nil && req.Notify(proto.NotifySwarmPosts, event) == nil

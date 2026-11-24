@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"regexp"
@@ -14,17 +15,20 @@ var agySystemPrefix = regexp.MustCompile(`^\{"step_index":[0-9]+,"source":"[A-Z_
 
 // ChatSubagentRecord reads the head of the record only: a main record's first
 // line can be a huge request.
-func (a agyAgent) ChatSubagentRecord(f *os.File) chatReader {
-	if !agySubagentHead(f) {
-		return nil
+func (a agyAgent) ChatSubagentRecord(f *os.File) (chatReader, bool) {
+	child, ready := agySubagentHead(f)
+	if !child {
+		return nil, ready
 	}
-	return agySubagentChat{agent: a}
+	return agySubagentChat{agent: a}, true
 }
 
-func agySubagentHead(f *os.File) bool {
-	head := make([]byte, 256)
-	n, _ := f.ReadAt(head, 0)
-	return agySystemPrefix.Match(head[:n])
+func agySubagentHead(f *os.File) (child, ready bool) {
+	var head [256]byte
+	n, _ := f.ReadAt(head[:], 0)
+	prefix := head[:n]
+	child = agySystemPrefix.Match(prefix)
+	return child, child || agyUserPrefix.Match(prefix) || n == len(head) || bytes.IndexByte(prefix, '\n') >= 0
 }
 
 // Keep the record's capabilities without exposing the main reader's snapshots.

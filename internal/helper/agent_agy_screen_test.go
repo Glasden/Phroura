@@ -323,3 +323,32 @@ func TestAgyEmptyComposerRules(t *testing.T) {
 		t.Fatal("narrow history became a composer")
 	}
 }
+
+func TestAgyScreenAttachmentsAboveApproval(t *testing.T) {
+	pane := agySubagentScreen(t, "subagent-needs-approval")
+	a := agyAgent{}
+	for _, tt := range []struct {
+		name  string
+		rows  []string
+		count int
+		ok    bool
+	}{
+		{"empty gap", []string{""}, 0, true},
+		{"spinner", []string{"⣟  Working..."}, 0, true},
+		{"collapsed", []string{"  ▸ 📎 2 media attached (ctrl+o to expand)"}, 2, true},
+		{"expanded", []string{"  ▾ 📎 2 Media(s) attached", "    first.png", "    second.png", agyAttachedCollapse}, 2, true},
+		{"truncated", []string{"  ▸ 📎 2 media att…"}, 0, false},
+		{"unknown", []string{"    indented text beside the approval notice"}, 0, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			screen := agyWithSubagentActivity(pane, tt.rows...)
+			count, ok := a.ChatImageChips(screen.rows, screen.cols, screen.cursorY)
+			if count != tt.count || ok != tt.ok {
+				t.Fatalf("attachment check = %d, %t; want %d, %t", count, ok, tt.count, tt.ok)
+			}
+			if draft := a.ChatDraft(screen.rows, screen.cols, screen.cursorY); draft != (!tt.ok || tt.count > 0) {
+				t.Fatalf("draft=%t for count=%d, recognized=%t", draft, tt.count, tt.ok)
+			}
+		})
+	}
+}

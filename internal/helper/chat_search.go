@@ -42,13 +42,13 @@ func (s *serveState) chatSearch(ctx context.Context, req *proto.Request, p proto
 		return nil, chatNotFound()
 	default:
 	}
-	if _, branch := c.reader.(chatBranchReader); c.openCode != nil || branch {
+	f, reader := c.record()
+	if _, branch := reader.(chatBranchReader); c.openCode != nil || branch {
 		return nil, proto.Errorf(proto.CodeUnsupported, "chat search requires a linear transcript")
 	}
 	if c.searchCancel != nil {
 		c.searchCancel()
 	}
-	f := c.record()
 	if f == nil {
 		return proto.ChatSearchResult{Hits: []proto.ChatSearchHit{}}, nil
 	}
@@ -64,8 +64,8 @@ func (s *serveState) chatSearch(ctx context.Context, req *proto.Request, p proto
 		if err != nil {
 			return nil, err
 		}
-		search := newTranscriptSearch(f, c.reader, p.Text, p.Scope)
-		if _, stepped := c.reader.(chatStepReader); stepped && end > 0 {
+		search := newTranscriptSearch(f, reader, p.Text, p.Scope)
+		if _, stepped := reader.(chatStepReader); stepped && end > 0 {
 			// Through the last complete record, not only through end: a rewind
 			// after end takes lines before it back too. Only what the subscription
 			// has not read yet is read for this; a newer search or unsubscribe

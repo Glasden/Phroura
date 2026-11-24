@@ -2,6 +2,7 @@ package helper
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"time"
@@ -46,10 +47,12 @@ func (s *serveState) subagentsSubscribe(ctx context.Context, req *proto.Request,
 		return nil, chatNotFound()
 	}
 	if f != nil {
-		selector, ok := a.(chatRecordSelector)
-		child := ok && selector.ChatSubagentRecord(f) != nil
+		var child chatReader
+		if selector, ok := a.(chatRecordSelector); ok {
+			child, _ = selector.ChatSubagentRecord(f)
+		}
 		f.Close()
-		if child {
+		if child != nil {
 			return nil, chatNotFound()
 		}
 	}
@@ -92,7 +95,7 @@ func (s *serveState) subagentsUnsubscribe(id string) (any, error) {
 }
 
 func (s *serveState) subagentsLoop(ctx context.Context, req *proto.Request, p proto.SubagentsSubscribeParams, a chatReader) {
-	var agentsCache chatAgentsCache
+	agentsCache := chatAgentsCache{ctx: ctx}
 	var delegationsCache chatDelegationsCache
 	conversation := ""
 	if reader, ok := a.(chatConversationReader); ok {
@@ -107,16 +110,18 @@ func (s *serveState) subagentsLoop(ctx context.Context, req *proto.Request, p pr
 			return
 		}
 		next := proto.SubagentsChangedParams{SubscriptionID: p.SubscriptionID}
-		if reader, ok := a.(chatAgentsReader); ok {
-			value := reader.ChatAgents(s.cli.env, p.Path, &agentsCache)
-			if value.Valid() && !value.Empty() {
-				next.Agents = &value
+		if subagentsMainRecord(s.cli.env, p) {
+			if reader, ok := a.(chatAgentsReader); ok {
+				value := limitAgentsSnapshot(reader.ChatAgents(s.cli.env, p.Path, &agentsCache))
+				if value.Valid() && !value.Empty() {
+					next.Agents = &value
+				}
 			}
-		}
-		if conversation != "" {
-			value := readChatDelegations(s.cli.env, conversation, &delegationsCache)
-			if value.Valid() && !value.Empty() {
-				next.Delegations = &value
+			if conversation != "" {
+				value := readChatDelegations(s.cli.env, conversation, &delegationsCache)
+				if value.Valid() && !value.Empty() {
+					next.Delegations = &value
+				}
 			}
 		}
 		// Disk reads can outlive cancellation. Do not send what they returned.
@@ -124,10 +129,15 @@ func (s *serveState) subagentsLoop(ctx context.Context, req *proto.Request, p pr
 			return
 		}
 		if first || !reflect.DeepEqual(next, emitted) {
-			if req.Notify(proto.NotifySubagentsChanged, next) != nil {
-				return
+			if raw, err := json.Marshal(next); err == nil {
+				err = req.Notify(proto.NotifySubagentsChanged, json.RawMessage(raw))
+				switch {
+				case err == nil:
+					emitted, first = next, false
+				case !errors.Is(err, proto.ErrTooLarge):
+					return
+				}
 			}
-			emitted, first = next, false
 		}
 		// Start the next interval after the read: even a slow disk cannot cause
 		// a queued ticker tick to read again immediately.
@@ -139,4 +149,20 @@ func (s *serveState) subagentsLoop(ctx context.Context, req *proto.Request, p pr
 		case <-timer.C:
 		}
 	}
+}
+
+// agy shares a path layout between main and child records. A missing
+// transcript can still have delegations, but an unfinished head or a
+// child transcript must not publish that conversation's snapshots.
+func subagentsMainRecord(env Env, p proto.SubagentsSubscribeParams) bool {
+	if p.Agent != proto.AgentAgy {
+		return true
+	}
+	f, _, _, err := openChatFile(p.Path, env)
+	if err != nil {
+		return errors.Is(err, errChatMissing)
+	}
+	defer f.Close()
+	child, ready := agySubagentHead(f)
+	return ready && !child
 }

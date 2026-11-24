@@ -165,7 +165,7 @@ func TestAgyPresenceAndChildHooks(t *testing.T) {
 
 func TestAgyDetectionTopmost(t *testing.T) {
 	root := writeProcTree(t, fakeProc{pid: 100, ppid: 1, comm: "sh"}, fakeProc{pid: 200, ppid: 100, comm: "agy"}, fakeProc{pid: 150, ppid: 200, comm: "agy"})
-	got := scanProcesses(root).agent(100)
+	got := scanProcesses(t.Context(), root).agent(100)
 	if got == nil || got.Kind != proto.AgentAgy || got.PID != 200 {
 		t.Fatal("wrong process", got)
 	}

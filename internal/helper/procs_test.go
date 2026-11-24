@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestPaneAgentBreadthFirst(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tree := scanProcesses(writeProcTree(t, tt.procs...))
+			tree := scanProcesses(t.Context(), writeProcTree(t, tt.procs...))
 			if got := tree.agent(100); !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("got %+v, want %+v", got, tt.want)
 			}
@@ -37,15 +38,46 @@ func TestPaneAgentBreadthFirst(t *testing.T) {
 			}
 			procs = append(procs, fakeProc{pid: 100 + i, ppid: 99 + i, comm: comm})
 		}
-		got := scanProcesses(writeProcTree(t, procs...)).agent(100)
+		got := scanProcesses(t.Context(), writeProcTree(t, procs...)).agent(100)
 		if (got != nil) != (depth == 31) {
 			t.Fatalf("depth %d: got %+v", depth, got)
 		}
 	}
-	if got := scanProcesses("").agent(100); got != nil {
+	if got := scanProcesses(t.Context(), "").agent(100); got != nil {
 		t.Fatalf("empty ProcRoot = %+v", got)
 	}
-	if got := scanProcesses(t.TempDir()).agent(100); got != nil {
+	if got := scanProcesses(t.Context(), t.TempDir()).agent(100); got != nil {
 		t.Fatalf("missing pane = %+v", got)
+	}
+}
+
+type cancelProcessScanContext struct {
+	context.Context
+	cancel context.CancelFunc
+	calls  int
+}
+
+func (c *cancelProcessScanContext) Err() error {
+	c.calls++
+	if c.calls == 3 {
+		c.cancel() // initial check, first batch, then cancellation
+	}
+	return c.Context.Err()
+}
+
+func TestProcsCancelDuringScanReturnsPartialTree(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	checks := &cancelProcessScanContext{Context: ctx, cancel: cancel}
+	var procs []fakeProc
+	for i := range 100 {
+		procs = append(procs, fakeProc{pid: i + 100, ppid: 1, comm: "agy"})
+	}
+	root := writeProcTree(t, procs...)
+	if got := scanProcesses(checks, root); len(got.processes) != 64 || ctx.Err() == nil {
+		t.Fatalf("partial process scan returned %d PIDs, cancellation=%v", len(got.processes), ctx.Err())
+	}
+	if got := scanProcesses(ctx, root); len(got.processes) != 0 {
+		t.Fatal("already cancelled scan still read PIDs")
 	}
 }

@@ -148,7 +148,7 @@ func (idx *agyAgentsIndex) line(id string, line []byte) {
 			}
 		}
 	case numbered && row.Kind == "GENERIC":
-		part.result = agyIndexResult(id, row.Status, agyAgentTimestamp(row.At), agyResultText(row.Content))
+		part.result = agyIndexResult(id, step, row.Status, agyAgentTimestamp(row.At), agyResultText(row.Content))
 	case row.Kind == "SYSTEM_MESSAGE":
 		part.task, part.notice = agyIndexTaskNotice(id, row.Content)
 	}
@@ -179,10 +179,23 @@ func agyIndexCall(step int64, call agyChatCall) (agyAgentCall, bool) {
 var agyInvokedChild = regexp.MustCompile(`"conversationId"[[:space:]]*:[[:space:]]*"([0-9a-f-]{36})"`)
 var agyTaskFile = regexp.MustCompile(`^task-[0-9]+$`)
 
-func agyIndexResult(id, status, at, text string) *agyAgentResult {
+const agyBackgroundTaskPrefix = "Tool is running as a background task with task id: "
+
+func agyWorkflowResultRef(text string) bool {
+	first, _, _ := strings.Cut(text, "\n")
+	return strings.HasPrefix(first, `Workflow "`) ||
+		strings.HasPrefix(first, agyBackgroundTaskPrefix) ||
+		strings.HasPrefix(first, "Encountered error in ") && strings.Contains(first, " execution: workflow execution failed")
+}
+
+func agyWorkflowError(text, prefix string) string {
+	return strings.Clone(chatCut(strings.TrimPrefix(agyFirstLine(text), prefix), proto.MaxChatAgentNoteBytes))
+}
+
+func agyIndexResult(id string, step int64, status, at, text string) *agyAgentResult {
 	r := agyAgentResult{status: status, at: at}
 	if found := agyInvokedChild.FindStringSubmatch(text); found != nil && agyUUID.MatchString(found[1]) {
-		r.child = found[1]
+		r.child = strings.Clone(found[1])
 	}
 	if strings.HasPrefix(text, "{") {
 		var added struct {
@@ -197,14 +210,17 @@ func agyIndexResult(id, status, at, text string) *agyAgentResult {
 		_, log, _ := strings.Cut(text, "\nLogs:\n")
 		r.log = agyParseWorkflowLog(log)
 		return &r
-	case status == "ERROR":
-		r.errorText = strings.TrimPrefix(agyFirstLine(text), "Encountered error in step execution: ")
+	case status == "ERROR" && agyWorkflowResultRef(text):
+		r.errorText = agyWorkflowError(text, "Encountered error in step execution: ")
 		return &r
 	case status == "RUNNING":
-		name, found := strings.CutPrefix(agyFirstLine(text), "Tool is running as a background task with task id: "+id+"/")
+		name, found := strings.CutPrefix(agyFirstLine(text), agyBackgroundTaskPrefix+id+"/")
 		if found && agyTaskFile.MatchString(name) {
-			r.task = name
-			return &r
+			taskStep, err := strconv.ParseInt(strings.TrimPrefix(name, "task-"), 10, 64)
+			if err == nil && taskStep == step {
+				r.task = strings.Clone(name)
+				return &r
+			}
 		}
 	}
 	if r.child != "" || r.swarm != "" {
@@ -253,12 +269,12 @@ func agyIndexTaskNotice(id, content string) (string, agyTaskNotice) {
 		if strings.Contains(result, agyWorkflowTrajectoryMissing) {
 			notice.state = proto.ChatAgentInterrupted
 		} else {
-			notice.errorText = strings.TrimPrefix(agyFirstLine(result), "Encountered error in tool execution: ")
+			notice.errorText = agyWorkflowError(result, "Encountered error in tool execution: ")
 		}
 	default:
 		return "", agyTaskNotice{}
 	}
-	return task, notice
+	return strings.Clone(task), notice
 }
 
 func (idx *agyAgentsIndex) rebuild() {
@@ -290,7 +306,7 @@ func (idx *agyAgentsIndex) rebuild() {
 				idx.swarmAdds[row.result.swarm] = row.step
 			}
 		case "run_workflow":
-			if row.result.task != "" || row.result.status == "ERROR" || row.result.log.available {
+			if row.result.task != "" || row.result.errorText != "" || row.result.log.available {
 				idx.workflows = append(idx.workflows, agyIndexedWorkflow{call, *row.result})
 			}
 		}
@@ -329,7 +345,7 @@ func agyAgentTimestamp(timestamp string) string {
 // other senders: only that message can link the child to the tool that made it.
 func (c *agyAgentsCache) agyMessages(env Env, sys, parent string) string {
 	dir := path.Join(sys, "messages")
-	entries, _ := os.ReadDir(dir)
+	entries := agyAgentDirectory(dir)
 	type message struct {
 		Timestamp time.Time
 		Source    struct {

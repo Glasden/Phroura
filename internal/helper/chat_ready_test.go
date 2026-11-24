@@ -387,7 +387,7 @@ func TestChatReadyAgentMatchesSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := chatReadyAgent(tree, 100)
-			want := scanProcesses(root).agent(100)
+			want := scanProcesses(t.Context(), root).agent(100)
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("got %+v error=%v, snapshot chose %+v", got, err, want)
 			}

@@ -25,7 +25,20 @@ type chatContextReader interface {
 // chatRecordSelector recognizes a subagent transcript that shares the main
 // transcript's layout. The file has already passed openChatFile's checks.
 type chatRecordSelector interface {
-	ChatSubagentRecord(f *os.File) chatReader
+	ChatSubagentRecord(f *os.File) (child chatReader, ready bool)
+}
+
+// selectChatRecord leaves a shared-layout record pending while its head
+// cannot yet distinguish the two readers.
+func selectChatRecord(reader chatReader, f *os.File) (chatReader, bool) {
+	if selector, ok := reader.(chatRecordSelector); ok {
+		child, ready := selector.ChatSubagentRecord(f)
+		if child != nil {
+			return child, ready
+		}
+		return reader, ready
+	}
+	return reader, true
 }
 
 type chatRecordContext struct {
@@ -62,7 +75,6 @@ type chatSubscription struct {
 	cancel   context.CancelFunc
 	closed   chan struct{} // file closed; requests return not_found
 	done     chan struct{} // worker exited; no further events
-	reader   chatReader
 	path     string
 	openCode *openCodeChat
 	queue    *chatSubscriptionQueue
@@ -70,6 +82,7 @@ type chatSubscription struct {
 	searchCancel context.CancelFunc // only the request handler accesses this
 
 	mu     sync.Mutex
+	reader chatReader
 	file   *os.File          // nil till a record not there yet comes (§6.13)
 	branch []chatRecordRange // immutable prefix of the active branch, if the reader has a tree
 	rewind *chatRewind
@@ -80,16 +93,16 @@ type chatBranchReader interface {
 	chatBranchLoop(context.Context, *serveState, *proto.Request, proto.ChatSubscribeParams, *chatSubscription, os.FileInfo, string, func())
 }
 
-func (c *chatSubscription) record() *os.File {
+func (c *chatSubscription) record() (*os.File, chatReader) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.file
+	return c.file, c.reader
 }
 
-func (c *chatSubscription) setRecord(f *os.File) {
+func (c *chatSubscription) setRecord(f *os.File, reader chatReader) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.file = f
+	c.file, c.reader = f, reader
 }
 
 func (c *chatSubscription) closeRecord() {
@@ -157,9 +170,13 @@ func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p pr
 	if err != nil && !missing {
 		return nil, err
 	}
-	if selector, ok := a.(chatRecordSelector); ok && f != nil {
-		if reader := selector.ChatSubagentRecord(f); reader != nil {
+	if f != nil {
+		reader, ready := selectChatRecord(a, f)
+		if ready {
 			a = reader
+		} else {
+			f.Close()
+			f, missing = nil, true
 		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -194,7 +211,8 @@ func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p pr
 			// The empty reset dropped what the terminal had: from the start.
 			p.After, p.File = nil, ""
 		}
-		if reader, ok := c.reader.(chatBranchReader); ok {
+		_, selected := c.record()
+		if reader, ok := selected.(chatBranchReader); ok {
 			reader.chatBranchLoop(ctx, s, req, p, c, info, identity, finish)
 		} else {
 			s.chatLoop(ctx, req, p, c, info, identity, finish)
@@ -241,7 +259,8 @@ func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams)
 		return nil, chatNotFound()
 	default:
 	}
-	_, branch := c.reader.(chatBranchReader)
+	f, reader := c.record()
+	_, branch := reader.(chatBranchReader)
 	if p.After != nil && (c.openCode != nil || branch) {
 		return nil, proto.Errorf(proto.CodeUnsupported, "forward chat history requires a linear transcript")
 	}
@@ -252,7 +271,6 @@ func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams)
 	if p.After != nil {
 		position = *p.After
 	}
-	f := c.record()
 	if f == nil {
 		// Not there yet: an empty file.
 		if position != 0 {
@@ -281,17 +299,17 @@ func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams)
 	}
 	if p.After != nil {
 		if len(validity) == 0 {
-			result, err = chatHistoryForward(ctx, f, c.reader, position, info.Size(), p.Limit())
+			result, err = chatHistoryForward(ctx, f, reader, position, info.Size(), p.Limit())
 		} else {
-			result, err = chatHistoryForwardFiltered(ctx, f, c.reader, position, info.Size(), p.Limit(), validity)
+			result, err = chatHistoryForwardFiltered(ctx, f, reader, position, info.Size(), p.Limit(), validity)
 		}
 	} else if branch {
 		c.mu.Lock()
 		branch := c.branch
 		c.mu.Unlock()
-		result, _, _, _, err = chatBackwardBranch(ctx, f, c.reader, branch, p.Before, p.Limit())
+		result, _, _, _, err = chatBackwardBranch(ctx, f, reader, branch, p.Before, p.Limit())
 	} else {
-		result, _, _, _, err = chatBackwardFiltered(ctx, f, c.reader, p.Before, p.Limit(), validity)
+		result, _, _, _, err = chatBackwardFiltered(ctx, f, reader, p.Before, p.Limit(), validity)
 	}
 	if err != nil {
 		return nil, chatNotFound()
@@ -351,6 +369,15 @@ func (s *serveState) chatWait(ctx context.Context, req *proto.Request, p proto.C
 		case <-c.queue.screenTick():
 		}
 		f, info, identity, err := openChatFile(p.Path, s.cli.env)
+		_, reader := c.record()
+		if f != nil {
+			var ready bool
+			reader, ready = selectChatRecord(reader, f)
+			if !ready {
+				f.Close()
+				err = errChatMissing
+			}
+		}
 		switch {
 		case errors.Is(err, errChatMissing):
 			c.queue.refresh(ctx, s, p, 0)
@@ -366,7 +393,7 @@ func (s *serveState) chatWait(ctx context.Context, req *proto.Request, p proto.C
 			req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Rows: []proto.ChatRow{}, Ended: true})
 			return nil, "", false
 		}
-		c.setRecord(f)
+		c.setRecord(f, reader)
 		return info, identity, true
 	}
 }
@@ -757,21 +784,21 @@ func (r *chatForward) next(ctx context.Context, start, size int64) (int64, error
 }
 
 func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.ChatSubscribeParams, c *chatSubscription, initial os.FileInfo, identity string, finish func()) {
-	f := c.record()
+	f, selected := c.record()
 	cursor, emitted := int64(0), int64(0)
 	var meta, emittedMeta *proto.ChatMeta
 	var model, emittedModel *proto.ChatModel
 	var usage, emittedUsage *proto.ChatContext
 	// Native background files have an independent clock and cursor. A snapshot
 	// event never consumes invisible records or changes metadata emission.
-	reader, hasAgents := c.reader.(chatAgentsReader)
-	var agentsCache chatAgentsCache
+	reader, hasAgents := selected.(chatAgentsReader)
+	agentsCache := chatAgentsCache{ctx: ctx}
 	var emittedAgents proto.ChatAgents
 	var sentAgents *proto.ChatAgents
 	var delegationsCache chatDelegationsCache
 	var emittedDelegations *proto.ChatDelegations
 	conversation := ""
-	if reader, ok := c.reader.(chatConversationReader); ok {
+	if reader, ok := selected.(chatConversationReader); ok {
 		if id, main := reader.ChatConversation(p.Path); main {
 			conversation = id
 		}
@@ -783,7 +810,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 	readSnapshots := func() snapshots {
 		var value snapshots
 		if hasAgents {
-			value.agents = reader.ChatAgents(s.cli.env, p.Path, &agentsCache)
+			value.agents = limitAgentsSnapshot(reader.ChatAgents(s.cli.env, p.Path, &agentsCache))
 		}
 		if conversation != "" {
 			value.delegations = readChatDelegations(s.cli.env, conversation, &delegationsCache)
@@ -869,7 +896,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 	}
 	var steps chatStepScan
 	var rewind *chatRewind
-	if reader, ok := c.reader.(chatStepReader); ok {
+	if reader, ok := selected.(chatStepReader); ok {
 		steps.reader = reader
 		rewind = &chatRewind{}
 		if err := rewind.scan(ctx, f, reader, end); err != nil {
@@ -880,7 +907,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		c.mu.Unlock()
 	}
 	var metaPoll chatMetaPoll
-	if reader, ok := c.reader.(chatServeMetaReader); ok && s.cli != nil {
+	if reader, ok := selected.(chatServeMetaReader); ok && s.cli != nil {
 		metaPoll.read = reader.ChatServeMeta(p.Path, f)
 		defer metaPoll.stop()
 	}
@@ -889,7 +916,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		if rewind != nil {
 			validity = rewind.invalid
 		}
-		result, resetMeta, resetModel, resetUsage, err := chatBackwardFiltered(ctx, f, c.reader, end, p.Limit(), validity)
+		result, resetMeta, resetModel, resetUsage, err := chatBackwardFiltered(ctx, f, selected, end, p.Limit(), validity)
 		if err != nil {
 			return false
 		}
@@ -986,7 +1013,7 @@ tail:
 				if queue := c.queue.recordQueue(cursor); queue != nil {
 					readQueue = func(line []byte) { record.queue = queue.decode(line) }
 				}
-				group, recordMeta, recordModel, recordContext, encodedSize, err := chatRecordSizedQueue(f, c.reader, cursor, next, readQueue)
+				group, recordMeta, recordModel, recordContext, encodedSize, err := chatRecordSizedQueue(f, selected, cursor, next, readQueue)
 				if err != nil {
 					return
 				}

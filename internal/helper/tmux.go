@@ -204,7 +204,7 @@ func (t tmuxRunner) snapshotWithScreens(ctx context.Context, screens bool) (prot
 		output, capture = snapshotScreenPanes(output, sep)
 	}
 	snapshot := parsePanes(output, sep)
-	procs := scanProcesses(t.env.ProcRoot)
+	procs := scanProcesses(ctx, t.env.ProcRoot)
 	hookStates := readHookStates(ctx, t.env)
 	captured := map[string]*agentScreen{}
 	for si := range snapshot.Sessions {

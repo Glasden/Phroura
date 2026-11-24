@@ -34,7 +34,7 @@ func (s *serveState) chatImage(ctx context.Context, p proto.ChatImageParams) (an
 		return nil, chatNotFound()
 	default:
 	}
-	f := c.record()
+	f, recordReader := c.record()
 	if f == nil {
 		return nil, chatNotFound()
 	}
@@ -73,7 +73,7 @@ func (s *serveState) chatImage(ctx context.Context, p proto.ChatImageParams) (an
 			return nil, chatImageMissing()
 		}
 	}
-	adapter, ok := c.reader.(chatImageReader)
+	adapter, ok := recordReader.(chatImageReader)
 	if !ok {
 		return nil, chatImageMissing()
 	}
@@ -82,7 +82,7 @@ func (s *serveState) chatImage(ctx context.Context, p proto.ChatImageParams) (an
 	var imageErr *proto.Error
 	if p.ToolID == "" {
 		result, imageErr = adapter.ChatUserImage(ctx, line, p.Image, p.From)
-	} else if files, ok := c.reader.(chatToolFileImageReader); ok {
+	} else if files, ok := recordReader.(chatToolFileImageReader); ok {
 		result, imageErr = files.ChatToolFileImage(ctx, s.cli.env, c.path, line, p.ToolID, p.Image, p.From)
 	} else {
 		var mediaType string

@@ -51,7 +51,7 @@ func (s *serveState) resolvePath(ctx context.Context, p proto.PathResolveParams)
 				if len(fields) == 2 && path.IsAbs(fields[0]) {
 					bases = append(bases, fields[0])
 					pid, _ := strconv.Atoi(fields[1])
-					if agent := scanProcesses(s.cli.env.ProcRoot).agent(pid); agent != nil {
+					if agent := scanProcesses(ctx, s.cli.env.ProcRoot).agent(pid); agent != nil {
 						if cwd, err := os.Readlink(path.Join(s.cli.env.ProcRoot, strconv.Itoa(agent.PID), "cwd")); err == nil && path.IsAbs(cwd) {
 							bases = append(bases, cwd)
 						}

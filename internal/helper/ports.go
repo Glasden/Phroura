@@ -84,7 +84,7 @@ func (s *serveState) portsSnapshot(ctx context.Context, previous []proto.Port) (
 			}
 		}
 	}
-	tree := scanProcesses(s.cli.env.ProcRoot)
+	tree := scanProcesses(ctx, s.cli.env.ProcRoot)
 	entries, _ := os.ReadDir(s.cli.env.ProcRoot)
 	// Numeric order makes shared sockets choose a stable, lowest PID owner.
 	sort.Slice(entries, func(i, j int) bool {

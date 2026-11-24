@@ -60,7 +60,10 @@ func TestAgySubagentChatFirstRecord(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer f.Close()
-			child := a.ChatSubagentRecord(f)
+			child, ready := a.ChatSubagentRecord(f)
+			if ready != (tc.contents != "") {
+				t.Fatal("unexpected transcript readiness")
+			}
 			if (child != nil) != tc.child {
 				t.Fatal("unexpected transcript classification")
 			}
@@ -116,5 +119,77 @@ func TestAgyChatSubscribeSubagent(t *testing.T) {
 	if len(history.Rows) != 2 || history.Rows[0].Kind != proto.ChatKindUser || history.Rows[0].Text != assignment ||
 		history.Rows[1].Text != "revised instruction" {
 		t.Fatal("unexpected effective child history")
+	}
+}
+
+func TestAgyChatSubscribeLateSubagent(t *testing.T) {
+	for _, initial := range []string{"", `{"step_index":0,"source":"SYSTEM","type":"SYS`} {
+		name := "missing"
+		if initial != "" {
+			name = "partial head"
+		}
+		t.Run(name, func(t *testing.T) {
+			env := testMethodEnv(t)
+			record := agyTranscript(t.TempDir(), agyRevisionSender)
+			if initial != "" {
+				writeTestFile(t, record, initial)
+			}
+			// A main-record reader would publish this matching delegation.
+			m := delegateCLIMeta(env, 1451, "task")
+			chatDelegationWrite(t, env, m, delegation.Caller{Conversation: agyRevisionSender}, delegation.Caller{}, "STATUS: done\nSummary.")
+			p := newServePeer(t, env)
+			p.hello(t)
+			params := proto.ChatSubscribeParams{SubscriptionID: "cs_late", Agent: proto.AgentAgy, Path: record}
+			if err := p.call(proto.MethodChatSubscribe, params, nil); err != nil {
+				t.Fatal(err)
+			}
+			if e := chatEvent(t, p); !e.Reset || e.File != "" || e.Agents != nil || e.Delegations != nil {
+				t.Fatalf("unclassified record sent a snapshot: %+v", e)
+			}
+			const parent = "b44c518a-3477-4fea-a832-d0b5d1245e57"
+			const instruction = "read the requested file"
+			first := agyRevisionLine("SYSTEM_MESSAGE", 0, "DONE", agyRevisionMessage(parent, instruction))
+			if initial == "" {
+				writeTestFile(t, record, first)
+			} else {
+				if !strings.HasPrefix(first, initial) {
+					t.Fatal("partial fixture is not a prefix")
+				}
+				chatAppend(t, record, strings.TrimPrefix(first, initial))
+			}
+			got := chatEvent(t, p)
+			if !got.Reset || got.File == "" || got.Agents != nil || got.Delegations != nil ||
+				len(got.Rows) != 1 || got.Rows[0].Kind != proto.ChatKindUser || got.Rows[0].Text != instruction {
+				t.Fatalf("late child reset: %+v", got)
+			}
+			var history proto.ChatHistoryResult
+			if err := p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: params.SubscriptionID, Before: got.End}, &history); err != nil {
+				t.Fatal(err)
+			}
+			if len(history.Rows) != 1 || history.Rows[0].Kind != proto.ChatKindUser {
+				t.Fatalf("late child history: %+v", history)
+			}
+		})
+	}
+}
+
+func TestAgySubagentSnapshotsHideLateChild(t *testing.T) {
+	env := testMethodEnv(t)
+	record := agyTranscript(t.TempDir(), agyRevisionSender)
+	m := delegateCLIMeta(env, 1451, "task")
+	chatDelegationWrite(t, env, m, delegation.Caller{Conversation: agyRevisionSender}, delegation.Caller{}, "STATUS: done\nSummary.")
+	p := newServePeer(t, env)
+	p.hello(t)
+	params := proto.SubagentsSubscribeParams{SubscriptionID: "sa_late", Agent: proto.AgentAgy, Path: record}
+	if err := p.call(proto.MethodSubagentsSubscribe, params, nil); err != nil {
+		t.Fatal(err)
+	}
+	if e := subagentsEvent(t, p); e.Agents != nil || e.Delegations == nil {
+		t.Fatal("missing record did not publish matching delegations")
+	}
+	const parent = "b44c518a-3477-4fea-a832-d0b5d1245e57"
+	writeTestFile(t, record, agyRevisionLine("SYSTEM_MESSAGE", 0, "DONE", agyRevisionMessage(parent, "instruction")))
+	if e := subagentsEvent(t, p); e.Agents != nil || e.Delegations != nil {
+		t.Fatal("a late child record did not clear the snapshots")
 	}
 }
