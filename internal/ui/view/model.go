@@ -313,6 +313,8 @@ type Model struct {
 	// UsagePage is the settings' usage group (§11.7, ADR-0096): a section
 	// for each agent with limits to tell, every account in it.
 	UsagePage UsagePage
+	// SpendPage is the settings' analytics group (§11.9, ADR-0111).
+	SpendPage SpendPage
 	// ChannelA is the state of channel A, agents' way to the terminal
 	// (protocol §5.1).
 	ChannelA ChanAState
@@ -2329,6 +2331,8 @@ const (
 	// DoUsageProbe asks Agent for its account's usage again (§11.7,
 	// ADR-0096): its own command, run on the server.
 	DoUsageProbe
+	// DoSpendRetry asks for the analytics again after a failure (ADR-0111).
+	DoSpendRetry
 	// DoChatAttach opens the system's file dialog, for files to attach to Session's
 	// Chat (ADR-0025).
 	DoChatAttach

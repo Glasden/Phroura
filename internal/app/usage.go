@@ -83,7 +83,7 @@ func (a *App) usageReady(c *connection) {
 // usageWanted says whether to read the usage: for the status bar while its
 // setting is on, for the usage page while it shows (ADR-0096). UI thread.
 func (a *App) usageWanted() bool {
-	return a.m.Settings.StatusUsage || a.usagePageShown()
+	return a.m.Settings.StatusUsage || a.usagePageShown() || a.spendPageShown()
 }
 
 // usagePageShown says the usage page is on the screen: open, and this App
@@ -269,7 +269,8 @@ func (a *App) usageFocus() usageKey {
 // thread.
 func (a *App) syncUsage() {
 	on, page := a.m.Settings.StatusUsage, a.usagePageShown()
-	if wanted := on || page; wanted != a.usage.wanted {
+	// The analytics page takes its This cycle from the accounts' windows.
+	if wanted := on || page || a.spendPageShown(); wanted != a.usage.wanted {
 		a.usage.wanted = wanted
 		if wanted {
 			a.readUsage()
@@ -449,7 +450,7 @@ func usageAccount(spec proto.AgentSpec, group []proto.AgentUsage) proto.AgentUsa
 
 // usageEntryView is an entry as the view shows it, with no folder.
 func usageEntryView(u proto.AgentUsage, home string) view.AgentUsage {
-	v := view.AgentUsage{Agent: u.Agent, At: usageAt(u), Limits: usageLimitsView(u.Limits)}
+	v := view.AgentUsage{Agent: u.Agent, At: usageAt(u), Limits: usageLimitsView(u.Limits), Account: u.Account}
 	for _, g := range u.Groups {
 		v.Groups = append(v.Groups, view.UsageGroup{Name: g.Name, Limits: usageLimitsView(g.Limits)})
 	}

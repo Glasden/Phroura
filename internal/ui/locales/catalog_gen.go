@@ -32839,3 +32839,1205 @@ func OpenInCenterShort() string { return In(i18n.Locale()).OpenInCenterShort() }
 func (msgs Messages) OpenInCenterShort() string {
 	return Catalog.Format(msgs.locale, "openInCenterShort", nil)
 }
+
+// SettingsSpend says "Analytics"
+// in the language the app shows.
+//
+// Settings: the name of the analytics group (ADR-0111), in the navigation
+// and as its title: what each agent spent over a time.
+func SettingsSpend() string { return In(i18n.Locale()).SettingsSpend() }
+
+// SettingsSpend says "Analytics"
+// in the language of msgs.
+//
+// Settings: the name of the analytics group (ADR-0111), in the navigation
+// and as its title: what each agent spent over a time.
+func (msgs Messages) SettingsSpend() string {
+	return Catalog.Format(msgs.locale, "settingsSpend", nil)
+}
+
+// SpendRange7 says "7 days"
+// in the language the app shows.
+//
+// Analytics: the time range segment of the last seven days.
+func SpendRange7() string { return In(i18n.Locale()).SpendRange7() }
+
+// SpendRange7 says "7 days"
+// in the language of msgs.
+//
+// Analytics: the time range segment of the last seven days.
+func (msgs Messages) SpendRange7() string {
+	return Catalog.Format(msgs.locale, "spendRange7", nil)
+}
+
+// SpendRange30 says "30 days"
+// in the language the app shows.
+//
+// Analytics: the time range segment of the last thirty days.
+func SpendRange30() string { return In(i18n.Locale()).SpendRange30() }
+
+// SpendRange30 says "30 days"
+// in the language of msgs.
+//
+// Analytics: the time range segment of the last thirty days.
+func (msgs Messages) SpendRange30() string {
+	return Catalog.Format(msgs.locale, "spendRange30", nil)
+}
+
+// SpendRangeCycle says "This cycle"
+// in the language the app shows.
+//
+// Analytics: the time range segment of the current weekly limit window of
+// an account.
+func SpendRangeCycle() string { return In(i18n.Locale()).SpendRangeCycle() }
+
+// SpendRangeCycle says "This cycle"
+// in the language of msgs.
+//
+// Analytics: the time range segment of the current weekly limit window of
+// an account.
+func (msgs Messages) SpendRangeCycle() string {
+	return Catalog.Format(msgs.locale, "spendRangeCycle", nil)
+}
+
+// SpendRangeCycleOf says "This cycle · {home}"
+// in the language the app shows.
+//
+// Analytics: the time range segment once an account's cycle is chosen; home
+// is its first configuration folder.
+func SpendRangeCycleOf(home string) string { return In(i18n.Locale()).SpendRangeCycleOf(home) }
+
+// SpendRangeCycleOf says "This cycle · {home}"
+// in the language of msgs.
+//
+// Analytics: the time range segment once an account's cycle is chosen; home
+// is its first configuration folder.
+func (msgs Messages) SpendRangeCycleOf(home string) string {
+	return Catalog.Format(msgs.locale, "spendRangeCycleOf", map[string]any{"home": home})
+}
+
+// SpendRangeCustom says "Custom"
+// in the language the app shows.
+//
+// Analytics: the time range segment that opens two date fields.
+func SpendRangeCustom() string { return In(i18n.Locale()).SpendRangeCustom() }
+
+// SpendRangeCustom says "Custom"
+// in the language of msgs.
+//
+// Analytics: the time range segment that opens two date fields.
+func (msgs Messages) SpendRangeCustom() string {
+	return Catalog.Format(msgs.locale, "spendRangeCustom", nil)
+}
+
+// SpendRangeDates says "{from} – {to}"
+// in the language the app shows.
+//
+// Analytics: a custom range, its first and last days.
+func SpendRangeDates(from string, to string) string {
+	return In(i18n.Locale()).SpendRangeDates(from, to)
+}
+
+// SpendRangeDates says "{from} – {to}"
+// in the language of msgs.
+//
+// Analytics: a custom range, its first and last days.
+func (msgs Messages) SpendRangeDates(from string, to string) string {
+	return Catalog.Format(msgs.locale, "spendRangeDates", map[string]any{"from": from, "to": to})
+}
+
+// SpendCycleHead says "Each account's weekly window"
+// in the language the app shows.
+//
+// Analytics: the line above the accounts in the This cycle menu.
+func SpendCycleHead() string { return In(i18n.Locale()).SpendCycleHead() }
+
+// SpendCycleHead says "Each account's weekly window"
+// in the language of msgs.
+//
+// Analytics: the line above the accounts in the This cycle menu.
+func (msgs Messages) SpendCycleHead() string {
+	return Catalog.Format(msgs.locale, "spendCycleHead", nil)
+}
+
+// SpendCycleNone says "No weekly limit to go by: an API key, no reply yet, or limits per model"
+// in the language the app shows.
+//
+// Analytics: tooltip of the locked This cycle segment.
+func SpendCycleNone() string { return In(i18n.Locale()).SpendCycleNone() }
+
+// SpendCycleNone says "No weekly limit to go by: an API key, no reply yet, or limits per model"
+// in the language of msgs.
+//
+// Analytics: tooltip of the locked This cycle segment.
+func (msgs Messages) SpendCycleNone() string {
+	return Catalog.Format(msgs.locale, "spendCycleNone", nil)
+}
+
+// SpendCustomFrom says "From"
+// in the language the app shows.
+//
+// Analytics: the first date field of a custom range.
+func SpendCustomFrom() string { return In(i18n.Locale()).SpendCustomFrom() }
+
+// SpendCustomFrom says "From"
+// in the language of msgs.
+//
+// Analytics: the first date field of a custom range.
+func (msgs Messages) SpendCustomFrom() string {
+	return Catalog.Format(msgs.locale, "spendCustomFrom", nil)
+}
+
+// SpendCustomTo says "To"
+// in the language the app shows.
+//
+// Analytics: the last date field of a custom range.
+func SpendCustomTo() string { return In(i18n.Locale()).SpendCustomTo() }
+
+// SpendCustomTo says "To"
+// in the language of msgs.
+//
+// Analytics: the last date field of a custom range.
+func (msgs Messages) SpendCustomTo() string {
+	return Catalog.Format(msgs.locale, "spendCustomTo", nil)
+}
+
+// SpendCustomDays says "{count, plural, one {# day} other {# days}} · days by this computer's time zone"
+// in the language the app shows.
+//
+// Analytics: under the custom range fields, how many days they span.
+func SpendCustomDays(count int) string { return In(i18n.Locale()).SpendCustomDays(count) }
+
+// SpendCustomDays says "{count, plural, one {# day} other {# days}} · days by this computer's time zone"
+// in the language of msgs.
+//
+// Analytics: under the custom range fields, how many days they span.
+func (msgs Messages) SpendCustomDays(count int) string {
+	return Catalog.Format(msgs.locale, "spendCustomDays", map[string]any{"count": count})
+}
+
+// SpendCustomBad says "Write dates as 2026-11-24, no later than today, 400 days at most"
+// in the language the app shows.
+//
+// Analytics: under the custom range fields while they do not make a range.
+func SpendCustomBad() string { return In(i18n.Locale()).SpendCustomBad() }
+
+// SpendCustomBad says "Write dates as 2026-11-24, no later than today, 400 days at most"
+// in the language of msgs.
+//
+// Analytics: under the custom range fields while they do not make a range.
+func (msgs Messages) SpendCustomBad() string {
+	return Catalog.Format(msgs.locale, "spendCustomBad", nil)
+}
+
+// SpendCustomApply says "Apply"
+// in the language the app shows.
+//
+// Analytics: the button that takes a custom range.
+func SpendCustomApply() string { return In(i18n.Locale()).SpendCustomApply() }
+
+// SpendCustomApply says "Apply"
+// in the language of msgs.
+//
+// Analytics: the button that takes a custom range.
+func (msgs Messages) SpendCustomApply() string {
+	return Catalog.Format(msgs.locale, "spendCustomApply", nil)
+}
+
+// SpendCustomCancel says "Cancel"
+// in the language the app shows.
+//
+// Analytics: the button that closes the custom range popover.
+func SpendCustomCancel() string { return In(i18n.Locale()).SpendCustomCancel() }
+
+// SpendCustomCancel says "Cancel"
+// in the language of msgs.
+//
+// Analytics: the button that closes the custom range popover.
+func (msgs Messages) SpendCustomCancel() string {
+	return Catalog.Format(msgs.locale, "spendCustomCancel", nil)
+}
+
+// SpendLast7 says "last 7 days"
+// in the language the app shows.
+//
+// Analytics: the range the totals are of, after their label.
+func SpendLast7() string { return In(i18n.Locale()).SpendLast7() }
+
+// SpendLast7 says "last 7 days"
+// in the language of msgs.
+//
+// Analytics: the range the totals are of, after their label.
+func (msgs Messages) SpendLast7() string {
+	return Catalog.Format(msgs.locale, "spendLast7", nil)
+}
+
+// SpendLast30 says "last 30 days"
+// in the language the app shows.
+//
+// Analytics: the range the totals are of, after their label.
+func SpendLast30() string { return In(i18n.Locale()).SpendLast30() }
+
+// SpendLast30 says "last 30 days"
+// in the language of msgs.
+//
+// Analytics: the range the totals are of, after their label.
+func (msgs Messages) SpendLast30() string {
+	return Catalog.Format(msgs.locale, "spendLast30", nil)
+}
+
+// SpendHeroCost says "At API prices · {range}"
+// in the language the app shows.
+//
+// Analytics: the label above the big number, what the tokens would cost at
+// API prices.
+func SpendHeroCost(range_ string) string { return In(i18n.Locale()).SpendHeroCost(range_) }
+
+// SpendHeroCost says "At API prices · {range}"
+// in the language of msgs.
+//
+// Analytics: the label above the big number, what the tokens would cost at
+// API prices.
+func (msgs Messages) SpendHeroCost(range_ string) string {
+	return Catalog.Format(msgs.locale, "spendHeroCost", map[string]any{"range": range_})
+}
+
+// SpendHeroTokens says "Tokens · {range}"
+// in the language the app shows.
+//
+// Analytics: the label above the big number of an agent without prices.
+func SpendHeroTokens(range_ string) string { return In(i18n.Locale()).SpendHeroTokens(range_) }
+
+// SpendHeroTokens says "Tokens · {range}"
+// in the language of msgs.
+//
+// Analytics: the label above the big number of an agent without prices.
+func (msgs Messages) SpendHeroTokens(range_ string) string {
+	return Catalog.Format(msgs.locale, "spendHeroTokens", map[string]any{"range": range_})
+}
+
+// SpendNoCache says "{cost} without the cache"
+// in the language the app shows.
+//
+// Analytics: under the big number, what the same requests would cost with
+// no cache.
+func SpendNoCache(cost string) string { return In(i18n.Locale()).SpendNoCache(cost) }
+
+// SpendNoCache says "{cost} without the cache"
+// in the language of msgs.
+//
+// Analytics: under the big number, what the same requests would cost with
+// no cache.
+func (msgs Messages) SpendNoCache(cost string) string {
+	return Catalog.Format(msgs.locale, "spendNoCache", map[string]any{"cost": cost})
+}
+
+// SpendUnpriced says "{tokens} more tokens have no price"
+// in the language the app shows.
+//
+// Analytics: after spendNoCache, the tokens of models the price table
+// lacks.
+func SpendUnpriced(tokens string) string { return In(i18n.Locale()).SpendUnpriced(tokens) }
+
+// SpendUnpriced says "{tokens} more tokens have no price"
+// in the language of msgs.
+//
+// Analytics: after spendNoCache, the tokens of models the price table
+// lacks.
+func (msgs Messages) SpendUnpriced(tokens string) string {
+	return Catalog.Format(msgs.locale, "spendUnpriced", map[string]any{"tokens": tokens})
+}
+
+// SpendNoPrices says "These models have no price: tokens only"
+// in the language the app shows.
+//
+// Analytics: under the big number of an agent without prices.
+func SpendNoPrices() string { return In(i18n.Locale()).SpendNoPrices() }
+
+// SpendNoPrices says "These models have no price: tokens only"
+// in the language of msgs.
+//
+// Analytics: under the big number of an agent without prices.
+func (msgs Messages) SpendNoPrices() string {
+	return Catalog.Format(msgs.locale, "spendNoPrices", nil)
+}
+
+// SpendRequests says "Requests"
+// in the language the app shows.
+//
+// Analytics: a small number's label, and a ranking column.
+func SpendRequests() string { return In(i18n.Locale()).SpendRequests() }
+
+// SpendRequests says "Requests"
+// in the language of msgs.
+//
+// Analytics: a small number's label, and a ranking column.
+func (msgs Messages) SpendRequests() string {
+	return Catalog.Format(msgs.locale, "spendRequests", nil)
+}
+
+// SpendFailedCount says "{count} failed"
+// in the language the app shows.
+//
+// Analytics: under the requests, how many failed.
+func SpendFailedCount(count string) string { return In(i18n.Locale()).SpendFailedCount(count) }
+
+// SpendFailedCount says "{count} failed"
+// in the language of msgs.
+//
+// Analytics: under the requests, how many failed.
+func (msgs Messages) SpendFailedCount(count string) string {
+	return Catalog.Format(msgs.locale, "spendFailedCount", map[string]any{"count": count})
+}
+
+// SpendSessions says "Sessions"
+// in the language the app shows.
+//
+// Analytics: a small number's label.
+func SpendSessions() string { return In(i18n.Locale()).SpendSessions() }
+
+// SpendSessions says "Sessions"
+// in the language of msgs.
+//
+// Analytics: a small number's label.
+func (msgs Messages) SpendSessions() string {
+	return Catalog.Format(msgs.locale, "spendSessions", nil)
+}
+
+// SpendDelegatedCount says "{count} delegated"
+// in the language the app shows.
+//
+// Analytics: under the sessions, how many were sent by another session.
+func SpendDelegatedCount(count string) string { return In(i18n.Locale()).SpendDelegatedCount(count) }
+
+// SpendDelegatedCount says "{count} delegated"
+// in the language of msgs.
+//
+// Analytics: under the sessions, how many were sent by another session.
+func (msgs Messages) SpendDelegatedCount(count string) string {
+	return Catalog.Format(msgs.locale, "spendDelegatedCount", map[string]any{"count": count})
+}
+
+// SpendTokens says "Tokens"
+// in the language the app shows.
+//
+// Analytics: a small number's label, and a ranking column.
+func SpendTokens() string { return In(i18n.Locale()).SpendTokens() }
+
+// SpendTokens says "Tokens"
+// in the language of msgs.
+//
+// Analytics: a small number's label, and a ranking column.
+func (msgs Messages) SpendTokens() string {
+	return Catalog.Format(msgs.locale, "spendTokens", nil)
+}
+
+// SpendCost says "At API prices"
+// in the language the app shows.
+//
+// Analytics: a small number's label for an agent without prices, and a
+// ranking column.
+func SpendCost() string { return In(i18n.Locale()).SpendCost() }
+
+// SpendCost says "At API prices"
+// in the language of msgs.
+//
+// Analytics: a small number's label for an agent without prices, and a
+// ranking column.
+func (msgs Messages) SpendCost() string {
+	return Catalog.Format(msgs.locale, "spendCost", nil)
+}
+
+// SpendNoPrice says "No price"
+// in the language the app shows.
+//
+// Analytics: under the dash of an agent without prices.
+func SpendNoPrice() string { return In(i18n.Locale()).SpendNoPrice() }
+
+// SpendNoPrice says "No price"
+// in the language of msgs.
+//
+// Analytics: under the dash of an agent without prices.
+func (msgs Messages) SpendNoPrice() string {
+	return Catalog.Format(msgs.locale, "spendNoPrice", nil)
+}
+
+// SpendPartRead says "Cache read"
+// in the language the app shows.
+//
+// Analytics: the token mix legend.
+func SpendPartRead() string { return In(i18n.Locale()).SpendPartRead() }
+
+// SpendPartRead says "Cache read"
+// in the language of msgs.
+//
+// Analytics: the token mix legend.
+func (msgs Messages) SpendPartRead() string {
+	return Catalog.Format(msgs.locale, "spendPartRead", nil)
+}
+
+// SpendPartWrite says "Cache write"
+// in the language the app shows.
+//
+// Analytics: the token mix legend.
+func SpendPartWrite() string { return In(i18n.Locale()).SpendPartWrite() }
+
+// SpendPartWrite says "Cache write"
+// in the language of msgs.
+//
+// Analytics: the token mix legend.
+func (msgs Messages) SpendPartWrite() string {
+	return Catalog.Format(msgs.locale, "spendPartWrite", nil)
+}
+
+// SpendPartInput says "Input"
+// in the language the app shows.
+//
+// Analytics: the token mix legend.
+func SpendPartInput() string { return In(i18n.Locale()).SpendPartInput() }
+
+// SpendPartInput says "Input"
+// in the language of msgs.
+//
+// Analytics: the token mix legend.
+func (msgs Messages) SpendPartInput() string {
+	return Catalog.Format(msgs.locale, "spendPartInput", nil)
+}
+
+// SpendPartOutput says "Output"
+// in the language the app shows.
+//
+// Analytics: the token mix legend.
+func SpendPartOutput() string { return In(i18n.Locale()).SpendPartOutput() }
+
+// SpendPartOutput says "Output"
+// in the language of msgs.
+//
+// Analytics: the token mix legend.
+func (msgs Messages) SpendPartOutput() string {
+	return Catalog.Format(msgs.locale, "spendPartOutput", nil)
+}
+
+// SpendMix says "Token mix"
+// in the language the app shows.
+//
+// Analytics: the accessible name of the token mix bar.
+func SpendMix() string { return In(i18n.Locale()).SpendMix() }
+
+// SpendMix says "Token mix"
+// in the language of msgs.
+//
+// Analytics: the accessible name of the token mix bar.
+func (msgs Messages) SpendMix() string {
+	return Catalog.Format(msgs.locale, "spendMix", nil)
+}
+
+// SpendChartCost says "Cost per day"
+// in the language the app shows.
+//
+// Analytics: the chart's title.
+func SpendChartCost() string { return In(i18n.Locale()).SpendChartCost() }
+
+// SpendChartCost says "Cost per day"
+// in the language of msgs.
+//
+// Analytics: the chart's title.
+func (msgs Messages) SpendChartCost() string {
+	return Catalog.Format(msgs.locale, "spendChartCost", nil)
+}
+
+// SpendChartTokens says "Tokens per day"
+// in the language the app shows.
+//
+// Analytics: the chart's title.
+func SpendChartTokens() string { return In(i18n.Locale()).SpendChartTokens() }
+
+// SpendChartTokens says "Tokens per day"
+// in the language of msgs.
+//
+// Analytics: the chart's title.
+func (msgs Messages) SpendChartTokens() string {
+	return Catalog.Format(msgs.locale, "spendChartTokens", nil)
+}
+
+// SpendChartCostMonth says "Cost per month"
+// in the language the app shows.
+//
+// Analytics: the chart's title, over 92 days.
+func SpendChartCostMonth() string { return In(i18n.Locale()).SpendChartCostMonth() }
+
+// SpendChartCostMonth says "Cost per month"
+// in the language of msgs.
+//
+// Analytics: the chart's title, over 92 days.
+func (msgs Messages) SpendChartCostMonth() string {
+	return Catalog.Format(msgs.locale, "spendChartCostMonth", nil)
+}
+
+// SpendChartTokensMonth says "Tokens per month"
+// in the language the app shows.
+//
+// Analytics: the chart's title, over 92 days.
+func SpendChartTokensMonth() string { return In(i18n.Locale()).SpendChartTokensMonth() }
+
+// SpendChartTokensMonth says "Tokens per month"
+// in the language of msgs.
+//
+// Analytics: the chart's title, over 92 days.
+func (msgs Messages) SpendChartTokensMonth() string {
+	return Catalog.Format(msgs.locale, "spendChartTokensMonth", nil)
+}
+
+// SpendBy says "By"
+// in the language the app shows.
+//
+// Analytics: before the dimension segments.
+func SpendBy() string { return In(i18n.Locale()).SpendBy() }
+
+// SpendBy says "By"
+// in the language of msgs.
+//
+// Analytics: before the dimension segments.
+func (msgs Messages) SpendBy() string {
+	return Catalog.Format(msgs.locale, "spendBy", nil)
+}
+
+// SpendDimModel says "Model"
+// in the language the app shows.
+//
+// Analytics: the dimension segment.
+func SpendDimModel() string { return In(i18n.Locale()).SpendDimModel() }
+
+// SpendDimModel says "Model"
+// in the language of msgs.
+//
+// Analytics: the dimension segment.
+func (msgs Messages) SpendDimModel() string {
+	return Catalog.Format(msgs.locale, "spendDimModel", nil)
+}
+
+// SpendDimOrigin says "Origin"
+// in the language the app shows.
+//
+// Analytics: the dimension segment: who started the requests.
+func SpendDimOrigin() string { return In(i18n.Locale()).SpendDimOrigin() }
+
+// SpendDimOrigin says "Origin"
+// in the language of msgs.
+//
+// Analytics: the dimension segment: who started the requests.
+func (msgs Messages) SpendDimOrigin() string {
+	return Catalog.Format(msgs.locale, "spendDimOrigin", nil)
+}
+
+// SpendDimProject says "Project"
+// in the language the app shows.
+//
+// Analytics: the dimension segment.
+func SpendDimProject() string { return In(i18n.Locale()).SpendDimProject() }
+
+// SpendDimProject says "Project"
+// in the language of msgs.
+//
+// Analytics: the dimension segment.
+func (msgs Messages) SpendDimProject() string {
+	return Catalog.Format(msgs.locale, "spendDimProject", nil)
+}
+
+// SpendMetricCost says "Cost"
+// in the language the app shows.
+//
+// Analytics: the metric segment.
+func SpendMetricCost() string { return In(i18n.Locale()).SpendMetricCost() }
+
+// SpendMetricCost says "Cost"
+// in the language of msgs.
+//
+// Analytics: the metric segment.
+func (msgs Messages) SpendMetricCost() string {
+	return Catalog.Format(msgs.locale, "spendMetricCost", nil)
+}
+
+// SpendMetricTokens says "Tokens"
+// in the language the app shows.
+//
+// Analytics: the metric segment.
+func SpendMetricTokens() string { return In(i18n.Locale()).SpendMetricTokens() }
+
+// SpendMetricTokens says "Tokens"
+// in the language of msgs.
+//
+// Analytics: the metric segment.
+func (msgs Messages) SpendMetricTokens() string {
+	return Catalog.Format(msgs.locale, "spendMetricTokens", nil)
+}
+
+// SpendOriginDirect says "Yours"
+// in the language the app shows.
+//
+// Analytics: requests of sessions the user started.
+func SpendOriginDirect() string { return In(i18n.Locale()).SpendOriginDirect() }
+
+// SpendOriginDirect says "Yours"
+// in the language of msgs.
+//
+// Analytics: requests of sessions the user started.
+func (msgs Messages) SpendOriginDirect() string {
+	return Catalog.Format(msgs.locale, "spendOriginDirect", nil)
+}
+
+// SpendOriginSubagent says "Subagents"
+// in the language the app shows.
+//
+// Analytics: requests of subagents.
+func SpendOriginSubagent() string { return In(i18n.Locale()).SpendOriginSubagent() }
+
+// SpendOriginSubagent says "Subagents"
+// in the language of msgs.
+//
+// Analytics: requests of subagents.
+func (msgs Messages) SpendOriginSubagent() string {
+	return Catalog.Format(msgs.locale, "spendOriginSubagent", nil)
+}
+
+// SpendOriginDelegated says "Delegated"
+// in the language the app shows.
+//
+// Analytics: requests of sessions another session sent work to.
+func SpendOriginDelegated() string { return In(i18n.Locale()).SpendOriginDelegated() }
+
+// SpendOriginDelegated says "Delegated"
+// in the language of msgs.
+//
+// Analytics: requests of sessions another session sent work to.
+func (msgs Messages) SpendOriginDelegated() string {
+	return Catalog.Format(msgs.locale, "spendOriginDelegated", nil)
+}
+
+// SpendOriginSide says "Side requests"
+// in the language the app shows.
+//
+// Analytics: requests the agent makes on the side, as compaction and
+// titles.
+func SpendOriginSide() string { return In(i18n.Locale()).SpendOriginSide() }
+
+// SpendOriginSide says "Side requests"
+// in the language of msgs.
+//
+// Analytics: requests the agent makes on the side, as compaction and
+// titles.
+func (msgs Messages) SpendOriginSide() string {
+	return Catalog.Format(msgs.locale, "spendOriginSide", nil)
+}
+
+// SpendOther says "Other"
+// in the language the app shows.
+//
+// Analytics: the series the rest fold into.
+func SpendOther() string { return In(i18n.Locale()).SpendOther() }
+
+// SpendOther says "Other"
+// in the language of msgs.
+//
+// Analytics: the series the rest fold into.
+func (msgs Messages) SpendOther() string {
+	return Catalog.Format(msgs.locale, "spendOther", nil)
+}
+
+// SpendOtherDirs says "Other folders"
+// in the language the app shows.
+//
+// Analytics: sessions in no project.
+func SpendOtherDirs() string { return In(i18n.Locale()).SpendOtherDirs() }
+
+// SpendOtherDirs says "Other folders"
+// in the language of msgs.
+//
+// Analytics: sessions in no project.
+func (msgs Messages) SpendOtherDirs() string {
+	return Catalog.Format(msgs.locale, "spendOtherDirs", nil)
+}
+
+// SpendTipTotal says "Total {value}"
+// in the language the app shows.
+//
+// Analytics: a bar's tooltip, the day's total.
+func SpendTipTotal(value string) string { return In(i18n.Locale()).SpendTipTotal(value) }
+
+// SpendTipTotal says "Total {value}"
+// in the language of msgs.
+//
+// Analytics: a bar's tooltip, the day's total.
+func (msgs Messages) SpendTipTotal(value string) string {
+	return Catalog.Format(msgs.locale, "spendTipTotal", map[string]any{"value": value})
+}
+
+// SpendRanking says "Sessions"
+// in the language the app shows.
+//
+// Analytics: the ranking's heading.
+func SpendRanking() string { return In(i18n.Locale()).SpendRanking() }
+
+// SpendRanking says "Sessions"
+// in the language of msgs.
+//
+// Analytics: the ranking's heading.
+func (msgs Messages) SpendRanking() string {
+	return Catalog.Format(msgs.locale, "spendRanking", nil)
+}
+
+// SpendRankingByCost says "By cost, subagents in the session that started them"
+// in the language the app shows.
+//
+// Analytics: after the ranking's heading.
+func SpendRankingByCost() string { return In(i18n.Locale()).SpendRankingByCost() }
+
+// SpendRankingByCost says "By cost, subagents in the session that started them"
+// in the language of msgs.
+//
+// Analytics: after the ranking's heading.
+func (msgs Messages) SpendRankingByCost() string {
+	return Catalog.Format(msgs.locale, "spendRankingByCost", nil)
+}
+
+// SpendRankingByTokens says "By tokens, subagents in the session that started them"
+// in the language the app shows.
+//
+// Analytics: after the ranking's heading.
+func SpendRankingByTokens() string { return In(i18n.Locale()).SpendRankingByTokens() }
+
+// SpendRankingByTokens says "By tokens, subagents in the session that started them"
+// in the language of msgs.
+//
+// Analytics: after the ranking's heading.
+func (msgs Messages) SpendRankingByTokens() string {
+	return Catalog.Format(msgs.locale, "spendRankingByTokens", nil)
+}
+
+// SpendFocus says "Only {name}"
+// in the language the app shows.
+//
+// Analytics: the chip saying the ranking is of one series; its × clears
+// it.
+func SpendFocus(name string) string { return In(i18n.Locale()).SpendFocus(name) }
+
+// SpendFocus says "Only {name}"
+// in the language of msgs.
+//
+// Analytics: the chip saying the ranking is of one series; its × clears
+// it.
+func (msgs Messages) SpendFocus(name string) string {
+	return Catalog.Format(msgs.locale, "spendFocus", map[string]any{"name": name})
+}
+
+// SpendFocusClear says "Show all"
+// in the language the app shows.
+//
+// Analytics: the accessible name of the focus chip's ×.
+func SpendFocusClear() string { return In(i18n.Locale()).SpendFocusClear() }
+
+// SpendFocusClear says "Show all"
+// in the language of msgs.
+//
+// Analytics: the accessible name of the focus chip's ×.
+func (msgs Messages) SpendFocusClear() string {
+	return Catalog.Format(msgs.locale, "spendFocusClear", nil)
+}
+
+// SpendColSession says "Session"
+// in the language the app shows.
+//
+// Analytics: a ranking column.
+func SpendColSession() string { return In(i18n.Locale()).SpendColSession() }
+
+// SpendColSession says "Session"
+// in the language of msgs.
+//
+// Analytics: a ranking column.
+func (msgs Messages) SpendColSession() string {
+	return Catalog.Format(msgs.locale, "spendColSession", nil)
+}
+
+// SpendColShare says "Share"
+// in the language the app shows.
+//
+// Analytics: a ranking column.
+func SpendColShare() string { return In(i18n.Locale()).SpendColShare() }
+
+// SpendColShare says "Share"
+// in the language of msgs.
+//
+// Analytics: a ranking column.
+func (msgs Messages) SpendColShare() string {
+	return Catalog.Format(msgs.locale, "spendColShare", nil)
+}
+
+// SpendNoTitle says "(untitled) {id}"
+// in the language the app shows.
+//
+// Analytics: a session whose title could not be read, with its ID's start.
+func SpendNoTitle(id string) string { return In(i18n.Locale()).SpendNoTitle(id) }
+
+// SpendNoTitle says "(untitled) {id}"
+// in the language of msgs.
+//
+// Analytics: a session whose title could not be read, with its ID's start.
+func (msgs Messages) SpendNoTitle(id string) string {
+	return Catalog.Format(msgs.locale, "spendNoTitle", map[string]any{"id": id})
+}
+
+// SpendDelegatedTag says "Delegated"
+// in the language the app shows.
+//
+// Analytics: the tag of a delegated session.
+func SpendDelegatedTag() string { return In(i18n.Locale()).SpendDelegatedTag() }
+
+// SpendDelegatedTag says "Delegated"
+// in the language of msgs.
+//
+// Analytics: the tag of a delegated session.
+func (msgs Messages) SpendDelegatedTag() string {
+	return Catalog.Format(msgs.locale, "spendDelegatedTag", nil)
+}
+
+// SpendDelegatedBy says "from {session}"
+// in the language the app shows.
+//
+// Analytics: the session that sent a delegated one.
+func SpendDelegatedBy(session string) string { return In(i18n.Locale()).SpendDelegatedBy(session) }
+
+// SpendDelegatedBy says "from {session}"
+// in the language of msgs.
+//
+// Analytics: the session that sent a delegated one.
+func (msgs Messages) SpendDelegatedBy(session string) string {
+	return Catalog.Format(msgs.locale, "spendDelegatedBy", map[string]any{"session": session})
+}
+
+// SpendMore says "Show more"
+// in the language the app shows.
+//
+// Analytics: the button under the ranking.
+func SpendMore() string { return In(i18n.Locale()).SpendMore() }
+
+// SpendMore says "Show more"
+// in the language of msgs.
+//
+// Analytics: the button under the ranking.
+func (msgs Messages) SpendMore() string {
+	return Catalog.Format(msgs.locale, "spendMore", nil)
+}
+
+// SpendNone says "No requests in this time"
+// in the language the app shows.
+//
+// Analytics: in place of the chart and the ranking.
+func SpendNone() string { return In(i18n.Locale()).SpendNone() }
+
+// SpendNone says "No requests in this time"
+// in the language of msgs.
+//
+// Analytics: in place of the chart and the ranking.
+func (msgs Messages) SpendNone() string {
+	return Catalog.Format(msgs.locale, "spendNone", nil)
+}
+
+// SpendNoPriceParts says "No price: the parts have no cost"
+// in the language the app shows.
+//
+// Analytics: an expanded row of an agent without prices.
+func SpendNoPriceParts() string { return In(i18n.Locale()).SpendNoPriceParts() }
+
+// SpendNoPriceParts says "No price: the parts have no cost"
+// in the language of msgs.
+//
+// Analytics: an expanded row of an agent without prices.
+func (msgs Messages) SpendNoPriceParts() string {
+	return Catalog.Format(msgs.locale, "spendNoPriceParts", nil)
+}
+
+// SpendDetail says "{from} – {to} · {count, plural, one {# request} other {# requests}}"
+// in the language the app shows.
+//
+// Analytics: an expanded row's line: its first and last request, how many.
+func SpendDetail(from string, to string, count int) string {
+	return In(i18n.Locale()).SpendDetail(from, to, count)
+}
+
+// SpendDetail says "{from} – {to} · {count, plural, one {# request} other {# requests}}"
+// in the language of msgs.
+//
+// Analytics: an expanded row's line: its first and last request, how many.
+func (msgs Messages) SpendDetail(from string, to string, count int) string {
+	return Catalog.Format(msgs.locale, "spendDetail", map[string]any{"from": from, "to": to, "count": count})
+}
+
+// SpendCacheHit says "{percent} from the cache"
+// in the language the app shows.
+//
+// Analytics: an expanded row: the share of input read from the cache.
+func SpendCacheHit(percent string) string { return In(i18n.Locale()).SpendCacheHit(percent) }
+
+// SpendCacheHit says "{percent} from the cache"
+// in the language of msgs.
+//
+// Analytics: an expanded row: the share of input read from the cache.
+func (msgs Messages) SpendCacheHit(percent string) string {
+	return Catalog.Format(msgs.locale, "spendCacheHit", map[string]any{"percent": percent})
+}
+
+// SpendCopyID says "Copy session ID"
+// in the language the app shows.
+//
+// Analytics: the button of an expanded row.
+func SpendCopyID() string { return In(i18n.Locale()).SpendCopyID() }
+
+// SpendCopyID says "Copy session ID"
+// in the language of msgs.
+//
+// Analytics: the button of an expanded row.
+func (msgs Messages) SpendCopyID() string {
+	return Catalog.Format(msgs.locale, "spendCopyID", nil)
+}
+
+// SpendFooterRoots says "From the records in {dirs}"
+// in the language the app shows.
+//
+// Analytics: the footer, the record folders the ledger reads.
+func SpendFooterRoots(dirs string) string { return In(i18n.Locale()).SpendFooterRoots(dirs) }
+
+// SpendFooterRoots says "From the records in {dirs}"
+// in the language of msgs.
+//
+// Analytics: the footer, the record folders the ledger reads.
+func (msgs Messages) SpendFooterRoots(dirs string) string {
+	return Catalog.Format(msgs.locale, "spendFooterRoots", map[string]any{"dirs": dirs})
+}
+
+// SpendFooterScanned says "read {when}"
+// in the language the app shows.
+//
+// Analytics: the footer, when the records were last read.
+func SpendFooterScanned(when string) string { return In(i18n.Locale()).SpendFooterScanned(when) }
+
+// SpendFooterScanned says "read {when}"
+// in the language of msgs.
+//
+// Analytics: the footer, when the records were last read.
+func (msgs Messages) SpendFooterScanned(when string) string {
+	return Catalog.Format(msgs.locale, "spendFooterScanned", map[string]any{"when": when})
+}
+
+// SpendFooterGap says "Side requests missing before {when}: no OTel"
+// in the language the app shows.
+//
+// Analytics: the footer, while part of the range had no OTel.
+func SpendFooterGap(when string) string { return In(i18n.Locale()).SpendFooterGap(when) }
+
+// SpendFooterGap says "Side requests missing before {when}: no OTel"
+// in the language of msgs.
+//
+// Analytics: the footer, while part of the range had no OTel.
+func (msgs Messages) SpendFooterGap(when string) string {
+	return Catalog.Format(msgs.locale, "spendFooterGap", map[string]any{"when": when})
+}
+
+// SpendFooterNoOTel says "No OTel: side requests missing"
+// in the language the app shows.
+//
+// Analytics: the footer, while the range had no OTel.
+func SpendFooterNoOTel() string { return In(i18n.Locale()).SpendFooterNoOTel() }
+
+// SpendFooterNoOTel says "No OTel: side requests missing"
+// in the language of msgs.
+//
+// Analytics: the footer, while the range had no OTel.
+func (msgs Messages) SpendFooterNoOTel() string {
+	return Catalog.Format(msgs.locale, "spendFooterNoOTel", nil)
+}
+
+// SpendFooterPrices says "At API prices, not a bill"
+// in the language the app shows.
+//
+// Analytics: the footer, where the costs come from.
+func SpendFooterPrices() string { return In(i18n.Locale()).SpendFooterPrices() }
+
+// SpendFooterPrices says "At API prices, not a bill"
+// in the language of msgs.
+//
+// Analytics: the footer, where the costs come from.
+func (msgs Messages) SpendFooterPrices() string {
+	return Catalog.Format(msgs.locale, "spendFooterPrices", nil)
+}
+
+// SpendFooterPriceFile says "~/.phroura/prices.json is not valid: not used"
+// in the language the app shows.
+//
+// Analytics: the footer, when the user's price file is broken.
+func SpendFooterPriceFile() string { return In(i18n.Locale()).SpendFooterPriceFile() }
+
+// SpendFooterPriceFile says "~/.phroura/prices.json is not valid: not used"
+// in the language of msgs.
+//
+// Analytics: the footer, when the user's price file is broken.
+func (msgs Messages) SpendFooterPriceFile() string {
+	return Catalog.Format(msgs.locale, "spendFooterPriceFile", nil)
+}
+
+// SpendEmptyTitle says "No usage yet"
+// in the language the app shows.
+//
+// Analytics: the empty state's title.
+func SpendEmptyTitle() string { return In(i18n.Locale()).SpendEmptyTitle() }
+
+// SpendEmptyTitle says "No usage yet"
+// in the language of msgs.
+//
+// Analytics: the empty state's title.
+func (msgs Messages) SpendEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "spendEmptyTitle", nil)
+}
+
+// SpendEmptyBody says "Usage comes from the ledger on the server (~/.phroura/stats), which reads the records of Claude Code, Codex and agy e…"
+// in the language the app shows.
+//
+// Analytics: the empty state's text.
+func SpendEmptyBody() string { return In(i18n.Locale()).SpendEmptyBody() }
+
+// SpendEmptyBody says "Usage comes from the ledger on the server (~/.phroura/stats), which reads the records of Claude Code, Codex and agy e…"
+// in the language of msgs.
+//
+// Analytics: the empty state's text.
+func (msgs Messages) SpendEmptyBody() string {
+	return Catalog.Format(msgs.locale, "spendEmptyBody", nil)
+}
+
+// SpendEmptyAction says "OTel on the agents page"
+// in the language the app shows.
+//
+// Analytics: the empty state's button.
+func SpendEmptyAction() string { return In(i18n.Locale()).SpendEmptyAction() }
+
+// SpendEmptyAction says "OTel on the agents page"
+// in the language of msgs.
+//
+// Analytics: the empty state's button.
+func (msgs Messages) SpendEmptyAction() string {
+	return Catalog.Format(msgs.locale, "spendEmptyAction", nil)
+}
+
+// SpendFailed says "Could not read usage"
+// in the language the app shows.
+//
+// Analytics: the line at the top when the last read failed.
+func SpendFailed() string { return In(i18n.Locale()).SpendFailed() }
+
+// SpendFailed says "Could not read usage"
+// in the language of msgs.
+//
+// Analytics: the line at the top when the last read failed.
+func (msgs Messages) SpendFailed() string {
+	return Catalog.Format(msgs.locale, "spendFailed", nil)
+}
+
+// SpendRetry says "Retry"
+// in the language the app shows.
+//
+// Analytics: the button after spendFailed.
+func SpendRetry() string { return In(i18n.Locale()).SpendRetry() }
+
+// SpendRetry says "Retry"
+// in the language of msgs.
+//
+// Analytics: the button after spendFailed.
+func (msgs Messages) SpendRetry() string {
+	return Catalog.Format(msgs.locale, "spendRetry", nil)
+}
+
+// SpendOffline says "Shows once the server is connected"
+// in the language the app shows.
+//
+// Analytics: in place of the page while no server is connected.
+func SpendOffline() string { return In(i18n.Locale()).SpendOffline() }
+
+// SpendOffline says "Shows once the server is connected"
+// in the language of msgs.
+//
+// Analytics: in place of the page while no server is connected.
+func (msgs Messages) SpendOffline() string {
+	return Catalog.Format(msgs.locale, "spendOffline", nil)
+}
+
+// SpendTooOld says "The helper on the server is too old: reconnect to update it"
+// in the language the app shows.
+//
+// Analytics: in place of the page while the helper lacks stats.summary.
+func SpendTooOld() string { return In(i18n.Locale()).SpendTooOld() }
+
+// SpendTooOld says "The helper on the server is too old: reconnect to update it"
+// in the language of msgs.
+//
+// Analytics: in place of the page while the helper lacks stats.summary.
+func (msgs Messages) SpendTooOld() string {
+	return Catalog.Format(msgs.locale, "spendTooOld", nil)
+}
+
+// SpendToday says "today {time}"
+// in the language the app shows.
+//
+// Analytics: when a session was last active, today.
+func SpendToday(time_ string) string { return In(i18n.Locale()).SpendToday(time_) }
+
+// SpendToday says "today {time}"
+// in the language of msgs.
+//
+// Analytics: when a session was last active, today.
+func (msgs Messages) SpendToday(time_ string) string {
+	return Catalog.Format(msgs.locale, "spendToday", map[string]any{"time": time_})
+}
+
+// SpendYesterday says "yesterday {time}"
+// in the language the app shows.
+//
+// Analytics: when a session was last active, yesterday.
+func SpendYesterday(time_ string) string { return In(i18n.Locale()).SpendYesterday(time_) }
+
+// SpendYesterday says "yesterday {time}"
+// in the language of msgs.
+//
+// Analytics: when a session was last active, yesterday.
+func (msgs Messages) SpendYesterday(time_ string) string {
+	return Catalog.Format(msgs.locale, "spendYesterday", map[string]any{"time": time_})
+}
+
+// SpendLoading says "Reading usage"
+// in the language the app shows.
+//
+// Analytics: the spinner's accessible name.
+func SpendLoading() string { return In(i18n.Locale()).SpendLoading() }
+
+// SpendLoading says "Reading usage"
+// in the language of msgs.
+//
+// Analytics: the spinner's accessible name.
+func (msgs Messages) SpendLoading() string {
+	return Catalog.Format(msgs.locale, "spendLoading", nil)
+}
+
+// SpendCycleSpan says "since {from}, resets {reset}"
+// in the language the app shows.
+//
+// Analytics: under an account in the This cycle menu, when its window began
+// and when it resets.
+func SpendCycleSpan(from string, reset string) string {
+	return In(i18n.Locale()).SpendCycleSpan(from, reset)
+}
+
+// SpendCycleSpan says "since {from}, resets {reset}"
+// in the language of msgs.
+//
+// Analytics: under an account in the This cycle menu, when its window began
+// and when it resets.
+func (msgs Messages) SpendCycleSpan(from string, reset string) string {
+	return Catalog.Format(msgs.locale, "spendCycleSpan", map[string]any{"from": from, "reset": reset})
+}

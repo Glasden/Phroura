@@ -36,6 +36,10 @@ type AgentUsage struct {
 	// Credits are what the account has to spend beyond its limits; nil
 	// where it tells none (ADR-0096).
 	Credits *UsageCredits
+	// Account is the digest of the account, as the ledger's rows write it
+	// (protocol §6.19, §6.35); "" where the agent tells none. The analytics
+	// page's This cycle shows the account's requests by it (ADR-0111).
+	Account string
 }
 
 // UsageGroup is a group of models sharing limits.

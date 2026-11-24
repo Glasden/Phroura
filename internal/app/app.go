@@ -273,6 +273,7 @@ type App struct {
 	closing            map[string]int              // UI thread: closes on their way, by session; those are not to be resumable
 	hookRoots          map[string][]string         // UI thread: sessions.list roots hooks told of, by agent
 	usage              usageState                  // UI thread: the agents' usage for the status bar (ADR-0043)
+	spend              spendState                  // UI thread: the analytics page (ADR-0111)
 	statusTimer        func()                      // UI thread: cancels the wait of regroupAfterGrace
 	historyTimer       func()                      // UI thread: cancels a sessions.list to come
 	listHoldTimer      func()                      // UI thread: cancels the limit of Model.ListHeld
@@ -452,6 +453,7 @@ func (a *App) AfterFrame() {
 		a.syncTerminalFonts()
 		a.syncSettings()
 		a.syncUsage()
+		a.syncSpend()
 	}
 	a.framed()
 	a.syncSetup()
@@ -987,6 +989,8 @@ func (a *App) do(action view.Action) {
 		a.agentModels(action.Agent, action.On)
 	case view.DoUsageProbe:
 		a.probeUsage(action.Agent, true)
+	case view.DoSpendRetry:
+		a.spendRetry()
 	case view.DoChatCopy:
 		a.chatCopy(action.Name)
 	case view.DoChatLink:

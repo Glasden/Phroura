@@ -31,6 +31,7 @@ const (
 	setAgents
 	setPresets
 	setUsage
+	setSpend
 	setSecrets
 	setAbout
 )
@@ -39,7 +40,7 @@ const (
 // what this computer keeps for every server, and the current server's.
 var (
 	localGroups  = []int{setGeneral, setAppearance, setChat, setBar, setFiles, setNotifications, setPermissions, setSubagents, setShortcuts}
-	serverGroups = []int{setEnvironment, setAgents, setPresets, setUsage, setSecrets}
+	serverGroups = []int{setEnvironment, setAgents, setPresets, setUsage, setSpend, setSecrets}
 )
 
 // serverGroup reports whether group i is one of the current server's.
@@ -64,7 +65,7 @@ func settingsGroupNames(tx locales.Messages) []string {
 		setGeneral: tx.SettingsGeneral(), setAppearance: tx.SettingsAppearance(), setChat: tx.SettingsChat(), setBar: tx.SettingsBar(),
 		setFiles: tx.SettingsFiles(), setNotifications: tx.SettingsNotifications(), setPermissions: tx.SettingsPermissions(),
 		setSubagents: tx.SettingsSubagents(), setShortcuts: tx.SettingsShortcuts(), setEnvironment: tx.SettingsEnvironment(),
-		setAgents: tx.SettingsAgents(), setPresets: tx.SettingsPresets(), setUsage: tx.SettingsUsage(), setSecrets: tx.SettingsSecrets(),
+		setAgents: tx.SettingsAgents(), setPresets: tx.SettingsPresets(), setUsage: tx.SettingsUsage(), setSpend: tx.SettingsSpend(), setSecrets: tx.SettingsSecrets(),
 		setAbout: tx.SettingsAbout(),
 	}
 }
@@ -155,6 +156,8 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 					agentSettings(c, t, m)
 				case setUsage:
 					usageSettings(c, t, m)
+				case setSpend:
+					spendSettings(c, t, m)
 				case setSubagents:
 					subagentSettings(c, t, m)
 				case setPresets:
