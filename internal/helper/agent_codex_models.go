@@ -50,6 +50,11 @@ func parseCodexAgentModelCatalog(data []byte) []proto.AgentModelOption {
 		if def := string(model.DefaultEffort); slices.Contains(option.Efforts, def) {
 			option.DefaultEffort = def
 		}
+		for _, tier := range model.Tiers {
+			if id := string(tier.ID); proto.ValidAgentModelTier(id) && !slices.Contains(option.Tiers, id) && len(option.Tiers) < proto.MaxAgentModelTiers {
+				option.Tiers = append(option.Tiers, id)
+			}
+		}
 		seen[model.ID] = true
 		result = append(result, option)
 		if len(result) == proto.MaxAgentModels {
@@ -155,6 +160,10 @@ type codexCatalogModel struct {
 	Priority      int                 `json:"priority"`
 	DefaultEffort codexText           `json:"default_reasoning_level"`
 	Efforts       []codexCatalogLevel `json:"supported_reasoning_levels"`
+	// Tiers are the service tiers beyond the standard one, by which Codex
+	// decides whether a model takes a configured service_tier: not
+	// additional_speed_tiers (ADR-0102).
+	Tiers codexCatalogTiers `json:"service_tiers"`
 }
 
 // codexText is an optional string of Codex's catalog: any other JSON leaves it
@@ -179,6 +188,31 @@ func (l *codexCatalogLevel) UnmarshalJSON(data []byte) error {
 	}
 	if json.Unmarshal(data, &v) == nil {
 		l.Effort = v.Effort
+	}
+	return nil
+}
+
+// codexCatalogTiers are a model's service tiers; anything but an array
+// leaves none, and drops the field rather than the model.
+type codexCatalogTiers []codexCatalogTier
+
+func (t *codexCatalogTiers) UnmarshalJSON(data []byte) error {
+	var v []codexCatalogTier
+	if json.Unmarshal(data, &v) == nil {
+		*t = v
+	}
+	return nil
+}
+
+// codexCatalogTier is one of a model's service tiers, like codexCatalogLevel.
+type codexCatalogTier struct{ ID codexText }
+
+func (l *codexCatalogTier) UnmarshalJSON(data []byte) error {
+	var v struct {
+		ID codexText `json:"id"`
+	}
+	if json.Unmarshal(data, &v) == nil {
+		l.ID = v.ID
 	}
 	return nil
 }

@@ -159,6 +159,7 @@ func TestSpawnStructuredValidation(t *testing.T) {
 		{"permission33", func(p *SpawnPreset) { p.Permission = strings.Repeat("a", 33) }, false},
 		{"permissionSpace", func(p *SpawnPreset) { p.Permission = "a b" }, false},
 		{"tier", func(p *SpawnPreset) { p.Tier = "priority" }, false},
+		{"tierUltrafast", func(p *SpawnPreset) { p.Tier = "ultrafast" }, true},
 		{"split", func(p *SpawnPreset) { p.Split = "other" }, false},
 		{"systemLong", func(p *SpawnPreset) { p.System = strings.Repeat("a", proto.MaxSpawnSystemBytes+1) }, false},
 		{"systemNUL", func(p *SpawnPreset) { p.System = "a\x00b" }, false},

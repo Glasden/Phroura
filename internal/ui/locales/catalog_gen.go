@@ -16382,6 +16382,22 @@ func (msgs Messages) SettingsSubTierFast() string {
 	return Catalog.Format(msgs.locale, "settingsSubTierFast", nil)
 }
 
+// SettingsSubTierUltrafast says "Ultrafast"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: a service tier, faster than Fast
+// (Codex's ultrafast).
+func SettingsSubTierUltrafast() string { return In(i18n.Locale()).SettingsSubTierUltrafast() }
+
+// SettingsSubTierUltrafast says "Ultrafast"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: a service tier, faster than Fast
+// (Codex's ultrafast).
+func (msgs Messages) SettingsSubTierUltrafast() string {
+	return Catalog.Format(msgs.locale, "settingsSubTierUltrafast", nil)
+}
+
 // SettingsSubTierNote says "Fast adds {piece} to the command."
 // in the language the app shows.
 //
@@ -16416,6 +16432,24 @@ func SettingsSubTierModels(piece string, models string) string {
 // line.
 func (msgs Messages) SettingsSubTierModels(piece string, models string) string {
 	return Catalog.Format(msgs.locale, "settingsSubTierModels", map[string]any{"piece": piece, "models": models})
+}
+
+// SettingsSubTierUltrafastNote says "Fast adds {fast}, Ultrafast adds {ultrafast}. Ultrafast only works on models whose catalog lists it; others run at th…"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under Service tier, for an agent
+// with an Ultrafast tier. fast and ultrafast are parts of a command line.
+func SettingsSubTierUltrafastNote(fast string, ultrafast string) string {
+	return In(i18n.Locale()).SettingsSubTierUltrafastNote(fast, ultrafast)
+}
+
+// SettingsSubTierUltrafastNote says "Fast adds {fast}, Ultrafast adds {ultrafast}. Ultrafast only works on models whose catalog lists it; others run at th…"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under Service tier, for an agent
+// with an Ultrafast tier. fast and ultrafast are parts of a command line.
+func (msgs Messages) SettingsSubTierUltrafastNote(fast string, ultrafast string) string {
+	return Catalog.Format(msgs.locale, "settingsSubTierUltrafastNote", map[string]any{"fast": fast, "ultrafast": ultrafast})
 }
 
 // SettingsSubPermission says "Permissions"

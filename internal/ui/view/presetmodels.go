@@ -103,15 +103,68 @@ func askPresetModels(m *Model, kind string) {
 	}
 }
 
-// presetEffortFollow clears the effort when the model changes, picked or
-// typed, to one that does not take it (ADR-0073). The model the editor opened
-// with keeps its effort, as the settings have it.
-func presetEffortFollow(e *presetEdit, efforts []string) {
-	d := &e.Entry
-	if e.effortSeen && e.effortModel != d.Model && d.Effort != "" && !slices.Contains(efforts, d.Effort) {
-		d.Effort = ""
+// presetTiers are the tiers the editor offers for model besides following the
+// configuration: of the template's, Standard, and Fast and Ultrafast where the
+// model's entry in models lists them by the template's names, or lists no
+// tiers at all (ADR-0102).
+func presetTiers(models []proto.AgentModelOption, model string, tmpl *SpawnTemplate) []string {
+	var listed []string
+	if i := slices.IndexFunc(models, func(m proto.AgentModelOption) bool { return m.ID == model }); model != "" && i >= 0 {
+		listed = models[i].Tiers
 	}
-	e.effortModel, e.effortSeen = d.Model, true
+	offered := func(name string) bool { return len(listed) == 0 || name == "" || slices.Contains(listed, name) }
+	var tiers []string
+	if tmpl.TierStandard != (SpawnPiece{}) {
+		tiers = append(tiers, "standard")
+	}
+	if tmpl.TierFast != (SpawnPiece{}) && offered(tmpl.TierFastName) {
+		tiers = append(tiers, "fast")
+	}
+	if tmpl.TierUltrafast != (SpawnPiece{}) && offered(tmpl.TierUltrafastName) {
+		tiers = append(tiers, "ultrafast")
+	}
+	return tiers
+}
+
+// presetTierChoices are the tier control's stored values and labels:
+// following the configuration, the tiers offered, and the preset's own where
+// none of them is it.
+func presetTierChoices(tx locales.Messages, tiers []string, current string) (values, labels []string) {
+	values = append([]string{""}, tiers...)
+	if current != "" && !slices.Contains(values, current) {
+		values = append(values, current)
+	}
+	for _, v := range values {
+		label := textsafe.Line(v, 16)
+		switch v {
+		case "":
+			label = tx.SettingsSubTierFollow()
+		case "standard":
+			label = tx.SettingsSubTierStandard()
+		case "fast":
+			label = tx.SettingsSubTierFast()
+		case "ultrafast":
+			label = tx.SettingsSubTierUltrafast()
+		}
+		labels = append(labels, label)
+	}
+	return values, labels
+}
+
+// presetModelFollow clears the effort and the tier when the model changes,
+// picked or typed, to one that does not take them (ADR-0073, 0102). The model
+// the editor opened with keeps both, as the settings have them.
+func presetModelFollow(e *presetEdit, efforts, tiers []string) {
+	d := &e.Entry
+	if e.followSeen && e.followModel != d.Model {
+		if d.Effort != "" && !slices.Contains(efforts, d.Effort) {
+			d.Effort = ""
+		}
+		if d.Tier != "" && !slices.Contains(tiers, d.Tier) {
+			d.Tier = ""
+		}
+	}
+	e.followModel, e.followSeen = d.Model, true
 }
 
 // presetModelField is the model's dropdown, or, after Custom, its text field

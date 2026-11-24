@@ -57,6 +57,13 @@ type SpawnTemplate struct {
 	Dangerous              []string // tokens that remove the sandbox or approvals
 	RequiredBase           string   // token a TUI Base should keep
 
+	// TierUltrafast is the tier above Fast (ADR-0102). TierFastName and
+	// TierUltrafastName are how the server's catalog names Fast and Ultrafast
+	// among a model's tiers (§6.27): a model whose entry lists tiers is not
+	// offered the ones it lacks.
+	TierUltrafast                   SpawnPiece
+	TierFastName, TierUltrafastName string
+
 	// DisableAsk is the flag that turns off the harness's question dialog in
 	// a delegation: nobody who can answer it watches, and the child asks by
 	// ending its turn instead (ADR-0027). Empty where the harness has no way;
@@ -97,6 +104,7 @@ var agentInfos = withLaunchDefaults([]AgentInfo{
 		Effort:     `-c 'model_reasoning_effort="%s"'`, Efforts: []string{"low", "medium", "high", "xhigh", "max"},
 		Permission: "--sandbox %s", Permissions: []string{"read-only", "workspace-write"},
 		TierFast: SpawnPiece{Flag: `-c 'service_tier="priority"'`}, TierStandard: SpawnPiece{Flag: `-c 'service_tier="default"'`},
+		TierUltrafast: SpawnPiece{Flag: `-c 'service_tier="ultrafast"'`}, TierFastName: "priority", TierUltrafastName: "ultrafast",
 		HideFooter: SpawnPiece{Flag: `-c 'tui.status_line=[]'`},
 		System:     `-c developer_instructions="$(cat "$PHROURA_SYSTEM_FILE")"`, SystemTOML: true,
 		UpgradeModels: []string{"gpt-5.5", "gpt-5.6-"},

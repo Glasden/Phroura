@@ -46,10 +46,10 @@ type presetEdit struct {
 	// modelCustom shows the model as a text field instead of the dropdown,
 	// after its Custom choice (ADR-0073).
 	modelCustom bool
-	// effortModel is the model the effort was last checked against, once
-	// effortSeen (presetEffortFollow).
-	effortModel string
-	effortSeen  bool
+	// followModel is the model the effort and the tier were last checked
+	// against, once followSeen (presetModelFollow).
+	followModel string
+	followSeen  bool
 }
 
 // bound is a control's value at an address that stays from frame to frame,
@@ -83,7 +83,6 @@ func (p *subagentsPage) flag(key string) *bound[bool] {
 // The choices of the editor's Segmented controls, by their stored values.
 var (
 	presetModes  = []string{proto.SpawnModeTUI, proto.SpawnModeExec}
-	presetTiers  = []string{"", "standard", "fast"}
 	presetLevels = []string{"", "auto", "confirm"}
 )
 
@@ -700,11 +699,14 @@ func presetFields(c *ui.Context, t *theme.Tokens, m *Model, e *presetEdit, wide 
 	field(c, t, tx.SettingsSubDescription(), tx.SettingsSubDescriptionNote(), nil, func() {
 		plainField(c, t, &d.Description, tx.SettingsSubDescription())
 	})
+	// The tier's column comes after the model's, which may change the model.
+	var tiers []string
 	presetColumns(c, wide, column, func() {
 		field(c, t, tx.SettingsSubModel(), "", nil, func() { presetModelField(c, t, m, e, tmpl, models, fromServer) })
+		efforts, def := presetEfforts(models, d.Model, tmpl)
+		tiers = presetTiers(models, d.Model, tmpl)
+		presetModelFollow(e, efforts, tiers)
 		field(c, t, tx.SettingsSubEffort(), "", nil, func() {
-			efforts, def := presetEfforts(models, d.Model, tmpl)
-			presetEffortFollow(e, efforts)
 			widget.Select(c, &d.Effort, presetEffortOptions(tx, efforts, def, d.Effort)).AlignSelf(ui.Start).MinWidth(180).Label(tx.SettingsSubEffort())
 		})
 		field(c, t, tx.SettingsSubPermission(), tx.SettingsSubPermissionNote(), nil, func() {
@@ -712,14 +714,14 @@ func presetFields(c *ui.Context, t *theme.Tokens, m *Model, e *presetEdit, wide 
 		})
 	}, func() {
 		// A harness without tiers (agy) has nothing to choose; a tier kept
-		// from elsewhere still shows as the preset's problem.
-		if tmpl.TierFast != (SpawnPiece{}) || tmpl.TierStandard != (SpawnPiece{}) || d.Tier != "" {
+		// from elsewhere still shows, and as the preset's problem.
+		if len(tiers) > 0 || d.Tier != "" {
 			field(c, t, tx.SettingsSubTier(), presetTierNote(tx, tmpl), nil, func() {
-				if e.tier.sync(max(0, slices.Index(presetTiers, d.Tier))) {
-					d.Tier = presetTiers[e.tier.v]
+				values, labels := presetTierChoices(tx, tiers, d.Tier)
+				if e.tier.sync(max(0, slices.Index(values, d.Tier))) {
+					d.Tier = values[min(e.tier.v, len(values)-1)]
 				}
-				widget.Segmented(c, &e.tier.v, []string{tx.SettingsSubTierFollow(), tx.SettingsSubTierStandard(), tx.SettingsSubTierFast()}).
-					AlignSelf(ui.Start).Label(tx.SettingsSubTier())
+				widget.Segmented(c, &e.tier.v, labels).AlignSelf(ui.Start).Label(tx.SettingsSubTier())
 			})
 		}
 		field(c, t, tx.SettingsSubConfirm(), tx.SettingsSubConfirmNote(), nil, func() {
@@ -758,11 +760,15 @@ func presetFields(c *ui.Context, t *theme.Tokens, m *Model, e *presetEdit, wide 
 	})
 }
 
-// presetTierNote says what Fast does for this agent, from its template.
+// presetTierNote says what Fast, and Ultrafast where there is one, do for
+// this agent, from its template.
 func presetTierNote(tx locales.Messages, tmpl *SpawnTemplate) string {
 	piece := cmp.Or(tmpl.TierFast.Flag, tmpl.TierFast.Setting)
 	if piece == "" {
 		return ""
+	}
+	if ultra := cmp.Or(tmpl.TierUltrafast.Flag, tmpl.TierUltrafast.Setting); ultra != "" {
+		return tx.SettingsSubTierUltrafastNote(piece, ultra)
 	}
 	if len(tmpl.FastModels) > 0 {
 		return tx.SettingsSubTierModels(piece, strings.Join(tmpl.FastModels, ", "))

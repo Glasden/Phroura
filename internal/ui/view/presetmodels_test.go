@@ -220,3 +220,97 @@ func TestPresetModelOffline(t *testing.T) {
 		t.Errorf("retry asked %+v", asked)
 	}
 }
+
+// TestPresetTierChoices: the tiers follow the model's entry in the catalog
+// where it lists any, by the template's names (ADR-0102).
+func TestPresetTierChoices(t *testing.T) {
+	tx := locales.In("en")
+	codex, claude := AgentInfoOf(AgentCodex).Spawn, AgentInfoOf(AgentClaude).Spawn
+	models := []proto.AgentModelOption{
+		{ID: "gpt-6.2-sol", Tiers: []string{"priority", "ultrafast"}},
+		{ID: "gpt-6.2-astra", Tiers: []string{"priority"}},
+		{ID: "gpt-daybreak", Tiers: []string{"flex"}},
+		{ID: "gpt-oss"},
+	}
+	all := []string{"standard", "fast", "ultrafast"}
+	for _, tc := range []struct {
+		model string
+		tmpl  *SpawnTemplate
+		want  []string
+	}{
+		{"gpt-6.2-sol", codex, all},
+		{"gpt-6.2-astra", codex, []string{"standard", "fast"}},
+		{"gpt-daybreak", codex, []string{"standard"}}, // lists tiers, none of them ours
+		{"gpt-oss", codex, all},                       // the catalog does not say
+		{"", codex, all},
+		{"typed-by-hand", codex, all},
+		{"opus", claude, []string{"standard", "fast"}},
+		{"", AgentInfoOf(proto.AgentAgy).Spawn, nil},
+	} {
+		if got := presetTiers(models, tc.model, tc.tmpl); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: tiers %v, want %v", tc.model, got, tc.want)
+		}
+	}
+	values, labels := presetTierChoices(tx, all, "")
+	if !slices.Equal(values, []string{"", "standard", "fast", "ultrafast"}) ||
+		!slices.Equal(labels, []string{tx.SettingsSubTierFollow(), tx.SettingsSubTierStandard(), tx.SettingsSubTierFast(), tx.SettingsSubTierUltrafast()}) {
+		t.Fatalf("choices %v %v", values, labels)
+	}
+	values, labels = presetTierChoices(tx, []string{"standard", "fast"}, "pri\u202eority")
+	if len(values) != 4 || values[3] != "pri\u202eority" || strings.ContainsRune(labels[3], '\u202e') {
+		t.Errorf("a tier the list lacks: %q %q", values, labels)
+	}
+	if values, _ := presetTierChoices(tx, nil, "ultrafast"); !slices.Equal(values, []string{"", "ultrafast"}) {
+		t.Errorf("a tier kept on an agent without tiers: %q", values)
+	}
+}
+
+// TestPresetTierFollowsModel: the editor shows Ultrafast for a model that has
+// it, and a pick without it hides it and drops it back to following.
+func TestPresetTierFollowsModel(t *testing.T) {
+	tx := locales.In("en")
+	tt, m := runTall(t, func(now time.Time) *Model {
+		m := subagentsModel(t, "en", now)
+		m.Host.State = ConnConnected
+		m.Do = func(Action) {}
+		m.AgentModels = map[string]AgentModelCatalog{AgentCodex: {Loaded: true, Models: []proto.AgentModelOption{
+			{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Efforts: []string{"low", "high"}, Tiers: []string{"priority", "ultrafast"}},
+			{ID: "gpt-6-astra", Name: "GPT-6-Astra", Efforts: []string{"low", "high"}, Tiers: []string{"priority"}},
+		}}}
+		return m
+	})
+	tt.Frame()
+	if err := tt.Click(tx.SettingsSubEditFor("impl")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	e := m.Settings.SubagentsPage.Edit
+	d := &e.Entry
+	if d.Model != "gpt-6.1-sol" || d.Tier != "fast" {
+		t.Fatalf("fixture %+v", d)
+	}
+	if !slices.Contains(tt.Texts(), tx.SettingsSubTierUltrafast()) || !strings.Contains(strings.Join(tt.Texts(), "\n"), `service_tier="ultrafast"`) {
+		t.Fatalf("Ultrafast or its note missing: %q", tt.Texts())
+	}
+	d.Tier = "ultrafast" // as the control writes it
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), `-c 'service_tier="ultrafast"' `) {
+		t.Error("the final command does not take Ultrafast")
+	}
+	e.modelPick.v = "gpt-6-astra"
+	tt.Frame()
+	tt.Frame()
+	if d.Model != "gpt-6-astra" || d.Tier != "" || d.Effort != "high" {
+		t.Errorf("a model without Ultrafast: model %q tier %q effort %q", d.Model, d.Tier, d.Effort)
+	}
+	if texts := tt.Texts(); slices.Contains(texts, tx.SettingsSubTierUltrafast()) || !slices.Contains(texts, tx.SettingsSubTierFast()) {
+		t.Errorf("tiers for a model without Ultrafast: %q", tt.Texts())
+	}
+	d.Tier = "fast"
+	e.modelPick.v = "gpt-6.1-sol"
+	tt.Frame()
+	tt.Frame()
+	if d.Tier != "fast" || !slices.Contains(tt.Texts(), tx.SettingsSubTierUltrafast()) {
+		t.Errorf("a model with the tier set: tier %q", d.Tier)
+	}
+}

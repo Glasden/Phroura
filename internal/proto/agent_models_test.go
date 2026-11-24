@@ -59,6 +59,11 @@ func TestAgentModelsValidation(t *testing.T) {
 		{ID: "model", Efforts: []string{"high", "high"}},
 		{ID: "model", Efforts: []string{"high"}, DefaultEffort: "low"},
 		{ID: "model", DefaultEffort: "low"},
+		{ID: "model", Tiers: []string{"Priority"}},
+		{ID: "model", Tiers: []string{"ultra-fast"}},
+		{ID: "model", Tiers: []string{""}},
+		{ID: "model", Tiers: []string{strings.Repeat("a", 33)}},
+		{ID: "model", Tiers: []string{"priority", "priority"}},
 	} {
 		if m.Valid() {
 			t.Errorf("invalid option accepted: %+v", m)
@@ -71,7 +76,10 @@ func TestAgentModelsValidation(t *testing.T) {
 	if (AgentModelOption{ID: "model", Efforts: many}).Valid() {
 		t.Error("too many efforts accepted")
 	}
-	valid := AgentModelOption{ID: "claude-fable-5-2[1m]", Name: "Fable", Efforts: []string{"low", "ultra"}, DefaultEffort: "low"}
+	if (AgentModelOption{ID: "model", Tiers: many[:MaxAgentModelTiers+1]}).Valid() || !(AgentModelOption{ID: "model", Tiers: many[:MaxAgentModelTiers]}).Valid() {
+		t.Error("tiers: at most MaxAgentModelTiers")
+	}
+	valid := AgentModelOption{ID: "claude-fable-5-2[1m]", Name: "Fable", Efforts: []string{"low", "ultra"}, DefaultEffort: "low", Tiers: []string{"priority", "ultra_fast"}}
 	if !valid.Valid() || !(AgentModelsResult{Models: []AgentModelOption{valid}}).Valid() || (AgentModelsResult{Models: []AgentModelOption{valid, valid}}).Valid() {
 		t.Fatal("failed to accept a valid catalog or reject duplicate IDs")
 	}

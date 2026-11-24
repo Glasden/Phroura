@@ -358,6 +358,12 @@ func compilePreset(agent Agent, s Subagents, entry Preset) ResolvedPreset {
 			} else {
 				addPiece(tmpl.TierStandard)
 			}
+		case "ultrafast":
+			if tmpl.TierUltrafast == (SpawnPiece{}) {
+				p.add(ProblemTier, "")
+			} else {
+				addPiece(tmpl.TierUltrafast)
+			}
 		default:
 			p.add(ProblemTier, "")
 		}

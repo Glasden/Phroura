@@ -94,12 +94,18 @@ func TestCodexAgentModelParser(t *testing.T) {
 		{"slug":"hidden","visibility":"hide"},
 		{"slug":"bad id","visibility":"list"},
 		{"slug":42,"visibility":"list"},
-		{"slug":"mixed","display_name":7,"visibility":"list","priority":5,"default_reasoning_level":["high"],"supported_reasoning_levels":[{"effort":"low"},{"effort":42},7,{"effort":"high"}]}
+		{"slug":"mixed","display_name":7,"visibility":"list","priority":5,"default_reasoning_level":["high"],"supported_reasoning_levels":[{"effort":"low"},{"effort":42},7,{"effort":"high"}]},
+		{"slug":"tiers","visibility":"list","priority":6,"additional_speed_tiers":["fast","ultrafast","turbo"],"service_tiers":[{"id":"priority","name":"Fast"},{"id":"ultrafast"},{"id":"priority"},{"id":"Bad-Tier"},{"id":7},"flex",{"name":"no id"}]},
+		{"slug":"badtiers","visibility":"list","priority":7,"service_tiers":{"id":"priority"}},
+		{"slug":"notiers","visibility":"list","priority":8,"service_tiers":[]}
 	]}`
 	want := []proto.AgentModelOption{
 		{ID: "all[1m]", Name: "All", Efforts: []string{"none", "minimal", "ultra", "low"}, DefaultEffort: "ultra"},
 		{ID: "noeffort"}, {ID: "unsafe"}, {ID: "longname"}, {ID: "late"},
 		{ID: "mixed", Efforts: []string{"low", "high"}}, // a bad field drops itself, not the model
+		// service_tiers, not additional_speed_tiers (ADR-0102)
+		{ID: "tiers", Tiers: []string{"priority", "ultrafast"}},
+		{ID: "badtiers"}, {ID: "notiers"},
 	}
 	if got := parseCodexAgentModelCatalog([]byte(input)); !reflect.DeepEqual(got, want) || !agentModelsResult(got).Valid() {
 		t.Fatalf("catalog = %#v, want %#v", got, want)

@@ -1,6 +1,9 @@
 package proto
 
-import "slices"
+import (
+	"regexp"
+	"slices"
+)
 
 // MethodAgentModels lists the models a kind offers on this server, for the
 // preset editor (§6.27, ADR-0073).
@@ -10,7 +13,13 @@ const MethodAgentModels = "agent.models"
 const (
 	MaxAgentModels       = 64
 	MaxAgentModelEfforts = 16
+	MaxAgentModelTiers   = 8
 )
+
+var agentModelTier = regexp.MustCompile(`^[a-z_]{1,32}$`)
+
+// ValidAgentModelTier is a service tier as a catalog names it (§6.27).
+func ValidAgentModelTier(s string) bool { return agentModelTier.MatchString(s) }
 
 type AgentModelsParams struct {
 	Agent string `json:"agent"`
@@ -30,20 +39,28 @@ type AgentModelsResult struct {
 }
 
 // AgentModelOption is one model of a catalog: an ID a preset's model can be,
-// its untrusted display name, and the efforts it takes where the agent says.
+// its untrusted display name, and the efforts it takes and the service tiers
+// beyond the standard one it offers, where the agent says (ADR-0102).
 type AgentModelOption struct {
 	ID            string   `json:"id"`
 	Name          string   `json:"name,omitempty"`
 	Efforts       []string `json:"efforts,omitempty"`
 	DefaultEffort string   `json:"defaultEffort,omitempty"`
+	Tiers         []string `json:"tiers,omitempty"`
 }
 
 func (m AgentModelOption) Valid() bool {
-	if !ValidPresetModel(m.ID) || !ValidChatModelName(m.Name) || m.Name == m.ID || len(m.Efforts) > MaxAgentModelEfforts {
+	if !ValidPresetModel(m.ID) || !ValidChatModelName(m.Name) || m.Name == m.ID ||
+		len(m.Efforts) > MaxAgentModelEfforts || len(m.Tiers) > MaxAgentModelTiers {
 		return false
 	}
 	for i, effort := range m.Efforts {
 		if !ValidPresetEffort(effort) || slices.Contains(m.Efforts[:i], effort) {
+			return false
+		}
+	}
+	for i, tier := range m.Tiers {
+		if !ValidAgentModelTier(tier) || slices.Contains(m.Tiers[:i], tier) {
 			return false
 		}
 	}

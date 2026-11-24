@@ -309,6 +309,7 @@ func TestPresetProblemCodes(t *testing.T) {
 		{"permission", func(p *Preset, _ *Subagents) { p.Permission = "bypassPermissions" }, ProblemPermission},
 		{"permissionSyntax", func(p *Preset, _ *Subagents) { p.Permission = "bad'" }, ProblemPermission},
 		{"tier", func(p *Preset, _ *Subagents) { p.Tier = "priority" }, ProblemTier},
+		{"tierUltrafast", func(p *Preset, _ *Subagents) { p.Tier = "ultrafast" }, ProblemTier}, // Claude has none (ADR-0102)
 		{"commandLength", func(p *Preset, _ *Subagents) { p.Command = strings.Repeat("a", MaxPresetCommandBytes+1) }, ProblemTooLong},
 		{"resumeLength", func(p *Preset, _ *Subagents) {
 			p.Command, p.Resume = "raw", strings.Repeat("a", MaxPresetCommandBytes+1)
@@ -483,5 +484,24 @@ func TestSubagentEqualClone(t *testing.T) {
 	empty := Subagents{}
 	if !empty.Equal(empty.Clone()) || empty.Clone().Visibility != nil || empty.Clone().Presets != nil {
 		t.Fatal("zero clone changed")
+	}
+}
+
+// TestPresetUltrafastTier: Codex's Ultrafast compiles to its service tier in
+// both modes and on resume; the catalog does not take part (ADR-0102).
+func TestPresetUltrafastTier(t *testing.T) {
+	for _, mode := range []string{proto.SpawnModeTUI, proto.SpawnModeExec} {
+		entry := Preset{Name: "worker", Kind: proto.AgentCodex, Mode: mode, Model: "gpt-6.2-astra", Tier: "ultrafast"}
+		p := CheckPreset(nil, Subagents{}, entry, "")
+		if !p.Usable() || len(p.Problems) != 0 {
+			t.Fatalf("%s: problems %+v", mode, p.Problems)
+		}
+		const want = `-c 'service_tier="ultrafast"'`
+		for _, line := range []string{p.Command, p.Resume, p.DelegateCommand, p.DelegateResume} {
+			if strings.Count(line, want) != 1 || strings.Contains(line, "priority") {
+				t.Errorf("%s: %q", mode, line)
+			}
+		}
+		checkPresetLines(t, p)
 	}
 }

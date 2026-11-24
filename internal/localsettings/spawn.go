@@ -53,7 +53,7 @@ func (p SpawnPreset) valid() bool {
 	return (p.Model == "" || proto.ValidPresetModel(p.Model)) &&
 		(p.Effort == "" || proto.ValidPresetEffort(p.Effort)) &&
 		(p.Permission == "" || presetPermission.MatchString(p.Permission)) &&
-		slices.Contains([]string{"", "standard", "fast"}, p.Tier) &&
+		slices.Contains([]string{"", "standard", "fast", "ultrafast"}, p.Tier) &&
 		slices.Contains([]string{"", "skip", "join"}, p.Split) && validSystem(p.System)
 }
 func presetKey(p SpawnPreset) string { return p.Kind + "/" + p.Name }
