@@ -97,6 +97,13 @@ func (l *Layout) CanSplit(name, stackID string, side Side, area Rect, m Metrics)
 	return ok && copy.Fits(area, m)
 }
 
+// CanSplitDoc is CanSplit for a doc (ADR-0108).
+func (l *Layout) CanSplitDoc(doc, stackID string, side Side, area Rect, m Metrics) bool {
+	copy := l.Clone()
+	_, ok := copy.SplitDoc(doc, stackID, side)
+	return ok && copy.Fits(area, m)
+}
+
 func (l *Layout) Splitters(area Rect, m Metrics) []Splitter {
 	var out []Splitter
 	l.geometry(area, m, nil, func(s Splitter) { out = append(out, s) })

@@ -14,12 +14,22 @@ const (
 
 // Clean validates the entire tree before filtering, so removed members cannot
 // conceal a duplicate or another structural error. The returned tree is owned
-// by the caller; the input is never changed.
+// by the caller; the input is never changed. The filter applies to sessions.
 func (l *Layout) Clean(keep func(string) bool) *Layout {
+	return l.clean(keep, false)
+}
+
+// StripDocs returns a session-only copy, validating the session layout and
+// dropping document-only stacks.
+func (l *Layout) StripDocs() *Layout {
+	return l.clean(nil, true)
+}
+
+func (l *Layout) clean(keep func(string) bool, stripDocs bool) *Layout {
 	if l == nil {
 		return nil
 	}
-	ids, members := map[string]bool{}, map[string]bool{}
+	ids, names := map[string]bool{}, map[string]bool{}
 	seen := map[*Node]bool{}
 	var valid func(*Node, int) bool
 	valid = func(n *Node, depth int) bool {
@@ -35,12 +45,21 @@ func (l *Layout) Clean(keep func(string) bool) *Layout {
 			}
 			ids[s.ID] = true
 			for _, name := range s.Members {
-				if members[name] {
+				if names[name] {
 					return false
 				}
-				members[name] = true
+				names[name] = true
 			}
-			return true
+			if stripDocs {
+				return true
+			}
+			for _, doc := range s.Docs {
+				if doc == "" || names[doc] {
+					return false
+				}
+				names[doc] = true
+			}
+			return s.Doc == "" || slices.Contains(s.Docs, s.Doc)
 		}
 		return (n.Dir == Row || n.Dir == Col) && n.Ratio > 0 && n.Ratio < 1 && valid(n.A, depth+1) && valid(n.B, depth+1)
 	}
@@ -51,6 +70,16 @@ func (l *Layout) Clean(keep func(string) bool) *Layout {
 	clean = func(n *Node) *Node {
 		if s := n.Stack; s != nil {
 			out := &Stack{ID: s.ID, Active: s.Active}
+			if !stripDocs {
+				for _, doc := range s.Docs {
+					if keep == nil || keep(doc) {
+						out.Docs = append(out.Docs, doc)
+					}
+				}
+				if slices.Contains(out.Docs, s.Doc) {
+					out.Doc = s.Doc
+				}
+			}
 			// A value this build does not know shows the tabs, as an old file does.
 			if s.View == ViewOverview || s.View == ViewGrid {
 				out.View = s.View
@@ -61,9 +90,14 @@ func (l *Layout) Clean(keep func(string) bool) *Layout {
 				}
 			}
 			if len(out.Members) == 0 {
-				return nil
-			}
-			if !slices.Contains(out.Members, out.Active) {
+				if len(out.Docs) == 0 {
+					return nil
+				}
+				out.Active = ""
+				if out.Doc == "" {
+					out.Doc = out.Docs[0]
+				}
+			} else if !slices.Contains(out.Members, out.Active) {
 				out.Active = out.Members[0]
 			}
 			return &Node{Stack: out}

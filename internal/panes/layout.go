@@ -1,4 +1,4 @@
-// Package panes models terminal stacks and their split tree without UI dependencies.
+// Package panes models pane stacks and their split tree without UI dependencies.
 package panes
 
 import (
@@ -47,6 +47,11 @@ type Stack struct {
 	Active  string   `json:"active"`
 	// View is what the user chose for the stack. Shows says what that comes to.
 	View View `json:"view,omitempty"`
+	// Docs are the documents the stack holds after its sessions (ADR-0108), in
+	// their tab order; Doc is the one it shows over its sessions, "" for its
+	// sessions. Neither is saved.
+	Docs []string `json:"-"`
+	Doc  string   `json:"-"`
 }
 
 // Shows is how the stack shows its members now: with fewer than two there is
@@ -101,6 +106,7 @@ func cloneNode(n *Node) *Node {
 	if n.Stack != nil {
 		s := *n.Stack
 		s.Members = slices.Clone(s.Members)
+		s.Docs = slices.Clone(s.Docs)
 		out.Stack = &s
 	}
 	return &out
@@ -124,7 +130,8 @@ func equalNodes(a, b *Node) bool {
 		if a.Stack != b.Stack {
 			return false
 		}
-	} else if a.Stack.ID != b.Stack.ID || a.Stack.Active != b.Stack.Active || a.Stack.View != b.Stack.View || !slices.Equal(a.Stack.Members, b.Stack.Members) {
+	} else if a.Stack.ID != b.Stack.ID || a.Stack.Active != b.Stack.Active || a.Stack.View != b.Stack.View ||
+		a.Stack.Doc != b.Stack.Doc || !slices.Equal(a.Stack.Members, b.Stack.Members) || !slices.Equal(a.Stack.Docs, b.Stack.Docs) {
 		return false
 	}
 	return equalNodes(a.A, b.A) && equalNodes(a.B, b.B)
@@ -186,9 +193,11 @@ func (l *Layout) Members() []string {
 
 func (l *Layout) Single() bool { return l != nil && l.Root != nil && l.Root.Stack != nil }
 
-// Plain says that the tree holds nothing the window's tabs do not: one stack, in
-// its tabs. No tree stands for that (ADR-0017).
-func (l *Layout) Plain() bool { return l.Single() && l.Root.Stack.View == ViewTabs }
+// Plain says whether the tree can be represented by the window's session tabs:
+// one stack in tab mode with no documents (ADR-0017, ADR-0108).
+func (l *Layout) Plain() bool {
+	return l.Single() && l.Root.Stack.View == ViewTabs && len(l.Root.Stack.Docs) == 0
+}
 
 // SetView sets how a stack shows its members. It changes nothing else: not the
 // tree, its ratios, nor the focus.
@@ -240,6 +249,9 @@ func (l *Layout) Open(name string) {
 		l.Activate(s.ID, name)
 		return
 	}
+	if l.StackOfDoc(name) != nil {
+		return
+	}
 	s := l.FocusStack()
 	if s == nil {
 		stacks := l.Stacks()
@@ -278,15 +290,26 @@ func (l *Layout) Close(name string) bool {
 	i := slices.Index(s.Members, name)
 	s.Members = slices.Delete(s.Members, i, i+1)
 	if len(s.Members) == 0 {
-		var nearest string
-		l.Root, nearest = removeLeaf(l.Root, s.ID)
-		if l.Focus == s.ID {
-			l.Focus = nearest
+		s.Active = ""
+		if s.Doc == "" && len(s.Docs) > 0 {
+			s.Doc = s.Docs[0]
 		}
 	} else if s.Active == name {
 		s.Active = s.Members[min(i, len(s.Members)-1)]
 	}
+	l.removeEmptyStack(s)
 	return true
+}
+
+func (l *Layout) removeEmptyStack(s *Stack) {
+	if len(s.Members)+len(s.Docs) != 0 {
+		return
+	}
+	var nearest string
+	l.Root, nearest = removeLeaf(l.Root, s.ID)
+	if l.Focus == s.ID {
+		l.Focus = nearest
+	}
 }
 
 // removeLeaf returns the surviving subtree and the nearest stack to the removed leaf.
@@ -330,16 +353,21 @@ func edgeStack(n *Node, last bool) string {
 }
 
 func (l *Layout) Reorder(stackID string, from, to int) {
-	s := l.Stack(stackID)
-	if s == nil || from < 0 || from >= len(s.Members) || to < 0 || to > len(s.Members) || to == from || to == from+1 {
-		return
+	if s := l.Stack(stackID); s != nil {
+		s.Members = reorder(s.Members, from, to)
 	}
-	name := s.Members[from]
-	s.Members = slices.Delete(s.Members, from, from+1)
+}
+
+func reorder(names []string, from, to int) []string {
+	if from < 0 || from >= len(names) || to < 0 || to > len(names) || to == from || to == from+1 {
+		return names
+	}
+	name := names[from]
+	names = slices.Delete(names, from, from+1)
 	if to > from {
 		to--
 	}
-	s.Members = slices.Insert(s.Members, to, name)
+	return slices.Insert(names, to, name)
 }
 
 func (l *Layout) Move(name, stackID string, at int) bool {
@@ -354,13 +382,13 @@ func (l *Layout) Move(name, stackID string, at int) bool {
 		l.Close(name)
 		target.Members = slices.Insert(target.Members, at, name)
 	}
-	target.Active, l.Focus = name, stackID
+	target.Active, target.Doc, l.Focus = name, "", stackID
 	return true
 }
 
 func (l *Layout) Split(name, stackID string, side Side) (string, bool) {
 	source, target := l.StackOf(name), l.Stack(stackID)
-	if source == nil || target == nil || side < Left || side > Bottom || source == target && len(source.Members) == 1 {
+	if source == nil || target == nil || side < Left || side > Bottom || source == target && len(source.Members)+len(source.Docs) == 1 {
 		return "", false
 	}
 	id := l.nextID().next()
@@ -398,7 +426,7 @@ func (l *Layout) Insert(names []string, stackID string, side Side, v View) (stri
 		return "", false
 	}
 	for _, name := range names {
-		if name == "" || l.StackOf(name) != nil {
+		if name == "" || l.StackOf(name) != nil || l.StackOfDoc(name) != nil {
 			return "", false
 		}
 	}
@@ -409,14 +437,17 @@ func (l *Layout) Insert(names []string, stackID string, side Side, v View) (stri
 
 // Join adds sessions no stack holds to the end of a stack, leaving the focus and what
 // it shows as they are, as Insert does. Those a stack holds already stay where they
-// are.
+// are. A document-only stack gets its first active session behind the document.
 func (l *Layout) Join(names []string, stackID string) bool {
 	s := l.Stack(stackID)
 	if s == nil {
 		return false
 	}
 	for _, name := range names {
-		if name != "" && l.StackOf(name) == nil {
+		if name != "" && l.StackOf(name) == nil && l.StackOfDoc(name) == nil {
+			if len(s.Members) == 0 && len(s.Docs) > 0 {
+				s.Active = name
+			}
 			s.Members = append(s.Members, name)
 		}
 	}
@@ -447,13 +478,16 @@ func (s *idSequence) next() string {
 }
 
 func (l *Layout) Rename(old, name string) {
+	if l.StackOfDoc(name) != nil {
+		return
+	}
 	for _, s := range l.Stacks() {
 		for i, member := range s.Members {
 			if member == old {
 				s.Members[i] = name
 			}
 		}
-		if s.Active == old {
+		if len(s.Members) > 0 && s.Active == old {
 			s.Active = name
 		}
 	}
