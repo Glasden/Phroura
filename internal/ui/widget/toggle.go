@@ -37,6 +37,9 @@ func Segmented(c *ui.Context, selected *int, labels []string, o ...Opt) ui.Eleme
 			if locked {
 				seg.Disabled(true).Tooltip(tip)
 			}
+			if cfg.clicked != nil && !locked && seg.Clicked() {
+				*cfg.clicked = i
+			}
 			on := i == *selected
 			fg := s.Text
 			if on || seg.Hovered() && !locked {

@@ -17,7 +17,13 @@ type opts struct {
 	compact        bool
 	installedFonts []FontChoice
 	locked         map[int]string
+	clicked        *int
 }
+
+// Clicked has a Segmented set *i to the segment clicked in this frame, the
+// chosen one too, which changes nothing: a segment that opens a menu opens
+// it again. *i is left alone in a frame with no click.
+func Clicked(i *int) Opt { return func(o *opts) { o.clicked = i } }
 
 // Locked makes segment i of a Segmented unavailable: it shows a lock
 // before its label and tip as its tooltip, saying why (docs/DESIGN.md
