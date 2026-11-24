@@ -92,7 +92,7 @@
 - **协议**：§2 的目录加 `stats/` 和 `prices.json`；新的一节写统计进程和 OTel 接收端；§6 加 `stats.subscribe`、`stats.unsubscribe`、`stats.summary`；§5.5 `agent.context` 加可选的 `categories`（`phroura context` 原样转交）；§7.6 setup 加 `--otel`。新方法和可选字段都不升版本。
 - **DESIGN**：§9.11.10 会话数据，§11.4 多一块 OTel；主题加 `Stats` 一组 token（四档灰、圆环尺寸、大数字号）。
 - **服务器**：多一个常驻进程，空闲时只是在等。账本每月大约 20 MB（按本机 16 天 36,237 个 Claude 请求估），旧月份压缩后小得多。helper 只用 `net/http`、`encoding/json`、`compress/gzip`，不变量 7 不受影响。
-- **没开 OTel 的用户**：Claude 和 Codex 都少了旁路请求，Claude 的 TTFT 是推算的，Codex 没有逐请求的 TTFT。面板和统计都写明数据来源。
+- **没开 OTel 的用户**：Claude 和 Codex 都少了旁路请求（真实工作里分别约占费用的 4% 和 token 的 0.2%，S36），Claude 的 TTFT 是推算的，Codex 没有逐请求的 TTFT。面板和统计都写明数据来源。
 - **Claude 格式变了**：`api-request` 行哪天没了，只丢掉推算的 TTFT 和"请求中"。token 和费用在 assistant 行的 `usage` 里，不受影响。
 - **范围外**：手机端不在本 ADR 里，以后要做可以直接用 `stats.*`。
 
@@ -124,9 +124,9 @@
 
 S36 已经跑过，记录在 `spikes/36-session-stats/`：
 
-1. **Codex 的 OTel 能用。** JSON 格式和 Bearer 头都没问题，留哪些事件、怎么配见第 3、4 条。事件里没有 `response_id`，按会话、时刻和 token 和记录对上了。Codex 的记录也漏旁路请求。交互模式（TUI）里的旁路请求、压缩、guardian 复核**没测**。
+1. **Codex 的 OTel 能用。** JSON 格式和 Bearer 头都没问题，留哪些事件、怎么配见第 3、4 条。事件里没有 `response_id`，按会话、时刻和 token 和记录对上了。Codex 的记录也漏旁路请求。交互模式（TUI）的旁路请求在真实工作里测过（第 3 条）；压缩、guardian 复核那段时间没发生，**没测**。
 2. **Claude 两边按 `req_` 编号对得上**，6 个请求的 token 全部一致。
-3. **旁路请求占多少**：小会话里占 Claude 自己算的费用的 12%。真实工作里的占比：用户同意后，2026-11-23 12:53Z 起在用户自己的配置上开着 OTel 跑一天（只有之后新开的 agent 进程会发），结果**还没出**。
+3. **旁路请求占多少**：小会话里占 Claude 自己算的费用的 12%。真实工作里（2026-11-23 至 24，用户自己的配置，15 小时）：Claude 8 个会话、648 个请求，记录漏掉的占它自己算的费用的 3.7%，其中压缩 3.1%、`prompt_suggestion` 0.6%、起标题约为 0；前后两半是 3.1% 和 4.5%；主线程和子代理的请求全在记录里。Codex TUI 18 个会话，漏掉的是预热和 gpt-5.6-luna 的小请求，占 token 约 0.2%。
 4. **`usage.iterations` 怎么计费**：本机 36,252 个请求里没有一个多于一项，**验证不了**。实现时遇到多项，就按迭代分别用各自的模型计价。
 5. **token 的口径**：Codex 的输入含缓存命中，输出含推理；agy 的输入不含缓存读。Codex 的缓存写在本机从来没出现过非 0，算不算在输入里**定不了**。
 6. **进程被关掉时**：SIGHUP（`tmux kill-session`）之后，最后一批照样发出。`kill -9` **没测**。
