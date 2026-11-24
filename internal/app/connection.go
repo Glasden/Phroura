@@ -529,7 +529,8 @@ func (a *App) channelOptions(c *connection) chana.Options {
 			}
 			return a.permissionSession(o)
 		},
-		RunDir: a.o.RunDir, Server: localstate.HostKey(a.o.Host), Logf: a.o.Logf,
+		RoutesReady: func() bool { return c.ctx.Err() == nil && c.routesReady.Load() },
+		RunDir:      a.o.RunDir, Server: localstate.HostKey(a.o.Host), Logf: a.o.Logf,
 		OnStatus: func(s chana.Status) {
 			a.o.Platform.Post(func() {
 				if a.live(c) {

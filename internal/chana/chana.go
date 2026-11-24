@@ -73,7 +73,13 @@ type Options struct {
 	// too: they say so (§5.3).
 	Browser Browser
 	Session func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
-	RunDir  string                                  // relative to the remote home; proto.RunDir when empty
+	// RoutesReady reports whether Session can resolve yet: the terminal
+	// knows no session before channel B's first tmux snapshot. Reports
+	// that resolve to no session then fail with not_ready instead of being
+	// dropped, so the helper caches nothing and reports again (§5.5). Nil
+	// is always ready.
+	RoutesReady func() bool
+	RunDir      string // relative to the remote home; proto.RunDir when empty
 	// Server names the server in this process (ADR-0088), the same for
 	// each of its connections whatever address it reached: with RunDir it
 	// keys the lock that holds a connection's setup apart from the last

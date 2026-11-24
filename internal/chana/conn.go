@@ -328,6 +328,9 @@ func (s *session) sessionStatus(ctx context.Context, req *proto.Request) (any, s
 	p.Message = s.a.safeText(p.Message)
 	origin := s.origin
 	result, err := s.authorize(ctx, req, Situation{}, 0, "", "", func(_ context.Context, owner *proto.SessionInfo, _ any) (any, error) {
+		if owner == nil && !s.a.routesReady() {
+			return nil, errRoutesNotReady
+		}
 		if owner != nil {
 			s.a.opts.OnStatus(Status{Origin: origin, Session: *owner, Params: p})
 		}
@@ -356,6 +359,9 @@ func (s *session) agentModel(ctx context.Context, req *proto.Request) (any, stri
 	p.Model.Name = s.a.safeText(p.Model.Name)
 	origin := s.origin
 	result, err := s.authorize(ctx, req, Situation{}, 0, "", "", func(_ context.Context, owner *proto.SessionInfo, _ any) (any, error) {
+		if owner == nil && !s.a.routesReady() {
+			return nil, errRoutesNotReady
+		}
 		if owner != nil && p.Model.Valid() {
 			s.a.opts.OnModel(Model{Origin: origin, Session: *owner, Params: p})
 		}
@@ -363,6 +369,15 @@ func (s *session) agentModel(ctx context.Context, req *proto.Request) (any, stri
 		return struct{}{}, nil
 	})
 	return result, "", err
+}
+
+// errRoutesNotReady answers a report that resolved to no session before the
+// terminal knows its sessions: that says nothing about the session, and a
+// success would let the helper cache a report the terminal dropped (§5.5).
+var errRoutesNotReady = proto.Errorf(proto.CodeNotReady, "the terminal does not know its sessions yet")
+
+func (a *Channel) routesReady() bool {
+	return a.opts.RoutesReady == nil || a.opts.RoutesReady()
 }
 
 // containsToken also rejects case variants before URL normalization can expose them.
@@ -616,6 +631,9 @@ func (s *session) agentContext(ctx context.Context, req *proto.Request) (any, st
 	}
 	origin := s.origin
 	result, err := s.authorize(ctx, req, Situation{}, 0, "", "", func(_ context.Context, owner *proto.SessionInfo, _ any) (any, error) {
+		if owner == nil && !s.a.routesReady() {
+			return nil, errRoutesNotReady
+		}
 		if owner != nil {
 			s.a.opts.OnContext(Context{Origin: origin, Session: *owner, Params: p})
 		}
