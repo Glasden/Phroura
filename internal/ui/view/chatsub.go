@@ -68,6 +68,18 @@ func (p *ChatPane) subShown(tx locales.Messages) (name, about, state string, liv
 					}
 				}
 			}
+			// A link opens a workflow's agent by its conversation alone (ADR-0110 §8).
+			for i := range g.flows {
+				w := &g.flows[i]
+				for k := range w.Agents {
+					if agent := &w.Agents[k]; agent.ID == sub.ID {
+						if name = agent.Label; name == "" {
+							name = tx.ChatItemAgent()
+						}
+						return name, chatJoin(w.Name, agent.Phase, agent.Model), agent.State, g.live
+					}
+				}
+			}
 			continue
 		}
 		if i, ok := g.byRun[sub.Run]; ok {

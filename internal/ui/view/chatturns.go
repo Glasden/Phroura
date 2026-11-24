@@ -28,8 +28,9 @@ const (
 	// what started it, as the user's message just sent: its line, till its work or its
 	// reply comes.
 	chatEntryStarted
-	// chatEntryChanges is the card of the files an ended turn changed (ADR-0039), on a
-	// row of its own where the turn doesn't end in a reply to hold it.
+	// chatEntryChanges is the cards of an ended turn, the documents it wrote for the
+	// user (ADR-0110 §8) and the files it changed (ADR-0039), on a row of their own
+	// where the turn doesn't end in a reply to hold them.
 	chatEntryChanges
 )
 
@@ -40,8 +41,8 @@ type chatEntry struct {
 	item int
 	// turn is the turn the row is part of, -1 for none.
 	turn int
-	// card says that the row, a reply that ends its turn, holds the turn's card of
-	// changes under its text, over its copy button (ADR-0039).
+	// card says that the row, a reply that ends its turn, holds the turn's cards
+	// under its text, over its copy button (ADR-0039).
 	card bool
 }
 
@@ -82,6 +83,9 @@ type chatTurn struct {
 	// changes are the files it changed, as its card lists them: only for a turn
 	// that ended, while the cards show (ADR-0039).
 	changes []chatFileChange
+	// artifacts are the documents it wrote for the user, a card each: only for a
+	// turn that ended (ADR-0110 §8).
+	artifacts []chatArtifact
 }
 
 // key is the key of the turn's work: its first item's, or what started it when it has
@@ -226,6 +230,9 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 	if p.cards && t.state != chatTurnRunning {
 		t.changes = p.changesIn(from, end)
 	}
+	if t.state != chatTurnRunning {
+		t.artifacts = p.artifactsIn(from, end)
+	}
 	turn := len(p.turns)
 	p.turns = append(p.turns, t)
 	if start >= 0 {
@@ -242,7 +249,7 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 			p.entries = append(p.entries, chatEntry{kind: chatEntryItem, item: k, turn: turn})
 		}
 	}
-	if len(t.changes) == 0 {
+	if len(t.changes) == 0 && len(t.artifacts) == 0 {
 		return
 	}
 	// Under the reply, as close to its text as Claude desktop has it; on a row of its
@@ -266,10 +273,46 @@ type chatFileChange struct {
 	refs           []proto.ChatTurnChange
 }
 
-// chatChanges says that a call changes files: what a turn's card counts.
+// chatChanges says that a call changes files: what a turn's card counts. What an
+// agent writes in its own directory, its plans and drafts, isn't the workspace's
+// (ADR-0090 §6).
 func chatChanges(it *ChatItem) bool {
 	k := chatToolKindOf(it.Tool)
-	return it.Kind == proto.ChatKindToolUse && (k == chatToolEdit || k == chatToolWrite) && !it.Script
+	return it.Kind == proto.ChatKindToolUse && (k == chatToolEdit || k == chatToolWrite) && !it.Script && !it.AgentDir
+}
+
+// chatArtifact is a document a turn wrote for the user (ADR-0110 §8): where it is,
+// what the agent last said of it, and whether it asked for the user's review.
+type chatArtifact struct {
+	path, summary string
+	feedback      bool
+}
+
+// artifactsIn are the documents the calls of the items from to end wrote for the
+// user, in the order they first did: each call that did, whose result says it did.
+// A document written more than once is one, with the last summary told and asking
+// for review if any of the calls did.
+func (p *ChatPane) artifactsIn(from, end int) []chatArtifact {
+	var out []chatArtifact
+	at := map[string]int{}
+	for k := from; k < end; k++ {
+		it := &p.items[k]
+		a := it.Artifact
+		if it.Kind != proto.ChatKindToolUse || a == nil || !a.Valid() || it.Result == nil || it.Result.Error {
+			continue
+		}
+		i, ok := at[a.Path]
+		if !ok {
+			i = len(out)
+			at[a.Path] = i
+			out = append(out, chatArtifact{path: a.Path})
+		}
+		if a.Summary != "" {
+			out[i].summary = a.Summary
+		}
+		out[i].feedback = out[i].feedback || a.Feedback
+	}
+	return out
 }
 
 // changesIn are the files the calls of the items from to end changed, in the order

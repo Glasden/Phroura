@@ -467,6 +467,10 @@ func (s AgentSpec) SubagentTranscript(record string) string {
 	return match[1] + ".jsonl"
 }
 
+// ConversationLinks says that the agent's replies name conversations by
+// conversation://<uuid>, their records lying beside its own (ADR-0090 §6).
+func (s AgentSpec) ConversationLinks() bool { return s.subagentSibling != "" }
+
 // SubagentRecord is where the record of subagent id of the conversation of
 // transcript lies, one of the workflow run's when run is not empty. It returns an
 // empty string if the agent keeps none or a name does not fit the layout.

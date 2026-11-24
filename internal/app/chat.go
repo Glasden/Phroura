@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -845,6 +846,10 @@ func (a *App) chatHistory(name, tab string) {
 // not be up: only what needs nothing of a tab opens then. A link there looks like one
 // to click, unlike text in the terminal: one that opens nothing says so.
 func (a *App) chatLink(name, link string) {
+	if m := conversationLink.FindStringSubmatch(link); m != nil {
+		a.chatConversationLink(name, m[1])
+		return
+	}
 	tab := a.terminals[name]
 	kind, _ := classifyLink(link)
 	if kind == linkDiscard {
@@ -857,6 +862,36 @@ func (a *App) chatLink(name, link string) {
 		return
 	}
 	a.openTerminalLink(tab, link)
+}
+
+// conversationLink is a link to a conversation, as agy writes one to a subagent's,
+// a workflow agent's or a swarm member's (ADR-0090 §6): its UUID in lower case, and
+// nothing more.
+var conversationLink = regexp.MustCompile(`^conversation://([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`)
+
+// chatConversationLink opens the record of conversation id, which a link in name's
+// Chat names, in the session's subagents tab, read only, as the user clicked it
+// (invariant 4): a record beside the conversation's own, under the same root. One to
+// the conversation itself is what the Chat shows already, and does nothing; an agent
+// whose records don't lie so writes no such links, and the link is one the terminal
+// can't open.
+// It never reaches the system's handler of URLs. UI thread.
+func (a *App) chatConversationLink(name, id string) {
+	cs := a.chats[name]
+	if cs == nil {
+		return
+	}
+	spec, _ := proto.LookupAgent(cs.agent)
+	file := spec.SubagentRecord(cs.path, "", id)
+	switch {
+	case !spec.ConversationLinks():
+		if !a.shutdown {
+			a.linkToasts = append(a.linkToasts, linkToast{unsupported: true})
+		}
+	case file != "":
+		// "" is the conversation itself, or a record that doesn't fit the layout.
+		a.chatSubShow(name, id, "")
+	}
 }
 
 // chatCopy writes to the clipboard, which may block.

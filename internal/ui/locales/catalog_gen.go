@@ -23280,6 +23280,70 @@ func (msgs Messages) ChatChangesViewTip() string {
 	return Catalog.Format(msgs.locale, "chatChangesViewTip", nil)
 }
 
+// ChatArtifactLabel says "Document {name}"
+// in the language the app shows.
+//
+// Chat: accessible label of the card of a document the agent wrote for the
+// user (an agy artifact, ADR-0110 §8) at the end of a turn. name is the
+// file name.
+func ChatArtifactLabel(name string) string { return In(i18n.Locale()).ChatArtifactLabel(name) }
+
+// ChatArtifactLabel says "Document {name}"
+// in the language of msgs.
+//
+// Chat: accessible label of the card of a document the agent wrote for the
+// user (an agy artifact, ADR-0110 §8) at the end of a turn. name is the
+// file name.
+func (msgs Messages) ChatArtifactLabel(name string) string {
+	return Catalog.Format(msgs.locale, "chatArtifactLabel", map[string]any{"name": name})
+}
+
+// ChatArtifactReview says "Review requested"
+// in the language the app shows.
+//
+// Chat: small tag on a document card: the agent asked the user to review
+// this document.
+func ChatArtifactReview() string { return In(i18n.Locale()).ChatArtifactReview() }
+
+// ChatArtifactReview says "Review requested"
+// in the language of msgs.
+//
+// Chat: small tag on a document card: the agent asked the user to review
+// this document.
+func (msgs Messages) ChatArtifactReview() string {
+	return Catalog.Format(msgs.locale, "chatArtifactReview", nil)
+}
+
+// ChatArtifactOpen says "Open"
+// in the language the app shows.
+//
+// Chat: button on a document card that opens the document in the right
+// pane.
+func ChatArtifactOpen() string { return In(i18n.Locale()).ChatArtifactOpen() }
+
+// ChatArtifactOpen says "Open"
+// in the language of msgs.
+//
+// Chat: button on a document card that opens the document in the right
+// pane.
+func (msgs Messages) ChatArtifactOpen() string {
+	return Catalog.Format(msgs.locale, "chatArtifactOpen", nil)
+}
+
+// ChatArtifactOpenTip says "Open this document in the right pane"
+// in the language the app shows.
+//
+// Chat: tooltip of the Open button on a document card.
+func ChatArtifactOpenTip() string { return In(i18n.Locale()).ChatArtifactOpenTip() }
+
+// ChatArtifactOpenTip says "Open this document in the right pane"
+// in the language of msgs.
+//
+// Chat: tooltip of the Open button on a document card.
+func (msgs Messages) ChatArtifactOpenTip() string {
+	return Catalog.Format(msgs.locale, "chatArtifactOpenTip", nil)
+}
+
 // ChatChangesFile says "Show the changes to {file} in the right pane"
 // in the language the app shows.
 //

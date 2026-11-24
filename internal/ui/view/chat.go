@@ -422,7 +422,7 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 				chatStarted(c, t, m, p, name, e.turn)
 				return
 			case chatEntryChanges:
-				chatChangeCard(c, t, m, p, e.turn)
+				chatTurnCards(c, t, m, p, name, e.turn)
 				return
 			}
 			it := &p.items[e.item]
@@ -433,7 +433,7 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 			case proto.ChatKindText:
 				chatReply(c, t, m, p, name, it)
 				if e.card {
-					ui.Column(c).Shrink(0).Padding(t.Space(3), 0, 0, 0).Children(func() { chatChangeCard(c, t, m, p, e.turn) })
+					ui.Column(c).Shrink(0).Padding(t.Space(3), 0, 0, 0).Children(func() { chatTurnCards(c, t, m, p, name, e.turn) })
 				}
 				chatActions(c, t, m, p, it, hover, ui.Start)
 			case proto.ChatKindThinking:
