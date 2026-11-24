@@ -2063,6 +2063,7 @@ serve 依次做：
 {"offset": 48100, "kind": "toolResult", "toolId": "toolu_08", "text": "(dispatched #1)"}
 {"offset": 49000, "kind": "toolUse", "toolId": "repl_00000000-0000-4000-a000-000000000003", "tool": "Bash", "summary": "go test ./...", "text": "go test ./...", "nested": true}
 {"offset": 49100, "kind": "toolResult", "toolId": "repl_00000000-0000-4000-a000-000000000003", "text": "ok demo"}
+{"offset": 53000, "kind": "toolUse", "toolId": "s12", "tool": "write_file", "title": "Write the implementation plan", "summary": "/home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25/implementation_plan.md", "text": "Path: /home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25/implementation_plan.md\nContent: # Plan …", "bytes": 1840, "agentDir": true, "artifact": {"path": "/home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25/implementation_plan.md", "summary": "Move the login form to the new API in three steps", "feedback": true}}
 ```
 
 | `kind` | 含义 | 字段 |
@@ -2070,7 +2071,7 @@ serve 依次做：
 | `user` | 用户消息 | `text`；`images`：图片的个数，图片本身不传，用 `chat.image`（§6.17，省略 `toolId`）取。Claude 的文字去掉开头那串图片占位 `[Image #N]`，只去 `imagePasteIds` 里的 |
 | `text` | agent 的正文，可以渲染 Markdown | `text`；`fromThinking`：记录里是思考块，适配器判断它是正文（ADR-0023）。内容是改写过的，界面不声称是模型的原话 |
 | `thinking` | 思考 | `text`；`durationMs` |
-| `toolUse` | 工具调用 | `toolId`、`tool`；`summary`：一行摘要，可以空；`text`：输入，纯文本，Bash 只放命令，ExitPlanMode 的非空字符串 `input.plan` 只放计划原文（空或不是字符串时按通用工具输入显示）；可选的 `title` 取任意工具 `input.description` 的非空字符串，和 `summary` 一样取第一个非空行、折叠空白，最多 200 个 rune，空或不是字符串时省略；可选的 `bytes` 给 Write 或下文 agy 的写文件工具，是写入内容字符串截断前的字节数（Claude 取 `input.content`），空内容为 0，没有字符串内容时省略 |
+| `toolUse` | 工具调用 | `toolId`、`tool`；`summary`：一行摘要，可以空；`text`：输入，纯文本，Bash 只放命令，ExitPlanMode 的非空字符串 `input.plan` 只放计划原文（空或不是字符串时按通用工具输入显示）；可选的 `title` 取任意工具 `input.description` 的非空字符串，和 `summary` 一样取第一个非空行、折叠空白，最多 200 个 rune，空或不是字符串时省略；可选的 `bytes` 给 Write 或下文 agy 的写文件工具，是写入内容字符串截断前的字节数（Claude 取 `input.content`），空内容为 0，没有字符串内容时省略；可选的 `agentDir`、`artifact` 只给 agy 写、改文件的调用，见下文 agy 的来源 |
 | `toolResult` | 工具结果，按 `toolId` 和调用配对 | `toolId`；`text`：输出，可以空；`error`；可选的 `images` 是结果里能用 `chat.image`（§6.17）取的图片的个数，图片本身不传，为 0 时省略（ADR-0039）：Claude 数 `tool_result.content` 数组里 `type` 为 `image`、`source.type` 为 `base64` 的块（`text` 里照旧写 `[image]`），Codex 数 `*_output` 的 `output` 数组里 `type` 为 `input_image`、`image_url` 以 `data:` 开头的元素；可选的 `added`、`removed` 和 `patch` 只在用户记录恰好一个 `tool_result` 块时取顶层 `toolUseResult`，多个或无法确认数量时都省略；没有对象或没有数组 `structuredPatch` 时都省略。`added`、`removed` 总是一起给，统计所有 hunk 的 `lines` 字符串里以 `+`、`-` 开头的行；空数组且 `type` 为 `create` 时，按字符串 `content` 的 `\n` 分行（结尾换行不多算，空内容为 0），`added` 为行数、`removed` 为 0，没有字符串内容时都省略。`patch` 是统一差异正文，无 `---`/`+++` 文件头：每个 hunk 为 `@@ -oldStart,oldLines +newStart,newLines @@`，后接原样的 `lines`，用 `\n` 连接；新建文件是 `@@ -0,0 +1,N @@`，每行内容前加 `+`。hunk 字段缺失或类型不对时省略 `patch`，行数按能数的数；正文超过 64 KiB 时省略 `patch`，只保留行数；`patch` 总是完整的，和 `truncated` 无关 |
 | `notice` | 提示 | `notice`：`interrupted`（用户中断）、`apiError`、`compacted`（上下文被压缩）、`command`（本地命令的输出）、`task`（后台任务的通知）、`turnEnd`（回合结束，带 `durationMs`）、`info`、`skipped`（这一行太大，没有解析）、`wake`（agent 空闲时，它留在后台的东西有了消息，开启一个回合；Claude Code Mode 不带 `text`，agy 是 swarm 留言板的新留言，见下面各自的来源）；`text` 可选。`task` 可选地带 `toolId`（发起这个任务的调用）、`ref`（任务的 id）和 `task` 对象（见下，ADR-0045） |
 
@@ -2129,6 +2130,10 @@ serve 依次做：
   | 其余 | 其他 | 没有 |
 
   正文是参数逐项列出的通用格式。改文件的增删行数写在**结果行**上，取自结果文字里的 `(+a/-r lines)`，两个数同时给。按工具名归类的表有三处（终端的工具分类、helper 的回合摘要、手机端的回合），三处都加上这些名字，记录里的名字不改写。
+
+- **产物和 agy 自己的文件**（ADR-0090 第 6 条、ADR-0110 §8）。上表"写""改"两类的 `toolUse` 行另有两个可选字段，都只看这一行自己的参数和记录的路径，不读别的文件：
+  - `agentDir`：摘要的路径是干净的绝对路径，并且在这份记录所在的 `brain/` 之下（记录路径里 `/brain/` 及之前的部分，任何对话的目录都算）时为 `true`，否则省略。这类文件是 agy 的计划书、草稿和产物，不在工作区：Chat 的变更卡片、`turns.subscribe` 的 `files` 都不算它（ADR-0039 的卡片只说仓库的改动）。
+  - `artifact`：这次写、改的是给用户看的产物文档时带，`{"path", "summary", "feedback"}`。满足任一条件就算：参数里的 `ArtifactMetadata` 是对象，而且其中的 `UserFacing` 不是 `false`（缺省、`null` 都算）；或者摘要路径的上一级目录正好是这份记录所属对话的目录（`brain/<id>`），文件名不以 `.` 开头、不以 `.metadata.json` 结尾（agy 自己写的旁注文件）。`path` 是摘要的路径，要是干净的绝对路径、合法 UTF-8、不含控制字符、最长 4096 字节，不合格的整个省略 `artifact`。`summary` 取 `ArtifactMetadata.Summary` 的非空字符串，空白折叠成一个空格、最多 300 个 rune，没有就省略；`feedback` 在 `ArtifactMetadata.RequestFeedback` 为 `true` 时为 `true`，否则省略。结果是不是错误不影响这两个字段，终端自己看配对的结果。
 
 - 行的 `at` 取 `created_at`（秒精度）；回合摘要也按适配器取这个时间。
 - 工具结果和用户行的图片见上表和 §6.17（ADR-0063 取代第一版的“恒为 0”，ADR-0090 第 7 条取代“`logs/media/` 下的不取”）；“上一轮”见 §6.18；子 agent 的记录不提供。
@@ -2859,7 +2864,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
   - `end` 和 `endedAt` 只在回合结束了时有，判断同 Chat：最后一个不是 `turnEnd` 的行是 `apiError`、而回合没被打断时是 `error`；有 `interrupted` 是 `interrupted`；有 `turnEnd`、或者后面又开始了一个回合是 `done`。都没有、而快照里这个 agent 的 `state` 是 `idle` 时也算 `done`：Claude 不是每个回合都写 `turnEnd`。`endedAt` 是回合里最后一条带时间的行的时间。`durationMs` 取 `turnEnd`（被打断的取 `interrupted`，出错的取那条 `apiError`）带的，没有省略。`error` 只在 `end` 为 `error` 时有：那条 `apiError` 的 `text`，最多 300 个 rune。
   - `reply`：回合里最后一条 `text` 行的文字，原样（Markdown），最多 600 个 rune，在 rune 边界截断；还没有正文时省略。
   - `steps`：回合里 `toolUse` 行的个数。同一段里有带 `command` 或 `nested` 的行时，结果不是错误的、带 `script` 的外层调用不算，同 Chat 的省略规则。
-  - `files`、`added`、`removed`：回合改过的文件，同 Chat 的变更卡片（ADR-0039）：`tool` 是 `Write`、`Edit`、`MultiEdit`、`NotebookEdit`、`apply_patch`，或 agy 的 `write_file`、`write_to_file`、`edit_file`、`replace_file_content`、`multi_replace_file_content` 之一（§6.13）、不带 `script`、`summary` 不空、配对的结果存在且不是错误的调用，按 `summary` 去重数文件；增删是这些结果的 `added`、`removed` 之和，结果不带行数的只算文件。没改文件时三个都省略。
+  - `files`、`added`、`removed`：回合改过的文件，同 Chat 的变更卡片（ADR-0039）：`tool` 是 `Write`、`Edit`、`MultiEdit`、`NotebookEdit`、`apply_patch`，或 agy 的 `write_file`、`write_to_file`、`edit_file`、`replace_file_content`、`multi_replace_file_content` 之一（§6.13）、不带 `script`、`summary` 不空、配对的结果存在且不是错误的调用，按 `summary` 去重数文件；增删是这些结果的 `added`、`removed` 之和，结果不带行数的只算文件。带 `agentDir` 的调用不算（agy 写在自己目录里的计划书和草稿，见 §6.13）。没改文件时三个都省略。
   - `step`：进行中的回合里最后一次算进 `steps` 的工具调用。`tool`、`summary`、`title` 取自那条 `toolUse`（后两个没有时省略），`at` 是它的时间。Claude Code Mode 的 `Poll` 在等前面的代码，代码里的调用要等它返回才进记录：它是这次调用、而回合里它前面有带 `title` 的 `REPL` 时，`tool`、`summary`、`title` 改取最近的那个 `REPL`，`at` 仍是 `Poll` 的。回合结束后省略。
 - **两档**：`steps` 为 `false` 时，进行中的回合只带 `origin`、`startedAt`、`prompt`、`images`、`partial`，事件只在回合开始、结束这类变化时发，所以后台的客户端不会每一步都被叫醒；结束了的回合照常带全部字段，客户端从这里拿通知的正文。为 `true` 时进行中的回合也带全部字段，有变化就发。再次订阅替换原来的订阅（可以只是换档），结果是此刻的全部，之后的事件从这份算起。
 - **什么时候算**：跟着 `tmux.subscribe` 的轮询，每一轮对每份记录看一次身份（同 `chat.rows` 的 `file`）和大小，变了才读新增的完整行（只处理以 `\n` 结尾的）；快照里 agent 的 `state` 变了也要重新判断 `end`。记录被换掉、变短时重新读。窗格不在了、agent 退了、记录不再满足检查、或者窗格换了一份记录时，它进 `gone`；换了记录的，新记录的摘要可以出现在同一个事件的 `panes` 里。

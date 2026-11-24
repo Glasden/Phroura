@@ -292,6 +292,31 @@ type ChatRow struct {
 	Task      *ChatTask `json:"task,omitempty"`
 	Notice    string    `json:"notice,omitempty"`
 	Truncated bool      `json:"truncated,omitempty"`
+	// AgentDir says that a call writing files writes in the agent's own directory,
+	// not the workspace: agy's brain (ADR-0090 §6). A turn's card of changes and
+	// turns' files leave it out.
+	AgentDir bool `json:"agentDir,omitempty"`
+	// Artifact is the document for the user that a call writing files wrote, as
+	// agy marks it (ADR-0110 §8).
+	Artifact *ChatArtifact `json:"artifact,omitempty"`
+}
+
+// ChatArtifact is a document an agent wrote for the user to read (§6.13): where it
+// is, what the agent says of it, and whether it asks for the user's review.
+type ChatArtifact struct {
+	Path     string `json:"path"`
+	Summary  string `json:"summary,omitempty"`
+	Feedback bool   `json:"feedback,omitempty"`
+}
+
+// MaxChatArtifactSummary is how many runes an artifact's summary keeps (§6.13).
+const MaxChatArtifactSummary = 300
+
+// Valid says that the artifact holds what §6.13 allows: a clean absolute path, a
+// summary of a line, both text fit to show.
+func (a ChatArtifact) Valid() bool {
+	return path.IsAbs(a.Path) && path.Clean(a.Path) == a.Path && validChatText(a.Path, MaxChatMetaCWDBytes) &&
+		utf8.RuneCountInString(a.Summary) <= MaxChatArtifactSummary && validChatText(a.Summary, 4*MaxChatArtifactSummary)
 }
 
 // Validate: a reset without a file says that the record isn't there yet, and holds
