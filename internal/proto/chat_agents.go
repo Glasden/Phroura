@@ -3,6 +3,7 @@ package proto
 import (
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -45,6 +46,7 @@ func ValidChatAgentState(s string) bool {
 type ChatAgents struct {
 	Subagents []ChatSubagent `json:"subagents,omitempty"`
 	Workflows []ChatWorkflow `json:"workflows,omitempty"`
+	Swarms    []ChatSwarm    `json:"swarms,omitempty"`
 }
 
 // ChatSubagent is a subagent the agent started itself. ToolID is the call that
@@ -96,13 +98,20 @@ type ChatWorkflowAgent struct {
 
 // Empty reports that there is nothing to tell: such a value is left out of a
 // reset.
-func (a ChatAgents) Empty() bool { return len(a.Subagents) == 0 && len(a.Workflows) == 0 }
+func (a ChatAgents) Empty() bool {
+	return len(a.Subagents) == 0 && len(a.Workflows) == 0 && len(a.Swarms) == 0
+}
 
 // Valid is what a receiver holds an event to. A sender gets there with
 // Normalized.
 func (a ChatAgents) Valid() bool {
-	if len(a.Subagents) > MaxChatSubagents || len(a.Workflows) > MaxChatWorkflows {
+	if len(a.Subagents) > MaxChatSubagents || len(a.Workflows) > MaxChatWorkflows || len(a.Swarms) > MaxChatSwarms {
 		return false
+	}
+	for _, s := range a.Swarms {
+		if !s.valid() {
+			return false
+		}
 	}
 	for _, s := range a.Subagents {
 		if !ValidChatAgentID(s.ID) || !ValidChatAgentState(s.State) || s.Parent != "" && !ValidChatAgentID(s.Parent) ||
@@ -188,6 +197,12 @@ func (a ChatAgents) Normalized() ChatAgents {
 		out.Workflows = append(out.Workflows, w)
 	}
 	out.Workflows = chatAgentsLast(out.Workflows, MaxChatWorkflows)
+	for _, s := range a.Swarms {
+		if s, ok := s.normalized(); ok {
+			out.Swarms = append(out.Swarms, s)
+		}
+	}
+	out.Swarms = chatAgentsLast(out.Swarms, MaxChatSwarms)
 	return out
 }
 
@@ -260,4 +275,108 @@ func chatAgentsLast[T any](items []T, limit int) []T {
 		return items[len(items)-limit:]
 	}
 	return items
+}
+
+// ChatAgentIdle is a swarm's or a swarm member's state only (§6.13, ADR-0110):
+// not ended, parked until a post wakes it.
+const ChatAgentIdle = "idle"
+
+// Limits of a swarm in §6.13 agents (ADR-0110).
+const (
+	MaxChatSwarms             = 1
+	MaxChatSwarmMembers       = 200
+	MaxChatSwarmMemberBytes   = 64
+	MaxChatSwarmLastTextBytes = 256
+)
+
+// ValidChatSwarmState reports whether s is a state a swarm or its member can be in.
+func ValidChatSwarmState(s string) bool { return s == ChatAgentIdle || ValidChatAgentState(s) }
+
+// ChatSwarm is the swarm a conversation coordinates (agy's /swarm, ADR-0110).
+// Its members are subagents of the coordinator too, listed here only.
+type ChatSwarm struct {
+	ID      string            `json:"id"`
+	ToolID  string            `json:"toolId,omitempty"`
+	Title   string            `json:"title,omitempty"`
+	Goal    string            `json:"goal,omitempty"`
+	State   string            `json:"state"`
+	Posts   int               `json:"posts,omitempty"`
+	Last    *SwarmPost        `json:"last,omitempty"`
+	Members []ChatSwarmMember `json:"members,omitempty"`
+	// StartedAt and EndedAt as a workflow's; EndedAt only once done.
+	StartedAt string `json:"startedAt,omitempty"`
+	EndedAt   string `json:"endedAt,omitempty"`
+}
+
+// ChatSwarmMember is one of a swarm's members. ID is its own conversation, whose
+// record the terminal opens.
+type ChatSwarmMember struct {
+	Name  string `json:"name"`
+	ID    string `json:"id"`
+	Role  string `json:"role,omitempty"`
+	Model string `json:"model,omitempty"`
+	State string `json:"state"`
+}
+
+func (s ChatSwarm) valid() bool {
+	if !ValidChatAgentID(s.ID) || !ValidChatSwarmState(s.State) || len(s.Members) > MaxChatSwarmMembers || s.Posts < 0 ||
+		!validChatText(s.ToolID, MaxChatToolBytes) || !validChatText(s.Title, MaxChatAgentNameBytes) || !validChatText(s.Goal, MaxChatAgentNoteBytes) ||
+		!validChatAgentTimes(s.State, s.StartedAt, s.EndedAt) || s.EndedAt != "" && s.State != ChatAgentDone {
+		return false
+	}
+	if s.Last != nil && (s.Last.Seq <= 0 || s.Last.Agent == "" || !validChatText(s.Last.Agent, MaxChatSwarmMemberBytes) ||
+		!validChatText(s.Last.Text, MaxChatSwarmLastTextBytes) || s.Last.Kind != "" || s.Last.Truncated || s.Last.Time != "" && !validChatAgentTime(s.Last.Time)) {
+		return false
+	}
+	for _, m := range s.Members {
+		if m.Name == "" || !validChatText(m.Name, MaxChatSwarmMemberBytes) || !ValidChatAgentID(m.ID) || !ValidChatSwarmState(m.State) ||
+			!validChatText(m.Role, MaxChatAgentNameBytes) || !validChatText(m.Model, MaxChatAgentNameBytes) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s ChatSwarm) normalized() (ChatSwarm, bool) {
+	if !ValidChatAgentID(s.ID) || !ValidChatSwarmState(s.State) {
+		return ChatSwarm{}, false
+	}
+	if !validChatText(s.ToolID, MaxChatToolBytes) {
+		s.ToolID = ""
+	}
+	s.Title, s.Goal, s.Posts = chatAgentText(s.Title, MaxChatAgentNameBytes), chatAgentText(s.Goal, MaxChatAgentNoteBytes), max(s.Posts, 0)
+	s.StartedAt, s.EndedAt = chatAgentTimes(s.State, s.StartedAt, s.EndedAt)
+	if s.State != ChatAgentDone {
+		s.EndedAt = ""
+	}
+	if s.Last != nil {
+		last := SwarmPost{Seq: s.Last.Seq, Agent: s.Last.Agent, Time: s.Last.Time, Text: chatAgentText(firstLine(s.Last.Text), MaxChatSwarmLastTextBytes)}
+		if !validChatAgentTime(last.Time) {
+			last.Time = ""
+		}
+		s.Last = &last
+		if last.Seq <= 0 || last.Agent == "" || !validChatText(last.Agent, MaxChatSwarmMemberBytes) {
+			s.Last = nil
+		}
+	}
+	var members []ChatSwarmMember
+	for _, m := range s.Members {
+		if m.Name == "" || !validChatText(m.Name, MaxChatSwarmMemberBytes) || !ValidChatAgentID(m.ID) || !ValidChatSwarmState(m.State) {
+			continue
+		}
+		m.Role, m.Model = chatAgentText(m.Role, MaxChatAgentNameBytes), chatAgentText(m.Model, MaxChatAgentNameBytes)
+		members = append(members, m)
+	}
+	s.Members = chatAgentsLast(members, MaxChatSwarmMembers)
+	return s, true
+}
+
+func validChatAgentTime(s string) bool {
+	_, ok := ParseChatAgentTime(s)
+	return ok
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+	return strings.TrimSuffix(line, "\r")
 }

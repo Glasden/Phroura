@@ -284,7 +284,7 @@ func TestHookStateDescendantAndLatest(t *testing.T) {
 	for _, untouched := range []proto.PaneAgent{{Kind: proto.AgentPi, PID: 200}, {Kind: proto.AgentClaude, PID: 200}, {Kind: proto.AgentCodex, PID: 999}, {Kind: proto.AgentCodex, PID: 200, State: proto.StateRunning}} {
 		got := untouched
 		readAgentHookState(records, &got)
-		if got != untouched {
+		if !reflect.DeepEqual(got, untouched) {
 			t.Fatalf("unexpected fallback: %+v", got)
 		}
 	}

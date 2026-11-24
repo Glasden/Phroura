@@ -76,6 +76,7 @@ var ChannelBMethods = []string{
 	MethodChatTurnChanges, MethodChatTurnFile, MethodUsageRead, MethodUsageProbe,
 	MethodTurnsSubscribe, MethodTurnsUnsubscribe,
 	MethodSubagentsSubscribe, MethodSubagentsUnsubscribe,
+	MethodSwarmSubscribe, MethodSwarmUnsubscribe, MethodSwarmHistory,
 	MethodLaunchSet, MethodLaunchGet, MethodLaunchStart,
 	MethodAgentModels, MethodChatSearch, MethodSessionsSearch,
 	MethodPresetsSet, MethodTmuxLastInput, MethodTmuxNoteInput,
@@ -214,6 +215,42 @@ type PaneAgent struct {
 	// Steer says whether this process takes chat.send while running (§6.5,
 	// ADR-0098): SteerReady, SteerRestart or SteerSetup; "" for kinds without ChatSteer.
 	Steer string `json:"steer,omitempty"`
+	// Blocked are agy's subagents waiting for approval, while Waiting is
+	// AgentWaitingSubagent (§6.5, ADR-0110): text read off the screen.
+	Blocked []PaneBlocked `json:"blocked,omitempty"`
+}
+
+// PaneBlocked is one subagent waiting for the user's approval, as agy's screen
+// shows it: its type and role, the tool and what it would run.
+type PaneBlocked struct {
+	Type   string `json:"type"`
+	Role   string `json:"role,omitempty"`
+	Tool   string `json:"tool"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// Limits of PaneAgent.Blocked (§6.5).
+const (
+	MaxPaneBlocked            = 16
+	MaxPaneBlockedBytes       = 128
+	MaxPaneBlockedDetailBytes = 256
+)
+
+// NormalizedBlocked keeps of what was read off a screen what §6.5 allows: an
+// item without a type or a tool goes, a text too long is cut.
+func NormalizedBlocked(items []PaneBlocked) []PaneBlocked {
+	var out []PaneBlocked
+	for _, b := range items {
+		b.Type, b.Role, b.Tool = chatAgentText(b.Type, MaxPaneBlockedBytes), chatAgentText(b.Role, MaxPaneBlockedBytes), chatAgentText(b.Tool, MaxPaneBlockedBytes)
+		b.Detail = chatAgentText(b.Detail, MaxPaneBlockedDetailBytes)
+		if b.Type == "" || b.Tool == "" {
+			continue
+		}
+		if out = append(out, b); len(out) == MaxPaneBlocked {
+			break
+		}
+	}
+	return out
 }
 
 // TmuxNewSessionParams are the params of tmux.newSession (§6.5).

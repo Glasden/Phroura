@@ -13,13 +13,16 @@ const (
 	AgentWaitingPermission = "permission"
 	AgentWaitingQuestion   = "question"
 	AgentWaitingDialog     = "dialog"
-	MaxChatFormOptions     = 20
-	MaxChatFormTextChars   = 2000
-	MaxChatScreenBytes     = 512 << 10
-	ChatTokenHexChars      = 64
-	ChatFormInputAnswer    = "answer"
-	ChatFormInputDeny      = "deny"
-	ChatFormInputRevise    = "revise"
+	// AgentWaitingSubagent: one of agy's subagents waits for approval while the
+	// composer stays usable (§6.5, ADR-0110).
+	AgentWaitingSubagent = "subagent"
+	MaxChatFormOptions   = 20
+	MaxChatFormTextChars = 2000
+	MaxChatScreenBytes   = 512 << 10
+	ChatTokenHexChars    = 64
+	ChatFormInputAnswer  = "answer"
+	ChatFormInputDeny    = "deny"
+	ChatFormInputRevise  = "revise"
 )
 
 // ValidChatToken checks the opaque screen digest's wire format (§6.14).

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -57,7 +58,7 @@ func TestChannelBVectors(t *testing.T) {
 	}
 	s, p := snap.Sessions[0], snap.Sessions[0].Windows[0].Panes[0]
 	if s.Path != "/home/u/proj" || s.Attached != 1 || !s.Windows[0].Active || p.Agent == nil ||
-		*p.Agent != (PaneAgent{Kind: AgentClaude, PID: 4712}) || !p.Active || p.PID != 4700 {
+		!reflect.DeepEqual(*p.Agent, PaneAgent{Kind: AgentClaude, PID: 4712}) || !p.Active || p.PID != 4700 {
 		t.Errorf("session %+v, pane %+v", s, p)
 	}
 	// Encoded again, it is the vector: no field lost or renamed.

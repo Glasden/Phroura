@@ -59,7 +59,7 @@ func TestClaudeSelfState(t *testing.T) {
 			if tc.state == proto.StateWaiting {
 				want.Waiting = proto.AgentWaitingDialog
 			}
-			if got != want {
+			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("got %+v, want %+v", got, want)
 			}
 		})
@@ -77,7 +77,7 @@ func TestClaudeSelfStateRealShell(t *testing.T) {
 	writeTestFile(t, path.Join(config, "sessions/200.json"), string(data))
 	got := selfStateAgent(env, &agentStateCache{})
 	want := proto.PaneAgent{Kind: proto.AgentClaude, PID: 200, State: proto.StateIdle, SessionID: selfStateSessionID, TranscriptPath: path.Join(config, "projects/-workspace-app", selfStateSessionID+".jsonl")}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
@@ -121,7 +121,7 @@ func TestClaudeSelfStateInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			env, config := claudeSelfStateEnv(t)
 			change(t, env, config)
-			if got := selfStateAgent(env, nil); got != (proto.PaneAgent{Kind: proto.AgentClaude, PID: 200}) {
+			if got := selfStateAgent(env, nil); !reflect.DeepEqual(got, proto.PaneAgent{Kind: proto.AgentClaude, PID: 200}) {
 				t.Fatalf("invalid data supplied fields: %+v", got)
 			}
 		})
@@ -401,7 +401,7 @@ func TestSnapshotClaudeSelfState(t *testing.T) {
 	}
 	want := selfStateAgent(env, nil)
 	got := snapshot.Sessions[0].Windows[0].Panes[0].Agent
-	if got == nil || *got != want || got.Waiting != proto.AgentWaitingDialog {
+	if got == nil || !reflect.DeepEqual(*got, want) || got.Waiting != proto.AgentWaitingDialog {
 		t.Fatalf("agent=%+v, want %+v", got, want)
 	}
 	mustRemoveSelfState(t, path.Join(config, "sessions/200.json"))
