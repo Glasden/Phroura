@@ -165,6 +165,12 @@ type chatReader interface {
 	ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel)
 }
 
+// chatRecordPathReader can use the transcript path when mapping a line to rows.
+type chatRecordPathReader interface {
+	chatReader
+	ChatRecordAtPath(record string, line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel)
+}
+
 // chatDirectSender uses the running TUI's own input API. The shared action path
 // checks the foreground process and takes the pane lock before sending.
 type chatDirectSender interface {

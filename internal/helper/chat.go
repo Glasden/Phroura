@@ -475,6 +475,13 @@ func chatRecordSized(f *os.File, a chatReader, start, end int64) ([]proto.ChatRo
 	return chatRecordSizedQueue(f, a, start, end, nil)
 }
 
+func readChatRecord(a chatReader, record string, line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
+	if reader, ok := a.(chatRecordPathReader); ok && record != "" {
+		return reader.ChatRecordAtPath(record, line)
+	}
+	return a.ChatRecord(line)
+}
+
 func chatRecordSizedQueue(f *os.File, a chatReader, start, end int64, readQueue func([]byte)) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel, chatRecordContext, int, error) {
 	if end-start-1 > proto.MaxChatLineBytes {
 		rows := []proto.ChatRow{{Offset: start, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeSkipped}}
@@ -489,7 +496,7 @@ func chatRecordSizedQueue(f *os.File, a chatReader, start, end int64, readQueue 
 	if readQueue != nil {
 		readQueue(b)
 	}
-	rows, meta, model := a.ChatRecord(b)
+	rows, meta, model := readChatRecord(a, f.Name(), b)
 	var context chatRecordContext
 	if reader, ok := a.(chatContextReader); ok {
 		context.usage = reader.ChatContext(b)

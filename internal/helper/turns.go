@@ -46,6 +46,10 @@ type turnsReader struct {
 }
 
 func (r *turnsReader) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
+	return r.ChatRecordAtPath("", line)
+}
+
+func (r *turnsReader) ChatRecordAtPath(record string, line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
 	var header struct {
 		Timestamp json.RawMessage `json:"timestamp"`
 	}
@@ -55,7 +59,7 @@ func (r *turnsReader) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta,
 	} else if json.Unmarshal(line, &header) == nil {
 		r.at = chatRecordAt(header.Timestamp)
 	}
-	return r.chatReader.ChatRecord(line)
+	return readChatRecord(r.chatReader, record, line)
 }
 
 // Keep only the fields summary calculation uses; large patches, tool inputs and
@@ -82,7 +86,7 @@ func turnsRetain(r proto.ChatRow) proto.ChatRow {
 	default:
 		r.Text = ""
 	}
-	r.Patch, r.Task = "", nil
+	r.Patch, r.Task, r.Artifact = "", nil, nil
 	return r
 }
 

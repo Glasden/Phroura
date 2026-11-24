@@ -88,6 +88,36 @@ func TestTurnsRecordIncrementalCacheAndReplacement(t *testing.T) {
 	}
 }
 
+func TestTurnsAgyAgentDirDoesNotCountChanges(t *testing.T) {
+	root := t.TempDir()
+	name := agyTranscript(root, agyTestID)
+	document := path.Join(root, "antigravity-cli", "brain", agyTestID, "plan.md")
+	workspace := path.Join(root, "project", "code.go")
+	writeTestFile(t, name, agyRevisionLine("USER_INPUT", 0, "DONE", "<USER_REQUEST>Update the code</USER_REQUEST>")+
+		agyArtifactCall(t, 1, "write_file", map[string]any{"Path": document})+
+		agyRevisionLine("GENERIC", 2, "DONE", "Updated (+9/-3 lines)"))
+	s := &serveState{cli: &cli{env: testMethodEnv(t)}}
+	s.turns.snapshot = turnsTestSnapshot(name, proto.StateRunning, "%3")
+	s.turns.snapshot.Sessions[0].Windows[0].Panes[0].Agent.Kind = proto.AgentAgy
+	check := func(steps, files, added, removed int) {
+		t.Helper()
+		panes := s.turnsSnapshot(t.Context(), true)
+		if len(panes) != 1 || len(panes[0].Turns) != 1 {
+			t.Fatal("expected one turn")
+		}
+		turn := panes[0].Turns[0]
+		if turn.Steps != steps || turn.Files != files || turn.Added != added || turn.Removed != removed {
+			t.Fatalf("steps = %d, files = %d, added = %d, removed = %d", turn.Steps, turn.Files, turn.Added, turn.Removed)
+		}
+	}
+	check(1, 0, 0, 0)
+	chatAppend(t, name, agyArtifactCall(t, 3, "edit_file", map[string]any{"Path": workspace})+
+		agyRevisionLine("GENERIC", 4, "DONE", "Updated (+2/-1 lines)")+
+		agyArtifactCall(t, 5, "edit_file", map[string]any{"Path": document})+
+		agyRevisionLine("GENERIC", 6, "DONE", "Updated (+5/-1 lines)"))
+	check(3, 1, 2, 1)
+}
+
 func TestTurnsBoundedInitialAndPartial(t *testing.T) {
 	for _, tc := range []struct {
 		name, content string

@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"path"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ func TestAgySubagentChatReaderCapabilities(t *testing.T) {
 		want bool
 	}{
 		{"timestamp", func(r chatReader) bool { _, ok := r.(chatRecordTimer); return ok }, true},
+		{"path-aware rows", func(r chatReader) bool { _, ok := r.(chatRecordPathReader); return ok }, true},
 		{"step", func(r chatReader) bool { _, ok := r.(chatStepReader); return ok }, true},
 		{"context", func(r chatReader) bool { _, ok := r.(chatContextReader); return ok }, true},
 		{"metadata", func(r chatReader) bool { _, ok := r.(chatServeMetaReader); return ok }, true},
@@ -119,6 +121,54 @@ func TestAgyChatSubscribeSubagent(t *testing.T) {
 	if len(history.Rows) != 2 || history.Rows[0].Kind != proto.ChatKindUser || history.Rows[0].Text != assignment ||
 		history.Rows[1].Text != "revised instruction" {
 		t.Fatal("unexpected effective child history")
+	}
+}
+
+func TestAgyChatSubagentArtifacts(t *testing.T) {
+	root := t.TempDir()
+	record := agyTranscript(root, agyRevisionSender)
+	brain := path.Join(root, "antigravity-cli", "brain")
+	parentDoc := path.Join(brain, agyTestID, "parent.md")
+	childDoc := path.Join(brain, agyRevisionSender, "child.md")
+	first := agyRevisionLine("SYSTEM_MESSAGE", 0, "DONE", agyRevisionMessage(agyTestID, "Write child notes"))
+	writeTestFile(t, record, first+agyArtifactCall(t, 1, "edit_file", map[string]any{"Path": childDoc}))
+
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	params := proto.ChatSubscribeParams{SubscriptionID: "cs_artifact", Agent: proto.AgentAgy, Path: record}
+	if err := p.call(proto.MethodChatSubscribe, params, nil); err != nil {
+		t.Fatal(err)
+	}
+	check := func(rows []proto.ChatRow, child, parent bool) {
+		t.Helper()
+		seenChild, seenParent := false, false
+		for _, row := range rows {
+			switch row.Summary {
+			case childDoc:
+				seenChild = row.AgentDir && row.Artifact != nil && row.Artifact.Path == childDoc && row.Artifact.Valid()
+			case parentDoc:
+				seenParent = row.AgentDir && row.Artifact == nil
+			}
+		}
+		if seenChild != child || seenParent != parent {
+			t.Fatalf("child artifact = %t, parent call = %t", seenChild, seenParent)
+		}
+	}
+	initial := chatEvent(t, p)
+	check(initial.Rows, true, false)
+	chatAppend(t, record, agyArtifactCall(t, 3, "write_file", map[string]any{"Path": parentDoc})+
+		agyArtifactCall(t, 5, "edit_file", map[string]any{"Path": childDoc}))
+	latest := chatEvent(t, p)
+	check(latest.Rows, true, true)
+	for _, params := range []proto.ChatHistoryParams{
+		{SubscriptionID: params.SubscriptionID, Before: latest.End},
+		{SubscriptionID: params.SubscriptionID, After: &initial.End},
+	} {
+		var history proto.ChatHistoryResult
+		if err := p.call(proto.MethodChatHistory, params, &history); err != nil {
+			t.Fatal(err)
+		}
+		check(history.Rows, true, true)
 	}
 }
 

@@ -746,29 +746,7 @@ func chatSummary(value string) string {
 		line, tail, more := strings.Cut(value, "\n")
 		line = strings.TrimSpace(line)
 		if line != "" {
-			var out strings.Builder
-			count := 0
-			space := false
-			for _, r := range line {
-				if unicode.IsSpace(r) {
-					space = out.Len() > 0
-					continue
-				}
-				if space {
-					if count >= proto.MaxChatSummaryChars {
-						break
-					}
-					out.WriteByte(' ')
-					count++
-					space = false
-				}
-				if count >= proto.MaxChatSummaryChars {
-					break
-				}
-				out.WriteRune(r)
-				count++
-			}
-			return out.String()
+			return chatFoldSpace(line, proto.MaxChatSummaryChars)
 		}
 		if !more {
 			break
@@ -777,6 +755,32 @@ func chatSummary(value string) string {
 	}
 	return ""
 }
+
+func chatFoldSpace(text string, limit int) string {
+	var out strings.Builder
+	space := false
+	for _, r := range text {
+		if limit == 0 {
+			break
+		}
+		if unicode.IsSpace(r) {
+			space = out.Len() > 0
+			continue
+		}
+		if space {
+			out.WriteByte(' ')
+			limit--
+			space = false
+			if limit == 0 {
+				break
+			}
+		}
+		out.WriteRune(r)
+		limit--
+	}
+	return out.String()
+}
+
 func claudeChatTool(b claudeChatBlock) proto.ChatRow {
 	r := proto.ChatRow{Kind: proto.ChatKindToolUse, ToolID: chatCut(b.ID, proto.MaxChatToolBytes), Tool: chatCut(b.Name, proto.MaxChatToolBytes)}
 	raw := bytes.TrimSpace(b.Input)

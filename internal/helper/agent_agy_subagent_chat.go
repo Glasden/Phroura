@@ -54,7 +54,11 @@ func (a agySubagentChat) Kind() string              { return a.agent.Kind() }
 func (a agySubagentChat) ChatPath(name string) bool { return a.agent.ChatPath(name) }
 
 func (a agySubagentChat) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
-	return agyChatRows(line, true), nil, nil
+	return a.ChatRecordAtPath("", line)
+}
+
+func (agySubagentChat) ChatRecordAtPath(record string, line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
+	return agyChatRows(line, record, true), nil, nil
 }
 
 func (a agySubagentChat) ChatRecordTime(line []byte) string {

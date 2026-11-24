@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"phroura/internal/proto"
 )
@@ -76,11 +77,15 @@ var agyLineChanges = regexp.MustCompile(`\(\+([0-9]+)/-([0-9]+) lines\)`)
 var agyUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 var agyTaskSender = regexp.MustCompile(`/task-([0-9]+)$`)
 
-func (agyAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
-	return agyChatRows(line, false), nil, nil
+func (a agyAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
+	return a.ChatRecordAtPath("", line)
 }
 
-func agyChatRows(line []byte, subagent bool) []proto.ChatRow {
+func (agyAgent) ChatRecordAtPath(record string, line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
+	return agyChatRows(line, record, false), nil, nil
+}
+
+func agyChatRows(line []byte, record string, subagent bool) []proto.ChatRow {
 	var r agyChatRecord
 	if json.Unmarshal(line, &r) != nil {
 		return nil
@@ -94,6 +99,11 @@ func agyChatRows(line []byte, subagent bool) []proto.ChatRow {
 			rows = append(rows, proto.ChatRow{Kind: proto.ChatKindUser, Text: text, Images: images})
 		}
 	case "PLANNER_RESPONSE":
+		// The reader has already checked the transcript's layout.
+		conversation, ok := strings.CutSuffix(record, "/.system_generated/logs/transcript_full.jsonl")
+		if !ok {
+			conversation = ""
+		}
 		if r.Thinking != "" {
 			rows = append(rows, proto.ChatRow{Kind: proto.ChatKindThinking, Text: r.Thinking})
 		}
@@ -106,7 +116,7 @@ func agyChatRows(line []byte, subagent bool) []proto.ChatRow {
 				break
 			}
 			if call.Name != "" {
-				rows = append(rows, agyChatTool(call.Name, call.Args, "s"+strconv.FormatInt(r.Step+1+int64(i), 10)))
+				rows = append(rows, agyChatTool(conversation, call.Name, call.Args, "s"+strconv.FormatInt(r.Step+1+int64(i), 10)))
 			}
 		}
 		if strings.TrimSpace(r.Content) != "" && len(r.Calls) == 0 {
@@ -268,40 +278,48 @@ func agyTaskResult(status, result string) *proto.ChatTask {
 	return &proto.ChatTask{Status: status, Result: cut, ResultTruncated: len(cut) < len(result)}
 }
 
-func agyChatTool(name string, raw json.RawMessage, id string) proto.ChatRow {
+func agyChatTool(conversation, name string, raw json.RawMessage, id string) proto.ChatRow {
 	row := proto.ChatRow{Kind: proto.ChatKindToolUse, ToolID: id, Tool: chatCut(name, proto.MaxChatToolBytes)}
 	var args map[string]json.RawMessage
 	if json.Unmarshal(raw, &args) != nil {
 		return row
 	}
-	get := func(keys ...string) (string, bool) {
+	get := func(keys ...string) (string, json.RawMessage) {
 		for _, key := range keys {
 			var value string
 			if b, ok := args[key]; ok && json.Unmarshal(b, &value) == nil && !bytes.Equal(b, []byte("null")) {
-				return value, true
+				return value, b
 			}
 		}
-		return "", false
+		return "", nil
 	}
 	title, _ := get("toolSummary")
 	row.Title = chatSummary(title)
 	var summary string
+	var target json.RawMessage
 	switch name {
 	case "read_file", "view_file":
 		summary, _ = get("Path", "AbsolutePath")
 	case "write_file", "write_to_file":
-		summary, _ = get("Path", "TargetFile")
-		if value, ok := get("Content", "CodeContent"); ok {
+		summary, target = get("Path", "TargetFile")
+		if value, content := get("Content", "CodeContent"); content != nil {
 			n := len(value)
 			row.Bytes = &n
 		}
 	case "edit_file", "replace_file_content", "multi_replace_file_content":
-		summary, _ = get("Path", "TargetFile")
+		summary, target = get("Path", "TargetFile")
 	case "run_command":
 		command, _ := get("CommandLine")
 		summary, _, _ = strings.Cut(command, "\n")
 	}
 	row.Summary = chatSummary(summary)
+	if target != nil && conversation != "" && path.IsAbs(summary) && path.Clean(summary) == summary {
+		row.AgentDir = strings.HasPrefix(summary, path.Dir(conversation)+"/")
+		// Use the original path, before the display summary folds or cuts it.
+		if utf8.Valid(target) {
+			row.Artifact = agyChatArtifact(conversation, summary, args["ArtifactMetadata"])
+		}
+	}
 	// Preserve the record's parameter order and native value types.
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
@@ -342,6 +360,32 @@ func agyChatTool(name string, raw json.RawMessage, id string) proto.ChatRow {
 	}
 	row.Text = text.String()
 	return row
+}
+
+func agyChatArtifact(conversation, target string, raw json.RawMessage) *proto.ChatArtifact {
+	var metadata map[string]json.RawMessage
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &metadata)
+	}
+	// An explicit UserFacing false says it isn't for the user, wherever it lies.
+	private := string(metadata["UserFacing"]) == "false"
+	marked := metadata != nil && !private
+	name := path.Base(target)
+	topLevel := path.Dir(target) == conversation && !strings.HasPrefix(name, ".") && !strings.HasSuffix(name, ".metadata.json")
+	if private || !marked && !topLevel {
+		return nil
+	}
+	var summary string
+	_ = json.Unmarshal(metadata["Summary"], &summary)
+	artifact := &proto.ChatArtifact{
+		Path:     target,
+		Summary:  chatFoldSpace(summary, proto.MaxChatArtifactSummary),
+		Feedback: string(metadata["RequestFeedback"]) == "true",
+	}
+	if !artifact.Valid() {
+		return nil
+	}
+	return artifact
 }
 
 // agyChatImages walks the media the Chat shows as images (ADR-0063 and ADR-0090):

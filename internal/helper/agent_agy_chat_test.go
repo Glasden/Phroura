@@ -215,7 +215,7 @@ func TestAgyChatTools(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := json.RawMessage(`{"Path":"/preferred","AbsolutePath":"/read-fallback","TargetFile":"/write-fallback","Content":"界\n","CodeContent":"ignored","CommandLine":"echo yes\nignored","toolSummary":"\n Friendly   title\nignored","native":true}`)
-			r := agyChatTool(tc.name, args, "s7")
+			r := agyChatTool("", tc.name, args, "s7")
 			if r.Tool != tc.name || r.ToolID != "s7" || r.Summary != tc.summary || r.Title != "Friendly title" || (r.Bytes != nil) != tc.bytes || r.Bytes != nil && *r.Bytes != 4 {
 				t.Fatalf("tool=%+v", r)
 			}
@@ -225,13 +225,13 @@ func TestAgyChatTools(t *testing.T) {
 		})
 	}
 	for _, name := range []string{"view_file", "write_to_file", "replace_file_content", "multi_replace_file_content"} {
-		r := agyChatTool(name, json.RawMessage(`{"AbsolutePath":"/old","TargetFile":"/old","CodeContent":""}`), "s1")
+		r := agyChatTool("", name, json.RawMessage(`{"AbsolutePath":"/old","TargetFile":"/old","CodeContent":""}`), "s1")
 		if r.Summary != "/old" || name == "write_to_file" && (r.Bytes == nil || *r.Bytes != 0) {
 			t.Fatal("legacy args", r)
 		}
 	}
 	raw, _ := json.Marshal(map[string]any{"Content": strings.Repeat("界", proto.MaxChatTextBytes), "Path": "/a", "toolSummary": "title"})
-	r := agyChatTool("write_file", raw, "s1")
+	r := agyChatTool("", "write_file", raw, "s1")
 	if !r.Truncated || len(r.Text) > proto.MaxChatTextBytes || r.Bytes == nil || *r.Bytes != 3*proto.MaxChatTextBytes || r.Title != "title" || r.Summary != "/a" {
 		t.Fatal("input bounds")
 	}
