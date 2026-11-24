@@ -64,8 +64,8 @@ func agySpinner(rows []string, cols, top int) bool {
 	return spinner >= 0
 }
 
-// agyRunningArea finds the spinner above the composer. Queued rows can
-// temporarily outlast it during a redraw, so also report their presence.
+// agyRunningArea finds the spinner above the composer or its approval notice.
+// Queued rows can temporarily outlast it during a redraw.
 func agyRunningArea(rows []string, cols, top int) (spinner int, queueRows bool) {
 	for i := top - 1; i >= 0 && top-i <= 10; i-- {
 		row := rows[i]
@@ -85,6 +85,127 @@ func agyRunningArea(rows []string, cols, top int) (spinner int, queueRows bool) 
 	return -1, queueRows
 }
 
+const (
+	agyApprovalFooter  = "ctrl+k approve · alt+j manage"
+	maxAgyApprovalRows = 16
+)
+
+// agyApprovalBlock returns the start of the notice flush against the composer,
+// or top when there is no complete notice. Only its heading and footer identify it.
+func agyApprovalBlock(rows []string, top int) (int, proto.PaneBlocked) {
+	first := top
+	for first > 0 && strings.HasPrefix(strings.TrimLeftFunc(rows[first-1], unicode.IsSpace), "┃") {
+		if top-first == maxAgyApprovalRows {
+			return top, proto.PaneBlocked{}
+		}
+		first--
+	}
+	if first == top {
+		return top, proto.PaneBlocked{}
+	}
+	kind, tool, ok := strings.Cut(agyApprovalText(rows[first]), " needs approval for ")
+	if !ok || strings.TrimSpace(kind) == "" || strings.TrimSpace(tool) == "" {
+		return top, proto.PaneBlocked{}
+	}
+	for i := top - 1; i > first; i-- {
+		switch agyApprovalText(rows[i]) {
+		case "":
+			continue
+		case agyApprovalFooter:
+			return first, proto.PaneBlocked{Type: kind, Tool: tool}
+		default:
+			return top, proto.PaneBlocked{}
+		}
+	}
+	return top, proto.PaneBlocked{}
+}
+
+func agyApprovalText(row string) string {
+	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(row), "┃"))
+}
+
+func agyApprovalDetail(rows []string, tool string) string {
+	for _, row := range rows {
+		call, ok := strings.CutPrefix(strings.TrimLeftFunc(row, unicode.IsSpace), "┃ ● ")
+		if !ok {
+			continue
+		}
+		name, detail, ok := strings.Cut(strings.TrimRightFunc(call, unicode.IsSpace), "(")
+		if ok && name == tool {
+			return strings.TrimSuffix(detail, ")")
+		}
+		break
+	}
+	return ""
+}
+
+func agyBlockedTrayRow(row string) (proto.PaneBlocked, bool) {
+	tail, ok := strings.CutPrefix(strings.TrimLeftFunc(row, unicode.IsSpace), "● Agent(")
+	if !ok {
+		return proto.PaneBlocked{}, false
+	}
+	depth := 1
+	for i, r := range tail {
+		switch r {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+		if depth != 0 {
+			continue
+		}
+		kind, role, hasRole := strings.Cut(tail[:i], ": ")
+		_, status, blocked := strings.Cut(tail[i+1:], "  Blocked · ")
+		tool, _, _ := strings.Cut(status, " · ")
+		tool = strings.TrimSpace(tool)
+		if hasRole && blocked && strings.TrimSpace(kind) != "" && tool != "" {
+			return proto.PaneBlocked{Type: kind, Role: role, Tool: tool}, true
+		}
+		break
+	}
+	return proto.PaneBlocked{}, false
+}
+
+func (agyAgent) ReadScreenBlocked(screen *agentScreen) []proto.PaneBlocked {
+	rows, cols := screen.rows, screen.cols
+	top, bottom, ok := agyComposerBox(rows, cols, screen.cursorX, screen.cursorY)
+	if !screen.cursorVisible || !ok {
+		return nil
+	}
+	first, header := agyApprovalBlock(rows, top)
+	if first == top {
+		return nil
+	}
+	header.Detail = agyApprovalDetail(rows[first:top], header.Tool)
+	var items []proto.PaneBlocked
+	for _, row := range rows[bottom+1:] {
+		if agyRule(row, cols) {
+			break
+		}
+		if item, ok := agyBlockedTrayRow(row); ok {
+			items = append(items, item)
+		}
+	}
+	for i := range items {
+		if items[i].Type == header.Type && items[i].Tool == header.Tool {
+			items[i].Detail = header.Detail
+			break
+		}
+	}
+	if items = proto.NormalizedBlocked(items); len(items) > 0 {
+		return items
+	}
+	return proto.NormalizedBlocked([]proto.PaneBlocked{header})
+}
+
+func agyParentState(rows []string, cols, top int) string {
+	if agySpinner(rows, cols, top) {
+		return proto.StateRunning
+	}
+	return proto.StateIdle
+}
+
 var agyQuestion = regexp.MustCompile(`^Question [0-9]+/[0-9]+:`)
 
 func (agyAgent) ReadScreenState(rows []string, cols, cursorX, cursorY int, cursorVisible bool) (state, waiting string) {
@@ -93,10 +214,10 @@ func (agyAgent) ReadScreenState(rows []string, cols, cursorX, cursorY int, curso
 		if !ok {
 			return "", ""
 		}
-		if agySpinner(rows, cols, top) {
-			return proto.StateRunning, ""
+		if first, _ := agyApprovalBlock(rows, top); first != top {
+			return proto.StateWaiting, proto.AgentWaitingSubagent
 		}
-		return proto.StateIdle, ""
+		return agyParentState(rows, cols, top), ""
 	}
 	// Only the last full-width rule can head an open-ended waiting dialog.
 	last := -1
@@ -132,7 +253,11 @@ func (agyAgent) EmptyChatComposer(rows []string, cols, cursorX, cursorY int) boo
 		plain[i] = plainStyledRow(row)
 	}
 	top, bottom, ok := agyComposerBox(plain, cols, cursorX, cursorY)
-	if !ok || cursorY != top+1 || bottom != cursorY+1 || agySpinner(plain, cols, top) {
+	if !ok || cursorY != top+1 || bottom != cursorY+1 {
+		return false
+	}
+	activityTop, _ := agyApprovalBlock(plain, top)
+	if agySpinner(plain, cols, activityTop) {
 		return false
 	}
 	return agyComposerPlaceholder(rows[cursorY]) && !agyComposerCompletion(plain, cols, bottom)

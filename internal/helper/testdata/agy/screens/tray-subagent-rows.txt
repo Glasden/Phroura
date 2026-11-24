@@ -1,0 +1,50 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.16
+     ▀▀▀▀▀▀       user@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Carbon (Medium)
+   ▄▀▀    ▀▀▄     /home/u/proj
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Please use the invoke_subagent tool to start TWO subagents in parallel (in the same turn): one of type "research" with role "Add Reader" that reads
+  src/add.py and reports the function signature, and one of type "research" with role "Mul Reader" using the model gemini-3.8-flash-medium that reads
+  src/mul.py and reports the function signature. Wait for both to reply, then summarize their answers in two lines. Do not read the files yourself.
+
+○ Thought for 19.5s (The `invoke_subagent` schema uses an enum for the "Model" parameter, and the user's specified model ("gemini-3.8-flash-medium") might...)
+● Spawned 2 subagents (ctrl+o to expand)
+⣯  Delegating...
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ● Agent(research: Mul Reader) · Gemini 4 Hydrogen  Messaged Parent Agent · 6s
+  ● Agent(research: Add Reader) · Gemini 4 Carbon  Reading file · 7s
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+auto · Gemini 4 Carbon (Medium)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

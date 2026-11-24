@@ -92,12 +92,16 @@ func readAgentSelfState(env Env, cache *agentStateCache, agent *proto.PaneAgent,
 	if agent == nil {
 		return
 	}
-	agent.State, agent.Waiting = "", ""
-	if reader, ok := lookupAdapter(agent.Kind).(selfStateReader); ok {
+	agent.State, agent.Waiting, agent.Blocked = "", "", nil
+	adapter := lookupAdapter(agent.Kind)
+	if reader, ok := adapter.(selfStateReader); ok {
 		agent.State, agent.SessionID, agent.TranscriptPath, agent.Waiting = reader.ReadSelfState(env, agent.PID, cache)
 	}
-	if reader, ok := lookupAdapter(agent.Kind).(screenStateReader); ok && screen != nil {
+	if reader, ok := adapter.(screenStateReader); ok && screen != nil {
 		agent.State, agent.Waiting = reader.ReadScreenState(screen.rows, screen.cols, screen.cursorX, screen.cursorY, screen.cursorVisible)
+		if blocked, ok := adapter.(screenBlockedReader); ok && agent.Waiting == proto.AgentWaitingSubagent {
+			agent.Blocked = blocked.ReadScreenBlocked(screen)
+		}
 	}
 }
 

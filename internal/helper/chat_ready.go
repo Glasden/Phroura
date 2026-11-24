@@ -58,7 +58,7 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 		return proto.ChatReadyResult{Ready: reason == "", Reason: reason}, nil
 	}
 	agent := &proto.PaneAgent{Kind: p.Agent, PID: pid}
-	readAgentSelfState(s.cli.env, &s.selfStates, agent, pane.plainScreen())
+	readChatAgentSelfState(s.cli.env, &s.selfStates, agent, pane.plainScreen())
 	switch agent.State {
 	case proto.StateWaiting:
 		return proto.ChatReadyResult{Reason: proto.ChatReadyWaiting}, nil
@@ -94,6 +94,17 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 		}
 	}
 	return proto.ChatReadyResult{Ready: true}, nil
+}
+
+// Chat input and interrupt target the parent composer, which stays active while
+// an agy subagent waits for approval (§6.5).
+func readChatAgentSelfState(env Env, cache *agentStateCache, agent *proto.PaneAgent, screen *agentScreen) {
+	readAgentSelfState(env, cache, agent, screen)
+	if agent.Waiting == proto.AgentWaitingSubagent {
+		top, _, _ := agyComposerBox(screen.rows, screen.cols, screen.cursorX, screen.cursorY)
+		activityTop, _ := agyApprovalBlock(screen.rows, top)
+		agent.State, agent.Waiting, agent.Blocked = agyParentState(screen.rows, screen.cols, activityTop), "", nil
+	}
 }
 
 func chatReadyForeground(root string, pane chatReadyPane, kind string) (int, string, error) {

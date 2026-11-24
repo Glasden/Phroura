@@ -107,7 +107,7 @@ func (s *serveState) chatSendAgent(ctx context.Context, pane chatReadyPane, kind
 	if _, ok := adapter.(screenStateReader); ok {
 		screen = pane.plainScreen()
 	}
-	readAgentSelfState(s.cli.env, &s.selfStates, &agent, screen)
+	readChatAgentSelfState(s.cli.env, &s.selfStates, &agent, screen)
 	if _, ok := adapter.(chatScreenReadiness); ok && transcript != "" {
 		// Hooks can be late. The live composer and running row decide readiness.
 		readAgentHookState(readHookStates(ctx, s.cli.env), &agent)
@@ -492,7 +492,7 @@ func (s *serveState) waitChatTurn(ctx context.Context, kind string, pid int, pan
 		if _, ok := lookupAdapter(kind).(screenStateReader); ok {
 			screen = s.tmux.captureAgentScreen(ctx, paneID)
 		}
-		readAgentSelfState(s.cli.env, &s.selfStates, agent, screen)
+		readChatAgentSelfState(s.cli.env, &s.selfStates, agent, screen)
 		if agent.State != proto.StateIdle || !s.chatTime().Before(deadline) {
 			return
 		}

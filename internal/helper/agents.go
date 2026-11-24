@@ -238,6 +238,11 @@ type screenStateReader interface {
 	ReadScreenState(rows []string, cols, cursorX, cursorY int, cursorVisible bool) (state, waiting string)
 }
 
+// screenBlockedReader describes the subagents waiting for approval on that screen (§6.5).
+type screenBlockedReader interface {
+	ReadScreenBlocked(screen *agentScreen) []proto.PaneBlocked
+}
+
 // agentScreen is plain text, independent of the SGR composer screen.
 type agentScreen struct {
 	rows                   []string

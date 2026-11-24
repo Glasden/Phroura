@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,6 +54,142 @@ func agyPlainRows(rows []string) []string {
 		plain[i] = plainStyledRow(row)
 	}
 	return plain
+}
+
+func agySubagentScreen(t *testing.T, name string) chatReadyPane {
+	t.Helper()
+	data, err := os.ReadFile(path.Join("testdata/agy/screens", name+".txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := chatReadyRows(string(data), 50)
+	y := slices.Index(rows, ">")
+	if y < 1 {
+		t.Fatal("fixture has no composer")
+	}
+	return chatReadyPane{rows: rows, cols: 160, cursorX: 2, cursorY: y, cursorVisible: true}
+}
+
+func agyWithSubagentActivity(pane chatReadyPane, activity ...string) chatReadyPane {
+	// The captured notice has six lines immediately above the upper composer rule.
+	pane.rows = slices.Insert(slices.Clone(pane.rows), pane.cursorY-7, activity...)
+	pane.cursorY += len(activity)
+	return pane
+}
+
+func TestAgyScreenSubagentApproval(t *testing.T) {
+	agent := agyAgent{}
+	blocked := proto.PaneBlocked{Type: "self", Role: "Writer2", Tool: "Bash", Detail: "mkdir -p notes && echo hello > notes/hello.txt"}
+	worker := proto.PaneBlocked{Type: "worker", Role: "Swarm Worker (adddoc)", Tool: "Write File"}
+	truncated := strings.Repeat("x", 148) + "…"
+	fallback := blocked
+	fallback.Role = ""
+	withoutDetail := blocked
+	withoutDetail.Detail = ""
+	for _, tc := range []struct {
+		name  string
+		state string
+		items []proto.PaneBlocked
+	}{
+		{"captured", proto.StateWaiting, []proto.PaneBlocked{blocked}},
+		{"parent running", proto.StateWaiting, []proto.PaneBlocked{blocked}},
+		{"two blocked", proto.StateWaiting, []proto.PaneBlocked{worker, blocked}},
+		{"ordinary row beside blocked row", proto.StateWaiting, []proto.PaneBlocked{blocked}},
+		{"tray has no matching type and tool", proto.StateWaiting, []proto.PaneBlocked{worker}},
+		{"detail only on first match", proto.StateWaiting, []proto.PaneBlocked{blocked, {Type: "self", Role: "Writer3", Tool: "Bash"}}},
+		{"tray missing", proto.StateWaiting, []proto.PaneBlocked{fallback}},
+		{"malformed tray", proto.StateWaiting, []proto.PaneBlocked{fallback}},
+		{"past tray rule", proto.StateWaiting, []proto.PaneBlocked{fallback}},
+		{"truncated detail", proto.StateWaiting, []proto.PaneBlocked{{Type: blocked.Type, Role: blocked.Role, Tool: blocked.Tool, Detail: truncated}}},
+		{"detail tool mismatch", proto.StateWaiting, []proto.PaneBlocked{withoutDetail}},
+		{"ordinary quote", proto.StateIdle, nil},
+		{"notice separated from composer", proto.StateIdle, nil},
+		{"footer followed by empty bar", proto.StateWaiting, []proto.PaneBlocked{blocked}},
+		{"cursor hidden", "", nil},
+		{"ordinary subagent tray", proto.StateRunning, nil},
+		{"ordinary swarm tray", proto.StateRunning, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pane := agySubagentScreen(t, "subagent-needs-approval")
+			rows, y := pane.rows, pane.cursorY
+			switch tc.name {
+			case "parent running":
+				pane = agyWithSubagentActivity(pane, "⣟  Working...")
+			case "two blocked":
+				pane.rows = slices.Insert(rows, y+2, "  ● Agent(worker: Swarm Worker (adddoc))  Blocked · Write File")
+			case "ordinary row beside blocked row":
+				ordinary := agySubagentScreen(t, "tray-subagent-rows")
+				pane.rows = slices.Insert(rows, y+2, ordinary.rows[ordinary.cursorY+2])
+			case "tray has no matching type and tool":
+				rows[y+2] = "  ● Agent(worker: Swarm Worker (adddoc))  Blocked · Write File"
+			case "detail only on first match":
+				pane.rows = slices.Insert(rows, y+3, "  ● Agent(self: Writer3)  Blocked · Bash")
+			case "tray missing":
+				pane.rows = slices.Delete(rows, y+2, y+4)
+			case "malformed tray":
+				rows[y+2] = "  ● Agent(self: Writer2 (helper)  Blocked · Bash"
+			case "past tray rule":
+				rows[y+2], rows[y+3] = rows[y+3], rows[y+2]
+			case "truncated detail":
+				rows[y-4] = " ┃ ● Bash(" + truncated
+			case "detail tool mismatch":
+				rows[y-4] = " ┃ ● Other(different detail)"
+				rows[y-3] = " ┃ ● Bash(matching but second)"
+			case "ordinary quote":
+				rows[y-2] = " ┃ the rest of the quoted text"
+			case "notice separated from composer":
+				pane.rows = slices.Insert(rows, y-1, "")
+				pane.cursorY++
+			case "footer followed by empty bar":
+				pane.rows = slices.Insert(rows, y-1, " ┃")
+				pane.cursorY++
+			case "cursor hidden":
+				pane.cursorVisible = false
+			case "ordinary subagent tray":
+				pane = agySubagentScreen(t, "tray-subagent-rows")
+			case "ordinary swarm tray":
+				pane = agySubagentScreen(t, "swarm-tray-running")
+			}
+			state, waiting := agent.ReadScreenState(pane.rows, pane.cols, pane.cursorX, pane.cursorY, pane.cursorVisible)
+			wantWaiting := ""
+			if tc.state == proto.StateWaiting {
+				wantWaiting = proto.AgentWaitingSubagent
+			}
+			if state != tc.state || waiting != wantWaiting {
+				t.Fatalf("state = %q/%q, want %q/%q", state, waiting, tc.state, wantWaiting)
+			}
+			if items := agent.ReadScreenBlocked(pane.plainScreen()); !slices.Equal(items, tc.items) {
+				t.Fatalf("blocked items did not match expected entries (%d got, %d want)", len(items), len(tc.items))
+			}
+		})
+	}
+}
+
+func TestAgyScreenSubagentApprovalLimits(t *testing.T) {
+	const cols = 400
+	rule := strings.Repeat("─", cols)
+	toolCall := "┃ ● Bash(" + strings.Repeat("界", 90) + ")"
+	block := append([]string{"┃ self needs approval for Bash", toolCall}, make([]string, 13)...)
+	for i := 2; i < len(block); i++ {
+		block[i] = "┃"
+	}
+	block = append(block, "┃ "+agyApprovalFooter)
+	rows := append(slices.Clone(block), rule, ">", rule,
+		"● Agent(self: invalid)  Blocked · B\x01ash",
+		"● Agent(self: "+strings.Repeat("界", 50)+")  Blocked · Bash")
+	for range 16 {
+		rows = append(rows, "● Agent(self: another)  Blocked · Bash")
+	}
+	rows = append(rows, rule)
+	screen := &agentScreen{rows: rows, cols: cols, cursorX: 2, cursorY: len(block) + 1, cursorVisible: true}
+	got := (agyAgent{}).ReadScreenBlocked(screen)
+	if len(got) != 16 || got[0].Role != strings.Repeat("界", 42) || got[0].Detail != strings.Repeat("界", 85) {
+		t.Fatalf("blocked normalization did not preserve rune boundaries and item limit (items = %d)", len(got))
+	}
+	rows = slices.Insert(rows, 2, "┃")
+	if state, waiting := (agyAgent{}).ReadScreenState(rows, cols, 2, screen.cursorY+1, true); state != proto.StateIdle || waiting != "" {
+		t.Fatalf("oversized block state = %q/%q, want idle", state, waiting)
+	}
 }
 
 func TestAgyScreenFixtures(t *testing.T) {

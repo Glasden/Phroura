@@ -222,7 +222,7 @@ func TestAgyChatSendScreen(t *testing.T) {
 	}
 }
 
-func TestAgySnapshotScreenCapabilities(t *testing.T) {
+func TestTmuxSnapshotAgyScreenCapabilities(t *testing.T) {
 	dir := t.TempDir()
 	base, polling, calls, screen := path.Join(dir, "base"), path.Join(dir, "polling"), path.Join(dir, "calls"), path.Join(dir, "screen")
 	var original, extended strings.Builder
@@ -244,8 +244,8 @@ func TestAgySnapshotScreenCapabilities(t *testing.T) {
 	}
 	writeTestFile(t, base, original.String())
 	writeTestFile(t, polling, extended.String())
-	rule := strings.Repeat("─", 80)
-	writeTestFile(t, screen, "100 0 0 80 5 2 2 1\n\n"+rule+"\n>\n"+rule+"\n\n")
+	pane := agySubagentScreen(t, "subagent-needs-approval")
+	writeTestFile(t, screen, fmt.Sprintf("100 0 0 %d %d 2 %d 1\n%s\n", pane.cols, len(pane.rows), pane.cursorY, strings.Join(pane.rows, "\n")))
 	script := `printf '%s\n' "$@" >> ` + shellQuote(calls) + `
 case "$4" in
 list-panes) case "$*" in
@@ -280,12 +280,13 @@ esac`
 			if p.Agent == nil {
 				continue
 			}
-			wantState := ""
+			var expected proto.PaneAgent
 			if enabled && p.ID == "%1" {
-				wantState = proto.StateIdle
+				expected.State, expected.Waiting = proto.StateWaiting, proto.AgentWaitingSubagent
+				expected.Blocked = []proto.PaneBlocked{{Type: "self", Role: "Writer2", Tool: "Bash", Detail: "mkdir -p notes && echo hello > notes/hello.txt"}}
 			}
-			if p.Agent.State != wantState {
-				t.Fatalf("pane %s state=%q, want %q", p.ID, p.Agent.State, wantState)
+			if p.Agent.State != expected.State || p.Agent.Waiting != expected.Waiting || !slices.Equal(p.Agent.Blocked, expected.Blocked) {
+				t.Fatalf("pane %s status=%q/%q, blocked count=%d, want %q/%q and %d items", p.ID, p.Agent.State, p.Agent.Waiting, len(p.Agent.Blocked), expected.State, expected.Waiting, len(expected.Blocked))
 			}
 		}
 	}
@@ -294,6 +295,91 @@ esac`
 	snap, err := runner.snapshotWithScreens(context.Background(), true)
 	if err != nil || snap.Sessions[0].Windows[0].Panes[0].Agent.State != "" {
 		t.Fatal("unreadable screen failed snapshot")
+	}
+}
+
+func TestChatReadySubagentApproval(t *testing.T) {
+	idle := agySubagentScreen(t, "subagent-needs-approval")
+	// chat.ready uses styled capture to distinguish a bare composer from draft text.
+	idle.rows[idle.cursorY] = "\x1b[32m>\x1b[39m"
+	for _, tc := range []struct {
+		name      string
+		pane      chatReadyPane
+		isRunning bool
+	}{
+		{"parent idle", idle, false},
+		{"spinner within ten rows above the block", agyWithSubagentActivity(idle, append([]string{"⣟  Working..."}, slices.Repeat([]string{"▸ queued"}, 9)...)...), true},
+		{"spinner outside ten rows above the block", agyWithSubagentActivity(idle, append([]string{"⣟  Working..."}, slices.Repeat([]string{"▸ queued"}, 10)...)...), false},
+		{"blank above the block", agyWithSubagentActivity(idle, "⣟  Working...", ""), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAgyChatFixture(t)
+			f.setSteerPane(t, tc.pane)
+			p := proto.ChatReadyParams{Session: "ph-app-1", Agent: proto.AgentAgy}
+			check, interrupt := proto.ChatReadyResult{Ready: true}, proto.ChatReadyResult{Reason: proto.ChatReadyIdle}
+			if tc.isRunning {
+				check, interrupt = proto.ChatReadyResult{Reason: proto.ChatReadyRunning}, proto.ChatReadyResult{Ready: true}
+			}
+			if got, err := f.s.chatReady(t.Context(), p); err != nil || got != check {
+				t.Fatalf("ready = %+v, err=%v, want %+v", got, err, check)
+			}
+			p.Interrupt = true
+			if got, err := f.s.chatReady(t.Context(), p); err != nil || got != interrupt {
+				t.Fatalf("interrupt readiness = %+v, err=%v, want %+v", got, err, interrupt)
+			}
+			got, err := f.s.chatInterrupt(t.Context(), proto.ChatInterruptParams{Session: p.Session, Agent: p.Agent})
+			if want := (proto.ChatActionResult{Sent: interrupt.Ready, Reason: interrupt.Reason}); err != nil || got != want {
+				t.Fatalf("interrupt = %+v, err=%v, want %+v", got, err, want)
+			}
+			if tc.isRunning {
+				f.assertSteerKeys(t, "%1 Escape")
+			} else {
+				f.assertSteerKeys(t)
+			}
+		})
+	}
+}
+
+func TestChatSendSubagentApproval(t *testing.T) {
+	idle := agySubagentScreen(t, "subagent-needs-approval")
+	idle.rows[idle.cursorY] = "\x1b[32m>\x1b[39m"
+	running := agyWithSubagentActivity(idle, "⣟  Working...")
+	const message = "message to the parent"
+	for _, tc := range []struct {
+		name, when, key string
+		before, after   chatReadyPane
+		queued          bool
+	}{
+		{"ordinary send", "", "Enter", idle, running, false},
+		{"idle alternate submit", "", agySubmitKey, idle, running, false},
+		{"steer running parent", proto.ChatRunningStep, agySubmitKey, running, agyWithSubagentActivity(idle, "⣟  Working...", "▸ "+message), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAgyChatFixture(t)
+			if tc.key == agySubmitKey {
+				f.steerConfig(t)
+			}
+			f.setSteerPane(t, tc.before)
+			f.steerTicks(func(tick int) {
+				if tick == 1 {
+					draft := tc.before
+					draft.rows = slices.Clone(draft.rows)
+					draft.rows[draft.cursorY] = "> " + message
+					draft.cursorX = 2 + len(message)
+					f.setSteerPane(t, draft)
+				} else {
+					f.setSteerPane(t, tc.after)
+				}
+			})
+			got, err := f.s.chatSend(t.Context(), proto.ChatSendParams{Session: "ph-app-1", Agent: proto.AgentAgy, Text: message, Running: tc.when})
+			if want := (proto.ChatSendResult{Sent: true, Queued: tc.queued}); err != nil || got != want {
+				t.Fatalf("send = %+v, err=%v, want %+v", got, err, want)
+			}
+			f.assertSteerKeys(t, "%1 "+tc.key)
+			if tc.key == "Enter" && !slices.Equal(f.waits, []time.Duration{chatPasteWait, chatTurnPoll}) {
+				t.Fatalf("send did not wait for the parent turn to start: waits=%v", f.waits)
+			}
+		})
 	}
 }
 

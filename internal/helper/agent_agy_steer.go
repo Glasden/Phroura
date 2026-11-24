@@ -99,11 +99,12 @@ func (a agyAgent) ChatSteerScreen(pane chatReadyPane, _ string) chatSteerScreen 
 		lines := append([]string{strings.TrimPrefix(strings.TrimPrefix(first, ">"), " ")}, plain.rows[top+2:bottom]...)
 		screen.text = strings.Join(lines, "\n")
 	}
-	spinner, queueRows := agyRunningArea(plain.rows, plain.cols, top)
+	activityTop, _ := agyApprovalBlock(plain.rows, top)
+	spinner, queueRows := agyRunningArea(plain.rows, plain.cols, activityTop)
 	if spinner >= 0 {
 		screen.running = true
 		var recognized bool
-		screen.queue, recognized = agyQueue(plain.rows[spinner+1 : top])
+		screen.queue, recognized = agyQueue(plain.rows[spinner+1 : activityTop])
 		screen.queueUnrecognized = !recognized
 	} else {
 		screen.queueUnrecognized = queueRows
@@ -183,7 +184,7 @@ func (a agyAgent) agyPromptField(pane chatReadyPane) (string, bool) {
 		return "", false
 	}
 	state, waiting := a.ReadScreenState(screen.rows, screen.cols, screen.cursorX, screen.cursorY, screen.cursorVisible)
-	if state != proto.StateWaiting {
+	if state != proto.StateWaiting || waiting == proto.AgentWaitingSubagent {
 		return "", false
 	}
 	first, ok := a.LocatePrompt(screen.rows, screen.cols)

@@ -1,0 +1,50 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.16
+     ▀▀▀▀▀▀       user@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Carbon (Medium)
+   ▄▀▀    ▀▀▄     /home/u/proj
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> /swarm Tiny task, keep the swarm minimal (2 workers): worker "adddoc" writes docs/add.md with a one-sentence description of src/add.py; worker "muldoc"
+  writes docs/mul.md with a one-sentence description of src/mul.py. Each posts [done] when finished. Finish the swarm when both are done.
+
+○ Thought for 4m 27s (I'm thinking through how to approach this.)
+● Explored 1 file (SKILL.md)
+● Used 3 tools (Swarm ×3)
+● Using Swarm (ctrl+o to expand)
+⣟  Working... 1s
+└ Tip: Press ctrl+g to open an external editor for long prompts.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ● Swarm(Document add.py and mul.py)  Waiting for posts... · 0 posts · alt+s board
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+auto · Gemini 4 Carbon (Medium)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

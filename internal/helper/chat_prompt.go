@@ -180,7 +180,7 @@ func (s *serveState) captureChatPromptWithCursor(ctx context.Context, session, k
 			result.Last = i
 		}
 	}
-	if !result.InMode && result.Last >= 0 {
+	if !result.InMode && result.Last >= 0 && (result.Agent == nil || result.Agent.Waiting != proto.AgentWaitingSubagent) {
 		var first int
 		var open bool
 		if result.Agent != nil && result.Agent.State != "" {

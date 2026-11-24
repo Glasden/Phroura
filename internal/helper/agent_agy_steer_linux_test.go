@@ -411,6 +411,23 @@ func TestAgySteerQueueLayout(t *testing.T) {
 	}
 }
 
+func TestAgySteerSubagentApprovalQueue(t *testing.T) {
+	pane := agySubagentScreen(t, "subagent-needs-approval")
+	pane = agyWithSubagentActivity(pane, "⣟  Working...", "▸ Follow-up"+agyQueueSendHint)
+	queue, running := (agyAgent{}).ReadChatScreenQueue(pane, func() []string { return nil })
+	if !running || !queue.SendNow || len(queue.Items) != 1 || queue.Items[0].When != proto.ChatRunningTurn || queue.Items[0].Text != "Follow-up" || !queue.Items[0].Withdrawable {
+		t.Fatal("approval notice hid the parent's queue")
+	}
+	f := newAgyChatFixture(t)
+	f.steerConfig(t)
+	f.setSteerPane(t, pane)
+	got, err := f.s.chatSendNow(t.Context(), proto.ChatQueueParams{Session: "ph-app-1", Agent: proto.AgentAgy})
+	if err != nil || got != (proto.ChatActionResult{Sent: true}) {
+		t.Fatalf("send now = %+v, err=%v", got, err)
+	}
+	f.assertSteerKeys(t, "%1 "+agySubmitKey)
+}
+
 func TestAgySteerQueueActions(t *testing.T) {
 	queued := agySteerFixtureRows(t, "s35_queue_three.plain.txt")
 	for _, tc := range []struct {

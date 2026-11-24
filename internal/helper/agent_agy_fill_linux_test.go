@@ -170,6 +170,37 @@ func TestAgyChatPromptServePlainAndContent(t *testing.T) {
 	}
 }
 
+func TestAgyPromptSubagentApproval(t *testing.T) {
+	f := newAgyActionFixture(t)
+	pane := agySubagentScreen(t, "subagent-needs-approval")
+	raw := strings.Join(pane.rows, "\n") + "\n"
+	writeTestFile(t, f.promptPlain, fmt.Sprintf("%d %d 0 100 2 %d 1\n%s", pane.cols, len(pane.rows), pane.cursorY, raw))
+	writeTestFile(t, f.promptContent, fmt.Sprintf("%d %d 0 100 %%1 0 2 %d 1\n%s", pane.cols, len(pane.rows), pane.cursorY, raw))
+	for _, content := range []bool{false, true} {
+		got, err := f.s.chatPrompt(t.Context(), proto.ChatPromptParams{Session: "ph-app-1", Agent: proto.AgentAgy, Content: content})
+		if err != nil || got.Open || got.First != nil || got.Screen != nil || got.ID != "" {
+			t.Fatalf("chat.prompt content=%v err=%v open=%v, expected a closed prompt without a token", content, err, got.Open)
+		}
+		if got.Agent == nil || got.Agent.State != proto.StateWaiting || got.Agent.Waiting != proto.AgentWaitingSubagent || len(got.Agent.Blocked) != 1 {
+			t.Fatal("chat.prompt omitted the waiting agent state")
+		}
+	}
+	adapter := agyAgent{}
+	if _, open := adapter.LocatePrompt(pane.rows, pane.cols); open {
+		t.Fatal("subagent notice located as a prompt")
+	}
+	if _, open := adapter.LocateStatePrompt(pane.rows, pane.cols, proto.StateWaiting); open {
+		t.Fatal("subagent notice located as a state prompt")
+	}
+
+	rule := strings.Repeat("─", pane.cols)
+	prompt := []string{"┃ quoted text", rule, "Requesting permission for: command", "  enter Submit · esc Back", "  ┃ enter Submit · esc Back", "model footer"}
+	first, open := adapter.LocatePrompt(prompt, pane.cols)
+	if end := adapter.LocatePromptEnd(prompt, pane.cols, first); !open || first != 1 || end != 3 {
+		t.Fatalf("prompt beside quoted rows: open=%v, bounds=%d..%d", open, first, end)
+	}
+}
+
 func TestAgyChatKeysServe(t *testing.T) {
 	f := newAgyActionFixture(t)
 	f.setScreen(t, "q-multi-open", nil)

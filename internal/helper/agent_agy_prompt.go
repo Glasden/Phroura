@@ -37,7 +37,7 @@ func agyPromptCategory(line string, cols int) bool {
 		return false
 	}
 	switch r {
-	case '>', '●', '?', '⎿', '▸', '▾', '└':
+	case '>', '●', '?', '⎿', '▸', '▾', '└', '┃':
 		return false
 	}
 	return true
