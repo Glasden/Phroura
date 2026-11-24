@@ -320,7 +320,7 @@ agent 识别规则（实现可扩展，至少包含）：
 - **总开关**（ADR-0018）：设置里关掉子代理时，`agent.spawn`、`agent.presets` 一律返回 `policy_denied`，`data.cause` 为 `off`，message 含 `sub-agents are turned off in the terminal's settings`，先于别的任何判断。待处理的 `agent.spawn` 卡片立刻结束，原调用同样返回它；批准后的复核也查。已经开始启动的一批跑完。它不是方法级的 `disabled`，不改用户存的级别。`join`、`children`、`close`、`hook` 不连终端，不受影响。
 - **浏览器控制的开关**（ADR-0035）：默认关。关着时 `browser.attach`、`browser.handoff` 一律返回 `policy_denied`，`data.cause` 为 `off`，message 含 `browser control is turned off in the terminal's settings`，先于别的任何判断，WebView2 也不带调试端口启动。运行中关掉时，已有的端点立刻作废（§5.7），待处理的 `browser.*` 卡片结束、原调用同样返回它，agent 的标签都交给用户。调试端口只能在 WebView2 启动时决定，所以打开后要重启终端才生效：重启之前 `browser.attach` 返回 `not_ready`，message 含 `restart Phroura to turn browser control on`。它和子代理的总开关一样不改用户存的级别。
 - **`agent.spawn` 的可见性**（ADR-0018）：用户可以按调用方的 kind 规定它能看到哪些预设。kind 取已验证窗格在快照里的 `agent.kind`（§6.5），不用 origin 自报的；没配规则的调用方（没有 agent 的窗格、解析不到）看全部。被藏的预设 `agent.presets` 不列，`agent.spawn` 返回和不存在相同的 `not_found`。预设也可以整条停用，效果相同。批准后的复核按请求时的调用方再算。这是给合作的 agent 的引导，不是权限边界，不因调用方的 kind 放宽任何级别。
-- **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。这一条的级别是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内、它的位置也不在本机设置允许过的列表里（ADR-0066）时，抬到 `confirm`。列表里的条目是仓库（和 `agent.checkCwd` 的 `repo`，即 common dir，精确相等）或目录（和规范化后的 `cwd` 精确相等，不含子目录，不看那里是不是仓库），按连接用的 ssh 别名分服务器。带 `prev` 的一条（委派的续接，ADR-0027）还有一条下限：用户 120 秒内在 `prev` 的会话里输入过（键盘输入进了它的终端，或从它的 Chat 发送过），抬到 `confirm`，因为人可能正在接手，续接会关掉那个会话、丢掉他打了一半的字。输入的时刻取终端自己记的和 serve 的 `tmux.lastInput`（§6.31）中较晚的：后者含别的客户端，比如手机从 Chat 发的、另一台桌面在终端里打的（ADR-0093）。`tmux.lastInput` 在权限锁外调用，同 `agent.checkCwd`；调用失败时只看终端自己记的。这条下限防的是误关正在写的会话，不是权限边界。除此之外没有下限。卡片的按钮是**允许** / **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。一批里有一条因为上面的目录下限要确认时，多一个**总是允许这个仓库**：允许这一批，并把这些条的位置（有 `repo` 时记仓库，否则记 `cwd` 本身）连同服务器的 ssh 别名写进本机设置，卡片逐一列出这些位置；卡片过期后才到的点击不写入。以后这台服务器上任何会话在那里起子 agent 都不再因为目录确认；只免目录这一条，其余下限照旧，也不进下面的授权记忆。不出卡片的那批在启动前按当时的列表再判断一次，列表的发布和这次判断共用一把锁。
+- **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。这一条的级别是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内、它的位置也不在本机设置允许过的列表里（ADR-0066）时，抬到 `confirm`。列表里的条目是仓库（和 `agent.checkCwd` 的 `repo`，即 common dir，精确相等）或目录（和规范化后的 `cwd` 精确相等，不含子目录，不看那里是不是仓库），按连接用的 ssh 别名分服务器。带 `prev` 的一条（委派的续接，ADR-0027）还有一条下限：用户 120 秒内在 `prev` 的会话里输入过（往它的终端里打了字或粘贴，或从它的 Chat 发送过；只 attach、滚动、点击、焦点进出不算，ADR-0109），抬到 `confirm`，因为人可能正在接手，续接会关掉那个会话、丢掉他打了一半的字。输入的时刻取终端自己记的和 serve 的 `tmux.lastInput`（§6.31）中较晚的：后者含别的客户端，比如手机从 Chat 发的、另一台桌面在终端里打的（ADR-0093；桌面经 `tmux.noteInput` 把终端里的输入报给 serve，ADR-0109）。终端自己记的只算真的发给了程序的键和粘贴（§6.31 的"终端这边"）。`tmux.lastInput` 在权限锁外调用，同 `agent.checkCwd`；调用失败时只看终端自己记的。这条下限防的是误关正在写的会话，不是权限边界。除此之外没有下限。卡片的按钮是**允许** / **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。一批里有一条因为上面的目录下限要确认时，多一个**总是允许这个仓库**：允许这一批，并把这些条的位置（有 `repo` 时记仓库，否则记 `cwd` 本身）连同服务器的 ssh 别名写进本机设置，卡片逐一列出这些位置；卡片过期后才到的点击不写入。以后这台服务器上任何会话在那里起子 agent 都不再因为目录确认；只免目录这一条，其余下限照旧，也不进下面的授权记忆。不出卡片的那批在启动前按当时的列表再判断一次，列表的发布和这次判断共用一把锁。
 - **`agent.spawn` 的复核**：批准之后、启动之前再看一次，级别按此刻的设置算。方法或任何一条的预设这时是 `disabled`、或者预设已经没了，就返回 `policy_denied`，待处理的卡片也一样。卡片批准的沿用用户看到的内容，等待期间路由变了不影响，只要调用方还是同一个会话。免确认的没有人看过：此刻的级别不再是 `auto` 就返回 `policy_denied`，不补弹卡片；它的级别还靠检查时的路由和 `sameRepo`，从判定到启动之间路由版本变了，或者调用方窗格的目录变了，也返回 `policy_denied`（`data.cause` 为 `unresolved`），不启动。
 - **`agent.spawn` 的硬上限**：与级别无关，按整条终端连接计（origin 是自报的，按 origin 计可以绕过），范围是这条连接的通道 B 看到的 tmux server。超出返回 `limit_reached`，整批不启动。
   - `alive` ≤ 12：快照里带 `spawn` 的会话，包括进程已退出、窗格还留着等用户回看的。
@@ -1164,7 +1164,7 @@ hello 之后，serve 立即执行一次清理（§6.11），并在后台检查�
 | `agent.models` | 预设编辑器里模型和思考强度的选项：读这台服务器上一个 agent 能选的模型（§6.27，ADR-0073） | — |
 | `chat.search` / `sessions.search` | 在一个 Chat 订阅的记录里搜；在所有对话的记录里搜，给手机的搜索（§6.28，ADR-0074） | — |
 | `presets.set` | 桌面把编译好的子代理预设发布到服务器，给手机代接用（§6.30，ADR-0093） | — |
-| `tmux.lastInput` | 用户最后一次在一个会话里输入的时刻，给续接的下限（§6.31，ADR-0093） | — |
+| `tmux.lastInput` / `tmux.noteInput` | 用户最后一次在一个会话里输入的时刻；桌面报终端里的输入。给续接的下限（§6.31，ADR-0093、0109） | — |
 | `spawns.accept` / `spawns.stop` / `spawns.answer` | 手机开始、停止代接派活；答复代接的卡片（§6.32，ADR-0093） | `spawns.pending`、`spawns.ended`、`spawns.state` |
 | `spawns.offer` / `spawns.wait` / `spawns.decide` | 桌面把要确认的一批转交给手机代接、等它的结论；桌面这边先答时认领并撤回（§6.32，ADR-0093） | — |
 | `stats.subscribe` / `stats.unsubscribe` | 订阅一个 agent 会话的逐请求数据，给会话数据标签；`summary` 只要合计和摘要数，给 Chat 的信息栏（§6.36，ADR-0101、0104） | `stats.changed` |
@@ -2758,7 +2758,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 **`chat.interrupt`。** 同上第 1 步拿锁；按 `chat.ready` 带 `interrupt` 的规则检查（`inMode`、`noAgent`、`background`；agent 自己记的状态要是 `running`，否则报 `waiting`、`idle`；读不到报 `unknown`）；`send-keys -t <pane_id> Escape`（发给已核验并加锁的那个 `pane_id`），返回 `{"sent": true}`。只在 agent 自己说在运行时按：Esc 在提示框上是回答，在目录信任框上是退出。还没有输出就被打断时，Claude 把刚发的那句话放回自己的输入框（S24），下一次 `chat.send` 把它当草稿清掉；客户端要自己留着这句话。 Codex（ADR-0098）按 §6.15 的"Codex 的运行行"检查：在运行、光标处是空的输入框才按，否则报 `idle` 或 `composer`。TUI 的待发队列不空时，Esc 照 TUI 自己的意思（ADR-0098 第 6 条）：Claude 打断当前工具，排着的几条接成一条立即发出；Codex 有插话时打断并立即送出插话，有排到这一轮之后的时打断、把它们退回终端的输入框（下一次发送报 `draft`）。agy（ADR-0100 第 6 条）按屏幕读状态，同 §6.15 的 `interrupt`；队列不空时 Esc 打断这一轮，排着的几条退回 agy 的输入框（下一次发送报 `draft`，S35）。客户端在队列不空时把这一点写在中断按钮的说明里；只想停下的先撤回（§6.34）。
 
-**输入的时刻**（ADR-0093）。`chat.send` 按了回车或提交和弦（Pi、OpenCode 是发送成功）、`chat.sendNow` 按了键、`chat.withdraw` 按了键（§6.34）、`chat.fill` 提交了（§6.29）、`chat.keys` 发了键（§6.21）之后，还拿着锁时把现在的时刻（Unix 纳秒，十进制，一行）写进 `run/chat/<pane_pid>.input`（0600，截断重写，打开方式同锁文件），给 `tmux.lastInput`（§6.31）。写不进去不影响结果。`chat.interrupt` 不写。清理同锁文件：进程没了就删。锁文件里的清空时刻不动，旧的 serve 照样读得懂。
+**输入的时刻**（ADR-0093）。`chat.send` 按了回车或提交和弦（Pi、OpenCode 是发送成功）、`chat.sendNow` 按了键、`chat.withdraw` 按了键（§6.34）、`chat.fill` 提交了（§6.29）、`chat.keys` 发了键（§6.21）之后，还拿着锁时把现在的时刻（Unix 纳秒，十进制，一行）写进 `run/chat/<pane_pid>.input`（0600，截断重写，打开方式同锁文件），给 `tmux.lastInput`（§6.31）。写不进去不影响结果。`tmux.noteInput`（§6.31）也写这个文件，不拿锁文件。`chat.interrupt` 不写。清理同锁文件：进程没了就删。锁文件里的清空时刻不动，旧的 serve 照样读得懂。
 
 **错误。** 参数不合格回 `invalid_params`；会话不存在回 `not_found`；服务器没有 tmux 回 `unsupported`；别的 tmux 失败、读不了 `/proc`、锁文件打不开回 `internal_error`，错误信息是固定的英文短句。文字、路径和屏幕不进日志和错误信息；日志只记发了还是没发和 `reason`。
 
@@ -3342,22 +3342,37 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - 只有桌面调用它，几台桌面都连这台服务器时后写的为准。手机代接和无人代接照文件里的 `level` 办（ADR-0097）：文件只有通道 B 写得了，能改它的 agent 也能换掉 hook 每次执行的 helper（§8）。
 - 处理完（写了或内容没变）之后按 §5.9 检查无人代接。
 
-### 6.31 `tmux.lastInput`
+### 6.31 `tmux.lastInput` / `tmux.noteInput`
 
-用户最后一次在一个会话里输入的时刻，给续接的下限用（§5.3、§5.8，ADR-0093）。没有对应的 CLI，agent 调不到。
+用户最后一次在一个会话里输入的时刻，给续接的下限用（§5.3、§5.8，ADR-0093、0109）：`tmux.lastInput` 读它，`tmux.noteInput` 由桌面在用户往终端里输入时报。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // tmux.lastInput params
 {"session": "ph-auth-1", "id": "$5", "created": "2026-11-04T09:40:00Z"}
 // tmux.lastInput result
 {"at": "2026-11-22T08:01:12Z"}
-// 不知道：没有客户端在里面按过键，也没有 serve 往里发过
+// 不知道：没有 serve 往里发过，也没有终端报过
+{}
+// tmux.noteInput params
+{"session": "ph-auth-1"}
+// tmux.noteInput result
 {}
 ```
 
+**`tmux.lastInput`**
+
 - 会话按（这个 serve 的 socket、`id`、`created`）核对身份，对不上回 `not_found`。
-- 取三者中最晚的：attach 在这个会话上的 tmux 客户端的 `client_activity`（`list-clients -F` 读 `client_session` 和它，任何一台桌面的客户端都算）；这个会话的 `session_activity`（tmux 在 attach、客户端按键时更新，`send-keys` 和窗格输出不更新，客户端 detach 后保留；等于 `session_created` 时不算，那只是建会话的时刻）；这个会话各窗格的 `run/chat/<pane_pid>.input`（§6.20，任何一个 serve 往窗格发送、填框、发键时写）。读不到的一项跳过，都没有时省略 `at`。
+- 取这个会话各窗格的 `run/chat/<pane_pid>.input`（§6.20）中最晚的：任何一个 serve 往窗格发送、填框、发键时写，`tmux.noteInput` 也写。读不到的跳过，都没有时省略 `at`。
+- 不读 tmux 的 `client_activity`、`session_activity`：attach、焦点报告、鼠标的滚轮和点击都会更新它们（tmux 3.8 实测，ADR-0109），分不出打字。
 - 服务器没有 tmux 回 `unsupported`。
+
+**`tmux.noteInput`**
+
+- `session` 是会话名，校验同 `tmux.lastInput` 的 `session`。serve 在自己的 tmux 快照里按名字精确匹配，没有这个会话回 `not_found`。
+- 把现在的时刻写进这个会话当前窗口的活动窗格的 `run/chat/<pane_pid>.input`，格式和打开方式同 §6.20，不拿 `.lock`（那把锁管的是往窗格里送字）。这个文件正被别人拿着锁时每 10 ms 再试，最多 5 次，仍拿不到就不写，照样回 `{}`；别的原因写不进去回 `internal_error`。
+- 服务器没有 tmux 回 `unsupported`。
+- **终端这边**：只报用户往终端里输入的。终端写给 PTY 的一次写入，先剥掉开头的焦点报告（`CSI I`、`CSI O`）和鼠标报告（`CSI M` 加三个字节、`CSI <` 的 SGR 形式；不完整的不剥）：什么也不剩不算；剩下的不以 ESC 开头（文字、回车、退格、Ctrl+字母）就算；以 ESC 开头的（方向键、功能键、Alt+字母，也是终端对查询的应答的样子）只在 `OnKey` 1 秒内把一个键放给了程序时算。放给程序的不含 Phroura 拿走的键（终端里的提示卡片、搜索）、终端自己总会拿走的快捷键（mygo `DefaultKeybinds` 里不是 performable 的：复制、粘贴、全选、缩放）、带 Super 的键和终端发不出去的键；performable 的（翻页、没有选区时的 Control+C）可能交给程序，算放给了程序。粘贴在真的贴进终端时算：文字马上算（只有空白也算），文件和图片在上传完、路径贴进去时算。每个会话最多每 10 秒报一次，报这 10 秒里的第一次；没连上 serve 时不报；调用失败时不重试，1 秒后的下一次输入再报，serve 一直回错时也不会每个键都调一次。上报超时只放弃这一次，不关通道 B：serve 一次只答一个请求，排在一个长的 Chat 动作（`chat.send` 等图片最多 20 秒）后面不说明 serve 卡住了。放弃的那条照样会被 serve 处理，之后还可能再排进一条，serve 都按处理时的时刻写，只会比输入晚。请求写出去之前不算结束：对端不再读时这次上报一直挂着，这个会话不再报，直到 SSH 断开。报不报都在后台，不挡打字。终端判断续接时照旧用本地记下的确切时刻（§5.3）；Chat 里经 serve 的动作只记本地，serve 自己写 `.input`。转交卡片的 `quiet`（§5.8"桌面最近 60 秒有用户输入"）不按这里的规则：终端里按任何键都算人在桌前。
+
 
 ### 6.32 `spawns.*`
 
