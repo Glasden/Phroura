@@ -18,7 +18,16 @@ import (
 func secretsSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	s := &m.Settings.Secrets
-	groupTitle(c, t, tx.SettingsSecrets())
+	online := m.Host.State == ConnConnected
+	serverTitle(c, t, m, tx.SettingsSecrets(), func() {
+		if online {
+			if widget.Button(c, widget.Ghost, tx.SetupRecheck(), widget.Icon(icons.RotateCw), widget.Compact(),
+				widget.Disabled(s.State == SecretsLoading)).Shrink(0).Clicked() {
+				s.State = SecretsLoading
+				m.do(Action{Kind: DoSecretsLoad})
+			}
+		}
+	})
 	ui.Column(c).MaxWidth(880).Gap(theme.Space(5)).Children(func() {
 		ui.Row(c).Padding(theme.Space(3), theme.Space(4)).Gap(theme.Space(3)).AlignItems(ui.Start).
 			Radius(t.Radius.Lg).Background(t.Card.Params).Children(func() {
@@ -29,16 +38,6 @@ func secretsSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 				text(c, tx.SettingsSecretsWhere(), t.Type.BodyStrong, t.Color.Text)
 				para(c, tx.SettingsSecretsWhereNote(), t.Type.Small, t.Color.TextSecondary)
 			})
-		})
-		online := m.Host.State == ConnConnected
-		sectionTitle(c, t, tx.SettingsThisServer(), serverLabel(m), func() {
-			if online {
-				if widget.Button(c, widget.Ghost, tx.SetupRecheck(), widget.Icon(icons.RotateCw), widget.Compact(),
-					widget.Disabled(s.State == SecretsLoading)).Shrink(0).Clicked() {
-					s.State = SecretsLoading
-					m.do(Action{Kind: DoSecretsLoad})
-				}
-			}
 		})
 		switch {
 		case !online:

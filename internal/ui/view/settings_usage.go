@@ -54,14 +54,11 @@ func usageSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	now := c.Now()
 	// Resets, how long ago and the ticks move with time alone.
 	c.After(time.Minute)
-	scope := tx.UsagePageNoServer()
+	server := tx.UsagePageNoServer()
 	if m.Host.Alias != "" {
-		scope = tx.SettingsThisServerNamed(textsafe.Line(m.Host.Alias, 64))
+		server = textsafe.Line(m.Host.Alias, 64)
 	}
-	ui.Column(c).Gap(theme.Space(1)).Children(func() {
-		text(c, tx.SettingsUsage(), t.Type.Display, t.Color.Text)
-		text(c, scope, t.Type.Small, t.Color.TextMuted)
-	})
+	pageTitle(c, t, tx.SettingsUsage(), server, nil)
 	ui.Column(c).MaxWidth(880).Gap(theme.Space(7)).Children(func() {
 		settingsList(c, t, func() {
 			settingsItem(c, t, true, tx.SettingsStatusUsage(), tx.SettingsStatusUsageNote(), func() {
@@ -143,8 +140,8 @@ func usageNone(c *ui.Context, t *theme.Tokens, m *Model, sec UsageSection) {
 		if sec.Source == UsageFromStatusline &&
 			widget.Button(c, widget.Ghost, tx.UsagePageEnableStatusline(), widget.Compact()).Shrink(0).Clicked() {
 			// The status line item is among the agent's setup (§11.4).
-			m.openAgentTab(sec.Agent)
-			m.Settings.Reveal = revealAgent
+			m.openAgent(sec.Agent)
+			m.Settings.Reveal = revealStatusline
 		}
 	})
 }

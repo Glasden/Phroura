@@ -192,7 +192,7 @@ func statsSourceChip(c *ui.Context, t *theme.Tokens, m *Model, agent, otel strin
 	})
 	if otel == proto.StatsOTelOff && b.Clicked() {
 		openSettings(m, setAgents, revealOTel)
-		m.openAgentTab(agent)
+		m.Settings.AgentOpen = agent
 	}
 }
 

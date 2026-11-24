@@ -156,7 +156,7 @@ var screens = []screen{
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
 			m.palette.open, m.palette.wasOpen = true, true
-			m.palette.query = locales.In(string(l)).SettingsTerminal()
+			m.palette.query = locales.In(string(l)).SettingsEnvironment()
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.PaletteGroupSettings(), tx.PaletteHint()} }},
@@ -605,32 +605,40 @@ var screens = []screen{
 			return []string{tx.SetupTitle(), tx.SetupGoSettings(), tx.SetupPathMissing(), tx.SetupTmuxLeft(3),
 				tx.SetupDirOff(), tx.SetupDirApprove(), tx.SetupDirConflict(), tx.SetupDismiss()}
 		}},
-	// The Terminal settings (§11.3): what writing PATH and tmux would do on
-	// a server not set up yet.
-	{name: "settings-terminal", w: 1440, h: 900,
-		model: terminalSettingsModel,
+	// The server's Environment (§11.3, ADR-0105): what writing PATH and tmux
+	// would do on a server not set up yet, and its helper.
+	{name: "settings-environment", w: 1440, h: 1300,
+		model: environmentModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsTerminal(), tx.SetupPathTitle(), tx.SetupWhereInsert(213, 3), tx.SetupPathAdd(),
-				tx.SetupTmuxTitle(), tx.SetupWhereInsert(69, 8), tx.SetupTmuxWrite(), tx.SetupRecheck()}
+			return []string{tx.SettingsEnvironment(), tx.SettingsEnvConfig(), tx.SetupPathTitle(), tx.SetupWhereInsert(213, 3), tx.SetupPathAdd(),
+				tx.SetupTmuxTitle(), tx.SetupWhereInsert(69, 8), tx.SetupTmuxWrite(), tx.SetupRecheck(), tx.AboutHelper(), tx.AboutRedeploy()}
 		}},
 	// The same once set up: what undoing would delete.
-	{name: "settings-terminal-done", w: 1440, h: 900,
-		model: terminalDoneModel,
+	{name: "settings-environment-done", w: 1440, h: 900,
+		model: environmentDoneModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsTerminal(), tx.SetupPathAdded(), tx.SetupWhereDeleteLines(213, 215), tx.SetupUndo(),
+			return []string{tx.SettingsEnvironment(), tx.SetupPathAdded(), tx.SetupWhereDeleteLines(213, 215), tx.SetupUndo(),
 				tx.SetupTmuxDone(), tx.SetupTmuxUndoRunning()}
 		}},
-	// The agents' settings (§11.4): the project row's shortcuts, then what
-	// the chosen agent's tab starts and resumes (ADR-0006).
+	// The agents' settings (§11.4, ADR-0105): the project row's shortcuts,
+	// then a row for each agent with its command and its setup in a word.
 	{name: "settings-agents", w: 1440, h: 900,
+		model: agentListModel,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SettingsAgents(), tx.SettingsQuickTitle(), tx.SettingsQuickEmpty(), tx.SettingsAgentList(),
+				"Claude Code", "command claude", "Codex", "command codex --yolo", "pi", tx.SettingsAgentOpenFor("Claude Code")}
+		}},
+	// An agent's page (ADR-0105): its setup on the server, the changes folded
+	// behind View changes, and what starts and resumes it (ADR-0006).
+	{name: "settings-agent", w: 1440, h: 1400,
 		model: agentsModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsAgents(), tx.SettingsQuickTitle(), tx.SettingsQuickEmpty(), tx.SettingsAgentLaunch(),
-				tx.SettingsAgentEnable("Claude Code"), tx.SetupAgentEnable(), "Claude Code", "Codex", "pi"}
+			return []string{tx.SettingsBackTo(tx.SettingsAgents()), tx.SettingsAgentIntegration(), tx.SettingsAgentEnable("Claude Code"),
+				tx.SetupAgentEnable(), tx.SettingsViewChanges(), "~/.claude-work", tx.SettingsStatuslineTitle(), tx.SettingsAgentLaunch()}
 		}},
 	// Claude Code enabled, its status line not wrapped yet (ADR-0037):
 	// Phroura's text around the user's command, which is never shown.
-	{name: "settings-agents-statusline", w: 1440, h: 1500,
+	{name: "settings-agent-statusline", w: 1440, h: 1500,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := agentsModel(t, l, now)
 			m.Setup.Agent = doneSetup().Agent
@@ -643,7 +651,7 @@ var screens = []screen{
 	// Under it, Phroura's plugin for Claude Code (ADR-0038): the two members
 	// of settings.json it adds, the plugin's files being Phroura's own. The
 	// other files stay folded to their heads (ADR-0064).
-	{name: "settings-agents-plugin", w: 1440, h: 2000,
+	{name: "settings-agent-plugin", w: 1440, h: 2000,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := agentsModel(t, l, now)
 			m.Setup.Agent = doneSetup().Agent
@@ -686,12 +694,12 @@ var screens = []screen{
 				tx.SettingsBarItemTurn(), tx.SettingsBarItemSpeed(), tx.SettingsQuickPreview(), tx.ChatBarTurn("19"), tx.ChatBarCache("91%"),
 				tx.SettingsContextRing(), tx.SettingsContextRingWhole(), tx.SettingsContextRingCompactNote(), tx.SettingsContextRingPlugin()}
 		}},
-	// Codex's tab: enabled, its hooks waiting for approval, one of them left
+	// Codex's page: enabled, its hooks waiting for approval, one of them left
 	// alone by undoing (§11.4).
-	{name: "settings-agents-codex", w: 1440, h: 900,
+	{name: "settings-agent-codex", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := agentsModel(t, l, now)
-			m.Settings.AgentTab = 1
+			m.Settings.AgentOpen = AgentCodex
 			return m
 		},
 		want: func(tx locales.Messages) []string {
@@ -725,6 +733,11 @@ func unfoldIn(item func(locales.Messages) string, path string) func(tt *ui.Teste
 	return func(tt *ui.Tester) {
 		for _, env := range uitest.Envs {
 			tx := locales.In(env.Locale)
+			// The block's changes first (ADR-0105), then the file's.
+			if tt.Click(tx.SetupButtonFor(tx.SettingsViewChanges(), item(tx))) != nil {
+				continue
+			}
+			tt.Frame()
 			if tt.Click(tx.SetupButtonFor(tx.SetupView(), item(tx)+" · "+path)) == nil {
 				// Off the button, to show it at rest.
 				tt.Move(1300, 700)

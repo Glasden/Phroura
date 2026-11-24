@@ -277,9 +277,29 @@ func serverMenu(tx locales.Messages, win *Model, s ServerSection) ([]widget.Menu
 	return items, acts
 }
 
-// settingsServerPick is the settings navigation's list of the window's
-// servers (§11, ADR-0088): choosing one shows it, as a click on one of its
-// sessions does, and the page stays, editing the settings kept for it.
+// settingsServerHeading heads the navigation's server group (ADR-0105): the
+// current server's name, and what holds it from connecting; with several in
+// the window, the list of them in its place.
+func settingsServerHeading(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	if len(m.Servers) > 1 {
+		ui.Column(c).Shrink(0).Margin(theme.Space(3), 0, 0, 0).Children(func() {
+			settingsServerPick(c, t, m)
+		})
+		return
+	}
+	navHeading(c, t, func() {
+		navHeadingText(c, t, currentServerName(tx, m))
+		if w := serverStateWord(tx, m); w != "" && m.Host.Alias != "" {
+			text(c, w, t.Type.Caption, t.Color.TextMuted).Shrink(0)
+		}
+	})
+}
+
+// settingsServerPick is the list of the window's servers heading the
+// navigation's server group (§11, ADR-0088, ADR-0105): choosing one shows it,
+// as a click on one of its sessions does, and the page stays, editing the
+// settings kept for it.
 func settingsServerPick(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	options := make([]widget.Option[string], 0, len(m.Servers))
@@ -292,8 +312,8 @@ func settingsServerPick(c *ui.Context, t *theme.Tokens, m *Model) {
 		}
 		options = append(options, widget.Option[string]{Value: s.Key, Label: textsafe.Line(s.Name, 64), Detail: serverStateWord(tx, s.Model)})
 	}
-	ui.Column(c.Key("server-pick")).Shrink(0).Margin(0, 0, theme.Space(2), 0).Children(func() {
-		widget.Select(c, &m.serverPick, options)
+	ui.Column(c.Key("server-pick")).Shrink(0).Children(func() {
+		widget.Select(c, &m.serverPick, options).Label(tx.SettingsServerPick())
 	})
 	for _, s := range m.Servers {
 		if s.Model != nil && !s.Current && s.Key == m.serverPick {

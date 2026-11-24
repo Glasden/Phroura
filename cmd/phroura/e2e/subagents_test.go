@@ -83,40 +83,37 @@ func TestSubagentSwitch(t *testing.T) {
 	}
 }
 
-// TestPresetCollapse opens a preset and closes it again, by its row and by its
-// chevron, a built-in one and one written by hand: closing comes in the middle of
-// the row's frame, and the window has to outlive it. Row and chevron share a label,
-// in that order.
-func TestPresetCollapse(t *testing.T) {
+// TestPresetPage opens a preset's editor by its row and by its chevron, a
+// built-in one and one written by hand, and goes back to the list by the title
+// (ADR-0105): the row goes in the middle of its own frame, and the window has to
+// outlive it. Row and chevron share a label, in that order.
+func TestPresetPage(t *testing.T) {
 	r := newRig(t)
 	r.spawnPresets()
 	w := r.connect(session)
 	w.Click(drive.ByLabel(tx.SidebarSettings()).Role("button"))
-	w.Click(drive.ByLabel(tx.SettingsSubagents()).Role("button"))
+	w.Click(drive.ByLabel(tx.SettingsPresets()).Role("button"))
 
 	save := drive.ByLabel(tx.SettingsSubSave())
+	back := drive.ByLabel(tx.SettingsBackTo(tx.SettingsPresets())).Role("button")
 	for _, name := range []string{"default", "tui"} {
-		edit := drive.ByLabel(tx.SettingsSubEditFor(name)).Role("button")
+		edit := drive.ByLabel(tx.SettingsSubEditFor("Claude Code", name)).Role("button")
 		for which := range 2 {
-			click := func() {
-				t.Helper()
-				tree, err := w.C.Tree()
-				if err != nil {
-					t.Fatal(err)
-				}
-				found := tree.Find(edit)
-				if len(found) != 2 {
-					t.Fatalf("%s found %d elements", edit, len(found))
-				}
-				x, y, ok := found[which].Center()
-				if !ok || found[which].Has("offscreen") {
-					t.Fatalf("%s %d is not on the screen: %+v", edit, which, found[which])
-				}
-				w.ClickAt(x, y)
+			tree, err := w.C.Tree()
+			if err != nil {
+				t.Fatal(err)
 			}
-			click()
+			found := tree.Find(edit)
+			if len(found) != 2 {
+				t.Fatalf("%s found %d elements", edit, len(found))
+			}
+			x, y, ok := found[which].Center()
+			if !ok || found[which].Has("offscreen") {
+				t.Fatalf("%s %d is not on the screen: %+v", edit, which, found[which])
+			}
+			w.ClickAt(x, y)
 			w.Shown("the editor of "+name, save)
-			click()
+			w.Click(back)
 			w.Gone("the editor of "+name, save)
 		}
 	}

@@ -48,13 +48,13 @@ func TestSetupCard(t *testing.T) {
 		item  string
 		group int
 		see   string // what comes into view
-		tab   int
+		agent string // the agent whose page opens
 	}{
-		{tx.SetupPathTitle(), setTerminal, tx.SetupPathTitle(), 0},
-		{tx.SetupAgentTitle(), setAgents, tx.SettingsAgentEnable("Claude Code"), 0},
-		{tx.SetupTmuxTitle(), setTerminal, tx.SetupRunHeading(), 0},
+		{tx.SetupPathTitle(), setEnvironment, tx.SetupPathTitle(), ""},
+		{tx.SetupAgentTitle(), setAgents, tx.SettingsAgentEnable("Claude Code"), AgentClaude},
+		{tx.SetupTmuxTitle(), setEnvironment, tx.SetupRunHeading(), ""},
 	} {
-		m.Page, m.Settings.Group, m.Settings.Reveal, m.Settings.AgentTab = PageMain, setAppearance, "", 2
+		m.Page, m.Settings.Group, m.Settings.Reveal, m.Settings.AgentOpen = PageMain, setAppearance, "", proto.AgentPi
 		tt.Frame()
 		if err := tt.Click(tx.SetupButtonFor(tx.SetupGoSettings(), want.item)); err != nil {
 			t.Fatal(err)
@@ -66,8 +66,8 @@ func TestSetupCard(t *testing.T) {
 		if m.Page != PageSettings || m.Settings.Group != want.group {
 			t.Errorf("item %d opened page %v group %d", i, m.Page, m.Settings.Group)
 		}
-		if want.group == setAgents && m.Settings.AgentTab != want.tab {
-			t.Errorf("agent tab %d, want %d", m.Settings.AgentTab, want.tab)
+		if m.Settings.AgentOpen != want.agent {
+			t.Errorf("item %d opened agent %q, want %q", i, m.Settings.AgentOpen, want.agent)
 		}
 		tt.Frame()
 		if m.Settings.Reveal != "" {
@@ -231,7 +231,7 @@ func TestSetupParts(t *testing.T) {
 	}
 }
 
-// TestTerminalSetup checks the Terminal page's PATH and tmux blocks (§11.3):
+// TestTerminalSetup checks the Environment page's PATH and tmux blocks (§11.3):
 // the changes shown, writing and undoing only on their buttons, disabled
 // while anything runs, working in place of the buttons while their own
 // runs, and a conflict offering no "Write".
@@ -240,15 +240,14 @@ func TestTerminalSetup(t *testing.T) {
 	t.Run("pending", func(t *testing.T) {
 		var got []Action
 		tt, _, _ := run(t, func(now time.Time) *Model {
-			m := terminalSettingsModel(t, "en", now)
+			m := environmentModel(t, "en", now)
 			m.Do = func(a Action) { got = append(got, a) }
 			return m
 		})
 		tt.Frame()
 		uitest.Save(t, tt, "terminal-pending")
 		for _, s := range []string{tx.SetupWhereInsert(213, 3), tx.SetupWhereMissing(), "export PATH=\"$HOME/.phroura/bin:$PATH\"",
-			tx.SetupRunHeading(), "tmux set-option -g focus-events on", tx.SetupPathNotAdded(), tx.SetupTmuxNotYet(),
-			tx.SettingsCursor()} {
+			tx.SetupRunHeading(), "tmux set-option -g focus-events on", tx.SetupPathNotAdded(), tx.SetupTmuxNotYet()} {
 			if _, ok := tt.Find(s); !ok {
 				t.Errorf("no %q in %q", s, tt.Texts())
 			}
@@ -272,7 +271,7 @@ func TestTerminalSetup(t *testing.T) {
 	t.Run("done", func(t *testing.T) {
 		var got []Action
 		tt, _, _ := run(t, func(now time.Time) *Model {
-			m := terminalDoneModel(t, "en", now)
+			m := environmentDoneModel(t, "en", now)
 			m.Do = func(a Action) { got = append(got, a) }
 			return m
 		})
@@ -300,29 +299,35 @@ func TestTerminalSetup(t *testing.T) {
 	// Another group opens at its top, not at the offset this one was
 	// scrolled to (seen on Windows: Agents opened with its heading cut off).
 	t.Run("group opens at top", func(t *testing.T) {
-		tt, _, _ := run(t, func(now time.Time) *Model { return terminalSettingsModel(t, "en", now) })
-		tt.Frame()
-		top, ok := tt.Find(tx.SettingsAutoSave())
+		fresh, _, _ := run(t, func(now time.Time) *Model { return agentListModel(t, "en", now) })
+		fresh.Frame()
+		want, ok := fresh.Find(tx.SettingsQuickTitle())
 		if !ok {
-			t.Fatal("no Terminal page")
+			t.Fatal("no Agents page")
+		}
+		tt, _, _ := run(t, func(now time.Time) *Model { return environmentModel(t, "en", now) })
+		tt.Frame()
+		top, ok := tt.Find(tx.SettingsEnvConfig())
+		if !ok {
+			t.Fatal("no Environment page")
 		}
 		tt.Scroll(top.X+top.W/2, 500, 0, 400)
 		tt.Frame()
-		if moved, ok := tt.Find(tx.SettingsAutoSave()); ok && moved.Y == top.Y {
-			t.Fatal("the Terminal page did not scroll")
+		if moved, ok := tt.Find(tx.SettingsEnvConfig()); ok && moved.Y == top.Y {
+			t.Fatal("the Environment page did not scroll")
 		}
 		if err := tt.Click(tx.SettingsAgents()); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if got, ok := tt.Find(tx.SettingsAutoSave()); !ok || got.Y != top.Y {
-			t.Errorf("Agents opened at %v, want its top at %v", got, top)
+		if got, ok := tt.Find(tx.SettingsQuickTitle()); !ok || got.Y != want.Y {
+			t.Errorf("Agents opened at %v, want its top at %v", got, want)
 		}
 	})
 	t.Run("running", func(t *testing.T) {
 		var got []Action
 		tt, _, _ := run(t, func(now time.Time) *Model {
-			m := terminalSettingsModel(t, "en", now)
+			m := environmentModel(t, "en", now)
 			m.Setup.Busy, m.Setup.Run = true, SetupRun{Kind: DoSetupPath}
 			m.Do = func(a Action) { got = append(got, a) }
 			return m
@@ -340,7 +345,7 @@ func TestTerminalSetup(t *testing.T) {
 	})
 	t.Run("conflict", func(t *testing.T) {
 		tt, _, _ := run(t, func(now time.Time) *Model {
-			m := terminalSettingsModel(t, "en", now)
+			m := environmentModel(t, "en", now)
 			c := SetupItem{State: SetupConflict, Failure: SetupFailureConflict}
 			m.Setup.Tmux = SetupTmux{SetupItem: c, Files: []SetupFile{{Kind: "tmux", Path: "~/.config/tmux/tmux.conf", SetupItem: c,
 				Note: SetupNoteTmuxConflict, Options: []string{"set-clipboard", "focus-events"}, Add: []SetupChange{}, Remove: []SetupChange{}}}}
@@ -360,7 +365,7 @@ func TestTerminalSetup(t *testing.T) {
 	})
 	t.Run("no tmux", func(t *testing.T) {
 		tt, _, _ := run(t, func(now time.Time) *Model {
-			m := terminalSettingsModel(t, "en", now)
+			m := environmentModel(t, "en", now)
 			m.Setup.Tmux = SetupTmux{SetupItem: SetupItem{State: SetupUnavailable}}
 			return m
 		})
@@ -374,7 +379,7 @@ func TestTerminalSetup(t *testing.T) {
 	})
 	t.Run("offline", func(t *testing.T) {
 		tt, _, _ := run(t, func(now time.Time) *Model {
-			m := terminalSettingsModel(t, "en", now)
+			m := environmentModel(t, "en", now)
 			m.Setup = Setup{Path: SetupPath{SetupItem: SetupItem{State: SetupUnavailable}},
 				Agent: SetupAgent{SetupItem: SetupItem{State: SetupUnavailable}}, Tmux: SetupTmux{SetupItem: SetupItem{State: SetupUnavailable}}}
 			return m
@@ -389,39 +394,46 @@ func TestTerminalSetup(t *testing.T) {
 	}
 }
 
-// TestAgentEnable checks "Enable Phroura for <agent>" on an agent's tab
-// (§11.4): its directories and changes, its buttons acting on this agent
-// only, and Codex's approval and what undoing leaves alone.
+// TestAgentEnable checks "Enable Phroura for <agent>" on an agent's page
+// (§11.4): folded, a line of its directories and its buttons; unfolded, its
+// directories and changes; its buttons acting on this agent only, and Codex's
+// approval and what undoing leaves alone.
 func TestAgentEnable(t *testing.T) {
 	tx := locales.In("en")
 	for _, tc := range []struct {
-		tab       int
+		kind      string
 		has, lack []string
 		click     string
 		want      Action
 	}{
-		{0, []string{tx.SettingsAgentEnable("Claude Code"), tx.SetupWhereMany(6), tx.SetupWhereCreate(13), tx.SetupView(),
+		{AgentClaude, []string{tx.SettingsAgentEnable("Claude Code"), tx.SetupWhereMany(6), tx.SetupWhereCreate(13), tx.SetupView(),
 			tx.SetupMkdirs("~/.claude/skills/, ~/.claude/skills/phroura/"), "~/.claude-work", tx.SetupDirMissing()},
 			[]string{tx.SetupUndo(), tx.SetupEachEvent(5), "You run in a terminal the user watches."},
 			tx.SetupAgentEnable(), Action{Kind: DoSetupAgent, Agent: AgentClaude}},
-		{1, []string{tx.SetupApproveCodex(), tx.SetupKeepPosition("Stop"), tx.SetupLines(40, 48), tx.SetupCodexUndoNote(),
+		{AgentCodex, []string{tx.SetupApproveCodex(), tx.SetupKeepPosition("Stop"), tx.SetupLines(40, 48), tx.SetupCodexUndoNote(),
 			tx.SetupWhereDeleteLine(1), tx.SetupRecheck()},
 			[]string{tx.SetupAgentEnable()},
 			tx.SetupUndo(), Action{Kind: DoSetupAgentRemove, Agent: AgentCodex}},
-		{2, []string{tx.SetupConflictPiExtension(), tx.SetupDirConflict()}, nil,
+		{proto.AgentPi, []string{tx.SetupConflictPiExtension(), tx.SetupDirConflict()}, nil,
 			tx.SetupAgentEnable(), Action{Kind: DoSetupAgent, Agent: proto.AgentPi}},
 	} {
 		var got []Action
 		tt, m, _ := run(t, func(now time.Time) *Model {
 			m := agentsModel(t, "en", now)
-			m.Settings.AgentTab = tc.tab
+			m.Settings.AgentOpen = tc.kind
 			m.Do = func(a Action) { got = append(got, a) }
 			return m
 		})
-		// The tab's whole page, to click its buttons at the bottom.
+		// The agent's whole page, to click its buttons at the bottom.
 		tt.SetSize(1440, 2400)
 		tt.Frame()
-		name := m.Settings.Agents[tc.tab].Kind
+		name := m.Settings.AgentOpen
+		item := tx.SettingsAgentEnable(AgentInfoOf(name).Name)
+		if strings.Contains(strings.Join(tt.Texts(), "\n"), tx.SetupButtonFor(tx.SetupView(), item)) {
+			t.Errorf("%s: the files show before View changes", name)
+		}
+		uitest.Save(t, tt, "agent-enable-"+name+"-folded")
+		viewChanges(t, tt, tx, item)
 		uitest.Save(t, tt, "agent-enable-"+name)
 		for _, s := range tc.has {
 			if _, ok := tt.Find(s); !ok {
@@ -443,9 +455,10 @@ func TestAgentEnable(t *testing.T) {
 	}
 }
 
-// TestAgentChangesFold: on an agent's tab each file's changes fold to its
-// head (ADR-0064). View unfolds that file alone and turns into Hide; the
-// folders made and what undoing keeps show folded too.
+// TestAgentChangesFold: on an agent's page the block's files fold behind
+// View changes (ADR-0105), and each file's changes to its head (ADR-0064).
+// View unfolds that file alone and turns into Hide; the folders made and what
+// undoing keeps show folded too.
 func TestAgentChangesFold(t *testing.T) {
 	tx := locales.In("en")
 	enable := tx.SettingsAgentEnable("Claude Code")
@@ -455,10 +468,14 @@ func TestAgentChangesFold(t *testing.T) {
 	tt.SetSize(1440, 2400)
 	tt.Frame()
 	shows := func(s string) bool { _, ok := tt.Find(s); return ok }
+	viewChanges(t, tt, tx, enable)
 	for _, s := range []string{tx.SetupEachEvent(5), events, "You run in a terminal the user watches."} {
 		if shows(s) {
 			t.Errorf("folded, yet shows %q", s)
 		}
+	}
+	if !shows(tx.SetupButtonFor(tx.SettingsHideChanges(), enable)) {
+		t.Errorf("View changes did not turn into Hide changes: %q", tt.Texts())
 	}
 	unfold(t, tt, tx, enable, hooks)
 	for _, s := range []string{tx.SetupEachEvent(5), events, tx.SetupAtLine(61), tx.SetupButtonFor(tx.SetupHide(), enable+" · "+hooks)} {
@@ -482,24 +499,34 @@ func TestAgentChangesFold(t *testing.T) {
 	}
 
 	// Undoing keeps one of Codex's hooks: its reason shows while folded.
-	m.Settings.AgentTab = 1
+	m.Settings.AgentOpen = AgentCodex
 	tt.Frame()
 	tt.Frame()
+	viewChanges(t, tt, tx, tx.SettingsAgentEnable("Codex"))
 	for _, s := range []string{tx.SetupKeepPosition("Stop"), tx.SetupLines(40, 48), tx.SetupRmdirs("~/.codex/rules/")} {
 		if !shows(s) {
 			t.Errorf("Codex folded: no %q in %q", s, tt.Texts())
 		}
 	}
-	// Each tab's blocks are its own: Claude's unfolded file is not Codex's.
+	// Each page's blocks are its own: Claude's unfolded file is not Codex's.
 	for _, s := range []string{"/hooks/SessionStart", strings.TrimSuffix(fixCodexNotify, "\n")} {
 		if shows(s) {
-			t.Errorf("Codex's tab shows %q unfolded", s)
+			t.Errorf("Codex's page shows %q unfolded", s)
 		}
 	}
 }
 
+// viewChanges clicks View changes in the block named item (ADR-0105).
+func viewChanges(t *testing.T, tt *ui.Tester, tx locales.Messages, item string) {
+	t.Helper()
+	if err := tt.Click(tx.SetupButtonFor(tx.SettingsViewChanges(), item)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+}
+
 // unfold clicks View on the head of the file at path, in the block named
-// item of an agent's tab.
+// item of an agent's page, its changes already shown.
 func unfold(t *testing.T, tt *ui.Tester, tx locales.Messages, item, path string) {
 	t.Helper()
 	if err := tt.Click(tx.SetupButtonFor(tx.SetupView(), item+" · "+path)); err != nil {
@@ -510,7 +537,7 @@ func unfold(t *testing.T, tt *ui.Tester, tx locales.Messages, item, path string)
 
 // TestAgentStatusline: Claude Code's status line block (ADR-0037) writes
 // and undoes its own targets, apart from enabling the agent; the user's
-// command is never shown, and Codex's tab has no such block.
+// command is never shown, and Codex's page has no such block.
 func TestAgentStatusline(t *testing.T) {
 	tx := locales.In("en")
 	for _, tc := range []struct {
@@ -543,7 +570,7 @@ func TestAgentStatusline(t *testing.T) {
 		}
 	}
 	tt, m, _ := run(t, func(now time.Time) *Model { return agentsModel(t, "en", now) })
-	m.Settings.AgentTab = 1
+	m.Settings.AgentOpen = AgentCodex
 	tt.SetSize(1440, 2400)
 	tt.Frame()
 	if _, ok := tt.Find(tx.SettingsStatuslineTitle()); ok {

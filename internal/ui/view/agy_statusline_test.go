@@ -22,11 +22,7 @@ func TestAgyStatuslineSettings(t *testing.T) {
 				m := agentsModel(t, lang(locale), now)
 				m.Setup = firstSetup()
 				m.Setup.Visible = false
-				for i, a := range m.Settings.Agents {
-					if a.Kind == proto.AgentAgy {
-						m.Settings.AgentTab = i
-					}
-				}
+				m.Settings.AgentOpen = proto.AgentAgy
 				item := m.Setup.Statusline.Targets[0]
 				item.Agent = proto.AgentAgy
 				item.Directory = "/home/u/.gemini"
@@ -71,11 +67,7 @@ func TestAgyStatuslineEmptyPairAndKeep(t *testing.T) {
 		m := agentsModel(t, lang("zh-Hans"), now)
 		m.Setup = firstSetup()
 		m.Setup.Visible = false
-		for i, a := range m.Settings.Agents {
-			if a.Kind == proto.AgentAgy {
-				m.Settings.AgentTab = i
-			}
-		}
+		m.Settings.AgentOpen = proto.AgentAgy
 		item := m.Setup.Statusline.Targets[0]
 		item.Agent = proto.AgentAgy
 		item.Directory = "/home/u/.gemini"
@@ -95,6 +87,8 @@ func TestAgyStatuslineEmptyPairAndKeep(t *testing.T) {
 	tt.SetLocale("zh-Hans")
 	tt.SetSize(1440, 2400)
 	tt.Frame()
+	viewChanges(t, tt, tx, tx.SettingsAgentEnable(AgentInfoOf(proto.AgentAgy).Name))
+	viewChanges(t, tt, tx, tx.SettingsAgyStatuslineTitle())
 	// A file whose undoing only keeps has nothing to unfold.
 	if n := strings.Count(strings.Join(tt.Texts(), "\n"), tx.SetupButtonFor(tx.SetupView(), "")); n != 1 {
 		t.Errorf("%d View buttons, want the status line's alone", n)

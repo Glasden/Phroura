@@ -473,10 +473,18 @@ func settingsModel(t testing.TB, l lang, now time.Time) *Model {
 	return m
 }
 
-// agentsModel is the settings page on "Agents", as on the developer's
-// server (ADR-0006): Codex around the shell function that keeps it alive
-// itself, Claude Code's conversations in its accounts' folders.
+// agentsModel is the settings page on Claude Code's page under "Agents", as
+// on the developer's server (ADR-0006, ADR-0105): Codex around the shell
+// function that keeps it alive itself, Claude Code's conversations in its
+// accounts' folders.
 func agentsModel(t testing.TB, l lang, now time.Time) *Model {
+	m := agentListModel(t, l, now)
+	m.Settings.AgentOpen = AgentClaude
+	return m
+}
+
+// agentListModel is agentsModel on the group's list of agents.
+func agentListModel(t testing.TB, l lang, now time.Time) *Model {
 	m := settingsModel(t, l, now)
 	m.Settings.Group = setAgents
 	a := m.Settings.Agents
@@ -777,21 +785,21 @@ func setupModel(t testing.TB, l lang, now time.Time) *Model {
 	return m
 }
 
-// terminalSettingsModel is the settings page on "Terminal" for that server
+// environmentModel is the settings page on "Environment" for that server
 // not set up yet: what writing PATH and tmux would do (§11.3).
-func terminalSettingsModel(t testing.TB, l lang, now time.Time) *Model {
+func environmentModel(t testing.TB, l lang, now time.Time) *Model {
 	m := settingsModel(t, l, now)
-	m.Settings.Group = setTerminal
+	m.Settings.Group = setEnvironment
 	m.Settings.HoverHints = true
 	m.Setup = firstSetup()
 	m.Setup.Visible = false
 	return m
 }
 
-// terminalDoneModel is the Terminal page for the server set up: what undoing
+// environmentDoneModel is the Environment page for the server set up: what undoing
 // would delete, the card dismissed.
-func terminalDoneModel(t testing.TB, l lang, now time.Time) *Model {
-	m := terminalSettingsModel(t, l, now)
+func environmentDoneModel(t testing.TB, l lang, now time.Time) *Model {
+	m := environmentModel(t, l, now)
 	m.Setup = doneSetup()
 	m.Setup.Memory.Dismissed = true
 	return m

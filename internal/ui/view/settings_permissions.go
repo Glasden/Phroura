@@ -3,6 +3,7 @@ package view
 import (
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/proto"
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
@@ -21,18 +22,21 @@ var permissionGroups = []struct {
 	{locales.Messages.SettingsPermTransfer, []string{"secret.request", "file.pick", "file.download", "clipboard.write"}},
 	{locales.Messages.SettingsPermStatus, []string{"notify", "session.status", "agent.model", "agent.context"}},
 	{locales.Messages.SettingsPermBrowser, []string{"browser.attach", "browser.handoff"}},
+	// Spawning's level sits with the others (ADR-0105).
+	{locales.Messages.SettingsSubagents, []string{proto.MethodAgentSpawn}},
 }
 
-// permissionSettings is the Agent permissions group (§11.2): a level for
-// each method, those under its floor locked, and this run's "Always allow
-// in this session".
+// permissionSettings is the Permissions group (§11.2, ADR-0105): a level for
+// each method, spawning's too, those under its floor locked; browser control;
+// this run's "Always allow in this session"; and the folders sub-agents start
+// in without asking for them (ADR-0066).
 func permissionSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	s := &m.Settings
 	groupTitle(c, t, tx.SettingsPermissions())
 	ui.Column(c).MaxWidth(880).Gap(theme.Space(7)).Children(func() {
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
-			sectionTitle(c, t, tx.SettingsPermLevels(), tx.SettingsEveryServer(), nil)
+			sectionTitle(c, t, tx.SettingsPermLevels(), "", nil)
 			para(c, tx.SettingsPermNote(), t.Type.Small, t.Color.TextMuted)
 			settingsList(c, t, func() {
 				for gi, g := range permissionGroups {
@@ -70,6 +74,7 @@ func permissionSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 				}
 			})
 		})
+		ui.Column(c).Gap(theme.Space(3)).Children(func() { placesSection(c, t, s) })
 	})
 }
 
@@ -79,7 +84,7 @@ func permissionSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 func browserControlSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 	tx := locales.In(c.Locale())
 	ui.Column(c).Gap(theme.Space(3)).Children(func() {
-		sectionTitle(c, t, tx.SettingsBrowserControl(), tx.SettingsEveryServer(), nil)
+		sectionTitle(c, t, tx.SettingsBrowserControl(), "", nil)
 		settingsList(c, t, func() {
 			settingsItem(c, t, true, tx.SettingsBrowserControlSwitch(), tx.SettingsBrowserControlNote(), func() {
 				widget.Switch(c, &s.BrowserControl, "").Label(tx.SettingsBrowserControlSwitch())
@@ -164,6 +169,8 @@ func methodPurpose(tx locales.Messages, method string) string {
 		return tx.SettingsPermBrowserAttach()
 	case "browser.handoff":
 		return tx.SettingsPermBrowserHandoff()
+	case proto.MethodAgentSpawn:
+		return tx.SettingsPermSpawn()
 	}
 	return ""
 }
@@ -174,6 +181,8 @@ func methodCaveat(tx locales.Messages, p *Permission) string {
 	switch {
 	case p.Input:
 		return tx.SettingsPermInputNote()
+	case p.Method == proto.MethodAgentSpawn:
+		return tx.SettingsPermSpawnNote()
 	case p.Method == "browser.attach":
 		return tx.SettingsPermBrowserAttachNote()
 	case p.AlwaysConfirm:

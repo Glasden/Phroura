@@ -55,8 +55,10 @@ func TestPseudoLocalized(t *testing.T) {
 					data = append(data, b.String())
 				}
 			}
-			// The agents' own words in the cards' sample are data.
+			// The agents' own words in the cards' sample are data, and so is
+			// where the helper is.
 			data = append(data, chatCardsSampleData...)
+			data = append(data, helperPath)
 			// The terminal font's sample is what a terminal shows.
 			for _, ln := range monoLines {
 				var b strings.Builder

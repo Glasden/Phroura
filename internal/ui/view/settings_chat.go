@@ -26,10 +26,7 @@ var chatRingSample = ChatPane{
 func chatSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	s := &m.Settings
-	ui.Column(c).Gap(theme.Space(1)).Children(func() {
-		text(c, tx.SettingsChat(), t.Type.Display, t.Color.Text)
-		text(c, tx.SettingsAutoSave(), t.Type.Small, t.Color.TextMuted)
-	})
+	groupTitle(c, t, tx.SettingsChat())
 	ui.Column(c).MaxWidth(880).Gap(theme.Space(5)).Children(func() {
 		// Which of the two a session the user opens shows (ADR-0054).
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {

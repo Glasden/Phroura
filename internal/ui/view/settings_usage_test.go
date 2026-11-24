@@ -130,14 +130,13 @@ func TestUsagePageButtons(t *testing.T) {
 	}
 
 	m.UsagePage.Sections[0].Accounts = nil
-	m.Settings.AgentTab = 1
 	tt.Frame()
 	if err := tt.Click(tx.UsagePageEnableStatusline()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if m.Settings.Group != setAgents || m.Settings.Agents[m.Settings.AgentTab].Kind != "claude" || m.UsagePageOpen() {
-		t.Fatalf("group %d, tab %d", m.Settings.Group, m.Settings.AgentTab)
+	if m.Settings.Group != setAgents || m.Settings.AgentOpen != "claude" || m.UsagePageOpen() {
+		t.Fatalf("group %d, agent %q", m.Settings.Group, m.Settings.AgentOpen)
 	}
 
 	tt, m, _ = run(t, func(now time.Time) *Model {

@@ -17,18 +17,17 @@ import (
 	"phroura/internal/ui/widget"
 )
 
-// subagentsPage is the Sub-agents group's state on the page (§11.5), not
-// saved.
+// subagentsPage is the state of the Sub-agents and Presets groups on the page
+// (§11.5, ADR-0105), not saved.
 type subagentsPage struct {
-	// KindTab is the presets' tab shown, an index of presetKinds; CallerTab
-	// the visibility's, an index of Settings.Agents.
-	KindTab, CallerTab int
-	// Edit is the preset open under its row, or a new one under the list;
-	// nil for none.
+	// Edit is the preset whose editor the Presets group shows in place of its
+	// list, a new one's too; nil for the list.
 	Edit *presetEdit
 
-	visMode, maxRunning bound[int]
-	flags               map[string]*bound[bool]
+	maxRunning bound[int]
+	flags      map[string]*bound[bool]
+	// visModes are the visibility table's columns' choices, by caller.
+	visModes map[string]*bound[int]
 }
 
 // presetEdit is a preset being edited: a draft, which only Save takes into
@@ -68,6 +67,20 @@ func (b *bound[T]) sync(cur T) bool {
 	return false
 }
 
+// visMode is caller's column's choice in the visibility table: 0 all
+// presets, 1 only those chosen.
+func (p *subagentsPage) visMode(caller string) *bound[int] {
+	if p.visModes == nil {
+		p.visModes = map[string]*bound[int]{}
+	}
+	b := p.visModes[caller]
+	if b == nil {
+		b = &bound[int]{}
+		p.visModes[caller] = b
+	}
+	return b
+}
+
 func (p *subagentsPage) flag(key string) *bound[bool] {
 	if p.flags == nil {
 		p.flags = map[string]*bound[bool]{}
@@ -86,19 +99,70 @@ var (
 	presetLevels = []string{"", "auto", "confirm"}
 )
 
-// subagentSettings is the Sub-agents group (§11.5, ADR-0018): the main
-// switch, the presets, who sees which, and what spawning does.
+// subagentSettings is the Sub-agents group (§11.5, ADR-0018): this computer's
+// part, the main switch and what spawning does; the presets and who sees them
+// are the server's, in the Presets group (ADR-0105).
 func subagentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	s := &m.Settings
 	groupTitle(c, t, tx.SettingsSubagents())
 	rs := ResolvePresets(s.Agents, s.Subagents)
 	ui.Column(c).MaxWidth(880).Gap(theme.Space(7)).Children(func() {
-		subagentMaster(c, t, s, rs)
+		subagentMaster(c, t, m, rs)
+		ui.Column(c).Gap(theme.Space(3)).Children(func() { dispatchSection(c, t, s) })
+	})
+}
+
+// presetSettings is the server's Presets group (§11.5, ADR-0105): its presets
+// by agent, each opening its editor in the list's place, then who sees which.
+func presetSettings(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	s := &m.Settings
+	if e := s.SubagentsPage.Edit; e != nil {
+		presetPage(c.Key("edit"), t, m, e)
+		return
+	}
+	serverTitle(c, t, m, tx.SettingsPresets(), nil)
+	rs := ResolvePresets(s.Agents, s.Subagents)
+	ui.Column(c).MaxWidth(880).Gap(theme.Space(7)).Children(func() {
 		ui.Column(c).Gap(theme.Space(3)).Children(func() { presetSection(c, t, m, rs) })
 		ui.Column(c).Gap(theme.Space(3)).Children(func() { visibilitySection(c, t, s, rs) })
-		ui.Column(c).Gap(theme.Space(3)).Children(func() { dispatchSection(c, t, s) })
-		ui.Column(c).Gap(theme.Space(3)).Children(func() { placesSection(c, t, s) })
+	})
+}
+
+// presetPage is a preset's editor as a page of the Presets group (ADR-0105):
+// back to the list above it, which Save, Cancel and Delete go back to too.
+func presetPage(c *ui.Context, t *theme.Tokens, m *Model, e *presetEdit) {
+	tx := locales.In(c.Locale())
+	page := &m.Settings.SubagentsPage
+	name := textsafe.Line(e.Entry.Name, 64)
+	if e.Original == "" || name == "" {
+		name = tx.SettingsSubNewTitle(AgentInfoOf(e.Entry.Kind).Name)
+	}
+	// What the list's row says of it, which the list is not there to say.
+	var chip string
+	s := &m.Settings
+	rs := ResolvePresets(s.Agents, s.Subagents)
+	if i := slices.IndexFunc(rs, func(r ResolvedPreset) bool { return presetKey(r.Entry) == e.Original }); i >= 0 {
+		r := rs[i]
+		switch {
+		case r.Builtin && presetChanged(r.Entry):
+			chip = tx.SettingsSubModified()
+		case r.Raw:
+			chip = tx.SettingsSubRaw()
+		case r.Builtin:
+			chip = tx.SettingsSubBuiltin()
+		}
+	}
+	crumbTitle(c, t, tx.SettingsPresets(), func() { page.Edit = nil }, func() {
+		icon(c, AgentInfoOf(e.Entry.Kind).Icon, t.Icon.Large, t.Color.Text)
+	}, name, currentServerName(tx, m), func() {
+		if chip != "" {
+			chipText(c, t, t.Chip.Builtin, chip).AlignSelf(ui.Center)
+		}
+	})
+	ui.Column(c).MaxWidth(880).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Clip().Children(func() {
+		presetEditor(c, t, m, e)
 	})
 }
 
@@ -186,8 +250,9 @@ func levelName(tx locales.Messages, level int) string {
 
 // subagentMaster is the page's signature: the main switch and, on, what
 // holds now; off, what that means.
-func subagentMaster(c *ui.Context, t *theme.Tokens, s *Settings, rs []ResolvedPreset) {
+func subagentMaster(c *ui.Context, t *theme.Tokens, m *Model, rs []ResolvedPreset) {
 	tx := locales.In(c.Locale())
+	s := &m.Settings
 	sub := &s.Subagents
 	on := s.SubagentsPage.flag("master")
 	if on.sync(!sub.Off) {
@@ -220,22 +285,44 @@ func subagentMaster(c *ui.Context, t *theme.Tokens, s *Settings, rs []ResolvedPr
 			level = levelName(tx, p.Level)
 		}
 		ui.Row(c).Children(func() {
-			subagentStat(c, t, tx.SettingsSubStatCount(inUse, len(rs)), tx.SettingsSubStatPresets(), true)
-			subagentStat(c, t, strconv.Itoa(cmp.Or(sub.MaxRunning, proto.MaxSpawnRunning)), tx.SettingsSubStatRunning(), false)
-			subagentStat(c, t, level, tx.SettingsSubStatLevel(), false)
+			// The presets are the server's and the level is a permission
+			// (ADR-0105): their cells go to where they are set.
+			subagentStat(c, t, tx.SettingsSubStatCount(inUse, len(rs)), tx.SettingsSubStatPresets(), true,
+				func() { m.openGroup(setPresets) })
+			subagentStat(c, t, strconv.Itoa(cmp.Or(sub.MaxRunning, proto.MaxSpawnRunning)), tx.SettingsSubStatRunning(), false, nil)
+			subagentStat(c, t, level, tx.SettingsSubStatLevel(), false, func() { m.openGroup(setPermissions) })
 		})
 	})
 }
 
 // subagentStat is a cell of the main switch's line: a value over what it
-// counts. The cells share the line equally, whatever their text.
-func subagentStat(c *ui.Context, t *theme.Tokens, value, label string, first bool) {
+// counts, a button going where it is set when open is not nil. The cells
+// share the line equally, whatever their text.
+func subagentStat(c *ui.Context, t *theme.Tokens, value, label string, first bool, open func()) {
 	if !first {
 		ui.Box(c).Width(1).Shrink(0).Background(t.Color.Hairline)
 	}
-	ui.Column(c).Width(0).Grow(1).Padding(theme.Space(3), theme.Space(4)).Gap(theme.Space(.5)).Children(func() {
-		text(c, value, t.Type.Title, t.Color.Text).FontFeatures(t.Type.Tabular...)
-		text(c, label, t.Type.Caption, t.Color.TextMuted)
+	cell := func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(.5)).Children(func() {
+			text(c, value, t.Type.Title, t.Color.Text).FontFeatures(t.Type.Tabular...)
+			text(c, label, t.Type.Caption, t.Color.TextMuted)
+		})
+	}
+	if open == nil {
+		ui.Row(c).Width(0).Grow(1).Padding(theme.Space(3), theme.Space(4)).Children(cell)
+		return
+	}
+	b := ui.ButtonBase(c).Width(0).Grow(1).Padding(theme.Space(3), theme.Space(4)).Gap(theme.Space(2)).
+		AlignItems(ui.Center).Label(label + " · " + value)
+	if b.Hovered() {
+		b.Background(t.Color.StateHover)
+	}
+	if b.Clicked() {
+		open()
+	}
+	b.Children(func() {
+		cell()
+		icon(c, icons.ChevronRight, t.Icon.Small, t.Color.TextMuted)
 	})
 }
 
@@ -277,55 +364,46 @@ func presetKinds(rs []ResolvedPreset) []string {
 	return out
 }
 
-// kindTabBar is a TabBar of agents, in the frame the Agents group's has.
-func kindTabBar(c *ui.Context, t *theme.Tokens, selected *int, kinds []string) {
-	tabs := make([]widget.Tab, len(kinds))
-	for i, k := range kinds {
-		info := AgentInfoOf(k)
-		tabs[i] = widget.Tab{Icon: info.Icon, Title: info.Name}
-	}
-	*selected = max(0, min(*selected, len(kinds)-1))
-	ui.Row(c).Children(func() {
-		ui.Row(c).Shrink(1).MinWidth(0).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Children(func() {
-			widget.TabStripWith(c, selected, tabs, widget.TabStripOptions{InPage: true})
-		})
-	})
-}
-
-// presetSection is the Presets section: a tab for each kind, its presets,
-// each opening under its row, and a new one.
+// presetSection is the Presets section (ADR-0105): one list with a heading
+// for each kind, which starts a new preset of it, and its presets; a row opens
+// its editor in the list's place.
 func presetSection(c *ui.Context, t *theme.Tokens, m *Model, rs []ResolvedPreset) {
 	tx := locales.In(c.Locale())
 	s := &m.Settings
-	page := &s.SubagentsPage
-	subagentHeading(c, t, &s.Subagents, tx.SettingsSubPresets(), serverScope(tx, s), tx.SettingsSubPresetsNote())
+	subagentHeading(c, t, &s.Subagents, tx.SettingsSubPresets(), "", tx.SettingsSubPresetsNote())
 	kinds := presetKinds(rs)
 	if len(kinds) == 0 {
 		return
 	}
-	kindTabBar(c, t, &page.KindTab, kinds)
-	kind := kinds[page.KindTab]
 	settingsList(c, t, func() {
-		first := true
-		for i := range rs {
-			if rs[i].Kind != kind {
-				continue
+		for ki, kind := range kinds {
+			presetGroupHeading(c.Key("heading/"+kind), t, m, kind, ki == 0)
+			for i := range rs {
+				if rs[i].Kind == kind {
+					presetRow(c.Key(presetKey(rs[i].Entry)), t, m, &rs[i], false)
+				}
 			}
-			presetRow(c.Key(presetKey(rs[i].Entry)), t, m, &rs[i], first)
-			first = false
-		}
-		if e := page.Edit; e != nil && e.Original == "" && e.Entry.Kind == kind {
-			ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
-			presetEditor(c.Key("new"), t, m, e)
 		}
 	})
-	if e := page.Edit; e == nil || e.Original != "" {
-		ui.Row(c).Children(func() {
-			if widget.Button(c, widget.Secondary, tx.SettingsSubNew(), widget.Icon(icons.Plus)).Shrink(0).Clicked() {
-				page.Edit = newPresetEdit(s, kind)
-			}
-		})
+}
+
+// presetGroupHeading heads a kind's presets: its mark and name, and New.
+func presetGroupHeading(c *ui.Context, t *theme.Tokens, m *Model, kind string, first bool) {
+	tx := locales.In(c.Locale())
+	info := AgentInfoOf(kind)
+	if !first {
+		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
 	}
+	ui.Row(c).Padding(theme.Space(1), theme.Space(2), theme.Space(1), theme.Space(4)).Gap(theme.Space(2)).
+		AlignItems(ui.Center).Background(t.Card.Params).Children(func() {
+		icon(c, info.Icon, t.Icon.Small, t.Color.TextMuted)
+		text(c, info.Name, t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Semibold).LetterSpacing(.2)
+		grow(c)
+		if widget.Button(c, widget.Ghost, tx.SettingsSubNew(), widget.Compact(), widget.Icon(icons.Plus)).Shrink(0).
+			Label(tx.SettingsSubNewTitle(info.Name)).Clicked() {
+			m.Settings.SubagentsPage.Edit = newPresetEdit(&m.Settings, kind)
+		}
+	})
 }
 
 // newPresetEdit starts a new preset of kind, in headless mode where the
@@ -359,27 +437,20 @@ func presetRow(c *ui.Context, t *theme.Tokens, m *Model, r *ResolvedPreset, firs
 	s := &m.Settings
 	page := &s.SubagentsPage
 	key := presetKey(r.Entry)
-	open := page.Edit != nil && page.Edit.Original == key
 	if !first {
 		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
 	}
-	toggle := func() {
-		if open {
-			page.Edit = nil
-		} else {
-			page.Edit = openPreset(r)
-		}
-	}
+	open := func() { page.Edit = openPreset(r) }
 	name := textsafe.Line(r.Name, 64)
 	ui.Row(c).Padding(theme.Space(1.5), theme.Space(3), theme.Space(1.5), theme.Space(1.5)).Gap(theme.Space(3)).AlignItems(ui.Center).Children(func() {
 		b := ui.ButtonBase(c).Column().AlignItems(ui.Stretch).Grow(1).Shrink(1).MinWidth(0).Radius(t.Radius.Md).
-			Padding(theme.Space(2), theme.Space(2.5)).Gap(theme.Space(.75)).Label(tx.SettingsSubEditFor(name))
+			Padding(theme.Space(2), theme.Space(2.5)).Gap(theme.Space(.75)).Label(tx.SettingsSubEditFor(AgentInfoOf(r.Kind).Name, name))
 		if b.Hovered() {
 			b.Background(t.Color.StateHover)
 		}
 		b.Children(func() { presetRowText(c, t, r, name) })
 		if b.Clicked() {
-			toggle()
+			open()
 		}
 		if label, ok := presetHookState(tx, m, r); ok {
 			hook := ui.ButtonBase(c).Shrink(0).Gap(theme.Space(1.5)).AlignItems(ui.Center).Radius(t.Radius.Md).
@@ -392,27 +463,19 @@ func presetRow(c *ui.Context, t *theme.Tokens, m *Model, r *ResolvedPreset, firs
 				text(c, label, t.Type.Caption, t.Color.TextSecondary)
 			})
 			if hook.Clicked() {
-				m.openAgentTab(r.Kind)
+				m.openAgent(r.Kind)
 			}
 		}
 		on := page.flag("preset/" + key)
 		if on.sync(!r.Disabled) {
 			s.Subagents.setPresetDisabled(*r, !on.v)
 		}
-		widget.Switch(c, &on.v, "").Label(tx.SettingsSubEnableFor(name))
-		chevron := icons.ChevronDown
-		if open {
-			chevron = icons.ChevronUp
-		}
-		if widget.IconButton(c, chevron, tx.SettingsSubEditFor(name)).Shrink(0).Clicked() {
-			toggle()
+		agent := AgentInfoOf(r.Kind).Name
+		widget.Switch(c, &on.v, "").Label(tx.SettingsSubEnableFor(agent, name))
+		if widget.IconButton(c, icons.ChevronRight, tx.SettingsSubEditFor(agent, name)).Shrink(0).Clicked() {
+			open()
 		}
 	})
-	// A click above may have just closed it, in this same frame.
-	if e := page.Edit; open && e != nil {
-		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
-		presetEditor(c.Key("edit"), t, m, e)
-	}
 }
 
 // presetRowText is a preset row's three lines.
@@ -478,12 +541,11 @@ func presetHookState(tx locales.Messages, m *Model, r *ResolvedPreset) (string, 
 	return "", false
 }
 
-// openAgentTab shows the Agents group on kind's tab.
-func (m *Model) openAgentTab(kind string) {
+// openAgent shows kind's page under the Agents group (ADR-0105); the group's
+// list where there is no such agent.
+func (m *Model) openAgent(kind string) {
 	m.openGroup(setAgents)
-	if i := slices.IndexFunc(m.Settings.Agents, func(a Agent) bool { return a.Kind == kind }); i >= 0 {
-		m.Settings.AgentTab = i
-	}
+	m.Settings.AgentOpen = kind
 }
 
 // presetChanged reports whether an overlay of a built-in preset changes
@@ -934,79 +996,70 @@ func presetProblemText(tx locales.Messages, p PresetProblem) string {
 }
 
 // visibilitySection is "Who sees which presets": a tab for each agent that
-// may call, and for each what it sees.
+// visibilitySection is "Who sees which presets" (ADR-0105): one table, a row
+// for each preset under its kind's heading and a column for each caller, the
+// column's head choosing between all presets and only those checked. A column
+// on all shows every box checked and fixed.
 func visibilitySection(c *ui.Context, t *theme.Tokens, s *Settings, rs []ResolvedPreset) {
 	tx := locales.In(c.Locale())
 	sub := &s.Subagents
 	page := &s.SubagentsPage
-	subagentHeading(c, t, sub, tx.SettingsSubVisibility(), serverScope(tx, s), tx.SettingsSubVisibilityNote())
-	if len(s.Agents) == 0 {
+	subagentHeading(c, t, sub, tx.SettingsSubVisibility(), "", tx.SettingsSubVisibilityNote())
+	if len(s.Agents) == 0 || len(rs) == 0 {
 		return
 	}
 	callers := make([]string, len(s.Agents))
 	for i, a := range s.Agents {
 		callers[i] = a.Kind
-	}
-	kindTabBar(c, t, &page.CallerTab, callers)
-	caller := callers[page.CallerTab]
-	list, some := sub.Visibility[caller]
-	current := 0
-	if some {
-		current = 1
-	}
-	if page.visMode.sync(current) {
-		if page.visMode.v == 1 {
-			// Back to only those chosen: what was chosen before comes back;
-			// otherwise nothing is chosen for the user.
-			restored := sub.VisibilityKept[caller]
-			if restored == nil {
-				restored = []string{}
-			}
-			if sub.Visibility == nil {
-				sub.Visibility = map[string][]string{}
-			}
-			sub.Visibility[caller] = restored
-			delete(sub.VisibilityKept, caller)
-		} else {
-			// Seeing all sets the choice aside, for switching back.
-			if len(list) > 0 {
-				if sub.VisibilityKept == nil {
-					sub.VisibilityKept = map[string][]string{}
-				}
-				sub.VisibilityKept[caller] = list
-			} else {
-				delete(sub.VisibilityKept, caller)
-			}
-			delete(sub.Visibility, caller)
+		_, some := sub.Visibility[a.Kind]
+		current := 0
+		if some {
+			current = 1
 		}
-		list, some = sub.Visibility[caller]
+		if b := page.visMode(a.Kind); b.sync(current) {
+			sub.setVisibilityMode(a.Kind, b.v == 1)
+		}
 	}
-	ui.Row(c).Children(func() {
-		widget.Segmented(c, &page.visMode.v, []string{tx.SettingsSubVisAll(), tx.SettingsSubVisSome()}).
-			Label(tx.SettingsSubVisFor(AgentInfoOf(caller).Name))
-	})
-	if !some {
-		return
-	}
+	col := visibilityColumn(c, t, len(callers))
 	settingsList(c, t, func() {
-		for ki, kind := range presetKinds(rs) {
-			permissionHeading(c, t, AgentInfoOf(kind).Name, ki == 0)
+		ui.Row(c).Padding(theme.Space(2.5), theme.Space(4)).AlignItems(ui.End).Background(t.Card.Params).Children(func() {
+			text(c, tx.SettingsSubVisPreset(), t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Semibold).LetterSpacing(.2).
+				Grow(1).Shrink(1).MinWidth(0)
+			for _, caller := range callers {
+				info := AgentInfoOf(caller)
+				ui.Column(c.Key("head/" + caller)).Width(col).Shrink(0).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).MaxWidth(col).Children(func() {
+						icon(c, info.Icon, t.Icon.Small, t.Color.TextSecondary)
+						text(c, info.Name, t.Type.Caption, t.Color.TextSecondary).FontWeight(theme.Semibold).Shrink(1).MinWidth(0)
+					})
+					widget.Select(c, &page.visMode(caller).v, []widget.Option[int]{
+						{Value: 0, Label: tx.SettingsSubVisAll()}, {Value: 1, Label: tx.SettingsSubVisSome()},
+					}, widget.Compact()).Width(col - theme.Space(2)).Label(tx.SettingsSubVisFor(info.Name))
+				})
+			}
+		})
+		for _, kind := range presetKinds(rs) {
+			permissionHeading(c.Key("kind/"+kind), t, AgentInfoOf(kind).Name, false)
 			for i := range rs {
 				if rs[i].Kind == kind {
-					visibilityRow(c.Key(caller+"|"+presetKey(rs[i].Entry)), t, s, caller, &rs[i], list)
+					visibilityRow(c.Key("row/"+presetKey(rs[i].Entry)), t, s, callers, &rs[i], col)
 				}
 			}
 		}
 	})
-	stale := slices.DeleteFunc(slices.Clone(list), func(k string) bool {
-		return slices.ContainsFunc(rs, func(r ResolvedPreset) bool { return presetKey(r.Entry) == k })
-	})
-	if len(list) == len(stale) {
-		para(c, tx.SettingsSubVisNone(), t.Type.Small, t.Color.TextMuted)
-	}
-	if len(stale) > 0 {
-		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-			text(c, tx.SettingsSubVisStale(len(stale)), t.Type.Small, t.Color.TextMuted)
+	for _, caller := range callers {
+		list, some := sub.Visibility[caller]
+		if !some {
+			continue
+		}
+		stale := slices.DeleteFunc(slices.Clone(list), func(k string) bool {
+			return slices.ContainsFunc(rs, func(r ResolvedPreset) bool { return presetKey(r.Entry) == k })
+		})
+		if len(stale) == 0 {
+			continue
+		}
+		ui.Row(c.Key("stale/" + caller)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+			text(c, tx.SettingsSubVisStaleFor(AgentInfoOf(caller).Name, len(stale)), t.Type.Small, t.Color.TextMuted)
 			if widget.Button(c, widget.Ghost, tx.SettingsSubVisClean(), widget.Compact()).Shrink(0).Clicked() {
 				sub.Visibility[caller] = slices.DeleteFunc(slices.Clone(list), func(k string) bool { return slices.Contains(stale, k) })
 			}
@@ -1014,27 +1067,84 @@ func visibilitySection(c *ui.Context, t *theme.Tokens, s *Settings, rs []Resolve
 	}
 }
 
-// visibilityRow is a preset in the list of what caller sees: the whole row
-// is its switch.
-func visibilityRow(c *ui.Context, t *theme.Tokens, s *Settings, caller string, r *ResolvedPreset, list []string) {
+// visibilityColumn is how wide a caller's column of the visibility table is
+// for n callers: as wide as its choice wants, narrower where the page is.
+func visibilityColumn(c *ui.Context, t *theme.Tokens, n int) float32 {
+	l := t.Layout
+	w, _ := c.Size()
+	room := min(w-l.Sidebar.Default-l.Gap-2*theme.Space(9), 880) - 2*theme.Space(4) - theme.Space(40)
+	return max(theme.Space(18), min(theme.Space(30), room/float32(max(1, n))))
+}
+
+// setVisibilityMode switches what caller sees between all presets and only
+// those chosen (§11.5): back to only those chosen, what was chosen before
+// comes back, otherwise nothing is chosen for the user; all sets the choice
+// aside, for switching back.
+func (s *Subagents) setVisibilityMode(caller string, some bool) {
+	list := s.Visibility[caller]
+	if some {
+		restored := s.VisibilityKept[caller]
+		if restored == nil {
+			restored = []string{}
+		}
+		if s.Visibility == nil {
+			s.Visibility = map[string][]string{}
+		}
+		s.Visibility[caller] = restored
+		delete(s.VisibilityKept, caller)
+		return
+	}
+	if len(list) > 0 {
+		if s.VisibilityKept == nil {
+			s.VisibilityKept = map[string][]string{}
+		}
+		s.VisibilityKept[caller] = list
+	} else {
+		delete(s.VisibilityKept, caller)
+	}
+	delete(s.Visibility, caller)
+}
+
+// visibilityRow is a preset's row of the visibility table: its name, then a
+// box for each caller.
+func visibilityRow(c *ui.Context, t *theme.Tokens, s *Settings, callers []string, r *ResolvedPreset, col float32) {
 	tx := locales.In(c.Locale())
 	sub := &s.Subagents
 	key := presetKey(r.Entry)
-	on := s.SubagentsPage.flag("visible/" + caller + "/" + key)
-	if on.sync(slices.Contains(list, key)) {
-		next := slices.DeleteFunc(slices.Clone(list), func(k string) bool { return k == key })
-		if on.v {
-			next = append(next, key)
-			slices.Sort(next)
-		}
-		sub.Visibility[caller] = next
-	}
-	label := textsafe.Line(r.Name, 64)
+	name := textsafe.Line(r.Name, 64)
+	label := name
 	if r.Disabled {
 		label = tx.SettingsSubVisOff(label)
 	}
 	ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
-	widget.Switch(c, &on.v, label).Padding(theme.Space(2.5), theme.Space(4))
+	ui.Row(c).Padding(theme.Space(2), theme.Space(4)).AlignItems(ui.Center).Children(func() {
+		color := t.Color.Text
+		if r.Disabled {
+			color = t.Color.TextMuted
+		}
+		text(c, label, t.Type.Body, color).Grow(1).Shrink(1).MinWidth(0)
+		for _, caller := range callers {
+			list, some := sub.Visibility[caller]
+			cell := tx.SettingsSubVisCell(AgentInfoOf(caller).Name, name)
+			ui.Box(c.Key(caller)).Width(col).Shrink(0).Center().Children(func() {
+				if !some {
+					all := true
+					widget.Checkbox(c, &all, "", widget.Disabled(true)).Label(cell)
+					return
+				}
+				on := s.SubagentsPage.flag("visible/" + caller + "/" + key)
+				if on.sync(slices.Contains(list, key)) {
+					next := slices.DeleteFunc(slices.Clone(list), func(k string) bool { return k == key })
+					if on.v {
+						next = append(next, key)
+						slices.Sort(next)
+					}
+					sub.Visibility[caller] = next
+				}
+				widget.Checkbox(c, &on.v, "").Label(cell)
+			})
+		}
+	})
 }
 
 // dispatchSection is "When spawning": what holds for every child.
@@ -1042,17 +1152,11 @@ func dispatchSection(c *ui.Context, t *theme.Tokens, s *Settings) {
 	tx := locales.In(c.Locale())
 	sub := &s.Subagents
 	page := &s.SubagentsPage
-	subagentHeading(c, t, sub, tx.SettingsSubDispatch(), tx.SettingsEveryServer(), "")
+	subagentHeading(c, t, sub, tx.SettingsSubDispatch(), "", "")
 	settingsList(c, t, func() {
 		first := true
-		if p := spawnPermission(s); p != nil {
-			first = false
-			settingsItem(c, t, true, tx.SettingsSubLevel(), tx.SettingsPermSpawnNote(), func() {
-				widget.Segmented(c, &p.Level, []string{tx.SettingsLevelAuto(), tx.SettingsLevelConfirm(), tx.SettingsLevelDisabled()}).
-					Label(tx.SettingsSubLevel())
-			})
-		}
 		// With no device online the server starts auto presets (ADR-0097).
+		// The level itself is a permission's (ADR-0105).
 		unattended := page.flag("unattended")
 		if unattended.sync(!sub.NoUnattended) {
 			sub.NoUnattended = !unattended.v

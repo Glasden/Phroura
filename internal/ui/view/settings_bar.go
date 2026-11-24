@@ -111,10 +111,7 @@ const (
 func barSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	s := &m.Settings
-	ui.Column(c).Gap(theme.Space(1)).Children(func() {
-		text(c, tx.SettingsBar(), t.Type.Display, t.Color.Text)
-		text(c, tx.SettingsAutoSave(), t.Type.Small, t.Color.TextMuted)
-	})
+	groupTitle(c, t, tx.SettingsBar())
 	ui.Column(c).MaxWidth(880).Gap(theme.Space(7)).Children(func() {
 		ui.Column(c).Gap(theme.Space(4)).Children(func() {
 			ui.Row(c).Gap(theme.Space(6)).AlignItems(ui.Start).Children(func() {
@@ -350,7 +347,8 @@ func chatRingSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 			})
 		})
 		if widget.Button(c, widget.Secondary, tx.SettingsContextRingPlugin(), widget.Compact()).AlignSelf(ui.Start).Clicked() {
-			m.openAgentTab(chatPluginAgent())
+			m.openAgent(chatPluginAgent())
+			m.Settings.Reveal = revealPlugin
 		}
 	})
 }

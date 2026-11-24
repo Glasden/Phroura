@@ -42,8 +42,14 @@ func subagentsFixture(l lang) Subagents {
 func subagentsModel(t testing.TB, l lang, now time.Time) *Model {
 	m := settingsGroupModel(t, l, now, setSubagents)
 	m.Settings.Subagents = subagentsFixture(l)
-	m.Settings.SubagentsPage.KindTab = 1 // Codex
 	m.Settings.AutoSplit = AutoSplitGrid
+	return m
+}
+
+// presetsModel is the server's Presets group on the same machine (ADR-0105).
+func presetsModel(t testing.TB, l lang, now time.Time) *Model {
+	m := subagentsModel(t, l, now)
+	m.Settings.Group = setPresets
 	return m
 }
 
@@ -62,16 +68,24 @@ func editing(t testing.TB, m *Model, kind, name string) {
 }
 
 var subagentScreens = []screen{
-	{name: "settings-subagents", w: 1440, h: 1500,
+	// This computer's part (ADR-0105): the main switch, its counts going where
+	// they are set, and what spawning does.
+	{name: "settings-subagents", w: 1440, h: 1100,
 		model: subagentsModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsSubMaster(), tx.SettingsSubStatCount(9, 10), tx.SettingsSubPresets(), "review", tx.SettingsSubNew(),
-				tx.SettingsSubVisibility(), tx.SettingsSubVisStale(1), tx.SettingsSubDispatch(), tx.SettingsSubHideFooter("Codex"),
-				tx.SettingsSubMaxRunning(), tx.SettingsSubCommonSystem()}
+			return []string{tx.SettingsSubMaster(), tx.SettingsSubStatCount(9, 10), tx.SettingsSubStatPresets(), tx.SettingsSubStatLevel(),
+				tx.SettingsSubDispatch(), tx.SettingsSubHideFooter("Codex"), tx.SettingsSubMaxRunning(), tx.SettingsSubCommonSystem()}
 		}},
-	{name: "settings-subagents-edit", w: 1440, h: 1700,
+	// The server's presets by agent, and who sees which (ADR-0105).
+	{name: "settings-presets", w: 1440, h: 1500,
+		model: presetsModel,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SettingsPresets(), tx.SettingsSubPresets(), "review", tx.SettingsSubNew(), tx.SettingsSubVisibility(),
+				tx.SettingsSubVisPreset(), tx.SettingsSubVisSome(), tx.SettingsSubVisAll(), tx.SettingsSubVisStaleFor("Claude Code", 1)}
+		}},
+	{name: "settings-presets-edit", w: 1440, h: 1700,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
-			m := subagentsModel(t, l, now)
+			m := presetsModel(t, l, now)
 			editing(t, m, AgentCodex, "review")
 			m.Host.State = ConnConnected
 			m.AgentModels = map[string]AgentModelCatalog{AgentCodex: {Loaded: true, Models: codexCatalog()}}
@@ -81,23 +95,25 @@ var subagentScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsSubDescription(), tx.SettingsSubModel(), "GPT-6-Astra", tx.SettingsSubModelsCodex(), tx.SettingsSubTier(), tx.SettingsSubSystem(), tx.SettingsSubFinal(),
+			return []string{tx.SettingsBackTo(tx.SettingsPresets()), tx.SettingsSubDescription(), tx.SettingsSubModel(), "GPT-6-Astra", tx.SettingsSubModelsCodex(), tx.SettingsSubTier(), tx.SettingsSubSystem(), tx.SettingsSubFinal(),
 				tx.SettingsSubWarnDangerous("--yolo"), tx.SettingsSubSave(), tx.SettingsSubCopy(), tx.SettingsSubDelete()}
 		}},
 	// A new one, wrong as typed, and the narrowest window.
-	{name: "settings-subagents-new", w: 960, h: 1500,
+	{name: "settings-presets-new", w: 960, h: 1500,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
-			m := subagentsModel(t, l, now)
+			m := presetsModel(t, l, now)
 			m.Settings.SubagentsPage.Edit = &presetEdit{Entry: Preset{Name: "bad name", Kind: AgentCodex, Mode: proto.SpawnModeExec}}
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsSubName(), tx.SettingsSubMode(), tx.SettingsSubProblemName()}
+			return []string{tx.SettingsSubNewTitle("Codex"), tx.SettingsSubName(), tx.SettingsSubMode(), tx.SettingsSubProblemName()}
 		}},
-	// What the cards were told to always allow (ADR-0066), at the page's end.
-	{name: "settings-subagents-places", w: 1440, h: 2600,
+	// What the cards were told to always allow (ADR-0066), at the end of the
+	// permissions (ADR-0105).
+	{name: "settings-permissions-places", w: 1440, h: 2600,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := subagentsModel(t, l, now)
+			m.Settings.Group = setPermissions
 			m.Settings.Subagents.Places = subagentPlaces()
 			return m
 		},
@@ -132,6 +148,7 @@ func TestSubagentPlaces(t *testing.T) {
 	tx := locales.In("en")
 	tt, m := runTall(t, func(now time.Time) *Model {
 		m := subagentsModel(t, "en", now)
+		m.Settings.Group = setPermissions
 		m.Settings.Subagents.Places = subagentPlaces()
 		return m
 	})
@@ -200,8 +217,8 @@ func resolved(t *testing.T, s Subagents, kind, name string) ResolvedPreset {
 	return ResolvedPreset{}
 }
 
-// TestSubagentPageOpensAtTop: the tab bars further down do not scroll the page
-// to themselves as it opens.
+// TestSubagentPageOpensAtTop: what is further down does not scroll the page to
+// itself as it opens.
 func TestSubagentPageOpensAtTop(t *testing.T) {
 	tx := locales.In("en")
 	tt, _, _ := run(t, func(now time.Time) *Model { return subagentsModel(t, "en", now) })
@@ -233,8 +250,8 @@ func TestSubagentMaster(t *testing.T) {
 	if !m.Settings.Subagents.Off || !tt.HasText(tx.SettingsSubOffBadge()) || !tt.HasText(tx.SettingsSubOffNote1()) {
 		t.Fatalf("after switching off: %v %q", m.Settings.Subagents.Off, tt.Texts())
 	}
-	if !tt.HasText("review") {
-		t.Error("the presets went with the switch")
+	if !tt.HasText(tx.SettingsSubDispatch()) {
+		t.Error("the settings under the switch went with it")
 	}
 	want := subagentsFixture("en")
 	want.Off = true
@@ -248,6 +265,29 @@ func TestSubagentMaster(t *testing.T) {
 	tt.Frame()
 	if m.Settings.Subagents.Off || tt.HasText(tx.SettingsSubOffBadge()) {
 		t.Error("does not switch back on")
+	}
+}
+
+// TestSubagentStatsGo: the presets' and the level's cells go where they are
+// set (ADR-0105); the limit is set on this page.
+func TestSubagentStatsGo(t *testing.T) {
+	tx := locales.In("en")
+	for _, tc := range []struct {
+		label, value string
+		group        int
+	}{
+		{tx.SettingsSubStatPresets(), tx.SettingsSubStatCount(9, 10), setPresets},
+		{tx.SettingsSubStatLevel(), tx.SettingsLevelConfirm(), setPermissions},
+	} {
+		tt, m := runTall(t, func(now time.Time) *Model { return subagentsModel(t, "en", now) })
+		tt.Frame()
+		if err := tt.Click(tc.label + " · " + tc.value); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if m.Settings.Group != tc.group {
+			t.Errorf("%s went to group %d, want %d", tc.label, m.Settings.Group, tc.group)
+		}
 	}
 }
 
@@ -282,11 +322,11 @@ func TestSubagentCloseEndedTabs(t *testing.T) {
 func TestPresetSwitch(t *testing.T) {
 	tx := locales.In("en")
 	tt, m := runTall(t, func(now time.Time) *Model {
-		m := settingsGroupModel(t, "en", now, setSubagents)
+		m := settingsGroupModel(t, "en", now, setPresets)
 		return m
 	})
 	tt.Frame()
-	name := tx.SettingsSubEnableFor(proto.SpawnExecPreset)
+	name := tx.SettingsSubEnableFor("Claude Code", proto.SpawnExecPreset)
 	if err := tt.Click(name); err != nil {
 		t.Fatal(err)
 	}
@@ -313,9 +353,9 @@ func TestPresetSwitch(t *testing.T) {
 // leaves the settings alone until Save, and on Cancel.
 func TestPresetEditing(t *testing.T) {
 	tx := locales.In("en")
-	tt, m := runTall(t, func(now time.Time) *Model { return subagentsModel(t, "en", now) })
+	tt, m := runTall(t, func(now time.Time) *Model { return presetsModel(t, "en", now) })
 	tt.Frame()
-	if err := tt.Click(tx.SettingsSubEditFor("impl")); err != nil {
+	if err := tt.Click(tx.SettingsSubEditFor("Codex", "impl")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -339,7 +379,7 @@ func TestPresetEditing(t *testing.T) {
 		t.Error("Cancel kept the draft")
 	}
 
-	if err := tt.Click(tx.SettingsSubEditFor("impl")); err != nil {
+	if err := tt.Click(tx.SettingsSubEditFor("Codex", "impl")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -354,31 +394,33 @@ func TestPresetEditing(t *testing.T) {
 	}
 }
 
-// TestPresetCollapse closes an open preset by what opened it, its row or its
-// chevron: the click comes in the middle of the row's frame, and what was open
-// when the frame began is not open any more.
-func TestPresetCollapse(t *testing.T) {
+// TestPresetPage opens a preset's editor in the list's place by its row or its
+// chevron (ADR-0105), and the title's way back, Save and Cancel go back to the
+// list: the click comes in the middle of the row's frame, and the row is gone
+// by its end.
+func TestPresetPage(t *testing.T) {
 	tx := locales.In("en")
 	row := func(tt *ui.Tester, name string) {
 		t.Helper()
-		if err := tt.Click(tx.SettingsSubEditFor(name)); err != nil {
+		if err := tt.Click(tx.SettingsSubEditFor("Codex", name)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// The chevron has the row's label and comes after its switch.
 	chevron := func(tt *ui.Tester, name string) {
 		t.Helper()
-		r, ok := tt.Find(tx.SettingsSubEnableFor(name))
+		r, ok := tt.Find(tx.SettingsSubEnableFor("Codex", name))
 		if !ok {
 			t.Fatalf("no switch for %s: %q", name, tt.Texts())
 		}
 		tt.ClickAt(r.X+r.W+theme.Space(3)+8, r.Y+r.H/2)
 	}
+	back := tx.SettingsBackTo(tx.SettingsPresets())
 	for how, click := range map[string]func(*ui.Tester, string){"row": row, "chevron": chevron} {
 		// A built-in preset, one of the user's, one written by hand.
 		for _, name := range []string{proto.DefaultSpawnPreset, "impl", "nightly"} {
 			t.Run(how+"/"+name, func(t *testing.T) {
-				tt, m := runTall(t, func(now time.Time) *Model { return subagentsModel(t, "en", now) })
+				tt, m := runTall(t, func(now time.Time) *Model { return presetsModel(t, "en", now) })
 				tt.Frame()
 				click(tt, name)
 				tt.Frame()
@@ -386,16 +428,15 @@ func TestPresetCollapse(t *testing.T) {
 				if e == nil || e.Original != "codex/"+name {
 					t.Fatalf("after opening: %+v", e)
 				}
-				if !tt.HasText(tx.SettingsSubSave()) {
-					t.Fatalf("no editor: %q", tt.Texts())
+				if !tt.HasText(tx.SettingsSubSave()) || tt.HasText(tx.SettingsSubVisibility()) {
+					t.Fatalf("not the editor alone: %q", tt.Texts())
 				}
-				click(tt, name)
+				if err := tt.Click(back); err != nil {
+					t.Fatal(err)
+				}
 				tt.Frame()
-				if m.Settings.SubagentsPage.Edit != nil {
-					t.Errorf("still open: %+v", m.Settings.SubagentsPage.Edit)
-				}
-				if tt.HasText(tx.SettingsSubSave()) {
-					t.Errorf("the editor stayed: %q", tt.Texts())
+				if m.Settings.SubagentsPage.Edit != nil || tt.HasText(tx.SettingsSubSave()) || !tt.HasText(tx.SettingsSubVisibility()) {
+					t.Errorf("back left %+v: %q", m.Settings.SubagentsPage.Edit, tt.Texts())
 				}
 				click(tt, name)
 				tt.Frame()
@@ -411,7 +452,7 @@ func TestPresetCollapse(t *testing.T) {
 func TestPresetDraftWrong(t *testing.T) {
 	tx := locales.In("en")
 	tt, m := runTall(t, func(now time.Time) *Model {
-		m := subagentsModel(t, "en", now)
+		m := presetsModel(t, "en", now)
 		editing(t, m, AgentCodex, "impl")
 		m.Settings.SubagentsPage.Edit.Entry.Name = "bad name"
 		return m
@@ -431,7 +472,7 @@ func TestPresetDraftWrong(t *testing.T) {
 func TestPresetRename(t *testing.T) {
 	tx := locales.In("en")
 	tt, m := runTall(t, func(now time.Time) *Model {
-		m := subagentsModel(t, "en", now)
+		m := presetsModel(t, "en", now)
 		editing(t, m, AgentCodex, "review")
 		m.Settings.SubagentsPage.Edit.Entry.Name = "audit"
 		m.Settings.Subagents.VisibilityKept = map[string][]string{AgentCodex: {"codex/impl", "codex/review"}}
@@ -458,7 +499,7 @@ func TestPresetRename(t *testing.T) {
 func TestPresetDelete(t *testing.T) {
 	tx := locales.In("en")
 	tt, m := runTall(t, func(now time.Time) *Model {
-		m := subagentsModel(t, "en", now)
+		m := presetsModel(t, "en", now)
 		editing(t, m, AgentCodex, "review")
 		return m
 	})
@@ -491,7 +532,7 @@ func TestPresetDelete(t *testing.T) {
 func TestPresetRestore(t *testing.T) {
 	tx := locales.In("en")
 	tt, m := runTall(t, func(now time.Time) *Model {
-		m := subagentsModel(t, "en", now)
+		m := presetsModel(t, "en", now)
 		editing(t, m, AgentCodex, proto.DefaultSpawnPreset)
 		return m
 	})
@@ -508,12 +549,12 @@ func TestPresetRestore(t *testing.T) {
 	}
 }
 
-// TestNewPreset makes one, of the tab's kind, not overwriting a name.
+// TestNewPreset makes one, of its heading's kind, not overwriting a name.
 func TestNewPreset(t *testing.T) {
 	tx := locales.In("en")
-	tt, m := runTall(t, func(now time.Time) *Model { return subagentsModel(t, "en", now) })
+	tt, m := runTall(t, func(now time.Time) *Model { return presetsModel(t, "en", now) })
 	tt.Frame()
-	if err := tt.Click(tx.SettingsSubNew()); err != nil {
+	if err := tt.Click(tx.SettingsSubNewTitle("Codex")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -543,7 +584,7 @@ func TestNewPreset(t *testing.T) {
 func TestPresetCopy(t *testing.T) {
 	tx := locales.In("en")
 	tt, m := runTall(t, func(now time.Time) *Model {
-		m := subagentsModel(t, "en", now)
+		m := presetsModel(t, "en", now)
 		editing(t, m, AgentCodex, "nightly")
 		return m
 	})
@@ -563,7 +604,7 @@ func TestPresetCopy(t *testing.T) {
 func TestPresetRaw(t *testing.T) {
 	tx := locales.In("en")
 	tt, m := runTall(t, func(now time.Time) *Model {
-		m := subagentsModel(t, "en", now)
+		m := presetsModel(t, "en", now)
 		editing(t, m, AgentCodex, "nightly")
 		return m
 	})
@@ -585,13 +626,15 @@ func TestPresetRaw(t *testing.T) {
 	}
 }
 
-// TestVisibility chooses what an agent sees, and cleans up what is gone.
+// TestVisibility chooses what an agent sees in the table (ADR-0105), and
+// cleans up what is gone.
 func TestVisibility(t *testing.T) {
 	tx := locales.In("en")
-	tt, m := runTall(t, func(now time.Time) *Model { return subagentsModel(t, "en", now) })
+	tt, m := runTall(t, func(now time.Time) *Model { return presetsModel(t, "en", now) })
 	tt.Frame()
 	sub := &m.Settings.Subagents
-	if !tt.HasText(tx.SettingsSubVisStale(1)) {
+	page := &m.Settings.SubagentsPage
+	if !tt.HasText(tx.SettingsSubVisStaleFor("Claude Code", 1)) {
 		t.Fatalf("no stale entry: %q", tt.Texts())
 	}
 	if err := tt.Click(tx.SettingsSubVisClean()); err != nil {
@@ -601,11 +644,9 @@ func TestVisibility(t *testing.T) {
 	if got := sub.Visibility[AgentClaude]; !slices.Equal(got, []string{"codex/impl", "codex/review"}) {
 		t.Fatalf("after cleaning %v", got)
 	}
-	// With Claude Code's presets above, "impl" and "nightly" name only rows of
-	// its list: the whole row is the switch.
-	m.Settings.SubagentsPage.KindTab = 0
-	tt.Frame()
-	if err := tt.Click("impl"); err != nil {
+	// A box is the caller's and the preset's.
+	cell := tx.SettingsSubVisCell("Claude Code", "impl")
+	if err := tt.Click(cell); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -613,7 +654,7 @@ func TestVisibility(t *testing.T) {
 	if got := sub.Visibility[AgentClaude]; !slices.Equal(got, []string{"codex/review"}) {
 		t.Errorf("after leaving one out %v", got)
 	}
-	if err := tt.Click("impl"); err != nil {
+	if err := tt.Click(cell); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -621,9 +662,11 @@ func TestVisibility(t *testing.T) {
 	if got := sub.Visibility[AgentClaude]; !slices.Equal(got, []string{"codex/impl", "codex/review"}) {
 		t.Errorf("after choosing it again %v", got)
 	}
-	if err := tt.Click(tx.SettingsSubVisAll()); err != nil {
-		t.Fatal(err)
+	// The column's choice, as its select sets it.
+	if !tt.HasText(tx.SettingsSubVisFor("Claude Code")) && !tt.HasText(tx.SettingsSubVisSome()) {
+		t.Errorf("no choice heading Claude Code's column: %q", tt.Texts())
 	}
+	page.visMode(AgentClaude).v = 0
 	tt.Frame()
 	tt.Frame()
 	if _, some := sub.Visibility[AgentClaude]; some {
@@ -632,9 +675,7 @@ func TestVisibility(t *testing.T) {
 	if got := sub.VisibilityKept[AgentClaude]; !slices.Equal(got, []string{"codex/impl", "codex/review"}) {
 		t.Errorf("seeing all set aside %v", got)
 	}
-	if err := tt.Click(tx.SettingsSubVisSome()); err != nil {
-		t.Fatal(err)
-	}
+	page.visMode(AgentClaude).v = 1
 	tt.Frame()
 	tt.Frame()
 	if got := sub.Visibility[AgentClaude]; !slices.Equal(got, []string{"codex/impl", "codex/review"}) {
@@ -645,29 +686,20 @@ func TestVisibility(t *testing.T) {
 	}
 	// An agent that never chose starts with nothing chosen for it, and seeing
 	// all again sets nothing aside.
-	m.Settings.SubagentsPage.CallerTab = slices.IndexFunc(m.Settings.Agents, func(a Agent) bool { return a.Kind == AgentCodex })
-	tt.Frame()
-	if err := tt.Click(tx.SettingsSubVisSome()); err != nil {
-		t.Fatal(err)
-	}
+	page.visMode(AgentCodex).v = 1
 	tt.Frame()
 	tt.Frame()
 	if got, some := sub.Visibility[AgentCodex]; !some || got == nil || len(got) != 0 {
 		t.Errorf("only those chosen starts with %v %v", got, some)
 	}
-	if !tt.HasText(tx.SettingsSubVisNone()) {
-		t.Errorf("seeing nothing not said: %q", tt.Texts())
-	}
-	if err := tt.Click(tx.SettingsSubVisAll()); err != nil {
-		t.Fatal(err)
-	}
+	page.visMode(AgentCodex).v = 0
 	tt.Frame()
 	tt.Frame()
 	if _, some := sub.Visibility[AgentCodex]; some || sub.VisibilityKept[AgentCodex] != nil {
 		t.Errorf("an empty choice set aside: %v %v", sub.Visibility, sub.VisibilityKept)
 	}
 	if got := sub.Visibility[AgentClaude]; !slices.Equal(got, []string{"codex/impl", "codex/review"}) {
-		t.Errorf("another agent's tab changed Claude Code's: %v", got)
+		t.Errorf("another agent's column changed Claude Code's: %v", got)
 	}
 }
 
@@ -706,7 +738,8 @@ func TestDispatchSettings(t *testing.T) {
 	}
 }
 
-// TestSpawnSettingsMoved: what moved is on the new page and not on the old ones.
+// TestSpawnSettingsMoved: what moved is on its page and not on the others;
+// spawning's level is a permission like the others (ADR-0105).
 func TestSpawnSettingsMoved(t *testing.T) {
 	tx := locales.In("en")
 	tt, _ := runTall(t, func(now time.Time) *Model { return settingsGroupModel(t, "en", now, setGeneral) })
@@ -718,15 +751,15 @@ func TestSpawnSettingsMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if tt.HasText("agent.spawn") || tt.HasText("agent.presets") {
-		t.Errorf("sub-agents' methods on Permissions: %q", tt.Texts())
+	if !tt.HasText("agent.spawn") || tt.HasText("agent.presets") {
+		t.Errorf("spawning's level not on Permissions, or presets' there: %q", tt.Texts())
 	}
 	if err := tt.Click(tx.SettingsSubagents()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText(tx.SettingsAutoSplit()) || !tt.HasText(tx.SettingsSubLevel()) {
-		t.Errorf("not on Sub-agents: %q", tt.Texts())
+	if !tt.HasText(tx.SettingsAutoSplit()) || tt.HasText(tx.SettingsPermSpawnNote()) || tt.HasText(tx.SettingsLevelAuto()) {
+		t.Errorf("Sub-agents: %q", tt.Texts())
 	}
 }
 
@@ -734,7 +767,11 @@ func TestSpawnSettingsMoved(t *testing.T) {
 // preset, the Agents group says so and goes there.
 func TestAgentPageLinksToSubagents(t *testing.T) {
 	tx := locales.In("en")
-	tt, m := runTall(t, func(now time.Time) *Model { return settingsGroupModel(t, "en", now, setAgents) })
+	tt, m := runTall(t, func(now time.Time) *Model {
+		m := settingsGroupModel(t, "en", now, setAgents)
+		m.Settings.AgentOpen = AgentClaude
+		return m
+	})
 	tt.Frame()
 	uitest.Save(t, tt, "settings-agents-tall")
 	if !tt.HasText(tx.SettingsAgentsBaseNote()) {
@@ -747,17 +784,17 @@ func TestAgentPageLinksToSubagents(t *testing.T) {
 	}
 	tt.ClickAt(r.X+r.W+60, r.Y+r.H/2)
 	tt.Frame()
-	if m.Settings.Group != setSubagents {
+	if m.Settings.Group != setPresets {
 		t.Errorf("group %d after the note's button", m.Settings.Group)
 	}
 }
 
 // TestHookStateLinksToAgents: a tui preset whose agent has no hooks on this
-// server says so, and takes the user to the agent's tab.
+// server says so, and takes the user to the agent's page.
 func TestHookStateLinksToAgents(t *testing.T) {
 	tx := locales.In("en")
 	tt, m := runTall(t, func(now time.Time) *Model {
-		m := subagentsModel(t, "en", now)
+		m := presetsModel(t, "en", now)
 		m.Setup.Agent.State = SetupPending
 		m.Setup.Agent.Targets = []SetupTarget{{Directory: "/home/dev/.codex", SetupFile: SetupFile{Agent: AgentCodex, SetupItem: SetupItem{State: SetupUntrusted}}}}
 		return m
@@ -771,8 +808,8 @@ func TestHookStateLinksToAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if m.Settings.Group != setAgents || m.Settings.Agents[m.Settings.AgentTab].Kind != AgentCodex {
-		t.Errorf("group %d tab %d", m.Settings.Group, m.Settings.AgentTab)
+	if m.Settings.Group != setAgents || m.Settings.AgentOpen != AgentCodex {
+		t.Errorf("group %d agent %q", m.Settings.Group, m.Settings.AgentOpen)
 	}
 }
 
@@ -823,8 +860,7 @@ func TestPresetOriginFollowsTheRename(t *testing.T) {
 func TestAgyPresetForm(t *testing.T) {
 	tx := locales.In("en")
 	tt, _ := runTall(t, func(now time.Time) *Model {
-		m := subagentsModel(t, "en", now)
-		m.Settings.SubagentsPage.KindTab = 2
+		m := presetsModel(t, "en", now)
 		editing(t, m, proto.AgentAgy, "default")
 		return m
 	})
@@ -833,6 +869,6 @@ func TestAgyPresetForm(t *testing.T) {
 		t.Fatal("agy's form shows a tier or the wrong system note")
 	}
 	if presetKinds(ResolvePresets(nil, Subagents{}))[0] != proto.AgentClaude {
-		t.Fatal("preset tabs no longer follow the agents' order")
+		t.Fatal("presets' headings no longer follow the agents' order")
 	}
 }

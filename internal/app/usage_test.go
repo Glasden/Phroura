@@ -390,13 +390,17 @@ func usageAgy() *proto.AgentUsage {
 		Credits: &proto.UsageCredits{Balance: &zero}}
 }
 
-// openUsagePage shows the settings' usage group.
+// openUsagePage shows the settings' usage group, wherever the navigation
+// puts it.
 func openUsagePage(t *testing.T, a *App) {
 	t.Helper()
-	a.m.Page, a.m.Settings.Group = view.PageSettings, 6 // Usage
-	if !a.m.UsagePageOpen() {
-		t.Fatal("group 6 is not the usage group")
+	a.m.Page = view.PageSettings
+	for g := range 64 {
+		if a.m.Settings.Group = g; a.m.UsagePageOpen() {
+			return
+		}
 	}
+	t.Fatal("no usage group")
 }
 
 // TestUsagePage checks the usage group (DESIGN §11.7, ADR-0096): the status

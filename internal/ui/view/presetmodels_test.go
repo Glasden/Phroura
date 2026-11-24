@@ -88,7 +88,7 @@ func TestPresetModelFromServer(t *testing.T) {
 	tx := locales.In("en")
 	var asked []Action
 	tt, m := runTall(t, func(now time.Time) *Model {
-		m := subagentsModel(t, "en", now)
+		m := presetsModel(t, "en", now)
 		m.Host.State = ConnConnected
 		m.Do = func(a Action) {
 			if a.Kind == DoAgentModels {
@@ -101,7 +101,7 @@ func TestPresetModelFromServer(t *testing.T) {
 	if len(asked) != 0 {
 		t.Fatalf("asked with no editor open: %+v", asked)
 	}
-	if err := tt.Click(tx.SettingsSubEditFor("impl")); err != nil {
+	if err := tt.Click(tx.SettingsSubEditFor("Codex", "impl")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -188,7 +188,7 @@ func TestPresetModelOffline(t *testing.T) {
 	tx := locales.In("en")
 	var asked []Action
 	tt, m := runTall(t, func(now time.Time) *Model {
-		m := subagentsModel(t, "en", now)
+		m := presetsModel(t, "en", now)
 		m.Host.State = ConnDisconnected
 		m.Do = func(a Action) {
 			if a.Kind == DoAgentModels {
@@ -270,7 +270,7 @@ func TestPresetTierChoices(t *testing.T) {
 func TestPresetTierFollowsModel(t *testing.T) {
 	tx := locales.In("en")
 	tt, m := runTall(t, func(now time.Time) *Model {
-		m := subagentsModel(t, "en", now)
+		m := presetsModel(t, "en", now)
 		m.Host.State = ConnConnected
 		m.Do = func(Action) {}
 		m.AgentModels = map[string]AgentModelCatalog{AgentCodex: {Loaded: true, Models: []proto.AgentModelOption{
@@ -280,7 +280,7 @@ func TestPresetTierFollowsModel(t *testing.T) {
 		return m
 	})
 	tt.Frame()
-	if err := tt.Click(tx.SettingsSubEditFor("impl")); err != nil {
+	if err := tt.Click(tx.SettingsSubEditFor("Codex", "impl")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

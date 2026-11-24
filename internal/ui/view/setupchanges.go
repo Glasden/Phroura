@@ -24,6 +24,11 @@ const (
 	// revealOTel is an agent's OTel block, which the data tab's source chip asks for
 	// (ADR-0101).
 	revealOTel = "otel"
+	// revealStatusline and revealPlugin are an agent's status line and plugin
+	// blocks, which the usage page's "Enable" and the info bar's plugin button
+	// ask for.
+	revealStatusline = "statusline"
+	revealPlugin     = "plugin"
 )
 
 // reveal scrolls e into view in the frame the card asked for it.
@@ -420,19 +425,7 @@ func keepLine(c *ui.Context, t *theme.Tokens, f SetupFile, k SetupChange) {
 func setupBlock(c *ui.Context, t *theme.Tokens, state SetupState, title func(), status string, notes []string, body, buttons func()) ui.Element {
 	return ui.Column(c).Padding(theme.Space(4)).Gap(theme.Space(3)).Radius(t.Radius.Lg).
 		Background(t.Color.Stage).Border(1, t.Color.Hairline).Children(func() {
-		ui.Column(c).Gap(theme.Space(1)).Children(func() {
-			ui.Row(c).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
-				setupMark(c, t, state)
-				title()
-				grow(c)
-				if status != "" {
-					text(c, status, t.Type.Caption, t.Color.TextMuted).Shrink(0)
-				}
-			})
-			for _, n := range notes {
-				para(c, n, t.Type.Small, t.Color.TextMuted)
-			}
-		})
+		setupBlockHead(c, t, state, title, status, notes)
 		if body != nil {
 			body()
 		}
@@ -442,6 +435,68 @@ func setupBlock(c *ui.Context, t *theme.Tokens, state SetupState, title func(), 
 				buttons()
 			})
 		}
+	})
+}
+
+// setupBlockHead is a block's head: its state's mark, its title and the
+// state in words at the right, and what it is under them.
+func setupBlockHead(c *ui.Context, t *theme.Tokens, state SetupState, title func(), status string, notes []string) {
+	ui.Column(c).Gap(theme.Space(1)).Children(func() {
+		ui.Row(c).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
+			setupMark(c, t, state)
+			title()
+			grow(c)
+			if status != "" {
+				text(c, status, t.Type.Caption, t.Color.TextMuted).Shrink(0)
+			}
+		})
+		for _, n := range notes {
+			para(c, n, t.Type.Small, t.Color.TextMuted)
+		}
+	})
+}
+
+// blockFoldKey keys an integration block's "View changes" (ADR-0105).
+type blockFoldKey struct{}
+
+// foldedBlock is one of an agent's integration blocks (ADR-0105): setupBlock's
+// layout, with its files folded behind "View changes" and summary in their
+// place; asks, what it asks of the user, stay out either way. Like the files'
+// folds (ADR-0064) it starts folded each time the page is built anew, and
+// nothing waits on unfolding it.
+func foldedBlock(c *ui.Context, t *theme.Tokens, item string, state SetupState, title func(), status string,
+	notes, asks []string, summary, body, buttons func()) ui.Element {
+	tx := locales.In(c.Locale())
+	e := ui.Column(c).Padding(theme.Space(4)).Gap(theme.Space(3)).Radius(t.Radius.Lg).
+		Background(t.Color.Stage).Border(1, t.Color.Hairline)
+	open := ui.Local(e, blockFoldKey{}, func() bool { return false })
+	return e.Children(func() {
+		setupBlockHead(c, t, state, title, status, notes)
+		for _, n := range asks {
+			para(c, n, t.Type.Small, t.Color.TextSecondary)
+		}
+		switch {
+		case *open && body != nil:
+			body()
+		case summary != nil:
+			summary()
+		}
+		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
+			if body != nil {
+				label, chevron := tx.SettingsViewChanges(), icons.ChevronDown
+				if *open {
+					label, chevron = tx.SettingsHideChanges(), icons.ChevronUp
+				}
+				if widget.Button(c, widget.Ghost, label, widget.Compact(), widget.Icon(chevron)).
+					Margin(0, 0, 0, -theme.Space(2)).Label(tx.SetupButtonFor(label, item)).Shrink(0).Clicked() {
+					*open = !*open
+				}
+			}
+			grow(c)
+			if buttons != nil {
+				buttons()
+			}
+		})
 	})
 }
 
@@ -761,83 +816,86 @@ func agentStateLabel(tx locales.Messages, state SetupState, updates bool) string
 	return ""
 }
 
-// agentEnable is "Enable Phroura for <agent>" on the agent's tab (§11.4):
-// a block for each of its configuration directories on this server, the
-// notes its targets ask for, and its buttons.
+// agentEnable is "Enable Phroura for <agent>" on the agent's page (§11.4,
+// ADR-0105): one block over all its configuration directories on this server,
+// folded to a line of their states; unfolded, each directory with its files.
 func agentEnable(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 	tx := locales.In(c.Locale())
 	s := &m.Setup
 	connected := s.Path.State != SetupUnavailable || s.Agent.State != SetupUnavailable
-	// As wide as the Terminal page: a change box's lines want the room.
-	e := ui.Column(c).MaxWidth(880).Gap(theme.Space(4))
-	e.Children(func() {
-		ui.Column(c).Gap(theme.Space(1)).Children(func() {
-			ui.Row(c).Gap(theme.Space(3)).AlignItems(ui.Baseline).Wrap().Children(func() {
-				text(c, tx.SettingsAgentEnable(a.Name), t.Type.Heading, t.Color.Text)
-				text(c, serverHeading(tx, m), t.Type.Caption, t.Color.TextMuted)
-			})
-			if !connected {
-				para(c, tx.SettingsAgentOffline(a.Name), t.Type.Small, t.Color.TextMuted)
-				return
+	item := tx.SettingsAgentEnable(a.Name)
+	title := func() { text(c, item, t.Type.Heading, t.Color.Text).Shrink(1).MinWidth(0) }
+	about := tx.SettingsAgentEnableHooks()
+	if spec, _ := proto.LookupAgent(a.Kind); slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Kind == proto.SetupKeys }) {
+		about = tx.SettingsAgentEnableHooksKeys()
+	}
+	if a.Kind == proto.AgentCodex {
+		about = tx.SettingsAgentEnableCodex()
+	}
+	var e ui.Element
+	defer func() { reveal(m, e, revealAgent) }()
+	if !connected {
+		e = setupBlock(c, t, SetupUnknown, title, "", []string{tx.SettingsAgentOffline(a.Name)}, nil, nil)
+		return
+	}
+	g := agentSetupOf(s.Agent, a.Kind)
+	if len(g.Dirs) == 0 {
+		e = setupBlock(c, t, SetupUnknown, title, "", []string{about, tx.SettingsAgentNoSetup(a.Name)}, nil, nil)
+		return
+	}
+	running := s.Run.Agent == a.Kind && (s.Run.Kind == DoSetupAgent || s.Run.Kind == DoSetupAgentRemove)
+	state := g.State
+	status := agentStateLabel(tx, g.State, g.Updates)
+	if running {
+		state, status = SetupApplying, setupWorking(tx, s, SetupApplying)
+	}
+	b := setupButtons{item: item, write: DoSetupAgent, undo: DoSetupAgentRemove, agent: a.Kind, undoable: g.Removable}
+	switch {
+	case g.Pending || running:
+		b.writeLabel = tx.SetupAgentEnable()
+		if g.Updates {
+			b.writeLabel = tx.SetupUpdate()
+		}
+	case g.Untrusted || g.State == SetupFailed:
+		b.recheckInstead = true
+	}
+	if a.Kind == proto.AgentCodex && b.undoable {
+		b.undoNote = tx.SetupCodexUndoNote()
+	}
+	summary := func() {
+		ui.Row(c).GapX(theme.Space(4)).GapY(theme.Space(1.5)).Wrap().Children(func() {
+			for i, d := range g.Dirs {
+				ui.Row(c.Key(i)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+					setupMark(c, t, d.State)
+					mono(c, t, serverPath(d.Dir, 40), t.Type.Caption, t.Color.TextSecondary)
+					text(c, agentStateLabel(tx, d.State, onlyUpdates(d.Files)), t.Type.Caption, t.Color.TextMuted)
+				})
 			}
-			about := tx.SettingsAgentEnableHooks()
-			if spec, _ := proto.LookupAgent(a.Kind); slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Kind == proto.SetupKeys }) {
-				about = tx.SettingsAgentEnableHooksKeys()
-			}
-			if a.Kind == proto.AgentCodex {
-				about = tx.SettingsAgentEnableCodex()
-			}
-			para(c, about, t.Type.Small, t.Color.TextMuted)
 		})
-		if !connected {
-			return
-		}
-		g := agentSetupOf(s.Agent, a.Kind)
-		if len(g.Dirs) == 0 {
-			para(c, tx.SettingsAgentNoSetup(a.Name), t.Type.Small, t.Color.TextMuted)
-			return
-		}
-		running := s.Run.Agent == a.Kind && (s.Run.Kind == DoSetupAgent || s.Run.Kind == DoSetupAgentRemove)
+	}
+	body := func() {
 		for i, d := range g.Dirs {
-			state := d.State
-			if running {
-				state = SetupApplying
+			if i > 0 {
+				ui.Box(c.Key(-1 - i)).Height(1).Shrink(0).Background(t.Color.Hairline)
 			}
-			status := agentStateLabel(tx, d.State, onlyUpdates(d.Files))
-			var notes []string
-			if d.State == SetupFailed && len(d.Files) == 0 {
-				notes = append(notes, setupFailure(tx, g.Failure))
-			}
-			setupBlock(c.Key(i), t, state, func() {
-				mono(c, t, serverPath(d.Dir, 56), t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
-			}, status, notes, func() {
-				for j, f := range d.Files {
-					setupFileView(c.Key(j), t, f, tx.SettingsAgentEnable(a.Name))
+			ui.Column(c.Key(i)).Gap(theme.Space(2)).Children(func() {
+				ui.Row(c).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
+					setupMark(c, t, d.State)
+					mono(c, t, serverPath(d.Dir, 56), t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
+					grow(c)
+					text(c, agentStateLabel(tx, d.State, onlyUpdates(d.Files)), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+				})
+				if d.State == SetupFailed && len(d.Files) == 0 {
+					para(c, setupFailure(tx, g.Failure), t.Type.Small, t.Color.TextMuted)
 				}
-			}, nil)
+				for j, f := range d.Files {
+					setupFileView(c.Key(j), t, f, item)
+				}
+			})
 		}
-		for _, n := range setupAgentNotes(tx, s.Agent, a.Kind) {
-			para(c, n, t.Type.Small, t.Color.TextSecondary)
-		}
-		b := setupButtons{item: tx.SettingsAgentEnable(a.Name), write: DoSetupAgent, undo: DoSetupAgentRemove, agent: a.Kind, undoable: g.Removable}
-		switch {
-		case g.Pending || running:
-			b.writeLabel = tx.SetupAgentEnable()
-			if g.Updates {
-				b.writeLabel = tx.SetupUpdate()
-			}
-		case g.Untrusted || g.State == SetupFailed:
-			b.recheckInstead = true
-		}
-		if a.Kind == proto.AgentCodex && b.undoable {
-			b.undoNote = tx.SetupCodexUndoNote()
-		}
-		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
-			grow(c)
-			b.build(c, t, m)
-		})
-	})
-	reveal(m, e, revealAgent)
+	}
+	e = foldedBlock(c, t, item, state, title, status, []string{about}, setupAgentNotes(tx, s.Agent, a.Kind),
+		summary, body, func() { b.build(c, t, m) })
 }
 
 // agentStatusline is the optional status line block under "Enable
@@ -850,7 +908,8 @@ func agentStatusline(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 	agentOptional(c, t, m, a, optionalTarget{
 		kind: proto.SetupStatusline, item: m.Setup.Statusline, write: DoSetupStatusline, undo: DoSetupStatuslineRemove,
 		title: info.Statusline.Title, about: info.Statusline.About,
-		notes: map[SetupNote]func(locales.Messages) string{SetupNoteStatuslineConflict: locales.Messages.SetupStatuslineConflict},
+		notes:  map[SetupNote]func(locales.Messages) string{SetupNoteStatuslineConflict: locales.Messages.SetupStatuslineConflict},
+		reveal: revealStatusline,
 	})
 }
 
@@ -862,6 +921,7 @@ func agentPlugin(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 			SetupNotePluginTaken: locales.Messages.SetupPluginTaken,
 			SetupNotePluginOff:   locales.Messages.SetupPluginOff,
 		},
+		reveal: revealPlugin,
 	})
 }
 
@@ -933,33 +993,22 @@ func agentOptional(c *ui.Context, t *theme.Tokens, m *Model, a *Agent, o optiona
 			b.writeLabel = tx.SetupUpdate()
 		}
 	}
-	e := ui.Column(c).MaxWidth(880)
+	e := foldedBlock(c, t, o.title(tx), state, func() {
+		text(c, o.title(tx), t.Type.Heading, t.Color.Text).Shrink(1).MinWidth(0)
+	}, status, notes, nil, nil, func() {
+		for i, f := range g.files {
+			setupFileView(c.Key(i), t, f, o.title(tx))
+		}
+	}, func() {
+		if g.State == SetupFailed && !busy {
+			setupRecheck(c, m, s)
+			return
+		}
+		b.build(c, t, m)
+	})
 	if o.reveal != "" {
 		reveal(m, e, o.reveal)
 	}
-	e.Children(func() {
-		setupBlock(c, t, state, func() {
-			text(c, o.title(tx), t.Type.Heading, t.Color.Text).Shrink(1).MinWidth(0)
-		}, status, notes, func() {
-			for i, f := range g.files {
-				setupFileView(c.Key(i), t, f, o.title(tx))
-			}
-		}, func() {
-			if g.State == SetupFailed && !busy {
-				setupRecheck(c, m, s)
-				return
-			}
-			b.build(c, t, m)
-		})
-	})
-}
-
-// serverHeading is "This server · <alias>".
-func serverHeading(tx locales.Messages, m *Model) string {
-	if m.Host.Alias != "" {
-		return tx.SettingsThisServerNamed(textsafe.Line(m.Host.Alias, 64))
-	}
-	return tx.SettingsThisServer()
 }
 
 // setupConflicts say what holds a file the user has to sort out, by the
@@ -1024,9 +1073,7 @@ func terminalServer(c *ui.Context, t *theme.Tokens, m *Model) {
 	s := &m.Setup
 	connected := s.Path.State != SetupUnavailable || s.Agent.State != SetupUnavailable
 	ui.Column(c).Gap(theme.Space(4)).Children(func() {
-		ui.Row(c).Gap(theme.Space(3)).AlignItems(ui.Baseline).Wrap().Children(func() {
-			text(c, serverHeading(tx, m), t.Type.Heading, t.Color.Text)
-		})
+		sectionTitle(c, t, tx.SettingsEnvConfig(), "", nil)
 		if !connected {
 			para(c, tx.SettingsSetupOffline(), t.Type.Small, t.Color.TextMuted)
 			return

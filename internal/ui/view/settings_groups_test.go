@@ -72,15 +72,16 @@ var settingsScreens = []screen{
 	{name: "settings-general", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setGeneral) },
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsConnectLast(), tx.SettingsCloseAction(), tx.SettingsCloseAsk(), tx.CloseWindowTray(), tx.SettingsPreviewTitle(), tx.SettingsAutoBrowse(),
-				tx.SettingsAutoChanges(), tx.PreviewWrap(), tx.SettingsAutoZoomImage(), tx.SettingsBrowseTree(), tx.SettingsDiffTree(), tx.SettingsLayoutTitle(), tx.SettingsAutoCollapseRight(),
+			return []string{tx.SettingsLocal(), tx.SettingsConnectLast(), tx.SettingsCloseAction(), tx.SettingsCloseAsk(), tx.CloseWindowTray(),
+				tx.SettingsLayoutTitle(), tx.SettingsAutoCollapseRight(),
 				tx.SettingsAutoReconnect(), tx.SettingsSeconds(30), tx.SettingsGiveUpNever(), "16s", tx.SettingsRetryGiveUp(tx.SettingsGiveUpMinutes(30))}
 		}},
 	{name: "settings-permissions", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setPermissions) },
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SettingsPermView(), "preview.open", tx.SettingsPermLoopbackNote(), tx.SettingsLevelInput(),
-				tx.SettingsPermAlwaysConfirm(), tx.SettingsGrants(), "staging.atlas.dev", tx.SettingsGrantRevoke()}
+				tx.SettingsPermAlwaysConfirm(), "agent.spawn", tx.SettingsPermSpawnNote(), tx.SettingsGrants(), "staging.atlas.dev", tx.SettingsGrantRevoke(),
+				tx.SettingsSubPlaces()}
 		}},
 	{name: "settings-notifications", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
@@ -90,10 +91,13 @@ var settingsScreens = []screen{
 			return []string{tx.SettingsNotifyWaiting(), tx.SettingsNotifyTurnEnd(), tx.SettingsNotifySubagents(), tx.SettingsNotifyMerge(), "ph-atlas-1",
 				tx.NotifyMore(2), tx.SettingsNotifyTest()}
 		}},
-	{name: "settings-tunnels", w: 1440, h: 900,
-		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setTunnels) },
+	// The right island's files, changes and tunnels (ADR-0105).
+	{name: "settings-files", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setFiles) },
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsTunnels(), tx.SettingsAgentTunnelClose(), tx.SettingsAfterMinutes(10), "5432"}
+			return []string{tx.SettingsFiles(), tx.SettingsPreviewTitle(), tx.SettingsAutoBrowse(), tx.SettingsAutoChanges(), tx.PreviewWrap(),
+				tx.SettingsAutoZoomImage(), tx.SettingsBrowseTree(), tx.SettingsDiffTree(),
+				tx.SettingsTunnels(), tx.SettingsAgentTunnelClose(), tx.SettingsAfterMinutes(10), "5432"}
 		}},
 	{name: "settings-secrets", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setSecrets) },
@@ -120,8 +124,7 @@ var settingsScreens = []screen{
 	{name: "settings-about", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setAbout) },
 		want: func(tx locales.Messages) []string {
-			return []string{"Phroura", "0.1.0-dev", tx.AboutProtocol(), tx.AboutHelperReady(), "linux/arm64",
-				tx.AboutRedeploy(), tx.AboutLicenses()}
+			return []string{"Phroura", "0.1.0-dev", tx.AboutProtocol(), tx.AboutHelperRow(), tx.AboutHelperOpen(), tx.AboutLicenses()}
 		}},
 	// The dev channel (ADR-0036): a newer build on the server, its notes,
 	// and the button installing it.
@@ -584,11 +587,13 @@ func TestSettingsButtons(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	m.Settings.Group = setAbout
+	m.Settings.Group = setEnvironment
 	tt.Frame()
 	if err := tt.Click(tx.AboutRedeploy()); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
+	m.Settings.Group = setAbout
 	tt.Frame()
 	if err := tt.Click(tx.AboutLicenseShow() + " · " + tx.AboutLicenseFonts()); err != nil {
 		t.Fatal(err)
@@ -611,6 +616,7 @@ func TestSettingsButtons(t *testing.T) {
 	// Offline, deploying again is not offered.
 	got = nil
 	m.Host.State = ConnDisconnected
+	m.Settings.Group = setEnvironment
 	tt.Frame()
 	_ = tt.Click(tx.AboutRedeploy())
 	tt.Frame()

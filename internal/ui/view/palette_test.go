@@ -403,8 +403,8 @@ func TestPaletteOnTheSettingsPage(t *testing.T) {
 	tt.Key(ctrlShift, ui.KeyP)
 	tt.Frame()
 	tt.Frame()
-	runPalette(t, tt, tx.SettingsTunnels())
-	if m.Page != PageSettings || m.Settings.Group != setTunnels {
+	runPalette(t, tt, tx.SettingsFiles())
+	if m.Page != PageSettings || m.Settings.Group != setFiles {
 		t.Fatalf("page %d, group %d", m.Page, m.Settings.Group)
 	}
 

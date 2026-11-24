@@ -111,7 +111,7 @@ func shortcutSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 	groupTitle(c, t, tx.SettingsShortcuts())
 	ui.Column(c).MaxWidth(880).Gap(theme.Space(7)).Children(func() {
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
-			sectionTitle(c, t, tx.SettingsShortcutsWindow(), tx.SettingsEveryServer(), func() {
+			sectionTitle(c, t, tx.SettingsShortcutsWindow(), "", func() {
 				changed := false
 				for _, a := range ShortcutActions {
 					if s.ShortcutFor(a) != DefaultShortcuts()[a] {

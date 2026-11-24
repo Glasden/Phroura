@@ -27,8 +27,9 @@ const (
 	licenseIcons
 )
 
-// aboutSettings is About (§11.2): this build, the server's helper with a
-// button deploying it again, and the licenses of what the terminal embeds.
+// aboutSettings is About (§11.2): this build, the version of the server's
+// helper, whose card is in Environment (ADR-0105), and the licenses of what
+// the terminal embeds.
 func aboutSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	s := &m.Settings
@@ -53,10 +54,17 @@ func aboutSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 			settingsItem(c, t, false, tx.AboutProtocol(), tx.AboutProtocolNote(), func() {
 				mono(c, t, strconv.Itoa(s.Protocol), t.Type.Label, t.Color.TextSecondary)
 			})
-		})
-		ui.Column(c).Gap(theme.Space(3)).Children(func() {
-			sectionTitle(c, t, tx.AboutHelper(), serverLabel(m), nil)
-			helperBlock(c, t, m)
+			settingsItem(c, t, false, tx.AboutHelperRow(), currentServerName(tx, m), func() {
+				ui.Row(c).Gap(theme.Space(3)).AlignItems(ui.Center).Children(func() {
+					if m.Host.State == ConnConnected && m.Helper.State == HelperReady {
+						mono(c, t, textsafe.Line(m.Helper.Version, 64), t.Type.Label, t.Color.TextSecondary)
+					}
+					if widget.Button(c, widget.Ghost, tx.SettingsEnvironment(), widget.Compact()).Shrink(0).
+						Label(tx.AboutHelperOpen()).Clicked() {
+						m.openGroup(setEnvironment)
+					}
+				})
+			})
 		})
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
 			sectionTitle(c, t, tx.AboutLicenses(), "", nil)
@@ -110,6 +118,9 @@ func (m *Model) noteAbout() {
 	m.about.shown = open
 }
 
+// helperPath is where the helper is deployed on a server (protocol §3).
+const helperPath = "~/.phroura/bin/phroura"
+
 // helperBlock is the server's helper: where it is, its version, and the
 // button deploying this build's again (protocol §3).
 func helperBlock(c *ui.Context, t *theme.Tokens, m *Model) {
@@ -133,7 +144,7 @@ func helperBlock(c *ui.Context, t *theme.Tokens, m *Model) {
 		Border(1, t.Color.Hairline).Children(func() {
 		ui.Row(c).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
 			setupMark(c, t, state)
-			mono(c, t, "~/.phroura/bin/phroura", t.Type.Label, t.Color.Text).Shrink(1).MinWidth(0)
+			mono(c, t, helperPath, t.Type.Label, t.Color.Text).Shrink(1).MinWidth(0)
 			grow(c)
 			text(c, status, t.Type.Caption, t.Color.TextMuted).Shrink(0)
 		})

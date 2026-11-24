@@ -87,7 +87,8 @@ func cardRight(c *ui.Context, t *theme.Tokens, m *Model, state SetupState, item,
 // openSettings goes to a group of the settings and scrolls to what to see
 // (§9.13): the user's own navigation, so it may change the page.
 func openSettings(m *Model, group int, what string) {
-	m.Page, m.Settings.Group, m.Settings.Reveal = PageSettings, group, what
+	m.openGroup(group)
+	m.Page, m.Settings.Reveal = PageSettings, what
 }
 
 // cardPath is "Add to PATH" on the card.
@@ -108,7 +109,7 @@ func cardPath(c *ui.Context, t *theme.Tokens, m *Model) {
 		note = setupFailure(tx, p.Failure)
 	}
 	cardItem(c, t, p.State, tx.SetupPathTitle(), note, func() {
-		cardRight(c, t, m, p.State, tx.SetupPathTitle(), tx.SetupPathAdded(), func() { openSettings(m, setTerminal, revealPath) })
+		cardRight(c, t, m, p.State, tx.SetupPathTitle(), tx.SetupPathAdded(), func() { openSettings(m, setEnvironment, revealPath) })
 	}, nil)
 }
 
@@ -125,11 +126,10 @@ func cardAgents(c *ui.Context, t *theme.Tokens, m *Model) {
 	cardItem(c, t, a.State, tx.SetupAgentTitle(), note, func() {
 		cardRight(c, t, m, a.State, tx.SetupAgentTitle(), tx.SetupAgentEnabled(), func() {
 			openSettings(m, setAgents, revealAgent)
+			// The first agent that asks for the user; the list when none does.
 			for _, k := range kinds {
 				if needsUser(agentSetupOf(a, k).State) {
-					if i := slices.IndexFunc(m.Settings.Agents, func(x Agent) bool { return x.Kind == k }); i >= 0 {
-						m.Settings.AgentTab = i
-					}
+					m.Settings.AgentOpen = k
 					break
 				}
 			}
@@ -207,7 +207,7 @@ func cardTmux(c *ui.Context, t *theme.Tokens, m *Model) {
 		note = setupFailure(tx, x.Failure)
 	}
 	cardItem(c, t, x.State, tx.SetupTmuxTitle(), note, func() {
-		cardRight(c, t, m, x.State, tx.SetupTmuxTitle(), tx.SetupTmuxDone(), func() { openSettings(m, setTerminal, revealTmux) })
+		cardRight(c, t, m, x.State, tx.SetupTmuxTitle(), tx.SetupTmuxDone(), func() { openSettings(m, setEnvironment, revealTmux) })
 	}, nil)
 }
 

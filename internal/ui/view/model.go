@@ -1596,9 +1596,9 @@ type Settings struct {
 	// tabs and the preset being edited, not saved.
 	Subagents     Subagents
 	SubagentsPage subagentsPage
-	// AgentTab is the Agents group's tab shown, an index of Agents (§11.4);
-	// the page's state, not saved.
-	AgentTab int
+	// AgentOpen is the kind of the agent whose detail the Agents group shows,
+	// "" for its list (ADR-0105); the page's state, not saved.
+	AgentOpen string
 	// Reveal is the block the first setup card's "Open settings" asked
 	// for, scrolled into view once drawn and then cleared (§9.13).
 	Reveal string

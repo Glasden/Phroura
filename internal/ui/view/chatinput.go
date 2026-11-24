@@ -428,14 +428,14 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 			agent := p.Agent
 			m.later(func() {
 				m.Page = PageSettings
-				m.openAgentTab(agent)
+				m.openAgent(agent)
 			})
 		}
 		if p.Send == ChatSendSetup && widget.Button(c, widget.Ghost, tx.ChatSetupOpen(), widget.Compact()).Shrink(0).Clicked() {
 			agent := p.Agent
 			m.later(func() {
 				m.Page = PageSettings
-				m.openAgentTab(agent)
+				m.openAgent(agent)
 			})
 		}
 		if p.Send == ChatSendUntrusted && widget.Button(c, widget.Ghost, tx.SetupRecheck(), widget.Compact(),

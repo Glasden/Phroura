@@ -135,10 +135,7 @@ func quickPalette(c *ui.Context, t *theme.Tokens, m *Model) {
 	rest := quickRest(s, tx)
 	ui.Column(c).Gap(theme.Space(4)).Children(func() {
 		ui.Column(c).Gap(theme.Space(1)).Children(func() {
-			ui.Row(c).Gap(theme.Space(3)).AlignItems(ui.Baseline).Wrap().Children(func() {
-				text(c, tx.SettingsQuickTitle(), t.Type.Heading, t.Color.Text)
-				text(c, serverScope(tx, s), t.Type.Caption, t.Color.TextMuted)
-			})
+			sectionTitle(c, t, tx.SettingsQuickTitle(), "", nil)
 			para(c, tx.SettingsQuickNote(MaxQuick), t.Type.Small, t.Color.TextMuted)
 		})
 		ui.Row(c).GapX(theme.Space(8)).GapY(theme.Space(4)).AlignItems(ui.Start).Wrap().Children(func() {

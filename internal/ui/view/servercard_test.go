@@ -53,26 +53,41 @@ func TestServerCard(t *testing.T) {
 	}
 }
 
-// TestServerSettingsScope checks that each section of the settings kept per
-// server says whose they are, the others where every server shares them
-// (ADR-0086 §7), and "Copy from another server…": offered once a server is
-// chosen and another has settings, it replaces this one's after a
-// confirmation.
+// TestServerSettingsScope checks that only the server's pages name it after
+// their title, the navigation's heading naming it over them, and that none
+// says "every server" any more (ADR-0105, in place of ADR-0086 §7); and "Copy
+// from another server…": offered once a server is chosen and another has
+// settings, it replaces this one's after a confirmation.
 func TestServerSettingsScope(t *testing.T) {
 	tx := locales.In("en")
 	var got []Action
 	tt, m, _ := run(t, func(now time.Time) *Model {
-		m := agentsModel(t, "en", now)
+		m := agentListModel(t, "en", now)
 		m.Do = func(a Action) { got = append(got, a) }
 		return m
 	})
 	tt.Frame()
-	here := tx.SettingsThisServerNamed("dev-hk")
-	// The shortcuts and the launch, besides enabling Phroura, which reads
-	// the server's files.
-	if n := countText(tt.Texts(), here); n != 3 {
-		t.Errorf("agents page: %d sections say %q, want 3", n, here)
+	const here = "dev-hk"
+	// The navigation's heading names the server on every page; its pages'
+	// titles name it once more.
+	for _, g := range localGroups {
+		m.Settings.Group = g
+		tt.Frame()
+		tt.Frame()
+		if n := countText(tt.Texts(), here); n != 1 {
+			t.Errorf("local group %d: %d texts say %q, want the heading alone", g, n, here)
+		}
 	}
+	for _, g := range serverGroups {
+		m.Settings.Group = g
+		tt.Frame()
+		tt.Frame()
+		if n := countText(tt.Texts(), here); n != 2 {
+			t.Errorf("server group %d: %d texts say %q, want the heading and the title", g, n, here)
+		}
+	}
+	m.Settings.Group = setAgents
+	tt.Frame()
 	if _, ok := tt.Find(tx.SettingsServerCopy()); ok {
 		t.Fatal("copy offered while no other server has settings")
 	}
@@ -104,32 +119,15 @@ func TestServerSettingsScope(t *testing.T) {
 	}
 
 	m.Settings.Server = ""
+	m.Host.Alias = ""
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find(tx.SettingsFirstServer()); !ok {
-		t.Error("before any server the sections do not say the first one takes them")
+		t.Errorf("before any server the pages do not say the first one takes them: %q", tt.Texts())
 	}
 	if _, ok := tt.Find(tx.SettingsServerCopy()); ok {
 		t.Error("copy offered before a server is chosen")
 	}
-
-	m.Settings.Server = "dev-hk"
-	for _, page := range []struct {
-		group       int
-		here, every int
-	}{
-		{setTunnels, 0, 0},   // this computer's only (ADR-0094)
-		{setSubagents, 2, 1}, // presets and visibility; dispatching
-	} {
-		m.Settings.Group = page.group
-		tt.Frame()
-		tt.Frame()
-		texts := tt.Texts()
-		if countText(texts, here) != page.here || countText(texts, tx.SettingsEveryServer()) != page.every {
-			t.Errorf("group %d: %d say this server, %d every server", page.group, countText(texts, here), countText(texts, tx.SettingsEveryServer()))
-		}
-	}
-	uitest.Save(t, tt, "server-settings-subagents")
 }
 
 func countText(texts []string, s string) int {

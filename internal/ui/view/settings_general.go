@@ -8,20 +8,53 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
 	"phroura/internal/ui/widget"
 )
 
-// groupTitle is a settings group's title and the note that changes save
-// themselves.
+// groupTitle is the title of one of this computer's groups: the navigation's
+// heading says where it applies (ADR-0105).
 func groupTitle(c *ui.Context, t *theme.Tokens, title string) {
-	tx := locales.In(c.Locale())
-	ui.Column(c).Gap(theme.Space(1)).Children(func() {
-		text(c, title, t.Type.Display, t.Color.Text)
-		text(c, tx.SettingsAutoSave(), t.Type.Small, t.Color.TextMuted)
+	pageTitle(c, t, title, "", nil)
+}
+
+// serverTitle is the title of one of the current server's pages, its name
+// after it in small print: the one place a server's page says whose it is
+// (ADR-0105). right goes at the row's end.
+func serverTitle(c *ui.Context, t *theme.Tokens, m *Model, title string, right func()) {
+	pageTitle(c, t, title, currentServerName(locales.In(c.Locale()), m), right)
+}
+
+// pageTitle is a page's title, server after it in small print, and right at
+// the row's end.
+func pageTitle(c *ui.Context, t *theme.Tokens, title, server string, right func()) {
+	ui.Row(c).MaxWidth(880).MinHeight(t.Height.Field).Gap(theme.Space(4)).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(3)).AlignItems(ui.Baseline).Children(func() {
+			text(c, title, t.Type.Display, t.Color.Text).Shrink(0)
+			if server != "" {
+				text(c, server, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
+			}
+		})
+		if right != nil {
+			right()
+		}
 	})
+}
+
+// currentServerName names the server the server's pages show (ADR-0086,
+// ADR-0105): the one whose layer the settings edit, the one connected, or
+// the first to be connected while there has been none.
+func currentServerName(tx locales.Messages, m *Model) string {
+	switch {
+	case m.Settings.Server != "":
+		return textsafe.Line(m.Settings.Server, 64)
+	case m.Host.Alias != "":
+		return textsafe.Line(m.Host.Alias, 64)
+	}
+	return tx.SettingsFirstServer()
 }
 
 // sectionTitle is a heading in a group, with where it applies after it in
@@ -66,8 +99,7 @@ func settingsItem(c *ui.Context, t *theme.Tokens, first bool, name, note string,
 }
 
 // generalSettings is the General group (§11.2): what the window does as it
-// opens and closes, the right island's files and changes, the panes (§2.3), and
-// reconnecting (ADR-0005).
+// opens and closes, the panes (§2.3), and reconnecting (ADR-0005).
 func generalSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 	tx := locales.In(c.Locale())
 	groupTitle(c, t, tx.SettingsGeneral())
@@ -86,30 +118,7 @@ func generalSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 			})
 		})
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
-			sectionTitle(c, t, tx.SettingsPreviewTitle(), tx.SettingsEveryServer(), nil)
-			settingsList(c, t, func() {
-				settingsItem(c, t, true, tx.SettingsAutoBrowse(), tx.SettingsAutoBrowseNote(), func() {
-					widget.Switch(c, &s.AutoBrowse, "").Label(tx.SettingsAutoBrowse())
-				})
-				settingsItem(c, t, false, tx.SettingsAutoChanges(), tx.SettingsAutoChangesNote(), func() {
-					widget.Switch(c, &s.AutoChanges, "").Label(tx.SettingsAutoChanges())
-				})
-				settingsItem(c, t, false, tx.PreviewWrap(), tx.SettingsPreviewWrapNote(), func() {
-					widget.Switch(c, &s.PreviewWrap, "").Label(tx.PreviewWrap())
-				})
-				settingsItem(c, t, false, tx.SettingsAutoZoomImage(), tx.SettingsAutoZoomImageNote(), func() {
-					widget.Switch(c, &s.AutoZoomImage, "").Label(tx.SettingsAutoZoomImage())
-				})
-				settingsItem(c, t, false, tx.SettingsBrowseTree(), tx.SettingsBrowseTreeNote(), func() {
-					widget.Switch(c, &s.BrowseTree, "").Label(tx.SettingsBrowseTree())
-				})
-				settingsItem(c, t, false, tx.SettingsDiffTree(), tx.SettingsDiffTreeNote(), func() {
-					widget.Switch(c, &s.DiffTree, "").Label(tx.SettingsDiffTree())
-				})
-			})
-		})
-		ui.Column(c).Gap(theme.Space(3)).Children(func() {
-			sectionTitle(c, t, tx.SettingsLayoutTitle(), tx.SettingsEveryServer(), nil)
+			sectionTitle(c, t, tx.SettingsLayoutTitle(), "", nil)
 			settingsList(c, t, func() {
 				settingsItem(c, t, true, tx.SettingsAutoCollapseRight(), tx.SettingsAutoCollapseRightNote(autoCollapseCols), func() {
 					widget.Switch(c, &s.AutoCollapseRight, "").Label(tx.SettingsAutoCollapseRight())
@@ -117,7 +126,7 @@ func generalSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 			})
 		})
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
-			sectionTitle(c, t, tx.SettingsReconnectTitle(), tx.SettingsEveryServer(), nil)
+			sectionTitle(c, t, tx.SettingsReconnectTitle(), "", nil)
 			settingsList(c, t, func() {
 				settingsItem(c, t, true, tx.SettingsAutoReconnect(), tx.SettingsAutoReconnectNote(), func() {
 					widget.Switch(c, &s.AutoReconnect, "").Label(tx.SettingsAutoReconnect())
@@ -235,7 +244,7 @@ func notificationSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	groupTitle(c, t, tx.SettingsNotifications())
 	ui.Row(c).MaxWidth(1080).Gap(theme.Space(8)).AlignItems(ui.Start).Wrap().Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(360).Gap(theme.Space(3)).Children(func() {
-			sectionTitle(c, t, tx.SettingsSystemNotifications(), tx.SettingsEveryServer(), nil)
+			sectionTitle(c, t, tx.SettingsSystemNotifications(), "", nil)
 			settingsList(c, t, func() {
 				settingsItem(c, t, true, tx.SettingsNotifyWaiting(), tx.SettingsNotifyWaitingNote(), func() {
 					widget.Switch(c, &s.NotifyWaiting, "").Label(tx.SettingsNotifyWaiting())
@@ -295,20 +304,47 @@ func notificationSample(c *ui.Context, t *theme.Tokens, s *Settings) {
 	})
 }
 
-// tunnelSettings is the Tunnels group (§9.11.6): how long an agent's tunnel
-// outlives its remote port, and which ports the tunnel panel leaves out.
-// Nothing forwards a port by itself any more (ADR-0094).
-func tunnelSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
+// filesSettings is the "Files and preview" group (ADR-0105): what the right
+// island opens and how it lists files and changes, then how long an agent's
+// tunnel outlives its remote port and which ports the tunnel panel leaves out
+// (§9.11.6). Nothing forwards a port by itself any more (ADR-0094).
+func filesSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 	tx := locales.In(c.Locale())
-	groupTitle(c, t, tx.SettingsTunnels())
-	ui.Column(c).MaxWidth(880).Gap(theme.Space(3)).Children(func() {
-		settingsList(c, t, func() {
-			settingsItem(c, t, true, tx.SettingsAgentTunnelClose(), tx.SettingsAgentTunnelCloseNote(), func() {
-				widget.Select(c, &s.AgentTunnelCloseAfter, agentTunnelChoices(tx, s.AgentTunnelCloseAfter)).Width(160).
-					Label(tx.SettingsAgentTunnelClose())
+	groupTitle(c, t, tx.SettingsFiles())
+	ui.Column(c).MaxWidth(880).Gap(theme.Space(7)).Children(func() {
+		ui.Column(c).Gap(theme.Space(3)).Children(func() {
+			sectionTitle(c, t, tx.SettingsPreviewTitle(), "", nil)
+			settingsList(c, t, func() {
+				settingsItem(c, t, true, tx.SettingsAutoBrowse(), tx.SettingsAutoBrowseNote(), func() {
+					widget.Switch(c, &s.AutoBrowse, "").Label(tx.SettingsAutoBrowse())
+				})
+				settingsItem(c, t, false, tx.SettingsAutoChanges(), tx.SettingsAutoChangesNote(), func() {
+					widget.Switch(c, &s.AutoChanges, "").Label(tx.SettingsAutoChanges())
+				})
+				settingsItem(c, t, false, tx.PreviewWrap(), tx.SettingsPreviewWrapNote(), func() {
+					widget.Switch(c, &s.PreviewWrap, "").Label(tx.PreviewWrap())
+				})
+				settingsItem(c, t, false, tx.SettingsAutoZoomImage(), tx.SettingsAutoZoomImageNote(), func() {
+					widget.Switch(c, &s.AutoZoomImage, "").Label(tx.SettingsAutoZoomImage())
+				})
+				settingsItem(c, t, false, tx.SettingsBrowseTree(), tx.SettingsBrowseTreeNote(), func() {
+					widget.Switch(c, &s.BrowseTree, "").Label(tx.SettingsBrowseTree())
+				})
+				settingsItem(c, t, false, tx.SettingsDiffTree(), tx.SettingsDiffTreeNote(), func() {
+					widget.Switch(c, &s.DiffTree, "").Label(tx.SettingsDiffTree())
+				})
 			})
 		})
-		para(c, tx.SettingsTunnelHiddenPorts(portList(DefaultIgnoredPorts)), t.Type.Small, t.Color.TextMuted)
+		ui.Column(c).Gap(theme.Space(3)).Children(func() {
+			sectionTitle(c, t, tx.SettingsTunnels(), "", nil)
+			settingsList(c, t, func() {
+				settingsItem(c, t, true, tx.SettingsAgentTunnelClose(), tx.SettingsAgentTunnelCloseNote(), func() {
+					widget.Select(c, &s.AgentTunnelCloseAfter, agentTunnelChoices(tx, s.AgentTunnelCloseAfter)).Width(160).
+						Label(tx.SettingsAgentTunnelClose())
+				})
+			})
+			para(c, tx.SettingsTunnelHiddenPorts(portList(DefaultIgnoredPorts)), t.Type.Small, t.Color.TextMuted)
+		})
 	})
 }
 

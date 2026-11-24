@@ -5606,20 +5606,6 @@ func (msgs Messages) SettingsAppearance() string {
 	return Catalog.Format(msgs.locale, "settingsAppearance", nil)
 }
 
-// SettingsTerminal says "Terminal"
-// in the language the app shows.
-//
-// Settings group.
-func SettingsTerminal() string { return In(i18n.Locale()).SettingsTerminal() }
-
-// SettingsTerminal says "Terminal"
-// in the language of msgs.
-//
-// Settings group.
-func (msgs Messages) SettingsTerminal() string {
-	return Catalog.Format(msgs.locale, "settingsTerminal", nil)
-}
-
 // ListSeparator says ", "
 // in the language the app shows.
 //
@@ -6398,22 +6384,6 @@ func (msgs Messages) SetupApproveAgent(agent string) string {
 	return Catalog.Format(msgs.locale, "setupApproveAgent", map[string]any{"agent": agent})
 }
 
-// SettingsThisServer says "This server"
-// in the language the app shows.
-//
-// Settings, Terminal: heading of the first setup items, which are the
-// connected server's.
-func SettingsThisServer() string { return In(i18n.Locale()).SettingsThisServer() }
-
-// SettingsThisServer says "This server"
-// in the language of msgs.
-//
-// Settings, Terminal: heading of the first setup items, which are the
-// connected server's.
-func (msgs Messages) SettingsThisServer() string {
-	return Catalog.Format(msgs.locale, "settingsThisServer", nil)
-}
-
 // SettingsThisServerNamed says "This server · {host}"
 // in the language the app shows.
 //
@@ -6692,20 +6662,6 @@ func SettingsAbout() string { return In(i18n.Locale()).SettingsAbout() }
 // Settings group: versions and licenses.
 func (msgs Messages) SettingsAbout() string {
 	return Catalog.Format(msgs.locale, "settingsAbout", nil)
-}
-
-// SettingsAutoSave says "Changes apply at once and are saved automatically."
-// in the language the app shows.
-//
-// Settings page: note under the title.
-func SettingsAutoSave() string { return In(i18n.Locale()).SettingsAutoSave() }
-
-// SettingsAutoSave says "Changes apply at once and are saved automatically."
-// in the language of msgs.
-//
-// Settings page: note under the title.
-func (msgs Messages) SettingsAutoSave() string {
-	return Catalog.Format(msgs.locale, "settingsAutoSave", nil)
 }
 
 // SettingsColorMode says "Color mode"
@@ -11830,20 +11786,6 @@ func (msgs Messages) SettingsLocal() string {
 	return Catalog.Format(msgs.locale, "settingsLocal", nil)
 }
 
-// SettingsEveryServer says "Every server"
-// in the language the app shows.
-//
-// Settings, Terminal: beside 'This computer'.
-func SettingsEveryServer() string { return In(i18n.Locale()).SettingsEveryServer() }
-
-// SettingsEveryServer says "Every server"
-// in the language of msgs.
-//
-// Settings, Terminal: beside 'This computer'.
-func (msgs Messages) SettingsEveryServer() string {
-	return Catalog.Format(msgs.locale, "settingsEveryServer", nil)
-}
-
 // SettingsFirstServer says "The first server you connect"
 // in the language the app shows.
 //
@@ -15764,13 +15706,13 @@ func (msgs Messages) SettingsSubMaster() string {
 	return Catalog.Format(msgs.locale, "settingsSubMaster", nil)
 }
 
-// SettingsSubMasterNote says "An agent in a session can start other agents with the presets below, each in a session you can watch and step into."
+// SettingsSubMasterNote says "An agent in a session can start other agents with the server's sub-agent presets, each in a session you can watch and…"
 // in the language the app shows.
 //
 // Settings, Sub-agents: under the main switch's title.
 func SettingsSubMasterNote() string { return In(i18n.Locale()).SettingsSubMasterNote() }
 
-// SettingsSubMasterNote says "An agent in a session can start other agents with the presets below, each in a session you can watch and step into."
+// SettingsSubMasterNote says "An agent in a session can start other agents with the server's sub-agent presets, each in a session you can watch and…"
 // in the language of msgs.
 //
 // Settings, Sub-agents: under the main switch's title.
@@ -16010,32 +15952,40 @@ func (msgs Messages) SettingsSubFollowConfig() string {
 	return Catalog.Format(msgs.locale, "settingsSubFollowConfig", nil)
 }
 
-// SettingsSubEditFor says "Edit {name}"
+// SettingsSubEditFor says "Edit {agent} preset {name}"
 // in the language the app shows.
 //
-// Settings, Sub-agents: names the button opening a preset.
-func SettingsSubEditFor(name string) string { return In(i18n.Locale()).SettingsSubEditFor(name) }
-
-// SettingsSubEditFor says "Edit {name}"
-// in the language of msgs.
-//
-// Settings, Sub-agents: names the button opening a preset.
-func (msgs Messages) SettingsSubEditFor(name string) string {
-	return Catalog.Format(msgs.locale, "settingsSubEditFor", map[string]any{"name": name})
+// Settings, Sub-agent presets: names the button opening a preset; presets
+// of different agents share names.
+func SettingsSubEditFor(agent string, name string) string {
+	return In(i18n.Locale()).SettingsSubEditFor(agent, name)
 }
 
-// SettingsSubEnableFor says "Enable {name}"
-// in the language the app shows.
-//
-// Settings, Sub-agents: names a preset's switch.
-func SettingsSubEnableFor(name string) string { return In(i18n.Locale()).SettingsSubEnableFor(name) }
-
-// SettingsSubEnableFor says "Enable {name}"
+// SettingsSubEditFor says "Edit {agent} preset {name}"
 // in the language of msgs.
 //
-// Settings, Sub-agents: names a preset's switch.
-func (msgs Messages) SettingsSubEnableFor(name string) string {
-	return Catalog.Format(msgs.locale, "settingsSubEnableFor", map[string]any{"name": name})
+// Settings, Sub-agent presets: names the button opening a preset; presets
+// of different agents share names.
+func (msgs Messages) SettingsSubEditFor(agent string, name string) string {
+	return Catalog.Format(msgs.locale, "settingsSubEditFor", map[string]any{"agent": agent, "name": name})
+}
+
+// SettingsSubEnableFor says "Enable {agent} preset {name}"
+// in the language the app shows.
+//
+// Settings, Sub-agent presets: names a preset's switch; presets of
+// different agents share names.
+func SettingsSubEnableFor(agent string, name string) string {
+	return In(i18n.Locale()).SettingsSubEnableFor(agent, name)
+}
+
+// SettingsSubEnableFor says "Enable {agent} preset {name}"
+// in the language of msgs.
+//
+// Settings, Sub-agent presets: names a preset's switch; presets of
+// different agents share names.
+func (msgs Messages) SettingsSubEnableFor(agent string, name string) string {
+	return Catalog.Format(msgs.locale, "settingsSubEnableFor", map[string]any{"agent": agent, "name": name})
 }
 
 // SettingsSubNew says "New preset"
@@ -17426,34 +17376,6 @@ func (msgs Messages) SettingsSubVisFor(agent string) string {
 	return Catalog.Format(msgs.locale, "settingsSubVisFor", map[string]any{"agent": agent})
 }
 
-// SettingsSubVisNone says "With none chosen it sees no preset, and new presets stay out until you choose them."
-// in the language the app shows.
-//
-// Settings, Sub-agents: under the list of what an agent sees.
-func SettingsSubVisNone() string { return In(i18n.Locale()).SettingsSubVisNone() }
-
-// SettingsSubVisNone says "With none chosen it sees no preset, and new presets stay out until you choose them."
-// in the language of msgs.
-//
-// Settings, Sub-agents: under the list of what an agent sees.
-func (msgs Messages) SettingsSubVisNone() string {
-	return Catalog.Format(msgs.locale, "settingsSubVisNone", nil)
-}
-
-// SettingsSubVisStale says "{n, plural, one {# more no longer exists} other {# more no longer exist}}"
-// in the language the app shows.
-//
-// Settings, Sub-agents: entries naming presets that are gone.
-func SettingsSubVisStale(n int) string { return In(i18n.Locale()).SettingsSubVisStale(n) }
-
-// SettingsSubVisStale says "{n, plural, one {# more no longer exists} other {# more no longer exist}}"
-// in the language of msgs.
-//
-// Settings, Sub-agents: entries naming presets that are gone.
-func (msgs Messages) SettingsSubVisStale(n int) string {
-	return Catalog.Format(msgs.locale, "settingsSubVisStale", map[string]any{"n": n})
-}
-
 // SettingsSubVisClean says "Clean up"
 // in the language the app shows.
 //
@@ -17496,20 +17418,6 @@ func SettingsSubDispatch() string { return In(i18n.Locale()).SettingsSubDispatch
 // Settings, Sub-agents: section heading.
 func (msgs Messages) SettingsSubDispatch() string {
 	return Catalog.Format(msgs.locale, "settingsSubDispatch", nil)
-}
-
-// SettingsSubLevel says "Confirmation to spawn"
-// in the language the app shows.
-//
-// Settings, Sub-agents: agent.spawn's level.
-func SettingsSubLevel() string { return In(i18n.Locale()).SettingsSubLevel() }
-
-// SettingsSubLevel says "Confirmation to spawn"
-// in the language of msgs.
-//
-// Settings, Sub-agents: agent.spawn's level.
-func (msgs Messages) SettingsSubLevel() string {
-	return Catalog.Format(msgs.locale, "settingsSubLevel", nil)
 }
 
 // SettingsSubHideFooter says "Hide {agent}'s status line"
@@ -32224,4 +32132,310 @@ func StatsAttemptsOTelOnly() string { return In(i18n.Locale()).StatsAttemptsOTel
 // Note under the retries.
 func (msgs Messages) StatsAttemptsOTelOnly() string {
 	return Catalog.Format(msgs.locale, "statsAttemptsOTelOnly", nil)
+}
+
+// SettingsFiles says "Files and preview"
+// in the language the app shows.
+//
+// Settings navigation: the group of the right island's files, changes and
+// tunnels.
+func SettingsFiles() string { return In(i18n.Locale()).SettingsFiles() }
+
+// SettingsFiles says "Files and preview"
+// in the language of msgs.
+//
+// Settings navigation: the group of the right island's files, changes and
+// tunnels.
+func (msgs Messages) SettingsFiles() string {
+	return Catalog.Format(msgs.locale, "settingsFiles", nil)
+}
+
+// SettingsEnvironment says "Environment"
+// in the language the app shows.
+//
+// Settings navigation: the server's group of PATH, tmux and the helper.
+func SettingsEnvironment() string { return In(i18n.Locale()).SettingsEnvironment() }
+
+// SettingsEnvironment says "Environment"
+// in the language of msgs.
+//
+// Settings navigation: the server's group of PATH, tmux and the helper.
+func (msgs Messages) SettingsEnvironment() string {
+	return Catalog.Format(msgs.locale, "settingsEnvironment", nil)
+}
+
+// SettingsPresets says "Sub-agent presets"
+// in the language the app shows.
+//
+// Settings navigation: the server's presets and who sees them.
+func SettingsPresets() string { return In(i18n.Locale()).SettingsPresets() }
+
+// SettingsPresets says "Sub-agent presets"
+// in the language of msgs.
+//
+// Settings navigation: the server's presets and who sees them.
+func (msgs Messages) SettingsPresets() string {
+	return Catalog.Format(msgs.locale, "settingsPresets", nil)
+}
+
+// SettingsServerPick says "Switch server"
+// in the language the app shows.
+//
+// Settings navigation: accessible name of the list of the window's servers
+// heading their group.
+func SettingsServerPick() string { return In(i18n.Locale()).SettingsServerPick() }
+
+// SettingsServerPick says "Switch server"
+// in the language of msgs.
+//
+// Settings navigation: accessible name of the list of the window's servers
+// heading their group.
+func (msgs Messages) SettingsServerPick() string {
+	return Catalog.Format(msgs.locale, "settingsServerPick", nil)
+}
+
+// SettingsAgentList says "Launch and setup"
+// in the language the app shows.
+//
+// Settings, Agents: heading of the list of agents.
+func SettingsAgentList() string { return In(i18n.Locale()).SettingsAgentList() }
+
+// SettingsAgentList says "Launch and setup"
+// in the language of msgs.
+//
+// Settings, Agents: heading of the list of agents.
+func (msgs Messages) SettingsAgentList() string {
+	return Catalog.Format(msgs.locale, "settingsAgentList", nil)
+}
+
+// SettingsAgentListNote says "Open an agent to see what Phroura set up for it on this server, and how it is started and resumed."
+// in the language the app shows.
+//
+// Settings, Agents: under the list's heading.
+func SettingsAgentListNote() string { return In(i18n.Locale()).SettingsAgentListNote() }
+
+// SettingsAgentListNote says "Open an agent to see what Phroura set up for it on this server, and how it is started and resumed."
+// in the language of msgs.
+//
+// Settings, Agents: under the list's heading.
+func (msgs Messages) SettingsAgentListNote() string {
+	return Catalog.Format(msgs.locale, "settingsAgentListNote", nil)
+}
+
+// SettingsAgentOpenFor says "{agent} settings"
+// in the language the app shows.
+//
+// Settings, Agents: accessible name of an agent's row, which opens its
+// page.
+func SettingsAgentOpenFor(agent string) string { return In(i18n.Locale()).SettingsAgentOpenFor(agent) }
+
+// SettingsAgentOpenFor says "{agent} settings"
+// in the language of msgs.
+//
+// Settings, Agents: accessible name of an agent's row, which opens its
+// page.
+func (msgs Messages) SettingsAgentOpenFor(agent string) string {
+	return Catalog.Format(msgs.locale, "settingsAgentOpenFor", map[string]any{"agent": agent})
+}
+
+// SettingsAgentOptionalOff says "{n, plural, one {{state} · # optional part off} other {{state} · # optional parts off}}"
+// in the language the app shows.
+//
+// Settings, Agents: an agent's row, its setup state and how many of its
+// optional parts are off.
+func SettingsAgentOptionalOff(state string, n int) string {
+	return In(i18n.Locale()).SettingsAgentOptionalOff(state, n)
+}
+
+// SettingsAgentOptionalOff says "{n, plural, one {{state} · # optional part off} other {{state} · # optional parts off}}"
+// in the language of msgs.
+//
+// Settings, Agents: an agent's row, its setup state and how many of its
+// optional parts are off.
+func (msgs Messages) SettingsAgentOptionalOff(state string, n int) string {
+	return Catalog.Format(msgs.locale, "settingsAgentOptionalOff", map[string]any{"state": state, "n": n})
+}
+
+// SettingsAgentIntegration says "Setup on this server"
+// in the language the app shows.
+//
+// Settings, an agent's page: heading of what Phroura writes for it on the
+// server.
+func SettingsAgentIntegration() string { return In(i18n.Locale()).SettingsAgentIntegration() }
+
+// SettingsAgentIntegration says "Setup on this server"
+// in the language of msgs.
+//
+// Settings, an agent's page: heading of what Phroura writes for it on the
+// server.
+func (msgs Messages) SettingsAgentIntegration() string {
+	return Catalog.Format(msgs.locale, "settingsAgentIntegration", nil)
+}
+
+// SettingsViewChanges says "View changes"
+// in the language the app shows.
+//
+// Settings, an agent's setup block: unfolds its files' changes.
+func SettingsViewChanges() string { return In(i18n.Locale()).SettingsViewChanges() }
+
+// SettingsViewChanges says "View changes"
+// in the language of msgs.
+//
+// Settings, an agent's setup block: unfolds its files' changes.
+func (msgs Messages) SettingsViewChanges() string {
+	return Catalog.Format(msgs.locale, "settingsViewChanges", nil)
+}
+
+// SettingsHideChanges says "Hide changes"
+// in the language the app shows.
+//
+// Settings, an agent's setup block: folds its files' changes.
+func SettingsHideChanges() string { return In(i18n.Locale()).SettingsHideChanges() }
+
+// SettingsHideChanges says "Hide changes"
+// in the language of msgs.
+//
+// Settings, an agent's setup block: folds its files' changes.
+func (msgs Messages) SettingsHideChanges() string {
+	return Catalog.Format(msgs.locale, "settingsHideChanges", nil)
+}
+
+// SettingsBackTo says "Back to {parent}"
+// in the language the app shows.
+//
+// Settings, a detail page: the list's name before its title goes back to
+// it.
+func SettingsBackTo(parent string) string { return In(i18n.Locale()).SettingsBackTo(parent) }
+
+// SettingsBackTo says "Back to {parent}"
+// in the language of msgs.
+//
+// Settings, a detail page: the list's name before its title goes back to
+// it.
+func (msgs Messages) SettingsBackTo(parent string) string {
+	return Catalog.Format(msgs.locale, "settingsBackTo", map[string]any{"parent": parent})
+}
+
+// SettingsEnvConfig says "Configuration on the server"
+// in the language the app shows.
+//
+// Settings, Environment: heading of PATH and tmux.
+func SettingsEnvConfig() string { return In(i18n.Locale()).SettingsEnvConfig() }
+
+// SettingsEnvConfig says "Configuration on the server"
+// in the language of msgs.
+//
+// Settings, Environment: heading of PATH and tmux.
+func (msgs Messages) SettingsEnvConfig() string {
+	return Catalog.Format(msgs.locale, "settingsEnvConfig", nil)
+}
+
+// SettingsSubNewTitle says "New {agent} preset"
+// in the language the app shows.
+//
+// Settings, Sub-agent presets: a new preset's page title, and the
+// accessible name of New in a kind's heading.
+func SettingsSubNewTitle(agent string) string { return In(i18n.Locale()).SettingsSubNewTitle(agent) }
+
+// SettingsSubNewTitle says "New {agent} preset"
+// in the language of msgs.
+//
+// Settings, Sub-agent presets: a new preset's page title, and the
+// accessible name of New in a kind's heading.
+func (msgs Messages) SettingsSubNewTitle(agent string) string {
+	return Catalog.Format(msgs.locale, "settingsSubNewTitle", map[string]any{"agent": agent})
+}
+
+// SettingsSubVisPreset says "Preset"
+// in the language the app shows.
+//
+// Settings, Sub-agent presets: the visibility table's first column.
+func SettingsSubVisPreset() string { return In(i18n.Locale()).SettingsSubVisPreset() }
+
+// SettingsSubVisPreset says "Preset"
+// in the language of msgs.
+//
+// Settings, Sub-agent presets: the visibility table's first column.
+func (msgs Messages) SettingsSubVisPreset() string {
+	return Catalog.Format(msgs.locale, "settingsSubVisPreset", nil)
+}
+
+// SettingsSubVisStaleFor says "{n, plural, one {# more in what {agent} sees no longer exists} other {# more in what {agent} sees no longer exist}}"
+// in the language the app shows.
+//
+// Settings, Sub-agent presets: under the visibility table, a caller's
+// chosen presets that are gone.
+func SettingsSubVisStaleFor(agent string, n int) string {
+	return In(i18n.Locale()).SettingsSubVisStaleFor(agent, n)
+}
+
+// SettingsSubVisStaleFor says "{n, plural, one {# more in what {agent} sees no longer exists} other {# more in what {agent} sees no longer exist}}"
+// in the language of msgs.
+//
+// Settings, Sub-agent presets: under the visibility table, a caller's
+// chosen presets that are gone.
+func (msgs Messages) SettingsSubVisStaleFor(agent string, n int) string {
+	return Catalog.Format(msgs.locale, "settingsSubVisStaleFor", map[string]any{"agent": agent, "n": n})
+}
+
+// SettingsSubVisCell says "{agent} sees {preset}"
+// in the language the app shows.
+//
+// Settings, Sub-agent presets: accessible name of a box of the visibility
+// table.
+func SettingsSubVisCell(agent string, preset string) string {
+	return In(i18n.Locale()).SettingsSubVisCell(agent, preset)
+}
+
+// SettingsSubVisCell says "{agent} sees {preset}"
+// in the language of msgs.
+//
+// Settings, Sub-agent presets: accessible name of a box of the visibility
+// table.
+func (msgs Messages) SettingsSubVisCell(agent string, preset string) string {
+	return Catalog.Format(msgs.locale, "settingsSubVisCell", map[string]any{"agent": agent, "preset": preset})
+}
+
+// SettingsPermSpawn says "Start sub-agents"
+// in the language the app shows.
+//
+// Settings, Permissions: what agent.spawn asks of the terminal.
+func SettingsPermSpawn() string { return In(i18n.Locale()).SettingsPermSpawn() }
+
+// SettingsPermSpawn says "Start sub-agents"
+// in the language of msgs.
+//
+// Settings, Permissions: what agent.spawn asks of the terminal.
+func (msgs Messages) SettingsPermSpawn() string {
+	return Catalog.Format(msgs.locale, "settingsPermSpawn", nil)
+}
+
+// AboutHelperRow says "Helper on the server"
+// in the language the app shows.
+//
+// Settings, About: the helper's version row.
+func AboutHelperRow() string { return In(i18n.Locale()).AboutHelperRow() }
+
+// AboutHelperRow says "Helper on the server"
+// in the language of msgs.
+//
+// Settings, About: the helper's version row.
+func (msgs Messages) AboutHelperRow() string {
+	return Catalog.Format(msgs.locale, "aboutHelperRow", nil)
+}
+
+// AboutHelperOpen says "Show the helper in Environment"
+// in the language the app shows.
+//
+// Settings, About: accessible name of the button going to the helper's
+// card.
+func AboutHelperOpen() string { return In(i18n.Locale()).AboutHelperOpen() }
+
+// AboutHelperOpen says "Show the helper in Environment"
+// in the language of msgs.
+//
+// Settings, About: accessible name of the button going to the helper's
+// card.
+func (msgs Messages) AboutHelperOpen() string {
+	return Catalog.Format(msgs.locale, "aboutHelperOpen", nil)
 }
