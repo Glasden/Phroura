@@ -188,7 +188,8 @@ func TestChatAgentsCapabilities(t *testing.T) {
 	for _, a := range capable[chatAgentsReader]() {
 		kinds = append(kinds, a.Kind())
 	}
-	if !slices.Equal(kinds, []string{proto.AgentClaude}) {
+	// agy since ADR-0110.
+	if !slices.Equal(kinds, []string{proto.AgentClaude, proto.AgentAgy}) {
 		t.Fatal(kinds)
 	}
 }
