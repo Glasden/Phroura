@@ -3066,7 +3066,7 @@
   "@chatArtifactReview": {"description": "Chat: small tag on a document card: the agent asked the user to review this document."},
   "chatArtifactOpen": "Open",
   "@chatArtifactOpen": {"description": "Chat: button on a document card that opens the document in the right pane."},
-  "chatArtifactOpenTip": "Open this document in the right pane",
+  "chatArtifactOpenTip": "Open this document",
   "@chatArtifactOpenTip": {"description": "Chat: tooltip of the Open button on a document card."},
   "chatChangesFile": "Show the changes to {file} in the right pane",
   "@chatChangesFile": {"description": "Chat: what a file's row in the card of a turn's changes does, for assistive technology and its tooltip. file is a path."},

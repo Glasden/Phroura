@@ -44,6 +44,7 @@ func TestChatArtifactValid(t *testing.T) {
 		{Path: "/a/\x1b[31mplan.md"}, {Path: "/a/plan.md", Summary: "two\nlines"},
 		{Path: "/a/plan.md", Summary: strings.Repeat("é", MaxChatArtifactSummary+1)},
 		{Path: "/" + strings.Repeat("a", MaxChatMetaCWDBytes)},
+		{Path: "/a/\u200dplan.md"}, {Path: "/a/\u202eplan.md"}, {Path: "/a/\ufffd.md"},
 	} {
 		if a.Valid() {
 			t.Errorf("%q valid", a.Path)

@@ -367,12 +367,14 @@ func agyChatArtifact(conversation, target string, raw json.RawMessage) *proto.Ch
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &metadata)
 	}
-	// An explicit UserFacing false says it isn't for the user, wherever it lies.
+	// An explicit UserFacing false says it isn't for the user, wherever it lies;
+	// a hidden file or agy's own note on a document never is.
 	private := string(metadata["UserFacing"]) == "false"
-	marked := metadata != nil && !private
 	name := path.Base(target)
-	topLevel := path.Dir(target) == conversation && !strings.HasPrefix(name, ".") && !strings.HasSuffix(name, ".metadata.json")
-	if private || !marked && !topLevel {
+	if private || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".metadata.json") {
+		return nil
+	}
+	if metadata == nil && path.Dir(target) != conversation {
 		return nil
 	}
 	var summary string

@@ -312,11 +312,21 @@ type ChatArtifact struct {
 // MaxChatArtifactSummary is how many runes an artifact's summary keeps (§6.13).
 const MaxChatArtifactSummary = 300
 
-// Valid says that the artifact holds what §6.13 allows: a clean absolute path, a
-// summary of a line, both text fit to show.
+// Valid says that the artifact holds what §6.13 allows: a clean absolute path the
+// file viewer opens as it is, and a summary fit to show.
 func (a ChatArtifact) Valid() bool {
-	return path.IsAbs(a.Path) && path.Clean(a.Path) == a.Path && validChatText(a.Path, MaxChatMetaCWDBytes) &&
-		utf8.RuneCountInString(a.Summary) <= MaxChatArtifactSummary && validChatText(a.Summary, 4*MaxChatArtifactSummary)
+	if !path.IsAbs(a.Path) || path.Clean(a.Path) != a.Path || !validChatText(a.Path, MaxChatMetaCWDBytes) ||
+		utf8.RuneCountInString(a.Summary) > MaxChatArtifactSummary || !validChatText(a.Summary, 4*MaxChatArtifactSummary) {
+		return false
+	}
+	for _, r := range a.Path {
+		// A format character is invisible, and opens nothing; U+FFFD stands for
+		// what the record's path couldn't be decoded as.
+		if unicode.Is(unicode.Cf, r) || r == utf8.RuneError {
+			return false
+		}
+	}
+	return true
 }
 
 // Validate: a reset without a file says that the record isn't there yet, and holds

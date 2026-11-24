@@ -2,8 +2,10 @@ package helper
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -48,6 +50,9 @@ func TestAgyChatArtifact(t *testing.T) {
 		{"system file", "multi_replace_file_content", path.Join(conversation, ".system_generated", "draft.md"), nil, true, false, "", false},
 		{"sidecar", "replace_file_content", top + ".metadata.json", nil, true, false, "", false},
 		{"hidden", "edit_file", path.Join(conversation, ".hidden.md"), nil, true, false, "", false},
+		{"marked hidden", "write_file", path.Join(conversation, ".hidden.md"), marked, true, false, "", false},
+		{"marked sidecar", "write_file", top + ".metadata.json", map[string]any{}, true, false, "", false},
+		{"zero width joiner", "write_file", conversation + "/a\u200db.md", marked, true, false, "", false},
 		{"other conversation", "edit_file", path.Join(brain, agyRevisionSender, "plan.md"), nil, true, false, "", false},
 		{"brain prefix only", "write_file", brain + "-other/plan.md", nil, false, false, "", false},
 		{"workspace", "write_file", "/home/u/project/plan.md", nil, false, false, "", false},
@@ -96,6 +101,45 @@ func TestAgyChatArtifact(t *testing.T) {
 			t.Fatal("invalid UTF-8 produced an artifact")
 		}
 	})
+}
+
+// TestAgyChatArtifactExample: the agy row of protocol.md §6.13 that writes a plan is
+// what the adapter makes of the call written out below.
+func TestAgyChatArtifactExample(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/protocol.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want proto.ChatRow
+	for _, l := range strings.Split(string(doc), "\n") {
+		if strings.HasPrefix(l, "{\"offset\"") && strings.Contains(l, "\"artifact\"") {
+			if err := json.Unmarshal([]byte(l), &want); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	const conversation = "/home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25"
+	line, _ := json.Marshal(map[string]any{
+		"step_index": 52, "type": "PLANNER_RESPONSE", "status": "DONE",
+		"tool_calls": []map[string]any{{"name": "write_file", "args": map[string]any{
+			"toolSummary": "Write the implementation plan",
+			"Path":        conversation + "/implementation_plan.md",
+			"Content":     "# Plan\n\n1. Move the form.\n",
+			"ArtifactMetadata": map[string]any{"UserFacing": true, "RequestFeedback": true,
+				"Summary": "Move the login form to the new API in three steps"},
+		}}},
+	})
+	rows, _, _ := (agyAgent{}).ChatRecordAtPath(conversation+"/.system_generated/logs/transcript_full.jsonl", line)
+	if len(rows) != 1 {
+		t.Fatalf("%d rows", len(rows))
+	}
+	got := rows[0]
+	got.Offset = want.Offset
+	if !reflect.DeepEqual(got, want) {
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(want)
+		t.Fatalf("got  %s\nwant %s", g, w)
+	}
 }
 
 // TestAgyChatArtifactFixture: the report agy wrote in S38, a document of its

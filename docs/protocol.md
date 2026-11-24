@@ -2063,7 +2063,7 @@ serve 依次做：
 {"offset": 48100, "kind": "toolResult", "toolId": "toolu_08", "text": "(dispatched #1)"}
 {"offset": 49000, "kind": "toolUse", "toolId": "repl_00000000-0000-4000-a000-000000000003", "tool": "Bash", "summary": "go test ./...", "text": "go test ./...", "nested": true}
 {"offset": 49100, "kind": "toolResult", "toolId": "repl_00000000-0000-4000-a000-000000000003", "text": "ok demo"}
-{"offset": 53000, "kind": "toolUse", "toolId": "s12", "tool": "write_file", "title": "Write the implementation plan", "summary": "/home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25/implementation_plan.md", "text": "Path: /home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25/implementation_plan.md\nContent: # Plan …", "bytes": 1840, "agentDir": true, "artifact": {"path": "/home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25/implementation_plan.md", "summary": "Move the login form to the new API in three steps", "feedback": true}}
+{"offset": 53000, "kind": "toolUse", "toolId": "s53", "tool": "write_file", "title": "Write the implementation plan", "summary": "/home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25/implementation_plan.md", "text": "ArtifactMetadata: {\"RequestFeedback\":true,\"Summary\":\"Move the login form to the new API in three steps\",\"UserFacing\":true}\nContent: # Plan\n\n1. Move the form.\n\nPath: /home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25/implementation_plan.md\ntoolSummary: Write the implementation plan", "bytes": 26, "agentDir": true, "artifact": {"path": "/home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25/implementation_plan.md", "summary": "Move the login form to the new API in three steps", "feedback": true}}
 ```
 
 | `kind` | 含义 | 字段 |
@@ -2133,7 +2133,7 @@ serve 依次做：
 
 - **产物和 agy 自己的文件**（ADR-0090 第 6 条、ADR-0110 §8）。上表"写""改"两类的 `toolUse` 行另有两个可选字段，都只看这一行自己的参数和记录的路径，不读别的文件：
   - `agentDir`：摘要的路径是干净的绝对路径，并且在这份记录所在的 `brain/` 之下（记录路径里 `/brain/` 及之前的部分，任何对话的目录都算）时为 `true`，否则省略。这类文件是 agy 的计划书、草稿和产物，不在工作区：Chat 的变更卡片、`turns.subscribe` 的 `files` 都不算它（ADR-0039 的卡片只说仓库的改动）。
-  - `artifact`：这次写、改的是给用户看的产物文档时带，`{"path", "summary", "feedback"}`。`ArtifactMetadata.UserFacing` 显式为 `false` 的不算；其余满足任一条件就算：参数里的 `ArtifactMetadata` 是对象（`UserFacing` 缺省、`null` 都算）；或者摘要路径的上一级目录正好是这份记录所属对话的目录（`brain/<id>`），文件名不以 `.` 开头、不以 `.metadata.json` 结尾（agy 自己写的旁注文件）。`path` 是摘要的路径，要是干净的绝对路径、合法 UTF-8、不含控制字符、最长 4096 字节，不合格的整个省略 `artifact`。`summary` 取 `ArtifactMetadata.Summary` 的非空字符串，空白折叠成一个空格、最多 300 个 rune，没有就省略；`feedback` 在 `ArtifactMetadata.RequestFeedback` 为 `true` 时为 `true`，否则省略。结果是不是错误不影响这两个字段，终端自己看配对的结果。
+  - `artifact`：这次写、改的是给用户看的产物文档时带，`{"path", "summary", "feedback"}`。`ArtifactMetadata.UserFacing` 显式为 `false` 的、文件名以 `.` 开头或以 `.metadata.json` 结尾的（agy 自己写的旁注文件）都不算；其余满足任一条件就算：参数里的 `ArtifactMetadata` 是对象（`UserFacing` 缺省、`null` 都算；不是对象的当作没有）；或者摘要路径的上一级目录正好是这份记录所属对话的目录（`brain/<id>`）。`path` 是摘要的路径，要是干净的绝对路径、合法 UTF-8、不含控制字符和格式字符（Unicode 的 Cf 类：零宽字符、方向控制符，文件查看器不打开这样的路径）、不含 U+FFFD（记录里的路径没能原样解码）、最长 4096 字节，不合格的整个省略 `artifact`。`summary` 取 `ArtifactMetadata.Summary` 的非空字符串，空白折叠成一个空格、最多 300 个 rune，没有就省略；`feedback` 在 `ArtifactMetadata.RequestFeedback` 为 `true` 时为 `true`，否则省略。结果是不是错误不影响这两个字段，终端自己看配对的结果。
 
 - 行的 `at` 取 `created_at`（秒精度）；回合摘要也按适配器取这个时间。
 - 工具结果和用户行的图片见上表和 §6.17（ADR-0063 取代第一版的“恒为 0”，ADR-0090 第 7 条取代“`logs/media/` 下的不取”）；“上一轮”见 §6.18；子 agent 的记录不提供。

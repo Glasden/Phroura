@@ -137,6 +137,7 @@ func agentsRecord(c *ui.Context, wt *theme.Tokens, m *Model, a *AgentsTab, main 
 			as = chatTurnInterrupted
 		}
 		p.setOver(over, as)
+		p.setOverUnsure(state == "")
 		p.laidOut()
 		p.settle()
 		loading := p.Phase == ChatLoading || p.More || p.Paging

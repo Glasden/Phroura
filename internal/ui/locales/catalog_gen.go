@@ -23330,13 +23330,13 @@ func (msgs Messages) ChatArtifactOpen() string {
 	return Catalog.Format(msgs.locale, "chatArtifactOpen", nil)
 }
 
-// ChatArtifactOpenTip says "Open this document in the right pane"
+// ChatArtifactOpenTip says "Open this document"
 // in the language the app shows.
 //
 // Chat: tooltip of the Open button on a document card.
 func ChatArtifactOpenTip() string { return In(i18n.Locale()).ChatArtifactOpenTip() }
 
-// ChatArtifactOpenTip says "Open this document in the right pane"
+// ChatArtifactOpenTip says "Open this document"
 // in the language of msgs.
 //
 // Chat: tooltip of the Open button on a document card.

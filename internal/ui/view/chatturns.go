@@ -208,12 +208,14 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 			t.state = chatTurnInterrupted
 		}
 	}
+	// byOver: only that nothing writes the record any more says the turn ended.
+	byOver := false
 	switch {
 	case t.state != chatTurnRunning:
 	case followed:
 		t.state = chatTurnDone
 	case p.over:
-		t.state = p.overAs
+		t.state, byOver = p.overAs, true
 	}
 	switch {
 	case took != nil && *took >= 0:
@@ -230,7 +232,7 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 	if p.cards && t.state != chatTurnRunning {
 		t.changes = p.changesIn(from, end)
 	}
-	if t.state != chatTurnRunning {
+	if t.state != chatTurnRunning && !(byOver && p.overUnsure) {
 		t.artifacts = p.artifactsIn(from, end)
 	}
 	turn := len(p.turns)
@@ -432,6 +434,15 @@ func (p *ChatPane) SetCards(on bool) {
 func (p *ChatPane) setOver(over bool, as chatTurnState) {
 	if p.over != over || p.overAs != as {
 		p.over, p.overAs, p.laid = over, as, false
+	}
+}
+
+// setOverUnsure says that over is a guess, as for a subagent the snapshots don't
+// know: a turn it alone ends shows as ended, with no cards of documents that may yet
+// be written (ADR-0110 §8).
+func (p *ChatPane) setOverUnsure(unsure bool) {
+	if p.overUnsure != unsure {
+		p.overUnsure, p.laid = unsure, false
 	}
 }
 

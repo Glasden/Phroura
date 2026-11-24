@@ -87,6 +87,34 @@ func TestChatArtifacts(t *testing.T) {
 	}
 }
 
+// TestChatArtifactsUnsure: a turn that only the record's no longer being written
+// ends, for a subagent the snapshots don't know, shows as ended with no cards of its
+// documents: they may yet be written. Its own end, or a snapshot that knows, does.
+func TestChatArtifactsUnsure(t *testing.T) {
+	rows := chatArtifactRows()
+	p := &ChatPane{}
+	p.Reset(rows[:12])
+	p.setOver(true, chatTurnDone)
+	p.setOverUnsure(true)
+	p.laidOut()
+	if p.turns[0].state != chatTurnDone || len(p.turns[0].artifacts) != 0 {
+		t.Fatalf("a guess: %+v", p.turns[0])
+	}
+	p.setOverUnsure(false)
+	p.laidOut()
+	if len(p.turns[0].artifacts) != 1 {
+		t.Fatalf("a snapshot that knows: %+v", p.turns[0])
+	}
+	p = &ChatPane{}
+	p.Reset(rows)
+	p.setOver(true, chatTurnDone)
+	p.setOverUnsure(true)
+	p.laidOut()
+	if len(p.turns[0].artifacts) != 1 {
+		t.Fatalf("its own end: %+v", p.turns[0])
+	}
+}
+
 // TestChatArtifactCard: the card names the document, tells what agy said of it and
 // that it asks for review; its button opens it as a file: link of the server's, as
 // the user's click (AGENTS.md invariant 4), and nothing opens before.

@@ -411,6 +411,8 @@ type ChatPane struct {
 	// its last turn ended, and overAs how that turn ended (setOver).
 	over   bool
 	overAs chatTurnState
+	// overUnsure says that over is only a guess (setOverUnsure).
+	overUnsure bool
 	// interrupted holds turns started by the user that returned from running to idle
 	// without turnEnd or a reply, for agents whose record writes neither (ADR-0090 §3);
 	// tailInterrupted remembers one seen before its USER_INPUT row arrived, the first

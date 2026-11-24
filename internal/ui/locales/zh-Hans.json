@@ -1554,7 +1554,7 @@
   "chatArtifactLabel": "文档 {name}",
   "chatArtifactReview": "请你审阅",
   "chatArtifactOpen": "查看",
-  "chatArtifactOpenTip": "在右栏打开这份文档",
+  "chatArtifactOpenTip": "打开这份文档",
   "chatChangesFile": "在右栏查看 {file} 的变更",
   "chatChangesMore": "{count, plural, other {再显示 # 个文件}}",
   "chatChangesLess": "收起",
