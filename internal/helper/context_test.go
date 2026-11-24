@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path"
+	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -229,5 +232,109 @@ func TestContextPreservesParamsAndRejectsMalformedCache(t *testing.T) {
 	runContext(t, hookEnv(f), input)
 	if hookCallCount(f) != 2 {
 		t.Fatal("malformed cache suppressed report")
+	}
+}
+
+// The module reports only at turn boundaries and the terminal keeps the
+// report in memory, so after the terminal reconnects the statusline tells it
+// again what this agent process last reported (§7.5).
+func TestStatuslineRetellsContextAfterReconnect(t *testing.T) {
+	requireHookLinux(t)
+	procRoot := writeProcTree(t,
+		fakeProc{pid: 100, ppid: 1, comm: "claude"},
+		fakeProc{pid: 101, ppid: 100, comm: "sh"},
+		fakeProc{pid: 200, ppid: 1, comm: "claude"},
+	)
+	var modelOnly atomic.Bool
+	f := newContextTerminal(t, fakeOpts{procRoot: procRoot, hello: func(context.Context, *proto.Request, proto.HelloParams) (any, error) {
+		if modelOnly.Load() {
+			return proto.HelloResult{Protocol: proto.Version, Methods: []string{proto.MethodAgentModel}}, nil
+		}
+		return proto.HelloResult{Protocol: proto.Version, Methods: []string{proto.MethodAgentModel, proto.MethodAgentContext}}, nil
+	}})
+	from := func(parent int) Env {
+		e := hookEnv(f)
+		e.Getppid = func() int { return parent }
+		return e
+	}
+	ctxInput := strings.Replace(contextInput, "context-session", "statusline-session", 1)
+	slInput := func(window int) []byte {
+		return []byte(fmt.Sprintf(`{"session_id":"statusline-session","transcript_path":"/home/u/session.jsonl","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"context_window":{"context_window_size":%d}}`, window))
+	}
+	reconnect := func() {
+		t.Helper()
+		info, err := os.Stat(tokenPath(f.sock))
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed := info.ModTime().Add(time.Second)
+		if err := os.Chtimes(tokenPath(f.sock), changed, changed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	methods := func() []string {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		var out []string
+		for _, c := range f.calls {
+			out = append(out, c.method)
+		}
+		return out
+	}
+
+	runContext(t, from(100), ctxInput)
+	runStatusline(t, from(101), slInput(1000000))
+	runStatusline(t, from(101), slInput(1000000))
+	if got := methods(); !reflect.DeepEqual(got, []string{proto.MethodAgentContext, proto.MethodAgentModel}) || statuslineConnections(f) != 2 {
+		t.Fatalf("context told again on the same connection: %v", got)
+	}
+
+	reconnect()
+	runStatusline(t, from(101), slInput(1000000))
+	if got := methods(); len(got) != 4 || got[2] != proto.MethodAgentModel || got[3] != proto.MethodAgentContext || statuslineConnections(f) != 3 {
+		t.Fatalf("context not told after reconnect: %v", got)
+	}
+	var p proto.AgentContextParams
+	if json.Unmarshal(f.lastCall(t).params, &p) != nil || p.Validate() != nil || p.Agent.SessionID != "statusline-session" || p.Context.Threshold == nil || *p.Context.Threshold != 367000 || p.Context.CompactWindow != 400000 {
+		t.Fatal("retold context differs from the last report")
+	}
+	if hello := f.lastHello(t); hello.Origin.Agent == nil || hello.Origin.Agent.PID != 100 {
+		t.Fatal("retold context did not come from the agent process")
+	}
+	// Both caches now name this connection: neither the statusline nor the
+	// module's next identical report connects.
+	runStatusline(t, from(101), slInput(1000000))
+	runContext(t, from(100), ctxInput)
+	if statuslineConnections(f) != 3 {
+		t.Fatal("retold context was not cached for this connection")
+	}
+
+	// Another process resuming the conversation reports through its own
+	// module; another window means the cached settings are stale.
+	reconnect()
+	runStatusline(t, from(200), slInput(1000000))
+	runStatusline(t, from(101), slInput(200000))
+	if got := methods(); len(got) != 6 || got[4] != proto.MethodAgentModel || got[5] != proto.MethodAgentModel {
+		t.Fatalf("context told for another process or window: %v", got)
+	}
+	// A terminal without agent.context still gets the model.
+	reconnect()
+	modelOnly.Store(true)
+	runStatusline(t, from(101), slInput(1000000))
+	if got := methods(); len(got) != 7 || got[6] != proto.MethodAgentModel {
+		t.Fatalf("model not reported without agent.context: %v", got)
+	}
+}
+
+// Without Phroura's plugin there is no context cache, and the statusline does
+// not create one.
+func TestStatuslineCreatesNoContextCache(t *testing.T) {
+	f := newStatuslineTerminal(t, fakeOpts{})
+	runStatusline(t, hookEnv(f), []byte(statuslineInput))
+	if hookCallCount(f) != 1 {
+		t.Fatal("missing model report")
+	}
+	if _, err := os.Stat(path.Join(f.home, ".phroura/run/context")); !os.IsNotExist(err) {
+		t.Fatal("statusline created the context cache", err)
 	}
 }

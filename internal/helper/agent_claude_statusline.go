@@ -132,15 +132,19 @@ func (c *cli) reportStatusline(ctx context.Context, input []byte) {
 	if err != nil {
 		return
 	}
-	record := statuslineRecord{identity, reporterPID(c.env), p.Agent.TranscriptPath, p.Model}
+	pid := reporterPID(c.env)
+	record := statuslineRecord{identity, pid, p.Agent.TranscriptPath, p.Model}
+	known := false
 	cache, err := c.openStatuslineCache()
 	if err == nil {
 		defer cache.Close()
-		if cache.matches(p.Agent.SessionID, record) {
-			return
-		}
+		known = cache.matches(p.Agent.SessionID, record)
 	}
-	if ctx.Err() != nil {
+	retell := c.contextToRetell(sock, identity, pid, p)
+	if retell != nil {
+		defer retell.cache.Close()
+	}
+	if known && retell == nil || ctx.Err() != nil {
 		return
 	}
 	s, err := c.connectHook(ctx)
@@ -152,16 +156,68 @@ func (c *cli) reportStatusline(ctx context.Context, input []byte) {
 		return
 	}
 	defer s.close()
-	if !slices.Contains(s.hello.Methods, proto.MethodAgentModel) {
+	if !known && slices.Contains(s.hello.Methods, proto.MethodAgentModel) {
+		if err := s.conn.Call(ctx, proto.MethodAgentModel, p, nil); err != nil {
+			c.writeHookLog(proto.AgentClaude, "model failed", hookErrorCategory(err))
+			return
+		}
+		if cache != nil && ctx.Err() == nil && !statuslineHoldsToken(sock, record) {
+			cache.write(p.Agent.SessionID, record)
+		}
+	}
+	if retell != nil && ctx.Err() == nil && slices.Contains(s.hello.Methods, proto.MethodAgentContext) {
+		c.retellContext(ctx, s.conn, sock, retell)
+	}
+}
+
+// contextRetell is an agent.context the terminal may not hold (§7.5). The
+// module reports only at session start, turn ends, commands and setting
+// changes (ADR-0038), and the terminal keeps the report in memory, so after a
+// terminal restart or reconnect an idle conversation would show no compaction
+// point until its next turn. The statusline runs on every redraw: it tells
+// the terminal again what this agent process last reported.
+type contextRetell struct {
+	cache  *statuslineCache
+	params proto.AgentContextParams
+	next   contextRecord
+}
+
+// contextToRetell returns the last context this agent process reported for
+// the conversation when it was told over another connection, or nil. A report
+// from another process (a resumed conversation) is left to that process's own
+// module, and one for another model window belongs to settings since changed.
+func (c *cli) contextToRetell(sock, identity string, pid int, p *proto.AgentModelParams) *contextRetell {
+	id := p.Agent.SessionID
+	token, err := readToken(tokenPath(sock))
+	if err != nil || strings.Contains(strings.ToLower(id), strings.ToLower(token)) {
+		return nil
+	}
+	cache, err := c.lookupReportCache("context")
+	if err != nil {
+		return nil
+	}
+	var last contextRecord
+	params := proto.AgentContextParams{Agent: proto.ContextAgent{Kind: proto.AgentClaude, SessionID: id}}
+	if cache.read(id, &last) && last.PID == pid && last.Conn != identity && (p.Model.Window == 0 || p.Model.Window == last.Context.Window) {
+		params.Context = last.Context
+		if params.Validate() == nil {
+			return &contextRetell{cache, params, contextRecord{identity, pid, last.Context}}
+		}
+	}
+	cache.Close()
+	return nil
+}
+
+func (c *cli) retellContext(ctx context.Context, conn *proto.Conn, sock string, r *contextRetell) {
+	if err := conn.Call(ctx, proto.MethodAgentContext, r.params, nil); err != nil {
+		c.writeHookLog(proto.AgentClaude, "context failed", hookErrorCategory(err))
 		return
 	}
-	if err := s.conn.Call(ctx, proto.MethodAgentModel, p, nil); err != nil {
-		c.writeHookLog(proto.AgentClaude, "model failed", hookErrorCategory(err))
+	token, err := readToken(tokenPath(sock))
+	if ctx.Err() != nil || err != nil || strings.Contains(strings.ToLower(r.params.Agent.SessionID), strings.ToLower(token)) {
 		return
 	}
-	if cache != nil && ctx.Err() == nil && !statuslineHoldsToken(sock, record) {
-		cache.write(p.Agent.SessionID, record)
-	}
+	r.cache.write(r.params.Agent.SessionID, r.next)
 }
 
 // statuslineHoldsToken reports whether a field of r holds the token (or the

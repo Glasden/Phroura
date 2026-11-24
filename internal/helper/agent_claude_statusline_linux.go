@@ -40,6 +40,16 @@ func (c *cli) openStatuslineCache() (*statuslineCache, error) {
 }
 
 func (c *cli) openReportCache(kind string) (*statuslineCache, error) {
+	return c.reportCacheDir(kind, true)
+}
+
+// lookupReportCache opens a report cache only if it already exists: a reader
+// that reports nothing of that kind itself must not create the directory.
+func (c *cli) lookupReportCache(kind string) (*statuslineCache, error) {
+	return c.reportCacheDir(kind, false)
+}
+
+func (c *cli) reportCacheDir(kind string, create bool) (*statuslineCache, error) {
 	home, err := c.env.homeDir()
 	if err != nil {
 		return nil, err
@@ -53,7 +63,7 @@ func (c *cli) openReportCache(kind string) (*statuslineCache, error) {
 		uid = c.env.Getuid()
 	}
 	for _, name := range []string{".phroura", "run", kind} {
-		child, err := privateDir(int(parent.Fd()), name, uid, true)
+		child, err := privateDir(int(parent.Fd()), name, uid, create)
 		parent.Close()
 		if err != nil {
 			return nil, err
@@ -77,15 +87,26 @@ func (c *statuslineCache) open(name string) (*os.File, error) {
 	return f, nil
 }
 
-func (c *statuslineCache) matches(name string, want any) bool {
+func (c *statuslineCache) entry(name string) ([]byte, bool) {
 	f, err := c.open(name)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, maxStatuslineInput+1))
-	encoded, marshalErr := json.Marshal(want)
-	return err == nil && marshalErr == nil && len(b) <= maxStatuslineInput && json.Valid(b) && setupJSONEqual(b, encoded)
+	return b, err == nil && len(b) <= maxStatuslineInput && json.Valid(b)
+}
+
+func (c *statuslineCache) matches(name string, want any) bool {
+	b, ok := c.entry(name)
+	encoded, err := json.Marshal(want)
+	return ok && err == nil && setupJSONEqual(b, encoded)
+}
+
+// read decodes the entry into v; a missing, unsafe or malformed entry is false.
+func (c *statuslineCache) read(name string, v any) bool {
+	b, ok := c.entry(name)
+	return ok && json.Unmarshal(b, v) == nil
 }
 
 func (c *statuslineCache) write(name string, record any) {
