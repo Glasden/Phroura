@@ -1910,6 +1910,9 @@ type Action struct {
 	Tab  string
 	Name string // a session's name the user typed; the host, for DoConnect and DoForgetHost; the revision, for DoDiffBase and DoDiffFork
 	ID   string // conversation ID for DoResume; tunnel ID for DoTunnelClose; model ID for DoChatModelChoose; a subagent's for DoChatAgentShow
+	// Speed is a Codex service tier for DoChatModelChoose, "" to leave the speed as
+	// it is (ADR-0103).
+	Speed string
 	// Roles are the Orchestrator's Planner and Executor for DoChatModelChoose with ID
 	// proto.ChatModelOrchestrator (agy, ADR-0090); by a pointer, as Action stays comparable.
 	Roles  *[2]proto.ChatModelRole

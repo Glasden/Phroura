@@ -2,6 +2,7 @@ package view
 
 import (
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -23,7 +24,7 @@ func TestChatCommandValid(t *testing.T) {
 			t.Errorf("/effort %s refused", level)
 		}
 	}
-	for _, s := range []string{chatUltracodeOn, chatUltracodeOff} {
+	for _, s := range []string{chatUltracodeOn, chatUltracodeOff, proto.ChatFastOn, proto.ChatFastOff} {
 		if !ChatCommandValid(s) {
 			t.Errorf("%q refused", s)
 		}
@@ -474,4 +475,108 @@ func TestChatModelGroupsAndSearch(t *testing.T) {
 	if !tt.HasText(tx.ChatModelNoMatch()) {
 		t.Fatalf("no match shows %q", tt.Texts())
 	}
+}
+
+// TestChatPickerSpeed: Claude's fast mode is a switch of its own, sent as /fast on
+// or off; Codex's speed is a row of the model's service tiers under its levels, a
+// choice keeping the model and its level (ADR-0103). The button says a speed that
+// isn't Standard.
+func TestChatPickerSpeed(t *testing.T) {
+	tx := locales.In("en")
+	t.Run("claude", func(t *testing.T) {
+		tt, m, actions := chatRun(t, chatIdle)
+		p := m.Chats[m.Shown]
+		chatPickerOpen(t, tt)
+		if err := tt.Click(tx.ChatFast()); err != nil {
+			t.Fatalf("%v in %q", err, tt.Texts())
+		}
+		tt.Frame()
+		if got := chatActed(actions, DoChatCommand); len(got) != 1 || got[0].Name != proto.ChatFastOn || p.pickerOpen {
+			t.Fatalf("commands %+v, open %v", got, p.pickerOpen)
+		}
+		p.AgentModel.Speed = "fast"
+		tt.Frame()
+		if !tt.HasText("Opus 5.5 · " + tx.ChatEffortHigh() + " · " + tx.ChatSpeedFast()) {
+			t.Fatalf("button: %q", tt.Texts())
+		}
+		chatPickerOpen(t, tt)
+		if os.Getenv("PHROURA_SHOTS") != "" {
+			tt.SetLocale("zh-Hans")
+			tt.Frame()
+			uitest.Save(t, tt, "claude-chat-model-picker-fast")
+			tt.SetLocale("en")
+			tt.Frame()
+		}
+		if err := tt.Click(tx.ChatFast()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if got := chatActed(actions, DoChatCommand); len(got) != 2 || got[1].Name != proto.ChatFastOff {
+			t.Fatalf("commands %+v", got)
+		}
+	})
+	t.Run("codex", func(t *testing.T) {
+		tt, m, actions := chatRun(t, func(m *Model) {
+			chatIdle(m)
+			p := m.Chats[m.Shown]
+			p.Agent = proto.AgentCodex
+			p.AgentModel = ChatModelState{ID: "gpt-6.2-sol", Effort: proto.ChatEffortHigh, Speed: "priority"}
+			p.ModelOptions = []proto.ChatModelOption{
+				{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", DefaultEffort: proto.ChatEffortMedium,
+					Efforts: []string{proto.ChatEffortLow, proto.ChatEffortMedium, proto.ChatEffortHigh, proto.ChatEffortXHigh}, Tiers: []string{"priority", "ultrafast"}},
+				{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", DefaultEffort: proto.ChatEffortMedium,
+					Efforts: []string{proto.ChatEffortMedium, proto.ChatEffortHigh}, Tiers: []string{"priority", "flex"}},
+				{ID: "gpt-6-luna", Name: "GPT-6-Luna", DefaultEffort: proto.ChatEffortMedium, Efforts: []string{proto.ChatEffortMedium}},
+			}
+		})
+		p := m.Chats[m.Shown]
+		if !tt.HasText("GPT-6.2-Sol · " + tx.ChatEffortHigh() + " · " + tx.ChatSpeedFast()) {
+			t.Fatalf("button: %q", tt.Texts())
+		}
+		chatPickerOpen(t, tt)
+		if os.Getenv("PHROURA_SHOTS") != "" {
+			tt.SetLocale("zh-Hans")
+			tt.Frame()
+			uitest.Save(t, tt, "codex-chat-model-picker-speed")
+			tt.SetLocale("en")
+			tt.Frame()
+		}
+		if !tt.HasText(tx.ChatSpeed()) || !tt.HasText(tx.ChatSpeedStandard()) || !tt.HasText(tx.ChatSpeedUltrafast()) {
+			t.Fatalf("speeds missing in %q", tt.Texts())
+		}
+		if err := tt.Click(tx.ChatSpeedUltrafast()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if got := chatActed(actions, DoChatModelChoose); len(got) != 1 || got[0].ID != "gpt-6.2-sol" || got[0].Name != proto.ChatEffortHigh ||
+			got[0].Speed != "ultrafast" {
+			t.Fatalf("actions %+v", got)
+		}
+		// A model with Fast alone offers it and Standard; Flex is never offered.
+		p.AgentModel = ChatModelState{ID: "gpt-6.1-sol", Effort: proto.ChatEffortHigh, Speed: "standard"}
+		tt.Frame()
+		if tt.HasText("GPT-6.1-Sol · " + tx.ChatEffortHigh() + " · " + tx.ChatSpeedStandard()) {
+			t.Fatalf("the button says Standard: %q", tt.Texts())
+		}
+		chatPickerOpen(t, tt)
+		if texts := tt.Texts(); !slices.Contains(texts, tx.ChatSpeedFast()) || slices.Contains(texts, tx.ChatSpeedUltrafast()) || tt.HasText("flex") {
+			t.Fatalf("speeds %q", tt.Texts())
+		}
+		if err := tt.Click(tx.ChatSpeedFast()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if got := chatActed(actions, DoChatModelChoose); len(got) != 2 || got[1].ID != "gpt-6.1-sol" || got[1].Speed != "priority" {
+			t.Fatalf("actions %+v", got)
+		}
+		// A model of no tiers has no speeds; a change of level carries none.
+		p.AgentModel = ChatModelState{ID: "gpt-6-luna", Effort: proto.ChatEffortMedium}
+		tt.Frame()
+		chatPickerOpen(t, tt)
+		if tt.HasText(tx.ChatSpeed()) {
+			t.Fatalf("speeds for a model of no tiers: %q", tt.Texts())
+		}
+		p.pickerOpen = false
+		tt.Frame()
+	})
 }

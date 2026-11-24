@@ -18682,14 +18682,14 @@ func (msgs Messages) ChatModelBusy() string {
 	return Catalog.Format(msgs.locale, "chatModelBusy", nil)
 }
 
-// ChatModelSaved says "Claude Code saves the model and effort as the default for new sessions; Max and Ultracode last for this session only."
+// ChatModelSaved says "Claude Code saves the model, effort and fast mode as the default for new sessions; Max and Ultracode last for this se…"
 // in the language the app shows.
 //
 // Footnote of Chat's model picker: choosing runs Claude Code's /model or
 // /effort, which saves the choice in its settings.
 func ChatModelSaved() string { return In(i18n.Locale()).ChatModelSaved() }
 
-// ChatModelSaved says "Claude Code saves the model and effort as the default for new sessions; Max and Ultracode last for this session only."
+// ChatModelSaved says "Claude Code saves the model, effort and fast mode as the default for new sessions; Max and Ultracode last for this se…"
 // in the language of msgs.
 //
 // Footnote of Chat's model picker: choosing runs Claude Code's /model or
@@ -18926,6 +18926,116 @@ func ChatUltracodeNote() string { return In(i18n.Locale()).ChatUltracodeNote() }
 // Small text under the Ultracode switch in Chat's model picker.
 func (msgs Messages) ChatUltracodeNote() string {
 	return Catalog.Format(msgs.locale, "chatUltracodeNote", nil)
+}
+
+// ChatFast says "Fast mode"
+// in the language the app shows.
+//
+// Switch in Chat's model picker for Claude Code's fast mode (/fast on,
+// /fast off): faster output at a higher rate.
+func ChatFast() string { return In(i18n.Locale()).ChatFast() }
+
+// ChatFast says "Fast mode"
+// in the language of msgs.
+//
+// Switch in Chat's model picker for Claude Code's fast mode (/fast on,
+// /fast off): faster output at a higher rate.
+func (msgs Messages) ChatFast() string {
+	return Catalog.Format(msgs.locale, "chatFast", nil)
+}
+
+// ChatFastNote says "Faster output at a higher rate; switches to Opus if this model lacks it"
+// in the language the app shows.
+//
+// Small text under the fast mode switch in Chat's model picker.
+func ChatFastNote() string { return In(i18n.Locale()).ChatFastNote() }
+
+// ChatFastNote says "Faster output at a higher rate; switches to Opus if this model lacks it"
+// in the language of msgs.
+//
+// Small text under the fast mode switch in Chat's model picker.
+func (msgs Messages) ChatFastNote() string {
+	return Catalog.Format(msgs.locale, "chatFastNote", nil)
+}
+
+// ChatSpeed says "Speed"
+// in the language the app shows.
+//
+// Heading over Codex's service tiers in Chat's model picker: Standard,
+// Fast, Ultrafast.
+func ChatSpeed() string { return In(i18n.Locale()).ChatSpeed() }
+
+// ChatSpeed says "Speed"
+// in the language of msgs.
+//
+// Heading over Codex's service tiers in Chat's model picker: Standard,
+// Fast, Ultrafast.
+func (msgs Messages) ChatSpeed() string {
+	return Catalog.Format(msgs.locale, "chatSpeed", nil)
+}
+
+// ChatSpeedStandard says "Standard"
+// in the language the app shows.
+//
+// Codex's standard service tier, a choice under Speed in Chat's model
+// picker.
+func ChatSpeedStandard() string { return In(i18n.Locale()).ChatSpeedStandard() }
+
+// ChatSpeedStandard says "Standard"
+// in the language of msgs.
+//
+// Codex's standard service tier, a choice under Speed in Chat's model
+// picker.
+func (msgs Messages) ChatSpeedStandard() string {
+	return Catalog.Format(msgs.locale, "chatSpeedStandard", nil)
+}
+
+// ChatSpeedFast says "Fast"
+// in the language the app shows.
+//
+// Codex's priority service tier under Speed in Chat's model picker; also
+// said after the model on the picker's button when Claude's fast mode or
+// Codex's priority tier is on.
+func ChatSpeedFast() string { return In(i18n.Locale()).ChatSpeedFast() }
+
+// ChatSpeedFast says "Fast"
+// in the language of msgs.
+//
+// Codex's priority service tier under Speed in Chat's model picker; also
+// said after the model on the picker's button when Claude's fast mode or
+// Codex's priority tier is on.
+func (msgs Messages) ChatSpeedFast() string {
+	return Catalog.Format(msgs.locale, "chatSpeedFast", nil)
+}
+
+// ChatSpeedUltrafast says "Ultrafast"
+// in the language the app shows.
+//
+// Codex's ultrafast service tier under Speed in Chat's model picker, and
+// after the model on the picker's button.
+func ChatSpeedUltrafast() string { return In(i18n.Locale()).ChatSpeedUltrafast() }
+
+// ChatSpeedUltrafast says "Ultrafast"
+// in the language of msgs.
+//
+// Codex's ultrafast service tier under Speed in Chat's model picker, and
+// after the model on the picker's button.
+func (msgs Messages) ChatSpeedUltrafast() string {
+	return Catalog.Format(msgs.locale, "chatSpeedUltrafast", nil)
+}
+
+// ChatSpeedNote says "Fast and Ultrafast answer sooner and count usage at a higher rate"
+// in the language the app shows.
+//
+// Small text under Codex's speeds in Chat's model picker.
+func ChatSpeedNote() string { return In(i18n.Locale()).ChatSpeedNote() }
+
+// ChatSpeedNote says "Fast and Ultrafast answer sooner and count usage at a higher rate"
+// in the language of msgs.
+//
+// Small text under Codex's speeds in Chat's model picker.
+func (msgs Messages) ChatSpeedNote() string {
+	return Catalog.Format(msgs.locale, "chatSpeedNote", nil)
 }
 
 // ChatSendSwitching says "Switching…"

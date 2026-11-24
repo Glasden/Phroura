@@ -252,6 +252,43 @@ func chatChoiceWord(tx locales.Messages, spec proto.AgentSpec, value string) str
 	return textsafe.Line(value, 64)
 }
 
+// The speeds (ADR-0103): Claude's fast mode is on or off, and Codex's speed is a
+// service tier; Flex, which subscriptions can't use, is not one the picker offers.
+const (
+	chatSpeedStandard   = "standard"
+	chatSpeedClaudeFast = "fast"
+)
+
+// chatSpeeds are the speeds the picker offers a Codex model of these service tiers:
+// Standard, then Fast and Ultrafast as far as the model has them; none when it has
+// neither.
+func chatSpeeds(tiers []string) []string {
+	speeds := []string{chatSpeedStandard}
+	for _, tier := range []string{"priority", "ultrafast"} {
+		if slices.Contains(tiers, tier) {
+			speeds = append(speeds, tier)
+		}
+	}
+	if len(speeds) == 1 {
+		return nil
+	}
+	return speeds
+}
+
+// chatSpeedWord says a speed: Codex's priority tier and Claude's fast mode are both
+// Fast. Others say nothing.
+func chatSpeedWord(tx locales.Messages, speed string) string {
+	switch speed {
+	case chatSpeedStandard:
+		return tx.ChatSpeedStandard()
+	case chatSpeedClaudeFast, "priority":
+		return tx.ChatSpeedFast()
+	case "ultrafast":
+		return tx.ChatSpeedUltrafast()
+	}
+	return ""
+}
+
 // chatPicker builds the picker's button on the box's bar, the model and the level of
 // thinking as the record says them, and the picker under it while it is open.
 func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string) {
@@ -273,6 +310,9 @@ func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	}
 	if !catalog && am.Ultracode {
 		label += " · " + tx.ChatUltracode()
+	}
+	if w := chatSpeedWord(tx, am.Speed); w != "" && am.Speed != chatSpeedStandard {
+		label += " · " + w
 	}
 	tip := tx.ChatModelPicker()
 	if spec.ChatModelRoles && am.ID == proto.ChatModelOrchestrator {
@@ -384,6 +424,16 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 			}
 			para(c, tx.ChatUltracodeNote(), t.Type.Small, t.Color.TextMuted)
 		})
+		// Fast mode bills at a higher rate and Claude keeps it for new sessions: a
+		// switch of its own, as Ultracode, not a step along the levels (ADR-0103).
+		fast := am.Speed == chatSpeedClaudeFast
+		ui.Column(c).Margin(t.Space(2), inset, t.Space(1.5), inset).Gap(t.Space(.5)).Children(func() {
+			sw := widget.Switch(c, &fast, tx.ChatFast(), widget.Disabled(!can))
+			if sw.Changed() && can {
+				send(proto.ChatModelParams{Fast: &fast})
+			}
+			para(c, tx.ChatFastNote(), t.Type.Small, t.Color.TextMuted)
+		})
 		line()
 		para(c, tx.ChatModelSaved(), t.Type.Small, t.Color.TextMuted).Margin(t.Space(1.5), inset, t.Space(2), inset)
 	})
@@ -436,9 +486,9 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 		para(c, status, t.Type.Small, t.Color.TextMuted).Margin(t.Space(1), inset, t.Space(2), inset)
 		return
 	}
-	choose := func(id, effort string) {
+	choose := func(id, effort, speed string) {
 		p.pickerOpen = false
-		m.do(Action{Kind: DoChatModelChoose, Session: name, ID: id, Name: effort})
+		m.do(Action{Kind: DoChatModelChoose, Session: name, ID: id, Name: effort, Speed: speed})
 	}
 	if p.ModelConflict && am.ID != "" {
 		// What the picker shows is the TUI's selection; it can be adopted here
@@ -449,13 +499,14 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 		}
 		adopt := !p.Sending && (can || p.Send == ChatModelConflict)
 		if chatPickerRow(c, t, "adopt", tx.ChatModelAdopt(), told, adopt, false, inset) {
-			choose(am.ID, am.Effort)
+			choose(am.ID, am.Effort, "")
 		}
 		line()
 	}
-	var efforts []string
+	var efforts, tiers []string
+	defaultEffort := ""
 	if i := slices.IndexFunc(p.ModelOptions, func(o proto.ChatModelOption) bool { return o.ID == am.ID }); i >= 0 {
-		efforts = p.ModelOptions[i].Efforts
+		efforts, tiers, defaultEffort = p.ModelOptions[i].Efforts, p.ModelOptions[i].Tiers, p.ModelOptions[i].DefaultEffort
 	}
 	pick := func(option proto.ChatModelOption) {
 		if spec.ChatModelRoles && option.ID == proto.ChatModelOrchestrator {
@@ -469,7 +520,7 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 		} else if effort == "" {
 			effort = option.Efforts[0]
 		}
-		choose(option.ID, effort)
+		choose(option.ID, effort, "")
 	}
 	enabled := can && !p.ModelConflict
 	// A long catalog has a search field over it, the keyboard in it (ADR-0081).
@@ -545,10 +596,32 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 		ui.Row(c).Wrap().Gap(t.Space(1)).Margin(0, inset, t.Space(1.5), inset).Children(func() {
 			for _, effort := range efforts {
 				if chatChoiceChip(c, t, "effort-"+effort, chatChoiceWord(tx, spec, effort), "", effort == am.Effort, can && !p.ModelConflict) {
-					choose(am.ID, effort)
+					choose(am.ID, effort, "")
 				}
 			}
 		})
+	}
+	// Codex's speed is a service tier of the model's (ADR-0103). A choice keeps the
+	// model and its level, and only it carries the speed: a change of model or level
+	// leaves the speed to Codex, which keeps it where the model has it.
+	if speeds := chatSpeeds(tiers); !live && len(speeds) != 0 {
+		line()
+		heading(tx.ChatSpeed())
+		ui.Row(c).Wrap().Gap(t.Space(1)).Margin(0, inset, t.Space(1), inset).Children(func() {
+			for _, speed := range speeds {
+				if chatChoiceChip(c, t, "speed-"+speed, chatSpeedWord(tx, speed), "", speed == am.Speed, enabled) {
+					effort := am.Effort
+					if !slices.Contains(efforts, effort) {
+						effort = defaultEffort
+					}
+					if effort == "" {
+						effort = efforts[0]
+					}
+					choose(am.ID, effort, speed)
+				}
+			}
+		})
+		para(c, tx.ChatSpeedNote(), t.Type.Small, t.Color.TextMuted).Margin(0, inset, t.Space(1.5), inset)
 	}
 	if !live {
 		line()

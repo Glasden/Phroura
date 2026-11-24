@@ -67,7 +67,8 @@ func (a *App) chatSwitchResult(cs *chatState, p proto.ChatRowsParams) {
 		return
 	}
 	if want := cs.send.switchModel; want.ID != "" {
-		if p.End > cs.send.switchFrom && p.Model != nil && p.Model.ID == want.ID && p.Model.Effort == want.Effort {
+		if p.End > cs.send.switchFrom && p.Model != nil && p.Model.ID == want.ID && p.Model.Effort == want.Effort &&
+			(want.Speed == "" || p.Model.Speed == want.Speed) {
 			a.chatSwitchEnd(cs)
 		}
 		return
@@ -132,9 +133,10 @@ func (a *App) chatModels(name string) {
 	})
 }
 
-// chatModelChoose submits only a model and effort advertised to this Chat. Keep
-// its draft and attachments in place, and wait for Codex's thread settings event.
-func (a *App) chatModelChoose(name, id, effort string, roles *[2]proto.ChatModelRole) {
+// chatModelChoose submits only a model and effort advertised to this Chat, and a
+// speed, "" for none, of the model's service tiers (ADR-0103). Keep its draft and
+// attachments in place, and wait for Codex's thread settings event.
+func (a *App) chatModelChoose(name, id, effort, speed string, roles *[2]proto.ChatModelRole) {
 	cs := a.chats[name]
 	if cs == nil {
 		return
@@ -145,7 +147,7 @@ func (a *App) chatModelChoose(name, id, effort string, roles *[2]proto.ChatModel
 		return
 	}
 	if paneModels(cs) {
-		a.choosePaneModel(name, cs, id, effort)
+		a.choosePaneModel(name, cs, id, effort, speed)
 		return
 	}
 	if cs.id == "" || cs.pane.ModelsLoading {
@@ -154,15 +156,15 @@ func (a *App) chatModelChoose(name, id, effort string, roles *[2]proto.ChatModel
 	if !spec.ChatModelCatalog || !spec.ChatSend {
 		return
 	}
-	if current := cs.pane.AgentModel; current.ID == id && current.Effort == effort {
+	if current := cs.pane.AgentModel; current.ID == id && current.Effort == effort && (speed == "" || speed == current.Speed) {
 		return
 	}
 	if !slices.ContainsFunc(cs.pane.ModelOptions, func(option proto.ChatModelOption) bool {
-		return option.ID == id && option.Valid() && slices.Contains(option.Efforts, effort)
+		return chatModelOffers(option, id, effort, speed)
 	}) {
 		return
 	}
-	command, ok := proto.ChatModelCommand(spec, proto.ChatModelParams{Model: id, Effort: effort})
+	command, ok := proto.ChatModelCommand(spec, proto.ChatModelParams{Model: id, Effort: effort, Speed: speed})
 	if !ok {
 		return
 	}
@@ -170,7 +172,7 @@ func (a *App) chatModelChoose(name, id, effort string, roles *[2]proto.ChatModel
 	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
 		a.chatPasteCommand(cs, term, command, func() {
 			a.chatSwitchBegin(cs, command)
-			cs.send.switchModel = proto.ChatModel{ID: id, Effort: effort}
+			cs.send.switchModel = proto.ChatModel{ID: id, Effort: effort, Speed: speed}
 		})
 	})
 }
@@ -222,4 +224,14 @@ func (a *App) chatModelTake(cs *chatState, m *proto.ChatModel, reset bool) {
 	if m.Ultracode != nil {
 		am.Ultracode = *m.Ultracode
 	}
+	if m.Speed != "" {
+		am.Speed = m.Speed
+	}
+}
+
+// chatModelOffers says that option is the model id with the level effort, and that
+// speed is "", Standard or one of the model's service tiers (ADR-0103).
+func chatModelOffers(option proto.ChatModelOption, id, effort, speed string) bool {
+	return option.ID == id && option.Valid() && slices.Contains(option.Efforts, effort) &&
+		(speed == "" || speed == proto.ChatSpeedStandard || slices.Contains(option.Tiers, speed))
 }

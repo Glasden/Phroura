@@ -312,7 +312,7 @@ func (a *App) readPaneModel(c *connection, name string, cs *chatState, currentOn
 
 // takePaneModel puts the model settings a pane shows into its Chat. UI thread.
 func (a *App) takePaneModel(cs *chatState, m *proto.ChatModelSelection) {
-	cs.pane.AgentModel = view.ChatModelState{ID: m.ID, Name: m.Name, Effort: m.Effort}
+	cs.pane.AgentModel = view.ChatModelState{ID: m.ID, Name: m.Name, Effort: m.Effort, Speed: m.Speed}
 }
 
 // paneModelStop leaves what the Chat read from its pane: its record is named, or its
@@ -336,22 +336,23 @@ func (a *App) paneModelStop(cs *chatState, switches bool) {
 
 // choosePaneModel changes the model settings of a Codex that hasn't begun its
 // conversation: serve sends the command and reads the status line after, as no record
-// will tell (ADR-0082). Only a model and effort advertised to this Chat go. UI thread.
-func (a *App) choosePaneModel(name string, cs *chatState, id, effort string) {
+// will tell (ADR-0082). Only a model and effort advertised to this Chat go, and a
+// speed of the model's, "" for none (ADR-0103). UI thread.
+func (a *App) choosePaneModel(name string, cs *chatState, id, effort, speed string) {
 	c := a.current
 	if c == nil || !a.live(c) || c.chatQueue == nil || !cs.pane.On || cs.send.busy || cs.pane.ModelsLoading {
 		return
 	}
-	if current := cs.pane.AgentModel; current.ID == id && current.Effort == effort {
+	if current := cs.pane.AgentModel; current.ID == id && current.Effort == effort && (speed == "" || speed == current.Speed) {
 		return
 	}
 	i := slices.IndexFunc(cs.pane.ModelOptions, func(o proto.ChatModelOption) bool {
-		return o.ID == id && o.Valid() && slices.Contains(o.Efforts, effort)
+		return chatModelOffers(o, id, effort, speed)
 	})
 	if i < 0 || a.chatSendBlock(name, cs) != view.ChatSendReady {
 		return
 	}
-	p := proto.ChatModelParams{Session: name, Agent: cs.agent, Model: id, Effort: effort}
+	p := proto.ChatModelParams{Session: name, Agent: cs.agent, Model: id, Effort: effort, Speed: speed}
 	if p.Validate() != nil {
 		return
 	}
@@ -400,9 +401,9 @@ func (a *App) choosePaneModel(name string, cs *chatState, id, effort string) {
 			}
 			if current := result.Current; current.ValidCodex() {
 				a.takePaneModel(cs, current)
-				if current.ID != id || current.Effort != effort {
+				if current.ID != id || current.Effort != effort || speed != "" && current.Speed != speed {
 					// Codex turned it down: the model is not available, or the level
-					// not one of its.
+					// or the speed not one of its.
 					a.chatSendRefused(cs, view.ChatSendSwitchLost)
 				}
 				return

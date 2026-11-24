@@ -155,6 +155,10 @@ type ChatModelState struct {
 	Planner, Executor proto.ChatModelRole
 	// Ultracode says that the agent runs dynamic workflows on every task.
 	Ultracode bool
+	// Speed is Claude's fast mode, "fast" or "standard", or Codex's service tier,
+	// "standard", "priority" or "ultrafast" (protocol §6.13, ADR-0103); "" while
+	// nothing said it.
+	Speed string
 	// Window is the context window in tokens; 0 means unknown. It comes from the
 	// agent and is untrusted.
 	Window int
