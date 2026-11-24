@@ -30,7 +30,7 @@ func agyFixtureRows(t *testing.T, name string) []proto.ChatRow {
 		for i := range got {
 			got[i].Offset = offset
 			got[i].Index = i
-			if got[i].At == "" || got[i].Images != 0 && got[i].Kind != proto.ChatKindUser {
+			if got[i].At == "" || got[i].Images != 0 && got[i].Kind != proto.ChatKindUser && got[i].Kind != proto.ChatKindToolResult {
 				t.Fatal("timestamp or image count")
 			}
 		}
@@ -108,6 +108,13 @@ func TestAgyChatFixtures(t *testing.T) {
 			wake = r
 		}
 		if r.Kind == proto.ChatKindToolResult {
+			wantImages := 0
+			if r.ToolID == "s2" {
+				wantImages = 1
+			}
+			if r.Images != wantImages {
+				t.Fatalf("fixture result images %s = %d, want %d", r.ToolID, r.Images, wantImages)
+			}
 			if r.Error != (r.ToolID == "s12") {
 				t.Fatalf("fixture result error %s = %v", r.ToolID, r.Error)
 			}
@@ -340,6 +347,65 @@ func TestAgyChatUserImages(t *testing.T) {
 		rows, _, _ := a.ChatRecord(chatImageJSON(t, map[string]any{"type": "USER_INPUT", "created_at": "2026-11-17T04:44:09Z", "content": tc.content, "media": tc.media}))
 		if len(rows) != tc.want {
 			t.Fatalf("rows for %q = %+v", tc.content, rows)
+		}
+	}
+}
+
+func TestAgyChatContext(t *testing.T) {
+	for _, tc := range []struct {
+		name, line string
+		used       int // negative means there should be no sample
+	}{
+		{"all", `{"type":"PLANNER_RESPONSE","input_tokens":30,"cache_read_tokens":100,"output_tokens":3}`, 133},
+		{"input only", `{"type":"PLANNER_RESPONSE","input_tokens":30}`, 30},
+		{"cache only", `{"type":"PLANNER_RESPONSE","cache_read_tokens":100}`, 100},
+		{"output only", `{"type":"PLANNER_RESPONSE","output_tokens":3}`, 3},
+		{"missing input", `{"type":"PLANNER_RESPONSE","cache_read_tokens":100,"output_tokens":3}`, 103},
+		{"missing cache", `{"type":"PLANNER_RESPONSE","input_tokens":30,"output_tokens":3}`, 33},
+		{"missing output", `{"type":"PLANNER_RESPONSE","input_tokens":30,"cache_read_tokens":100}`, 130},
+		{"zero", `{"type":"PLANNER_RESPONSE","output_tokens":0}`, 0},
+		{"missing all", `{"type":"PLANNER_RESPONSE"}`, -1},
+		{"checkpoint", `{"type":"CHECKPOINT","input_tokens":30}`, -1},
+		{"negative", `{"type":"PLANNER_RESPONSE","cache_read_tokens":-1,"output_tokens":3}`, -1},
+		{"fraction", `{"type":"PLANNER_RESPONSE","input_tokens":1.0}`, -1},
+		{"exponent", `{"type":"PLANNER_RESPONSE","output_tokens":1e1}`, -1},
+		{"string", `{"type":"PLANNER_RESPONSE","input_tokens":"12"}`, -1},
+		{"null", `{"type":"PLANNER_RESPONSE","output_tokens":null,"input_tokens":30}`, -1},
+		{"boolean", `{"type":"PLANNER_RESPONSE","cache_read_tokens":true}`, -1},
+		{"limit", `{"type":"PLANNER_RESPONSE","input_tokens":99999999,"output_tokens":1}`, proto.MaxChatContextTokens},
+		{"sum too large", `{"type":"PLANNER_RESPONSE","input_tokens":99999999,"output_tokens":2}`, -1},
+		{"token count too large", `{"type":"PLANNER_RESPONSE","cache_read_tokens":100000001}`, -1},
+		{"malformed", `{"type":"PLANNER_RESPONSE","input_tokens":5`, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := (agyAgent{}).ChatContext([]byte(tc.line))
+			if tc.used < 0 && got != nil || tc.used >= 0 && (got == nil || got.Used != tc.used) {
+				t.Fatalf("usage = %+v, want %d", got, tc.used)
+			}
+		})
+	}
+}
+
+func TestAgyChatToolImageCount(t *testing.T) {
+	media := []any{
+		map[string]any{"mime_type": "image/png", "uri": 42},
+		map[string]any{"mime_type": "image/tiff", "uri": "/home/u/step_3.tiff"},
+		map[string]any{"mime_type": "image/jpeg", "uri": nil},
+		map[string]any{"mime_type": "IMAGE/PNG", "uri": "/home/u/step_3.png"},
+		"not an object",
+		map[string]any{"mime_type": "image/webp", "uri": "/home/u/step_3.webp"},
+	}
+	for _, tc := range []struct {
+		media []any
+		want  int
+	}{
+		{media, 2},
+		{slices.Repeat(media, proto.MaxChatAttachments), proto.MaxChatAttachments},
+	} {
+		line := chatImageJSON(t, map[string]any{"step_index": 3, "type": "GENERIC", "media": tc.media})
+		rows, _, _ := (agyAgent{}).ChatRecord(line)
+		if len(rows) != 1 || rows[0].Kind != proto.ChatKindToolResult || rows[0].ToolID != "s3" || rows[0].Images != tc.want {
+			t.Fatalf("rows = %+v, want result with %d images", rows, tc.want)
 		}
 	}
 }

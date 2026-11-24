@@ -25,34 +25,38 @@ func agyStatuslineInput(t *testing.T) []byte {
 }
 
 func TestAgyStatuslineMapping(t *testing.T) {
-	env := Env{Getenv: func(k string) string {
-		if k == "HOME" {
-			return "/temporary-home"
-		}
-		return ""
-	}}
 	for _, tc := range []struct{ state, pending, want string }{
 		{"idle", "false", proto.StateIdle}, {"idle", "true", proto.StateIdle},
 		{"working", "false", proto.StateRunning}, {"working", "true", ""},
 		{"tool_use", "false", proto.StateRunning}, {"tool_use", "true", proto.StateWaiting},
-		{"unknown", "false", ""},
+		{"unknown", "false", ""}, {"idle", "42", ""},
 	} {
 		input := []byte(`{"conversation_id":"` + agyStatuslineID + `","agent_state":"` + tc.state + `","tool_confirmation_pending":` + tc.pending + `}`)
-		got := parseAgyStatusline(input, env)
-		if tc.want == "" {
-			if got != nil {
-				t.Fatal("unmapped status reported")
-			}
-			continue
-		}
-		if got == nil || got.State != tc.want || got.TurnEnd || got.Agent.Kind != proto.AgentAgy || got.Agent.TranscriptPath != agyTranscript("/temporary-home/.gemini", agyStatuslineID) || got.Validate() != nil {
+		got, ok := parseAgyStatusline(input)
+		if !ok || got.State != tc.want || got.ID != agyStatuslineID {
 			t.Fatalf("mapping %s/%s: %+v", tc.state, tc.pending, got)
 		}
 	}
 	for _, id := range []string{"", "../escape", "bad", strings.ToUpper(agyStatuslineID)} {
 		input := []byte(`{"conversation_id":"` + id + `","agent_state":"idle"}`)
-		if parseAgyStatusline(input, env) != nil {
+		if _, ok := parseAgyStatusline(input); ok {
 			t.Fatal("invalid identity accepted")
+		}
+	}
+}
+
+func TestAgyStatuslineWindowParsing(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want int
+	}{
+		{"0", 0}, {"-1", 0}, {"1", 1}, {"100000000", 100000000}, {"100000001", 0},
+		{"1.0", 0}, {"1e6", 0}, {`"10"`, 0}, {"null", 0}, {"18446744073709551616", 0},
+	} {
+		input := []byte(`{"conversation_id":"` + agyStatuslineID + `","agent_state":42,"context_window":{"context_window_size":` + tc.raw + `}}`)
+		got, ok := parseAgyStatusline(input)
+		if !ok || got.State != "" || got.Window != tc.want {
+			t.Errorf("window %s: %+v", tc.raw, got)
 		}
 	}
 }
@@ -131,26 +135,70 @@ func runAgyStatusline(t *testing.T, f *fakeTerminal, input []byte) time.Duration
 
 func TestAgyStatuslineReportDedupAndSentinel(t *testing.T) {
 	requireHookLinux(t)
-	f := newHookTerminal(t, fakeOpts{})
+	f := newHookTerminal(t, fakeOpts{hello: func(context.Context, *proto.Request, proto.HelloParams) (any, error) {
+		return proto.HelloResult{Protocol: proto.Version, Methods: []string{proto.MethodSessionStatus, proto.MethodAgentModel}}, nil
+	}})
 	input := agyStatuslineInput(t)
-	runAgyStatusline(t, f, input)
-	if hookCallCount(f) != 1 {
-		t.Fatal("no report")
-	}
-	call := f.lastCall(t)
-	var got proto.SessionStatusParams
-	if call.method != proto.MethodSessionStatus || json.Unmarshal(call.params, &got) != nil || got.State != proto.StateWaiting || got.TurnEnd || got.Agent.TranscriptPath != agyTranscript(path.Join(f.home, ".gemini"), agyStatuslineID) {
-		t.Fatal("incorrect status report")
-	}
 	cache := path.Join(f.home, ".phroura/run/statusline/agy-"+agyStatuslineID)
-	b, err := os.ReadFile(cache)
-	if err != nil {
-		t.Fatal(err)
+	wantPath := agyTranscript(path.Join(f.home, ".gemini"), agyStatuslineID)
+	var calls, connections int
+	check := func(input []byte, state string, window int, cachedState string, cachedWindow int) {
+		t.Helper()
+		runAgyStatusline(t, f, input)
+		f.mu.Lock()
+		added := append([]fakeCall(nil), f.calls[calls:]...)
+		f.mu.Unlock()
+		if state != "" {
+			var p proto.SessionStatusParams
+			want := proto.StatusAgent{Kind: proto.AgentAgy, SessionID: agyStatuslineID, TranscriptPath: wantPath}
+			if len(added) == 0 || added[0].method != proto.MethodSessionStatus || json.Unmarshal(added[0].params, &p) != nil ||
+				p.Validate() != nil || p.State != state || p.TurnEnd || p.Agent == nil || *p.Agent != want {
+				t.Fatal("incorrect status report")
+			}
+			added = added[1:]
+			calls++
+		}
+		if window != 0 {
+			var p proto.AgentModelParams
+			want := proto.ModelAgent{Kind: proto.AgentAgy, SessionID: agyStatuslineID, TranscriptPath: wantPath}
+			if len(added) == 0 || added[0].method != proto.MethodAgentModel || json.Unmarshal(added[0].params, &p) != nil ||
+				p.Validate() != nil || p.Agent != want || p.Model != (proto.ChatModel{Window: window}) {
+				t.Fatal("incorrect window report")
+			}
+			added = added[1:]
+			calls++
+		}
+		if state != "" || window != 0 {
+			connections++
+		}
+		if len(added) != 0 || statuslineConnections(f) != connections {
+			t.Fatal("unexpected report or connection")
+		}
+		b, err := os.ReadFile(cache)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if json.Unmarshal(b, &fields) != nil || len(fields) != 4 || fields["state"] != cachedState ||
+			fields["window"] != float64(cachedWindow) || fields["conn"] == "" || fields["pid"] == nil {
+			t.Fatal("incorrect deduplication cache")
+		}
 	}
-	var fields map[string]any
-	if json.Unmarshal(b, &fields) != nil || len(fields) != 3 || fields["state"] != proto.StateWaiting || fields["conn"] == "" || fields["pid"] == nil {
-		t.Fatal("cache holds more than connection, agent process and state")
-	}
+	check(input, proto.StateWaiting, 1048576, proto.StateWaiting, 1048576)
+	check(input, "", 0, proto.StateWaiting, 1048576)
+	input = bytes.ReplaceAll(input, []byte("user@example.com"), []byte("agy-sentinel@example.test"))
+	check(input, "", 0, proto.StateWaiting, 1048576)
+	input = bytes.Replace(input, []byte(`"context_window_size": 1048576`), []byte(`"context_window_size": 1000000`), 1)
+	check(input, "", 1000000, proto.StateWaiting, 1000000)
+	input = bytes.Replace(input, []byte(`"tool_confirmation_pending": true`), []byte(`"tool_confirmation_pending": false`), 1)
+	check(input, proto.StateRunning, 0, proto.StateRunning, 1000000)
+	withoutWindow := bytes.Replace(input, []byte(`"context_window_size": 1000000`), []byte(`"context_window_size": null`), 1)
+	check(withoutWindow, "", 0, proto.StateRunning, 1000000)
+	unknownState := bytes.Replace(input, []byte(`"agent_state": "tool_use"`), []byte(`"agent_state": "future"`), 1)
+	unknownState = bytes.Replace(unknownState, []byte(`"context_window_size": 1000000`), []byte(`"context_window_size": 131072`), 1)
+	check(unknownState, "", 131072, proto.StateRunning, 131072)
+	check(unknownState, "", 0, proto.StateRunning, 131072)
+
 	info, err := os.Stat(cache)
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal("unsafe file mode")
@@ -158,20 +206,6 @@ func TestAgyStatuslineReportDedupAndSentinel(t *testing.T) {
 	info, err = os.Stat(path.Dir(cache))
 	if err != nil || info.Mode().Perm() != 0700 {
 		t.Fatal("unsafe directory mode")
-	}
-	runAgyStatusline(t, f, input)
-	if statuslineConnections(f) != 1 {
-		t.Fatal("duplicate reconnected")
-	}
-	// Unrelated fields cannot change deduplication or produce a usage cache.
-	runAgyStatusline(t, f, bytes.ReplaceAll(input, []byte("user@example.com"), []byte("another@example.com")))
-	if statuslineConnections(f) != 1 {
-		t.Fatal("account influenced deduplication")
-	}
-	input = bytes.Replace(input, []byte(`"tool_confirmation_pending": true`), []byte(`"tool_confirmation_pending": false`), 1)
-	runAgyStatusline(t, f, input)
-	if hookCallCount(f) != 2 {
-		t.Fatal("state change omitted")
 	}
 	tokenName := tokenPath(f.sock)
 	info, err = os.Stat(tokenName)
@@ -181,13 +215,7 @@ func TestAgyStatuslineReportDedupAndSentinel(t *testing.T) {
 	if err = os.Chtimes(tokenName, info.ModTime(), info.ModTime().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	runAgyStatusline(t, f, input)
-	if hookCallCount(f) != 3 {
-		t.Fatal("new connection identity omitted")
-	}
-	if _, err = os.Stat(path.Join(f.home, ".phroura/run/usage")); !os.IsNotExist(err) {
-		t.Fatal("agy touched usage cache")
-	}
+	check(input, proto.StateRunning, 1000000, proto.StateRunning, 1000000)
 	// Inspect every file the helper wrote, including any logs, without echoing payloads.
 	var scan func(string)
 	scan = func(dir string) {
@@ -208,16 +236,98 @@ func TestAgyStatuslineReportDedupAndSentinel(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bytes.Contains(data, []byte("user@example.com")) || bytes.Contains(data, []byte("another@example.com")) {
+			if bytes.Contains(data, []byte("user@example.com")) || bytes.Contains(data, []byte("agy-sentinel@example.test")) {
 				t.Fatal("account sentinel persisted")
 			}
 		}
 	}
 	scan(path.Join(f.home, ".phroura"))
-	for _, forbidden := range []string{"user@example.com", "quota", "Gemini", "<ws>"} {
-		if bytes.Contains(call.params, []byte(forbidden)) {
-			t.Fatal("unrelated input reported")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, call := range f.calls {
+		for _, forbidden := range []string{"user@example.com", "agy-sentinel@example.test", "quota", "Gemini", "<ws>"} {
+			if bytes.Contains(call.params, []byte(forbidden)) {
+				t.Fatal("unrelated input reported")
+			}
 		}
+	}
+}
+
+func TestAgyStatuslineProcessChange(t *testing.T) {
+	requireHookLinux(t)
+	const pid = 48211 // parent PID from testEnv
+	root := writeProcTree(t, fakeProc{pid: pid, ppid: 1, comm: "agy"})
+	f := newHookTerminal(t, fakeOpts{procRoot: root, hello: func(context.Context, *proto.Request, proto.HelloParams) (any, error) {
+		return proto.HelloResult{Protocol: proto.Version, Methods: []string{proto.MethodSessionStatus, proto.MethodAgentModel}}, nil
+	}})
+	input := agyStatuslineInput(t)
+	runAgyStatusline(t, f, input)
+	runAgyStatusline(t, f, input)
+	if hookCallCount(f) != 2 || statuslineConnections(f) != 1 {
+		t.Fatal("same reporter was not deduplicated")
+	}
+	if err := os.Remove(path.Join(root, "48211/stat")); err != nil {
+		t.Fatal(err)
+	}
+	runAgyStatusline(t, f, input)
+	if hookCallCount(f) != 4 || statuslineConnections(f) != 2 {
+		t.Fatal("changed reporter did not resend both reports")
+	}
+}
+
+// A terminal that does not take one of the two reports is not asked again at
+// every refresh: what it does not take counts as told to that connection.
+func TestAgyStatuslineWindowCapabilityAndFailure(t *testing.T) {
+	requireHookLinux(t)
+	for _, tc := range []struct {
+		name       string
+		methods    []string
+		failWindow bool
+		wantCalls  int
+	}{
+		{"status only", []string{proto.MethodSessionStatus}, false, 1},
+		{"window only", []string{proto.MethodAgentModel}, false, 1},
+		{"window failure", []string{proto.MethodSessionStatus, proto.MethodAgentModel}, true, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newHookTerminal(t, fakeOpts{
+				hello: func(context.Context, *proto.Request, proto.HelloParams) (any, error) {
+					return proto.HelloResult{Protocol: proto.Version, Methods: tc.methods}, nil
+				},
+				handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+					if tc.failWindow && req.Method == proto.MethodAgentModel {
+						return nil, proto.Errorf(proto.CodeNotReady, "test model failure")
+					}
+					return map[string]any{}, nil
+				},
+			})
+			runAgyStatusline(t, f, agyStatuslineInput(t))
+			if hookCallCount(f) != tc.wantCalls {
+				t.Fatal("unexpected reports")
+			}
+			name := path.Join(f.home, ".phroura/run/statusline/agy-"+agyStatuslineID)
+			b, err := os.ReadFile(name)
+			if tc.failWindow {
+				// The state it took is kept; the window it failed is told again.
+				var cached agyStatuslineRecord
+				if err != nil || json.Unmarshal(b, &cached) != nil || cached.State != proto.StateWaiting || cached.Window != 0 {
+					t.Fatal("cache did not keep what the terminal took")
+				}
+				runAgyStatusline(t, f, agyStatuslineInput(t))
+				if statuslineConnections(f) != 2 || hookCallCount(f) != tc.wantCalls+1 {
+					t.Fatal("the failed window was not the only report told again")
+				}
+				return
+			}
+			var cached agyStatuslineRecord
+			if err != nil || json.Unmarshal(b, &cached) != nil || cached.State != proto.StateWaiting || cached.Window != 1048576 {
+				t.Fatal("cache did not take what this connection was told or does not take")
+			}
+			runAgyStatusline(t, f, agyStatuslineInput(t))
+			if statuslineConnections(f) != 1 || hookCallCount(f) != tc.wantCalls {
+				t.Fatal("asked again for what the terminal does not take")
+			}
+		})
 	}
 }
 
@@ -299,6 +409,11 @@ func TestAgyStatuslineCacheSafety(t *testing.T) {
 			if kind == "offline" || kind == "token" {
 				if _, err := os.Lstat(cache); !os.IsNotExist(err) {
 					t.Fatal("cache unexpectedly written")
+				}
+				if kind == "token" {
+					if _, err := os.Lstat(path.Join(f.home, ".phroura/run/usage")); !os.IsNotExist(err) {
+						t.Fatal("token-bearing usage cache unexpectedly written")
+					}
 				}
 			} else {
 				b, err := os.ReadFile(cache)

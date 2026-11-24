@@ -49,6 +49,11 @@ func (s *serveState) chatImage(ctx context.Context, p proto.ChatImageParams) (an
 	if !boundary || p.Offset >= info.Size() {
 		return nil, proto.Errorf(proto.CodeInvalidParams, "invalid chat image position")
 	}
+	// A line a later /rewind took back is not on the branch the Chat shows (agy,
+	// ADR-0106): its images are gone with it.
+	if validity, err := c.recordValidity(ctx, f, info.Size()); err != nil || !validity.valid(p.Offset) {
+		return nil, chatImageMissing()
+	}
 	// ReadAt via SectionReader leaves the subscription worker's cursor alone.
 	reader := bufio.NewReader(io.NewSectionReader(f, p.Offset, proto.MaxChatLineBytes+1))
 	var line []byte
@@ -77,6 +82,8 @@ func (s *serveState) chatImage(ctx context.Context, p proto.ChatImageParams) (an
 	var imageErr *proto.Error
 	if p.ToolID == "" {
 		result, imageErr = adapter.ChatUserImage(ctx, line, p.Image, p.From)
+	} else if files, ok := c.reader.(chatToolFileImageReader); ok {
+		result, imageErr = files.ChatToolFileImage(ctx, s.cli.env, c.path, line, p.ToolID, p.Image, p.From)
 	} else {
 		var mediaType string
 		var data []byte
@@ -412,17 +419,25 @@ func chatLocalImage(ctx context.Context, name string, from int64) (proto.ChatIma
 	if err != nil || !info.Mode().IsRegular() || !os.SameFile(before, info) || info.Size() == 0 {
 		return missing, chatImageMissing()
 	}
-	if info.Size() > proto.MaxChatImageBytes {
+	return chatFileImageChunk(ctx, f, info.Size(), from)
+}
+
+func chatFileImageChunk(ctx context.Context, f *os.File, size, from int64) (proto.ChatImageResult, *proto.Error) {
+	missing := proto.ChatImageResult{}
+	if size > proto.MaxChatImageBytes {
 		return missing, chatImageTooLarge()
 	}
-	if from < 0 || from >= info.Size() {
+	if size == 0 {
+		return missing, proto.Errorf(proto.CodeUnsupported, "unsupported chat image type")
+	}
+	if from < 0 || from >= size {
 		return missing, proto.Errorf(proto.CodeInvalidParams, "invalid chat image range")
 	}
 	if ctx.Err() != nil {
 		return missing, chatImageMissing()
 	}
 	var header [12]byte
-	n, err := f.ReadAt(header[:min(int64(len(header)), info.Size())], 0)
+	n, err := f.ReadAt(header[:min(int64(len(header)), size)], 0)
 	if err != nil {
 		return missing, chatImageMissing()
 	}
@@ -439,12 +454,12 @@ func chatLocalImage(ctx context.Context, name string, from int64) (proto.ChatIma
 	default:
 		return missing, proto.Errorf(proto.CodeUnsupported, "unsupported chat image type")
 	}
-	data := make([]byte, min(proto.ChatImageChunk, info.Size()-from))
+	data := make([]byte, min(proto.ChatImageChunk, size-from))
 	if ctx.Err() != nil {
 		return missing, chatImageMissing()
 	}
 	if _, err := f.ReadAt(data, from); err != nil {
 		return missing, chatImageMissing()
 	}
-	return proto.ChatImageResult{MediaType: mediaType, Size: info.Size(), From: from, Data: data}, nil
+	return proto.ChatImageResult{MediaType: mediaType, Size: size, From: from, Data: data}, nil
 }

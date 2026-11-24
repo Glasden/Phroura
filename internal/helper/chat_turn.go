@@ -15,15 +15,19 @@ import (
 const maxChatTurnContent = 16 << 20
 
 type chatTurnRecord struct {
-	file   *os.File
-	size   int64
-	reader chatTurnReader
+	file           *os.File
+	size           int64
+	reader         chatTurnReader
+	neighborReader chatTurnNeighborReader
 }
 
 func (s *serveState) openChatTurn(agent, record, identity string) (*chatTurnRecord, error) {
 	spec, ok := proto.LookupAgent(agent)
-	a, supported := lookupAdapter(agent).(chatTurnReader)
-	if !ok || !spec.Chat || !supported {
+	adapter := lookupAdapter(agent)
+	a, supported := adapter.(chatReader)
+	reader, singleLine := adapter.(chatTurnReader)
+	neighborReader, multiLine := adapter.(chatTurnNeighborReader)
+	if !ok || !spec.Chat || !supported || !(singleLine || multiLine) {
 		return nil, proto.Errorf(proto.CodeUnsupported, "agent does not support chat")
 	}
 	if !a.ChatPath(record) {
@@ -37,7 +41,64 @@ func (s *serveState) openChatTurn(agent, record, identity string) (*chatTurnReco
 		f.Close()
 		return nil, chatNotFound()
 	}
-	return &chatTurnRecord{file: f, size: info.Size(), reader: a}, nil
+	return &chatTurnRecord{file: f, size: info.Size(), reader: reader, neighborReader: neighborReader}, nil
+}
+
+// visitLine hands look the complete record in [start, end), its newline
+// left out. An oversized one ends the looking: what it is (a user's message,
+// past which is another turn) is not known.
+func (r *chatTurnRecord) visitLine(start, end int64, look func([]byte) bool) (bool, error) {
+	length := end - start - 1
+	if length > proto.MaxChatLineBytes {
+		return false, nil
+	}
+	line := make([]byte, length)
+	if _, err := r.file.ReadAt(line, start); err != nil {
+		return false, err
+	}
+	return look(line), nil
+}
+
+// before hands look the complete records before start, nearest first, at most
+// 256 of them within 16 MiB, till look says false.
+func (r *chatTurnRecord) before(ctx context.Context, start int64, look func([]byte) bool) {
+	floor := max(0, start-(16<<20))
+	reverse := chatReverse{f: r.file, floor: floor}
+	for range 256 {
+		if start <= floor {
+			return
+		}
+		previous, err := reverse.previous(ctx, start)
+		if err != nil {
+			return
+		}
+		if previous == floor {
+			// The byte budget can end in the middle of a record.
+			if boundary, err := chatBoundary(r.file, floor, r.size); err != nil || !boundary {
+				return
+			}
+		}
+		if more, err := r.visitLine(previous, start, look); err != nil || !more {
+			return
+		}
+		start = previous
+	}
+}
+
+// after hands look the complete records from end on, nearest first, at most
+// 16 of them, till look says false.
+func (r *chatTurnRecord) after(ctx context.Context, end int64, look func([]byte) bool) {
+	forward := chatForward{f: r.file}
+	for range 16 {
+		next, err := forward.next(ctx, end, r.size)
+		if err != nil || next == end {
+			return
+		}
+		if more, err := r.visitLine(end, next, look); err != nil || !more {
+			return
+		}
+		end = next
+	}
 }
 
 func (r *chatTurnRecord) line(ctx context.Context, change proto.ChatTurnChange) ([]byte, bool) {
@@ -107,6 +168,10 @@ func (r *chatTurnRecord) versions(ctx context.Context, file proto.ChatTurnFileSp
 	now, readable := chatTurnNow(ctx, file.Path)
 	if !readable {
 		return nil, now, false
+	}
+	if r.neighborReader != nil {
+		old, known = r.neighborReader.ChatTurnBefore(ctx, r, file, now)
+		return old, now, known
 	}
 	old, known = r.reader.ChatTurnBefore(ctx, func(c proto.ChatTurnChange) ([]byte, bool) { return r.line(ctx, c) }, file, now)
 	return old, now, known

@@ -15,14 +15,34 @@ import (
 )
 
 const (
-	maxUsageTail = 1 << 20
-	maxUsageFile = 4 << 10
+	maxUsageTail            = 1 << 20
+	maxUsageFile            = 4 << 10
+	maxStatuslineUsageFiles = 64 // per agent
 )
 
 type usageRecord struct {
 	Home   string             `json:"home"`
 	At     string             `json:"at"`
 	Limits []proto.UsageLimit `json:"limits"`
+}
+
+// The Linux helper has the private file operations for statusline usage.
+type statuslineUsageStore interface {
+	writeUsageForAgent(ctx context.Context, agent string, record usageRecord, session string)
+	readUsageForAgent(ctx context.Context, agent string) []proto.AgentUsage
+}
+
+func (c *cli) writeStatuslineUsage(ctx context.Context, agent string, record usageRecord, session string) {
+	if usage, ok := any(c).(statuslineUsageStore); ok {
+		usage.writeUsageForAgent(ctx, agent, record, session)
+	}
+}
+
+func (c *cli) readStatuslineUsage(ctx context.Context, agent string) []proto.AgentUsage {
+	if usage, ok := any(c).(statuslineUsageStore); ok {
+		return usage.readUsageForAgent(ctx, agent)
+	}
+	return nil
 }
 
 func usageObject(raw json.RawMessage) map[string]json.RawMessage {

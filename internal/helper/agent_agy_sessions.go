@@ -2,6 +2,7 @@ package helper
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -17,10 +18,11 @@ import (
 const agyMetadataLimit = 4 << 20
 
 var agyUserPrefix = regexp.MustCompile(`^\{"step_index":[0-9]+,"source":"USER_EXPLICIT","type":"USER_INPUT"`)
+var agyIndexFiles = [...]string{"cache/conversation_metadata.json", "cache/last_conversations.json", "history.jsonl"}
 
 func (a agyAgent) FindTranscripts(s *sessionScan, root string, since time.Time) {
 	// A transcript cache hit still keeps its index dependencies alive in the cache.
-	for _, relative := range []string{"cache/conversation_metadata.json", "cache/last_conversations.json", "history.jsonl"} {
+	for _, relative := range agyIndexFiles {
 		s.seen[path.Join(root, "antigravity-cli", relative)] = true
 	}
 	s.readDir(path.Join(root, "antigravity-cli/brain"), func(dir os.DirEntry) {
@@ -120,8 +122,8 @@ func (s *sessionScan) agySessionIndexes(root string) map[string]proto.AgentSessi
 		return merged
 	}
 	merged := make(map[string]proto.AgentSession)
-	for _, relative := range []string{"cache/conversation_metadata.json", "cache/last_conversations.json", "history.jsonl"} {
-		name := path.Join(root, "antigravity-cli", relative)
+	for _, relative := range agyIndexFiles {
+		name := path.Join(key, relative)
 		for id, value := range s.agySessionIndex(name) {
 			current := merged[id]
 			if current.CWD == "" {
@@ -135,6 +137,13 @@ func (s *sessionScan) agySessionIndexes(root string) map[string]proto.AgentSessi
 	}
 	s.indexes[key] = merged
 	return merged
+}
+
+// Chat owns a separate cache because its subscription worker can read the
+// indexes concurrently with sessions.list.
+func agySessionWorkspace(ctx context.Context, root, id string, cache *sessionCache) string {
+	scan := sessionScan{ctx: ctx, cache: cache, seen: make(map[string]bool)}
+	return scan.agySessionIndexes(root)[id].CWD
 }
 
 func (s *sessionScan) agySessionIndex(name string) map[string]proto.AgentSession {

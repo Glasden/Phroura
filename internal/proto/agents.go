@@ -369,7 +369,8 @@ var Agents = []AgentSpec{
 		ChatSend: true, ChatComposer: true, ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
 		ChatPrompt: true, ChatKeys: true, ChatFill: true, ChatInterrupt: true,
 		SelfWaitingNotify: true, ChatInferInterrupt: true,
-		ChatBeforeRecord: true, ModelCatalog: true, UsageProbe: true,
+		ChatBeforeRecord: true, ModelCatalog: true, StatuslineWindow: true,
+		Usage: true, UsageProbe: true,
 		ChatAttachments: true, ChatImageWait: true, ChatAttachmentsNeedText: true,
 		// ADR-0090 §2: live picker with the Orchestrator's roles.
 		ChatModel: true, ChatModelCatalog: true, ChatModelLive: true, ChatModelRoles: true,

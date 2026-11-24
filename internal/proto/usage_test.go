@@ -42,11 +42,11 @@ func TestUsageProtocolVectors(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(result)), &r); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Usage) != 2 {
+	if len(r.Usage) != 3 || !slices.Equal(UsageAgents, []string{AgentClaude, AgentCodex, AgentAgy}) {
 		t.Fatal("incomplete result")
 	}
-	for _, u := range r.Usage {
-		if !u.Valid() {
+	for i, u := range r.Usage {
+		if !u.Valid() || u.Agent != UsageAgents[i] {
 			t.Fatalf("invalid usage vector: %+v", u)
 		}
 	}
@@ -55,6 +55,10 @@ func TestUsageProtocolVectors(t *testing.T) {
 	}
 	if r.Usage[1].Account != "5c1f0e7a92d4b836" || r.Usage[0].Account != "" {
 		t.Fatalf("account vector: %+v", r.Usage)
+	}
+	spec, ok := LookupAgent(AgentAgy)
+	if !ok || !spec.Usage || spec.UsageRecords || !spec.StatuslineWindow || !spec.UsageProbe {
+		t.Fatal("incorrect agy usage or statusline capabilities")
 	}
 }
 

@@ -21,7 +21,6 @@ func (c *Client) UsageRead(ctx context.Context, p proto.UsageReadParams) ([]prot
 	seen := make(map[[2]string]bool)
 	for _, u := range r.Usage {
 		key := [2]string{u.Agent, u.Home}
-		// agy's come only when asked (usage.probe, §6.33).
 		if !u.Valid() || !slices.Contains(proto.UsageAgents, u.Agent) || seen[key] {
 			continue
 		}

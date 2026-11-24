@@ -60,12 +60,23 @@ func (s *serveState) chatSearch(ctx context.Context, req *proto.Request, p proto
 	c.searchCancel = cancel
 	limits := s.chatSearchLimits.defaults()
 	return s.deferSearch(searchCtx, cancel, req, func() (any, error) {
-		deadline := limits.now().Add(limits.time)
 		end, err := chatSearchEnd(searchCtx, f, info.Size(), p.Before)
 		if err != nil {
 			return nil, err
 		}
 		search := newTranscriptSearch(f, c.reader, p.Text, p.Scope)
+		if _, stepped := c.reader.(chatStepReader); stepped && end > 0 {
+			// Through the last complete record, not only through end: a rewind
+			// after end takes lines before it back too. Only what the subscription
+			// has not read yet is read for this; a newer search or unsubscribe
+			// stops it, and the time for the search itself starts after it, so
+			// that each page moves on (§6.28).
+			search.validity, err = c.recordValidity(searchCtx, f, info.Size())
+			if err != nil {
+				return nil, chatNotFound()
+			}
+		}
+		deadline := limits.now().Add(limits.time)
 		result, err := search.transcript(searchCtx, end, p.HitLimit(), limits.bytes, func() bool {
 			return !limits.now().Before(deadline)
 		}, true)
@@ -125,6 +136,7 @@ type transcriptSearch struct {
 	prefilter searchPrefilter
 	reverse   chatReverse
 	raw       []byte
+	validity  chatRecordValidity
 }
 
 func newTranscriptSearch(f *os.File, reader chatReader, text, scope string) transcriptSearch {
@@ -189,7 +201,7 @@ func (s *transcriptSearch) transcript(ctx context.Context, end int64, limit int,
 
 func (s *transcriptSearch) recordHits(ctx context.Context, start, end int64, limit int) ([]proto.ChatSearchHit, error) {
 	size := end - start - 1 // the final newline is outside the JSON value
-	if size == 0 || size > proto.MaxChatLineBytes {
+	if size == 0 || size > proto.MaxChatLineBytes || !s.validity.valid(start) {
 		return nil, nil
 	}
 	if len(s.prefilter.needle) > 0 {

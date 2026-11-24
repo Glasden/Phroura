@@ -11,7 +11,9 @@ import (
 	"phroura/internal/proto"
 )
 
-func (cache *statuslineCache) readUsage(name string) (usageRecord, bool) {
+var _ statuslineUsageStore = (*cli)(nil)
+
+func (cache *statuslineCache) readUsage(agent, name string) (usageRecord, bool) {
 	var record usageRecord
 	f, err := cache.open(name)
 	if err != nil {
@@ -24,7 +26,7 @@ func (cache *statuslineCache) readUsage(name string) (usageRecord, bool) {
 	}
 	// A missing/null percentage must not decode to the valid value zero.
 	var limits []json.RawMessage
-	if json.Unmarshal(usageObject(b)["limits"], &limits) != nil {
+	if json.Unmarshal(usageObject(b)["limits"], &limits) != nil || len(limits) != len(record.Limits) {
 		return record, false
 	}
 	for i, raw := range limits {
@@ -34,14 +36,14 @@ func (cache *statuslineCache) readUsage(name string) (usageRecord, bool) {
 		}
 		record.Limits[i].Used = used
 	}
-	u := proto.AgentUsage{Agent: proto.AgentClaude, Home: record.Home, At: record.At, Limits: record.Limits}
-	return record, u.Valid() && usageFilename(record.Home) == name
+	u := proto.AgentUsage{Agent: agent, Home: record.Home, At: record.At, Limits: record.Limits}
+	return record, u.Valid() && statuslineUsageFilename(agent, record.Home) == name
 }
 
 // readUsageSession reads what a session told last (ADR-0095); not seen when
 // there is none fit to read.
-func (cache *statuslineCache) readUsageSession(session string) ([]proto.UsageLimit, bool) {
-	f, err := cache.open(usageSessionFilename(session))
+func (cache *statuslineCache) readUsageSession(name string) ([]proto.UsageLimit, bool) {
+	f, err := cache.open(name)
 	if err != nil {
 		return nil, false
 	}
@@ -51,18 +53,39 @@ func (cache *statuslineCache) readUsageSession(session string) ([]proto.UsageLim
 	if err != nil || len(b) > maxUsageFile || json.Unmarshal(b, &s) != nil || len(s.Limits) == 0 || len(s.Limits) > proto.MaxUsageLimits {
 		return nil, false
 	}
-	for i, l := range s.Limits {
-		if !l.Valid() || i > 0 && l.Window <= s.Limits[i-1].Window {
+	// A missing/null percentage must not decode to the valid value zero.
+	var limits []json.RawMessage
+	if json.Unmarshal(usageObject(b)["limits"], &limits) != nil || len(limits) != len(s.Limits) {
+		return nil, false
+	}
+	for i := range s.Limits {
+		used, ok := usagePercentage(usageObject(limits[i])["used"])
+		if !ok {
+			return nil, false
+		}
+		s.Limits[i].Used = used
+		if l := s.Limits[i]; !l.Valid() || i > 0 && l.Window <= s.Limits[i-1].Window {
 			return nil, false
 		}
 	}
 	return s.Limits, true
 }
 
-// writeClaudeUsage merges what a session's status line told into its
+func (c *cli) writeClaudeUsage(ctx context.Context, record usageRecord, session string) {
+	c.writeUsageForAgent(ctx, proto.AgentClaude, record, session)
+}
+
+func (c *cli) readClaudeUsage(ctx context.Context) []proto.AgentUsage {
+	return c.readUsageForAgent(ctx, proto.AgentClaude)
+}
+
+// writeUsageForAgent merges what a session's status line told into its
 // configuration directory's file (§7.5); session is "" when the input names
 // none, every telling then a first one.
-func (c *cli) writeClaudeUsage(ctx context.Context, record usageRecord, session string) {
+func (c *cli) writeUsageForAgent(ctx context.Context, agent string, record usageRecord, session string) {
+	if ctx.Err() != nil {
+		return
+	}
 	cache, err := c.openReportCache("usage")
 	if err != nil {
 		return
@@ -71,13 +94,14 @@ func (c *cli) writeClaudeUsage(ctx context.Context, record usageRecord, session 
 	told := record.Limits
 	var before []proto.UsageLimit
 	seen := false
+	sessionName := usageSessionFilename(agent, session)
 	if session != "" {
-		before, seen = cache.readUsageSession(session)
+		before, seen = cache.readUsageSession(sessionName)
 	}
-	name := usageFilename(record.Home)
+	name := statuslineUsageFilename(agent, record.Home)
 	write := true
-	if old, ok := cache.readUsage(name); ok && old.Home == record.Home {
-		record.Limits = mergeClaudeLimits(old.Limits, told, before, seen)
+	if old, ok := cache.readUsage(agent, name); ok && old.Home == record.Home {
+		record.Limits = mergeStatuslineLimits(old.Limits, told, before, seen)
 		at, _ := time.Parse(time.RFC3339, old.At)
 		now, _ := time.Parse(time.RFC3339, record.At)
 		// Telling what is kept confirms it, once a minute; other numbers,
@@ -93,30 +117,32 @@ func (c *cli) writeClaudeUsage(ctx context.Context, record usageRecord, session 
 		cache.write(name, record)
 	}
 	if next := withUsageLimits(before, told); session != "" && (!seen || !slices.Equal(next, before)) && ctx.Err() == nil {
-		cache.write(usageSessionFilename(session), usageSession{Limits: next})
+		cache.write(sessionName, usageSession{Limits: next})
 	}
 }
 
-func (c *cli) readClaudeUsage(ctx context.Context) []proto.AgentUsage {
+func (c *cli) readUsageForAgent(ctx context.Context, agent string) []proto.AgentUsage {
 	cache, err := c.readUsageCache()
 	if err != nil {
 		return nil
 	}
 	defer cache.Close()
+	prefix := agent + "-"
 	var result []proto.AgentUsage
 	count := 0
-	for count < maxClaudeUsageFiles && ctx.Err() == nil {
+	for count < maxStatuslineUsageFiles && ctx.Err() == nil {
 		entries, err := cache.ReadDir(64)
 		for _, entry := range entries {
 			name := entry.Name()
-			if len(name) != len("claude-")+16 || !strings.HasPrefix(name, "claude-") || strings.ContainsFunc(name[7:], func(r rune) bool { return !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') }) {
+			digest, ok := strings.CutPrefix(name, prefix)
+			if !ok || !proto.ValidUsageAccount(digest) {
 				continue
 			}
 			count++
-			if r, ok := cache.readUsage(name); ok {
-				result = append(result, proto.AgentUsage{Agent: proto.AgentClaude, Home: r.Home, At: r.At, Limits: r.Limits})
+			if r, ok := cache.readUsage(agent, name); ok {
+				result = append(result, proto.AgentUsage{Agent: agent, Home: r.Home, At: r.At, Limits: r.Limits})
 			}
-			if count == maxClaudeUsageFiles || ctx.Err() != nil {
+			if count == maxStatuslineUsageFiles || ctx.Err() != nil {
 				break
 			}
 		}

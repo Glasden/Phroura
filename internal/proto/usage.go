@@ -37,7 +37,7 @@ const (
 	UsageProbeFailed      = "failed"
 )
 
-// The windows Claude's statusline input tells (§7.5), in minutes.
+// The windows Claude and agy statusline inputs tell (§7.5), in minutes.
 const (
 	UsageFiveHours = 300
 	UsageSevenDays = 10080

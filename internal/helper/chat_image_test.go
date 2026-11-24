@@ -8,11 +8,97 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"path"
 	"strings"
 	"testing"
 
 	"phroura/internal/proto"
 )
+
+func TestAgyChatImageFile(t *testing.T) {
+	root := t.TempDir()
+	record := agyTranscript(root, agyTestID)
+	media := path.Join(path.Dir(record), "media")
+	uri := "file://" + path.Join(path.Dir(agyTranscript("/home/u/agyh/.gemini", agyTestID)), "media") + "/"
+	data := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte("x"), proto.ChatImageChunk)...)
+	writeTestFile(t, path.Join(media, "picture.png"), string(data))
+	writeTestFile(t, path.Join(media, "_picture.png"), string(data))
+	writeTestFile(t, path.Join(media, "unknown.png"), "unknown header")
+	writeTestFile(t, path.Join(media, "empty.png"), "")
+	if err := os.Mkdir(path.Join(media, "dir.png"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path.Join(media, "picture.png"), path.Join(media, "symlink.png")); err != nil {
+		t.Fatal(err)
+	}
+	large, err := os.Create(path.Join(media, "large.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = large.Truncate(proto.MaxChatImageBytes + 1)
+	large.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, uri, toolID string
+		image             int
+		from              int64
+		wrongOwner        bool
+		code              int
+	}{
+		{name: "different HOME", uri: uri + "picture.png"},
+		{name: "next chunk without scheme", uri: strings.TrimPrefix(uri, "file://") + "picture.png", from: proto.ChatImageChunk},
+		{name: "wrong conversation", uri: strings.Replace(uri, agyTestID, "bbbbbbb0-0000-4000-8000-000000000000", 1) + "picture.png", code: proto.CodeNotFound},
+		{name: "symlink leaf", uri: uri + "symlink.png", code: proto.CodeNotFound},
+		{name: "wrong owner", uri: uri + "picture.png", wrongOwner: true, code: proto.CodeNotFound},
+		{name: "non-regular file", uri: uri + "dir.png", code: proto.CodeNotFound},
+		{name: "too large", uri: uri + "large.png", code: proto.CodeTooLarge},
+		{name: "unknown header", uri: uri + "unknown.png", code: proto.CodeUnsupported},
+		{name: "empty file", uri: uri + "empty.png", code: proto.CodeUnsupported},
+		{name: "wrong step", uri: uri + "picture.png", toolID: "s2", code: proto.CodeNotFound},
+		{name: "wrong directory", uri: strings.Replace(uri, "/logs/media/", "/logs/other/", 1) + "picture.png", code: proto.CodeNotFound},
+		{name: "unclean URI", uri: uri + "../media/picture.png", code: proto.CodeNotFound},
+		{name: "invalid leaf", uri: uri + "_picture.png", code: proto.CodeNotFound},
+		{name: "relative URI", uri: "relative/picture.png", code: proto.CodeNotFound},
+		{name: "missing image", uri: uri + "picture.png", image: 1, code: proto.CodeNotFound},
+		{name: "offset past image", uri: uri + "picture.png", from: int64(len(data)), code: proto.CodeInvalidParams},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			line := chatImageJSON(t, map[string]any{
+				"step_index": 3, "type": "GENERIC", "status": "DONE",
+				"media": []any{
+					map[string]any{"mime_type": "image/bmp", "uri": uri + "ignored.bmp"},
+					map[string]any{"mime_type": "image/jpeg", "uri": tc.uri},
+				},
+			})
+			s, subscription := imageTestState(t, agyAgent{}, append(line, '\n'))
+			subscription.path = record
+			uid := os.Getuid()
+			if tc.wrongOwner {
+				uid++
+			}
+			s.cli = &cli{env: Env{Getuid: func() int { return uid }}}
+			toolID := tc.toolID
+			if toolID == "" {
+				toolID = "s3"
+			}
+			got, err := s.chatImage(context.Background(), proto.ChatImageParams{SubscriptionID: "cs_image", ToolID: toolID, Image: tc.image, From: tc.from})
+			if tc.code != 0 {
+				requireCode(t, err, tc.code)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			chunk := got.(proto.ChatImageResult)
+			if chunk.MediaType != "image/png" || chunk.Size != int64(len(data)) || chunk.From != tc.from ||
+				!bytes.Equal(chunk.Data, data[tc.from:min(tc.from+proto.ChatImageChunk, int64(len(data)))]) {
+				t.Fatalf("wrong chunk: type %s, size %d, from %d, %d bytes", chunk.MediaType, chunk.Size, chunk.From, len(chunk.Data))
+			}
+		})
+	}
+}
 
 func imageFixture(t *testing.T, name string) [][]byte {
 	t.Helper()

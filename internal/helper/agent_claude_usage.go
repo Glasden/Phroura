@@ -10,7 +10,7 @@ import (
 	"phroura/internal/proto"
 )
 
-const maxClaudeUsageFiles = 64
+const maxClaudeUsageFiles = maxStatuslineUsageFiles
 
 // ReadUsage reads what phroura statusline kept of each configuration
 // directory's limits under run/usage (§6.19, §7.5): Claude Code tells them
@@ -20,8 +20,12 @@ func (claudeAgent) ReadUsage(ctx context.Context, c *cli, _ []string) []proto.Ag
 }
 
 func usageFilename(home string) string {
+	return statuslineUsageFilename(proto.AgentClaude, home)
+}
+
+func statuslineUsageFilename(agent, home string) string {
 	sum := sha256.Sum256([]byte(home))
-	return "claude-" + hex.EncodeToString(sum[:8])
+	return agent + "-" + hex.EncodeToString(sum[:8])
 }
 
 func (c *cli) reportUsage(ctx context.Context, input []byte) {
@@ -54,12 +58,12 @@ func (c *cli) reportUsage(ctx context.Context, input []byte) {
 }
 
 // usageSession is what one session last told of each window (ADR-0095),
-// kept under run/usage as claude-session-<session ID>.
+// kept under run/usage as <agent>-session-<session ID>.
 type usageSession struct {
 	Limits []proto.UsageLimit `json:"limits"`
 }
 
-func usageSessionFilename(session string) string { return "claude-session-" + session }
+func usageSessionFilename(agent, session string) string { return agent + "-session-" + session }
 
 func usageLimitOf(limits []proto.UsageLimit, window int) (proto.UsageLimit, bool) {
 	i := slices.IndexFunc(limits, func(l proto.UsageLimit) bool { return l.Window == window })
@@ -83,7 +87,7 @@ func withUsageLimits(limits, told []proto.UsageLimit) []proto.UsageLimit {
 	return merged
 }
 
-// mergeClaudeLimits keeps each window's newest of what the file kept and what
+// mergeStatuslineLimits keeps each window's newest of what the file kept and what
 // a session's status line told; before is what the session told last, seen
 // whether it told any before (ADR-0043, ADR-0095). Every Claude Code process
 // of a configuration directory tells its own last response's limits at each
@@ -94,7 +98,7 @@ func withUsageLimits(limits, told []proto.UsageLimit) []proto.UsageLimit {
 // a session told before tells a new reading more than a point under it:
 // Claude's reset credits refill a window or give back one model's share of
 // the week, while responses in parallel differ by a point.
-func mergeClaudeLimits(kept, told, before []proto.UsageLimit, seen bool) []proto.UsageLimit {
+func mergeStatuslineLimits(kept, told, before []proto.UsageLimit, seen bool) []proto.UsageLimit {
 	merged := slices.Clone(kept)
 	for _, l := range told {
 		i := slices.IndexFunc(merged, func(k proto.UsageLimit) bool { return k.Window == l.Window })
@@ -105,7 +109,7 @@ func mergeClaudeLimits(kept, told, before []proto.UsageLimit, seen bool) []proto
 		if last, ok := usageLimitOf(before, l.Window); seen && ok && last == l {
 			continue
 		}
-		if claudeLimitNewer(l, merged[i]) || seen && claudeLimitGivesBack(l, merged[i]) {
+		if statuslineLimitNewer(l, merged[i]) || seen && statuslineLimitGivesBack(l, merged[i]) {
 			merged[i] = l
 		}
 	}
@@ -113,21 +117,25 @@ func mergeClaudeLimits(kept, told, before []proto.UsageLimit, seen bool) []proto
 	return merged
 }
 
-// claudeLimitGivesBack reports l of the same window as k, with more than a
+// usageEpsilon keeps a point exactly from reading as more than one: agy's
+// percentages are fractions, and 1.1-1 is 0.10000000000000009.
+const usageEpsilon = 1e-9
+
+// statuslineLimitGivesBack reports l of the same window as k, with more than a
 // point less used.
-func claudeLimitGivesBack(l, k proto.UsageLimit) bool {
+func statuslineLimitGivesBack(l, k proto.UsageLimit) bool {
 	lr, _ := time.Parse(time.RFC3339, l.ResetsAt)
 	kr, _ := time.Parse(time.RFC3339, k.ResetsAt)
 	half := time.Duration(l.Window) * time.Minute / 2
 	d := lr.Sub(kr)
-	return d <= half && d >= -half && l.Used < k.Used-1
+	return d <= half && d >= -half && l.Used < k.Used-1-usageEpsilon
 }
 
-// claudeLimitNewer reports l of a later window than k, or of the same one
+// statuslineLimitNewer reports l of a later window than k, or of the same one
 // with more used. The next window starts at a use after the last reset, so
 // its reset is at least a window's length later: resets within half of one
 // are the same window's.
-func claudeLimitNewer(l, k proto.UsageLimit) bool {
+func statuslineLimitNewer(l, k proto.UsageLimit) bool {
 	lr, _ := time.Parse(time.RFC3339, l.ResetsAt)
 	kr, _ := time.Parse(time.RFC3339, k.ResetsAt)
 	half := time.Duration(l.Window) * time.Minute / 2

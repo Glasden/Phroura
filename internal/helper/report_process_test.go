@@ -49,7 +49,7 @@ func TestReportsRepeatForAnotherAgentProcess(t *testing.T) {
 			// The same agent, through a shell or directly, is the same reporter.
 			run(100)
 			if statuslineConnections(f) != 1 || hookCallCount(f) != 1 {
-				t.Fatal("the same process reported twice")
+				t.Fatalf("the same process reported twice: %d connections, %d calls", statuslineConnections(f), hookCallCount(f))
 			}
 			if hello := f.lastHello(t); hello.Origin.Agent == nil || hello.Origin.Agent.PID != 100 {
 				t.Fatal("report did not come from the agent process")

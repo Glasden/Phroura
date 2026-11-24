@@ -17,12 +17,11 @@ func TestUsageReadFiltersAndPreservesErrors(t *testing.T) {
 			invalid.Home = "relative"
 			duplicate := valid
 			duplicate.At = "2026-11-12T01:00:00Z"
-			// agy's come only from usage.probe.
+			// agy's status line keeps its limits too (ADR-0090 §4).
 			agy := valid
 			agy.Agent, agy.Home = proto.AgentAgy, "/home/u/.gemini"
-			agy.Groups = []proto.UsageGroup{{Name: "Gemini Models", Limits: agy.Limits}}
 			usages := []proto.AgentUsage{invalid, agy, valid, duplicate}
-			want := []proto.AgentUsage{valid}
+			want := []proto.AgentUsage{agy, valid}
 			for i := 0; i < proto.MaxUsageEntries+3; i++ {
 				u := valid
 				u.Home = fmt.Sprintf("/account/%d", i)

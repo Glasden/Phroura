@@ -49,6 +49,11 @@ func agyEnvelope(content, tag string) string {
 	return strings.TrimSpace(body)
 }
 
+type agyChatCall struct {
+	Name string          `json:"name"`
+	Args json.RawMessage `json:"args"`
+}
+
 type agyChatRecord struct {
 	Step     int64           `json:"step_index"`
 	Type     string          `json:"type"`
@@ -58,10 +63,7 @@ type agyChatRecord struct {
 	Thinking string          `json:"thinking"`
 	Error    string          `json:"error"`
 	Media    json.RawMessage `json:"media"`
-	Calls    []struct {
-		Name string          `json:"name"`
-		Args json.RawMessage `json:"args"`
-	} `json:"tool_calls"`
+	Calls    []agyChatCall   `json:"tool_calls"`
 }
 
 var agyExitCode = regexp.MustCompile(`^Command exited with code (-?[0-9]+)(?:\.|$|\s)`)
@@ -101,15 +103,11 @@ func (agyAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *prot
 			rows = append(rows, proto.ChatRow{Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd})
 		}
 	case "GENERIC":
-		text := r.Content
-		for strings.HasPrefix(text, "Created At: ") || strings.HasPrefix(text, "Completed At: ") {
-			_, tail, more := strings.Cut(text, "\n")
-			text = tail
-			if !more {
-				break
-			}
+		text := agyResultText(r.Content)
+		row := proto.ChatRow{
+			Kind: proto.ChatKindToolResult, ToolID: "s" + strconv.FormatInt(r.Step, 10), Text: text,
+			Error: r.Status == "ERROR" || r.Status == "INVALID", Images: agyChatImages(r.Media, nil),
 		}
-		row := proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: "s" + strconv.FormatInt(r.Step, 10), Text: text, Error: r.Status == "ERROR" || r.Status == "INVALID"}
 		if m := agyExitCode.FindStringSubmatch(text); m != nil {
 			n, err := strconv.ParseInt(m[1], 10, 64)
 			row.Error = row.Error || err != nil || n != 0
@@ -138,6 +136,40 @@ func (agyAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *prot
 		rows[i].At = at
 	}
 	return rows, nil, nil
+}
+
+func agyResultText(text string) string {
+	for strings.HasPrefix(text, "Created At: ") || strings.HasPrefix(text, "Completed At: ") {
+		_, text, _ = strings.Cut(text, "\n")
+	}
+	return text
+}
+
+func (agyAgent) ChatContext(line []byte) *proto.ChatContext {
+	var r struct {
+		Type      string          `json:"type"`
+		Input     json.RawMessage `json:"input_tokens"`
+		CacheRead json.RawMessage `json:"cache_read_tokens"`
+		Output    json.RawMessage `json:"output_tokens"`
+	}
+	if json.Unmarshal(line, &r) != nil || r.Type != "PLANNER_RESPONSE" {
+		return nil
+	}
+	if r.Input == nil && r.CacheRead == nil && r.Output == nil {
+		return nil
+	}
+	used := 0
+	for _, raw := range []json.RawMessage{r.Input, r.CacheRead, r.Output} {
+		if raw == nil {
+			continue
+		}
+		n, ok := chatTokenCount(raw)
+		if !ok || n > proto.MaxChatContextTokens-used {
+			return nil
+		}
+		used += n
+	}
+	return &proto.ChatContext{Used: used}
 }
 
 func agyChatNotice(content string) proto.ChatRow {
@@ -258,8 +290,8 @@ func agyChatTool(name string, raw json.RawMessage, id string) proto.ChatRow {
 	return row
 }
 
-// agyChatImages walks the media of a user's message that the Chat shows as its
-// images (ADR-0063): those of the types the terminal decodes, in order. agy takes
+// agyChatImages walks the media the Chat shows as images (ADR-0063 and ADR-0090):
+// those of the types the terminal decodes, in order. agy takes
 // others too (BMP, TIFF, SVG), which are not counted.
 func agyChatImages(media json.RawMessage, visit func(uri string)) int {
 	var items []json.RawMessage
@@ -286,9 +318,65 @@ func agyChatImages(media json.RawMessage, visit func(uri string)) int {
 	return n
 }
 
-// ChatImage has nothing to give: agy's tool results carry no images in the Chat.
+type agyToolResult struct {
+	Step    *int64          `json:"step_index"`
+	Type    string          `json:"type"`
+	Status  string          `json:"status"`
+	Content string          `json:"content"`
+	Media   json.RawMessage `json:"media"`
+}
+
+func agyReadToolResult(line []byte, toolID string) (agyToolResult, bool) {
+	var result agyToolResult
+	if json.Unmarshal(line, &result) != nil || result.Type != "GENERIC" || result.Step == nil || *result.Step < 0 {
+		return agyToolResult{}, false
+	}
+	return result, toolID == "s"+strconv.FormatInt(*result.Step, 10)
+}
+
+var agyToolMediaName = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]{0,254}$`)
+
+// ChatImage satisfies chatImageReader; tool images are read through ChatToolFileImage.
 func (agyAgent) ChatImage([]byte, string, int) (string, []byte, *proto.Error) {
 	return "", nil, chatImageMissing()
+}
+
+func (a agyAgent) ChatToolFileImage(ctx context.Context, env Env, record string, line []byte, toolID string, image int, from int64) (proto.ChatImageResult, *proto.Error) {
+	missing := proto.ChatImageResult{}
+	if ctx.Err() != nil || image < 0 || !a.ChatPath(record) {
+		return missing, chatImageMissing()
+	}
+	r, ok := agyReadToolResult(line, toolID)
+	if !ok {
+		return missing, chatImageMissing()
+	}
+	var selected string
+	agyChatImages(r.Media, func(uri string) {
+		if image == 0 {
+			selected = strings.TrimPrefix(uri, "file://")
+		}
+		image--
+	})
+	if !path.IsAbs(selected) || path.Clean(selected) != selected {
+		return missing, chatImageMissing()
+	}
+	name := path.Base(selected)
+	media := path.Dir(selected)
+	logs := path.Dir(media)
+	system := path.Dir(logs)
+	conversation := path.Dir(path.Dir(path.Dir(record)))
+	if !agyToolMediaName.MatchString(name) || path.Base(media) != "media" || path.Base(logs) != "logs" ||
+		path.Base(system) != ".system_generated" || path.Base(path.Dir(system)) != path.Base(conversation) {
+		return missing, chatImageMissing()
+	}
+	// agy can write a path under a different HOME. Only the leaf is opened,
+	// relative to the subscribed record, with chat's ownership and nofollow checks.
+	f, info, _, err := openChatFile(path.Join(path.Dir(record), "media", name), env)
+	if err != nil {
+		return missing, chatImageMissing()
+	}
+	defer f.Close()
+	return chatFileImageChunk(ctx, f, info.Size(), from)
 }
 
 // ChatUserImage reads the copy agy keeps of an image the user sent, in the

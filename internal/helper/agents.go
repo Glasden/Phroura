@@ -283,11 +283,22 @@ type chatImageReader interface {
 	ChatUserImage(ctx context.Context, line []byte, image int, from int64) (proto.ChatImageResult, *proto.Error)
 }
 
+// chatToolFileImageReader resolves a tool-result image relative to the subscribed record.
+type chatToolFileImageReader interface {
+	ChatToolFileImage(ctx context.Context, env Env, record string, line []byte, toolID string, image int, from int64) (proto.ChatImageResult, *proto.Error)
+}
+
 // chatTurnReader reconstructs a file before a turn. read returns one bounded,
 // complete record line; false means this file alone cannot be reconstructed.
 type chatTurnReader interface {
 	chatReader
 	ChatTurnBefore(ctx context.Context, read func(proto.ChatTurnChange) ([]byte, bool), file proto.ChatTurnFileSpec, now *string) (*string, bool)
+}
+
+// chatTurnNeighborReader reconstructs changes whose call and result occupy separate lines.
+type chatTurnNeighborReader interface {
+	chatReader
+	ChatTurnBefore(ctx context.Context, record *chatTurnRecord, file proto.ChatTurnFileSpec, now *string) (*string, bool)
 }
 
 // delegationCaller identifies the harness conversation and task running a CLI.
