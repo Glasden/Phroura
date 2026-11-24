@@ -97,6 +97,29 @@ func (s *ChatCalls) SubagentsUnsubscribe(ctx context.Context, id string) error {
 	return call(ctx, s.conn, proto.MethodSubagentsUnsubscribe, proto.SubagentsUnsubscribeParams{SubscriptionID: id}, nil)
 }
 
+// SwarmSubscribe starts the posts of a swarm's message board (§6.38).
+func (s *ChatCalls) SwarmSubscribe(ctx context.Context, p proto.SwarmSubscribeParams) error {
+	return call(ctx, s.conn, proto.MethodSwarmSubscribe, p, nil)
+}
+
+// SwarmUnsubscribe ends them.
+func (s *ChatCalls) SwarmUnsubscribe(ctx context.Context, id string) error {
+	return call(ctx, s.conn, proto.MethodSwarmUnsubscribe, proto.SwarmUnsubscribeParams{SubscriptionID: id}, nil)
+}
+
+// SwarmHistory reads the posts of a board before a seq. A result serve may not send
+// fails as invalid.
+func (s *ChatCalls) SwarmHistory(ctx context.Context, p proto.SwarmHistoryParams) (proto.SwarmHistoryResult, error) {
+	var result proto.SwarmHistoryResult
+	if err := call(ctx, s.conn, proto.MethodSwarmHistory, p, &result); err != nil {
+		return result, err
+	}
+	if result.Validate() != nil {
+		return proto.SwarmHistoryResult{}, proto.Errorf(proto.CodeInvalidParams, "invalid swarm history result")
+	}
+	return result, nil
+}
+
 // Image reads a piece of an image a tool's result in a stream carries (§6.17). A
 // piece serve may not send fails as invalid.
 func (s *ChatCalls) Image(ctx context.Context, p proto.ChatImageParams) (proto.ChatImageResult, error) {
@@ -120,6 +143,19 @@ func (c *Client) subagentsChanged(raw json.RawMessage) {
 	}
 	if c.opts.OnSubagents != nil {
 		c.opts.OnSubagents(p)
+	}
+}
+
+func (c *Client) swarmPosts(raw json.RawMessage) {
+	var p proto.SwarmPostsParams
+	if err := json.Unmarshal(raw, &p); err != nil || p.Validate() != nil {
+		if c.opts.Logf != nil {
+			c.opts.Logf("channel B: invalid swarm.posts params")
+		}
+		return
+	}
+	if c.opts.OnSwarmPosts != nil {
+		c.opts.OnSwarmPosts(p)
 	}
 }
 

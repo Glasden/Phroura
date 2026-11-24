@@ -171,7 +171,10 @@ type AgentSpec struct {
 	// subagentPath matches the record of a subagent the agent started itself, beside
 	// a transcript (§6.13, ADR-0044): its first capture is the transcript without
 	// its ".jsonl".
-	subagentPath     *regexp.Regexp
+	subagentPath *regexp.Regexp
+	// subagentSibling is where a subagent's record lies when it is a conversation of
+	// its own beside the main one, {root} and {id} filled in (agy, ADR-0110).
+	subagentSibling  string
 	SetupFiles       []SetupFile // report order within one directory; nil = no setup
 	SetupMaxDirs     int         // maximum configuration directories for setup
 	SetupEnv         string      // default directory's environment variable, for manual setup only
@@ -379,9 +382,10 @@ var Agents = []AgentSpec{
 		ChatSteer: true, ChatSteerDefaultKey: true, ChatSendNow: true, ChatWithdraw: true, ChatQueueScreen: true,
 		Launch: LaunchConfig{Command: "agy", Resume: "agy --conversation {id}", Roots: []string{"~/.gemini"}},
 		// agy also attaches these (ADR-0063): their rows count with the others.
-		ChatImageNames: []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".svg"},
-		DefaultRoots:   []string{"~/.gemini"},
-		transcriptPath: regexp.MustCompile(`^(/.+)/antigravity-cli/(brain/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/\.system_generated/logs/transcript_full\.jsonl$`),
+		ChatImageNames:  []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".svg"},
+		DefaultRoots:    []string{"~/.gemini"},
+		transcriptPath:  regexp.MustCompile(`^(/.+)/antigravity-cli/(brain/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/\.system_generated/logs/transcript_full\.jsonl$`),
+		subagentSibling: "{root}/antigravity-cli/brain/{id}/.system_generated/logs/transcript_full.jsonl",
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "config/hooks.json", JSONPointers: true, JSONKey: "phroura", JSONValue: AgyHooksValue},
 			{Kind: SetupDocs, Name: "config/skills/phroura/SKILL.md", Owned: true},
@@ -467,6 +471,16 @@ func (s AgentSpec) SubagentTranscript(record string) string {
 // transcript lies, one of the workflow run's when run is not empty. It returns an
 // empty string if the agent keeps none or a name does not fit the layout.
 func (s AgentSpec) SubagentRecord(transcript, run, id string) string {
+	if s.subagentSibling != "" {
+		// A conversation of its own, whatever started it (agy, ADR-0110): its ID
+		// names it, and must make a record of the same root.
+		root := s.TranscriptRoot(transcript)
+		record := strings.NewReplacer("{root}", root, "{id}", id).Replace(s.subagentSibling)
+		if root == "" || strings.Contains(id, "/") || record == transcript || s.TranscriptRoot(record) != root {
+			return ""
+		}
+		return record
+	}
 	base, ok := strings.CutSuffix(transcript, ".jsonl")
 	if !ok || s.TranscriptRoot(transcript) == "" {
 		return ""

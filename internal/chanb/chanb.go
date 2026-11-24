@@ -35,6 +35,8 @@ type Options struct {
 	OnChatRows func(proto.ChatRowsParams)
 	// OnSubagents takes a subagents.changed event (§6.25).
 	OnSubagents func(proto.SubagentsChangedParams)
+	// OnSwarmPosts takes a swarm.posts event (§6.38).
+	OnSwarmPosts func(proto.SwarmPostsParams)
 	// OnStats takes a stats.changed event (§6.36).
 	OnStats func(proto.StatsChangedParams)
 	// OnTurns takes a turns.changed event (§6.22).
@@ -200,6 +202,10 @@ func (c *Client) serve() (err error, stable bool) {
 		}
 		if method == proto.NotifySubagentsChanged {
 			c.subagentsChanged(params)
+			return
+		}
+		if method == proto.NotifySwarmPosts {
+			c.swarmPosts(params)
 			return
 		}
 		if method == proto.NotifyStatsChanged {
