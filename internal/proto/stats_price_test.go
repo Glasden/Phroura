@@ -57,7 +57,7 @@ func TestStatsPriceLookup(t *testing.T) {
 
 func TestStatsPriceValidation(t *testing.T) {
 	valid := statsTestPrice("2026-11-01", 2, 5)
-	checkChatVector(t, json.RawMessage(`{"models":{"free":[{"from":"2026-11-01","input":0,"output":0,"cacheRead":0,"fast":0,"webSearch":0,"source":"示例","copiedAt":"2026-11-23"}]}}`), &StatsPrices{})
+	checkChatVector(t, json.RawMessage(`{"models":{"free":[{"from":"2026-11-01","input":0,"output":0,"cacheRead":0,"fast":0,"ultrafast":0,"webSearch":0,"source":"示例","copiedAt":"2026-11-23"}]}}`), &StatsPrices{})
 	for _, tc := range []struct {
 		name string
 		edit func(*StatsPrice)
@@ -76,6 +76,9 @@ func TestStatsPriceValidation(t *testing.T) {
 		{"output large", func(p *StatsPrice) { p.Output = new(float64(MaxStatsUnitPrice + 1)) }},
 		{"cache negative", func(p *StatsPrice) { p.CacheRead = new(-1.0) }},
 		{"fast nonfinite", func(p *StatsPrice) { p.Fast = new(math.NaN()) }},
+		{"ultrafast negative", func(p *StatsPrice) { p.Ultrafast = new(-1.0) }},
+		{"ultrafast large", func(p *StatsPrice) { p.Ultrafast = new(float64(MaxStatsUnitPrice + 1)) }},
+		{"ultrafast nonfinite", func(p *StatsPrice) { p.Ultrafast = new(math.NaN()) }},
 		{"web search nonfinite", func(p *StatsPrice) { p.WebSearch = new(math.Inf(1)) }},
 		{"long context threshold", func(p *StatsPrice) { p.LongContext = &StatsLongContextPrice{StatsTokenPrice: valid.StatsTokenPrice} }},
 		{"long context rates", func(p *StatsPrice) { p.LongContext = &StatsLongContextPrice{Above: 10} }},
@@ -99,6 +102,7 @@ func TestStatsPriceValidation(t *testing.T) {
 		"not JSON", "{}", "null", `{"models":null}`, `{"models":{"a":[null]}}`,
 		`{"models":{"a":[{"from":"2026-11-01","input":1e400,"output":0,"source":"example","copiedAt":"2026-11-01"}]}}`,
 		`{"models":{"a":[{"from":"2026-11-01","input":1,"output":0,"cacheRead":null,"source":"example","copiedAt":"2026-11-01"}]}}`,
+		`{"models":{"a":[{"from":"2026-11-01","input":1,"output":0,"ultrafast":null,"source":"example","copiedAt":"2026-11-01"}]}}`,
 		`{"models":{"a":[{"from":"2026-11-01","input":1,"output":0,"source":"example","copiedAt":"2026-11-01","longContext":{"above":2.5,"input":1,"output":2}}]}}`,
 	} {
 		if got, err := ParseStatsPrices([]byte(raw)); err == nil || err.Code != CodeInvalidParams || got.Models != nil {
@@ -135,15 +139,16 @@ func TestStatsPricingRules(t *testing.T) {
 		{"strictly above threshold", func(p *StatsPrice, _ *StatsRequestData) {
 			p.LongContext = &StatsLongContextPrice{Above: 15, StatsTokenPrice: StatsTokenPrice{Input: new(4.0), Output: new(5.0)}}
 		}, 48, 48},
-		{"long group fallback, fast and search", func(p *StatsPrice, r *StatsRequestData) {
+		{"long group fallback, ultrafast and search", func(p *StatsPrice, r *StatsRequestData) {
 			p.CacheWrite, p.CacheWrite1h = new(200.0), new(100.0)
 			p.LongContext = &StatsLongContextPrice{Above: 14, StatsTokenPrice: StatsTokenPrice{Input: new(4.0), CacheRead: new(1.0), CacheWrite5m: new(6.0), Output: new(5.0)}}
-			p.Fast, p.WebSearch, r.Speed, r.WebSearch = new(2.0), new(0.01), "fast", 3
-		}, 246, 210},
-		{"other speed", func(p *StatsPrice, r *StatsRequestData) {
-			p.Fast, p.WebSearch, r.Speed, r.WebSearch = new(2.0), new(0.01), "normal", 3
+			p.Fast, p.Ultrafast, p.WebSearch = new(2.0), new(6.0), new(0.01)
+			r.Speed, r.WebSearch = "ultrafast", 3
+		}, 678, 570},
+		{"standard speed", func(p *StatsPrice, r *StatsRequestData) {
+			p.Fast, p.Ultrafast, p.WebSearch = new(2.0), new(6.0), new(0.01)
+			r.Speed, r.WebSearch = "standard", 3
 		}, 78, 78},
-		{"fast missing", func(_ *StatsPrice, r *StatsRequestData) { r.Speed = "fast" }, 48, 48},
 		{"fast zero", func(p *StatsPrice, r *StatsRequestData) { p.Fast, r.Speed = new(0.0), "fast" }, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -163,6 +168,18 @@ func TestStatsPricingRules(t *testing.T) {
 	if got := checkStatsCost(t, StatsPrices{}, r, false, nil, nil); got.Unpriced != 21 {
 		t.Errorf("unpriced = %d, want 21", got.Unpriced)
 	}
+	prices := statsTestPrice(day, 2, 3)
+	prices.WebSearch = new(0.01)
+	p = StatsPrices{Models: map[string][]StatsPrice{"model": {prices}}}
+	for _, speed := range []string{"fast", "ultrafast", "flex", "future_tier"} {
+		t.Run("unpriced "+speed, func(t *testing.T) {
+			request := r
+			request.Speed, request.WebSearch = speed, 3
+			if got := checkStatsCost(t, p, request, false, nil, nil); got.Unpriced != 21 {
+				t.Errorf("unpriced = %d, want 21", got.Unpriced)
+			}
+		})
+	}
 	max := statsTestPrice(day, MaxStatsUnitPrice, MaxStatsUnitPrice)
 	max.Fast = new(float64(MaxStatsUnitPrice))
 	r.Speed, r.WebSearch = "fast", 0
@@ -175,9 +192,11 @@ func TestStatsPricingRules(t *testing.T) {
 func TestStatsPricingIterations(t *testing.T) {
 	const day = "2026-11-01"
 	main := statsTestPrice(day, 100, 100)
-	main.WebSearch, main.Fast = new(0.001), new(2.0)
+	main.WebSearch = new(0.001)
 	small := statsTestPrice(day, 0.15, 0)
 	large := statsTestPrice(day, 0.05, 0)
+	small.Fast, large.Fast = new(2.0), new(2.0)
+	small.Ultrafast = new(6.0)
 	large.LongContext = &StatsLongContextPrice{Above: 1, StatsTokenPrice: StatsTokenPrice{Input: new(0.1), Output: new(0.0)}}
 	p := StatsPrices{Models: map[string][]StatsPrice{"main": {main}, "small": {small}, "large": {large}}}
 	r := StatsRequestData{Model: "main", End: day + "T00:00:00Z", StatsTokenCounts: StatsTokenCounts{Input: 3, CacheRead: 1},
@@ -189,6 +208,18 @@ func TestStatsPricingIterations(t *testing.T) {
 	// fast doubles the iterations (0.60 + 0.40) but not the search fee.
 	r.Speed = "fast"
 	checkStatsCost(t, p, r, false, new(int64(2)), new(int64(2)))
+	r.Speed = "ultrafast"
+	if got := checkStatsCost(t, p, r, false, nil, nil); got.Unpriced != 4 {
+		t.Errorf("unpriced with one iteration missing a multiplier = %d, want 4", got.Unpriced)
+	}
+	p.Models["large"][0].Ultrafast = new(3.0)
+	// Each iteration uses its own multiplier (1.80 + 0.60), then add 1 for search.
+	checkStatsCost(t, p, r, false, new(int64(3)), new(int64(3)))
+	r.Speed = "flex"
+	if got := checkStatsCost(t, p, r, false, nil, nil); got.Unpriced != 4 {
+		t.Errorf("unpriced with flex iterations = %d, want 4", got.Unpriced)
+	}
+	r.Speed = "fast"
 	r.Model = "absent"
 	if got := checkStatsCost(t, p, r, false, nil, nil); got.Unpriced != 4 {
 		t.Errorf("unpriced with an unknown search model = %d, want 4", got.Unpriced)

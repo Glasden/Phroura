@@ -71,9 +71,13 @@ func statsOTelPayload(t *testing.T) []byte {
 		event("codex.sse_event", attribute{"conversation.id", stringValue("codex-fixture")},
 			attribute{"event.kind", stringValue("response.completed")}, attribute{"input_token_count", intValue("70")},
 			attribute{"model", stringValue("synthetic-codex")}, attribute{"model_reasoning_effort", stringValue("high")},
+			attribute{"service_tier", stringValue("priority")},
 			attribute{"input_tokens", intValue(900)}, attribute{"cached_token_count", intValue(30)},
 			attribute{"cache_write_token_count", intValue(5)}, attribute{"reasoning_token_count", intValue(7)},
 			attribute{"output_token_count", intValue(11)}, attribute{"ttft_ms", intValue(140)}),
+		event("codex.sse_event", attribute{"conversation.id", stringValue("codex-side-fixture")},
+			attribute{"event.kind", stringValue("response.completed")}, attribute{"input_token_count", intValue(10)},
+			attribute{"model", stringValue("synthetic-codex")}),
 		event("codex.sse_event", attribute{"event.kind", stringValue("response.started")}),
 		event("codex.turn_ttft", attribute{"conversation.id", stringValue("codex-fixture")}),
 		event("api_request", attribute{"session.id", stringValue("claude-fixture")}, attribute{"request_id", stringValue("req_wrong_service")}),
@@ -157,7 +161,7 @@ func TestStatsOTelHTTP(t *testing.T) {
 		t.Fatal("unexpected attribute or diagnostic persisted")
 	}
 	rows, err := readStatsLedger(context.Background(), dir, statsOTel, statsFixtureTime.Add(-time.Minute), statsFixtureTime, nil)
-	if err != nil || len(rows) != 3 {
+	if err != nil || len(rows) != 4 {
 		t.Fatalf("OTel row count=%d, err=%v", len(rows), err)
 	}
 	cl, failure, co := rows[0], rows[1], rows[2]
@@ -170,8 +174,11 @@ func TestStatsOTelHTTP(t *testing.T) {
 		t.Fatalf("failure=%+v", failure)
 	}
 	if co.Input != 40 || co.CacheRead != 30 || co.CacheWrite != 5 || co.Reasoning != 7 || co.Output != 11 ||
-		co.ID != "" || co.Agent != proto.AgentCodex || co.TTFT != 140 || co.Effort != "high" {
+		co.ID != "" || co.Agent != proto.AgentCodex || co.TTFT != 140 || co.Effort != "high" || co.Speed != "fast" {
 		t.Fatalf("Codex OTel=%+v", co)
+	}
+	if side := rows[3]; side.Session != "codex-side-fixture" || side.Speed != "" {
+		t.Fatalf("Codex-side OTel=%+v", side)
 	}
 	// Force persistence to fail. Diagnostics must not include the token.
 	if err := os.Chmod(file, 0644); err != nil {

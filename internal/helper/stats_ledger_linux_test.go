@@ -169,12 +169,14 @@ func TestStatsMerge(t *testing.T) {
 	compact := statsTestRow(proto.AgentClaude, "req_compact", "fixture", at.Add(time.Minute), 15)
 	compact.Source = "compact"
 	codex := statsTestRow(proto.AgentCodex, "resp_fixture", "codex-fixture", at, 4)
-	codex.CacheRead, codex.Output = 7, 3
+	codex.CacheRead, codex.Output, codex.Speed = 7, 3, "fast"
 	codexOTel := codex
 	codexOTel.ID, codexOTel.End = "", statsStamp(at.Add(time.Second), time.Millisecond)
 	codexOTel.TTFT, codexOTel.TTFTKind = 3, proto.StatsTTFTMeasured
 	side := codexOTel
 	side.CacheRead--
+	side.Speed = ""
+	codexOTel.Speed = "ultrafast"
 	merged := mergeStatsLedger([]statsExtractedRequest{{StatsLedgerLine: record}, {StatsLedgerLine: duplicate, Subagent: "fixture-child"}, {StatsLedgerLine: codex}},
 		[]proto.StatsLedgerLine{telemetryOld, failureOld, failure, orphan, noID, telemetry, compact, codexOTel, side})
 	if len(merged) != 6 {
@@ -190,7 +192,7 @@ func TestStatsMerge(t *testing.T) {
 				t.Fatalf("Claude match=%+v", row)
 			}
 		case codex.ID:
-			if row.From != proto.StatsFromBoth || row.End != codexOTel.End || row.Mismatched || row.TTFT != 3 {
+			if row.From != proto.StatsFromBoth || row.End != codexOTel.End || row.Mismatched || row.TTFT != 3 || row.Speed != "fast" {
 				t.Fatalf("Codex match=%+v", row)
 			}
 		case orphan.ID:
@@ -216,6 +218,7 @@ func TestStatsMergeRange(t *testing.T) {
 	record := statsTestRow(proto.AgentCodex, "resp_crossing", "cutoff", at.Add(-time.Millisecond), 2)
 	otel := record
 	otel.ID, otel.End = "", statsStamp(at.Add(time.Millisecond), time.Millisecond)
+	otel.Speed = "ultrafast"
 	if err := appendStatsLedger(ctx, dir, statsRecords, []proto.StatsLedgerLine{record}); err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +226,7 @@ func TestStatsMergeRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err := readMergedStatsLedger(ctx, dir, at, at.Add(time.Minute), nil)
-	if err != nil || len(rows) != 1 || rows[0].ID != record.ID || rows[0].From != proto.StatsFromBoth {
+	if err != nil || len(rows) != 1 || rows[0].ID != record.ID || rows[0].From != proto.StatsFromBoth || rows[0].Speed != "ultrafast" {
 		t.Fatalf("range rows=%+v, err=%v", rows, err)
 	}
 }
@@ -234,13 +237,13 @@ func TestStatsPrices(t *testing.T) {
 		t.Fatalf("missing file: models=%v, bad=%v", table.Models, bad)
 	}
 	file := path.Join(home, proto.StatsPricesFile)
-	data := []byte(`{"models":{"synthetic":[{"from":"2026-11-01","input":2,"output":4,"source":"test fixture","copiedAt":"2026-11-23"}]}}`)
+	data := []byte(`{"models":{"synthetic":[{"from":"2026-11-01","input":2,"output":4,"ultrafast":6,"source":"test fixture","copiedAt":"2026-11-23"}]}}`)
 	if err := os.WriteFile(file, data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	table, bad := loadStatsPrices(home)
 	price, ok := table.Lookup("synthetic", statsFixtureTime)
-	if bad || !ok || price.Input == nil || *price.Input != 2 {
+	if bad || !ok || price.Input == nil || *price.Input != 2 || price.Ultrafast == nil || *price.Ultrafast != 6 {
 		t.Fatalf("valid override=%+v, bad=%v", price, bad)
 	}
 	if err := os.WriteFile(file, append(data, 'x'), 0600); err != nil {

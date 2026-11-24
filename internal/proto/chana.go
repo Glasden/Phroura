@@ -339,10 +339,13 @@ func (p *AgentModelParams) Validate() *Error {
 		return err
 	}
 	if !p.Model.Valid() || p.Model.Ultracode != nil {
-		return Errorf(CodeInvalidParams, "model must give an id, a name or an effort, and no ultracode")
+		return Errorf(CodeInvalidParams, "invalid agent model settings")
 	}
 	if p.Model.Effort != "" && !ValidAgentChatEffort(a.Kind, p.Model.Effort) {
 		return Errorf(CodeInvalidParams, "effort is not one of the agent's levels")
+	}
+	if p.Model.Speed != "" && !ValidAgentChatSpeed(a.Kind, p.Model.Speed) {
+		return Errorf(CodeInvalidParams, "speed is not one of the agent's settings")
 	}
 	return nil
 }

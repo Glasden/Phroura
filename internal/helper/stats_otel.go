@@ -250,6 +250,7 @@ func statsOTelRow(service string, a statsOTelAttrs) (proto.StatsLedgerLine, bool
 	case event == "codex.sse_event" && a.string("event.kind") == "response.completed":
 		row.Agent, row.Session = (codexAgent{}).Kind(), a.string("conversation.id")
 		row.Effort = a.string("model_reasoning_effort")
+		row.Speed = statsCodexSpeed(a.string("service_tier"))
 		u := statsCodexUsage{
 			Input: a.count("input_token_count"), Cached: a.count("cached_token_count"), Written: a.count("cache_write_token_count"),
 			Output: a.count("output_token_count"), Reasoning: a.count("reasoning_token_count"),

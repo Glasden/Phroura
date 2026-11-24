@@ -19,6 +19,9 @@ func claudeChatModel(m proto.ChatModel) *proto.ChatModel {
 	if !proto.ValidAgentChatEffort(proto.AgentClaude, m.Effort) {
 		m.Effort = ""
 	}
+	if !proto.ValidAgentChatSpeed(proto.AgentClaude, m.Speed) {
+		m.Speed = ""
+	}
 	if m.Window < 0 || m.Window > proto.MaxChatContextTokens {
 		m.Window = 0
 	}
@@ -37,11 +40,12 @@ func claudeModelText(raw json.RawMessage) string {
 }
 
 func claudeRequestModel(raw json.RawMessage) *proto.ChatModel {
-	var params struct {
+	var params *struct {
 		Model        json.RawMessage `json:"model"`
 		OutputConfig json.RawMessage `json:"output_config"`
+		Speed        json.RawMessage `json:"speed"`
 	}
-	if json.Unmarshal(raw, &params) != nil {
+	if json.Unmarshal(raw, &params) != nil || params == nil {
 		return nil
 	}
 	var config struct {
@@ -49,7 +53,13 @@ func claudeRequestModel(raw json.RawMessage) *proto.ChatModel {
 	}
 	// An invalid output_config does not discard the model ID.
 	_ = json.Unmarshal(params.OutputConfig, &config)
-	return claudeChatModel(proto.ChatModel{ID: claudeModelText(params.Model), Effort: claudeModelText(config.Effort)})
+	model := proto.ChatModel{ID: claudeModelText(params.Model), Effort: claudeModelText(config.Effort)}
+	if params.Speed == nil {
+		model.Speed = proto.ChatSpeedStandard
+	} else if claudeModelText(params.Speed) == proto.ChatSpeedFast {
+		model.Speed = proto.ChatSpeedFast
+	}
+	return claudeChatModel(model)
 }
 
 func claudeAttachmentModel(kind string, raw json.RawMessage) *proto.ChatModel {
@@ -81,7 +91,8 @@ func claudeCommandModel(text string) *proto.ChatModel {
 	if !ok {
 		return nil
 	}
-	body = strings.TrimSpace(body)
+	body = strings.TrimSpace(stripClaudeCommandCSI(body))
+	fastBody := strings.TrimSpace(strings.TrimPrefix(body, "↯"))
 	var model proto.ChatModel
 	level := func(text string) string {
 		if i := strings.IndexAny(text, " (:"); i >= 0 {
@@ -93,7 +104,22 @@ func claudeCommandModel(text string) *proto.ChatModel {
 	case strings.HasPrefix(body, "Set model to `"):
 		if name, _, ok := strings.Cut(strings.TrimPrefix(body, "Set model to `"), "`"); ok {
 			model.Name = name
+			switch {
+			case strings.HasSuffix(body, " · Fast mode ON"):
+				model.Speed = proto.ChatSpeedFast
+			case strings.HasSuffix(body, " · Fast mode OFF"):
+				model.Speed = proto.ChatSpeedStandard
+			}
 		}
+	case strings.HasPrefix(fastBody, "Fast mode ON"):
+		model.Speed = proto.ChatSpeedFast
+		if _, rest, ok := strings.Cut(fastBody, " · model set to `"); ok {
+			if name, _, ok := strings.Cut(rest, "`"); ok {
+				model.Name = name
+			}
+		}
+	case strings.HasPrefix(fastBody, "Fast mode OFF"):
+		model.Speed = proto.ChatSpeedStandard
 	case strings.HasPrefix(body, "Set effort level to "):
 		model.Effort = level(strings.TrimPrefix(body, "Set effort level to "))
 		if strings.Contains(body, " · Ultracode off") {
@@ -115,4 +141,31 @@ func claudeCommandModel(text string) *proto.ChatModel {
 		model.Ultracode = &on
 	}
 	return claudeChatModel(model)
+}
+
+// Strip complete ANSI CSI sequences before matching local command output.
+func stripClaudeCommandCSI(text string) string {
+	const csi = "\x1b["
+	if !strings.Contains(text, csi) {
+		return text
+	}
+	var clean strings.Builder
+	for {
+		before, rest, ok := strings.Cut(text, csi)
+		if !ok {
+			clean.WriteString(before)
+			return clean.String()
+		}
+		clean.WriteString(before)
+		end := 0
+		for end < len(rest) && (rest[end] < 0x40 || rest[end] > 0x7e) {
+			end++
+		}
+		if end == len(rest) {
+			clean.WriteString(csi)
+			clean.WriteString(rest)
+			return clean.String()
+		}
+		text = rest[end+1:]
+	}
 }

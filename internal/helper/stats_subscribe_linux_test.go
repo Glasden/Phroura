@@ -198,6 +198,9 @@ func TestStatsSubscribeOTelOnlyIDsAndMatchReset(t *testing.T) {
 	if matched := statsEventRequest(t, reset, "resp_1"); matched.From != proto.StatsFromBoth || matched.TTFT != 660 {
 		t.Fatalf("matched=%+v", matched)
 	}
+	if request := statsEventRequest(t, reset, "resp_2"); request.Speed != "fast" {
+		t.Fatalf("record speed=%q, want fast", request.Speed)
+	}
 }
 
 func TestStatsSubscribeOTelStates(t *testing.T) {

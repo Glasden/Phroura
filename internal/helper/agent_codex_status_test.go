@@ -50,7 +50,7 @@ func TestCodexStatusScreenFixtures(t *testing.T) {
 				if got != nil {
 					t.Errorf("current = %+v, want nil", got)
 				}
-			} else if got == nil || got.Name != f.Status.Name || got.Effort != f.Status.Effort || !got.ValidCodex() {
+			} else if got == nil || got.Name != f.Status.Name || got.Effort != f.Status.Effort || got.Speed != proto.ChatSpeedStandard || !got.ValidCodex() {
 				t.Errorf("current = %+v, want %+v", got, f.Status)
 			}
 		})
@@ -59,7 +59,7 @@ func TestCodexStatusScreenFixtures(t *testing.T) {
 
 func TestCodexStatusModel(t *testing.T) {
 	models := []proto.ChatModelOption{{ID: "gpt-5.5", Name: "GPT 5.5"}, {ID: "bad id", Name: "Invalid"}}
-	wantHigh := &proto.ChatModelSelection{ID: "gpt-5.5", Name: "GPT 5.5", Effort: "high"}
+	wantHigh := &proto.ChatModelSelection{ID: "gpt-5.5", Name: "GPT 5.5", Effort: "high", Speed: proto.ChatSpeedStandard}
 	for _, tc := range []struct {
 		name  string
 		below []string
@@ -83,5 +83,26 @@ func TestCodexStatusModel(t *testing.T) {
 				t.Errorf("current = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestCodexStatusModelSpeed(t *testing.T) {
+	models := []proto.ChatModelOption{
+		{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Tiers: []string{"priority"}},
+		{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", Tiers: []string{"priority", "ultrafast"}},
+	}
+	for _, tc := range []struct {
+		line, id, speed string
+	}{
+		{"GPT-6.2-Sol high · /home/u/proj", "gpt-6.2-sol", "standard"},
+		{"GPT-6.2-Sol high fast · /home/u/proj · hello there", "gpt-6.2-sol", "priority"},
+		{"GPT-6.2-Sol high ultrafast · /home/u/proj", "gpt-6.2-sol", "ultrafast"},
+		{"GPT-6.2-Sol high flex · /home/u/proj · hello there", "gpt-6.2-sol", ""},
+		{"GPT-6.1-Sol high fast · /home/u/proj · hello there", "gpt-6.1-sol", "priority"},
+	} {
+		got := codexStatusModel([]string{"composer", "", tc.line}, 0, models)
+		if got == nil || got.ID != tc.id || got.Effort != "high" || got.Speed != tc.speed {
+			t.Errorf("%q: current = %+v, want %s high %q", tc.line, got, tc.id, tc.speed)
+		}
 	}
 }

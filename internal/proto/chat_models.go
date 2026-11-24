@@ -75,6 +75,7 @@ type ChatModelSelection struct {
 	ID     string `json:"id"`
 	Name   string `json:"name,omitempty"`
 	Effort string `json:"effort,omitempty"`
+	Speed  string `json:"speed,omitempty"`
 	// Planner and Executor are there exactly when ID is ChatModelOrchestrator (agy).
 	Planner  *ChatModelRole `json:"planner,omitempty"`
 	Executor *ChatModelRole `json:"executor,omitempty"`
@@ -98,13 +99,15 @@ var chatModelBinding = regexp.MustCompile(`^[0-9a-f]{64}$`)
 func ValidChatModelBinding(s string) bool { return chatModelBinding.MatchString(s) }
 
 func (m *ChatModelSelection) Valid() bool {
-	return m != nil && m.Planner == nil && m.Executor == nil && ValidLiveChatModelID(m.ID) && ValidChatModelName(m.Name) && (m.Effort == "" || ValidLiveChatEffort(m.Effort))
+	return m != nil && m.Planner == nil && m.Executor == nil && m.Speed == "" && ValidLiveChatModelID(m.ID) && ValidChatModelName(m.Name) &&
+		(m.Effort == "" || ValidLiveChatEffort(m.Effort))
 }
 
 // ValidCodex validates the model Codex's status line shows (ADR-0082): one of its
-// catalog's IDs, maybe that one's name, and the level it shows.
+// catalog's IDs, maybe that one's name, the level, and optional speed.
 func (m *ChatModelSelection) ValidCodex() bool {
-	return m != nil && m.Planner == nil && m.Executor == nil && ValidCodexChatModelID(m.ID) && ValidChatModelName(m.Name) && ValidCodexChatEffort(m.Effort)
+	return m != nil && m.Planner == nil && m.Executor == nil && ValidCodexChatModelID(m.ID) && ValidChatModelName(m.Name) &&
+		ValidCodexChatEffort(m.Effort) && (m.Speed == "" || ValidCodexChatSpeed(m.Speed))
 }
 
 // ValidFor validates a live selection from the agent spec describes: agy's
@@ -117,7 +120,7 @@ func (m *ChatModelSelection) ValidFor(spec AgentSpec) bool {
 }
 
 func (m ChatModelOption) ValidLive() bool {
-	if !ValidLiveChatModelID(m.ID) || !ValidChatModelName(m.Name) || len(m.Efforts) > 32 {
+	if !ValidLiveChatModelID(m.ID) || !ValidChatModelName(m.Name) || len(m.Efforts) > 32 || len(m.Tiers) != 0 {
 		return false
 	}
 	for i, effort := range m.Efforts {
@@ -158,6 +161,7 @@ type ChatModelOption struct {
 	Name          string   `json:"name,omitempty"`
 	Efforts       []string `json:"efforts"`
 	DefaultEffort string   `json:"defaultEffort,omitempty"`
+	Tiers         []string `json:"tiers,omitempty"`
 }
 
 var codexChatModelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]*$`)
@@ -173,7 +177,7 @@ func ValidChatModelName(name string) bool {
 }
 
 func (m ChatModelOption) Valid() bool {
-	if !ValidCodexChatModelID(m.ID) || !ValidChatModelName(m.Name) || len(m.Efforts) == 0 {
+	if !ValidCodexChatModelID(m.ID) || !ValidChatModelName(m.Name) || len(m.Efforts) == 0 || !validAgentModelTiers(m.Tiers) {
 		return false
 	}
 	for i, effort := range m.Efforts {

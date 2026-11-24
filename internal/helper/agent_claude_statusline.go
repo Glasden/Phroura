@@ -94,9 +94,16 @@ func parseStatusline(input []byte) *proto.AgentModelParams {
 	_ = json.Unmarshal(fields["effort"], &effort)
 	_ = json.Unmarshal(fields["context_window"], &contextWindow)
 	window, _ := chatTokenCount(contextWindow["context_window_size"])
+	var speed string
+	switch string(fields["fast_mode"]) {
+	case "true":
+		speed = proto.ChatSpeedFast
+	case "false":
+		speed = proto.ChatSpeedStandard
+	}
 	m := claudeChatModel(proto.ChatModel{
 		ID: claudeModelText(model["id"]), Name: claudeModelText(model["display_name"]),
-		Effort: claudeModelText(effort["level"]), Window: window,
+		Effort: claudeModelText(effort["level"]), Window: window, Speed: speed,
 	})
 	if m == nil {
 		return nil

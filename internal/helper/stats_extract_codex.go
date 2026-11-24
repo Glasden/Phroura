@@ -15,6 +15,7 @@ import (
 type statsCodexState struct {
 	Source, Parent, Account, InputAt, Model, Effort string
 	Session                                         string
+	Speed                                           string `json:"speed,omitempty"`
 	Window                                          int
 	First                                           *proto.StatsLedgerLine `json:"first,omitempty"`
 }
@@ -130,7 +131,7 @@ func (c *statsExtractor) codexLine(line []byte) {
 		if state.Source != "" {
 			r.Source = state.Source
 		}
-		r.Start, r.Model, r.Effort = state.InputAt, state.Model, state.Effort
+		r.Start, r.Model, r.Effort, r.Speed = state.InputAt, state.Model, state.Effort, state.Speed
 		r.StatsTokenCounts = p.Usage.counts()
 		if r.Validate() == nil {
 			c.out.Requests = append(c.out.Requests, r)
@@ -142,9 +143,10 @@ func (c *statsExtractor) codexLine(line []byte) {
 		c.codexCompact(at)
 	case "event_msg":
 		var p struct {
-			Type    string
-			Message string
-			TTFT    int64 `json:"time_to_first_token_ms"`
+			Type     string
+			Message  string
+			TTFT     int64           `json:"time_to_first_token_ms"`
+			Settings json.RawMessage `json:"thread_settings"`
 		}
 		if json.Unmarshal(l.Payload, &p) != nil {
 			return
@@ -161,6 +163,13 @@ func (c *statsExtractor) codexLine(line []byte) {
 		case "thread_settings_applied":
 			_, model := codexChatEvent(l.Payload)
 			state.apply(model)
+			var settings struct {
+				ServiceTier string `json:"service_tier"`
+			}
+			state.Speed = ""
+			if json.Unmarshal(p.Settings, &settings) == nil {
+				state.Speed = statsCodexSpeed(settings.ServiceTier)
+			}
 		case "task_complete":
 			if state.First != nil && p.TTFT > 0 {
 				row := *state.First
@@ -181,6 +190,19 @@ func (c *statsExtractor) codexLine(line []byte) {
 			state.First = nil
 		}
 	}
+}
+
+func statsCodexSpeed(tier string) string {
+	switch tier {
+	case "priority":
+		return "fast"
+	case "default":
+		return "standard"
+	}
+	if statsSpeedFormat.MatchString(tier) {
+		return tier
+	}
+	return ""
 }
 
 func (c *statsExtractor) codexCompact(at string) {

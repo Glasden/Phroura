@@ -1002,6 +1002,9 @@ func chatModelMerge(current, update *proto.ChatModel) *proto.ChatModel {
 	if update.Ultracode != nil {
 		merged.Ultracode = update.Ultracode
 	}
+	if update.Speed != "" {
+		merged.Speed = update.Speed
+	}
 	return &merged
 }
 
@@ -1009,7 +1012,7 @@ func chatModelEqual(a, b *proto.ChatModel) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.ID == b.ID && a.Name == b.Name && a.Effort == b.Effort && a.Window == b.Window &&
+	return a.ID == b.ID && a.Name == b.Name && a.Effort == b.Effort && a.Window == b.Window && a.Speed == b.Speed &&
 		(a.Ultracode == nil && b.Ultracode == nil || a.Ultracode != nil && b.Ultracode != nil && *a.Ultracode == *b.Ultracode)
 }
 

@@ -84,14 +84,15 @@ func (s *serveState) chatModel(ctx context.Context, p proto.ChatModelParams) (pr
 
 // waitPaneModel reads the model the screen shows after a switch was entered, every
 // chatModelStatusPoll for at most chatModelStatusTimeout, until it shows one other than
-// before: the last read, nil when it showed none or the pane's agent is another.
+// before in its model, level or speed: the last read, nil when it showed none or the
+// pane's agent is another. No capture starts once the time is up.
 func (s *serveState) waitPaneModel(ctx context.Context, session, agent string, reader paneModelReader, target chatReadyPane, models []proto.ChatModelOption, before *proto.ChatModelSelection) *proto.ChatModelSelection {
 	ctx, cancel := context.WithTimeout(ctx, chatModelStatusTimeout)
 	defer cancel()
 	deadline := s.chatTime().Add(chatModelStatusTimeout)
 	var last *proto.ChatModelSelection
 	for s.chatTime().Before(deadline) {
-		if s.waitChat(ctx, chatModelStatusPoll) != nil {
+		if s.waitChat(ctx, chatModelStatusPoll) != nil || !s.chatTime().Before(deadline) {
 			break
 		}
 		pane, err := s.captureChatActionPane(ctx, session, true, true)
@@ -107,7 +108,7 @@ func (s *serveState) waitPaneModel(ctx context.Context, session, agent string, r
 			continue
 		}
 		last = reader.paneChatModel(pane, models)
-		if last != nil && (before == nil || *last != *before) {
+		if last != nil && (before == nil || last.ID != before.ID || last.Effort != before.Effort || last.Speed != before.Speed) {
 			break
 		}
 	}

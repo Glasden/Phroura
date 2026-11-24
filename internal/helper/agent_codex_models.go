@@ -41,7 +41,7 @@ func parseCodexAgentModelCatalog(data []byte) []proto.AgentModelOption {
 		if seen[model.ID] {
 			continue
 		}
-		option := proto.AgentModelOption{ID: model.ID, Name: agentCatalogName(model.ID, string(model.Name))}
+		option := proto.AgentModelOption{ID: model.ID, Name: agentCatalogName(model.ID, string(model.Name)), Tiers: model.Tiers.validIDs()}
 		for _, level := range model.Efforts {
 			if effort := string(level.Effort); proto.ValidPresetEffort(effort) && !slices.Contains(option.Efforts, effort) && len(option.Efforts) < proto.MaxAgentModelEfforts {
 				option.Efforts = append(option.Efforts, effort)
@@ -49,11 +49,6 @@ func parseCodexAgentModelCatalog(data []byte) []proto.AgentModelOption {
 		}
 		if def := string(model.DefaultEffort); slices.Contains(option.Efforts, def) {
 			option.DefaultEffort = def
-		}
-		for _, tier := range model.Tiers {
-			if id := string(tier.ID); proto.ValidAgentModelTier(id) && !slices.Contains(option.Tiers, id) && len(option.Tiers) < proto.MaxAgentModelTiers {
-				option.Tiers = append(option.Tiers, id)
-			}
 		}
 		seen[model.ID] = true
 		result = append(result, option)
@@ -204,6 +199,19 @@ func (t *codexCatalogTiers) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+func (t codexCatalogTiers) validIDs() []string {
+	var ids []string
+	for _, tier := range t {
+		if id := string(tier.ID); proto.ValidAgentModelTier(id) && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+			if len(ids) == proto.MaxAgentModelTiers {
+				break
+			}
+		}
+	}
+	return ids
+}
+
 // codexCatalogTier is one of a model's service tiers, like codexCatalogLevel.
 type codexCatalogTier struct{ ID codexText }
 
@@ -257,6 +265,7 @@ func parseCodexModelCatalog(data []byte) []proto.ChatModelOption {
 		if len(option.Efforts) == 0 {
 			continue
 		}
+		option.Tiers = model.Tiers.validIDs()
 		if def := string(model.DefaultEffort); slices.Contains(option.Efforts, def) {
 			option.DefaultEffort = def
 		}

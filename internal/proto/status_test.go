@@ -135,9 +135,9 @@ func TestAgentModelVector(t *testing.T) {
 	}
 	want := AgentModelParams{
 		Agent: ModelAgent{Kind: AgentClaude, SessionID: "8f3c2a", TranscriptPath: "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"},
-		Model: ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: ChatEffortHigh, Window: 1000000},
+		Model: ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: ChatEffortHigh, Window: 1000000, Speed: ChatSpeedStandard},
 	}
-	if p.Agent != want.Agent || p.Model.ID != want.Model.ID || p.Model.Name != want.Model.Name || p.Model.Effort != want.Model.Effort || p.Model.Ultracode != nil || p.Model.Window != want.Model.Window {
+	if p != want {
 		t.Fatalf("decoded %+v", p)
 	}
 	if err := p.Validate(); err != nil {
@@ -151,6 +151,8 @@ func TestAgentModelValidate(t *testing.T) {
 	ok := []AgentModelParams{
 		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record}, Model: ChatModel{Effort: ChatEffortMax}},
 		{Agent: ModelAgent{Kind: AgentCodex, SessionID: "x", TranscriptPath: "/r.jsonl"}, Model: ChatModel{ID: "gpt-6-astra"}},
+		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record}, Model: ChatModel{Speed: ChatSpeedFast}},
+		{Agent: ModelAgent{Kind: AgentCodex, TranscriptPath: record}, Model: ChatModel{Speed: ChatSpeedUltrafast}},
 	}
 	for _, p := range ok {
 		if err := p.Validate(); err != nil {
@@ -167,6 +169,9 @@ func TestAgentModelValidate(t *testing.T) {
 		// Codex's levels are not Claude's, nor the other way (§6.13).
 		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record}, Model: ChatModel{Effort: ChatEffortPersistent}},
 		{Agent: ModelAgent{Kind: AgentCodex, TranscriptPath: record}, Model: ChatModel{Effort: ChatEffortAuto}},
+		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record}, Model: ChatModel{ID: "m", Speed: ChatSpeedPriority}},
+		{Agent: ModelAgent{Kind: AgentCodex, TranscriptPath: record}, Model: ChatModel{ID: "m", Speed: ChatSpeedFast}},
+		{Agent: ModelAgent{Kind: AgentPi, TranscriptPath: record}, Model: ChatModel{ID: "m", Speed: ChatSpeedStandard}},
 		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record}, Model: ChatModel{ID: "m", Ultracode: &on}},
 		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record}, Model: ChatModel{Name: "a\x1bb"}},
 	}

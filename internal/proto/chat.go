@@ -54,6 +54,10 @@ const (
 	ChatEffortAuto         = "auto"
 	ChatEffortUltra        = "ultra"
 	ChatEffortPersistent   = "persistent"
+	ChatSpeedStandard      = "standard"
+	ChatSpeedFast          = "fast"
+	ChatSpeedPriority      = "priority"
+	ChatSpeedUltrafast     = "ultrafast"
 )
 
 var chatID = regexp.MustCompile(`^cs_[0-9A-Za-z_-]{1,64}$`)
@@ -172,6 +176,7 @@ type ChatModel struct {
 	Effort    string `json:"effort,omitempty"`
 	Ultracode *bool  `json:"ultracode,omitempty"`
 	Window    int    `json:"window,omitempty"`
+	Speed     string `json:"speed,omitempty"`
 }
 
 // ValidChatEffort reports whether effort is a protocol-defined level.
@@ -198,11 +203,23 @@ func ValidCodexChatEffort(effort string) bool {
 	return false
 }
 
+// ValidAgentChatSpeed reports whether speed is one of kind's settings (§6.13).
+func ValidAgentChatSpeed(kind, speed string) bool {
+	spec, ok := LookupAgent(kind)
+	return ok && speed != "" && slices.Contains(spec.ChatSpeeds, speed)
+}
+
+// ValidCodexChatSpeed reports whether speed is a supported Codex service tier.
+func ValidCodexChatSpeed(speed string) bool {
+	return speed == ChatSpeedStandard || speed == ChatSpeedPriority || speed == ChatSpeedUltrafast
+}
+
 // Valid checks the optional fields and requires at least one known setting.
 func (m ChatModel) Valid() bool {
-	return (m.ID != "" || m.Name != "" || m.Effort != "" || m.Ultracode != nil || m.Window != 0) &&
+	return (m.ID != "" || m.Name != "" || m.Effort != "" || m.Ultracode != nil || m.Window != 0 || m.Speed != "") &&
 		validChatText(m.ID, MaxChatModelIDBytes) && validChatText(m.Name, MaxChatModelNameBytes) &&
-		(m.Effort == "" || ValidChatEffort(m.Effort)) && m.Window >= 0 && m.Window <= MaxChatContextTokens
+		(m.Effort == "" || ValidChatEffort(m.Effort)) && m.Window >= 0 && m.Window <= MaxChatContextTokens &&
+		(m.Speed == "" || m.Speed == ChatSpeedFast || ValidCodexChatSpeed(m.Speed))
 }
 
 // ChatContext is the last request's context usage after the last compaction (§6.13).

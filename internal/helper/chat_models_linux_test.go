@@ -13,18 +13,18 @@ import (
 )
 
 const codexModelCatalogFixture = `{"fetched_at":"2026-11-09T05:12:32Z","models":[
- {"slug":"gpt-6-luna","display_name":"GPT-6-Luna","visibility":"list","priority":6,"default_reasoning_level":"medium","supported_reasoning_levels":[{"effort":"medium"},{"effort":"max"}]},
+ {"slug":"gpt-6-luna","display_name":"GPT-6-Luna","visibility":"list","priority":6,"default_reasoning_level":"medium","supported_reasoning_levels":[{"effort":"medium"},{"effort":"max"}],"service_tiers":{}},
  {"slug":"codex-auto-review","visibility":"hide","supported_reasoning_levels":[{"effort":"ultra"}]},
- {"slug":"gpt-6.1-sol","display_name":"GPT-6.1-Sol","visibility":"list","priority":1,"default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low"},{"effort":"ultra"}]},
+ {"slug":"gpt-6.1-sol","display_name":"GPT-6.1-Sol","visibility":"list","priority":1,"default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low"},{"effort":"ultra"}],"service_tiers":[{"id":"priority"},42,{"id":"priority"},{"id":"bad-tier"},{"id":"ultrafast"}]},
  {"slug":"gpt-6.1-sol","visibility":"list","priority":2,"supported_reasoning_levels":[{"effort":"max"}]},
  {"slug":"model --reasoning=ultra","visibility":"list","supported_reasoning_levels":[{"effort":"low"}]},
- {"slug":"future","display_name":"Unsafe\u202e name","visibility":"list","priority":7,"default_reasoning_level":"future","supported_reasoning_levels":[{"effort":"auto"},{"effort":"high"},{"effort":"future"},{"effort":"high"}]},
+ {"slug":"future","display_name":"Unsafe\u202e name","visibility":"list","priority":7,"default_reasoning_level":"future","supported_reasoning_levels":[{"effort":"auto"},{"effort":"high"},{"effort":"future"},{"effort":"high"}],"service_tiers":[{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"},{"id":"e"},{"id":"f"},{"id":"flex"},{"id":"g"},{"id":"h"}]},
  {"slug":42,"visibility":"list","supported_reasoning_levels":[{"effort":"ultra"}]}
 ]}`
 
 const codexPaneCatalogFixture = `{"models":[
- {"slug":"gpt-6.1-sol","display_name":"GPT-6.1-Sol","visibility":"list","supported_reasoning_levels":[{"effort":"high"},{"effort":"xhigh"}]},
- {"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list","supported_reasoning_levels":[{"effort":"high"},{"effort":"xhigh"}]}
+ {"slug":"gpt-6.1-sol","display_name":"GPT-6.1-Sol","visibility":"list","supported_reasoning_levels":[{"effort":"high"},{"effort":"xhigh"}],"service_tiers":[{"id":"priority"}]},
+ {"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list","supported_reasoning_levels":[{"effort":"high"},{"effort":"xhigh"}],"service_tiers":[{"id":"priority"},{"id":"ultrafast"}]}
 ]}`
 
 func codexTestCapture(status string, identity bool) string {
@@ -42,10 +42,10 @@ func TestCodexChatModelsFromPane(t *testing.T) {
 	writeTestFile(t, path.Join(config, "models_cache.json"), codexPaneCatalogFixture)
 	writeTestFile(t, path.Join(home, ".codex/models_cache.json"), codexPaneCatalogFixture)
 	wantModels := []proto.ChatModelOption{
-		{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Efforts: []string{"high", "xhigh"}},
-		{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", Efforts: []string{"high", "xhigh"}},
+		{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Efforts: []string{"high", "xhigh"}, Tiers: []string{"priority"}},
+		{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", Efforts: []string{"high", "xhigh"}, Tiers: []string{"priority", "ultrafast"}},
 	}
-	wantCurrent := &proto.ChatModelSelection{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Effort: "high"}
+	wantCurrent := &proto.ChatModelSelection{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Effort: "high", Speed: "priority"}
 	for _, tc := range []struct {
 		name, agent, environ string
 		currentOnly          bool
@@ -72,7 +72,7 @@ func TestCodexChatModelsFromPane(t *testing.T) {
 				writeTestFile(t, path.Join(env.ProcRoot, "200/environ"), tc.environ)
 			}
 			capture := path.Join(t.TempDir(), "capture")
-			writeTestFile(t, capture, codexTestCapture("\x1b[2m  GPT-6.1-Sol high · /project\x1b[0m", false))
+			writeTestFile(t, capture, codexTestCapture("\x1b[2m  GPT-6.1-Sol high fast · /home/u/proj · hello there\x1b[0m", false))
 			runner := searchFakeRunner(t, "case \"$4\" in\n-V) echo 'tmux 3.4';;\ndisplay-message) /bin/cat "+shellQuote(capture)+";;\n*) exit 2;;\nesac\n")
 			env.LookPath = func(name string) (string, error) {
 				if name == "tmux" {
@@ -125,9 +125,9 @@ func TestCodexChatModelsFromSubscriptionCache(t *testing.T) {
 	}
 	var got proto.ChatModelsResult
 	want := proto.ChatModelsResult{Models: []proto.ChatModelOption{
-		{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Efforts: []string{"low", "ultra"}, DefaultEffort: "low"},
+		{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Efforts: []string{"low", "ultra"}, DefaultEffort: "low", Tiers: []string{"priority", "ultrafast"}},
 		{ID: "gpt-6-luna", Name: "GPT-6-Luna", Efforts: []string{"medium", "max"}, DefaultEffort: "medium"},
-		{ID: "future", Efforts: []string{"high"}},
+		{ID: "future", Efforts: []string{"high"}, Tiers: []string{"a", "b", "c", "d", "e", "f", "flex", "g"}},
 	}}
 	if err := peer.call(proto.MethodChatModels, params, &got); err != nil || !got.Valid() || !reflect.DeepEqual(got, want) {
 		t.Fatalf("catalog = %+v, %v", got, err)

@@ -770,8 +770,9 @@ func TestChatPendingRecordMeta(t *testing.T) {
 }
 
 func TestChatSubscriptionModel(t *testing.T) {
-	const old = `{"type":"api-request","querySource":"repl_main_thread","params":{"model":"old","output_config":{"effort":"low"}}}` + "\n"
+	const old = `{"type":"api-request","querySource":"repl_main_thread","params":{"model":"old","output_config":{"effort":"low"},"speed":"fast"}}` + "\n"
 	const request = `{"type":"api-request","querySource":"repl_main_thread","params":{"model":"claude-opus-5-5","output_config":{"effort":"xhigh"}}}` + "\n"
+	const fastRequest = `{"type":"api-request","querySource":"repl_main_thread","params":{"speed":"fast"}}` + "\n"
 	const identity = `{"type":"attachment","attachment":{"type":"model","identity":{"marketingName":"Opus 5.5"}}}` + "\n"
 	const enter = `{"type":"attachment","attachment":{"type":"ultra_effort_enter"}}` + "\n"
 	const exit = `{"type":"attachment","attachment":{"type":"ultra_effort_exit"}}` + "\n"
@@ -780,7 +781,7 @@ func TestChatSubscriptionModel(t *testing.T) {
 	p.hello(t)
 	first := chatSubscribeTest(t, p, name, 1)
 	on, off := true, false
-	want := &proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortXHigh, Ultracode: &on}
+	want := &proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortXHigh, Ultracode: &on, Speed: "standard"}
 	if !first.Reset || first.Start != 0 || len(first.Rows) != 1 || first.Rows[0].Text != "last" || !reflect.DeepEqual(first.Model, want) {
 		t.Fatal("reset must merge the newest value of each field", first)
 	}
@@ -800,20 +801,25 @@ func TestChatSubscriptionModel(t *testing.T) {
 	check(1, nil)
 	// A model-only record still produces an event and carries the full snapshot.
 	chatAppend(t, name, exit)
-	want = &proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortXHigh, Ultracode: &off}
+	want = &proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortXHigh, Ultracode: &off, Speed: "standard"}
 	check(0, want)
 	chatAppend(t, name, exit)
 	chatNoEvent(t, p)
+	// A speed-only record emits the full model snapshot, even with no rows.
+	chatAppend(t, name, fastRequest)
+	withFast := *want
+	withFast.Speed = "fast"
+	check(0, &withFast)
 	// Partial command output preserves the known ID and name.
 	chatAppend(t, name, chatUserLine("<local-command-stdout>Set effort level to high</local-command-stdout>"))
-	want = &proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortHigh, Ultracode: &off}
+	want = &proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortHigh, Ultracode: &off, Speed: "fast"}
 	check(1, want)
 	chatAppend(t, name, chatUserLine("<local-command-stdout>Set model to `Sonnet 5.5`</local-command-stdout>"))
-	want = &proto.ChatModel{ID: "claude-opus-5-5", Name: "Sonnet 5.5", Effort: proto.ChatEffortHigh, Ultracode: &off}
+	want = &proto.ChatModel{ID: "claude-opus-5-5", Name: "Sonnet 5.5", Effort: proto.ChatEffortHigh, Ultracode: &off, Speed: "fast"}
 	check(1, want)
 	// Records in one batch are applied in their original order.
 	chatAppend(t, name, old+request+enter)
-	want = &proto.ChatModel{ID: "claude-opus-5-5", Name: "Sonnet 5.5", Effort: proto.ChatEffortXHigh, Ultracode: &on}
+	want = &proto.ChatModel{ID: "claude-opus-5-5", Name: "Sonnet 5.5", Effort: proto.ChatEffortXHigh, Ultracode: &on, Speed: "standard"}
 	check(0, want)
 	var history map[string]json.RawMessage
 	if err := p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: previous}, &history); err != nil {
@@ -839,9 +845,9 @@ func TestChatResetModelScanRange(t *testing.T) {
 	}{
 		{"empty", "", nil},
 		{"outside scan range", model + chatUserLine("last"), nil},
-		{"model without rows", model, &proto.ChatModel{ID: "valid", Effort: proto.ChatEffortHigh}},
-		{"skip invalid fields", model + `{"type":"attachment","attachment":{"type":"model","identity":{"modelId":false,"marketingName":"display"}}}` + "\n", &proto.ChatModel{ID: "valid", Name: "display", Effort: proto.ChatEffortHigh}},
-		{"skip sidechain", model + `{"type":"api-request","isSidechain":true,"querySource":"repl_main_thread","params":{"model":"ignored","output_config":{"effort":"low"}}}` + "\n", &proto.ChatModel{ID: "valid", Effort: proto.ChatEffortHigh}},
+		{"model without rows", model, &proto.ChatModel{ID: "valid", Effort: proto.ChatEffortHigh, Speed: "standard"}},
+		{"skip invalid fields", model + `{"type":"attachment","attachment":{"type":"model","identity":{"modelId":false,"marketingName":"display"}}}` + "\n", &proto.ChatModel{ID: "valid", Name: "display", Effort: proto.ChatEffortHigh, Speed: "standard"}},
+		{"skip sidechain", model + `{"type":"api-request","isSidechain":true,"querySource":"repl_main_thread","params":{"model":"ignored","output_config":{"effort":"low"},"speed":"fast"}}` + "\n", &proto.ChatModel{ID: "valid", Effort: proto.ChatEffortHigh, Speed: "standard"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := chatTestFile(t, tc.content)

@@ -3,6 +3,7 @@ package helper
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path"
 	"strings"
@@ -114,24 +115,59 @@ func TestStatsExtractCodex(t *testing.T) {
 	data := statsFixture(t, "codex")
 	now := statsFixtureTime
 	record := statsTranscript{Agent: proto.AgentCodex}
-	split := bytes.Index(data, []byte(`{"type":"event_msg","timestamp":"2026-11-23T10:00:06Z"`))
-	first, cursor := statsExtractFixture(t, data[:split], record, statsExtractCursor{}, now, now, proto.MaxStatsScanFileBytes)
-	if len(first.Requests) != 1 || first.Requests[0].TTFT != 0 || len(first.Turns) != 1 || first.Turns[0].Text != "syntheticinput" || first.Window != 256000 {
+	split := bytes.Index(data, []byte(`{"type":"response_item","timestamp":"2026-11-23T10:00:07Z"`))
+	first, cursor := statsExtractFixture(t, data, record, statsExtractCursor{}, now, now, int64(split+10))
+	if len(first.Requests) != 1 || first.Requests[0].Speed != "" || first.Requests[0].TTFT != 0 ||
+		len(first.Turns) != 1 || first.Turns[0].Text != "syntheticinput" || first.Window != 256000 || cursor.Offset != int64(split) {
 		t.Fatalf("first=%+v", first)
 	}
-	second, cursor := statsExtractFixture(t, data, record, cursor, now, now, proto.MaxStatsScanFileBytes)
+	wire, err := json.Marshal(cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved statsExtractCursor
+	if err := json.Unmarshal(wire, &saved); err != nil {
+		t.Fatal(err)
+	}
+	second, cursor := statsExtractFixture(t, data, record, saved, now, now, proto.MaxStatsScanFileBytes)
 	if len(second.Requests) != 2 || len(second.Compactions) != 1 || second.Window != 256000 || cursor.Offset != int64(len(data)) {
 		t.Fatalf("second=%+v, offset=%d", second, cursor.Offset)
 	}
 	r := second.Requests[0]
-	if r.ID != "resp_2" || r.Start != "2026-11-23T10:00:07Z" || r.Model != "fixture-two" || r.Effort != "high" || r.TTFT != 0 {
+	if r.ID != "resp_2" || r.Start != "2026-11-23T10:00:07Z" || r.Model != "fixture-two" || r.Effort != "high" || r.Speed != "fast" || r.TTFT != 0 {
 		t.Fatalf("second request=%+v", r)
 	}
 	r = second.Requests[1]
 	if r.ID != "resp_1" || r.Source != "exec" || r.Start != "2026-11-23T10:00:04Z" || r.TTFT != 660 || r.TTFTKind != proto.StatsTTFTTurn ||
-		r.Model != "fixture-one" || r.Effort != "low" || r.Input != 70 || r.CacheRead != 30 || r.CacheWrite != 12 ||
+		r.Model != "fixture-one" || r.Effort != "low" || r.Speed != "" || r.Input != 70 || r.CacheRead != 30 || r.CacheWrite != 12 ||
 		r.Output != 20 || r.Reasoning != 10 || len(r.Account) != proto.UsageAccountLen || r.CWD != "/synthetic/codex" {
 		t.Fatalf("TTFT revision=%+v", r)
+	}
+}
+
+func TestStatsExtractCodexServiceTier(t *testing.T) {
+	const settings = `{"type":"event_msg","timestamp":"2026-11-24T03:23:05.071Z","payload":{"type":"thread_settings_applied","thread_settings":`
+	const usage = `{"type":"token_usage_record","timestamp":"2026-11-24T03:23:05.157Z","payload":{"session_id":"codex-fixture","response_id":"resp_mock_2","usage":{"input_tokens":10,"output_tokens":5}}}` + "\n"
+	for _, tc := range []struct {
+		settings, speed string
+	}{
+		{`{"service_tier":"ultrafast"}`, "ultrafast"},
+		{`{"service_tier":"default"}`, "standard"},
+		{`{"service_tier":"flex"}`, "flex"},
+		{`{"service_tier":"future_tier"}`, "future_tier"},
+		{`{"service_tier":"bad-tier"}`, ""},
+		{`{"service_tier":7}`, ""},
+		{`{}`, ""},
+	} {
+		t.Run(tc.settings, func(t *testing.T) {
+			data := settings + `{"service_tier":"priority"}}}` + "\n" + settings + tc.settings + "}}\n" + usage
+			now := statsFixtureTime.AddDate(0, 0, 1)
+			out, _ := statsExtractFixture(t, []byte(data), statsTranscript{Agent: proto.AgentCodex},
+				statsExtractCursor{}, now, now, proto.MaxStatsScanFileBytes)
+			if len(out.Requests) != 1 || out.Requests[0].Speed != tc.speed {
+				t.Fatalf("requests=%+v, want speed %q", out.Requests, tc.speed)
+			}
+		})
 	}
 }
 

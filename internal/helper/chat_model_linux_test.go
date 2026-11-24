@@ -22,8 +22,10 @@ func TestChatModelSequence(t *testing.T) {
 	// A single-line command also works with bracketed paste disabled.
 	writeTestFile(t, f.identity, "%1 100 0\n")
 	writeTestFile(t, f.capture, "100 0 0 100 30 2 27 1 %1 0\n"+claudeReadyScreen(t, "empty"))
-	got, err := f.s.chatModel(context.Background(), defaultChatModel())
-	if err != nil || got != (proto.ChatModelResult{Sent: true, Command: "/model opus"}) {
+	off := false
+	p := proto.ChatModelParams{Session: "ph-app-1", Agent: proto.AgentClaude, Fast: &off}
+	got, err := f.s.chatModel(context.Background(), p)
+	if err != nil || got != (proto.ChatModelResult{Sent: true, Command: "/fast off"}) {
 		t.Fatalf("got %+v err=%v", got, err)
 	}
 	pasted, err := os.ReadFile(f.pasted)
@@ -157,21 +159,26 @@ func TestChatModelCodexCommand(t *testing.T) {
 func TestChatModelCodexStatus(t *testing.T) {
 	const before = "GPT-6.1-Sol high · /project"
 	const after = "GPT-6.2-Sol xhigh · /project"
-	old := &proto.ChatModelSelection{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Effort: "high"}
-	changed := &proto.ChatModelSelection{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", Effort: "xhigh"}
+	old := &proto.ChatModelSelection{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Effort: "high", Speed: "standard"}
+	changed := &proto.ChatModelSelection{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", Effort: "xhigh", Speed: "standard"}
+	fast := &proto.ChatModelSelection{ID: old.ID, Name: old.Name, Effort: old.Effort, Speed: "priority"}
 	const allPolls = 20
 	for _, tc := range []struct {
 		name, initial, status string
 		changeAt, polls       int
 		cancel                bool
 		want                  *proto.ChatModelSelection
+		speed                 string
 	}{
-		{"changed", before, after, 2, 2, false, changed},
-		{"first readable status", "", after, 1, 1, false, changed},
-		{"unchanged", before, before, 0, allPolls, false, old},
-		{"unreadable", "", "", 0, allPolls, false, nil},
-		{"status disappears", before, "", 2, allPolls, false, nil},
-		{"canceled", before, after, 1, 1, true, nil},
+		{"changed", before, after, 2, 2, false, changed, ""},
+		{"speed only", before, "GPT-6.1-Sol high fast · /home/u/proj · hello there", 2, 2, false, fast, "priority"},
+		{"rejected speed", before, before, 0, allPolls, false, old, "ultrafast"},
+		{"first readable status", "", after, 1, 1, false, changed, ""},
+		{"unchanged", before, before, 0, allPolls, false, old, ""},
+		{"unreadable", "", "", 0, allPolls, false, nil, ""},
+		{"status disappears", before, "", 2, allPolls, false, nil, ""},
+		{"no capture at deadline", before, after, allPolls, allPolls, false, old, ""},
+		{"canceled", before, after, 1, 1, true, nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newChatActionFixture(t)
@@ -197,8 +204,13 @@ func TestChatModelCodexStatus(t *testing.T) {
 				return advance(ctx, d)
 			}
 			p := proto.ChatModelParams{Session: "ph-app-1", Agent: proto.AgentCodex, Model: "gpt-6.2-sol", Effort: "xhigh"}
+			command := "/model gpt-6.2-sol --reasoning=xhigh"
+			if tc.speed != "" {
+				p.Model, p.Effort, p.Speed = old.ID, old.Effort, tc.speed
+				command = "/model gpt-6.1-sol --reasoning=high --speed=" + tc.speed
+			}
 			got, err := f.s.chatModel(ctx, p)
-			want := proto.ChatModelResult{Sent: true, Command: "/model gpt-6.2-sol --reasoning=xhigh", Current: tc.want}
+			want := proto.ChatModelResult{Sent: true, Command: command, Current: tc.want}
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("result = %+v, current = %+v, want current %+v, err = %v", got, got.Current, want.Current, err)
 			}
@@ -227,11 +239,11 @@ func TestChatModelCodexWithTranscriptSkipsStatus(t *testing.T) {
 	}
 	writeTestFile(t, f.capture, codexTestCapture("GPT-6.1-Sol high · /project", true))
 	p := proto.ChatModelParams{
-		Session: "ph-app-1", Agent: proto.AgentCodex, Model: "gpt-6.2-sol", Effort: "xhigh",
+		Session: "ph-app-1", Agent: proto.AgentCodex, Model: "gpt-6.2-sol", Effort: "xhigh", Speed: "ultrafast",
 		TranscriptPath: "/home/u/.codex/sessions/rollout.jsonl",
 	}
 	got, err := f.s.chatModel(context.Background(), p)
-	if err != nil || got != (proto.ChatModelResult{Sent: true, Command: "/model gpt-6.2-sol --reasoning=xhigh"}) {
+	if err != nil || got != (proto.ChatModelResult{Sent: true, Command: "/model gpt-6.2-sol --reasoning=xhigh --speed=ultrafast"}) {
 		t.Fatalf("result = %+v, err = %v", got, err)
 	}
 	if len(f.waits) != 0 || strings.Count(f.invoked(t), "#{cursor_x}") != 2 {
@@ -306,6 +318,7 @@ func TestChatModelServeDispatchAndValidation(t *testing.T) {
 		proto.ChatModelParams{Session: "ph-app-1", Agent: proto.AgentClaude, Model: "opus", Effort: "high"},
 		proto.ChatModelParams{Session: "ph-app-1", Agent: proto.AgentCodex, Model: "gpt-6.1-sol"},
 		map[string]any{"session": "ph-app-1", "agent": "claude", "ultracode": "true"},
+		map[string]any{"session": "ph-app-1", "agent": "claude", "fast": "false"},
 	} {
 		requireCode(t, peer.call(proto.MethodChatModel, params, nil), proto.CodeInvalidParams)
 	}

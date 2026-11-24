@@ -23,7 +23,7 @@ func TestChatModelProtocolVectors(t *testing.T) {
 		counts[kind]++
 		checkChatVector(t, raw, v)
 	}
-	if want := map[string]int{"params": 11, "result": 10}; !reflect.DeepEqual(counts, want) {
+	if want := map[string]int{"params": 13, "result": 11}; !reflect.DeepEqual(counts, want) {
 		t.Fatalf("got %v vectors, want %v; review section coverage", counts, want)
 	}
 	if !slices.Contains(ChannelBMethods, MethodChatModel) {
@@ -59,6 +59,20 @@ func TestChatModelCommands(t *testing.T) {
 		if err := p.Validate(); err != nil {
 			t.Fatal(err)
 		}
+		want = "/fast off"
+		if on {
+			want = "/fast on"
+		}
+		p.Ultracode, p.Fast = nil, &on
+		if command, ok := ChatModelCommand(claude, p); !ok || command != want || !ChatModelCommandValid(command) || p.Validate() != nil {
+			t.Fatalf("fast %v: %q %v", on, command, ok)
+		}
+	}
+	for _, speed := range []string{"standard", "priority", "ultrafast"} {
+		p := ChatModelParams{Session: "ph-app-1", Agent: AgentCodex, Model: "gpt-6.2-sol", Effort: "high", Speed: speed}
+		if command, ok := ChatModelCommand(codex, p); !ok || command != "/model gpt-6.2-sol --reasoning=high --speed="+speed || p.Validate() != nil {
+			t.Fatalf("speed %s: %q %v", speed, command, ok)
+		}
 	}
 	for _, effort := range []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"} {
 		p := ChatModelParams{Session: "external session", Agent: AgentCodex, Model: "provider/gpt-6.1_sol:latest", Effort: effort}
@@ -77,7 +91,7 @@ func TestChatModelCommands(t *testing.T) {
 
 func TestChatModelParamsValidation(t *testing.T) {
 	on := true
-	for mask := 0; mask < 8; mask++ {
+	for mask := 0; mask < 16; mask++ {
 		p := ChatModelParams{Session: "ph-app-1", Agent: AgentClaude}
 		if mask&1 != 0 {
 			p.Model = "opus"
@@ -88,7 +102,10 @@ func TestChatModelParamsValidation(t *testing.T) {
 		if mask&4 != 0 {
 			p.Ultracode = &on
 		}
-		want := mask == 1 || mask == 2 || mask == 4
+		if mask&8 != 0 {
+			p.Fast = &on
+		}
+		want := mask == 1 || mask == 2 || mask == 4 || mask == 8
 		if (p.Validate() == nil) != want {
 			t.Errorf("Claude selection mask %d", mask)
 		}
@@ -100,9 +117,14 @@ func TestChatModelParamsValidation(t *testing.T) {
 		{Agent: AgentClaude, Model: "opus\n/clear"},
 		{Agent: AgentClaude, Effort: "ultra"},
 		{Agent: AgentClaude, Effort: "high "},
+		{Agent: AgentClaude, Model: "opus", Speed: ChatSpeedStandard},
 		{Agent: AgentCodex}, {Agent: AgentCodex, Model: "gpt-6.1-sol"}, {Agent: AgentCodex, Effort: "high"},
 		{Agent: AgentCodex, Model: "gpt-6.1-sol", Effort: "auto"},
 		{Agent: AgentCodex, Model: "gpt-6.1-sol", Effort: "high", Ultracode: &on},
+		{Agent: AgentCodex, Model: "gpt-6.1-sol", Effort: "high", Fast: &on},
+		{Agent: AgentCodex, Model: "gpt-6.1-sol", Effort: "high", Speed: ChatSpeedFast},
+		{Agent: AgentCodex, Model: "gpt-6.1-sol", Effort: "high", Speed: "flex"},
+		{Agent: AgentCodex, Model: "gpt-6.1-sol", Effort: "high", Speed: "standard --reasoning=ultra"},
 	}
 	for _, model := range []string{"-flag", "gpt model", "gpt\n/clear", "gpt;command", "字", strings.Repeat("x", MaxChatModelIDBytes+1)} {
 		invalid = append(invalid, ChatModelParams{Agent: AgentCodex, Model: model, Effort: "high"})
@@ -134,9 +156,31 @@ func TestChatModelParamsValidation(t *testing.T) {
 			t.Fatal("unsupported agent command")
 		}
 	}
-	for _, command := range []string{"", "/model", "/model opus ", " /model opus", "/model opus\r", "/model claude-opus-5-5", "/effort ultracode", "/effort ultra", "/clear", "/model gpt-6.1-sol --reasoning=high"} {
+	for _, command := range []string{"", "/model", "/model opus ", " /model opus", "/model opus\r", "/model claude-opus-5-5", "/effort ultracode", "/effort ultra", "/fast", "/fast toggle", "/fast on\n/clear", "/clear", "/model gpt-6.1-sol --reasoning=high"} {
 		if ChatModelCommandValid(command) {
 			t.Errorf("invalid fixed command accepted: %q", command)
+		}
+	}
+}
+
+func TestChatModelLiveRejectsSpeedFields(t *testing.T) {
+	const binding = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	for _, base := range []ChatModelParams{
+		{Agent: AgentPi, TranscriptPath: "/tmp/pi.jsonl", Model: "local/plain"},
+		{Agent: AgentOpenCode, AgentPID: 123, Model: "local/plain"},
+		{Agent: AgentAgy, AgentPID: 123, Model: "gemini-4-argon"},
+	} {
+		base.Session, base.Binding = "ph-app-1", binding
+		if err := base.Validate(); err != nil {
+			t.Fatalf("%s baseline: %v", base.Agent, err)
+		}
+		fast := false
+		withFast, withSpeed := base, base
+		withFast.Fast, withSpeed.Speed = &fast, ChatSpeedStandard
+		for _, p := range []ChatModelParams{withFast, withSpeed} {
+			if err := p.Validate(); err == nil || err.Code != CodeInvalidParams {
+				t.Errorf("%s accepted a speed field: %v", p.Agent, err)
+			}
 		}
 	}
 }

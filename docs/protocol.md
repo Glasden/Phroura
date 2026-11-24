@@ -785,13 +785,13 @@ agy 的状态栏映射如下；`idle` 不带 `turnEnd`，回合结束仍由 `Sto
     "sessionId": "8f3c2a",
     "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"
   },
-  "model": {"id": "claude-opus-5-5", "name": "Opus 5.5", "effort": "high", "window": 1000000}
+  "model": {"id": "claude-opus-5-5", "name": "Opus 5.5", "effort": "high", "window": 1000000, "speed": "standard"}
 }
 // result
 {}
 ```
 
-- `agent.kind` 必须是已知的 agent kind（不能是 `other`），`transcriptPath` 必填、是绝对路径，`sessionId` 可选；三者的长度和字符同 `session.status` 的 `agent`。`model` 按 §6.13"模型设置的格式"，至少有一个字段；状态栏的输入里没有 ultracode，helper 不给 `ultracode`。`window` 是状态栏的 `context_window.context_window_size`（ADR-0038）。不合格回 `invalid_params`。
+- `agent.kind` 必须是已知的 agent kind（不能是 `other`），`transcriptPath` 必填、是绝对路径，`sessionId` 可选；三者的长度和字符同 `session.status` 的 `agent`。`model` 按 §6.13"模型设置的格式"，至少有一个字段；状态栏的输入里没有 ultracode，helper 不给 `ultracode`。`window` 是状态栏的 `context_window.context_window_size`（ADR-0038）。`speed` 是状态栏的 `fast_mode`：`true` 为 `fast`，`false` 为 `standard`（ADR-0103）。不合格回 `invalid_params`。
 - 终端按 origin 解析会话（同 `session.status`，解析不到时静默忽略，仍返回成功），为每个会话记下最近一次的 `transcriptPath` 和 `model`，替换之前的。会话的 Chat 正在读这条记录（路径相同，或 agent 相同且记录身份段相同；Claude、Codex、pi 的身份段是文件名，agy 是 `brain/<id>`，两边都取得到时比身份段，否则比整条路径）时按字段合并进当前值；Chat 之后换到这条记录、或重建时也合并（§6.13"状态栏的模型设置"）。
 - 它只改 Chat 显示的模型设置：不改会话状态，不发通知，不标"有更新"，不提供 Chat 的入口，不授权发送。和其它字段一样是不可信文本。
 - hello 的 `origin.via` 为 `"hook"`。新增方法，不升协议版本。
@@ -1996,7 +1996,7 @@ serve 依次做：
 // 只改变模型设置、没有显示行时也发事件
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49500, "end": 49800, "rows": [], "model": {"id": "claude-opus-5-5", "name": "Opus 5.5", "effort": "high", "ultracode": false}}}
 // Codex 的 ultra 是思考强度
-{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_4", "start": 1200, "end": 1600, "rows": [], "model": {"id": "gpt-6-astra", "effort": "ultra"}}}
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_4", "start": 1200, "end": 1600, "rows": [], "model": {"id": "gpt-6-astra", "effort": "ultra", "speed": "priority"}}}
 // Codex 的记录给出窗口大小
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_4", "start": 1600, "end": 2100, "rows": [], "model": {"id": "gpt-6-astra", "effort": "ultra", "window": 475000}, "context": {"used": 31583}}}
 // 只改变上下文用量、没有显示行时也发事件
@@ -2155,10 +2155,11 @@ serve 依次做：
 - `meta.branch` 原样取记录中的分支，Claude 在分离头指针时写 `HEAD`。没有该字段或为空字符串时省略。含控制字符、不是合法 UTF-8 或超过 256 字节时，整条记录当作不带会话信息。`cwd` 和 `branch` 总是来自同一条记录。
 - 带 `file` 的 `reset` 取本次向后扫描范围里最新的 `meta`，范围里没有则省略，表示不知道。之后只在和这个订阅上一次发出的值不同时带 `meta`，省略表示没变；只改变 `meta` 的记录也可以发 `rows` 为空、`start < end` 的事件，`start` 仍等于上一条事件的 `end`。
 - 不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `meta`。会话信息和其他字段一样是不可信文本，终端显示前要清洗；这是新增可选字段，不升协议版本。
-- 可选的 `model` 是记录到 `end` 为止说的 agent 的模型设置。五个字段各自取到 `end` 为止最后一条给出它的记录，没有记录给出的字段省略；跳过 `isSidechain` 为真的记录：
+- 可选的 `model` 是记录到 `end` 为止说的 agent 的模型设置。六个字段各自取到 `end` 为止最后一条给出它的记录，没有记录给出的字段省略；跳过 `isSidechain` 为真的记录：
   - `id`：模型 id；`name`：显示名。
   - `effort`：思考强度。Claude 支持 `low`、`medium`、`high`、`xhigh`、`max`、`auto`；Codex 支持 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`ultra`、`persistent`。
   - `ultracode`：Claude 的布尔开关，开着为 `true`；`false` 是明确关着，省略是不知道。Codex 省略这个字段。
+  - `speed`：速度（ADR-0103）。Claude 是 `fast`、`standard`（快速开关）；Codex 是 `standard`、`priority`、`ultrafast`（服务等级，同 §6.16 目录的 `tiers`）。省略是不知道。
   - `window`：上下文窗口的大小，单位 token（ADR-0038）。Claude 的记录不给，只来自状态栏（§5.5 `agent.model`），Phroura 插件报的那个（§5.5 `agent.context`）只给圆环用、不进模型设置；Codex 见下面的来源，是 Codex 自己的可用窗口（模型窗口的 95%）。
   - `window` 是一个模型的：它属于写下它时生效的模型。按记录的先后，给出另一个 `id`（和之前的 `id` 不同，之前没有 `id` 不算）而同一条记录没给 `window` 时，之前的 `window` 作废，直到下一条给出它的记录。Codex 在回合开始时先写 `task_started`（带窗口）、再写这个回合的 `turn_context`（带 `id`），所以回合开始就换了模型时，这个回合的窗口要等到第一条 `token_count`；回合之间用 `/model` 换的，等到下一回合的 `task_started`。向后扫描的 `reset` 按同样的先后判断，得出的值和从扫描范围的开头向前读到 `end` 相同。
 - 可选的 `agents` 是这个对话里 agent 自己分派的子代理和工作流现在的样子（ADR-0044），只有读得出它们的 agent 才带，现在只有 Claude。它不来自记录行，来自记录旁边的文件，所以和 `start`、`end` 无关：
@@ -2193,19 +2194,20 @@ serve 依次做：
   - 都是不可信文本：简报是父 agent 写的，`claim` 和 `tail` 来自子 agent 和它跑的命令。终端清洗后显示，不进日志。
 - **Claude 的后台任务通知**（2.1.322，spike S21、S22）：文字以 `<task-notification>` 开头的用户消息，和 `attachment.type` 为 `queued_command`、`commandMode` 为 `task-notification` 的排队消息（看 `attachment.prompt`），都给 `notice: "task"`，`text` 照旧取 `<summary>`。`<tool-use-id>` 给 `toolId`，`<task-id>` 给 `ref`，`<status>` 给 `task.status`；`<result>` 给 `task.result`：从第一个 `<result>` 到最后一个 `</result>` 之间（结果是子代理写的，里面可能出现同样的标签），去掉首尾空白；`<usage>` 在最后一个 `</result>` 之后（没有结果时在 `<summary>` 之后）找，`<subagent_tokens>`、`<tool_uses>`、`<duration_ms>` 给 `tokens`、`toolUses`、`durationMs`。普通的后台命令没有 `<result>` 和 `<usage>`。
 - **Claude 的模型设置来源**（2.1.319，spike S12 实测）：
-  - `type` 为 `api-request` 且 `querySource` 为 `repl_main_thread`：`params.model` 给出 `id`，`params.output_config.effort` 给出 `effort`。这是这次请求实际用的强度，`auto` 时是它当时解析成的级别；其它 `querySource` 不用。
+  - `type` 为 `api-request` 且 `querySource` 为 `repl_main_thread`：`params.model` 给出 `id`，`params.output_config.effort` 给出 `effort`。这是这次请求实际用的强度，`auto` 时是它当时解析成的级别；其它 `querySource` 不用。`params.speed` 是 `fast` 时给出 `speed: "fast"`，`params` 里没有 `speed` 时给出 `standard`，别的值不给（2.1.331，S37）。
   - `type` 为 `attachment`、`attachment.type` 为 `model`：`attachment.identity.modelId` 给出 `id`，`attachment.identity.marketingName` 给出 `name`。
   - `type` 为 `attachment`、`attachment.type` 为 `ultra_effort_enter` 时给出 `ultracode: true`，为 `ultra_effort_exit` 时给出 `false`。
-  - 本地命令输出：非 sidechain 的 `user` 记录里 `<local-command-stdout>…</local-command-stdout>` 的内容，或 `subtype` 为 `local_command` 的 `system` 记录里同样的内容，即适配器变成 `notice: "command"` 行的那些。取标签里的正文，去掉首尾空白后按开头匹配：
-    - `Set model to ` 后紧跟反引号：第一对反引号之间的文字给出 `name`，不给 `id`。
+  - 本地命令输出：非 sidechain 的 `user` 记录里 `<local-command-stdout>…</local-command-stdout>` 的内容，或 `subtype` 为 `local_command` 的 `system` 记录里同样的内容，即适配器变成 `notice: "command"` 行的那些。取标签里的正文，去掉 ANSI 转义序列（`ESC [` 到第一个 `@`–`~` 之间的字节为止）和首尾空白后按开头匹配：
+    - `Set model to ` 后紧跟反引号：第一对反引号之间的文字给出 `name`，不给 `id`。正文以 ` · Fast mode ON` 结尾时同时给出 `speed: "fast"`，以 ` · Fast mode OFF` 结尾时给出 `standard`（S37）。
+    - 去掉开头的 `↯` 和空白后以 `Fast mode ON` 开头：给出 `speed: "fast"`；正文含 ` · model set to ` 后紧跟反引号时（当前型号不支持快速，Claude 顺带换成 Opus），第一对反引号之间的文字给出 `name`。以 `Fast mode OFF` 开头：给出 `standard`。`Fast mode unavailable: …` 不给字段（S37）。
     - `Set effort level to <级别>`：取到下一个空格、`(` 或 `:` 为止的词，是六个合法值之一时给出 `effort`；正文含 ` · Ultracode off`（中间是 U+00B7）时同时给出 `ultracode: false`，含 ` · Ultracode on` 时给出 `true`。
     - `Effort level set to auto` 或 `Effort set to auto` 开头：给出 `effort: "auto"`。
     - `Kept effort level as <级别>`：同上取级别。
     - `Ultracode on (this session only)` 开头：给出 `ultracode: true`；`Ultracode off.` 开头：给出 `false`。
     - 其它输出（包括 `Kept model as …`、报错）不给出任何字段。
   - 这些是记录和命令输出的长相，没有文档，Claude Code 升级后要回归。认错的后果只是终端显示得不对，下一次请求后纠正。
-- **Codex 的模型设置来源**（0.167.0）：`type` 为 `turn_context` 时，`payload.model` 给出 `id`，`payload.effort` 给出 `effort`。`event_msg` 中的 `thread_settings_applied` 从 `payload.thread_settings` 的 `model` 和 `reasoning_effort` 取值，切换成功后无需等下一回合。两种记录都省略 `name`。`event_msg` 中 `token_count` 的 `payload.info.model_context_window`、`task_started` 的 `payload.model_context_window` 给出 `window`；`info` 为 `null` 的 `token_count` 不给。
-- **模型设置的格式**：`id`、`name` 是合法 UTF-8，不含 NUL 和控制字符，`id` 1–128 字节，`name` 1–64 字节；`effort` 是对应 agent 上面列出的值之一；`window` 是 1–100000000 的整数（JSON 里写成整数，不带小数点和指数）。`chat.rows` 之外，`agent.model` 也按这一条校验，不合格时整个调用 `invalid_params`。不合格式的值当作那条记录没有给出这个字段，同一条记录给出的其它字段照常。
+- **Codex 的模型设置来源**（0.167.0）：`type` 为 `turn_context` 时，`payload.model` 给出 `id`，`payload.effort` 给出 `effort`。`event_msg` 中的 `thread_settings_applied` 从 `payload.thread_settings` 的 `model` 和 `reasoning_effort` 取值，切换成功后无需等下一回合。两种记录都省略 `name`。`thread_settings_applied` 的 `payload.thread_settings.service_tier` 给出 `speed`：`priority`、`ultrafast` 原样，`default` 给出 `standard`，别的值（`flex`）不给（0.170.0，S37，ADR-0103）；每次切换和每个回合开始前都写一行。`event_msg` 中 `token_count` 的 `payload.info.model_context_window`、`task_started` 的 `payload.model_context_window` 给出 `window`；`info` 为 `null` 的 `token_count` 不给。
+- **模型设置的格式**：`id`、`name` 是合法 UTF-8，不含 NUL 和控制字符，`id` 1–128 字节，`name` 1–64 字节；`effort`、`speed` 是对应 agent 上面列出的值之一；`window` 是 1–100000000 的整数（JSON 里写成整数，不带小数点和指数）。`chat.rows` 之外，`agent.model` 也按这一条校验，不合格时整个调用 `invalid_params`。不合格式的值当作那条记录没有给出这个字段，同一条记录给出的其它字段照常。
 - **模型设置的发送**：和 `meta` 同一套规则，带 `file` 的 `reset` 带本次向后扫描范围里合并出的值，每个字段取范围里最新的那条，一个字段都没有时省略。之后只在和这个订阅上一次发出的值不同时带 `model`，带的是完整的当前值，省略表示没变；只改变 `model` 的记录也可以发 `rows` 为空、`start < end` 的事件。不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `model`。给了 `after` 续订时 serve 不知道之前的值，之后带的只是续订以来给出的字段，所以终端对不带 `reset` 的事件按字段合并：带了的字段覆盖，省略的保留已有的值；`reset` 才整个替换。和其他字段一样是不可信文本；这是新增可选字段，不升协议版本。
 - **新记录开头的模型设置**（终端）：新对话在第一条消息之前，记录里还没有模型设置（Claude 的 `model` 附件和 `api-request` 都随第一条消息写入）。终端给 Chat 换记录时，如果新旧记录由同一个 agent 进程报出（§5.5 记下的 `origin.agent` 的 kind 和 pid 相同，如 Claude 的 `/clear`、`/resume`），把旧记录的当前值带过来作为底子：模型和思考强度属于进程，换对话不变，ultracode 也一样（2.1.322 实测）。hook 报了 `agent.model` 的，底子的 `id` 取它，`id` 变了就丢掉带来的 `name` 和 `window`。`reset` 先恢复成底子再按字段合并本次的 `model`，记录自己给出的字段总是覆盖底子；底子跟着这条记录，换记录才重新决定。
 - **状态栏的模型设置**（终端，ADR-0037）：用户启用了状态栏（§7.6）时，`agent.model`（§5.5）报 agent 此刻的设置。它和记录给出的值按到达先后逐字段合并，后到的覆盖：状态栏说的是此刻的设置，记录说的是请求和命令的结果，两者都会随设置变化而更新。`reset` 先恢复底子，合并本次的 `model`，再合并这条记录最近一次的状态栏值（重建发生时，状态栏的值不比记录旧）。状态栏没有 ultracode，ultracode 只来自记录和底子。
@@ -2475,10 +2477,10 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 // chat.models params
 {"subscriptionId": "cs_1", "session": "ph-web-1"}
 // chat.models result
-{"models": [{"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low"}]}
+{"models": [{"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low", "tiers": ["priority", "ultrafast"]}]}
 // Codex 第一条消息之前：按窗格读，带状态行上的当前型号
 {"session": "ph-web-2", "agent": "codex"}
-{"models": [{"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low"}], "current": {"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "effort": "high"}}
+{"models": [{"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low", "tiers": ["priority"]}], "current": {"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "effort": "high", "speed": "priority"}}
 // Pi：活动记录可以尚未落盘
 {"session": "ph-web-1", "agent": "pi", "transcriptPath": "/home/u/.pi/agent/sessions/proj/one.jsonl"}
 {"models": [{"id": "local/smart", "name": "Smart", "efforts": ["off", "high"]}], "current": {"id": "local/smart", "name": "Smart", "effort": "high"}, "binding": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
@@ -2490,9 +2492,9 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 - 进程内目录只投影 `provider/model` 标识、名称和该模型的档位。标识至多 256 字节，显示名最多 64 字节，档位最多 32 个，每项至多 64 字节。标识和档位不得有空白、控制字符或格式控制符。最多返回 512 个模型，在预算内优先保留当前项。Pi 优先列出当前 scope，未设 scope 时读取可用目录。OpenCode 按 location 取目录，变体使用项目定义的 ID。首页在插件能换型号时（附录 B）列出完整目录，否则只列当前型号（ADR-0080）。当前值缺少 effort 表示 OpenCode 的默认变体。
 - Codex 的 `subscriptionId` 必须是存在的 Chat 订阅。不存在或已结束回 `not_found`，其它 agent 回 `unsupported`。`session` 按 `chat.ready` 的格式校验，serve 只查这个 tmux 会话当前窗格，按 §6.15 确认前台是 Codex。没有可用的前台 Codex 时返回空 `models`。
 - Codex 第一条消息之前没有记录和订阅，可以给 `agent: "codex"` 并省略 `subscriptionId`（ADR-0082），不能带 `transcriptPath`、`agentSessionId`、`agentPid`，可以带 `currentOnly`。serve 同样只查当前窗格、确认前台是 Codex，没有就返回空 `models`、不带 `current`。配置目录取这个 Codex 进程环境（`/proc/<pid>/environ`）里的 `CODEX_HOME`，必须是绝对路径；没有就是它环境里 `HOME` 下的 `.codex`；两者都没有时只试下面的内置目录。目录的来源和规则同订阅的形式。
-- 按窗格读时结果可以带 `current`，取自屏幕上的状态行：光标可见、输入框是空的（§6.15 的 `ChatComposer`）时，输入框那一行下面 3 行之内第一行非空的文字，去掉行首空格，取第一个 ` · ` 之前的部分（没有就是整行），以最后一个空格分开名字和等级。等级是 §6.13 的 Codex 等级之一、名字等于目录里某一项的 `name` 或 `id` 时，`current` 是那一项的 `id`、`name`（目录有的话）和这个等级。读不出来（状态行里没有型号、输入框不空、目录读不到、对不上）就省略。不给 `binding`、`reason`：切换由前台的 Codex 判断，不需要绑定。`currentOnly` 时照样读目录来对名字，只是 `models` 为空数组。状态行的写法见附录 B。
+- 按窗格读时结果可以带 `current`，取自屏幕上的状态行：光标可见、输入框是空的（§6.15 的 `ChatComposer`）时，输入框那一行下面 3 行之内第一行非空的文字，去掉行首空格，取第一个 ` · ` 之前的部分（没有就是整行）。它以空格加 `fast`、`ultrafast` 或 `flex` 结尾时，这是速度（S37）：先去掉它，`fast` 记作 `priority`，`ultrafast` 原样，`flex` 不记；没有这个词是 `standard`。剩下的以最后一个空格分开名字和等级。等级是 §6.13 的 Codex 等级之一、名字等于目录里某一项的 `name` 或 `id` 时，`current` 是那一项的 `id`、`name`（目录有的话）、这个等级和速度（`flex` 时不带 `speed`，ADR-0103）。读不出来（状态行里没有型号、输入框不空、目录读不到、对不上）就省略。不给 `binding`、`reason`：切换由前台的 Codex 判断，不需要绑定。`currentOnly` 时照样读目录来对名字，只是 `models` 为空数组。状态行的写法见附录 B。
 - 首选订阅记录对应的 Codex 配置目录下的 `models_cache.json`。它必须是当前用户拥有的常规文件，末段不得是符号链接。缓存不可用时，如果服务器 PATH 中的 `codex` 或 `$HOME/.local/bin/codex` 与前台进程的可执行文件是同一个文件，就在隔离目录里运行 `debug models --bundled`，限时 2 秒。该调用只取内置目录。找不到目录时返回空 `models`。使用自定义目录 `model_catalog_json` 的会话由前台 Codex 判断选择是否可用。
-- 目录最多读取 4 MiB。只返回 `visibility` 为 `list` 的项目，按 `priority` 从小到大排序，相同优先级保留目录顺序，最多 64 项。`id` 为 1–128 字节的 ASCII 字母、数字及 `._:/-`，首字节必须是字母或数字，作为 `/model` 的单个参数使用。`name` 是最多 64 字节的不可信显示文字，可省略。`efforts` 按目录顺序返回受支持的等级，去重且至少有一项；`defaultEffort` 只有在 `efforts` 里时才返回。`ultra` 在列表里和其它等级并列。
+- 目录最多读取 4 MiB。只返回 `visibility` 为 `list` 的项目，按 `priority` 从小到大排序，相同优先级保留目录顺序，最多 64 项。`id` 为 1–128 字节的 ASCII 字母、数字及 `._:/-`，首字节必须是字母或数字，作为 `/model` 的单个参数使用。`name` 是最多 64 字节的不可信显示文字，可省略。`efforts` 按目录顺序返回受支持的等级，去重且至少有一项；`defaultEffort` 只有在 `efforts` 里时才返回。`ultra` 在列表里和其它等级并列。`tiers` 是标准以外这个模型支持的服务等级，取法和格式同 §6.27（`service_tiers[].id`，按目录顺序，0–8 项，每项 1–32 字节的 `[a-z_]`），一档都没有或读不到时省略（ADR-0103）；终端只认 `priority`、`ultrafast`。
 - 不把目录的其它字段、外部命令输出或路径写进日志和错误。终端显示前清洗 `name`，按协议验证模型 ID 和等级后再生成 `/model` 命令。
 
 ```jsonc
@@ -2818,7 +2820,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 ### 6.23 `chat.model`
 
-在服务器上替客户端切换 agent 的模型和思考强度。Claude 和 Codex 由 serve 按 proto 的固定表生成命令（ADR-0056）。Claude 使用 ADR-0024 的 `/model <别名>`、`/effort <级别>`、`/effort ultracode on`、`/effort ultracode off`，Codex 使用 ADR-0030 的 `/model <id> --reasoning=<等级>`。桌面对这两种 agent 仍往自己的 PTY 粘贴同一张表里的命令，只有第一条消息之前的 Codex 经本方法（要靠结果里的 `current` 知道换没换成，ADR-0082）。Pi 和 OpenCode 的桌面选择器以及 Pi 的手机选择器通过本方法操作当前 TUI（ADR-0079），agy 的两端选择器也是（ADR-0090）。该方法只开放给终端客户端。
+在服务器上替客户端切换 agent 的模型和思考强度。Claude 和 Codex 由 serve 按 proto 的固定表生成命令（ADR-0056）。Claude 使用 ADR-0024 的 `/model <别名>`、`/effort <级别>`、`/effort ultracode on`、`/effort ultracode off` 和 ADR-0103 的 `/fast on`、`/fast off`，Codex 使用 ADR-0030 的 `/model <id> --reasoning=<等级>`，改速度时末尾加 ` --speed=<档位>`（ADR-0103）。桌面对这两种 agent 仍往自己的 PTY 粘贴同一张表里的命令，只有第一条消息之前的 Codex 经本方法（要靠结果里的 `current` 知道换没换成，ADR-0082）。Pi 和 OpenCode 的桌面选择器以及 Pi 的手机选择器通过本方法操作当前 TUI（ADR-0079），agy 的两端选择器也是（ADR-0090）。该方法只开放给终端客户端。
 
 ```jsonc
 // chat.model params：Claude 换模型，一次只换一项
@@ -2828,12 +2830,18 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 {"session": "ph-web-1", "agent": "claude", "effort": "max"}
 // Claude 开 Ultracode
 {"session": "ph-web-1", "agent": "claude", "ultracode": true}
+// Claude 开快速（ADR-0103）
+{"session": "ph-web-1", "agent": "claude", "fast": true}
 // Codex：型号和等级一起
 {"session": "ph-web-2", "agent": "codex", "model": "gpt-6.1-sol", "effort": "xhigh",
  "transcriptPath": "/home/u/.codex/sessions/2026/11/18/rollout-2026-11-18T15-53-28-01a1ef5c-f423-7dc2-abe1-509822df0464.jsonl"}
 // Codex 第一条消息之前：没有记录，结果带状态行上读到的当前型号
 {"session": "ph-web-2", "agent": "codex", "model": "gpt-6.2-sol", "effort": "xhigh"}
-{"sent": true, "command": "/model gpt-6.2-sol --reasoning=xhigh", "current": {"id": "gpt-6.2-sol", "name": "GPT-6.2-Sol", "effort": "xhigh"}}
+{"sent": true, "command": "/model gpt-6.2-sol --reasoning=xhigh", "current": {"id": "gpt-6.2-sol", "name": "GPT-6.2-Sol", "effort": "xhigh", "speed": "standard"}}
+// Codex 改速度：只在用户改了速度时带 speed（ADR-0103）
+{"session": "ph-web-2", "agent": "codex", "model": "gpt-6.2-sol", "effort": "high", "speed": "ultrafast",
+ "transcriptPath": "/home/u/.codex/sessions/2026/11/18/rollout-2026-11-18T15-53-28-01a1ef5c-f423-7dc2-abe1-509822df0464.jsonl"}
+{"sent": true, "command": "/model gpt-6.2-sol --reasoning=high --speed=ultrafast"}
 // Pi 按打开选择器时的绑定修改，成功回当前值
 {"session": "ph-web-1", "agent": "pi", "transcriptPath": "/home/u/.pi/agent/sessions/proj/one.jsonl", "binding": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "model": "local/smart", "effort": "high"}
 {"sent": true, "current": {"id": "local/smart", "name": "Smart", "effort": "high"}}
@@ -2858,13 +2866,14 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 **参数。**
 
 - `session`、`agent`、`transcriptPath`：同 `chat.send`。`agent` 必须有 `proto.Agents` 的 `ChatModel`，否则回 `unsupported`。
-- 没有模型目录的 agent（`ChatModelCatalog` 为假，即 Claude）：`model`、`effort`、`ultracode` 恰好给一个。`model` 是 `default`、`opus`、`fable`、`sonnet`、`haiku` 之一（别名跟着 agent 指向最新的型号，ADR-0024）；`effort` 是 `auto`、`low`、`medium`、`high`、`xhigh`、`max` 之一；`ultracode` 是布尔值。
-- Codex 的 `model` 和 `effort` 都要给，不能给 `ultracode`。`model` 按 §6.16 的 Codex 格式，`effort` 是 §6.13 列出的 Codex 等级之一。serve 不查目录，能不能切由前台的 Codex 判断（ADR-0030）。
+- 没有模型目录的 agent（`ChatModelCatalog` 为假，即 Claude）：`model`、`effort`、`ultracode`、`fast` 恰好给一个。`model` 是 `default`、`opus`、`fable`、`sonnet`、`haiku` 之一（别名跟着 agent 指向最新的型号，ADR-0024）；`effort` 是 `auto`、`low`、`medium`、`high`、`xhigh`、`max` 之一；`ultracode` 是布尔值；`fast` 是布尔值，`true` 发 `/fast on`、`false` 发 `/fast off`（ADR-0103，不发不带参数的 `/fast`：它打开一个要作答的面板）。
+- Codex 的 `model` 和 `effort` 都要给，不能给 `ultracode`。`model` 按 §6.16 的 Codex 格式，`effort` 是 §6.13 列出的 Codex 等级之一。`speed` 可选，是 `standard`、`priority`、`ultrafast` 之一（proto 的固定表），给了在命令末尾加 ` --speed=<speed>`；客户端只在用户改了速度时给，不给时 Codex 自己保留当前档位、新型号没有这一档时回到标准（ADR-0103）。serve 不查目录，能不能切由前台的 Codex 判断（ADR-0030）。
+- 只有 Claude 能带 `fast`，只有 Codex 能带 `speed`，别的 agent 带了回 `invalid_params`。
 - Pi、OpenCode 带 §6.16 的窗格目标和 `binding`，写之前重新核对。选择用完整模型 ID 和可选的 `effort`，省略时 Pi 由模型决定，OpenCode 恢复模型默认。OpenCode 首页可以换成 §6.16 首页目录里的任何型号，由插件借 TUI 的最近模型列表完成（附录 B，ADR-0080）；首页目录只有当前型号时，桌面可以单独给 `nativeMenu: true` 打开原生菜单。成功回 `sent: true` 和实际 `current`（打开原生菜单可省略），不生成命令。客户端丢弃已换目标的响应。两端的选择有分歧时，已有会话的文字发送回 `modelConflict`；切换的目标正好是 TUI 当前的选择（`binding` 相符）时，serve 把它写进服务端，两边读回一致回 `sent: true`，即采用终端的选择，别的目标仍回 `modelConflict`。操作结果不明时保留草稿并重读，不自动重试。
 - agy 带 §6.16 的目标（`transcriptPath` 或 `agentPid`）和 `binding`，不带 `agentSessionId`、`nativeMenu`、`ultracode`。普通型号给 `model`（目录里的 `id`，不是 `orchestrator`），`effort` 可选：给了要在这个型号的 `efforts` 里；不给时 serve 发 `/model <id>`，agy 用这个系列自己的默认档位（S33：Argon 是 medium），选择器换型号时就这样发，同 Pi 的"不给档位"。协调者给 `model: "orchestrator"`、`planner`、`executor`，各是 `{"id", "effort"}`：`id` 取 §6.16 `orchestrator` 里对应那一组的项，`effort` 在那一项有 `efforts` 时必须给、要在里面（面板上的档位要逐格按到），不带 `name`；普通型号不能带这两个。`id` 是 1–128 字节的 ASCII 字母、数字和 `._-`，首字节是字母或数字；`effort` 是 `low`、`medium`、`high`、`xhigh`、`max` 之一（`proto.Agents` 的 `ChatEfforts`）。格式不对回 `invalid_params`。拿锁之后 serve 按 §6.16 重读（目录用内存里的，不在时回 `sent: false`、`reason: "unknown"`），算出的 `binding` 不同回 `reason: "changed"`；选的不在目录或那一组候选里、档位不在那一项的 `efforts` 里回 `invalid_params`；和当前完全相同时不发键，回 `sent: true` 和 `current`。
 - 不合规则回 `invalid_params`。
 
-**Claude、Codex 的命令序列。** 同 `chat.send` 的第 1 到第 4 步和第 6 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），再查 `conversation`、`composer`、`draft`，清草稿的规则也一样。生成的命令不查 `ChatTerminalPrefixes`，不加关补全的空格；它只有一行，不查 `paste`。粘贴命令，重查前台、模式和 agent 自己记的状态后 `send-keys -t <pane_id> Enter`（粘贴和按键都发给第 1 步核对过的窗格），立即返回：斜杠命令不开始回合，Claude 可能一直是 `idle`，也可能弹出确认框改成 `waiting`，所以不等它离开 `idle`。Codex 不带 `transcriptPath` 时（第一条消息之前，ADR-0082）例外：按回车之后每 100 毫秒重读一次窗格，直到状态行读出的当前型号（§6.16 按窗格读的读法和目录）和粘贴之前读到的不同，2 秒后不再发起新的读（已经开始的那一次读完为止）；最后一次读得出时结果带 `current`。
+**Claude、Codex 的命令序列。** 同 `chat.send` 的第 1 到第 4 步和第 6 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），再查 `conversation`、`composer`、`draft`，清草稿的规则也一样。生成的命令不查 `ChatTerminalPrefixes`，不加关补全的空格；它只有一行，不查 `paste`。粘贴命令，重查前台、模式和 agent 自己记的状态后 `send-keys -t <pane_id> Enter`（粘贴和按键都发给第 1 步核对过的窗格），立即返回：斜杠命令不开始回合，Claude 可能一直是 `idle`，也可能弹出确认框改成 `waiting`，所以不等它离开 `idle`。Codex 不带 `transcriptPath` 时（第一条消息之前，ADR-0082）例外：按回车之后每 100 毫秒重读一次窗格，直到状态行读出的当前型号、等级或速度（§6.16 按窗格读的读法和目录）有一样和粘贴之前读到的不同，2 秒后不再发起新的读（已经开始的那一次读完为止）；最后一次读得出时结果带 `current`。
 
 **agy 的序列**（ADR-0090 第 2 条，S33、S35）。同 `chat.send` 的第 1、2 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），屏幕上 agy 要是空闲（§6.5 的屏幕认法），再查 `conversation`、`composer`、`draft`（agy 没有清空键，有草稿、输入框上方有附件都报 `draft`）。每次按回车之前重查前台、模式和屏幕状态，同 `chat.send` 第 6 步。之后每次读屏都重查进程（启动时刻变了停下）和它所在的对话：拿锁时还没有对话、之后有了，不算换了对话，agy 在第一条消息之前收到 `/model <id>-<effort>` 就会建对话（第 3 级实测；不带参数、打开面板的那一下没单独量过，按同样处理）。
 
@@ -2881,8 +2890,8 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 **结果。**
 
 - `sent`、`reason`、`pasted` 同 `chat.send`，`reason` 不会是 `command`、`images`、`paste`。
-- `command`：Claude、Codex 成功粘贴时给出命令原文。Claude 客户端等记录里出现文字和它相同的用户行（ADR-0024 的结束条件：确认、Esc 取消、直接生效都会写这一条）；Codex 带 `transcriptPath` 时等 §6.13 的 `model` 变成目标型号和等级，不带时看 `current`。
-- `current`：Pi、OpenCode 切换成功时给出 agent 实际采用的模型和强度；agy 是按 §6.16 读到的当前值，协调者时带两个角色。Codex 不带 `transcriptPath` 时给状态行上读到的当前型号，格式同 §6.16 按窗格读的 `current`；和目标不同说明 Codex 拒绝了这次切换（型号不可用、等级不适用）。读不出来时省略，客户端当作已经换成，第一回合的记录（§6.13）会给出实际的值。
+- `command`：Claude、Codex 成功粘贴时给出命令原文。Claude 客户端等记录里出现文字和它相同的用户行（ADR-0024 的结束条件：确认、Esc 取消、直接生效都会写这一条）；Codex 带 `transcriptPath` 时等 §6.13 的 `model` 变成目标型号和等级（给了 `speed` 时 `speed` 也要是它），不带时看 `current`。
+- `current`：Pi、OpenCode 切换成功时给出 agent 实际采用的模型和强度；agy 是按 §6.16 读到的当前值，协调者时带两个角色。Codex 不带 `transcriptPath` 时给状态行上读到的当前型号，格式同 §6.16 按窗格读的 `current`；和目标不同说明 Codex 拒绝了这次切换（型号不可用、等级不适用、档位不可用）。读不出来时省略，客户端当作已经换成，第一回合的记录（§6.13）会给出实际的值。
 
 ```jsonc
 // OpenCode 首页换成目录里的另一个型号（ADR-0080），省略 effort 用模型默认
@@ -3522,9 +3531,9 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 |---|---|---|
 | `api_request` | `service.name` 为 `claude-code` | `event.timestamp`、`session.id`、`request_id`、`query_source`、`model`、`speed`、`effort`、`duration_ms`、`ttft_ms`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_creation_tokens`、`cache_creation_5m_tokens`、`cache_creation_1h_tokens`、`cost_usd_micros`、`attempt`；`user.account_uuid` 只用来算摘要 |
 | `api_error` | `service.name` 为 `claude-code` | `event.timestamp`、`session.id`、`request_id`、`query_source`、`model`、`status_code`、`duration_ms`、`attempt` |
-| `codex.sse_event` | `event.kind` 为 `response.completed` | `event.timestamp`、`conversation.id`、`model`、`model_reasoning_effort`、`duration_ms`、`ttft_ms`、`input_token_count`、`cached_token_count`、`cache_write_token_count`、`output_token_count`、`reasoning_token_count` |
+| `codex.sse_event` | `event.kind` 为 `response.completed` | `event.timestamp`、`conversation.id`、`model`、`model_reasoning_effort`、`duration_ms`、`ttft_ms`、`input_token_count`、`cached_token_count`、`cache_write_token_count`、`output_token_count`、`reasoning_token_count`、`service_tier` |
 
-- **写账本**：每个留下的事件写一行到 `otel-YYYY-MM.jsonl`，格式见下面的"账本"。`event.timestamp` 作 `end`。`api_request`、`codex.sse_event` 有 `duration_ms` 时 `start` = `end` − `duration_ms`；`api_error` 不算 `start`，记 `durationMs`。Claude 的 `input_tokens` 是没命中缓存的输入；Codex 的 `input_token_count` 含缓存命中，减掉 `cached_token_count` 才是 `input`（S36）。
+- **写账本**：每个留下的事件写一行到 `otel-YYYY-MM.jsonl`，格式见下面的"账本"。`event.timestamp` 作 `end`。`api_request`、`codex.sse_event` 有 `duration_ms` 时 `start` = `end` − `duration_ms`；`api_error` 不算 `start`，记 `durationMs`。Claude 的 `input_tokens` 是没命中缓存的输入；Codex 的 `input_token_count` 含缓存命中，减掉 `cached_token_count` 才是 `input`（S36）；`service_tier` 按下面 Codex 记录的规则作 `speed`，值是请求的档位（S37），旁路请求没有。
 - **账本的上限**：一个月的 OTel 账本（`otel-YYYY-MM.jsonl` 和它的 `.gz`，按磁盘上的字节）加上这一批超过 256 MiB 时，整批不写，涉及几个月就看几个月，每个进程为此只记一次日志。256 MiB 约是"后果"里估算的月用量的 13 倍，只防失控的发送方。一批最多等账本的锁 10 秒。
 
 **覆盖。** 接收端开始听时、之后每 5 分钟，在 `receiver-YYYY-MM.jsonl` 写一行 `{"at": "<现在>", "up": true}`；停止听时写 `{"at": "<现在>", "up": false}`：先关掉监听和已有的连接、放弃还在等锁的批次（已经拿到锁的写完），再写这一行，等账本的锁最多 1 秒，写不成记一次日志，这段覆盖按上一条 `up` 行的 6 分钟到期。写 `up: true` 也最多等 1 秒。每条 `up` 为 true 的行覆盖从它的 `at` 到下一行的 `at`，但最多 6 分钟。这些区间的并集之外，OTel 的数据可能缺了（`stats.summary` 的 `gaps`）。
@@ -3544,7 +3553,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
   - 没有 `api-request` 行的版本：`start` 省略，不推算 TTFT。
 - **Codex**：`type` 为 `token_usage_record` 的行是一个请求。`id` 是 `payload.response_id`，`session` 是 `payload.session_id`，`end` 是这一行的 `timestamp`，`start` 是它前面最后一条输入（`response_item` 里 `role` 为 `user` 的 `message`，或者 `function_call_output`、`custom_tool_call_output`）的时刻。
   - token：`payload.usage` 的 `input_tokens` − `cached_input_tokens` 作 `input`，`cached_input_tokens` 作 `cacheRead`，`cache_write_input_tokens` 作 `cacheWrite`，`output_tokens` 作 `output`，`reasoning_output_tokens` 作 `reasoning`。
-  - 模型和强度取它前面最近的设置（§6.13 的"Codex 的模型设置来源"）。`task_complete` 的 `time_to_first_token_ms` 记到这一轮的第一个请求上，`ttftKind` 为 `turn`。
+  - 模型和强度取它前面最近的设置（§6.13 的"Codex 的模型设置来源"）。`speed` 取它前面最近一条 `thread_settings_applied` 的 `payload.thread_settings.service_tier`：`priority` 记作 `fast`（和 Claude 共用价目表的 `fast` 倍率），`default` 记作 `standard`，别的值原样（`ultrafast`、`flex`），不合 `speed` 格式的和没有这种行的不写（ADR-0103）。记录写的是生效的档位，服务器限流时的降级看不出来（S37）。`task_complete` 的 `time_to_first_token_ms` 记到这一轮的第一个请求上，`ttftKind` 为 `turn`。
   - `session_meta` 的 `payload.source` 是对象（子代理）或带 `parent_thread_id` 时 `source` 是 `subagent`、`parent` 是父线程；是 `exec` 时 `source` 是 `exec`；其余是 `main`。
 - **agy**：`type` 为 `PLANNER_RESPONSE` 的行是一个请求，`id` 是 `<对话 ID>:<step_index>`，`end` 是 `created_at`（只到秒），没有 `start` 和 TTFT。`input_tokens` 作 `input`（本来就不含缓存读，S36），`cache_read_tokens` 作 `cacheRead`，`output_tokens` 作 `output`。子 agent 的记录 `source` 是 `subagent`。
 - `cwd` 取记录里的工作目录（同 §6.7）。某一行解析失败只跳过这一行。
@@ -3566,7 +3575,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 - `agent`：`claude`、`codex`、`agy`。`id`：同一 agent 里请求的编号，1–256 字节的可打印 ASCII，Claude 是 `req_` 编号，Codex 是记录里的 `response_id`，agy 是"对话:步骤"；Codex 的 OTel 行和没有 `request_id` 的 `api_error` 没有。`session`：agent 的会话 ID（Claude 是记录名，Codex 是线程 ID，agy 是对话 ID）。`parent`：子代理所属的会话。
 - `source`：`main`、`subagent`、`sdk`、`exec`，或者 agent 自己给旁路请求起的名字（Claude 的 `query_source`，如 `compact`、`generate_session_title`），1–64 字节的 `[a-z0-9_.-]`；Codex 的 OTel 里认不出的旁路请求记 `side`（见下面的"合并"）。Claude 的 `query_source` 是 `repl_main_thread` 的记 `main`，以 `agent:` 开头的（子代理）记 `subagent`，其余不合这个格式的记 `other`。
-- `model`、`effort`：agent 的原文，规则同 §6.13 的"模型设置的格式"；`speed` 是 1–32 字节的 `[a-z_]`。`cwd`：干净的绝对路径。`account`：账号的摘要，16 个小写十六进制字符；Claude 的是 `user.account_uuid` 的 UTF-8 字节的 SHA-256 的前缀，Codex 的同 §6.19。
+- `model`、`effort`：agent 的原文，规则同 §6.13 的"模型设置的格式"；`speed` 是 1–32 字节的 `[a-z_]`，Claude 是 `usage.speed` 的原文（`standard`、`fast`），Codex 见上（`standard`、`fast`、`ultrafast` 等）。`cwd`：干净的绝对路径。`account`：账号的摘要，16 个小写十六进制字符；Claude 的是 `user.account_uuid` 的 UTF-8 字节的 SHA-256 的前缀，Codex 的同 §6.19。
 - `start`、`end`：RFC 3339，UTC，精确到毫秒（agy 到秒），`end` 必有。`ttft`：毫秒，正整数；`ttftKind`：`measured`（OTel 测的）、`derived`（从记录推算的）、`turn`（Codex 整轮的）。`durationMs`：只在没有 `start` 时带（OTel 的失败尝试）。
 - token 都是 0–10¹² 的整数，没有的和是 0 的都省略：`input`（没命中缓存的输入）、`cacheRead`、`cacheWrite5m`、`cacheWrite1h`、`cacheWrite`（不分档的）、`output`（含思考）、`reasoning`（`output` 里思考的部分）、`webSearch`（次数）。`iterations`：Claude 一个请求有几次迭代时，每项一个 `{model, input, cacheRead, cacheWrite5m, cacheWrite1h, output}`，计价时每项按自己的模型算再相加（`longContext` 也按每项判断），`webSearch` 按请求的 `model` 算；有一项的模型没有单价，整个请求算没有单价。顶层的 token 是各项之和。
 - `agentCost`：Claude 的 OTel 带的 `cost_usd_micros`，只用来对账。`attempt`：OTel 的第几次尝试，从 1 起。`error`：失败的请求或尝试，`{"status": <HTTP 状态码>, "type": <类型>}`，`type` 可以没有。
@@ -3588,17 +3597,17 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
   ```jsonc
   {"models": {
-    "my-gateway-model": [{"from": "2026-11-01", "input": 2.5, "cacheRead": 0.25, "output": 15, "fast": 2, "webSearch": 10,
+    "my-gateway-model": [{"from": "2026-11-01", "input": 2.5, "cacheRead": 0.25, "output": 15, "fast": 2, "ultrafast": 6, "webSearch": 10,
                           "longContext": {"above": 200000, "input": 5, "cacheRead": 0.5, "output": 22.5},
                           "source": "公司网关的价目页", "copiedAt": "2026-11-20"}]
   }}
   ```
 
   - 单价是每百万 token 的美元数，0–10000 的有限数。`input`、`output` 必有。缓存的单价没有时：`cacheRead` 按 `input` 算；`cacheWrite5m`、`cacheWrite1h`、`cacheWrite` 先找同名的，再找 `cacheWrite`，再找 `cacheWrite5m`，都没有按 `input` 算。
-  - `fast`：`speed` 为 `fast` 时各种 token 的单价乘的倍数，`webSearch` 不乘。`webSearch`：每千次搜索的美元数。`longContext`：一个请求的 `input` 加 `cacheRead` 加各种缓存写超过 `above` 时，整个请求改用这组单价。组里 `above`（正整数）、`input`、`output` 必有，缓存的单价缺了照上面的规则在这一组里补；`fast`、`webSearch` 用外面的。
+  - `fast`、`ultrafast`：`speed` 为 `fast`、`ultrafast` 时各种 token 的单价乘的倍数，`webSearch` 不乘。`speed` 为空或 `standard` 用原价；别的值（`flex`、以后的新档位），以及这一段没有对应倍率的 `fast`、`ultrafast`，这个请求不算费用，token 计进 `unpriced`，不按原价顶替（ADR-0103）。`webSearch`：每千次搜索的美元数。`longContext`：一个请求的 `input` 加 `cacheRead` 加各种缓存写超过 `above` 时，整个请求改用这组单价。组里 `above`（正整数）、`input`、`output` 必有，缓存的单价缺了照上面的规则在这一组里补；`fast`、`ultrafast`、`webSearch` 用外面的。
   - `source`（1–256 字节，合法 UTF-8，不含控制字符）、`copiedAt`（`YYYY-MM-DD`）必有，终端照样显示。
   - 文件不存在是常态。不是 JSON、超过 256 KiB、有一项不合格时整份不用，`stats.*` 的结果带 `priceFileError: true`。
-- **费用** = 各类 token × 各自的单价，单位微美元（10⁻⁶ 美元），每个请求四舍五入成整数。失败的请求不计费。认不出模型的请求不算费用，它的 token 计进 `unpriced`。
+- **费用** = 各类 token × 各自的单价，单位微美元（10⁻⁶ 美元），每个请求四舍五入成整数。失败的请求不计费。认不出模型或速度（见上）的请求不算费用，它的 token 计进 `unpriced`。
 - **不用缓存的费用**（会话数据的"缓存省下多少"）：`cacheRead` 和各种缓存写都按 `input` 的单价算，其余照旧。
 
 ### 6.36 `stats.subscribe` / `stats.unsubscribe`
@@ -3862,7 +3871,7 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 
 - **透传**：stdin 边读边原样写到 stdout，不改、不丢、不加任何字节，读到 EOF 后关闭 stdout。不限字节数，只把前 64 KiB 留作解析。stdout 写失败（下游先退出了）时继续读完 stdin 并丢弃。透传不设时限：它就是用户的状态栏管道。
 - **硬性要求**：无论成功失败都以退出码 0 退出（包装里的 `|| cat` 只为 helper 不存在或不能执行而设）；stderr 不输出任何内容；错误只写 `logs/hook.log`，规则同 hook。关闭 stdout 之后的部分（写用量、连接、hello、`agent.model`）共用 500 毫秒，超时放弃。
-- **解析**：留下的内容不是一个完整的 JSON 对象就什么都不报。取 `session_id`（`proto.ValidAgentSessionID`）、`transcript_path`（绝对路径）、`model.id`、`model.display_name`（作为 `name`）、`effort.level`（作为 `effort`）、`context_window.context_window_size`（作为 `window`，ADR-0038）。字段各自独立，不合格的当作没给，格式和 Claude 的级别同 §6.13"模型设置的格式"、"Claude 的模型设置来源"。`session_id` 或 `transcript_path` 不合格、或者模型设置一个字段都没有，就不报。`kind` 固定为 `claude`。
+- **解析**：留下的内容不是一个完整的 JSON 对象就什么都不报。取 `session_id`（`proto.ValidAgentSessionID`）、`transcript_path`（绝对路径）、`model.id`、`model.display_name`（作为 `name`）、`effort.level`（作为 `effort`）、`context_window.context_window_size`（作为 `window`，ADR-0038）、`fast_mode`（布尔值，`true` 作为 `speed: "fast"`，`false` 作为 `standard`，ADR-0103）。字段各自独立，不合格的当作没给，格式和 Claude 的级别同 §6.13"模型设置的格式"、"Claude 的模型设置来源"。`session_id` 或 `transcript_path` 不合格、或者模型设置一个字段都没有，就不报。`kind` 固定为 `claude`。
 - **去重**：`~/.phroura/run/statusline/<session_id>` 记着上次成功报出的值，一行 JSON：`{"conn": "<token 文件的 inode>-<mtime 的纳秒数>", "pid": <agent 进程号>, "transcriptPath": "…", "model": {…}}`。`conn`、`pid`、`transcriptPath`、`model` 都和这次相同就不连接终端。token 文件每次连接重新生成，终端重连后因此会再报一次。`pid` 是从父进程往上找到的 agent 进程，同 §5.2 的 `origin.agent.pid`，找不到时为 0：终端按 tmux 会话记这些值，会话没了、agent 结束时就丢掉，同一段对话换了进程（在另一个 tmux 会话里恢复，或退出后在原处重开）时要再报一次，哪怕其他都没变。token 文件不存在（终端不在线）时不连接、不写。只在 `agent.model` 成功返回后写，同目录临时文件再 rename，文件 0600；目录不存在时建成 0700，属主和权限不对、或是符号链接时不读不写。不记 token 的内容或由它算出的任何值（不变量 3）：`transcriptPath` 或模型设置的哪个字段含有 token（不分大小写）时照样报告（终端会清掉），但不写缓存。
 - **补报上下文**：终端只在内存里记 `agent.context`，插件的模块又只在会话开始、回合结束、命令和改设置之后报（ADR-0038），终端重启或重连时空闲着的对话要到下一个回合才有压缩点。所以每次运行还看 `phroura context` 的去重缓存 `~/.phroura/run/context/<session_id>`：记录合格、`pid` 和这次相同、`conn` 和这次不同（上次是对别的连接报的），并且这次没给 `context_window_size` 或者它等于记录的 `window` 时，在同一个连接上把记录里的 `context` 作为 `agent.context` 再报一次（`agent.kind` 为 `claude`，`sessionId` 取这次的 `session_id`），排在 `agent.model` 之后；模型设置命中去重时只报这一项，`agent.model` 失败时不报，终端的 hello 不含 `agent.context` 时不报。成功后把那个缓存改写成这次的 `conn`，`pid` 和 `context` 不变，写法同 `context` 的去重。`pid` 不同是对话换了进程，交给新进程的模块在 `session.start` 报；窗口不同是换了模型，记录里的压缩设置已经过时。缓存目录不存在时不建（没装插件），`session_id` 含有 token 时不读。补报和 `agent.model` 共用那 500 毫秒。
 - **用量**（ADR-0043）：另取 `rate_limits.five_hour`（`window` 为 300）和 `rate_limits.seven_day`（`window` 为 10080），各取 `used_percentage` 作为 `used`、`resets_at`（Unix 秒）作为 `resetsAt`，格式和换算同 §6.19 的结果；不合格的窗口不要，`rate_limits` 别的键不看。`home` 是 `transcript_path` 推出的配置目录（§6.7 的 `TranscriptRoot`），推不出就不写。至少有一个窗口时写 `~/.phroura/run/usage/claude-<摘要>`，摘要是 `home` 的 UTF-8 字节的 SHA-256 的前 16 个小写十六进制字符；内容是一行 JSON `{"home": "…", "at": "<现在，RFC 3339，UTC，精确到秒>", "limits": [...]}`。已有合格的文件时先按窗口合并（ADR-0095）：同一配置目录的每个 Claude Code 进程报的都是它自己最近一次响应里的数，每次重画状态栏都报，闲着的进程可能是几小时前的。输入的 `session_id` 是合格的会话 ID（§6.7）时，`~/.phroura/run/usage/claude-session-<session_id>` 记着这个会话上次报的每个窗口：一行 JSON `{"limits": [...]}`，格式同上，1–4 项按 `window` 从小到大，不合格就当没记过。这次的某个窗口和它记的完全相同时是重画，不改文件里的这一项。其余的窗口（变了，或者没记过）：文件里没有这个 `window` 就加上；有的话，`resetsAt` 晚出半个窗口以上的是新窗口、用它，早出半个窗口以上的不要，相差不到半个窗口的是同一窗口，`used` 大的用它，会话记过、这次的 `used` 比文件里的小 1 以上时也用它（重置券刷新了窗口或还回了一部分），其余的不要。这次没有的窗口保留文件里的。合并后 `limits` 和文件里的相同时，只有这次报的每个窗口都和合并结果相同、`at` 离现在又有 60 秒以上时才写：状态栏几秒刷新一次，不能每次都写，60 秒重写一次让 `at` 说明这个数还有人确认过，报着别的数的进程不算确认。会话 ID 合格时，最后把这次的窗口并进它的记录（同一 `window` 的换掉），和原来不同或原来没有就写回。和终端在不在线无关，不连接终端，先于报告模型设置去做。写法、权限和属主的规则同上面的去重缓存。一个窗口都没有时不写，已有的文件也不删。
@@ -4555,7 +4564,7 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 | `Interrupt` | `idle` | 按 Esc 或拒绝批准时只有它，没有 `Stop`。回合因 API 错误结束时它和 `Stop` 都没有，只有会话记录里的 `task_complete` 带 `error` |
 | `SessionEnd` | `ended` | |
 
-第一回合之前（0.170.0 实测，S30）：没有记录文件，也没有 hook，屏幕是唯一知道当前型号的地方。`/model <id> --reasoning=<等级>` 照样生效，TUI 在对话区写一行 `• Model changed to <id> <等级> for this session only`，下一回合的请求和记录（`turn_context`、`thread_settings_applied`）用新的值；型号不可用、等级不适用时写一行 `■ …`，什么都不变。输入框下面隔一个空行是状态行，默认是 `<显示名> <等级> · <目录>`（`[tui] status_line` 的 `model-with-reasoning` 加目录，第一回合之后末尾多一段对话标题），显示名是模型目录的 `display_name`，切换后立刻跟着变。用户可以从 `status_line` 里去掉 `model-with-reasoning`，这时屏幕上没有型号。serve 在第一条消息之前从这一行读当前型号（§6.16）。
+第一回合之前（0.170.0 实测，S30）：没有记录文件，也没有 hook，屏幕是唯一知道当前型号的地方。`/model <id> --reasoning=<等级>` 照样生效，TUI 在对话区写一行 `• Model changed to <id> <等级> for this session only`，下一回合的请求和记录（`turn_context`、`thread_settings_applied`）用新的值；型号不可用、等级不适用时写一行 `■ …`，什么都不变。输入框下面隔一个空行是状态行，默认是 `<显示名> <等级> · <目录>`（`[tui] status_line` 的 `model-with-reasoning` 加目录，第一回合之后末尾多一段对话标题），显示名是模型目录的 `display_name`，切换后立刻跟着变。用户可以从 `status_line` 里去掉 `model-with-reasoning`，这时屏幕上没有型号。速度不是标准时等级后面多一个词（S37）：`priority` 写成 `fast`，`ultrafast`、`flex` 原样，如 `GPT-6.2-Sol high fast · <目录>`；`/model <id> --reasoning=<等级> --speed=<档位>` 第一回合前后都生效，提示行写 `• Model changed to <id> <等级> <档位> for this session only`（`priority` 同样写成 `fast`），档位不可用时写 `■ Speed '<档位>' is unavailable for <id>. Available: …`，什么都不变。serve 在第一条消息之前从这一行读当前型号（§6.16）。
 
 带 `agent_id` 的是子代理的事件，`session_id` 是父会话的：除 `PermissionRequest`、`PreToolUse` 外都不发，否则父会话会在子代理跑完后停在 running。这两个等待事件省略 `agent.transcriptPath`，因为原路径指向子代理的记录，父会话的 Chat 应继续读取父会话的记录。`SubagentStart`、`SubagentStop` 不发，只写进派发的结果目录（§6.12）。其他事件不发。加了这两个事件之后，已批准七个事件的用户要在 `/hooks` 里再批准一次，批准之前 setup 报 `untrusted`；已有的七个处理器位置不变，信任不受影响。`PreToolUse` 同样要再批准一次，原有九个的信任不变。
 

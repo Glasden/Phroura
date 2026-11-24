@@ -150,6 +150,14 @@ type AgentSpec struct {
 	ChatModelRoles bool
 	// ChatEfforts are its effort levels (§6.13); nil takes any protocol level.
 	ChatEfforts []string
+	// ChatSpeeds are the speeds its model setting can say (§6.13, ADR-0103);
+	// nil has none.
+	ChatSpeeds []string
+	// ChatModelFast: chat.model takes fast, sent as /fast on or off (§6.23).
+	ChatModelFast bool
+	// ChatModelSpeed: chat.model takes speed, a service tier sent with the model
+	// as --speed (§6.23).
+	ChatModelSpeed bool
 	// ModelCatalog says that agent.models lists its models for the preset
 	// editor (§6.27, ADR-0073).
 	ModelCatalog bool
@@ -244,8 +252,9 @@ func CoordinatorWaitOf(kind string) string {
 var Agents = []AgentSpec{
 	{
 		ChatEfforts: []string{ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortAuto},
-		Kind:        AgentClaude,
-		Stats:       true, StatsOTel: true, StatsOTelIDs: true,
+		ChatSpeeds:  []string{ChatSpeedFast, ChatSpeedStandard}, ChatModelFast: true,
+		Kind:  AgentClaude,
+		Stats: true, StatsOTel: true, StatsOTelIDs: true,
 		Statusline:       StatuslineSpec{Prefix: ClaudeStatuslinePrefix, Suffix: ClaudeStatuslineSuffix, Command: ClaudeStatuslineCommand, UserMerged: true},
 		StatuslineWindow: true,
 		Chat:             true,
@@ -290,8 +299,9 @@ var Agents = []AgentSpec{
 	},
 	{
 		ChatEfforts: []string{ChatEffortNone, ChatEffortMinimal, ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortUltra, ChatEffortPersistent},
-		Kind:        AgentCodex,
-		Stats:       true, StatsOTel: true,
+		ChatSpeeds:  []string{ChatSpeedStandard, ChatSpeedPriority, ChatSpeedUltrafast}, ChatModelSpeed: true,
+		Kind:  AgentCodex,
+		Stats: true, StatsOTel: true,
 		HookState:              true,
 		Chat:                   true,
 		ChatSearch:             true,

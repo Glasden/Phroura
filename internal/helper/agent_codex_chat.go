@@ -42,7 +42,7 @@ func (codexAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *pr
 		if json.Unmarshal(record.Payload, &context) != nil {
 			return nil, nil, nil
 		}
-		return nil, nil, codexChatModel(context.Model, context.Effort)
+		return nil, nil, codexChatModel(context.Model, context.Effort, "")
 	case "event_msg":
 		rows, model = codexChatEvent(record.Payload)
 	case "response_item":
@@ -81,7 +81,7 @@ func codexChatMeta(payload json.RawMessage) *proto.ChatMeta {
 	return nil
 }
 
-func codexChatModel(id, effort json.RawMessage) *proto.ChatModel {
+func codexChatModel(id, effort json.RawMessage, tier string) *proto.ChatModel {
 	var model proto.ChatModel
 	if utf8.Valid(id) {
 		_ = json.Unmarshal(id, &model.ID)
@@ -92,6 +92,12 @@ func codexChatModel(id, effort json.RawMessage) *proto.ChatModel {
 	_ = json.Unmarshal(effort, &model.Effort)
 	if !proto.ValidCodexChatEffort(model.Effort) {
 		model.Effort = ""
+	}
+	switch tier {
+	case "default":
+		model.Speed = proto.ChatSpeedStandard
+	case proto.ChatSpeedPriority, proto.ChatSpeedUltrafast:
+		model.Speed = tier
 	}
 	if !model.Valid() {
 		return nil
@@ -135,13 +141,16 @@ func codexChatEvent(payload json.RawMessage) ([]proto.ChatRow, *proto.ChatModel)
 		return nil, nil
 	case "thread_settings_applied":
 		var settings struct {
-			Model  json.RawMessage `json:"model"`
-			Effort json.RawMessage `json:"reasoning_effort"`
+			Model       json.RawMessage `json:"model"`
+			Effort      json.RawMessage `json:"reasoning_effort"`
+			ServiceTier json.RawMessage `json:"service_tier"`
 		}
 		if json.Unmarshal(event.Settings, &settings) != nil {
 			return nil, nil
 		}
-		return nil, codexChatModel(settings.Model, settings.Effort)
+		var tier string
+		_ = json.Unmarshal(settings.ServiceTier, &tier)
+		return nil, codexChatModel(settings.Model, settings.Effort, tier)
 	case "item_completed":
 		return codexChatCompletedItem(event.Item), nil
 	case "user_message":

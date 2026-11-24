@@ -1,1 +1,1 @@
-{"models":{"claude-fixture":[{"from":"2026-10-01","input":2,"cacheRead":0.5,"cacheWrite5m":3,"cacheWrite1h":4,"output":4,"source":"synthetic fixture","copiedAt":"2026-11-23"}]}}
+{"models":{"claude-fixture":[{"from":"2026-10-01","input":2,"cacheRead":0.5,"cacheWrite5m":3,"cacheWrite1h":4,"output":4,"fast":1,"source":"synthetic fixture","copiedAt":"2026-11-23"}]}}

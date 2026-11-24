@@ -21,6 +21,18 @@ var agentModelTier = regexp.MustCompile(`^[a-z_]{1,32}$`)
 // ValidAgentModelTier is a service tier as a catalog names it (§6.27).
 func ValidAgentModelTier(s string) bool { return agentModelTier.MatchString(s) }
 
+func validAgentModelTiers(tiers []string) bool {
+	if len(tiers) > MaxAgentModelTiers {
+		return false
+	}
+	for i, tier := range tiers {
+		if !ValidAgentModelTier(tier) || slices.Contains(tiers[:i], tier) {
+			return false
+		}
+	}
+	return true
+}
+
 type AgentModelsParams struct {
 	Agent string `json:"agent"`
 }
@@ -51,16 +63,11 @@ type AgentModelOption struct {
 
 func (m AgentModelOption) Valid() bool {
 	if !ValidPresetModel(m.ID) || !ValidChatModelName(m.Name) || m.Name == m.ID ||
-		len(m.Efforts) > MaxAgentModelEfforts || len(m.Tiers) > MaxAgentModelTiers {
+		len(m.Efforts) > MaxAgentModelEfforts || !validAgentModelTiers(m.Tiers) {
 		return false
 	}
 	for i, effort := range m.Efforts {
 		if !ValidPresetEffort(effort) || slices.Contains(m.Efforts[:i], effort) {
-			return false
-		}
-	}
-	for i, tier := range m.Tiers {
-		if !ValidAgentModelTier(tier) || slices.Contains(m.Tiers[:i], tier) {
 			return false
 		}
 	}

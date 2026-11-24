@@ -21,12 +21,13 @@ type StatsPrices struct {
 }
 
 // StatsPrice is a model's price segment. Events use the same details without
-// From. Prices are in USD per million tokens, except for Fast (a multiplier)
-// and WebSearch (USD per thousand searches).
+// From. Prices are in USD per million tokens. Fast and Ultrafast are
+// multipliers, and WebSearch is in USD per thousand searches.
 type StatsPrice struct {
 	From string `json:"from,omitempty"`
 	StatsTokenPrice
 	Fast        *float64               `json:"fast,omitempty"`
+	Ultrafast   *float64               `json:"ultrafast,omitempty"`
 	WebSearch   *float64               `json:"webSearch,omitempty"`
 	LongContext *StatsLongContextPrice `json:"longContext,omitempty"`
 	Source      string                 `json:"source"`
@@ -50,7 +51,7 @@ type StatsLongContextPrice struct {
 var statsTokenPriceFields = []string{"input", "cacheRead", "cacheWrite5m", "cacheWrite1h", "cacheWrite", "output"}
 
 func (p *StatsPrice) UnmarshalJSON(b []byte) error {
-	fields := append([]string{"fast", "webSearch", "longContext"}, statsTokenPriceFields...)
+	fields := append([]string{"fast", "ultrafast", "webSearch", "longContext"}, statsTokenPriceFields...)
 	if err := rejectNullStatsFields(b, fields...); err != nil {
 		return err
 	}
@@ -106,7 +107,7 @@ func (p *StatsPrice) Validate() *Error {
 }
 
 func (p StatsPrice) validDetails() bool {
-	if !p.StatsTokenPrice.valid() || !validStatsPrice(p.Fast) || !validStatsPrice(p.WebSearch) ||
+	if !p.StatsTokenPrice.valid() || !validStatsPrice(p.Fast) || !validStatsPrice(p.Ultrafast) || !validStatsPrice(p.WebSearch) ||
 		!validStatsDate(time.DateOnly, p.CopiedAt) || !validChatText(p.Source, MaxStatsPriceSourceBytes) || p.Source == "" {
 		return false
 	}
@@ -202,20 +203,19 @@ func (p StatsPrices) Cost(r StatsRequestData, failed bool) (StatsCost, *Error) {
 	}
 
 	var actual, noCache big.Rat
-	if len(r.Iterations) == 0 {
-		mainPrice.addTokens(&actual, &noCache, r.StatsTokenCounts, r.Speed)
+	if len(r.Iterations) == 0 && !mainPrice.addTokens(&actual, &noCache, r.StatsTokenCounts, r.Speed) {
+		return StatsCost{Unpriced: r.billableTokens()}, nil
 	}
 	for _, iteration := range r.Iterations {
 		price, found := p.Lookup(iteration.Model, end)
-		if !found {
+		if !found || !price.addTokens(&actual, &noCache, iteration.counts(), r.Speed) {
 			return StatsCost{Unpriced: r.billableTokens()}, nil
 		}
-		price.addTokens(&actual, &noCache, iteration.counts(), r.Speed)
 	}
 	var searches big.Rat
-	// USD per thousand searches -> microdollars per search.
+	// Convert USD per thousand searches to microdollars per search.
+	// Speed multipliers apply only to tokens (§6.35).
 	addStatsCharge(&searches, r.WebSearch*1000, mainPrice.WebSearch)
-	// fast multiplies token prices only (§6.35).
 	actual.Add(&actual, &searches)
 	noCache.Add(&noCache, &searches)
 
@@ -233,7 +233,7 @@ func (c StatsTokenCounts) totalInput() int64 {
 
 func (c StatsTokenCounts) billableTokens() int64 { return c.totalInput() + c.Output }
 
-func (p StatsPrice) addTokens(actual, noCache *big.Rat, counts StatsTokenCounts, speed string) {
+func (p StatsPrice) addTokens(actual, noCache *big.Rat, counts StatsTokenCounts, speed string) bool {
 	rates := p.StatsTokenPrice
 	if p.LongContext != nil && counts.totalInput() > p.LongContext.Above {
 		rates = p.LongContext.StatsTokenPrice
@@ -249,16 +249,33 @@ func (p StatsPrice) addTokens(actual, noCache *big.Rat, counts StatsTokenCounts,
 	addStatsCharge(&charge, counts.CacheWrite1h, firstStatsPrice(rates.CacheWrite1h, rates.CacheWrite, rates.CacheWrite5m, rates.Input))
 	addStatsCharge(&charge, counts.CacheWrite, firstStatsPrice(rates.CacheWrite, rates.CacheWrite5m, rates.Input))
 	addStatsCharge(&uncached, counts.totalInput(), rates.Input)
-	p.applySpeed(&charge, speed)
-	p.applySpeed(&uncached, speed)
+	if !p.applySpeed(&charge, &uncached, speed) {
+		return false
+	}
 	actual.Add(actual, &charge)
 	noCache.Add(noCache, &uncached)
+	return true
 }
 
-func (p StatsPrice) applySpeed(cost *big.Rat, speed string) {
-	if speed == "fast" && p.Fast != nil && *p.Fast != 1 && cost.Sign() != 0 {
-		cost.Mul(cost, statsDecimal(*p.Fast))
+func (p StatsPrice) applySpeed(cost, noCache *big.Rat, speed string) bool {
+	var multiplier *float64
+	switch speed {
+	case "", "standard":
+		return true
+	case "fast":
+		multiplier = p.Fast
+	case "ultrafast":
+		multiplier = p.Ultrafast
 	}
+	if multiplier == nil {
+		return false
+	}
+	if *multiplier != 1 {
+		rate := statsDecimal(*multiplier)
+		cost.Mul(cost, rate)
+		noCache.Mul(noCache, rate)
+	}
+	return true
 }
 
 func firstStatsPrice(prices ...*float64) *float64 {

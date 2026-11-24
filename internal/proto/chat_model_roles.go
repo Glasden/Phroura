@@ -56,7 +56,7 @@ func (r *ChatModelRole) valid(spec AgentSpec) bool {
 }
 
 func (m *ChatModelSelection) validRoles(spec AgentSpec) bool {
-	if m == nil || !ValidChatModelName(m.Name) {
+	if m == nil || m.Speed != "" || !ValidChatModelName(m.Name) {
 		return false
 	}
 	if m.ID == ChatModelOrchestrator {
@@ -66,7 +66,7 @@ func (m *ChatModelSelection) validRoles(spec AgentSpec) bool {
 }
 
 func (m ChatModelOption) validRoles(spec AgentSpec) bool {
-	if !ValidPlainChatModelID(m.ID) || !ValidChatModelName(m.Name) || m.Efforts == nil || m.DefaultEffort != "" ||
+	if !ValidPlainChatModelID(m.ID) || !ValidChatModelName(m.Name) || m.Efforts == nil || m.DefaultEffort != "" || len(m.Tiers) != 0 ||
 		m.ID == ChatModelOrchestrator && len(m.Efforts) != 0 {
 		return false
 	}

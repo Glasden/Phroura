@@ -252,6 +252,29 @@ func TestAgentChatEfforts(t *testing.T) {
 	}
 }
 
+// TestAgentChatSpeeds: an agent's speeds are those its chat.model can send
+// (ADR-0103): Codex's are the tiers ValidCodexChatSpeed knows, flex never;
+// one taking fast says fast and standard.
+func TestAgentChatSpeeds(t *testing.T) {
+	codex, _ := LookupAgent(AgentCodex)
+	for _, s := range []string{ChatSpeedStandard, ChatSpeedPriority, ChatSpeedUltrafast, ChatSpeedFast, "flex", ""} {
+		if slices.Contains(codex.ChatSpeeds, s) != ValidCodexChatSpeed(s) || ValidAgentChatSpeed(AgentCodex, s) != ValidCodexChatSpeed(s) {
+			t.Errorf("codex: %q", s)
+		}
+	}
+	for _, spec := range Agents {
+		if spec.ChatModelSpeed && len(spec.ChatSpeeds) == 0 {
+			t.Errorf("%s: takes speed without speeds", spec.Kind)
+		}
+		if spec.ChatModelFast && !(slices.Contains(spec.ChatSpeeds, ChatSpeedFast) && slices.Contains(spec.ChatSpeeds, ChatSpeedStandard)) {
+			t.Errorf("%s: takes fast without fast and standard", spec.Kind)
+		}
+		if (spec.ChatModelFast || spec.ChatModelSpeed) && (!spec.ChatModel || spec.ChatModelLive) {
+			t.Errorf("%s: speed fields need a record's model picker", spec.Kind)
+		}
+	}
+}
+
 // TestChatImagePath: the files a TUI attaches as images from a pasted path, by extension
 // in any case: Claude's five (ADR-0042), and agy's eight (ADR-0063).
 func TestChatImagePath(t *testing.T) {

@@ -251,6 +251,38 @@ func TestStatuslineReportsAndDeduplicates(t *testing.T) {
 	if statuslineConnections(f) != 5 || hookCallCount(f) != 5 {
 		t.Fatal("changed transcript path did not report")
 	}
+	fast := strings.TrimSuffix(statuslineInput, "}") + `,"fast_mode":true}`
+	run(fast)
+	if hookCallCount(f) != 6 || json.Unmarshal(f.lastCall(t).params, &got) != nil || got.Model.Speed != proto.ChatSpeedFast {
+		t.Fatal("fast mode did not report")
+	}
+	run(fast)
+	if statuslineConnections(f) != 6 {
+		t.Fatal("identical fast mode reconnected")
+	}
+	run(strings.Replace(fast, `"fast_mode":true`, `"fast_mode":false`, 1))
+	if hookCallCount(f) != 7 || json.Unmarshal(f.lastCall(t).params, &got) != nil || got.Model.Speed != proto.ChatSpeedStandard {
+		t.Fatal("turning off fast mode did not report")
+	}
+}
+
+func TestStatuslineFastMode(t *testing.T) {
+	const identity = `{"session_id":"s","transcript_path":"/x",`
+	for raw, want := range map[string]string{"true": "fast", "false": "standard", `"false"`: "", "null": "", "0": ""} {
+		input := identity + `"fast_mode":` + raw + "}"
+		got := parseStatusline([]byte(input))
+		if want == "" {
+			if got != nil {
+				t.Errorf("%s produced a speed-only report", raw)
+			}
+			got = parseStatusline([]byte(identity + `"model":{"id":"opus"},"fast_mode":` + raw + "}"))
+			if got == nil || got.Model.ID != "opus" || got.Model.Speed != "" {
+				t.Errorf("%s affected the model report: %+v", raw, got)
+			}
+		} else if got == nil || got.Model.Speed != want {
+			t.Errorf("%s: report = %+v, want speed %s", raw, got, want)
+		}
+	}
 }
 
 func TestStatuslineFieldsIndependent(t *testing.T) {

@@ -49,6 +49,22 @@ func TestCodexChatModel(t *testing.T) {
 	}
 }
 
+func TestCodexChatModelSpeed(t *testing.T) {
+	for _, tc := range []struct {
+		tier, speed string
+	}{
+		{`"ultrafast"`, "ultrafast"}, {`"priority"`, "priority"}, {`"default"`, "standard"},
+		{`"flex"`, ""}, {`"standard"`, ""}, {"false", ""}, {"null", ""},
+	} {
+		line := `{"timestamp":"2026-11-24T03:23:05.071Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"fixture","thread_settings":{"model":"gpt-6.2-sol","model_provider_id":"mock","service_tier":` + tc.tier + `,"reasoning_effort":"high"}}}`
+		rows, _, got := (codexAgent{}).ChatRecord([]byte(line))
+		want := &proto.ChatModel{ID: "gpt-6.2-sol", Effort: "high", Speed: tc.speed}
+		if len(rows) != 0 || !reflect.DeepEqual(got, want) {
+			t.Errorf("tier %s: model = %+v, want %+v", tc.tier, got, want)
+		}
+	}
+}
+
 func TestCodexChatFixtures(t *testing.T) {
 	type visible struct{ kind, text, notice string }
 	wantTurn := []visible{

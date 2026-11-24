@@ -38,7 +38,7 @@ func codexPaneModel(pane chatReadyPane, models []proto.ChatModelOption) *proto.C
 }
 
 // Codex puts its status in the first nonblank row below the empty composer.
-// Only the first status item can identify the current model and effort.
+// Only the first status item can identify the current model, effort and speed.
 func codexStatusModel(plain []string, cursorY int, models []proto.ChatModelOption) *proto.ChatModelSelection {
 	if cursorY < 0 || cursorY >= len(plain) {
 		return nil
@@ -52,6 +52,22 @@ func codexStatusModel(plain []string, cursorY int, models []proto.ChatModelOptio
 	}
 	item, _, _ := strings.Cut(status, " · ")
 	split := strings.LastIndexByte(item, ' ')
+	if split <= 0 {
+		return nil
+	}
+	speed := proto.ChatSpeedStandard
+	switch item[split+1:] {
+	case "fast":
+		speed = proto.ChatSpeedPriority
+	case "ultrafast":
+		speed = proto.ChatSpeedUltrafast
+	case "flex":
+		speed = ""
+	}
+	if speed != proto.ChatSpeedStandard {
+		item = item[:split]
+		split = strings.LastIndexByte(item, ' ')
+	}
 	if split <= 0 || !proto.ValidCodexChatEffort(item[split+1:]) {
 		return nil
 	}
@@ -60,7 +76,7 @@ func codexStatusModel(plain []string, cursorY int, models []proto.ChatModelOptio
 		if name != model.Name && name != model.ID {
 			continue
 		}
-		selection := &proto.ChatModelSelection{ID: model.ID, Name: model.Name, Effort: effort}
+		selection := &proto.ChatModelSelection{ID: model.ID, Name: model.Name, Effort: effort, Speed: speed}
 		if selection.ValidCodex() {
 			return selection
 		}

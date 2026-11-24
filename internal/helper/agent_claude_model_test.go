@@ -16,7 +16,11 @@ func TestClaudeChatModelRecords(t *testing.T) {
 		name, line string
 		want       *proto.ChatModel
 	}{
-		{"main request", `{"type":"api-request","sessionId":"s1","id":"r1","timestamp":"2026-11-08T03:49:46.183Z","version":"2.1.319","querySource":"repl_main_thread","params":{"model":"claude-opus-5-5","betas":["x"],"max_tokens":128000,"thinking":{"type":"adaptive","display":"summarized"},"output_config":{"effort":"xhigh"}}}`, &proto.ChatModel{ID: "claude-opus-5-5", Effort: proto.ChatEffortXHigh}},
+		{"main request", `{"type":"api-request","sessionId":"s1","id":"r1","timestamp":"2026-11-08T03:49:46.183Z","version":"2.1.319","querySource":"repl_main_thread","params":{"model":"claude-opus-5-5","betas":["x"],"max_tokens":128000,"thinking":{"type":"adaptive","display":"summarized"},"output_config":{"effort":"xhigh"}}}`, &proto.ChatModel{ID: "claude-opus-5-5", Effort: proto.ChatEffortXHigh, Speed: "standard"}},
+		{"fast request", `{"type":"api-request","version":"2.1.331","querySource":"repl_main_thread","params":{"model":"claude-opus-5-5","output_config":{"effort":"xhigh"},"speed":"fast"}}`, &proto.ChatModel{ID: "claude-opus-5-5", Effort: proto.ChatEffortXHigh, Speed: "fast"}},
+		{"unknown request speed", `{"type":"api-request","querySource":"repl_main_thread","params":{"model":"claude-opus-5-5","speed":"standard"}}`, &proto.ChatModel{ID: "claude-opus-5-5"}},
+		{"null request speed", `{"type":"api-request","querySource":"repl_main_thread","params":{"model":"claude-opus-5-5","speed":null}}`, &proto.ChatModel{ID: "claude-opus-5-5"}},
+		{"null request parameters", `{"type":"api-request","querySource":"repl_main_thread","params":null}`, nil},
 		{"other request", `{"type":"api-request","sessionId":"s1","id":"r2","timestamp":"2026-11-08T03:49:47.000Z","version":"2.1.319","querySource":"sdk","params":{"model":"claude-haiku-5-5","output_config":{"effort":"low"}}}`, nil},
 		{"identity", `{"type":"attachment","isSidechain":false,"cwd":"/home/u/proj","gitBranch":"main","sessionId":"s1","timestamp":"2026-11-08T03:49:46.200Z","attachment":{"type":"model","identity":{"modelId":"claude-opus-5-5","marketingName":"Opus 5.5","knowledgeCutoff":"June 2026"},"text":"You are powered by the model named Opus 5.5."}}`, &proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5"}},
 		{"enter", `{"type":"attachment","isSidechain":false,"cwd":"/home/u/proj","sessionId":"s1","timestamp":"2026-11-08T04:38:10.000Z","attachment":{"type":"ultra_effort_enter","reminderType":"full"}}`, &proto.ChatModel{Ultracode: &on}},
@@ -50,6 +54,14 @@ func TestClaudeChatModelCommands(t *testing.T) {
 		want   *proto.ChatModel
 	}{
 		{"Set model to `Opus 5.5` and saved as your default for new sessions", &proto.ChatModel{Name: "Opus 5.5"}},
+		{"\x1b[38;5;208m↯\x1b[39m Fast mode ON · $8/$40 per Mtok", &proto.ChatModel{Speed: "fast"}},
+		{"Fast mode OFF", &proto.ChatModel{Speed: "standard"}},
+		{"\x1b[38;5;208m↯\x1b[39m Fast mode ON · model set to `Opus 5.5` · $8/$40 per Mtok", &proto.ChatModel{Name: "Opus 5.5", Speed: "fast"}},
+		{"↯ Fast mode ON · Draws from usage credits", &proto.ChatModel{Speed: "fast"}},
+		{"Set model to `Sonnet 5.5` and saved as your default for new sessions · Fast mode OFF", &proto.ChatModel{Name: "Sonnet 5.5", Speed: "standard"}},
+		{"Set model to `Opus 5.5` and saved as your default for new sessions · Fast mode ON", &proto.ChatModel{Name: "Opus 5.5", Speed: "fast"}},
+		{"Fast mode unavailable: Fast mode is currently unavailable", nil},
+		{"↯ Fast mode ON · model set to `bad\x00name` · Draws from usage credits", &proto.ChatModel{Speed: "fast"}},
 		{"Set effort level to high (saved as your default for new sessions): Comprehensive implementation with extensive testing and documentation", &proto.ChatModel{Effort: proto.ChatEffortHigh}},
 		{"Set effort level to max (this session only): Maximum capability with deepest reasoning.", &proto.ChatModel{Effort: proto.ChatEffortMax}},
 		{"Set effort level to medium (saved as your default for new sessions): Balanced · Ultracode off", &proto.ChatModel{Effort: proto.ChatEffortMedium, Ultracode: &off}},
@@ -96,18 +108,30 @@ func TestClaudeChatModelCommands(t *testing.T) {
 	}
 }
 
+func TestClaudeChatFastCommandRow(t *testing.T) {
+	raw := []byte(`{"type":"user","message":{"role":"user","content":"<command-name>/fast</command-name>\n            <command-message>fast</command-message>\n            <command-args>on</command-args>"}}`)
+	spec, _ := proto.LookupAgent(proto.AgentClaude)
+	on := true
+	command, ok := proto.ChatModelCommand(spec, proto.ChatModelParams{Fast: &on})
+	rows, _, model := (claudeAgent{}).ChatRecord(raw)
+	if !ok || command != "/fast on" || len(rows) != 1 || rows[0].Kind != proto.ChatKindUser || rows[0].Text != command || model != nil {
+		t.Fatalf("command %q, rows %+v, model %+v", command, rows, model)
+	}
+}
+
 func TestClaudeChatModelMalformedFields(t *testing.T) {
 	for _, tc := range []struct {
 		fields string
 		want   *proto.ChatModel
 	}{
-		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":42,"output_config":{"effort":"high"}}`, &proto.ChatModel{Effort: proto.ChatEffortHigh}},
-		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"valid","output_config":{"effort":false}}`, &proto.ChatModel{ID: "valid"}},
-		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"valid","output_config":[]}`, &proto.ChatModel{ID: "valid"}},
-		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"bad\u0000id","output_config":{"effort":"auto"}}`, &proto.ChatModel{Effort: proto.ChatEffortAuto}},
-		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"` + strings.Repeat("i", proto.MaxChatModelIDBytes+1) + `","output_config":{"effort":"low"}}`, &proto.ChatModel{Effort: proto.ChatEffortLow}},
-		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"bad` + string([]byte{0xff}) + `","output_config":{"effort":"max"}}`, &proto.ChatModel{Effort: proto.ChatEffortMax}},
-		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"valid","output_config":{"effort":"unknown"}}`, &proto.ChatModel{ID: "valid"}},
+		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":42,"output_config":{"effort":"high"}}`, &proto.ChatModel{Effort: proto.ChatEffortHigh, Speed: "standard"}},
+		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"valid","output_config":{"effort":false}}`, &proto.ChatModel{ID: "valid", Speed: "standard"}},
+		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"valid","output_config":[]}`, &proto.ChatModel{ID: "valid", Speed: "standard"}},
+		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"bad\u0000id","output_config":{"effort":"auto"}}`, &proto.ChatModel{Effort: proto.ChatEffortAuto, Speed: "standard"}},
+		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"` + strings.Repeat("i", proto.MaxChatModelIDBytes+1) + `","output_config":{"effort":"low"}}`, &proto.ChatModel{Effort: proto.ChatEffortLow, Speed: "standard"}},
+		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"bad` + string([]byte{0xff}) + `","output_config":{"effort":"max"}}`, &proto.ChatModel{Effort: proto.ChatEffortMax, Speed: "standard"}},
+		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"valid","output_config":{"effort":"unknown"}}`, &proto.ChatModel{ID: "valid", Speed: "standard"}},
+		{`"type":"api-request","querySource":"repl_main_thread","params":{"model":"valid","output_config":{"effort":"high"},"speed":true}`, &proto.ChatModel{ID: "valid", Effort: proto.ChatEffortHigh}},
 		{`"type":"api-request","querySource":42,"params":{"model":"ignored"}`, nil},
 		{`"type":"api-request","params":{"model":"ignored"}`, nil},
 		{`"type":"attachment","attachment":{"type":"model","identity":{"modelId":"valid","marketingName":[]}}`, &proto.ChatModel{ID: "valid"}},

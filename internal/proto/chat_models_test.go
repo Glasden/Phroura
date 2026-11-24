@@ -33,6 +33,7 @@ func TestChatModelsProtocolVectors(t *testing.T) {
 			if err := json.Unmarshal([]byte(line), &r); err != nil || !r.Valid() && !r.ValidLive() && !r.ValidLiveFor(agy) {
 				t.Fatalf("invalid catalog result: %v", err)
 			}
+			checkChatVector(t, []byte(line), &r)
 			result = true
 		}
 	}
@@ -52,12 +53,15 @@ func TestChatModelsRejectInjectedOptions(t *testing.T) {
 		{ID: "model", Efforts: []string{ChatEffortAuto}},
 		{ID: "model", Efforts: []string{ChatEffortHigh, ChatEffortHigh}},
 		{ID: "model", Efforts: []string{ChatEffortHigh}, DefaultEffort: ChatEffortUltra},
+		{ID: "model", Efforts: []string{ChatEffortHigh}, Tiers: []string{"priority", "priority"}},
+		{ID: "model", Efforts: []string{ChatEffortHigh}, Tiers: []string{"Bad-Tier"}},
+		{ID: "model", Efforts: []string{ChatEffortHigh}, Tiers: []string{strings.Repeat("a", 33)}},
 	} {
 		if m.Valid() {
 			t.Errorf("invalid option accepted: %+v", m)
 		}
 	}
-	valid := ChatModelOption{ID: "openrouter/model:free", Efforts: []string{ChatEffortHigh, ChatEffortUltra}, DefaultEffort: ChatEffortHigh}
+	valid := ChatModelOption{ID: "openrouter/model:free", Efforts: []string{ChatEffortHigh, ChatEffortUltra}, DefaultEffort: ChatEffortHigh, Tiers: []string{"priority", "future_tier"}}
 	if !(ChatModelsResult{Models: []ChatModelOption{valid}}).Valid() || (ChatModelsResult{Models: []ChatModelOption{valid, valid}}).Valid() {
 		t.Fatal("failed to accept a valid catalog or reject duplicate IDs")
 	}
@@ -125,6 +129,8 @@ func TestCodexPaneCatalog(t *testing.T) {
 		{ID: "gpt-6.1-sol", Effort: ChatEffortAuto},
 		{ID: "--reasoning=ultra", Effort: ChatEffortHigh},
 		{ID: "gpt-6.1-sol", Name: "GPT\x1b[2J", Effort: ChatEffortHigh},
+		{ID: "gpt-6.1-sol", Effort: ChatEffortHigh, Speed: ChatSpeedFast},
+		{ID: "gpt-6.1-sol", Effort: ChatEffortHigh, Speed: "flex"},
 	} {
 		r := good
 		r.Current = current

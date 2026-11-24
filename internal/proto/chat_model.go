@@ -11,6 +11,8 @@ const (
 	ChatEffortCommandPrefix = "/effort"
 	ChatUltracodeOn         = "/effort ultracode on"
 	ChatUltracodeOff        = "/effort ultracode off"
+	ChatFastOn              = "/fast on"
+	ChatFastOff             = "/fast off"
 )
 
 var (
@@ -37,6 +39,8 @@ type ChatModelParams struct {
 	Model          string `json:"model,omitempty"`
 	Effort         string `json:"effort,omitempty"`
 	Ultracode      *bool  `json:"ultracode,omitempty"`
+	Speed          string `json:"speed,omitempty"`
+	Fast           *bool  `json:"fast,omitempty"`
 	// Planner and Executor go with Model ChatModelOrchestrator only (agy, §6.23).
 	Planner  *ChatModelRole `json:"planner,omitempty"`
 	Executor *ChatModelRole `json:"executor,omitempty"`
@@ -50,6 +54,9 @@ func (p *ChatModelParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "invalid chat transcript path")
 	}
 	spec, known := LookupAgent(p.Agent)
+	if p.Fast != nil && !spec.ChatModelFast || p.Speed != "" && !spec.ChatModelSpeed {
+		return Errorf(CodeInvalidParams, "unexpected chat model speed fields")
+	}
 	if spec.ChatModelLive && spec.ChatModelRoles {
 		return p.validateRoles(spec)
 	}
@@ -95,10 +102,18 @@ func ChatModelCommand(spec AgentSpec, p ChatModelParams) (string, bool) {
 		return "", false
 	}
 	if spec.ChatModelCatalog {
-		if p.Ultracode != nil || !ValidCodexChatModelID(p.Model) || !ValidCodexChatEffort(p.Effort) {
+		if p.Ultracode != nil || p.Fast != nil || !ValidCodexChatModelID(p.Model) || !ValidCodexChatEffort(p.Effort) ||
+			p.Speed != "" && !ValidCodexChatSpeed(p.Speed) {
 			return "", false
 		}
-		return ChatModelCommandPrefix + " " + p.Model + " --reasoning=" + p.Effort, true
+		command := ChatModelCommandPrefix + " " + p.Model + " --reasoning=" + p.Effort
+		if p.Speed != "" {
+			command += " --speed=" + p.Speed
+		}
+		return command, true
+	}
+	if p.Speed != "" {
+		return "", false
 	}
 	choices := 0
 	if p.Model != "" {
@@ -108,6 +123,9 @@ func ChatModelCommand(spec AgentSpec, p ChatModelParams) (string, bool) {
 		choices++
 	}
 	if p.Ultracode != nil {
+		choices++
+	}
+	if p.Fast != nil {
 		choices++
 	}
 	if choices != 1 {
@@ -123,6 +141,11 @@ func ChatModelCommand(spec AgentSpec, p ChatModelParams) (string, bool) {
 			return ChatUltracodeOn, true
 		}
 		return ChatUltracodeOff, true
+	case p.Fast != nil:
+		if *p.Fast {
+			return ChatFastOn, true
+		}
+		return ChatFastOff, true
 	}
 	return "", false
 }
@@ -130,7 +153,8 @@ func ChatModelCommand(spec AgentSpec, p ChatModelParams) (string, bool) {
 // ChatModelCommandValid recognizes exactly the fixed Claude picker commands.
 // Catalog commands are generated from validated structured selections instead.
 func ChatModelCommandValid(text string) bool {
-	if text == ChatUltracodeOn || text == ChatUltracodeOff {
+	switch text {
+	case ChatUltracodeOn, ChatUltracodeOff, ChatFastOn, ChatFastOff:
 		return true
 	}
 	if alias, ok := strings.CutPrefix(text, ChatModelCommandPrefix+" "); ok {
