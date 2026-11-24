@@ -189,6 +189,22 @@ func TestStatsPricingRules(t *testing.T) {
 	}
 }
 
+func TestStatsSpeedMultiplier(t *testing.T) {
+	p := statsTestPrice("2026-11-01", 2, 3)
+	p.Fast, p.Ultrafast = new(2.0), new(3.0)
+	for speed, want := range map[string]float64{"": 1, "standard": 1, "fast": 2, "ultrafast": 3} {
+		if got, ok := p.SpeedMultiplier(speed); !ok || got != want {
+			t.Errorf("%q: %v, %v; want %v", speed, got, ok, want)
+		}
+	}
+	p.Ultrafast = nil
+	for _, speed := range []string{"ultrafast", "flex", "normal"} {
+		if _, ok := p.SpeedMultiplier(speed); ok {
+			t.Errorf("%q has a multiplier", speed)
+		}
+	}
+}
+
 func TestStatsPricingIterations(t *testing.T) {
 	const day = "2026-11-01"
 	main := statsTestPrice(day, 100, 100)

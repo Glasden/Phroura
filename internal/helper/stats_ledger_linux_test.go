@@ -211,6 +211,27 @@ func TestStatsMerge(t *testing.T) {
 	}
 }
 
+func TestStatsMergeClaudeOTelNormalSpeed(t *testing.T) {
+	if statsClaudeOTelSpeed("normal") != "standard" || statsClaudeOTelSpeed("fast") != "fast" || statsClaudeOTelSpeed("Bad") != "" {
+		t.Fatal("Claude OTel speeds")
+	}
+	// A side request only OTel saw, received before the receiver mapped
+	// "normal": it is priced at the standard rate.
+	side := statsTestRow(proto.AgentClaude, "req_side", "fixture", statsFixtureTime, 10)
+	side.Source, side.Speed, side.Model = "compact", "normal", "claude-fixture"
+	merged := mergeStatsLedger(nil, []proto.StatsLedgerLine{side})
+	if len(merged) != 1 || merged[0].Speed != "standard" {
+		t.Fatalf("merged=%+v", merged)
+	}
+	price := 1.0
+	prices := proto.StatsPrices{Models: map[string][]proto.StatsPrice{"claude-fixture": {{From: "2024-01-01",
+		StatsTokenPrice: proto.StatsTokenPrice{Input: &price, Output: &price}, Source: "https://example.invalid", CopiedAt: "2026-11-24"}}}}
+	cost, err := prices.Cost(merged[0].StatsRequestData, false)
+	if err != nil || cost.Cost == nil || cost.Unpriced != 0 {
+		t.Fatalf("cost=%+v, err=%v", cost, err)
+	}
+}
+
 func TestStatsMergeRange(t *testing.T) {
 	_, dir := statsTestDirectory(t)
 	ctx := context.Background()

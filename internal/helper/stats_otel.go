@@ -208,6 +208,18 @@ func parseStatsOTel(data []byte) []proto.StatsLedgerLine {
 	return rows
 }
 
+// statsClaudeOTelSpeed reads the speed of Claude Code's api_request: it writes
+// "normal" there for what the records' usage.speed calls "standard" (§6.35).
+func statsClaudeOTelSpeed(speed string) string {
+	if speed == "normal" {
+		return "standard"
+	}
+	if statsSpeedFormat.MatchString(speed) {
+		return speed
+	}
+	return ""
+}
+
 func statsOTelRow(service string, a statsOTelAttrs) (proto.StatsLedgerLine, bool) {
 	t, err := time.Parse(time.RFC3339Nano, a.string("event.timestamp"))
 	if err != nil {
@@ -243,9 +255,7 @@ func statsOTelRow(service string, a statsOTelAttrs) (proto.StatsLedgerLine, bool
 		}
 		row.Account = proto.ClaudeStatsAccount(a.string("user.account_uuid"))
 		row.AgentCost = a.count("cost_usd_micros")
-		if speed := a.string("speed"); statsSpeedFormat.MatchString(speed) {
-			row.Speed = speed
-		}
+		row.Speed = statsClaudeOTelSpeed(a.string("speed"))
 		row.Effort = a.string("effort")
 	case event == "codex.sse_event" && a.string("event.kind") == "response.completed":
 		row.Agent, row.Session = (codexAgent{}).Kind(), a.string("conversation.id")

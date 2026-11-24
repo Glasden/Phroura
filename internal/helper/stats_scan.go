@@ -252,8 +252,18 @@ type statsFileCursor struct {
 	Device uint64 `json:"device"`
 	Inode  uint64 `json:"inode"`
 	Size   int64  `json:"size"`
+	// Version is the extraction rules' version the file is read under.
+	Version int `json:"version,omitempty"`
 	statsExtractCursor
 }
+
+// statsExtractVersions are the extraction rules' versions by agent (§6.35): a
+// file read under an older one is read again from the start, and the rows that
+// repair one already written are written again (statsSeenRequest.rewrites);
+// reading the ledger, the later row replaces the earlier. Codex 1: the speed
+// from thread_settings_applied (ADR-0103), the subagent from the first
+// session_meta.
+var statsExtractVersions = map[string]int{proto.AgentCodex: 1}
 
 type statsScanCursor struct {
 	ScannedAt string                     `json:"scannedAt,omitempty"`
@@ -295,8 +305,22 @@ type statsScanner struct {
 }
 
 type statsSeenRequest struct {
-	session string
-	kind    string
+	session, kind         string
+	speed, source, parent string
+}
+
+// rewrites says that row repairs the one already written for its request: it
+// has the speed older rules did not read, the subagent older rules labelled the
+// main thread (the parent was already right), or the turn's TTFT that came
+// later. Anything else, and any row of another session, is a copy (resume,
+// fork) and the first row stays.
+func (s statsSeenRequest) rewrites(row proto.StatsLedgerLine) bool {
+	if s.session != row.Session {
+		return false
+	}
+	return s.speed == "" && row.Speed != "" ||
+		s.source == "main" && row.Source == "subagent" && s.parent != "" && s.parent == row.Parent ||
+		row.TTFTKind == proto.StatsTTFTTurn && s.kind != proto.StatsTTFTTurn
 }
 
 func (s *statsScanner) trigger() *statsScanRun {
@@ -433,7 +457,8 @@ func (s *statsScanner) seedSeen(now time.Time) {
 func (s *statsScanner) markSeen(row proto.StatsLedgerLine) {
 	month := statsMonthStart(sessionTime(row.End))
 	if !month.Before(s.seenFrom) && month.Before(s.seenFrom.AddDate(0, 2, 0)) {
-		s.seen[statsKey(row)] = statsSeenRequest{row.Session, row.TTFTKind}
+		s.seen[statsKey(row)] = statsSeenRequest{session: row.Session, kind: row.TTFTKind,
+			speed: row.Speed, source: row.Source, parent: row.Parent}
 	}
 }
 
@@ -444,8 +469,12 @@ func (s *statsScanner) scanFile(candidate statsCandidate, old statsFileCursor, n
 	}
 	defer f.Close()
 	dev, ino := statsFileIdentity(info)
+	version := statsExtractVersions[candidate.record.Agent]
 	if old.Device != dev || old.Inode != ino || old.Size > info.Size() || old.Claude.Carry != nil && old.Claude.Carry.Offset > info.Size() || old.Offset > info.Size() || old.Offset < 0 {
-		old = statsFileCursor{Device: dev, Inode: ino}
+		old = statsFileCursor{Device: dev, Inode: ino, Version: version}
+	}
+	if old.Version < version {
+		old = statsFileCursor{Device: dev, Inode: ino, Version: version}
 	}
 	old.Size = info.Size()
 	if old.Offset == info.Size() {
@@ -467,8 +496,7 @@ func (s *statsScanner) scanFile(candidate statsCandidate, old statsFileCursor, n
 			rows[index] = row
 			continue
 		}
-		if seen, ok := s.seen[key]; ok &&
-			(row.TTFTKind != proto.StatsTTFTTurn || seen.kind == proto.StatsTTFTTurn || seen.session != row.Session) {
+		if seen, ok := s.seen[key]; ok && !seen.rewrites(row) {
 			continue
 		}
 		staged[key] = len(rows)

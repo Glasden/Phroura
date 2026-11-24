@@ -257,21 +257,31 @@ func (p StatsPrice) addTokens(actual, noCache *big.Rat, counts StatsTokenCounts,
 	return true
 }
 
-func (p StatsPrice) applySpeed(cost, noCache *big.Rat, speed string) bool {
+// SpeedMultiplier is what speed multiplies this price's token rates by: 1 for
+// the standard speed, false when the price has no rate for it (§6.35).
+func (p StatsPrice) SpeedMultiplier(speed string) (float64, bool) {
 	var multiplier *float64
 	switch speed {
 	case "", "standard":
-		return true
+		return 1, true
 	case "fast":
 		multiplier = p.Fast
 	case "ultrafast":
 		multiplier = p.Ultrafast
 	}
 	if multiplier == nil {
+		return 0, false
+	}
+	return *multiplier, true
+}
+
+func (p StatsPrice) applySpeed(cost, noCache *big.Rat, speed string) bool {
+	multiplier, ok := p.SpeedMultiplier(speed)
+	if !ok {
 		return false
 	}
-	if *multiplier != 1 {
-		rate := statsDecimal(*multiplier)
+	if multiplier != 1 {
+		rate := statsDecimal(multiplier)
 		cost.Mul(cost, rate)
 		noCache.Mul(noCache, rate)
 	}

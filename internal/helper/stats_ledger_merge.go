@@ -67,6 +67,10 @@ func mergeStatsLedger(records []statsExtractedRequest, otel []proto.StatsLedgerL
 	failureIndexes := make(map[failureKey]int)
 	failures := make([]proto.StatsLedgerLine, 0)
 	for i, row := range otel {
+		if row.Agent == proto.AgentClaude {
+			// Rows received before the receiver mapped it still say "normal".
+			row.Speed = statsClaudeOTelSpeed(row.Speed)
+		}
 		key := statsKey(row)
 		if row.Error != nil {
 			fk := failureKey{request: key, attempt: row.Attempt}

@@ -45,18 +45,26 @@ type statsBill struct {
 }
 
 // statsRates are the rates of a price for the counts at hand: its long-context
-// rates past their threshold, each falling back as the server's do (§6.35).
+// rates past their threshold, each falling back as the server's do, times the
+// speed's multiplier (§6.35).
 type statsRates struct{ input, read, write5m, write1h, write, output float64 }
 
-func statsRatesOf(p proto.StatsPrice, n proto.StatsTokenCounts) statsRates {
+func statsRatesOf(p proto.StatsPrice, n proto.StatsTokenCounts, speed string) statsRates {
 	tp := p.StatsTokenPrice
 	if p.LongContext != nil && statsInput(n) > p.LongContext.Above {
 		tp = p.LongContext.StatsTokenPrice
 	}
+	// A priced request's speed has a multiplier. Without one (the price changed
+	// since) the rates stay the price's, which still split the cost. Rounded so
+	// that 0.1 × 3 writes as $0.30.
+	multiplier, ok := p.SpeedMultiplier(speed)
+	if !ok {
+		multiplier = 1
+	}
 	first := func(ps ...*float64) float64 {
 		for _, v := range ps {
 			if v != nil {
-				return *v
+				return math.Round(*v*multiplier*1e9) / 1e9
 			}
 		}
 		return 0
@@ -93,7 +101,7 @@ func (d *StatsData) billAdd(b *statsBill, r *proto.StatsRequest) {
 		}
 		var parts []part
 		addCounts := func(model string, n proto.StatsTokenCounts) {
-			rt := statsRatesOf(d.prices[model], n)
+			rt := statsRatesOf(d.prices[model], n, r.Speed)
 			parts = append(parts,
 				part{&b.read, n.CacheRead, rt.read},
 				part{&b.write, n.CacheWrite5m, rt.write5m},
@@ -245,7 +253,7 @@ func (d *StatsData) cacheReadNow() (cost int64, context int64, ok bool) {
 		if !found {
 			return 0, 0, false
 		}
-		rt := statsRatesOf(p, r.StatsTokenCounts)
+		rt := statsRatesOf(p, r.StatsTokenCounts, r.Speed)
 		return int64(math.Round(float64(r.CacheRead) * rt.read)), statsInput(r.StatsTokenCounts), true
 	}
 	return 0, 0, false

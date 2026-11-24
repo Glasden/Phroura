@@ -62,7 +62,9 @@ func (c *statsExtractor) codexLine(line []byte) {
 	switch l.Type {
 	case "session_meta":
 		var meta codexSessionMeta
-		if json.Unmarshal(l.Payload, &meta) != nil {
+		// A subagent's rollout copies its parent's session_meta right after its
+		// own (0.170.0): only the first says whose rollout this is.
+		if state.Source != "" || json.Unmarshal(l.Payload, &meta) != nil {
 			return
 		}
 		c.cursor.CWD = statsCWD(meta.CWD)
