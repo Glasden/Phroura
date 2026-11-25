@@ -644,6 +644,7 @@
   "modelNoteSpeed": "更改应用于当前 {agent} 会话。快速和极速响应更快，用量按更高的倍率计。",
   "modelDone": "完成",
   "modelHintMax": "最高只对本会话生效 · 点空白处收起并切换",
+  "modelMoreSettings": "更多设置",
   "modelHintChanged": "点空白处收起并切换",
   "modelHintOneLevel": "这个型号只有一档 · 点上面的字换型号",
   "modelHintBusy": "{agent} 空闲时才能切换",

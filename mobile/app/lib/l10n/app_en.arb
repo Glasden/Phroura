@@ -2614,6 +2614,10 @@
   "@modelHintMax": {
     "description": "Under the effort bar when Max is picked."
   },
+  "modelMoreSettings": "More settings",
+  "@modelMoreSettings": {
+    "description": "Under the effort bar's big title, the model's name, when there is nothing else to say: opens the sheet (ADR-0113)."
+  },
   "modelHintChanged": "Tap outside to close and switch",
   "@modelHintChanged": {
     "description": "Under the effort bar after the level changed."

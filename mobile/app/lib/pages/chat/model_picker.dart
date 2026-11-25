@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
+import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura_core/phroura_core.dart';
@@ -46,10 +46,14 @@ abstract final class ModelSize {
   static const speedRow = 52.0;
   static const done = 54.0;
 
-  /// agy's Orchestrator roles in the sheet: a role's row of levels, and a
-  /// level's pill in it.
+  /// agy's Orchestrator roles in the sheet: the room of a role's level bar
+  /// under its row, the bar's height in it (ADR-0113); a speed's pill.
   static const levelRow = 52.0;
+  static const levelBar = 40.0;
   static const levelPill = 32.0;
+
+  /// The flame in the knob at the top level (ADR-0113).
+  static const flame = 18.0;
 
   /// The list over the model row: width, corner, a row's least height, and
   /// its right edge in from the screen's.
@@ -344,6 +348,10 @@ String levelWord(L10n l, String level) => switch (level) {
   openCodeDefault => l.modelDefault,
   _ => effortWord(l, level),
 };
+
+/// The levels whose knob has the flame: time and use clearly higher than the
+/// rest (ADR-0113).
+bool topLevel(String? level) => level == 'max' || level == 'ultra';
 
 /// What the list calls a model: Claude's default by the interface, the rest
 /// by the catalog; one the catalog names by its id alone, without its
@@ -665,8 +673,11 @@ class _EffortSliderState extends State<EffortSlider> {
                   width: ModelSize.knob,
                   height: ModelSize.knob,
                   child: IgnorePointer(
-                    child: solid
-                        ? DecoratedBox(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (solid)
+                          DecoratedBox(
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: t.color.inverse.withValues(alpha: t.color.inverse.a * dim * shown),
@@ -675,7 +686,31 @@ class _EffortSliderState extends State<EffortSlider> {
                               ],
                             ),
                           )
-                        : GlassLens(radius: ModelSize.knob / 2, lift: _lift, fade: shown),
+                        else
+                          GlassLens(radius: ModelSize.knob / 2, lift: _lift, fade: shown),
+                        if (topLevel(levels[sel]))
+                          // The lens shows the fill's edge bent across it, dark on
+                          // one side and light on the other: OnInverse over a soft
+                          // Inverse halo reads on both, as an icon over a picture.
+                          // The solid knob is all Inverse: OnInverse alone.
+                          Center(
+                            child: Opacity(
+                              opacity: dim * shown,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  if (!solid)
+                                    ImageFiltered(
+                                      imageFilter: ImageFilter.blur(sigmaX: 1.6, sigmaY: 1.6),
+                                      child: PhIconView(PhIcon.flame, size: ModelSize.flame, color: t.color.inverse),
+                                    ),
+                                  PhIconView(PhIcon.flame, size: ModelSize.flame, color: t.color.onInverse),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
             ],
@@ -686,22 +721,17 @@ class _EffortSliderState extends State<EffortSlider> {
   }
 }
 
-/// Over the bar: the settings picked, which open the sheet, and a line of
-/// what happens next.
+/// Over the bar (ADR-0113): the level big, the model and what goes with it
+/// under it with an arrow, both opening the sheet; and a line of what happens
+/// next.
 class SliderTitle extends StatelessWidget {
-  const SliderTitle({
-    super.key,
-    required this.words,
-    this.ultracode = false,
-    this.speed,
-    required this.hint,
-    required this.onTap,
-  });
-  final String words;
-  final bool ultracode;
+  const SliderTitle({super.key, required this.big, required this.small, required this.hint, required this.onTap});
 
-  /// The speed picked in words, when it isn't standard (ADR-0103).
-  final String? speed;
+  /// The level in words; the model's name where there is no level to say.
+  final String big;
+
+  /// "Opus 5.5 · Ultracode · 快速"; under the model's name, what is left.
+  final String small;
   final String hint;
   final VoidCallback onTap;
 
@@ -718,37 +748,39 @@ class SliderTitle extends StatelessWidget {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onTap,
-            child: SizedBox(
-              height: Floating.target,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        words,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.title.copyWith(fontSize: 21, height: 1.2),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    big,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.title.copyWith(fontSize: 21, height: 1.2),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          small,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.body.copyWith(fontSize: 15, height: 1.3, color: t.color.textSecondary),
+                        ),
                       ),
-                    ),
-                    for (final extra in [if (ultracode) 'Ultracode', ?speed]) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        '· $extra',
-                        style: t.body.copyWith(fontSize: 16, fontWeight: FontWeight.w500, color: t.color.textSecondary),
-                      ),
+                      const SizedBox(width: 4),
+                      PhIconView(PhIcon.chevronRight, size: 16, color: t.color.textSecondary),
                     ],
-                    const SizedBox(width: 6),
-                    PhIconView(PhIcon.chevronRight, size: 18, color: t.color.textSecondary),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         SizedBox(
           height: 18,
           child: Text(
@@ -819,7 +851,7 @@ class ModelSheet extends StatelessWidget {
   static double roleTop({required bool busy, required List<SheetRole> roles, required int index}) {
     var top = rowTop(busy: busy) + ModelSize.modelRow + 12;
     for (final r in roles.take(index)) {
-      top += ModelSize.modelRow + (r.levels.isEmpty ? 0 : 1 + ModelSize.levelRow) + 12;
+      top += ModelSize.modelRow + (r.levels.length > 1 ? ModelSize.levelRow : 0) + 12;
     }
     return top;
   }
@@ -1083,8 +1115,8 @@ class SheetRole {
   final ValueChanged<String> onLevel;
 }
 
-/// A role's group: as the model's, a row with the model's name, and under it
-/// the levels as pills, the picked one inverse (never kiln red).
+/// A role's group: as the model's, a row with the model's name and its level,
+/// and under it the levels as a bar (ADR-0113).
 class _RoleGroup extends StatelessWidget {
   const _RoleGroup({required this.role, required this.can});
   final SheetRole role;
@@ -1096,6 +1128,7 @@ class _RoleGroup extends StatelessWidget {
     final l = L10n.of(context);
     final ink = can ? t.color.text : t.color.textMuted;
     final second = can ? t.color.textSecondary : t.color.textMuted;
+    final level = role.level != null && role.levels.contains(role.level) ? levelWord(l, role.level!) : null;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: t.chip,
@@ -1130,6 +1163,7 @@ class _RoleGroup extends StatelessWidget {
                           style: t.body.copyWith(color: second),
                         ),
                       ),
+                      if (level != null) Text(' · $level', style: t.body.copyWith(color: second)),
                       const SizedBox(width: 8),
                       PhIconView(role.open ? PhIcon.chevronUp : PhIcon.chevronDown, size: 16, color: second),
                     ],
@@ -1138,39 +1172,162 @@ class _RoleGroup extends StatelessWidget {
               ),
             ),
           ),
-          if (role.levels.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Container(height: 1, color: t.color.hairline),
-            ),
+          if (role.levels.length > 1)
             SizedBox(
               height: ModelSize.levelRow,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(
-                  children: [
-                    for (final (i, e) in role.levels.indexed) ...[
-                      if (i > 0) const SizedBox(width: 6),
-                      Expanded(
-                        child: _LevelPill(
-                          words: levelWord(l, e),
-                          label: '${role.label} · ${levelWord(l, e)}',
-                          picked: e == role.level,
-                          onTap: can ? () => role.onLevel(e) : null,
-                        ),
-                      ),
-                    ],
-                  ],
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, ModelSize.levelRow - ModelSize.levelBar),
+                child: LevelBar(
+                  levels: role.levels,
+                  picked: role.level,
+                  label: role.label,
+                  onPick: can ? role.onLevel : null,
                 ),
               ),
             ),
-          ],
         ],
       ),
     );
   }
 }
 
+/// A role's levels (ADR-0113): solid, as the desktop's slider, the group
+/// having glass enough: a Hairline track, Inverse filled to an OnInverse
+/// knob; the top level's knob has the flame. A tap or a drag picks the
+/// nearest level.
+class LevelBar extends StatelessWidget {
+  const LevelBar({super.key, required this.levels, required this.picked, required this.label, this.onPick});
+
+  /// Low to high.
+  final List<String> levels;
+  final String? picked;
+
+  /// The role's name, which each level's label starts with: "规划 · 高".
+  final String label;
+
+  /// Null while nothing can change.
+  final ValueChanged<String>? onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final motion = reduce ? Duration.zero : ModelSize.knobMotion;
+    const curve = Cubic(.2, .8, .2, 1);
+    final can = onPick != null;
+    final shadow = GlassStyle.of(context).lensShadow;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final h = box.maxHeight, w = box.maxWidth;
+        const inset = ModelSize.barInset;
+        final knob = h - inset * 2;
+        final n = levels.length;
+        // The end stops' knobs fit the track's round ends.
+        final first = h / 2;
+        final step = n > 1 ? (w - first * 2) / (n - 1) : 0.0;
+        double center(int i) => first + i * step;
+        final sel = levels.indexOf(picked ?? '');
+        void pickAt(double dx) {
+          if (n == 0 || !can) return;
+          final level = levels[n <= 1 ? 0 : ((dx - first) / step).round().clamp(0, n - 1)];
+          if (level != picked) onPick!(level);
+        }
+
+        final fill = can ? t.color.inverse : t.color.textMuted;
+        final dotOn = t.color.onInverse.withValues(alpha: .5);
+        final dotOff = t.color.textMuted;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: can ? (d) => pickAt(d.localPosition.dx) : null,
+          onHorizontalDragStart: can ? (d) => pickAt(d.localPosition.dx) : null,
+          onHorizontalDragUpdate: can ? (d) => pickAt(d.localPosition.dx) : null,
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: t.color.hairline, borderRadius: BorderRadius.circular(h / 2)),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                AnimatedPositioned(
+                  duration: motion,
+                  curve: curve,
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: sel < 0 ? 0 : center(sel) + h / 2,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: sel < 0 ? fill.withValues(alpha: 0) : fill,
+                      borderRadius: BorderRadius.circular(h / 2),
+                    ),
+                  ),
+                ),
+                for (var i = 0; i < n; i++)
+                  Positioned(
+                    left: center(i) - ModelSize.dot / 2,
+                    top: (h - ModelSize.dot) / 2,
+                    width: ModelSize.dot,
+                    height: ModelSize.dot,
+                    child: AnimatedContainer(
+                      duration: motion,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: i == sel
+                            ? dotOff.withValues(alpha: 0)
+                            : i < sel
+                            ? dotOn
+                            : dotOff,
+                      ),
+                    ),
+                  ),
+                for (var i = 0; i < n; i++)
+                  Positioned(
+                    left: center(i) - h / 2,
+                    top: 0,
+                    width: h,
+                    height: h,
+                    child: Semantics(
+                      button: true,
+                      selected: i == sel,
+                      enabled: can,
+                      label: '$label · ${levelWord(l, levels[i])}',
+                      onTap: can ? () => onPick!(levels[i]) : null,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                if (sel >= 0)
+                  AnimatedPositioned(
+                    duration: motion,
+                    curve: curve,
+                    left: center(sel) - knob / 2,
+                    top: inset,
+                    width: knob,
+                    height: knob,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: t.color.onInverse,
+                          boxShadow: [shadow],
+                        ),
+                        child: topLevel(levels[sel])
+                            ? Center(
+                                child: PhIconView(PhIcon.flame, size: ModelSize.flame - 2, color: fill),
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A speed's pill in Codex's row (ADR-0103): the picked one inverse, never
+/// kiln red.
 class _LevelPill extends StatelessWidget {
   const _LevelPill({required this.words, required this.label, required this.picked, this.onTap});
   final String words, label;

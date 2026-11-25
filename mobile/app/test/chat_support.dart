@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:phroura/glass/glass.dart';
 import 'package:phroura/pages/chat/chat_page.dart';
 import 'package:phroura/pages/chat/format.dart';
+import 'package:phroura/pages/chat/model_picker.dart';
 import 'package:phroura/pages/chat/turns.dart';
 import 'package:phroura/shell/routes.dart';
 import 'package:phroura/state/chat.dart';
@@ -17,6 +18,7 @@ import 'package:phroura/state/models.dart';
 import 'package:phroura/state/sessions.dart';
 import 'package:phroura/state/settings.dart';
 import 'package:phroura/state/store.dart';
+import 'package:phroura/ui/icons.dart';
 
 import 'support/shots.dart';
 
@@ -160,3 +162,24 @@ Future<void> decodeImages(WidgetTester tester) async {
   });
   await tester.pump();
 }
+
+/// The effort bar's title, which opens the sheet (ADR-0113).
+Finder sliderTitle() => find.descendant(of: find.byType(SliderTitle), matching: find.byType(GestureDetector)).first;
+
+/// The effort bar's title says [big] over [small].
+void expectSliderTitle(String big, String small) {
+  expect(
+    find.descendant(of: find.byType(SliderTitle), matching: find.text(big)),
+    findsOneWidget,
+    reason: 'big',
+  );
+  expect(
+    find.descendant(of: find.byType(SliderTitle), matching: find.text(small)),
+    findsOneWidget,
+    reason: 'small',
+  );
+}
+
+/// The flames in the knobs of [of] (ADR-0113).
+Finder flames(Finder of) =>
+    find.descendant(of: of, matching: find.byWidgetPredicate((w) => w is PhIconView && w.icon == PhIcon.flame));

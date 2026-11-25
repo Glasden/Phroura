@@ -108,7 +108,8 @@ void main() {
     expect(backend.sendRequests, isEmpty);
 
     // The Orchestrator, from the sheet's list: two roles, each a model and its levels.
-    await tester.tap(find.text('Gemini 4 Neon 高').hitTestable());
+    expectSliderTitle('高', 'Gemini 4 Neon');
+    await tester.tap(sliderTitle());
     await settle(tester);
     await tester.tap(find.text('模型'));
     await settle(tester);
@@ -117,9 +118,12 @@ void main() {
     expect(find.text('规划'), findsOneWidget);
     expect(find.text('执行'), findsOneWidget);
     expect(find.textContaining('规划模型拆解任务'), findsOneWidget);
-    // The first candidates at their top levels, as agy itself (ADR-0090).
+    // The first candidates at their top levels, as agy itself (ADR-0090), on a
+    // bar each with the level after the model's name (ADR-0113).
     expect(find.bySemanticsLabel('规划 · 很高'), findsOneWidget);
     expect(tester.getSemantics(find.bySemanticsLabel('规划 · 很高')), isSemantics(isSelected: true));
+    expect(find.byType(LevelBar), findsNWidgets(2));
+    expect(find.text(' · 很高'), findsWidgets);
     await shot(tester, 'agy-orchestrator-sheet');
 
     await tester.tap(find.text('规划'));
@@ -131,6 +135,8 @@ void main() {
     expect(find.bySemanticsLabel('规划 · 很高'), findsNothing);
     await tester.tap(find.bySemanticsLabel('规划 · 低'));
     await settle(tester);
+    expect(tester.getSemantics(find.bySemanticsLabel('规划 · 低')), isSemantics(isSelected: true));
+    expect(find.text(' · 低'), findsOneWidget);
     await tester.tap(find.text('执行'));
     await settle(tester);
     await shot(tester, 'agy-orchestrator-executors');
@@ -182,6 +188,8 @@ void main() {
     await settle(tester);
     expect(find.byType(EffortSlider), findsOneWidget);
     expect(find.text('这个型号只有一档 · 点上面的字换型号'), findsOneWidget);
+    // No level to say: the model big, and more settings under it (ADR-0113).
+    expectSliderTitle('Claude Sonnet 5.5', '更多设置');
     await shot(tester, 'agy-one-level');
     await tester.pumpWidget(const SizedBox.shrink());
   });

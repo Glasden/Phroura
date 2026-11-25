@@ -168,7 +168,7 @@ void main() {
 
     await tester.tap(find.byType(ModelButton));
     await frames('the bar coming');
-    await tester.tap(find.text('Opus 5.5 高'));
+    await tester.tap(sliderTitle());
     await frames('the sheet coming');
     await tester.tap(find.text('模型'));
     await frames('the list opening');
@@ -219,12 +219,14 @@ void main() {
     final chat = chatOf(store, 'attach');
     await _openBar(tester);
     expect(find.byType(EffortSlider), findsOneWidget);
-    expect(find.text('Opus 5.5 高'), findsOneWidget);
+    // The level big, the model under it (ADR-0113).
+    expectSliderTitle('高', 'Opus 5.5');
     expect(find.text('自动'), findsOneWidget);
 
     await tester.tapAt(_stop(tester, 3, 5));
     await tester.pump();
-    expect(find.text('Opus 5.5 很高'), findsOneWidget);
+    expectSliderTitle('很高', 'Opus 5.5');
+    expect(flames(find.byType(EffortSlider)), findsNothing);
     expect(find.text('点空白处收起并切换'), findsOneWidget);
 
     await _beside(tester);
@@ -242,9 +244,12 @@ void main() {
     await tester.tapAt(_stop(tester, 4, 5));
     await tester.pump();
     expect(find.text('最高只对本会话生效 · 点空白处收起并切换'), findsOneWidget);
-    await tester.tap(find.text('自动'));
+    // The top level's knob has the flame (ADR-0113).
+    expect(flames(find.byType(EffortSlider)), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(EffortSlider), matching: find.text('自动')));
     await tester.pump();
-    expect(find.text('Opus 5.5 自动'), findsOneWidget);
+    expectSliderTitle('自动', 'Opus 5.5');
+    expect(flames(find.byType(EffortSlider)), findsNothing);
     await _beside(tester);
     await settle(tester);
     expect(_userRows(chatOf(store, 'attach')), ['/effort auto']);
@@ -257,7 +262,7 @@ void main() {
     await pumpChat(tester, store, 'attach');
     final chat = chatOf(store, 'attach');
     await _openBar(tester);
-    await tester.tap(find.text('Opus 5.5 高'));
+    await tester.tap(sliderTitle());
     await tester.pump();
     await settle(tester);
     expect(find.byType(ModelSheet), findsOneWidget);
@@ -291,7 +296,7 @@ void main() {
     await pumpChat(tester, store, 'attach');
     final chat = chatOf(store, 'attach');
     await _openBar(tester);
-    await tester.tap(find.text('Opus 5.5 高'));
+    await tester.tap(sliderTitle());
     await tester.pump();
     await settle(tester);
     expect(find.text('快速模式'), findsOneWidget);
@@ -315,8 +320,8 @@ void main() {
     semantics.dispose();
 
     await _openBar(tester);
-    expect(find.text('· 快速'), findsOneWidget, reason: "the bar's title too");
-    await tester.tap(find.text('Opus 5.5 高'));
+    expectSliderTitle('高', 'Opus 5.5 · Ultracode · 快速');
+    await tester.tap(sliderTitle());
     await tester.pump();
     await settle(tester);
     await tester.tap(find.text('快速模式'));
@@ -333,7 +338,7 @@ void main() {
     await pumpChat(tester, store, r'$7');
     final chat = chatOf(store, r'$7');
     await _openBar(tester);
-    await tester.tap(find.text('GPT-6-Astra 高'));
+    await tester.tap(sliderTitle());
     await tester.pump();
     await settle(tester);
     // GPT-6-Astra has the priority tier only.
@@ -365,8 +370,8 @@ void main() {
 
     // A model without tiers has no speed row.
     await _openBar(tester);
-    expect(find.text('· 极速'), findsOneWidget, reason: "the bar's title says the speed");
-    await tester.tap(find.text('GPT-6.1-Sol 高'));
+    expectSliderTitle('高', 'GPT-6.1-Sol · 极速');
+    await tester.tap(sliderTitle());
     await tester.pump();
     await settle(tester);
     await tester.tap(find.text('模型'));
@@ -387,8 +392,9 @@ void main() {
     // GPT-6-Astra: low, medium, high, xhigh, max, ultra.
     await tester.tapAt(_stop(tester, 5, 6, auto: false));
     await tester.pump();
-    expect(find.text('GPT-6-Astra Ultra'), findsOneWidget);
-    await tester.tap(find.text('GPT-6-Astra Ultra'));
+    expectSliderTitle('Ultra', 'GPT-6-Astra');
+    expect(flames(find.byType(EffortSlider)), findsOneWidget, reason: 'Ultra is a top level');
+    await tester.tap(sliderTitle());
     await tester.pump();
     await settle(tester);
     expect(find.text('更改应用于当前 Codex 会话。快速和极速响应更快，用量按更高的倍率计。'), findsOneWidget);
@@ -438,7 +444,9 @@ void main() {
     expect(find.text('GPT-6.1-Sol 高'), findsOneWidget);
 
     await _openBar(tester);
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('picker')), matching: find.text('GPT-6.1-Sol 高')));
+    // One level: nothing to say of it, the model big (ADR-0113).
+    expectSliderTitle('GPT-6.1-Sol', '更多设置');
+    await tester.tap(sliderTitle());
     await settle(tester);
     await tester.tap(find.text('模型'));
     await settle(tester);
@@ -476,7 +484,7 @@ void main() {
     expect(find.text('Claude Code 空闲时才能切换'), findsOneWidget);
     await tester.tapAt(_stop(tester, 0, 5));
     await tester.pump();
-    expect(find.text('Opus 5.5 高'), findsOneWidget);
+    expectSliderTitle('高', 'Opus 5.5');
     await _beside(tester);
     await settle(tester);
     expect(_userRows(chatOf(store, 'f2')), isEmpty);
@@ -613,6 +621,15 @@ void main() {
       await shot(tester, 'model-j3-bar-$look');
     });
 
+    testWidgets('model j3 max $look', (tester) async {
+      await open(tester, 'attach');
+      await _openBar(tester);
+      await tester.tapAt(_stop(tester, 4, 5));
+      await tester.pump();
+      await settle(tester);
+      await shot(tester, 'model-j3-max-$look');
+    });
+
     testWidgets('model j3 codex $look', (tester) async {
       await open(tester, r'$7');
       await _openBar(tester);
@@ -622,7 +639,7 @@ void main() {
     testWidgets('model j4 sheet $look', (tester) async {
       await open(tester, 'attach');
       await _openBar(tester);
-      await tester.tap(find.text('Opus 5.5 高'));
+      await tester.tap(sliderTitle());
       await tester.pump();
       await settle(tester);
       await shot(tester, 'model-j4-sheet-$look');
@@ -635,7 +652,7 @@ void main() {
     testWidgets('model j6 speed $look', (tester) async {
       await open(tester, 'attach');
       await _openBar(tester);
-      await tester.tap(find.text('Opus 5.5 高'));
+      await tester.tap(sliderTitle());
       await tester.pump();
       await settle(tester);
       await tester.tap(find.text('快速模式'));
@@ -647,7 +664,7 @@ void main() {
     testWidgets('model j6 codex speed $look', (tester) async {
       await open(tester, r'$7');
       await _openBar(tester);
-      await tester.tap(find.text('GPT-6-Astra 高'));
+      await tester.tap(sliderTitle());
       await tester.pump();
       await settle(tester);
       await tester.tap(find.text('模型'));

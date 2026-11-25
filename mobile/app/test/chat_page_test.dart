@@ -102,7 +102,9 @@ void main() {
 
     await tester.tap(find.byType(ModelButton));
     await settle(tester);
-    await tester.tap(find.text('Plain 关闭').hitTestable());
+    // One level: the model big (ADR-0113).
+    expectSliderTitle('Plain', '更多设置');
+    await tester.tap(sliderTitle());
     await settle(tester);
     expect(find.text('更改应用于当前 Pi 会话。'), findsOneWidget);
     await tester.tap(find.text('模型'));
@@ -134,7 +136,7 @@ void main() {
     final bar = tester.getRect(find.byType(EffortSlider));
     await tester.tapAt(Offset(bar.right - 30, bar.center.dy)); // Last of Smart's three stops.
     await settle(tester);
-    expect(find.text('Smart 高'), findsOneWidget);
+    expectSliderTitle('高', 'Smart');
     await shot(tester, 'pi-model-effort');
     await tester.tapAt(const Offset(195, 300));
     await settle(tester);
@@ -334,8 +336,8 @@ void main() {
     expect(find.text('Smart'), findsOneWidget);
     await tester.tap(find.byType(ModelButton));
     await settle(tester);
-    expect(find.text('Smart 默认'), findsOneWidget);
-    await tester.tap(find.text('Smart 默认').hitTestable());
+    expectSliderTitle('默认', 'Smart');
+    await tester.tap(sliderTitle());
     await settle(tester);
     await tester.tap(find.text('模型'));
     await settle(tester);
@@ -413,7 +415,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.byType(ModelButton));
     await settle(tester);
-    await tester.tap(find.text('GPT-6.2 Sol Ultrafast 默认').hitTestable());
+    expectSliderTitle('默认', 'GPT-6.2 Sol Ultrafast');
+    await tester.tap(sliderTitle());
     await settle(tester);
     await tester.tap(find.text('模型'));
     await settle(tester);

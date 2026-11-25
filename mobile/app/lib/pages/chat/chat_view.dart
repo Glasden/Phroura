@@ -1430,6 +1430,27 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     return m == null ? _now.shown(_catalog) : optionName(l, m, claude: _claude);
   }
 
+  /// The bar's title (§5.4, ADR-0113): the level big and the model under it;
+  /// with no level to say (not known yet, a model of one level, the agent's
+  /// own, the Orchestrator), the model big and what is left under it.
+  ({String big, String small}) _sliderTitle(L10n l, List<String> levels) {
+    final name = _pickName(l) ?? '';
+    final speed = _claude
+        ? (_picked.fast ? speedWord(l, 'fast') : null)
+        : (_picked.speed == 'standard' ? null : speedWord(l, _picked.speed));
+    final extras = [if (_claude && _picked.ultracode) 'Ultracode', ?speed];
+    final effort = _picked.effort;
+    final orchestrator = _picked.model == chatOrchestratorModel;
+    if (!orchestrator && effort != null && effort.isNotEmpty && (levels.length > 1 || effort == 'auto')) {
+      final small = [if (name.isNotEmpty) name, ...extras].join(' · ');
+      return (big: levelWord(l, effort), small: small.isEmpty ? l.modelMoreSettings : small);
+    }
+    final planner = orchestrator
+        ? (_catalog.roles?.planners.where((m) => m.id == _picked.planner?.id).firstOrNull?.name ?? _picked.planner?.id)
+        : null;
+    return (big: name, small: planner ?? (extras.isEmpty ? l.modelMoreSettings : extras.join(' · ')));
+  }
+
   /// Under the bar's title (§5.4).
   String _hint(L10n l, String agent) {
     if (_running) return l.modelHintBusy(agent);
@@ -2374,6 +2395,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final slider = _picker == _Picker.slider, sheet = _picker == _Picker.sheet;
     final busy = _running ? l.modelHintBusy(agent) : null;
     final levels = _catalog.effortsOf(_picked.model ?? _now.id ?? '');
+    final title = _sliderTitle(l, levels);
     // Up and in. Not by an Opacity over the glass, which would take its
     // material away until the end (Glass.fade): what fades is given v.
     Widget rising(double v, Widget child, {double scale = 1}) => Transform.translate(
@@ -2453,15 +2475,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                 Center(
                   child: Opacity(
                     opacity: s,
-                    child: SliderTitle(
-                      words: modelWords(l, _pickName(l), _picked.effort),
-                      ultracode: _claude && _picked.ultracode,
-                      speed: _claude
-                          ? (_picked.fast ? speedWord(l, 'fast') : null)
-                          : (_picked.speed == 'standard' ? null : speedWord(l, _picked.speed)),
-                      hint: _hint(l, agent),
-                      onTap: _openSheet,
-                    ),
+                    child: SliderTitle(big: title.big, small: title.small, hint: _hint(l, agent), onTap: _openSheet),
                   ),
                 ),
               ),
