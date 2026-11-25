@@ -80,6 +80,11 @@ void main() {
         await shot(tester, 'prompt-edit-$look');
       });
 
+      testWidgets('agy edit', (tester) async {
+        await _open(tester, theme, material, promptAgyEdit(), preselect: 0);
+        await shot(tester, 'prompt-agy-edit-$look');
+      });
+
       testWidgets('multi', (tester) async {
         await _open(tester, theme, material, promptMulti());
         await shot(tester, 'prompt-multi-$look');

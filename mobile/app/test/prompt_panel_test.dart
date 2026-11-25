@@ -398,6 +398,39 @@ void main() {
     expect(find.text('先勾至少一项'), findsOneWidget);
   });
 
+  testWidgets("agy's file box: only its choices answer it, no words and no Esc", (tester) async {
+    final o = await _open(tester, promptAgyEdit());
+    expect(find.byType(EditableText), findsNothing);
+    expect(find.text('或者写别的回答…'), findsNothing);
+    expect(find.text('先选一个回答'), findsOneWidget);
+
+    await _tapText(tester, 'No, reject this change');
+    await _tapText(tester, '回答“No, reject this change”');
+    expect(_keys(o), ['2']);
+    await _reply(tester);
+    expect(o.ends.single.kind, PromptEndKind.answered);
+    expect(o.ends.single.answer, 'No, reject this change');
+    expect(o.fake.said, isEmpty);
+  });
+
+  testWidgets('words written for a box that turns into a file box are not sent with it', (tester) async {
+    final o = await _open(tester, promptQuestion());
+    await tester.enterText(find.byType(EditableText), '先只做游标');
+    await tester.pump();
+    expect(find.text('用这句话回答'), findsOneWidget);
+
+    o.fake.show(_id, promptAgyEdit());
+    await tester.pump();
+    await settle(tester);
+    expect(_shows('Accept this file edit?'), isTrue);
+    expect(find.byType(EditableText), findsNothing);
+    expect(find.text('用这句话回答'), findsNothing);
+    expect(find.text('发送这句话'), findsNothing);
+    expect(find.text('先选一个回答'), findsOneWidget);
+    expect(o.fake.said, isEmpty);
+    expect(o.fake.pressed, isEmpty);
+  });
+
   testWidgets('later folds it into a capsule that opens it again', (tester) async {
     await _open(tester, promptQuestion());
     await _tapText(tester, '稍后');

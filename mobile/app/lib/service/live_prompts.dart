@@ -219,6 +219,8 @@ class LivePrompts extends ChangeNotifier implements PromptSource {
   }) async {
     final original = backendSession(backend, sessionId);
     final agent = original == null ? null : sessionAgentPane(original)?.agent;
+    // No key closes this box: nothing to press.
+    if (cancel.isEmpty) return const WordsSent(closing: NotSent.other);
     final closing = await sendKeys(sessionId, token: token, keys: cancel);
     if (!closing.sent) return WordsSent(closing: closing.reason);
     if (original == null || agent == null) return const WordsSent(sending: NotSent.noAgent);

@@ -189,7 +189,8 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
 
   /// Another answer is written and takes the button. A multiple choice page
   /// with its own input keeps its "next": the words go in with it (§6.4).
-  bool _wordsMode(PromptView v) => _words.text.trim().isNotEmpty && _selected == null && !(v.multi && v.input != null);
+  bool _wordsMode(PromptView v) =>
+      v.takesWords && _words.text.trim().isNotEmpty && _selected == null && !(v.multi && v.input != null);
 
   @override
   void initState() {
@@ -411,7 +412,7 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     final v = _view!;
     final token = v.token;
     final text = _words.text.trim();
-    if (token == null || text.isEmpty) return;
+    if (token == null || text.isEmpty || !v.takesWords) return;
     _start(_Doing.words);
     if (v.input != null) {
       final r = await _source.fill(_id, token: token, text: text);
@@ -428,20 +429,16 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
         setState(() => _show(now, arm: true));
         return;
       }
-      // An older helper, or a box it does not fill: the old way.
-      if (r.reason != NotSent.noInput) return _failed(r.reason!, v);
+      // An older helper, or a box it does not fill: the old way, if a key
+      // closes the box.
+      if (r.reason != NotSent.noInput || v.cancel.isEmpty) return _failed(r.reason!, v);
     }
     await _closeAndSend(v, token, text);
   }
 
   /// The old way (ADR-0050 §3): close the box, then send the words.
   Future<void> _closeAndSend(PromptView v, String token, String text) async {
-    final r = await _source.answerInWords(
-      _id,
-      token: token,
-      cancel: v.cancel.isEmpty ? const ['Escape'] : v.cancel,
-      text: text,
-    );
+    final r = await _source.answerInWords(_id, token: token, cancel: v.cancel, text: text);
     if (!mounted) return;
     if (r.closing != null) return _failed(r.closing!, v);
     setState(() => _doing = _Doing.nothing);
@@ -959,12 +956,14 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     if (_plainDialog(v)) {
       if (!_online) return [pad(_button(l.answerWaitingLink, null, filled: false, busy: true))];
       if (_doing == _Doing.closing) return [pad(_button(l.answerSendingWords, null, busy: true))];
-      return [pad(_button(l.answerDialogEsc, () => _press(v.cancel, _Doing.closing)))];
+      return [pad(_button(l.answerDialogEsc, v.cancel.isEmpty ? null : () => _press(v.cancel, _Doing.closing)))];
     }
     if (!v.recognized) return [pad(_escEnter(v))];
     // The switch's own box: its choices are all there is to say.
     if (_own(v)) return [pad(_answerButton(v))];
-    return [pad(_field(v)), pad(_answerButton(v))];
+    // No input of its own and no key that closes it (agy's file boxes): its
+    // choices are all that can answer it.
+    return [if (v.takesWords) pad(_field(v)), pad(_answerButton(v))];
   }
 
   Widget _field(PromptView v) {
@@ -1075,6 +1074,7 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     final enter = _doing == _Doing.answering
         ? _button(l.answerSending, null, busy: true)
         : _button(l.answerEnter, () => _press(const ['Enter'], _Doing.answering));
+    if (v.cancel.isEmpty) return enter;
     // Side by side while their words fit; one over the other when large
     // text would not (§11).
     final stacked = MediaQuery.textScalerOf(context).scale(16) > 22;

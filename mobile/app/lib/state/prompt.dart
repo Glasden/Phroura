@@ -206,7 +206,9 @@ class PromptView {
   /// Multiple choice: the keys that finish the page (`form.next`).
   final List<String> next;
 
-  /// The keys that close the box (`form.cancel`).
+  /// The keys that close the box (`form.cancel`). Empty when no key does:
+  /// agy's file boxes refuse Esc (protocol §6.14), and nothing here offers to
+  /// close them.
   final List<String> cancel;
 
   /// Several questions: where this one stands, when known (§6.4, §15).
@@ -219,6 +221,10 @@ class PromptView {
   /// The helper recognized the box's choices (`form`); otherwise only its
   /// rows can be shown (§6.6).
   bool get recognized => options.isNotEmpty;
+
+  /// "Write another answer" has a way in (§6.3): the box's own input, or
+  /// closing the box and sending the words as a message.
+  bool get takesWords => input != null || cancel.isNotEmpty;
 
   /// The upper part, styled: from [lines] when the screen came with them.
   List<TermLine> get upper => lines.isNotEmpty
@@ -320,8 +326,9 @@ class PromptView {
       token: screen.token,
       lines: lines,
       next: form?.next ?? const [],
-      // `cancel` may be left out: Esc is what closes Claude's boxes.
-      cancel: form == null || form.cancel.isEmpty ? const ['Escape'] : form.cancel,
+      // Esc closes the boxes the helper cannot read. A form without `cancel`
+      // has no key that closes it (agy's file boxes, protocol §6.14).
+      cancel: form == null ? const ['Escape'] : form.cancel,
       planCut: cut,
       id: result.id == null || result.id!.isEmpty ? null : result.id,
     );

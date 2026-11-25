@@ -242,6 +242,7 @@ PromptView _view(
   bool multi = false,
   PromptInput? input,
   List<String> next = const [],
+  List<String> cancel = const ['Escape'],
   List<PromptTab> tabs = const [],
   String? plan,
   bool planCut = false,
@@ -257,6 +258,7 @@ PromptView _view(
     plan: plan,
     lines: lines,
     next: next,
+    cancel: cancel,
     tabs: tabs,
     planCut: planCut,
     // As the helper gives it (protocol §6.14): the box's words, not its cursor nor
@@ -388,6 +390,33 @@ PromptView promptEdit() {
     question: 'Do you want to make this edit to list.ts?',
     options: _choices(labels),
     input: const PromptInput(InputKind.deny),
+  );
+}
+
+/// agy's file box (protocol §6.14): two choices, no input of its own, and Esc
+/// does nothing there.
+PromptView promptAgyEdit() {
+  const labels = ['Yes, accept this change', 'No, reject this change'];
+  return _view(
+    WaitKind.permission,
+    [
+      _row('Pending edit', bold: true),
+      _edge,
+      [],
+      _row('/home/u/atlas/api/src/orders/list.ts  +1', bold: true),
+      _row('  41     export async function listOrders(db: Db, q: ListQuery) {'),
+      _row('  42  +    // Newest first: the cursor is the last id of the page.', bg: _add),
+      _row("  43       const rows = await db.orders.findMany({ orderBy: { id: 'desc' } })"),
+      [],
+      _row('  shift+tab to auto-approve file edits', fg: _gray),
+      _row('Accept this file edit?', bold: true),
+      ..._choiceRows(labels),
+      [],
+      _row('  ↑/↓ Navigate · f full diff', fg: _gray),
+    ],
+    question: 'Accept this file edit?',
+    options: _choices(labels),
+    cancel: const [],
   );
 }
 

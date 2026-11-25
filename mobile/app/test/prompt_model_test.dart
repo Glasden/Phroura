@@ -255,6 +255,38 @@ void main() {
       expect(v.recognized, isFalse);
       expect(v.upper, isEmpty);
       expect(v.lines, hasLength(12));
+      // Esc is what closes a box the helper cannot read.
+      expect(v.cancel, ['Escape']);
+    });
+
+    test("a form without cancel has no key that closes it, and takes no words (agy's file box)", () {
+      final r = _bashResult();
+      final screen = Map<String, Object?>.of(r['screen']! as Map<String, Object?>);
+      screen['form'] = {
+        'question': 'Accept this file edit?',
+        'options': [
+          {
+            'label': 'Yes, accept this change',
+            'current': true,
+            'keys': ['1'],
+          },
+          {
+            'label': 'No, reject this change',
+            'keys': ['2'],
+          },
+        ],
+      };
+      final v = _read({
+        ...r,
+        'agent': {'kind': 'agy', 'pid': 4712, 'state': 'waiting', 'waiting': 'permission'},
+        'screen': screen,
+      })!;
+      expect(v.recognized, isTrue);
+      expect(v.cancel, isEmpty);
+      expect(v.input, isNull);
+      expect(v.takesWords, isFalse);
+      // A box with either way in still takes them.
+      expect(_read(_bashResult())!.takesWords, isTrue);
     });
 
     test('no box, or no content, is null', () {

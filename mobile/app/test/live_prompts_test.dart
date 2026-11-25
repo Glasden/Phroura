@@ -377,6 +377,14 @@ void main() {
     expect(result.pasted, isTrue);
   });
 
+  test('a box no key closes presses nothing and sends nothing', () async {
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(state: 'waiting')]);
+    final result = await prompts.answerInWords(r'$1', token: 'one', cancel: const [], text: 'text');
+    expect(result.closing, NotSent.other);
+    expect(backend.calls.where((c) => c == 'keys' || c == 'send'), isEmpty);
+    prompts.dispose();
+  });
+
   test('Messages cards and waiting event update after asynchronous prompt read', () async {
     final sessions = LiveSessions(
       backend: backend,
