@@ -87,7 +87,13 @@ func (d *Diff) gitBusy() bool {
 
 // askDiscard opens the dialog for files, or for a hunk of the file at p.
 func (d *Diff) askDiscard(files []DiffFile, hunk *GitHunkRef, p string) {
-	d.confirm = gitConfirm{open: true, files: slices.Clone(files), hunk: hunk, path: p, repo: d.Repo}
+	d.confirm.ask(files, hunk, p, d.Repo)
+}
+
+// ask opens the dialog for files, or for a hunk of the file at p, of the worktree
+// repo.
+func (q *gitConfirm) ask(files []DiffFile, hunk *GitHunkRef, p, repo string) {
+	*q = gitConfirm{open: true, files: slices.Clone(files), hunk: hunk, path: p, repo: repo}
 }
 
 // gitButtons are the buttons of group g, for its heading or one of its
@@ -187,10 +193,9 @@ func rowEnd(c *ui.Context, t *theme.Tokens, room float32, show bool, counts, but
 // gitConfirmDialog asks before a discard (ADR-0031): the files of the click
 // by name, the first few and how many more, with the untracked ones, which
 // it deletes, counted; or the hunk's file and lines.
-func gitConfirmDialog(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
+func gitConfirmDialog(c *ui.Context, t *theme.Tokens, m *Model, q *gitConfirm, repo, id string) {
 	tx := locales.In(c.Locale())
-	q := &d.confirm
-	if q.open && q.repo != d.Repo {
+	if q.open && q.repo != repo {
 		// The tab turned to another worktree: what it asked about is not
 		// there.
 		q.open = false
@@ -258,30 +263,41 @@ func gitConfirmDialog(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id stri
 	})
 }
 
+// hunkSite is where a hunk's buttons act (gitHunkBar): the tab, or the change
+// doc, that the writes name, its worktree, the body the hunk is of, whether a
+// write runs, and the dialog a discard asks in.
+type hunkSite struct {
+	id, repo string
+	body     DiffBody
+	busy     bool
+	confirm  *gitConfirm
+}
+
 // gitHunkBar fills the bar mygo places on the hunk under the pointer, or
-// the caret's, of the chosen file f (G-hunk): opaque, so that the code
+// the caret's, of the file f shown (G-hunk): opaque, so that the code
 // under it at 360 wide does not show through, with the hunk's buttons.
-func gitHunkBar(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, f DiffFile, bar ui.Element, a *editor.DiffHunkActions) {
+func gitHunkBar(c *ui.Context, t *theme.Tokens, m *Model, s hunkSite, f DiffFile, bar ui.Element, a *editor.DiffHunkActions) {
 	tx := locales.In(c.Locale())
 	h := a.Hunk
+	id := s.id
 	ref := func(op string) *GitHunkRef {
 		return &GitHunkRef{Op: op, OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd,
-			OldID: d.Body.OldID, NewID: d.Body.NewID}
+			OldID: s.body.OldID, NewID: s.body.NewID}
 	}
-	busy := d.gitBusy()
+	busy := s.busy
 	bar.Gap(theme.Space(1)).Padding(theme.Space(.5)).Radius(t.Radius.Md).Background(t.Color.Overlay).Border(1, t.Color.Border).
 		Children(func() {
 			if f.Staged {
 				if widget.Button(c.Key("unstage"), widget.Ghost, tx.GitHunkUnstage(), widget.Compact(), widget.Icon(icons.Minus), widget.Disabled(busy)).Clicked() {
-					m.do(Action{Kind: DoGitHunk, Tab: id, Dir: d.Repo, Hunk: ref(proto.GitRunUnstage), Path: f.Path})
+					m.do(Action{Kind: DoGitHunk, Tab: id, Dir: s.repo, Hunk: ref(proto.GitRunUnstage), Path: f.Path})
 				}
 				return
 			}
 			if widget.Button(c.Key("discard"), widget.Ghost, tx.GitHunkDiscard(), widget.Compact(), widget.Icon(icons.Undo2), widget.Disabled(busy)).Clicked() {
-				d.askDiscard(nil, ref(proto.GitRunDiscard), f.Path)
+				s.confirm.ask(nil, ref(proto.GitRunDiscard), f.Path, s.repo)
 			}
 			if widget.Button(c.Key("stage"), widget.Secondary, tx.GitHunkStage(), widget.Compact(), widget.Icon(icons.Plus), widget.Disabled(busy)).Clicked() {
-				m.do(Action{Kind: DoGitHunk, Tab: id, Dir: d.Repo, Hunk: ref(proto.GitRunStage), Path: f.Path})
+				m.do(Action{Kind: DoGitHunk, Tab: id, Dir: s.repo, Hunk: ref(proto.GitRunStage), Path: f.Path})
 			}
 		})
 }

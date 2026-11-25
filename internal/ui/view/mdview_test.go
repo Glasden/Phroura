@@ -135,7 +135,7 @@ func mdDiff(preview bool) func(t testing.TB, l lang, now time.Time) *Model {
 		d.Chosen = 0
 		old := strings.Replace(readmeMD(), "## Layout", "## Files", 1)
 		d.Body = DiffBody{State: FileLoaded, Code: diffState("README.md", old, readmeMD())}
-		d.mdFile, d.mdShow = diffFileKey(f), preview
+		d.md.file, d.md.show = diffFileKey(f), preview
 	})
 }
 

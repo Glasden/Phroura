@@ -288,7 +288,7 @@ func tabIcon(tb RightTab) icons.Name {
 		return fileIcon(tb.Title)
 	case TabImage:
 		return icons.Image
-	case TabDiff:
+	case TabDiff, TabChange:
 		return icons.GitCompare
 	case TabBrowse:
 		return icons.Folder
@@ -328,8 +328,9 @@ func tabMenu(tx locales.Messages, tb RightTab) []widget.MenuItem {
 		{Icon: icons.X, Label: tx.TabClose()},
 		{Label: tx.TabCloseOthers()},
 	}
-	// Files, images and Git tabs can go to the center (ADR-0108 §4).
-	if tb.Kind == TabFile || tb.Kind == TabImage || tb.Kind == TabDiff {
+	// Files and images can go to the center (ADR-0108 §4); Git tabs stay
+	// (ADR-0120 §1).
+	if tb.Kind == TabFile || tb.Kind == TabImage {
 		items = append(items, widget.MenuItem{Separator: true}, widget.MenuItem{Icon: icons.PanelTop, Label: tx.TabToCenter()})
 	}
 	return items
@@ -370,6 +371,12 @@ func tabTitle(tx locales.Messages, tb RightTab) string {
 		return tx.TabAgents()
 	case TabStats:
 		return tx.TabStats()
+	case TabChange:
+		name := textsafe.MiddlePath(tb.Title, 40)
+		if s := changeSuffix(tx, tb.Change); s != "" {
+			return tx.TabChangeTitle(name, s)
+		}
+		return name
 	}
 	return textsafe.MiddlePath(tb.Title, 40)
 }

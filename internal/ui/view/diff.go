@@ -57,7 +57,10 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 	col.Children(func() {
 		// The dialog is the tab's whatever shows: it asks about the files
 		// of the click, which may be gone from the list since.
-		gitConfirmDialog(c, t, m, d, id)
+		gitConfirmDialog(c, t, m, &d.confirm, d.Repo, id)
+		// Files the user chooses open in the center: the list is all the tab
+		// shows (ADR-0120 §3).
+		d.listOnly = m.Settings.OpenIn == OpenInCenter
 		if m.graph.open && m.graph.tab == id {
 			// The full-window history shows the tab's commits and changes:
 			// one list, one body, in one place at a time.
@@ -127,7 +130,9 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 			d.commitsTop, d.commitsWalk = true, -1
 		}
 		diffFiles(c, t, m, d, act, id, room, above)
-		diffBody(c, t, m, d, act, id)
+		if !d.listOnly {
+			diffBody(c, t, m, d, act, id)
+		}
 		if d.Compare == nil && d.Split {
 			// What lies under the body, which the list leaves room for.
 			under := ui.Column(c.Key("diff-under")).Shrink(0)
@@ -198,61 +203,107 @@ func diffHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 		}
 		grow(c)
 		counts(c, t, added, removed)
+		diffOpenCenter(c, m, d, id)
 		diffMdHead(c, d)
 		treeToggle(c, t, &m.Settings.DiffTree)
 		wrapToggle(c, t, m)
 	})
 }
 
-// markdown is the new version of the chosen file, which the user can choose to see
-// as Markdown over its change (ADR-0107 §1), and why it cannot; ok is false unless
+// diffOpenCenter is the button of a Git tab's head that opens the chosen file's
+// change as a change doc of the center, the keyboard going to it, while the body
+// shows under the list (ADR-0120 §3); the list alone opens them as it is clicked.
+func diffOpenCenter(c *ui.Context, m *Model, d *Diff, id string) {
+	if d.listOnly || d.Chosen < 0 || d.Chosen >= len(d.Files) {
+		return
+	}
+	if widget.IconButton(c, icons.PanelTop, locales.In(c.Locale()).DiffOpenInCenter(), widget.Compact()).Shrink(0).Clicked() {
+		f := d.Files[d.Chosen]
+		m.do(Action{Kind: DoChangeOpen, Tab: id, Path: f.Path, On: f.Staged, Item: 1})
+	}
+}
+
+// chooseFile is the user's choosing file i of the list, key its row's: its change
+// shows under the list, or, while the list is all the tab shows, opens as a change
+// doc of the center, the keyboard staying in the list; choosing the chosen one
+// again shows its doc (ADR-0120 §3).
+func (d *Diff) chooseFile(m *Model, id string, i int, key string, act func(ActionKind)) {
+	if i != d.Chosen {
+		d.Chosen, d.listShown = i, key
+		act(DoDiffChoose)
+	}
+	if d.listOnly {
+		f := d.Files[i]
+		m.do(Action{Kind: DoChangeOpen, Tab: id, Path: f.Path, On: f.Staged})
+	}
+}
+
+// diffMd is the preview of a changed Markdown file's new version, which the user
+// can choose over its change (ADR-0107 §1): show while chosen, for file, the entry
+// it was chosen for; another entry shows its change again. buf, at, text and block
+// keep the text it last read.
+type diffMd struct {
+	md    mdText
+	show  bool
+	file  string
+	buf   *editor.Buffer
+	at    uint64
+	text  string
+	block mdBlock
+}
+
+// markdown is the new version of f, whose change body is, which the user can
+// choose to see as Markdown over its change, and why it cannot; ok is false unless
 // the file is Markdown, loaded and not deleted.
-func (d *Diff) markdown() (s string, b mdBlock, ok bool) {
-	if d.Chosen < 0 || d.Chosen >= len(d.Files) {
-		return "", mdOK, false
+func (p *diffMd) markdown(f DiffFile, body DiffBody) (s string, b mdBlock, ok bool) {
+	if key := diffFileKey(f); key != p.file {
+		p.file, p.show, p.md = key, false, mdText{}
 	}
-	f := d.Files[d.Chosen]
-	if key := diffFileKey(f); key != d.mdFile {
-		d.mdFile, d.mdShow, d.md = key, false, mdText{}
-	}
-	body := d.Body
 	if f.Status == 'D' || !mdIsFile(f.Path) || body.State != FileLoaded || body.Unknown || body.Code == nil || body.Code.New == nil {
 		return "", mdOK, false
 	}
 	buf := body.Code.New
-	if v := buf.Version() + 1; buf != d.mdBuf || v != d.mdAt {
-		d.mdBuf, d.mdAt, d.mdText, d.mdBlock = buf, v, "", mdTooLong
+	if v := buf.Version() + 1; buf != p.buf || v != p.at {
+		p.buf, p.at, p.text, p.block = buf, v, "", mdTooLong
 		if buf.Len() <= chatMarkdownMost {
-			d.mdText = buf.String()
-			d.mdBlock = mdBlocked(d.mdText)
+			p.text = buf.String()
+			p.block = mdBlocked(p.text)
 		}
 	}
-	return d.mdText, d.mdBlock, true
+	return p.text, p.block, true
+}
+
+// markdown is diffMd's markdown for the chosen file.
+func (d *Diff) markdown() (s string, b mdBlock, ok bool) {
+	if d.Chosen < 0 || d.Chosen >= len(d.Files) {
+		return "", mdOK, false
+	}
+	return d.md.markdown(d.Files[d.Chosen], d.Body)
 }
 
 // diffMdSwitch builds the control choosing between a Markdown file's change and
 // the preview of its new version (ADR-0107 §1), the change first: the preview's
 // segment disabled with why while why says it cannot show.
-func diffMdSwitch(c *ui.Context, d *Diff, why string) {
+func diffMdSwitch(c *ui.Context, p *diffMd, why string) {
 	tx := locales.In(c.Locale())
-	d.md.seg = 0
-	if d.mdShow && why == "" {
-		d.md.seg = 1
+	p.md.seg = 0
+	if p.show && why == "" {
+		p.md.seg = 1
 	}
 	segs := []widget.IconSegment{
 		{Icon: icons.GitCompare, Label: tx.MdDiff()},
 		{Icon: icons.Eye, Label: tx.MdPreview(), Why: why},
 	}
-	track := widget.IconSegmented(c, &d.md.seg, segs).Label(tx.MdDiffView()).Shrink(0)
-	if track.Changed() && (why == "" || d.md.seg == 0) {
-		d.mdShow = d.md.seg == 1
+	track := widget.IconSegmented(c, &p.md.seg, segs).Label(tx.MdDiffView()).Shrink(0)
+	if track.Changed() && (why == "" || p.md.seg == 0) {
+		p.show = p.md.seg == 1
 	}
 }
 
 // diffMdHead builds diffMdSwitch for the chosen file, if it is Markdown.
 func diffMdHead(c *ui.Context, d *Diff) {
 	if _, b, ok := d.markdown(); ok {
-		diffMdSwitch(c, d, mdWhy(locales.In(c.Locale()), b))
+		diffMdSwitch(c, &d.md, mdWhy(locales.In(c.Locale()), b))
 	}
 }
 
@@ -722,6 +773,10 @@ func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Actio
 	shown := fit(min(most, rows))
 	list := ui.Scroll(c.Key("diff-files")).Shrink(0).Height(shown).
 		Margin(0, theme.Space(2))
+	if d.listOnly {
+		// The body's room is the list's: no handle to share it.
+		list.Height(0).Grow(1).Shrink(1).MinHeight(0)
+	}
 	list.Children(func() {
 		ui.Column(c).Padding(pad, 0).Gap(gap).Children(func() {
 			for gi, g := range groups {
@@ -745,6 +800,9 @@ func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Actio
 		ui.Row(c).Shrink(0).Padding(theme.Space(1), theme.Space(4), 0, theme.Space(4)).Children(func() {
 			text(c, tx.DiffTruncated(len(d.Files)), t.Type.Caption, t.Color.TextMuted)
 		})
+	}
+	if d.listOnly {
+		return
 	}
 	// Past its rows the list stops, but the height dragged to is kept, for
 	// a longer list.
@@ -784,10 +842,8 @@ func diffFileRow(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, i
 		d.listShown = key
 		b.ScrollIntoView()
 	}
-	if b.Clicked() && !on {
-		d.Chosen = i
-		d.listShown = key
-		act(DoDiffChoose)
+	if b.Clicked() && (!on || d.listOnly) {
+		d.chooseFile(m, id, i, key, act)
 	}
 	b.Children(func() {
 		mono(c, t, string(f.Status), t.Type.Caption, statusColor(t, f.Status)).Width(theme.Space(3)).Shrink(0)
@@ -824,27 +880,37 @@ func diffPath(c *ui.Context, t *theme.Tokens, f DiffFile, on bool) {
 // code (§9.11.3), one over the other, side by side from diffSplitWidth;
 // or what stands for them.
 func diffBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), id string) {
-	tx := locales.In(c.Locale())
 	if d.Chosen < 0 || d.Chosen >= len(d.Files) {
 		grow(c)
 		return
 	}
-	b := d.Body
+	f := d.Files[d.Chosen]
+	// The hunks take their own buttons while the tab writes and the server
+	// says the file's bytes are the text shown (protocol §6.8).
+	var bar func(*ui.Context, ui.Element, *editor.DiffHunkActions)
+	if d.Split && d.Write && d.Compare == nil && d.Body.Hunks && fileGroup(f) != groupConflicts {
+		site := hunkSite{id: id, repo: d.Repo, body: d.Body, busy: d.gitBusy(), confirm: &d.confirm}
+		bar = func(c *ui.Context, el ui.Element, a *editor.DiffHunkActions) { gitHunkBar(c, t, m, site, f, el, a) }
+	}
+	changeBody(c, t, m, id, d.Repo, f, d.Body, &d.md, 0, bar, func() { act(DoDiffChoose) })
+}
+
+// changeBody is the change body of the file f of the worktree repo, as a Git tab
+// shows its chosen file's and a change doc its own (ADR-0120 §2), the tab or the
+// doc id: a notice of hidden characters, then the versions, or the preview of a
+// Markdown file's new version while md says so, or what stands for them; retry
+// reads it again. inset is the room left and right of the code past the island's.
+func changeBody(c *ui.Context, t *theme.Tokens, m *Model, id, repo string, f DiffFile, b DiffBody, md *diffMd, inset float32,
+	bar func(*ui.Context, ui.Element, *editor.DiffHunkActions), retry func()) {
+	tx := locales.In(c.Locale())
 	// The handle above leaves room over the code, a notice none under it.
 	var top float32
 	if b.Hidden > 0 && b.State == FileLoaded {
 		strip(c, t, icons.TriangleAlert, t.Color.Warning, tx.FileHidden(b.Hidden), nil)
 		top = theme.Space(2)
 	}
-	f := d.Files[d.Chosen]
 	key := "diff-body-" + diffFileKey(f)
-	// The hunks take their own buttons while the tab writes and the server
-	// says the file's bytes are the text shown (protocol §6.8).
-	var bar func(*ui.Context, ui.Element, *editor.DiffHunkActions)
-	if d.Split && d.Write && d.Compare == nil && b.Hunks && fileGroup(f) != groupConflicts {
-		bar = func(c *ui.Context, el ui.Element, a *editor.DiffHunkActions) { gitHunkBar(c, t, m, d, id, f, el, a) }
-	}
-	ui.Column(c.Key(key)).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+	ui.Column(c.Key(key)).Grow(1).Shrink(1).MinHeight(0).Padding(0, inset).Children(func() {
 		switch {
 		case b.State == FileLoading:
 			ui.Column(c).Fill().Center().Children(func() {
@@ -857,12 +923,12 @@ func diffBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 		case b.State == FileTooLarge:
 			empty(c, t, icons.FileText, tx.DiffTooLarge(), "", "", nil)
 		case b.State != FileLoaded || b.Code == nil:
-			empty(c, t, icons.TriangleAlert, tx.DiffFileFailed(), "", tx.FileRetry(), func() { act(DoDiffChoose) })
+			empty(c, t, icons.TriangleAlert, tx.DiffFileFailed(), "", tx.FileRetry(), retry)
 		default:
-			if s, blk, ok := d.markdown(); ok && d.mdShow && blk == mdOK {
+			if s, blk, ok := md.markdown(f, b); ok && md.show && blk == mdOK {
 				// Its links go from where the file is in the worktree.
-				file := path.Join(d.Repo, f.Path)
-				mdPage(c, t, &d.md, s, top, theme.Space(2.5), func(link string) { m.mdFileLink(&d.md, id, file, s, link) })
+				file := path.Join(repo, f.Path)
+				mdPage(c, t, &md.md, s, top, theme.Space(2.5), func(link string) { m.mdFileLink(&md.md, id, file, s, link) })
 				return
 			}
 			diffCode(c, t, b.Code, f.Path, top, m.Settings.PreviewWrap, bar)

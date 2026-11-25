@@ -812,6 +812,9 @@ const (
 	// TabStats is a session's data (ADR-0101): one at most, which only the user
 	// opens.
 	TabStats
+	// TabChange is a change doc (ADR-0120): one changed file's change, a doc of
+	// the center only, of the Git tab it was opened from.
+	TabChange
 )
 
 // RightTab is one tab of the right island.
@@ -843,6 +846,7 @@ type RightTab struct {
 	Browse  *Browse    // for TabBrowse
 	Agents  *AgentsTab // for TabAgents
 	Stats   *StatsTab  // for TabStats
+	Change  *Change    // for TabChange
 }
 
 // Preview is a web preview (§9.11.2).
@@ -986,21 +990,16 @@ type Diff struct {
 	treeClosed map[string]bool
 	// confirm is the discard the dialog asks about.
 	confirm gitConfirm
+	// listOnly says the list is all the tab shows in this frame: the files the
+	// user chooses open in the center (ADR-0120 §3). The full-window history's
+	// list never is.
+	listOnly bool
 	// underH is the height of what lay under the body in the last frame:
 	// the commit box and the job's line, which the list leaves room for.
 	underH float32
-	// md is the preview of the chosen Markdown file's new version, which the
-	// user can choose over its change (ADR-0107 §1): mdShow while chosen, for
-	// mdFile, the file it was chosen for; another file shows its change again.
-	// mdBuf, mdAt, mdText and mdBlock keep the text it last read.
-	md      mdText
-	msgMd   mdText // the compared commit's message, as Markdown (ADR-0107 §1)
-	mdShow  bool
-	mdFile  string
-	mdBuf   *editor.Buffer
-	mdAt    uint64
-	mdText  string
-	mdBlock mdBlock
+	// md is the preview of the chosen Markdown file's new version (ADR-0107 §1).
+	md    diffMd
+	msgMd mdText // the compared commit's message, as Markdown (ADR-0107 §1)
 }
 
 // CommitBox is a Git tab's commit box (§9.8, ADR-0031).
@@ -1200,6 +1199,45 @@ const (
 	DiffUnavailable                  // no helper (channel B) to ask
 	DiffFailed                       // listing failed; DoDiffRetry tries again
 )
+
+// Change is a change doc (ADR-0120 §2): one entry of a Git tab's list as it was
+// when the user opened it — the file, its group, what it is against — shown in
+// the center. The app fills it, and reads Body again as the Git tab's watch says
+// the file changed.
+type Change struct {
+	// Repo is the worktree's root on the server, File the entry, its paths
+	// relative to Repo; the app updates its counts and status from the Git tab's
+	// list while that lists the same changes.
+	Repo string
+	File DiffFile
+	// What the change is against, as the head says it. Turn: the last turn's
+	// change (ADR-0040). Else Commit names the commits compared: a commit's hash,
+	// its change against its first parent, or "A..B" for two. Else Split: the
+	// entry is of the groups against HEAD
+	// (File.Staged, File.Status 'U'). Else against Base, from where it forked
+	// with Base while Fork.
+	Turn   bool
+	Commit string
+	Split  bool
+	Base   string
+	Fork   bool
+	// Write offers the hunks' buttons while Body.Hunks says the file takes them:
+	// the entry is of the groups and the server's git runs the writes.
+	Write bool
+	// Gone says the Git tab's list, of the same changes, no longer has the entry:
+	// it was staged, discarded or committed (ADR-0120 §2).
+	Gone bool
+	// Body is the entry's change, read as the Git tab's is.
+	Body DiffBody
+	// Git is the Diff of the Git tab the doc is of: a write running there
+	// (Job) has the hunks' buttons wait.
+	Git *Diff
+
+	// md is the preview of the file's new version, as Diff's (ADR-0107 §1).
+	md diffMd
+	// confirm is the hunk's discard the doc's dialog asks about.
+	confirm gitConfirm
+}
 
 // DiffFile is one changed file.
 type DiffFile struct {
@@ -2396,6 +2434,12 @@ const (
 	// OpenInRight or OpenInCenter, "" for the user going without choosing,
 	// which opens nothing.
 	DoOpenWhere
+	// DoChangeOpen opens the change of the entry of the Git tab Tab's list whose
+	// path is Path and Staged On, as it lists it now, as a change doc of the
+	// center, or shows the one open (ADR-0120 §3). Item 1 takes the keyboard to
+	// the doc (the head's "Open in center"), 0 leaves it in the list (a click in
+	// the list while files open in the center).
+	DoChangeOpen
 )
 
 // Where the user's files and Git tabs open (Settings.OpenIn, ADR-0108 §2), and

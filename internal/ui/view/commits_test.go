@@ -230,7 +230,7 @@ func TestGitScreens(t *testing.T) { runScreens(t, gitScreens) }
 
 // gitReference are the Git tab's screens docs/screens keeps: the history
 // with its graph, a commit, the history over the window, the clean working
-// tree and the base's popover.
+// tree, the base's popover, the writes, and a change doc.
 func gitReference() []screen {
 	var out []screen
 	for _, sc := range gitScreens {
@@ -242,6 +242,12 @@ func gitReference() []screen {
 	for _, sc := range gitWriteScreens {
 		switch sc.name {
 		case "git-write", "git-write-failed", "git-write-discard", "git-write-hunk":
+			out = append(out, sc)
+		}
+	}
+	// A file's change in the center, the Git tab its list alone (ADR-0120).
+	for _, sc := range changeScreens {
+		if sc.name == "change-doc" {
 			out = append(out, sc)
 		}
 	}

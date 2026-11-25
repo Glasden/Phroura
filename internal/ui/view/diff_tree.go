@@ -184,10 +184,8 @@ func diffTreeFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string,
 			d.listShown = r.key
 			b.ScrollIntoView()
 		}
-		if b.Clicked() && !on {
-			d.Chosen = r.file
-			d.listShown = r.key
-			act(DoDiffChoose)
+		if b.Clicked() && (!on || d.listOnly) {
+			d.chooseFile(m, id, r.file, r.key, act)
 		}
 		b.Children(func() {
 			treeLead(c, t, r.depth, height, false, false)

@@ -63,6 +63,16 @@ func (l *Layout) ShowDoc(stackID, doc string) bool {
 	return true
 }
 
+// RevealDoc shows doc in the stack that holds it without moving the focus.
+func (l *Layout) RevealDoc(doc string) bool {
+	s := l.StackOfDoc(doc)
+	if s == nil {
+		return false
+	}
+	s.Doc = doc
+	return true
+}
+
 // HideDoc returns a stack with sessions to its session view without moving focus.
 func (l *Layout) HideDoc(stackID string) bool {
 	s := l.Stack(stackID)

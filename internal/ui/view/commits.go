@@ -242,6 +242,9 @@ func compareHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Act
 		}
 		grow(c)
 		counts(c, t, added, removed)
+		if back {
+			diffOpenCenter(c, m, d, id)
+		}
 		diffMdHead(c, d)
 		treeToggle(c, t, &m.Settings.DiffTree)
 		wrapToggle(c, t, m)

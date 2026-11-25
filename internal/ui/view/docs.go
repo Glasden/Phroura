@@ -69,6 +69,26 @@ func (m *Model) OpenDoc(id string) {
 	w.focus.back = true
 }
 
+// PeekDoc shows the doc id, which the app just put in Docs or found there, the
+// keyboard and the focus stack staying where they are (ADR-0120 §3): the user goes
+// on choosing in the Git tab's list. One in a stack shows in it, the focus not
+// following: a stack of another session's would take the right island along
+// (§2.3); a new one goes in the focus stack. For the user's doing only.
+func (m *Model) PeekDoc(id string) {
+	w := m.win()
+	k := w.key(m, docName(id))
+	l := w.layout()
+	if l == nil {
+		l = w.newTree()
+		w.setLayout(l)
+	}
+	if !l.RevealDoc(k) && !l.OpenDoc(k, "") {
+		w.syncTabs()
+		return
+	}
+	w.syncTabs()
+}
+
 // DocOpen says that the doc id is in the center.
 func (m *Model) DocOpen(id string) bool {
 	w := m.win()
@@ -144,7 +164,7 @@ func (m *Model) tabByID(id string) *RightTab {
 }
 
 // docView builds the doc a stack shows over its members (ADR-0108 §1): a file, an
-// image or a Git tab of its server's, on Raised as in the right island. It holds
+// image or a change doc (ADR-0120) of its server's, on Raised as in the right island. It holds
 // the stack's keyboard handle (standIn), for the focus coming to the stack to land
 // in it: over a terminal, Ctrl+C here is a copy.
 func docView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
@@ -154,8 +174,8 @@ func docView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 	body.Children(func() {
 		switch {
 		case tb == nil:
-		case tb.Kind == TabDiff && tb.Diff != nil:
-			diffView(c, t, om, tb.ID, tb.Diff)
+		case tb.Kind == TabChange && tb.Change != nil:
+			changeView(c, t, om, tb.ID, tb.Change)
 		case tb.Kind == TabFile && tb.File != nil:
 			fileView(c, t, om, tb.ID, tb.File)
 		case tb.Kind == TabImage && tb.Image != nil:
@@ -176,38 +196,70 @@ func (m *Model) docTab(tx locales.Messages, s stackPane, key string) widget.Tab 
 	return tab
 }
 
-// docTabMenu is the context menu of a doc's tab (ADR-0108 §4): parting it from
-// its stack as a session's tab does, as far as that fits, moving it to the right
-// island of its server's shown session, and closing it, last.
-func (m *Model) docTabMenu(tx locales.Messages, s stackPane, key string) []widget.MenuItem {
-	om, _ := m.win().doc(key)
-	right := widget.MenuItem{Icon: icons.PanelRight, Label: tx.DocToRight(), Disabled: om == nil || om.Shown == ""}
-	closeTab := widget.MenuItem{Icon: icons.X, Label: tx.PaneMenuClose()}
-	if m.win().anyPlain(m, []string{key}) || len(s.members)+len(s.docs) < 2 {
-		return []widget.MenuItem{right, {Separator: true}, closeTab}
+// docMenuItem is what an item of a doc tab's menu does (docTabMenu).
+type docMenuItem int
+
+const (
+	docMenuSep docMenuItem = iota
+	docMenuSplitRight
+	docMenuSplitDown
+	docMenuToRight
+	docMenuClose
+)
+
+// docMenuItems are the items of the menu of the doc key's tab, in order (ADR-0108
+// §4): parting it from its stack as a session's tab does, as far as that fits,
+// moving it to the right island of its server's shown session, and closing it,
+// last. A change doc has no way to the right island (ADR-0120 §2).
+func (m *Model) docMenuItems(s stackPane, key string) []docMenuItem {
+	var items []docMenuItem
+	if !m.win().anyPlain(m, []string{key}) && len(s.members)+len(s.docs) >= 2 {
+		items = append(items, docMenuSplitRight, docMenuSplitDown, docMenuSep)
 	}
-	return []widget.MenuItem{
-		tabMenuSplitRight: {Icon: icons.Columns2, Label: tx.PaneMenuSplitRight(), Disabled: !m.CanSplitTab(key, s.id, panes.Right)},
-		tabMenuSplitDown:  {Icon: icons.Rows2, Label: tx.PaneMenuSplitDown(), Disabled: !m.CanSplitTab(key, s.id, panes.Bottom)},
-		2:                 {Separator: true},
-		3:                 right,
-		4:                 {Separator: true},
-		5:                 closeTab,
+	if _, tb := m.win().doc(key); tb == nil || tb.Kind != TabChange {
+		items = append(items, docMenuToRight, docMenuSep)
 	}
+	return append(items, docMenuClose)
 }
 
-// docTabMenuChosen does item of the menu of the doc key's tab, of n items.
+// docTabMenu is the context menu of a doc's tab, of docMenuItems.
+func (m *Model) docTabMenu(tx locales.Messages, s stackPane, key string) []widget.MenuItem {
+	om, _ := m.win().doc(key)
+	var out []widget.MenuItem
+	for _, it := range m.docMenuItems(s, key) {
+		switch it {
+		case docMenuSep:
+			out = append(out, widget.MenuItem{Separator: true})
+		case docMenuSplitRight:
+			out = append(out, widget.MenuItem{Icon: icons.Columns2, Label: tx.PaneMenuSplitRight(), Disabled: !m.CanSplitTab(key, s.id, panes.Right)})
+		case docMenuSplitDown:
+			out = append(out, widget.MenuItem{Icon: icons.Rows2, Label: tx.PaneMenuSplitDown(), Disabled: !m.CanSplitTab(key, s.id, panes.Bottom)})
+		case docMenuToRight:
+			out = append(out, widget.MenuItem{Icon: icons.PanelRight, Label: tx.DocToRight(), Disabled: om == nil || om.Shown == ""})
+		case docMenuClose:
+			out = append(out, widget.MenuItem{Icon: icons.X, Label: tx.PaneMenuClose()})
+		}
+	}
+	return out
+}
+
+// docTabMenuChosen does item of the menu of the doc key's tab, of n items: none
+// when the menu changed meanwhile.
 func (m *Model) docTabMenuChosen(s stackPane, key string, item, n int) {
-	switch {
-	case item == n-1:
+	items := m.docMenuItems(s, key)
+	if len(items) != n || item < 0 || item >= n {
+		return
+	}
+	switch items[item] {
+	case docMenuClose:
 		m.later(func() { m.closeDoc(key) })
-	case item == n-3:
+	case docMenuToRight:
 		if om, tb := m.win().doc(key); tb != nil {
 			om.do(Action{Kind: DoTabToRight, Tab: tb.ID})
 		}
-	case n > 3 && item == tabMenuSplitRight:
+	case docMenuSplitRight:
 		m.afterStacks(func() { m.userSplit(key, s.id, panes.Right) })
-	case n > 3 && item == tabMenuSplitDown:
+	case docMenuSplitDown:
 		m.afterStacks(func() { m.userSplit(key, s.id, panes.Bottom) })
 	}
 }

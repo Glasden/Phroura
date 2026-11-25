@@ -3124,6 +3124,28 @@ func (msgs Messages) TabDiffTitle(repo string) string {
 	return Catalog.Format(msgs.locale, "tabDiffTitle", map[string]any{"repo": repo})
 }
 
+// TabChangeTitle says "{name} · {what}"
+// in the language the app shows.
+//
+// Title of a center tab showing one changed file's change (a change doc),
+// when another doc of the same Git tab may have the same file's name. name
+// is the file's name; what tells them apart: 'staged', a commit's short
+// hash, 'last turn' or a branch name.
+func TabChangeTitle(name string, what string) string {
+	return In(i18n.Locale()).TabChangeTitle(name, what)
+}
+
+// TabChangeTitle says "{name} · {what}"
+// in the language of msgs.
+//
+// Title of a center tab showing one changed file's change (a change doc),
+// when another doc of the same Git tab may have the same file's name. name
+// is the file's name; what tells them apart: 'staged', a commit's short
+// hash, 'last turn' or a branch name.
+func (msgs Messages) TabChangeTitle(name string, what string) string {
+	return Catalog.Format(msgs.locale, "tabChangeTitle", map[string]any{"name": name, "what": what})
+}
+
 // TabUnowned says "Unassigned · {count}"
 // in the language the app shows.
 //
@@ -7578,6 +7600,72 @@ func DiffClean() string { return In(i18n.Locale()).DiffClean() }
 // Changes view: the repository's working tree has no changes.
 func (msgs Messages) DiffClean() string {
 	return Catalog.Format(msgs.locale, "diffClean", nil)
+}
+
+// DiffOpenInCenter says "Open this file's change in the center"
+// in the language the app shows.
+//
+// Git tab header: tooltip of the button opening the chosen file's change as
+// a tab in the center pane, beside the terminals.
+func DiffOpenInCenter() string { return In(i18n.Locale()).DiffOpenInCenter() }
+
+// DiffOpenInCenter says "Open this file's change in the center"
+// in the language of msgs.
+//
+// Git tab header: tooltip of the button opening the chosen file's change as
+// a tab in the center pane, beside the terminals.
+func (msgs Messages) DiffOpenInCenter() string {
+	return Catalog.Format(msgs.locale, "diffOpenInCenter", nil)
+}
+
+// ChangeCommit says "commit {hash}"
+// in the language the app shows.
+//
+// Head of a center tab showing one changed file's change: it is the change
+// a commit made. hash is the commit's short hash, or two of them joined by
+// '..'.
+func ChangeCommit(hash string) string { return In(i18n.Locale()).ChangeCommit(hash) }
+
+// ChangeCommit says "commit {hash}"
+// in the language of msgs.
+//
+// Head of a center tab showing one changed file's change: it is the change
+// a commit made. hash is the commit's short hash, or two of them joined by
+// '..'.
+func (msgs Messages) ChangeCommit(hash string) string {
+	return Catalog.Format(msgs.locale, "changeCommit", map[string]any{"hash": hash})
+}
+
+// ChangeGone says "This change is gone"
+// in the language the app shows.
+//
+// Center tab showing one changed file's change, when the Git tab's list no
+// longer has it.
+func ChangeGone() string { return In(i18n.Locale()).ChangeGone() }
+
+// ChangeGone says "This change is gone"
+// in the language of msgs.
+//
+// Center tab showing one changed file's change, when the Git tab's list no
+// longer has it.
+func (msgs Messages) ChangeGone() string {
+	return Catalog.Format(msgs.locale, "changeGone", nil)
+}
+
+// ChangeGoneWhy says "It may have been staged, discarded or committed. If the same change shows in the Git tab again, it shows here again."
+// in the language the app shows.
+//
+// Under 'This change is gone': why, and that the tab picks the change up
+// again.
+func ChangeGoneWhy() string { return In(i18n.Locale()).ChangeGoneWhy() }
+
+// ChangeGoneWhy says "It may have been staged, discarded or committed. If the same change shows in the Git tab again, it shows here again."
+// in the language of msgs.
+//
+// Under 'This change is gone': why, and that the tab picks the change up
+// again.
+func (msgs Messages) ChangeGoneWhy() string {
+	return Catalog.Format(msgs.locale, "changeGoneWhy", nil)
 }
 
 // DiffCleanUnder says "No changes in {path}"
@@ -33590,13 +33678,13 @@ func (msgs Messages) SettingsOpenIn() string {
 	return Catalog.Format(msgs.locale, "settingsOpenIn", nil)
 }
 
-// SettingsOpenInNote says "For files and Git tabs you open. Those agents open always go to the right pane."
+// SettingsOpenInNote says "For files and file changes you open. The Git tab stays in the right pane; set to Center, a file clicked in its list s…"
 // in the language the app shows.
 //
 // Settings, Files and preview: the note under where files open.
 func SettingsOpenInNote() string { return In(i18n.Locale()).SettingsOpenInNote() }
 
-// SettingsOpenInNote says "For files and Git tabs you open. Those agents open always go to the right pane."
+// SettingsOpenInNote says "For files and file changes you open. The Git tab stays in the right pane; set to Center, a file clicked in its list s…"
 // in the language of msgs.
 //
 // Settings, Files and preview: the note under where files open.
