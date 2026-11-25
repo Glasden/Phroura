@@ -227,20 +227,8 @@ func (agyAgent) ReadScreenState(rows []string, cols, cursorX, cursorY int, curso
 			last = i
 		}
 	}
-	if last < 0 {
-		return agyScrolledWaitingState(rows, cols)
-	}
-	for _, row := range rows[last+1:] {
-		if strings.TrimSpace(row) == "" {
-			continue
-		}
-		switch {
-		case strings.HasPrefix(row, "Requesting permission for:"):
-			return proto.StateWaiting, proto.AgentWaitingPermission
-		case agyQuestion.MatchString(row):
-			return proto.StateWaiting, proto.AgentWaitingQuestion
-		}
-		break
+	if waiting := agyPromptWaiting(rows, cols, last); waiting != "" {
+		return proto.StateWaiting, waiting
 	}
 	return "", ""
 }

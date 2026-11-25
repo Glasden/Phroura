@@ -280,6 +280,119 @@ func TestAgyScreenRules(t *testing.T) {
 	}
 }
 
+func TestAgyScreenFileApprovalRules(t *testing.T) {
+	const cols = 120
+	adapter := agyAgent{}
+	top := []string{"Pending edit", strings.Repeat("─", cols), "/work/file.py", "  1  +      return 1"}
+	for _, tc := range []struct {
+		name    string
+		rows    []string
+		waiting string
+	}{
+		{"edit with rule", append(slices.Clone(top), "Accept this file edit?", "> 1. Yes, apply", "  2. No, reject", "", "  ↑/↓ Navigate · f full diff"), proto.AgentWaitingPermission},
+		{"create without rule or selection", []string{"/work/new.py", "Allow creation of this file?", "  1. Yes, allow", "  2. No, deny", "", "  ↑/↓ Navigate · f full diff"}, proto.AgentWaitingPermission},
+		{"missing question mark", append(slices.Clone(top), "Accept this file edit", "> 1. Yes, apply", "  2. No, reject", "", "  ↑/↓ Navigate · f full diff"), ""},
+		{"missing footer", append(slices.Clone(top), "Accept this file edit?", "> 1. Yes, apply", "  2. No, reject"), ""},
+		{"full diff without rule", append(slices.Clone(top[2:]), "", "  n/N next/prev diff · / search · ←/→ cycle file · c comment · d delete comment · esc back"), proto.AgentWaitingPermission},
+		{"incomplete diff footer", append(slices.Clone(top[2:]), "", "  n/N next/prev diff · / search"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wantState := ""
+			if tc.waiting != "" {
+				wantState = proto.StateWaiting
+			}
+			state, waiting := adapter.ReadScreenState(tc.rows, cols, 0, len(tc.rows)-1, false)
+			if state != wantState || waiting != tc.waiting {
+				t.Fatalf("state/waiting = %q/%q, want %q/%q", state, waiting, wantState, tc.waiting)
+			}
+		})
+	}
+}
+
+func TestAgyScreenRejectsMisplacedDiffFooter(t *testing.T) {
+	const cols = 80
+	rule := strings.Repeat("─", cols)
+	footer := "  n/N next/prev diff · / search · ←/→ cycle file · c comment · d delete comment · esc back"
+	adapter := agyAgent{}
+	for _, tc := range []struct {
+		name string
+		rows []string
+	}{
+		{"composer with footer as status", []string{rule, ">", rule, footer}},
+		{"body below footer", []string{"src/file.py", "  2  +      return 1", "", footer, "The review is complete.", "Gemini 4 Carbon · medium"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if state, waiting := adapter.ReadScreenState(tc.rows, cols, 0, 2, false); state != "" || waiting != "" {
+				t.Errorf("state/waiting = %q/%q, want empty", state, waiting)
+			}
+			if first, open := adapter.LocatePrompt(tc.rows, cols); open {
+				t.Errorf("misplaced diff footer opened a prompt at %d", first)
+			}
+		})
+	}
+}
+
+func TestAgyScreenFullDiffWithSixFooterRows(t *testing.T) {
+	const cols = 24
+	rows := []string{
+		"src/add.py", "  2  +      return 1", "",
+		"  n/N next/prev diff", "  / search", "  ←/→ cycle file",
+		"  c comment", "  d delete comment", "  esc back",
+		"Gemini 4 Carbon · medium",
+	}
+	adapter := agyAgent{}
+	if state, waiting := adapter.ReadScreenState(rows, cols, 0, 9, false); state != proto.StateWaiting || waiting != proto.AgentWaitingPermission {
+		t.Errorf("state/waiting = %q/%q, want waiting/permission", state, waiting)
+	}
+	if first, open := adapter.LocatePrompt(rows, cols); !open || first != 0 {
+		t.Errorf("first/open = %d/%v, want 0/true", first, open)
+	}
+	if last := adapter.LocatePromptEnd(rows, cols, 0); last != 8 {
+		t.Errorf("last = %d, want 8", last)
+	}
+	if form := adapter.ChatPromptForm(rows, cols); form != nil {
+		t.Errorf("full diff produced a form: %+v", form)
+	}
+	assertAgyPromptKeys(t, rows, cols, "Escape", "Up", "Down")
+}
+
+func TestAgyScreenRejectsMisplacedFileFooter(t *testing.T) {
+	const cols = 80
+	rows := []string{
+		"Accept this file edit?", "> 1. Yes, accept this change", "  2. No, reject this change",
+		"", "  ↑/↓ Navigate · f full diff",
+		"Esc disabled during file edits", "", "Additional conversation text", "Gemini 4 Carbon · medium",
+	}
+	adapter := agyAgent{}
+	if state, waiting := adapter.ReadScreenState(rows, cols, 0, 4, false); state != "" || waiting != "" {
+		t.Errorf("state/waiting = %q/%q, want empty", state, waiting)
+	}
+	if first, open := adapter.LocatePrompt(rows, cols); open {
+		t.Errorf("misplaced file footer opened a prompt at %d", first)
+	}
+}
+
+func TestAgyScreenRejectsUnrecognizedFileFooterNotice(t *testing.T) {
+	const cols = 80
+	rows := []string{
+		strings.Repeat("─", cols), "Earlier output:",
+		"Accept this file edit?", "> 1. Yes, accept this change", "  2. No, reject this change",
+		"", "  ↑/↓ Navigate · f full diff",
+		"The review is complete.", "Build finished.",
+	}
+	adapter := agyAgent{}
+	if state, waiting := adapter.ReadScreenState(rows, cols, 0, 6, false); state != "" || waiting != "" {
+		t.Errorf("state/waiting = %q/%q, want empty", state, waiting)
+	}
+	if first, open := adapter.LocatePrompt(rows, cols); open {
+		t.Errorf("footer with an unrecognized notice opened a prompt at %d", first)
+	}
+	if form := adapter.ChatPromptForm(rows, cols); form != nil {
+		t.Errorf("footer with an unrecognized notice produced a form: %+v", form)
+	}
+	assertAgyPromptKeys(t, rows, cols)
+}
+
 func TestAgyEmptyComposerRules(t *testing.T) {
 	const cols = 80
 	rule := strings.Repeat("─", cols)

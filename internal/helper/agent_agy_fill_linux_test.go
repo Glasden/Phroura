@@ -277,6 +277,39 @@ func TestAgyChatKeysServe(t *testing.T) {
 	}
 }
 
+func TestAgyChatFileApprovalKeys(t *testing.T) {
+	for _, tc := range []struct {
+		fixture          string
+		allowed, refused []string
+	}{
+		{"file-edit-24", []string{"1", "2"}, []string{"3", "Escape", "Enter", "Tab"}},
+		{"file-create-open", []string{"1", "2"}, []string{"3", "Escape", "Enter", "Tab"}},
+		{"file-edit-fulldiff", []string{"Escape", "Up", "Down"}, []string{"1", "2", "Enter", "Tab", "c", "d", "n"}},
+		{"perm-review-hint", []string{"1", "2", "4", "Escape"}, []string{"3", "Tab"}},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			f := newAgyActionFixture(t)
+			f.setScreen(t, tc.fixture, nil)
+			params := proto.ChatKeysParams{Session: "ph-app-1", Agent: proto.AgentAgy, Token: f.promptToken(t)}
+			for _, key := range tc.refused {
+				params.Keys = []string{key}
+				_, err := f.s.chatKeys(context.Background(), params)
+				requireCode(t, err, proto.CodeInvalidParams)
+			}
+			for _, key := range tc.allowed {
+				params.Keys = []string{key}
+				got, err := f.s.chatKeys(context.Background(), params)
+				if err != nil || !got.Sent {
+					t.Fatalf("chat.keys %q = %+v, %v", key, got, err)
+				}
+			}
+			if sent := chatFillSentKeys(f.invoked(t)); !slices.Equal(sent, tc.allowed) {
+				t.Errorf("sent keys = %v, want %v", sent, tc.allowed)
+			}
+		})
+	}
+}
+
 func TestAgyChatFillSequence(t *testing.T) {
 	for _, tc := range []struct {
 		name, start, focused, filled, text string
@@ -377,6 +410,9 @@ func TestAgyChatFillRefusalsAndFailures(t *testing.T) {
 		{"editing permission yes", "perm-tab-yes", proto.ChatReasonNoInput},
 		{"editing permission no", "perm-tab-no", proto.ChatReasonNoInput},
 		{"editing single write-in", "q-single-focus", proto.ChatReasonNoInput},
+		{"file edit", "file-edit-24", proto.ChatReasonNoInput},
+		{"file creation", "file-create-open", proto.ChatReasonNoInput},
+		{"full diff", "file-edit-fulldiff", proto.ChatReasonNoInput},
 		{"idle composer", "idle-after-perm", proto.ChatReadyIdle},
 		{"running spinner", "running-empty", proto.ChatReadyRunning},
 		{"untrusted dialog", "untrusted-dialog", proto.ChatReasonUnknown},
@@ -385,14 +421,8 @@ func TestAgyChatFillRefusalsAndFailures(t *testing.T) {
 			f := newAgyActionFixture(t)
 			token := f.promptToken(t)
 			f.setScreen(t, tc.screen, nil)
-			if strings.HasPrefix(tc.name, "editing ") {
-				res, err := f.s.chatPrompt(context.Background(), proto.ChatPromptParams{
-					Session: "ph-app-1", Agent: proto.AgentAgy, Content: true,
-				})
-				if err != nil || res.Screen == nil {
-					t.Fatalf("editing screen missing: %+v, %v", res, err)
-				}
-				token = res.Screen.Token
+			if tc.want == proto.ChatReasonNoInput {
+				token = f.promptToken(t)
 			}
 			got, err := f.s.chatFill(context.Background(), proto.ChatFillParams{
 				Session: "ph-app-1", Agent: proto.AgentAgy, Token: token, Text: "test",

@@ -160,5 +160,167 @@
     "CursorY": 27,
     "CursorVisible": true,
     "BracketPaste": 1
+  },
+  {
+    "Name": "file-edit-long",
+    "Cols": 160,
+    "Rows": 50,
+    "CursorX": 0,
+    "CursorY": 49,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-edit-30",
+    "Cols": 30,
+    "Rows": 50,
+    "CursorX": 0,
+    "CursorY": 49,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-edit-24",
+    "Cols": 24,
+    "Rows": 50,
+    "CursorX": 0,
+    "CursorY": 49,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-edit-short",
+    "Cols": 160,
+    "Rows": 24,
+    "CursorX": 0,
+    "CursorY": 23,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-edit-fulldiff",
+    "Cols": 160,
+    "Rows": 50,
+    "CursorX": 24,
+    "CursorY": 49,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-edit-esc",
+    "Cols": 160,
+    "Rows": 50,
+    "CursorX": 66,
+    "CursorY": 48,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-edit-open",
+    "Cols": 160,
+    "Rows": 50,
+    "CursorX": 0,
+    "CursorY": 38,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-create-open",
+    "Cols": 160,
+    "Rows": 50,
+    "CursorX": 0,
+    "CursorY": 43,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "perm-review-hint",
+    "Cols": 160,
+    "Rows": 50,
+    "CursorX": 0,
+    "CursorY": 49,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-edit-review-hint",
+    "Cols": 160,
+    "Rows": 50,
+    "CursorX": 44,
+    "CursorY": 48,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-edit-plan",
+    "Cols": 160,
+    "Rows": 50,
+    "CursorX": 0,
+    "CursorY": 49,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-fulldiff-80",
+    "Cols": 80,
+    "Rows": 50,
+    "CursorX": 24,
+    "CursorY": 8,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-fulldiff-44",
+    "Cols": 44,
+    "Rows": 50,
+    "CursorX": 24,
+    "CursorY": 9,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-edit-review-30",
+    "Cols": 30,
+    "Rows": 50,
+    "CursorX": 0,
+    "CursorY": 49,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "q-review-hint",
+    "Cols": 160,
+    "Rows": 50,
+    "CursorX": 0,
+    "CursorY": 42,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "q-review-cut",
+    "Cols": 44,
+    "Rows": 50,
+    "CursorX": 0,
+    "CursorY": 49,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "perm-review-cut",
+    "Cols": 60,
+    "Rows": 50,
+    "CursorX": 0,
+    "CursorY": 42,
+    "CursorVisible": false,
+    "BracketPaste": 1
+  },
+  {
+    "Name": "file-fulldiff-60",
+    "Cols": 60,
+    "Rows": 50,
+    "CursorX": 24,
+    "CursorY": 8,
+    "CursorVisible": false,
+    "BracketPaste": 1
   }
 ]

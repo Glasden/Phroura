@@ -43,26 +43,36 @@ func agyPromptCategory(line string, cols int) bool {
 	return true
 }
 
-func agyPromptFooter(line string) bool {
-	if !strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "   ") {
-		return false
-	}
-	return agyMatchFooterText(strings.TrimSpace(line))
+const (
+	agyReviewHint           = "ctrl+r review"
+	agyFileEditFooter       = "↑/↓ navigate · f full diff"
+	agyFullDiffFooter       = "n/n next/prev diff · / search · ←/→ cycle file · c comment · d delete comment · esc back"
+	agyFileEditEscapeNotice = "Esc disabled during file edits"
+)
+
+type agyFooter struct {
+	first, last int
+	text        string // the complete Review suffix is removed before classification
+	cut         bool
 }
 
-func agyMatchFooterText(trimmed string) bool {
-	if trimmed == "" {
-		return false
+func agyFooterText(line string) string {
+	text, ok := strings.CutPrefix(line, "  ")
+	if !ok || strings.TrimLeftFunc(text, unicode.IsSpace) != text {
+		return ""
 	}
-	normalized := strings.Join(strings.Fields(trimmed), " ")
-	if !strings.Contains(normalized, " · ") {
-		switch strings.ToLower(normalized) {
+	return strings.ToLower(strings.Join(strings.Fields(text), " "))
+}
+
+func agyMatchFooterText(text string) bool {
+	if !strings.Contains(text, " · ") {
+		switch text {
 		case "enter submit", "esc cancel", "esc back":
 			return true
 		}
 		return false
 	}
-	for seg := range strings.SplitSeq(normalized, " · ") {
+	for seg := range strings.SplitSeq(agyWithoutReviewHint(text), " · ") {
 		if !agyFooterSegment(seg) {
 			return false
 		}
@@ -70,28 +80,50 @@ func agyMatchFooterText(trimmed string) bool {
 	return true
 }
 
-// agyFooterSpanAt checks whether row bottom is an agy prompt footer, returning the row
-// and its text. agy draws the footer on one row, two columns in, and cuts what does not
-// fit at the pane's edge, in a word or not (1.5.14, measured at 60, 44, 30 and 24
-// columns): a row under it is the status bar, never more of it.
-func agyFooterSpanAt(lines []string, cols, bottom int) (start int, text string, ok bool) {
-	if bottom < 0 || bottom >= len(lines) {
-		return 0, "", false
-	}
-	row := lines[bottom]
-	if !strings.HasPrefix(row, "  ") || strings.HasPrefix(row, "   ") {
-		return 0, "", false
-	}
-	text = strings.Join(strings.Fields(row), " ")
-	if agyMatchFooterText(text) || agyFooterCut(row, cols) && agyMatchFooterCut(text) {
-		return bottom, text, true
-	}
-	return 0, "", false
+func agyWithoutReviewHint(text string) string {
+	return strings.TrimSuffix(text, " · "+agyReviewHint)
 }
 
-// agyFooterCut says whether the footer row reaches the pane's edge, so hints after it
-// may be cut off.
-func agyFooterCut(row string, cols int) bool { return claudeFormFull(row, cols) }
+// File approvals and full diff wrap at segment boundaries in agy 1.5.16.
+// Their hints are meaningful only as the complete footer.
+func agyWrappedFooterEndingAt(lines []string, minRow, end int) (agyFooter, bool) {
+	text := ""
+	for first := end; first >= minRow && end-first < 6; first-- {
+		part := agyFooterText(lines[first])
+		if part == "" {
+			break
+		}
+		if text == "" {
+			text = part
+		} else {
+			text = part + " · " + text
+		}
+		// A complete footer starts after a blank line, or at the very top
+		// of a short pane. A status bar can display the same hints.
+		if first > 0 && strings.TrimSpace(lines[first-1]) != "" {
+			continue
+		}
+		switch text {
+		case agyFileEditFooter, agyFileEditFooter + " · " + agyReviewHint:
+			return agyFooter{first: first, last: end, text: agyFileEditFooter}, true
+		case agyFullDiffFooter:
+			return agyFooter{first: first, last: end, text: agyFullDiffFooter}, true
+		}
+	}
+	return agyFooter{}, false
+}
+
+func agySingleFooterAt(lines []string, cols, row int) (agyFooter, bool) {
+	text := agyFooterText(lines[row])
+	if text == "" {
+		return agyFooter{}, false
+	}
+	cut := claudeFormFull(lines[row], cols)
+	if agyMatchFooterText(text) || cut && agyMatchFooterCut(text) {
+		return agyFooter{first: row, last: row, text: agyWithoutReviewHint(text), cut: cut}, true
+	}
+	return agyFooter{}, false
+}
 
 // agyMatchFooterCut is agyMatchFooterText for a footer cut at the pane's edge: hints
 // whole but the last, which is the start of one (or none, after a "·").
@@ -107,26 +139,32 @@ func agyMatchFooterCut(text string) bool {
 			return false
 		}
 	}
-	last := strings.ToLower(segs[len(segs)-1])
-	return last != "" && slices.ContainsFunc(agyFooterHints, func(hint string) bool { return strings.HasPrefix(hint, last) })
+	last := segs[len(segs)-1]
+	return last != "" && (whole == text && strings.HasPrefix(agyReviewHint, last) ||
+		slices.ContainsFunc(agyFooterHints, func(hint string) bool { return strings.HasPrefix(hint, last) }))
 }
 
-func agyLocateFooter(lines []string, cols, minRow int) (start, end int, text string, ok bool) {
+func agyLocateFooter(lines []string, cols, minRow int) (agyFooter, bool) {
 	for i := len(lines) - 1; i >= minRow; i-- {
-		s, joined, match := agyFooterSpanAt(lines, cols, i)
-		if !match || s < minRow {
+		if footer, match := agyWrappedFooterEndingAt(lines, minRow, i); match {
+			return footer, true
+		}
+		footer, match := agySingleFooterAt(lines, cols, i)
+		if !match {
 			continue
 		}
-		// If the row immediately above also ends an independent prompt footer (that did
-		// not merge into [s..i]), row i is a custom status bar matching a single hint.
-		if s > minRow {
-			if s2, joined2, match2 := agyFooterSpanAt(lines, cols, s-1); match2 && s2 >= minRow {
-				return s2, s - 1, joined2, true
+		// A status bar can itself match a footer hint.
+		if i > minRow {
+			if above, match := agyWrappedFooterEndingAt(lines, minRow, i-1); match {
+				return above, true
+			}
+			if above, match := agySingleFooterAt(lines, cols, i-1); match {
+				return above, true
 			}
 		}
-		return s, i, joined, true
+		return footer, true
 	}
-	return 0, 0, "", false
+	return agyFooter{}, false
 }
 
 // agyFooterHints are the hints an agy prompt's footer is made of.
@@ -139,6 +177,34 @@ var agyFooterHints = []string{
 
 func agyFooterSegment(seg string) bool {
 	return slices.Contains(agyFooterHints, strings.ToLower(strings.TrimSpace(seg)))
+}
+
+func agyFooterHasHint(footer, hint string) bool {
+	for seg := range strings.SplitSeq(footer, " · ") {
+		if strings.EqualFold(seg, hint) {
+			return true
+		}
+	}
+	return false
+}
+
+func agyFooterAtBottom(lines []string, footer agyFooter) bool {
+	remaining := 1
+	firstAfter := true
+	for _, line := range lines[footer.last+1:] {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if firstAfter && footer.text == agyFileEditFooter && strings.HasPrefix(line, agyFileEditEscapeNotice) {
+			remaining++
+		}
+		firstAfter = false
+		remaining--
+		if remaining < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // agyEditingFooterCut is agyEditingFooter for a footer cut at the pane's edge: what is
@@ -157,18 +223,52 @@ func agyEditingFooter(footer string) bool {
 	return false
 }
 
-func agyScrolledWaitingState(lines []string, cols int) (string, string) {
-	rows := parseAgyForm(lines, cols)
-	if rows == nil || rows.footer == "" {
-		return "", ""
+func agyPromptWaiting(lines []string, cols, ruleRow int) string {
+	body := lines[ruleRow+1:]
+	if ruleRow >= 0 {
+		for _, line := range body {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			switch {
+			case strings.HasPrefix(line, "Requesting permission for:"):
+				return proto.AgentWaitingPermission
+			case agyQuestion.MatchString(line):
+				return proto.AgentWaitingQuestion
+			}
+			break
+		}
+	}
+	footer, ok := agyLocateFooter(body, cols, 0)
+	if !ok {
+		return ""
+	}
+	if footer.text == agyFullDiffFooter {
+		if ruleRow < 0 && agyFooterAtBottom(body, footer) {
+			return proto.AgentWaitingPermission
+		}
+		return ""
+	}
+	rows := parseAgyFormRows(body, cols, nil, footer)
+	if rows == nil {
+		return ""
+	}
+	if footer.text == agyFileEditFooter {
+		if rows.isFileEdit() && agyFooterAtBottom(body, footer) {
+			return proto.AgentWaitingPermission
+		}
+		return ""
+	}
+	if ruleRow >= 0 || rows.current < 0 || rows.mixed() {
+		return ""
 	}
 	if rows.isPermission() {
-		return proto.StateWaiting, proto.AgentWaitingPermission
+		return proto.AgentWaitingPermission
 	}
 	if rows.isQuestion() {
-		return proto.StateWaiting, proto.AgentWaitingQuestion
+		return proto.AgentWaitingQuestion
 	}
-	return "", ""
+	return ""
 }
 
 func (agyAgent) LocatePrompt(lines []string, cols int) (int, bool) {
@@ -178,21 +278,11 @@ func (agyAgent) LocatePrompt(lines []string, cols int) (int, bool) {
 			ruleRow = i
 		}
 	}
-	if ruleRow < 0 {
-		_, waiting := agyScrolledWaitingState(lines, cols)
-		return 0, waiting != ""
-	}
-	open := false
-	for _, line := range lines[ruleRow+1:] {
-		trimmed := strings.TrimRightFunc(line, unicode.IsSpace)
-		if strings.TrimSpace(trimmed) == "" {
-			continue
-		}
-		open = strings.HasPrefix(trimmed, "Requesting permission for:") || agyQuestion.MatchString(trimmed)
-		break
-	}
-	if !open {
+	if agyPromptWaiting(lines, cols, ruleRow) == "" {
 		return 0, false
+	}
+	if ruleRow < 0 {
+		return 0, true
 	}
 	first := ruleRow
 	if ruleRow > 0 && agyPromptCategory(lines[ruleRow-1], cols) {
@@ -213,15 +303,18 @@ func (a agyAgent) LocateStatePrompt(lines []string, cols int, state string) (int
 			return 0, false
 		}
 	}
-	if _, _, _, ok := agyLocateFooter(lines, cols, 0); ok {
-		return 0, true
-	}
-	return 0, false
+	footer, ok := agyLocateFooter(lines, cols, 0)
+	return 0, ok && footer.text != agyFileEditFooter && footer.text != agyFullDiffFooter
 }
 
 func (agyAgent) LocatePromptEnd(lines []string, cols, first int) int {
-	if _, end, _, ok := agyLocateFooter(lines, cols, first+1); ok {
-		return end
+	start := first
+	if first < len(lines) && (agyPromptRule(lines[first], cols) ||
+		first+1 < len(lines) && agyPromptRule(lines[first+1], cols) && agyPromptCategory(lines[first], cols)) {
+		start++
+	}
+	if footer, ok := agyLocateFooter(lines, cols, start); ok {
+		return footer.last
 	}
 	return len(lines) - 1
 }
@@ -287,18 +380,25 @@ func parseAgyForm(lines []string, cols int) *agyFormRows {
 // where the screen can't: the footer of an open Write-in... is the same for both, and
 // a single choice's own words can begin with "[ ]".
 func parseAgyFormAs(lines []string, cols int, multi *bool) *agyFormRows {
-	footerRow, _, footer, ok := agyLocateFooter(lines, cols, 0)
-	if !ok {
+	footer, ok := agyLocateFooter(lines, cols, 0)
+	if !ok || footer.text == agyFullDiffFooter || footer.text == agyFileEditFooter && !agyFooterAtBottom(lines, footer) {
 		return nil
 	}
-	footerCut := agyFooterCut(lines[footerRow], cols)
-	editingFooter := agyEditingFooter(footer) || footerCut && agyEditingFooterCut(footer)
+	rows := parseAgyFormRows(lines, cols, multi, footer)
+	if rows == nil || rows.current < 0 || rows.mixed() || footer.text == agyFileEditFooter && !rows.isFileEdit() {
+		return nil
+	}
+	return rows
+}
+
+func parseAgyFormRows(lines []string, cols int, multi *bool, footer agyFooter) *agyFormRows {
+	editingFooter := agyEditingFooter(footer.text) || footer.cut && agyEditingFooterCut(footer.text)
 
 	var options []agyFormRow
 	valid := true
 	hasYourAnswer := false
 	inYesAmend := false
-	for row := range footerRow {
+	for row := range footer.first {
 		line := lines[row]
 		trimmed := strings.TrimSpace(line)
 		if editingFooter && len(options) > 0 {
@@ -353,9 +453,9 @@ func parseAgyFormAs(lines []string, cols int, multi *bool) *agyFormRows {
 	}
 	form := &agyFormRows{
 		options:       options,
-		footer:        footer,
-		footerRow:     footerRow,
-		footerCut:     footerCut,
+		footer:        footer.text,
+		footerRow:     footer.first,
+		footerCut:     footer.cut,
 		current:       -1,
 		writeIn:       -1,
 		hasYourAnswer: hasYourAnswer,
@@ -363,13 +463,11 @@ func parseAgyFormAs(lines []string, cols int, multi *bool) *agyFormRows {
 	for i := range options {
 		if options[i].current {
 			if form.current >= 0 {
-				return nil
+				form.current = -1
+				break
 			}
 			form.current = i
 		}
-	}
-	if form.current < 0 {
-		return nil
 	}
 	runCommand := false
 	for i := range options[0].row {
@@ -396,6 +494,11 @@ func parseAgyFormAs(lines []string, cols int, multi *bool) *agyFormRows {
 	}
 	if options[len(options)-1].firstLabel == agyWriteInLabel {
 		form.writeIn = len(options) - 1
+	}
+	if footer.text == agyFileEditFooter {
+		form.hasYourAnswer = slices.ContainsFunc(lines[options[0].row:footer.first], func(line string) bool {
+			return strings.TrimSpace(line) == agyYourAnswerHeader
+		})
 	}
 	regularEnd := len(options)
 	if form.writeIn >= 0 {
@@ -425,7 +528,7 @@ func parseAgyFormAs(lines []string, cols int, multi *bool) *agyFormRows {
 		if i+1 < len(options) {
 			nextLimit = options[i+1].row
 		}
-		option.readContinuation(lines, cols, nextLimit)
+		option.readContinuation(lines, cols, nextLimit, footer.text == agyFileEditFooter)
 	}
 	form.editing = form.detectEditing(lines)
 	if !form.editing {
@@ -436,9 +539,6 @@ func parseAgyFormAs(lines []string, cols int, multi *bool) *agyFormRows {
 			}
 		}
 	}
-	if form.mixed() {
-		return nil
-	}
 	return form
 }
 
@@ -447,16 +547,18 @@ func parseAgyFormAs(lines []string, cols int, multi *bool) *agyFormRows {
 // keys of what is drawn, nor of what is next.
 func (form *agyFormRows) mixed() bool {
 	low := strings.ToLower(form.footer)
-	permission := form.permHeader || form.hasAmendFooter() || strings.Contains(low, "ctrl+g ")
+	command := form.permHeader || form.hasAmendFooter() || strings.Contains(low, "ctrl+g ")
+	fileFooter := form.footer == agyFileEditFooter
+	permission := command || fileFooter
 	for _, opt := range form.options {
-		permission = permission || agyPermissionLike(opt)
+		permission = permission || agyPermissionLikeFolded(opt)
 	}
 	question := form.questionHeader || form.writeIn >= 0 || form.hasYourAnswer ||
 		strings.Contains(low, "esc skip") || strings.Contains(low, "space toggle") || strings.Contains(low, "enter select")
-	return permission && question
+	return permission && question || fileFooter && command
 }
 
-func (option *agyFormRow) readContinuation(lines []string, cols, limit int) {
+func (option *agyFormRow) readContinuation(lines []string, cols, limit int, fileEdit bool) {
 	label := option.firstLabel
 	full := claudeFormFull(lines[option.row], cols)
 	var detail []string
@@ -464,14 +566,17 @@ func (option *agyFormRow) readContinuation(lines []string, cols, limit int) {
 	for row := option.row + 1; row < limit; row++ {
 		line := lines[row]
 		text := strings.TrimSpace(line)
-		if text == "" || claudeFormRule(text) || agyPromptFooter(line) || text == agyYourAnswerHeader ||
+		if text == "" || claudeFormRule(text) || agyMatchFooterText(agyFooterText(line)) || text == agyYourAnswerHeader ||
 			strings.HasPrefix(line, "    >") || agyFormOption.MatchString(line) {
 			break
 		}
+		// The wrapped file choices can start in column zero even when
+		// the previous row ends several cells short of the right edge.
+		wrapped := full || fileEdit && strings.TrimLeftFunc(line, unicode.IsSpace) == line
 		switch {
-		case full && len(detail) == 0:
+		case wrapped && len(detail) == 0:
 			label = claudeFormJoin(label, text)
-		case full:
+		case wrapped:
 			detail[len(detail)-1] = claudeFormJoin(detail[len(detail)-1], text)
 		default:
 			detail = append(detail, text)
@@ -515,16 +620,22 @@ func (form *agyFormRows) detectEditing(lines []string) bool {
 }
 
 func (form *agyFormRows) hasAmendFooter() bool {
-	for seg := range strings.SplitSeq(form.footer, " · ") {
-		if strings.EqualFold(seg, "tab Amend") {
-			return true
-		}
+	return agyFooterHasHint(form.footer, "tab Amend")
+}
+
+func (form *agyFormRows) isFileEdit() bool {
+	if form.footer != agyFileEditFooter ||
+		form.question != "Accept this file edit?" && form.question != "Allow creation of this file?" ||
+		form.questionHeader || form.hasYourAnswer {
+		return false
 	}
-	return false
+	return !slices.ContainsFunc(form.options, func(opt agyFormRow) bool {
+		return opt.firstLabel == agyWriteInLabel || agyNormalizedOptionText(opt) == agyWriteInLabel
+	})
 }
 
 func (form *agyFormRows) isQuestion() bool {
-	if form.permHeader || form.hasAmendFooter() || strings.Contains(strings.ToLower(form.footer), "ctrl+g ") {
+	if form.isFileEdit() || form.permHeader || form.hasAmendFooter() || strings.Contains(strings.ToLower(form.footer), "ctrl+g ") {
 		return false
 	}
 	if form.questionHeader || agyQuestion.MatchString(form.question) || form.writeIn >= 0 || form.multi || form.hasYourAnswer {
@@ -553,6 +664,9 @@ func (form *agyFormRows) isPermission() bool {
 }
 
 func (form *agyFormRows) input() (index int, kind string) {
+	if form.isFileEdit() {
+		return -1, ""
+	}
 	if form.writeIn >= 0 {
 		return form.writeIn, proto.ChatFormInputAnswer
 	}
@@ -577,9 +691,47 @@ func agyPermissionLike(opt agyFormRow) bool {
 // not a word that begins so, as "(persistent".
 var agyPersistNote = regexp.MustCompile(`\(persist(?:[^a-z]|$)`)
 
+const agyConversationApproval = "yes, and always allow in this conversation "
+
 func agyPersistsSettings(opt agyFormRow) bool {
-	low := strings.Join(strings.Fields(strings.ToLower(opt.label+" "+opt.detail)), " ")
+	low := strings.ToLower(agyNormalizedOptionText(opt))
 	return strings.Contains(low, "persist to settings") || agyPersistNote.MatchString(low)
+}
+
+func agyPermanentChoice(opt agyFormRow) bool {
+	text := agyNormalizedOptionText(opt)
+	if agyPermissionLike(opt) && agyPersistsSettings(opt) {
+		return true
+	}
+	// Folded without spaces too: a narrow pane breaks these words anywhere, in a
+	// word as well. Only the one for this conversation, read unbroken, is not for good.
+	squashed := agyFoldWithoutSpace(text)
+	return strings.HasPrefix(squashed, "yes,andalwaysallow") && !strings.HasPrefix(strings.ToLower(text), agyConversationApproval) ||
+		agySquashedPersist(squashed) || strings.Contains(squashed, "persisttosettings.json")
+}
+
+// agyPermissionLikeFolded is agyPermissionLike read without spaces as well, for words
+// a narrow pane breaks in the middle.
+func agyPermissionLikeFolded(opt agyFormRow) bool {
+	squashed := agyFoldWithoutSpace(agyNormalizedOptionText(opt))
+	return agyPermissionLike(opt) || strings.HasPrefix(squashed, "yes,andalwaysallow") || agySquashedPersist(squashed)
+}
+
+// agySquashedPersist says whether text folded without spaces (agyFoldWithoutSpace)
+// carries a "(Persist" note. Folded, agyPersistNote's test for the letter after it
+// can't be made, as a word broken across rows reads the same: any "(persist" counts
+// but the words "(persistent" and "(persistence".
+func agySquashedPersist(squashed string) bool {
+	for rest := squashed; ; {
+		i := strings.Index(rest, "(persist")
+		if i < 0 {
+			return false
+		}
+		rest = rest[i+len("(persist"):]
+		if !strings.HasPrefix(rest, "ent") && !strings.HasPrefix(rest, "enc") {
+			return true
+		}
+	}
 }
 
 // agyPermissionChoiceSafe says whether a permission prompt's choice may be offered and
@@ -590,7 +742,7 @@ func agyPersistsSettings(opt agyFormRow) bool {
 // be any. Nor is the third, whatever it reads: it is the one for good in a command's
 // prompt, and a row of a screen drawn half over another can show other words there.
 func agyPermissionChoiceSafe(opt agyFormRow) bool {
-	if agyPersistsSettings(opt) || opt.number == agyPersistNumber {
+	if opt.number == agyPersistNumber || agyPersistsSettings(opt) || agyPermanentChoice(opt) {
 		return false
 	}
 	text := agyNormalizedOptionText(opt)
@@ -598,12 +750,40 @@ func agyPermissionChoiceSafe(opt agyFormRow) bool {
 	switch {
 	case text == agyDenyCancelLabel || strings.HasPrefix(text, "No, and tell Antigravity CLI "):
 		return true
-	case strings.HasPrefix(low, "yes, and always allow in this conversation "):
+	case strings.HasPrefix(low, agyConversationApproval):
 		return true
 	case opt.number == 1 && strings.HasPrefix(text, "Yes") && !strings.Contains(low, "always"):
 		return true
 	}
 	return false
+}
+
+func (form *agyFormRows) hasFileEditChoices(lines []string) bool {
+	if len(form.options) != 2 {
+		return false
+	}
+	first, second := form.options[0], form.options[1]
+	yes := agyFileEditChoiceText(lines, first, second.row)
+	no := agyFileEditChoiceText(lines, second, form.footerRow)
+	return yes == "Yes, accept this change" && no == "No, reject this change" ||
+		yes == "Yes, allow creation" && no == "No, deny creation"
+}
+
+func agyFileEditChoiceText(lines []string, opt agyFormRow, end int) string {
+	// firstLabel has the option number removed. Include every following row
+	// in its span, even if it looks like the start of another list.
+	text := opt.firstLabel + "\n" + strings.Join(lines[opt.row+1:end], "\n")
+	return strings.Join(strings.Fields(text), " ")
+}
+
+// A narrow pane can split a word between the label and its continuation.
+func agyFoldWithoutSpace(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, text)
 }
 
 func agyLinesHavePermissionMarkers(lines []string) bool {
@@ -616,16 +796,10 @@ func agyLinesHavePermissionMarkers(lines []string) bool {
 		}
 		return agyQuestion.MatchString(trimmed) || text == agyYourAnswerHeader
 	})
-	// Without spaces: a narrow pane breaks these words anywhere, in a word too.
-	squashed := strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
-			return -1
-		}
-		return unicode.ToLower(r)
-	}, strings.Join(lines, ""))
+	squashed := agyFoldWithoutSpace(strings.Join(lines, ""))
 	if strings.Contains(squashed, "requestingpermissionfor:") || strings.Contains(squashed, "yes,andalwaysallow") ||
 		strings.Contains(squashed, "tabamend") || strings.Contains(squashed, "ctrl+gedit/expandcommand") ||
-		strings.Contains(squashed, "(persistto") || agyPersistNote.MatchString(squashed) {
+		agySquashedPersist(squashed) {
 		return true
 	}
 	// Under a "Question N/M:" these can be what is asked, or an answer.
@@ -656,7 +830,18 @@ func (a agyAgent) AllowPromptKeys(lines []string, cols int, keys []string) bool 
 		return false
 	}
 	key := keys[0]
-	_, _, _, hasFooter := agyLocateFooter(lines, cols, 0)
+	footer, hasFooter := agyLocateFooter(lines, cols, 0)
+	switch footer.text {
+	case agyFullDiffFooter:
+		if !agyFooterAtBottom(lines, footer) || slices.ContainsFunc(lines, func(line string) bool {
+			return agyPromptRule(line, cols)
+		}) {
+			return false
+		}
+		return key == "Escape" || key == "Up" || key == "Down"
+	case agyFileEditFooter:
+		return false
+	}
 	if !hasFooter {
 		// On a half-rendered screen whose footer has not appeared yet, allow only safe
 		// cancel/navigation keys — never Enter, digits, Tab, or Space.
@@ -690,10 +875,17 @@ func (agyAgent) ChatPromptForm(lines []string, cols int) *proto.ChatForm {
 	rows := parseAgyForm(lines, cols)
 	// A footer cut at the pane's edge may have lost the hint that tells single from
 	// multiple choices ("space Toggle"): no form, the prompt shown as it is.
-	if rows == nil || rows.editing || agyFooterCut(lines[rows.footerRow], cols) {
+	if rows == nil || rows.editing || rows.footerCut {
 		return nil
 	}
-	form := &proto.ChatForm{Question: chatFormText(rows.question), Multi: rows.multi, Cancel: []string{"Escape"}}
+	fileEdit := rows.isFileEdit()
+	if fileEdit && !rows.hasFileEditChoices(lines) {
+		return nil
+	}
+	form := &proto.ChatForm{Question: chatFormText(rows.question), Multi: rows.multi}
+	if !fileEdit {
+		form.Cancel = []string{"Escape"}
+	}
 	if inputIdx, kind := rows.input(); inputIdx >= 0 {
 		opt := rows.options[inputIdx]
 		canReach := rows.current >= 0 || kind == proto.ChatFormInputAnswer && !rows.multi && opt.number <= 9
@@ -703,8 +895,8 @@ func (agyAgent) ChatPromptForm(lines []string, cols int) *proto.ChatForm {
 	}
 	question := rows.isQuestion()
 	for i, opt := range rows.options {
-		// A permission's one for good is never offered, whatever the rows read as.
-		if i == rows.writeIn || agyPermissionLike(opt) && agyPersistsSettings(opt) || !question && !agyPermissionChoiceSafe(opt) {
+		// Permanent approvals are never offered, whatever the rows read as.
+		if i == rows.writeIn || question && agyPermanentChoice(opt) || !fileEdit && !question && !agyPermissionChoiceSafe(opt) {
 			continue
 		}
 		var keys []string
@@ -922,8 +1114,20 @@ func agyPromptSkeleton(lines []string, cols int) ([]string, bool) {
 	if rows == nil || rows.footerCut && !rows.editing {
 		return nil, false
 	}
-	perm := rows.isPermission()
-	out := promptHeaderLines(lines[:rows.options[0].row])
+	fileEdit := rows.isFileEdit()
+	perm := !fileEdit && rows.isPermission()
+	header := lines[:rows.options[0].row]
+	if fileEdit {
+		// A notice below the footer can scroll the category and top rule
+		// away while the path and diff of the same prompt stay visible.
+		switch {
+		case len(header) > 1 && agyPromptRule(header[1], cols) && agyPromptCategory(header[0], cols):
+			header = header[2:]
+		case len(header) > 0 && agyPromptRule(header[0], cols):
+			header = header[1:]
+		}
+	}
+	out := promptHeaderLines(header)
 	out = append(out, "q:"+rows.question, "m:"+strconv.FormatBool(rows.multi))
 	for i, opt := range rows.options {
 		// The same with its tick or without. A single choice's own "[x]" is its text:

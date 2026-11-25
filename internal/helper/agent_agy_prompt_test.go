@@ -50,24 +50,42 @@ func TestAgyPromptFixtures(t *testing.T) {
 		inputKind      string
 	}
 	wants := map[string]wantPrompt{
-		"perm-open":          {proto.StateWaiting, proto.AgentWaitingPermission, true, 12, 24, true, false, 3, proto.ChatFormInputDeny},
-		"perm-tab-yes":       {proto.StateWaiting, proto.AgentWaitingPermission, true, 12, 25, false, false, 0, ""},
-		"perm-no":            {proto.StateWaiting, proto.AgentWaitingPermission, true, 17, 29, true, false, 3, proto.ChatFormInputDeny},
-		"perm-tab-no":        {proto.StateWaiting, proto.AgentWaitingPermission, true, 17, 30, false, false, 0, ""},
-		"perm-tab-filled":    {proto.StateWaiting, proto.AgentWaitingPermission, true, 17, 30, false, false, 0, ""},
-		"idle-after-perm":    {proto.StateIdle, "", false, 0, 28, false, false, 0, ""},
-		"q-single-open":      {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, false, 2, proto.ChatFormInputAnswer},
-		"q-single-focus":     {proto.StateWaiting, proto.AgentWaitingQuestion, true, 24, 38, false, false, 0, ""},
-		"q-single-filled":    {proto.StateWaiting, proto.AgentWaitingQuestion, true, 24, 38, false, false, 0, ""},
-		"q-multi-open":       {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, true, 2, proto.ChatFormInputAnswer},
-		"q-multi-ticked":     {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, true, 2, proto.ChatFormInputAnswer},
-		"q-multi-on-writein": {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, true, 2, proto.ChatFormInputAnswer},
-		"q-multi-focus":      {proto.StateWaiting, proto.AgentWaitingQuestion, true, 24, 38, false, false, 0, ""},
-		"q-multi-filled":     {proto.StateWaiting, proto.AgentWaitingQuestion, true, 24, 38, false, false, 0, ""},
-		"q-multi-q2":         {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, false, 2, proto.ChatFormInputAnswer},
-		"untrusted-dialog":   {"", "", false, 0, 12, false, false, 0, ""},
-		"running-empty":      {proto.StateRunning, "", false, 0, 14, false, false, 0, ""},
-		"running-draft":      {proto.StateRunning, "", false, 0, 29, false, false, 0, ""},
+		"perm-open":             {proto.StateWaiting, proto.AgentWaitingPermission, true, 12, 24, true, false, 3, proto.ChatFormInputDeny},
+		"perm-tab-yes":          {proto.StateWaiting, proto.AgentWaitingPermission, true, 12, 25, false, false, 0, ""},
+		"perm-no":               {proto.StateWaiting, proto.AgentWaitingPermission, true, 17, 29, true, false, 3, proto.ChatFormInputDeny},
+		"perm-tab-no":           {proto.StateWaiting, proto.AgentWaitingPermission, true, 17, 30, false, false, 0, ""},
+		"perm-tab-filled":       {proto.StateWaiting, proto.AgentWaitingPermission, true, 17, 30, false, false, 0, ""},
+		"idle-after-perm":       {proto.StateIdle, "", false, 0, 28, false, false, 0, ""},
+		"q-single-open":         {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, false, 2, proto.ChatFormInputAnswer},
+		"q-single-focus":        {proto.StateWaiting, proto.AgentWaitingQuestion, true, 24, 38, false, false, 0, ""},
+		"q-single-filled":       {proto.StateWaiting, proto.AgentWaitingQuestion, true, 24, 38, false, false, 0, ""},
+		"q-multi-open":          {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, true, 2, proto.ChatFormInputAnswer},
+		"q-multi-ticked":        {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, true, 2, proto.ChatFormInputAnswer},
+		"q-multi-on-writein":    {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, true, 2, proto.ChatFormInputAnswer},
+		"q-multi-focus":         {proto.StateWaiting, proto.AgentWaitingQuestion, true, 24, 38, false, false, 0, ""},
+		"q-multi-filled":        {proto.StateWaiting, proto.AgentWaitingQuestion, true, 24, 38, false, false, 0, ""},
+		"q-multi-q2":            {proto.StateWaiting, proto.AgentWaitingQuestion, true, 29, 38, true, false, 2, proto.ChatFormInputAnswer},
+		"untrusted-dialog":      {"", "", false, 0, 12, false, false, 0, ""},
+		"running-empty":         {proto.StateRunning, "", false, 0, 14, false, false, 0, ""},
+		"running-draft":         {proto.StateRunning, "", false, 0, 29, false, false, 0, ""},
+		"file-edit-long":        {proto.StateWaiting, proto.AgentWaitingPermission, true, 0, 48, true, false, 2, ""},
+		"file-edit-30":          {proto.StateWaiting, proto.AgentWaitingPermission, true, 0, 48, true, false, 2, ""},
+		"file-edit-24":          {proto.StateWaiting, proto.AgentWaitingPermission, true, 0, 48, true, false, 2, ""},
+		"file-edit-short":       {proto.StateWaiting, proto.AgentWaitingPermission, true, 0, 22, true, false, 2, ""},
+		"file-edit-fulldiff":    {proto.StateWaiting, proto.AgentWaitingPermission, true, 0, 48, false, false, 0, ""},
+		"file-edit-esc":         {proto.StateWaiting, proto.AgentWaitingPermission, true, 0, 47, true, false, 2, ""},
+		"file-edit-open":        {proto.StateWaiting, proto.AgentWaitingPermission, true, 24, 37, true, false, 2, ""},
+		"file-create-open":      {proto.StateWaiting, proto.AgentWaitingPermission, true, 31, 42, true, false, 2, ""},
+		"perm-review-hint":      {proto.StateWaiting, proto.AgentWaitingPermission, true, 36, 48, true, false, 3, proto.ChatFormInputDeny},
+		"file-edit-review-hint": {proto.StateWaiting, proto.AgentWaitingPermission, true, 34, 48, true, false, 2, ""},
+		"file-edit-plan":        {proto.StateWaiting, proto.AgentWaitingPermission, true, 29, 48, true, false, 2, ""},
+		"file-fulldiff-80":      {proto.StateWaiting, proto.AgentWaitingPermission, true, 0, 7, false, false, 0, ""},
+		"file-fulldiff-60":      {proto.StateWaiting, proto.AgentWaitingPermission, true, 0, 7, false, false, 0, ""},
+		"file-fulldiff-44":      {proto.StateWaiting, proto.AgentWaitingPermission, true, 0, 8, false, false, 0, ""},
+		"file-edit-review-30":   {proto.StateWaiting, proto.AgentWaitingPermission, true, 33, 48, true, false, 2, ""},
+		"q-review-hint":         {proto.StateWaiting, proto.AgentWaitingQuestion, true, 32, 41, true, false, 2, proto.ChatFormInputAnswer},
+		"q-review-cut":          {proto.StateWaiting, proto.AgentWaitingQuestion, true, 39, 48, false, false, 0, ""},
+		"perm-review-cut":       {proto.StateWaiting, proto.AgentWaitingPermission, true, 27, 41, false, false, 0, ""},
 	}
 	fixtures := agyPromptFixtures(t)
 	if len(fixtures) != len(wants) {
@@ -114,6 +132,9 @@ func TestAgyPromptFixtures(t *testing.T) {
 			if !open {
 				return
 			}
+			if first, open := adapter.LocatePrompt(plain, f.Cols); !open || first != want.first {
+				t.Fatalf("LocatePrompt without state = %d/%v, want %d/true", first, open, want.first)
+			}
 			res := proto.ChatPromptResult{Open: true, First: &first, Last: last, Cols: f.Cols, Rows: f.Rows}
 			screen := makeChatScreen("%1", 100, res, styled, plain, adapter)
 			if err := screen.Validate(); err != nil {
@@ -127,14 +148,26 @@ func TestAgyPromptFixtures(t *testing.T) {
 			if (screen.Form != nil) != want.hasForm {
 				t.Fatalf("form present = %v, want %v (%+v)", screen.Form != nil, want.hasForm, screen.Form)
 			}
+			prompt := plain[first : last+1]
+			if f.Name == "file-edit-fulldiff" || strings.HasPrefix(f.Name, "file-fulldiff-") {
+				assertAgyPromptKeys(t, prompt, f.Cols, "Escape", "Up", "Down")
+			}
+			if f.Name == "perm-review-cut" {
+				assertAgyPromptKeys(t, prompt, f.Cols, "Escape", "Up", "Down", "Enter")
+			}
 			if screen.Form == nil {
 				return
 			}
+			fileEdit := strings.HasPrefix(f.Name, "file-")
 			if screen.Form.Multi != want.multi || len(screen.Form.Options) != want.options {
 				t.Fatalf("multi=%v options=%d, want multi=%v options=%d", screen.Form.Multi, len(screen.Form.Options), want.multi, want.options)
 			}
-			if !slices.Equal(screen.Form.Cancel, []string{"Escape"}) {
-				t.Fatalf("cancel = %v", screen.Form.Cancel)
+			wantCancel := []string{"Escape"}
+			if fileEdit {
+				wantCancel = nil
+			}
+			if !slices.Equal(screen.Form.Cancel, wantCancel) {
+				t.Fatalf("cancel = %v, want %v", screen.Form.Cancel, wantCancel)
 			}
 			wantNext := []string{"Enter"}
 			if f.Name == "q-multi-on-writein" {
@@ -155,7 +188,387 @@ func TestAgyPromptFixtures(t *testing.T) {
 					t.Fatalf("settings persistence option exposed: %+v", opt)
 				}
 			}
+			switch {
+			case fileEdit:
+				question := "Accept this file edit?"
+				labels := []string{"Yes, accept this change", "No, reject this change"}
+				if f.Name == "file-create-open" {
+					question = "Allow creation of this file?"
+					labels = []string{"Yes, allow creation", "No, deny creation"}
+				}
+				if screen.Form.Question != question {
+					t.Fatalf("question = %q, want %q", screen.Form.Question, question)
+				}
+				assertAgyPromptOptions(t, screen.Form, labels, []string{"1", "2"})
+				assertAgyPromptKeys(t, prompt, f.Cols, "1", "2")
+				for _, kind := range []string{proto.ChatFormInputDeny, proto.ChatFormInputAnswer} {
+					if _, reason := adapter.ChatPromptFill(chatFillScreen{lines: prompt, cols: f.Cols}, proto.ChatFormInput{Kind: kind}); reason != proto.ChatReasonNoInput {
+						t.Errorf("fill %s = %q, want no_input", kind, reason)
+					}
+				}
+			case f.Name == "perm-review-hint":
+				assertAgyPromptOptions(t, screen.Form, []string{"Yes, run command", "Yes, and always allow in this conversation ", "No, cancel"}, []string{"1", "2", "4"})
+				assertAgyPromptKeys(t, prompt, f.Cols, "1", "2", "4", "Escape")
+			case f.Name == "q-review-hint":
+				assertAgyPromptOptions(t, screen.Form, []string{"Red", "Blue"}, []string{"1", "2"})
+			}
 		})
+	}
+}
+
+func assertAgyPromptOptions(t *testing.T, form *proto.ChatForm, labelPrefixes, keys []string) {
+	t.Helper()
+	if form == nil || len(form.Options) != len(keys) {
+		t.Fatalf("form = %+v, want %d options", form, len(keys))
+	}
+	for i, opt := range form.Options {
+		if !strings.HasPrefix(opt.Label, labelPrefixes[i]) || !slices.Equal(opt.Keys, []string{keys[i]}) ||
+			opt.Current != (i == 0) || opt.Checked != nil {
+			t.Errorf("option %d = %+v, want label prefix %q, key %q, current=%v and no checkbox", i, opt, labelPrefixes[i], keys[i], i == 0)
+		}
+	}
+}
+
+func assertAgyPromptKeys(t *testing.T, lines []string, cols int, allowed ...string) {
+	t.Helper()
+	adapter := agyAgent{}
+	for _, key := range []string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Escape", "Up", "Down", "Left", "Right", "Enter", "Tab", "Space", "f", "c", "d", "n", "N", "Ctrl+r"} {
+		if got, want := adapter.AllowPromptKeys(lines, cols, []string{key}), slices.Contains(allowed, key); got != want {
+			t.Errorf("AllowPromptKeys(%q) = %v, want %v", key, got, want)
+		}
+	}
+	if len(allowed) > 0 && adapter.AllowPromptKeys(lines, cols, []string{allowed[0], allowed[0]}) {
+		t.Errorf("AllowPromptKeys accepted a sequence of %q keys", allowed[0])
+	}
+}
+
+func TestAgyReviewFooterRetainsEditing(t *testing.T) {
+	const cols = 80
+	adapter := agyAgent{}
+	lines := []string{
+		"> 1. Yes, run command",
+		"  2. Yes, and always allow in this conversation for commands that start with 'ls'",
+		"  3. Yes, and always allow for commands that start with 'ls'",
+		"  4. No, cancel",
+		"", "  enter Submit · esc Back · ctrl+r Review",
+	}
+	if rows := parseAgyForm(lines, cols); rows == nil || !rows.editing {
+		t.Error("Review changed the editing classification")
+	}
+	if form := adapter.ChatPromptForm(lines, cols); form != nil {
+		t.Errorf("editing produced a form: %+v", form)
+	}
+	if adapter.AllowPromptKeys(lines, cols, []string{"3"}) {
+		t.Error("editing allowed permanent approval")
+	}
+}
+
+func TestAgyQuestionHidesPermanentApproval(t *testing.T) {
+	const cols = 27
+	adapter := agyAgent{}
+	lines := []string{
+		"> 1. Red",
+		"  2. Blue",
+		"  3. Yes, and always allow",
+		"for commands starting with",
+		"'ls'",
+		"", "  ↑/↓ Navigate · esc Back",
+	}
+	form := adapter.ChatPromptForm(lines, cols)
+	assertAgyPromptOptions(t, form, []string{"Red", "Blue"}, []string{"1", "2"})
+	assertAgyPromptKeys(t, lines, cols, "1", "2", "Escape")
+}
+
+func TestAgyQuestionHidesApprovalWrappedInsideWord(t *testing.T) {
+	const cols = 28
+	adapter := agyAgent{}
+	for _, tc := range []struct {
+		name   string
+		option []string
+	}{
+		{"always", []string{"  3. Yes, and al", "ways allow for commands", "that start with 'ls'"}},
+		{"persist", []string{"  3. Keep this choice (Per", "sist to settings.json)"}},
+		{"persist without parentheses", []string{"  3. Per", "sist to settings.json"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := append([]string{"> 1. Red", "  2. Blue"}, tc.option...)
+			lines = append(lines, "", "  ↑/↓ Navigate · esc Skip")
+			if adapter.AllowPromptKeys(lines, cols, []string{"3"}) {
+				t.Error("permanent approval key 3 was allowed")
+			}
+			form := adapter.ChatPromptForm(lines, cols)
+			if tc.name == "persist without parentheses" {
+				// Not like a permission's choice: the question's form, without it.
+				assertAgyPromptOptions(t, form, []string{"Red", "Blue"}, []string{"1", "2"})
+				return
+			}
+			// Like a permission's choice, its words broken: a question drawn over a
+			// command's prompt, whose keys are neither's (protocol §6.14).
+			if form != nil {
+				t.Errorf("mixed frame produced a form: %+v", form)
+			}
+		})
+	}
+}
+
+func TestAgyPartialDiffHintsDoNotExposeStaleFileChoices(t *testing.T) {
+	const cols = 80
+	lines := []string{
+		"Accept this file edit?", "> 1. Yes, accept this change", "  2. No, reject this change",
+		"", "  / search · c comment", "  n/N next/prev diff · esc back",
+	}
+	adapter := agyAgent{}
+	if form := adapter.ChatPromptForm(lines, cols); form != nil {
+		t.Errorf("stale file choices became a form: %+v", form)
+	}
+	for _, key := range []string{"1", "2"} {
+		if adapter.AllowPromptKeys(lines, cols, []string{key}) {
+			t.Errorf("stale choice key %s allowed", key)
+		}
+	}
+}
+
+func TestAgyDiffHintsInStatusBarKeepQuestionForm(t *testing.T) {
+	const cols = 80
+	lines := []string{
+		"Question", strings.Repeat("─", cols), "Question 1/1: Pick a color",
+		"> 1. Red", "  2. Blue", "  3. Write-in...",
+		"", "  ↑/↓ Navigate · enter Select · esc Skip", "", "  / search · c comment",
+	}
+	adapter := agyAgent{}
+	if last := adapter.LocatePromptEnd(lines, cols, 0); last != 7 {
+		t.Errorf("last = %d, want 7", last)
+	}
+	assertAgyPromptOptions(t, adapter.ChatPromptForm(lines, cols), []string{"Red", "Blue"}, []string{"1", "2"})
+}
+
+func TestAgyPromptStatusBarResemblingFooter(t *testing.T) {
+	adapter := agyAgent{}
+	fixtures := agyPromptFixtures(t)
+	for _, tc := range []struct {
+		name, status, waiting string
+		first, last           int
+		keys                  []string
+	}{
+		{"q-single-open", "  ↑/↓ Navigate · f full diff", proto.AgentWaitingQuestion, 29, 38, []string{"1", "2", "Escape"}},
+		{"file-edit-24", "  enter Submit", proto.AgentWaitingPermission, 0, 48, []string{"1", "2"}},
+		{"file-fulldiff-44", "  enter Submit", proto.AgentWaitingPermission, 0, 8, []string{"Escape", "Up", "Down"}},
+		{"file-fulldiff-80", "  enter Submit", proto.AgentWaitingPermission, 0, 7, []string{"Escape", "Up", "Down"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			index := slices.IndexFunc(fixtures, func(f agyPromptFixture) bool { return f.Name == tc.name })
+			if index < 0 {
+				t.Fatalf("missing fixture %s", tc.name)
+			}
+			f := fixtures[index]
+			original := strings.Split(strings.TrimSuffix(agyPromptRaw(t, f.Name), "\n"), "\n")
+			type prompt struct {
+				first, last     int
+				form, token, id string
+			}
+			capture := func(lines []string) prompt {
+				t.Helper()
+				styled, plain := parseChatScreen(lines)
+				state, waiting := adapter.ReadScreenState(plain, f.Cols, f.CursorX, f.CursorY, f.CursorVisible)
+				if state != proto.StateWaiting || waiting != tc.waiting {
+					t.Errorf("state/waiting = %q/%q, want waiting/%s", state, waiting, tc.waiting)
+				}
+				first, open := adapter.LocatePrompt(plain, f.Cols)
+				if !open || first != tc.first {
+					t.Fatalf("first/open = %d/%v, want %d/true", first, open, tc.first)
+				}
+				last := adapter.LocatePromptEnd(plain, f.Cols, first)
+				if last != tc.last {
+					t.Errorf("last = %d, want %d", last, tc.last)
+				}
+				agent := &proto.PaneAgent{Kind: proto.AgentAgy, PID: 200, State: state, Waiting: waiting}
+				res := proto.ChatPromptResult{Open: true, First: &first, Last: last, Cols: f.Cols, Rows: f.Rows, Agent: agent}
+				screen := makeChatScreen("%1", 100, res, styled, plain, adapter)
+				id := chatPromptID(100, agent, lines, f.Cols, first, last, adapter)
+				form, err := json.Marshal(screen.Form)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertAgyPromptKeys(t, plain[first:last+1], f.Cols, tc.keys...)
+				assertAgyPromptKeys(t, plain[first:], f.Cols, tc.keys...)
+				return prompt{first, last, string(form), screen.Token, id}
+			}
+			want := capture(original)
+			custom := slices.Clone(original)
+			custom[tc.last+1] = tc.status
+			if got := capture(custom); got != want {
+				t.Errorf("custom status bar changed the prompt from %+v to %+v", want, got)
+			}
+		})
+	}
+}
+
+func TestAgyPromptEndWithDiffFooterOnFirstRow(t *testing.T) {
+	const cols = 120
+	lines := []string{
+		"  n/N next/prev diff · / search · ←/→ cycle file · c comment · d delete comment · esc back",
+		"Model A",
+	}
+	adapter := agyAgent{}
+	first, open := adapter.LocatePrompt(lines, cols)
+	if !open || first != 0 {
+		t.Fatalf("first/open = %d/%v, want 0/true", first, open)
+	}
+	if last := adapter.LocatePromptEnd(lines, cols, first); last != 0 {
+		t.Errorf("last = %d, want 0", last)
+	}
+}
+
+func TestAgyQuestionCanQuoteFileApproval(t *testing.T) {
+	const cols = 80
+	lines := []string{
+		"Question", strings.Repeat("─", cols), "Question 1/1: How would you translate", "Accept this file edit?",
+		"> 1. Apply", "  2. Reject", "  3. Write-in...",
+		"", "  ↑/↓ Navigate · enter Select · esc Skip",
+	}
+	adapter := agyAgent{}
+	form := adapter.ChatPromptForm(lines, cols)
+	assertAgyPromptOptions(t, form, []string{"Apply", "Reject"}, []string{"1", "2"})
+	if form.Input == nil || form.Input.Kind != proto.ChatFormInputAnswer || !form.Input.Submit || !slices.Equal(form.Cancel, []string{"Escape"}) {
+		t.Fatalf("question form = %+v", form)
+	}
+}
+
+func TestAgyTruncatedFileChoicesHaveNoForm(t *testing.T) {
+	const cols = 24
+	lines := []string{
+		"Allow creation of this file?", "> 1. Yes, and al", "  2. No, deny",
+		"", "  ↑/↓ Navigate", "  f full diff",
+	}
+	if form := (agyAgent{}).ChatPromptForm(lines, cols); form != nil {
+		t.Errorf("truncated labels produced a form: %+v", form)
+	}
+	assertAgyPromptKeys(t, lines, cols)
+}
+
+func TestAgyFileFooterWithoutChoicesRejectsEveryKey(t *testing.T) {
+	const cols = 80
+	lines := []string{
+		"Question 1/1: Earlier question",
+		"Allow creation of this file?", "  2. No, deny creation",
+		"", "  ↑/↓ Navigate · f full diff",
+	}
+	if form := (agyAgent{}).ChatPromptForm(lines, cols); form != nil {
+		t.Errorf("incomplete redraw produced a form: %+v", form)
+	}
+	assertAgyPromptKeys(t, lines, cols)
+}
+
+func TestAgyFileApprovalChoices(t *testing.T) {
+	const cols = 120
+	adapter := agyAgent{}
+	prompt := []string{
+		"Pending edit", strings.Repeat("─", cols), "/work/example.py",
+		"Accept this file edit?", "> 1. Yes, accept this change", "  2. No, reject this change",
+		"", "  ↑/↓ Navigate · f full diff",
+	}
+	extra := slices.Insert(slices.Clone(prompt), 6, "  3. No, cancel", "  4. Yes, and always allow")
+	if form := adapter.ChatPromptForm(extra, cols); form != nil {
+		t.Errorf("extra options produced a file approval form: %+v", form)
+	}
+	assertAgyPromptKeys(t, extra, cols)
+
+	for _, tc := range []struct {
+		name    string
+		yes, no string
+	}{
+		{"always allow", "> 1. Yes, ALWAYS allow", "  2. No, reject this change"},
+		{"persist note on continuation", "> 1. Yes, accept this change", "  2. No, reject this change\n     (Persist to settings.json)"},
+		{"unknown first option", "> 1. Apply", "  2. No, reject this change"},
+		{"cut off second option", "> 1. Yes, accept this change", "  2. No,"},
+		{"open write-in", "> 1. Yes, accept this change\n    Your answer:", "  2. No, reject this change"},
+		{"different labels", "> 1. Yes, accept this change", "  2. No, deny creation"},
+		{"numbered detail at column zero", "> 1. Yes, accept this change\n1. additional detail", "  2. No, reject this change"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := slices.Replace(slices.Clone(prompt), 4, 6, tc.yes, tc.no)
+			lines = strings.Split(strings.Join(lines, "\n"), "\n")
+			if form := adapter.ChatPromptForm(lines, cols); form != nil {
+				t.Errorf("unexpected file approval form: %+v", form)
+			}
+			assertAgyPromptKeys(t, lines, cols)
+		})
+	}
+
+	mixed := slices.Insert(slices.Clone(prompt), 6, "  3. Write-in...")
+	if form := adapter.ChatPromptForm(mixed, cols); form != nil {
+		t.Fatalf("form for mixed file approval and question: %+v", form)
+	}
+	assertAgyPromptKeys(t, mixed, cols)
+
+	commandHeader := slices.Insert(slices.Clone(prompt), 2, "Requesting permission for:")
+	if form := adapter.ChatPromptForm(commandHeader, cols); form != nil {
+		t.Fatalf("form for mixed file approval and command approval: %+v", form)
+	}
+	assertAgyPromptKeys(t, commandHeader, cols)
+
+	diffFooter := slices.Clone(prompt[2:])
+	diffFooter[len(diffFooter)-1] = "  n/N next/prev diff · / search · ←/→ cycle file · c comment · d delete comment · esc back"
+	if form := adapter.ChatPromptForm(diffFooter, cols); form != nil {
+		t.Fatalf("numbered lines in full diff produced a form: %+v", form)
+	}
+	assertAgyPromptKeys(t, diffFooter, cols, "Escape", "Up", "Down")
+}
+
+func TestAgyCommandApprovalFileQuestionBoundary(t *testing.T) {
+	const cols = 120
+	adapter := agyAgent{}
+	for _, question := range []string{"Run this command?", "Accept this file edit", "Allow creation of this file"} {
+		t.Run(question, func(t *testing.T) {
+			lines := agyPermScreen("printf 'Accept this file edit?'")
+			lines[slices.Index(lines, "Run this command?")] = question
+			form := adapter.ChatPromptForm(lines, cols)
+			assertAgyPromptOptions(t, form, []string{"Yes, run command", "Yes, and always allow in this conversation ", "No, cancel"}, []string{"1", "2", "4"})
+			if form.Input == nil || form.Input.Kind != proto.ChatFormInputDeny || !form.Input.Submit || !slices.Equal(form.Cancel, []string{"Escape"}) {
+				t.Fatalf("command approval form = %+v", form)
+			}
+			assertAgyPromptKeys(t, lines, cols, "1", "2", "4", "Escape")
+		})
+	}
+}
+
+func TestAgyFileApprovalPromptID(t *testing.T) {
+	const cols = 160
+	adapter := agyAgent{}
+	agent := &proto.PaneAgent{Kind: proto.AgentAgy, PID: 200, State: proto.StateWaiting, Waiting: proto.AgentWaitingPermission}
+	id := func(lines []string) string {
+		t.Helper()
+		first, open := adapter.LocatePrompt(lines, cols)
+		if !open {
+			t.Fatal("prompt not located")
+		}
+		last := adapter.LocatePromptEnd(lines, cols, first)
+		return chatPromptID(100, agent, lines, cols, first, last, adapter)
+	}
+	_, plain := parseChatScreen(strings.Split(strings.TrimSuffix(agyPromptRaw(t, "file-edit-long"), "\n"), "\n"))
+	want := id(plain)
+	_, afterEsc := parseChatScreen(strings.Split(strings.TrimSuffix(agyPromptRaw(t, "file-edit-esc"), "\n"), "\n"))
+	if id(afterEsc) != want {
+		t.Error("notice after Escape changed the prompt ID")
+	}
+	yes := slices.Index(plain, "> 1. Yes, accept this change")
+	no := slices.Index(plain, "  2. No, reject this change")
+	moved := slices.Clone(plain)
+	moved[yes], moved[no] = "  1. Yes, accept this change", "> 2. No, reject this change"
+	if id(moved) != want {
+		t.Error("moving the selection changed the prompt ID")
+	}
+	if form := adapter.ChatPromptForm(moved, cols); form == nil || form.Options[0].Current || !form.Options[1].Current {
+		t.Errorf("form does not follow the selection: %+v", form)
+	}
+	for _, change := range []struct{ before, after string }{
+		{"src/big.py", "src/other.py"},
+		{"def f1(x):", "def f1(y):"},
+	} {
+		modified := strings.Split(strings.Replace(strings.Join(plain, "\n"), change.before, change.after, 1), "\n")
+		if id(modified) == want {
+			t.Errorf("changing %q to %q left the prompt ID unchanged", change.before, change.after)
+		}
 	}
 }
 
@@ -342,7 +755,7 @@ func TestAgyPromptFormEdgeCases(t *testing.T) {
 		}
 	})
 
-	t.Run("ask_question option mentioning Persist to settings.json is preserved", func(t *testing.T) {
+	t.Run("ask_question omits a bare persistence marker", func(t *testing.T) {
 		const cols = 80
 		lines := []string{
 			"Question",
@@ -357,12 +770,11 @@ func TestAgyPromptFormEdgeCases(t *testing.T) {
 			"  ↑/↓ Navigate · enter Select · esc Skip",
 		}
 		form := adapter.ChatPromptForm(lines, cols)
-		if form == nil || len(form.Options) != 2 || form.Options[0].Label != "Persist to settings.json" {
-			t.Fatalf("question form filtered valid answer: %+v", form)
+		if form == nil || len(form.Options) != 1 || form.Options[0].Label != "Keep in memory" ||
+			form.Input == nil || form.Input.Kind != proto.ChatFormInputAnswer {
+			t.Fatalf("question form = %+v, want the other option and answer input", form)
 		}
-		if !adapter.AllowPromptKeys(lines, cols, []string{"1"}) {
-			t.Fatal("AllowPromptKeys rejected valid question option 1")
-		}
+		assertAgyPromptKeys(t, lines, cols, "2", "Escape")
 	})
 
 	t.Run("custom status bar starting with key prefix does not enter prompt slice", func(t *testing.T) {
@@ -736,4 +1148,102 @@ func TestAgyPromptFormEdgeCases(t *testing.T) {
 			t.Fatalf("single-select option 0 stripped brackets: %+v", form.Options[0])
 		}
 	})
+}
+
+func TestAgyPermissionHidesAnyPersistNote(t *testing.T) {
+	const name = "perm-review-hint"
+	var cols int
+	for _, f := range agyPromptFixtures(t) {
+		if f.Name == name {
+			cols = f.Cols
+		}
+	}
+	raw := agyPromptRaw(t, name)
+	_, plain := parseChatScreen(strings.Split(strings.TrimSuffix(raw, "\n"), "\n"))
+	prompt := slices.Clone(plain[36:49])
+	replaced := false
+	for i, line := range prompt {
+		if strings.Contains(line, "1. Yes, run command") {
+			prompt[i] = strings.Replace(line, "1. Yes, run command", "1. Yes, run command (Persist for this project)", 1)
+			replaced = true
+		}
+	}
+	if !replaced {
+		t.Fatal("fixture has no first option to change")
+	}
+	adapter := agyAgent{}
+	if form := adapter.ChatPromptForm(prompt, cols); form != nil {
+		for _, opt := range form.Options {
+			if slices.Equal(opt.Keys, []string{"1"}) {
+				t.Fatalf("option with a persist note offered: %+v", opt)
+			}
+		}
+	}
+	if adapter.AllowPromptKeys(prompt, cols, []string{"1"}) {
+		t.Fatal("key for an option with a persist note allowed")
+	}
+}
+
+func TestAgyPermanentChoiceBrokenWords(t *testing.T) {
+	for _, tc := range []struct {
+		number        int
+		label, detail string
+		want          bool
+	}{
+		{3, "Yes, and al", "ways allow for commands that start with 'ls'", true},
+		{2, "Yes, and al", "ways allow in this conversation's workspace", true},
+		{2, "Yes, and always allow in this conversation for commands that start with 'ls'", "", false},
+		{2, "Yes, and always allow in this conversation for commands that start with 'persistToSettingsCache'", "", false},
+		{1, "Yes, run command (Per", "sist for this project)", true},
+		{3, "Yes, and always allow for commands that start with 'ls' (Per", "sist to settings.json)", true},
+		{1, "Use the (persistent) store", "", false},
+		{1, "Persist to SettingsStore", "", false},
+	} {
+		opt := agyFormRow{number: tc.number, label: tc.label, firstLabel: tc.label, detail: tc.detail}
+		if got := agyPermanentChoice(opt); got != tc.want {
+			t.Errorf("agyPermanentChoice(%q + %q) = %v, want %v", tc.label, tc.detail, got, tc.want)
+		}
+	}
+}
+
+func TestAgyBrokenPermissionWordsMakeAMixedFrame(t *testing.T) {
+	const cols = 60 // the footer whole; a frame half drawn over another keeps the broken words
+	lines := []string{
+		"> 1. Red",
+		"  2. Yes, and al",
+		"     ways allow for commands",
+		"  3. Blue",
+		"", "  ↑/↓ Navigate · enter Select · esc Skip",
+	}
+	adapter := agyAgent{}
+	if form := adapter.ChatPromptForm(lines, cols); form != nil {
+		t.Fatalf("a question drawn over a command's prompt produced a form: %+v", form)
+	}
+	for _, key := range []string{"1", "2", "3"} {
+		if adapter.AllowPromptKeys(lines, cols, []string{key}) {
+			t.Errorf("key %s allowed on a mixed frame", key)
+		}
+	}
+}
+
+func TestAgyBrokenPersistNoteHidesFirstChoice(t *testing.T) {
+	const cols = 28
+	lines := []string{
+		"Run this command?",
+		"> 1. Yes, run command (Per",
+		"sist for this project)",
+		"  2. No, cancel",
+		"", "  ↑/↓ Navigate · tab Amend",
+	}
+	adapter := agyAgent{}
+	if form := adapter.ChatPromptForm(lines, cols); form != nil {
+		for _, opt := range form.Options {
+			if slices.Equal(opt.Keys, []string{"1"}) {
+				t.Fatalf("choice with a broken persist note offered: %+v", opt)
+			}
+		}
+	}
+	if adapter.AllowPromptKeys(lines, cols, []string{"1"}) || adapter.AllowPromptKeys(lines, cols, []string{"Enter"}) {
+		t.Fatal("key for a choice with a broken persist note allowed")
+	}
 }

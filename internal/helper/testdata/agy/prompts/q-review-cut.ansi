@@ -1,0 +1,50 @@
+
+  [1m[38;5;111mAntigravity CLI 1.5.16[0m
+  [38;5;109muser@example.com (Google AI Basic)[39m
+  [38;5;109mGemini 4 Carbon (Medium)[39m
+  [38;5;109m/home/ubuser/.cache/proj1/ws[39m
+
+[38;5;238m─────────────────────────────────────────[39m
+[1m[38;5;111m> (ref PB1) Add a one-line docstring to the[0m
+[1m[38;5;111m  add function in src/add.py. Do not run[0m
+[1m[38;5;111m  any commands.[0m
+
+[38;5;114m●[39m [1m[38;5;221mExplored[0m [38;5;189m1 file[39m [38;5;146m(add.py)[39m
+[38;5;210m●[39m [1m[38;5;221mEdited[0m [38;5;189m1 file[39m [38;5;146m(ctrl+o to expand)[39m
+
+[1m[38;5;111mPending edit[0m
+[1m[38;5;111m  ⎿  [0m[38;5;146mUser declined the tool call[39m
+
+[38;5;238m─────────────────────────────────────────[39m
+[1m[38;5;111m> (ref PB3) First write a short user-facing[0m
+[1m[38;5;111m  artifact document named notes.md in your[0m
+[1m[38;5;111m  artifacts directory saying hello. Then[0m
+[1m[38;5;111m  run the shell command `ls src` and tell[0m
+[1m[38;5;111m  me the output.[0m
+
+[38;5;146m○[39m [38;5;146mThought for 23.7s[39m [38;5;146m(The user's request...)[39m
+[38;5;114m●[39m [1m[38;5;221mEdited[0m [38;5;189m1 file[39m [38;5;146m(notes.md)[39m
+[38;5;109m●[39m [1m[38;5;221mRan[0m [38;5;146m(ls src)[39m [38;5;146m(ctrl+o to expand)[39m
+
+[38;5;238m─────────────────────────────────────────[39m
+[1m[38;5;111m> (ref PB4) Use your tool for asking the[0m
+[1m[38;5;111m  user a question to ask me which color I[0m
+[1m[38;5;111m  prefer, red or blue, as a single choice[0m
+[1m[38;5;111m  question. Do nothing else.[0m
+
+[38;5;146m▸ Thought for 7s, 248 tokens[39m
+[38;5;146m  The task requires presenting a single-...[39m
+
+[1m[38;5;221m?[0m Which color do you prefer?
+
+[1m[38;5;221mQuestion[0m
+[38;5;238m────────────────────────────────────────────
+
+[1m[39mQuestion 1/1: Which color do you prefer?[0m
+
+[38;5;111m> 1. Red[39m
+  2. Blue
+  3. Write-in...
+
+  [1m[38;5;111m↑/↓[0m[38;5;109m Navigate · [1m[38;5;111menter[0m[38;5;109m Select · [1m[38;5;111mesc[0m[38;5;109m Skip · [1m[38;5;111mc
+[0mGemini 4 Carbon · medium
