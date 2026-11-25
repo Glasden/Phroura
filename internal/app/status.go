@@ -55,6 +55,12 @@ type agentStatus struct {
 	// the record tells of them. selfSet says that the state shown came from it and not
 	// from a status: the status that follows is the first to say so, and notifies.
 	self, selfSet bool
+	// selfState is the state the agent's own record or screen last told (applySelf),
+	// whatever statuses said since, and selfAt when that reading came. Those readings
+	// come in the order channel B took them; statuses come from processes of their
+	// own (a status line per refresh) and can come after newer ones (ADR-0090 §3).
+	selfState string
+	selfAt    time.Time
 }
 
 // agentProcess is an agent process by its origin (protocol §5.2).
@@ -134,7 +140,7 @@ func (a *App) applyStatus(s chana.Status) {
 		a.AfterFrame()
 		return
 	}
-	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now(), hooked: prev.hooked, cwd: prev.cwd, turnEndAt: prev.turnEndAt, self: prev.self}
+	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now(), hooked: prev.hooked, cwd: prev.cwd, turnEndAt: prev.turnEndAt, self: prev.self, selfState: prev.selfState, selfAt: prev.selfAt}
 	newTurnEnd := false
 	if p.State == proto.StateIdle && p.TurnEnd {
 		newTurnEnd = prev.state != proto.StateIdle || prev.turnEndAt.IsZero() || st.at.Sub(prev.turnEndAt) >= turnEndRepeat
@@ -202,11 +208,13 @@ func (a *App) applyStatus(s chana.Status) {
 		a.statuses = map[string]agentStatus{}
 	}
 	a.statuses[name] = st
+	// An idle without turnEnd here does not say a turn was interrupted: of the agents
+	// whose interrupts Chat infers (ChatInferInterrupt), only a status line sends one,
+	// from a process per refresh, and one read before the turn began can come after
+	// its running. applySelf tells it from readings in order.
 	switch {
 	case p.State == proto.StateIdle && p.TurnEnd:
 		a.chatClearInterrupted(name, true)
-	case p.State == proto.StateIdle && had && prev.state == proto.StateRunning && sameInterruptedConversation(prev, st):
-		a.chatNoteInterrupted(name, st.kind)
 	case p.State == proto.StateRunning || p.State == proto.StateWaiting:
 		a.chatClearInterrupted(name, false)
 	}
@@ -302,9 +310,12 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	if hasState && (!had || prev.kind != kind) {
 		st = agentStatus{at: at}
 	}
+	selfPrev, selfPrevAt := st.selfState, st.selfAt
 	if hasState {
 		st.kind, st.self = kind, true
+		st.selfState, st.selfAt = ag.State, at
 	}
+	selfMoved := hasState && selfPrev != ag.State
 	state := ag.State
 	if st.state == proto.StateError && state == proto.StateIdle {
 		// An agent that failed is idle after: its record doesn't take the failure back.
@@ -368,8 +379,12 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	} else if !hasState && st.chatProcess != proc {
 		st.chatProcess, changed = proc, true
 	}
-	if !changed && (prev.self || !hasState) {
+	if !changed && !selfMoved && (prev.self || !hasState) {
 		if cs := a.chats[name]; !api || cs != nil && cs.pane.Available {
+			if hasState {
+				// The reading's time, for what came after it (selfAt).
+				a.statuses[name] = st
+			}
 			return false
 		}
 	}
@@ -382,13 +397,21 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	if before {
 		a.chatBeforeRecord(name, kind, proc)
 	}
-	if !hasState || !changed {
+	if !hasState || !changed && !selfMoved {
 		return true
 	}
-	if state == proto.StateIdle && had && prev.state == proto.StateRunning && sameInterruptedConversation(prev, st) {
+	// A turn was interrupted where the agent's own readings go from running to idle
+	// with no turnEnd in between (ADR-0090 §3). A status line's idle is not one: it
+	// can come after a newer running. A running a status told since, as a hook
+	// starting the next turn tells, keeps a turnEnd before it from counting.
+	if ag.State == proto.StateIdle && selfPrev == proto.StateRunning &&
+		(prev.state == proto.StateRunning || !prev.turnEndAt.After(selfPrevAt)) && sameInterruptedConversation(prev, st) {
 		a.chatNoteInterrupted(name, kind)
-	} else if state == proto.StateRunning || state == proto.StateWaiting {
+	} else if changed && (state == proto.StateRunning || state == proto.StateWaiting) {
 		a.chatClearInterrupted(name, false)
+	}
+	if !changed {
+		return true
 	}
 	a.gitAgentsChanged()
 	a.editSession(name, func(row *widget.Session) { a.showStatus(row, st) })

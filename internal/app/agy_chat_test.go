@@ -241,3 +241,105 @@ func TestAgyInterruptFirstTurnBeforeInitialResetAndPreservesEarlierTurnOnNextSto
 		t.Fatal("switching from running record A to idle record B falsely marked record B interrupted")
 	}
 }
+
+// TestAgyStaleStatuslineIdleDoesNotInterruptRunningTurn: agy runs its status line once
+// per refresh, each a process of its own reporting on its own connection. Where a
+// report takes longer than the user's next step, as over a slow link it does, the
+// idle one read while the message was being pasted can come after the turn's
+// running: the turn is not interrupted for it (ADR-0090 §3). An Esc is, whichever of
+// the status line and the screen tells idle first.
+func TestAgyStaleStatuslineIdleDoesNotInterruptRunningTurn(t *testing.T) {
+	h := chatApp(t)
+	h.term(t, "one")
+	now := time.Date(2026, 11, 25, 8, 6, 0, 0, time.UTC)
+	h.a.now = func() time.Time { return now }
+	h.agy(agySelf(4712, proto.StateIdle, ""))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	h.a.AfterFrame()
+	h.p.drain()
+	// Changing the model begins the conversation: its record is named, and the status
+	// line, which reports from then on, says idle.
+	now = now.Add(time.Second)
+	h.agy(agySelf(4712, proto.StateIdle, agyRecord))
+	h.a.applyStatus(agyHook("one", proto.StateIdle, false))
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	sub := h.f.subscribes()[0]
+	pane := h.a.m.Chats["one"]
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Reset: true, File: "1:2", Rows: []proto.ChatRow{}})
+	h.p.drain()
+
+	// The first message: its row, the screen and the hook tell it running, then the
+	// status line's idle from the paste comes.
+	now = now.Add(80 * time.Second)
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Start: 0, End: 1,
+		Rows: []proto.ChatRow{{Offset: 0, Kind: proto.ChatKindUser, Text: "hello"}}})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 1 })
+	now = now.Add(200 * time.Millisecond)
+	h.agy(agySelf(4712, proto.StateRunning, agyRecord))
+	now = now.Add(300 * time.Millisecond)
+	h.a.applyStatus(agyHook("one", proto.StateRunning, false))
+	now = now.Add(100 * time.Millisecond)
+	h.a.applyStatus(agyHook("one", proto.StateIdle, false))
+	if pane.LastTurnInterrupted() {
+		t.Fatal("a status line's late idle interrupted the running turn")
+	}
+	now = now.Add(2 * time.Second)
+	h.a.applyStatus(agyHook("one", proto.StateRunning, false))
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Start: 1, End: 2,
+		Rows: []proto.ChatRow{{Offset: 1, Kind: proto.ChatKindToolUse, ToolID: "s1", Tool: "run_command", Text: "sleep 10"}}})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 2 })
+	if pane.LastTurnInterrupted() {
+		t.Fatal("the turn running on stands interrupted")
+	}
+
+	// Esc: the status line tells idle ahead of the screen this time.
+	now = now.Add(5 * time.Second)
+	h.a.applyStatus(agyHook("one", proto.StateIdle, false))
+	if pane.LastTurnInterrupted() {
+		t.Fatal("the status line's idle alone told an interrupt")
+	}
+	now = now.Add(300 * time.Millisecond)
+	h.agy(agySelf(4712, proto.StateIdle, agyRecord))
+	if !pane.LastTurnInterrupted() {
+		t.Fatal("the screen going idle with no turnEnd did not tell the interrupt")
+	}
+}
+
+// TestAgyStaleStatuslineRunningAfterStopDoesNotInterruptNextTurn: a status line's
+// running read just before the turn ended can come after its Stop, and its idle after
+// that: the next message is not taken for a turn interrupted ahead of its row.
+func TestAgyStaleStatuslineRunningAfterStopDoesNotInterruptNextTurn(t *testing.T) {
+	h := chatApp(t)
+	h.term(t, "one")
+	now := time.Date(2026, 11, 25, 8, 13, 0, 0, time.UTC)
+	h.a.now = func() time.Time { return now }
+	h.agy(agySelf(4712, proto.StateRunning, agyRecord))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	sub := h.f.subscribes()[0]
+	pane := h.a.m.Chats["one"]
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Reset: true, File: "1:2", Start: 0, End: 3,
+		Rows: []proto.ChatRow{{Offset: 0, Kind: proto.ChatKindUser, Text: "first"}, {Offset: 1, Kind: proto.ChatKindText, Text: "done"},
+			{Offset: 2, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd}}})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 3 })
+	// The screen tells idle ahead of the Stop over a slow link.
+	now = now.Add(time.Second)
+	h.agy(agySelf(4712, proto.StateIdle, agyRecord))
+	now = now.Add(400 * time.Millisecond)
+	h.a.applyStatus(agyHook("one", proto.StateIdle, true))
+	now = now.Add(100 * time.Millisecond)
+	h.a.applyStatus(agyHook("one", proto.StateRunning, false))
+	now = now.Add(2 * time.Second)
+	h.a.applyStatus(agyHook("one", proto.StateIdle, false))
+
+	now = now.Add(30 * time.Second)
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Start: 3, End: 4,
+		Rows: []proto.ChatRow{{Offset: 3, Kind: proto.ChatKindUser, Text: "second"}}})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 4 })
+	now = now.Add(300 * time.Millisecond)
+	h.agy(agySelf(4712, proto.StateRunning, agyRecord))
+	if pane.LastTurnInterrupted() {
+		t.Fatal("the next turn, running, stands interrupted")
+	}
+}
