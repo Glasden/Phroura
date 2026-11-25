@@ -9,6 +9,7 @@ import (
 	"path"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +40,137 @@ func (a agyAgent) FindTranscripts(s *sessionScan, root string, since time.Time) 
 			}
 		})
 	})
+}
+
+var _ sessionTitler = agyAgent{}
+
+func (agyAgent) Titles(s *sessionScan, root string) map[string]string {
+	return s.agyTitles(root)
+}
+
+// agyAnnotationLimit bounds an annotations file: agy writes a title and a flag or two.
+const agyAnnotationLimit = 64 << 10
+
+// agyTitles are the titles agy keeps in annotations/<id>.pbtxt (§6.7): the one it
+// generates a moment after the first message, and the user's renames, both written
+// at once, while conversation_metadata.json is rewritten only as agy starts. Read
+// with each listing rather than kept with a transcript's record, a rename shows
+// before the conversation's next turn.
+func (s *sessionScan) agyTitles(root string) map[string]string {
+	titles := make(map[string]string)
+	dir := path.Join(root, "antigravity-cli/annotations")
+	s.readDir(dir, func(entry os.DirEntry) {
+		id, ok := strings.CutSuffix(entry.Name(), ".pbtxt")
+		if !ok || !agyUUID.MatchString(id) || !entry.Type().IsRegular() {
+			return
+		}
+		name := path.Join(dir, entry.Name())
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() || info.Size() > agyAnnotationLimit {
+			return
+		}
+		var title string
+		if cached, ok := s.cached(name, info); ok && cached.kind == "agy-annotation" {
+			title = cached.titles[id]
+		} else {
+			_, data, ok := s.readWindows(name, info.Size(), agyAnnotationLimit, false)
+			if !ok {
+				return
+			}
+			title = proto.SessionTitle(agyAnnotationTitle(data))
+			if s.ctx.Err() == nil {
+				s.store(name, info, sessionCacheEntry{kind: "agy-annotation", titles: map[string]string{id: title}})
+			}
+		}
+		if title != "" {
+			titles[id] = title
+		}
+	})
+	return titles
+}
+
+// agyAnnotationTitle is the top-level title of an annotations file, which is in
+// protobuf's text format (title:"…" plan_execute:true), its string unquoted as that
+// format writes one; "" for none or one it cannot read. Other strings, comments and
+// nested messages are skipped.
+func agyAnnotationTitle(data []byte) string {
+	depth := 0
+	for i := 0; i < len(data); {
+		switch c := data[i]; {
+		case c == '"' || c == '\'':
+			end := prototextStringEnd(data, i)
+			if end < 0 {
+				return ""
+			}
+			i = end
+		case c == '#':
+			for i < len(data) && data[i] != '\n' {
+				i++
+			}
+		case c == '{' || c == '<':
+			depth++
+			i++
+		case c == '}' || c == '>':
+			depth--
+			i++
+		case prototextIdent(c):
+			start := i
+			for i < len(data) && prototextIdent(data[i]) {
+				i++
+			}
+			if depth != 0 || string(data[start:i]) != "title" {
+				continue
+			}
+			j := prototextSpace(data, i)
+			if j >= len(data) || data[j] != ':' {
+				continue
+			}
+			j = prototextSpace(data, j+1)
+			if j >= len(data) || data[j] != '"' {
+				return ""
+			}
+			end := prototextStringEnd(data, j)
+			if end < 0 {
+				return ""
+			}
+			title, err := strconv.Unquote(string(data[j:end]))
+			if err != nil {
+				return ""
+			}
+			return title
+		default:
+			i++
+		}
+	}
+	return ""
+}
+
+func prototextIdent(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+func prototextSpace(data []byte, i int) int {
+	for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\n' || data[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+// prototextStringEnd is the index after the quote that ends the string opening at
+// i, -1 when it does not end on its line.
+func prototextStringEnd(data []byte, i int) int {
+	quote := data[i]
+	for k := i + 1; k < len(data); k++ {
+		switch data[k] {
+		case '\\':
+			k++
+		case '\n':
+			return -1
+		case quote:
+			return k + 1
+		}
+	}
+	return -1
 }
 
 func (agyAgent) ReadTranscript(s *sessionScan, c sessionCandidate) (sessionRecord, bool) {

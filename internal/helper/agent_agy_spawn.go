@@ -134,6 +134,28 @@ func (agyAgent) RefineTurn(input []byte, r *turnReport) {
 	}
 }
 
+// agyStopReply is the reply a Stop ends its turn with, by RefineTurn's rule: the
+// last PLANNER_RESPONSE after the last USER_INPUT that has words and no tool
+// calls. Read from the end, it stops at the first line that settles it; "" when
+// the record has none.
+func agyStopReply(name string) string {
+	text, _ := spawnTranscript(name)
+	lines := bytes.Split(text, []byte{'\n'})
+	for i := len(lines) - 1; i >= 0; i-- {
+		var l agyTurnLine
+		if json.Unmarshal(lines[i], &l) != nil {
+			continue
+		}
+		if l.Type == "USER_INPUT" {
+			break
+		}
+		if reply, ok := l.reply(); ok {
+			return reply
+		}
+	}
+	return ""
+}
+
 func agyTurnLines(name, turnID string) ([]agyTurnLine, time.Time) {
 	lines, written := agySpawnLines(name)
 	start := 0

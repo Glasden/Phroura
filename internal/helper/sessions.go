@@ -172,7 +172,11 @@ func (s *sessionScan) describe(candidate sessionCandidate, session *proto.AgentS
 			titles = titler.Titles(s, candidate.root)
 			s.titles[key] = titles
 		}
-		session.Title = titles[session.ID]
+		// A title kept outside the transcript names the conversation over what the
+		// transcript says; without one, the transcript's stands.
+		if title := titles[session.ID]; title != "" {
+			session.Title = title
+		}
 	}
 }
 

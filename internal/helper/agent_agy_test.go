@@ -238,3 +238,97 @@ func TestAgyPresenceWalksPastLocklessProcess(t *testing.T) {
 		t.Fatal("child hook passed a lockless helper")
 	}
 }
+
+// Stop carries no reply: the hook takes the turn's from the record, for the
+// notification (protocol §5.5).
+func TestAgyStopReplyMessage(t *testing.T) {
+	root := t.TempDir()
+	record := agyTranscript(root, agyTestID)
+	if record == "" {
+		t.Fatal("test root is no session root")
+	}
+	if err := os.MkdirAll(path.Dir(record), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(lines ...string) {
+		t.Helper()
+		if err := os.WriteFile(record, []byte(strings.Join(lines, "\n")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	line := func(step int, kind, content string, calls bool) string {
+		m := map[string]any{"step_index": step, "type": kind, "content": content}
+		if calls {
+			m["tool_calls"] = []any{map[string]any{"name": "run_command"}}
+		}
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	finish := func(p *proto.SessionStatusParams) string {
+		t.Helper()
+		if !(agyAgent{}).FinishHook(context.Background(), Env{}, p) {
+			t.Fatal("status discarded")
+		}
+		return p.Message
+	}
+	stop := func() string {
+		return finish(&proto.SessionStatusParams{State: proto.StateIdle, TurnEnd: true,
+			Agent: &proto.StatusAgent{Kind: proto.AgentAgy, SessionID: agyTestID, TranscriptPath: record}})
+	}
+	long := strings.Repeat("长", proto.MaxStatusMessageLen+50)
+	write(line(0, "USER_INPUT", "<USER_REQUEST>\nhi\n</USER_REQUEST>", false),
+		line(1, "PLANNER_RESPONSE", "Let me look.", true),
+		line(2, "RUN_COMMAND", "ok", false),
+		line(3, "PLANNER_RESPONSE", long, false),
+		`{"step_index":4,"type":"SYSTEM_MESSAGE"`)
+	p := &proto.SessionStatusParams{State: proto.StateIdle, TurnEnd: true,
+		Agent: &proto.StatusAgent{Kind: proto.AgentAgy, SessionID: agyTestID, TranscriptPath: record}}
+	if got := finish(p); got != string([]rune(long)[:proto.MaxStatusMessageLen]) {
+		t.Fatalf("reply %q", got)
+	}
+	if err := p.Validate(); err != nil {
+		t.Fatal("status with the reply", err)
+	}
+	// The last planner response of the turn only calls tools: an earlier turn's
+	// reply is not this one's.
+	write(line(0, "USER_INPUT", "first", false),
+		line(1, "PLANNER_RESPONSE", "old reply", false),
+		line(2, "USER_INPUT", "second", false),
+		line(3, "PLANNER_RESPONSE", "", true))
+	if got := stop(); got != "" {
+		t.Fatalf("reply across a user input %q", got)
+	}
+	// Only a turn's end reads the record.
+	write(line(0, "USER_INPUT", "first", false), line(1, "PLANNER_RESPONSE", "done", false))
+	if got := stop(); got != "done" {
+		t.Fatalf("reply %q", got)
+	}
+	if got := finish(&proto.SessionStatusParams{State: proto.StateRunning,
+		Agent: &proto.StatusAgent{Kind: proto.AgentAgy, SessionID: agyTestID, TranscriptPath: record}}); got != "" {
+		t.Fatalf("running read the reply %q", got)
+	}
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	if got := stop(); got != "" {
+		t.Fatalf("missing record %q", got)
+	}
+	// Through the hook, the reply reaches session.status.
+	write(line(0, "USER_INPUT", "first", false), line(1, "PLANNER_RESPONSE", "Hook reply.", false))
+	f := newHookTerminal(t, fakeOpts{})
+	env := hookEnv(f)
+	env.Stdin = strings.NewReader(`{"hookEventName":"Stop","conversationId":"` + agyTestID + `","transcriptPath":"` + record + `","cwd":"/home/u/proj","fullyIdle":true}`)
+	runHook(t, env, proto.AgentAgy)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) == 0 {
+		t.Fatal("no status sent")
+	}
+	var sent proto.SessionStatusParams
+	if err := json.Unmarshal(f.calls[len(f.calls)-1].params, &sent); err != nil || sent.Message != "Hook reply." || !sent.TurnEnd {
+		t.Fatalf("sent %+v %v", sent, err)
+	}
+}

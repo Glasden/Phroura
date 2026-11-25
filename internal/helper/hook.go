@@ -227,10 +227,15 @@ func parseAgentHook(parser hookParser, source hookSource, input []byte) (*proto.
 		p.Agent = &proto.StatusAgent{}
 	}
 	p.Agent.Kind = parser.Kind()
-	message := []rune(p.Message)
+	p.Message = statusMessage(p.Message)
+	return p, nil
+}
+
+// statusMessage cuts a status's message to what session.status takes (§5.5).
+func statusMessage(s string) string {
+	message := []rune(s)
 	if len(message) > proto.MaxStatusMessageLen {
 		message = message[:proto.MaxStatusMessageLen]
 	}
-	p.Message = string(message)
-	return p, nil
+	return string(message)
 }

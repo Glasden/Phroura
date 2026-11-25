@@ -171,8 +171,34 @@ func (agyAgent) FinishHook(ctx context.Context, env Env, p *proto.SessionStatusP
 	// while the outer context still bounds the entire hook.
 	ctx, cancel := context.WithTimeout(ctx, agyPresenceBudget)
 	defer cancel()
+	// Stop carries no reply, and the record has it by then: read beside the lookup,
+	// within the same budget, it gives the notification its words (§5.5). A read
+	// that runs late leaves the message out, not the turn's end.
+	var reply chan string
+	if p.TurnEnd && p.Agent != nil && p.Agent.TranscriptPath != "" {
+		record := p.Agent.TranscriptPath
+		reply = make(chan string, 1)
+		go func() {
+			defer func() {
+				if recover() != nil {
+					reply <- ""
+				}
+			}()
+			reply <- agyStopReply(record)
+		}()
+	}
 	_, id := agyPresence(ctx, env, env.getppid(), true)
-	return id == "" || p.Agent == nil || id == p.Agent.SessionID
+	if id != "" && p.Agent != nil && id != p.Agent.SessionID {
+		return false
+	}
+	if reply != nil {
+		select {
+		case text := <-reply:
+			p.Message = statusMessage(text)
+		case <-ctx.Done():
+		}
+	}
+	return true
 }
 
 func (agyAgent) ReadSelfState(env Env, pid int, _ *agentStateCache) (state, sessionID, transcriptPath, waiting string) {

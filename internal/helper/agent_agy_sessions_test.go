@@ -157,9 +157,6 @@ func TestAgySessionsBoundsAndFiltering(t *testing.T) {
 	if got := listSessionAgent(s, proto.AgentAgy, root, 0, ""); len(got) != 1 {
 		t.Fatal("invalid ID candidates", got)
 	}
-	if _, ok := any(agyAgent{}).(sessionTitler); ok {
-		t.Fatal("fallback titles must not pass through sessionTitler")
-	}
 	// Discovery must not follow symlink records.
 	linkID := "dddddddd-0000-4000-8000-000000000004"
 	link := agyTranscript(root, linkID)
@@ -206,5 +203,92 @@ func TestAgySessionsSkipWorkflowAgents(t *testing.T) {
 	listSessionAgent(s, proto.AgentAgy, root, 0, "")
 	if _, ok := s.sessions.files[agyTranscript(root, orphan)]; !ok {
 		t.Fatal("workflow agent without a cwd not cached")
+	}
+}
+
+func TestAgyAnnotationTitle(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{`title:"Go Overview"`, "Go Overview"},
+		{`title:"Agy Chat UI 完善建议" plan_execute:true`, "Agy Chat UI 完善建议"},
+		{`plan_execute:true  title:  "spaced"`, "spaced"},
+		{"title:\n\"next line\"\n", "next line"},
+		{`title:"\"q\" \\ \t\x41\101é"`, "\"q\" \\ \tAAé"},
+		{`# title:"comment"` + "\n" + `title:"after"`, "after"},
+		{`note:"title:\"inside\"" title:"outer"`, "outer"},
+		{`meta { title:"nested" } title:"top"`, "top"},
+		{`meta < title:"nested" >`, ""},
+		{`subtitle:"no"`, ""},
+		{`title_text:"no"`, ""},
+		{`title {}`, ""},
+		{`title:'single'`, ""},
+		{`title:"open`, ""},
+		{"title:\"line\nbreak\"", ""},
+		{`title:"bad \q escape"`, ""},
+		{"", ""},
+	} {
+		if got := agyAnnotationTitle([]byte(tc.in)); got != tc.want {
+			t.Errorf("%q: %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+// The annotation is where agy writes a conversation's title at once, its renames
+// too; the metadata index waits for agy to start again.
+func TestAgySessionsAnnotationTitles(t *testing.T) {
+	s, home := sessionTestState(t)
+	root := path.Join(home, "config")
+	record := agyTranscript(root, agySessionsTestID)
+	sessionFile(t, record, agyTestFirst("First prompt"), sessionTestTime)
+	sessionFile(t, path.Join(root, "antigravity-cli/cache/conversation_metadata.json"), agyTestMetadata(t, agySessionsTestID, "file:///srv", "Index title", "Preview"), sessionTestTime)
+	annotations := path.Join(root, "antigravity-cli/annotations")
+	note := path.Join(annotations, agySessionsTestID+".pbtxt")
+	others := []string{path.Join(annotations, "not-an-id.pbtxt"), path.Join(annotations, agySessionsTestID+".txt")}
+	for _, name := range others {
+		sessionFile(t, name, `title:"wrong"`, sessionTestTime)
+	}
+	s.sessions = &sessionCache{files: make(map[string]sessionCacheEntry)}
+	reads := make(map[string]int)
+	s.sessions.onRead = func(name string) { reads[name]++ }
+	title := func() string {
+		t.Helper()
+		got := listSessionAgent(s, proto.AgentAgy, root, 0, "")
+		if len(got) != 1 {
+			t.Fatalf("sessions=%+v", got)
+		}
+		return got[0].Title
+	}
+	if got := title(); got != "Index title" {
+		t.Fatal("without an annotation", got)
+	}
+	sessionFile(t, note, `title:"Go Overview" plan_execute:true`, sessionTestTime)
+	if got := title(); got != "Go Overview" {
+		t.Fatal("annotation", got)
+	}
+	// A rename rewrites the annotation alone: the next listing has it, without
+	// reading the transcript again.
+	sessionFile(t, note, `title:"协程 \"说明\" \\ 测试"`, sessionTestTime.Add(time.Second))
+	if got := title(); got != "协程 \"说明\" \\ 测试" || reads[record] != 1 {
+		t.Fatal("rename", got, reads)
+	}
+	before := reads[note]
+	if got := title(); got != "协程 \"说明\" \\ 测试" || reads[note] != before {
+		t.Fatal("unchanged annotation read again", got, reads)
+	}
+	// An annotation without a title it can read leaves the other sources.
+	sessionFile(t, note, "plan_execute:true", sessionTestTime.Add(2*time.Second))
+	if got := title(); got != "Index title" {
+		t.Fatal("annotation without a title", got)
+	}
+	sessionFile(t, note, `title:"`+strings.Repeat("x", agyAnnotationLimit)+`"`, sessionTestTime.Add(3*time.Second))
+	if got := title(); got != "Index title" {
+		t.Fatal("oversized annotation", got)
+	}
+	for _, name := range append(others, note) {
+		if reads[name] != 0 && name != note {
+			t.Fatal("read", name)
+		}
+	}
+	if reads[note] != before+1 {
+		t.Fatal("oversized annotation read", reads[note], before)
 	}
 }
