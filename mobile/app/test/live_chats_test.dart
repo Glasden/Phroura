@@ -351,6 +351,109 @@ void main() {
     expect(h.state.rows.single.text, 'new');
   });
 
+  group('a Claude record that moves into a worktree and back', () {
+    const main = '/home/u/.claude/projects/-home-u-app/conversation.jsonl';
+    const worktree = '/home/u/.claude/projects/-home-u-app--claude-worktrees-fix/conversation.jsonl';
+    const other = '/home/u/.claude/projects/-home-u-app/other.jsonl';
+    TmuxSnapshot at(String path) => TmuxSnapshot(sessions: [testSession(transcript: path)]);
+    const first = ChatUpdate(
+      reset: true,
+      file: '1:2',
+      start: 100,
+      end: 300,
+      rows: [
+        ChatRow(offset: 100, text: 'hello'),
+        ChatRow(offset: 200, text: 'hi'),
+      ],
+    );
+    const ended = ChatUpdate(start: 300, end: 300, ended: true);
+    List<String?> texts(ChatHandle h) => h.state.rows.map((r) => r.text).toList();
+
+    test('sameChatRecord knows a Claude record by its conversation, wherever it went', () {
+      expect(sameChatRecord('claude', main, worktree), isTrue);
+      expect(sameChatRecord('claude', main, other), isFalse);
+      expect(sameChatRecord('claude', '/records/main.jsonl', '/elsewhere/main.jsonl'), isFalse);
+      expect(
+        sameChatRecord('codex', '/c/sessions/2026/11/09/rollout-x.jsonl', '/c/sessions/2026/11/10/rollout-x.jsonl'),
+        isFalse,
+      );
+    });
+
+    test('what shows stays, and the subscription where it went replaces it in place', () {
+      backend.snapshot.value = at(main);
+      final h = chats.open(r'$1');
+      final old = backend.feeds.single;
+      old.add(first);
+      final key = h.conversationKey, live = h.liveState;
+      backend.snapshot.value = at(worktree);
+      expect(old.closed, isTrue);
+      final next = backend.feeds.last;
+      expect(next.path, worktree);
+      expect(h.conversationKey, same(key));
+      expect(h.liveState, same(live));
+      expect(texts(h), ['hello', 'hi']);
+      expect((h.opening, h.error), (false, null));
+      next.add(
+        const ChatUpdate(
+          reset: true,
+          file: '1:2',
+          start: 100,
+          end: 400,
+          rows: [
+            ChatRow(offset: 100, text: 'hello'),
+            ChatRow(offset: 200, text: 'hi'),
+            ChatRow(offset: 300, text: 'more'),
+          ],
+        ),
+      );
+      expect(texts(h), ['hello', 'hi', 'more']);
+      expect(h.liveState, same(live));
+
+      // And back as it leaves the worktree.
+      backend.snapshot.value = at(main);
+      expect(next.closed, isTrue);
+      expect(backend.feeds.last.path, main);
+      expect(h.conversationKey, same(key));
+      expect(texts(h), ['hello', 'hi', 'more']);
+
+      // Another conversation's record is another conversation.
+      backend.snapshot.value = at(other);
+      expect(h.conversationKey, isNot(same(key)));
+      expect(h.state.rows, isEmpty);
+    });
+
+    test('an end as the file leaves its path waits for the snapshot that tells where it went', () async {
+      final quick = LiveChats(backend: backend, endedGrace: const Duration(milliseconds: 20));
+      addTearDown(quick.dispose);
+      backend.snapshot.value = at(main);
+      final h = quick.open(r'$1');
+      final old = backend.feeds.single;
+      old.add(first);
+      old.add(ended);
+      expect(h.error, isNull);
+      expect(texts(h), ['hello', 'hi']);
+      backend.snapshot.value = at(worktree);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(h.error, isNull);
+      expect(texts(h), ['hello', 'hi']);
+      expect(backend.feeds.last.path, worktree);
+    });
+
+    test('an end no move follows says the record is gone, in a while', () async {
+      final quick = LiveChats(backend: backend, endedGrace: const Duration(milliseconds: 20));
+      addTearDown(quick.dispose);
+      backend.snapshot.value = at(main);
+      final h = quick.open(r'$1');
+      backend.feeds.single
+        ..add(first)
+        ..add(ended);
+      expect(h.error, isNull);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(h.error, isNotNull);
+      expect(texts(h), ['hello', 'hi']);
+    });
+  });
+
   test('reset also invalidates history on the same feed', () async {
     final h = chats.open(r'$1');
     final f = backend.feeds.single;

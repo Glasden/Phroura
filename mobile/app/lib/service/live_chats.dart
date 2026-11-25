@@ -35,8 +35,26 @@ Future<Sent> sentResult(Future<Sent> Function() action, {bool pastedOnError = fa
   }
 }
 
+/// Two transcript paths of one conversation: Claude Code keeps a conversation's
+/// record at `<config>/projects/<directory>/<id>.jsonl`, and moves it, by rename, to
+/// the directory of a worktree it enters and back as it leaves (EnterWorktree,
+/// ExitWorktree; 2.1.332). As the desktop's `chatSameRecord`; the other agents'
+/// records stay where they are.
+bool sameChatRecord(String agent, String a, String b) {
+  if (a == b) return true;
+  if (agent != 'claude') return false;
+  final ma = _claudeRecord.firstMatch(a), mb = _claudeRecord.firstMatch(b);
+  return ma != null && mb != null && ma.group(2) == mb.group(2);
+}
+
+final _claudeRecord = RegExp(r'^(/.+)/projects/[^/]+/([^/]+\.jsonl)$');
+
 class LiveChats implements ChatSource {
-  LiveChats({required this.backend, this.resumedCodexPath});
+  LiveChats({required this.backend, this.resumedCodexPath, this.endedGrace = const Duration(seconds: 3)});
+
+  /// How long the end of a subscription whose rows show waits to be told
+  /// (`_LiveChat._endedGrace`).
+  final Duration endedGrace;
 
   /// A historical rollout supplied by a phone-initiated resume; reading only.
   final String? Function(String sessionId)? resumedCodexPath;
@@ -107,6 +125,13 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   int _generation = 0, _start = 0, _revision = 0;
   Timer? _modelTimer;
   int _modelRead = 0;
+
+  /// The end of a subscription whose rows show, told only after
+  /// [LiveChats.endedGrace]: a record that moved (see [sameChatRecord]) ends its
+  /// subscription as the file leaves its path, up to a tmux.subscribe interval
+  /// (2 s) before a snapshot tells where it went, and the rows stay till then
+  /// rather than go and come back.
+  Timer? _endedGrace;
 
   /// The TUI's selection for a live model picker or Codex before its first record.
   ChatModelSelection? _liveModel;
@@ -252,6 +277,36 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
       if (steerChanged) notifyListeners();
       return;
     }
+    // The same conversation's record at another path: what shows stays, and the
+    // subscription there replaces the rows in place with its reset, as a resync does.
+    final oldPath = path;
+    if (!readOnly &&
+        nextAgent != null &&
+        nextAgent == agent &&
+        nextTarget == _target &&
+        !beforeRecord &&
+        !_beforeRecord &&
+        !resumedRecord &&
+        !_resumedRecord &&
+        oldPath != null &&
+        nextPath != null &&
+        nextPath != oldPath &&
+        sameChatRecord(nextAgent, oldPath, nextPath)) {
+      _process = nextProcess;
+      path = nextPath;
+      _endedGrace?.cancel();
+      _endedGrace = null;
+      unawaited(_subscription?.cancel());
+      final moved = _feed;
+      if (moved != null) unawaited(moved.close());
+      _feed = null;
+      // What the TUI's queue holds comes again with the new subscription.
+      _queue = const ChatQueue();
+      error = null;
+      _openFeed(_generation, nextAgent, nextPath, nextTarget, openCode: false);
+      notifyListeners();
+      return;
+    }
     final enteringFirstRecord = _beforeRecord && sameProcess && nextAgent == agent && nextPath != null;
     final renamed = (codex || nextAgent == 'agy') && sameProcess && nextPath == path && nextTarget != _target;
     _process = nextProcess;
@@ -270,6 +325,8 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     _mode = null;
     _conflict = null;
     unawaited(_subscription?.cancel());
+    _endedGrace?.cancel();
+    _endedGrace = null;
     final old = _feed;
     if (old != null) unawaited(old.close());
     _feed = null;
@@ -288,56 +345,77 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         ? (session == null ? StateError('Session unavailable') : null)
         : (nextPath == null && !beforeRecord ? StateError('No transcript path') : null);
     if (nextAgent != null && nextPath != null && nextPath.isNotEmpty) {
-      try {
-        final feed = openCode
-            ? backend.openChat(agent: nextAgent, session: nextTarget, agentSessionId: nextPath)
-            : backend.openChat(agent: nextAgent, path: nextPath, session: nextTarget);
-        _feed = feed;
-        _subscription = feed.updates.listen(
-          (update) {
-            if (closed || generation != _generation) return;
-            if (update.ended) {
-              _queue = const ChatQueue();
-            } else if (!readOnly && AgentKind.of(nextAgent).chatSteer && update.queue != null) {
-              final phase = backend.status.value.phase;
-              // Link restores subscriptions just before it reports online.
-              if (phase == LinkPhase.online || phase == LinkPhase.connecting) _queue = update.queue!;
-            }
-            _live.apply(update);
-            if (_liveModels && !readOnly) _live.model = _liveModel?.toJson();
-            loaded = true;
-            error = update.ended ? StateError('Transcript unavailable') : null;
-            if (update.reset) {
-              _revision++;
-              _loadingOlder = false;
-              _olderError = null;
-              _start = update.start;
-              _hasOlder = _start > 0;
-            }
-            _stretch?.follow(_live);
-            _wake();
-            notifyListeners();
-          },
-          onError: (Object e) {
-            if (closed || generation != _generation) return;
-            _queue = const ChatQueue();
-            error = e;
-            notifyListeners();
-          },
-          onDone: () {
-            if (closed || generation != _generation || (_queue.items.isEmpty && !_queue.sendNow)) return;
-            _queue = const ChatQueue();
-            notifyListeners();
-          },
-        );
-      } catch (e) {
-        error = e;
-      }
+      _openFeed(generation, nextAgent, nextPath, nextTarget, openCode: openCode);
     }
     if (!readOnly && session != null && (_liveModels || _codexBeforeRecord)) {
       unawaited(_readLiveModel(generation, session.name));
     }
     notifyListeners();
+  }
+
+  /// Subscribes to the record at [path], the rows it tells going to [_live]. What a
+  /// subscription replaced or ended since still tells is nobody's.
+  void _openFeed(int generation, String agent, String path, String? target, {required bool openCode}) {
+    try {
+      final feed = openCode
+          ? backend.openChat(agent: agent, session: target, agentSessionId: path)
+          : backend.openChat(agent: agent, path: path, session: target);
+      _feed = feed;
+      bool current() => !closed && generation == _generation && identical(_feed, feed);
+      _subscription = feed.updates.listen(
+        (update) {
+          if (!current()) return;
+          final showing = loaded && error == null && _live.rows.isNotEmpty;
+          if (update.ended) {
+            _queue = const ChatQueue();
+          } else if (!readOnly && AgentKind.of(agent).chatSteer && update.queue != null) {
+            final phase = backend.status.value.phase;
+            // Link restores subscriptions just before it reports online.
+            if (phase == LinkPhase.online || phase == LinkPhase.connecting) _queue = update.queue!;
+          }
+          _live.apply(update);
+          if (_liveModels && !readOnly) _live.model = _liveModel?.toJson();
+          loaded = true;
+          _endedGrace?.cancel();
+          _endedGrace = null;
+          if (update.ended && showing && !readOnly) {
+            _endedGrace = Timer(owner.endedGrace, () {
+              _endedGrace = null;
+              if (!current()) return;
+              error = StateError('Transcript unavailable');
+              notifyListeners();
+            });
+          } else {
+            error = update.ended ? StateError('Transcript unavailable') : null;
+          }
+          if (update.reset) {
+            _revision++;
+            _loadingOlder = false;
+            _olderError = null;
+            _start = update.start;
+            _hasOlder = _start > 0;
+          }
+          _stretch?.follow(_live);
+          _wake();
+          notifyListeners();
+        },
+        onError: (Object e) {
+          if (!current()) return;
+          _endedGrace?.cancel();
+          _endedGrace = null;
+          _queue = const ChatQueue();
+          error = e;
+          notifyListeners();
+        },
+        onDone: () {
+          if (!current() || (_queue.items.isEmpty && !_queue.sendNow)) return;
+          _queue = const ChatQueue();
+          notifyListeners();
+        },
+      );
+    } catch (e) {
+      error = e;
+    }
   }
 
   /// Where OpenCode's methods go (protocol §6.16, §6.20): its session, or
@@ -943,6 +1021,8 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     _steer = null;
     _mode = null;
     _modelTimer?.cancel();
+    _endedGrace?.cancel();
+    _endedGrace = null;
     _wake();
     _generation++;
     if (!readOnly) {
