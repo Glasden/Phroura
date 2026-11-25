@@ -184,9 +184,24 @@ func TestStatsPricingRules(t *testing.T) {
 	max.Fast = new(float64(MaxStatsUnitPrice))
 	r.Speed, r.WebSearch = "fast", 0
 	r.StatsTokenCounts = StatsTokenCounts{Input: MaxStatsTokens}
-	if _, err := (StatsPrices{Models: map[string][]StatsPrice{"model": {max}}}).Cost(r, false); err == nil || err.Code != CodeTooLarge {
+	table := StatsPrices{Models: map[string][]StatsPrice{"model": {max}}}
+	if _, err := table.Cost(r, false); err == nil || err.Code != CodeTooLarge {
 		t.Fatal("cost outside int64 was not reported")
 	}
+	if _, err := table.Pricer().Cost(r, false); err == nil || err.Code != CodeTooLarge {
+		t.Fatal("prepared pricer failed to report cost outside int64")
+	}
+	r.Speed = ""
+	checkStatsCost(t, table, r, false, new(int64(10_000_000_000_000_000)), new(int64(10_000_000_000_000_000)))
+}
+
+func TestStatsPricerPreciseDecimalFallback(t *testing.T) {
+	const day = "2026-11-01"
+	table := StatsPrices{Models: map[string][]StatsPrice{"model": {statsTestPrice(day, 0.0005, 0)}}}
+	r := StatsRequestData{Model: "model", End: day + "T00:00:00Z", StatsTokenCounts: StatsTokenCounts{Input: 999}}
+	checkStatsCost(t, table, r, false, new(int64(0)), new(int64(0)))
+	r.Input++
+	checkStatsCost(t, table, r, false, new(int64(1)), new(int64(1)))
 }
 
 func TestStatsSpeedMultiplier(t *testing.T) {

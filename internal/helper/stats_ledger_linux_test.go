@@ -337,3 +337,47 @@ func TestStatsLedgerTail(t *testing.T) {
 	write(three)
 	check([]proto.StatsLedgerLine{three}, false)
 }
+
+// readStatsLedger reads validated, unmerged rows whose ends are in [from,to).
+// A query may extend the range before merging to match across its boundaries.
+func readStatsLedger(ctx context.Context, dir *statsDirectory, kind statsLedgerKind, from, to time.Time, budget *statsReadBudget) ([]proto.StatsLedgerLine, error) {
+	var rows []proto.StatsLedgerLine
+	for month := statsMonthStart(from); from.Before(to) && month.Before(to); month = month.AddDate(0, 1, 0) {
+		err := visitStatsMonth(ctx, dir, statsMonthName(kind, month), budget, func(line []byte) {
+			if row, ok := decodeStatsLedgerRow(line); ok {
+				at := sessionTime(row.End)
+				if !at.Before(from) && at.Before(to) {
+					rows = append(rows, row)
+				}
+			}
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
+}
+
+// readMergedStatsLedger provides a full-read reference for summary tests.
+func readMergedStatsLedger(ctx context.Context, dir *statsDirectory, from, to time.Time, budget *statsReadBudget) ([]statsMergedRequest, error) {
+	// A Codex match can cross the range boundary or UTC month boundary.
+	if !from.Before(to) {
+		return nil, nil
+	}
+	start, end := statsMergedLedgerRange(from, to)
+	rows, err := readStatsLedger(ctx, dir, statsRecords, start, end, budget)
+	if err != nil {
+		return nil, err
+	}
+	otel, err := readStatsLedger(ctx, dir, statsOTel, start, end, budget)
+	if err != nil {
+		return nil, err
+	}
+	records := make([]statsExtractedRequest, len(rows))
+	for i, row := range rows {
+		records[i].StatsLedgerLine = row
+	}
+	merged := mergeStatsLedger(records, otel)
+	first, last := statsMergedSlice(merged, from, to)
+	return merged[first:last], nil
+}

@@ -662,7 +662,7 @@ func TestStatsSummaryLedgerCache(t *testing.T) {
 	from, to := sessionTime(p.From), sessionTime(p.To)
 	read := func(from, to time.Time) ([]statsMergedRequest, []proto.StatsGap) {
 		t.Helper()
-		got, gaps, err := q.readLedger(ctx, dir, from, to)
+		got, _, gaps, err := q.readLedger(ctx, dir, from, to, 0, statsSummaryBuiltin)
 		if err != nil || len(got) == 0 {
 			t.Fatalf("ledger range %v–%v: got %d rows, err %v", from, to, len(got), err)
 		}
@@ -674,12 +674,12 @@ func TestStatsSummaryLedgerCache(t *testing.T) {
 		t.Fatal("second read decoded the unchanged ledger")
 	}
 	b, _ = read(from.Add(time.Second), to)
-	if &a[0] == &b[0] {
-		t.Fatal("changed from did not invalidate cache")
+	if &a[0] != &b[0] {
+		t.Fatal("changing from within the month span rebuilt the merge")
 	}
 	c, _ := read(from.Add(time.Second), to.Add(time.Second))
-	if &b[0] == &c[0] {
-		t.Fatal("changed to did not invalidate cache")
+	if &b[0] != &c[0] {
+		t.Fatal("changing to within the month span rebuilt the merge")
 	}
 	r.ID, r.Input = "req_two", 2
 	if err := appendStatsLedger(ctx, dir, statsRecords, []proto.StatsLedgerLine{r}); err != nil {
@@ -701,8 +701,8 @@ func TestStatsSummaryLedgerCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	f, gaps := read(from.Add(time.Second), to.Add(time.Second))
-	if &e[0] == &f[0] || len(gaps) != 2 {
-		t.Fatalf("new coverage left cache valid: gaps=%v", gaps)
+	if &e[0] != &f[0] || len(gaps) != 2 {
+		t.Fatalf("new coverage should change only gaps: gaps=%v", gaps)
 	}
 	file := path.Join(home, proto.StatsDir, statsMonthName(statsRecords, at))
 	info, err := os.Stat(file)

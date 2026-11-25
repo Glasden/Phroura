@@ -173,18 +173,21 @@ func (b *statsReadBudget) take(n int64) error {
 	return nil
 }
 
-func visitStatsLines(ctx context.Context, r io.Reader, budget *statsReadBudget, visit func([]byte)) error {
+// visitStatsLines returns the number of bytes through the last complete line.
+func visitStatsLines(ctx context.Context, r io.Reader, budget *statsReadBudget, visit func([]byte)) (int64, error) {
 	br := bufio.NewReaderSize(r, 64<<10)
 	var line []byte
+	var read, complete int64
 	skipping := false
 	for {
 		if err := ctx.Err(); err != nil {
-			return err
+			return complete, err
 		}
 		part, err := br.ReadSlice('\n')
 		if err := budget.take(int64(len(part))); err != nil {
-			return err
+			return complete, err
 		}
+		read += int64(len(part))
 		if !skipping {
 			size := len(line) + len(part)
 			if err == nil {
@@ -193,18 +196,23 @@ func visitStatsLines(ctx context.Context, r io.Reader, budget *statsReadBudget, 
 			if size > proto.MaxStatsScanLineBytes {
 				skipping, line = true, nil
 			} else if err == nil {
-				visit(append(line, part...))
+				if len(line) == 0 {
+					visit(part)
+				} else {
+					visit(append(line, part...))
+				}
 			} else if err == bufio.ErrBufferFull {
 				line = append(line, part...)
 			}
 		}
 		if err == nil {
+			complete = read
 			line, skipping = line[:0], false
 		} else if err != bufio.ErrBufferFull {
 			if err == io.EOF {
-				return nil
+				return complete, ctx.Err()
 			}
-			return err
+			return complete, err
 		}
 	}
 }
@@ -258,51 +266,51 @@ func visitStatsMonth(ctx context.Context, dir *statsDirectory, name string, budg
 		return err
 	}
 	defer files.close()
-	offset := int64(0)
-	if files.archive != nil {
+	_, err = files.visitTail(ctx, true, 0, budget, visit)
+	return err
+}
+
+// visitTail visits the pinned archive and/or the new bytes from offset in the
+// pinned raw file. Its offset excludes partial lines, even overlong ones.
+func (files *statsMonthFiles) visitTail(ctx context.Context, full bool, offset int64, budget *statsReadBudget, visit func([]byte)) (int64, error) {
+	if full && files.archive != nil {
 		z, err := gzip.NewReader(files.archive)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		offset, err = files.archivedPrefix(ctx, z.Header.Extra, budget)
 		if err == nil {
-			err = visitStatsLines(ctx, z, budget, visit)
+			_, err = visitStatsLines(ctx, z, budget, visit)
 		}
 		z.Close()
 		if err != nil {
-			return err
+			return 0, err
 		}
 	}
 	if files.raw != nil {
-		return visitStatsLines(ctx, io.NewSectionReader(files.raw, offset, files.rawInfo.Size()-offset), budget, visit)
-	}
-	return nil
-}
-
-// readStatsLedger reads validated, unmerged rows whose ends are in [from,to).
-// A query may extend the range before merging to match across its boundaries.
-func readStatsLedger(ctx context.Context, dir *statsDirectory, kind statsLedgerKind, from, to time.Time, budget *statsReadBudget) ([]proto.StatsLedgerLine, error) {
-	var rows []proto.StatsLedgerLine
-	for month := statsMonthStart(from); from.Before(to) && month.Before(to); month = month.AddDate(0, 1, 0) {
-		err := visitStatsMonth(ctx, dir, statsMonthName(kind, month), budget, func(line []byte) {
-			if row, ok := decodeStatsLedgerRow(line); ok {
-				at := sessionTime(row.End)
-				if !at.Before(from) && at.Before(to) {
-					rows = append(rows, row)
-				}
-			}
-		})
-		if err != nil {
-			return nil, err
+		r := io.NewSectionReader(files.raw, offset, files.rawInfo.Size()-offset)
+		complete, err := visitStatsLines(ctx, r, budget, visit)
+		if n, _ := r.Seek(0, io.SeekCurrent); err == nil && n != r.Size() {
+			err = io.ErrUnexpectedEOF
 		}
+		return offset + complete, err
 	}
-	return rows, nil
+	return 0, ctx.Err()
 }
 
 func decodeStatsLedgerRow(line []byte) (proto.StatsLedgerLine, bool) {
-	var row proto.StatsLedgerLine
-	err := json.Unmarshal(line, &row)
-	return row, err == nil && row.Validate() == nil
+	var decoder statsLedgerRowDecoder
+	return decoder.decode(line)
+}
+
+// Reuse the JSON destination across lines. Decoded strings and slices belong
+// to each returned row, so empty the destination before the next unmarshal.
+type statsLedgerRowDecoder struct{ row proto.StatsLedgerLine }
+
+func (d *statsLedgerRowDecoder) decode(line []byte) (proto.StatsLedgerLine, bool) {
+	d.row = proto.StatsLedgerLine{}
+	err := json.Unmarshal(line, &d.row)
+	return d.row, err == nil && d.row.Validate() == nil
 }
 
 type statsReceiverMark struct {

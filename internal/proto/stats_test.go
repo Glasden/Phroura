@@ -600,6 +600,9 @@ func checkStatsCost(t *testing.T, table StatsPrices, r StatsRequestData, failed 
 	if err != nil {
 		t.Fatal(err)
 	}
+	if prepared, err := table.Pricer().Cost(r, failed); err != nil || !reflect.DeepEqual(prepared, got) {
+		t.Errorf("prepared prices differ from rational prices: %v", err)
+	}
 	if !reflect.DeepEqual(got.Cost, cost) {
 		t.Errorf("%s (%s): cost %v, want %v", r.ID, r.Model, statsCostValue(got.Cost), statsCostValue(cost))
 	}

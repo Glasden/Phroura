@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"math/big"
+	"math/bits"
 	"regexp"
 	"strconv"
 	"time"
@@ -187,9 +188,60 @@ type StatsCost struct {
 	Unpriced    int64
 }
 
+// StatsPricer reuses exact decimal rates for repeated pricing against a
+// validated, read-only table.
+type StatsPricer struct {
+	table StatsPrices
+	milli statsMilliRates
+}
+
+type statsMilliRates map[float64]uint64
+
+// Pricer prepares a validated table for computing many request costs.
+func (p StatsPrices) Pricer() StatsPricer {
+	rates := make(statsMilliRates)
+	seen := make(map[float64]bool)
+	thousand := big.NewRat(1000, 1)
+	add := func(values ...*float64) {
+		for _, value := range values {
+			if value == nil || seen[*value] {
+				continue
+			}
+			seen[*value] = true
+			r := statsDecimal(*value)
+			r.Mul(r, thousand)
+			if r.IsInt() && r.Num().IsUint64() {
+				rates[*value] = r.Num().Uint64()
+			}
+		}
+	}
+	addTokens := func(p StatsTokenPrice) {
+		add(p.Input, p.CacheRead, p.CacheWrite5m, p.CacheWrite1h, p.CacheWrite, p.Output)
+	}
+	rates[1] = 1000
+	for _, segments := range p.Models {
+		for _, segment := range segments {
+			addTokens(segment.StatsTokenPrice)
+			add(segment.Fast, segment.Ultrafast, segment.WebSearch)
+			if segment.LongContext != nil {
+				addTokens(segment.LongContext.StatsTokenPrice)
+			}
+		}
+	}
+	return StatsPricer{p, rates}
+}
+
+func (p StatsPricer) Cost(r StatsRequestData, failed bool) (StatsCost, *Error) {
+	return p.table.cost(r, failed, p.milli)
+}
+
 // Cost prices validated request data against a validated price table. It
 // rounds the full request once, after including any iterations and searches.
 func (p StatsPrices) Cost(r StatsRequestData, failed bool) (StatsCost, *Error) {
+	return p.cost(r, failed, nil)
+}
+
+func (p StatsPrices) cost(r StatsRequestData, failed bool, milli statsMilliRates) (StatsCost, *Error) {
 	if failed {
 		return StatsCost{}, nil
 	}
@@ -200,6 +252,11 @@ func (p StatsPrices) Cost(r StatsRequestData, failed bool) (StatsCost, *Error) {
 	mainPrice, hasMainPrice := p.Lookup(r.Model, end)
 	if !hasMainPrice && (len(r.Iterations) == 0 || r.WebSearch != 0) {
 		return StatsCost{Unpriced: r.billableTokens()}, nil
+	}
+	if milli != nil {
+		if cost, ok := p.fixedCost(r, end, mainPrice, milli); ok {
+			return cost, nil
+		}
 	}
 
 	var actual, noCache big.Rat
@@ -233,21 +290,31 @@ func (c StatsTokenCounts) totalInput() int64 {
 
 func (c StatsTokenCounts) billableTokens() int64 { return c.totalInput() + c.Output }
 
-func (p StatsPrice) addTokens(actual, noCache *big.Rat, counts StatsTokenCounts, speed string) bool {
+func (p StatsPrice) tokenRates(counts StatsTokenCounts) StatsTokenPrice {
 	rates := p.StatsTokenPrice
 	if p.LongContext != nil && counts.totalInput() > p.LongContext.Above {
 		rates = p.LongContext.StatsTokenPrice
 	}
+	original := rates
+	rates.CacheRead = firstStatsPrice(original.CacheRead, rates.Input)
+	rates.CacheWrite5m = firstStatsPrice(original.CacheWrite5m, original.CacheWrite, rates.Input)
+	rates.CacheWrite1h = firstStatsPrice(original.CacheWrite1h, original.CacheWrite, original.CacheWrite5m, rates.Input)
+	rates.CacheWrite = firstStatsPrice(original.CacheWrite, original.CacheWrite5m, rates.Input)
+	return rates
+}
+
+func (p StatsPrice) addTokens(actual, noCache *big.Rat, counts StatsTokenCounts, speed string) bool {
 	// A price in USD per million tokens is also microdollars per token.
+	rates := p.tokenRates(counts)
 	var output, charge, uncached big.Rat
 	addStatsCharge(&output, counts.Output, rates.Output)
 	charge.Set(&output)
 	uncached.Set(&output)
 	addStatsCharge(&charge, counts.Input, rates.Input)
-	addStatsCharge(&charge, counts.CacheRead, firstStatsPrice(rates.CacheRead, rates.Input))
-	addStatsCharge(&charge, counts.CacheWrite5m, firstStatsPrice(rates.CacheWrite5m, rates.CacheWrite, rates.Input))
-	addStatsCharge(&charge, counts.CacheWrite1h, firstStatsPrice(rates.CacheWrite1h, rates.CacheWrite, rates.CacheWrite5m, rates.Input))
-	addStatsCharge(&charge, counts.CacheWrite, firstStatsPrice(rates.CacheWrite, rates.CacheWrite5m, rates.Input))
+	addStatsCharge(&charge, counts.CacheRead, rates.CacheRead)
+	addStatsCharge(&charge, counts.CacheWrite5m, rates.CacheWrite5m)
+	addStatsCharge(&charge, counts.CacheWrite1h, rates.CacheWrite1h)
+	addStatsCharge(&charge, counts.CacheWrite, rates.CacheWrite)
 	addStatsCharge(&uncached, counts.totalInput(), rates.Input)
 	if !p.applySpeed(&charge, &uncached, speed) {
 		return false
@@ -255,6 +322,79 @@ func (p StatsPrice) addTokens(actual, noCache *big.Rat, counts StatsTokenCounts,
 	actual.Add(actual, &charge)
 	noCache.Add(noCache, &uncached)
 	return true
+}
+
+const statsFixedCostScale = 1_000_000
+
+// Fixed arithmetic covers rates and speed multipliers with at most three
+// decimal places. Anything more precise, or any intermediate overflow, uses
+// the exact rational path above. Both paths round only after the last charge.
+func (p StatsPrices) fixedCost(r StatsRequestData, end time.Time, main StatsPrice, milli statsMilliRates) (StatsCost, bool) {
+	var actual, noCache uint64
+	if len(r.Iterations) == 0 && !milli.addTokens(&actual, &noCache, main, r.StatsTokenCounts, r.Speed) {
+		return StatsCost{}, false
+	}
+	for _, iteration := range r.Iterations {
+		price, found := p.Lookup(iteration.Model, end)
+		if !found || !milli.addTokens(&actual, &noCache, price, iteration.counts(), r.Speed) {
+			return StatsCost{}, false
+		}
+	}
+	if r.WebSearch != 0 && main.WebSearch != nil {
+		rate, ok := milli[*main.WebSearch]
+		if !ok || !addFixedStatsCharge(&actual, uint64(r.WebSearch), rate*statsFixedCostScale) ||
+			!addFixedStatsCharge(&noCache, uint64(r.WebSearch), rate*statsFixedCostScale) {
+			return StatsCost{}, false
+		}
+	}
+	round := func(n uint64) int64 {
+		return int64(n/statsFixedCostScale + (n%statsFixedCostScale+statsFixedCostScale/2)/statsFixedCostScale)
+	}
+	return StatsCost{Cost: new(round(actual)), NoCacheCost: new(round(noCache))}, true
+}
+
+func (m statsMilliRates) addTokens(actual, noCache *uint64, price StatsPrice, counts StatsTokenCounts, speed string) bool {
+	multiplier, ok := price.SpeedMultiplier(speed)
+	scale, fixed := m[multiplier]
+	if !ok || !fixed {
+		return false
+	}
+	rates := price.tokenRates(counts)
+	charges := [...]struct {
+		count int64
+		rate  *float64
+	}{
+		{counts.Input, rates.Input}, {counts.CacheRead, rates.CacheRead},
+		{counts.CacheWrite5m, rates.CacheWrite5m}, {counts.CacheWrite1h, rates.CacheWrite1h},
+		{counts.CacheWrite, rates.CacheWrite},
+	}
+	var charge, uncached uint64
+	if !m.addCharge(&charge, counts.Output, rates.Output) {
+		return false
+	}
+	uncached = charge
+	for _, item := range charges {
+		if !m.addCharge(&charge, item.count, item.rate) {
+			return false
+		}
+	}
+	return m.addCharge(&uncached, counts.totalInput(), rates.Input) &&
+		addFixedStatsCharge(actual, charge, scale) && addFixedStatsCharge(noCache, uncached, scale)
+}
+
+func (m statsMilliRates) addCharge(sum *uint64, count int64, price *float64) bool {
+	if count == 0 || price == nil {
+		return true
+	}
+	rate, ok := m[*price]
+	return ok && addFixedStatsCharge(sum, uint64(count), rate)
+}
+
+func addFixedStatsCharge(sum *uint64, count, rate uint64) bool {
+	hi, lo := bits.Mul64(count, rate)
+	total, carry := bits.Add64(*sum, lo, 0)
+	*sum = total
+	return hi == 0 && carry == 0
 }
 
 // SpeedMultiplier is what speed multiplies this price's token rates by: 1 for

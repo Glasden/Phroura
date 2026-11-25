@@ -13,7 +13,7 @@ import (
 
 type statsSummarySessionKey struct{ agent, id string }
 
-func statsRolledSession(row statsMergedRequest) statsSummarySessionKey {
+func statsRolledSession(row *statsMergedRequest) statsSummarySessionKey {
 	id := row.Session
 	if row.Source == proto.StatsOriginSubagent && row.Parent != "" {
 		id = row.Parent
@@ -23,26 +23,28 @@ func statsRolledSession(row statsMergedRequest) statsSummarySessionKey {
 
 type statsSummarySessionInfo struct {
 	proto.StatsSummarySession
-	project, delegatedAt, cwdAt string
-	delegated                   bool
+	project   string
+	delegated bool
 }
 
 func statsSummarySessions(ctx context.Context, merged []statsMergedRequest, projects []string) map[statsSummarySessionKey]statsSummarySessionInfo {
 	sessions := make(map[statsSummarySessionKey]statsSummarySessionInfo)
-	for _, row := range merged {
+	for i := range merged {
 		if ctx.Err() != nil {
 			break
 		}
+		row := &merged[i]
 		key := statsRolledSession(row)
 		info := sessions[key]
-		if row.CWD != "" && (info.cwdAt == "" || sessionTime(row.End).Before(sessionTime(info.cwdAt))) {
-			info.CWD, info.cwdAt = row.CWD, row.End
+		// Merged rows are already in chronological order.
+		if row.CWD != "" && info.CWD == "" {
+			info.CWD = row.CWD
 			info.project = statsSummaryProject(row.CWD, projects)
 		}
 		if row.Origin == proto.StatsOriginDelegated {
 			info.delegated = true
-			if row.DelegatedBy != "" && (info.delegatedAt == "" || sessionTime(row.End).Before(sessionTime(info.delegatedAt))) {
-				info.DelegatedBy, info.delegatedAt = row.DelegatedBy, row.End
+			if info.DelegatedBy == "" {
+				info.DelegatedBy = row.DelegatedBy
 			}
 		}
 		sessions[key] = info
@@ -69,20 +71,26 @@ type statsSummaryGroup struct {
 	firstKey    statsSummarySessionKey
 }
 
-func groupStatsSummary(ctx context.Context, merged []statsMergedRequest, p proto.StatsSummaryParams, prices proto.StatsPrices, result *proto.StatsSummaryResult) ([]statsSummaryTitleTarget, error) {
-	sessions := statsSummarySessions(ctx, merged, p.Projects)
-	if err := ctx.Err(); err != nil {
-		return nil, err
+func groupStatsSummary(ctx context.Context, merged []statsMergedRequest, p proto.StatsSummaryParams, addTotal func(*proto.StatsTotals, int, *statsMergedRequest) *proto.Error, result *proto.StatsSummaryResult) ([]statsSummaryTitleTarget, error) {
+	bySession := slices.Contains(p.By, proto.StatsBySession)
+	_, filterOrigin := p.Filter[proto.StatsByOrigin]
+	var sessions map[statsSummarySessionKey]statsSummarySessionInfo
+	if bySession || p.Projects != nil || filterOrigin || slices.Contains(p.By, proto.StatsByOrigin) {
+		sessions = statsSummarySessions(ctx, merged, p.Projects)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
 	groups := make(map[statsSummaryGroupKey]*statsSummaryGroup)
 	if len(p.By) == 0 {
 		groups[statsSummaryGroupKey{}] = &statsSummaryGroup{}
 	}
 	zone := time.FixedZone("", p.UTCOffset*60)
-	for _, row := range merged {
+	for i := range merged {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		row := &merged[i]
 		session := statsRolledSession(row)
 		info := sessions[session]
 		matches := true
@@ -107,13 +115,13 @@ func groupStatsSummary(ctx context.Context, merged []statsMergedRequest, p proto
 			group = &statsSummaryGroup{}
 			groups[key] = group
 		}
-		if _, err := addStatsTotal(&group.totals, row, prices); err != nil {
+		if err := addTotal(&group.totals, i, row); err != nil {
 			return nil, err
 		}
 		if row.Mismatched {
 			result.Mismatched++
 		}
-		at := sessionTime(row.End)
+		at := row.end
 		if len(group.sessions) == 0 {
 			group.sessions = make(map[statsSummarySessionKey]struct{})
 			group.first, group.last, group.firstKey = at, at, session
@@ -147,7 +155,6 @@ func groupStatsSummary(ctx context.Context, merged []statsMergedRequest, p proto
 	}
 
 	var titleTargets []statsSummaryTitleTarget
-	bySession := slices.Contains(p.By, proto.StatsBySession)
 	result.Rows = make([]proto.StatsSummaryRow, 0, len(keys))
 	for _, key := range keys {
 		group := groups[key]
@@ -203,12 +210,12 @@ func statsSummaryTokenSum(t proto.StatsTokenCounts) (high, low uint64) {
 	return high, low
 }
 
-func statsGroupValue(row statsMergedRequest, group string, zone *time.Location, session statsSummarySessionKey, info statsSummarySessionInfo) string {
+func statsGroupValue(row *statsMergedRequest, group string, zone *time.Location, session statsSummarySessionKey, info statsSummarySessionInfo) string {
 	switch group {
 	case proto.StatsByDay:
-		return sessionTime(row.End).In(zone).Format(time.DateOnly)
+		return row.end.In(zone).Format(time.DateOnly)
 	case proto.StatsByMonth:
-		return sessionTime(row.End).In(zone).Format(statsMonthLayout)
+		return row.end.In(zone).Format(statsMonthLayout)
 	case proto.StatsByAgent:
 		return row.Agent
 	case proto.StatsByModel:

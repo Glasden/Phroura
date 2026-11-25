@@ -1,7 +1,7 @@
 package helper
 
 import (
-	"context"
+	"iter"
 	"slices"
 	"sort"
 	"time"
@@ -20,6 +20,7 @@ type statsMergedRequest struct {
 	From       string
 	Attempts   []proto.StatsAttempt
 	Mismatched bool
+	end        time.Time
 }
 
 type statsOTelSpeedNormalizer interface {
@@ -32,9 +33,13 @@ const statsCodexMatchWindow = time.Second
 // mismatch once per request, and returns chronological results. Inputs are in
 // file order within each source so later entries can replace earlier entries.
 func mergeStatsLedger(records []statsExtractedRequest, otel []proto.StatsLedgerLine) []statsMergedRequest {
-	rows := make([]statsMergedRequest, 0, len(records)+len(otel))
-	byID := make(map[statsRequestKey]int)
-	for _, record := range records {
+	return mergeStatsLedgerRows(slices.Values(records), len(records), otel)
+}
+
+func mergeStatsLedgerRows(records iter.Seq[statsExtractedRequest], recordCount int, otel []proto.StatsLedgerLine) []statsMergedRequest {
+	rows := make([]statsMergedRequest, 0, recordCount+len(otel))
+	byID := make(map[statsRequestKey]int, recordCount)
+	for record := range records {
 		row := statsMergedRequest{statsExtractedRequest: record, From: proto.StatsFromRecord}
 		key := statsKey(record.StatsLedgerLine)
 		if i, ok := byID[key]; ok && record.ID != "" {
@@ -58,7 +63,7 @@ func mergeStatsLedger(records []statsExtractedRequest, otel []proto.StatsLedgerL
 			return indexes[i].end.Before(indexes[j].end)
 		})
 	}
-	last := make(map[statsRequestKey]int)
+	last := make(map[statsRequestKey]int, len(otel))
 	for i, row := range otel {
 		if row.Error == nil && row.ID != "" {
 			last[statsKey(row)] = i
@@ -70,7 +75,11 @@ func mergeStatsLedger(records []statsExtractedRequest, otel []proto.StatsLedgerL
 		end     string
 	}
 	failureIndexes := make(map[failureKey]int)
-	failures := make([]proto.StatsLedgerLine, 0)
+	type timedFailure struct {
+		row proto.StatsLedgerLine
+		end time.Time
+	}
+	var failures []timedFailure
 	for i, row := range otel {
 		// Delegation metadata comes only from records (§6.35).
 		row.Origin, row.DelegatedBy = "", ""
@@ -80,18 +89,19 @@ func mergeStatsLedger(records []statsExtractedRequest, otel []proto.StatsLedgerL
 		}
 		key := statsKey(row)
 		if row.Error != nil {
+			failure := timedFailure{row, sessionTime(row.End)}
 			fk := failureKey{request: key, attempt: row.Attempt}
 			if row.Attempt == 0 {
 				fk.end = row.End
 			}
 			if index, ok := failureIndexes[fk]; ok && row.ID != "" {
-				failures[index] = row
+				failures[index] = failure
 				continue
 			}
 			if row.ID != "" {
 				failureIndexes[fk] = len(failures)
 			}
-			failures = append(failures, row)
+			failures = append(failures, failure)
 			continue
 		}
 		if row.ID != "" && last[key] != i {
@@ -115,11 +125,11 @@ func mergeStatsLedger(records []statsExtractedRequest, otel []proto.StatsLedgerL
 		}
 	}
 
-	sort.SliceStable(failures, func(i, j int) bool { return sessionTime(failures[i].End).Before(sessionTime(failures[j].End)) })
+	sort.SliceStable(failures, func(i, j int) bool { return failures[i].end.Before(failures[j].end) })
 	// Handle the latest orphan failure for an ID first. Earlier failures
 	// with that ID then become its attempts.
 	for i := len(failures) - 1; i >= 0; i-- {
-		failure := failures[i]
+		failure := failures[i].row
 		key := statsKey(failure)
 		if index, ok := byID[key]; ok && failure.ID != "" {
 			r := &rows[index]
@@ -137,13 +147,41 @@ func mergeStatsLedger(records []statsExtractedRequest, otel []proto.StatsLedgerL
 		}
 	}
 	for i := range rows {
+		rows[i].end = sessionTime(rows[i].End)
 		a := rows[i].Attempts
 		for left, right := 0, len(a)-1; left < right; left, right = left+1, right-1 {
 			a[left], a[right] = a[right], a[left]
 		}
 	}
-	sort.SliceStable(rows, func(i, j int) bool { return sessionTime(rows[i].End).Before(sessionTime(rows[j].End)) })
+	sortStatsMergedRows(rows)
 	return rows
+}
+
+func sortStatsMergedRows(rows []statsMergedRequest) {
+	// Sort indexes so each large row moves only once. The original index
+	// breaks ties in the same order as the previous stable sort.
+	order := make([]int, len(rows))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(i, j int) int {
+		if c := rows[i].end.Compare(rows[j].end); c != 0 {
+			return c
+		}
+		return i - j
+	})
+	for i, next := range order {
+		if i == next {
+			continue
+		}
+		row := rows[i]
+		j := i
+		for next != i {
+			rows[j], order[j] = rows[next], j
+			j, next = next, order[next]
+		}
+		rows[j], order[j] = row, j
+	}
 }
 
 func statsOTelMatchesUsage(agent string) bool {
@@ -230,40 +268,10 @@ func statsTokenMismatch(record, otel proto.StatsTokenCounts) bool {
 	return false
 }
 
-// readMergedStatsLedger is the range query for stats.summary.
-func readMergedStatsLedger(ctx context.Context, dir *statsDirectory, from, to time.Time, budget *statsReadBudget) ([]statsMergedRequest, error) {
-	// A Codex match can cross the range boundary or UTC month boundary.
-	if !from.Before(to) {
-		return nil, nil
-	}
-	start, end := statsMergedLedgerRange(from, to)
-	rows, err := readStatsLedger(ctx, dir, statsRecords, start, end, budget)
-	if err != nil {
-		return nil, err
-	}
-	otel, err := readStatsLedger(ctx, dir, statsOTel, start, end, budget)
-	if err != nil {
-		return nil, err
-	}
-	records := make([]statsExtractedRequest, len(rows))
-	for i, row := range rows {
-		records[i].StatsLedgerLine = row
-	}
-	merged := mergeStatsLedger(records, otel)
-	result := merged[:0]
-	for _, row := range merged {
-		at := sessionTime(row.End)
-		if !at.Before(from) && at.Before(to) {
-			result = append(result, row)
-		}
-	}
-	// Narrow queries can discard most of the months used for matching.
-	// Keep those discarded rows out of the range's cached backing array.
-	if len(result) < cap(merged)/2 {
-		return slices.Clone(result), nil
-	}
-	clear(merged[len(result):])
-	return result, nil
+func statsMergedSlice(merged []statsMergedRequest, from, to time.Time) (first, last int) {
+	first = sort.Search(len(merged), func(i int) bool { return !merged[i].end.Before(from) })
+	last = first + sort.Search(len(merged)-first, func(i int) bool { return !merged[first+i].end.Before(to) })
+	return first, last
 }
 
 func statsMergedLedgerRange(from, to time.Time) (start, end time.Time) {

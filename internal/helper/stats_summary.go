@@ -24,7 +24,11 @@ type statsSummaryQueue struct {
 
 	ledger      *statsSummaryLedger
 	ledgerTimer *time.Timer
-	titles      *sessionCache // owned by the summary worker
+
+	// Owned by the summary worker.
+	titles *sessionCache
+	prices *statsSummaryPrices
+	cursor statsSummaryCursor
 }
 
 func (s *serveState) statsSummary(ctx context.Context, req *proto.Request, p proto.StatsSummaryParams) (any, error) {
@@ -73,24 +77,29 @@ func (s *serveState) readStatsSummary(ctx context.Context, p proto.StatsSummaryP
 	}
 
 	var merged []statsMergedRequest
+	var priced []statsRowPrice
 	var configured statsRoots
+	home, homeErr := s.cli.env.homeDir()
+	table := statsSummaryBuiltin
+	if homeErr == nil {
+		table = s.statsSummaries.loadPrices(home)
+	}
+	var maxAge time.Duration
+	if p.Scan != nil && !*p.Scan && p.MaxAge != nil {
+		maxAge = time.Duration(*p.MaxAge) * time.Millisecond
+	}
 	from, to := sessionTime(p.From), sessionTime(p.To)
 	dir, err := s.cli.openStatsDir(false)
 	switch {
 	case err == nil:
 		defer dir.Close()
-		merged, result.Gaps, err = s.statsSummaries.readLedger(ctx, dir, from, to)
+		merged, priced, result.Gaps, err = s.statsSummaries.readLedger(ctx, dir, from, to, maxAge, table)
 		if err != nil {
 			return result, statsSummaryReadError(err)
 		}
 		configured, _ = loadStatsRoots(dir)
 		if scanned == "" {
-			if cursor, err := readStatsCursor(dir); err == nil {
-				completed := proto.StatsScanResult{ScannedAt: cursor.ScannedAt}
-				if completed.Validate() == nil {
-					scanned = completed.ScannedAt
-				}
-			}
+			scanned = s.statsSummaries.scannedAt(dir)
 		}
 	case os.IsNotExist(err), errors.Is(err, errors.ErrUnsupported):
 		s.statsSummaries.clearLedger()
@@ -101,13 +110,11 @@ func (s *serveState) readStatsSummary(ctx context.Context, p proto.StatsSummaryP
 		return result, statsSummaryReadError(err)
 	}
 	result.ScannedAt = scanned
-	home, err := s.cli.env.homeDir()
-	prices := statsBuiltinPrices
-	if err == nil {
-		prices, result.PriceFileError = loadStatsPrices(home)
-	}
+	result.PriceFileError = table.fileError
 	result.Roots = statsSummaryRoots(s.cli.env, home, configured, p.Filter[proto.StatsByAgent])
-	titleTargets, err := groupStatsSummary(ctx, merged, p, prices, &result)
+	titleTargets, err := groupStatsSummary(ctx, merged, p, func(t *proto.StatsTotals, i int, row *statsMergedRequest) *proto.Error {
+		return addPricedStatsTotal(t, row, priced[i])
+	}, &result)
 	if err != nil {
 		return result, err
 	}
