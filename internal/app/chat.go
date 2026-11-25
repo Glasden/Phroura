@@ -235,7 +235,10 @@ func (a *App) chatNote(name, kind, file string, proc agentProcess, same bool, mo
 		a.chatModelTake(cs, cs.live, false)
 		cs.liveWindowTake()
 	}
-	if cs.path != file || agentChanged || apiProcessChanged {
+	moved := cs.path != "" && cs.path != file && !agentChanged && !apiProcessChanged && chatSameRecord(kind, cs.path, file)
+	if moved {
+		a.chatMoved(name, cs, file)
+	} else if cs.path != file || agentChanged || apiProcessChanged {
 		var base view.ChatModelState
 		if spec, _ := proto.LookupAgent(kind); same && !agentChanged && !spec.ChatModelLive {
 			base = cs.pane.AgentModel
@@ -316,6 +319,57 @@ func (a *App) chatFollow(name string, cs *chatState, kind, file string, base vie
 		a.chatPromptForget(cs)
 	}
 	a.chatForget(cs)
+}
+
+// chatMoved takes a hook naming the record a Chat reads at another path, the same
+// conversation's: Claude Code moves a conversation's record, with the folder of its
+// subagents beside it, into the project directory of a worktree it enters and back as
+// it leaves (EnterWorktree, ExitWorktree; a rename, 2.1.332). What shows of it stays,
+// the Chat's rows and what was read beside them: each subscription ends at the old
+// path, and the next goes on at the new one from where it was, as after a reconnection
+// (protocol §6.13). The serve starts over only if the file there is not the one read.
+// Followed as another record, the Chat emptied and filled again: a flash. UI thread.
+func (a *App) chatMoved(name string, cs *chatState, file string) {
+	from := cs.barRecord()
+	a.chatRepath(cs, file)
+	if sub, shown := cs.sub, cs.pane.Sub; sub != nil && shown != nil {
+		spec, _ := proto.LookupAgent(cs.agent)
+		if record := spec.SubagentRecord(file, shown.Run, shown.ID); record != "" {
+			a.chatRepath(sub, record)
+		} else {
+			a.chatSubDrop(cs)
+		}
+	}
+	a.boardEnd(cs)
+	a.boardStopRetry(cs)
+	cs.board.wait, cs.board.gone = 0, false
+	a.swarmEnd(cs)
+	a.swarmStopRetry(cs)
+	cs.swarm.wait = 0
+	if tab := a.statsTabFor(name); tab != nil {
+		a.statsEnd(tab)
+		tab.wait = 0
+	}
+	cs.statsGone = false
+	a.chatBarMoved(from, cs.barRecord())
+}
+
+// chatRepath has cs read its record at file, where the file it read went (chatMoved).
+func (a *App) chatRepath(cs *chatState, file string) {
+	a.chatEndSubscription(cs)
+	a.chatStopRetry(cs)
+	cs.wait = 0
+	cs.path = file
+	if cs.pane.Phase == view.ChatGone {
+		// The old path read as gone before word came of where the file went: the rows
+		// still there are its, and the next subscription's reset puts them right.
+		cs.known = false
+		cs.pane.Phase = view.ChatLive
+		return
+	}
+	// A subscription that ended as the file left its path left nothing to go on from
+	// (chatRows): this is where the file went, and the serve checks it is the one.
+	cs.known = cs.file != ""
 }
 
 // chatAgentGone takes the end of the agent in a session: its Chat stays on screen for

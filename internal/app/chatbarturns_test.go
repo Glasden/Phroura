@@ -87,6 +87,20 @@ func TestChatBarTurnsSubscriptionAndPath(t *testing.T) {
 	}
 }
 
+// TestChatBarTurnsMovedRecord: the serve may tell a conversation's turns by the path its
+// record had before it moved (chatMoved): they are the same conversation's.
+func TestChatBarTurnsMovedRecord(t *testing.T) {
+	w := chatBarTurns{subscribed: true, panes: map[string]*proto.PaneTurns{
+		"%1": {Pane: "%1", Agent: proto.AgentClaude, Path: chatRecord, Turns: []proto.Turn{{Steps: 3}}},
+	}}
+	if got := w.latest(chatBarRecord{proto.AgentClaude, chatMovedRecord}); got == nil || got.Steps != 3 {
+		t.Fatalf("the moved record's turn: %+v", got)
+	}
+	if got := w.latest(chatBarRecord{proto.AgentClaude, chatOther}); got != nil {
+		t.Fatalf("another conversation's turn: %+v", got)
+	}
+}
+
 func TestChatBarTurnsMergesDeltasBeforeBaseline(t *testing.T) {
 	w := chatBarTurns{panes: map[string]*proto.PaneTurns{
 		"%1": {Pane: "%1", Agent: proto.AgentClaude, Path: chatRecord, Turns: []proto.Turn{{Steps: 12}}},

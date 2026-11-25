@@ -129,6 +129,22 @@ func (a *App) removeChatBarStats(c *connection, key chatBarRecord, sub *chatBarS
 	}
 }
 
+// chatBarMoved has the bar's numbers of a record follow it to where it went
+// (chatMoved): what they show stays till the subscription at the new path tells them
+// again.
+func (a *App) chatBarMoved(from, to chatBarRecord) {
+	b := &a.barStats
+	sub := b.records[from]
+	if sub == nil || from == to {
+		return
+	}
+	a.removeChatBarStats(a.current, from, sub)
+	sub.id, sub.wait, sub.gone = "", 0, false
+	if _, taken := b.records[to]; !taken {
+		b.records[to] = sub
+	}
+}
+
 func (a *App) subscribeChatBarStats(c *connection, key chatBarRecord, sub *chatBarStatsSub) {
 	id := a.nextStatsID()
 	sub.id = id // The first event can arrive before the reply.

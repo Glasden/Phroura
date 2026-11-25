@@ -139,7 +139,8 @@ func (w *chatBarTurns) latest(key chatBarRecord) *proto.Turn {
 		return p.Pane < found.Pane
 	}
 	for _, pane := range w.panes {
-		if pane != nil && pane.Path == key.path && pane.Agent == key.agent && len(pane.Turns) != 0 && better(pane) {
+		// The serve may still tell a record by the path it had before it moved (chatMoved).
+		if pane != nil && pane.Agent == key.agent && chatSameRecord(key.agent, pane.Path, key.path) && len(pane.Turns) != 0 && better(pane) {
 			found = pane
 		}
 	}

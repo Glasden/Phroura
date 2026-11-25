@@ -191,6 +191,48 @@ func TestStatsTabFollowsRecordAndNewServe(t *testing.T) {
 	until(t, h.p.drain, tab.model.Data.Live)
 }
 
+// TestChatRecordMovedKeepsItsNumbers: the bar's numbers and the stats tab follow a
+// conversation's record that moved (chatMoved): what they showed stays till the
+// subscriptions at the new path tell them again, and what the old ones still send is
+// nobody's.
+func TestChatRecordMovedKeepsItsNumbers(t *testing.T) {
+	h := chatApp(t)
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatRecord))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	pane := h.a.m.Chats["one"]
+	subs, _ := h.waitStatsCalls(t, 1, 0)
+	h.notifyBarStats(t, subs[0].SubscriptionID, 19)
+	until(t, h.p.drain, func() bool { return pane.BarStats != nil })
+	h.a.do(view.Action{Kind: view.DoStatsShow, Session: "one"})
+	tab := h.a.statsTabFor("one")
+	subs, _ = h.waitStatsCalls(t, 2, 0)
+	h.f.statsNotify(t, subs[1].SubscriptionID)
+	until(t, h.p.drain, tab.model.Data.Live)
+	shown := pane.BarStats
+
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatMovedRecord))
+	h.a.AfterFrame()
+	if pane.BarStats != shown || !tab.model.Data.Got() {
+		t.Fatal("what the numbers showed went as the record moved")
+	}
+	subs, unsubs := h.waitStatsCalls(t, 4, 2)
+	if !slices.Contains(unsubs, subs[0].SubscriptionID) || !slices.Contains(unsubs, subs[1].SubscriptionID) {
+		t.Fatalf("ended %q of %+v", unsubs, subs)
+	}
+	var summary string
+	for _, s := range subs[2:] {
+		if s.Path != chatMovedRecord {
+			t.Fatalf("subscribed %+v", s)
+		}
+		if s.Summary {
+			summary = s.SubscriptionID
+		}
+	}
+	h.notifyBarStats(t, subs[0].SubscriptionID, 20)
+	h.notifyBarStats(t, summary, 21)
+	until(t, h.p.drain, func() bool { return pane.BarStats != nil && pane.BarStats.Summary.Turns == 21 })
+}
+
 func TestStatsTabFinalFailureFollowsConversation(t *testing.T) {
 	for _, code := range []int{proto.CodeNotFound, proto.CodeUnsupported, proto.CodeMethodNotFound, proto.CodeInvalidParams} {
 		t.Run(fmt.Sprint(code), func(t *testing.T) {

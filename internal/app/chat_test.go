@@ -29,6 +29,9 @@ const (
 	chatOther       = "/home/u/.claude/projects/-home-u-proj/9d4e1b.jsonl"
 	codexChatRecord = "/home/u/.codex/sessions/2026/11/09/rollout-2026-11-09T09-00-00-019a65de-02c0-7890-9012-345678901234.jsonl"
 	piChatRecord    = "/home/u/.pi/agent/sessions/--home-u-proj--/2026-11-17T01-00-00-000Z_019a65de-02c0-7890-9012-345678901234.jsonl"
+	// chatMovedRecord is chatRecord's conversation as Claude Code moves it into a
+	// worktree it enters.
+	chatMovedRecord = "/home/u/.claude/projects/-home-u-proj--claude-worktrees-fix/8f3c2a.jsonl"
 )
 
 func TestChatSameRecord(t *testing.T) {
@@ -1313,6 +1316,141 @@ func TestChatAnotherRecordStartsOver(t *testing.T) {
 	h.f.mu.Unlock()
 	if !slices.Equal(calls, want) {
 		t.Fatalf("calls %q, want %q", calls, want)
+	}
+}
+
+// TestChatRecordMovedGoesOn: Claude Code moves a conversation's record into the project
+// directory of a worktree it enters, and back as it leaves. A hook naming the same
+// conversation at another path names no other record: what shows stays, and the Chat
+// goes on at the new path from where it was, whether the hook comes before the old
+// subscription ends, after it ended as the file left, or after the old path read as gone.
+func TestChatRecordMovedGoesOn(t *testing.T) {
+	t.Run("hook first", func(t *testing.T) {
+		h := chatApp(t)
+		pane := h.shown(t)
+		first := h.f.subscribes()[0].SubscriptionID
+		h.a.applyStatus(chatHook("one", proto.StateRunning, chatMovedRecord))
+		if len(pane.Items()) != 2 || pane.Phase != view.ChatLive {
+			t.Fatalf("emptied as it moved: %d rows, phase %d", len(pane.Items()), pane.Phase)
+		}
+		h.a.AfterFrame()
+		until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+		sub := h.f.subscribes()[1]
+		if sub.Path != chatMovedRecord || sub.After == nil || *sub.After != 300 || sub.File != "1:2" {
+			t.Fatalf("subscribed %+v", sub)
+		}
+		h.f.mu.Lock()
+		calls := slices.Clone(h.f.calls)
+		h.f.mu.Unlock()
+		if want := []string{"sub " + first, "unsub " + first, "sub " + sub.SubscriptionID}; !slices.Equal(calls, want) {
+			t.Fatalf("calls %q, want %q", calls, want)
+		}
+		// The old one's end, on its way, is nobody's; the new one goes on.
+		h.f.rows(t, proto.ChatRowsParams{SubscriptionID: first, Start: 300, End: 300, Rows: []proto.ChatRow{}, Ended: true})
+		h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Start: 300, End: 400,
+			Rows: []proto.ChatRow{{Offset: 300, Kind: proto.ChatKindText, Text: "more"}}})
+		until(t, h.p.drain, func() bool { return len(pane.Items()) == 3 })
+		if h.retries() != 0 || h.a.chats["one"].path != chatMovedRecord || pane.Phase != view.ChatLive {
+			t.Fatalf("%d retries, path %q, phase %d", h.retries(), h.a.chats["one"].path, pane.Phase)
+		}
+		// And back, as it leaves the worktree.
+		h.a.applyStatus(chatHook("one", proto.StateRunning, chatRecord))
+		h.a.AfterFrame()
+		until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 3 })
+		if back := h.f.subscribes()[2]; back.Path != chatRecord || back.After == nil || *back.After != 400 || back.File != "1:2" || len(pane.Items()) != 3 {
+			t.Fatalf("subscribed %+v, %d rows", back, len(pane.Items()))
+		}
+	})
+	t.Run("ended first", func(t *testing.T) {
+		h := chatApp(t)
+		pane := h.shown(t)
+		first := h.f.subscribes()[0].SubscriptionID
+		h.f.rows(t, proto.ChatRowsParams{SubscriptionID: first, Start: 300, End: 300, Rows: []proto.ChatRow{}, Ended: true})
+		until(t, h.p.drain, func() bool { return h.retries() == 1 })
+		h.a.applyStatus(chatHook("one", proto.StateRunning, chatMovedRecord))
+		h.a.AfterFrame()
+		until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+		sub := h.f.subscribes()[1]
+		if sub.Path != chatMovedRecord || sub.After == nil || *sub.After != 300 || sub.File != "1:2" {
+			t.Fatalf("subscribed %+v", sub)
+		}
+		if h.retries() != 0 || len(pane.Items()) != 2 || pane.Phase != view.ChatLive {
+			t.Fatalf("%d retries, %d rows, phase %d", h.retries(), len(pane.Items()), pane.Phase)
+		}
+	})
+	t.Run("gone first", func(t *testing.T) {
+		h := chatApp(t)
+		pane := h.shown(t)
+		first := h.f.subscribes()[0].SubscriptionID
+		h.f.rows(t, proto.ChatRowsParams{SubscriptionID: first, Start: 300, End: 300, Rows: []proto.ChatRow{}, Ended: true})
+		until(t, h.p.drain, func() bool { return h.retries() == 1 })
+		h.fireTimers()
+		h.a.AfterFrame()
+		until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+		h.f.rows(t, proto.ChatRowsParams{SubscriptionID: h.f.subscribes()[1].SubscriptionID, Reset: true, Rows: []proto.ChatRow{}})
+		until(t, h.p.drain, func() bool { return pane.Phase == view.ChatGone })
+		h.a.applyStatus(chatHook("one", proto.StateRunning, chatMovedRecord))
+		if pane.Phase != view.ChatLive || len(pane.Items()) != 2 {
+			t.Fatalf("phase %d, %d rows", pane.Phase, len(pane.Items()))
+		}
+		h.a.AfterFrame()
+		until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 3 })
+		// What the server said of the old path was lost with it: from the end, in place.
+		sub := h.f.subscribes()[2]
+		if sub.Path != chatMovedRecord || sub.After != nil || sub.File != "" {
+			t.Fatalf("subscribed %+v", sub)
+		}
+		h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Reset: true, File: "1:2", Start: 100, End: 400, Rows: []proto.ChatRow{
+			{Offset: 100, Kind: proto.ChatKindUser, Text: "hello"}, {Offset: 200, Kind: proto.ChatKindText, Text: "hi"},
+			{Offset: 300, Kind: proto.ChatKindText, Text: "more"}}})
+		until(t, h.p.drain, func() bool { return len(pane.Items()) == 3 })
+	})
+}
+
+// TestChatRecordMovedTakesItsSubagents: the record of a subagent the subagents tab shows
+// and the subscription to the conversation's subagents move with the conversation's
+// record, the folder beside it going too: what they showed stays, and each goes on at
+// the new path.
+func TestChatRecordMovedTakesItsSubagents(t *testing.T) {
+	const (
+		subID    = "a88e9e908d2e49469"
+		movedSub = "/home/u/.claude/projects/-home-u-proj--claude-worktrees-fix/8f3c2a/subagents/agent-" + subID + ".jsonl"
+	)
+	h := chatApp(t)
+	pane := h.shown(t)
+	until(t, h.p.drain, func() bool { return len(h.f.boardSubscribes()) == 1 })
+	board := h.f.boardSubscribes()[0]
+	running := &proto.ChatAgents{Subagents: []proto.ChatSubagent{{ID: subID, ToolID: "t1", State: proto.ChatAgentRunning}}}
+	h.f.board(t, proto.SubagentsChangedParams{SubscriptionID: board.SubscriptionID, Agents: running})
+	until(t, h.p.drain, func() bool { _, _, got := pane.Board(); return got })
+	h.a.do(view.Action{Kind: view.DoChatAgentShow, Session: "one", ID: subID})
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: h.f.subscribes()[1].SubscriptionID, Reset: true, File: "1:9", Start: 50, End: 300, Rows: []proto.ChatRow{
+		{Offset: 50, Kind: proto.ChatKindUser, Text: "the task"}, {Offset: 200, Kind: proto.ChatKindText, Text: "on it"}}})
+	sub := pane.Sub.Pane
+	until(t, h.p.drain, func() bool { return sub.Phase == view.ChatLive })
+
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatMovedRecord))
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 4 && len(h.f.boardSubscribes()) == 2 })
+	var moved *proto.ChatSubscribeParams
+	for _, s := range h.f.subscribes()[2:] {
+		if s.Path == movedSub {
+			moved = &s
+		}
+	}
+	if moved == nil || moved.After == nil || *moved.After != 300 || moved.File != "1:9" {
+		t.Fatalf("the subagent's record: %+v", h.f.subscribes()[2:])
+	}
+	if pane.Sub == nil || pane.Sub.Pane != sub || len(sub.Items()) != 2 {
+		t.Fatalf("the subagent's record went as it moved: %+v", pane.Sub)
+	}
+	if got := h.f.boardSubscribes()[1]; got.Path != chatMovedRecord || !slices.Contains(h.f.boardUnsubscribes(), board.SubscriptionID) {
+		t.Fatalf("the subagents: %+v, ended %q", got, h.f.boardUnsubscribes())
+	}
+	if a, _, got := pane.Board(); !got || len(a.Subagents) != 1 {
+		t.Fatal("what the subagents did went as the record moved")
 	}
 }
 
