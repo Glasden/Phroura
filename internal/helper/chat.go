@@ -309,7 +309,7 @@ func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams)
 		c.mu.Unlock()
 		result, _, _, _, err = chatBackwardBranch(ctx, f, reader, branch, p.Before, p.Limit())
 	} else {
-		result, _, _, _, err = chatBackwardFiltered(ctx, f, reader, p.Before, p.Limit(), validity)
+		result, _, _, _, err = chatBackwardFiltered(ctx, f, reader, p.Before, p.Limit(), validity, nil)
 	}
 	if err != nil {
 		return nil, chatNotFound()
@@ -356,7 +356,8 @@ func chatHistoryForwardFiltered(ctx context.Context, f *os.File, a chatReader, s
 // what it came to not a record or the terminal gone.
 func (s *serveState) chatWait(ctx context.Context, req *proto.Request, p proto.ChatSubscribeParams, c *chatSubscription, finish func()) (os.FileInfo, string, bool) {
 	c.queue.refresh(ctx, s, p, 0)
-	if c.queue.notify(req, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, Rows: []proto.ChatRow{}}, c.queue.change(s)) != nil {
+	if c.queue.notify(req, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, Rows: []proto.ChatRow{}},
+		c.queue.change(ctx, s, p, true, false)) != nil {
 		return nil, "", false
 	}
 	ticker := time.NewTicker(chatPoll)
@@ -381,8 +382,8 @@ func (s *serveState) chatWait(ctx context.Context, req *proto.Request, p proto.C
 		switch {
 		case errors.Is(err, errChatMissing):
 			c.queue.refresh(ctx, s, p, 0)
-			if queue := c.queue.change(s); queue != nil {
-				if c.queue.notify(req, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Rows: []proto.ChatRow{}}, queue) != nil {
+			if change := c.queue.change(ctx, s, p, false, false); !change.empty() {
+				if c.queue.notify(req, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Rows: []proto.ChatRow{}}, change) != nil {
 					return nil, "", false
 				}
 			}
@@ -448,12 +449,32 @@ func (r *chatReverse) previous(ctx context.Context, end int64) (int64, error) {
 			}
 		}
 		upto := int(pos - r.base)
-		if i := bytes.LastIndexByte(r.buf[:upto], '\n'); i >= 0 {
-			return r.base + int64(i) + 1, nil
+		from := int(max(r.floor-r.base, 0))
+		if i := bytes.LastIndexByte(r.buf[from:upto], '\n'); i >= 0 {
+			return r.base + int64(from+i) + 1, nil
 		}
 		pos = r.base
 	}
 	return r.floor, nil
+}
+
+// completeRange stops at the scan floor without treating a fragment cut by
+// that floor as a record.
+func (r *chatReverse) completeRange(ctx context.Context, end int64) (chatRecordRange, error) {
+	if end <= r.floor {
+		return chatRecordRange{}, nil
+	}
+	start, err := r.previous(ctx, end)
+	if err != nil {
+		return chatRecordRange{}, err
+	}
+	if start == r.floor && start > 0 {
+		boundary, err := chatBoundary(r.f, start, end)
+		if err != nil || !boundary {
+			return chatRecordRange{}, err
+		}
+	}
+	return chatRecordRange{start, end}, nil
 }
 func chatLastComplete(ctx context.Context, f *os.File, size int64) (int64, error) {
 	if size == 0 {
@@ -569,22 +590,28 @@ func chatRowsSize(rows []proto.ChatRow) int { b, _ := json.Marshal(rows); return
 type chatRecordRange struct{ start, end int64 }
 
 func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, limit int) (proto.ChatHistoryResult, *proto.ChatMeta, *proto.ChatModel, *proto.ChatContext, error) {
-	return chatBackwardFiltered(ctx, f, a, before, limit, nil)
+	return chatBackwardFiltered(ctx, f, a, before, limit, nil, nil)
 }
 
-func chatBackwardFiltered(ctx context.Context, f *os.File, a chatReader, before int64, limit int, validity chatRecordValidity) (proto.ChatHistoryResult, *proto.ChatMeta, *proto.ChatModel, *proto.ChatContext, error) {
+func chatBackwardFiltered(ctx context.Context, f *os.File, a chatReader, before int64, limit int,
+	validity chatRecordValidity, suggestion *chatSuggestionBack) (proto.ChatHistoryResult, *proto.ChatMeta, *proto.ChatModel, *proto.ChatContext, error) {
 	reverse := chatReverse{f: f}
-	return chatBackwardFilteredRecords(ctx, f, a, before, limit, func(ctx context.Context, cursor int64) (chatRecordRange, error) {
-		start, err := reverse.previous(ctx, cursor)
-		return chatRecordRange{start, cursor}, err
-	}, validity)
+	return chatBackwardFilteredRecords(ctx, f, a, before, limit, func(ctx context.Context, cursor int64, lookbackOnly bool) (chatRecordRange, error) {
+		if lookbackOnly {
+			reverse.floor = max(0, before-suggestion.budget)
+		}
+		return reverse.completeRange(ctx, cursor)
+	}, validity, suggestion)
 }
 
 func chatBackwardRecords(ctx context.Context, f *os.File, a chatReader, before int64, limit int, previous func(context.Context, int64) (chatRecordRange, error)) (proto.ChatHistoryResult, *proto.ChatMeta, *proto.ChatModel, *proto.ChatContext, error) {
-	return chatBackwardFilteredRecords(ctx, f, a, before, limit, previous, nil)
+	return chatBackwardFilteredRecords(ctx, f, a, before, limit, func(ctx context.Context, cursor int64, _ bool) (chatRecordRange, error) {
+		return previous(ctx, cursor)
+	}, nil, nil)
 }
 
-func chatBackwardFilteredRecords(ctx context.Context, f *os.File, a chatReader, before int64, limit int, previous func(context.Context, int64) (chatRecordRange, error), validity chatRecordValidity) (proto.ChatHistoryResult, *proto.ChatMeta, *proto.ChatModel, *proto.ChatContext, error) {
+func chatBackwardFilteredRecords(ctx context.Context, f *os.File, a chatReader, before int64, limit int,
+	previous func(context.Context, int64, bool) (chatRecordRange, error), validity chatRecordValidity, suggestion *chatSuggestionBack) (proto.ChatHistoryResult, *proto.ChatMeta, *proto.ChatModel, *proto.ChatContext, error) {
 	result := proto.ChatHistoryResult{Start: before, Rows: []proto.ChatRow{}}
 	var meta *proto.ChatMeta
 	var back chatModelBack
@@ -594,33 +621,47 @@ func chatBackwardFilteredRecords(ctx context.Context, f *os.File, a chatReader, 
 	scanned := int64(0)
 	count, size := 0, 2
 	var groups [][]proto.ChatRow
-	for cursor > 0 && scanned < proto.MaxChatScanBytes {
+	pageComplete := false
+	for cursor > 0 && scanned < proto.MaxChatScanBytes &&
+		(!pageComplete || suggestion != nil && !suggestion.done && scanned < suggestion.budget) {
 		if err := ctx.Err(); err != nil {
 			return result, meta, nil, usage, err
 		}
-		record, err := previous(ctx, cursor)
+		record, err := previous(ctx, cursor, pageComplete)
 		if err != nil {
 			return result, meta, nil, usage, err
 		}
 		if record.end == 0 {
-			result.Start = 0
+			if suggestion == nil {
+				result.Start = 0
+			}
 			break
 		}
 		scanned += record.end - record.start
+		cursor = record.start
 		if !validity.valid(record.start) {
-			cursor, result.Start = record.start, record.start
+			if !pageComplete {
+				result.Start = record.start
+			}
 			continue
 		}
 		rows, recordMeta, recordModel, recordContext, encodedSize, err := chatRecordSized(f, a, record.start, record.end)
 		if err != nil {
 			return result, meta, nil, usage, err
 		}
+		if suggestion != nil && scanned <= suggestion.budget {
+			suggestion.observe(rows)
+		}
+		if pageComplete {
+			continue
+		}
 		n := 0
 		if len(rows) > 0 {
 			n = encodedSize - 1
 		}
 		if count > 0 && (count+len(rows) > limit || size+n > proto.MaxChatRowsBytes) {
-			break
+			pageComplete = true
+			continue
 		}
 		// The first usage or compaction seen backwards decides this reset's usage.
 		if !contextFound && (recordContext.compacted || recordContext.usage != nil) {
@@ -638,11 +679,11 @@ func chatBackwardFilteredRecords(ctx context.Context, f *os.File, a chatReader, 
 		}
 		count += len(rows)
 		size += n
-		cursor = record.start
 		result.Start = record.start
-		if count >= limit {
-			break
-		}
+		pageComplete = count >= limit
+	}
+	if suggestion != nil {
+		suggestion.finish(cursor == 0 && suggestion.budget > 0 && scanned <= suggestion.budget)
 	}
 	for i := len(groups) - 1; i >= 0; i-- {
 		result.Rows = append(result.Rows, groups[i]...)
@@ -923,25 +964,34 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		if rewind != nil {
 			validity = rewind.invalid
 		}
-		result, resetMeta, resetModel, resetUsage, err := chatBackwardFiltered(ctx, f, selected, end, p.Limit(), validity)
+		var suggestion *chatSuggestionBack
+		if c.queue.hasSuggestion() {
+			budget := int64(proto.MaxChatScanBytes)
+			if !rewound {
+				// Locating the complete-record boundary already scanned the
+				// unfinished suffix. Charge it to the same lookback budget.
+				budget = max(0, budget-(size-end))
+			}
+			suggestion = &chatSuggestionBack{budget: budget}
+		}
+		result, resetMeta, resetModel, resetUsage, err := chatBackwardFiltered(ctx, f, selected, end, p.Limit(), validity, suggestion)
 		if err != nil {
 			return false
+		}
+		if suggestion != nil {
+			c.queue.saveSuggestionOutcome(size, end, suggestion)
 		}
 		if value, checked := metaPoll.refresh(ctx, s, p.Session, true); checked {
 			resetMeta = value
 		}
 		agents, delegations := readChanges()
 		c.queue.refresh(ctx, s, p, size)
-		queue := c.queue.change(s)
 		if rewound {
 			agents, delegations = sentAgents, emittedDelegations
-			if queue == nil && c.queue != nil {
-				queue = c.queue.emitted
-			}
 		}
 		event := proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end,
 			Rows: result.Rows, Meta: resetMeta, Model: resetModel, Context: resetUsage, Agents: agents, Delegations: delegations}
-		if c.queue.notify(req, event, queue) != nil {
+		if c.queue.notify(req, event, c.queue.change(ctx, s, p, true, rewound)) != nil {
 			return false
 		}
 		cursor, emitted = end, end
@@ -987,6 +1037,7 @@ tail:
 		c.queue.refresh(ctx, s, p, info.Size())
 		rows := []proto.ChatRow{}
 		batchBytes := 2
+		batchStart := cursor
 		scanned := int64(0)
 		for cursor < info.Size() && scanned < proto.MaxChatScanBytes {
 			var record pendingRecord
@@ -1073,21 +1124,34 @@ tail:
 		if usage != nil && (emittedUsage == nil || *usage != *emittedUsage) {
 			changedUsage = usage
 		}
-		queue := c.queue.change(s)
+		incomplete := forward.pending && forward.start == cursor && forward.scanned == info.Size()
+		spent := scanned
+		if pending != nil {
+			spent += pending.end - cursor
+		}
+		if incomplete {
+			spent += info.Size() - cursor
+		}
+		atTail := scanned <= proto.MaxChatScanBytes && (cursor == info.Size() || incomplete)
+		if err := c.queue.refreshSuggestionOutcome(ctx, f, selected, info.Size(), cursor, batchStart,
+			max(0, proto.MaxChatScanBytes-spent), atTail, rows); err != nil {
+			return
+		}
+		change := c.queue.change(ctx, s, p, false, false)
 		recordChanged := len(rows) > 0 || changedMeta != nil || changedModel != nil || changedUsage != nil
-		if queue != nil && c.queue.screen != nil && len(rows) == 0 && (recordChanged || c.queue.standalone(queue)) {
-			if c.queue.notify(req, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: rows}, queue) != nil {
+		if len(rows) == 0 && c.queue.screenOnly(change) && (recordChanged || c.queue.standalone(change)) {
+			if c.queue.notify(req, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: rows}, change) != nil {
 				return
 			}
-			queue = nil
+			change = chatSubscriptionValues{}
 		}
-		if recordChanged || c.queue.standalone(queue) {
+		if recordChanged || c.queue.standalone(change) {
 			event := proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: cursor, Rows: rows,
 				Meta: changedMeta, Model: changedModel, Context: changedUsage}
-			if c.queue.notify(req, event, queue) != nil {
+			if c.queue.notify(req, event, change) != nil {
 				return
 			}
-			queue = nil
+			change = chatSubscriptionValues{}
 			emitted = cursor
 			if changedMeta != nil {
 				emittedMeta = changedMeta
@@ -1099,7 +1163,7 @@ tail:
 		if agents != nil || delegations != nil {
 			event := proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted,
 				Rows: []proto.ChatRow{}, Agents: agents, Delegations: delegations}
-			if c.queue.notify(req, event, queue) != nil {
+			if c.queue.notify(req, event, change) != nil {
 				return
 			}
 		}

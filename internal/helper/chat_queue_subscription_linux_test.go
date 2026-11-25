@@ -268,11 +268,20 @@ func chatQueueCodexEnv(t *testing.T) (Env, string, string) {
 		{300, 200, 200, 200, "codex", nil},
 	})
 	writeTestFile(t, path.Join(env.ProcRoot, "300/stat"), "300 (codex) S 200 200 100 34817 200"+strings.Repeat(" 0", 13)+" 12345\n")
-	dir := t.TempDir()
+	env, screen, calls := chatQueueScreenEnv(t, env)
 	for _, pid := range []string{"200", "300"} {
-		writeTestFile(t, path.Join(env.ProcRoot, pid, "environ"), "CODEX_HOME="+path.Join(dir, "codex")+"\x00")
+		writeTestFile(t, path.Join(env.ProcRoot, pid, "environ"), "CODEX_HOME="+path.Join(path.Dir(screen), "codex")+"\x00")
 	}
+	return env, screen, calls
+}
+
+func chatQueueScreenEnv(t *testing.T, env Env) (Env, string, string) {
+	t.Helper()
+	dir := t.TempDir()
 	screen, calls, tmux := path.Join(dir, "screen"), path.Join(dir, "calls"), path.Join(dir, "tmux")
+	beforeScreen := path.Join(dir, "before-screen")
+	pane := path.Join(dir, "pane")
+	writeTestFile(t, pane, "100 0 0\n")
 	writeTestFile(t, calls, "")
 	writeTestFile(t, tmux, fmt.Sprintf(`#!/bin/sh
 case "$*" in
@@ -280,18 +289,20 @@ case "$*" in
   *" list-sessions "*) exit 1 ;;
   *"display-message -p -t =ph-code-1:"*"capture-pane -e -p -t =ph-code-1:"*)
     printf 'screen\n' >> %s
+    if [ -x %s ]; then %s; fi
     /bin/cat %s
     ;;
   *"display-message -p -t =ph-code-1:"*)
     printf 'pane\n' >> %s
-    printf '100 0 0\n'
+    /bin/cat %s
     ;;
   *)
     printf 'unexpected\n' >> %s
     exit 1
     ;;
 esac
-`, shellQuote(calls), shellQuote(screen), shellQuote(calls), shellQuote(calls)))
+`, shellQuote(calls), shellQuote(beforeScreen), shellQuote(beforeScreen),
+		shellQuote(screen), shellQuote(calls), shellQuote(pane), shellQuote(calls)))
 	if err := os.Chmod(tmux, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -573,10 +584,14 @@ func TestChatQueueSubscriptionWithoutScreen(t *testing.T) {
 	if err := peer.call(proto.MethodChatSubscribe, p, nil); err != nil {
 		t.Fatal(err)
 	}
-	if first := chatEvent(t, peer); !first.Reset || first.Queue != nil {
+	if first := chatEvent(t, peer); !first.Reset || first.Queue != nil || first.Recap != nil {
 		t.Fatalf("Codex without session = %+v", first)
 	}
-	assertChatQueue(t, chatSubscribeTest(t, peer, chatTestFile(t, ""), 1), false)
+	claude := chatSubscribeTest(t, peer, chatTestFile(t, ""), 1)
+	assertChatQueue(t, claude, false)
+	if claude.Suggestion != nil {
+		t.Fatalf("Claude without session = %+v", claude)
+	}
 	// A Claude child's transcript is also excluded from the queue feature.
 	child := path.Join(t.TempDir(), "projects", "project", "chat", "subagents", "agent-a.jsonl")
 	writeTestFile(t, child, "")

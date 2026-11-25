@@ -341,7 +341,7 @@ func TestClaudeSelfStateTranscriptCache(t *testing.T) {
 		t.Fatal("PID reuse retained stale path")
 	}
 	for i := range maxAgentStatePaths + 1 {
-		claudeStateTranscript(env, cache, config, "1", 200, "bounded-"+strconv.Itoa(i), "/workspace/app")
+		claudeStateTranscript(env, cache, config, "1", 200, "bounded-"+strconv.Itoa(i), "/workspace/app", true)
 		if len(cache.paths) > maxAgentStatePaths {
 			t.Fatal("unbounded path cache")
 		}
@@ -351,6 +351,29 @@ func TestClaudeSelfStateTranscriptCache(t *testing.T) {
 		workers.Go(func() { _ = selfStateAgent(env, cache) })
 	}
 	workers.Wait()
+}
+
+func TestClaudeSelfStateSuggestionLeavesPredictedPathUnchanged(t *testing.T) {
+	env, config := claudeSelfStateEnv(t)
+	writeClaudeSelfState(t, config, "idle", selfStateSessionID, "/workspace/app")
+	cache := &agentStateCache{}
+	agent := selfStateAgent(env, cache)
+	key := agentStateKey{pid: 200, sessionID: selfStateSessionID}
+	before := cache.paths[key]
+	if before.existed || before.transcript == "" || before.transcript != agent.TranscriptPath {
+		t.Fatal("expected the snapshot to cache a predicted path")
+	}
+	writeTestFile(t, before.transcript, "")
+	if !(claudeAgent{}).ChatSuggestionIdle(env, cache, 200, before.transcript) {
+		t.Fatal("suggestion did not resolve the cached path")
+	}
+	if got := cache.paths[key]; got != before {
+		t.Fatalf("suggestion changed the cached path: %+v -> %+v", before, got)
+	}
+	selfStateAgent(env, cache)
+	if !cache.paths[key].existed {
+		t.Fatal("snapshot did not record that the predicted path now exists")
+	}
 }
 
 // Claude Code moves a conversation's record into the project directory of a

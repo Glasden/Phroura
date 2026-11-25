@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"phroura/internal/proto"
 )
@@ -21,10 +23,11 @@ type turnsSubscription struct {
 }
 
 type turnsState struct {
-	mu       sync.Mutex // serializes handlers with the tmux polling worker
-	snapshot proto.TmuxSnapshot
-	sub      *turnsSubscription
-	records  map[string]*turnsRecord
+	mu         sync.Mutex // serializes handlers with the tmux polling worker
+	snapshot   proto.TmuxSnapshot
+	snapshotAt time.Time
+	sub        *turnsSubscription
+	records    map[string]*turnsRecord
 }
 
 type turnsRecord struct {
@@ -60,7 +63,11 @@ func (r *turnsReader) ChatRecordAtPath(record string, line []byte) ([]proto.Chat
 	} else if json.Unmarshal(line, &header) == nil {
 		r.at = chatRecordAt(header.Timestamp)
 	}
-	return readChatRecord(r.chatReader, record, line)
+	rows, meta, model := readChatRecord(r.chatReader, record, line)
+	// A recap is transcript history outside any turn. Its timestamp still
+	// contributes to the record's LastAt.
+	rows = slices.DeleteFunc(rows, func(row proto.ChatRow) bool { return row.Notice == proto.ChatNoticeRecap })
+	return rows, meta, model
 }
 
 // Keep only the fields summary calculation uses; large patches, tool inputs and
@@ -399,6 +406,7 @@ func (s *serveState) updateTurns(ctx context.Context, snapshot proto.TmuxSnapsho
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	s.turns.snapshot = snapshot
+	s.turns.snapshotAt = time.Now()
 	sub := s.turns.sub
 	if sub == nil {
 		return

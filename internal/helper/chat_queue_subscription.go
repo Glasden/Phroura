@@ -16,18 +16,33 @@ const (
 	chatScreenQueuePaneTTL     = 2 * time.Second
 )
 
-// The subscription worker owns the live queue and the last value sent over
+// The subscription worker owns the live queue and screen values sent over
 // chat.rows. History and the other request handlers never use this state.
 type chatSubscriptionQueue struct {
 	transcript chatTranscriptQueue
 
-	screen      chatScreenQueueReader
-	screenValue proto.ChatQueue
-	screenTimer *time.Timer
-	nextScreen  time.Time
-	screenPane  chatScreenQueuePane
+	screen            chatScreenQueueReader
+	screenValue       proto.ChatQueue
+	suggest           chatScreenSuggestionReader
+	recap             chatScreenRecapReader
+	suggestion        proto.ChatSuggestion
+	recapValue        proto.ChatRecap
+	suggestionOutcome chatSuggestionOutcome
+	screenTimer       *time.Timer
+	nextScreen        time.Time
+	screenPane        chatScreenQueuePane
 
-	emitted *proto.ChatQueue
+	emitted chatSubscriptionValues
+}
+
+type chatSubscriptionValues struct {
+	queue      *proto.ChatQueue
+	suggestion *proto.ChatSuggestion
+	recap      *proto.ChatRecap
+}
+
+func (v chatSubscriptionValues) empty() bool {
+	return v.queue == nil && v.suggestion == nil && v.recap == nil
 }
 
 type chatScreenQueuePane struct {
@@ -53,11 +68,19 @@ func newChatSubscriptionQueue(p proto.ChatSubscribeParams, spec proto.AgentSpec)
 	adapter := lookupAdapter(p.Agent)
 	if reader, ok := adapter.(chatTranscriptQueueReader); ok {
 		if transcript := reader.NewChatTranscriptQueue(p, spec); transcript != nil {
-			return &chatSubscriptionQueue{transcript: transcript}
+			q := &chatSubscriptionQueue{transcript: transcript}
+			if spec.ChatSuggestScreen && p.Session != "" {
+				q.suggest, _ = adapter.(chatScreenSuggestionReader)
+			}
+			return q
 		}
 	}
 	if reader, ok := adapter.(chatScreenQueueReader); ok && spec.ChatQueueScreen && p.Session != "" {
-		return &chatSubscriptionQueue{screen: reader}
+		q := &chatSubscriptionQueue{screen: reader}
+		if spec.ChatRecapScreen {
+			q.recap, _ = adapter.(chatScreenRecapReader)
+		}
+		return q
 	}
 	return nil
 }
@@ -94,7 +117,11 @@ func (q *chatSubscriptionQueue) refresh(ctx context.Context, s *serveState, p pr
 	if running {
 		interval = chatScreenQueueRunningPoll
 	}
-	q.nextScreen = now.Add(interval)
+	q.scheduleScreen(now.Add(interval))
+}
+
+func (q *chatSubscriptionQueue) scheduleScreen(next time.Time) {
+	q.nextScreen = next
 	if q.screenTimer == nil {
 		q.screenTimer = time.NewTimer(time.Until(q.nextScreen))
 	} else {
@@ -104,17 +131,15 @@ func (q *chatSubscriptionQueue) refresh(ctx context.Context, s *serveState, p pr
 
 func (q *chatSubscriptionQueue) readScreen(ctx context.Context, s *serveState, p proto.ChatSubscribeParams) (proto.ChatQueue, bool) {
 	empty := proto.ChatQueue{Items: []proto.ChatQueueItem{}}
-	env := s.cli.env
-	if env.ProcRoot == "" {
-		return empty, false
-	}
-	captureCtx, cancel := context.WithTimeout(ctx, agentScreenTimeout)
-	pane, err := s.captureChatReadyPane(captureCtx, p.Session, true)
-	cancel()
-	if err != nil || !q.screenPane.accepts(ctx, env, pane.pid, p.Agent, p.Path, time.Now()) {
+	q.recapValue = proto.ChatRecap{}
+	pane, ok := q.captureScreen(ctx, s, p)
+	if !ok {
 		return empty, false
 	}
 	value, running := q.screen.ReadChatScreenQueue(pane, func() []string { return s.chatSentTexts(pane.pid) })
+	if !running && q.recap != nil {
+		q.recapValue = q.recap.ReadChatScreenRecap(pane)
+	}
 	if len(value.Items) != 0 {
 		steer := s.agentSteer(p.Agent, q.screenPane.agent.PID)
 		value.SendNow = value.SendNow && steer.SendNow
@@ -125,6 +150,99 @@ func (q *chatSubscriptionQueue) readScreen(ctx context.Context, s *serveState, p
 		}
 	}
 	return value, running
+}
+
+func (q *chatSubscriptionQueue) captureScreen(ctx context.Context, s *serveState, p proto.ChatSubscribeParams) (chatReadyPane, bool) {
+	env := s.cli.env
+	if env.ProcRoot == "" {
+		return chatReadyPane{}, false
+	}
+	captureCtx, cancel := context.WithTimeout(ctx, agentScreenTimeout)
+	pane, err := s.captureChatReadyPane(captureCtx, p.Session, true)
+	cancel()
+	return pane, err == nil && q.screenPane.accepts(ctx, env, pane.pid, p.Agent, p.Path, time.Now())
+}
+
+func (q *chatSubscriptionQueue) refreshSuggestion(ctx context.Context, s *serveState, p proto.ChatSubscribeParams, queued bool) {
+	if queued || q.suggestionOutcome.blocked {
+		q.suggestion = proto.ChatSuggestion{}
+		return
+	}
+	now := time.Now()
+	if now.Before(q.nextScreen) {
+		return
+	}
+	q.suggestion = q.readSuggestion(ctx, s, p)
+	q.scheduleScreen(now.Add(chatScreenQueueIdlePoll))
+}
+
+func (q *chatSubscriptionQueue) readSuggestion(ctx context.Context, s *serveState, p proto.ChatSubscribeParams) proto.ChatSuggestion {
+	env := s.cli.env
+	if env.ProcRoot == "" {
+		return proto.ChatSuggestion{}
+	}
+	capture := func(screen bool) (chatReadyPane, error) {
+		captureCtx, cancel := context.WithTimeout(ctx, agentScreenTimeout)
+		defer cancel()
+		return s.captureChatReadyPane(captureCtx, p.Session, screen)
+	}
+	pane := &q.screenPane
+	if latest, at := s.chatSuggestionPane(p.Session); !at.IsZero() && at.After(pane.validUntil.Add(-chatScreenQueuePaneTTL)) {
+		*pane = chatScreenQueuePane{pid: latest.PID, agent: latest.Agent, validUntil: at.Add(chatScreenQueuePaneTTL)}
+	}
+	// An expired pane binding must be refreshed before trusting its process,
+	// even if that process is still busy after the user switched panes.
+	if !time.Now().Before(pane.validUntil) {
+		current, err := capture(false)
+		if err != nil || current.inMode || current.dead {
+			*pane = chatScreenQueuePane{validUntil: time.Now().Add(chatScreenQueuePaneTTL)}
+			return proto.ChatSuggestion{}
+		}
+		pane.matchesAgent(ctx, env, current.pid, p.Agent, time.Now())
+	}
+	if pane.agent == nil || pane.agent.Kind != p.Agent {
+		return proto.ChatSuggestion{}
+	}
+	pid := pane.agent.PID
+	if !q.suggest.ChatSuggestionIdle(env, &s.selfStates, pid, p.Path) {
+		return proto.ChatSuggestion{}
+	}
+	screen, err := capture(true)
+	// The active pane or Claude's conversation and state can change during
+	// capture. Read the process's self-state again before using the screen.
+	if err != nil {
+		return proto.ChatSuggestion{}
+	}
+	if screen.pid != pane.pid {
+		*pane = chatScreenQueuePane{}
+		return proto.ChatSuggestion{}
+	}
+	if !q.suggest.ChatSuggestionIdle(env, &s.selfStates, pid, p.Path) {
+		return proto.ChatSuggestion{}
+	}
+	return q.suggest.ReadChatScreenSuggestion(screen)
+}
+
+func (s *serveState) chatSuggestionPane(session string) (proto.TmuxPane, time.Time) {
+	s.turns.mu.Lock()
+	defer s.turns.mu.Unlock()
+	for _, candidate := range s.turns.snapshot.Sessions {
+		if candidate.Name != session {
+			continue
+		}
+		for _, window := range candidate.Windows {
+			if window.Active {
+				for _, pane := range window.Panes {
+					if pane.Active {
+						return pane, s.turns.snapshotAt
+					}
+				}
+				break
+			}
+		}
+		break
+	}
+	return proto.TmuxPane{}, s.turns.snapshotAt
 }
 
 func (q *chatSubscriptionQueue) screenTick() <-chan time.Time {
@@ -140,12 +258,16 @@ func (q *chatSubscriptionQueue) stop() {
 	}
 }
 
-func (c *chatScreenQueuePane) accepts(ctx context.Context, env Env, pid int, kind, record string, now time.Time) bool {
+func (c *chatScreenQueuePane) matchesAgent(ctx context.Context, env Env, pid int, kind string, now time.Time) bool {
 	if pid != c.pid || !now.Before(c.validUntil) {
 		c.pid, c.validUntil = pid, now.Add(chatScreenQueuePaneTTL)
 		c.agent = scanProcesses(ctx, env.ProcRoot).agent(pid)
 	}
-	if c.agent == nil || c.agent.Kind != kind {
+	return c.agent != nil && c.agent.Kind == kind
+}
+
+func (c *chatScreenQueuePane) accepts(ctx context.Context, env Env, pid int, kind, record string, now time.Time) bool {
+	if !c.matchesAgent(ctx, env, pid, kind, now) {
 		return false
 	}
 	// Re-resolve the record every time: the running TUI can change records.
@@ -158,57 +280,93 @@ func (c *chatScreenQueuePane) accepts(ctx context.Context, env Env, pid int, kin
 	return agent.State == "" || agent.TranscriptPath == record
 }
 
-func (q *chatSubscriptionQueue) change(s *serveState) *proto.ChatQueue {
+func (q *chatSubscriptionQueue) change(ctx context.Context, s *serveState, p proto.ChatSubscribeParams, reset, rewind bool) chatSubscriptionValues {
+	var change chatSubscriptionValues
 	if q == nil {
-		return nil
+		return change
 	}
 	current := q.screenValue
 	if q.transcript != nil {
 		current = q.transcript.value(s)
 	}
-	if q.emitted != nil && current.SendNow == q.emitted.SendNow && slices.Equal(current.Items, q.emitted.Items) {
-		return nil
+	if last := q.emitted.queue; rewind || last == nil || current.SendNow != last.SendNow || !slices.Equal(current.Items, last.Items) {
+		change.queue = &current
 	}
-	return &current
+	if q.suggest != nil {
+		q.refreshSuggestion(ctx, s, p, len(current.Items) != 0)
+		value := q.suggestion
+		if last := q.emitted.suggestion; reset || last == nil || *last != value {
+			change.suggestion = &value
+		}
+	}
+	if q.recap != nil {
+		value := q.recapValue
+		if last := q.emitted.recap; reset || last == nil || *last != value {
+			change.recap = &value
+		}
+	}
+	return change
 }
 
-// A first empty queue can ride on the first rows or snapshot event when
-// resuming a quiet record. A nonempty queue and later clears are updates.
-func (q *chatSubscriptionQueue) standalone(change *proto.ChatQueue) bool {
-	return change != nil && (q.emitted != nil || len(change.Items) > 0)
+// First empty values can ride on the first rows or snapshot event when
+// resuming a quiet record. Nonempty values and later clears are updates.
+func (q *chatSubscriptionQueue) standalone(change chatSubscriptionValues) bool {
+	return change.queue != nil && (q.emitted.queue != nil || len(change.queue.Items) > 0) ||
+		change.suggestion != nil && (q.emitted.suggestion != nil || change.suggestion.Text != "") ||
+		change.recap != nil && (q.emitted.recap != nil || change.recap.Text != "")
 }
 
-func (q *chatSubscriptionQueue) notify(req *proto.Request, event proto.ChatRowsParams, change *proto.ChatQueue) error {
-	event.Queue = change
+func (q *chatSubscriptionQueue) screenOnly(change chatSubscriptionValues) bool {
+	if change.empty() {
+		return false
+	}
+	// A Claude queue update can advance the record cursor. Carry the first
+	// empty queue with any suggestion, even while resuming invisible records.
+	return q.screen != nil || change.suggestion != nil &&
+		(change.queue == nil || q.emitted.queue == nil && len(change.queue.Items) == 0)
+}
+
+func (q *chatSubscriptionQueue) notify(req *proto.Request, event proto.ChatRowsParams, change chatSubscriptionValues) error {
+	event.Queue, event.Suggestion, event.Recap = change.queue, change.suggestion, change.recap
 	err := req.Notify(proto.NotifyChatRows, event)
 	if errors.Is(err, proto.ErrTooLarge) && (event.Agents != nil || event.Delegations != nil) {
 		return q.notifySeparateSnapshots(req, event, change)
 	}
-	if change != nil && errors.Is(err, proto.ErrTooLarge) {
-		// Queue text and rows fit separately. Preserve the reset and first
-		// queue even when escaping their texts puts the combined frame over 1 MiB.
+	if !change.empty() && errors.Is(err, proto.ErrTooLarge) {
+		// Values and rows fit separately. Preserve the reset and its values
+		// even when escaping the texts puts the combined frame over 1 MiB.
 		first := proto.ChatRowsParams{
 			SubscriptionID: event.SubscriptionID, Reset: event.Reset, File: event.File,
-			Start: event.Start, End: event.Start, Rows: []proto.ChatRow{}, Queue: change,
+			Start: event.Start, End: event.Start, Rows: []proto.ChatRow{},
+			Queue: change.queue, Suggestion: change.suggestion, Recap: change.recap,
 		}
 		if err = req.Notify(proto.NotifyChatRows, first); err != nil {
 			return err
 		}
-		event.Reset, event.File, event.Queue = false, "", nil
+		event.Reset, event.File = false, ""
+		event.Queue, event.Suggestion, event.Recap = nil, nil, nil
 		err = req.Notify(proto.NotifyChatRows, event)
 	}
-	if err == nil && change != nil {
-		q.emitted = change
+	if err == nil && !change.empty() {
+		if change.queue != nil {
+			q.emitted.queue = change.queue
+		}
+		if change.suggestion != nil {
+			q.emitted.suggestion = change.suggestion
+		}
+		if change.recap != nil {
+			q.emitted.recap = change.recap
+		}
 	}
 	return err
 }
 
 // On a full frame, send transcript rows before the snapshots at their new
 // cursor. A reset keeps its file identity and row data on the first frame.
-func (q *chatSubscriptionQueue) notifySeparateSnapshots(req *proto.Request, event proto.ChatRowsParams, change *proto.ChatQueue) error {
+func (q *chatSubscriptionQueue) notifySeparateSnapshots(req *proto.Request, event proto.ChatRowsParams, change chatSubscriptionValues) error {
 	agents, delegations := event.Agents, event.Delegations
 	event.Agents, event.Delegations = nil, nil
-	if event.Reset || len(event.Rows) > 0 || event.Meta != nil || event.Model != nil || event.Context != nil || change != nil {
+	if event.Reset || len(event.Rows) > 0 || event.Meta != nil || event.Model != nil || event.Context != nil || !change.empty() {
 		if err := q.notify(req, event, change); err != nil {
 			return err
 		}

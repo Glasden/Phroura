@@ -119,17 +119,7 @@ type claudeSelfState struct {
 }
 
 func (claudeAgent) ReadSelfState(env Env, pid int, cache *agentStateCache) (state, sessionID, transcriptPath, waiting string) {
-	if env.ProcRoot == "" || pid <= 0 {
-		return
-	}
-	proc := path.Join(env.ProcRoot, strconv.Itoa(pid))
-	config := claudeProcessConfig(env, proc)
-	if config == "" {
-		return
-	}
-	data := readSelfStateFile(env, path.Join(config, "sessions", strconv.Itoa(pid)+".json"), maxClaudeSelfStateBytes)
-	start := processStartTicks(env, proc, pid)
-	row, state := parseClaudeSelfState(data, pid, start)
+	row, state, config, start := readClaudeProcessState(env, pid)
 	if state == "" {
 		return "", "", "", ""
 	}
@@ -145,12 +135,32 @@ func (claudeAgent) ReadSelfState(env Env, pid int, cache *agentStateCache) (stat
 			waiting = proto.AgentWaitingDialog
 		}
 	}
+	sessionID, transcriptPath = row.transcript(env, cache, config, start, pid, true)
+	return
+}
+
+func readClaudeProcessState(env Env, pid int) (row claudeSelfState, state, config, start string) {
+	if env.ProcRoot == "" || pid <= 0 {
+		return
+	}
+	proc := path.Join(env.ProcRoot, strconv.Itoa(pid))
+	config = claudeProcessConfig(env, proc)
+	if config == "" {
+		return
+	}
+	data := readSelfStateFile(env, path.Join(config, "sessions", strconv.Itoa(pid)+".json"), maxClaudeSelfStateBytes)
+	start = processStartTicks(env, proc, pid)
+	row, state = parseClaudeSelfState(data, pid, start)
+	return
+}
+
+func (row claudeSelfState) transcript(env Env, cache *agentStateCache, config, start string, pid int, writeCache bool) (sessionID, transcriptPath string) {
 	if !proto.ValidAgentSessionID(*row.SessionID) {
-		return state, "", "", waiting
+		return "", ""
 	}
 	sessionID = *row.SessionID
 	if path.IsAbs(*row.CWD) && !strings.ContainsRune(*row.CWD, 0) {
-		transcriptPath = claudeStateTranscript(env, cache, config, start, pid, sessionID, *row.CWD)
+		transcriptPath = claudeStateTranscript(env, cache, config, start, pid, sessionID, *row.CWD, writeCache)
 	}
 	return
 }
@@ -225,7 +235,7 @@ func claudeProcessConfig(env Env, proc string) string {
 	return config
 }
 
-func claudeStateTranscript(env Env, cache *agentStateCache, config, start string, pid int, id, cwd string) string {
+func claudeStateTranscript(env Env, cache *agentStateCache, config, start string, pid int, id, cwd string, writeCache bool) string {
 	if cache != nil {
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
@@ -233,7 +243,7 @@ func claudeStateTranscript(env Env, cache *agentStateCache, config, start string
 		if old, ok := cache.paths[key]; ok && old.config == config && old.start == start && old.cwd == cwd {
 			switch {
 			case selfStateTranscriptExists(env, old.transcript):
-				if !old.existed {
+				if writeCache && !old.existed {
 					old.existed = true
 					cache.paths[key] = old
 				}
@@ -261,7 +271,7 @@ func claudeStateTranscript(env Env, cache *agentStateCache, config, start string
 		found, existed = computed, false
 	}
 	// A record not found is looked for again: it can be made after this.
-	if cache != nil && found != "" {
+	if writeCache && cache != nil && found != "" {
 		if len(cache.paths) >= maxAgentStatePaths {
 			clear(cache.paths)
 		}

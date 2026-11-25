@@ -400,6 +400,17 @@ type chatScreenQueueReader interface {
 	ReadChatScreenQueue(pane chatReadyPane, sent func() []string) (proto.ChatQueue, bool)
 }
 
+type chatScreenSuggestionReader interface {
+	agentAdapter
+	ChatSuggestionIdle(Env, *agentStateCache, int, string) bool
+	ReadChatScreenSuggestion(pane chatReadyPane) proto.ChatSuggestion
+}
+
+type chatScreenRecapReader interface {
+	agentAdapter
+	ReadChatScreenRecap(pane chatReadyPane) proto.ChatRecap
+}
+
 type steerConfigReader interface {
 	agentAdapter
 	ReadSteerConfig(env Env, cache *steerConfigCache, name string, pid int) agentSteerState

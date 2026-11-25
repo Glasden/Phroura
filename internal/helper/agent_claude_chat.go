@@ -440,6 +440,21 @@ func claudeChatRecord(line []byte, sidechain bool) ([]proto.ChatRow, *proto.Chat
 		}
 		timestamp = l.Timestamp
 		switch l.Subtype {
+		case "away_summary":
+			if sidechain {
+				break
+			}
+			text, ok := claudeChatString(l.Content)
+			if !ok {
+				break
+			}
+			text = strings.TrimSpace(text)
+			if i := strings.LastIndex(text, " ("); i >= 0 && strings.HasSuffix(text[i:], "recaps in /config)") {
+				text = strings.TrimSpace(text[:i])
+			}
+			if text != "" {
+				notice(proto.ChatNoticeRecap, text)
+			}
 		case "compact_boundary":
 			notice(proto.ChatNoticeCompacted, "")
 		case "turn_duration":
