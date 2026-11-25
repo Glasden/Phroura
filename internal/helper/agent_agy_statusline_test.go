@@ -341,7 +341,7 @@ func TestAgyStatuslineFailureBudgetAndRetry(t *testing.T) {
 			return nil, proto.Errorf(proto.CodeInternalError, "user@example.com")
 		}})
 		input := agyStatuslineInput(t)
-		if elapsed := runAgyStatusline(t, f, input); elapsed > time.Second {
+		if elapsed := runAgyStatusline(t, f, input); elapsed > statuslineBudget+500*time.Millisecond {
 			t.Fatal("report exceeded budget")
 		}
 		cache := path.Join(f.home, ".phroura/run/statusline/agy-"+agyStatuslineID)
@@ -352,6 +352,35 @@ func TestAgyStatuslineFailureBudgetAndRetry(t *testing.T) {
 		if statuslineConnections(f) != 2 {
 			t.Fatal("failed status not retried on next invocation")
 		}
+	}
+}
+
+// TestAgyStatuslineSlowLinkKeepsReport: over a slow link every step of the report
+// waits on a round trip to the terminal. Such a report still lands within the budget,
+// the dedup cache takes it, and the next refresh does not connect again.
+func TestAgyStatuslineSlowLinkKeepsReport(t *testing.T) {
+	requireHookLinux(t)
+	const trip = 250 * time.Millisecond
+	f := newHookTerminal(t, fakeOpts{
+		hello: func(context.Context, *proto.Request, proto.HelloParams) (any, error) {
+			time.Sleep(trip)
+			return proto.HelloResult{Protocol: proto.Version, Methods: []string{proto.MethodSessionStatus, proto.MethodAgentModel}}, nil
+		},
+		handle: func(context.Context, *proto.Request, *proto.Conn) (any, error) {
+			time.Sleep(trip)
+			return nil, nil
+		},
+	})
+	input := agyStatuslineInput(t)
+	runAgyStatusline(t, f, input)
+	b, err := os.ReadFile(path.Join(f.home, ".phroura/run/statusline/agy-"+agyStatuslineID))
+	var cached agyStatuslineRecord
+	if err != nil || json.Unmarshal(b, &cached) != nil || cached.State == "" || cached.Window == 0 {
+		t.Fatalf("the slow report was not kept: %v", err)
+	}
+	runAgyStatusline(t, f, input)
+	if statuslineConnections(f) != 1 {
+		t.Fatal("connected again for what the terminal took")
 	}
 }
 

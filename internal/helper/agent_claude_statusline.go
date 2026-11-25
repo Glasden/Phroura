@@ -14,7 +14,15 @@ import (
 
 const (
 	maxStatuslineInput = 64 << 10
-	statuslineBudget   = 500 * time.Millisecond
+	// statuslineBudget bounds a status line's report after its output's EOF. The
+	// report is three round trips to the terminal or more (the forwarded
+	// connection, hello, each call): 500 ms did not cover one over a link of
+	// 200 ms, where every report timed out, its dedup cache took nothing and each
+	// refresh connected and told it again. Only a refresh with something new to
+	// tell connects at all, so the budget costs only a link that is that slow.
+	statuslineBudget = 2 * time.Second
+	// contextBudget bounds phroura context's report, run by the plugin's module.
+	contextBudget = 500 * time.Millisecond
 )
 
 // statusline must deliver EOF to the user's command before any reporting I/O.

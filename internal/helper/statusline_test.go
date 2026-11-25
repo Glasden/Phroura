@@ -356,7 +356,7 @@ func TestStatuslineSlowTerminal(t *testing.T) {
 			}
 			f := newStatuslineTerminal(t, opts)
 			elapsed := runStatusline(t, hookEnv(f), []byte(statuslineInput))
-			if elapsed < 450*time.Millisecond || elapsed > 800*time.Millisecond {
+			if elapsed < statuslineBudget-50*time.Millisecond || elapsed > statuslineBudget+300*time.Millisecond {
 				t.Fatalf("report budget elapsed=%v", elapsed)
 			}
 			if _, err := os.Lstat(statuslineCachePath(f)); !os.IsNotExist(err) {

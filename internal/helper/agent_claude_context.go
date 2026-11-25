@@ -25,7 +25,7 @@ type contextRecord struct {
 func (c *cli) contextReport(args []string) (code int) {
 	defer func() { _ = recover() }()
 	done := make(chan struct{})
-	ctx, cancel := context.WithTimeout(context.Background(), hookInputTimeout+statuslineBudget)
+	ctx, cancel := context.WithTimeout(context.Background(), hookInputTimeout+contextBudget)
 	defer cancel()
 	go func() {
 		defer close(done)
@@ -61,7 +61,7 @@ func (c *cli) contextReport(args []string) (code int) {
 		case <-ctx.Done():
 			return
 		}
-		callCtx, stop := context.WithTimeout(ctx, statuslineBudget)
+		callCtx, stop := context.WithTimeout(ctx, contextBudget)
 		defer stop()
 		c.reportContext(callCtx, input)
 	}()
