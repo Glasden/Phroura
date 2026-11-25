@@ -228,6 +228,10 @@ func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
 	case k.Key == ui.KeyUp && k.Mods == 0 && k.Text() == "" && p.lastSent != "" && !p.Sending:
 		k.SetText(p.lastSent)
 		return true
+	case k.Key == ui.KeyTab && k.Mods == 0 && k.Text() == "" && chatSuggestion(m, p, name) != "":
+		// Into the box, never sent from here: the user sends it as any text (ADR-0119).
+		k.SetText(chatSuggestion(m, p, name))
+		return true
 	case k.Key == ui.KeyPageUp && k.Mods == 0:
 		first, _ := p.list.Visible()
 		p.list.ScrollTo(max(first, 0), ui.End)
@@ -276,6 +280,9 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 		if w := chatModeWord(tx, p); w != "" {
 			// Quiet, as it is no warning: the mode decides what the agent may do (ADR-0100).
 			chipText(c, t, t.Chip.Port, w).Shrink(0).Tooltip(tx.ChatModeTip())
+		}
+		if s := chatSuggestion(m, p, name); s != "" && strings.TrimSpace(p.Draft) == "" {
+			chatSuggestionFill(c, t, p, s, back)
 		}
 		grow(c)
 		if spec.ChatModel {
@@ -355,6 +362,10 @@ func chatPlaceholder(tx locales.Messages, m *Model, p *ChatPane, name string) st
 	}
 	if len(p.Attachments) > 0 && p.chatSpec().ChatAttachmentsNeedText {
 		return tx.ChatAttachNeedText(AgentInfoOf(p.Agent).Name)
+	}
+	if s := chatSuggestion(m, p, name); s != "" {
+		// The agent's suggestion, as dim as in its own box: Tab puts it in (ADR-0119).
+		return s
 	}
 	if p.chatSpec().ChatModelRoles && p.Mode == chatModePlan {
 		return tx.ChatComposerPlaceholderPlan(AgentInfoOf(p.Agent).Name)

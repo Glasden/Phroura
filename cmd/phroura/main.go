@@ -173,6 +173,9 @@ func main() {
 		}
 		offLocale := mygo.App.OnLocaleChanged(p.trayLocale)
 		p.win.OnFocus(a.WindowFocused)
+		// A frame after the window goes to the background too: it says to the
+		// terminals' programs that the focus went (ADR-0119).
+		p.win.OnBlur(func() { p.win.Update(func() {}) })
 		// The spinners and rings stop asking for frames while minimized or
 		// in the tray: Windows keeps painting a minimized window (DESIGN
 		// §7.3). Update builds the frame anew, its Draw callbacks with it.

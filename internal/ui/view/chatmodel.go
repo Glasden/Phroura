@@ -339,6 +339,15 @@ type ChatPane struct {
 	// §6.13's queue): the items' text is the agent's, untrusted. Empty while nothing
 	// waits or nothing was told.
 	Queue proto.ChatQueue
+	// Suggestion is the prompt the agent offers in its own empty box, as the server
+	// last told (protocol §6.13's suggestion, ADR-0119): the agent's, made safe as it
+	// came (SetSuggestion). "" while there is none.
+	Suggestion string
+	// Recap is the catch-up the agent drew only in its TUI, as the server last told
+	// (§6.13's recap), and RecapAt when it came: the list ends in it (SetRecap). Empty
+	// while there is none.
+	Recap   proto.ChatRecap
+	RecapAt time.Time
 	// Sent counts the sends that reached the terminal: the app adds one as it empties
 	// Draft. A box built before the last still holds what went (sentSeen).
 	Sent int
@@ -555,6 +564,28 @@ func chatRowClean(r proto.ChatRow) proto.ChatRow {
 	return r
 }
 
+// SetSuggestion takes the suggestion the server told of (ADR-0119).
+func (p *ChatPane) SetSuggestion(s string) {
+	p.Suggestion = textsafe.Line(s, proto.MaxChatSuggestionBytes)
+}
+
+// SetRecap takes the recap the server told of (ADR-0119), as it came at now: a new
+// one says when, and the list's end changes with it.
+func (p *ChatPane) SetRecap(r proto.ChatRecap, now time.Time) {
+	r.Text, r.Next, r.Truncated = textsafe.Reading(r.Text), textsafe.Reading(r.Next), false
+	if r.Text == "" {
+		r = proto.ChatRecap{}
+	}
+	if r == p.Recap {
+		return
+	}
+	if r.Text != p.Recap.Text {
+		p.RecapAt = now
+	}
+	p.Recap = r
+	p.laid = false
+}
+
 // chatRowShows says whether a row gets a place in the list. What this version doesn't
 // know it skips (protocol §6.13), as a turn's end with nothing to say about it.
 func chatRowShows(r *proto.ChatRow) bool {
@@ -566,7 +597,7 @@ func chatRowShows(r *proto.ChatRow) bool {
 		case proto.ChatNoticeTurnEnd, proto.ChatNoticeInterrupted, proto.ChatNoticeCompacted, proto.ChatNoticeSkipped, proto.ChatNoticeWake,
 			proto.ChatNoticeToPlanner, proto.ChatNoticeToExecutor:
 			return true
-		case proto.ChatNoticeAPIError, proto.ChatNoticeCommand, proto.ChatNoticeTask, proto.ChatNoticeInfo:
+		case proto.ChatNoticeAPIError, proto.ChatNoticeCommand, proto.ChatNoticeTask, proto.ChatNoticeInfo, proto.ChatNoticeRecap:
 			return r.Text != ""
 		}
 	}

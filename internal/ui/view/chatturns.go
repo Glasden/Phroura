@@ -32,6 +32,9 @@ const (
 	// user (ADR-0110 §8) and the files it changed (ADR-0039), on a row of their own
 	// where the turn doesn't end in a reply to hold them.
 	chatEntryChanges
+	// chatEntryRecap is the recap the agent drew only in its TUI (ChatPane.Recap), at
+	// the end of the list (ADR-0119).
+	chatEntryRecap
 )
 
 // chatEntry is a row of a Chat's list.
@@ -50,7 +53,7 @@ type chatEntry struct {
 // work the key of the work's first item, told apart from that item's own row, and for
 // a turn just started the key of what started it, told apart likewise.
 type chatEntryKey struct {
-	Work, Started, Changes bool
+	Work, Started, Changes, Recap bool
 	ChatKey
 }
 
@@ -114,18 +117,25 @@ func chatMarks(it *ChatItem) bool {
 }
 
 // chatTails says that an item, at the end of a turn, shows after its work rather
-// than in it: the reply, and what needs to be seen, as an API error.
+// than in it: the reply, and what needs to be seen, as an API error or a recap.
 func chatTails(it *ChatItem) bool {
 	switch it.Kind {
 	case proto.ChatKindText:
 		return true
 	case proto.ChatKindNotice:
 		switch it.Notice {
-		case proto.ChatNoticeAPIError, proto.ChatNoticeCompacted, proto.ChatNoticeCommand, proto.ChatNoticeInfo, proto.ChatNoticeSkipped:
+		case proto.ChatNoticeAPIError, proto.ChatNoticeCompacted, proto.ChatNoticeCommand, proto.ChatNoticeInfo, proto.ChatNoticeSkipped,
+			proto.ChatNoticeRecap:
 			return true
 		}
 	}
 	return false
+}
+
+// chatRecaps says that an item is a recap the agent wrote as the user was away
+// (ADR-0119): after its turn, it says nothing of how the turn went or how long it took.
+func chatRecaps(it *ChatItem) bool {
+	return it.Kind == proto.ChatKindNotice && it.Notice == proto.ChatNoticeRecap
 }
 
 // chatSegments says that an item is part of a segment: a run of thinking and tool
@@ -155,6 +165,9 @@ func (p *ChatPane) layout() {
 		p.addTurn(start, i, j, j < n)
 		i = j
 	}
+	if p.Recap.Text != "" {
+		p.entries = append(p.entries, chatEntry{kind: chatEntryRecap, turn: -1})
+	}
 	p.anchorDelegations()
 	p.laid = true
 }
@@ -174,6 +187,9 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 	last, lastAt := -1, time.Time{}
 	for k := from; k < end; k++ {
 		it := &items[k]
+		if chatRecaps(it) {
+			continue
+		}
 		if at := chatAt(it); !at.IsZero() {
 			lastAt = at
 		}
@@ -255,12 +271,19 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 		return
 	}
 	// Under the reply, as close to its text as Claude desktop has it; on a row of its
-	// own after what ends the turn otherwise.
-	if last := &p.entries[len(p.entries)-1]; last.turn == turn && last.kind == chatEntryItem && last.item >= tail && items[last.item].Kind == proto.ChatKindText {
-		last.card = true
-		return
+	// own after what ends the turn otherwise. Either way before a recap written after
+	// it, as the user was away.
+	at := len(p.entries)
+	for at > 0 && p.entries[at-1].turn == turn && p.entries[at-1].kind == chatEntryItem && chatRecaps(&items[p.entries[at-1].item]) {
+		at--
 	}
-	p.entries = append(p.entries, chatEntry{kind: chatEntryChanges, turn: turn})
+	if at > 0 {
+		if last := &p.entries[at-1]; last.turn == turn && last.kind == chatEntryItem && last.item >= tail && items[last.item].Kind == proto.ChatKindText {
+			last.card = true
+			return
+		}
+	}
+	p.entries = slices.Insert(p.entries, at, chatEntry{kind: chatEntryChanges, turn: turn})
 }
 
 // chatFileChange is a file a turn changed, as its card lists it (ADR-0039): its
@@ -642,6 +665,8 @@ func (p *ChatPane) entryKey(i int) chatEntryKey {
 		return chatEntryKey{Started: true, ChatKey: p.items[p.turns[e.turn].start].Key()}
 	case chatEntryChanges:
 		return chatEntryKey{Changes: true, ChatKey: p.turns[e.turn].key(p.items)}
+	case chatEntryRecap:
+		return chatEntryKey{Recap: true}
 	}
 	return chatEntryKey{ChatKey: p.items[e.item].Key()}
 }

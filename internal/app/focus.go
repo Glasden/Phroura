@@ -1,6 +1,10 @@
 package app
 
-import "phroura/internal/ui/view"
+import (
+	"slices"
+
+	"phroura/internal/ui/view"
+)
 
 // WindowFocused takes the session in front of the user as seen (DESIGN
 // §9.2), and retries at once while a reconnect waits for its next attempt
@@ -25,6 +29,30 @@ func (a *App) WindowFocused() {
 	}
 	a.m.Host.RetryIn = 0
 	a.manager.RetryWaiting()
+}
+
+// syncFocusReports says to each terminal's program where the focus is, after a
+// frame (ADR-0119): a terminal built in it has it as its view does, with the
+// window's; a session whose Chat shows has it while the window does, the Chat
+// standing for the agent's TUI; one that doesn't show has none. Only after a
+// frame: the App's other AfterFrame calls build no terminal. UI thread.
+func (a *App) syncFocusReports() {
+	if a.shutdown {
+		return
+	}
+	visible := a.m.VisibleSessions()
+	window := a.o.Platform.Focused()
+	for name, tab := range a.terminals {
+		in := false
+		switch {
+		case tab.focusShown != nil:
+			in = *tab.focusShown
+		case a.m.ChatOn(name) && slices.Contains(visible, name):
+			in = window
+		}
+		tab.focusShown = nil
+		tab.focus.set(in)
+	}
 }
 
 // behind reports that the window shows another server's App (ADR-0088 §2):

@@ -56,6 +56,9 @@ type Chat struct {
 	// fold away (ADR-0039), and ChangeMark how big the square of its mark is.
 	ChangeFiles int
 	ChangeMark  float32
+	// RecapMark is how big the square of a recap card's mark is, beside its word
+	// (ADR-0119): the size of a line of it.
+	RecapMark float32
 	// AgentRows is how many subagents show under a line of the work, and how many
 	// agents in a workflow's card, before the rest fold away (ADR-0044).
 	AgentRows int
@@ -131,7 +134,7 @@ func chat(t *Tokens) Chat {
 		// Tall enough to tell one screenshot from another, low enough that a few
 		// don't push the reply away; six fill the column's width.
 		Shot: t.Space(24), ShotMost: 6,
-		ChangeFiles: 3, ChangeMark: t.Space(8),
+		ChangeFiles: 3, ChangeMark: t.Space(8), RecapMark: t.Space(6),
 		// A workflow's first phases at a glance, not a screen of them.
 		AgentRows: 6,
 		// The gist of a reply and of a brief, not the reply or the brief.

@@ -4579,5 +4579,15 @@
   "spendLoading": "Reading usage",
   "@spendLoading": {"description": "Analytics: the spinner's accessible name."},
   "spendCycleSpan": "since {from}, resets {reset}",
-  "@spendCycleSpan": {"description": "Analytics: under an account in the This cycle menu, when its window began and when it resets.", "placeholders": {"from": {"type": "String", "example": "11-20 09:00"}, "reset": {"type": "String", "example": "11-27 09:00"}}}
+  "@spendCycleSpan": {"description": "Analytics: under an account in the This cycle menu, when its window began and when it resets.", "placeholders": {"from": {"type": "String", "example": "11-20 09:00"}, "reset": {"type": "String", "example": "11-27 09:00"}}},
+  "chatRecap": "Recap",
+  "@chatRecap": {"description": "Chat: title of a recap card, the catch-up the agent wrote on where the work stands, as Claude Code does after the user was away a while and Codex on its /recap."},
+  "chatRecapNext": "Next",
+  "@chatRecapNext": {"description": "Chat: on a recap card, before what the agent says comes next."},
+  "chatRecapLabel": "Recap from {agent}",
+  "@chatRecapLabel": {"description": "Chat: what screen readers say for a recap card. agent is the agent's name, as Codex.", "placeholders": {"agent": {"type": "String", "example": "Codex"}}},
+  "chatSuggestionFill": "Fill in",
+  "@chatSuggestionFill": {"description": "Chat: by the Tab key cap under the message box, while the box offers the prompt the agent suggests in dim text: Tab, or a click here, puts it in the box, unsent."},
+  "chatSuggestionFillTip": "Put the prompt {agent} suggests in the box, to send or change",
+  "@chatSuggestionFillTip": {"description": "Chat: tooltip of the fill-in hint under the message box. agent is the agent's name, as Claude Code.", "placeholders": {"agent": {"type": "String", "example": "Claude Code"}}}
 }

@@ -428,6 +428,8 @@ func (a *App) chatForget(cs *chatState) {
 	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
 	cs.apiState = ""
 	cs.pane.Queue = proto.ChatQueue{}
+	cs.pane.SetSuggestion("")
+	cs.pane.SetRecap(proto.ChatRecap{}, time.Time{})
 	cs.wait, cs.meta = 0, nil
 	cs.pane.Context = view.ChatContext{}
 	cs.pane.AgentModel = cs.base
@@ -506,7 +508,7 @@ func (a *App) chatRename(old, name string) {
 	// comes back of it is not this one's (protocol §6.14). The next frame reads by
 	// the new name, if it is to.
 	a.chatPromptStop(cs)
-	if spec, _ := proto.LookupAgent(cs.agent); spec.ChatTree || spec.ChatQueueScreen {
+	if spec, _ := proto.LookupAgent(cs.agent); spec.ChatSubscribeSession() {
 		// Active branches and screen queues target the named session.
 		a.chatEndSubscription(cs)
 	}
@@ -585,6 +587,8 @@ func (a *App) chatLost(cs *chatState) {
 	}
 	cs.pane.Paging = false
 	cs.pane.Queue = proto.ChatQueue{}
+	cs.pane.SetSuggestion("")
+	cs.pane.SetRecap(proto.ChatRecap{}, time.Time{})
 	cs.apiState = ""
 	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
 	// What the agent's subagents were doing stays as it was last told, and says so
@@ -707,7 +711,7 @@ func (a *App) chatSubscribe(c *connection, name string, cs *chatState) {
 	if spec.ChatAPI {
 		p.Path, p.Session, p.AgentSessionID = "", name, cs.path
 	} else {
-		if (spec.ChatTree || spec.ChatQueueScreen) && cs.pane.Available {
+		if spec.ChatSubscribeSession() && cs.pane.Available {
 			p.Session = name
 		}
 		if cs.known {
@@ -817,7 +821,7 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.pane.ReplaceTail(p.Start, p.Rows)
 		cs.pane.Phase = view.ChatLive
 	case !cs.known && cs.file == "" && p.File == "" && p.Start == 0 && p.End == 0 &&
-		len(p.Rows) == 0 && p.Queue != nil && p.State == "" &&
+		len(p.Rows) == 0 && (p.Queue != nil || p.Suggestion != nil || p.Recap != nil) && p.State == "" &&
 		p.Meta == nil && p.Model == nil && p.Context == nil && p.Agents == nil && p.Delegations == nil:
 		// While the record is missing, serve sends queue changes at offset zero.
 	case !cs.known || p.Start != cs.end:
@@ -854,6 +858,13 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 	}
 	if p.Queue != nil && cs.id == p.SubscriptionID {
 		cs.pane.Queue = *p.Queue
+	}
+	// What only the TUI shows comes as the queue does (ADR-0119).
+	if p.Suggestion != nil && cs.id == p.SubscriptionID {
+		cs.pane.SetSuggestion(p.Suggestion.Text)
+	}
+	if p.Recap != nil && cs.id == p.SubscriptionID {
+		cs.pane.SetRecap(*p.Recap, time.Now())
 	}
 	a.AfterFrame()
 }

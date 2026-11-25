@@ -2310,5 +2310,10 @@
   "spendToday": "今天 {time}",
   "spendYesterday": "昨天 {time}",
   "spendLoading": "正在读用量",
-  "spendCycleSpan": "{from} 起，{reset} 重置"
+  "spendCycleSpan": "{from} 起，{reset} 重置",
+  "chatRecap": "回顾",
+  "chatRecapNext": "下一步",
+  "chatRecapLabel": "{agent} 的回顾",
+  "chatSuggestionFill": "填入",
+  "chatSuggestionFillTip": "把 {agent} 推荐的提示词填进输入框，可以改了再发"
 }

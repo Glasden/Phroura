@@ -1289,8 +1289,15 @@ func TestChatRenameMovesIt(t *testing.T) {
 		t.Fatalf("chats %v", h.a.m.Chats)
 	}
 	h.a.m.Shown = "three"
-	id := h.f.subscribes()[0].SubscriptionID
-	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 300, End: 400,
+	// Claude's subscription reads its suggestion off the named session's screen
+	// (ADR-0119): under the new name it subscribes again, from where it was.
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+	sub := h.f.subscribes()[1]
+	if sub.Session != "three" || sub.After == nil || *sub.After != 300 {
+		t.Fatalf("subscribed %+v", sub)
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Start: 300, End: 400,
 		Rows: []proto.ChatRow{{Offset: 300, Kind: proto.ChatKindText, Text: "more"}}})
 	until(t, h.p.drain, func() bool { return len(pane.Items()) == 3 })
 	h.a.renameView("three", "two")

@@ -380,6 +380,10 @@ type terminalTab struct {
 	// chatCleared is when the Chat last pressed the agent's clearing key here
 	// (chatsend.go): of the terminal, as the key went into it. UI thread.
 	chatCleared time.Time
+	// focus reports the focus to its program (ADR-0119); focusShown is where
+	// the focus was as its terminal was last built, this frame. UI thread.
+	focus      *focusReport
+	focusShown *bool
 }
 
 func New(o Options) *App {
@@ -617,6 +621,9 @@ func (a *App) buildTerminal(c *ui.Context, slot ui.Element, session string) ui.E
 		el = terminal.View(c.Key("term-"+session), tab.term).Fill()
 		linkTip(c, slot, tab.term)
 	})
+	// As the view's own report would have it: the window's focus with it.
+	shown := el.Focused()
+	tab.focusShown = &shown
 	if session == a.m.Shown {
 		a.m.TermSize.Cols, a.m.TermSize.Rows = tab.term.Size()
 	}

@@ -692,7 +692,7 @@ func (a *App) prepareTerminal(c *connection, name, id string, attachOnly bool) f
 		go old.close()
 	}
 	ctx, cancel := context.WithCancel(c.ctx)
-	tab := &terminalTab{id: id, connection: c, opened: make(chan struct{}), close: cancel}
+	tab := &terminalTab{id: id, connection: c, opened: make(chan struct{}), close: cancel, focus: &focusReport{}}
 	tab.session.Store(&name)
 	a.terminals[name] = tab
 	delete(a.m.Ended, name)
@@ -730,7 +730,7 @@ func (a *App) prepareTerminal(c *connection, name, id string, attachOnly bool) f
 		// Its resizeConn serializes Resize calls on a goroutine (terminal.go),
 		// so a view resizing this PTY never performs SSH I/O itself.
 		term, err := a.o.NewTerminal(terminal.Options{
-			Conn: typedConn{PTY: p, keyAt: &tab.keyAt, typed: func() { a.noteTerminalInput(c, *tab.session.Load()) }},
+			Conn: typedConn{PTY: p, keyAt: &tab.keyAt, typed: func() { a.noteTerminalInput(c, *tab.session.Load()) }, focus: tab.focus},
 			Font: font.font(), Cursor: cursor,
 			Theme: light.Terminal.Theme, DarkTheme: dark.Terminal.Theme, Padding: light.Terminal.Padding,
 			OpenLink: func(link string) bool { return a.openTerminalLink(tab, link) },
@@ -755,6 +755,7 @@ func (a *App) prepareTerminal(c *connection, name, id string, attachOnly bool) f
 		// redraws what it laid out for this size: a member shown for the first
 		// time would show that parsed at 80x24.
 		term.Resize(cols, rows)
+		tab.focus.attach(p)
 		var once sync.Once
 		close := func() {
 			once.Do(func() {
@@ -826,19 +827,34 @@ func monoNow() int64 { return int64(time.Since(monoBase)) + 1 }
 
 var monoBase = time.Now()
 
-// typedConn recognizes input from what the terminal writes to the PTY.
+// typedConn recognizes input from what the terminal writes to the PTY. The
+// view's focus reports go nowhere: focus reports them (ADR-0119).
 type typedConn struct {
 	*pty.PTY
 	keyAt *atomic.Int64
 	typed func()
+	focus *focusReport
 }
 
 func (c typedConn) Write(b []byte) (int, error) {
+	if c.focus != nil {
+		if isFocusReport(b) {
+			return len(b), nil
+		}
+		c.focus.wmu.Lock()
+		defer c.focus.wmu.Unlock()
+	}
 	keyAt, now := c.keyAt.Load(), monoNow()
 	n, err := c.PTY.Write(b)
 	if typedInput(b[:n], keyAt, now) {
 		c.typed()
 	}
+	return n, err
+}
+
+func (c typedConn) Read(b []byte) (int, error) {
+	n, err := c.PTY.Read(b)
+	c.focus.scan(b[:n])
 	return n, err
 }
 

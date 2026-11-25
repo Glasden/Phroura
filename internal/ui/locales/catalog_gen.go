@@ -34849,3 +34849,87 @@ func SpendCycleSpan(from string, reset string) string {
 func (msgs Messages) SpendCycleSpan(from string, reset string) string {
 	return Catalog.Format(msgs.locale, "spendCycleSpan", map[string]any{"from": from, "reset": reset})
 }
+
+// ChatRecap says "Recap"
+// in the language the app shows.
+//
+// Chat: title of a recap card, the catch-up the agent wrote on where the
+// work stands, as Claude Code does after the user was away a while and
+// Codex on its /recap.
+func ChatRecap() string { return In(i18n.Locale()).ChatRecap() }
+
+// ChatRecap says "Recap"
+// in the language of msgs.
+//
+// Chat: title of a recap card, the catch-up the agent wrote on where the
+// work stands, as Claude Code does after the user was away a while and
+// Codex on its /recap.
+func (msgs Messages) ChatRecap() string {
+	return Catalog.Format(msgs.locale, "chatRecap", nil)
+}
+
+// ChatRecapNext says "Next"
+// in the language the app shows.
+//
+// Chat: on a recap card, before what the agent says comes next.
+func ChatRecapNext() string { return In(i18n.Locale()).ChatRecapNext() }
+
+// ChatRecapNext says "Next"
+// in the language of msgs.
+//
+// Chat: on a recap card, before what the agent says comes next.
+func (msgs Messages) ChatRecapNext() string {
+	return Catalog.Format(msgs.locale, "chatRecapNext", nil)
+}
+
+// ChatRecapLabel says "Recap from {agent}"
+// in the language the app shows.
+//
+// Chat: what screen readers say for a recap card. agent is the agent's
+// name, as Codex.
+func ChatRecapLabel(agent string) string { return In(i18n.Locale()).ChatRecapLabel(agent) }
+
+// ChatRecapLabel says "Recap from {agent}"
+// in the language of msgs.
+//
+// Chat: what screen readers say for a recap card. agent is the agent's
+// name, as Codex.
+func (msgs Messages) ChatRecapLabel(agent string) string {
+	return Catalog.Format(msgs.locale, "chatRecapLabel", map[string]any{"agent": agent})
+}
+
+// ChatSuggestionFill says "Fill in"
+// in the language the app shows.
+//
+// Chat: by the Tab key cap under the message box, while the box offers the
+// prompt the agent suggests in dim text: Tab, or a click here, puts it in
+// the box, unsent.
+func ChatSuggestionFill() string { return In(i18n.Locale()).ChatSuggestionFill() }
+
+// ChatSuggestionFill says "Fill in"
+// in the language of msgs.
+//
+// Chat: by the Tab key cap under the message box, while the box offers the
+// prompt the agent suggests in dim text: Tab, or a click here, puts it in
+// the box, unsent.
+func (msgs Messages) ChatSuggestionFill() string {
+	return Catalog.Format(msgs.locale, "chatSuggestionFill", nil)
+}
+
+// ChatSuggestionFillTip says "Put the prompt {agent} suggests in the box, to send or change"
+// in the language the app shows.
+//
+// Chat: tooltip of the fill-in hint under the message box. agent is the
+// agent's name, as Claude Code.
+func ChatSuggestionFillTip(agent string) string {
+	return In(i18n.Locale()).ChatSuggestionFillTip(agent)
+}
+
+// ChatSuggestionFillTip says "Put the prompt {agent} suggests in the box, to send or change"
+// in the language of msgs.
+//
+// Chat: tooltip of the fill-in hint under the message box. agent is the
+// agent's name, as Claude Code.
+func (msgs Messages) ChatSuggestionFillTip(agent string) string {
+	return Catalog.Format(msgs.locale, "chatSuggestionFillTip", map[string]any{"agent": agent})
+}

@@ -424,6 +424,9 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 			case chatEntryChanges:
 				chatTurnCards(c, t, m, p, name, e.turn)
 				return
+			case chatEntryRecap:
+				chatRecapCard(c, t, p, p.Recap.Text, p.Recap.Next, p.RecapAt)
+				return
 			}
 			it := &p.items[e.item]
 			switch it.Kind {
@@ -839,6 +842,8 @@ func chatNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 		line(icons.Info, t.Color.TextMuted, it.Text)
 	case proto.ChatNoticeWake:
 		line(icons.Activity, t.Color.TextSecondary, tx.ChatWake())
+	case proto.ChatNoticeRecap:
+		chatRecapCard(c, t, p, it.Text, "", chatAt(it))
 	case proto.ChatNoticeSkipped:
 		line(icons.TriangleAlert, t.Color.TextMuted, tx.ChatSkipped())
 	case proto.ChatNoticeToPlanner, proto.ChatNoticeToExecutor:

@@ -240,11 +240,13 @@ func (s *Shell) AfterFrame() {
 		// holds every server's agents to it before the current one's too.
 		s.shareSettings()
 		s.app.AfterFrame()
+		s.app.syncFocusReports()
 		// The others go on behind it (ADR-0088): their routes, Chats,
 		// mounts and rows follow their servers as the current one's do.
 		for _, a := range slices.Clone(s.apps) {
 			if a != s.app && s.hosted[a] != nil {
 				a.AfterFrame()
+				a.syncFocusReports()
 			}
 		}
 	}
