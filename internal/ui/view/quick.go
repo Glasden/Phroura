@@ -113,8 +113,9 @@ func quickRemove(quick []string, kind string) []string {
 	return slices.DeleteFunc(slices.Clone(quick), func(k string) bool { return k == kind })
 }
 
-// quickDrag is a shortcut dragged in the palette.
-type quickDrag struct{ Kind string }
+// quickEditor names the project row's editor among those sharing the
+// chips (dragchips.go).
+const quickEditor = "quick"
 
 // The items of a palette chip's menu (§11.4), in this order.
 const (
@@ -172,11 +173,11 @@ func quickSlots(c *ui.Context, t *theme.Tokens, s *Settings) {
 					text(c, tx.SettingsQuickEmpty(), t.Type.Small, t.Color.TextMuted)
 				})
 			}
-			if d, over := ui.DragOver[quickDrag](slot); over && (i >= len(quick) || d.Kind != quick[i]) {
+			if kind, over := chipOver(slot, quickEditor); over && (i >= len(quick) || kind != quick[i]) {
 				slot.Border(1, t.Color.Text.Alpha(.4))
 			}
-			if d, ok := ui.Drop[quickDrag](slot); ok {
-				s.Quick = quickPlace(s.Quick, d.Kind, i)
+			if kind, ok := chipDropped(slot, quickEditor); ok {
+				s.Quick = quickPlace(s.Quick, kind, i)
 			}
 		}
 	})
@@ -190,25 +191,13 @@ type emptySlot int
 // off it.
 func quickTray(c *ui.Context, t *theme.Tokens, s *Settings, rest []quickEntry) {
 	tx := locales.In(c.Locale())
-	pad := theme.Space(2)
-	tray := ui.Row(c).Width(MaxQuick*quickSlotWidth+(MaxQuick-1)*theme.Space(2)).MinHeight(t.Height.Field+2*pad).
-		Padding(pad).Gap(theme.Space(2)).Wrap().AlignItems(ui.Center).Radius(t.Radius.Lg).
-		Background(t.Card.Params).Border(1, t.Card.Params)
-	if d, over := ui.DragOver[quickDrag](tray); over && slices.Contains(s.Quick, d.Kind) {
-		tray.Border(1, t.Color.Text.Alpha(.4))
-	}
-	if d, ok := ui.Drop[quickDrag](tray); ok {
-		s.Quick = quickRemove(s.Quick, d.Kind)
-	}
-	tray.Children(func() {
-		if len(rest) == 0 {
-			text(c, tx.SettingsQuickPoolEmpty(), t.Type.Small, t.Color.TextMuted).Padding(0, theme.Space(1))
-			return
-		}
-		for _, e := range rest {
-			quickChip(c.Key("chip-"+e.Kind), t, s, e, -1)
-		}
-	})
+	onRow := func(kind string) bool { return slices.Contains(s.Quick, kind) }
+	chipTray(c, t, quickEditor, onRow, func(kind string) { s.Quick = quickRemove(s.Quick, kind) },
+		len(rest), tx.SettingsQuickPoolEmpty(), func() {
+			for _, e := range rest {
+				quickChip(c.Key("chip-"+e.Kind), t, s, e, -1)
+			}
+		}).Width(MaxQuick*quickSlotWidth + (MaxQuick-1)*theme.Space(2))
 }
 
 // quickChip is one shortcut: its mark and name on a raised field, dragged
@@ -217,27 +206,14 @@ func quickTray(c *ui.Context, t *theme.Tokens, s *Settings, rest []quickEntry) {
 func quickChip(c *ui.Context, t *theme.Tokens, s *Settings, e quickEntry, slot int) ui.Element {
 	tx := locales.In(c.Locale())
 	full := slot < 0 && len(s.Quick) >= MaxQuick
-	b := ui.ButtonBase(c).Height(t.Height.Field).Shrink(0).Radius(t.Radius.Md).Border(1, t.Color.Border).
-		Background(t.Color.Raised).Padding(0, theme.Space(2.5)).Gap(theme.Space(2)).AlignItems(ui.Center).
-		Label(e.Name).Drag(quickDrag{e.Kind})
+	item := chipItem{ID: e.Kind, Name: e.Name, Icon: e.Icon}
+	if full {
+		item.Tip = tx.SettingsAgentQuickFull(MaxQuick)
+	}
+	b := dragChip(c, t, quickEditor, item)
 	if slot >= 0 {
 		b.Width(quickSlotWidth)
 	}
-	switch {
-	case b.Dragging():
-		b.Opacity(.4)
-	case b.Pressed():
-		b.Background(t.UI.SurfacePressed)
-	case b.Hovered():
-		b.Background(t.UI.SurfaceHover)
-	}
-	if full {
-		b.Tooltip(tx.SettingsAgentQuickFull(MaxQuick))
-	}
-	b.Children(func() {
-		icon(c, e.Icon, t.Icon.Medium, t.Color.Text).Shrink(0)
-		text(c, e.Name, t.Type.Small, t.Color.Text).SingleLine().Shrink(1).MinWidth(0)
-	})
 	if b.Clicked() {
 		switch {
 		case slot >= 0:

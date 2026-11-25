@@ -13,36 +13,34 @@ import (
 	"phroura/internal/ui/widget"
 )
 
-// barItem is an item of the Chat's info bar as the settings show it (§11.8): its
-// name and mark.
-type barItem struct {
-	ID   string
-	Name string
-	Icon icons.Name
-}
+// barEditorName names the info bar's editor among those sharing the chips
+// (dragchips.go).
+const barEditorName = "chat-bar"
 
-func barItemOf(tx locales.Messages, id string) barItem {
+// barItemOf is an item of the Chat's info bar as the settings show it (§11.8):
+// its name and mark.
+func barItemOf(tx locales.Messages, id string) chipItem {
 	switch id {
 	case ChatBarTurn:
-		return barItem{id, tx.SettingsBarItemTurn(), icons.MessagesSquare}
+		return chipItem{ID: id, Name: tx.SettingsBarItemTurn(), Icon: icons.MessagesSquare}
 	case ChatBarState:
-		return barItem{id, tx.SettingsBarItemState(), icons.Activity}
+		return chipItem{ID: id, Name: tx.SettingsBarItemState(), Icon: icons.Activity}
 	case ChatBarRing:
-		return barItem{id, tx.SettingsContextRing(), icons.ChartPie}
+		return chipItem{ID: id, Name: tx.SettingsContextRing(), Icon: icons.ChartPie}
 	case ChatBarCost:
-		return barItem{id, tx.SettingsBarItemCost(), icons.Receipt}
+		return chipItem{ID: id, Name: tx.SettingsBarItemCost(), Icon: icons.Receipt}
 	case ChatBarCache:
-		return barItem{id, tx.SettingsBarItemCache(), icons.Database}
+		return chipItem{ID: id, Name: tx.SettingsBarItemCache(), Icon: icons.Database}
 	case ChatBarRequests:
-		return barItem{id, tx.SettingsBarItemRequests(), icons.ArrowLeftRight}
+		return chipItem{ID: id, Name: tx.SettingsBarItemRequests(), Icon: icons.ArrowLeftRight}
 	case ChatBarCompactions:
-		return barItem{id, tx.SettingsBarItemCompactions(), icons.FoldVertical}
+		return chipItem{ID: id, Name: tx.SettingsBarItemCompactions(), Icon: icons.FoldVertical}
 	case ChatBarTTFT:
-		return barItem{id, tx.SettingsBarItemTTFT(), icons.Timer}
+		return chipItem{ID: id, Name: tx.SettingsBarItemTTFT(), Icon: icons.Timer}
 	case ChatBarSpeed:
-		return barItem{id, tx.SettingsBarItemSpeed(), icons.Gauge}
+		return chipItem{ID: id, Name: tx.SettingsBarItemSpeed(), Icon: icons.Gauge}
 	}
-	return barItem{id, id, icons.Circle}
+	return chipItem{ID: id, Name: id, Icon: icons.Circle}
 }
 
 // The halves of the bar, as barPlace takes them.
@@ -91,9 +89,6 @@ func barPool(b ChatBar) []string {
 	}
 	return out
 }
-
-// barDrag is an item dragged in the editor.
-type barDrag struct{ Item string }
 
 // The items of an item's menu (§11.8), in this order.
 const (
@@ -157,80 +152,35 @@ func barHalf(c *ui.Context, t *theme.Tokens, s *Settings, bar ChatBar, half int)
 	}
 	ui.Column(c).Grow(1).Shrink(1).Basis(0).MinWidth(0).Gap(theme.Space(1.5)).Children(func() {
 		text(c, name, t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium).AlignSelf(align)
-		pad := theme.Space(1)
-		zone := ui.Row(c.Key("zone")).Grow(1).MinHeight(t.Height.Field+2*pad).Padding(pad).Gap(theme.Space(2)).Wrap().
-			AlignItems(ui.Center).Radius(t.Radius.Lg).Border(1, t.Color.Hairline)
+		zone := chipZone(c.Key("zone"), t, barEditorName, items, tx.SettingsBarDropHere(),
+			func(c *ui.Context, id string, i int) ui.Element {
+				return barChip(c, t, s, barItemOf(tx, id), half, i, len(items))
+			},
+			func(id string, i int) { s.ChatBar = barPlace(s.Bar(), id, half, i) }).Grow(1)
 		if half == barRight {
 			zone.Justify(ui.End)
 		}
-		if _, over := ui.DragOver[barDrag](zone); over {
-			zone.Border(1, t.Color.Text.Alpha(.4))
-		}
-		if d, ok := ui.Drop[barDrag](zone); ok {
-			s.ChatBar = barPlace(s.Bar(), d.Item, half, len(barHalfOf(s.Bar(), half)))
-		}
-		zone.Children(func() {
-			if len(items) == 0 {
-				text(c, tx.SettingsBarDropHere(), t.Type.Small, t.Color.TextMuted).Padding(0, theme.Space(1.5))
-				return
-			}
-			for i, id := range items {
-				chip := barChip(c.Key("chip-"+id), t, s, barItemOf(tx, id), half, i, len(items))
-				if d, over := ui.DragOver[barDrag](chip); over && d.Item != id {
-					chip.Border(1, t.Color.Text.Alpha(.4))
-				}
-				if d, ok := ui.Drop[barDrag](chip); ok {
-					s.ChatBar = barPlace(s.Bar(), d.Item, half, i)
-				}
-			}
-		})
 	})
 }
 
 // barTray holds the items not on the bar, and takes one dragged off it.
 func barTray(c *ui.Context, t *theme.Tokens, s *Settings, bar ChatBar) {
 	tx := locales.In(c.Locale())
-	pad := theme.Space(2)
-	tray := ui.Row(c).MinHeight(t.Height.Field+2*pad).Padding(pad).Gap(theme.Space(2)).Wrap().AlignItems(ui.Center).
-		Radius(t.Radius.Lg).Background(t.Card.Params).Border(1, t.Card.Params)
-	if d, over := ui.DragOver[barDrag](tray); over && bar.Has(d.Item) {
-		tray.Border(1, t.Color.Text.Alpha(.4))
-	}
-	if d, ok := ui.Drop[barDrag](tray); ok {
-		s.ChatBar = barRemove(s.Bar(), d.Item)
-	}
-	tray.Children(func() {
-		pool := barPool(bar)
-		if len(pool) == 0 {
-			text(c, tx.SettingsBarPoolEmpty(), t.Type.Small, t.Color.TextMuted).Padding(0, theme.Space(1))
-			return
-		}
-		for _, id := range pool {
-			barChip(c.Key("chip-"+id), t, s, barItemOf(tx, id), -1, -1, 0)
-		}
-	})
+	pool := barPool(bar)
+	chipTray(c, t, barEditorName, bar.Has, func(id string) { s.ChatBar = barRemove(s.Bar(), id) },
+		len(pool), tx.SettingsBarPoolEmpty(), func() {
+			for _, id := range pool {
+				barChip(c.Key("chip-"+id), t, s, barItemOf(tx, id), -1, -1, 0)
+			}
+		})
 }
 
 // barChip is an item: its mark and name on a raised field, dragged to move it,
 // clicked to move it between the bar and the tray, with a menu for the keyboard.
 // half is the half it is in, -1 in the tray; i its place there, of n.
-func barChip(c *ui.Context, t *theme.Tokens, s *Settings, e barItem, half, i, n int) ui.Element {
+func barChip(c *ui.Context, t *theme.Tokens, s *Settings, e chipItem, half, i, n int) ui.Element {
 	tx := locales.In(c.Locale())
-	b := ui.ButtonBase(c).Height(t.Height.Field).Shrink(0).Radius(t.Radius.Md).Border(1, t.Color.Border).
-		Background(t.Color.Raised).Padding(0, theme.Space(2.5)).Gap(theme.Space(2)).AlignItems(ui.Center).
-		Label(e.Name).Drag(barDrag{e.ID})
-	switch {
-	case b.Dragging():
-		b.Opacity(.4)
-	case b.Pressed():
-		b.Background(t.UI.SurfacePressed)
-	case b.Hovered():
-		b.Background(t.UI.SurfaceHover)
-	}
-	b.Children(func() {
-		icon(c, e.Icon, t.Icon.Medium, t.Color.Text).Shrink(0)
-		text(c, e.Name, t.Type.Small, t.Color.Text).SingleLine()
-	})
+	b := dragChip(c, t, barEditorName, e)
 	if b.Clicked() {
 		if half < 0 {
 			s.ChatBar = barPlace(s.Bar(), e.ID, barLeft, len(s.Bar().Left))
