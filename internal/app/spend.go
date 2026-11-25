@@ -21,6 +21,7 @@ const (
 	// spendTimeout bounds a read's queries: the first may wait 30 seconds
 	// for the scan (protocol §6.37).
 	spendTimeout = 90 * time.Second
+	spendMaxAge  = 30_000 // milliseconds, for queries without a scan
 	// spendMostParts is how many of an open row's parts are named; the rest
 	// fold into one.
 	spendMostParts = 8
@@ -28,19 +29,36 @@ const (
 
 // spendState is the analytics page's reads (ADR-0111). UI thread.
 type spendState struct {
-	conn  *connection
-	shown bool // the page showed in the last frame
-	busy  bool
-	// again asks for another read once this one ends: the choices changed,
-	// or a poll or retry came, scan saying whether to scan.
-	again, scan bool
-	asked       spendQuery // what the page's numbers answer, or the read out asks
-	poll        func()
-	off         bool // this serve has no stats.summary
-	empty       bool // the last read found no ledger
+	conn      *connection
+	shown     bool               // the page showed in the last frame
+	cancel    context.CancelFunc // the read in flight
+	refresh   spendReadMode      // a refresh waiting for that read to end
+	asked     spendSelection     // the last read started
+	displayed spendQuery         // what the numbers on the page answer
+	cache     spendCache
+	poll      func()
+	off       bool // this serve has no stats.summary
+	empty     bool // the last read found no ledger
+	cycleAt   time.Time
+	cycleKey  spendCycleKey
+	caller    spendCaller // overrides the connection's caller in tests
 	// slots are the series' colors, by harness and dimension, then by the
 	// dimension's value: kept while this App lives (DESIGN §5.6).
 	slots map[string]map[string]int
+}
+
+type spendReadMode int
+
+const (
+	spendChanged spendReadMode = iota
+	spendPollRefresh
+	spendScanRefresh
+)
+
+type spendCycleKey struct {
+	conn        *connection
+	version     uint64
+	agent, home string
 }
 
 // spendQuery is what the page's choices ask stats.summary.
@@ -57,6 +75,15 @@ type spendQuery struct {
 	open     string
 }
 
+type spendSelection struct {
+	q        spendQuery
+	projects []string
+}
+
+func (s spendSelection) equal(other spendSelection) bool {
+	return s.q == other.q && slices.Equal(s.projects, other.projects)
+}
+
 // spendDims are the dimensions' groupings, by view.SpendBy*.
 var spendDims = [...]string{view.SpendByModel: proto.StatsByModel, view.SpendByOrigin: proto.StatsByOrigin, view.SpendByProject: proto.StatsByProject}
 
@@ -70,6 +97,20 @@ func (a *App) spendPageShown() bool {
 // change, and says what the page can show. UI thread, every frame.
 func (a *App) syncSpend() {
 	p := &a.m.SpendPage
+	c := a.current
+	if c != a.spend.conn {
+		if a.spend.cancel != nil {
+			a.spend.cancel()
+		}
+		if a.spend.poll != nil {
+			a.spend.poll()
+		}
+		a.spend = spendState{conn: c, slots: a.spend.slots, caller: a.spend.caller}
+		*p = view.SpendPage{
+			Agent: p.Agent, Range: p.Range, Dim: p.Dim, Tokens: p.Tokens,
+			Focusing: p.Focusing, Focus: p.Focus, Open: p.Open, Pages: p.Pages,
+		}
+	}
 	if !a.spendPageShown() {
 		if a.spend.shown {
 			a.spend.shown = false
@@ -80,18 +121,9 @@ func (a *App) syncSpend() {
 		}
 		return
 	}
-	c := a.current
-	if c != a.spend.conn {
-		a.spend.conn, a.spend.off, a.spend.empty, a.spend.busy, a.spend.again = c, false, false, false, false
-		a.spend.asked = spendQuery{}
-		p.Busy = false
-		if a.spend.poll != nil {
-			a.spend.poll()
-			a.spend.poll = nil
-		}
-	}
 	now := a.now()
-	p.Cycles = spendCycles(a.usage.entries, p.Agent, a.serverHome, now)
+	q := a.spendPageQuery(now)
+	a.markSpendStale(q)
 	state := view.SpendReady
 	switch {
 	case c == nil || !a.live(c) || c.chatQueue == nil:
@@ -108,20 +140,52 @@ func (a *App) syncSpend() {
 	}
 	first := !a.spend.shown
 	a.spend.shown = true
-	if p.Range.Kind == view.SpendThisCycle && !slices.ContainsFunc(p.Cycles, func(cy view.SpendCycle) bool { return len(cy.Homes) > 0 && cy.Homes[0] == p.Range.Home }) && a.usage.version > 0 {
+	s := a.spendSelection(q)
+	if first {
+		a.readSpend(s, spendScanRefresh)
+	} else if !s.equal(a.spend.asked) {
+		a.readSpend(s, spendChanged)
+	}
+}
+
+// spendPageQuery keeps the account windows current and reads the page's choices.
+func (a *App) spendPageQuery(now time.Time) spendQuery {
+	p := &a.m.SpendPage
+	key := spendCycleKey{a.usage.conn, a.usage.version, p.Agent, a.serverHome}
+	currentUsage := key.conn == a.current
+	if a.spend.cycleAt.IsZero() || key != a.spend.cycleKey || now.Sub(a.spend.cycleAt) > time.Second {
+		p.Cycles = nil
+		if currentUsage {
+			p.Cycles = spendCycles(a.usage.entries, p.Agent, a.serverHome, now)
+		}
+		a.spend.cycleAt, a.spend.cycleKey = now, key
+	}
+	if p.Range.Kind == view.SpendThisCycle && currentUsage && key.version > 0 &&
+		!slices.ContainsFunc(p.Cycles, func(cy view.SpendCycle) bool { return len(cy.Homes) > 0 && cy.Homes[0] == p.Range.Home }) {
 		// The account's window is gone, or it is another harness's.
 		p.Range = view.SpendRange{}
 	}
-	q := spendQueryOf(p, now)
-	if first || q != a.spend.asked {
-		a.readSpend(q, first)
+	return spendQueryOf(p, now)
+}
+
+func (a *App) markSpendStale(q spendQuery) {
+	p, d := &a.m.SpendPage, a.spend.displayed
+	p.Stale = p.Loaded && (d.agent != q.agent || !d.from.Equal(q.from) || !d.to.Equal(q.to) || d.account != q.account)
+	p.ChartStale = p.Stale || p.Loaded && (d.dim != q.dim || d.monthly != q.monthly)
+}
+
+func (a *App) spendSelection(q spendQuery) spendSelection {
+	s := spendSelection{q: q}
+	if q.dim == view.SpendByProject {
+		s.projects = a.spendProjects()
 	}
+	return s
 }
 
 // spendRetry reads again after a failure (DoSpendRetry). UI thread.
 func (a *App) spendRetry() {
 	if a.spendPageShown() {
-		a.readSpend(spendQueryOf(&a.m.SpendPage, a.now()), true)
+		a.readSpend(a.spendSelection(a.spendPageQuery(a.now())), spendScanRefresh)
 	}
 }
 
@@ -135,6 +199,7 @@ func spendQueryOf(p *view.SpendPage, now time.Time) spendQuery {
 		q.focus = p.Focus
 	}
 	q.from, q.to, q.account = spendRangeOf(p.Range, p.Cycles, now)
+	q.from, q.to = q.from.UTC(), q.to.UTC()
 	q.monthly = q.to.Sub(q.from) > view.SpendMonthly
 	return q
 }
@@ -190,42 +255,54 @@ func spendCycles(entries map[usageKey]proto.AgentUsage, agent, home string, now 
 
 // readSpend asks for the page's numbers: one read at a time, the next
 // once it ends. UI thread.
-func (a *App) readSpend(q spendQuery, scan bool) {
+func (a *App) readSpend(s spendSelection, mode spendReadMode) {
 	c := a.current
 	if c == nil || c != a.spend.conn || !a.live(c) || c.chatQueue == nil || a.spend.off {
 		return
 	}
-	if a.spend.busy {
-		a.spend.again, a.spend.scan = true, a.spend.scan || scan
+	if a.spend.cancel != nil {
+		a.spend.refresh = max(a.spend.refresh, mode)
+		if !s.equal(a.spend.asked) {
+			a.spend.cancel()
+		}
 		return
 	}
 	if a.spend.poll != nil {
 		a.spend.poll()
 		a.spend.poll = nil
 	}
-	p := &a.m.SpendPage
-	a.spend.busy, a.spend.asked = true, q
-	p.Busy = true
+	requestCtx, stop := context.WithTimeout(c.ctx, spendTimeout)
+	ctx, cancel := context.WithCancel(requestCtx)
+	a.spend.cancel, a.spend.asked = cancel, s
+	a.m.SpendPage.Busy = mode != spendPollRefresh
 	_, offset := a.now().Zone()
-	in := spendInput{q: q, scan: scan, offset: offset / 60, projects: a.spendProjects(), last: p.Agent}
-	serve := c.chatQueue.serve
+	in := spendInput{q: s.q, scan: mode == spendScanRefresh, offset: offset / 60, projects: s.projects}
+	cache := a.spend.cache
+	if mode != spendChanged {
+		cache = spendCache{}
+	}
+	serve := a.spend.caller
+	if serve == nil {
+		serve = c.chatQueue.serve
+	}
 	a.worker(func() {
-		ctx, cancel := context.WithTimeout(c.ctx, spendTimeout)
-		defer cancel()
-		res, err := spendFetch(ctx, serve, in)
-		if err != nil {
+		defer stop()
+		res, err := spendFetch(ctx, requestCtx, serve, in, &cache)
+		if err != nil && !errors.Is(err, context.Canceled) {
 			a.logf("stats.summary failed (%s)", codeReason(err))
 		}
-		a.o.Platform.Post(func() { a.spendRead(c, q, res, err) })
+		a.o.Platform.Post(func() { a.spendRead(c, s, cache, res, err) })
 	})
 }
 
 // spendRead takes a read's answers to the page. UI thread.
-func (a *App) spendRead(c *connection, q spendQuery, res spendResult, err error) {
-	if a.spend.conn != c {
+func (a *App) spendRead(c *connection, s spendSelection, cache spendCache, res spendResult, err error) {
+	if a.spend.conn != c || !a.live(c) {
 		return
 	}
-	a.spend.busy = false
+	a.spend.cancel, a.spend.cache = nil, cache
+	refresh := a.spend.refresh
+	a.spend.refresh = spendChanged
 	p := &a.m.SpendPage
 	p.Busy = false
 	defer a.o.Platform.Post(func() {})
@@ -233,35 +310,45 @@ func (a *App) spendRead(c *connection, q spendQuery, res spendResult, err error)
 		a.spend.off = true
 		return
 	}
-	if err == nil {
-		a.spend.empty = len(res.agents) == 0
-		if p.Agent != res.agent && res.agent != "" {
+	if err == nil && res.agent != "" {
+		if p.Agent == s.q.agent {
 			p.Agent = res.agent
 		}
-		q.agent = res.agent
-		a.spend.asked = q
+		s.q.agent = res.agent
 	}
-	if again := a.spend.again; again || q != spendQueryOf(p, a.now()) {
-		a.spend.again = false
-		scan := a.spend.scan
-		a.spend.scan = false
-		a.readSpend(spendQueryOf(p, a.now()), scan)
+	q := a.spendPageQuery(a.now())
+	current := a.spendSelection(q)
+	matches := s.equal(current) && !errors.Is(err, context.Canceled)
+	if matches {
+		a.spend.asked = s
+		if err != nil {
+			p.Err = spendReason(err)
+		} else {
+			a.spend.empty = len(res.agents) == 0
+			p.Err = ""
+			a.applySpend(s.q, res)
+		}
+	}
+	a.markSpendStale(q)
+	if !a.spendPageShown() {
 		return
 	}
-	if err != nil {
-		p.Err = spendReason(err)
-	} else {
-		p.Err = ""
-		a.applySpend(q, res)
+	if !matches || refresh != spendChanged {
+		a.readSpend(current, refresh)
+		return
 	}
-	if a.spendPageShown() {
-		a.spend.poll = a.after(spendPoll, func() {
-			a.spend.poll = nil
-			if a.spendPageShown() {
-				a.readSpend(spendQueryOf(&a.m.SpendPage, a.now()), true)
-			}
-		})
-	}
+	// A timer may already have posted its callback when it is stopped.
+	stopped := false
+	stop := a.after(spendPoll, func() {
+		if stopped {
+			return
+		}
+		a.spend.poll = nil
+		if a.spendPageShown() {
+			a.readSpend(a.spendSelection(a.spendPageQuery(a.now())), spendPollRefresh)
+		}
+	})
+	a.spend.poll = func() { stopped = true; stop() }
 }
 
 // spendReason is why a read failed, as the page says it.
@@ -283,6 +370,7 @@ func (a *App) spendProjects() []string {
 			dirs = append(dirs, d)
 		}
 	}
+	slices.Sort(dirs)
 	return dirs
 }
 
@@ -308,7 +396,31 @@ type spendInput struct {
 	scan     bool
 	offset   int // minutes east of UTC
 	projects []string
-	last     string // the harness shown before
+}
+
+const (
+	spendOverviewQuery = iota
+	spendChartQuery
+	spendOriginsQuery
+	spendRankingQuery
+	spendPartsQuery
+	spendQueryCount
+)
+
+// spendCache keeps the last successful summary for each query. A worker
+// owns its copy until it posts the completed entries back.
+type spendCache [spendQueryCount]spendSummary
+
+type spendSummary struct {
+	params proto.StatsSummaryParams
+	result proto.StatsSummaryResult
+}
+
+func (s *spendSummary) matches(p proto.StatsSummaryParams) bool {
+	have := s.params
+	sameLimit := have.Limit == p.Limit || have.Limit != nil && p.Limit != nil && *have.Limit == *p.Limit
+	return have.From == p.From && have.To == p.To && have.Order == p.Order && sameLimit &&
+		slices.Equal(have.By, p.By) && maps.Equal(have.Filter, p.Filter) && slices.Equal(have.Projects, p.Projects)
 }
 
 // spendResult is a read's answers.
@@ -324,12 +436,17 @@ type spendResult struct {
 
 // spendFetch runs a read's queries (protocol §6.37): the harnesses first,
 // scanning when asked, then the chosen one's chart, origins, ranking and
-// open row, on the ledger the first one read.
-func spendFetch(ctx context.Context, call spendCaller, in spendInput) (spendResult, error) {
+// open row, reusing the summaries that still answer these choices.
+func spendFetch(ctx, requestCtx context.Context, call spendCaller, in spendInput, cache *spendCache) (spendResult, error) {
 	q := in.q
-	no := false
+	no, maxAge := false, spendMaxAge
+	base := proto.StatsSummaryParams{
+		From: q.from.UTC().Format(time.RFC3339), To: q.to.UTC().Format(time.RFC3339),
+		UTCOffset: in.offset, Scan: &no, MaxAge: &maxAge,
+	}
 	ask := func(filter map[string]string, by ...string) proto.StatsSummaryParams {
-		p := proto.StatsSummaryParams{From: q.from.UTC().Format(time.RFC3339), To: q.to.UTC().Format(time.RFC3339), By: by, UTCOffset: in.offset, Scan: &no, Filter: filter}
+		p := base
+		p.By, p.Filter = by, filter
 		// The folders in no project are an empty value, so a filter uses
 		// project when it has the key.
 		if _, scoped := filter[proto.StatsByProject]; scoped || slices.Contains(by, proto.StatsByProject) {
@@ -337,23 +454,39 @@ func spendFetch(ctx context.Context, call spendCaller, in spendInput) (spendResu
 		}
 		return p
 	}
+	read := func(query int, p proto.StatsSummaryParams) (proto.StatsSummaryResult, error) {
+		entry := &cache[query]
+		if entry.matches(p) {
+			return entry.result, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return proto.StatsSummaryResult{}, err
+		}
+		// ChatCalls closes the shared serve on a canceled request.
+		// A selection change only stops the queries still to come.
+		res, err := call.StatsSummary(requestCtx, p)
+		if err == nil {
+			*entry = spendSummary{params: p, result: res}
+		}
+		return res, err
+	}
 	var res spendResult
 	first := ask(nil, proto.StatsByAgent)
 	if q.account != "" {
 		first.Filter = map[string]string{proto.StatsByAccount: q.account}
 	}
 	if in.scan {
-		first.Scan = nil
+		first.Scan, first.MaxAge = nil, nil
 	}
 	var err error
-	if res.overview, err = call.StatsSummary(ctx, first); err != nil {
+	if res.overview, err = read(spendOverviewQuery, first); err != nil {
 		return res, err
 	}
 	res.agents = spendAgents(res.overview)
 	if len(res.agents) == 0 {
 		return res, nil
 	}
-	res.agent = spendDefault(res.overview, res.agents, q.agent, in.last)
+	res.agent = spendDefault(res.overview, res.agents, q.agent)
 	filter := map[string]string{proto.StatsByAgent: res.agent}
 	if q.account != "" {
 		filter[proto.StatsByAccount] = q.account
@@ -363,12 +496,12 @@ func spendFetch(ctx context.Context, call spendCaller, in spendInput) (spendResu
 	if q.monthly {
 		bucket = proto.StatsByMonth
 	}
-	chart, err := call.StatsSummary(ctx, ask(filter, bucket, dim))
+	chart, err := read(spendChartQuery, ask(filter, bucket, dim))
 	if err != nil {
 		return res, err
 	}
 	res.chart = chart.Rows
-	origins, err := call.StatsSummary(ctx, ask(filter, proto.StatsByOrigin))
+	origins, err := read(spendOriginsQuery, ask(filter, proto.StatsByOrigin))
 	if err != nil {
 		return res, err
 	}
@@ -384,13 +517,13 @@ func spendFetch(ctx context.Context, call spendCaller, in spendInput) (spendResu
 	page := ask(ranked, proto.StatsBySession)
 	limit, offset := min(q.pages*view.SpendPageSize, view.SpendMostRows), 0
 	page.Order, page.Limit, page.Offset = order, &limit, &offset
-	if res.ranking, err = call.StatsSummary(ctx, page); err != nil {
+	if res.ranking, err = read(spendRankingQuery, page); err != nil {
 		return res, err
 	}
 	if q.open != "" {
 		of := maps.Clone(filter)
 		of[proto.StatsBySession] = q.open
-		parts, err := call.StatsSummary(ctx, ask(of, dim))
+		parts, err := read(spendPartsQuery, ask(of, dim))
 		if err != nil {
 			return res, err
 		}
@@ -412,14 +545,11 @@ func spendAgents(r proto.StatsSummaryResult) []string {
 	return agents
 }
 
-// spendDefault is the harness to show: the one asked for or shown before
-// where the ledger has it, else the one that spent the most, by cost then
-// tokens.
-func spendDefault(r proto.StatsSummaryResult, agents []string, asked, last string) string {
-	for _, want := range []string{asked, last} {
-		if want != "" && slices.Contains(agents, want) {
-			return want
-		}
+// spendDefault is the harness to show: the one asked for where the ledger
+// has it, else the one that spent the most, by cost then tokens.
+func spendDefault(r proto.StatsSummaryResult, agents []string, asked string) string {
+	if slices.Contains(agents, asked) {
+		return asked
 	}
 	best, bestCost, bestTokens := agents[0], int64(-1), int64(-1)
 	for _, row := range r.Rows {
@@ -455,6 +585,7 @@ func spendRow(rows []proto.StatsSummaryRow, dim, value string) (proto.StatsSumma
 // applySpend puts a read's answers on the page. UI thread.
 func (a *App) applySpend(q spendQuery, res spendResult) {
 	p := &a.m.SpendPage
+	a.spend.displayed = q
 	if a.spend.slots == nil {
 		a.spend.slots = make(map[string]map[string]int)
 	}

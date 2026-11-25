@@ -2,10 +2,13 @@ package app
 
 import (
 	"context"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"phroura/internal/localstate"
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
 )
@@ -13,24 +16,24 @@ import (
 // spendFake answers stats.summary from canned results by grouping, and
 // keeps what it was asked, each checked as the serve checks it.
 type spendFake struct {
-	t     *testing.T
-	asked []proto.StatsSummaryParams
-	by    map[string]proto.StatsSummaryResult
+	t      *testing.T
+	asked  []proto.StatsSummaryParams
+	by     map[string]proto.StatsSummaryResult
+	before func(context.Context, proto.StatsSummaryParams)
 }
 
-func (f *spendFake) StatsSummary(_ context.Context, p proto.StatsSummaryParams) (proto.StatsSummaryResult, error) {
+func (f *spendFake) StatsSummary(ctx context.Context, p proto.StatsSummaryParams) (proto.StatsSummaryResult, error) {
 	if err := p.Validate(); err != nil {
 		f.t.Errorf("invalid params %+v: %v", p, err)
 	}
-	f.asked = append(f.asked, p)
-	key := ""
-	for i, b := range p.By {
-		if i > 0 {
-			key += ","
-		}
-		key += b
+	if p.Scan != nil && !*p.Scan && (p.MaxAge == nil || *p.MaxAge != 30_000) {
+		f.t.Errorf("without 30 seconds' MaxAge: %+v", p)
 	}
-	r := f.by[key]
+	f.asked = append(f.asked, p)
+	if f.before != nil {
+		f.before(ctx, p)
+	}
+	r := f.by[strings.Join(p.By, ",")]
 	if r.Rows == nil {
 		r.Rows = []proto.StatsSummaryRow{}
 	}
@@ -134,7 +137,7 @@ func TestSpendFetch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &spendFake{t: t, by: map[string]proto.StatsSummaryResult{"agent": spendOverview()}}
-			res, err := spendFetch(context.Background(), f, spendInput{q: tc.q, scan: tc.scan, offset: 480, projects: tc.projects})
+			res, err := spendFetch(context.Background(), context.Background(), f, spendInput{q: tc.q, scan: tc.scan, offset: 480, projects: tc.projects}, &spendCache{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -146,9 +149,467 @@ func TestSpendFetch(t *testing.T) {
 func TestSpendFetchNoLedger(t *testing.T) {
 	f := &spendFake{t: t, by: map[string]proto.StatsSummaryResult{}}
 	now := time.Now()
-	res, err := spendFetch(context.Background(), f, spendInput{q: spendQuery{from: now.Add(-time.Hour), to: now, pages: 1}})
+	res, err := spendFetch(context.Background(), context.Background(), f, spendInput{q: spendQuery{from: now.Add(-time.Hour), to: now, pages: 1}}, &spendCache{})
 	if err != nil || len(res.agents) != 0 || len(f.asked) != 1 {
 		t.Fatalf("res %+v, err %v, asked %d", res, err, len(f.asked))
+	}
+}
+
+type spendFixture struct {
+	t        *testing.T
+	a        *App
+	platform *fakePlatform
+	caller   *spendFake
+	page     *view.SpendPage
+	now      time.Time
+	poll     func()
+}
+
+func newSpendFixture(t *testing.T) *spendFixture {
+	t.Helper()
+	f := &spendFixture{t: t, platform: &fakePlatform{}, now: time.Date(2026, 11, 24, 15, 0, 0, 0, time.Local)}
+	f.a = New(Options{Platform: f.platform})
+	t.Cleanup(func() {
+		f.a.cancel()
+		f.a.workers.Wait()
+	})
+	f.a.now = func() time.Time { return f.now }
+	f.a.after = func(d time.Duration, fn func()) func() {
+		if d != 5*time.Minute {
+			t.Errorf("poll delay %v", d)
+		}
+		f.poll = fn
+		return func() { f.poll = nil }
+	}
+	f.a.m.Page = view.PageSettings
+	for group := 0; group < 64 && !f.a.m.SpendPageOpen(); group++ {
+		f.a.m.Settings.Group = group
+	}
+	if !f.a.m.SpendPageOpen() {
+		t.Fatal("no analytics group")
+	}
+	f.page = &f.a.m.SpendPage
+	f.a.current = &connection{ctx: f.a.ctx, chatQueue: &chatQueue{}}
+	f.caller = &spendFake{t: t, by: map[string]proto.StatsSummaryResult{"agent": spendOverview()}}
+	for dim, keys := range map[string][]string{"model": {"m1", ""}, "project": {"/work", ""}} {
+		var result proto.StatsSummaryResult
+		for _, key := range keys {
+			result.Rows = append(result.Rows, proto.StatsSummaryRow{
+				Key: map[string]string{dim: key}, StatsTotals: proto.StatsTotals{Cost: ptr(int64(1)), StatsTokenCounts: proto.StatsTokenCounts{Input: 1}},
+			})
+		}
+		f.caller.by["day,"+dim] = result
+		f.caller.by["month,"+dim] = result
+	}
+	f.a.spend.caller = f.caller
+	return f
+}
+
+// finish runs the worker's UI update, including a read it starts in turn.
+func (f *spendFixture) finish() {
+	f.t.Helper()
+	for i := 0; i < 3; i++ {
+		f.a.workers.Wait()
+		f.platform.drain()
+		if f.a.spend.cancel == nil {
+			return
+		}
+	}
+	f.t.Fatal("reads keep restarting")
+}
+
+// pause holds a request until released or the connection is shut down.
+func (f *spendFixture) pause(query string) (started <-chan context.Context, release func()) {
+	f.t.Helper()
+	entered := make(chan context.Context, 1)
+	gate := make(chan struct{})
+	first := true
+	f.caller.before = func(ctx context.Context, p proto.StatsSummaryParams) {
+		if !first || spendAskedQuery(p) != query {
+			return
+		}
+		first = false
+		entered <- ctx
+		select {
+		case <-gate:
+		case <-ctx.Done():
+		}
+	}
+	return entered, func() { close(gate) }
+}
+
+func waitSpendCall(t *testing.T, started <-chan context.Context) context.Context {
+	t.Helper()
+	select {
+	case ctx := <-started:
+		return ctx
+	case <-time.After(3 * time.Second):
+		t.Fatal("query did not start")
+		return nil
+	}
+}
+
+func spendAskedQuery(p proto.StatsSummaryParams) string {
+	if _, parts := p.Filter[proto.StatsBySession]; parts {
+		return "Q5"
+	}
+	switch p.By[0] {
+	case proto.StatsByAgent:
+		return "Q1"
+	case proto.StatsByDay, proto.StatsByMonth:
+		return "Q2"
+	case proto.StatsByOrigin:
+		return "Q3"
+	case proto.StatsBySession:
+		return "Q4"
+	}
+	return strings.Join(p.By, ",")
+}
+
+func (f *spendFixture) checkCalls(want ...string) []proto.StatsSummaryParams {
+	f.t.Helper()
+	f.finish()
+	asked := f.caller.asked
+	f.caller.asked = nil
+	var got []string
+	for _, p := range asked {
+		got = append(got, spendAskedQuery(p))
+	}
+	if !slices.Equal(got, want) {
+		f.t.Fatalf("queries %v, want %v", got, want)
+	}
+	return asked
+}
+
+func TestSpendSelectionQueries(t *testing.T) {
+	f := newSpendFixture(t)
+	p := f.page
+	f.a.syncSpend()
+	if !p.Busy || p.Loaded || p.Stale || p.ChartStale {
+		t.Fatalf("first read: %+v", p)
+	}
+	f.checkCalls("Q1", "Q2", "Q3", "Q4")
+	if !p.Loaded || p.Agent != "codex" || p.Busy {
+		t.Fatalf("first read completed: %+v", p)
+	}
+	for _, step := range []struct {
+		name   string
+		change func()
+		want   []string
+	}{
+		{"focus legend", func() { p.Focusing, p.Focus = true, "m1" }, []string{"Q4"}},
+		{"clear focus", func() { p.Focusing = false }, []string{"Q4"}},
+		{"tokens", func() { p.Tokens = true }, []string{"Q4"}},
+		{"cost", func() { p.Tokens = false }, []string{"Q4"}},
+		{"page", func() { p.Pages = 2 }, []string{"Q4"}},
+		{"expand", func() { p.Open = "s1" }, []string{"Q5"}},
+		{"collapse", func() { p.Open = "" }, nil},
+		{"expand same row", func() { p.Open = "s1" }, nil},
+		{"expand another row", func() { p.Open = "s2" }, []string{"Q5"}},
+		{"dimension with a row open", func() { p.Dim = view.SpendByOrigin }, []string{"Q2", "Q5"}},
+		{"harness with a row open", func() { p.Agent = "claude" }, []string{"Q2", "Q3", "Q4", "Q5"}},
+		{"collapse again", func() { p.Open = "" }, nil},
+		{"dimension", func() { p.Dim = view.SpendByProject }, []string{"Q2"}},
+		{"harness", func() { p.Agent = "codex" }, []string{"Q2", "Q3", "Q4"}},
+		{"focus unassigned projects", func() { p.Focusing, p.Focus = true, "" }, []string{"Q4"}},
+		{"open project parts", func() { p.Open = "s1" }, []string{"Q5"}},
+		{"project definitions", func() { f.a.projects.List = []localstate.Project{{Dir: "/work"}} }, []string{"Q2", "Q4", "Q5"}},
+		{"focused dimension", func() { p.Dim = view.SpendByModel }, []string{"Q2", "Q4", "Q5"}},
+		{"project definitions unused", func() { f.a.projects.List = nil }, nil},
+		{"range and bucket", func() {
+			p.Range = view.SpendRange{Kind: view.SpendCustom, From: "2026-07-01", To: "2026-11-24"}
+		}, []string{"Q1", "Q2", "Q3", "Q4", "Q5"}},
+		{"unavailable harness falls back", func() { p.Agent = "unknown" }, nil},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			step.change()
+			f.a.syncSpend()
+			f.checkCalls(step.want...)
+			f.a.syncSpend()
+			f.checkCalls()
+			if p.Stale || p.ChartStale || p.Err != "" || p.PartsOf != p.Open || p.Agent == "unknown" {
+				t.Errorf("page after read: %+v", p)
+			}
+		})
+	}
+}
+
+func TestSpendSwitchWhileReading(t *testing.T) {
+	for _, old := range [][]string{{"Q1", "Q2"}, {"Q1", "Q2", "Q3", "Q4"}} {
+		t.Run("blocked "+old[len(old)-1], func(t *testing.T) {
+			f := newSpendFixture(t)
+			p := f.page
+			p.Agent = "claude"
+			f.a.syncSpend()
+			f.checkCalls("Q1", "Q2", "Q3", "Q4")
+
+			started, release := f.pause(old[len(old)-1])
+			f.a.spendRetry()
+			ctx := waitSpendCall(t, started)
+			p.Agent = "codex"
+			f.a.syncSpend()
+			if ctx.Err() != nil || !p.Stale || !p.ChartStale {
+				t.Errorf("switch: context %v, stale %v/%v", ctx.Err(), p.Stale, p.ChartStale)
+			}
+			release()
+			asked := f.checkCalls(slices.Concat(old, []string{"Q2", "Q3", "Q4"})...)
+			for _, req := range asked[1:len(old)] {
+				if req.Filter["agent"] != "claude" {
+					t.Errorf("previous selection: %+v", req)
+				}
+			}
+			for _, req := range asked[len(old):] {
+				if req.Filter["agent"] != "codex" {
+					t.Errorf("new selection: %+v", req)
+				}
+			}
+			f.a.syncSpend()
+			f.checkCalls()
+			if p.Agent != "codex" || p.Totals.Requests != 50 || p.Stale || p.ChartStale {
+				t.Errorf("final selection: %+v", p)
+			}
+		})
+	}
+}
+
+func TestSpendReusesCompletedQueriesAfterCancel(t *testing.T) {
+	f := newSpendFixture(t)
+	started, release := f.pause("Q2")
+	f.a.syncSpend()
+	ctx := waitSpendCall(t, started)
+	f.page.Tokens = true
+	f.a.syncSpend()
+	if ctx.Err() != nil {
+		t.Errorf("in-flight request was canceled: %v", ctx.Err())
+	}
+	release()
+	asked := f.checkCalls("Q1", "Q2", "Q3", "Q4")
+	if asked[3].Order != proto.StatsOrderTokens || f.page.Agent != "codex" || !f.page.Loaded {
+		t.Errorf("ranking %+v, page %+v", asked[3], f.page)
+	}
+}
+
+func TestSpendAppliesReadThatMatchesAgain(t *testing.T) {
+	f := newSpendFixture(t)
+	f.a.syncSpend()
+	f.checkCalls("Q1", "Q2", "Q3", "Q4")
+
+	started, release := f.pause("Q4")
+	f.page.Range = view.SpendRange{Kind: view.SpendLast7}
+	f.a.syncSpend()
+	ctx := waitSpendCall(t, started)
+	f.page.Tokens = true
+	f.a.syncSpend()
+	f.page.Tokens = false
+	f.a.syncSpend()
+	if ctx.Err() != nil {
+		t.Errorf("in-flight request was canceled: %v", ctx.Err())
+	}
+	release()
+	// A completed answer is applied in its own callback, without a new read.
+	f.a.workers.Wait()
+	f.platform.drain()
+	if f.a.spend.cancel != nil || f.page.Stale || f.page.ChartStale || len(f.page.Buckets) != 7 {
+		t.Errorf("matching result did not apply immediately: %+v", f.page)
+	}
+	f.checkCalls("Q1", "Q2", "Q3", "Q4")
+}
+
+func TestSpendPollingAndRetry(t *testing.T) {
+	f := newSpendFixture(t)
+	f.page.Open = "s1"
+	f.a.syncSpend()
+	asked := f.checkCalls("Q1", "Q2", "Q3", "Q4", "Q5")
+	if asked[0].Scan != nil {
+		t.Fatalf("first query must scan: %+v", asked[0])
+	}
+	if f.poll == nil {
+		t.Fatal("no poll scheduled")
+	}
+	f.now = f.now.Add(5 * time.Minute)
+	overview := spendOverview()
+	overview.Rows[1].Requests = 60
+	f.caller.by["agent"] = overview
+	started, release := f.pause("Q1")
+	f.poll()
+	waitSpendCall(t, started)
+	if f.page.Busy || !f.page.Loaded || f.page.Totals.Requests != 50 {
+		t.Errorf("poll while in flight: %+v", f.page)
+	}
+	release()
+	for _, req := range f.checkCalls("Q1", "Q2", "Q3", "Q4", "Q5") {
+		if req.Scan == nil || *req.Scan {
+			t.Errorf("poll scanned: %+v", req)
+		}
+	}
+	if f.page.Busy || f.page.Totals.Requests != 60 {
+		t.Errorf("poll completed: %+v", f.page)
+	}
+	started, release = f.pause("Q1")
+	f.a.spendRetry()
+	waitSpendCall(t, started)
+	if !f.page.Busy {
+		t.Error("retry did not set Busy")
+	}
+	release()
+	asked = f.checkCalls("Q1", "Q2", "Q3", "Q4", "Q5")
+	if asked[0].Scan != nil || asked[0].MaxAge != nil {
+		t.Errorf("retry query must scan: %+v", asked[0])
+	}
+}
+
+func TestSpendStale(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		change       func(*spendFixture)
+		stale, chart bool
+	}{
+		{"harness", func(f *spendFixture) { f.page.Agent = "claude" }, true, true},
+		{"range start", func(f *spendFixture) { f.page.Range.Kind = view.SpendLast7 }, true, true},
+		{"range end", func(f *spendFixture) {
+			from := f.page.From.Local().Format(time.DateOnly)
+			to := f.page.To.Local().AddDate(0, 0, -2).Format(time.DateOnly)
+			f.page.Range = view.SpendRange{Kind: view.SpendCustom, From: from, To: to}
+		}, true, true},
+		{"dimension", func(f *spendFixture) { f.page.Dim = view.SpendByOrigin }, false, true},
+		{"bucket only", func(f *spendFixture) { f.a.spend.displayed.monthly = true }, false, true},
+		{"order and row", func(f *spendFixture) { f.page.Tokens, f.page.Open = true, "s1" }, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSpendFixture(t)
+			f.a.syncSpend()
+			f.checkCalls("Q1", "Q2", "Q3", "Q4")
+			tc.change(f)
+			f.a.syncSpend()
+			if p := f.page; !p.Loaded || p.Stale != tc.stale || p.ChartStale != tc.chart {
+				t.Errorf("loaded/stale/chart %v/%v/%v, want true/%v/%v", p.Loaded, p.Stale, p.ChartStale, tc.stale, tc.chart)
+			}
+		})
+	}
+}
+
+func TestSpendAccountChangesQueriesAndStaleness(t *testing.T) {
+	const account = "0123456789abcdef"
+	const home = "/home/u/codex"
+	f := newSpendFixture(t)
+	a, p := f.a, f.page
+	p.Open = "s1"
+	a.syncSpend()
+	f.checkCalls("Q1", "Q2", "Q3", "Q4", "Q5")
+	a.usage.conn = a.current
+	a.usage.version++
+	a.usage.entries = map[usageKey]proto.AgentUsage{
+		{agent: "codex", home: home}: {
+			Agent: "codex", Home: home, Account: account, At: f.now.Format(time.RFC3339),
+			Limits: []proto.UsageLimit{{Window: int(p.To.Sub(p.From) / time.Minute), ResetsAt: p.To.Format(time.RFC3339)}},
+		},
+	}
+	p.Range = view.SpendRange{Kind: view.SpendThisCycle, Home: home}
+	a.syncSpend()
+	q := a.spend.asked.q
+	if !p.From.Equal(q.from) || !p.To.Equal(q.to) || !p.Stale || !p.ChartStale {
+		t.Errorf("account-only change: shown %v – %v, current %v – %v, stale %v/%v", p.From, p.To, q.from, q.to, p.Stale, p.ChartStale)
+	}
+	for _, req := range f.checkCalls("Q1", "Q2", "Q3", "Q4", "Q5") {
+		if req.Filter["account"] != account {
+			t.Errorf("missing account: %+v", req)
+		}
+	}
+	if p.Stale || p.ChartStale {
+		t.Errorf("staleness after read: %v/%v", p.Stale, p.ChartStale)
+	}
+}
+
+func TestSpendReplacedConnection(t *testing.T) {
+	f := newSpendFixture(t)
+	const home = "/home/u/codex"
+	f.a.usage.conn = f.a.current
+	f.a.usage.version++
+	f.a.usage.entries = map[usageKey]proto.AgentUsage{
+		{agent: "codex", home: home}: {
+			Agent: "codex", Home: home, At: f.now.Format(time.RFC3339),
+			Limits: []proto.UsageLimit{{Window: proto.UsageSevenDays, ResetsAt: f.now.Add(time.Hour).Format(time.RFC3339)}},
+		},
+	}
+	f.page.Open = "s1"
+	f.a.syncSpend()
+	f.checkCalls("Q1", "Q2", "Q3", "Q4", "Q5")
+	if !f.page.Loaded || f.page.Totals.Requests == 0 || len(f.page.Roots) == 0 || len(f.page.Cycles) != 1 {
+		t.Fatalf("missing old data: %+v", f.page)
+	}
+	started, release := f.pause("Q1")
+	f.a.spendRetry()
+	ctx := waitSpendCall(t, started)
+	f.a.spendRetry()
+	if f.a.spend.refresh != spendScanRefresh {
+		t.Fatal("retry was not queued")
+	}
+	// The replacement has not finished starting its helper.
+	f.a.current = &connection{ctx: f.a.ctx}
+	f.a.syncSpend()
+	if ctx.Err() != nil || f.a.spend.refresh != spendChanged || !reflect.DeepEqual(f.a.spend.cache, spendCache{}) {
+		t.Errorf("old read state survived: context %v, refresh %v, cache %+v", ctx.Err(), f.a.spend.refresh, f.a.spend.cache)
+	}
+	want := view.SpendPage{State: view.SpendOffline, Agent: "codex", Open: "s1"}
+	if !reflect.DeepEqual(*f.page, want) {
+		t.Errorf("page after connection change: %+v", f.page)
+	}
+	release()
+	f.checkCalls("Q1")
+	if !reflect.DeepEqual(*f.page, want) {
+		t.Errorf("old callback changed the page: %+v", f.page)
+	}
+	f.a.current.chatQueue = &chatQueue{}
+	f.a.syncSpend()
+	asked := f.checkCalls("Q1", "Q2", "Q3", "Q4", "Q5")
+	if asked[0].Scan != nil || !f.page.Loaded {
+		t.Errorf("replacement's first read: params %+v, loaded %v", asked[0], f.page.Loaded)
+	}
+}
+
+func TestSpendCycleRefresh(t *testing.T) {
+	f := newSpendFixture(t)
+	a, p := f.a, f.page
+	a.current = nil
+	a.serverHome, p.Agent = "/home/u", "claude"
+	a.usage.entries = make(map[usageKey]proto.AgentUsage)
+	for _, agent := range []string{"claude", "codex"} {
+		home := "/home/u/" + agent
+		a.usage.entries[usageKey{agent: agent, home: home}] = proto.AgentUsage{
+			Agent: agent, Home: home, At: f.now.Format(time.RFC3339),
+			Limits: []proto.UsageLimit{{Window: proto.UsageSevenDays, ResetsAt: f.now.Add(time.Hour).Format(time.RFC3339)}},
+		}
+	}
+	a.syncSpend()
+	if len(p.Cycles) != 1 || !slices.Equal(p.Cycles[0].Homes, []string{"~/claude"}) {
+		t.Fatalf("initial cycles: %+v", p.Cycles)
+	}
+	at := a.spend.cycleAt
+	f.now = f.now.Add(time.Second)
+	a.syncSpend()
+	if a.spend.cycleAt != at {
+		t.Error("recomputed within one second")
+	}
+	f.now = f.now.Add(time.Nanosecond)
+	a.syncSpend()
+	if a.spend.cycleAt != f.now {
+		t.Error("did not recompute after one second")
+	}
+	p.Agent = "codex"
+	a.syncSpend()
+	if len(p.Cycles) != 1 || !slices.Equal(p.Cycles[0].Homes, []string{"~/codex"}) {
+		t.Fatalf("cycles after harness changed: %+v", p.Cycles)
+	}
+	a.serverHome = "/new"
+	a.syncSpend()
+	if len(p.Cycles) != 1 || !slices.Equal(p.Cycles[0].Homes, []string{"/home/u/codex"}) {
+		t.Fatalf("cycles after server home changed: %+v", p.Cycles)
+	}
+	clear(a.usage.entries)
+	a.usage.version++
+	a.syncSpend()
+	if len(p.Cycles) != 0 {
+		t.Errorf("cycles after entries changed: %+v", p.Cycles)
 	}
 }
 
