@@ -34,6 +34,11 @@ type SpendPage struct {
 	// Loaded is set once numbers have come for these choices; till then
 	// skeletons stand in for them.
 	Loaded bool
+	// Stale says the numbers are another harness's, range's or account's
+	// than the choices: skeletons stand in for them till the new ones come.
+	// ChartStale says the chart's series are of another dimension or
+	// bucket than the choices. The controller sets both every frame.
+	Stale, ChartStale bool
 
 	// Agent is the harness shown, one of Agents.
 	Agent string
