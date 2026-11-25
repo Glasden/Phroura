@@ -15,6 +15,7 @@ import (
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
+	"phroura/internal/ui/theme/colorx"
 	"phroura/internal/ui/widget"
 )
 
@@ -208,7 +209,11 @@ func spendCostOf(t proto.StatsTotals) int64 {
 
 // priced says the harness has prices for any of its requests in range;
 // before the numbers come, that it has, as most do.
-func (p *SpendPage) priced() bool { return !p.Loaded || p.Totals.Cost != nil }
+func (p *SpendPage) priced() bool { return p.waiting() || p.Totals.Cost != nil }
+
+// waiting says the numbers are not yet the choices': none have come, or
+// they are another harness's or range's. Skeletons stand in for them.
+func (p *SpendPage) waiting() bool { return !p.Loaded || p.Stale }
 
 // byTokens says the chart and the ranking count tokens.
 func (p *SpendPage) byTokens() bool { return p.Tokens || !p.priced() }
@@ -368,7 +373,7 @@ func spendSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 		}
 		spendTopBar(c.Key("top"), t, p, now)
 		spendHero(c.Key("hero"), t, p, now)
-		if p.Loaded && p.Totals.Requests+p.Totals.Failed == 0 {
+		if !p.waiting() && p.Totals.Requests+p.Totals.Failed == 0 {
 			para(c.Key("none"), tx.SpendNone(), t.Type.Body, t.Color.TextMuted)
 		} else {
 			spendChart(c.Key("chart"), t, p, now)
@@ -417,7 +422,7 @@ func spendRangeControl(c *ui.Context, t *theme.Tokens, p *SpendPage, now time.Ti
 	seg := widget.Segmented(c.Key("segments"), &sel, spendRangeLabels(tx, p.Range, now), opts...).Shrink(0)
 	switch clicked {
 	case 0, 1:
-		p.Range = SpendRange{Kind: spendSegments[clicked]}
+		p.Range, p.Pages = SpendRange{Kind: spendSegments[clicked]}, 0
 	case 2:
 		p.cycleOpen = true
 	case 3:
@@ -453,7 +458,7 @@ func spendRangeControl(c *ui.Context, t *theme.Tokens, p *SpendPage, now time.Ti
 					text(c, tx.SpendCycleSpan(cy.From.Local().Format("01-02 15:04"), cy.Reset.Local().Format("01-02 15:04")), t.Type.Caption, t.Color.TextMuted)
 				})
 				if b.Clicked() && len(cy.Homes) > 0 {
-					p.Range = SpendRange{Kind: SpendThisCycle, Home: cy.Homes[0]}
+					p.Range, p.Pages = SpendRange{Kind: SpendThisCycle, Home: cy.Homes[0]}, 0
 					p.cycleOpen = false
 				}
 			}
@@ -488,7 +493,7 @@ func spendRangeControl(c *ui.Context, t *theme.Tokens, p *SpendPage, now time.Ti
 					p.customOpen = false
 				}
 				if widget.Button(c, widget.Primary, tx.SpendCustomApply(), widget.Disabled(!ok)).Clicked() && ok {
-					p.Range = SpendRange{Kind: SpendCustom, From: from.Format(time.DateOnly), To: to.Format(time.DateOnly)}
+					p.Range, p.Pages = SpendRange{Kind: SpendCustom, From: from.Format(time.DateOnly), To: to.Format(time.DateOnly)}, 0
 					p.customOpen = false
 				}
 			})
@@ -506,9 +511,6 @@ func spendHero(c *ui.Context, t *theme.Tokens, p *SpendPage, now time.Time) {
 	tokens := spendTokensOf(tot.StatsTokenCounts)
 	priced := p.priced()
 	mono := func(e ui.Element) ui.Element { return e.Font(t.Font.Mono).FontFeatures(t.Type.Tabular...) }
-	skeleton := func(w, h float32) {
-		ui.Box(c).Size(w, h).Radius(t.Radius.Sm).Background(k.Track)
-	}
 	ui.Column(c).Gap(theme.Space(5)).Children(func() {
 		ui.Row(c).Gap(theme.Space(8)).AlignItems(ui.End).Wrap().GapY(theme.Space(4)).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(theme.Space(60)).Gap(theme.Space(1)).Children(func() {
@@ -524,8 +526,11 @@ func spendHero(c *ui.Context, t *theme.Tokens, p *SpendPage, now time.Time) {
 					label, big, sub = tx.SpendHeroTokens(spendRangeText(tx, p.Range, now)), spendTokens(tokens), tx.SpendNoPrices()
 				}
 				text(c, label, t.Type.Caption, t.Color.TextMuted)
-				if !p.Loaded {
-					skeleton(theme.Space(44), k.Hero.Size*1.2)
+				if p.waiting() {
+					// Placeholder text in the skeleton's color on it: the
+					// lines as tall as the numbers', nothing below moves.
+					mono(text(c, "$0,000.00", k.Hero, k.Track)).Background(k.Track).Radius(t.Radius.Sm).AlignSelf(ui.Start)
+					spendHiddenLine(c, t)
 					return
 				}
 				mono(text(c, big, k.Hero, t.Color.Text))
@@ -538,8 +543,9 @@ func spendHero(c *ui.Context, t *theme.Tokens, p *SpendPage, now time.Time) {
 				}
 				ui.Column(c.Key(key)).MinWidth(theme.Space(26)).Gap(theme.Space(1)).Children(func() {
 					text(c, name, t.Type.Caption, t.Color.TextMuted)
-					if !p.Loaded {
-						skeleton(theme.Space(18), t.Type.Title.Size*1.3)
+					if p.waiting() {
+						mono(text(c, "00,000", theme.TextStyle{Size: t.Type.Title.Size, Weight: theme.Semibold}, k.Track)).Background(k.Track).Radius(t.Radius.Sm).AlignSelf(ui.Start)
+						spendHiddenLine(c, t)
 						return
 					}
 					col := t.Color.Text
@@ -598,7 +604,7 @@ func spendMix(c *ui.Context, t *theme.Tokens, p *SpendPage) {
 	total := spendTokensOf(n)
 	ui.Column(c).Gap(theme.Space(2)).Children(func() {
 		ui.Box(c).Height(k.Bar).Label(tx.SpendMix()).Draw(func(pt *ui.Painter, r ui.Rect) {
-			if total <= 0 || !p.Loaded {
+			if total <= 0 || p.waiting() {
 				pt.Fill(r, k.Track, k.BarRadius)
 				return
 			}
@@ -624,13 +630,19 @@ func spendMix(c *ui.Context, t *theme.Tokens, p *SpendPage) {
 			})
 		})
 		ui.Row(c).Wrap().GapY(theme.Space(1)).GapX(theme.Space(4)).Children(func() {
+			waiting := p.waiting()
 			for i, part := range parts {
-				if part.n == 0 {
+				if part.n == 0 && !waiting {
 					continue
 				}
 				ui.Row(c.Key(i)).AlignItems(ui.Center).Gap(theme.Space(1.5)).Children(func() {
 					statsSwatch(c, t, part.col, false)
 					text(c, part.name, t.Type.Small, t.Color.TextSecondary)
+					if waiting {
+						// The parts' names hold the line; their numbers are
+						// another harness's.
+						return
+					}
 					text(c, spendTokens(part.n), t.Type.Small, t.Color.Text).FontFeatures(t.Type.Tabular...)
 					text(c, spendShare(c.Locale(), float64(part.n)/float64(total)), t.Type.Small, t.Color.TextMuted).FontFeatures(t.Type.Tabular...)
 				})
@@ -639,11 +651,21 @@ func spendMix(c *ui.Context, t *theme.Tokens, p *SpendPage) {
 	})
 }
 
+// spendHiddenLine holds a caption line's place under a skeleton: text in
+// the locale's script, as the line's own would be, so it is as tall.
+func spendHiddenLine(c *ui.Context, t *theme.Tokens) {
+	text(c, locales.In(c.Locale()).SpendRequests(), t.Type.Caption, colorx.WithAlpha(t.Color.TextMuted, 0)).AlignSelf(ui.Start)
+}
+
 // spendMinPart is how narrow a part of the token mix can be, in DIPs.
 const spendMinPart = 3
 
 // spendFooter says where the numbers come from.
 func spendFooter(c *ui.Context, t *theme.Tokens, p *SpendPage, now time.Time) {
+	if p.waiting() {
+		// The folders and the scan are another harness's or range's.
+		return
+	}
 	tx := locales.In(c.Locale())
 	var parts []string
 	if len(p.Roots) > 0 {
@@ -662,7 +684,7 @@ func spendFooter(c *ui.Context, t *theme.Tokens, p *SpendPage, now time.Time) {
 	case !p.GapEnd.IsZero():
 		parts = append(parts, tx.SpendFooterGap(p.GapEnd.Local().Format("01-02 15:04")))
 	}
-	if p.Loaded && p.priced() {
+	if !p.waiting() && p.priced() {
 		parts = append(parts, tx.SpendFooterPrices())
 	}
 	if p.PriceFileError {

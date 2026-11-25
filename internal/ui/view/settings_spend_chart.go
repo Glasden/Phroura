@@ -67,6 +67,10 @@ func spendChart(c *ui.Context, t *theme.Tokens, p *SpendPage, now time.Time) {
 	})
 }
 
+// chartWaiting says the chart's series are not yet the choices': the
+// page's numbers are, or the series are of another dimension or bucket.
+func (p *SpendPage) chartWaiting() bool { return p.waiting() || p.ChartStale }
+
 // spendValues are a bar's series by what the chart counts.
 func (p *SpendPage) spendValues(b SpendBucket) []int64 {
 	if p.byTokens() {
@@ -179,7 +183,7 @@ func spendPlot(c *ui.Context, t *theme.Tokens, p *SpendPage) {
 	top := step * 4
 	plot := ui.Box(c).Height(theme.Space(52)).Shrink(0)
 	p.hover = -1
-	if x, _, over := plot.PointerPosition(); over && p.Loaded && p.chart.n == len(p.Buckets) && p.chart.colW > 0 && x >= p.chart.plotX {
+	if x, _, over := plot.PointerPosition(); over && !p.chartWaiting() && p.chart.n == len(p.Buckets) && p.chart.colW > 0 && x >= p.chart.plotX {
 		if i := int((x - p.chart.plotX) / p.chart.colW); i < len(p.Buckets) {
 			p.hover = i
 		}
@@ -187,7 +191,7 @@ func spendPlot(c *ui.Context, t *theme.Tokens, p *SpendPage) {
 	hi := p.hover
 	locale := c.Locale()
 	plot.Draw(func(pt *ui.Painter, r ui.Rect) {
-		if !p.Loaded {
+		if p.chartWaiting() {
 			pt.Fill(r, k.Track, t.Radius.Md)
 			return
 		}
@@ -338,6 +342,16 @@ func spendLegend(c *ui.Context, t *theme.Tokens, p *SpendPage) {
 		total += p.spendSeriesValue(s)
 	}
 	ui.Row(c).Wrap().GapX(theme.Space(1)).GapY(theme.Space(.5)).Margin(0, 0, 0, -theme.Space(2)).Children(func() {
+		if p.chartWaiting() {
+			// The series are another dimension's: their names would read
+			// as this one's. Pills hold the line's place.
+			for i := range 3 {
+				ui.Row(c.Key(i)).Height(t.Height.Compact).Padding(0, theme.Space(2)).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Size(theme.Space(18), t.Type.Small.Size).Radius(t.Radius.Sm).Background(t.Stats.Track)
+				})
+			}
+			return
+		}
 		for i, s := range p.Series {
 			name := spendSeriesName(tx, p.Dim, s)
 			share := ""

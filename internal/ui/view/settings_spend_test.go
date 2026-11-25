@@ -128,6 +128,25 @@ var spendScreens = []screen{
 			tt.Frame()
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.SpendChartCost()} }},
+	// Switched to another harness, its numbers not come yet: skeletons,
+	// not the old harness's numbers under the new name.
+	{name: "settings-spend-switching", w: 1440, h: 1100,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := spendGroupModel(t, l, now)
+			p := &m.SpendPage
+			p.Agent, p.Stale, p.ChartStale, p.Busy, p.Open = "codex", true, true, true, ""
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.SpendRanking(), tx.SpendChartCost()} }},
+	// Another dimension asked: the chart waits, the rest stays.
+	{name: "settings-spend-dim", w: 1440, h: 1100,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := spendGroupModel(t, l, now)
+			p := &m.SpendPage
+			p.Dim, p.ChartStale, p.Busy, p.Open = SpendByProject, true, true, ""
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.SpendRanking(), "24,110"} }},
 	{name: "settings-spend-empty", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := settingsGroupModel(t, l, now, setSpend)
@@ -164,6 +183,35 @@ func TestSpendRankingHeaderSteady(t *testing.T) {
 		on, _ := tt.Find(tx.SpendRankingByCost())
 		if _, chip := tt.Find(tx.SpendFocus("Opus 5.5")); !ok || !chip || off.Y != on.Y {
 			t.Errorf("scale %v: the title line moved from %v to %v as the chip showed (chip %v)", scale, off.Y, on.Y, chip)
+		}
+	}
+}
+
+// TestSpendSwitchKeepsLayout checks that skeletons take the numbers'
+// place while another harness's come: what is below does not move.
+func TestSpendSwitchKeepsLayout(t *testing.T) {
+	tx := locales.In("zh-Hans")
+	var m *Model
+	tt := uitest.New(t, uitest.Env{Locale: "zh-Hans"}, 1440, 1900, func(c *ui.Context, _ *theme.Tokens) {
+		if m == nil {
+			m = spendGroupModel(t, "zh-Hans", c.Now())
+			m.SpendPage.Open = ""
+		}
+		Window(c, m)
+	})
+	tt.Frame()
+	mix, ok1 := tt.Find(tx.SpendPartRead())
+	head, ok2 := tt.Find(tx.SpendRankingByCost())
+	m.SpendPage.Agent, m.SpendPage.Stale, m.SpendPage.ChartStale = "codex", true, true
+	tt.Frame()
+	mix2, _ := tt.Find(tx.SpendPartRead())
+	head2, _ := tt.Find(tx.SpendRankingByCost())
+	if !ok1 || !ok2 || mix.Y != mix2.Y || head.Y != head2.Y {
+		t.Errorf("switching moved the token mix %v → %v and the ranking %v → %v", mix.Y, mix2.Y, head.Y, head2.Y)
+	}
+	for _, s := range []string{"11.2B", "24,110"} {
+		if _, shown := tt.Find(s); shown {
+			t.Errorf("the old harness's %s shows while switching", s)
 		}
 	}
 }

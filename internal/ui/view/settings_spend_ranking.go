@@ -66,7 +66,7 @@ func spendRanking(c *ui.Context, t *theme.Tokens, p *SpendPage, now time.Time) {
 			head(tx.SpendColShare(), spendColShare, true)
 		})
 		ui.Box(c).Height(1).Background(t.Color.Hairline)
-		if !p.Loaded {
+		if p.waiting() {
 			for i := range 3 {
 				ui.Box(c.Key(i)).Height(theme.Space(11)).Radius(t.Radius.Md).Background(t.Stats.Track).Margin(theme.Space(1), 0)
 			}
