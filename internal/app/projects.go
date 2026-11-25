@@ -134,6 +134,7 @@ func (a *App) rebuildGroups(groups []view.Group) {
 }
 
 func (a *App) refreshProjects() {
+	a.m.SessionsOnly = a.projects.SessionsOnly
 	if a.tmux != nil {
 		a.regroup()
 	} else {
@@ -215,7 +216,7 @@ func (a *App) editProject(act view.Action) {
 		return
 	}
 	before := slices.Clone(a.projects.List)
-	otherOpen := a.projects.OtherOpen
+	otherOpen, sessionsOnly := a.projects.OtherOpen, a.projects.SessionsOnly
 	dir := a.projectPath(act.Dir)
 	i := slices.IndexFunc(a.projects.List, func(p localstate.Project) bool { return p.Dir == dir })
 	switch act.Kind {
@@ -232,6 +233,8 @@ func (a *App) editProject(act view.Action) {
 		} else if i >= 0 {
 			a.projects.List[i].Collapsed = act.On
 		}
+	case view.DoSessionsOnly:
+		a.projects.SessionsOnly = act.On
 	case view.DoRemoveProject:
 		if i >= 0 {
 			a.projects.List = slices.Delete(a.projects.List, i, i+1)
@@ -273,7 +276,7 @@ func (a *App) editProject(act view.Action) {
 			}
 		}
 	}
-	if slices.Equal(before, a.projects.List) && otherOpen == a.projects.OtherOpen {
+	if slices.Equal(before, a.projects.List) && otherOpen == a.projects.OtherOpen && sessionsOnly == a.projects.SessionsOnly {
 		return
 	}
 	a.saveProjects()

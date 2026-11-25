@@ -478,3 +478,30 @@ func TestProjectRootAndHomeExpansionAreLiteral(t *testing.T) {
 		t.Fatal("path segments treated as aliases")
 	}
 }
+
+// ADR-0116: the switch is the server's, kept with its projects: it shows in
+// the model as loaded and as set, and is saved once for each change.
+func TestProjectsSessionsOnlySwitch(t *testing.T) {
+	a := New(Options{Platform: &fakePlatform{}, LoadProjects: func(done func(localstate.Projects, bool)) {
+		done(localstate.Projects{List: []localstate.Project{{Dir: "/home/u/app"}}, SessionsOnly: true}, true)
+	}})
+	a.serverHome = "/home/u"
+	t.Cleanup(func() { a.Shutdown(); a.Teardown(time.Second) })
+	if !a.m.SessionsOnly {
+		t.Fatal("the loaded switch does not show")
+	}
+	var saved []localstate.Projects
+	a.o.ProjectsChanged = func(p localstate.Projects) { saved = append(saved, p) }
+	a.do(view.Action{Kind: view.DoSessionsOnly, On: true})
+	if len(saved) != 0 {
+		t.Fatal("an unchanged switch was saved")
+	}
+	a.do(view.Action{Kind: view.DoSessionsOnly})
+	if a.m.SessionsOnly || len(saved) != 1 || saved[0].SessionsOnly || len(saved[0].List) != 1 {
+		t.Fatalf("off: model %v, saved %+v", a.m.SessionsOnly, saved)
+	}
+	a.do(view.Action{Kind: view.DoSessionsOnly, On: true})
+	if !a.m.SessionsOnly || len(saved) != 2 || !saved[1].SessionsOnly {
+		t.Fatalf("on: model %v, saved %+v", a.m.SessionsOnly, saved)
+	}
+}

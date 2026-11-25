@@ -17,6 +17,8 @@ const MaxProjects = 64
 type Projects struct {
 	List      []Project `json:"list"`
 	OtherOpen bool      `json:"otherOpen,omitempty"`
+	// SessionsOnly lists only the projects with sessions (ADR-0116).
+	SessionsOnly bool `json:"sessionsOnly,omitempty"`
 }
 
 type Project struct {
@@ -27,7 +29,7 @@ type Project struct {
 }
 
 func cleanProjects(p Projects) Projects {
-	out := Projects{OtherOpen: p.OtherOpen}
+	out := Projects{OtherOpen: p.OtherOpen, SessionsOnly: p.SessionsOnly}
 	seen := map[string]bool{}
 	for _, item := range p.List {
 		if !path.IsAbs(item.Dir) {
@@ -93,7 +95,7 @@ func (s *State) SetProjects(target string, p Projects) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := setupKey(target)
-	if old, ok := s.projects[key]; ok && old.OtherOpen == p.OtherOpen && slices.Equal(old.List, p.List) {
+	if old, ok := s.projects[key]; ok && old.OtherOpen == p.OtherOpen && old.SessionsOnly == p.SessionsOnly && slices.Equal(old.List, p.List) {
 		return
 	}
 	projects := maps.Clone(s.projects)

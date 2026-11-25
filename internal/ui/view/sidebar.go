@@ -2,6 +2,7 @@ package view
 
 import (
 	"cmp"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 
@@ -38,6 +39,9 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	tx := locales.In(c.Locale())
 	menu := sessionMenu(tx, m)
 	room := t.Focus.Room()
+	// The pointer on the column holds the cards SessionsOnly would fold away
+	// (ADR-0116).
+	hover := slot.Hovered()
 	// The rows line up with the islands' gap from the window's edge, the
 	// focus ring's room inside the scroll included.
 	slot.Column().Padding(theme.Space(1), 0, theme.Space(2), t.Layout.Gap-room).Gap(theme.Space(.5)).Children(func() {
@@ -55,6 +59,10 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 		// for at start, not yet the server's; after it, only part of them
 		// until the first list.
 		ready := !m.Start && !m.ListHeld
+		if !ready || len(m.Groups) == 0 {
+			// The groups are not built: none of them shows to be held.
+			m.idleKept = nil
+		}
 		if ready && len(m.Groups) == 0 && !m.NoTmux {
 			// No project, no session (ADR-0032): what the column is for.
 			ui.Column(c.Key("no-projects")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
@@ -78,13 +86,11 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 				if m.NoTmux {
 					ui.Column(c.Key("no-tmux")).Transition(t.Motion.List()).Children(func() { noTmux(c, t) })
 				}
-				sidebarGroups(c, t, m, menu)
+				sidebarGroups(c, t, m, menu, hover)
 			})
 		})
 		// Where no row or header has a menu of its own.
-		if widget.ContextMenu(c, list, []widget.MenuItem{{Icon: icons.Plus, Label: tx.ProjectsAddMenu()}}) == 0 {
-			toggleAdd(m, addFromSidebar)
-		}
+		listMenu(c, m, list)
 	})
 }
 
@@ -100,11 +106,66 @@ func sessionMenu(tx locales.Messages, m *Model) []widget.MenuItem {
 	}
 }
 
-// sidebarGroups builds the left column's groups (ADR-0032). Projects are
-// pinned and moved from their menus only (ADR-0033). It reports whether
-// something in them folds, unfolds, comes or goes, which moves what comes
-// after them in every frame.
-func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuItem) bool {
+// listMenu opens the left column's own menu on target, where no row or
+// header has one of its own (§9.16): add a project, and list only the
+// projects with sessions, or all of them again (ADR-0116).
+func listMenu(c *ui.Context, m *Model, target ui.Element) {
+	tx := locales.In(c.Locale())
+	switch widget.ContextMenu(c, target, []widget.MenuItem{{Icon: icons.Plus, Label: tx.ProjectsAddMenu()}, sessionsOnlyItem(tx, m)}) {
+	case 0:
+		toggleAdd(m, addFromSidebar)
+	case 1:
+		toggleSessionsOnly(m)
+	}
+}
+
+// sessionsOnlyItem is the menu item that turns SessionsOnly over
+// (ADR-0116).
+func sessionsOnlyItem(tx locales.Messages, m *Model) widget.MenuItem {
+	if m.SessionsOnly {
+		return widget.MenuItem{Icon: icons.Eye, Label: tx.ProjectsShowAll()}
+	}
+	return widget.MenuItem{Icon: icons.ListFilter, Label: tx.ProjectsSessionsOnly()}
+}
+
+// toggleSessionsOnly asks for the projects with sessions alone, or all of
+// them again (ADR-0116).
+func toggleSessionsOnly(m *Model) {
+	m.do(Action{Kind: DoSessionsOnly, On: !m.SessionsOnly})
+}
+
+// splitIdle parts m's groups into those the list shows and those
+// SessionsOnly folds under the line at its end (ADR-0116): the projects with
+// no session row, but for those the list showed in the last frame while the
+// pointer is on the left column (hover), lest the list shrink under it as a
+// project's last session goes. Turning SessionsOnly on folds them at once:
+// the user asked for it.
+func (m *Model) splitIdle(hover bool) (shown, idle []Group) {
+	if !m.SessionsOnly {
+		m.idleOpen, m.idleKept = false, nil
+		return m.Groups, nil
+	}
+	kept := make(map[string]bool, len(m.Groups))
+	for _, g := range m.Groups {
+		if g.Other || len(g.Sessions) > 0 || hover && m.idleKept[g.Dir] {
+			shown = append(shown, g)
+			if !g.Other {
+				kept[g.Dir] = true
+			}
+			continue
+		}
+		idle = append(idle, g)
+	}
+	m.idleKept = kept
+	return shown, idle
+}
+
+// sidebarGroups builds the left column's groups (ADR-0032), those with no
+// session folded under a line at the end while SessionsOnly is on (ADR-0116,
+// hover as splitIdle takes it). Projects are pinned and moved from their
+// menus only (ADR-0033). It reports whether something in them folds,
+// unfolds, comes or goes, which moves what comes after them in every frame.
+func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuItem, hover bool) bool {
 	// Two projects of one name: their paths tell them apart.
 	names := map[string]int{}
 	for _, g := range m.Groups {
@@ -113,12 +174,12 @@ func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuI
 		}
 	}
 	pinned := m.pinned()
+	shown, idle := m.splitIdle(hover)
 	var nav listNav
-	at := 0
 	// follow: a card before folds or unfolds, moving the ones after it in
 	// every frame.
 	follow := false
-	for _, g := range m.Groups {
+	card := func(g Group, nav *listNav) {
 		// Without tmux, Other holds the one shell: a card as a project's, on
 		// top under the line saying so, open, with no header to fold it by.
 		plain := g.Other && m.NoTmux
@@ -129,16 +190,89 @@ func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuI
 			h.name = textsafe.MiddlePath(g.Dir, 32)
 		}
 		if g.Pinned && !g.Other {
-			h.at = at
-			at++
+			// Its place among all the pinned, the hidden ones too.
+			h.at = slices.Index(pinned, g.Dir)
 		}
 		box.Children(func() {
-			if group(c, t, m, g, h, f, menu, &nav) {
+			if group(c, t, m, g, h, f, menu, nav) {
 				follow = true
 			}
 		})
 	}
+	for _, g := range shown {
+		card(g, &nav)
+	}
+	if idleProjects(c, t, m, idle, follow, &nav, card) {
+		follow = true
+	}
 	return follow
+}
+
+// idleBox keys the line of the projects SessionsOnly folds away, and what
+// folds under it.
+type idleBox struct{}
+
+// idleProjects builds at the list's end the line of the projects
+// SessionsOnly folds away (ADR-0116), as a card's history line is built,
+// which opens and closes their cards under it, built by card in their
+// usual order. A project the user added folds there with no session to
+// show: the line opens, and the card's header scrolls to it once it is
+// open. It reports whether something in it folds, unfolds, comes or goes.
+func idleProjects(c *ui.Context, t *theme.Tokens, m *Model, idle []Group, follow bool, nav *listNav, card func(Group, *listNav)) bool {
+	if len(idle) == 0 {
+		return false
+	}
+	tx := locales.In(c.Locale())
+	reveal := m.forms.project.reveal
+	revealing := reveal != "" && slices.ContainsFunc(idle, func(g Group) bool { return g.Dir == reveal })
+	if revealing {
+		m.idleOpen = true
+	}
+	tr := t.Motion.List()
+	if follow {
+		tr = t.Motion.Follow()
+	}
+	moving := false
+	ui.Column(c.Key(idleBox{})).Transition(tr).Children(func() {
+		n, open := len(idle), m.idleOpen
+		// Its icon lines up with a history line's in a card.
+		b := ui.ButtonBase(c.Key("line")).Height(t.Height.Control).Radius(t.Radius.Md).
+			Padding(0, t.ProjectCard.Padding+theme.Space(2)+1).Gap(theme.Space(2)).AlignItems(ui.Center).
+			TextColor(t.Color.TextMuted).Label(tx.SidebarIdleProjects(n)).Expanded(open)
+		nav.row(b)
+		if b.Hovered() {
+			b.Background(t.Color.StateHover)
+		}
+		if b.Clicked() {
+			open = !open
+			m.idleOpen = open
+		}
+		f := foldOf(t, b, open)
+		b.Children(func() {
+			icons.Icon(c, icons.ListFilter, t.Icon.Small)
+			text(c, tx.SidebarIdleProjects(n), t.Type.Caption, t.Color.TextMuted).Grow(1)
+			icons.Icon(c, icons.ChevronRight, t.Icon.Small).Rotate(90 * f.progress)
+		})
+		if !open {
+			// Folding away, its cards are out of the arrows' way.
+			nav = &listNav{}
+		}
+		body := f.body(c, foldBody{}, t.ProjectCard.Gap, func(ui.Element) {
+			for _, g := range idle {
+				card(g, nav)
+			}
+		})
+		if !open && body.Valid() && body.FocusWithin() {
+			b.Focus()
+		}
+		if revealing && f.progress < 1 {
+			// Scrolled to before the cards are in place, the header would
+			// end below the view: again in each frame until they are.
+			m.forms.project.reveal = reveal
+		}
+		moving = f.moving
+	})
+	return moving
 }
 
 // groupBox identifies a group in the left column.
@@ -481,9 +615,7 @@ func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, h head, f si
 	})
 	if g.Other {
 		// No menu of its own: the list's, which its button would hide.
-		if widget.ContextMenu(c, fold, []widget.MenuItem{{Icon: icons.Plus, Label: tx.ProjectsAddMenu()}}) == 0 {
-			toggleAdd(m, addFromSidebar)
-		}
+		listMenu(c, m, fold)
 	} else {
 		// A secondary click goes to the innermost control under the
 		// pointer: the name's button, else the header around it. The

@@ -93,6 +93,14 @@ func paletteItems(c *ui.Context, t *theme.Tokens, m *Model) []paletteItem {
 			add(icons.MessageSquareText, tx.PaletteShowChat(), en.PaletteShowChat(), "", func() { m.setChat(name, true) })
 		}
 	}
+	// The current server's projects (ADR-0116).
+	if !m.Start && slices.ContainsFunc(m.Groups, func(g Group) bool { return !g.Other }) {
+		if m.SessionsOnly {
+			add(icons.Eye, tx.ProjectsShowAll(), en.ProjectsShowAll(), "", func() { toggleSessionsOnly(m) })
+		} else {
+			add(icons.ListFilter, tx.ProjectsSessionsOnly(), en.ProjectsSessionsOnly(), "", func() { toggleSessionsOnly(m) })
+		}
+	}
 	if g, ok := m.groupOf(m.Shown); ok && g.Dir != "" {
 		add(icons.FolderSearch, tx.ShortcutBrowse(), en.ShortcutBrowse(), ShortcutBrowse, func() { browseShownProject(m) })
 		add(icons.GitCompare, tx.PaletteChanges(), en.PaletteChanges(), "", func() {

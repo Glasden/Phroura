@@ -26,7 +26,7 @@ func TestProjectsLegacyStateAndEmptyRecord(t *testing.T) {
 func TestProjectsRoundTripCanonicalHostAndCopies(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "state.json")
 	s := openState(t, file)
-	want := Projects{OtherOpen: true, List: []Project{{Dir: "/srv/app", Label: "Work", Pinned: true, Collapsed: true}, {Dir: "/srv/empty"}}}
+	want := Projects{OtherOpen: true, SessionsOnly: true, List: []Project{{Dir: "/srv/app", Label: "Work", Pinned: true, Collapsed: true}, {Dir: "/srv/empty"}}}
 	s.SetProjects("User@DEV", want)
 	want.List[0].Label = "input mutated"
 	got, exists := s.Projects("User@dev")
@@ -40,7 +40,7 @@ func TestProjectsRoundTripCanonicalHostAndCopies(t *testing.T) {
 	closeState(t, s)
 	next := openState(t, file)
 	got, exists = next.Projects("User@DEV")
-	if !exists || got.List[0] != (Project{Dir: "/srv/app", Label: "Work", Pinned: true, Collapsed: true}) {
+	if !exists || got.List[0] != (Project{Dir: "/srv/app", Label: "Work", Pinned: true, Collapsed: true}) || !got.SessionsOnly {
 		t.Fatalf("roundtrip %+v %v", got, exists)
 	}
 }

@@ -23,6 +23,9 @@ type serverBox string
 func serversSidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	tx := locales.In(c.Locale())
 	room := t.Focus.Room()
+	// The pointer on the column holds the cards SessionsOnly would fold away
+	// (ADR-0116), in every section.
+	hover := slot.Hovered()
 	slot.Column().Padding(theme.Space(1), 0, theme.Space(2), t.Layout.Gap-room).Gap(theme.Space(.5)).Children(func() {
 		ui.Row(c).Height(t.Height.Control+theme.Space(1)).Shrink(0).Padding(0, room, 0, room+theme.Space(2)).
 			AlignItems(ui.Center).Children(func() {
@@ -49,7 +52,7 @@ func serversSidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 						box.Transition(t.Motion.Move())
 					}
 					box.Children(func() {
-						if serverSection(c, t, m, s, first) {
+						if serverSection(c, t, m, s, first, hover) {
 							follow = true
 						}
 					})
@@ -64,13 +67,20 @@ func serversSidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 // shows of one server, or before its first connection a line saying where it
 // is, folding away under the header as one piece (§9.13). It reports whether
 // something in it folds, unfolds, comes or goes.
-func serverSection(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, first bool) bool {
+func serverSection(c *ui.Context, t *theme.Tokens, win *Model, s ServerSection, first, hover bool) bool {
 	f, name := serverHeader(c, t, win, s, first)
+	// Unless its groups are built in this frame, none of them shows to be
+	// held (ADR-0116).
+	kept := s.Model.idleKept
+	s.Model.idleKept = nil
 	if serverBodyEmpty(s) {
 		return f.moving
 	}
 	moving := false
-	body := f.body(c, foldBody{}, t.ProjectCard.Gap, func(ui.Element) { moving = serverBody(c, t, s) })
+	body := f.body(c, foldBody{}, t.ProjectCard.Gap, func(ui.Element) {
+		s.Model.idleKept = kept
+		moving = serverBody(c, t, s, hover)
+	})
 	if !f.open && body.Valid() && body.FocusWithin() {
 		// It folds away with the keyboard in it: the header's name takes it.
 		name.Focus()
@@ -88,7 +98,7 @@ func serverBodyEmpty(s ServerSection) bool {
 // serverBody builds what a server's header folds: what the column shows of
 // one server, or before its first connection a line saying where it is. It
 // reports whether something in it folds, unfolds, comes or goes.
-func serverBody(c *ui.Context, t *theme.Tokens, s ServerSection) bool {
+func serverBody(c *ui.Context, t *theme.Tokens, s ServerSection, hover bool) bool {
 	tx := locales.In(c.Locale())
 	sm := s.Model
 	line := func(msg string) {
@@ -115,7 +125,7 @@ func serverBody(c *ui.Context, t *theme.Tokens, s ServerSection) bool {
 		line(tx.ProjectsEmptyTitle())
 		return false
 	}
-	return sidebarGroups(c, t, sm, sessionMenu(tx, sm))
+	return sidebarGroups(c, t, sm, sessionMenu(tx, sm), hover)
 }
 
 // serverHeader is a server's header (§9.13, ADR-0092): the connection's dot,
@@ -265,6 +275,7 @@ func serverMenu(tx locales.Messages, win *Model, s ServerSection) ([]widget.Menu
 	if sm.Host.State == ConnDisconnected && sm.Host.Detail != nil {
 		add(widget.MenuItem{Icon: icons.Info, Label: tx.ConnDetails()}, func() { sm.conn.details = true })
 	}
+	add(sessionsOnlyItem(tx, sm), func() { toggleSessionsOnly(sm) })
 	add(widget.MenuItem{Icon: icons.Settings, Label: tx.ServerMenuSettings()}, func() {
 		// The page goes along to the server chosen (ADR-0088 §2).
 		win.Page = PageSettings

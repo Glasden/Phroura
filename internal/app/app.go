@@ -911,7 +911,7 @@ func (a *App) do(action view.Action) {
 		}
 		// The user asked to see it, as a notification clicked does too (ADR-0017).
 		a.m.ForUser(action.Session)
-	case view.DoAddProject, view.DoRemoveProject, view.DoPlaceProject, view.DoRenameProject, view.DoCollapseProject:
+	case view.DoAddProject, view.DoRemoveProject, view.DoPlaceProject, view.DoRenameProject, view.DoCollapseProject, view.DoSessionsOnly:
 		a.editProject(action)
 	case view.DoNewSession:
 		a.newSession(action)

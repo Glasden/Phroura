@@ -193,6 +193,10 @@ type Model struct {
 	// the pinned first in the user's order and the others by name, then
 	// Other while it has sessions.
 	Groups []Group
+	// SessionsOnly lists only the projects with session rows, the others
+	// folded under a line at the list's end (ADR-0116): the server's
+	// switch, kept with its projects.
+	SessionsOnly bool
 	// WorktreeSessions counts live sessions currently occupying each worktree
 	// path based on real pane/agent working directories, independent of
 	// sidebar child-session grouping.
@@ -383,6 +387,12 @@ type Model struct {
 	// serverFolded is that this model's server's section of the left column
 	// is folded (§9.13): in memory only.
 	serverFolded bool
+	// idleOpen is that the line of the projects SessionsOnly hides is open
+	// (ADR-0116), in memory only. idleKept are the projects the list showed
+	// in the last frame, which stay while the pointer is on the left column
+	// after their last session goes.
+	idleOpen bool
+	idleKept map[string]bool
 	// serverPick is the server the settings navigation's list shows chosen
 	// (§11), the current one's key as of each frame.
 	serverPick string
@@ -1964,6 +1974,7 @@ type Action struct {
 	Files *[]string
 	// On is what DoChatShow shows: the Chat, or the terminal; for
 	// DoPlaceProject, pinned; for DoCollapseProject, collapsed; for
+	// DoSessionsOnly, that only the projects with sessions show; for
 	// DoOpenChanges, that the Chat's latest card sent it, whose turn's
 	// changes show (ADR-0040).
 	On bool
@@ -2043,6 +2054,9 @@ const (
 	// DoCollapseProject collapses the group at Dir when On, else opens it;
 	// Dir "" is Other's.
 	DoCollapseProject
+	// DoSessionsOnly lists only the projects with sessions when On, else
+	// all of them (ADR-0116).
+	DoSessionsOnly
 	// DoSwitchHost tells that the user opened the host list (§9.14): the
 	// app reads ~/.ssh/config again, so that edits show.
 	DoSwitchHost
