@@ -2062,6 +2062,7 @@ serve 依次做：
 {"offset": 46000, "index": 1, "kind": "toolResult", "toolId": "exec-00000000-0000-4000-a000-000000000002:0", "added": 1, "removed": 1, "patch": "@@ -1,1 +1,1 @@\n-package main\n+package app"}
 {"offset": 47800, "index": 1, "kind": "notice", "notice": "interrupted"}
 {"offset": 47900, "at": "2026-11-14T05:39:26.144Z", "kind": "notice", "notice": "wake"}
+{"offset": 47920, "at": "2026-11-25T04:38:21.287Z", "kind": "notice", "notice": "recap", "text": "PRD v0.9 和复用评估已写好放在 .docs/，要等公司回答 6 个问题后定稿。下一步请你把后台的配置截图发我。"}
 {"offset": 47950, "at": "2026-11-21T12:21:54Z", "kind": "notice", "notice": "toPlanner", "text": "Status report:\n\n1. Done: step 1 and step 2, tests pass.\n2. Remaining: step 3."}
 {"offset": 47970, "at": "2026-11-21T12:25:46Z", "kind": "notice", "notice": "toExecutor", "text": "Execution is on track. Pick up at step 3:\n\n1. Add the dialog."}
 {"offset": 48000, "kind": "toolUse", "toolId": "toolu_08", "tool": "REPL", "title": "Read the config and run the tests", "text": "const conf = await file('conf.txt').text();\nawait $`go test ./...`", "script": true}
@@ -2078,7 +2079,7 @@ serve 依次做：
 | `thinking` | 思考 | `text`；`durationMs` |
 | `toolUse` | 工具调用 | `toolId`、`tool`；`summary`：一行摘要，可以空；`text`：输入，纯文本，Bash 只放命令，ExitPlanMode 的非空字符串 `input.plan` 只放计划原文（空或不是字符串时按通用工具输入显示）；可选的 `title` 取任意工具 `input.description` 的非空字符串，和 `summary` 一样取第一个非空行、折叠空白，最多 200 个 rune，空或不是字符串时省略；可选的 `bytes` 给 Write 或下文 agy 的写文件工具，是写入内容字符串截断前的字节数（Claude 取 `input.content`），空内容为 0，没有字符串内容时省略；可选的 `agentDir`、`artifact` 只给 agy 写、改文件的调用，见下文 agy 的来源 |
 | `toolResult` | 工具结果，按 `toolId` 和调用配对 | `toolId`；`text`：输出，可以空；`error`；可选的 `images` 是结果里能用 `chat.image`（§6.17）取的图片的个数，图片本身不传，为 0 时省略（ADR-0039）：Claude 数 `tool_result.content` 数组里 `type` 为 `image`、`source.type` 为 `base64` 的块（`text` 里照旧写 `[image]`），Codex 数 `*_output` 的 `output` 数组里 `type` 为 `input_image`、`image_url` 以 `data:` 开头的元素；可选的 `added`、`removed` 和 `patch` 只在用户记录恰好一个 `tool_result` 块时取顶层 `toolUseResult`，多个或无法确认数量时都省略；没有对象或没有数组 `structuredPatch` 时都省略。`added`、`removed` 总是一起给，统计所有 hunk 的 `lines` 字符串里以 `+`、`-` 开头的行；空数组且 `type` 为 `create` 时，按字符串 `content` 的 `\n` 分行（结尾换行不多算，空内容为 0），`added` 为行数、`removed` 为 0，没有字符串内容时都省略。`patch` 是统一差异正文，无 `---`/`+++` 文件头：每个 hunk 为 `@@ -oldStart,oldLines +newStart,newLines @@`，后接原样的 `lines`，用 `\n` 连接；新建文件是 `@@ -0,0 +1,N @@`，每行内容前加 `+`。hunk 字段缺失或类型不对时省略 `patch`，行数按能数的数；正文超过 64 KiB 时省略 `patch`，只保留行数；`patch` 总是完整的，和 `truncated` 无关 |
-| `notice` | 提示 | `notice`：`interrupted`（用户中断）、`apiError`、`compacted`（上下文被压缩）、`command`（本地命令的输出）、`task`（后台任务的通知）、`turnEnd`（回合结束，带 `durationMs`）、`info`、`skipped`（这一行太大，没有解析）、`wake`（agent 空闲时，它留在后台的东西有了消息，开启一个回合；Claude Code Mode 不带 `text`，agy 是 swarm 留言板的新留言，见下面各自的来源）、`toPlanner` 和 `toExecutor`（agy Orchestrator 的交接：执行模型交回规划模型审阅，`text` 是执行模型的汇报；规划模型交出计划、执行模型接着做，`text` 是计划；都可以没有 `text`，不开回合，见下面 agy 的来源，ADR-0112）；`text` 可选。`task` 可选地带 `toolId`（发起这个任务的调用）、`ref`（任务的 id）和 `task` 对象（见下，ADR-0045） |
+| `notice` | 提示 | `notice`：`interrupted`（用户中断）、`apiError`、`compacted`（上下文被压缩）、`command`（本地命令的输出）、`task`（后台任务的通知）、`turnEnd`（回合结束，带 `durationMs`）、`info`、`recap`（agent 在用户离开后写的回顾，见下面"Claude 的 recap"，ADR-0119）、`skipped`（这一行太大，没有解析）、`wake`（agent 空闲时，它留在后台的东西有了消息，开启一个回合；Claude Code Mode 不带 `text`，agy 是 swarm 留言板的新留言，见下面各自的来源）、`toPlanner` 和 `toExecutor`（agy Orchestrator 的交接：执行模型交回规划模型审阅，`text` 是执行模型的汇报；规划模型交出计划、执行模型接着做，`text` 是计划；都可以没有 `text`，不开回合，见下面 agy 的来源，ADR-0112）；`text` 可选。`task` 可选地带 `toolId`（发起这个任务的调用）、`ref`（任务的 id）和 `task` 对象（见下，ADR-0045） |
 
 `toolUse` 的可选布尔字段 `command` 表示 Codex 实际执行的命令，`text` 是命令正文，配对结果的 `text` 是命令输出。可选布尔字段 `nested` 表示 Codex 程序化工具脚本里实际执行的一次改文件或看图（`FileChange`、`ImageView`，见下文的来源），或 Claude Code Mode 的代码里实际执行的一次工具调用。可选布尔字段 `script` 标记分页记录中只引用命令、终端轮询、改文件和看图的外层程序化工具脚本，以及等待这类运行时的 `wait`；Claude 的 `REPL`、`Poll` 调用也带它。
 
@@ -2097,6 +2098,8 @@ serve 依次做：
 - 代码抛错时多一组同样带 `isVirtual` 的 `REPL` 调用，`id` 形如 `repl-error-<UUID>`，`input` 是空对象，结果是错误信息、`is_error` 为真。它带 `nested`，不带 `script`。
 - 终端在同段有带 `command` 或 `nested` 的行时，省略结果不是错误的 `REPL`、`Poll` 调用（Codex 的包装调用另要求结果第一行是 `Script completed`）。代码失败由 `repl-error` 那一行显示。
 - 后台的代码有了消息（返回值、后来的输出）时把它交给模型：模型正在工作就随下一次请求带上，记录里只有一行 `attachment.type` 为 `poll_events` 的附件（`envelopes` 是给模型的事件），不产生行；模型已经空闲时 Claude Code 自己开一个回合，先写一条 `type` 为 `user`、`isMeta` 为真、`turnOrigin` 为 `system` 的记录（`message.content` 是空数组），再写同样的附件。前一条给 `notice: "wake"`，不带 `text`，终端把它当作回合的开头，同 `task` 提示（ADR-0052）。`turnOrigin` 是别的值的 meta 记录不是它。
+
+**Claude 的 recap**（2.1.322–2.1.332，ADR-0119）：Claude 在用户离开一阵（终端失焦）后写的回顾。`type` 为 `system`、`subtype` 为 `away_summary` 的记录给 `notice: "recap"`，`isSidechain` 为真的跳过。`text` 取 `content`（不是字符串就跳过这一行）：去掉首尾空白，再去掉末尾的提示，即最后一个 ` (` 起到结尾、以 `recaps in /config)` 结尾的那一截（2.1.322 写作 ` (disable recaps in /config)`，2.1.329 起是 ` (turn off recaps in /config)`，每个进程只有头几条带），去掉后再去一次首尾空白；剩下空的不给行。手动 `/recap` 的输出照旧是 `command`。终端把 `recap` 画成回顾卡片，不开回合、不算最终回复。Codex 的回顾不在记录里，见 `chat.rows` 的 `recap`。
 
 **Codex TUI 的记录来源。** 每一行独立解析，历史分页、追加和重连采用相同的规则：
 
@@ -2157,7 +2160,7 @@ serve 依次做：
 
 **配对。** 调用和结果可能隔很远，往前翻历史时还可能先拿到结果。serve 逐行解析、不做配对，由终端按 `toolId` 合并。
 
-**pi（ADR-0072）。** transcript 订阅的可选 `session` 给 pi 和 Codex（Codex 只用来读待发队列，见下面 `chat.rows` 的 `queue`，ADR-0098），用于 `=<session>:` 当前窗格，按 `chat.ready` 的会话名规则检查。适配器沿 JSONL 条目的 `id`、`parentId` 取当前分支。带 `session` 时，serve 向该窗格的 pi 扩展确认记录路径和活动叶节点。扩展不可用时，已有的订阅保留上次确认的分支，无已知分支时用文件最后写入的叶节点。切到另一分支时，以 `reset` 替换现有行；历史分页随订阅显示同一分支。此类记录断线重订时重新建立分支，从最新一页重读。持久会话在第一条消息之前已有预定的记录路径，照常等文件出现。
+**pi（ADR-0072）。** transcript 订阅的可选 `session` 给 pi、Codex 和 Claude（Codex 只用来读待发队列和回顾，Claude 只用来读输入框里的提示词推荐，见下面 `chat.rows` 的 `queue`、`suggestion`、`recap`，ADR-0098、0119），用于 `=<session>:` 当前窗格，按 `chat.ready` 的会话名规则检查。适配器沿 JSONL 条目的 `id`、`parentId` 取当前分支。带 `session` 时，serve 向该窗格的 pi 扩展确认记录路径和活动叶节点。扩展不可用时，已有的订阅保留上次确认的分支，无已知分支时用文件最后写入的叶节点。切到另一分支时，以 `reset` 替换现有行；历史分页随订阅显示同一分支。此类记录断线重订时重新建立分支，从最新一页重读。持久会话在第一条消息之前已有预定的记录路径，照常等文件出现。
 
 **参数。**
 
@@ -2283,6 +2286,28 @@ serve 依次做：
   - **Claude 的来源**（2.1.330，S34）：记录里 `type` 为 `queue-operation` 的行，按 `operation`：`enqueue` 在末尾加一项，`content` 是原文；`remove`（以 `queued_command` 插进了这一轮，`reason` 是 `absorbed_mid_turn`）去掉 `content` 相同的第一项；`dequeue`（作为一轮开头的用户消息发出，不带 `content`）去掉最早的一项；`popAll`（用户按 ↑ 拉回了输入框，每条一行、带原文）去掉 `content` 相同的第一项。对不上的行跳过，跳过 `isSidechain` 为真的行。订阅时（给不给 `after` 都一样）从文件末尾往前最多 1 MiB 里的这些行重建，之后随追加的行更新；起点恰好在行首时那一行是完整的。重建时只算 `timestamp`（RFC 3339）不早于这个对话的进程启动时刻（§6.5 `steer` 的算法，到秒，同一秒的算）的行：旧进程带着没送出的项退出、新进程续开同一记录时，那些项不再显示，撤回也不会对着它按 ↑（这时 ↑ 是翻历史）；行没有能解析的 `timestamp`、或者读不到启动时刻时照算。最多记 256 项，多的从最早的挤掉、只记挤掉了几个：之后的 `dequeue`，以及按内容对不上的 `remove`、`popAll`，先抵掉这个数。harness 自己入队的照样记在队列里（`dequeue` 要按先后对），只是不显示：`content` 以 `<task-notification>` 开头的，以及按下面"Claude Code Mode 的记录来源"认作 harness 事件的。都是 `step`；用户的项 `withdrawable`（撤回要用的键被改绑时都不是，§6.34）；有用户的项、这个进程的 `ctrl+x ctrl+s` 没被改掉（§6.34）时 `sendNow`。按 §6.5 的规则找这个对话的进程（会话文件的 `sessionId` 是它，`pid`、`procStart` 对得上）：它的状态是 `idle`（含 `shell`）或者没有这样的进程时队列清空，之前的行不再算：空闲时 TUI 不排队，残留只能是进程没了留下的。
   - **Codex 的来源**（0.170.0，S34）：只在屏幕上（TUI 的队列在内存里，`queue_1.sqlite` 是 `codex queue` 用的）。订阅带 `session` 时读这个会话当前窗格的屏幕：窗格的 agent 是 Codex，并且它在 §6.5 的 hook 落盘里报的 `transcriptPath` 等于订阅的 `path`（没有落盘时不比）才读，否则 `items` 为空。按 §6.15 的"Codex 的运行行"看到在运行时每 500 ms 读一次，否则每 2 秒一次；不在运行时队列是空的。从输入框首行往上到运行行为止：以 `• Messages to be submitted after next tool call` 开头的一行下面是插话（`step`，撤不回），以 `• Queued follow-up inputs` 开头的一行下面是排到这一轮之后的（`turn`，`withdrawable`）。每项以 `  ↳ ` 开头，下面缩进四格、不是 `shift+← edit last queued message` 的行是它的续行，用换行接上；空行和 `shift+←` 那一行不算。以 `…` 结尾的按截短的处理。屏幕上的字和 `run/chat/<pane_pid>.sent`（§6.20）里的某条去掉所有空白后相同，或者截短的（以 `…` 结尾）去掉 `…` 后是它的前缀时，换成那条的全文：去掉空白后相同的几条取最近的；截短的前缀对上几条、它们去掉空白后不全相同时不换（分不清是哪一条）。对不上的给屏幕上的字，截短的带 `truncated`。有插话、屏幕上没有排到这一轮之后那一块的标题行（不看读没读出项）、Esc 没被改绑时 `sendNow`；撤回要用的键被改绑时项都不 `withdrawable`（§6.34）。屏幕上有 §6.20 带提交和弦的序列第 8 步列的底栏、或者运行行和输入框之间有认不出的行（§6.15）时 `items` 为空。屏幕不进日志。
   - **agy 的来源**（1.5.15，S35）：只在屏幕上，同 Codex：订阅带 `session` 时读这个会话当前窗格的屏幕，窗格的 agent 是 agy、并且按 §6.5 读出的记录等于订阅的 `path` 才读，否则 `items` 为空。按 §6.5 的屏幕表是 `running` 时每 500 ms 读一次，否则每 2 秒一次；不是 `running` 时队列是空的（提示框开着时 agy 不画队列）。从输入框上沿往上到转圈行为止，以 `▸ ` 开头的行各是一项，去掉 `▸ `；最后一项去掉末尾的 ` (alt+m to send immediately)`。紧跟在某一项下面、是 `  ⎿  Sending to agent...` 的一行说明它和它上面的项是正在送出的一批（`step`，撤不回），这一行下面的项是排到这一轮之后的（`turn`）。`└ Tip: …` 一行不算；别的认不出的行出现在这一段里时 `items` 为空。以 `...` 结尾的（多行的只露首行、长的截到一行）按截短的处理，换全文的规则同 Codex（截短的去掉末尾的 `...` 再比前缀）。有 `turn` 项、`alt+m` 没被改绑（§6.5 `steer` 是 `ready`）时 `sendNow`。`turn` 项在下面的条件都成立时 `withdrawable`：没有 `step` 项（↑ 落在正在送出的一批上会怎样没实测），每一项都有全文（截短的都换回来了：↑ 一次拉回全部，撤回的结果要带全文），撤回要用的键没被改绑（§6.34）。屏幕不进日志。
+- 可选的 `suggestion` 是 agent 在它自己的输入框里给的提示词推荐（ADR-0119），只有带 `session` 的 Claude 订阅给。`text` 是推荐的那句话，空的对象表示现在没有。终端在输入框空着时把它当占位文字显示，用户按 Tab（手机点"填入"）才填进框，不自动发出：
+
+  ```jsonc
+  {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 52800, "end": 52800, "rows": [], "suggestion": {"text": "run the full test suite"}}}
+  // 新的回合开始了、用户在终端里打了字，或者 Claude 收回了它
+  {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 52800, "end": 53100, "rows": [], "suggestion": {}}}
+  ```
+
+  - `text` 合法 UTF-8，不含控制字符，最多 1024 字节；更长的当作没有。
+  - 发送同 `queue`：订阅后的第一条事件带（空的也带），之后只在变化时带完整的当前值，省略表示没变；只有它变了时发 `rows` 为空的事件，`start` 等于 `end`。`reset` 带当前值，`ended` 事件和 `chat.history` 结果不带。和别的文字一样是不可信文本。
+  - **Claude 的来源**（2.1.332，ADR-0119）：只在屏幕上，不进任何文件。读订阅的 `session` 的当前窗格：窗格里的进程是 Claude，并且它自述的当前记录（适配器读进程的内部文件，ADR-0034；`/clear`、`/resume` 换了记录，下一次读就跟上）等于订阅的 `path`，否则为空；同一份记录在几个窗格里开着时，只看这个窗格的进程。只在这个进程的状态是 `idle`、不是 `shell` 时每 2 秒读一次，别的状态为空、不读；读屏之后再核对一次它的状态，读的时候已经不是 `idle` 了也为空。按 §6.15 的"Claude 的输入框"找到输入框：认不出、框里有不是暗色也不是彩色的可见字（草稿）、是 `!` 模式时为空。各格的样式按 `capture-pane -e` 的输出从前一格延续，跨行也一样（tmux 不在续行开头重发 SGR）。框里各行去掉两格前缀，只留暗色（SGR 2）或有前景色的可见字，去掉行尾空白；框里第一个可见的格是反显的、紧跟着的一格是暗色的可见字（不是空格）时，它是 Claude 画在第一个字上的光标，这个字照算，别处的反显格按它自己的颜色算。行与行之间，前一行最后一个字和后一行第一个字都是东亚宽度为 W 或 F 的字（占两列：汉字、假名、emoji 等）时直接接上，否则接一个空格；最后去掉首尾空白。下面这些开头是 Claude 自己的占位，不算推荐：`Try "`、`Message @`、`Taking your message back`、`Press up to `、`Press Enter to edit `、`Resend your message to try again`、`Run /rewind to go back`。这个订阅的 `queue` 不空、记录里最后一个回合以 API 错误结束时也为空：Claude 这时不生成推荐，框里的暗字是它的提示。判断最后一个回合怎么结束要往回读记录，用的是这次事件读行（含找最后一个换行）之后剩下的那部分 8 MiB 预算，读行本身不受它影响；剩下的预算内判断不了就当作以 API 错误结束，为空。
+- 可选的 `recap` 是 agent 只画在 TUI 里、记录里没有的回顾（ADR-0119），只有带 `session` 的 Codex 订阅给。`text` 是正文，可选的 `next` 是它说的下一步，空的对象表示现在没有。Claude 的回顾在记录里，是 `notice: "recap"` 的行（见上面"Claude 的 recap"），不走这里：
+
+  ```jsonc
+  {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_4", "start": 9100, "end": 9100, "rows": [], "recap": {"text": "在给 Chat 加回顾卡片，桌面端画好了，手机端还没开始；测试都过了，没有提交。", "next": "看过截图后决定是否提交。"}}}
+  // 新的回合开始了，回顾不再紧挨着输入框
+  {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_4", "start": 9100, "end": 9420, "rows": [], "recap": {}}}
+  ```
+
+  - `text`、`next` 合法 UTF-8，不含控制字符，各最多 4096 字节，在 rune 边界截断，截过时 `truncated` 为 `true`。
+  - 发送同 `suggestion`。
+  - **Codex 的来源**（0.172.0，ADR-0119）：只在屏幕上：recap 在一个不落盘的临时线程里生成，结果只画在 TUI 里。和待发队列是同一次读屏、同样的窗格条件；运行中（§6.15 的"Codex 的运行行"）为空。从输入框首行往上：跳过空行，接下来的一行要么以 `  ↳ Recap: ` 开头，要么以 11 个空格开头、再往上每一行都以 11 个空格开头（空行也不行），直到以 `  ↳ Recap: ` 开头的那一行；中间遇到别的行、或者到了屏幕顶，就为空。这一块就是 recap：第一行去掉 `  ↳ Recap: `，其余行去掉 11 个空格；去掉标记和缩进后第一个以 `Next: ` 开头的行（第一行也算）起是 `next`（去掉 `Next: `），之前是 `text`；各自按 `suggestion` 的规则把行接起来。`text` 为空就为空。窗格窄于 13 列时 Codex 换一种排法，不认。只看纯文本。
 - `end` 之前的内容已经发完。重连时用收到的最后一个 `end` 作为 `after`。
 - `path` 指向了别的文件、文件被删、变短或读出错时，发一条 `ended: true` 的事件，订阅结束，ID 失效。终端可以不带 `after` 重新订阅，可以用同一个 ID。
 - result 回 `{}`，所有内容都走事件，同一个订阅的事件严格按序。终端在调用之前就登记 ID，不存在事件抢在 result 之前到达的问题。
