@@ -559,7 +559,8 @@ func chatRowShows(r *proto.ChatRow) bool {
 		return true
 	case proto.ChatKindNotice:
 		switch r.Notice {
-		case proto.ChatNoticeTurnEnd, proto.ChatNoticeInterrupted, proto.ChatNoticeCompacted, proto.ChatNoticeSkipped, proto.ChatNoticeWake:
+		case proto.ChatNoticeTurnEnd, proto.ChatNoticeInterrupted, proto.ChatNoticeCompacted, proto.ChatNoticeSkipped, proto.ChatNoticeWake,
+			proto.ChatNoticeToPlanner, proto.ChatNoticeToExecutor:
 			return true
 		case proto.ChatNoticeAPIError, proto.ChatNoticeCommand, proto.ChatNoticeTask, proto.ChatNoticeInfo:
 			return r.Text != ""

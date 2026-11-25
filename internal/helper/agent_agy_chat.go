@@ -144,7 +144,9 @@ func agyChatRows(line []byte, record string, subagent bool) []proto.ChatRow {
 		}
 		rows = append(rows, row)
 	case "SYSTEM_MESSAGE":
-		rows = append(rows, agyChatNotice(r.Content, subagent))
+		if row, ok := agyChatNotice(r.Content, subagent); ok {
+			rows = append(rows, row)
+		}
 	case "ERROR_MESSAGE":
 		text := r.Error
 		if text == "" {
@@ -195,19 +197,30 @@ func (agyAgent) ChatContext(line []byte) *proto.ChatContext {
 	return &proto.ChatContext{Used: used}
 }
 
-func agyChatNotice(content string, subagent bool) proto.ChatRow {
+// agyChatNotice maps a SYSTEM_MESSAGE. ok is false for what agy says only to its
+// models: its reminders, and its word to the execution model that a review is due
+// (ADR-0112).
+func agyChatNotice(content string, subagent bool) (row proto.ChatRow, ok bool) {
 	body := agyEnvelope(content, "SYSTEM_MESSAGE")
 	if body == "" {
 		body = content
 	}
-	row := proto.ChatRow{Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeInfo, Text: body}
+	switch {
+	case strings.HasPrefix(body, "Reminder: "), strings.HasPrefix(body, "[plan review due] "):
+		return proto.ChatRow{}, false
+	case strings.HasPrefix(body, "[plan review] "):
+		return agyHandoff(proto.ChatNoticeToPlanner, body, "report"), true
+	case strings.HasPrefix(body, "Plan mode is off: "):
+		return agyHandoff(proto.ChatNoticeToExecutor, body, "plan"), true
+	}
+	row = proto.ChatRow{Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeInfo, Text: body}
 	first, rest, _ := strings.Cut(body, "\n")
 	if !strings.HasPrefix(first, "[Message] ") {
-		return row
+		return row, true
 	}
-	header, text, ok := strings.Cut(first, " content=")
-	if !ok {
-		return row
+	header, text, found := strings.Cut(first, " content=")
+	if !found {
+		return row, true
 	}
 	sender := ""
 	for _, field := range strings.Fields(header) {
@@ -235,13 +248,34 @@ func agyChatNotice(content string, subagent bool) proto.ChatRow {
 		}
 	} else if agyUUID.MatchString(sender) {
 		if subagent {
-			return proto.ChatRow{Kind: proto.ChatKindUser, Text: row.Text}
+			return proto.ChatRow{Kind: proto.ChatKindUser, Text: row.Text}, true
 		}
 		row.Notice, row.Ref = proto.ChatNoticeTask, sender
 		row.Task = agyTaskResult("", row.Text)
 	} else if sender == "system" && strings.HasPrefix(row.Text, "[swarm] ") {
 		row.Notice = proto.ChatNoticeWake
 	}
+	return row, true
+}
+
+// agyHandoff is a handoff between agy Orchestrator's two models (ADR-0112): what
+// the one handing over wrote, which agy puts between a line <tag> and the last line
+// </tag>, around it its own word to the model taking over. Without them, no text.
+func agyHandoff(notice, body, tag string) proto.ChatRow {
+	row := proto.ChatRow{Kind: proto.ChatKindNotice, Notice: notice}
+	open, close := "\n<"+tag+">\n", "\n</"+tag+">"
+	start := strings.Index(body, open)
+	if start < 0 {
+		return row
+	}
+	inner := body[start+len(open):]
+	end := strings.LastIndex(inner, close)
+	if end < 0 {
+		return row
+	}
+	text := strings.TrimSpace(inner[:end])
+	row.Text = chatCut(text, proto.MaxChatTextBytes)
+	row.Truncated = len(row.Text) < len(text)
 	return row
 }
 

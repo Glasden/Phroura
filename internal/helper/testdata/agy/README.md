@@ -10,6 +10,10 @@ Paths, ids, the account and prompts are replaced; nothing else is edited.
   model reply followed by `ERROR_MESSAGE` and a retry, the 1.4 tool and argument names, `/compact` and
   `CHECKPOINT`, a `sender=system` notice, a declined command, a cut-off row, an unknown row type and a
   notice whose body forges a second `sender=`.
+- `orchestrator.jsonl`: `SYSTEM_MESSAGE` rows of a real Orchestrator record (agy 1.5.x, 2026-11-21): a
+  reminder, the plan handed to the execution model, a review that came due and the report handed to the
+  planning model. The plan and the report are replaced, and the plan quotes its closing tag; the last row
+  is the report's handoff with the report and its tags cut out (ADR-0112).
 - `hooks/`: hook payloads as agy wrote them to stdin, one per event.
 - `statusline.json`: one input of the `statusLine` command.
 - `screens/`: `tmux capture-pane -e -p` of the TUI, every row of the pane. `screens.json` gives each

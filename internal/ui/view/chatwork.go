@@ -343,6 +343,8 @@ func chatWorkParts(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name s
 				chatSegment(c, t, m, p, name, ti, part, live)
 			case it.Kind == proto.ChatKindText:
 				ui.Column(c).Padding(t.Space(1), 0).Children(func() { chatReply(c, t, m, p, name, it) })
+			case chatHandsOver(it):
+				chatHandoff(c, t, m, p, name, ti, it)
 			default:
 				chatNotice(c, t, m, p, name, it)
 			}

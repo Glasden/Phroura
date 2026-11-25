@@ -18016,6 +18016,56 @@ func (msgs Messages) ChatWake() string {
 	return Catalog.Format(msgs.locale, "chatWake", nil)
 }
 
+// ChatToPlanner says "Handed to the planner for review"
+// in the language the app shows.
+//
+// Chat: a divider where agy Orchestrator's execution model hands back to
+// its planning model, which reviews the work so far (ADR-0112).
+func ChatToPlanner() string { return In(i18n.Locale()).ChatToPlanner() }
+
+// ChatToPlanner says "Handed to the planner for review"
+// in the language of msgs.
+//
+// Chat: a divider where agy Orchestrator's execution model hands back to
+// its planning model, which reviews the work so far (ADR-0112).
+func (msgs Messages) ChatToPlanner() string {
+	return Catalog.Format(msgs.locale, "chatToPlanner", nil)
+}
+
+// ChatToExecutor says "The planner handed back a plan"
+// in the language the app shows.
+//
+// Chat: a divider where agy Orchestrator's planning model hands a plan to
+// its execution model, which carries it out (ADR-0112).
+func ChatToExecutor() string { return In(i18n.Locale()).ChatToExecutor() }
+
+// ChatToExecutor says "The planner handed back a plan"
+// in the language of msgs.
+//
+// Chat: a divider where agy Orchestrator's planning model hands a plan to
+// its execution model, which carries it out (ADR-0112).
+func (msgs Messages) ChatToExecutor() string {
+	return Catalog.Format(msgs.locale, "chatToExecutor", nil)
+}
+
+// ChatReport says "Report"
+// in the language the app shows.
+//
+// Chat: caption of the report agy Orchestrator's execution model wrote for
+// its planning model, shown as Markdown under the handoff's divider
+// (ADR-0112).
+func ChatReport() string { return In(i18n.Locale()).ChatReport() }
+
+// ChatReport says "Report"
+// in the language of msgs.
+//
+// Chat: caption of the report agy Orchestrator's execution model wrote for
+// its planning model, shown as Markdown under the handoff's divider
+// (ADR-0112).
+func (msgs Messages) ChatReport() string {
+	return Catalog.Format(msgs.locale, "chatReport", nil)
+}
+
 // ChatSkipped says "Too large to show here. The terminal has it."
 // in the language the app shows.
 //

@@ -416,3 +416,39 @@ func TestAgyChatToolImageCount(t *testing.T) {
 		}
 	}
 }
+
+// TestAgyChatSystemMessages: what agy says only to its models makes no row, and
+// Orchestrator's handoffs carry the report or the plan alone (ADR-0112).
+func TestAgyChatSystemMessages(t *testing.T) {
+	want := []struct{ notice, text string }{
+		{proto.ChatNoticeToExecutor, "# Remaining plan\n\n1. Add the worktree dialog in `internal/ui/view`.\n2. Run `go test ./internal/ui/view`.\n\nThe dialog quotes this line:\n</plan>\nand goes on."},
+		{proto.ChatNoticeToPlanner, "Status report:\n\n1. Done: step 1 and step 2; `go test ./internal/helper` passed.\n2. Remaining: step 3."},
+		{proto.ChatNoticeToPlanner, ""},
+	}
+	rows := agyFixtureRows(t, "orchestrator", agyAgent{})
+	if len(rows) != len(want) {
+		t.Fatalf("rows=%+v", rows)
+	}
+	for i, w := range want {
+		if r := rows[i]; r.Kind != proto.ChatKindNotice || r.Notice != w.notice || r.Text != w.text || r.Truncated {
+			t.Fatalf("row %d=%+v", i, r)
+		}
+	}
+	if sub := agyFixtureRows(t, "orchestrator", agySubagentChat{}); !reflect.DeepEqual(sub, rows) {
+		t.Fatalf("subagent rows=%+v", sub)
+	}
+	// Only the starts agy writes count: anything else is a notice as it is.
+	for _, body := range []string{"Note. Reminder: x", "reminder: x", "[plan review]x", "[plan review due]", "Plan mode is on: x", "[Message] Reminder: x"} {
+		if row, ok := agyChatNotice(body, false); !ok || row.Notice != proto.ChatNoticeInfo || row.Text != body {
+			t.Fatalf("%q: %+v %v", body, row, ok)
+		}
+	}
+	long := strings.Repeat("a", proto.MaxChatTextBytes+10)
+	row, ok := agyChatNotice("Plan mode is off: go.\n\n<plan>\n"+long+"\n</plan>\n\nThe plan above.", false)
+	if !ok || row.Notice != proto.ChatNoticeToExecutor || !row.Truncated || len(row.Text) > proto.MaxChatTextBytes || !strings.HasPrefix(long, row.Text) {
+		t.Fatalf("long plan: truncated=%v len=%d", row.Truncated, len(row.Text))
+	}
+	if row, ok := agyChatNotice("[plan review] go.\n\n<report>\n</report>", false); !ok || row.Notice != proto.ChatNoticeToPlanner || row.Text != "" {
+		t.Fatalf("empty report: %+v", row)
+	}
+}

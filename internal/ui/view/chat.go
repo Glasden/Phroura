@@ -841,6 +841,62 @@ func chatNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 		line(icons.Activity, t.Color.TextSecondary, tx.ChatWake())
 	case proto.ChatNoticeSkipped:
 		line(icons.TriangleAlert, t.Color.TextMuted, tx.ChatSkipped())
+	case proto.ChatNoticeToPlanner, proto.ChatNoticeToExecutor:
+		chatHandoff(c, t, m, p, name, -1, it)
+	}
+}
+
+// chatHandsOver says that an item is a handoff between agy Orchestrator's two models
+// (ADR-0112).
+func chatHandsOver(it *ChatItem) bool {
+	return it.Kind == proto.ChatKindNotice && (it.Notice == proto.ChatNoticeToPlanner || it.Notice == proto.ChatNoticeToExecutor)
+}
+
+// chatHandoff builds a handoff between agy Orchestrator's two models (ADR-0112): a
+// hairline with who takes over in its middle, as a compaction's. With the report or
+// the plan, those words are a fold's line, which opens to it under the rule as
+// Markdown, as ExitPlanMode's plan. ti is the turn whose work holds it, -1 for none.
+func chatHandoff(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, ti int, it *ChatItem) {
+	tx := locales.In(c.Locale())
+	label, caption := tx.ChatToPlanner(), tx.ChatReport()
+	if it.Notice == proto.ChatNoticeToExecutor {
+		label, caption = tx.ChatToExecutor(), tx.ChatPlan()
+	}
+	rule := func() { ui.Box(c).Height(1).Grow(1).Background(t.Color.Hairline) }
+	if it.Text == "" {
+		// Laid out as a fold's line, for its words to stand where a fold's do.
+		ui.Row(c).Height(t.Chat.Line).Margin(0, 0, 0, -t.Space(1.5)).Padding(0, t.Space(1.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+			rule()
+			text(c, label, t.Type.Caption, t.Color.TextMuted).Shrink(0)
+			rule()
+		})
+		return
+	}
+	key := it.Key()
+	if chatDisclose(c, t, chatDisclosure{
+		label: label,
+		open:  p.open[key],
+		head: func(progress float32, near bool) {
+			rule()
+			ui.Row(c).Shrink(0).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+				text(c, label, t.Type.Caption, t.Color.TextMuted)
+				chatChevron(c, t, progress, true)
+			})
+			rule()
+		},
+		body: func() { chatMdBlock(c, t, m, p, name, key, 0, caption, it.Text, it.Truncated) },
+	}) {
+		if p.open == nil {
+			p.open = map[ChatKey]bool{}
+		}
+		if p.open[key] {
+			delete(p.open, key)
+		} else {
+			p.open[key] = true
+		}
+		if ti >= 0 {
+			p.chatToggle(c, t, ti)
+		}
 	}
 }
 
