@@ -193,9 +193,9 @@ type Model struct {
 	// the pinned first in the user's order and the others by name, then
 	// Other while it has sessions.
 	Groups []Group
-	// SessionsOnly lists only the projects with session rows, the others
-	// folded under a line at the list's end (ADR-0116): the server's
-	// switch, kept with its projects.
+	// SessionsOnly lists only the projects with session rows and the pinned
+	// ones, the others folded under a line at the list's end (ADR-0116,
+	// ADR-0117): the server's switch, kept with its projects.
 	SessionsOnly bool
 	// WorktreeSessions counts live sessions currently occupying each worktree
 	// path based on real pane/agent working directories, independent of

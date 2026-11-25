@@ -136,10 +136,11 @@ func toggleSessionsOnly(m *Model) {
 
 // splitIdle parts m's groups into those the list shows and those
 // SessionsOnly folds under the line at its end (ADR-0116): the projects with
-// no session row, but for those the list showed in the last frame while the
-// pointer is on the left column (hover), lest the list shrink under it as a
-// project's last session goes. Turning SessionsOnly on folds them at once:
-// the user asked for it.
+// no session row that are not pinned (ADR-0117), but for those the list
+// showed in the last frame while the pointer is on the left column (hover),
+// lest the list shrink under it as a project's last session goes or it is
+// unpinned. Turning SessionsOnly on folds them at once: the user asked for
+// it.
 func (m *Model) splitIdle(hover bool) (shown, idle []Group) {
 	if !m.SessionsOnly {
 		m.idleOpen, m.idleKept = false, nil
@@ -147,7 +148,7 @@ func (m *Model) splitIdle(hover bool) (shown, idle []Group) {
 	}
 	kept := make(map[string]bool, len(m.Groups))
 	for _, g := range m.Groups {
-		if g.Other || len(g.Sessions) > 0 || hover && m.idleKept[g.Dir] {
+		if g.Other || g.Pinned || len(g.Sessions) > 0 || hover && m.idleKept[g.Dir] {
 			shown = append(shown, g)
 			if !g.Other {
 				kept[g.Dir] = true
@@ -161,10 +162,11 @@ func (m *Model) splitIdle(hover bool) (shown, idle []Group) {
 }
 
 // sidebarGroups builds the left column's groups (ADR-0032), those with no
-// session folded under a line at the end while SessionsOnly is on (ADR-0116,
-// hover as splitIdle takes it). Projects are pinned and moved from their
-// menus only (ADR-0033). It reports whether something in them folds,
-// unfolds, comes or goes, which moves what comes after them in every frame.
+// session and no pin folded under a line at the end while SessionsOnly is on
+// (ADR-0116, ADR-0117, hover as splitIdle takes it). Projects are pinned and
+// moved from their menus only (ADR-0033). It reports whether something in
+// them folds, unfolds, comes or goes, which moves what comes after them in
+// every frame.
 func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuItem, hover bool) bool {
 	// Two projects of one name: their paths tell them apart.
 	names := map[string]int{}
@@ -190,7 +192,7 @@ func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuI
 			h.name = textsafe.MiddlePath(g.Dir, 32)
 		}
 		if g.Pinned && !g.Other {
-			// Its place among all the pinned, the hidden ones too.
+			// Its place among the pinned.
 			h.at = slices.Index(pinned, g.Dir)
 		}
 		box.Children(func() {

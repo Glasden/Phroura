@@ -2456,16 +2456,18 @@ func (msgs Messages) ProjectsAddMenu() string {
 // in the language the app shows.
 //
 // Left column's context menu, a server header's menu and the command
-// palette: list only the server's projects that have sessions, the others
-// folded under a line at the list's end (ADR-0116).
+// palette: list only the server's projects that have sessions and the
+// pinned ones, the others folded under a line at the list's end (ADR-0116,
+// ADR-0117).
 func ProjectsSessionsOnly() string { return In(i18n.Locale()).ProjectsSessionsOnly() }
 
 // ProjectsSessionsOnly says "Only projects with sessions"
 // in the language of msgs.
 //
 // Left column's context menu, a server header's menu and the command
-// palette: list only the server's projects that have sessions, the others
-// folded under a line at the list's end (ADR-0116).
+// palette: list only the server's projects that have sessions and the
+// pinned ones, the others folded under a line at the list's end (ADR-0116,
+// ADR-0117).
 func (msgs Messages) ProjectsSessionsOnly() string {
 	return Catalog.Format(msgs.locale, "projectsSessionsOnly", nil)
 }
@@ -2816,16 +2818,16 @@ func (msgs Messages) SidebarHistoryResume(title string) string {
 // in the language the app shows.
 //
 // Left column, while only the projects with sessions show: the collapsed
-// line at the list's end that lists the projects with none (ADR-0116).
-// count is how many.
+// line at the list's end that lists the projects with none, the pinned ones
+// aside (ADR-0116, ADR-0117). count is how many.
 func SidebarIdleProjects(count int) string { return In(i18n.Locale()).SidebarIdleProjects(count) }
 
 // SidebarIdleProjects says "Projects without sessions ({count})"
 // in the language of msgs.
 //
 // Left column, while only the projects with sessions show: the collapsed
-// line at the list's end that lists the projects with none (ADR-0116).
-// count is how many.
+// line at the list's end that lists the projects with none, the pinned ones
+// aside (ADR-0116, ADR-0117). count is how many.
 func (msgs Messages) SidebarIdleProjects(count int) string {
 	return Catalog.Format(msgs.locale, "sidebarIdleProjects", map[string]any{"count": count})
 }

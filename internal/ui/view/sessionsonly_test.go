@@ -14,9 +14,10 @@ import (
 )
 
 // ADR-0116: with SessionsOnly, the projects with no session row fold under
-// a line at the list's end, pinned ones too; the line opens and closes them;
-// a project whose last session goes stays while the pointer is on the left
-// column and folds away once it leaves; the list's menu turns it over; a
+// a line at the list's end, but for the pinned ones (ADR-0117); the line
+// opens and closes them; a project whose last session goes, or which is
+// unpinned with none, stays while the pointer is on the left column and
+// folds away once it leaves; the list's menu turns it over; a
 // project the user added opens the line; and turned off and on again, the
 // line is closed.
 func TestSessionsOnly(t *testing.T) {
@@ -78,11 +79,23 @@ func TestSessionsOnly(t *testing.T) {
 	if shows(infra) || !tt.HasText(tx.SidebarIdleProjects(2)) {
 		t.Fatalf("infra stayed with the pointer gone: %q", tt.Texts())
 	}
-	// Pinned, atlas-web folds away as the others do.
+	// Pinned, atlas-web stays with no session (ADR-0117), the pointer away.
 	groupOf("/home/dev/atlas-web").Sessions = nil
 	frames()
+	if !shows(web) || !tt.HasText(tx.SidebarIdleProjects(2)) {
+		t.Fatalf("pinned atlas-web went: %q", tt.Texts())
+	}
+	// Unpinned under the pointer, it stays until the pointer leaves.
+	hoverText(t, tt, web)
+	groupOf("/home/dev/atlas-web").Pinned = false
+	frames()
+	if !shows(web) || !tt.HasText(tx.SidebarIdleProjects(2)) {
+		t.Fatalf("atlas-web went under the pointer: %q", tt.Texts())
+	}
+	tt.Move(800, 450)
+	frames()
 	if shows(web) || !tt.HasText(tx.SidebarIdleProjects(3)) {
-		t.Fatalf("pinned atlas-web stayed: %q", tt.Texts())
+		t.Fatalf("unpinned atlas-web stayed with the pointer gone: %q", tt.Texts())
 	}
 
 	// The list's menu, on Other's header, turns it off.
