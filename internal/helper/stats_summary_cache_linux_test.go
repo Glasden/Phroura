@@ -501,3 +501,25 @@ func TestStatsSummaryScannedAtCache(t *testing.T) {
 		t.Fatal("invalid cursor exposed a scan time")
 	}
 }
+
+// TestStatsSummaryMergedRowsFitWhatTheyKeep checks that a merge whose OTel
+// rows fold into their records keeps no room for the rows it folded: the
+// cache's bounds count the rows kept.
+func TestStatsSummaryMergedRowsFitWhatTheyKeep(t *testing.T) {
+	var records, otel []proto.StatsLedgerLine
+	for i := range 64 {
+		row := statsTestRow(proto.AgentClaude, fmt.Sprintf("req_%d", i), "fixture", statsFixtureTime.Add(time.Duration(i)*time.Second), 1)
+		records = append(records, row)
+		otel = append(otel, row)
+	}
+	month := statsMonthStart(statsFixtureTime)
+	span := statsSummarySpan{month, month.AddDate(0, 1, 0)}
+	cache := statsSummaryLedger{months: map[statsSummaryMonthKey]statsSummaryMonth{
+		{month, statsRecords}: {rows: records},
+		{month, statsOTel}:    {rows: otel},
+	}}
+	rows := cache.merge(span)
+	if len(rows) != len(records) || cap(rows) > len(rows)+len(rows)/8 {
+		t.Fatalf("merged %d rows into an array of %d", len(rows), cap(rows))
+	}
+}

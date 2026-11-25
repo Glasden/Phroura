@@ -95,6 +95,9 @@ func (q *statsSummaryQueue) readLedger(ctx context.Context, dir *statsDirectory,
 		entry = *previous
 	}
 	if maxAge <= 0 || entry.readAt.IsZero() || time.Since(entry.readAt) >= maxAge {
+		// Freshness counts from the first file checked: a row appended while
+		// the later ones are read may be missing.
+		checked := time.Now()
 		for month := first; month.Before(last); month = month.AddDate(0, 1, 0) {
 			for _, kind := range [...]statsLedgerKind{statsRecords, statsOTel} {
 				key := statsSummaryMonthKey{month, kind}
@@ -119,7 +122,7 @@ func (q *statsSummaryQueue) readLedger(ctx context.Context, dir *statsDirectory,
 			entry = statsSummaryMerged{rows: cache.merge(span)}
 		}
 		// A maxAge hit refreshes retention but cannot extend its own freshness.
-		entry.readAt = time.Now()
+		entry.readAt = checked
 	}
 	if entry.table != table {
 		prices, err := priceStatsSummary(ctx, entry.rows, table, old.merged)
@@ -236,7 +239,13 @@ func (c *statsSummaryLedger) merge(span statsSummarySpan) []statsMergedRequest {
 			}
 		}
 	}
-	return mergeStatsLedgerRows(records, count(statsRecords), otel)
+	rows := mergeStatsLedgerRows(records, count(statsRecords), otel)
+	// The merge reserves room for every record and OTel row, and the rows
+	// that match fold into one: trim counts what is kept, so keep no more.
+	if cap(rows) > len(rows)+len(rows)/8 {
+		rows = slices.Clone(rows)
+	}
+	return rows
 }
 
 func (c *statsSummaryLedger) invalidate(month time.Time) {
