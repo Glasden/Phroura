@@ -9,6 +9,8 @@ import (
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
 )
 
 // spendSample is the analytics page of a month of Claude Code: four models
@@ -140,4 +142,28 @@ var spendScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.SpendRanking()} }},
+}
+
+// TestSpendRankingHeaderSteady checks that the ranking's title line keeps
+// its place as a legend item is focused and its chip shows beside it.
+func TestSpendRankingHeaderSteady(t *testing.T) {
+	tx := locales.In("zh-Hans")
+	for _, scale := range []float32{1, 1.25} {
+		var m *Model
+		tt := uitest.New(t, uitest.Env{Locale: "zh-Hans"}, 1440, 1900, func(c *ui.Context, _ *theme.Tokens) {
+			if m == nil {
+				m = spendGroupModel(t, "zh-Hans", c.Now())
+				m.SpendPage.Focus = "claude-opus-5-5"
+			}
+			Window(c, m)
+		}, uitest.Settings(theme.Settings{Scale: scale}))
+		tt.Frame()
+		off, ok := tt.Find(tx.SpendRankingByCost())
+		m.SpendPage.Focusing = true
+		tt.Frame()
+		on, _ := tt.Find(tx.SpendRankingByCost())
+		if _, chip := tt.Find(tx.SpendFocus("Opus 5.5")); !ok || !chip || off.Y != on.Y {
+			t.Errorf("scale %v: the title line moved from %v to %v as the chip showed (chip %v)", scale, off.Y, on.Y, chip)
+		}
+	}
 }

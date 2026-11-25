@@ -40,7 +40,10 @@ func spendRanking(c *ui.Context, t *theme.Tokens, p *SpendPage, now time.Time) {
 		whole = spendTokensOf(p.Totals.StatsTokenCounts)
 	}
 	ui.Column(c).Gap(theme.Space(1.5)).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(theme.Space(2.5)).Wrap().GapY(theme.Space(1)).MinHeight(t.Height.Compact).Children(func() {
+		// A wrapping row's line is as tall as its tallest item: centered
+		// in the minimum height, the title stays put as the focus chip
+		// comes and goes.
+		ui.Row(c).AlignItems(ui.Center).Gap(theme.Space(2.5)).Wrap().GapY(theme.Space(1)).MinHeight(t.Height.Compact).AlignContent(ui.Center).Children(func() {
 			text(c, tx.SpendRanking(), theme.TextStyle{Size: t.Type.Body.Size, Weight: theme.Semibold}, t.Color.Text).Shrink(0)
 			text(c, sub, t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 			grow(c)
