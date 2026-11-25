@@ -459,6 +459,7 @@ type agyPickerPanelFixture struct {
 	index        [2]int
 	level        [2]int
 	plannerStuck bool
+	bare         bool // 1.5.15 drew the focused level without brackets
 }
 
 var agyPickerPanelNames = [2][2]string{
@@ -488,15 +489,18 @@ func (p *agyPickerPanelFixture) key(key string) {
 func (p *agyPickerPanelFixture) capture() string {
 	rows := []string{"", "Switch Model", "", "  Search: Orchestrator", "          ────────────────────", "", "> Orchestrator", ""}
 	for i, label := range []string{"Planner", "Executor"} {
-		name := agyPickerPanelNames[i][p.index[i]]
+		name, level := agyPickerPanelNames[i][p.index[i]], agyModelEfforts[p.level[i]]
 		marker, slider := " ", "●━━━●━━━●━━━◉"
 		switch p.focus {
 		case i * 2:
 			marker, name = "▸", "◂ ["+name+"] ▸"
 		case i*2 + 1:
 			marker, slider = "▸", "◂ "+slider+" ▸"
+			if !p.bare {
+				level = "[" + level + "]"
+			}
 		}
-		rows = append(rows, fmt.Sprintf("%s %s   %s   %d of 2   Effort   %s   %s", marker, label, name, p.index[i]+1, slider, agyModelEfforts[p.level[i]]))
+		rows = append(rows, fmt.Sprintf("%s %s   %s   %d of 2   Effort   %s   %s", marker, label, name, p.index[i]+1, slider, level))
 	}
 	rows = append(rows, "", "Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Clear search")
 	return "100 0 0 120 12 0 0 0 %1 1\n" + strings.Join(rows, "\n") + "\n"
@@ -528,75 +532,109 @@ func TestAgyPickerOrchestratorSwitch(t *testing.T) {
 		{"panel did not open", true, false, false, "gemini-4-neon", "Gemini 4 Neon",
 			[]string{"Enter", "Escape", "Escape"}, false},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newAgyPickerTestTarget(t)
-			before := f.readCatalog(t)
-			p := proto.ChatModelParams{Session: "ph-app-1", Agent: proto.AgentAgy, AgentPID: 200, Binding: before.Binding, Model: "orchestrator",
-				Planner: &proto.ChatModelRole{ID: tc.planner, Effort: "medium"}, Executor: &proto.ChatModelRole{ID: "claude-sonnet-5-5", Effort: "high"}}
-			panel := agyPickerPanelFixture{index: [2]int{1, 0}, level: [2]int{2, 3}, plannerStuck: tc.stuck}
-			var handled int
-			delay := f.s.chatDelay
-			f.s.chatDelay = func(ctx context.Context, d time.Duration) error {
-				keys := agyTestSentKeys(f.invoked(t))
-				if len(keys) == 0 {
-					writeTestFile(t, f.capture, agyPickerTestScreen("/model", beforeFooter))
+		for _, bare := range []bool{false, true} {
+			name := tc.name
+			if bare {
+				name += " on 1.5.15"
+			}
+			t.Run(name, func(t *testing.T) {
+				f := newAgyPickerTestTarget(t)
+				before := f.readCatalog(t)
+				p := proto.ChatModelParams{Session: "ph-app-1", Agent: proto.AgentAgy, AgentPID: 200, Binding: before.Binding, Model: "orchestrator",
+					Planner: &proto.ChatModelRole{ID: tc.planner, Effort: "medium"}, Executor: &proto.ChatModelRole{ID: "claude-sonnet-5-5", Effort: "high"}}
+				panel := agyPickerPanelFixture{index: [2]int{1, 0}, level: [2]int{2, 3}, plannerStuck: tc.stuck, bare: bare}
+				var handled int
+				delay := f.s.chatDelay
+				f.s.chatDelay = func(ctx context.Context, d time.Duration) error {
+					keys := agyTestSentKeys(f.invoked(t))
+					if len(keys) == 0 {
+						writeTestFile(t, f.capture, agyPickerTestScreen("/model", beforeFooter))
+					}
+					for i := handled; i < len(keys); i++ {
+						switch keys[i] {
+						case "%1:Enter":
+							if i == 0 {
+								if tc.starts {
+									agyTestStartConversation(t, f)
+								}
+								capture := agyPickerFixtureCapture(t, "m1_04_panel_open")
+								if tc.absent {
+									capture = agyPickerTestScreen("", beforeFooter)
+								}
+								writeTestFile(t, f.capture, capture)
+							} else {
+								writeTestFile(t, path.Join(f.home, ".gemini/antigravity-cli/settings.json"), `{"orchestrator":{"planner":"Gemini 4 Neon (Medium)","executor":"Claude Sonnet 5.5 (High)"}}`)
+								writeTestFile(t, f.capture, agyPickerTestScreen("", afterFooter))
+							}
+						case "%1:Escape":
+							if i > 0 && keys[i-1] == "%1:Escape" {
+								writeTestFile(t, f.capture, agyPickerTestScreen("", beforeFooter))
+							}
+						default:
+							panel.key(keys[i])
+							writeTestFile(t, f.capture, panel.capture())
+						}
+					}
+					handled = len(keys)
+					return delay(ctx, d)
 				}
-				for i := handled; i < len(keys); i++ {
-					switch keys[i] {
-					case "%1:Enter":
-						if i == 0 {
-							if tc.starts {
-								agyTestStartConversation(t, f)
-							}
-							capture := agyPickerFixtureCapture(t, "m1_04_panel_open")
-							if tc.absent {
-								capture = agyPickerTestScreen("", beforeFooter)
-							}
-							writeTestFile(t, f.capture, capture)
-						} else {
-							writeTestFile(t, path.Join(f.home, ".gemini/antigravity-cli/settings.json"), `{"orchestrator":{"planner":"Gemini 4 Neon (Medium)","executor":"Claude Sonnet 5.5 (High)"}}`)
-							writeTestFile(t, f.capture, agyPickerTestScreen("", afterFooter))
-						}
-					case "%1:Escape":
-						if i > 0 && keys[i-1] == "%1:Escape" {
-							writeTestFile(t, f.capture, agyPickerTestScreen("", beforeFooter))
-						}
-					default:
-						panel.key(keys[i])
-						writeTestFile(t, f.capture, panel.capture())
+				ctx := context.Background()
+				got, err := f.s.chatModel(ctx, p)
+				keys := agyTestSentKeys(f.invoked(t))
+				wantKeys := make([]string, len(tc.wantKeys))
+				for i, key := range tc.wantKeys {
+					wantKeys[i] = "%1:" + key
+				}
+				if !slices.Equal(keys, wantKeys) || setupTestRead(t, f.pasted) != "/model" {
+					t.Fatalf("keys = %v, want %v", keys, wantKeys)
+				}
+				if err != nil || got.Sent != tc.wantSent || got.Pasted {
+					t.Fatalf("switch = %+v, %v", got, err)
+				}
+				if tc.wantSent {
+					spec, _ := proto.LookupAgent(proto.AgentAgy)
+					if !got.Current.ValidFor(spec) || got.Current.Planner.Name != tc.nameOfPlanner || got.Current.Executor.ID != p.Executor.ID || got.Current.Executor.Effort != p.Executor.Effort {
+						t.Fatalf("commit current = %+v", got.Current)
+					}
+				} else if got.Reason != proto.ChatReasonUnknown || got.Current != nil {
+					t.Fatalf("abort result = %+v", got)
+				}
+				if !tc.absent {
+					read, err := f.s.chatModels(ctx, proto.ChatModelsParams{Session: p.Session, Agent: p.Agent, AgentPID: p.AgentPID})
+					if err != nil || read.Orchestrator == nil || !slices.Equal(agyTestModelIDs(read.Orchestrator.Planners), []string{"gemini-4-neon", "gemini-4-argon"}) {
+						t.Fatalf("observed candidates = %+v, %v", read.Orchestrator, err)
 					}
 				}
-				handled = len(keys)
-				return delay(ctx, d)
-			}
-			ctx := context.Background()
-			got, err := f.s.chatModel(ctx, p)
-			keys := agyTestSentKeys(f.invoked(t))
-			wantKeys := make([]string, len(tc.wantKeys))
-			for i, key := range tc.wantKeys {
-				wantKeys[i] = "%1:" + key
-			}
-			if !slices.Equal(keys, wantKeys) || setupTestRead(t, f.pasted) != "/model" {
-				t.Fatalf("keys = %v, want %v", keys, wantKeys)
-			}
-			if err != nil || got.Sent != tc.wantSent || got.Pasted {
-				t.Fatalf("switch = %+v, %v", got, err)
-			}
-			if tc.wantSent {
-				spec, _ := proto.LookupAgent(proto.AgentAgy)
-				if !got.Current.ValidFor(spec) || got.Current.Planner.Name != tc.nameOfPlanner || got.Current.Executor.ID != p.Executor.ID || got.Current.Executor.Effort != p.Executor.Effort {
-					t.Fatalf("commit current = %+v", got.Current)
-				}
-			} else if got.Reason != proto.ChatReasonUnknown || got.Current != nil {
-				t.Fatalf("abort result = %+v", got)
-			}
-			if !tc.absent {
-				read, err := f.s.chatModels(ctx, proto.ChatModelsParams{Session: p.Session, Agent: p.Agent, AgentPID: p.AgentPID})
-				if err != nil || read.Orchestrator == nil || !slices.Equal(agyTestModelIDs(read.Orchestrator.Planners), []string{"gemini-4-neon", "gemini-4-argon"}) {
-					t.Fatalf("observed candidates = %+v, %v", read.Orchestrator, err)
-				}
-			}
-		})
+			})
+		}
+	}
+}
+
+// TestAgyPanelRealScreens reads agy 1.5.17's own panel: the focused level is
+// bracketed like the focused model.
+func TestAgyPanelRealScreens(t *testing.T) {
+	carbon := agyPanelRole{name: "Gemini 4 Carbon", effort: "medium", index: 2, total: 4, focused: true, model: true}
+	sonnet := agyPanelRole{name: "Claude Sonnet 5.5", effort: "high", index: 2, total: 2}
+	for fixture, want := range map[string]agyPanelRoles{
+		"orch_02_panel_planner": {planner: carbon, executor: sonnet},
+		"orch_03_panel_effort":  {planner: agyPanelRole{name: carbon.name, effort: carbon.effort, index: 2, total: 4, focused: true}, executor: sonnet},
+	} {
+		pane, err := parseChatPaneCapture([]byte(agyPickerFixtureCapture(t, fixture)), true, true)
+		if err != nil || pane.plainScreen() == nil {
+			t.Fatalf("%s: %v", fixture, err)
+		}
+		if got := agyPanelRolesOf(pane.plainScreen()); got != want {
+			t.Errorf("%s: roles = %+v, want %+v", fixture, got, want)
+		}
+	}
+	for row, effort := range map[string]string{
+		"▸ Planner      Gemini 4 Carbon       2 of 4    Effort  ◂ ●━━━◉───○ ▸ [medium]": "medium",
+		"▸ Planner      Gemini 4 Carbon       2 of 4    Effort  ◂ ●━━━◉───○ ▸ medium":   "medium",
+		"▸ Planner      Gemini 4 Carbon       2 of 4    Effort  ◂ ●━━━◉───○ ▸ [medium":  "",
+	} {
+		if _, role := parseAgyPanelRole(row); role.effort != effort {
+			t.Errorf("parseAgyPanelRole(%q) effort = %q, want %q", row, role.effort, effort)
+		}
 	}
 }
 

@@ -67,7 +67,15 @@ func parseAgyPanelRole(row string) (label string, role agyPanelRole) {
 		if !role.focused || role.model || fields[0] != "◂" || fields[2] != "▸" {
 			return "", agyPanelRole{}
 		}
-		role.effort = strings.ToLower(fields[3])
+		// 1.5.17 brackets the focused level as it does the focused model:
+		// "◂ ●━━━◉──○ ▸ [medium]". 1.5.15 left it bare.
+		level := fields[3]
+		if inner, bracketed := strings.CutPrefix(level, "["); bracketed {
+			if level, bracketed = strings.CutSuffix(inner, "]"); !bracketed {
+				return "", agyPanelRole{}
+			}
+		}
+		role.effort = strings.ToLower(level)
 	default:
 		return "", agyPanelRole{}
 	}
