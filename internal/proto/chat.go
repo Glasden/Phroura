@@ -12,21 +12,25 @@ import (
 
 // Chat limits and row classifications are shared by both ends (§6.13).
 const (
-	ChatKindUser           = "user"
-	ChatKindText           = "text"
-	ChatKindThinking       = "thinking"
-	ChatKindToolUse        = "toolUse"
-	ChatKindToolResult     = "toolResult"
-	ChatKindNotice         = "notice"
-	ChatNoticeInterrupted  = "interrupted"
-	ChatNoticeAPIError     = "apiError"
-	ChatNoticeCompacted    = "compacted"
-	ChatNoticeCommand      = "command"
-	ChatNoticeTask         = "task"
-	ChatNoticeTurnEnd      = "turnEnd"
-	ChatNoticeInfo         = "info"
-	ChatNoticeSkipped      = "skipped"
-	ChatNoticeWake         = "wake"
+	ChatKindUser          = "user"
+	ChatKindText          = "text"
+	ChatKindThinking      = "thinking"
+	ChatKindToolUse       = "toolUse"
+	ChatKindToolResult    = "toolResult"
+	ChatKindNotice        = "notice"
+	ChatNoticeInterrupted = "interrupted"
+	ChatNoticeAPIError    = "apiError"
+	ChatNoticeCompacted   = "compacted"
+	ChatNoticeCommand     = "command"
+	ChatNoticeTask        = "task"
+	ChatNoticeTurnEnd     = "turnEnd"
+	ChatNoticeInfo        = "info"
+	ChatNoticeSkipped     = "skipped"
+	ChatNoticeWake        = "wake"
+	// agy Orchestrator's handoffs (ADR-0112): to the planning model, with the
+	// execution model's report, and back to the execution model, with the plan.
+	ChatNoticeToPlanner    = "toPlanner"
+	ChatNoticeToExecutor   = "toExecutor"
 	DefaultChatRows        = 200
 	MaxChatRows            = 1000
 	MaxChatTextBytes       = 256 << 10
