@@ -109,7 +109,7 @@ func (a *App) moveDocument(act view.Action) {
 		return
 	}
 	src.Close(i)
-	model.Opener, model.Agent = "", false
+	model.Opener, model.Agent, model.ChosenAt = "", false, 0
 	state.auto = false
 	if act.Kind == view.DoTabToRight {
 		state.owner, state.session = a.m.Shown, ""

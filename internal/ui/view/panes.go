@@ -52,6 +52,7 @@ func (w *Center) syncTabs() {
 			w.setLayout(nil)
 		}
 	}
+	w.noteShown()
 	w.project()
 }
 
@@ -232,7 +233,7 @@ func (m *Model) CanStackView(stackID string, v panes.View) bool {
 		if stackID != "" || v != panes.ViewTabs && w.anyPlain(m, w.mounted()) {
 			return false
 		}
-		l = panes.New(w.mounted(), w.shown())
+		l = w.newTree()
 		stackID = l.Focus
 	}
 	s := l.Stack(stackID)
@@ -251,7 +252,7 @@ func (m *Model) SetStackView(stackID string, v panes.View) bool {
 	w := m.win()
 	l := w.layout()
 	if l == nil {
-		l = panes.New(w.mounted(), w.shown())
+		l = w.newTree()
 		stackID = l.Focus
 	}
 	l.SetView(stackID, v)
@@ -344,8 +345,9 @@ func (w *Center) closeTab(k string) {
 	mounted = append(mounted[:i:i], mounted[i+1:]...)
 	w.setMounted(mounted)
 	if s := w.shown(); s != "" && !slices.Contains(mounted, s) {
-		next := ""
-		if len(mounted) > 0 {
+		// The tab shown before it, as a stack of the tree does (DESIGN §2.3).
+		next := panes.LastShown(w.seen, mounted)
+		if next == "" && len(mounted) > 0 {
 			next = mounted[min(i, len(mounted)-1)]
 		}
 		w.setShown(next)
@@ -434,7 +436,7 @@ func (m *Model) SplitTab(key, stackID string, side panes.Side) bool {
 		if stackID != "" {
 			return false
 		}
-		l = panes.New(w.mounted(), w.shown())
+		l = w.newTree()
 		stackID = l.Focus
 	}
 	if isDoc(key) {
@@ -497,6 +499,11 @@ func (m *Model) RenameTab(old, name string) {
 	if w.held[ko] {
 		delete(w.held, ko)
 		w.hold(kn)
+	}
+	// It was shown when it was, under either name.
+	if t, ok := w.seen[ko]; ok && ko != kn {
+		delete(w.seen, ko)
+		w.seen[kn] = t
 	}
 	if l := w.layout(); l != nil {
 		l.Rename(ko, kn)
@@ -625,7 +632,7 @@ func (m *Model) CanSplitTab(key, stackID string, side panes.Side) bool {
 	}
 	l := w.layout()
 	if l == nil {
-		l = panes.New(w.mounted(), w.shown())
+		l = w.newTree()
 		if stackID == "" {
 			stackID = l.Focus
 		}
@@ -661,7 +668,7 @@ func (m *Model) OpenBeside(parent string, names []string, v panes.View) (string,
 	}
 	l := w.layout()
 	if l == nil {
-		l = panes.New(w.mounted(), w.shown())
+		l = w.newTree()
 	}
 	s := l.StackOf(kp)
 	if s == nil {

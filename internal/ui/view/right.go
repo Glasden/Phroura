@@ -25,6 +25,9 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	isl := t.Elevation.Island.Apply(slot.Background(t.Color.Raised).Radius(t.Radius.Lg)).Clip()
 	m.RightFocused, m.RightHovered = isl.FocusWithin(), isl.Hovered()
 	rp := &m.Right
+	if !rp.Inbox {
+		rp.noteChosen()
+	}
 	// The Unassigned tab is there while something is (§9.11.7).
 	inbox := len(m.Unowned) > 0
 	rp.Inbox = rp.Inbox && inbox
@@ -223,9 +226,9 @@ func (rp *RightPane) move(from, to int) {
 }
 
 // Close takes tab i away (§9.11.1). The chosen tab stays chosen; closing it
-// goes back to the tab it was opened from, while that is open, or else
-// chooses the one after it, or before it at the end. Closing the last leaves
-// none chosen.
+// goes back to the tab it was opened from, while that is open, or else to the
+// tab chosen before it, or else chooses the one after it, or before it at the
+// end. Closing the last leaves none chosen.
 func (rp *RightPane) Close(i int) {
 	opener := rp.Tabs[i].Opener
 	rp.Tabs = append(rp.Tabs[:i:i], rp.Tabs[i+1:]...)
@@ -236,9 +239,35 @@ func (rp *RightPane) Close(i int) {
 		rp.Chosen--
 	case i == rp.Chosen:
 		rp.Chosen = min(rp.Chosen, len(rp.Tabs)-1)
+		last := -1
+		for j, tb := range rp.Tabs {
+			if tb.ChosenAt > 0 && (last < 0 || tb.ChosenAt > rp.Tabs[last].ChosenAt) {
+				last = j
+			}
+		}
 		if back := slices.IndexFunc(rp.Tabs, func(tb RightTab) bool { return tb.ID == opener }); opener != "" && back >= 0 {
 			rp.Chosen = back
+		} else if last >= 0 {
+			rp.Chosen = last
 		}
+	}
+}
+
+// noteChosen counts the chosen tab as the one chosen last (ChosenAt), as the
+// island shows it: a tab chosen and left again before it showed does not
+// count.
+func (rp *RightPane) noteChosen() {
+	if rp.Chosen < 0 || rp.Chosen >= len(rp.Tabs) {
+		return
+	}
+	top := uint64(0)
+	for i, tb := range rp.Tabs {
+		if i != rp.Chosen {
+			top = max(top, tb.ChosenAt)
+		}
+	}
+	if rp.Tabs[rp.Chosen].ChosenAt <= top {
+		rp.Tabs[rp.Chosen].ChosenAt = top + 1
 	}
 }
 

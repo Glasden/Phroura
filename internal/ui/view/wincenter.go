@@ -56,6 +56,12 @@ type Center struct {
 	soleStack string
 	tabDrag   *tabDrag
 	tabWidths map[tabWidthKey]float32
+	// seen is when each of the window's tabs was last shown in its stack, by key,
+	// as seenAt counts (noteShown): the tree's Seen, and with no tree the window's
+	// one stack's, for closing the tab shown to go back to the one before it
+	// (DESIGN §2.3).
+	seen   map[string]uint64
+	seenAt uint64
 	// weighRight asks the next frame whether the right island should give way
 	// to what the user just did with the stacks. autoCollapsed says that it
 	// hides because it did, and keptShape is the tree's Shape as the user showed
@@ -148,18 +154,73 @@ func MemberKey(server, name string) string { return server + memberSep + name }
 // layout, mounted and shown read the tree wherever it is; setLayout,
 // setMounted and setShown write it.
 func (w *Center) layout() *panes.Layout {
+	l := w.tree
 	if w.solo != nil {
-		return w.solo.Layout
+		l = w.solo.Layout
 	}
-	return w.tree
+	if l != nil {
+		// Whatever made the tree, it goes by the window's count.
+		l.Seen = w.seen
+	}
+	return l
 }
 
 func (w *Center) setLayout(l *panes.Layout) {
+	if l != nil {
+		l.Seen = w.seen
+	}
 	if w.solo != nil {
 		w.solo.Layout = l
 	} else {
 		w.tree = l
 	}
+}
+
+// newTree is the window's one stack as a tree, for what takes one to do.
+func (w *Center) newTree() *panes.Layout {
+	l := panes.New(w.mounted(), w.shown())
+	l.Seen = w.seen
+	return l
+}
+
+// noteShown counts what each stack shows as shown now (seen), and forgets the
+// tabs gone: one coming back is new, shown only as it shows again.
+func (w *Center) noteShown() {
+	if w.seen == nil {
+		w.seen = map[string]uint64{}
+	}
+	l := w.layout()
+	mounted, docs := w.mounted(), l.Docs()
+	for k := range w.seen {
+		if !slices.Contains(mounted, k) && !slices.Contains(docs, k) {
+			delete(w.seen, k)
+		}
+	}
+	note := func(k string) {
+		if k != "" {
+			w.seenAt++
+			w.seen[k] = w.seenAt
+		}
+	}
+	if l == nil {
+		note(w.shown())
+		return
+	}
+	for _, s := range l.Stacks() {
+		note(s.Tab())
+	}
+}
+
+// rekeySeen gives seen's entries the keys key makes of them, dropping those it
+// makes "" of.
+func (w *Center) rekeySeen(key func(string) string) {
+	seen := make(map[string]uint64, len(w.seen))
+	for k, t := range w.seen {
+		if k = key(k); k != "" {
+			seen[k] = t
+		}
+	}
+	w.seen = seen
 }
 
 func (w *Center) mounted() []string {
@@ -534,6 +595,7 @@ func (w *Center) share() {
 	w.tree = w.keyed(o, o.Layout)
 	w.tabs = w.keys(o, o.Mounted)
 	w.front = w.key(o, o.Shown)
+	w.rekeySeen(func(name string) string { return w.key(o, name) })
 	w.focus.session = w.key(o, w.focus.session)
 	w.focus.held = w.key(o, w.focus.held)
 	w.focus.quiet = w.key(o, w.focus.quiet)
@@ -552,6 +614,10 @@ func (w *Center) unshare() {
 	held, _ := w.own(s, w.focus.held)
 	quiet, _ := w.own(s, w.focus.quiet)
 	w.focus.session, w.focus.held, w.focus.quiet = session, held, quiet
+	w.rekeySeen(func(k string) string {
+		name, _ := w.own(s, k)
+		return name
+	})
 	// dropped stays: the server left may open its tabs yet (ADR-0089 §5).
 	w.solo, w.tree, w.tabs, w.front, w.held = s, nil, nil, "", nil
 	w.tabDrag = nil

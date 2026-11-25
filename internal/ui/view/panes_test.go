@@ -34,13 +34,13 @@ func TestPaneLegacyTabs(t *testing.T) {
 		t.Fatal(m)
 	}
 	m.CloseTab("b")
-	if m.Shown != "c" {
-		t.Fatal("close did not choose the right neighbour")
+	if m.Shown != "new" {
+		t.Fatal("close did not go back to the tab shown before it")
 	}
 	m.ActivateTab("", "a")
 	m.CloseTab("a")
 	if m.Shown != "new" {
-		t.Fatal("last tab did not choose its left neighbour")
+		t.Fatal("last tab did not go back to the tab shown before it")
 	}
 	m.CloseTab("d")
 	m.RenameTab("new", "renamed")
@@ -332,5 +332,71 @@ func TestSplitOfAStackGone(t *testing.T) {
 	}
 	if !e.m.SplitTab("bb", "", panes.Right) || e.m.Layout == nil {
 		t.Error("the single stack did not split")
+	}
+}
+
+// TestPaneCloseGoesBack: closing the tab a stack shows goes back to the one it
+// showed before, not on to its neighbour: with no tree, past the center's docs,
+// under a new name, and as a second server comes and goes (DESIGN §2.3).
+func TestPaneCloseGoesBack(t *testing.T) {
+	m := paneModel()
+	m.CloseTab("b")
+	if m.Shown != "c" {
+		t.Fatalf("none shown before: %q shown, want its neighbour c", m.Shown)
+	}
+	m = paneModel()
+	m.ActivateTab("", "a")
+	m.ActivateTab("", "c")
+	m.CloseTab("c")
+	if m.Shown != "a" {
+		t.Fatalf("from a to c: %q shown, want a", m.Shown)
+	}
+	m.ActivateTab("", "d")
+	m.RenameTab("a", "z")
+	m.CloseTab("d")
+	if m.Shown != "z" {
+		t.Fatalf("renamed: %q shown, want z", m.Shown)
+	}
+
+	// Past docs: a session goes back to the doc shown before it, and a doc to
+	// the session.
+	m = paneModel()
+	m.ActivateTab("", "b")
+	m.Docs = RightPane{Chosen: -1, Tabs: []RightTab{
+		{ID: "f1", Kind: TabFile, Title: "one.go", File: &File{Path: "/one.go"}},
+		{ID: "f2", Kind: TabFile, Title: "two.go", File: &File{Path: "/two.go"}},
+	}}
+	m.OpenDoc("f1")
+	m.OpenDoc("f2")
+	stack := m.FocusStackID()
+	m.showDoc(stack, docName("f1"))
+	m.ActivateTab(stack, "d")
+	m.CloseTab("d")
+	if s := m.Layout.FocusStack(); s.Doc != docName("f1") || s.Active != "b" {
+		t.Fatalf("a session closed: doc %q over %q, want f1 over b", s.Doc, s.Active)
+	}
+	m.ActivateTab(stack, "a")
+	m.showDoc(stack, docName("f2"))
+	m.closeDoc(docName("f2"))
+	if s := m.Layout.FocusStack(); s.Doc != "" || m.Shown != "a" {
+		t.Fatalf("a doc closed: doc %q, %q shown; want the session a", s.Doc, m.Shown)
+	}
+
+	// The window's servers sharing it, and one again.
+	w := NewCenter()
+	a, b := &Model{Mounted: []string{"a1", "a2", "a3"}, Shown: "a2"}, &Model{}
+	w.Add(a, "a")
+	a.ActivateTab("", "a1")
+	a.ActivateTab("", "a3")
+	w.Add(b, "b")
+	a.CloseTab("a3")
+	if a.Shown != "a1" {
+		t.Fatalf("shared: %q shown, want a1", a.Shown)
+	}
+	a.ActivateTab("", MemberKey("a", "a2"))
+	w.Remove(b)
+	a.CloseTab("a2")
+	if a.Shown != "a1" {
+		t.Fatalf("alone again: %q shown, want a1", a.Shown)
 	}
 }

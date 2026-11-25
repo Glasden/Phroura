@@ -830,6 +830,11 @@ type RightTab struct {
 	// when they did not or have chosen a tab themselves since: closing this
 	// one goes back there (§9.11.1). That tab may be gone by then.
 	Opener string
+	// ChosenAt orders a pane's tabs by when each was last the chosen one,
+	// later higher, 0 for never: closing the chosen tab with no opener open
+	// goes back to the one chosen last (§9.11.1). It counts within its pane:
+	// a tab moved to another starts again at 0.
+	ChosenAt uint64
 
 	Preview *Preview   // for TabPreview
 	Diff    *Diff      // for TabDiff

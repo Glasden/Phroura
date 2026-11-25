@@ -73,8 +73,9 @@ func (l *Layout) HideDoc(stackID string) bool {
 	return true
 }
 
-// CloseDoc removes doc and, if it was shown, selects the nearest document or
-// returns the stack to its sessions.
+// CloseDoc removes doc. A stack that showed it shows the tab it showed last of
+// those left, a session too (DESIGN §2.3); with none of them shown, the nearest
+// document, else its sessions.
 func (l *Layout) CloseDoc(doc string) bool {
 	s := l.StackOfDoc(doc)
 	if s == nil {
@@ -84,7 +85,12 @@ func (l *Layout) CloseDoc(doc string) bool {
 	s.Docs = slices.Delete(s.Docs, i, i+1)
 	if s.Doc == doc {
 		s.Doc = ""
-		if len(s.Docs) > 0 {
+		switch last := LastShown(l.Seen, s.Members, s.Docs); {
+		case slices.Contains(s.Docs, last):
+			s.Doc = last
+		case last != "":
+			s.Active = last
+		case len(s.Docs) > 0:
 			s.Doc = s.Docs[min(i, len(s.Docs)-1)]
 		}
 	}

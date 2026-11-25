@@ -55,7 +55,7 @@ func (m *Model) OpenDoc(id string) {
 	l := w.layout()
 	if l == nil {
 		// One stack with no tree: the tree holds the docs.
-		l = panes.New(w.mounted(), w.shown())
+		l = w.newTree()
 		w.setLayout(l)
 	}
 	if s := l.StackOfDoc(k); s != nil {
@@ -104,7 +104,7 @@ func (w *Center) pruneDocs() {
 				continue
 			}
 			if l == nil {
-				l = panes.New(w.mounted(), w.shown())
+				l = w.newTree()
 				w.setLayout(l)
 			}
 			f := l.FocusStack()

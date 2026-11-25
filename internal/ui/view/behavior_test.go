@@ -330,6 +330,78 @@ func TestCloseTabGoesBack(t *testing.T) {
 	}
 }
 
+// TestCloseTabGoesBackChosen: with no opener open, closing the chosen tab goes
+// back to the tab chosen before it, and by its place only with none chosen before
+// (§9.11.1). The island counts the chosen tab as it shows it.
+func TestCloseTabGoesBackChosen(t *testing.T) {
+	for _, tc := range []struct {
+		what          string
+		chosen, close int
+		none          bool // no tab chosen before
+		want          string
+	}{
+		{"chosen before", 2, 2, false, "a"},
+		{"an opener open comes first", 3, 3, false, "b"},
+		{"an opener gone: chosen before", 4, 4, false, "a"},
+		{"none chosen before: by place", 1, 1, true, "c"},
+		{"another tab: the chosen one stays", 1, 0, false, "b"},
+	} {
+		rp := RightPane{Chosen: tc.chosen, Tabs: []RightTab{
+			{ID: "a", ChosenAt: 3}, {ID: "b"}, {ID: "c", ChosenAt: 1}, {ID: "d", Opener: "b", ChosenAt: 2}, {ID: "e", Opener: "gone"},
+		}}
+		for i := range rp.Tabs {
+			if tc.none {
+				rp.Tabs[i].ChosenAt = 0
+			}
+		}
+		rp.Close(tc.close)
+		if got := rp.Tabs[rp.Chosen].ID; got != tc.want {
+			t.Errorf("%s: %q chosen, want %q", tc.what, got, tc.want)
+		}
+	}
+	rp := RightPane{Chosen: 1, Tabs: []RightTab{{ID: "a", ChosenAt: 4}, {ID: "b", ChosenAt: 2}}}
+	rp.noteChosen()
+	if rp.Tabs[1].ChosenAt != 5 {
+		t.Fatalf("chosen counted at %d, want 5, after the others", rp.Tabs[1].ChosenAt)
+	}
+	rp.noteChosen()
+	if rp.Tabs[1].ChosenAt != 5 {
+		t.Fatal("the chosen tab counted again as it stays chosen")
+	}
+}
+
+// TestRightCloseGoesBackClick: from a.go to c.go on the tab bar,
+// then c.go's ×, goes back to a.go, not on to b.go (§9.11.1).
+func TestRightCloseGoesBackClick(t *testing.T) {
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Right = RightPane{Chosen: 0, Tabs: []RightTab{
+			{ID: "a", Kind: TabFile, Title: "a.go"},
+			{ID: "b", Kind: TabFile, Title: "b.go"},
+			{ID: "c", Kind: TabFile, Title: "c.go"},
+		}}
+		return m
+	})
+	tt.Frame()
+	if err := tt.Click("c.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if m.Right.Chosen != 2 {
+		t.Fatalf("%d chosen, want 2, c.go", m.Right.Chosen)
+	}
+	r, ok := tt.Find("c.go")
+	if !ok {
+		t.Fatal("no c.go tab")
+	}
+	x, y := r.X+r.W+theme.Space(1.5)+9, r.Y+r.H/2
+	tt.Move(x, y)
+	tt.ClickAt(x, y)
+	if len(m.Right.Tabs) != 2 || m.Right.Tabs[m.Right.Chosen].ID != "a" {
+		t.Fatalf("%d tabs, %d chosen; want a.go chosen of 2", len(m.Right.Tabs), m.Right.Chosen)
+	}
+}
+
 // TestCloseTabClick checks the × itself: the view chooses where to land
 // before the app hears of it, in the same frame. Landing on an image is not
 // the user's picking it: it does not zoom (§9.11.1, §9.11.4).
@@ -499,6 +571,44 @@ func TestDetachOnClose(t *testing.T) {
 	}
 	if slices.Contains(m.Mounted, shown) {
 		t.Errorf("%s still has a tab: %v", shown, m.Mounted)
+	}
+}
+
+// TestCloseTabGoesBackClick: the scenario as the user does it, on the tab bar: from
+// the first tab to the third, then the third's ×, goes back to the first, not on
+// to the second (DESIGN §2.3).
+func TestCloseTabGoesBackClick(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Mounted = append(m.Mounted, "ph-atlas-3")
+		// The first tab shown, as the app shows it.
+		m.ShowTab("ph-atlas-1")
+		return m
+	})
+	tt.Frame()
+	title := func(name string) string { return m.win().tabTitle(tx, name) }
+	first, third := title("ph-atlas-1"), title("ph-atlas-3")
+	if first == title("ph-atlas-2") || first == third {
+		t.Fatalf("tabs not told apart: %q, %q, %q", first, title("ph-atlas-2"), third)
+	}
+	if err := tt.Click(third); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if m.Shown != "ph-atlas-3" {
+		t.Fatalf("%q shown, want ph-atlas-3", m.Shown)
+	}
+	r, ok := tt.Find(third)
+	if !ok {
+		t.Fatal("no third tab")
+	}
+	x, y := r.X+r.W+theme.Space(1.5)+9, r.Y+r.H/2
+	tt.Move(x, y)
+	tt.ClickAt(x, y)
+	tt.Frame()
+	if m.Shown != "ph-atlas-1" || slices.Contains(m.Mounted, "ph-atlas-3") {
+		t.Fatalf("%q shown of %v; want ph-atlas-1, the third gone", m.Shown, m.Mounted)
 	}
 }
 

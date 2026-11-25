@@ -2,6 +2,7 @@
 package panes
 
 import (
+	"cmp"
 	"math/big"
 	"slices"
 	"strconv"
@@ -54,6 +55,23 @@ type Stack struct {
 	Doc  string   `json:"-"`
 }
 
+// Tab is the tab the stack shows: its doc, over its sessions, else its active
+// session.
+func (s *Stack) Tab() string { return cmp.Or(s.Doc, s.Active) }
+
+// LastShown is the one of keys seen shown last, "" with none of them ever shown.
+func LastShown(seen map[string]uint64, keys ...[]string) string {
+	last, at := "", uint64(0)
+	for _, ks := range keys {
+		for _, k := range ks {
+			if t := seen[k]; t > at {
+				last, at = k, t
+			}
+		}
+	}
+	return last
+}
+
 // Shows is how the stack shows its members now: with fewer than two there is
 // nothing to lay out, and the choice waits for a second member to come back.
 func (s *Stack) Shows() View {
@@ -74,6 +92,12 @@ type Node struct {
 type Layout struct {
 	Root  *Node  `json:"root"`
 	Focus string `json:"focus"`
+	// Seen is when each tab, a session's or a doc's, was last shown in its stack,
+	// as the tree's owner counts: later is more, none for never. A stack losing the
+	// tab it shows, closed or moved away, shows the one it showed last of those
+	// left, and goes by place only with none of them shown (DESIGN §2.3). Neither
+	// saved nor compared; copies share it, and only the owner writes it.
+	Seen map[string]uint64 `json:"-"`
 }
 
 // FirstStack is the ID of the stack New makes.
@@ -94,7 +118,7 @@ func (l *Layout) Clone() *Layout {
 	if l == nil {
 		return nil
 	}
-	return &Layout{Root: cloneNode(l.Root), Focus: l.Focus}
+	return &Layout{Root: cloneNode(l.Root), Focus: l.Focus, Seen: l.Seen}
 }
 
 func cloneNode(n *Node) *Node {
@@ -282,20 +306,30 @@ func (l *Layout) SetFocus(stackID string) bool {
 	return true
 }
 
+// Close takes name out of its stack. A stack that showed it shows the tab it
+// showed last of those left, a doc too, else the session in its place, else its
+// first doc; one that shows a doc over it as its active session keeps the doc, its
+// active session going by Seen as well (DESIGN §2.3).
 func (l *Layout) Close(name string) bool {
 	s := l.StackOf(name)
 	if s == nil {
 		return false
 	}
+	shown := s.Tab() == name
 	i := slices.Index(s.Members, name)
 	s.Members = slices.Delete(s.Members, i, i+1)
 	if len(s.Members) == 0 {
 		s.Active = ""
-		if s.Doc == "" && len(s.Docs) > 0 {
-			s.Doc = s.Docs[0]
-		}
 	} else if s.Active == name {
-		s.Active = s.Members[min(i, len(s.Members)-1)]
+		s.Active = cmp.Or(LastShown(l.Seen, s.Members), s.Members[min(i, len(s.Members)-1)])
+	}
+	// The active session is the last shown of the sessions already: only a doc
+	// shown later still takes its place.
+	if last := LastShown(l.Seen, s.Members, s.Docs); shown && slices.Contains(s.Docs, last) {
+		s.Doc = last
+	}
+	if len(s.Members) == 0 && s.Doc == "" && len(s.Docs) > 0 {
+		s.Doc = cmp.Or(LastShown(l.Seen, s.Docs), s.Docs[0])
 	}
 	l.removeEmptyStack(s)
 	return true

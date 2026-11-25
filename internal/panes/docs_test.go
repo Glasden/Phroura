@@ -375,3 +375,69 @@ func TestStripDocsAndDecode(t *testing.T) {
 		t.Fatalf("document-only layout did not project to nil: %s, %v", raw, err)
 	}
 }
+
+// TestCloseGoesBack: a stack losing the tab it shows, closed or moved away, shows
+// the one it showed last of those left, a session's or a doc's, and goes by place
+// only with none of them shown (DESIGN §2.3).
+func TestCloseGoesBack(t *testing.T) {
+	type stack struct{ active, doc string }
+	for _, tc := range []struct {
+		what  string
+		was   stack
+		seen  []string // shown in this order, the last as it is now
+		op    func(l *Layout) bool
+		want  stack
+		focus string
+	}{
+		{"from a to c, back to a", stack{"c", ""}, []string{"a", "c"},
+			func(l *Layout) bool { return l.Close("c") }, stack{"a", ""}, "s1"},
+		{"none left shown: by place", stack{"b", ""}, []string{"b"},
+			func(l *Layout) bool { return l.Close("b") }, stack{"c", ""}, "s1"},
+		{"a session back to a doc", stack{"b", ""}, []string{"a", "x", "b"},
+			func(l *Layout) bool { return l.Close("b") }, stack{"a", "x"}, "s1"},
+		{"a doc back to a session", stack{"b", "y"}, []string{"x", "b", "y"},
+			func(l *Layout) bool { return l.CloseDoc("y") }, stack{"b", ""}, "s1"},
+		{"a doc back to another session", stack{"b", "y"}, []string{"c", "y"},
+			func(l *Layout) bool { return l.CloseDoc("y") }, stack{"c", ""}, "s1"},
+		{"a doc back to a doc", stack{"a", "y"}, []string{"a", "x", "y"},
+			func(l *Layout) bool { return l.CloseDoc("y") }, stack{"a", "x"}, "s1"},
+		{"a doc, none left shown: the nearest doc", stack{"a", "x"}, []string{"x"},
+			func(l *Layout) bool { return l.CloseDoc("x") }, stack{"a", "y"}, "s1"},
+		{"the session under a doc: the doc stays", stack{"b", "x"}, []string{"c", "b", "x"},
+			func(l *Layout) bool { return l.Close("b") }, stack{"c", "x"}, "s1"},
+		{"a tab not shown: what shows stays", stack{"a", ""}, []string{"c", "a"},
+			func(l *Layout) bool { return l.Close("c") }, stack{"a", ""}, "s1"},
+		{"split away", stack{"c", ""}, []string{"a", "c"},
+			func(l *Layout) bool { _, ok := l.Split("c", "s1", Right); return ok }, stack{"a", ""}, "s2"},
+		{"a doc split away", stack{"a", "y"}, []string{"x", "a", "y"},
+			func(l *Layout) bool { _, ok := l.SplitDoc("y", "s1", Right); return ok }, stack{"a", ""}, "s2"},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			l := New([]string{"a", "b", "c"}, tc.was.active)
+			s := l.FocusStack()
+			s.Docs, s.Doc = []string{"x", "y"}, tc.was.doc
+			l.Seen = map[string]uint64{}
+			for i, k := range tc.seen {
+				l.Seen[k] = uint64(i + 1)
+			}
+			if !tc.op(l) {
+				t.Fatal("refused")
+			}
+			requireDocInvariants(t, l)
+			s = l.Stack("s1")
+			if got := (stack{s.Active, s.Doc}); got != tc.want || l.Focus != tc.focus {
+				t.Fatalf("shows %+v, focus %q; want %+v, %q", got, l.Focus, tc.want, tc.focus)
+			}
+		})
+	}
+	// Moved into another stack, which shows it: the one it left goes back.
+	l := fixture()
+	l.Stack("s1").Active = "c"
+	l.Seen = map[string]uint64{"a": 1, "c": 2}
+	if !l.Move("c", "s2", 0) || l.Stack("s1").Active != "a" || l.Stack("s2").Active != "c" {
+		t.Fatalf("moved: s1 shows %q, s2 %q", l.Stack("s1").Active, l.Stack("s2").Active)
+	}
+	if c := l.Clone(); c.Seen["a"] != 1 || !Equal(c, &Layout{Root: c.Root, Focus: c.Focus}) {
+		t.Fatal("a copy does not share Seen, or Equal compares it")
+	}
+}

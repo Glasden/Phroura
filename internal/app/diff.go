@@ -790,9 +790,13 @@ func (a *App) mergeDiff(tab *diffTab, root string) bool {
 		}
 		pane := a.rightPane(tab.owner)
 		selected := pane.Chosen >= 0 && pane.Chosen < len(pane.Tabs) && pane.Tabs[pane.Chosen].ID == tab.id
-		// The tab the user opened this one from stays theirs to go back to.
-		if merged := slices.IndexFunc(pane.Tabs, func(t view.RightTab) bool { return t.ID == tab.id }); merged >= 0 && pane.Tabs[merged].Opener != "" {
-			pane.Tabs[i].Opener = pane.Tabs[merged].Opener
+		// The tab the user opened this one from stays theirs to go back to, and
+		// its being chosen counts for the tab it merges into (§9.11.1).
+		if merged := slices.IndexFunc(pane.Tabs, func(t view.RightTab) bool { return t.ID == tab.id }); merged >= 0 {
+			if pane.Tabs[merged].Opener != "" {
+				pane.Tabs[i].Opener = pane.Tabs[merged].Opener
+			}
+			pane.Tabs[i].ChosenAt = max(pane.Tabs[i].ChosenAt, pane.Tabs[merged].ChosenAt)
 		}
 		existing.auto = existing.auto && tab.auto
 		if tab.targetPending && !tab.plain && tab.openSeq > existing.chosenSeq {

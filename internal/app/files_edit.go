@@ -285,7 +285,7 @@ func (a *App) keepUnsaved(tab rightTab) bool {
 		return false
 	}
 	model := from.Tabs[i]
-	model.Agent, model.Pinned, model.Opener = false, false, ""
+	model.Agent, model.Pinned, model.Opener, model.ChosenAt = false, false, "", 0
 	from.Close(i)
 	file.owner, file.agent, file.at = unownedOwner, "", a.now()
 	to := a.rightPane(unownedOwner)
