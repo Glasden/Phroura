@@ -32,9 +32,10 @@ type spendState struct {
 	conn      *connection
 	shown     bool               // the page showed in the last frame
 	cancel    context.CancelFunc // the read in flight
+	reading   spendReadMode      // the mode of the read in flight
 	refresh   spendReadMode      // a refresh waiting for that read to end
 	asked     spendSelection     // the last read started
-	displayed spendQuery         // what the numbers on the page answer
+	displayed spendSelection     // what the numbers on the page answer
 	cache     spendCache
 	poll      func()
 	off       bool // this serve has no stats.summary
@@ -121,9 +122,8 @@ func (a *App) syncSpend() {
 		}
 		return
 	}
-	now := a.now()
-	q := a.spendPageQuery(now)
-	a.markSpendStale(q)
+	s := a.spendSelection(a.spendPageQuery(a.now()))
+	a.markSpendStale(s)
 	state := view.SpendReady
 	switch {
 	case c == nil || !a.live(c) || c.chatQueue == nil:
@@ -140,7 +140,6 @@ func (a *App) syncSpend() {
 	}
 	first := !a.spend.shown
 	a.spend.shown = true
-	s := a.spendSelection(q)
 	if first {
 		a.readSpend(s, spendScanRefresh)
 	} else if !s.equal(a.spend.asked) {
@@ -168,10 +167,12 @@ func (a *App) spendPageQuery(now time.Time) spendQuery {
 	return spendQueryOf(p, now)
 }
 
-func (a *App) markSpendStale(q spendQuery) {
-	p, d := &a.m.SpendPage, a.spend.displayed
+func (a *App) markSpendStale(s spendSelection) {
+	p, displayed := &a.m.SpendPage, a.spend.displayed
+	q, d := s.q, displayed.q
 	p.Stale = p.Loaded && (d.agent != q.agent || !d.from.Equal(q.from) || !d.to.Equal(q.to) || d.account != q.account)
-	p.ChartStale = p.Stale || p.Loaded && (d.dim != q.dim || d.monthly != q.monthly)
+	p.ChartStale = p.Stale || p.Loaded && (d.dim != q.dim || d.monthly != q.monthly ||
+		q.dim == view.SpendByProject && !slices.Equal(displayed.projects, s.projects))
 }
 
 func (a *App) spendSelection(q spendQuery) spendSelection {
@@ -267,13 +268,14 @@ func (a *App) readSpend(s spendSelection, mode spendReadMode) {
 		}
 		return
 	}
-	if a.spend.poll != nil {
+	if mode != spendChanged && a.spend.poll != nil {
 		a.spend.poll()
 		a.spend.poll = nil
 	}
 	requestCtx, stop := context.WithTimeout(c.ctx, spendTimeout)
 	ctx, cancel := context.WithCancel(requestCtx)
 	a.spend.cancel, a.spend.asked = cancel, s
+	a.spend.reading = mode
 	a.m.SpendPage.Busy = mode != spendPollRefresh
 	_, offset := a.now().Zone()
 	in := spendInput{q: s.q, scan: mode == spendScanRefresh, offset: offset / 60, projects: s.projects}
@@ -301,8 +303,8 @@ func (a *App) spendRead(c *connection, s spendSelection, cache spendCache, res s
 		return
 	}
 	a.spend.cancel, a.spend.cache = nil, cache
-	refresh := a.spend.refresh
-	a.spend.refresh = spendChanged
+	reading, refresh := a.spend.reading, a.spend.refresh
+	a.spend.reading, a.spend.refresh = spendChanged, spendChanged
 	p := &a.m.SpendPage
 	p.Busy = false
 	defer a.o.Platform.Post(func() {})
@@ -310,31 +312,37 @@ func (a *App) spendRead(c *connection, s spendSelection, cache spendCache, res s
 		a.spend.off = true
 		return
 	}
-	if err == nil && res.agent != "" {
-		if p.Agent == s.q.agent {
-			p.Agent = res.agent
-		}
-		s.q.agent = res.agent
-	}
-	q := a.spendPageQuery(a.now())
-	current := a.spendSelection(q)
+	now := a.now()
+	current := a.spendSelection(a.spendPageQuery(now))
 	matches := s.equal(current) && !errors.Is(err, context.Canceled)
 	if matches {
-		a.spend.asked = s
 		if err != nil {
 			p.Err = spendReason(err)
 		} else {
+			if res.agent != "" && res.agent != s.q.agent {
+				p.Agent, s.q.agent = res.agent, res.agent
+				current = a.spendSelection(a.spendPageQuery(now))
+			}
 			a.spend.empty = len(res.agents) == 0
 			p.Err = ""
-			a.applySpend(s.q, res)
+			a.applySpend(s, res)
 		}
+		a.spend.asked = s
+	} else {
+		if reading == spendScanRefresh && res.scanned {
+			reading = spendPollRefresh
+		}
+		refresh = max(refresh, reading)
 	}
-	a.markSpendStale(q)
+	a.markSpendStale(current)
 	if !a.spendPageShown() {
 		return
 	}
 	if !matches || refresh != spendChanged {
 		a.readSpend(current, refresh)
+		return
+	}
+	if a.spend.poll != nil {
 		return
 	}
 	// A timer may already have posted its callback when it is stopped.
@@ -419,7 +427,7 @@ type spendSummary struct {
 func (s *spendSummary) matches(p proto.StatsSummaryParams) bool {
 	have := s.params
 	sameLimit := have.Limit == p.Limit || have.Limit != nil && p.Limit != nil && *have.Limit == *p.Limit
-	return have.From == p.From && have.To == p.To && have.Order == p.Order && sameLimit &&
+	return have.From == p.From && have.To == p.To && have.UTCOffset == p.UTCOffset && have.Order == p.Order && sameLimit &&
 		slices.Equal(have.By, p.By) && maps.Equal(have.Filter, p.Filter) && slices.Equal(have.Projects, p.Projects)
 }
 
@@ -427,6 +435,7 @@ func (s *spendSummary) matches(p proto.StatsSummaryParams) bool {
 type spendResult struct {
 	agent    string
 	agents   []string
+	scanned  bool
 	overview proto.StatsSummaryResult // by harness
 	chart    []proto.StatsSummaryRow  // by day or month and the dimension
 	origins  []proto.StatsSummaryRow  // by origin
@@ -456,7 +465,7 @@ func spendFetch(ctx, requestCtx context.Context, call spendCaller, in spendInput
 	}
 	read := func(query int, p proto.StatsSummaryParams) (proto.StatsSummaryResult, error) {
 		entry := &cache[query]
-		if entry.matches(p) {
+		if p.Scan != nil && entry.matches(p) {
 			return entry.result, nil
 		}
 		if err := ctx.Err(); err != nil {
@@ -482,6 +491,7 @@ func spendFetch(ctx, requestCtx context.Context, call spendCaller, in spendInput
 	if res.overview, err = read(spendOverviewQuery, first); err != nil {
 		return res, err
 	}
+	res.scanned = in.scan
 	res.agents = spendAgents(res.overview)
 	if len(res.agents) == 0 {
 		return res, nil
@@ -583,9 +593,10 @@ func spendRow(rows []proto.StatsSummaryRow, dim, value string) (proto.StatsSumma
 }
 
 // applySpend puts a read's answers on the page. UI thread.
-func (a *App) applySpend(q spendQuery, res spendResult) {
+func (a *App) applySpend(s spendSelection, res spendResult) {
 	p := &a.m.SpendPage
-	a.spend.displayed = q
+	a.spend.displayed = s
+	q := s.q
 	if a.spend.slots == nil {
 		a.spend.slots = make(map[string]map[string]int)
 	}

@@ -163,6 +163,7 @@ type spendFixture struct {
 	page     *view.SpendPage
 	now      time.Time
 	poll     func()
+	pollAt   time.Time
 }
 
 func newSpendFixture(t *testing.T) *spendFixture {
@@ -179,6 +180,7 @@ func newSpendFixture(t *testing.T) *spendFixture {
 			t.Errorf("poll delay %v", d)
 		}
 		f.poll = fn
+		f.pollAt = f.now.Add(d)
 		return func() { f.poll = nil }
 	}
 	f.a.m.Page = view.PageSettings
@@ -289,7 +291,7 @@ func TestSpendSelectionQueries(t *testing.T) {
 		t.Fatalf("first read: %+v", p)
 	}
 	f.checkCalls("Q1", "Q2", "Q3", "Q4")
-	if !p.Loaded || p.Agent != "codex" || p.Busy {
+	if !p.Loaded || p.Agent != "codex" || p.Busy || p.Stale || p.ChartStale {
 		t.Fatalf("first read completed: %+v", p)
 	}
 	for _, step := range []struct {
@@ -352,13 +354,13 @@ func TestSpendSwitchWhileReading(t *testing.T) {
 				t.Errorf("switch: context %v, stale %v/%v", ctx.Err(), p.Stale, p.ChartStale)
 			}
 			release()
-			asked := f.checkCalls(slices.Concat(old, []string{"Q2", "Q3", "Q4"})...)
+			asked := f.checkCalls(slices.Concat(old, []string{"Q1", "Q2", "Q3", "Q4"})...)
 			for _, req := range asked[1:len(old)] {
 				if req.Filter["agent"] != "claude" {
 					t.Errorf("previous selection: %+v", req)
 				}
 			}
-			for _, req := range asked[len(old):] {
+			for _, req := range asked[len(old)+1:] {
 				if req.Filter["agent"] != "codex" {
 					t.Errorf("new selection: %+v", req)
 				}
@@ -372,8 +374,89 @@ func TestSpendSwitchWhileReading(t *testing.T) {
 	}
 }
 
+func TestSpendDiscardedFallbackKeepsHarness(t *testing.T) {
+	f := newSpendFixture(t)
+	f.page.Agent = "codex"
+	f.page.Range.Kind = view.SpendLast7
+	claude := spendOverview()
+	claude.Rows = claude.Rows[:1]
+	delete(claude.Roots, "codex")
+	f.caller.by["agent"] = claude
+	started, release := f.pause("Q4")
+	f.a.syncSpend()
+	ctx := waitSpendCall(t, started)
+	f.page.Range = view.SpendRange{}
+	f.a.syncSpend()
+	if ctx.Err() != nil {
+		t.Errorf("in-flight request was canceled: %v", ctx.Err())
+	}
+	f.caller.by["agent"] = spendOverview()
+	release()
+	asked := f.checkCalls("Q1", "Q2", "Q3", "Q4", "Q1", "Q2", "Q3", "Q4")
+	for _, req := range asked[1:4] {
+		if req.Filter["agent"] != "claude" {
+			t.Errorf("short range did not fall back: %+v", req)
+		}
+	}
+	for _, req := range asked[5:] {
+		if req.Filter["agent"] != "codex" {
+			t.Errorf("long range lost selected harness: %+v", req)
+		}
+	}
+	if p := f.page; p.Agent != "codex" || p.Totals.Requests != 50 || p.Stale || p.ChartStale {
+		t.Errorf("page after long range loaded: %+v", p)
+	}
+}
+
+func TestSpendCarriesScanAcrossSelectionChange(t *testing.T) {
+	t.Run("before Q1", func(t *testing.T) {
+		f := newSpendFixture(t)
+		f.page.Range.Kind = view.SpendLast7
+		started, release := f.pause("Q1")
+		a := f.a
+		// readSpend takes the offset after installing the cancel func and
+		// before starting the worker. Switch the range at that point.
+		a.now = func() time.Time {
+			if a.spend.cancel != nil && f.page.Range.Kind == view.SpendLast7 {
+				f.page.Range = view.SpendRange{}
+				a.syncSpend()
+			}
+			return f.now
+		}
+		a.syncSpend()
+		a.workers.Wait()
+		if len(f.caller.asked) != 0 {
+			t.Fatalf("discarded read sent queries: %+v", f.caller.asked)
+		}
+		f.platform.drain()
+		waitSpendCall(t, started)
+		release()
+		asked := f.checkCalls("Q1", "Q2", "Q3", "Q4")
+		if first := asked[0]; first.Scan != nil || first.MaxAge != nil {
+			t.Errorf("replacement's first query must scan: %+v", first)
+		}
+	})
+	t.Run("after Q1", func(t *testing.T) {
+		f := newSpendFixture(t)
+		f.page.Range.Kind = view.SpendLast7
+		started, release := f.pause("Q2")
+		f.a.syncSpend()
+		waitSpendCall(t, started)
+		f.page.Range = view.SpendRange{}
+		f.a.syncSpend()
+		release()
+		asked := f.checkCalls("Q1", "Q2", "Q1", "Q2", "Q3", "Q4")
+		if first, replacement := asked[0], asked[2]; first.Scan != nil || replacement.Scan == nil || *replacement.Scan {
+			t.Errorf("expected only original Q1 to scan: %+v followed by %+v", first, replacement)
+		}
+	})
+}
+
 func TestSpendReusesCompletedQueriesAfterCancel(t *testing.T) {
 	f := newSpendFixture(t)
+	f.a.syncSpend()
+	f.checkCalls("Q1", "Q2", "Q3", "Q4")
+	f.page.Range.Kind = view.SpendLast7
 	started, release := f.pause("Q2")
 	f.a.syncSpend()
 	ctx := waitSpendCall(t, started)
@@ -458,6 +541,39 @@ func TestSpendPollingAndRetry(t *testing.T) {
 	}
 }
 
+func TestSpendInteractionPreservesPollDeadline(t *testing.T) {
+	f := newSpendFixture(t)
+	f.a.syncSpend()
+	f.checkCalls("Q1", "Q2", "Q3", "Q4")
+	f.now = f.now.Add(4 * time.Minute)
+	f.page.Open = "s1"
+	f.a.syncSpend()
+	f.checkCalls("Q5")
+	f.now = f.now.Add(time.Minute + time.Second)
+	if f.poll == nil || f.pollAt.After(f.now) {
+		t.Fatalf("poll should be due at %v, scheduled for %v", f.now, f.pollAt)
+	}
+	f.poll()
+	for _, req := range f.checkCalls("Q1", "Q2", "Q3", "Q4", "Q5") {
+		if req.Scan == nil || *req.Scan {
+			t.Errorf("poll scanned: %+v", req)
+		}
+	}
+}
+
+func TestSpendCacheUsesUTCOffset(t *testing.T) {
+	f := newSpendFixture(t)
+	f.now = f.now.UTC()
+	f.a.syncSpend()
+	first := f.checkCalls("Q1", "Q2", "Q3", "Q4")[1]
+	f.now = f.now.In(time.FixedZone("local", 3600))
+	f.a.readSpend(f.a.spend.asked, spendChanged)
+	second := f.checkCalls("Q1", "Q2", "Q3", "Q4")[1]
+	if first.From != second.From || first.To != second.To || first.UTCOffset != 0 || second.UTCOffset != 60 {
+		t.Errorf("expected the chart query with a new offset: %+v followed by %+v", first, second)
+	}
+}
+
 func TestSpendStale(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -472,7 +588,7 @@ func TestSpendStale(t *testing.T) {
 			f.page.Range = view.SpendRange{Kind: view.SpendCustom, From: from, To: to}
 		}, true, true},
 		{"dimension", func(f *spendFixture) { f.page.Dim = view.SpendByOrigin }, false, true},
-		{"bucket only", func(f *spendFixture) { f.a.spend.displayed.monthly = true }, false, true},
+		{"bucket only", func(f *spendFixture) { f.a.spend.displayed.q.monthly = true }, false, true},
 		{"order and row", func(f *spendFixture) { f.page.Tokens, f.page.Open = true, "s1" }, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -485,6 +601,26 @@ func TestSpendStale(t *testing.T) {
 				t.Errorf("loaded/stale/chart %v/%v/%v, want true/%v/%v", p.Loaded, p.Stale, p.ChartStale, tc.stale, tc.chart)
 			}
 		})
+	}
+}
+
+func TestSpendChartStaleWhenProjectsChange(t *testing.T) {
+	f := newSpendFixture(t)
+	f.page.Dim = view.SpendByProject
+	f.a.projects.List = []localstate.Project{{Dir: "/work"}}
+	f.a.syncSpend()
+	f.checkCalls("Q1", "Q2", "Q3", "Q4")
+	started, release := f.pause("Q2")
+	f.a.projects.List = append(f.a.projects.List, localstate.Project{Dir: "/work/web"})
+	f.a.syncSpend()
+	waitSpendCall(t, started)
+	if p := f.page; !p.Loaded || p.Stale || !p.ChartStale {
+		t.Errorf("loaded/stale/chart %v/%v/%v, want true/false/true", p.Loaded, p.Stale, p.ChartStale)
+	}
+	release()
+	asked := f.checkCalls("Q2")
+	if !slices.Equal(asked[0].Projects, []string{"/work", "/work/web"}) || f.page.ChartStale {
+		t.Errorf("replacement projects %v, chart stale %v", asked[0].Projects, f.page.ChartStale)
 	}
 }
 
