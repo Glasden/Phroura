@@ -114,6 +114,7 @@ const (
 	FoldVertical
 	Timer
 	Gauge
+	Flame
 	Claude
 	OpenAI
 	PiAgent
@@ -237,6 +238,7 @@ var iconNames = [...]string{
 	"fold-vertical",
 	"timer",
 	"gauge",
+	"flame",
 	"claude",
 	"openai",
 	"pi",
@@ -354,6 +356,7 @@ var svgSHA256 = [...]string{
 	"84071365352b4f6619b3b5d8cf73c3178922cd53171c4193d6ac37daa99aba96",
 	"a8b665cfdedac76584e1545888276a4a1ebe69ddb445f1d49e8e529ec4e2f30d",
 	"de9fd0c5594bd3035ee4286065f748788b14bcef85530022862663eae4a91cb3",
+	"89fb3d1e8df54ee8cd984a37c603f7611ca7644aa8a45b5e9d19fdde0966a477",
 	"0df6406e25065ccab1eaab2f2783872f6717390fcfb73a17d51b5725d8d130c3",
 	"357d6a754b4337e3708b602ac6235756b840b1377cfbf3228efa6bfe13af8b72",
 	"405b181cb67fef002b378b6bcd9e68ac50f8e4ee2c1c4f8e1c80a1dcad8c97e1",

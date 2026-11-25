@@ -131,3 +131,5 @@ arrow-left-right
 fold-vertical
 timer
 gauge
+# 模型选择器的顶档（ADR-0113）
+flame

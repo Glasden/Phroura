@@ -278,7 +278,7 @@ func TestChatCommandHoldsEnterAsATurnBegins(t *testing.T) {
 	for _, state := range []string{proto.StateWaiting, proto.StateRunning} {
 		t.Run(state, func(t *testing.T) {
 			h, pane, ct := chatSending(t)
-			h.a.chatCommand("one", "/model sonnet")
+			h.a.chatCommand("one", []string{"/model sonnet"})
 			until(t, h.p.drain, func() bool { return len(h.enterTimers()) == 1 })
 			paste := bracketed("/model sonnet")
 			until(t, h.p.drain, func() bool { return ct.input() == paste })
@@ -294,7 +294,7 @@ func TestChatCommandHoldsEnterAsATurnBegins(t *testing.T) {
 
 func TestChatCommandHoldsEnterWhenSwitchingToTerminal(t *testing.T) {
 	h, _, ct := chatSending(t)
-	h.a.chatCommand("one", "/model sonnet")
+	h.a.chatCommand("one", []string{"/model sonnet"})
 	until(t, h.p.drain, func() bool { return len(h.enterTimers()) == 1 })
 	paste := bracketed("/model sonnet")
 	until(t, h.p.drain, func() bool { return ct.input() == paste })

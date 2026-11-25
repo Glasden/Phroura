@@ -364,9 +364,13 @@ type ChatPane struct {
 	pickerOpen  bool
 	modelQuery  string
 	searchShown bool
-	// orch is the Orchestrator's roles as the picker chooses them, till Apply sends
-	// them: on, it shows them in place of the levels (ADR-0090).
-	orch chatOrchDraft
+	// pick is what the picker has chosen since it opened, which goes as it closes
+	// (ADR-0113); pickSpeed the speed its segmented control shows. orch is the
+	// Orchestrator's roles as the picker chooses them: on, the card shows them in
+	// place of the levels (ADR-0090).
+	pick      chatPickDraft
+	pickSpeed int
+	orch      chatOrchDraft
 	// begun says that the conversation of this record has begun as the Chat showed it:
 	// something in it, a send that reached the agent (Sent past sentFrom), or the
 	// agent's prompt. Till then the box waits in the middle under the agent's mark; once
@@ -487,7 +491,7 @@ func (p *ChatPane) ForgetLiveModel() {
 	p.AgentModel = ChatModelState{}
 	p.ModelOptions = nil
 	p.ModelsLoading, p.ModelMenuReady, p.ModelConflict, p.pickerOpen = false, false, false, false
-	p.ModelRoles, p.Mode, p.orch = nil, "", chatOrchDraft{}
+	p.ModelRoles, p.Mode, p.orch, p.pick = nil, "", chatOrchDraft{}, chatPickDraft{}
 }
 
 // Items are the rows the list shows, for tests and the app.

@@ -2,6 +2,7 @@ package app
 
 import (
 	"phroura/internal/chana"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func (h *chatHarness) switchTimers() []*fakeTimer {
 func (h *chatHarness) command(t *testing.T, command string) {
 	t.Helper()
 	n := len(h.f.readyChecks())
-	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Name: command})
+	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Commands: &[]string{command}})
 	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) > n && len(h.enterTimers()) == 1 })
 	h.enter(t)
 }
@@ -144,13 +145,60 @@ func TestChatCommandGivesUp(t *testing.T) {
 	}
 }
 
+// TestChatCommandsGoOneByOne: the picker's commands go one at a time, each as the one
+// before shows in the record, sending held all along; none goes after one that shows
+// no result (ADR-0113).
+func TestChatCommandsGoOneByOne(t *testing.T) {
+	h, pane, ct := chatSending(t)
+	h.f.answerPrompt(chatPromptNone(30))
+	n := len(h.f.readyChecks())
+	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Commands: &[]string{"/model sonnet", "/effort max", "/fast on"}})
+	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) > n && len(h.enterTimers()) == 1 })
+	h.enter(t)
+	until(t, h.p.drain, func() bool { return ct.input() == "\x1b[200~/model sonnet\x1b[201~\r" })
+	h.p.drain()
+	h.a.AfterFrame()
+	if strings.Contains(ct.input(), "/effort") || pane.Send != view.ChatSendSwitching {
+		t.Fatalf("input %q, send %v before the first result", ct.input(), pane.Send)
+	}
+	n = len(h.f.readyChecks())
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: h.subID(), Start: 300, End: 500,
+		Rows: commandRows(300, "/model sonnet", "Set model to Sonnet 5.5")})
+	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) > n && len(h.enterTimers()) == 1 })
+	h.enter(t)
+	until(t, h.p.drain, func() bool { return strings.HasSuffix(ct.input(), "\x1b[200~/effort max\x1b[201~\r") })
+	h.a.AfterFrame()
+	if pane.Send != view.ChatSendSwitching || len(h.switchTimers()) != 1 {
+		t.Fatalf("send %v, %d waits on the second", pane.Send, len(h.switchTimers()))
+	}
+	// The second shows no result: the third never goes.
+	timers := h.switchTimers()
+	timers[0].stopped = true
+	timers[0].fn()
+	h.p.drain()
+	h.a.AfterFrame()
+	if pane.Send != view.ChatSendSwitchLost || strings.Contains(ct.input(), "/fast") || len(h.enterTimers()) != 0 {
+		t.Fatalf("send %v, input %q after a lost result", pane.Send, ct.input())
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: h.subID(), Start: 500, End: 700,
+		Rows: commandRows(500, "/effort max", "Set effort level to max")})
+	h.p.drain()
+	if strings.Contains(ct.input(), "/fast") {
+		t.Fatalf("the third went after the wait was given up: %q", ct.input())
+	}
+}
+
 // TestChatCommandOnlyThePickers: only the picker's own commands go, to an agent that has
 // it, never text from elsewhere.
 func TestChatCommandOnlyThePickers(t *testing.T) {
 	h, _, ct := chatSending(t)
 	for _, command := range []string{"/model claude-opus-4-1", "/effort ultracode", "hello", "/model opus\r/clear", ""} {
-		h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Name: command})
+		h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Commands: &[]string{command}})
 	}
+	// One that is not the picker's keeps all of them back.
+	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Commands: &[]string{"/model opus", "hello"}})
+	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Commands: &[]string{}})
+	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one"})
 	h.p.drain()
 	if len(h.f.readyChecks()) != 0 || ct.input() != "" {
 		t.Fatalf("%d checks, input %q", len(h.f.readyChecks()), ct.input())

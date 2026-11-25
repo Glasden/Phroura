@@ -238,6 +238,24 @@ type Switch struct {
 	KnobOffScale float32
 }
 
+// LevelSlider is the level slider of the model picker (§9, ADR-0113): a capsule
+// track, a dot at each stop, the stretch up to the chosen stop filled in Inverse
+// to a knob in OnInverse, the colors of a switch that is on. Cue is the flame a
+// top level's knob carries.
+type LevelSlider struct {
+	Height   float32 // the track's
+	KnobSize float32 // the knob's diameter
+	Dot      float32 // a stop's dot's
+	// End is how far the first and last stops' centers are in from the track's
+	// ends: a knob there sits in the track's round end.
+	End float32
+	// Lead is the width of the capsule before the track for a choice off the
+	// scale, Claude's "auto".
+	Lead                                  float32
+	Track, Fill, Knob, DotOff, DotOn, Cue ui.Color
+	KnobShadow                            Shadow
+}
+
 // Kbd is a shortcut hint. Its text is TextSecondary wherever it shows:
 // highlighted rows carry hints too, and TextMuted falls short of 4.5:1
 // there (§5.2).
@@ -431,6 +449,11 @@ func components(t *Tokens) {
 	t.Switch = Switch{
 		Width: px(34), Height: px(20), OffBorder: c.TextMuted, On: c.Inverse,
 		Knob: px(14), KnobOff: c.TextSecondary, KnobOn: c.OnInverse, KnobOffScale: 12.0 / 14,
+	}
+	t.LevelSlider = LevelSlider{
+		Height: h.Control, KnobSize: px(22), Dot: px(4), End: h.Control / 2, Lead: px(52),
+		Track: c.Base, Fill: c.Inverse, Knob: c.OnInverse, DotOff: c.TextMuted,
+		DotOn: colorx.WithAlpha(c.OnInverse, .5), Cue: c.Inverse, KnobShadow: t.Segmented.SelectedShadow,
 	}
 	t.Kbd = Kbd{Radius: r.Xs, Border: c.Border, Text: c.TextSecondary}
 	t.CommandPalette = CommandPalette{

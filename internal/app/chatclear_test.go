@@ -37,7 +37,7 @@ func (h *chatHarness) commandOverDraft(t *testing.T, pane *view.ChatPane, text s
 	h.f.mu.Unlock()
 	enters := len(h.enterTimers())
 	pane.Draft = text
-	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Name: "/model sonnet"})
+	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Commands: &[]string{"/model sonnet"}})
 	for {
 		until(t, h.p.drain, func() bool {
 			return !h.a.chats["one"].send.busy || len(h.enterTimers()) > enters || len(h.clearTimers()) > 0
@@ -115,7 +115,7 @@ func TestChatCommandDoesNotClearAtAPrompt(t *testing.T) {
 	}
 	h.f.mu.Unlock()
 	pane.Draft = "hello"
-	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Name: "/model sonnet"})
+	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Commands: &[]string{"/model sonnet"}})
 	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) == 1 })
 	h.a.applyStatus(chatHook("one", proto.StateWaiting, chatRecord))
 	release()

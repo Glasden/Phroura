@@ -558,7 +558,7 @@ func TestChatAttachCommandLeavesAttachments(t *testing.T) {
 	chatReadyAttachments(h, "/uploads/one.txt")
 	pane.Attachments[0].State = view.ChatAttachFailed
 	pane.Draft = "draft"
-	h.a.chatCommand("one", "/model sonnet")
+	h.a.chatCommand("one", []string{"/model sonnet"})
 	until(t, h.p.drain, func() bool { return len(h.enterTimers()) == 1 })
 	want := bracketed("/model sonnet")
 	until(t, h.p.drain, func() bool { return ct.input() == want })

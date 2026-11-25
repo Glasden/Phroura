@@ -301,8 +301,8 @@ var chatScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatSendSetup(), tx.ChatSetupOpen()} }},
-	// The model picker open, idle: the model and the level the record says marked, and
-	// what a choice does to the next sessions (ADR-0024).
+	// The model picker open, idle: its card, the level the record says over the model,
+	// and what a choice does to the next sessions (ADR-0024, 0113).
 	{name: "main-chat-picker", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := chatModel(t, l, now)
@@ -322,7 +322,7 @@ var chatScreens = []screen{
 			tt.Frame()
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.ChatModelDefault(), tx.ChatEffortHigh(), tx.ChatModelSaved()}
+			return []string{"Opus 5.5", tx.ChatEffortHigh(), tx.ChatModelSaved()}
 		}},
 	{name: "main-chat-codex-picker", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

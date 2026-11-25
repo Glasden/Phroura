@@ -18656,32 +18656,32 @@ func (msgs Messages) ChatModelBusy() string {
 	return Catalog.Format(msgs.locale, "chatModelBusy", nil)
 }
 
-// ChatModelSaved says "Claude Code saves the model, effort and fast mode as the default for new sessions; Max and Ultracode last for this se…"
+// ChatModelSaved says "Claude Code keeps the model, effort and fast mode for new sessions"
 // in the language the app shows.
 //
-// Footnote of Chat's model picker: choosing runs Claude Code's /model or
-// /effort, which saves the choice in its settings.
+// Resting bottom line of Chat's model picker card for Claude Code: its
+// /model, /effort and /fast save the choice in its settings.
 func ChatModelSaved() string { return In(i18n.Locale()).ChatModelSaved() }
 
-// ChatModelSaved says "Claude Code saves the model, effort and fast mode as the default for new sessions; Max and Ultracode last for this se…"
+// ChatModelSaved says "Claude Code keeps the model, effort and fast mode for new sessions"
 // in the language of msgs.
 //
-// Footnote of Chat's model picker: choosing runs Claude Code's /model or
-// /effort, which saves the choice in its settings.
+// Resting bottom line of Chat's model picker card for Claude Code: its
+// /model, /effort and /fast save the choice in its settings.
 func (msgs Messages) ChatModelSaved() string {
 	return Catalog.Format(msgs.locale, "chatModelSaved", nil)
 }
 
-// ChatCodexModelSession says "Changes apply to this Codex session."
+// ChatCodexModelSession says "Changes apply to this Codex session"
 // in the language the app shows.
 //
-// Footnote of the Codex model and effort picker.
+// Resting bottom line of Chat's model picker card for Codex.
 func ChatCodexModelSession() string { return In(i18n.Locale()).ChatCodexModelSession() }
 
-// ChatCodexModelSession says "Changes apply to this Codex session."
+// ChatCodexModelSession says "Changes apply to this Codex session"
 // in the language of msgs.
 //
-// Footnote of the Codex model and effort picker.
+// Resting bottom line of Chat's model picker card for Codex.
 func (msgs Messages) ChatCodexModelSession() string {
 	return Catalog.Format(msgs.locale, "chatCodexModelSession", nil)
 }
@@ -29348,36 +29348,200 @@ func (msgs Messages) ChatModelExecutor() string {
 	return Catalog.Format(msgs.locale, "chatModelExecutor", nil)
 }
 
-// ChatModelApply says "Apply"
-// in the language the app shows.
-//
-// Button in the Chat model picker that sends the Orchestrator's chosen
-// planner and executor to agy.
-func ChatModelApply() string { return In(i18n.Locale()).ChatModelApply() }
-
-// ChatModelApply says "Apply"
-// in the language of msgs.
-//
-// Button in the Chat model picker that sends the Orchestrator's chosen
-// planner and executor to agy.
-func (msgs Messages) ChatModelApply() string {
-	return Catalog.Format(msgs.locale, "chatModelApply", nil)
-}
-
 // ChatModelOrchestratorNote says "The planner breaks the task down and decides; the executor carries it out"
 // in the language the app shows.
 //
-// Note beside the Apply button under agy Orchestrator's two roles in the
-// Chat model picker.
+// Resting bottom line of Chat's model picker card while it shows agy
+// Orchestrator's two roles.
 func ChatModelOrchestratorNote() string { return In(i18n.Locale()).ChatModelOrchestratorNote() }
 
 // ChatModelOrchestratorNote says "The planner breaks the task down and decides; the executor carries it out"
 // in the language of msgs.
 //
-// Note beside the Apply button under agy Orchestrator's two roles in the
-// Chat model picker.
+// Resting bottom line of Chat's model picker card while it shows agy
+// Orchestrator's two roles.
 func (msgs Messages) ChatModelOrchestratorNote() string {
 	return Catalog.Format(msgs.locale, "chatModelOrchestratorNote", nil)
+}
+
+// ChatEffortAgentDefault says "Model's default"
+// in the language the app shows.
+//
+// Large type on Chat's model picker card once the user chose another model
+// of Pi, OpenCode or agy and left its level alone: the agent applies the
+// model's own default level.
+func ChatEffortAgentDefault() string { return In(i18n.Locale()).ChatEffortAgentDefault() }
+
+// ChatEffortAgentDefault says "Model's default"
+// in the language of msgs.
+//
+// Large type on Chat's model picker card once the user chose another model
+// of Pi, OpenCode or agy and left its level alone: the agent applies the
+// model's own default level.
+func (msgs Messages) ChatEffortAgentDefault() string {
+	return Catalog.Format(msgs.locale, "chatEffortAgentDefault", nil)
+}
+
+// ChatModelChange says "Change model"
+// in the language the app shows.
+//
+// Button under the large type on Chat's model picker card when the model
+// has no levels to choose (or is agy's Orchestrator): opens the list of
+// models.
+func ChatModelChange() string { return In(i18n.Locale()).ChatModelChange() }
+
+// ChatModelChange says "Change model"
+// in the language of msgs.
+//
+// Button under the large type on Chat's model picker card when the model
+// has no levels to choose (or is agy's Orchestrator): opens the list of
+// models.
+func (msgs Messages) ChatModelChange() string {
+	return Catalog.Format(msgs.locale, "chatModelChange", nil)
+}
+
+// ChatModelOneLevel says "This model has one level"
+// in the language the app shows.
+//
+// Shown on Chat's model picker card in place of the level slider when the
+// chosen model has no levels to choose.
+func ChatModelOneLevel() string { return In(i18n.Locale()).ChatModelOneLevel() }
+
+// ChatModelOneLevel says "This model has one level"
+// in the language of msgs.
+//
+// Shown on Chat's model picker card in place of the level slider when the
+// chosen model has no levels to choose.
+func (msgs Messages) ChatModelOneLevel() string {
+	return Catalog.Format(msgs.locale, "chatModelOneLevel", nil)
+}
+
+// ChatModelPlannerList says "Planner model"
+// in the language the app shows.
+//
+// Title of the list of models for agy Orchestrator's planner in Chat's
+// model picker.
+func ChatModelPlannerList() string { return In(i18n.Locale()).ChatModelPlannerList() }
+
+// ChatModelPlannerList says "Planner model"
+// in the language of msgs.
+//
+// Title of the list of models for agy Orchestrator's planner in Chat's
+// model picker.
+func (msgs Messages) ChatModelPlannerList() string {
+	return Catalog.Format(msgs.locale, "chatModelPlannerList", nil)
+}
+
+// ChatModelExecutorList says "Executor model"
+// in the language the app shows.
+//
+// Title of the list of models for agy Orchestrator's executor in Chat's
+// model picker.
+func ChatModelExecutorList() string { return In(i18n.Locale()).ChatModelExecutorList() }
+
+// ChatModelExecutorList says "Executor model"
+// in the language of msgs.
+//
+// Title of the list of models for agy Orchestrator's executor in Chat's
+// model picker.
+func (msgs Messages) ChatModelExecutorList() string {
+	return Catalog.Format(msgs.locale, "chatModelExecutorList", nil)
+}
+
+// ChatPickerUndo says "Undo changes"
+// in the language the app shows.
+//
+// Accessible name and tooltip of the icon button at the top right of Chat's
+// model picker card: puts back the settings the picker opened with.
+func ChatPickerUndo() string { return In(i18n.Locale()).ChatPickerUndo() }
+
+// ChatPickerUndo says "Undo changes"
+// in the language of msgs.
+//
+// Accessible name and tooltip of the icon button at the top right of Chat's
+// model picker card: puts back the settings the picker opened with.
+func (msgs Messages) ChatPickerUndo() string {
+	return Catalog.Format(msgs.locale, "chatPickerUndo", nil)
+}
+
+// ChatPickerBack says "Back"
+// in the language the app shows.
+//
+// Accessible name and tooltip of the button at the top left of the list of
+// models in Chat's model picker: back to the card.
+func ChatPickerBack() string { return In(i18n.Locale()).ChatPickerBack() }
+
+// ChatPickerBack says "Back"
+// in the language of msgs.
+//
+// Accessible name and tooltip of the button at the top left of the list of
+// models in Chat's model picker: back to the card.
+func (msgs Messages) ChatPickerBack() string {
+	return Catalog.Format(msgs.locale, "chatPickerBack", nil)
+}
+
+// ChatPickerOnClose says "Switches when closed"
+// in the language the app shows.
+//
+// Bottom line of Chat's model picker card once something changed: the
+// changes go to the agent as the picker closes; Escape drops them.
+func ChatPickerOnClose() string { return In(i18n.Locale()).ChatPickerOnClose() }
+
+// ChatPickerOnClose says "Switches when closed"
+// in the language of msgs.
+//
+// Bottom line of Chat's model picker card once something changed: the
+// changes go to the agent as the picker closes; Escape drops them.
+func (msgs Messages) ChatPickerOnClose() string {
+	return Catalog.Format(msgs.locale, "chatPickerOnClose", nil)
+}
+
+// ChatPickerMaxNote says "Max lasts for this session only"
+// in the language the app shows.
+//
+// Before "Switches when closed" on Chat's model picker card when the user
+// chose Claude Code's Max level.
+func ChatPickerMaxNote() string { return In(i18n.Locale()).ChatPickerMaxNote() }
+
+// ChatPickerMaxNote says "Max lasts for this session only"
+// in the language of msgs.
+//
+// Before "Switches when closed" on Chat's model picker card when the user
+// chose Claude Code's Max level.
+func (msgs Messages) ChatPickerMaxNote() string {
+	return Catalog.Format(msgs.locale, "chatPickerMaxNote", nil)
+}
+
+// ChatPickerUltracodeNote says "Ultracode lasts for this session only"
+// in the language the app shows.
+//
+// Before "Switches when closed" on Chat's model picker card when the user
+// turned Claude Code's Ultracode on.
+func ChatPickerUltracodeNote() string { return In(i18n.Locale()).ChatPickerUltracodeNote() }
+
+// ChatPickerUltracodeNote says "Ultracode lasts for this session only"
+// in the language of msgs.
+//
+// Before "Switches when closed" on Chat's model picker card when the user
+// turned Claude Code's Ultracode on.
+func (msgs Messages) ChatPickerUltracodeNote() string {
+	return Catalog.Format(msgs.locale, "chatPickerUltracodeNote", nil)
+}
+
+// ChatPickerRateNote says "Counts usage at a higher rate"
+// in the language the app shows.
+//
+// Before "Switches when closed" on Chat's model picker card when the user
+// chose fast mode or a faster speed.
+func ChatPickerRateNote() string { return In(i18n.Locale()).ChatPickerRateNote() }
+
+// ChatPickerRateNote says "Counts usage at a higher rate"
+// in the language of msgs.
+//
+// Before "Switches when closed" on Chat's model picker card when the user
+// chose fast mode or a faster speed.
+func (msgs Messages) ChatPickerRateNote() string {
+	return Catalog.Format(msgs.locale, "chatPickerRateNote", nil)
 }
 
 // ChatModelRolesTip says "Planner: {planner}. Executor: {executor}"

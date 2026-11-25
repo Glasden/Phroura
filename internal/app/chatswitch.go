@@ -57,11 +57,12 @@ func (a *App) chatSwitchEnd(cs *chatState) {
 		cs.send.switchTimer()
 	}
 	cs.send.switching, cs.send.switchTimer = "", nil
-	cs.send.switchModel = proto.ChatModel{}
+	cs.send.switchModel, cs.send.switchNext = proto.ChatModel{}, nil
 }
 
 // chatSwitchResult accepts the requested settings from Codex or the command row
-// from Claude, after the position where the command went. UI thread.
+// from Claude, after the position where the command went; Claude's next command goes
+// then. UI thread.
 func (a *App) chatSwitchResult(cs *chatState, p proto.ChatRowsParams) {
 	if cs.send.switching == "" {
 		return
@@ -75,7 +76,11 @@ func (a *App) chatSwitchResult(cs *chatState, p proto.ChatRowsParams) {
 	}
 	for _, r := range p.Rows {
 		if r.Kind == proto.ChatKindUser && r.Offset >= cs.send.switchFrom && r.Text == cs.send.switching {
+			next := cs.send.switchNext
 			a.chatSwitchEnd(cs)
+			if name, ok := a.chatName(cs); ok && len(next) != 0 {
+				a.chatCommand(name, next)
+			}
 			return
 		}
 	}

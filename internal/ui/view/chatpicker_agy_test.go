@@ -24,7 +24,8 @@ func agyCatalog(p *ChatPane) {
 
 // TestAgyOrchestratorPicker: agy's Orchestrator shows by its Planner on the button;
 // the picker shows its two roles in place of the levels, and Apply sends both at once
-// (ADR-0090). A plain model goes at once, with the model's own level.
+// (ADR-0090), as a slider each on the card, both going as it closes (ADR-0113). A
+// plain model goes with the model's own level.
 func TestAgyOrchestratorPicker(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatRun(t, func(m *Model) {
@@ -50,43 +51,50 @@ func TestAgyOrchestratorPicker(t *testing.T) {
 			uitest.Save(t, tt, "agy-orchestrator-picker-"+locale)
 		}
 	}
-	for _, s := range []string{tx.ChatModelPlanner(), tx.ChatModelExecutor(), "Claude Opus 5.5", "Gemini 4 Hydrogen", tx.ChatModelApply()} {
+	for _, s := range []string{tx.ChatModelPlanner(), tx.ChatModelExecutor(), "Gemini 4 Carbon", "Claude Sonnet 5.5", tx.ChatModelOrchestratorNote()} {
 		if !tt.HasText(s) {
 			t.Fatalf("%q missing in %q", s, tt.Texts())
 		}
 	}
-	// Unchanged roles have nothing to apply.
-	if err := tt.Click(tx.ChatModelApply()); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	// Unchanged roles have nothing to send.
+	chatPickerClose(t, tt)
 	if got := chatActed(actions, DoChatModelChoose); len(got) != 0 {
-		t.Fatalf("applied unchanged roles: %+v", got)
+		t.Fatalf("sent unchanged roles: %+v", got)
 	}
-	// Opus has no xhigh: it takes its own top level.
-	if err := tt.Click(tx.ChatModelPlanner() + " · Claude Opus 5.5"); err != nil {
+	// A role's model from its list keeps its level where it has it.
+	chatPickerOpen(t, tt)
+	if err := tt.Click(tx.ChatModelPlanner() + " · Gemini 4 Carbon"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click(tx.ChatModelPlanner() + " · " + tx.ChatEffortLow()); err != nil {
+	if !tt.HasText(tx.ChatModelPlannerList()) || tt.HasText("Claude Sonnet 5.5") {
+		t.Fatalf("planner's list %q", tt.Texts())
+	}
+	if err := tt.Click("Claude Opus 5.5"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click(tx.ChatModelApply()); err != nil {
-		t.Fatal(err)
+	chatPickStop(t, tt, tx.ChatModelPlanner()+" · "+tx.ChatEffort(), 0, 3)
+	if len(chatActed(actions, DoChatModelChoose)) != 0 || !tt.HasText(tx.ChatPickerOnClose()) {
+		t.Fatalf("went before closing: %+v, %q", *actions, tt.Texts())
 	}
-	tt.Frame()
+	chatPickerClose(t, tt)
 	got := chatActed(actions, DoChatModelChoose)
 	want := [2]proto.ChatModelRole{{ID: "claude-opus-5-5", Effort: "low"}, {ID: "claude-sonnet-5-5", Effort: "high"}}
 	if len(got) != 1 || got[0].ID != proto.ChatModelOrchestrator || got[0].Roles == nil || *got[0].Roles != want || m.Chats[m.Shown].ModelPickerOpen() {
-		t.Fatalf("apply sent %+v", got)
+		t.Fatalf("sent %+v", got)
 	}
-	// A plain model goes at once, with no level: agy takes the model's own.
+	// A plain model goes with no level: agy takes the model's own.
 	chatPickerOpen(t, tt)
+	chatPickModels(t, tt, "Orchestrator")
 	if err := tt.Click("Gemini 4 Neon"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if !tt.HasText(tx.ChatEffortAgentDefault()) || tt.HasText(tx.ChatModelPlanner()) {
+		t.Fatalf("card %q", tt.Texts())
+	}
+	chatPickerClose(t, tt)
 	got = chatActed(actions, DoChatModelChoose)
 	if len(got) != 2 || got[1].ID != "gemini-4-neon" || got[1].Name != "" || got[1].Roles != nil {
 		t.Fatalf("plain choice %+v", got)
@@ -94,7 +102,8 @@ func TestAgyOrchestratorPicker(t *testing.T) {
 }
 
 // TestAgyOrchestratorFromPlain: choosing the Orchestrator from a plain model opens its
-// roles, from the first candidates at their top levels, and sends nothing till Apply.
+// roles, from the first candidates at their top levels, and sends nothing till the
+// picker closes.
 func TestAgyOrchestratorFromPlain(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatRun(t, func(m *Model) {
@@ -111,6 +120,7 @@ func TestAgyOrchestratorFromPlain(t *testing.T) {
 	if tt.HasText(tx.ChatModelPlanner()) {
 		t.Fatal("roles shown for a plain model")
 	}
+	chatPickModels(t, tt, "Gemini 4 Neon")
 	if err := tt.Click("Orchestrator"); err != nil {
 		t.Fatal(err)
 	}
@@ -118,14 +128,11 @@ func TestAgyOrchestratorFromPlain(t *testing.T) {
 	if len(chatActed(actions, DoChatModelChoose)) != 0 || !tt.HasText(tx.ChatModelPlanner()) {
 		t.Fatalf("Orchestrator went at once or showed no roles: %q", tt.Texts())
 	}
-	if err := tt.Click(tx.ChatModelApply()); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	chatPickerClose(t, tt)
 	got := chatActed(actions, DoChatModelChoose)
 	want := [2]proto.ChatModelRole{{ID: "gemini-4-neon", Effort: "xhigh"}, {ID: "gemini-4-hydrogen", Effort: "xhigh"}}
 	if len(got) != 1 || got[0].Roles == nil || *got[0].Roles != want {
-		t.Fatalf("apply sent %+v", got)
+		t.Fatalf("sent %+v", got)
 	}
 	_ = m
 }

@@ -1949,10 +1949,13 @@ type Action struct {
 	Speed string
 	// Roles are the Orchestrator's Planner and Executor for DoChatModelChoose with ID
 	// proto.ChatModelOrchestrator (agy, ADR-0090); by a pointer, as Action stays comparable.
-	Roles  *[2]proto.ChatModelRole
-	Method string // a channel A method, for DoRevokeGrant
-	Host   string // remote host for DoTunnelCreate
-	Port   int    // the remote port, for DoPort*; zero dismisses the current prompt
+	Roles *[2]proto.ChatModelRole
+	// Commands are the model picker's commands for DoChatCommand (ChatCommandValid),
+	// which go one after another (ADR-0113); by a pointer, as Action stays comparable.
+	Commands *[]string
+	Method   string // a channel A method, for DoRevokeGrant
+	Host     string // remote host for DoTunnelCreate
+	Port     int    // the remote port, for DoPort*; zero dismisses the current prompt
 	// Path is a path on the server: absolute, but as the user typed it
 	// for DoOpenPath.
 	Path string

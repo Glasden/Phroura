@@ -986,7 +986,9 @@ func (a *App) do(action view.Action) {
 	case view.DoChatWithdraw:
 		a.chatQueueAction(action.Session, true)
 	case view.DoChatCommand:
-		a.chatCommand(action.Session, action.Name)
+		if action.Commands != nil {
+			a.chatCommand(action.Session, *action.Commands)
+		}
 	case view.DoChatModels:
 		a.chatModels(action.Session)
 	case view.DoChatModelChoose:

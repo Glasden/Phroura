@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
@@ -51,11 +52,13 @@ type chatSendState struct {
 	clear   func()
 	// switching is the model picker's command that went, "" while none waits for its
 	// result (chatswitch.go); switchFrom is where the record ended as it went, and
-	// switchTimer cancels the wait's end.
+	// switchTimer cancels the wait's end. switchNext are the commands that go after it,
+	// one by one as each shows in the record (ADR-0113).
 	switching   string
 	switchFrom  int64
 	switchTimer func()
 	switchModel proto.ChatModel
+	switchNext  []string
 }
 
 // chatSendBlock is what stands in the way of sending from a session's Chat, as the app
@@ -343,20 +346,28 @@ func chatDirectRefusal(reason string) view.ChatSend {
 	}
 }
 
-// chatCommand takes a command of the Chat's model picker: it goes as a send does, the
-// box keeping what the user writes, and the Chat waits for its result (ADR-0024). Only
-// the picker's own commands go, and only to an agent that has it. UI thread.
-func (a *App) chatCommand(name, command string) {
+// chatCommand takes the commands of the Chat's model picker: the first goes as a send
+// does, the box keeping what the user writes, and the Chat waits for its result
+// (ADR-0024); each of the others goes as the one before shows in the record, and none
+// after one that shows no result (ADR-0113). Only the picker's own commands go, and
+// only to an agent that has it. UI thread.
+func (a *App) chatCommand(name string, commands []string) {
 	cs := a.chats[name]
-	if cs == nil || cs.send.busy || !view.ChatCommandValid(command) {
+	if cs == nil || cs.send.busy || len(commands) == 0 || slices.ContainsFunc(commands, func(cmd string) bool {
+		return !view.ChatCommandValid(cmd)
+	}) {
 		return
 	}
 	if spec, _ := proto.LookupAgent(cs.agent); !spec.ChatModel || spec.ChatModelCatalog || !spec.ChatSend {
 		return
 	}
+	command, next := commands[0], slices.Clone(commands[1:])
 	a.noteInput(name)
 	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
-		a.chatPasteCommand(cs, term, command, func() { a.chatSwitchBegin(cs, command) })
+		a.chatPasteCommand(cs, term, command, func() {
+			a.chatSwitchBegin(cs, command)
+			cs.send.switchNext = next
+		})
 	})
 }
 

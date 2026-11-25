@@ -76,6 +76,7 @@ type Tokens struct {
 	Graph          Graph
 	Segmented      Segmented
 	Switch         Switch
+	LevelSlider    LevelSlider
 	Kbd            Kbd
 	CommandPalette CommandPalette
 	TerminalIsland TerminalIsland

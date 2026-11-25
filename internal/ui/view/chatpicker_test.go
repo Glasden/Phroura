@@ -66,29 +66,42 @@ func TestLiveChatPicker(t *testing.T) {
 				tt.Frame()
 			}
 			p := m.Chats[m.Shown]
-			choice, id := "Quick", "local/quick"
 			if isHome {
-				choice, id = tx.ChatModelDefault(), p.AgentModel.ID
-				if !tt.HasText("small-budget") || !tt.HasText(tx.ChatModelVariant()) {
-					t.Fatalf("OpenCode variants missing in %q", tt.Texts())
+				// OpenCode's variants follow its default, the first stop (ADR-0079).
+				if !tt.HasText("deep-review") {
+					t.Fatalf("OpenCode's variant missing in %q", tt.Texts())
 				}
-			} else if !tt.HasText(tx.ChatEffortOff()) {
-				t.Fatalf("Pi's off level missing in %q", tt.Texts())
+				chatPickStop(t, tt, tx.ChatEffort(), 0, 3)
+				if !tt.HasText(tx.ChatModelDefault()) {
+					t.Fatalf("the default variant is not shown: %q", tt.Texts())
+				}
+			} else {
+				// A model chosen leaves its level to Pi.
+				chatPickModels(t, tt, "Reasoner")
+				if err := tt.Click("Quick"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if !tt.HasText(tx.ChatModelOneLevel()) || len(chatActed(actions, DoChatModelChoose)) != 0 {
+					t.Fatalf("card %q, actions %+v", tt.Texts(), *actions)
+				}
 			}
-			if err := tt.Click(choice); err != nil {
-				t.Fatal(err)
+			chatPickerClose(t, tt)
+			id := "local/quick"
+			if isHome {
+				id = p.AgentModel.ID
 			}
-			tt.Frame()
 			if got := chatActed(actions, DoChatModelChoose); len(got) != 1 || got[0].ID != id || got[0].Name != "" || p.Draft != "Check the migration plan" {
 				t.Fatalf("choice %+v draft %q", got, p.Draft)
 			}
 			if isHome {
 				chatPickerOpen(t, tt)
+				chatPickModels(t, tt, "Reasoner")
 				if err := tt.Click(tx.ChatModelNativeMenu()); err != nil {
 					t.Fatal(err)
 				}
 				tt.Frame()
-				if len(chatActed(actions, DoChatModelMenu)) != 1 || len(chatActed(actions, DoChatShow)) != 0 {
+				if len(chatActed(actions, DoChatModelMenu)) != 1 || len(chatActed(actions, DoChatShow)) != 0 || len(chatActed(actions, DoChatModelChoose)) != 1 {
 					t.Fatalf("native menu actions: %+v", *actions)
 				}
 			}
@@ -194,6 +207,41 @@ func chatPickerOpen(t *testing.T, tt *ui.Tester) {
 	tt.Frame()
 }
 
+// chatPickerClose closes the picker by a press outside it, which sends what it chose
+// (ADR-0113).
+func chatPickerClose(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	r, ok := tt.Find(locales.In("en").ChatList())
+	if !ok {
+		t.Fatalf("no list in %q", tt.Texts())
+	}
+	tt.ClickAt(r.X+4, r.Y+r.H/4)
+	tt.Frame()
+	tt.Frame()
+}
+
+// chatPickStop clicks stop i of the n on the picker's slider named label.
+func chatPickStop(t *testing.T, tt *ui.Tester, label string, i, n int) {
+	t.Helper()
+	r, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("no slider %q in %q", label, tt.Texts())
+	}
+	end := r.H / 2
+	tt.ClickAt(r.X+end+float32(i)*(r.W-2*end)/float32(n-1), r.Y+r.H/2)
+	tt.Frame()
+}
+
+// chatPickModels opens the picker's list of models from its card, the model shown
+// as name.
+func chatPickModels(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	if err := tt.Click(locales.In("en").ChatModel() + " " + name); err != nil {
+		t.Fatalf("%v in %q", err, tt.Texts())
+	}
+	tt.Frame()
+}
+
 // TestChatBoxOpensThePicker: the agent's commands for the model and the level open the
 // Chat's picker and go nowhere, as the agent's own picker or its confirmation would take
 // the terminal's keys with nothing to say so (ADR-0024); even while nothing could go.
@@ -246,24 +294,58 @@ func TestChatPickerSends(t *testing.T) {
 	p := m.Chats[m.Shown]
 	p.Draft = "keep this"
 	tt.Frame()
+	commands := func() []string {
+		got := chatActed(actions, DoChatCommand)
+		if len(got) == 0 || got[len(got)-1].Commands == nil || got[len(got)-1].Session != m.Shown {
+			t.Fatalf("commands %+v", got)
+		}
+		return *got[len(got)-1].Commands
+	}
+	// Nothing goes while the picker is open; all of it goes as it closes, in order.
+	chatPickerOpen(t, tt)
+	chatPickModels(t, tt, "Opus 5.5")
+	if err := tt.Click("Sonnet"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	chatPickStop(t, tt, tx.ChatEffort(), 4, 5)
+	if err := tt.Click(tx.ChatUltracode()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(chatActed(actions, DoChatCommand)) != 0 || !p.pickerOpen || !tt.HasText(tx.ChatEffortMax()) ||
+		!tt.HasText(tx.ChatPickerMaxNote()+" · "+tx.ChatPickerOnClose()) {
+		t.Fatalf("open: actions %+v, texts %q", *actions, tt.Texts())
+	}
+	chatPickerClose(t, tt)
+	if got := commands(); !slices.Equal(got, []string{"/model sonnet", "/effort max", "/effort ultracode on"}) || p.pickerOpen {
+		t.Fatalf("commands %q, open %v", got, p.pickerOpen)
+	}
 	for _, tc := range []struct {
-		click, want string
+		name string
+		do   func()
+		want string
 	}{
-		{"Sonnet", "/model sonnet"},
-		{tx.ChatModelDefault(), "/model default"},
-		{tx.ChatEffortMax(), "/effort max"},
-		{tx.ChatUltracode(), "/effort ultracode on"},
+		{"default", func() {
+			chatPickModels(t, tt, "Opus 5.5")
+			if err := tt.Click(tx.ChatModelDefault()); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+		}, "/model default"},
+		{"auto", func() {
+			if err := tt.Click(tx.ChatEffortAuto()); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+		}, "/effort auto"},
 	} {
 		chatPickerOpen(t, tt)
-		if err := tt.Click(tc.click); err != nil {
-			t.Fatalf("%s: %v in %q", tc.click, err, tt.Texts())
+		tc.do()
+		chatPickerClose(t, tt)
+		if got := commands(); !slices.Equal(got, []string{tc.want}) {
+			t.Fatalf("%s: commands %q", tc.name, got)
 		}
-		tt.Frame()
-		got := chatActed(actions, DoChatCommand)
-		if len(got) == 0 || got[len(got)-1].Name != tc.want || got[len(got)-1].Session != m.Shown || p.pickerOpen {
-			t.Fatalf("%s: commands %+v, open %v", tc.click, got, p.pickerOpen)
-		}
-		tt.Frame()
 	}
 	if p.Draft != "keep this" || len(chatActed(actions, DoChatSend)) != 0 {
 		t.Fatalf("draft %q, sent %v", p.Draft, chatActed(actions, DoChatSend))
@@ -276,8 +358,75 @@ func TestChatPickerSends(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := chatActed(actions, DoChatCommand); got[len(got)-1].Name != chatUltracodeOff {
-		t.Fatalf("commands %+v", got)
+	chatPickerClose(t, tt)
+	if got := commands(); !slices.Equal(got, []string{chatUltracodeOff}) {
+		t.Fatalf("commands %q", got)
+	}
+}
+
+// TestChatPickerDraft: the picker's choices stay with it till it closes (ADR-0113):
+// Escape drops them, as the undo button does; Enter on the card closes it and sends.
+// A level the agent is on already sends nothing, and the picker starts afresh.
+func TestChatPickerDraft(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, chatIdle)
+	p := m.Chats[m.Shown]
+	chatPickerOpen(t, tt)
+	if !tt.Focused(tx.ChatEffort()) {
+		t.Fatal("the slider does not hold the keyboard")
+	}
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	if !tt.HasText(tx.ChatEffortXHigh()) || !tt.HasText(tx.ChatPickerUndo()) {
+		t.Fatalf("the arrow did not move the level: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if p.pickerOpen || len(chatActed(actions, DoChatCommand)) != 0 {
+		t.Fatalf("Escape: open %v, actions %+v", p.pickerOpen, *actions)
+	}
+	// Afresh: the agent's own level, nothing to undo.
+	chatPickerOpen(t, tt)
+	if tt.HasText(tx.ChatEffortXHigh()) || tt.HasText(tx.ChatPickerUndo()) {
+		t.Fatalf("the dropped draft came back: %q", tt.Texts())
+	}
+	chatPickStop(t, tt, tx.ChatEffort(), 0, 5)
+	if err := tt.Click(tx.ChatPickerUndo()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(tx.ChatEffortHigh()) || tt.HasText(tx.ChatPickerUndo()) || !tt.HasText(tx.ChatModelSaved()) {
+		t.Fatalf("undo left %q", tt.Texts())
+	}
+	// The level it is on: nothing to send.
+	chatPickStop(t, tt, tx.ChatEffort(), 2, 5)
+	chatPickerClose(t, tt)
+	if len(chatActed(actions, DoChatCommand)) != 0 {
+		t.Fatalf("sent the level the agent is on: %+v", *actions)
+	}
+	chatPickerOpen(t, tt)
+	chatPickStop(t, tt, tx.ChatEffort(), 1, 5)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if got := chatActed(actions, DoChatCommand); len(got) != 1 || !slices.Equal(*got[0].Commands, []string{"/effort medium"}) || p.pickerOpen {
+		t.Fatalf("Enter: commands %+v, open %v", got, p.pickerOpen)
+	}
+	// The list goes back to the card on Escape, keeping the draft.
+	chatPickerOpen(t, tt)
+	chatPickStop(t, tt, tx.ChatEffort(), 0, 5)
+	chatPickModels(t, tt, "Opus 5.5")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !p.pickerOpen || !tt.HasText(tx.ChatEffortLow()) {
+		t.Fatalf("Escape on the list: open %v, texts %q", p.pickerOpen, tt.Texts())
+	}
+	p.ForgetLiveModel()
+	tt.Frame()
+	tt.Frame()
+	if len(chatActed(actions, DoChatCommand)) != 1 {
+		t.Fatalf("a forgotten picker sent: %+v", *actions)
 	}
 }
 
@@ -304,14 +453,13 @@ func TestChatPickerWaits(t *testing.T) {
 		if !tt.HasText(tc.why) {
 			t.Fatalf("%v: texts %q", tc.send, tt.Texts())
 		}
-		_ = tt.Click("Haiku")
-		_ = tt.Click(tx.ChatEffortLow())
-		tt.Frame()
+		_ = tt.Click(tx.ChatEffortAuto())
+		_ = tt.Click(tx.ChatUltracode())
+		chatPickStop(t, tt, tx.ChatEffort(), 0, 5)
+		chatPickerClose(t, tt)
 		if got := chatActed(actions, DoChatCommand); len(got) != 0 {
 			t.Fatalf("%v: commands %+v", tc.send, got)
 		}
-		p.pickerOpen = false
-		tt.Frame()
 	}
 }
 
@@ -334,30 +482,37 @@ func TestCodexChatPicker(t *testing.T) {
 	if len(chatActed(actions, DoChatSend)) != 0 || len(chatActed(actions, DoChatModels)) != 1 || !p.pickerOpen || p.Draft != "" {
 		t.Fatalf("actions %v, picker %v, draft %q", *actions, p.pickerOpen, p.Draft)
 	}
-	if !tt.HasText(tx.ChatEffortUltra()) || tt.HasText(tx.ChatUltracode()) || tt.HasText(tx.ChatEffortAuto()) {
+	if !tt.HasText(tx.ChatEffortHigh()) || tt.HasText(tx.ChatUltracode()) || tt.HasText(tx.ChatEffortAuto()) || !tt.HasText(tx.ChatCodexModelSession()) {
 		t.Fatalf("options %q", tt.Texts())
 	}
 	p.Draft = "keep this"
 	tt.Frame()
-	if err := tt.Click(tx.ChatEffortUltra()); err != nil {
-		t.Fatal(err)
+	chatPickStop(t, tt, tx.ChatEffort(), 1, 2)
+	if !tt.HasText(tx.ChatEffortUltra()) {
+		t.Fatalf("card %q", tt.Texts())
 	}
-	tt.Frame()
-	if got := chatActed(actions, DoChatModelChoose); len(got) != 1 || got[0].ID != "gpt-6-astra" || got[0].Name != proto.ChatEffortUltra || p.Draft != "keep this" {
+	chatPickerClose(t, tt)
+	if got := chatActed(actions, DoChatModelChoose); len(got) != 1 || got[0].ID != "gpt-6-astra" || got[0].Name != proto.ChatEffortUltra || got[0].Speed != "" || p.Draft != "keep this" {
 		t.Fatalf("actions %v, draft %q", got, p.Draft)
 	}
+	// Another model takes its default level; one level has no slider.
 	chatPickerOpen(t, tt)
+	chatPickModels(t, tt, "GPT-6-Astra")
 	if err := tt.Click("GPT-6-Luna"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if !tt.HasText(tx.ChatModelOneLevel()) || !tt.HasText("GPT-6-Luna") {
+		t.Fatalf("card %q", tt.Texts())
+	}
+	chatPickerClose(t, tt)
 	if got := chatActed(actions, DoChatModelChoose); len(got) != 2 || got[1].ID != "gpt-6-luna" || got[1].Name != proto.ChatEffortMedium {
 		t.Fatalf("actions %v", got)
 	}
 	p.AgentModel = ChatModelState{ID: "gpt-6-luna", Effort: proto.ChatEffortMedium}
 	tt.Frame()
 	chatPickerOpen(t, tt)
-	if tt.HasText(tx.ChatEffortUltra()) || !tt.HasText(tx.ChatEffortMedium()) {
+	if tt.HasText(tx.ChatEffortUltra()) || !tt.HasText(tx.ChatModelOneLevel()) || !tt.HasText(tx.ChatModelChange()) {
 		t.Fatalf("options %q", tt.Texts())
 	}
 }
@@ -440,6 +595,7 @@ func TestChatModelGroupsAndSearch(t *testing.T) {
 		}
 	}
 	chatPickerOpen(t, tt)
+	chatPickModels(t, tt, "GPT-6.2 Sol Ultrafast")
 	shot("opencode-chat-model-groups")
 	if !tt.HasText("openai") || !tt.HasText("anthropic") || !tt.HasText("openrouter") || tt.HasText("openai/gpt-6.2-sol") {
 		t.Fatalf("groups show %q", tt.Texts())
@@ -456,6 +612,13 @@ func TestChatModelGroupsAndSearch(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	p := m.Chats[m.Shown]
+	if !tt.HasText(tx.ChatModelOneLevel()) || len(chatActed(actions, DoChatModelChoose)) != 0 {
+		t.Fatalf("Enter in the search left %q", tt.Texts())
+	}
+	// Back on the card, Enter closes the picker: the model goes.
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
 	if got := chatActed(actions, DoChatModelChoose); len(got) != 1 || got[0].ID != "openai/gpt-6.2-sol-fast" || got[0].Name != "" || p.Draft != "Check the migration plan" {
 		t.Fatalf("Enter chose %+v", got)
 	}
@@ -467,6 +630,7 @@ func TestChatModelGroupsAndSearch(t *testing.T) {
 	}
 	// Opened again, the field is empty; a query matching nothing says so.
 	chatPickerOpen(t, tt)
+	chatPickModels(t, tt, "GPT-6.2 Sol Ultrafast")
 	if !tt.HasText("Claude Opus 5.5") {
 		t.Fatalf("the search outlived the picker: %q", tt.Texts())
 	}
@@ -491,7 +655,11 @@ func TestChatPickerSpeed(t *testing.T) {
 			t.Fatalf("%v in %q", err, tt.Texts())
 		}
 		tt.Frame()
-		if got := chatActed(actions, DoChatCommand); len(got) != 1 || got[0].Name != proto.ChatFastOn || p.pickerOpen {
+		if !tt.HasText(tx.ChatPickerRateNote() + " · " + tx.ChatPickerOnClose()) {
+			t.Fatalf("hint: %q", tt.Texts())
+		}
+		chatPickerClose(t, tt)
+		if got := chatActed(actions, DoChatCommand); len(got) != 1 || !slices.Equal(*got[0].Commands, []string{proto.ChatFastOn}) || p.pickerOpen {
 			t.Fatalf("commands %+v, open %v", got, p.pickerOpen)
 		}
 		p.AgentModel.Speed = "fast"
@@ -511,7 +679,8 @@ func TestChatPickerSpeed(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if got := chatActed(actions, DoChatCommand); len(got) != 2 || got[1].Name != proto.ChatFastOff {
+		chatPickerClose(t, tt)
+		if got := chatActed(actions, DoChatCommand); len(got) != 2 || !slices.Equal(*got[1].Commands, []string{proto.ChatFastOff}) {
 			t.Fatalf("commands %+v", got)
 		}
 	})
@@ -541,13 +710,14 @@ func TestChatPickerSpeed(t *testing.T) {
 			tt.SetLocale("en")
 			tt.Frame()
 		}
-		if !tt.HasText(tx.ChatSpeed()) || !tt.HasText(tx.ChatSpeedStandard()) || !tt.HasText(tx.ChatSpeedUltrafast()) {
+		if !tt.HasText(tx.ChatSpeedStandard()) || !tt.HasText(tx.ChatSpeedUltrafast()) {
 			t.Fatalf("speeds missing in %q", tt.Texts())
 		}
 		if err := tt.Click(tx.ChatSpeedUltrafast()); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
+		chatPickerClose(t, tt)
 		if got := chatActed(actions, DoChatModelChoose); len(got) != 1 || got[0].ID != "gpt-6.2-sol" || got[0].Name != proto.ChatEffortHigh ||
 			got[0].Speed != "ultrafast" {
 			t.Fatalf("actions %+v", got)
@@ -566,17 +736,16 @@ func TestChatPickerSpeed(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
+		chatPickerClose(t, tt)
 		if got := chatActed(actions, DoChatModelChoose); len(got) != 2 || got[1].ID != "gpt-6.1-sol" || got[1].Speed != "priority" {
 			t.Fatalf("actions %+v", got)
 		}
-		// A model of no tiers has no speeds; a change of level carries none.
+		// A model of no tiers has no speeds.
 		p.AgentModel = ChatModelState{ID: "gpt-6-luna", Effort: proto.ChatEffortMedium}
 		tt.Frame()
 		chatPickerOpen(t, tt)
-		if tt.HasText(tx.ChatSpeed()) {
+		if tt.HasText(tx.ChatSpeedStandard()) {
 			t.Fatalf("speeds for a model of no tiers: %q", tt.Texts())
 		}
-		p.pickerOpen = false
-		tt.Frame()
 	})
 }

@@ -68,7 +68,7 @@ func chatOpenPicker(m *Model, p *ChatPane, name string) {
 		return
 	}
 	p.pickerOpen, p.modelQuery = true, ""
-	p.orch = chatOrchDraft{}
+	p.pick, p.orch = chatPickDraft{}, chatOrchDraft{}
 	if p.chatSpec().ChatModelRoles && p.AgentModel.ID == proto.ChatModelOrchestrator {
 		// The roles it runs show, ready to change (ADR-0090).
 		chatOrchStart(p)
@@ -289,6 +289,185 @@ func chatSpeedWord(tx locales.Messages, speed string) string {
 	return ""
 }
 
+// chatPickPage is what the picker shows (ADR-0113): its card, or a list of models.
+type chatPickPage int
+
+const (
+	chatPageCard chatPickPage = iota
+	chatPageModels
+	chatPagePlanner
+	chatPageExecutor
+)
+
+// chatPickDraft is what the picker has chosen since it opened (ADR-0113). It goes as
+// the picker closes, and of it only what the user touched and the agent is not on;
+// discard drops it. The Orchestrator's roles are in ChatPane.orch.
+type chatPickDraft struct {
+	page chatPickPage
+	// was says that the picker showed in the last frame; focused that the keyboard
+	// went into it; back that it comes back to the card; listed that the keyboard
+	// went into the list it shows.
+	was, focused, back, listed bool
+	// model is Claude's alias, else an option's ID; effort a level; speed a Codex
+	// service tier. Each counts only with its flag.
+	model, effort, speed          string
+	modelSet, effortSet, speedSet bool
+	ultracode, ultracodeSet       bool
+	fast, fastSet                 bool
+	discard                       bool
+}
+
+// chatPickShown is the picker's settings as it shows them: its draft over what the
+// agent is on.
+type chatPickShown struct {
+	// model is Claude's alias, "" for the agent's own, else an option's ID; changed
+	// says that it is another than the agent's.
+	model   string
+	changed bool
+	option  proto.ChatModelOption
+	listed  bool
+	// efforts are the model's levels, low to high, without Claude's auto; effort is
+	// the one chosen, "" for none told.
+	efforts         []string
+	effort, speed   string
+	ultracode, fast bool
+}
+
+// chatPickResolve lays the draft over the agent's settings: a model chosen and no
+// level brings Codex's model to its default level and leaves Pi's, OpenCode's and
+// agy's to the agent; Claude's level stays.
+func chatPickResolve(p *ChatPane) chatPickShown {
+	am, d, spec := p.AgentModel, p.pick, p.chatSpec()
+	var s chatPickShown
+	if !spec.ChatModelCatalog {
+		if d.modelSet {
+			s.model, s.changed = d.model, d.model == chatModels[0] || !chatModelIs(am, d.model)
+		}
+		s.efforts = chatEfforts[1:]
+		s.effort, s.ultracode, s.fast = am.Effort, am.Ultracode, am.Speed == chatSpeedClaudeFast
+		if d.effortSet {
+			s.effort = d.effort
+		}
+		if d.ultracodeSet {
+			s.ultracode = d.ultracode
+		}
+		if d.fastSet {
+			s.fast = d.fast
+		}
+		return s
+	}
+	s.model = am.ID
+	if d.modelSet {
+		s.model = d.model
+	}
+	s.changed = s.model != am.ID
+	if i := slices.IndexFunc(p.ModelOptions, func(o proto.ChatModelOption) bool { return o.ID == s.model }); i >= 0 {
+		s.option, s.listed = p.ModelOptions[i], true
+	}
+	s.efforts = s.option.Efforts
+	live := spec.ChatModelLive
+	if spec.ChatAPI && live && len(s.efforts) != 0 && !slices.Contains(s.efforts, "") {
+		// OpenCode's first stop is its default, no variant (ADR-0079).
+		s.efforts = append([]string{""}, s.efforts...)
+	}
+	switch {
+	case d.effortSet:
+		s.effort = d.effort
+	case s.changed && live:
+		s.effort = ""
+	case s.changed:
+		s.effort = s.option.DefaultEffort
+		if s.effort == "" && len(s.efforts) != 0 {
+			s.effort = s.efforts[0]
+		}
+	default:
+		s.effort = am.Effort
+	}
+	s.speed = am.Speed
+	if d.speedSet {
+		s.speed = d.speed
+	}
+	return s
+}
+
+// chatPickOrch says that the picker shows the Orchestrator's roles (ADR-0090).
+func chatPickOrch(p *ChatPane, s chatPickShown) bool {
+	return p.chatSpec().ChatModelRoles && s.model == proto.ChatModelOrchestrator && p.orch.on
+}
+
+// chatPickPlan is what the draft sends as the picker closes: Claude's commands in
+// the order they go, model, level, Ultracode, fast mode last, as /fast on may change
+// the model (ADR-0103); else a choice of the catalog's, nil for none.
+func chatPickPlan(p *ChatPane) (commands []string, choose *Action) {
+	am, d, spec := p.AgentModel, p.pick, p.chatSpec()
+	s := chatPickResolve(p)
+	if !spec.ChatModelCatalog {
+		var params []proto.ChatModelParams
+		if s.changed {
+			params = append(params, proto.ChatModelParams{Model: s.model})
+		}
+		if d.effortSet && d.effort != am.Effort {
+			params = append(params, proto.ChatModelParams{Effort: d.effort})
+		}
+		if on := d.ultracode; d.ultracodeSet && on != am.Ultracode {
+			params = append(params, proto.ChatModelParams{Ultracode: &on})
+		}
+		if on := d.fast; d.fastSet && on != (am.Speed == chatSpeedClaudeFast) {
+			params = append(params, proto.ChatModelParams{Fast: &on})
+		}
+		for _, sel := range params {
+			if cmd, ok := proto.ChatModelCommand(spec, sel); ok {
+				commands = append(commands, cmd)
+			}
+		}
+		return commands, nil
+	}
+	if chatPickOrch(p, s) {
+		o := p.orch
+		same := am.ID == proto.ChatModelOrchestrator && am.Planner.ID == o.planner.ID && am.Planner.Effort == o.planner.Effort &&
+			am.Executor.ID == o.executor.ID && am.Executor.Effort == o.executor.Effort
+		if o.planner.ID == "" || o.executor.ID == "" || same {
+			return nil, nil
+		}
+		roles := [2]proto.ChatModelRole{{ID: o.planner.ID, Effort: o.planner.Effort}, {ID: o.executor.ID, Effort: o.executor.Effort}}
+		return nil, &Action{Kind: DoChatModelChoose, ID: proto.ChatModelOrchestrator, Roles: &roles}
+	}
+	speed := ""
+	if d.speedSet && d.speed != am.Speed {
+		speed = d.speed
+	}
+	if !s.listed || !s.changed && s.effort == am.Effort && speed == "" {
+		return nil, nil
+	}
+	effort := s.effort
+	if !spec.ChatModelLive && !slices.Contains(s.option.Efforts, effort) {
+		// A speed alone keeps the level, or the model's default where it lacks it.
+		effort = s.option.DefaultEffort
+		if effort == "" && len(s.option.Efforts) != 0 {
+			effort = s.option.Efforts[0]
+		}
+	}
+	return nil, &Action{Kind: DoChatModelChoose, ID: s.model, Name: effort, Speed: speed}
+}
+
+// chatPickClose ends the picker as it closed: the draft goes but where the user
+// dropped it (ADR-0113), and the picker starts afresh next time.
+func chatPickClose(m *Model, p *ChatPane, name string) {
+	if !p.pick.discard && chatCanSwitch(p) {
+		commands, choose := chatPickPlan(p)
+		if len(commands) != 0 {
+			m.do(Action{Kind: DoChatCommand, Session: name, Commands: &commands})
+		} else if choose != nil {
+			choose.Session = name
+			m.do(*choose)
+		}
+	}
+	p.pick, p.orch, p.modelQuery = chatPickDraft{}, chatOrchDraft{}, ""
+}
+
+// chatPickTop says that a level is a top one, whose knob carries the flame (ADR-0113).
+func chatPickTop(level string) bool { return level == "max" || level == proto.ChatEffortUltra }
+
 // chatPicker builds the picker's button on the box's bar, the model and the level of
 // thinking as the record says them, and the picker under it while it is open.
 func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string) {
@@ -341,103 +520,309 @@ func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 			chatOpenPicker(m, p, name)
 		}
 	}
-	var search ui.Element
-	searching := false
-	widget.Popover(c, b, &p.pickerOpen, func(panel ui.Element) { search, searching = chatPickerPanel(c, t, m, p, name, panel) })
-	if searching && !p.searchShown {
-		// The search field takes the keyboard as it shows (ADR-0081): after the
-		// popover noted the focus it came with, to give it back.
-		search.Focus()
+	var f chatPickFocus
+	widget.Popover(c, b, &p.pickerOpen, func(panel ui.Element) { f = chatPickerPanel(c, t, m, p, name, panel) })
+	// The keyboard goes into the picker as it opens, and to the search field as it
+	// shows (ADR-0081, 0113): after the popover noted the focus it came with, to
+	// give it back.
+	switch {
+	case f.searching && !p.searchShown:
+		f.search.Focus()
+	case f.hasCard && (!p.pick.focused || p.pick.back):
+		f.card.Focus()
+		p.pick.focused, p.pick.back = true, false
+	case f.hasList && !f.searching && !p.pick.listed:
+		// With no search field, the list holds the keyboard: Escape on it goes back.
+		f.list.Focus()
 	}
-	p.searchShown = searching
+	p.pick.listed = f.hasList
+	p.searchShown = f.searching
+	if p.pick.was && !p.pickerOpen {
+		chatPickClose(m, p, name)
+	}
+	p.pick.was = p.pickerOpen
 }
 
-// chatPickerPanel builds the picker: the models, the levels and ultracode, the one the
-// agent is on marked, and what choosing does to the next sessions. A choice closes it,
-// and its command goes as a send would; the Chat then waits for the result (ADR-0024).
-// While nothing can go it shows why, all of it disabled. It returns the search field
-// over a long catalog, and whether there is one.
-func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, panel ui.Element) (search ui.Element, searching bool) {
+// chatPickFocus is where the keyboard goes in the picker: the card's slider or its
+// body, the list's search field or its body.
+type chatPickFocus struct {
+	card, search, list          ui.Element
+	hasCard, searching, hasList bool
+}
+
+// chatPickerPanel builds the picker: its card, or the list of models it opened
+// (ADR-0113). While nothing can go it shows why, all of it disabled. On the card,
+// Escape drops the draft and closes it, and Enter closes it, which sends; on a
+// list Escape goes back to the card.
+func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, panel ui.Element) (f chatPickFocus) {
 	tx := locales.In(c.Locale())
-	am := p.AgentModel
 	can := chatCanSwitch(p)
-	send := func(selection proto.ChatModelParams) {
-		cmd, ok := proto.ChatModelCommand(p.chatSpec(), selection)
-		if !ok {
-			return
-		}
-		p.pickerOpen = false
-		m.do(Action{Kind: DoChatCommand, Session: name, Name: cmd})
-	}
-	inset := t.Space(2.5)
-	heading := func(s string) {
-		text(c, s, t.Type.Caption, t.Color.TextMuted).Margin(t.Space(2), inset, t.Space(1), inset)
-	}
-	line := func() {
-		ui.Box(c).Height(1).Shrink(0).Margin(t.Space(1), t.Space(1)).Background(t.Color.Hairline)
-	}
-	panel.Width(t.Layout.MenuMin + t.Space(45)).Padding(t.Space(1)).Children(func() {
-		if !can {
-			why := chatSendWord(tx, p.Send)
-			if p.Send == ChatSendRunning {
-				why = tx.ChatModelBusy()
+	panel.Width(t.Layout.MenuMin + t.Space(35)).Padding(t.Space(1)).Children(func() {
+		// The body takes the keyboard where the card has no slider: Enter closes it
+		// rather than open the list again from the model's button.
+		body := ui.Column(c.Key("chat-pick-body")).Focusable().FocusRing(false).Children(func() {
+			if !can {
+				why := chatSendWord(tx, p.Send)
+				if p.Send == ChatSendRunning {
+					why = tx.ChatModelBusy()
+				}
+				para(c, why, t.Type.Small, t.Color.TextSecondary).Margin(t.Space(2), t.Space(2.5), t.Space(1), t.Space(2.5))
+				chatPickLine(c, t)
 			}
-			para(c, why, t.Type.Small, t.Color.TextSecondary).Margin(t.Space(2), inset, t.Space(1), inset)
-			line()
-		}
-		heading(tx.ChatModel())
-		if p.chatSpec().ChatModelCatalog {
-			search, searching = chatCatalogPicker(c, t, m, p, name, can, inset, heading, line)
-			return
-		}
-		for _, alias := range chatModels {
-			note := ""
-			if alias == chatModels[0] {
-				note = tx.ChatModelDefaultNote()
-			}
-			if chatPickerRow(c, t, alias, chatModelLabel(tx, alias), note, can, chatModelIs(am, alias), inset) {
-				send(proto.ChatModelParams{Model: alias})
-			}
-		}
-		line()
-		heading(tx.ChatEffort())
-		labels := make([]string, len(chatEfforts))
-		for i, level := range chatEfforts {
-			labels[i] = chatEffortWord(tx, level)
-		}
-		// At one address from frame to frame, for the indicator to slide (Segmented), and
-		// set from the record each frame: a choice shows as the agent takes it.
-		sel := ui.Local(panel, "chat-effort", func() int { return -1 })
-		*sel = slices.Index(chatEfforts, am.Effort)
-		ui.Row(c).Margin(0, inset, t.Space(1.5), inset).Children(func() {
-			seg := widget.Segmented(c, sel, labels, widget.Disabled(!can)).Label(tx.ChatEffort())
-			if seg.Changed() && can && *sel >= 0 {
-				send(proto.ChatModelParams{Effort: chatEfforts[*sel]})
+			if p.pick.page == chatPageCard {
+				f.card, f.hasCard = chatPickCard(c, t, m, p, name, can)
+			} else {
+				f.search, f.searching = chatPickList(c, t, m, p, name, can)
 			}
 		})
-		line()
-		on := am.Ultracode
-		ui.Column(c).Margin(t.Space(1.5), inset, t.Space(1.5), inset).Gap(t.Space(.5)).Children(func() {
-			sw := widget.Switch(c, &on, tx.ChatUltracode(), widget.Disabled(!can))
-			if sw.Changed() && can {
-				send(proto.ChatModelParams{Ultracode: &on})
+		if f.hasCard && f.card == (ui.Element{}) {
+			f.card = body
+		}
+		if p.pick.page != chatPageCard {
+			f.list, f.hasList = body, true
+		}
+		if body.Shortcut(0, ui.KeyEscape) {
+			if p.pick.page != chatPageCard {
+				p.pick.page, p.pick.back, p.modelQuery = chatPageCard, true, ""
+			} else {
+				p.pick.discard, p.pickerOpen = true, false
 			}
-			para(c, tx.ChatUltracodeNote(), t.Type.Small, t.Color.TextMuted)
-		})
-		// Fast mode bills at a higher rate and Claude keeps it for new sessions: a
-		// switch of its own, as Ultracode, not a step along the levels (ADR-0103).
-		fast := am.Speed == chatSpeedClaudeFast
-		ui.Column(c).Margin(t.Space(2), inset, t.Space(1.5), inset).Gap(t.Space(.5)).Children(func() {
-			sw := widget.Switch(c, &fast, tx.ChatFast(), widget.Disabled(!can))
-			if sw.Changed() && can {
-				send(proto.ChatModelParams{Fast: &fast})
-			}
-			para(c, tx.ChatFastNote(), t.Type.Small, t.Color.TextMuted)
-		})
-		line()
-		para(c, tx.ChatModelSaved(), t.Type.Small, t.Color.TextMuted).Margin(t.Space(1.5), inset, t.Space(2), inset)
+		} else if p.pick.page == chatPageCard && body.Shortcut(0, ui.KeyEnter) {
+			p.pickerOpen = false
+		}
 	})
-	return search, searching
+	return f
+}
+
+func chatPickLine(c *ui.Context, t *theme.Tokens) {
+	ui.Box(c).Height(1).Shrink(0).Margin(t.Space(1), t.Space(1)).Background(t.Color.Hairline)
+}
+
+// chatPickCard builds the card (ADR-0113): the level in large type over the model,
+// which opens the list; the slider; Claude's fast mode and Ultracode or Codex's
+// speeds; and a line of what to know. It returns where the keyboard goes as it
+// shows, its slider or none, and whether there is anything.
+func chatPickCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, can bool) (focus ui.Element, ok bool) {
+	tx := locales.In(c.Locale())
+	am, spec := p.AgentModel, p.chatSpec()
+	catalog, live := spec.ChatModelCatalog, spec.ChatModelLive
+	inset := t.Space(2.5)
+	if catalog && (p.ModelsLoading || len(p.ModelOptions) == 0 && !p.ModelMenuReady) {
+		status := tx.ChatCodexModelsUnavailable()
+		if live {
+			status = tx.ChatLiveModelsUnavailable()
+		}
+		if p.ModelsLoading {
+			status = tx.ChatCodexModelsLoading()
+			if live {
+				status = tx.ChatLiveModelsLoading()
+			}
+		} else if p.ModelConflict {
+			if !can && p.Send == ChatModelConflict {
+				return focus, false // The reason already heads the panel.
+			}
+			status = tx.ChatModelConflict()
+		}
+		para(c, status, t.Type.Small, t.Color.TextMuted).Margin(t.Space(2), inset, t.Space(2), inset)
+		return focus, false
+	}
+	if p.ModelConflict && am.ID != "" {
+		// What the picker shows is the TUI's selection; it can be adopted here
+		// as well as in the terminal (ADR-0080). It goes at once.
+		told := chatModelName(am)
+		if am.Effort != "" {
+			told += " · " + textsafe.Line(am.Effort, chatModelMost)
+		}
+		adopt := !p.Sending && (can || p.Send == ChatModelConflict)
+		if chatPickerRow(c, t, "adopt", tx.ChatModelAdopt(), told, adopt, false, inset) {
+			p.pick.discard, p.pickerOpen = true, false
+			m.do(Action{Kind: DoChatModelChoose, Session: name, ID: am.ID, Name: am.Effort})
+		}
+		chatPickLine(c, t)
+	}
+	enabled := can && !p.ModelConflict
+	s := chatPickResolve(p)
+	orch := chatPickOrch(p, s)
+	if orch {
+		chatOrchFit(p)
+	}
+	// The model's name: the alias chosen, else the agent's own.
+	model := chatModelName(am)
+	switch {
+	case !catalog && s.model != "":
+		model = chatModelLabel(tx, s.model)
+	case catalog && s.listed:
+		model = chatModelName(ChatModelState{ID: s.option.ID, Name: s.option.Name})
+	}
+	if model == "" {
+		model = tx.ChatModel()
+	}
+	levels := len(s.efforts) >= 2 && !orch
+	title, titleInk, sub := tx.ChatEffort(), t.Color.TextMuted, model
+	switch {
+	case !levels:
+		title, titleInk, sub = model, t.Color.Text, tx.ChatModelChange()
+	case s.effort == "auto" && !catalog:
+		title, titleInk = tx.ChatEffortAuto(), t.Color.Text
+	case slices.Contains(s.efforts, s.effort):
+		title, titleInk = chatChoiceWord(tx, spec, s.effort), t.Color.Text
+	case s.effort == "" && s.changed && live:
+		title, titleInk = tx.ChatEffortAgentDefault(), t.Color.Text
+	}
+	commands, choose := chatPickPlan(p)
+	changed := len(commands) != 0 || choose != nil
+	var slider ui.Element
+	hasSlider := false
+	ui.Box(c).Margin(t.Space(2), 0, 0, 0).Children(func() {
+		ui.Column(c).AlignItems(ui.Center).Gap(t.Space(.5)).Padding(0, t.Space(8)).Children(func() {
+			text(c, title, t.Type.Heading, titleInk).SingleLine().Shrink(1).MinWidth(0)
+			chatPickModelButton(c, t, "chat-pick-model", sub, tx.ChatModel()+" "+model, enabled, func() {
+				p.pick.page = chatPageModels
+			})
+		})
+		if changed {
+			undo := ui.ButtonBase(c.Key("chat-pick-undo")).Absolute().Top(0).Right(t.Space(1)).
+				Size(t.Height.Compact, t.Height.Compact).Radius(t.Radius.Md).Center().
+				Label(tx.ChatPickerUndo()).Tooltip(tx.ChatPickerUndo()).TextColor(t.Color.TextSecondary)
+			if undo.Hovered() {
+				undo.Background(t.Color.StateHover)
+			}
+			undo.Children(func() { icons.Icon(c, icons.RotateCcw, t.Icon.Small) })
+			if undo.Clicked() {
+				page := p.pick.page
+				p.pick = chatPickDraft{was: true, focused: true, back: true, page: page}
+				p.orch = chatOrchDraft{}
+				if spec.ChatModelRoles && am.ID == proto.ChatModelOrchestrator {
+					chatOrchStart(p)
+				}
+			}
+		}
+	})
+	if orch {
+		slider, hasSlider = chatOrchRoles(c, t, p, enabled)
+	} else if levels {
+		ui.Row(c).Margin(t.Space(3), inset, 0, inset).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+			if !catalog {
+				lead := widget.LevelLead(c.Key("chat-pick-auto"), tx.ChatEffortAuto(), s.effort == "auto", widget.Disabled(!enabled))
+				if lead.Clicked() && enabled && s.effort != "auto" {
+					p.pick.effort, p.pick.effortSet = "auto", true
+				}
+			}
+			stops := make([]widget.SliderStop, len(s.efforts))
+			for i, e := range s.efforts {
+				stops[i] = widget.SliderStop{Label: chatChoiceWord(tx, spec, e), Top: chatPickTop(e)}
+			}
+			sel := slices.Index(s.efforts, s.effort) // Claude's auto is none of them
+			slider = widget.LevelSlider(c.Key("chat-pick-levels"), &sel, stops, widget.Disabled(!enabled)).Label(tx.ChatEffort())
+			hasSlider = true
+			if slider.Changed() && enabled && sel >= 0 {
+				p.pick.effort, p.pick.effortSet = s.efforts[sel], true
+			}
+		})
+	} else if catalog && s.listed {
+		text(c, tx.ChatModelOneLevel(), t.Type.Small, t.Color.TextMuted).Margin(t.Space(3), inset, 0, inset).AlignSelf(ui.Center)
+	}
+	if !catalog {
+		// Fast mode bills at a higher rate and Claude keeps it for new sessions:
+		// a switch of its own, not a step along the levels (ADR-0103).
+		ui.Row(c).Margin(t.Space(3), inset, 0, inset).Gap(t.Space(1)).Justify(ui.Center).Children(func() {
+			if chatChoiceToggle(c, t, "chat-pick-fast", tx.ChatFast(), tx.ChatFastNote(), s.fast, enabled) {
+				p.pick.fast, p.pick.fastSet = !s.fast, true
+			}
+			if chatChoiceToggle(c, t, "chat-pick-ultracode", tx.ChatUltracode(), tx.ChatUltracodeNote(), s.ultracode, enabled) {
+				p.pick.ultracode, p.pick.ultracodeSet = !s.ultracode, true
+			}
+		})
+	} else if speeds := chatSpeeds(s.option.Tiers); !live && len(speeds) != 0 && !orch {
+		// Codex's speed is a service tier of the model's (ADR-0103).
+		labels := make([]string, len(speeds))
+		for i, speed := range speeds {
+			labels[i] = chatSpeedWord(tx, speed)
+		}
+		// At one address from frame to frame, for the indicator to slide (Segmented).
+		sel := &p.pickSpeed
+		*sel = slices.Index(speeds, s.speed)
+		ui.Row(c).Margin(t.Space(3), inset, 0, inset).Justify(ui.Center).Children(func() {
+			seg := widget.Segmented(c.Key("chat-pick-speeds"), sel, labels, widget.Disabled(!enabled), widget.Compact()).
+				Label(tx.ChatSpeed()).Tooltip(tx.ChatSpeedNote())
+			if seg.Changed() && enabled && *sel >= 0 {
+				p.pick.speed, p.pick.speedSet = speeds[*sel], true
+			}
+		})
+	}
+	hint := ""
+	switch {
+	case !changed && orch:
+		hint = tx.ChatModelOrchestratorNote()
+	case !changed && !catalog:
+		hint = tx.ChatModelSaved()
+	case !changed && !live:
+		hint = tx.ChatCodexModelSession()
+	case changed:
+		hint = tx.ChatPickerOnClose()
+		note := ""
+		switch {
+		case !catalog && p.pick.effortSet && p.pick.effort == "max" && am.Effort != "max":
+			note = tx.ChatPickerMaxNote()
+		case !catalog && p.pick.ultracodeSet && p.pick.ultracode && !am.Ultracode:
+			note = tx.ChatPickerUltracodeNote()
+		case !catalog && p.pick.fastSet && p.pick.fast && am.Speed != chatSpeedClaudeFast,
+			catalog && p.pick.speedSet && p.pick.speed != chatSpeedStandard && p.pick.speed != am.Speed:
+			note = tx.ChatPickerRateNote()
+		}
+		if note != "" {
+			hint = note + " · " + hint
+		}
+	}
+	ui.Box(c).Height(t.Height.Chip).Margin(t.Space(2.5), inset, t.Space(1.5), inset).Center().Tooltip(hint).Children(func() {
+		text(c, hint, t.Type.Caption, t.Color.TextMuted).SingleLine().Shrink(1).MinWidth(0)
+	})
+	if hasSlider && enabled {
+		return slider, true
+	}
+	return ui.Element{}, true
+}
+
+// chatPickModelButton is the model under the level, which opens the list: its name
+// and an arrow.
+func chatPickModelButton(c *ui.Context, t *theme.Tokens, key, label, name string, can bool, open func()) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).Disabled(!can).Height(t.Height.Compact).Shrink(1).MinWidth(0).
+		Padding(0, t.Space(1.5), 0, t.Space(2)).Gap(t.Space(.5)).Radius(t.Radius.Md).AlignItems(ui.Center).
+		Label(name).Transition(t.Motion.Colors())
+	if !can {
+		b.Opacity(t.Opacity.Disabled)
+	} else if b.Hovered() {
+		b.Background(t.Color.StateHover)
+	}
+	b.Children(func() {
+		text(c, label, t.Type.Small, t.Color.TextSecondary).SingleLine().Shrink(1).MinWidth(0)
+		icon(c, icons.ChevronRight, t.Icon.Small, t.Color.TextMuted)
+	})
+	if b.Clicked() && can {
+		open()
+	}
+	return b
+}
+
+// chatChoiceToggle is one of Claude's switches on the card, fast mode and Ultracode:
+// a capsule on the slider's track, filled as its stretch while on (ADR-0113), with
+// what it does as its tooltip. It reports a click.
+func chatChoiceToggle(c *ui.Context, t *theme.Tokens, key, label, note string, on, can bool) bool {
+	s := t.LevelSlider
+	b := ui.ButtonBase(c.Key(key)).Height(t.Segmented.ItemHeight).Radius(t.Segmented.ItemHeight/2).Padding(0, t.Space(3)).
+		AlignItems(ui.Center).Label(label).Tooltip(note).Disabled(!can).Transition(t.Motion.Colors())
+	fg, bg := t.Color.TextSecondary, s.Track
+	if on {
+		fg, bg = s.Knob, s.Fill
+	} else if b.Hovered() {
+		fg = t.Color.Text
+	}
+	b.Background(bg)
+	if !can {
+		b.Opacity(t.Opacity.Disabled)
+	}
+	b.Children(func() { text(c, label, t.Type.Label, fg) })
+	return b.Clicked() && can
 }
 
 func chatPickerRow(c *ui.Context, t *theme.Tokens, id, label, note string, can, selected bool, inset float32) bool {
@@ -462,69 +847,80 @@ func chatPickerRow(c *ui.Context, t *theme.Tokens, id, label, note string, can, 
 	return row.Clicked() && can
 }
 
-func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, can bool, inset float32, heading func(string), line func()) (field ui.Element, search bool) {
+// chatPickList builds the picker's list of models (ADR-0113): a way back to the
+// card and a title, the search field over a long one (ADR-0081), the models with
+// the chosen one ticked. A choice goes back to the card. The Orchestrator's roles
+// list their candidates the same way. It returns the search field, and whether
+// there is one.
+func chatPickList(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, can bool) (field ui.Element, search bool) {
 	tx := locales.In(c.Locale())
-	am := p.AgentModel
-	spec := p.chatSpec()
+	am, spec := p.AgentModel, p.chatSpec()
 	live := spec.ChatModelLive
-	if p.ModelsLoading || len(p.ModelOptions) == 0 && !p.ModelMenuReady {
-		status := tx.ChatCodexModelsUnavailable()
-		if live {
-			status = tx.ChatLiveModelsUnavailable()
+	inset := t.Space(2.5)
+	enabled := can && !p.ModelConflict
+	s := chatPickResolve(p)
+	page := p.pick.page
+	back := func() { p.pick.page, p.pick.back, p.modelQuery = chatPageCard, true, "" }
+	title := tx.ChatModel()
+	switch page {
+	case chatPagePlanner:
+		title = tx.ChatModelPlannerList()
+	case chatPageExecutor:
+		title = tx.ChatModelExecutorList()
+	}
+	ui.Row(c).Height(t.Height.Control).Shrink(0).Gap(t.Space(1)).AlignItems(ui.Center).Margin(0, 0, t.Space(1), 0).Children(func() {
+		b := ui.ButtonBase(c.Key("chat-pick-back")).Size(t.Height.Control, t.Height.Control).Shrink(0).Radius(t.Radius.Md).
+			Center().Label(tx.ChatPickerBack()).Tooltip(tx.ChatPickerBack()).TextColor(t.Color.TextSecondary)
+		if b.Hovered() {
+			b.Background(t.Color.StateHover)
 		}
-		if p.ModelsLoading {
-			status = tx.ChatCodexModelsLoading()
-			if live {
-				status = tx.ChatLiveModelsLoading()
+		b.Children(func() { icons.Icon(c, icons.ArrowLeft, t.Icon.Small) })
+		if b.Clicked() {
+			back()
+		}
+		text(c, title, t.Type.Label, t.Color.TextSecondary).SingleLine().Shrink(1).MinWidth(0)
+	})
+	if !spec.ChatModelCatalog {
+		for _, alias := range chatModels {
+			note := ""
+			if alias == chatModels[0] {
+				note = tx.ChatModelDefaultNote()
 			}
-		} else if p.ModelConflict {
-			if !can && p.Send == ChatModelConflict {
-				return // The reason already heads the panel.
+			chosen := s.model == alias || s.model == "" && chatModelIs(am, alias)
+			if chatPickerRow(c, t, alias, chatModelLabel(tx, alias), note, enabled, chosen, inset) {
+				p.pick.model, p.pick.modelSet = alias, true
+				back()
 			}
-			status = tx.ChatModelConflict()
 		}
-		para(c, status, t.Type.Small, t.Color.TextMuted).Margin(t.Space(1), inset, t.Space(2), inset)
-		return
+		return field, false
 	}
-	choose := func(id, effort, speed string) {
-		p.pickerOpen = false
-		m.do(Action{Kind: DoChatModelChoose, Session: name, ID: id, Name: effort, Speed: speed})
-	}
-	if p.ModelConflict && am.ID != "" {
-		// What the picker shows is the TUI's selection; it can be adopted here
-		// as well as in the terminal (ADR-0080).
-		told := chatModelName(am)
-		if am.Effort != "" {
-			told += " · " + textsafe.Line(am.Effort, chatModelMost)
+	options, chosen := p.ModelOptions, s.model
+	var role *proto.ChatModelRole
+	if page != chatPageModels && p.ModelRoles != nil {
+		options, role = p.ModelRoles.Planners, &p.orch.planner
+		if page == chatPageExecutor {
+			options, role = p.ModelRoles.Executors, &p.orch.executor
 		}
-		adopt := !p.Sending && (can || p.Send == ChatModelConflict)
-		if chatPickerRow(c, t, "adopt", tx.ChatModelAdopt(), told, adopt, false, inset) {
-			choose(am.ID, am.Effort, "")
-		}
-		line()
-	}
-	var efforts, tiers []string
-	defaultEffort := ""
-	if i := slices.IndexFunc(p.ModelOptions, func(o proto.ChatModelOption) bool { return o.ID == am.ID }); i >= 0 {
-		efforts, tiers, defaultEffort = p.ModelOptions[i].Efforts, p.ModelOptions[i].Tiers, p.ModelOptions[i].DefaultEffort
+		chosen = role.ID
 	}
 	pick := func(option proto.ChatModelOption) {
-		if spec.ChatModelRoles && option.ID == proto.ChatModelOrchestrator {
-			// Its roles come first; Apply sends them (ADR-0090).
-			chatOrchStart(p)
-			return
+		switch {
+		case role != nil:
+			*role = chatOrchRole(proto.ChatModelRole{ID: option.ID, Effort: role.Effort}, options)
+		case spec.ChatModelRoles && option.ID == proto.ChatModelOrchestrator:
+			// Its roles show on the card; they go as the picker closes (ADR-0090).
+			p.pick.model, p.pick.modelSet = option.ID, true
+			if !p.orch.on {
+				chatOrchStart(p)
+			}
+		default:
+			p.pick.model, p.pick.modelSet, p.orch.on = option.ID, true, false
+			// The level follows the model, as resolved.
+			p.pick.effort, p.pick.effortSet = "", false
 		}
-		effort := option.DefaultEffort
-		if live {
-			effort = ""
-		} else if effort == "" {
-			effort = option.Efforts[0]
-		}
-		choose(option.ID, effort, "")
+		back()
 	}
-	enabled := can && !p.ModelConflict
-	// A long catalog has a search field over it, the keyboard in it (ADR-0081).
-	search = len(p.ModelOptions) > chatModelSearchMore && !p.ModelConflict
+	search = len(options) > chatModelSearchMore && !p.ModelConflict
 	query := ""
 	if search {
 		query = p.modelQuery
@@ -536,20 +932,20 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 				FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
 		})
 	}
-	groups, many := chatModelGroups(p.ModelOptions, live, query)
+	groups, many := chatModelGroups(options, live && role == nil, query)
 	if search && field.Submitted() && enabled {
 		// Enter takes the first match that is a change.
 	first:
 		for _, g := range groups {
 			for _, option := range g.options {
-				if option.ID != am.ID {
+				if option.ID != chosen {
 					pick(option)
 					break first
 				}
 			}
 		}
 	}
-	rows := float32(5)
+	rows := float32(chatModelSearchMore)
 	if search {
 		rows = 7
 	}
@@ -567,65 +963,16 @@ func chatCatalogPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, na
 					Margin(top, inset, t.Space(.5), inset)
 			}
 			for _, option := range g.options {
-				current := am.ID == option.ID
 				label := chatModelName(ChatModelState{ID: option.ID, Name: option.Name})
-				// The Orchestrator it runs opens its roles again.
-				again := spec.ChatModelRoles && option.ID == proto.ChatModelOrchestrator && !p.orch.on
-				if chatPickerRow(c, t, option.ID, label, "", enabled, current, inset) && (!current || again) {
+				if chatPickerRow(c, t, option.ID, label, "", enabled, option.ID == chosen, inset) {
 					pick(option)
 				}
 			}
 		}
 	})
-	if p.ModelMenuReady && chatPickerRow(c, t, "native-menu", tx.ChatModelNativeMenu(), "", can, false, inset) {
-		p.pickerOpen = false
+	if role == nil && p.ModelMenuReady && chatPickerRow(c, t, "native-menu", tx.ChatModelNativeMenu(), "", can, false, inset) {
+		p.pick.discard, p.pickerOpen = true, false
 		m.do(Action{Kind: DoChatModelMenu, Session: name})
-	}
-	if spec.ChatModelRoles && p.orch.on && p.ModelRoles != nil {
-		chatOrchPicker(c, t, m, p, name, can && !p.ModelConflict, inset, heading, line)
-	} else if len(efforts) != 0 {
-		line()
-		if spec.ChatAPI && live {
-			heading(tx.ChatModelVariant())
-			if !slices.Contains(efforts, "") {
-				efforts = append([]string{""}, efforts...)
-			}
-		} else {
-			heading(tx.ChatEffort())
-		}
-		ui.Row(c).Wrap().Gap(t.Space(1)).Margin(0, inset, t.Space(1.5), inset).Children(func() {
-			for _, effort := range efforts {
-				if chatChoiceChip(c, t, "effort-"+effort, chatChoiceWord(tx, spec, effort), "", effort == am.Effort, can && !p.ModelConflict) {
-					choose(am.ID, effort, "")
-				}
-			}
-		})
-	}
-	// Codex's speed is a service tier of the model's (ADR-0103). A choice keeps the
-	// model and its level, and only it carries the speed: a change of model or level
-	// leaves the speed to Codex, which keeps it where the model has it.
-	if speeds := chatSpeeds(tiers); !live && len(speeds) != 0 {
-		line()
-		heading(tx.ChatSpeed())
-		ui.Row(c).Wrap().Gap(t.Space(1)).Margin(0, inset, t.Space(1), inset).Children(func() {
-			for _, speed := range speeds {
-				if chatChoiceChip(c, t, "speed-"+speed, chatSpeedWord(tx, speed), "", speed == am.Speed, enabled) {
-					effort := am.Effort
-					if !slices.Contains(efforts, effort) {
-						effort = defaultEffort
-					}
-					if effort == "" {
-						effort = efforts[0]
-					}
-					choose(am.ID, effort, speed)
-				}
-			}
-		})
-		para(c, tx.ChatSpeedNote(), t.Type.Small, t.Color.TextMuted).Margin(0, inset, t.Space(1.5), inset)
-	}
-	if !live {
-		line()
-		para(c, tx.ChatCodexModelSession(), t.Type.Small, t.Color.TextMuted).Margin(t.Space(1.5), inset, t.Space(2), inset)
 	}
 	return field, search
 }
