@@ -30,6 +30,7 @@ type turnsState struct {
 type turnsRecord struct {
 	skipFirst    bool
 	forward      chatForward
+	rewind       *chatRewind
 	identity     string
 	size, cursor int64
 	rows         []proto.ChatRow
@@ -109,21 +110,49 @@ func (r *turnsRecord) trim() {
 }
 
 func turnsReadInitial(ctx context.Context, f *os.File, reader chatReader, size int64) (*turnsRecord, error) {
-	r := &turnsRecord{size: size}
-	floor := max(int64(0), size-turnsScanBytes)
-	reverse := chatReverse{f: f, floor: floor}
-	end, err := reverse.previous(ctx, size+1)
-	if err != nil {
+	r := &turnsRecord{}
+	if steps, ok := reader.(chatStepReader); ok {
+		r.rewind = &chatRewind{}
+		// The index stops at the last complete line, even with a partial tail.
+		if err := r.rewind.scan(ctx, f, steps, size); err != nil {
+			return nil, err
+		}
+	}
+	if err := r.readTail(ctx, f, reader, size); err != nil {
 		return nil, err
 	}
-	r.cursor = end
+	return r, nil
+}
+
+func (r *turnsRecord) readTail(ctx context.Context, f *os.File, reader chatReader, size int64) error {
+	floor := max(int64(0), size-turnsScanBytes)
+	reverse := chatReverse{f: f, floor: floor}
+	var end int64
+	var validity chatRecordValidity
+	if r.rewind != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		end = max(floor, r.rewind.end)
+		validity = r.rewind.invalid
+	} else {
+		var err error
+		end, err = reverse.previous(ctx, size+1)
+		if err != nil {
+			return err
+		}
+	}
+	*r = turnsRecord{size: size, cursor: end, identity: r.identity, rewind: r.rewind}
 	if end == floor && floor > 0 {
 		// No complete line occurs within the bounded tail. The fragment is
-		// skipped when its newline arrives; never scan beyond the initial cap.
-		r.cursor, r.partial, r.skipFirst = floor, true, true
-		r.forward = chatForward{pending: true, start: floor, scanned: size}
+		// skipped when its newline arrives, but the rewind index needs its start.
+		if r.rewind != nil {
+			r.cursor = r.rewind.end
+		}
+		r.partial, r.skipFirst = true, true
+		r.forward = chatForward{pending: true, start: r.cursor, scanned: size}
 		r.rows = []proto.ChatRow{{Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeSkipped}}
-		return r, nil
+		return nil
 	}
 	a := &turnsReader{chatReader: reader}
 	cursor, starts := end, 0
@@ -131,21 +160,25 @@ func turnsReadInitial(ctx context.Context, f *os.File, reader chatReader, size i
 	for cursor > floor && starts < turnsKeep {
 		start, err := reverse.previous(ctx, cursor)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if start == floor && floor > 0 {
 			boundary, err := chatBoundary(f, floor, size)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if !boundary {
 				r.partial = true
 				break
 			}
 		}
+		if !validity.valid(start) {
+			cursor = start
+			continue
+		}
 		rows, err := chatRecord(f, a, start, cursor)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if r.lastAt == "" {
 			r.lastAt = a.at
@@ -176,12 +209,17 @@ func turnsReadInitial(ctx context.Context, f *os.File, reader chatReader, size i
 		r.rows = []proto.ChatRow{{Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeSkipped}}
 	}
 	r.trim()
-	return r, nil
+	return nil
 }
 
 func (r *turnsRecord) append(ctx context.Context, f *os.File, reader chatReader, size int64) error {
 	r.forward.f = f
 	a := &turnsReader{chatReader: reader}
+	var steps chatStepScan
+	if r.rewind != nil {
+		steps.reader = reader.(chatStepReader)
+	}
+	rewound := false
 	for r.cursor < size {
 		next, err := r.forward.next(ctx, r.cursor, size)
 		if err != nil {
@@ -190,7 +228,16 @@ func (r *turnsRecord) append(ctx context.Context, f *os.File, reader chatReader,
 		if next == r.cursor {
 			break
 		}
-		if r.skipFirst {
+		if r.rewind != nil {
+			step, user, numbered, err := steps.step(&r.forward, r.cursor, next)
+			if err != nil {
+				return err
+			}
+			if r.rewind.append(r.cursor, next, step, user, numbered) {
+				rewound = true
+			}
+		}
+		if r.skipFirst || rewound {
 			r.skipFirst = false
 			r.cursor = next
 			continue
@@ -215,6 +262,10 @@ func (r *turnsRecord) append(ctx context.Context, f *os.File, reader chatReader,
 			r.summaries = nil
 		}
 	}
+	if rewound {
+		// The index now covers the entire batch, including any later rewinds.
+		return r.readTail(ctx, f, reader, size)
+	}
 	r.size = size
 	return nil
 }
@@ -232,8 +283,7 @@ func (s *serveState) turnsSnapshot(ctx context.Context, steps bool) []proto.Pane
 				}
 				spec, ok := proto.LookupAgent(a.Kind)
 				reader, supported := lookupAdapter(a.Kind).(chatReader)
-				// This rollup reads physical file order. Branched Chat readers expose
-				// the selected branch in chat.subscribe.
+				// Branched Chat readers expose the selected branch in chat.subscribe.
 				if !ok || !spec.Chat || spec.ChatTree || !supported || !reader.ChatPath(a.TranscriptPath) {
 					continue
 				}
