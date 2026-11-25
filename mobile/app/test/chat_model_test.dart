@@ -255,6 +255,59 @@ void main() {
     expect(_userRows(chatOf(store, 'attach')), ['/effort auto']);
   });
 
+  testWidgets(
+    'on glass the knob is a disc at rest; a lens rises while it is held or slides, and settles after',
+    skip: !glassAvailable,
+    (tester) async {
+      await pumpChat(tester, chatStore(material: GlassMaterial.glass), 'attach');
+      await _openBar(tester);
+      final lens = find.descendant(of: find.byType(EffortSlider), matching: find.byType(GlassLens));
+      expect(lens, findsNothing, reason: 'at rest (ADR-0115)');
+
+      // Held: up before it moves.
+      final finger = await tester.startGesture(_stop(tester, 2, 5));
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(lens, findsOneWidget);
+      expect(tester.getSize(lens).width, greaterThan(ModelSize.knob), reason: 'a little larger than the disc');
+      // Dragged to the top level: up all the way, the flame over a halo.
+      for (var i = 0; i < 8; i++) {
+        await finger.moveBy(Offset((_stop(tester, 4, 5).dx - _stop(tester, 2, 5).dx) / 8, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+      expectSliderTitle('最高', 'Opus 5.5');
+      expect(lens, findsOneWidget, reason: 'still held');
+      expect(flames(find.byType(EffortSlider)), findsNWidgets(2));
+      await finger.up();
+      await settle(tester);
+      expect(lens, findsNothing, reason: 'settled');
+      expect(flames(find.byType(EffortSlider)), findsOneWidget, reason: 'on the disc');
+
+      // A tap: it rises, slides, and settles.
+      await tester.tapAt(_stop(tester, 1, 5));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(lens, findsOneWidget);
+      await settle(tester);
+      expect(lens, findsNothing);
+      expectSliderTitle('中', 'Opus 5.5');
+
+      // With reduced motion no lens rises (DESIGN-mobile §12).
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        disableAnimations: true,
+      );
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await tester.pump();
+      final held = await tester.startGesture(_stop(tester, 3, 5));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(lens, findsNothing);
+      await held.up();
+      await tester.pump();
+      expect(lens, findsNothing);
+    },
+  );
+
   testWidgets('the sheet changes the model and Ultracode; they go one by one, each after the last shows', (
     tester,
   ) async {

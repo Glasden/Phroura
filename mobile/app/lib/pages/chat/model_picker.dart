@@ -55,6 +55,10 @@ abstract final class ModelSize {
   /// The flame in the knob at the top level (ADR-0113).
   static const flame = 18.0;
 
+  /// The knob's lens, risen, against its disc at rest (ADR-0115): a little
+  /// taller than the bar, so that it reads as a bead over it.
+  static const lensRise = 1.5;
+
   /// The list over the model row: width, corner, a row's least height, and
   /// its right edge in from the screen's.
   static const listWidth = 236.0;
@@ -452,8 +456,9 @@ class _GaugePainter extends CustomPainter {
 }
 
 /// The effort bar (§5.4): glass, 60 high; Claude's "auto" capsule at its
-/// left end, then a track of stops. The picked stretch fills in Inverse to a
-/// glass lens on the picked stop. Tap a stop or drag along the track.
+/// left end, then a track of stops. The picked stretch fills in Inverse round
+/// an OnInverse knob on the picked stop, which rises into a glass lens while
+/// it is held or slides. Tap a stop or drag along the track.
 class EffortSlider extends StatefulWidget {
   const EffortSlider({
     super.key,
@@ -491,15 +496,153 @@ class EffortSlider extends StatefulWidget {
   State<EffortSlider> createState() => _EffortSliderState();
 }
 
-class _EffortSliderState extends State<EffortSlider> {
-  /// The lens bends more while the finger holds it.
-  final _lift = ValueNotifier<double>(_rest);
-  static const _rest = .85;
+class _EffortSliderState extends State<EffortSlider> with TickerProviderStateMixin {
+  /// How far the knob's lens has risen out of its disc, 0 to 1 (DESIGN-mobile
+  /// §12, ADR-0115): up while a finger is on the track and while the knob
+  /// slides to another stop, back down once it is there.
+  late final _lift = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 150),
+    reverseDuration: const Duration(milliseconds: 260),
+  );
+
+  /// The wait for the knob to get to its stop before the lens settles; a
+  /// controller, not a timer, so that it ends with the slider.
+  late final _dwell = AnimationController(vsync: this, duration: ModelSize.knobMotion);
+  int _settling = 0;
+  bool _holding = false;
+
+  /// Whether the lens rises at all: there is a shader to make it, and motion.
+  bool _rises = false;
+
+  double get _risen => _rises ? Curves.easeOut.transform(_lift.value) : 0;
+
+  void _rise() {
+    if (!_rises) return;
+    _settling++;
+    _dwell.stop();
+    _lift.forward();
+  }
+
+  void _settle() {
+    if (!_rises) return;
+    final mine = ++_settling;
+    _dwell.forward(from: 0).whenCompleteOrCancel(() {
+      if (mounted && mine == _settling && !_holding) _lift.reverse();
+    });
+  }
+
+  void _hold(bool on) {
+    _holding = on;
+    on ? _rise() : _settle();
+  }
+
+  @override
+  void didUpdateWidget(EffortSlider old) {
+    super.didUpdateWidget(old);
+    // The knob goes to another stop: up while it slides.
+    if (old.picked != widget.picked && old.levels.contains(old.picked) && widget.levels.contains(widget.picked)) {
+      _rise();
+      _settle();
+    }
+  }
 
   @override
   void dispose() {
     _lift.dispose();
+    _dwell.dispose();
     super.dispose();
+  }
+
+  /// Without the shader: an Inverse disc over the quieter fill, the flame
+  /// OnInverse on it (canvas J3, solid).
+  Widget _solidKnob(
+    Tokens t, {
+    required bool flame,
+    required double dim,
+    required double shown,
+    required BoxShadow shadow,
+  }) => Center(
+    child: SizedBox.square(
+      dimension: ModelSize.knob,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: t.color.inverse.withValues(alpha: t.color.inverse.a * dim * shown),
+          boxShadow: [shadow.copyWith(color: shadow.color.withValues(alpha: shadow.color.a * shown))],
+        ),
+        child: flame
+            ? Center(
+                child: Opacity(
+                  opacity: dim * shown,
+                  child: PhIconView(PhIcon.flame, size: ModelSize.flame, color: t.color.onInverse),
+                ),
+              )
+            : null,
+      ),
+    ),
+  );
+
+  /// With the shader: at rest an OnInverse disc in the fill's round end, as
+  /// the sheet's level bar and the desktop's slider; held or sliding, a clear
+  /// lens rises out of it, a little larger, and bends the fill's edge, which
+  /// draws back to the stop's center under it. The lens is not always there:
+  /// at rest it showed the fill's edge as half a dark disc and half a light
+  /// one, a drop stuck on the bar.
+  Widget _glassKnob(
+    Tokens t, {
+    required bool flame,
+    required double dim,
+    required double shown,
+    required BoxShadow shadow,
+  }) {
+    final k = _risen, rest = 1 - k;
+    final lens = ModelSize.knob * (1 + (ModelSize.lensRise - 1) * k);
+    Widget flameIn(Color color) => PhIconView(PhIcon.flame, size: ModelSize.flame, color: color);
+    return Stack(
+      alignment: Alignment.center,
+      clipBehavior: Clip.none,
+      children: [
+        if (k < 1)
+          SizedBox.square(
+            dimension: ModelSize.knob,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: t.color.onInverse.withValues(alpha: t.color.onInverse.a * dim * shown * rest),
+                boxShadow: [shadow.copyWith(color: shadow.color.withValues(alpha: shadow.color.a * shown * rest))],
+              ),
+            ),
+          ),
+        // Its own refraction fades with what is on the bar, never under an
+        // Opacity; it comes by rising, as the tabs' lens.
+        if (k > .01)
+          OverflowBox(
+            maxWidth: lens,
+            maxHeight: lens,
+            child: SizedBox.square(
+              dimension: lens,
+              child: GlassLens(radius: lens / 2, lift: _lift, fade: shown),
+            ),
+          ),
+        // On the disc the flame is in the fill's ink, as the level bar's.
+        if (flame && rest > .01) Opacity(opacity: dim * shown * rest, child: flameIn(t.color.inverse)),
+        // The lens shows the fill's edge bent across it, dark on one side and
+        // light on the other: OnInverse over a soft Inverse halo reads on
+        // both, as an icon over a picture.
+        if (flame && k > .01)
+          Opacity(
+            opacity: dim * shown * k,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 1.6, sigmaY: 1.6), child: flameIn(t.color.inverse)),
+                flameIn(t.color.onInverse),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 
   @override
@@ -516,6 +659,7 @@ class _EffortSliderState extends State<EffortSlider> {
     // fill and an Inverse knob over it (canvas J3, solid).
     final solid = !GlassScope.of(context).shader;
     final shadow = GlassStyle.of(context).lensShadow;
+    _rises = !solid && !reduce;
     return SizedBox(
       height: ModelSize.bar,
       child: LayoutBuilder(
@@ -539,7 +683,7 @@ class _EffortSliderState extends State<EffortSlider> {
 
           final dotOn = faded(solid ? t.color.textSecondary : t.color.onInverse.withValues(alpha: t.dark ? .42 : .6));
           final fill = solid ? t.color.text.withValues(alpha: t.dark ? .2 : .13) : t.color.inverse;
-          final fillTo = sel < 0 ? 0.0 : (solid ? math.min(track, center(sel) + inner / 2) : center(sel));
+          final fillTo = sel < 0 ? 0.0 : math.min(track, center(sel) + inner / 2);
           final dotOff = faded(t.color.textMuted.withValues(alpha: .55));
           // The glass alone, which may still have the input's shape; what is on
           // it goes over it, at its own place, and fades by itself.
@@ -587,14 +731,19 @@ class _EffortSliderState extends State<EffortSlider> {
                   height: inner,
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTapUp: (d) => pickAt(d.localPosition.dx),
+                    onTapDown: (_) => _hold(true),
+                    onTapUp: (d) {
+                      _hold(false);
+                      pickAt(d.localPosition.dx);
+                    },
+                    onTapCancel: () => _hold(false),
                     onHorizontalDragStart: (d) {
-                      _lift.value = 1;
+                      _hold(true);
                       pickAt(d.localPosition.dx);
                     },
                     onHorizontalDragUpdate: (d) => pickAt(d.localPosition.dx),
-                    onHorizontalDragEnd: (_) => _lift.value = _rest,
-                    onHorizontalDragCancel: () => _lift.value = _rest,
+                    onHorizontalDragEnd: (_) => _hold(false),
+                    onHorizontalDragCancel: () => _hold(false),
                     child: DecoratedBox(
                       decoration: BoxDecoration(color: t.chip, borderRadius: BorderRadius.circular(inner / 2)),
                       child: Stack(
@@ -607,10 +756,22 @@ class _EffortSliderState extends State<EffortSlider> {
                             top: 0,
                             bottom: 0,
                             width: fillTo,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: sel < 0 ? fill.withValues(alpha: 0) : faded(fill),
-                                borderRadius: BorderRadius.circular(inner / 2),
+                            // Its round end holds the knob; under the risen lens it draws back
+                            // to the stop's center and goes square, an edge the lens shows
+                            // straight: bent, the round end looked like a mushroom's cap.
+                            child: AnimatedBuilder(
+                              animation: _lift,
+                              builder: (context, _) => Padding(
+                                padding: EdgeInsets.only(right: _risen * inner / 2),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: sel < 0 ? fill.withValues(alpha: 0) : faded(fill),
+                                    borderRadius: BorderRadius.horizontal(
+                                      left: const Radius.circular(inner / 2),
+                                      right: Radius.circular(inner / 2 * (1 - _risen)),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -668,49 +829,18 @@ class _EffortSliderState extends State<EffortSlider> {
                   key: const ValueKey('knob'),
                   duration: motion,
                   curve: curve,
-                  left: left + center(sel) - ModelSize.knob / 2,
-                  top: inset + (inner - ModelSize.knob) / 2,
-                  width: ModelSize.knob,
-                  height: ModelSize.knob,
+                  left: left + center(sel) - inner / 2,
+                  top: inset,
+                  width: inner,
+                  height: inner,
                   child: IgnorePointer(
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (solid)
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: t.color.inverse.withValues(alpha: t.color.inverse.a * dim * shown),
-                              boxShadow: [
-                                shadow.copyWith(color: shadow.color.withValues(alpha: shadow.color.a * shown)),
-                              ],
-                            ),
-                          )
-                        else
-                          GlassLens(radius: ModelSize.knob / 2, lift: _lift, fade: shown),
-                        if (topLevel(levels[sel]))
-                          // The lens shows the fill's edge bent across it, dark on
-                          // one side and light on the other: OnInverse over a soft
-                          // Inverse halo reads on both, as an icon over a picture.
-                          // The solid knob is all Inverse: OnInverse alone.
-                          Center(
-                            child: Opacity(
-                              opacity: dim * shown,
-                              child: Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  if (!solid)
-                                    ImageFiltered(
-                                      imageFilter: ImageFilter.blur(sigmaX: 1.6, sigmaY: 1.6),
-                                      child: PhIconView(PhIcon.flame, size: ModelSize.flame, color: t.color.inverse),
-                                    ),
-                                  PhIconView(PhIcon.flame, size: ModelSize.flame, color: t.color.onInverse),
-                                ],
-                              ),
-                            ),
+                    child: solid
+                        ? _solidKnob(t, flame: topLevel(levels[sel]), dim: dim, shown: shown, shadow: shadow)
+                        : AnimatedBuilder(
+                            animation: _lift,
+                            builder: (context, _) =>
+                                _glassKnob(t, flame: topLevel(levels[sel]), dim: dim, shown: shown, shadow: shadow),
                           ),
-                      ],
-                    ),
                   ),
                 ),
             ],
