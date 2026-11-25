@@ -3786,6 +3786,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - `order`：`cost`、`tokens`、`requests` 之一，都是从大到小，同值按 `key` 排；没有 `cost` 的组按 0 排在有的后面。`tokens` 是 `input`、`cacheRead`、`cacheWrite5m`、`cacheWrite1h`、`cacheWrite`、`output` 之和（`reasoning` 已含在 `output` 里）。不给时按 `key` 排。
 - `limit`：1–200；`offset`：0 起的整数，默认 0。只能和 `order` 一起用。`order`、`limit` 都不能和含 `day`、`month` 的 `by` 一起用。
 - `scan`：默认 true；false 时不叫统计进程扫描，直接读账本现有的。同一页接连发的几个查询，第一个扫描，其余用 false，可以用上下面的缓存。
+- `maxAge`：0–60000 的整数，毫秒，只能和 `"scan": false` 一起给。大于 0 时，serve 可以用不早于这么多毫秒之前读出的账本作答，即使账本之后又追加了行；没给或 0 时账本变了就重读。用户在一页里接连换选择时，几个查询用同一份账本，又不用每次重读（ADR-0111）。
 - `utcOffset`：分钟，−840–840 的整数，只影响 `day`、`month` 的分界，默认 0。
 - 不合格回 `invalid_params`。
 - **处理**：`scan` 不是 false 时先叫统计进程扫一次（`stats.scan`，最多等 30 秒；进程不在或超时就用账本现有的），再读范围涉及的月份（`.gz` 也读），按 §6.35 合并、计价、分组。

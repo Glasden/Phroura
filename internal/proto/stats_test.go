@@ -405,6 +405,7 @@ func TestStatsSummaryRankingValidation(t *testing.T) {
 		`"by":["project"],"projects":[]`,
 		`"by":["agent","session","origin"],"filter":{"account":"","project":"","model":""},"projects":["/"]`,
 		`"order":"tokens","limit":1,"offset":0,"scan":false`,
+		`"scan":false,"maxAge":30000`, `"scan":false,"maxAge":0`, `"scan":false,"maxAge":60000`,
 		`"order":"requests","offset":5001`,
 	} {
 		checkChatVector(t, json.RawMessage("{"+window+","+fields+"}"), &StatsSummaryParams{})
@@ -422,6 +423,8 @@ func TestStatsSummaryRankingValidation(t *testing.T) {
 		`"order":"cost","limit":0`, `"order":"cost","limit":201`, `"order":"cost","limit":null`,
 		`"order":"cost","offset":-1`, `"order":"cost","offset":1.5`, `"order":"cost","offset":null`,
 		`"scan":null`, `"scan":"false"`,
+		`"maxAge":30000`, `"scan":true,"maxAge":30000`, `"scan":false,"maxAge":-1`, `"scan":false,"maxAge":60001`,
+		`"scan":false,"maxAge":null`, `"scan":false,"maxAge":1.5`,
 	} {
 		var p StatsSummaryParams
 		if err := json.Unmarshal([]byte("{"+window+","+fields+"}"), &p); err == nil && p.Validate() == nil {

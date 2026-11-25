@@ -34,8 +34,9 @@ const (
 	MaxStatsSummaryGroups    = 3
 	MaxStatsSummaryProjects  = 64
 	MaxStatsSummaryLimit     = 200
-	MaxStatsSummaryTitle     = 200 // Unicode code points
-	MaxStatsUTCOffset        = 840 // minutes, in either direction
+	MaxStatsSummaryMaxAge    = 60000 // milliseconds
+	MaxStatsSummaryTitle     = 200   // Unicode code points
+	MaxStatsUTCOffset        = 840   // minutes, in either direction
 	MaxStatsRequestIDBytes   = 256
 	MaxStatsTokens           = 1_000_000_000_000
 	MaxStatsPricesBytes      = 256 << 10
@@ -537,10 +538,13 @@ type StatsSummaryParams struct {
 	Limit     *int              `json:"limit,omitempty"`
 	Offset    *int              `json:"offset,omitempty"`
 	Scan      *bool             `json:"scan,omitempty"`
+	// MaxAge lets a query with Scan false be answered from a ledger read
+	// at most this many milliseconds ago, though it has changed since.
+	MaxAge *int `json:"maxAge,omitempty"`
 }
 
 func (p *StatsSummaryParams) UnmarshalJSON(b []byte) error {
-	if err := rejectNullStatsFields(b, "by", "utcOffset", "projects", "filter", "order", "limit", "offset", "scan"); err != nil {
+	if err := rejectNullStatsFields(b, "by", "utcOffset", "projects", "filter", "order", "limit", "offset", "scan", "maxAge"); err != nil {
 		return err
 	}
 	type plain StatsSummaryParams
@@ -611,6 +615,9 @@ func (p *StatsSummaryParams) Validate() *Error {
 		}
 	default:
 		return Errorf(CodeInvalidParams, "invalid stats summary order")
+	}
+	if p.MaxAge != nil && (p.Scan == nil || *p.Scan || *p.MaxAge < 0 || *p.MaxAge > MaxStatsSummaryMaxAge) {
+		return Errorf(CodeInvalidParams, "invalid stats summary maxAge")
 	}
 	if p.Limit != nil && (*p.Limit < 1 || *p.Limit > MaxStatsSummaryLimit) || p.Offset != nil && *p.Offset < 0 {
 		return Errorf(CodeInvalidParams, "invalid stats summary pagination")
