@@ -27,6 +27,8 @@ const (
 	ChatNoticeInfo        = "info"
 	ChatNoticeSkipped     = "skipped"
 	ChatNoticeWake        = "wake"
+	// A recap the agent wrote after the user stepped away (ADR-0119).
+	ChatNoticeRecap = "recap"
 	// agy Orchestrator's handoffs (ADR-0112): to the planning model, with the
 	// execution model's report, and back to the execution model, with the plan.
 	ChatNoticeToPlanner    = "toPlanner"
@@ -96,7 +98,7 @@ func (p *ChatSubscribeParams) Validate() *Error {
 	if p.AgentSessionID != "" || !validAbsolutePath(p.Path) || path.Clean(p.Path) != p.Path || (p.After == nil) != (p.File == "") || p.After != nil && *p.After < 0 {
 		return Errorf(CodeInvalidParams, "invalid chat transcript subscription")
 	}
-	if p.Session != "" && (!spec.ChatTree && !spec.ChatQueueScreen || !validTarget(p.Session)) {
+	if p.Session != "" && (!spec.ChatSubscribeSession() || !validTarget(p.Session)) {
 		return Errorf(CodeInvalidParams, "invalid chat subscription session")
 	}
 	return nil
@@ -266,6 +268,10 @@ type ChatRowsParams struct {
 	Delegations *ChatDelegations `json:"delegations,omitempty"`
 	// Queue is the TUI's send queue (ADR-0098), whole when it changes.
 	Queue *ChatQueue `json:"queue,omitempty"`
+	// Suggestion and Recap are read from the TUI's screen (ADR-0119), whole when
+	// they change; an empty one says there is none.
+	Suggestion *ChatSuggestion `json:"suggestion,omitempty"`
+	Recap      *ChatRecap      `json:"recap,omitempty"`
 }
 type ChatRow struct {
 	Offset       int64    `json:"offset"`
@@ -355,6 +361,9 @@ func (p *ChatRowsParams) Validate() *Error {
 	}
 	if p.Queue != nil && (!p.Queue.Valid() || p.Ended) {
 		return Errorf(CodeInvalidParams, "invalid chat rows queue")
+	}
+	if p.Suggestion != nil && (!p.Suggestion.Valid() || p.Ended) || p.Recap != nil && (!p.Recap.Valid() || p.Ended) {
+		return Errorf(CodeInvalidParams, "invalid chat rows screen notes")
 	}
 	if p.Model != nil && (!p.Model.Valid() || p.Reset && p.File == "" || p.Ended) {
 		return Errorf(CodeInvalidParams, "invalid chat rows model settings")

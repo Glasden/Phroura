@@ -114,7 +114,15 @@ func TestChatSubscribeSessionForScreenQueue(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	if e := (&ChatSubscribeParams{SubscriptionID: "cs_1", Agent: AgentClaude, Path: "/home/u/.claude/projects/p/x.jsonl", Session: "ph-web-1"}).Validate(); e == nil {
-		t.Fatal("Claude takes no subscription session")
+	// Claude takes it to read the suggestion in its input box (ADR-0119).
+	if e := (&ChatSubscribeParams{SubscriptionID: "cs_1", Agent: AgentClaude, Path: "/home/u/.claude/projects/p/x.jsonl", Session: "ph-web-1"}).Validate(); e != nil {
+		t.Fatal(e)
+	}
+	for _, s := range Agents {
+		if s.Chat && !s.ChatAPI && !s.ChatSubscribeSession() {
+			if e := (&ChatSubscribeParams{SubscriptionID: "cs_1", Agent: s.Kind, Path: "/home/u/x.jsonl", Session: "ph-web-1"}).Validate(); e == nil {
+				t.Errorf("%s took a subscription session", s.Kind)
+			}
+		}
 	}
 }

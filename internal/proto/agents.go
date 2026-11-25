@@ -94,6 +94,10 @@ type AgentSpec struct {
 	// and ChatWithdraw act on that queue (§6.34). ChatQueueScreen: the queue shows only
 	// on the screen, so its Chat subscription takes the session to read it (§6.13).
 	ChatSteer, ChatSteerTurn, ChatSendNow, ChatWithdraw, ChatQueueScreen bool
+	// ChatSuggestScreen: the prompt suggestion in its input box shows only on the
+	// screen; ChatRecapScreen: so does its recap. Either has its Chat subscription
+	// take the session to read them (§6.13, ADR-0119).
+	ChatSuggestScreen, ChatRecapScreen bool
 	// ChatSteerDefaultKey says that the TUI's own default key already submits only in
 	// its composer: nothing to set up, the process's key bindings checked (agy, ADR-0100).
 	ChatSteerDefaultKey bool
@@ -258,23 +262,24 @@ var Agents = []AgentSpec{
 		ChatSpeeds:  []string{ChatSpeedFast, ChatSpeedStandard}, ChatModelFast: true,
 		Kind:  AgentClaude,
 		Stats: true, StatsOTel: true, StatsOTelIDs: true,
-		Statusline:       StatuslineSpec{Prefix: ClaudeStatuslinePrefix, Suffix: ClaudeStatuslineSuffix, Command: ClaudeStatuslineCommand, UserMerged: true},
-		StatuslineWindow: true,
-		Chat:             true,
-		ChatSearch:       true,
-		ChatSend:         true,
-		ChatPrompt:       true,
-		ChatKeys:         true,
-		ChatFill:         true,
-		ChatInterrupt:    true,
-		ChatSteer:        true,
-		ChatSendNow:      true,
-		ChatWithdraw:     true,
-		ChatClear:        "\x03",
-		ChatAttachments:  true,
-		ChatImageWait:    true,
-		ChatModel:        true,
-		ModelCatalog:     true,
+		Statusline:        StatuslineSpec{Prefix: ClaudeStatuslinePrefix, Suffix: ClaudeStatuslineSuffix, Command: ClaudeStatuslineCommand, UserMerged: true},
+		StatuslineWindow:  true,
+		Chat:              true,
+		ChatSearch:        true,
+		ChatSend:          true,
+		ChatPrompt:        true,
+		ChatKeys:          true,
+		ChatFill:          true,
+		ChatInterrupt:     true,
+		ChatSteer:         true,
+		ChatSuggestScreen: true,
+		ChatSendNow:       true,
+		ChatWithdraw:      true,
+		ChatClear:         "\x03",
+		ChatAttachments:   true,
+		ChatImageWait:     true,
+		ChatModel:         true,
+		ModelCatalog:      true,
 		// A paste that starts with ! turns Claude's box into shell mode, and Enter
 		// runs it (S24, 2.1.323). Its slash commands are Chat's to send.
 		ChatTerminalPrefixes: "!",
@@ -316,6 +321,7 @@ var Agents = []AgentSpec{
 		ChatSendNow:            true,
 		ChatWithdraw:           true,
 		ChatQueueScreen:        true,
+		ChatRecapScreen:        true,
 		ChatAttachments:        true,
 		ChatModel:              true,
 		ChatModelCatalog:       true,
@@ -418,6 +424,12 @@ func (s AgentSpec) ChatImagePath(p string) bool {
 		names = chatImageNames
 	}
 	return slices.Contains(names, strings.ToLower(path.Ext(p)))
+}
+
+// ChatSubscribeSession says that a transcript subscription takes the session
+// whose pane it reads: for a tree (pi) or what shows only on the screen (§6.13).
+func (s AgentSpec) ChatSubscribeSession() bool {
+	return s.ChatTree || s.ChatQueueScreen || s.ChatSuggestScreen || s.ChatRecapScreen
 }
 
 // LookupAgent returns the registered specification for kind.
