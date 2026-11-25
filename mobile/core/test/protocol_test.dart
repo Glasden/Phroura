@@ -28,7 +28,7 @@ void main() {
     expect(TmuxSnapshot.fromJson(snapshot.toJson()).toJson(), snapshot.toJson());
   });
   test('every chat.rows, history and ChatRow vector roundtrips', () {
-    int updates = 0, rows = 0;
+    int updates = 0, rows = 0, recapNotices = 0;
     final speeds = <Object?>[];
     for (final key in ['6.13.0', '6.13.1']) {
       for (final line in (copies[key] as String).split('\n')) {
@@ -43,7 +43,13 @@ void main() {
         } else if (j.containsKey('offset')) {
           final r = ChatRow.fromJson(j);
           for (final e in j.entries) {
-            expect(r.toJson()[e.key], e.value);
+            final value = e.key == 'at' ? DateTime.parse(e.value as String).toUtc().toIso8601String() : e.value;
+            expect(r.toJson()[e.key], value);
+          }
+          if (r.notice == 'recap') {
+            expect(r.kind, 'notice');
+            expect(r.text, isNotEmpty);
+            recapNotices++;
           }
           rows++;
         } else if (j.containsKey('start')) {
@@ -54,7 +60,30 @@ void main() {
     }
     expect(updates, greaterThan(10));
     expect(rows, greaterThan(10));
+    expect(recapNotices, 1);
     expect(speeds, ['priority']);
+  });
+  test('screen updates ignore unknown fields and tolerate malformed values', () {
+    final wrongObjects = ChatUpdate.fromJson({'suggestion': true, 'recap': 'summary'});
+    expect(wrongObjects.suggestion, isNull);
+    expect(wrongObjects.recap, isNull);
+    expect(wrongObjects.toJson(), isNot(contains('suggestion')));
+    expect(wrongObjects.toJson(), isNot(contains('recap')));
+
+    final wrongText = ChatUpdate.fromJson({
+      'suggestion': {'text': 10, 'future': 'value'},
+      'recap': {'text': false, 'next': 'stray next', 'truncated': true},
+    });
+    expect(wrongText.suggestion?.text, isEmpty);
+    expect(wrongText.recap?.text, isEmpty);
+    expect(wrongText.toJson()['suggestion'], isEmpty);
+    expect(wrongText.toJson()['recap'], isEmpty);
+    expect(ChatSuggestion.fromJson({'text': '汉' * 342}).text, isEmpty);
+    expect(ChatRecap.fromJson({'text': 'one\nline'}).text, isEmpty);
+
+    final recap = ChatRecap.fromJson({'text': 'summary', 'next': 4, 'truncated': true, 'future': false});
+    expect(recap.toJson(), {'text': 'summary', 'truncated': true});
+    expect(ChatRecap.fromJson(recap.toJson()).toJson(), recap.toJson());
   });
   test('OpenCode subscribes by session and reloads the latest page on reconnect (§6.13)', () async {
     final subscription = jsonMap(jsonDecode(copies['6.13.3'] as String));

@@ -419,20 +419,35 @@ class Turn {
   /// What it does now, while it is open.
   LiveStep? live;
 
+  /// Recaps the agent wrote of where the work stands, after it (ADR-0119):
+  /// under the turn, not part of its reply, its end or how long it took.
+  final recaps = <ChatRow>[];
+
   /// Stable while the turn's first row is: for keys and folds.
   String get id {
-    final first = rows.firstOrNull;
+    final first = rows.firstOrNull ?? recaps.firstOrNull;
     return first == null ? 'turn:$index' : 'turn:${first.offset}:${first.index}';
   }
 
   /// The text rows of the final reply.
   Iterable<ChatRow> get replyText => reply.where((r) => r.kind == 'text');
 
-  /// Its first and last rows.
-  ChatRow get first => user ?? notice ?? (process.isNotEmpty ? process.first : reply.first);
-  ChatRow get last => reply.isNotEmpty ? reply.last : (process.isNotEmpty ? process.last : (notice ?? user)!);
+  /// Its first and last rows, its recaps among them.
+  ChatRow get first {
+    final r = user ?? notice ?? (process.isNotEmpty ? process.first : reply.firstOrNull);
+    final c = recaps.firstOrNull;
+    return r == null || c != null && _before(c, r) ? c! : r;
+  }
 
-  /// Every row of the turn, in order.
+  ChatRow get last {
+    final r = reply.isNotEmpty ? reply.last : (process.isNotEmpty ? process.last : (notice ?? user));
+    final c = recaps.lastOrNull;
+    return r == null || c != null && _before(r, c) ? c! : r;
+  }
+
+  static bool _before(ChatRow a, ChatRow b) => a.offset != b.offset ? a.offset < b.offset : a.index < b.index;
+
+  /// Every row of the turn, in order, but its recaps.
   Iterable<ChatRow> get rows sync* {
     if (user != null) yield user!;
     if (notice != null) yield notice!;
@@ -536,7 +551,9 @@ class Transcript {
 
   bool _shows(Turn now, Turn was, Transcript previous) {
     if (!identical(now.user, was.user) || !identical(now.notice, was.notice) || now.end != was.end) return false;
-    if (!_same(now.process, was.process) || !_same(now.reply, was.reply)) return false;
+    if (!_same(now.process, was.process) || !_same(now.reply, was.reply) || !_same(now.recaps, was.recaps)) {
+      return false;
+    }
     if ((now._beside || was._beside) && !identical(_beside, previous._beside)) return false;
     // A call and its result are one turn's rows, but nothing says so.
     for (final r in now.process) {
@@ -658,7 +675,10 @@ class Transcript {
 
     for (final r in rows) {
       final isNoticeStart = r.kind == 'notice' && (r.notice == 'task' || r.notice == 'wake');
-      if (r.kind == 'user' || isNoticeStart) {
+      if (r.kind == 'notice' && r.notice == 'recap') {
+        if (cur == null) start(Turn(0));
+        cur!.recaps.add(r);
+      } else if (r.kind == 'user' || isNoticeStart) {
         final t = Turn(turns.length);
         if (isNoticeStart) {
           t.notice = r;

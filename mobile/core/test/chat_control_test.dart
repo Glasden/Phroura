@@ -824,8 +824,35 @@ void main() {
     expect(jsonEncode(log.entries), isNot(contains('顺便把 README 也改了')));
   });
 
-  for (final agent in ['codex', 'agy']) {
-    test('$agent can read transcripts from a helper that rejects the queue session parameter', () async {
+  for (final (agent, field, key) in [('claude', 'suggestion', '6.13.6'), ('codex', 'recap', '6.13.7')]) {
+    test('chat.rows $field examples reach the ChatFeed as complete updates (§6.13)', () async {
+      final feed = link.openChat(agent: agent, path: '/fixture/record.jsonl', session: 'ph-web-1');
+      final received = <ChatUpdate>[];
+      final sub = feed.updates.listen(received.add);
+      addTearDown(sub.cancel);
+      final t = await online();
+      final examples = objects(vectors[key] as String).map((example) => jsonMap(example['params'])).toList();
+      for (final params in examples) {
+        t.notify('chat.rows', {...params, 'subscriptionId': feed.subscriptionId});
+      }
+      t.notify('chat.rows', {'subscriptionId': feed.subscriptionId, 'rows': []});
+      await until(() => received.length == examples.length + 1);
+      for (var i = 0; i < examples.length; i++) {
+        final update = received[i];
+        expect(update.rows, isEmpty);
+        expect(field == 'suggestion' ? update.suggestion?.toJson() : update.recap?.toJson(), examples[i][field]);
+        expect(update.toJson()[field], examples[i][field]);
+        expect(ChatUpdate.fromJson(update.toJson()).toJson(), update.toJson());
+      }
+      expect(received.last.suggestion, isNull);
+      expect(received.last.recap, isNull);
+      expect(received.last.toJson(), isNot(contains(field)));
+      expect(jsonEncode(log.entries), isNot(contains(jsonMap(examples.first[field])['text'] as String)));
+    });
+  }
+
+  for (final agent in ['codex', 'agy', 'claude']) {
+    test('$agent can read transcripts from a helper that rejects the screen subscription session', () async {
       final oldHelper = await online();
       oldHelper.handler = (req) {
         if (req['method'] != 'chat.subscribe') return oldHelper.respond(req);

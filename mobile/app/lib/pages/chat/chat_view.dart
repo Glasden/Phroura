@@ -239,6 +239,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   List<FollowItem> _chatItems = const [];
   List<FollowItem>? _stepItems;
 
+  /// The recap Codex's screen shows (ADR-0119) as the conversation's last
+  /// item when the lists were made: its words, what comes next, and when.
+  (String, String, DateTime?)? _screenRecapShown;
+
   /// The side that shows again this frame after it was hidden.
   int? _shownAgain;
 
@@ -773,9 +777,35 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     }
     // The same lists while every turn is the one it was: the sides look
     // through their items only when the list is another one.
-    if (same) return;
-    _chatItems = [for (var i = 0; i < turns.length; i++) turnItem(turns[i], last: i == turns.length - 1)];
-    _stepItems = null;
+    final recap = _screenRecapNow();
+    if (same && recap == _screenRecapShown) return;
+    _screenRecapShown = recap;
+    _chatItems = [
+      for (var i = 0; i < turns.length; i++) turnItem(turns[i], last: i == turns.length - 1),
+      if (recap != null && turns.isNotEmpty) screenRecapItem(recap, after: turns.last.last),
+    ];
+    if (!same) _stepItems = null;
+  }
+
+  /// What Codex's screen shows of a recap (ADR-0119), for under the last
+  /// turn: not under a stretch of the history, which ends elsewhere.
+  (String, String, DateTime?)? _screenRecapNow() {
+    final h = widget.handle;
+    final r = h.windowed ? null : h.screenRecap;
+    return r == null || r.text.isEmpty ? null : (r.text, r.next, h.screenRecapAt);
+  }
+
+  /// Puts the prompt the agent suggests in the input (ADR-0119), to change
+  /// or send: nothing goes until the user sends it.
+  void _fill(String text) {
+    if (_input.text.trim().isNotEmpty) return;
+    _input.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _keyboardWanted = true;
+    _focus.requestFocus();
+    _syncOpen();
   }
 
   /// Timers tick once a second while the agent moves.
@@ -1718,6 +1748,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final oneTurn = pi || _agent == AgentKind.opencode;
     final composing = !widget.record && !gone && !noAgent && !launching && !stateOnly && !panelOpen && !searching;
     final menuOpen = _menu && composing;
+    // Claude's suggested prompt (ADR-0119): the placeholder while it is idle
+    // and nothing is being sent, switched or attached.
+    final suggestion = composing && !running && !waiting && !_sending && !_switch.busy ? handle.suggestion : '';
     final live = widget.live && !handle.state.ended;
     _ticking(live);
 
@@ -1736,7 +1769,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     // OpenCode's TUI holds a selection its session lacks; it can be adopted
     // here, as in the terminal (ADR-0080).
     final conflict = composing && switchWords == null && !running ? handle.modelConflict : null;
-    final foldedSide = _foldedSideFor(context, _placeholderFor(l, _agentName(l, widget.agent ?? session?.agent)));
+    final foldedSide = _foldedSideFor(
+      context,
+      suggestion.isNotEmpty ? suggestion : _placeholderFor(l, _agentName(l, widget.agent ?? session?.agent)),
+    );
     final picking = _picker != _Picker.none;
     // While the agent works, words steer it when its process takes the
     // chords; the TUI's own queue shows above the input (ADR-0098).
@@ -1937,7 +1973,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     under: _barOut,
                     placeholder: attachments.isNotEmpty && (_agent?.attachmentsNeedText ?? false)
                         ? l.chatAttachNeedText(agentName)
-                        : _placeholderFor(l, agentName),
+                        : (suggestion.isNotEmpty && attachments.isEmpty ? suggestion : _placeholderFor(l, agentName)),
+                    onFill: suggestion.isEmpty || attachments.isNotEmpty || picking ? null : () => _fill(suggestion),
+                    fillLabel: l.chatFillLabel(agentName),
                     running: running,
                     model: modelWordsNow,
                     gauge: gaugeAt(levels, agentModel.effort),

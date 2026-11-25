@@ -28,6 +28,19 @@ void main() {
       await shot(tester, 'chat-d2-$look');
     });
 
+    testWidgets('chat recap claude $look', (tester) async {
+      await pumpChat(tester, chatStore(theme: theme, material: material, sessions: recapSessions()), 'claude-recap');
+      await shot(tester, 'chat-recap-claude-$look');
+      await tester.tap(find.byType(TextField));
+      await settle(tester);
+      await shot(tester, 'chat-recap-claude-open-$look');
+    });
+
+    testWidgets('chat recap codex $look', (tester) async {
+      await pumpChat(tester, chatStore(theme: theme, material: material, sessions: recapSessions()), 'codex-recap');
+      await shot(tester, 'chat-recap-codex-$look');
+    });
+
     testWidgets('chat d3 $look', (tester) async {
       await open(tester, r'$2');
       await tester.tap(find.text('动态').first);

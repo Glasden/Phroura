@@ -43,6 +43,8 @@ class FakeSessions extends ChangeNotifier implements SessionsSource {
       Scenario.quiet || Scenario.spawning => of([for (final x in all) x.id == r'$1' ? quietOrders(x, now) : x]),
       Scenario.many => of(manySessions(now)),
       Scenario.cards => of(cardsSessions(now)),
+      Scenario.claudeRecap => FakeSessions([_recapSession(AgentKind.claude, now)], projects: projects),
+      Scenario.codexRecap => FakeSessions([_recapSession(AgentKind.codex, now)], projects: projects),
       _ => of(all),
     };
   }
@@ -365,6 +367,17 @@ List<SessionView> typicalSessions(DateTime now) {
     ),
   ];
 }
+
+SessionView _recapSession(AgentKind agent, DateTime now) => SessionView(
+  id: '${agent.name}-recap',
+  name: 'ph-atlas-web-1',
+  title: '搜索结果页的标签筛选',
+  project: 'atlas-web',
+  path: '/home/u/atlas/web',
+  created: now.subtract(const Duration(hours: 1)),
+  agent: agent,
+  state: SessionState.idle,
+);
 
 /// Canvas E1: nobody waits; the session that asked in D1 is working again.
 SessionView quietOrders(SessionView s, DateTime now) => SessionView(

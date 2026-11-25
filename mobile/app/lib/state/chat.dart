@@ -81,6 +81,13 @@ abstract class ChatHandle implements Listenable {
   /// read-only chat and cleared on conversation change, feed end or link loss.
   ChatQueue get queue;
 
+  /// The prompt Claude offers in its input box, or the empty string.
+  String get suggestion;
+
+  /// Codex's current on-screen recap and the local time its text arrived.
+  ChatRecap? get screenRecap;
+  DateTime? get screenRecapAt;
+
   /// Sends [text] as the user's next message, with the uploaded
   /// [attachments] (server paths, pasted before the words) (protocol §6.20
   /// chat.send): sent, or why not, as the waiting-for-you panel reads it.
@@ -231,6 +238,12 @@ class UnavailableChat extends ChangeNotifier with Unsearchable implements ChatHa
   Steer? get steer => null;
   @override
   ChatQueue get queue => const ChatQueue();
+  @override
+  String get suggestion => '';
+  @override
+  ChatRecap? get screenRecap => null;
+  @override
+  DateTime? get screenRecapAt => null;
   @override
   Future<Sent> sendNow() async => const Sent.not(NotSent.noAgent);
   @override

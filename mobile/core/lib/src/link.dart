@@ -884,8 +884,9 @@ class ChatFeed {
       try {
         await rpc.call('chat.subscribe', params);
       } on RpcError catch (error) {
-        // Older helpers rejected the session parameter for screen queues.
-        if (_closed || (agent != 'codex' && agent != 'agy') || _session == null || error.code != -32602) rethrow;
+        // Older helpers rejected the session parameter for these screen reads.
+        final canRetry = agent == 'codex' || agent == 'agy' || agent == 'claude';
+        if (_closed || !canRetry || _session == null || error.code != -32602) rethrow;
         params.remove('session');
         await rpc.call('chat.subscribe', params);
       }

@@ -47,6 +47,12 @@ enum Scenario {
 
   /// The running Codex session can steer and holds both queue timings.
   steer,
+
+  /// An idle Claude session with a transcript recap and a prompt suggestion.
+  claudeRecap,
+
+  /// An idle Codex session with a recap still on its screen.
+  codexRecap,
 }
 
 /// The tests' clock: Saturday 14 November 2026, 14:20.

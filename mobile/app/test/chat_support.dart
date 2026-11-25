@@ -72,6 +72,25 @@ List<SessionView> chatSessions(DateTime now) => [
   ),
 ];
 
+/// An idle Claude session with a recap in its record and a suggested prompt,
+/// and an idle Codex one with a recap on its screen (ADR-0119).
+SessionView recapSession(String id, AgentKind agent, {SessionState state = SessionState.idle}) => SessionView(
+  id: id,
+  name: 'ph-atlas-web-1',
+  title: '搜索结果页的标签筛选',
+  project: 'atlas-web',
+  path: '/home/u/atlas/web',
+  created: DateTime(2026, 11, 14, 13),
+  agent: agent,
+  state: state,
+  turnStartedAt: state == SessionState.running ? fixedNow.subtract(const Duration(minutes: 1)) : null,
+);
+
+List<SessionView> recapSessions({SessionState claude = SessionState.idle}) => [
+  recapSession('claude-recap', AgentKind.claude, state: claude),
+  recapSession('codex-recap', AgentKind.codex),
+];
+
 PhoneStore chatStore({
   ThemeChoice theme = ThemeChoice.dark,
   GlassMaterial material = GlassMaterial.solid,

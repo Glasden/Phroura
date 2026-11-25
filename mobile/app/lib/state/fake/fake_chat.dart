@@ -54,6 +54,13 @@ class FakeChats implements ChatSource {
       r'$7' => FakeChat(f.older(), model: f.codex, older: f.olderStill(), olderAfter: olderAfter),
       'attach' => FakeChat(f.attached(), model: f.opus),
       'orch' => FakeChat(f.orchestrator(), model: f.orchestratorModel),
+      'claude-recap' => FakeChat(f.claudeRecap(), model: f.opus, suggestion: '把筛选条件同步到 URL'),
+      'codex-recap' => FakeChat(
+        f.codexRecap(),
+        model: f.codex,
+        screenRecap: const ChatRecap(text: '标签筛选和测试已经补齐，多个标签现在可以同时生效。', next: '确认刷新后是否需要保留选中的标签。'),
+        screenRecapAt: f.ago(const Duration(minutes: 2)),
+      ),
       'f2' => FakeChat(
         f.delegating(),
         agents: f.exportAgents,
@@ -125,6 +132,9 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
     this.readOnly = false,
     this._steer,
     this._queue = const ChatQueue(),
+    this._suggestion = '',
+    this._screenRecap,
+    this._screenRecapAt,
     this._mode,
   }) : earlier = [...?earlier],
        _codex = (model?['id'] as String? ?? '').startsWith('gpt-') {
@@ -162,6 +172,9 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   final bool readOnly, _codex;
   Steer? _steer;
   ChatQueue _queue;
+  final String _suggestion;
+  final ChatRecap? _screenRecap;
+  final DateTime? _screenRecapAt;
   String? _mode;
   final _modelTimers = <Timer>[];
 
@@ -170,6 +183,15 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
 
   @override
   ChatQueue get queue => closed || readOnly ? const ChatQueue() : _queue;
+
+  @override
+  String get suggestion => closed || readOnly ? '' : _suggestion;
+
+  @override
+  ChatRecap? get screenRecap => !closed && !readOnly && _screenRecap?.text.isNotEmpty == true ? _screenRecap : null;
+
+  @override
+  DateTime? get screenRecapAt => screenRecap == null ? null : _screenRecapAt;
 
   @override
   String? get mode => closed || readOnly ? null : _mode;
@@ -775,6 +797,19 @@ class _Fixture {
       'go test ./seed/...',
       extra: {'command': true},
     ),
+  ];
+
+  List<ChatRow> claudeRecap() => [
+    user(ago(const Duration(minutes: 10)), '搜索结果页需要支持多个标签同时筛选。'),
+    text(ago(const Duration(minutes: 9)), '已修复标签筛选，选择多个标签后列表会立即更新。'),
+    turnEnd(ago(const Duration(minutes: 9)), 24000),
+    notice(ago(const Duration(minutes: 2)), 'recap', text: '搜索页的多标签筛选已经修好，回归测试也通过了。现在刷新页面会清空筛选条件。'),
+  ];
+
+  List<ChatRow> codexRecap() => [
+    user(ago(const Duration(minutes: 40)), '把标签筛选的逻辑和测试都补齐。'),
+    text(ago(const Duration(minutes: 38)), '已补上多个标签的筛选逻辑，相关测试通过。'),
+    turnEnd(ago(const Duration(minutes: 38)), 48000),
   ];
 
   // F2: a subagent finished and one running, a workflow, a delegated round

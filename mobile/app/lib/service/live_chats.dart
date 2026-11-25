@@ -164,6 +164,9 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   /// to them.
   ChatState _live = ChatState();
   ChatQueue _queue = const ChatQueue();
+  String _suggestion = '';
+  ChatRecap? _screenRecap;
+  DateTime? _screenRecapAt;
   Steer? _steer;
   bool _hasOlder = false, _loadingOlder = false;
   Object? _olderError;
@@ -174,12 +177,20 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   Object _conversationKey = Object();
   final _loadedWaiters = <Completer<void>>[];
 
+  bool get _online => backend.status.value.phase == LinkPhase.online;
+
   @override
   ChatState get state => _stretch?.state ?? _live;
   @override
   ChatState get liveState => _live;
   @override
-  ChatQueue get queue => backend.status.value.phase == LinkPhase.online ? _queue : const ChatQueue();
+  ChatQueue get queue => _online ? _queue : const ChatQueue();
+  @override
+  String get suggestion => _online ? _suggestion : '';
+  @override
+  ChatRecap? get screenRecap => _online ? _screenRecap : null;
+  @override
+  DateTime? get screenRecapAt => _online ? _screenRecapAt : null;
   @override
   Steer? get steer => _steer;
   @override
@@ -214,9 +225,19 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     _snapshot();
   }
 
+  bool get _hasScreenValues =>
+      _queue.items.isNotEmpty || _queue.sendNow || _suggestion.isNotEmpty || _screenRecap != null;
+
+  void _clearScreenValues() {
+    _queue = const ChatQueue();
+    _suggestion = '';
+    _screenRecap = null;
+    _screenRecapAt = null;
+  }
+
   void _linkChanged() {
-    if (_queue.items.isEmpty && !_queue.sendNow) return;
-    if (backend.status.value.phase != LinkPhase.online) _queue = const ChatQueue();
+    if (!_hasScreenValues) return;
+    if (!_online) _clearScreenValues();
     notifyListeners();
   }
 
@@ -228,9 +249,8 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     final nextAgent = fixedAgent ?? presence?.kind;
     final openCode = nextAgent == 'opencode';
     final codex = nextAgent == 'codex';
-    final nextTarget = !readOnly && (nextAgent == 'pi' || nextAgent == 'agy' || openCode || codex)
-        ? session?.name
-        : null;
+    final screenTarget = codex || nextAgent == 'agy' || nextAgent == 'claude';
+    final nextTarget = !readOnly && (nextAgent == 'pi' || openCode || screenTarget) ? session?.name : null;
     final foreground = readOnly || session == null ? null : sessionAgentPane(session, activeOnly: true)?.agent;
     final nextSteer = foreground?.kind == nextAgent && nextAgent != null && AgentKind.of(nextAgent).chatSteer
         ? switch (foreground?.steer) {
@@ -300,15 +320,15 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
       final moved = _feed;
       if (moved != null) unawaited(moved.close());
       _feed = null;
-      // What the TUI's queue holds comes again with the new subscription.
-      _queue = const ChatQueue();
+      // The new subscription will supply the current screen values.
+      _clearScreenValues();
       error = null;
       _openFeed(_generation, nextAgent, nextPath, nextTarget, openCode: false);
       notifyListeners();
       return;
     }
     final enteringFirstRecord = _beforeRecord && sameProcess && nextAgent == agent && nextPath != null;
-    final renamed = (codex || nextAgent == 'agy') && sameProcess && nextPath == path && nextTarget != _target;
+    final renamed = screenTarget && sameProcess && nextPath == path && nextTarget != _target;
     _process = nextProcess;
     _target = nextTarget;
     _beforeRecord = beforeRecord;
@@ -331,7 +351,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     if (old != null) unawaited(old.close());
     _feed = null;
     _live = ChatState();
-    _queue = const ChatQueue();
+    _clearScreenValues();
     if (_stretch != null) _liveEpoch = Object();
     _stretch = null;
     loaded = false;
@@ -367,11 +387,20 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
           if (!current()) return;
           final showing = loaded && error == null && _live.rows.isNotEmpty;
           if (update.ended) {
-            _queue = const ChatQueue();
-          } else if (!readOnly && AgentKind.of(agent).chatSteer && update.queue != null) {
-            final phase = backend.status.value.phase;
+            _clearScreenValues();
+          } else if (!readOnly && (_online || backend.status.value.phase == LinkPhase.connecting)) {
             // Link restores subscriptions just before it reports online.
-            if (phase == LinkPhase.online || phase == LinkPhase.connecting) _queue = update.queue!;
+            if (AgentKind.of(agent).chatSteer && update.queue != null) _queue = update.queue!;
+            if (update.suggestion case final suggestion?) _suggestion = suggestion.text;
+            if (update.recap case final recap?) {
+              if (recap.text.isEmpty) {
+                _screenRecap = null;
+                _screenRecapAt = null;
+              } else {
+                if (recap.text != _screenRecap?.text) _screenRecapAt = DateTime.now();
+                _screenRecap = recap;
+              }
+            }
           }
           _live.apply(update);
           if (_liveModels && !readOnly) _live.model = _liveModel?.toJson();
@@ -403,13 +432,13 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
           if (!current()) return;
           _endedGrace?.cancel();
           _endedGrace = null;
-          _queue = const ChatQueue();
+          _clearScreenValues();
           error = e;
           notifyListeners();
         },
         onDone: () {
-          if (!current() || (_queue.items.isEmpty && !_queue.sendNow)) return;
-          _queue = const ChatQueue();
+          if (!current() || !_hasScreenValues) return;
+          _clearScreenValues();
           notifyListeners();
         },
       );
@@ -1017,7 +1046,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   void close() {
     if (closed) return;
     closed = true;
-    _queue = const ChatQueue();
+    _clearScreenValues();
     _steer = null;
     _mode = null;
     _modelTimer?.cancel();

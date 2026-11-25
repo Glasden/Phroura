@@ -21,6 +21,8 @@ const _queue = ChatQueue(
   items: [ChatQueueItem(text: 'pending', when: 'step', withdrawable: true)],
   sendNow: true,
 );
+const _suggestion = ChatSuggestion(text: '把筛选条件同步到 URL');
+const _recap = ChatRecap(text: '标签筛选已修好。', next: '确认刷新后的行为。');
 
 void main() {
   late FakeBackend backend;
@@ -75,7 +77,7 @@ void main() {
   test('queue is replaced by feed updates and cleared on end, error, path switch and close', () async {
     final h = chats.open(r'$1');
     final feed = backend.feeds.single;
-    expect(feed.session, isNull);
+    expect(feed.session, 'ph-test-1');
     feed.add(const ChatUpdate(queue: _queue));
     feed.add(const ChatUpdate());
     expect(h.queue.items.single.text, 'pending');
@@ -124,6 +126,108 @@ void main() {
     backend.status.value = const LinkStatus(phase: LinkPhase.online);
     expect(visible.last, ['pending']);
     expect(backend.feeds.single, same(feed));
+  });
+
+  test('Claude subscribes by tmux name and clears its suggestion on rename, end and conversation switch', () {
+    final h = chats.open(r'$1');
+    final key = h.conversationKey;
+    final old = backend.feeds.single;
+    expect(old.session, 'ph-test-1');
+    final visible = <String>[];
+    h.addListener(() => visible.add(h.suggestion));
+    old.add(const ChatUpdate(suggestion: _suggestion));
+    old.add(const ChatUpdate());
+    expect(visible.last, _suggestion.text);
+    old.add(const ChatUpdate(suggestion: ChatSuggestion()));
+    expect(visible.last, isEmpty);
+    old.add(const ChatUpdate(suggestion: _suggestion));
+
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(name: 'ph-renamed')]);
+    expect(old.closed, isTrue);
+    expect(h.conversationKey, same(key));
+    expect(visible.last, isEmpty);
+    final next = backend.feeds.last;
+    expect(next.session, 'ph-renamed');
+    expect(next.path, old.path);
+    next.add(const ChatUpdate(suggestion: _suggestion));
+    expect(visible.last, _suggestion.text);
+    next.add(const ChatUpdate(ended: true));
+    expect(visible.last, isEmpty);
+    next.add(const ChatUpdate(reset: true, suggestion: _suggestion));
+
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(name: 'ph-renamed', transcript: '/records/new.jsonl')],
+    );
+    expect(h.conversationKey, isNot(same(key)));
+    expect(visible.last, isEmpty);
+  });
+
+  test('Codex recap keeps its local receipt time until the text changes', () async {
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'codex')]);
+    final h = chats.open(r'$1');
+    final feed = backend.feeds.single;
+    DateTime? seenAt;
+    h.addListener(() => seenAt = h.screenRecapAt);
+    feed.add(const ChatUpdate(recap: _recap));
+    final firstAt = seenAt;
+    expect(firstAt?.isUtc, isFalse);
+    expect(h.screenRecap, same(_recap));
+    feed.add(
+      const ChatUpdate(
+        recap: ChatRecap(text: '标签筛选已修好。', next: '补一张截图。', truncated: true),
+      ),
+    );
+    feed.add(const ChatUpdate());
+    expect(h.screenRecap?.next, '补一张截图。');
+    expect(h.screenRecap?.truncated, isTrue);
+    expect(seenAt, same(firstAt));
+
+    feed.add(const ChatUpdate(recap: ChatRecap(text: '截图已经补好。')));
+    expect(seenAt, isNotNull);
+    expect(seenAt, isNot(same(firstAt)));
+    feed.add(const ChatUpdate(recap: ChatRecap()));
+    expect((h.screenRecap, seenAt), (null, null));
+    feed.add(const ChatUpdate(recap: _recap));
+    await feed.close();
+    expect((h.screenRecap, seenAt), (null, null));
+  });
+
+  test('link loss clears suggestions and recaps and reconnect can supply fresh values', () {
+    final h = chats.open(r'$1');
+    final feed = backend.feeds.single;
+    final visible = <(String, ChatRecap?, DateTime?)>[];
+    h.addListener(() => visible.add((h.suggestion, h.screenRecap, h.screenRecapAt)));
+    const update = ChatUpdate(suggestion: _suggestion, recap: _recap);
+    feed.add(update);
+    expect(visible.last.$1, _suggestion.text);
+    expect(visible.last.$2, same(_recap));
+    expect(visible.last.$3, isNotNull);
+
+    const empty = ('', null, null);
+    backend.status.value = const LinkStatus(phase: LinkPhase.retrying);
+    expect(visible.last, empty);
+    feed.add(update);
+    backend.status.value = const LinkStatus(phase: LinkPhase.connecting);
+    backend.status.value = const LinkStatus(phase: LinkPhase.online);
+    expect((h.suggestion, h.screenRecap, h.screenRecapAt), empty);
+
+    backend.status.value = const LinkStatus(phase: LinkPhase.connecting);
+    feed.add(update);
+    expect(visible.last, empty);
+    backend.status.value = const LinkStatus(phase: LinkPhase.online);
+    expect(visible.last.$1, _suggestion.text);
+    expect(visible.last.$2, same(_recap));
+    expect(visible.last.$3, isNotNull);
+  });
+
+  test('read-only chat subscribes without a session and ignores suggestion and recap updates', () {
+    for (final agent in [AgentKind.claude, AgentKind.codex]) {
+      final h = chats.openRecord(agent: agent, path: '/records/main.jsonl');
+      final feed = backend.feeds.last;
+      expect(feed.session, isNull);
+      feed.add(const ChatUpdate(suggestion: _suggestion, recap: _recap));
+      expect((h.suggestion, h.screenRecap, h.screenRecapAt), ('', null, null));
+    }
   });
 
   test('Codex subscribes by tmux name and follows a rename without losing its conversation identity', () {
@@ -292,6 +396,24 @@ void main() {
     expect(h.queue.items, isEmpty);
   });
 
+  test('recap demos pair their idle sessions with the matching chat fixtures', () {
+    final claude = fakeStore(Scenario.claudeRecap);
+    final claudeSession = claude.sessions.sessions.single;
+    expect((claudeSession.agent, claudeSession.state), (AgentKind.claude, SessionState.idle));
+    final claudeChat = claude.chats.open(claudeSession.id);
+    addTearDown(claudeChat.close);
+    expect(claudeChat.state.rows.last.notice, 'recap');
+    expect(claudeChat.suggestion, _suggestion.text);
+
+    final codex = fakeStore(Scenario.codexRecap);
+    final codexSession = codex.sessions.sessions.single;
+    expect((codexSession.agent, codexSession.state), (AgentKind.codex, SessionState.idle));
+    final codexChat = codex.chats.open(codexSession.id);
+    addTearDown(codexChat.close);
+    expect(codexChat.screenRecap?.next, isNotEmpty);
+    expect(codexChat.screenRecapAt, fixedNow.subtract(const Duration(minutes: 2)));
+  });
+
   test('editable drafts own live attachments and send attachment-only text as null', () async {
     final h = chats.open(r'$1');
     expect(h.attachments, isA<LiveAttachments>());
@@ -384,11 +506,14 @@ void main() {
       final h = chats.open(r'$1');
       final old = backend.feeds.single;
       old.add(first);
+      old.add(const ChatUpdate(suggestion: _suggestion));
+      expect(h.suggestion, _suggestion.text);
       final key = h.conversationKey, live = h.liveState;
       backend.snapshot.value = at(worktree);
       expect(old.closed, isTrue);
       final next = backend.feeds.last;
       expect(next.path, worktree);
+      expect(h.suggestion, isEmpty);
       expect(h.conversationKey, same(key));
       expect(h.liveState, same(live));
       expect(texts(h), ['hello', 'hi']);

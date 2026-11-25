@@ -3039,5 +3039,13 @@
   "spawnSettingsPlacesEmpty": "Places show here after you tick “Always allow this place” on a sub-agent card",
   "@spawnSettingsPlacesEmpty": {"description":"Spawn cards on the phone (DESIGN-mobile §17, ADR-0093)."},
   "spawnSettingsSince": "Since {month}/{day}",
-  "@spawnSettingsSince": {"description": "When the phone trusted a preset or allowed a place.", "placeholders": {"month": {"type": "String", "example": "11"}, "day": {"type": "String", "example": "22"}}}
+  "@spawnSettingsSince": {"description": "When the phone trusted a preset or allowed a place.", "placeholders": {"month": {"type": "String", "example": "11"}, "day": {"type": "String", "example": "22"}}},
+  "chatRecap": "Recap",
+  "@chatRecap": {"description": "Title of a recap card in the conversation: the agent's catch-up on where the work stands (ADR-0119)."},
+  "chatRecapNext": "Next",
+  "@chatRecapNext": {"description": "On a recap card, before what the agent says comes next."},
+  "chatFill": "Fill in",
+  "@chatFill": {"description": "Chip in the input while its placeholder is the prompt the agent suggests: puts it in the input, unsent (ADR-0119)."},
+  "chatFillLabel": "Put the prompt {agent} suggests in the input",
+  "@chatFillLabel": {"description": "Screen-reader label of the fill-in chip.", "placeholders": {"agent": {"type": "String", "example": "Claude Code"}}}
 }

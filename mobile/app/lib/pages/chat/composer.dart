@@ -47,6 +47,8 @@ class Composer extends StatefulWidget {
     this.steerNow = false,
     this.onAfterTurn,
     this.mode,
+    this.onFill,
+    this.fillLabel = '',
   });
 
   final TextEditingController controller;
@@ -141,6 +143,12 @@ class Composer extends StatefulWidget {
   /// model's place, which can't change while it works anyway.
   final VoidCallback? onAfterTurn;
 
+  /// The placeholder is the prompt the agent suggests (ADR-0119): while
+  /// nothing is typed or attached, "填入" in the open input's bottom row puts
+  /// it in the input, unsent. [fillLabel] says so to a screen reader.
+  final VoidCallback? onFill;
+  final String fillLabel;
+
   @override
   State<Composer> createState() => _ComposerState();
 }
@@ -187,6 +195,7 @@ class _ComposerState extends State<Composer> {
     final held = widget.running && (!widget.steer || attached);
     final canSend = widget.onSend != null && (words || attached && !widget.attachNeedsText) && ready && !busy && !held;
     final afterTurn = widget.onAfterTurn != null && widget.running && widget.steer && words && !attached;
+    final fill = widget.onFill != null && !words && !attached && !busy;
     final textStyle = Composer._textStyle(t);
     final field = TextField(
       controller: widget.controller,
@@ -284,6 +293,14 @@ class _ComposerState extends State<Composer> {
                       bottom: edge + (button - ModeChip.height) / 2,
                       child: ModeChip(words: widget.mode!, shown: o),
                     ),
+                  if (fill && o > 0)
+                    Positioned(
+                      left:
+                          (widget.onAttach == null ? edge : edge + button + 6) +
+                          (widget.mode == null ? 0 : ModeChip.widthOf(context, widget.mode!) + 6),
+                      bottom: edge,
+                      child: FillChip(open: o, label: widget.fillLabel, onTap: widget.onFill),
+                    ),
                   if (afterTurn)
                     Positioned(
                       right: edge + button + 4,
@@ -302,7 +319,8 @@ class _ComposerState extends State<Composer> {
                                 edge * 2 -
                                 button * 2 -
                                 8 -
-                                (widget.mode == null ? 0 : ModeChip.widthOf(context, widget.mode!) + 6),
+                                (widget.mode == null ? 0 : ModeChip.widthOf(context, widget.mode!) + 6) -
+                                (fill ? FillChip.widthOf(context) + 6 : 0),
                           ),
                         ),
                         child: ModelButton(
@@ -549,6 +567,71 @@ class AfterTurnChip extends StatelessWidget {
                 l.chatAfterTurn,
                 maxLines: 1,
                 style: t.callout.copyWith(height: 1.3, color: ink.withValues(alpha: ink.a * shown)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "填入" in the open input's bottom row while its placeholder is the prompt
+/// the agent suggests (ADR-0119, DESIGN-mobile §5.4): puts it in the input,
+/// to change or send. A chip like "这一轮之后", not glass, coming in as the
+/// input opens; it can be tapped once it has mostly come.
+class FillChip extends StatelessWidget {
+  const FillChip({super.key, required this.open, required this.label, this.onTap});
+  final double open;
+  final String label;
+  final VoidCallback? onTap;
+
+  static const _side = 12.0;
+  static TextStyle _style(Tokens t) => t.callout.copyWith(height: 1.3);
+
+  static double widthOf(BuildContext context) {
+    final painter = TextPainter(
+      text: TextSpan(text: L10n.of(context).chatFill, style: _style(Tokens.of(context))),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final w = painter.width;
+    painter.dispose();
+    return w + _side * 2 + 2;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final shown = ((open - .35) / .65).clamp(0.0, 1.0);
+    final tap = shown > .5 ? onTap : null;
+    final ink = t.color.text;
+    return Semantics(
+      button: true,
+      enabled: tap != null,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: tap,
+        child: SizedBox(
+          height: ChatSize.inputButton,
+          child: Center(
+            widthFactor: 1,
+            child: Container(
+              height: ChatSize.afterTurn,
+              padding: const EdgeInsets.symmetric(horizontal: _side),
+              decoration: BoxDecoration(
+                color: t.chip.withValues(alpha: t.chip.a * shown),
+                borderRadius: BorderRadius.circular(ChatSize.afterTurn / 2),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                l.chatFill,
+                maxLines: 1,
+                style: _style(t).copyWith(color: ink.withValues(alpha: ink.a * shown)),
               ),
             ),
           ),

@@ -757,5 +757,9 @@
   "spawnSettingsPlaces": "允许的位置",
   "spawnSettingsRevoke": "撤销",
   "spawnSettingsPlacesEmpty": "在派活卡片上勾选“总是允许这个位置”之后出现在这里",
-  "spawnSettingsSince": "{month} 月 {day} 日起"
+  "spawnSettingsSince": "{month} 月 {day} 日起",
+  "chatRecap": "回顾",
+  "chatRecapNext": "下一步",
+  "chatFill": "填入",
+  "chatFillLabel": "把 {agent} 推荐的提示词填进输入框"
 }

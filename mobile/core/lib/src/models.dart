@@ -316,6 +316,40 @@ class ChatQueueItem {
   };
 }
 
+final _chatScreenControl = RegExp(r'[\p{Cc}\p{Cs}]', unicode: true);
+
+String _chatScreenText(Object? value, int limit) {
+  if (value is! String || value.length > limit || _chatScreenControl.hasMatch(value)) return '';
+  return utf8.encode(value).length <= limit ? value : '';
+}
+
+/// The prompt Claude offers in its empty input box (protocol §6.13).
+class ChatSuggestion {
+  const ChatSuggestion({this.text = ''});
+  final String text;
+
+  factory ChatSuggestion.fromJson(JsonMap j) => ChatSuggestion(text: _chatScreenText(j['text'], 1024));
+  JsonMap toJson() => {if (text.isNotEmpty) 'text': text};
+}
+
+/// The catch-up Codex draws in its TUI (protocol §6.13).
+class ChatRecap {
+  const ChatRecap({this.text = '', this.next = '', this.truncated = false});
+  final String text, next;
+  final bool truncated;
+
+  factory ChatRecap.fromJson(JsonMap j) {
+    final text = _chatScreenText(j['text'], 4096);
+    if (text.isEmpty) return const ChatRecap();
+    return ChatRecap(text: text, next: _chatScreenText(j['next'], 4096), truncated: j['truncated'] == true);
+  }
+
+  JsonMap toJson() {
+    if (text.isEmpty) return {};
+    return {'text': text, if (next.isNotEmpty) 'next': next, if (truncated) 'truncated': true};
+  }
+}
+
 class ChatUpdate {
   const ChatUpdate({
     this.subscriptionId = '',
@@ -333,6 +367,8 @@ class ChatUpdate {
     this.context,
     this.meta,
     this.queue,
+    this.suggestion,
+    this.recap,
     this.raw = const {},
   });
   final String subscriptionId;
@@ -352,6 +388,10 @@ class ChatUpdate {
 
   /// A complete replacement, or null when the queue is unchanged.
   final ChatQueue? queue;
+
+  /// Complete replacements. Each is null when that value is unchanged.
+  final ChatSuggestion? suggestion;
+  final ChatRecap? recap;
 
   /// Complete original object, including fields unknown to this client.
   final JsonMap raw;
@@ -377,6 +417,14 @@ class ChatUpdate {
       final Map queue => ChatQueue.fromJson(jsonMap(queue)),
       _ => null,
     },
+    suggestion: switch (j['suggestion']) {
+      final Map suggestion => ChatSuggestion.fromJson(jsonMap(suggestion)),
+      _ => null,
+    },
+    recap: switch (j['recap']) {
+      final Map recap => ChatRecap.fromJson(jsonMap(recap)),
+      _ => null,
+    },
     raw: Map.unmodifiable(j),
   );
   JsonMap toJson() {
@@ -397,10 +445,14 @@ class ChatUpdate {
       if (context != null) 'context': context,
       if (meta != null) 'meta': meta,
       if (queue != null) 'queue': queue!.toJson(),
+      if (suggestion != null) 'suggestion': suggestion!.toJson(),
+      if (recap != null) 'recap': recap!.toJson(),
     };
     if (state == null) json.remove('state');
     if (model == null) json.remove('model');
     if (queue == null) json.remove('queue');
+    if (suggestion == null) json.remove('suggestion');
+    if (recap == null) json.remove('recap');
     return json;
   }
 }

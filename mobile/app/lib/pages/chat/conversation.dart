@@ -16,6 +16,7 @@ import 'format.dart';
 import 'markdown.dart';
 import 'marks.dart';
 import 'picture_flight.dart';
+import 'recap_card.dart';
 import 'scope.dart';
 import 'turns.dart';
 import 'viewer.dart';
@@ -39,6 +40,23 @@ FollowItem turnItem(Turn turn, {required bool last}) {
     build: () => Padding(
       padding: const EdgeInsets.only(bottom: ChatSize.turnGap),
       child: TurnView(turn: turn, last: last),
+    ),
+  );
+}
+
+/// What the agent's screen shows of a recap now (Codex, ADR-0119), under the
+/// last turn [after] ends with: built again when it changes, folding away
+/// when the screen no longer shows it.
+FollowItem screenRecapItem((String, String, DateTime?) recap, {required ChatRow after}) {
+  final at = (after.offset, after.index);
+  return FollowItem(
+    id: 'screenRecap',
+    token: recap,
+    from: at,
+    to: at,
+    build: () => Padding(
+      padding: const EdgeInsets.only(bottom: ChatSize.turnGap),
+      child: RecapCard(text: recap.$1, next: recap.$2, at: recap.$3),
     ),
   );
 }
@@ -185,6 +203,16 @@ class _TurnViewState extends State<TurnView> with SingleTickerProviderStateMixin
       if (scope.showImages && t.images.isNotEmpty) ('shots', ShotStrip(images: t.images), 0),
       if (t.ended && reply.isNotEmpty) ('copy', CopyRow(text: reply), CopyRow.inset),
       for (final r in t.reply.skip(bodyEnd)) (at(r), CompactedLine(row: r), 0),
+      for (final r in t.recaps)
+        if ((r.text ?? '').isNotEmpty)
+          (
+            at(r),
+            RowMark(
+              rows: [(r.offset, r.index)],
+              child: RecapCard(text: r.text!, at: r.at),
+            ),
+            0,
+          ),
       if (working) ('live', LiveLine(turn: t), LiveLine.inset),
     ];
     final children = <Widget>[];
