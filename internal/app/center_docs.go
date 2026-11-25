@@ -71,8 +71,8 @@ func (a *App) showDocument(tab rightTab) {
 }
 
 func (a *App) moveDocument(act view.Action) {
-	tab := a.rightTabs[act.Tab]
-	if tab == nil {
+	tab, ok := a.rightTabs[act.Tab].(*fileTab)
+	if !ok {
 		return
 	}
 	a.AfterFrame()
@@ -90,23 +90,11 @@ func (a *App) moveDocument(act view.Action) {
 		return
 	}
 	model := src.Tabs[i]
-	switch t := tab.(type) {
-	case *fileTab:
-		if act.Kind == view.DoTabToCenter {
-			if existing := a.fileIn(centerOwner, t.file.Path); existing != nil {
-				a.m.OpenDoc(existing.id)
-				return
-			}
+	if act.Kind == view.DoTabToCenter {
+		if existing := a.fileIn(centerOwner, tab.file.Path); existing != nil {
+			a.m.OpenDoc(existing.id)
+			return
 		}
-	case *diffTab:
-		if act.Kind == view.DoTabToCenter {
-			if existing := a.diffIn(centerOwner, t.repoPath()); existing != nil {
-				a.m.OpenDoc(existing.id)
-				return
-			}
-		}
-	default:
-		return
 	}
 	src.Close(i)
 	model.Opener, model.Agent, model.ChosenAt = "", false, 0

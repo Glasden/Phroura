@@ -112,6 +112,9 @@ func (a *App) destroyRightTab(id string) {
 		return
 	}
 	delete(a.rightTabs, id)
+	if git, ok := tab.(*diffTab); ok {
+		a.closeChangeDocs(git)
+	}
 	tab.release(a)
 	right := a.rightPane(tab.tabState().owner)
 	// The view has already taken away a tab the user closed.

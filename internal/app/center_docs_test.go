@@ -229,22 +229,22 @@ func TestAgentDocumentsDoNotTakeOver(t *testing.T) {
 	}
 }
 
-func TestDocumentGitReusesWorktreeFromSubdirectory(t *testing.T) {
+func TestGitTabStaysRightAcrossOpenSettings(t *testing.T) {
 	f := &diffServe{result: proto.GitChangesResult{Root: "/project"}}
 	a, p, _ := diffFixture(t, f)
 	a.m.RestoreTabs(nil, []string{"one"}, "one")
-	a.m.Settings.OpenIn = view.OpenInCenter
-	a.do(view.Action{Kind: view.DoOpenChanges, Dir: "/project"})
-	tab := awaitDiff(t, a, p, centerOwner)
-	if !a.m.DocOpen(tab.id) || tab.session != "one" || tab.owner != centerOwner {
-		t.Fatal("Git did not use the center or retain the opening session")
-	}
-	a.m.Settings.OpenIn = view.OpenInAsk
-	a.do(view.Action{Kind: view.DoOpenChanges, Dir: "/project/sub"})
-	a.workers.Wait()
-	p.drain()
-	if len(a.m.Docs.Tabs) != 1 || a.rightTabs[tab.id] != tab || a.m.OpenAsk != nil || len(a.m.Right.Tabs) != 0 {
-		t.Fatal("another path in the worktree did not reuse the center Git tab")
+	for _, where := range []string{view.OpenInCenter, view.OpenInAsk, view.OpenInRight} {
+		a.m.Settings.OpenIn = where
+		a.do(view.Action{Kind: view.DoOpenChanges, Dir: "/project"})
+		tab := awaitDiff(t, a, p, "one")
+		a.do(view.Action{Kind: view.DoOpenChanges, Dir: "/project/sub"})
+		until(t, p.drain, func() bool { return len(a.m.Right.Tabs) == 1 })
+		a.do(view.Action{Kind: view.DoTabToCenter, Tab: tab.id})
+		if a.m.DocOpen(tab.id) || len(a.m.Docs.Tabs) != 0 || a.m.OpenAsk != nil ||
+			tab.owner != "one" || a.rightTabs[tab.id] != tab || chosenRightTab(a) != tab.id {
+			t.Fatalf("Git tab did not stay in the session's right pane for %q", where)
+		}
+		a.do(view.Action{Kind: view.DoCloseTab, Tab: tab.id})
 	}
 }
 

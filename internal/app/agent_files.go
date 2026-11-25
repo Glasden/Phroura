@@ -209,6 +209,7 @@ func (f connectionFiles) ShowDiff(ctx context.Context, p proto.DiffOpenParams, o
 		}
 		tab.filter = path.Clean(p.Path)
 		tab.last, tab.lastSplit, tab.listed = result, asked.Split, true
+		tab.lastQuestion = tab.question(result.Root)
 		tab.diff.Repo, tab.diff.Branch, tab.diff.Truncated, tab.diff.State = result.Root, result.Branch, result.Truncated, view.DiffReady
 		diffStatus(tab.diff, result)
 		a.diffWritable(tab, serve, result.Head)

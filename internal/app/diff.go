@@ -14,7 +14,6 @@ import (
 	"phroura/internal/fsx"
 	"phroura/internal/proto"
 	"phroura/internal/textsafe"
-	"phroura/internal/ui/locales"
 	"phroura/internal/ui/view"
 )
 
@@ -23,23 +22,25 @@ type diffTab struct {
 	diff                                        *view.Diff
 	requestRepo, target                         string
 	targetPending, listed                       bool
+	targetFile                                  bool // a file the user opened from outside the Git tab
 	connection                                  *connection
 	generation, readGeneration, timerGeneration uint64
 	stop, stopGit, timer                        func()
 	busy, pending                               bool
 	next                                        time.Time
 	last                                        proto.GitChangesResult
+	lastQuestion                                proto.GitChangesParams
 	dirty                                       map[string]bool
 	dirtyAll                                    bool
 	bodyPath                                    string
 	bodyStaged                                  bool
 	reading                                     bool // the chosen file's versions are being read
 	gitResolving                                bool // finding the git directory to watch
-	// openSeq is when openDiff made the tab with its target, chosenSeq when
-	// the user last chose in it or opened it on a target (App.diffSeq): a
-	// tab merged late hands over its target only when it is the newer.
-	openSeq, chosenSeq, retargetSeq uint64
-	filter                          string // repository-relative agent path filter
+	// chosenSeq is when the user last chose in the tab or opened it on a
+	// target (App.diffSeq): a late merge only hands over the newer target.
+	chosenSeq, retargetSeq uint64
+	filter                 string // repository-relative agent path filter
+	changeTarget           string // a user open that also wants a doc from the next list
 	// fallback is the directory to list instead if requestRepo turns out not
 	// to be in a repository, before anything was listed (ADR-0014).
 	fallback string
@@ -135,21 +136,14 @@ func (a *App) openDiff(owner, dir, target string) (*diffTab, error) {
 }
 
 // openDiffFrom shows working-tree changes from a file or file-browsing tab.
-func (a *App) openDiffFrom(from rightTab, dir, target, where string, started time.Time) {
-	a.openUserDiff(a.rightFor(from.tabState().sessionName(), from), dir, target, "", where, started, func(tab *diffTab) {
+func (a *App) openDiffFrom(from rightTab, dir, target string, file bool, started time.Time) {
+	a.openUserDiff(a.rightFor(from.tabState().sessionName(), from), dir, target, "", file, started, func(tab *diffTab) {
 		// The working tree's changes, as asked: not the last turn's.
 		off := false
 		tab.turnChoice = &off
 		a.diffTurnOff(tab, true)
 		a.noteUserOpener(tab, from)
 	})
-}
-
-func (tab *diffTab) repoPath() string {
-	if tab.diff.Repo != "" {
-		return tab.diff.Repo
-	}
-	return tab.requestRepo
 }
 
 func (a *App) diffIn(owner, dir string) *diffTab {
@@ -161,58 +155,67 @@ func (a *App) diffIn(owner, dir string) *diffTab {
 	return nil
 }
 
-// openUserDiff checks both panes before asking where the new tab goes. A Git
-// request from a subdirectory or alias can name an already-open worktree.
-func (a *App) openUserDiff(owner, dir, target, fallback, where string, started time.Time, opened func(*diffTab)) {
+// openUserDiff shows the worktree's Git tab, and applies the user's opening
+// preference to a file target's change doc.
+func (a *App) openUserDiff(owner, dir, target, fallback string, file bool, started time.Time, opened func(*diffTab)) {
 	if a.shutdown || !serverPath(dir) || target != "" && !serverPath(target) {
 		return
 	}
 	dir = path.Clean(dir)
 	a.AfterFrame()
-	if where == view.OpenInAsk {
-		where = a.m.Settings.OpenIn
-	}
-	if owner == unownedOwner {
-		where = view.OpenInRight
-	}
-	existingPane := func(root string) (string, bool) {
-		if owner != unownedOwner && a.diffIn(centerOwner, root) != nil {
-			return centerOwner, true
-		}
-		return owner, a.diffIn(owner, root) != nil
-	}
-	open := func(root, where string) {
-		pane, exists := existingPane(root)
-		if !exists && where == view.OpenInCenter {
-			pane = centerOwner
-		}
-		if tab, err := a.openDiffIn(pane, owner, root, target, "HEAD", false, false, false); err == nil {
-			opened(tab)
-		}
-	}
-	ready := func(root string, resolved bool) {
-		if _, exists := existingPane(root); exists {
-			open(root, view.OpenInRight)
+	where := a.m.Settings.OpenIn
+	c := a.current
+	open := func(root, where string, existing *changeDoc) {
+		if a.current != c || c != nil && !a.live(c) {
 			return
 		}
-		title := locales.TabDiffTitle(textsafe.Line(path.Base(root), 48))
-		a.askOpenWhere(started, title, where, func(answer string) {
-			if answer == view.OpenInCenter && !resolved {
-				a.resolveDiffRoot(root, fallback, func(root string) { open(root, answer) })
-				return
+		tab, err := a.openDiffTab(owner, root, target, "HEAD", false, false, false)
+		if err != nil {
+			return
+		}
+		if !tab.listed {
+			tab.fallback = fallback
+			if target != "" {
+				tab.plain = false
 			}
-			open(root, answer)
-		})
+		}
+		tab.targetFile = file
+		if file && tab.diff.Compare != nil {
+			a.compareDiff(tab, nil)
+		}
+		opened(tab)
+		if existing != nil && existing.git == tab && a.rightTabs[existing.id] == existing {
+			a.m.OpenDoc(existing.id)
+		} else if where == view.OpenInCenter {
+			tab.changeTarget = target
+			if !tab.busy {
+				tab.next = time.Time{}
+				tab.stopTimer()
+				a.requestDiff(tab)
+			}
+		}
 	}
-	rightMatch := a.diffIn(owner, dir) != nil
-	centerPossible := owner != unownedOwner && slices.ContainsFunc(a.m.Docs.Tabs, func(t view.RightTab) bool { return t.Diff != nil })
-	centerMatch := centerPossible && a.diffIn(centerOwner, dir) != nil
-	rightPossible := slices.ContainsFunc(a.rightPane(owner).Tabs, func(t view.RightTab) bool { return t.Diff != nil })
-	if centerMatch || !centerPossible && (rightMatch || where == view.OpenInRight || where == view.OpenInAsk && !rightPossible) {
-		ready(dir, false)
+	if owner == unownedOwner || !file || target == "" {
+		open(dir, view.OpenInRight, nil)
 		return
 	}
-	a.resolveDiffRoot(dir, fallback, func(root string) { ready(root, true) })
+	target = path.Clean(target)
+	ready := func(root string) {
+		if existing := a.workingChangeDoc(owner, root, target); existing != nil {
+			open(root, view.OpenInRight, existing)
+			return
+		}
+		a.askOpenWhere(started, textsafe.Line(path.Base(target), 48), where, func(answer string) {
+			open(root, answer, a.workingChangeDoc(owner, root, target))
+		})
+	}
+	if tab := a.diffIn(owner, dir); tab != nil && tab.listed {
+		ready(tab.diff.Repo)
+	} else if where == view.OpenInAsk || a.workingChangeDoc(owner, "", target) != nil {
+		a.resolveDiffRoot(dir, fallback, ready)
+	} else {
+		ready(dir)
+	}
 }
 
 func (a *App) resolveDiffRoot(dir, fallback string, ready func(string)) {
@@ -248,10 +251,6 @@ func (a *App) resolveDiffRoot(dir, fallback string, ready func(string)) {
 }
 
 func (a *App) openDiffTab(owner, dir, target, base string, staged, agent, keep bool) (*diffTab, error) {
-	return a.openDiffIn(owner, owner, dir, target, base, staged, agent, keep)
-}
-
-func (a *App) openDiffIn(owner, session, dir, target, base string, staged, agent, keep bool) (*diffTab, error) {
 	if a.shutdown || !serverPath(dir) || target != "" && !serverPath(target) {
 		return nil, proto.Errorf(proto.CodeNotReady, "diff view is unavailable")
 	}
@@ -281,7 +280,8 @@ func (a *App) openDiffIn(owner, session, dir, target, base string, staged, agent
 			a.diffSeq++
 			tab.chosenSeq = a.diffSeq
 			tab.retargetSeq++
-			tab.target, tab.targetPending = target, true
+			tab.target, tab.targetPending, tab.targetFile = target, true, false
+			tab.changeTarget = ""
 			if !agent {
 				a.chooseDiffTab(tab)
 			}
@@ -301,9 +301,6 @@ func (a *App) openDiffIn(owner, session, dir, target, base string, staged, agent
 	if err != nil {
 		return nil, err
 	}
-	if owner == centerOwner {
-		tab.session = session
-	}
 	if !agent {
 		a.chooseDiffTab(tab)
 		a.requestDiff(tab)
@@ -317,7 +314,7 @@ func (a *App) newDiffTab(owner, dir, target, base string, staged, agent bool) (*
 	a.diffSeq++
 	tab := &diffTab{rightTabState: rightTabState{id: a.nextTab("d", &a.nextDiff), owner: owner}, requestRepo: dir,
 		target: target, targetPending: true, diff: &view.Diff{State: view.DiffLoading, Base: base, Chosen: -1},
-		openSeq: a.diffSeq, chosenSeq: a.diffSeq, stagedTarget: staged}
+		chosenSeq: a.diffSeq, stagedTarget: staged}
 	if err := a.registerRightTab(tab, view.RightTab{ID: tab.id, Kind: view.TabDiff, Agent: agent, Title: path.Base(dir), Diff: tab.diff}); err != nil {
 		return nil, err
 	}
@@ -350,10 +347,10 @@ func (a *App) changesAction(act view.Action) {
 				dir = path.Dir(target)
 			}
 		}
-		a.openUserDiff(owner, dir, target, group, view.OpenInAsk, started, func(tab *diffTab) {
+		a.openUserDiff(owner, dir, target, group, target != "" && target != dir, started, func(tab *diffTab) {
 			a.noteUserOpener(tab, nil)
 			if !tab.listed {
-				tab.fallback, tab.plain = group, true
+				tab.plain = target == ""
 			}
 			// The latest card shows its turn's changes (ADR-0040).
 			if act.On {
@@ -374,19 +371,37 @@ func (a *App) changesAction(act view.Action) {
 			return
 		}
 		dir := tab.browse.Dir
+		target, file := "", false
 		if act.Path != "" {
 			if !serverPath(act.Path) {
 				return
 			}
-			dir = path.Dir(act.Path)
-			for _, entry := range tab.browse.Entries {
-				if path.Join(tab.browse.Dir, entry.Name) == act.Path && entry.Dir {
-					dir = act.Path
-					break
+			target = path.Clean(act.Path)
+			if target != dir && tab.browse.Subdirs[target] == nil {
+				dir, file = path.Dir(target), true
+				entries := tab.browse.Entries
+				if dir != tab.browse.Dir {
+					entries, _ = browseListing(tab.browse, dir)
 				}
+				for _, entry := range entries {
+					if entry.Name == path.Base(target) && entry.Dir {
+						dir, file = target, false
+						break
+					}
+				}
+			} else {
+				dir = target
 			}
 		}
-		a.openDiffFrom(tab, dir, act.Path, view.OpenInAsk, started)
+		a.openDiffFrom(tab, dir, target, file, started)
+	case view.DoChangeOpen:
+		if tab, ok := a.rightTabs[act.Tab].(*diffTab); ok && tab.owner != unownedOwner {
+			if f, ok := findDiffEntry(tab.diff.Files, act.Path, act.On); ok {
+				a.diffSeq++
+				tab.chosenSeq, tab.changeTarget = a.diffSeq, ""
+				a.openChangeDoc(tab, f, act.Item == 1)
+			}
+		}
 	case view.DoDiffMode, view.DoHistoryScope, view.DoHistoryMore, view.DoHistoryRetry, view.DoHistoryOpen, view.DoCompareClose:
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {
@@ -396,6 +411,7 @@ func (a *App) changesAction(act view.Action) {
 			a.diffSeq++
 			tab.chosenSeq = a.diffSeq
 			tab.auto = false
+			tab.changeTarget = ""
 		}
 		a.commitsAction(tab, act)
 	case view.DoDiffRefs:
@@ -407,9 +423,16 @@ func (a *App) changesAction(act view.Action) {
 			a.diffSeq++
 			tab.chosenSeq = a.diffSeq
 			tab.auto = false
+			tab.changeTarget = ""
 			a.diffTurnOn(tab)
 		}
 	case view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffFork, view.DoDiffWorktree, view.DoDiffAll:
+		if doc, ok := a.rightTabs[act.Tab].(*changeDoc); ok && (act.Kind == view.DoDiffChoose || act.Kind == view.DoDiffRetry) {
+			if !doc.change.Gone {
+				a.readChangeDoc(doc)
+			}
+			return
+		}
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {
 			return
@@ -428,6 +451,7 @@ func (a *App) changesAction(act view.Action) {
 					a.diffSeq++
 					tab.chosenSeq = a.diffSeq
 					tab.auto = false
+					tab.changeTarget = ""
 					a.diffTurnOff(tab, true)
 				}
 				return
@@ -441,6 +465,7 @@ func (a *App) changesAction(act view.Action) {
 			a.diffSeq++
 			tab.chosenSeq = a.diffSeq
 			tab.auto = false
+			tab.changeTarget = ""
 		}
 		switch act.Kind {
 		case view.DoDiffChoose:
@@ -545,6 +570,18 @@ func selectedDiff(d *view.Diff) (view.DiffFile, bool) {
 	return view.DiffFile{}, false
 }
 
+// findDiffTarget prefers the requested group when both entries match.
+func findDiffTarget(files []view.DiffFile, staged bool, match func(view.DiffFile) bool) int {
+	if i := slices.IndexFunc(files, func(f view.DiffFile) bool { return f.Staged == staged && match(f) }); i >= 0 {
+		return i
+	}
+	return slices.IndexFunc(files, match)
+}
+
+func exactDiffTarget(d *view.Diff, target string, staged bool) int {
+	return findDiffTarget(d.Files, staged, func(f view.DiffFile) bool { return path.Join(d.Repo, f.Path) == target })
+}
+
 // filtered says that an agent narrowed the tab's list to a path.
 func (tab *diffTab) filtered() bool {
 	return tab.filter != "" && tab.filter != "."
@@ -586,20 +623,14 @@ func (a *App) applyDiffFiles(tab *diffTab, dirty map[string]bool, all bool) {
 		// entry in the staged group, the group's first for no target; the
 		// other entry where it has only that.
 		staged := tab.stagedTarget && d.Split
-		find := func(match func(view.DiffFile) bool) int {
-			if i := slices.IndexFunc(d.Files, func(f view.DiffFile) bool { return f.Staged == staged && match(f) }); i >= 0 {
-				return i
-			}
-			return slices.IndexFunc(d.Files, match)
-		}
 		if tab.target == "" && staged {
 			d.Chosen = slices.IndexFunc(d.Files, func(f view.DiffFile) bool { return f.Staged })
 		} else {
-			d.Chosen = find(func(f view.DiffFile) bool { return path.Join(d.Repo, f.Path) == target })
+			d.Chosen = exactDiffTarget(d, target, staged)
 		}
 		if d.Chosen < 0 && tab.target != "" {
 			prefix := strings.TrimSuffix(target, "/") + "/"
-			d.Chosen = find(func(f view.DiffFile) bool { return strings.HasPrefix(path.Join(d.Repo, f.Path), prefix) })
+			d.Chosen = findDiffTarget(d.Files, staged, func(f view.DiffFile) bool { return strings.HasPrefix(path.Join(d.Repo, f.Path), prefix) })
 		}
 		tab.targetPending, tab.stagedTarget = false, false
 	} else if hadPrevious {
@@ -715,14 +746,6 @@ func (a *App) startDiff(tab *diffTab) {
 				a.startDiff(tab)
 				return
 			}
-			if err != nil && tab.diff.Compare != nil && tab.listed {
-				// A commit that is not there: its files stay empty, the tab
-				// and its history stay.
-				tab.diff.Files, tab.diff.Chosen, tab.diff.Body = nil, -1, view.DiffBody{}
-				a.logf("commit listing failed (%s)", codeReason(err))
-				a.startDiff(tab)
-				return
-			}
 			if err != nil {
 				if isNotFound(err) && !tab.listed && tab.fallback != "" && tab.fallback != repo {
 					tab.requestRepo, tab.fallback = tab.fallback, ""
@@ -730,7 +753,11 @@ func (a *App) startDiff(tab *diffTab) {
 					a.startDiff(tab)
 					return
 				}
-				if isNotFound(err) && tab.listed {
+				if tab.diff.Compare != nil && tab.listed {
+					// A commit that is not there: its files stay empty, the
+					// tab and its history stay.
+					tab.diff.Files, tab.diff.Chosen, tab.diff.Body = nil, -1, view.DiffBody{}
+				} else if isNotFound(err) && tab.listed {
 					a.checkDiffRepo(tab, c)
 				}
 				if !tab.listed {
@@ -751,6 +778,8 @@ func (a *App) startDiff(tab *diffTab) {
 					return
 				}
 				tab.last, tab.lastSplit, tab.listed = result, asked.Split, true
+				tab.lastQuestion = asked
+				tab.lastQuestion.Repo = result.Root
 				tab.diff.Repo, tab.diff.Branch, tab.diff.Truncated, tab.diff.State = result.Root, result.Branch, result.Truncated, view.DiffReady
 				diffStatus(tab.diff, result)
 				a.diffWritable(tab, serve, result.Head)
@@ -773,6 +802,13 @@ func (a *App) startDiff(tab *diffTab) {
 					a.turnListed(tab, turn, turnEntries, turnErr)
 				}
 				a.applyDiffFiles(tab, dirty, all)
+				a.refreshChangeDocs(tab, dirty, all)
+				if target := tab.changeTarget; target != "" {
+					tab.changeTarget = ""
+					if i := exactDiffTarget(tab.diff, target, false); i >= 0 {
+						a.openChangeDoc(tab, tab.diff.Files[i], true)
+					}
+				}
 				a.commitsListed(tab, result.Head, all)
 				a.subscribeDiff(tab, c)
 			}
@@ -799,20 +835,31 @@ func (a *App) mergeDiff(tab *diffTab, root string) bool {
 			pane.Tabs[i].ChosenAt = max(pane.Tabs[i].ChosenAt, pane.Tabs[merged].ChosenAt)
 		}
 		existing.auto = existing.auto && tab.auto
-		if tab.targetPending && !tab.plain && tab.openSeq > existing.chosenSeq {
-			existing.chosenSeq = tab.openSeq
-			existing.target, existing.targetPending = tab.target, true
-			existing.diff.Base, existing.diff.Fork, existing.stagedTarget, existing.filter = tab.diff.Base, tab.diff.Fork, tab.stagedTarget, tab.filter
+		newer := tab.chosenSeq > existing.chosenSeq
+		if tab.targetPending && !tab.plain && newer {
+			existing.chosenSeq = tab.chosenSeq
+			existing.target, existing.targetPending, existing.targetFile = tab.target, true, tab.targetFile
+			existing.changeTarget = tab.changeTarget
+			existing.stagedTarget, existing.filter = tab.stagedTarget, tab.filter
+			if !tab.targetFile {
+				existing.diff.Base, existing.diff.Fork = tab.diff.Base, tab.diff.Fork
+			}
 			existing.dirtyAll = true
-			a.applyDiffFiles(existing, nil, false)
-			existing.targetPending = true
+			if tab.targetFile && existing.diff.Compare != nil {
+				a.compareDiff(existing, nil)
+			} else {
+				a.applyDiffFiles(existing, nil, false)
+				existing.targetPending = true
+			}
 		}
 		// The user's choice of the last turn or not, and the file a card's
 		// row chose, are the newer open's too (ADR-0040).
-		if tab.turnChoice != nil && tab.chosenSeq > existing.chosenSeq {
+		if tab.turnChoice != nil && newer {
 			existing.chosenSeq, existing.turnChoice = tab.chosenSeq, tab.turnChoice
 			if tab.targetPending && tab.target != "" {
 				existing.target, existing.targetPending = tab.target, true
+			} else {
+				existing.changeTarget = ""
 			}
 			if *tab.turnChoice {
 				a.diffTurnOn(existing)
@@ -823,6 +870,10 @@ func (a *App) mergeDiff(tab *diffTab, root string) bool {
 		a.destroyRightTab(tab.id)
 		if selected {
 			a.selectDiffTab(existing)
+		}
+		if existing.changeTarget != "" && !existing.busy {
+			existing.next = time.Time{}
+			existing.stopTimer()
 		}
 		a.requestDiff(existing)
 		return true
@@ -885,12 +936,14 @@ func (a *App) switchDiffWorktree(tab *diffTab, root string) {
 // retargetDiff turns the tab to the worktree at root, as if newly opened on
 // it. The worktrees stay for the chooser until the listing replaces them.
 func (a *App) retargetDiff(tab *diffTab, root string) {
+	a.closeChangeDocs(tab)
 	tab.release(a)
 	tab.retargetSeq++
 	tab.requestRepo, tab.fallback, tab.plain = root, "", false
 	tab.listed, tab.last, tab.lastSplit = false, proto.GitChangesResult{}, false
+	tab.lastQuestion, tab.changeTarget = proto.GitChangesParams{}, ""
 	tab.dirty, tab.dirtyAll = nil, false
-	tab.target, tab.targetPending, tab.filter = "", false, ""
+	tab.target, tab.targetPending, tab.targetFile, tab.filter = "", false, false, ""
 	tab.bodyPath, tab.bodyStaged = "", false
 	d := tab.diff
 	d.Repo, d.Branch, d.Filter, d.Truncated = "", "", "", false
@@ -953,6 +1006,42 @@ func diffBuffers(p string, result proto.GitFileVersionsResult) (*editor.Buffer, 
 	return old, new, h1 + h2
 }
 
+func versionBody(file string, result proto.GitFileVersionsResult, unknown, split bool, err error) view.DiffBody {
+	switch {
+	case err != nil:
+		return view.DiffBody{State: view.FileFailed}
+	case unknown:
+		return view.DiffBody{State: view.FileLoaded, Unknown: true}
+	case result.Binary:
+		return view.DiffBody{State: view.FileBinary}
+	case result.Truncated:
+		return view.DiffBody{State: view.FileTooLarge}
+	}
+	old, new, hidden := diffBuffers(file, result)
+	body := view.DiffBody{State: view.FileLoaded, Code: &editor.DiffState{Old: old, New: new}, Hidden: hidden}
+	if split {
+		body.OldID, body.NewID, body.Hunks = result.OldID, result.NewID, result.Hunks
+	}
+	return body
+}
+
+// setDiffBody keeps the viewer's state while both versions remain the same.
+func setDiffBody(dst *view.DiffBody, body view.DiffBody) {
+	if dst.Code != nil && body.Code != nil && dst.Code.Old.String() == body.Code.Old.String() && dst.Code.New.String() == body.Code.New.String() {
+		body.Code = dst.Code
+	}
+	*dst = body
+}
+
+func readGitDiffBody(ctx context.Context, serve *chanb.Client, asked proto.GitChangesParams, grouped bool, f view.DiffFile) view.DiffBody {
+	// The groups' versions only while the list is grouped. A conflict
+	// is not in the index's stage 0: it reads against HEAD.
+	split := asked.Split && grouped && f.Status != 'U'
+	versions := proto.GitFileVersionsParams{Repo: asked.Repo, Path: f.Path, Base: asked.Base, Head: asked.Head, MergeBase: asked.MergeBase, Staged: f.Staged && asked.Head == "", Split: split}
+	result, err := serve.GitFileVersions(ctx, versions)
+	return versionBody(f.Path, result, false, split, err)
+}
+
 func (a *App) readDiff(tab *diffTab) {
 	tab.readGeneration++
 	tab.reading = false
@@ -983,49 +1072,18 @@ func (a *App) readDiff(tab *diffTab) {
 		return
 	}
 	generation, readGeneration := tab.generation, tab.readGeneration
-	asked := tab.question(tab.diff.Repo)
-	// The groups' versions only while the list is grouped: the index's
-	// change against HEAD, the working tree's against the index.
-	// A conflict is not in the index's stage 0: it reads against HEAD.
-	split := asked.Split && tab.diff.Split && f.Status != 'U'
-	versions := proto.GitFileVersionsParams{Repo: asked.Repo, Path: f.Path, Base: asked.Base, Head: asked.Head, MergeBase: asked.MergeBase, Staged: f.Staged && asked.Head == "", Split: split}
+	asked, grouped := tab.question(tab.diff.Repo), tab.diff.Split
 	tab.reading = true
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
-		result, err := serve.GitFileVersions(ctx, versions)
-		state := view.FileLoaded
-		var old, new *editor.Buffer
-		hidden := 0
-		switch {
-		case err != nil:
-			state = view.FileFailed
-		case result.Binary:
-			state = view.FileBinary
-		case result.Truncated:
-			state = view.FileTooLarge
-		default:
-			old, new, hidden = diffBuffers(f.Path, result)
-		}
+		body := readGitDiffBody(ctx, serve, asked, grouped, f)
 		a.o.Platform.Post(func() {
 			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation || tab.readGeneration != readGeneration {
 				return
 			}
 			tab.reading = false
-			body := &tab.diff.Body
-			body.State, body.Hidden, body.Unknown = state, hidden, false
-			// A hunk op gives back the versions the hunk was shown from.
-			body.OldID, body.NewID, body.Hunks = "", "", false
-			if state != view.FileLoaded {
-				body.Code = nil
-				return
-			}
-			if split {
-				body.OldID, body.NewID, body.Hunks = result.OldID, result.NewID, result.Hunks
-			}
-			if body.Code == nil || body.Code.Old.String() != old.String() || body.Code.New.String() != new.String() {
-				body.Code = &editor.DiffState{Old: old, New: new}
-			}
+			setDiffBody(&tab.diff.Body, body)
 		})
 	})
 }
@@ -1146,9 +1204,7 @@ func (a *App) diffsDisconnected(c *connection) {
 func (a *App) diffsReady(c *connection) {
 	for _, registered := range a.rightTabs {
 		if tab, ok := registered.(*diffTab); ok {
-			if tab.connection != c {
-				tab.dirtyAll = true
-			}
+			tab.dirtyAll = true
 			a.subscribeDiff(tab, c)
 			a.requestDiff(tab)
 		}

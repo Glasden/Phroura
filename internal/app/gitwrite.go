@@ -44,6 +44,12 @@ type gitWriteState struct {
 const gitBusyReason = "busy"
 
 func (a *App) gitAction(act view.Action) {
+	if doc, ok := a.rightTabs[act.Tab].(*changeDoc); ok {
+		if act.Kind == view.DoGitHunk {
+			a.gitChangeHunk(doc, act)
+		}
+		return
+	}
 	tab, _ := a.rightTabs[act.Tab].(*diffTab)
 	if tab == nil {
 		return
@@ -107,9 +113,7 @@ func (a *App) gitAction(act view.Action) {
 			h.OldID == "" || h.NewID == "" || f.Staged != (h.Op == proto.GitRunUnstage) {
 			return
 		}
-		p.Op, p.Path = h.Op, f.Path
-		p.Hunk = &proto.GitHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd}
-		p.Versions = &proto.GitVersions{Old: h.OldID, New: h.NewID}
+		p = gitHunkParams(d.Repo, f.Path, h)
 	case view.DoGitCommit:
 		box := &d.Commit
 		p.Op, p.Message, p.Amend = proto.GitRunCommit, strings.TrimRight(box.Message, " \t\n"), box.Amend && box.Amendable
@@ -126,6 +130,30 @@ func (a *App) gitAction(act view.Action) {
 	default:
 		return
 	}
+	a.runGitAction(tab, p)
+}
+
+func (a *App) gitChangeHunk(doc *changeDoc, act view.Action) {
+	ch, tab, h := doc.change, doc.git, act.Hunk
+	if h == nil || !ch.Write || !ch.Split || ch.Gone || ch.File.Status == 'U' ||
+		act.Dir != ch.Repo || ch.Repo != tab.diff.Repo || act.Path != ch.File.Path ||
+		!ch.Body.Hunks || h.OldID == "" || h.NewID == "" || h.OldID != ch.Body.OldID || h.NewID != ch.Body.NewID ||
+		ch.File.Staged != (h.Op == proto.GitRunUnstage) || tab.gitRunning() {
+		return
+	}
+	tab.auto = false
+	a.runGitAction(tab, gitHunkParams(ch.Repo, ch.File.Path, h))
+}
+
+func gitHunkParams(repo, file string, h *view.GitHunkRef) proto.GitRunParams {
+	return proto.GitRunParams{
+		Repo: repo, Op: h.Op, Path: file,
+		Hunk:     &proto.GitHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd},
+		Versions: &proto.GitVersions{Old: h.OldID, New: h.NewID},
+	}
+}
+
+func (a *App) runGitAction(tab *diffTab, p proto.GitRunParams) {
 	if p.Validate() != nil {
 		a.logf("git write refused: invalid params for %s", p.Op)
 		return

@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"phroura/internal/chanb"
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
@@ -25,10 +23,11 @@ type diffTurn struct {
 	gen    uint64
 	// listed says that entries are a listing's, of the turn at listedGen;
 	// failed that the listing failed, and they are all unknown.
-	listed    bool
-	listedGen uint64
-	entries   []turnEntry
-	failed    bool
+	listed       bool
+	listedGen    uint64
+	listedSource turnSource
+	entries      []turnEntry
+	failed       bool
 }
 
 // turnSource is a Chat's record as chat.subscribe and chat.rows name it, and
@@ -107,6 +106,7 @@ func (a *App) diffTurnOn(tab *diffTab) {
 		tab.turn = t
 	} else if tab.turn.source != t.source {
 		t.gen, t.listed, t.listedGen, t.entries, t.failed = tab.turn.gen+1, tab.turn.listed, tab.turn.listedGen, tab.turn.entries, tab.turn.failed
+		t.listedSource = tab.turn.listedSource
 		tab.turn = t
 		tab.dirtyAll = true
 	}
@@ -237,6 +237,7 @@ func (a *App) turnListed(tab *diffTab, q turnAsk, entries []turnEntry, err error
 		}
 	}
 	t.entries, t.failed, t.listed, t.listedGen = entries, err != nil, true, q.gen
+	t.listedSource = q.source
 }
 
 // diffFiles are the turn's files in the repository at root, relative to it, in
@@ -280,53 +281,44 @@ func (t *diffTurn) entry(p string) (turnEntry, bool) {
 	return turnEntry{}, false
 }
 
+// turnReadParams is empty where the file's old version is already known
+// to be unavailable. After a failed listing, the file can still be asked for.
+func turnReadParams(source turnSource, e turnEntry, failed bool) proto.ChatTurnFileParams {
+	if e.changes == nil || e.result.Status == proto.ChatTurnUnknown && !failed {
+		return proto.ChatTurnFileParams{}
+	}
+	return proto.ChatTurnFileParams{Agent: source.agent, Record: source.record, File: source.file, Path: e.path, Changes: e.changes}
+}
+
+func readTurnDiffBody(ctx context.Context, serve *chanb.Client, file string, p proto.ChatTurnFileParams) view.DiffBody {
+	r, err := serve.ChatTurnFile(ctx, p)
+	versions := proto.GitFileVersionsResult{Old: r.Old, New: r.New, Binary: r.Binary, Truncated: r.Truncated}
+	return versionBody(file, versions, r.Unknown, false, err)
+}
+
 // readTurnDiff reads the chosen file of the tab's turn: before the turn and
 // now. One the listing could not work out shows as such without asking again;
 // after a failed listing it is asked. UI thread; the body is set loading.
 func (a *App) readTurnDiff(tab *diffTab, f view.DiffFile, c *connection, serve *chanb.Client) {
 	t := tab.turn
-	e, ok := t.entry(path.Join(tab.diff.Repo, f.Path))
-	if !ok || e.changes == nil || e.result.Status == proto.ChatTurnUnknown && !t.failed {
+	e, _ := t.entry(path.Join(tab.diff.Repo, f.Path))
+	p := turnReadParams(t.listedSource, e, t.failed)
+	if p.Path == "" {
 		tab.diff.Body = view.DiffBody{State: view.FileLoaded, Unknown: true}
 		return
 	}
 	generation, readGeneration := tab.generation, tab.readGeneration
-	p := proto.ChatTurnFileParams{Agent: t.source.agent, Record: t.source.record, File: t.source.file, Path: e.path, Changes: e.changes}
 	tab.reading = true
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
-		result, err := serve.ChatTurnFile(ctx, p)
-		state, unknown := view.FileLoaded, false
-		var old, new *editor.Buffer
-		hidden := 0
-		switch {
-		case err != nil:
-			state = view.FileFailed
-		case result.Unknown:
-			unknown = true
-		case result.Binary:
-			state = view.FileBinary
-		case result.Truncated:
-			state = view.FileTooLarge
-		default:
-			old, new, hidden = diffBuffers(f.Path, proto.GitFileVersionsResult{Old: result.Old, New: result.New})
-		}
+		body := readTurnDiffBody(ctx, serve, f.Path, p)
 		a.o.Platform.Post(func() {
 			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation || tab.readGeneration != readGeneration {
 				return
 			}
 			tab.reading = false
-			body := &tab.diff.Body
-			body.State, body.Hidden, body.Unknown = state, hidden, unknown
-			body.OldID, body.NewID, body.Hunks = "", "", false
-			if state != view.FileLoaded || unknown {
-				body.Code = nil
-				return
-			}
-			if body.Code == nil || body.Code.Old.String() != old.String() || body.Code.New.String() != new.String() {
-				body.Code = &editor.DiffState{Old: old, New: new}
-			}
+			setDiffBody(&tab.diff.Body, body)
 		})
 	})
 }

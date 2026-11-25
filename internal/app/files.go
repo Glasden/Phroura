@@ -227,7 +227,7 @@ func (a *App) fileAction(act view.Action) {
 			a.openedFrom(browse, tab)
 		}
 	case view.DoFileDiff:
-		a.openDiffFrom(tab, path.Dir(tab.file.Path), tab.file.Path, view.OpenInRight, a.now())
+		a.openDiffFrom(tab, path.Dir(tab.file.Path), tab.file.Path, true, a.now())
 	case view.DoFileDownload:
 		a.downloadFile(tab.file.Path)
 	case view.DoImageCopy:

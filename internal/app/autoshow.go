@@ -496,13 +496,7 @@ func (a *App) otherWorktrees(name string, r proto.GitWorktreesResult) map[string
 // mayTakeRight. UI thread.
 func (a *App) autoShowChanges(s *sessionAuto, root string) {
 	owner := s.name
-	var tab *diffTab
-	for _, model := range a.rightPane(owner).Tabs {
-		if t, ok := a.rightTabs[model.ID].(*diffTab); ok && (t.diff.Repo == root || t.requestRepo == root) {
-			tab = t
-			break
-		}
-	}
+	tab := a.diffIn(owner, root)
 	if tab == nil {
 		made, err := a.newDiffTab(owner, root, "", "HEAD", false, false)
 		if err != nil {

@@ -235,6 +235,7 @@ type App struct {
 	nextBrowse                   int
 	nextAgents, nextStats        int
 	nextDiff, nextDownload       int
+	nextChange                   int
 	diffSeq                      uint64                  // orders diff tabs' openings and the user's choices in them
 	gitJobs                      map[string]*diffTab     // UI thread: the Git tabs' running writes by job ID (ADR-0031)
 	gitEarly                     map[string]proto.GitJob // UI thread: git.job events that came before git.run's answer
@@ -846,7 +847,7 @@ func (a *App) do(action view.Action) {
 		a.gitAction(action)
 	case view.DoNewWorktree, view.DoRemoveWorktree:
 		a.worktreeAction(action)
-	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll, view.DoDiffFork, view.DoDiffTurn, view.DoDiffRefs,
+	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoChangeOpen, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll, view.DoDiffFork, view.DoDiffTurn, view.DoDiffRefs,
 		view.DoDiffMode, view.DoHistoryScope, view.DoHistoryMore, view.DoHistoryRetry, view.DoHistoryOpen, view.DoCompareClose:
 		a.changesAction(action)
 	case view.DoRevealDownload:
