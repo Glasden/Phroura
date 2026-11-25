@@ -430,9 +430,11 @@ func TestUsagePage(t *testing.T) {
 
 	openUsagePage(t, a)
 	a.AfterFrame()
-	// The read's answer too, not only its sending: it may land after agy's.
+	// Asked once, then read again on the answer: the serve keeps it for the
+	// status bar too (ADR-0114). The reads' answers as well, not only their
+	// sending.
 	until(t, p.drain, func() bool {
-		return s.count() == 1 && s.asked() == 1 && len(a.m.UsagePage.Sections) == 3 && !a.m.UsagePage.Sections[2].Asking &&
+		return s.count() == 2 && s.asked() == 1 && !a.usage.busy && len(a.m.UsagePage.Sections) == 3 && !a.m.UsagePage.Sections[2].Asking &&
 			len(a.m.UsagePage.Sections[0].Accounts) > 0
 	})
 	// The page's status bar section draws the status bar's accounts, nothing
@@ -465,7 +467,7 @@ func TestUsagePage(t *testing.T) {
 	}
 	openUsagePage(t, a)
 	a.AfterFrame()
-	until(t, p.drain, func() bool { return s.count() == 2 && !a.usage.busy })
+	until(t, p.drain, func() bool { return s.count() == 3 && !a.usage.busy })
 	if s.asked() != 1 {
 		t.Fatalf("asked %d times within five minutes", s.asked())
 	}

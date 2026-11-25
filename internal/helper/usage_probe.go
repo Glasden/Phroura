@@ -58,6 +58,10 @@ func (s *serveState) startUsageProbe(prober usageProber) *usageProbeFlight {
 		if !result.Valid(agent) {
 			result = proto.UsageProbeResult{Reason: proto.UsageProbeFailed}
 		}
+		// Kept before the answer, for the read the terminal sends on it.
+		if result.Usage != nil {
+			s.cli.keepProbedUsage(probeCtx, *result.Usage)
+		}
 		s.usageProbeMu.Lock()
 		defer s.usageProbeMu.Unlock()
 		flight.result = result

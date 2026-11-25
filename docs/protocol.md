@@ -96,6 +96,7 @@ Windows 本机：Phroura 终端                          服务器
     context/<sessionId>             0600  `phroura context` 上次报出的值（§7.5），7 天后清理
     usage/claude-<摘要>             0600  `phroura statusline` 写下的 Claude 额度用量（§7.5，ADR-0043），7 天后清理
     usage/claude-session-<sessionId> 0600 Claude 的每个会话上次报的额度用量（§7.5，ADR-0095），7 天后清理
+    usage/agy-<摘要>                0600  agy 的额度用量：`phroura statusline agy` 写（§7.5，ADR-0090），问 agy 问到时 serve 也写（§6.33，ADR-0114），7 天后清理
     chat/<pane_pid>.lock            0600  serve 往窗格发送、发键时持有的锁，也记着上次按清空键的时刻（§6.20，ADR-0050）
     chat/<pane_pid>.input           0600  serve 最后一次往窗格发送、填框、发键的时刻（§6.20，ADR-0093），进程没了就删
     chat/<pane_pid>.sent            0600  serve 经提交和弦发进窗格的最近几条文字，读 Codex 屏幕上截短的待发项时换回全文（§6.20，ADR-0098），进程没了就删
@@ -2683,7 +2684,7 @@ Chat 的模型选择器打开时读取模型目录。没有对应的 CLI。Codex
 
 **Claude 的读法。** 读 `run/usage/` 下名字是 `claude-` 加 16 个小写十六进制字符的文件，最多 64 个，每个最多 4 KiB，其余的名字不看。目录或文件是符号链接、不是当前用户拥有的、权限不是 0700 和 0600 的不读，目录不存在就是没有。内容是一个 JSON 对象 `{"home": …, "at": …, "limits": […]}`，字段同下面的结果。不合格的、文件名和 `home` 的摘要（§7.5）对不上的，整个文件跳过。`account` 由 serve 补上（ADR-0111）：`home` 是 `~/.claude` 时读 `~/.claude.json`（Claude 没设 `CLAUDE_CONFIG_DIR` 时的位置），其余读 `<home>/.claude.json`，读法同 §6.27 的 Claude 目录（拥有者、末段不跟随符号链接），最多 16 MiB；顶层 `oauthAccount.accountUuid` 是非空字符串时按 `proto.ClaudeStatsAccount` 取摘要，和账本里 Claude 行的 `account` 是同一种，终端靠它把本周期的范围对到账本上。读不到就不带。原值不交给终端。
 
-**agy 的读法**（ADR-0090 第 4 条）。读 `run/usage/` 下名字是 `agy-` 加 16 个小写十六进制字符的文件，由 `phroura statusline agy` 写（§7.5）；个数、大小、权限、内容和校验的规则同 Claude，`agy-` 和 `claude-` 的文件各自最多 64 个。
+**agy 的读法**（ADR-0090 第 4 条）。读 `run/usage/` 下名字是 `agy-` 加 16 个小写十六进制字符的文件，由 `phroura statusline agy` 写（§7.5），`usage.probe` 问到时 serve 也写（§6.33，ADR-0114）；个数、大小、权限、内容和校验的规则同 Claude，`agy-` 和 `claude-` 的文件各自最多 64 个。
 
 **结果。**
 
@@ -3517,8 +3518,9 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
   4. `/credits` 的 stdout 同样核对 `status`、`num_turns` 和 `command.name`（`"credits"`）；`command.data.remaining_credits` 是 0–1e12 的有限数时，`credits` 是 `{"balance": <数>}`。
   5. `home` 是 agy 的配置根 `$HOME/.gemini`（`proto.Agents` 的 `DefaultRoots`）。
 - 还没用过的窗口，agy 报 `remaining_fraction` 1，`reset_time` 是"现在加一个窗口"，每次问都不同。serve 照原样返回，终端在用量为 0 时不写重置时刻（DESIGN §11.7）。
+- **记下来**（ADR-0114）：问到、而这个 agent 也经 `usage.read` 报额度（`AgentSpec.Usage`，agy）时，serve 先把结果的 `limits`（第一组的）当作它的状态栏报的一次写进 `run/usage/<agent>-<摘要>`，再回复：摘要、内容（`home`、`at` 取结果的）、按窗口合并、60 秒确认一次、写法和权限同 §7.5 agy 的“用量”，不记会话，每次都当没记过的会话说的。`home` 含通道 A 的 token 时不写。等着的请求都取消了也照样写。之后 `usage.read`（§6.19）就读得到，状态条不必等 agy 的状态栏。
 - 命令的输出、路径和退出码不进日志和错误信息。
-- 终端只在额度页打开、而这个 agent 上次的结果超过 5 分钟或者还没有时，或者用户点"刷新"时调用；结果在这次连接里缓存，调用时限 45 秒。
+- 终端只在额度页打开、而这个 agent 上次的结果超过 5 分钟或者还没有时，或者用户点"刷新"时调用；结果在这次连接里缓存，调用时限 45 秒。问到之后马上读一次 `usage.read`（正在读就等它读完再读），状态条随即换上这份。
 
 ### 6.34 `chat.sendNow` / `chat.withdraw`
 

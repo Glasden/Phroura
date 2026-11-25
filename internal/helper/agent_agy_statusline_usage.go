@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"math"
-	"strings"
 	"time"
 
 	"phroura/internal/proto"
@@ -19,15 +18,10 @@ func (c *cli) reportAgyUsage(ctx context.Context, home, sock string, fields agyS
 	if len(limits) == 0 || ctx.Err() != nil {
 		return
 	}
-	if sock != "" {
-		// Usage can be written offline, but a live token cannot be part of
-		// the configuration path or the per-session file name.
-		if token, err := readToken(tokenPath(sock)); err == nil {
-			token = strings.ToLower(token)
-			if strings.Contains(strings.ToLower(home), token) || strings.Contains(fields.ID, token) {
-				return
-			}
-		}
+	// Usage can be written offline, but a live token cannot be part of the
+	// configuration path or the per-session file name.
+	if usageNamesToken(sock, home, fields.ID) {
+		return
 	}
 	record := usageRecord{Home: home, At: proto.UsageTime(c.env.now()), Limits: limits}
 	c.writeStatuslineUsage(ctx, proto.AgentAgy, record, fields.ID)

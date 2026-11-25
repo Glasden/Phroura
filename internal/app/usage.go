@@ -121,6 +121,12 @@ func (a *App) usageNewRecords() {
 	if !slices.ContainsFunc(a.usageRecords(), func(r string) bool { return !slices.Contains(sent, r) }) {
 		return
 	}
+	a.usageReadAgain()
+}
+
+// usageReadAgain reads the usage now, or once the read under way is in.
+// UI thread.
+func (a *App) usageReadAgain() {
 	if a.usage.busy {
 		a.usage.again = true
 		return
@@ -366,6 +372,11 @@ func (a *App) probeUsage(kind string, force bool) {
 				p.reason = r.Reason
 			}
 			a.syncUsage()
+			if err == nil && r.Usage != nil {
+				// The serve kept it for usage.read as well, the status bar's
+				// (§6.33, ADR-0114).
+				a.usageReadAgain()
+			}
 		})
 	})
 }

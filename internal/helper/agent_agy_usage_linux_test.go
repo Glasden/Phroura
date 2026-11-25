@@ -77,6 +77,25 @@ func TestServeUsageProbeAgy(t *testing.T) {
 	if u.Credits == nil || u.Credits.Balance == nil || *u.Credits.Balance != 0 {
 		t.Fatalf("credits = %+v, want zero balance", u.Credits)
 	}
+	// Kept as agy's status line keeps it, for usage.read and the status bar:
+	// the first group's windows, of no session (ADR-0114).
+	var read proto.UsageReadResult
+	if err := peer.call(proto.MethodUsageRead, proto.UsageReadParams{}, &read); err != nil {
+		t.Fatal(err)
+	}
+	if len(read.Usage) != 1 || read.Usage[0].Agent != proto.AgentAgy || read.Usage[0].Home != u.Home || read.Usage[0].At != u.At ||
+		!reflect.DeepEqual(read.Usage[0].Limits, u.Limits) || read.Usage[0].Groups != nil || read.Usage[0].Credits != nil {
+		t.Fatalf("read after the ask: %+v", read.Usage)
+	}
+	kept, err := os.ReadDir(path.Join(env.getenv("HOME"), ".phroura", "run", "usage"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range kept {
+		if strings.HasPrefix(e.Name(), "agy-session-") {
+			t.Fatalf("kept a session: %s", e.Name())
+		}
+	}
 	if logs := peer.logs.String(); strings.Contains(logs, "probe-stderr-sentinel") || strings.Contains(logs, env.getenv("PATH")) {
 		t.Fatal("command details reached logs")
 	}

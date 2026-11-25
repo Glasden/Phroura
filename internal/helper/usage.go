@@ -42,6 +42,35 @@ func (c *cli) writeStatuslineUsage(ctx context.Context, agent string, record usa
 	}
 }
 
+// usageNamesToken reports the live token of the socket at sock in one of
+// names, which go into a file's name or content under run/usage.
+func usageNamesToken(sock string, names ...string) bool {
+	if sock == "" {
+		return false
+	}
+	token, err := readToken(tokenPath(sock))
+	if err != nil {
+		return false
+	}
+	token = strings.ToLower(token)
+	return slices.ContainsFunc(names, func(n string) bool { return strings.Contains(strings.ToLower(n), token) })
+}
+
+// keepProbedUsage keeps what asking an agent told (§6.33, ADR-0114) as its
+// status line would have told it, for usage.read to give the status bar:
+// the first group's limits, merged by window, of no session.
+func (c *cli) keepProbedUsage(ctx context.Context, u proto.AgentUsage) {
+	spec, _ := proto.LookupAgent(u.Agent)
+	if !spec.Usage || len(u.Limits) == 0 || !proto.ValidUsagePath(u.Home) || ctx.Err() != nil {
+		return
+	}
+	sock, _ := socketPath(c.env)
+	if usageNamesToken(sock, u.Home) {
+		return
+	}
+	c.writeStatuslineUsage(ctx, u.Agent, usageRecord{Home: u.Home, At: u.At, Limits: u.Limits}, "")
+}
+
 func (c *cli) readStatuslineUsage(ctx context.Context, agent string) []proto.AgentUsage {
 	if usage, ok := any(c).(statuslineUsageStore); ok {
 		return usage.readUsageForAgent(ctx, agent)
