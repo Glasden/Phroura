@@ -1092,6 +1092,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final fold = switch (item.id.split(':').last) {
       'tool' when use != null => 'step:${use.offset}:${use.index}',
       'note' => 'note:${row.offset}:${row.index}',
+      'handoff' => 'handoff:${row.offset}:${row.index}',
       'thinking' => 'thinking:${row.offset}:${row.index}',
       _ => null,
     };

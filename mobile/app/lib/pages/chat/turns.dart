@@ -46,6 +46,10 @@ const _changeTools = {
 /// Calls that ask the user and wait: the panel shows what they ask.
 const _askTools = {'AskUserQuestion', 'ExitPlanMode'};
 
+/// A handoff between agy Orchestrator's two models (ADR-0112): part of the
+/// work, as a call is, never of the reply.
+bool isHandoff(ChatRow r) => r.kind == 'notice' && (r.notice == 'toPlanner' || r.notice == 'toExecutor');
+
 /// How a turn ended, as the transcript says (DESIGN §9.20): never from hooks.
 enum TurnEnd { open, done, interrupted, failed }
 
@@ -674,9 +678,11 @@ class Transcript {
   }
 
   void _finish(Turn t, {required bool last, required Set<String> interrupted}) {
-    // The final reply: the text and notices after the last thinking or tool.
+    // The final reply: the text and notices after the last thinking, tool or
+    // handoff.
     var i = t.process.length;
-    while (i > 0 && (t.process[i - 1].kind == 'text' || t.process[i - 1].kind == 'notice')) {
+    while (i > 0 &&
+        (t.process[i - 1].kind == 'text' || t.process[i - 1].kind == 'notice' && !isHandoff(t.process[i - 1]))) {
       i--;
     }
     t.reply.addAll(t.process.sublist(i));

@@ -53,6 +53,7 @@ class FakeChats implements ChatSource {
       r'$6' => FakeChat(f.results(), delegations: f.settledRound, model: f.opus),
       r'$7' => FakeChat(f.older(), model: f.codex, older: f.olderStill(), olderAfter: olderAfter),
       'attach' => FakeChat(f.attached(), model: f.opus),
+      'orch' => FakeChat(f.orchestrator(), model: f.orchestratorModel),
       'f2' => FakeChat(
         f.delegating(),
         agents: f.exportAgents,
@@ -593,6 +594,8 @@ class _Fixture {
   final opus = const <String, Object?>{'id': 'claude-opus-5-5', 'name': 'Opus 5.5', 'effort': 'high'};
   final codex = const <String, Object?>{'id': 'gpt-6-astra', 'effort': 'high', 'speed': 'standard'};
 
+  final orchestratorModel = const <String, Object?>{'id': 'orchestrator', 'name': 'Orchestrator'};
+
   static const web = '/home/u/atlas/web';
   static const api = '/home/u/atlas/api';
 
@@ -636,6 +639,30 @@ class _Fixture {
     result(t(14, 19, 26), 'toolu_r2', _lines(120, (i) => '$i\tline $i')),
     use(ago(const Duration(seconds: 12)), 'toolu_r3', 'Read', '$web/src/search/SearchPage.tsx'),
   ];
+
+  /// agy's Orchestrator at work (ADR-0112): the execution model hands back
+  /// with its report, the planning model hands a plan back, and a review comes
+  /// due again, agy writing it without the report.
+  List<ChatRow> orchestrator() {
+    const report = '进度汇报：\n\n1. **已完成**：worktree 列表和 `phroura worktree add`，`go test ./internal/helper` 通过。\n2. **剩下**：新建对话框。';
+    const plan = '按计划进行。接着做新建对话框：\n\n1. 在 `internal/ui/view` 加对话框。\n2. 跑界面测试。';
+    return [
+      user(t(14, 15, 0), '给 worktree 加上新建对话框。'),
+      use(t(14, 15, 10), 's3', 'run_command', 'go test ./internal/helper', text: 'CommandLine: go test ./internal/helper'),
+      result(t(14, 15, 40), 's3', 'ok  phroura/internal/helper  31.2s'),
+      use(t(14, 16, 0), 's5', 'enter_plan_mode', '', text: 'reason: $report'),
+      result(t(14, 16, 0), 's5', 'Entered plan mode.'),
+      notice(t(14, 16, 5), 'toPlanner', text: report),
+      use(t(14, 16, 20), 's8', 'read_file', '$web/internal/ui/view/worktrees.go'),
+      result(t(14, 16, 21), 's8', _lines(80, (i) => '$i\tline $i')),
+      use(t(14, 17, 0), 's10', 'exit_plan_mode', '', text: 'plan: $plan'),
+      result(t(14, 17, 0), 's10', 'Exited plan mode.'),
+      notice(t(14, 17, 5), 'toExecutor', text: plan),
+      use(t(14, 17, 30), 's13', 'write_to_file', '$web/internal/ui/view/worktreedialog.go'),
+      result(t(14, 17, 31), 's13', 'Created file.'),
+      notice(ago(const Duration(seconds: 8)), 'toPlanner'),
+    ];
+  }
 
   Map<String, Object?> get searchAgents => {
     'subagents': [

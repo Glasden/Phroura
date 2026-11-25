@@ -69,6 +69,8 @@ List<FollowItem> _stepItems(Transcript tr, Turn t, {required bool head}) {
         }
       case 'text' when (r.text ?? '').trim().isNotEmpty:
         entries.add((r, 'note', null, () => _NoteEntry(row: r)));
+      case 'notice' when isHandoff(r):
+        entries.add((r, 'handoff', null, () => _HandoffEntry(row: r)));
       case 'notice' when r.notice == 'compacted' || r.notice == 'apiError':
         entries.add((r, 'notice', null, () => _NoticeEntry(row: r)));
     }
@@ -639,6 +641,91 @@ class _NoteEntry extends _Entry {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// A handoff between agy Orchestrator's two models (ADR-0112): who takes over,
+/// then a hairline on to the edge, as the conversation's compaction. With the
+/// report or the plan it opens in place to it as Markdown, as a note does.
+class _HandoffEntry extends _Entry {
+  const _HandoffEntry({required this.row});
+  final ChatRow row;
+
+  @override
+  Widget mark(BuildContext context) => Dot(Tokens.of(context).color.textMuted, size: 5);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final text = (row.text ?? '').trim();
+    final label = row.notice == 'toExecutor' ? l.chatToExecutor : l.chatToPlanner;
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    Widget line({bool? open}) => SizedBox(
+      height: 20,
+      child: Row(
+        children: [
+          Text(label, style: t.tiny.copyWith(color: t.color.textMuted)),
+          if (open != null) ...[
+            const SizedBox(width: 4),
+            AnimatedRotation(
+              turns: open ? .5 : 0,
+              duration: reduce ? Duration.zero : ChatSize.unfold,
+              curve: Curves.easeOutCubic,
+              child: PhIconView(PhIcon.chevronDown, size: 12, color: t.color.textMuted),
+            ),
+          ],
+          const SizedBox(width: 8),
+          Expanded(child: Container(height: 1, color: t.color.hairline)),
+        ],
+      ),
+    );
+    if (text.isEmpty) return RowMark(rows: [(row.offset, row.index)], child: line());
+    final scope = ChatScope.of(context);
+    final id = 'handoff:${row.offset}:${row.index}';
+    return RowMark(
+      rows: [(row.offset, row.index)],
+      child: ListenableBuilder(
+        listenable: scope.folds,
+        builder: (context, _) {
+          final open = scope.folds.isOpen(id);
+          return Semantics(
+            button: true,
+            expanded: open,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                FollowList.keep(context);
+                scope.folds.toggle(id);
+              },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  line(open: open),
+                  AnimatedSize(
+                    duration: reduce ? Duration.zero : ChatSize.unfold,
+                    reverseDuration: reduce ? Duration.zero : ChatSize.fold,
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    child: AnimatedSwitcher(
+                      duration: ChatSize.saidFade,
+                      layoutBuilder: _fadeOver,
+                      child: open
+                          ? Padding(
+                              key: const ValueKey(true),
+                              padding: const EdgeInsets.only(top: 6),
+                              child: ChatMarkdown(text, small: true),
+                            )
+                          : const SizedBox(key: ValueKey(false), width: double.infinity),
                     ),
                   ),
                 ],

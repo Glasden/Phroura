@@ -250,6 +250,8 @@
   "chatStepLines": "{count, plural, other{{count} 行}}",
   "chatStepMatches": "{count, plural, other{{count} 处}}",
   "chatStepNote": "说明",
+  "chatToPlanner": "交给规划模型审阅",
+  "chatToExecutor": "规划模型给出计划，继续执行",
   "chatStepPassed": "{count} 通过",
   "chatStepReply": "回复 · 这一轮 {time}",
   "chatStepReplyShort": "回复",

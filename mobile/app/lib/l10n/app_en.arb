@@ -1252,6 +1252,14 @@
   "@chatStepNote": {
     "description": "An interim note of the agent in the steps (§5.3)."
   },
+  "chatToPlanner": "Handed to the planner for review",
+  "@chatToPlanner": {
+    "description": "In the steps: agy Orchestrator's execution model hands back to its planning model, which reviews the work so far (ADR-0112)."
+  },
+  "chatToExecutor": "The planner handed back a plan",
+  "@chatToExecutor": {
+    "description": "In the steps: agy Orchestrator's planning model hands a plan to its execution model, which carries it out (ADR-0112)."
+  },
   "chatStepPassed": "{count} passed",
   "@chatStepPassed": {
     "description": "A test run's result.",

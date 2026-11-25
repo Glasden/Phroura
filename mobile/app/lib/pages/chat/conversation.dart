@@ -95,7 +95,7 @@ class TurnView extends StatefulWidget {
     return switch (r.notice) {
       'apiError' => ApiErrorLine(row: r, hint: t.end == TurnEnd.failed && identical(r, t.reply.last)),
       'compacted' => CompactedLine(row: r),
-      'turnEnd' || 'interrupted' || 'task' => null,
+      'turnEnd' || 'interrupted' || 'task' || 'toPlanner' || 'toExecutor' => null,
       _ => (r.text ?? r.summary) == null ? null : SmallNotice(row: r),
     };
   }
