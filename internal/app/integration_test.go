@@ -298,6 +298,33 @@ func TestIntegration(t *testing.T) {
 	if d := a.sessionDir(created); d != projectDir {
 		t.Fatalf("%s shows in %q, want %q", created, d, projectDir)
 	}
+
+	// The analytics page (ADR-0111), read by the deployed helper over SSH
+	// exec: a Claude record in serve's private home is scanned into its
+	// ledger and comes back as the page's numbers and its one session.
+	const spendSession = "0b6f1c3e-1d2a-4c5b-9e8f-7a6b5c4d3e2f"
+	const stamp = "2006-01-02T15:04:05.000Z"
+	spendAt := time.Now().UTC().Add(-time.Hour)
+	spendRecord := []string{
+		fmt.Sprintf(`{"type":"assistant","requestId":"req_it","timestamp":%q,"cwd":%q,"message":{"model":"claude-haiku-4-5","usage":{"input_tokens":1000,"output_tokens":200}}}`, spendAt.Format(stamp), projectDir),
+		fmt.Sprintf(`{"type":"user","timestamp":%q,"message":{"role":"user","content":"next"}}`, spendAt.Add(time.Second).Format(stamp)),
+	}
+	spendDir := path.Join(serveHome, ".claude", "projects", "-it")
+	if _, err := remote(cleanupClient, "mkdir -p -m 700 "+shellQuote(spendDir)+" && printf '%s\\n' "+shellQuote(spendRecord[0])+" "+shellQuote(spendRecord[1])+" > "+shellQuote(path.Join(spendDir, spendSession+".jsonl"))); err != nil {
+		t.Fatalf("write the Claude record: %v", err)
+	}
+	a.m.Page = view.PageSettings
+	for g := 0; g < 64 && !a.m.SpendPageOpen(); g++ {
+		a.m.Settings.Group = g
+	}
+	if !a.m.SpendPageOpen() {
+		t.Fatal("no analytics group")
+	}
+	until(t, step, func() bool { return a.m.SpendPage.Loaded && !a.m.SpendPage.Busy })
+	if sp := a.m.SpendPage; sp.Err != "" || sp.Agent != proto.AgentClaude || sp.Totals.Requests != 1 || sp.Totals.Cost == nil || *sp.Totals.Cost <= 0 ||
+		len(sp.Ranking) != 1 || sp.Ranking[0].Key != spendSession || len(sp.Buckets) == 0 {
+		t.Fatalf("analytics page %+v", sp)
+	}
 	a.Shutdown()
 	a.Teardown(8 * time.Second)
 	if p.pages[0].destroyed != 1 {
