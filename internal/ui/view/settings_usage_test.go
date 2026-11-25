@@ -48,20 +48,29 @@ func usagePageSample(now time.Time) UsagePage {
 
 func usageGroupModel(t testing.TB, l lang, now time.Time) *Model {
 	m := settingsGroupModel(t, l, now, setUsage)
-	m.Settings.StatusUsage = true
 	m.UsagePage = usagePageSample(now)
-	m.UsagePage.Sections[2].Accounts[0].Limits = m.UsagePage.Sections[2].Accounts[0].Groups[0].Limits
+	agy := &m.UsagePage.Sections[2].Accounts[0]
+	agy.Limits = agy.Groups[0].Limits
+	// The status bar's account of each agent; Codex's has no 5 hours.
+	m.Usage = append(usageSample(now), AgentUsage{Agent: "agy", At: agy.At, Limits: agy.Limits})
 	return m
 }
 
 var usageScreens = []screen{
-	{name: "settings-usage", w: 1440, h: 1400,
+	{name: "settings-usage", w: 1440, h: 1000,
 		model: usageGroupModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsUsage(), tx.SettingsStatusUsage(), "Claude Code", "Codex", AgentInfoOf("agy").Name,
+			return []string{tx.SettingsUsage(), "Claude Code", "Codex", AgentInfoOf("agy").Name,
 				tx.UsagePageFromStatusline(), tx.UsagePageFromRecords(), tx.UsagePageFromProbeStatusline(AgentInfoOf("agy").Name), tx.UsagePageRefresh(),
 				"~/.claude-profiles/work", "~/.codex", "~/.codex-sub", "Gemini Models", "Claude and GPT models",
-				tx.UsageCredits(), "9,591.35", "86%", "100%", tx.UsagePageUnused(), tx.UsagePageReset()}
+				tx.UsageCredits(), "9,591.35", "86%", "100%", tx.UsagePageUnused(), tx.UsageNoteReset(),
+				tx.UsageStatusTitle(), tx.UsageStatusNote(), tx.SettingsQuickPreview(), tx.UsageStatusPoolEmpty()}
+		}},
+	// A window too narrow for a row: the cells go on the next line, in line.
+	{name: "settings-usage-narrow", w: 980, h: 1300,
+		model: usageGroupModel,
+		want: func(tx locales.Messages) []string {
+			return []string{"~/.claude-profiles/work", "9,591.35", tx.UsageStatusTitle()}
 		}},
 	// Nothing to show yet: Claude Code's status line item off, no Codex
 	// reply on the server, agy asked as the page opened.
@@ -89,24 +98,48 @@ func TestUsageAmount(t *testing.T) {
 	}
 }
 
-func TestUsagePageDetail(t *testing.T) {
+func TestUsageNote(t *testing.T) {
 	tx := locales.In("en")
 	now := time.Date(2026, 11, 12, 13, 46, 0, 0, time.UTC)
+	five := 5 * time.Hour
+	at := func(d time.Duration) string { return usageWhen("en", now.Add(d), now) }
 	for _, tc := range []struct {
 		name string
 		l    UsageLimit
 		want string
 	}{
-		{"unused", UsageLimit{Window: 5 * time.Hour, ResetsAt: now.Add(5 * time.Hour)}, tx.UsagePageUnused()},
-		{"reset", UsageLimit{Window: 5 * time.Hour, Used: 40, ResetsAt: now.Add(-time.Minute)}, tx.UsagePageReset()},
-		{"spent", UsageLimit{Window: 5 * time.Hour, Used: 100, ResetsAt: now.Add(72 * time.Minute)},
-			tx.UsagePageSpent(usageWhen("en", now.Add(72*time.Minute), now), usageLeft(tx, 72*time.Minute))},
-		{"behind", UsageLimit{Window: 5 * time.Hour, Used: 10, ResetsAt: now.Add(4 * time.Hour)},
-			tx.UsagePageResets(usageWhen("en", now.Add(4*time.Hour), now), usageLeft(tx, 4*time.Hour)) + " · " + tx.UsageTipBehind(20, 10)},
+		{"unused", UsageLimit{Window: five, ResetsAt: now.Add(five)}, tx.UsagePageUnused()},
+		{"reset", UsageLimit{Window: five, Used: 40, ResetsAt: now.Add(-time.Minute)}, tx.UsageNoteReset()},
+		{"spent", UsageLimit{Window: five, Used: 100, ResetsAt: now.Add(72 * time.Minute)}, tx.UsageNoteSpent(at(72 * time.Minute))},
+		{"behind", UsageLimit{Window: five, Used: 10, ResetsAt: now.Add(4 * time.Hour)}, tx.UsageNoteBehind(at(4*time.Hour), 10)},
+		{"even", UsageLimit{Window: five, Used: 20, ResetsAt: now.Add(4 * time.Hour)}, tx.UsageNoteResets(at(4 * time.Hour))},
+		// Half the time gone and 60% used: out an hour before it resets.
+		{"ahead", UsageLimit{Window: five, Used: 60, ResetsAt: now.Add(150 * time.Minute)},
+			tx.UsageNoteAheadOut(at(150*time.Minute), 10, at(100*time.Minute))},
+		// Too early to tell when it runs out.
+		{"early", UsageLimit{Window: five, Used: 8, ResetsAt: now.Add(285 * time.Minute)}, tx.UsageNoteAhead(at(285*time.Minute), 3)},
 	} {
-		if got := usageDetail(tx, "en", tc.l, usageOf(tc.l, now), now); got != tc.want {
+		if got := usageNote(tx, "en", tc.l, usageOf(tc.l, now), now); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// TestUsageColumns: every window an account has makes a column, the
+// shortest first, and credits one where an account has them (§11.7).
+func TestUsageColumns(t *testing.T) {
+	now := time.Date(2026, 11, 12, 13, 46, 0, 0, time.UTC)
+	cols := usageColumnsOf(usagePageSample(now))
+	if !slices.Equal(cols.Windows, []time.Duration{5 * time.Hour, 7 * 24 * time.Hour}) || !cols.Credits {
+		t.Fatalf("columns %+v", cols)
+	}
+	p := usagePageSample(now)
+	p.Sections = p.Sections[:1]
+	if cols := usageColumnsOf(p); cols.Credits || len(cols.Windows) != 2 {
+		t.Fatalf("Claude Code alone: %+v", cols)
+	}
+	if cols := usageColumnsOf(UsagePage{}); cols.Credits || cols.Windows != nil {
+		t.Fatalf("nothing: %+v", cols)
 	}
 }
 

@@ -309,6 +309,51 @@ func TestChatBarSettingsProjection(t *testing.T) {
 	}
 }
 
+// TestStatusUsageSettingsProjection: the status bar's windows are every one
+// by default, unsaved; a choice read is cleaned and saved as it is, an empty
+// one too; the old switch off reads as none chosen and goes as the file is
+// next saved (ADR-0114).
+func TestStatusUsageSettingsProjection(t *testing.T) {
+	settings := settingsFromDisk(localsettings.Snapshot{})
+	if settings.StatusUsage != nil || !settings.UsageOn() || settingsProjection(settings).UsageItems != nil {
+		t.Fatal("absent choice did not use the unsaved default")
+	}
+	settings.StatusUsage = view.DefaultStatusUsage()
+	if settingsProjection(settings).UsageItems != nil {
+		t.Fatal("explicit default was projected to disk")
+	}
+
+	disk := localsettings.Snapshot{UsageItems: []string{"codex.7d", "future.5h", "codex.7d", "claude.5h"}}
+	settings = settingsFromDisk(disk)
+	if want := []string{"codex.7d", "claude.5h"}; !slices.Equal(settings.StatusUsage, want) {
+		t.Fatalf("choice not cleaned: %v", settings.StatusUsage)
+	}
+	projected := settingsProjection(settings).UsageItems
+	if !slices.Equal(projected, []string{"codex.7d", "claude.5h"}) {
+		t.Fatalf("choice projection: %v", projected)
+	}
+	settings.StatusUsage[0] = "agy.7d"
+	if projected[0] != "codex.7d" {
+		t.Fatal("the projection retained a settings slice")
+	}
+
+	for name, disk := range map[string]localsettings.Snapshot{
+		"emptied":    {UsageItems: []string{}},
+		"switch off": {General: localsettings.General{StatusUsage: localsettings.Of(false)}},
+		"both":       {UsageItems: []string{}, General: localsettings.General{StatusUsage: localsettings.Of(true)}},
+	} {
+		settings = settingsFromDisk(disk)
+		v := settingsProjection(settings)
+		if settings.StatusUsage == nil || settings.UsageOn() || v.UsageItems == nil || len(v.UsageItems) != 0 || v.General.StatusUsage.Present {
+			t.Fatalf("%s: settings %#v, saved %#v, switch %+v", name, settings.StatusUsage, v.UsageItems, v.General.StatusUsage)
+		}
+	}
+	settings = settingsFromDisk(localsettings.Snapshot{General: localsettings.General{StatusUsage: localsettings.Of(true)}})
+	if v := settingsProjection(settings); settings.StatusUsage != nil || v.UsageItems != nil || v.General.StatusUsage.Present {
+		t.Fatalf("switch on: settings %#v, saved %#v", settings.StatusUsage, v.UsageItems)
+	}
+}
+
 // TestChatCardLevelSettings: native subagents' cards are one line by default and
 // delegations' compact, neither saved; the other levels are, and come back; an
 // unknown or out-of-range one is the default, and delegations' are never hidden

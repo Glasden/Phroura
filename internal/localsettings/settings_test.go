@@ -132,6 +132,51 @@ func TestQuickAbsentVersusEmpty(t *testing.T) {
 	}
 }
 
+// TestStatusUsageItemsAbsentVersusEmpty: the status bar's windows keep
+// absent apart from empty, drop what is not shaped as an item, and the old
+// switch goes once nothing writes it (ADR-0114).
+func TestStatusUsageItemsAbsentVersusEmpty(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{`{}`, "absent"},
+		{`{"general":{"statusUsageItems":[]}}`, ""},
+		{`{"general":{"statusUsageItems":["codex.7d","Bad Item",7,"claude.5h"]}}`, "codex.7d claude.5h"},
+		{`{"general":{"statusUsageItems":"claude.5h"}}`, "absent"},
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		file(t, path, tc.raw)
+		s := openStore(t, path)
+		got := s.Snapshot()
+		switch {
+		case tc.want == "absent" && got.UsageItems != nil:
+			t.Fatalf("%s: read %#v", tc.raw, got.UsageItems)
+		case tc.want != "absent" && (got.UsageItems == nil || strings.Join(got.UsageItems, " ") != tc.want):
+			t.Fatalf("%s: read %#v", tc.raw, got.UsageItems)
+		}
+		s.Set(got)
+		closeStore(t, s)
+		if again := openStore(t, path).Snapshot(); !got.Equal(again) {
+			t.Fatalf("%s: presence lost", tc.raw)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "settings.json")
+	file(t, path, `{"general":{"statusUsage":false}}`)
+	s := openStore(t, path)
+	v := s.Snapshot()
+	if !v.General.StatusUsage.Present || v.General.StatusUsage.V {
+		t.Fatalf("old switch read as %+v", v.General.StatusUsage)
+	}
+	v.General.StatusUsage, v.UsageItems = Value[bool]{}, []string{}
+	s.Set(v)
+	closeStore(t, s)
+	var g map[string]json.RawMessage
+	if err := json.Unmarshal(disk(t, path)["general"], &g); err != nil {
+		t.Fatal(err)
+	}
+	if _, old := g["statusUsage"]; old || string(g["statusUsageItems"]) != "[]" {
+		t.Fatalf("saved %v", g)
+	}
+}
+
 // TestZoomBeforeItCameApart: a file saved with only the window's zoom reads it as
 // the interface's, the terminal's and the Chat's, which it was, and is next saved
 // with the three on their own and no "zoom"; one saved since keeps its own, the

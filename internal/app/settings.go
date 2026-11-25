@@ -40,7 +40,7 @@ func defaultSettings() view.Settings {
 		Zoom: view.DefaultZoom, TerminalZoom: view.DefaultZoom, ChatZoom: view.DefaultZoom,
 		Agents: view.DefaultAgents(), Quick: view.DefaultQuick(), HoverHints: true, ChatChanges: true, ChatImages: true,
 		ChatAgentCards: view.DefaultAgentCards, ChatDelegationCards: view.DefaultDelegationCards,
-		StatusUsage: true, ConnectLast: true, AutoSplit: view.AutoSplitOff, AutoBrowse: true, AutoChanges: true, BrowseTree: true, DiffTree: true,
+		ConnectLast: true, AutoSplit: view.AutoSplitOff, AutoBrowse: true, AutoChanges: true, BrowseTree: true, DiffTree: true,
 		AutoReconnect: true, MaxRetry: view.DefaultMaxRetry, GiveUp: view.DefaultGiveUp,
 		NotifyWaiting: true, NotifyTurnEnd: true, NotifyRequests: true, NotifyMerge: true,
 		AgentTunnelCloseAfter: view.DefaultAgentTunnelCloseAfter,
@@ -111,11 +111,18 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 		{v.Preview.AutoZoomImage, &s.AutoZoomImage}, {v.Preview.BrowserControl, &s.BrowserControl},
 		{v.Preview.BrowseTree, &s.BrowseTree}, {v.Preview.DiffTree, &s.DiffTree},
 		{v.Chat.ChangeSummary, &s.ChatChanges}, {v.Chat.ReadImages, &s.ChatImages}, {v.Chat.OpenInChat, &s.ChatOpen},
-		{v.General.StatusUsage, &s.StatusUsage},
 	} {
 		if b.saved.Present {
 			*b.dst = b.saved.V
 		}
+	}
+	// The status bar's windows (ADR-0114); the switch they took the place of,
+	// off, chose none.
+	switch old := v.General.StatusUsage; {
+	case v.UsageItems != nil:
+		s.StatusUsage = view.StatusUsageOf(v.UsageItems)
+	case old.Present && !old.V:
+		s.StatusUsage = []string{}
 	}
 	if where := v.Preview.OpenIn; where.Present && (where.V == view.OpenInRight || where.V == view.OpenInCenter) {
 		s.OpenIn = where.V
@@ -414,7 +421,9 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 		AutoCollapseRight: override(s.AutoCollapseRight, false),
 		AutoSplit:         override(string(s.AutoSplit), string(view.AutoSplitOff)),
 		AutoReconnect:     override(s.AutoReconnect, true), MaxIntervalSeconds: override(s.MaxRetry, view.DefaultMaxRetry),
-		StatusUsage: override(s.StatusUsage, true),
+	}
+	if s.StatusUsage != nil && !slices.Equal(s.StatusUsage, view.DefaultStatusUsage()) {
+		v.UsageItems = append([]string{}, s.StatusUsage...)
 	}
 	if s.CloseAction >= 0 && s.CloseAction < len(settingsCloseActions) {
 		v.General.CloseAction = override(settingsCloseActions[s.CloseAction], settingsCloseActions[view.CloseAsk])

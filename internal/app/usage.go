@@ -80,10 +80,11 @@ func (a *App) usageReady(c *connection) {
 	}
 }
 
-// usageWanted says whether to read the usage: for the status bar while its
-// setting is on, for the usage page while it shows (ADR-0096). UI thread.
+// usageWanted says whether to read the usage: for the status bar while it
+// shows any (ADR-0114), for the usage page while it shows (ADR-0096). UI
+// thread.
 func (a *App) usageWanted() bool {
-	return a.m.Settings.StatusUsage || a.usagePageShown() || a.spendPageShown()
+	return a.m.Settings.UsageOn() || a.usagePageShown() || a.spendPageShown()
 }
 
 // usagePageShown says the usage page is on the screen: open, and this App
@@ -268,7 +269,7 @@ func (a *App) usageFocus() usageKey {
 // session shown change: after every frame, cheap while nothing does. UI
 // thread.
 func (a *App) syncUsage() {
-	on, page := a.m.Settings.StatusUsage, a.usagePageShown()
+	on, page := a.m.Settings.UsageOn(), a.usagePageShown()
 	// The analytics page takes its This cycle from the accounts' windows.
 	if wanted := on || page || a.spendPageShown(); wanted != a.usage.wanted {
 		a.usage.wanted = wanted
@@ -289,8 +290,10 @@ func (a *App) syncUsage() {
 		return
 	}
 	a.usage.shown = key
+	// The usage page's status bar section draws the status bar's too, the
+	// choice empty as well (ADR-0114).
 	var shown []view.AgentUsage
-	if on {
+	if on || page {
 		shown = usageView(a.usage.entries, key.focus, a.serverHome)
 	}
 	var sections view.UsagePage

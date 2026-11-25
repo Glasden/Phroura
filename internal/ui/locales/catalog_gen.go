@@ -24512,56 +24512,6 @@ func (msgs Messages) UsagePageProbeOffline() string {
 	return Catalog.Format(msgs.locale, "usagePageProbeOffline", nil)
 }
 
-// UsagePageResets says "Resets {when}, in {left}"
-// in the language the app shows.
-//
-// Settings, usage group: a window's small print, when it resets. when as in
-// usageTipUsed, left usageLeftHours…
-func UsagePageResets(when string, left string) string {
-	return In(i18n.Locale()).UsagePageResets(when, left)
-}
-
-// UsagePageResets says "Resets {when}, in {left}"
-// in the language of msgs.
-//
-// Settings, usage group: a window's small print, when it resets. when as in
-// usageTipUsed, left usageLeftHours…
-func (msgs Messages) UsagePageResets(when string, left string) string {
-	return Catalog.Format(msgs.locale, "usagePageResets", map[string]any{"when": when, "left": left})
-}
-
-// UsagePageSpent says "Used up, back {when}, in {left}"
-// in the language the app shows.
-//
-// Settings, usage group: a used-up window's small print.
-func UsagePageSpent(when string, left string) string {
-	return In(i18n.Locale()).UsagePageSpent(when, left)
-}
-
-// UsagePageSpent says "Used up, back {when}, in {left}"
-// in the language of msgs.
-//
-// Settings, usage group: a used-up window's small print.
-func (msgs Messages) UsagePageSpent(when string, left string) string {
-	return Catalog.Format(msgs.locale, "usagePageSpent", map[string]any{"when": when, "left": left})
-}
-
-// UsagePageReset says "Reset: a new window starts with the next use"
-// in the language the app shows.
-//
-// Settings, usage group: the small print of a window whose reset time has
-// passed.
-func UsagePageReset() string { return In(i18n.Locale()).UsagePageReset() }
-
-// UsagePageReset says "Reset: a new window starts with the next use"
-// in the language of msgs.
-//
-// Settings, usage group: the small print of a window whose reset time has
-// passed.
-func (msgs Messages) UsagePageReset() string {
-	return Catalog.Format(msgs.locale, "usagePageReset", nil)
-}
-
 // UsagePageUnused says "Not used yet"
 // in the language the app shows.
 //
@@ -24578,34 +24528,240 @@ func (msgs Messages) UsagePageUnused() string {
 	return Catalog.Format(msgs.locale, "usagePageUnused", nil)
 }
 
-// SettingsStatusUsage says "Show usage in the status bar"
+// UsageNoteResets says "Resets {when}"
 // in the language the app shows.
 //
-// Settings, Agents group: switch for the share of the agents' subscription
-// limits used, shown at the right of the status bar.
-func SettingsStatusUsage() string { return In(i18n.Locale()).SettingsStatusUsage() }
+// Settings, usage group: a window's short note on a pace even with its
+// time. {when} is when it resets.
+func UsageNoteResets(when string) string { return In(i18n.Locale()).UsageNoteResets(when) }
 
-// SettingsStatusUsage says "Show usage in the status bar"
+// UsageNoteResets says "Resets {when}"
 // in the language of msgs.
 //
-// Settings, Agents group: switch for the share of the agents' subscription
-// limits used, shown at the right of the status bar.
-func (msgs Messages) SettingsStatusUsage() string {
-	return Catalog.Format(msgs.locale, "settingsStatusUsage", nil)
+// Settings, usage group: a window's short note on a pace even with its
+// time. {when} is when it resets.
+func (msgs Messages) UsageNoteResets(when string) string {
+	return Catalog.Format(msgs.locale, "usageNoteResets", map[string]any{"when": when})
 }
 
-// SettingsStatusUsageNote says "How much of each subscription window (5 hours, 7 days) is used, for every agent with numbers, at the right of the sta…"
+// UsageNoteAhead says "Resets {when} · {diff}% ahead"
 // in the language the app shows.
 //
-// Settings, Agents group: note under the usage switch.
-func SettingsStatusUsageNote() string { return In(i18n.Locale()).SettingsStatusUsageNote() }
+// Settings, usage group: a window's short note, the use ahead of an even
+// pace by {diff} points.
+func UsageNoteAhead(when string, diff int) string {
+	return In(i18n.Locale()).UsageNoteAhead(when, diff)
+}
 
-// SettingsStatusUsageNote says "How much of each subscription window (5 hours, 7 days) is used, for every agent with numbers, at the right of the sta…"
+// UsageNoteAhead says "Resets {when} · {diff}% ahead"
 // in the language of msgs.
 //
-// Settings, Agents group: note under the usage switch.
-func (msgs Messages) SettingsStatusUsageNote() string {
-	return Catalog.Format(msgs.locale, "settingsStatusUsageNote", nil)
+// Settings, usage group: a window's short note, the use ahead of an even
+// pace by {diff} points.
+func (msgs Messages) UsageNoteAhead(when string, diff int) string {
+	return Catalog.Format(msgs.locale, "usageNoteAhead", map[string]any{"when": when, "diff": diff})
+}
+
+// UsageNoteAheadOut says "Resets {when} · {diff}% ahead, out {out}"
+// in the language the app shows.
+//
+// Settings, usage group: a window's short note, ahead of an even pace, and
+// when it runs out at this rate ({out}).
+func UsageNoteAheadOut(when string, diff int, out string) string {
+	return In(i18n.Locale()).UsageNoteAheadOut(when, diff, out)
+}
+
+// UsageNoteAheadOut says "Resets {when} · {diff}% ahead, out {out}"
+// in the language of msgs.
+//
+// Settings, usage group: a window's short note, ahead of an even pace, and
+// when it runs out at this rate ({out}).
+func (msgs Messages) UsageNoteAheadOut(when string, diff int, out string) string {
+	return Catalog.Format(msgs.locale, "usageNoteAheadOut", map[string]any{"when": when, "diff": diff, "out": out})
+}
+
+// UsageNoteBehind says "Resets {when} · {diff}% behind"
+// in the language the app shows.
+//
+// Settings, usage group: a window's short note, the use behind an even pace
+// by {diff} points.
+func UsageNoteBehind(when string, diff int) string {
+	return In(i18n.Locale()).UsageNoteBehind(when, diff)
+}
+
+// UsageNoteBehind says "Resets {when} · {diff}% behind"
+// in the language of msgs.
+//
+// Settings, usage group: a window's short note, the use behind an even pace
+// by {diff} points.
+func (msgs Messages) UsageNoteBehind(when string, diff int) string {
+	return Catalog.Format(msgs.locale, "usageNoteBehind", map[string]any{"when": when, "diff": diff})
+}
+
+// UsageNoteSpent says "Used up, back {when}"
+// in the language the app shows.
+//
+// Settings, usage group: a window's short note once it is used up.
+func UsageNoteSpent(when string) string { return In(i18n.Locale()).UsageNoteSpent(when) }
+
+// UsageNoteSpent says "Used up, back {when}"
+// in the language of msgs.
+//
+// Settings, usage group: a window's short note once it is used up.
+func (msgs Messages) UsageNoteSpent(when string) string {
+	return Catalog.Format(msgs.locale, "usageNoteSpent", map[string]any{"when": when})
+}
+
+// UsageNoteReset says "Reset"
+// in the language the app shows.
+//
+// Settings, usage group: a window's short note once its reset time has
+// passed.
+func UsageNoteReset() string { return In(i18n.Locale()).UsageNoteReset() }
+
+// UsageNoteReset says "Reset"
+// in the language of msgs.
+//
+// Settings, usage group: a window's short note once its reset time has
+// passed.
+func (msgs Messages) UsageNoteReset() string {
+	return Catalog.Format(msgs.locale, "usageNoteReset", nil)
+}
+
+// UsageStatusTitle says "Status bar"
+// in the language the app shows.
+//
+// Settings, usage group: heading of the section choosing which windows the
+// status bar shows (ADR-0114).
+func UsageStatusTitle() string { return In(i18n.Locale()).UsageStatusTitle() }
+
+// UsageStatusTitle says "Status bar"
+// in the language of msgs.
+//
+// Settings, usage group: heading of the section choosing which windows the
+// status bar shows (ADR-0114).
+func (msgs Messages) UsageStatusTitle() string {
+	return Catalog.Format(msgs.locale, "usageStatusTitle", nil)
+}
+
+// UsageStatusNote says "Which usage windows the status bar shows at its right, and in what order. Drag to reorder, drag back down to remove; …"
+// in the language the app shows.
+//
+// Settings, usage group: note under the status bar heading.
+func UsageStatusNote() string { return In(i18n.Locale()).UsageStatusNote() }
+
+// UsageStatusNote says "Which usage windows the status bar shows at its right, and in what order. Drag to reorder, drag back down to remove; …"
+// in the language of msgs.
+//
+// Settings, usage group: note under the status bar heading.
+func (msgs Messages) UsageStatusNote() string {
+	return Catalog.Format(msgs.locale, "usageStatusNote", nil)
+}
+
+// UsageStatusPoolEmpty says "All of them are in the status bar"
+// in the language the app shows.
+//
+// Settings, usage group: the tray of windows, every one chosen.
+func UsageStatusPoolEmpty() string { return In(i18n.Locale()).UsageStatusPoolEmpty() }
+
+// UsageStatusPoolEmpty says "All of them are in the status bar"
+// in the language of msgs.
+//
+// Settings, usage group: the tray of windows, every one chosen.
+func (msgs Messages) UsageStatusPoolEmpty() string {
+	return Catalog.Format(msgs.locale, "usageStatusPoolEmpty", nil)
+}
+
+// UsageStatusAdd says "Add to the status bar"
+// in the language the app shows.
+//
+// Settings, usage group: a window chip's menu item.
+func UsageStatusAdd() string { return In(i18n.Locale()).UsageStatusAdd() }
+
+// UsageStatusAdd says "Add to the status bar"
+// in the language of msgs.
+//
+// Settings, usage group: a window chip's menu item.
+func (msgs Messages) UsageStatusAdd() string {
+	return Catalog.Format(msgs.locale, "usageStatusAdd", nil)
+}
+
+// UsageStatusRemove says "Remove from the status bar"
+// in the language the app shows.
+//
+// Settings, usage group: a window chip's menu item.
+func UsageStatusRemove() string { return In(i18n.Locale()).UsageStatusRemove() }
+
+// UsageStatusRemove says "Remove from the status bar"
+// in the language of msgs.
+//
+// Settings, usage group: a window chip's menu item.
+func (msgs Messages) UsageStatusRemove() string {
+	return Catalog.Format(msgs.locale, "usageStatusRemove", nil)
+}
+
+// UsageStatusSample says "Preview · sample numbers"
+// in the language the app shows.
+//
+// Settings, usage group: the preview's title while the server has no
+// numbers for what is chosen.
+func UsageStatusSample() string { return In(i18n.Locale()).UsageStatusSample() }
+
+// UsageStatusSample says "Preview · sample numbers"
+// in the language of msgs.
+//
+// Settings, usage group: the preview's title while the server has no
+// numbers for what is chosen.
+func (msgs Messages) UsageStatusSample() string {
+	return Catalog.Format(msgs.locale, "usageStatusSample", nil)
+}
+
+// UsageStatusNone says "The status bar shows no usage"
+// in the language the app shows.
+//
+// Settings, usage group: the preview with nothing chosen.
+func UsageStatusNone() string { return In(i18n.Locale()).UsageStatusNone() }
+
+// UsageStatusNone says "The status bar shows no usage"
+// in the language of msgs.
+//
+// Settings, usage group: the preview with nothing chosen.
+func (msgs Messages) UsageStatusNone() string {
+	return Catalog.Format(msgs.locale, "usageStatusNone", nil)
+}
+
+// UsageItemName says "{agent} · {window}"
+// in the language the app shows.
+//
+// Settings, usage group: a window chip's full name, as "Claude Code · 5
+// hours".
+func UsageItemName(agent string, window string) string {
+	return In(i18n.Locale()).UsageItemName(agent, window)
+}
+
+// UsageItemName says "{agent} · {window}"
+// in the language of msgs.
+//
+// Settings, usage group: a window chip's full name, as "Claude Code · 5
+// hours".
+func (msgs Messages) UsageItemName(agent string, window string) string {
+	return Catalog.Format(msgs.locale, "usageItemName", map[string]any{"agent": agent, "window": window})
+}
+
+// UsageItemNone says "{item}: no numbers now, so it takes no room in the status bar"
+// in the language the app shows.
+//
+// Settings, usage group: tooltip of a window chip the server has no numbers
+// for. {item} is the chip's full name.
+func UsageItemNone(item string) string { return In(i18n.Locale()).UsageItemNone(item) }
+
+// UsageItemNone says "{item}: no numbers now, so it takes no room in the status bar"
+// in the language of msgs.
+//
+// Settings, usage group: tooltip of a window chip the server has no numbers
+// for. {item} is the chip's full name.
+func (msgs Messages) UsageItemNone(item string) string {
+	return Catalog.Format(msgs.locale, "usageItemNone", map[string]any{"item": item})
 }
 
 // ChatDidWorkflow says "{count, plural, one {Started # workflow} other {Started # workflows}}"

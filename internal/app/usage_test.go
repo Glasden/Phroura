@@ -186,8 +186,8 @@ func TestUsage(t *testing.T) {
 	timers.fire(t, usageAfterTurn)
 	until(t, p.drain, func() bool { return s.count() == 3 && !a.usage.busy })
 
-	// Off: nothing shown, nothing waits, no turn reads.
-	a.m.Settings.StatusUsage = false
+	// Nothing chosen: nothing shown, nothing waits, no turn reads.
+	a.m.Settings.StatusUsage = []string{}
 	a.AfterFrame()
 	if a.m.Usage != nil || len(timers.fns) != 0 {
 		t.Fatalf("off, yet usage %+v, reads waiting %v", a.m.Usage, slices.Collect(mapKeys(timers.fns)))
@@ -196,8 +196,8 @@ func TestUsage(t *testing.T) {
 	if len(timers.fns) != 0 {
 		t.Fatal("a turn's read while off")
 	}
-	// On again: read at once, shown again.
-	a.m.Settings.StatusUsage = true
+	// Chosen again: read at once, shown again.
+	a.m.Settings.StatusUsage = []string{"codex.7d"}
 	a.AfterFrame()
 	until(t, p.drain, func() bool { return s.count() == 4 && len(a.m.Usage) == 2 })
 }
@@ -419,7 +419,7 @@ func TestUsagePage(t *testing.T) {
 		return proto.UsageReadResult{Usage: u}, nil
 	}, probe: func(string) (any, error) { return proto.UsageProbeResult{Usage: usageAgy()}, nil }}
 	a.o.ServeDial = s.dial
-	a.m.Settings.StatusUsage = false
+	a.m.Settings.StatusUsage = []string{}
 	a.AfterFrame()
 	a.startServe(c, "/helper")
 	until(t, p.drain, func() bool { return c.serveClient() != nil && a.usage.conn == c })
@@ -430,11 +430,15 @@ func TestUsagePage(t *testing.T) {
 
 	openUsagePage(t, a)
 	a.AfterFrame()
+	// The read's answer too, not only its sending: it may land after agy's.
 	until(t, p.drain, func() bool {
-		return s.count() == 1 && s.asked() == 1 && len(a.m.UsagePage.Sections) == 3 && !a.m.UsagePage.Sections[2].Asking
+		return s.count() == 1 && s.asked() == 1 && len(a.m.UsagePage.Sections) == 3 && !a.m.UsagePage.Sections[2].Asking &&
+			len(a.m.UsagePage.Sections[0].Accounts) > 0
 	})
-	if a.m.Usage != nil {
-		t.Fatalf("the status bar shows usage with its switch off: %+v", a.m.Usage)
+	// The page's status bar section draws the status bar's accounts, nothing
+	// chosen as well (ADR-0114).
+	if len(a.m.Usage) == 0 {
+		t.Fatal("the page has no status bar usage to draw")
 	}
 	claude, codex, agy := a.m.UsagePage.Sections[0], a.m.UsagePage.Sections[1], a.m.UsagePage.Sections[2]
 	if claude.Agent != "claude" || claude.Source != view.UsageFromStatusline || len(claude.Accounts) != 1 || !slices.Equal(claude.Accounts[0].Homes, []string{"~/.claude"}) {
@@ -604,7 +608,7 @@ func TestUsagePageBehind(t *testing.T) {
 	a.o.ServeDial = s.dial
 	front := false
 	a.o.Current = func() bool { return front }
-	a.m.Settings.StatusUsage = false
+	a.m.Settings.StatusUsage = []string{}
 	openUsagePage(t, a)
 	a.AfterFrame()
 	a.startServe(c, "/helper")

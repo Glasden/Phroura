@@ -1614,9 +1614,10 @@ type Settings struct {
 	Quick []string
 	// Agents are the agents sessions can be started of (§11.2).
 	Agents []Agent
-	// StatusUsage shows the agents' usage in the status bar (§9.21, §11.4,
-	// ADR-0043).
-	StatusUsage bool
+	// StatusUsage is which windows of the agents' usage the status bar shows,
+	// in order (§9.21, ADR-0114): nil is the default, every one; a choice the
+	// user emptied is empty and non-nil, and shows none. UsageItems reads it.
+	StatusUsage []string
 
 	// Subagents are the Sub-agents group's settings (§11.5), SubagentsPage its
 	// tabs and the preset being edited, not saved.

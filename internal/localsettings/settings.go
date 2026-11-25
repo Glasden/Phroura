@@ -86,8 +86,10 @@ type Preview struct {
 	OpenIn                                                             Value[string]
 }
 
-// General holds StatusUsage too: the agents' usage in the status bar
-// (ADR-0043, DESIGN §11.4), switched in the Agents group; absent is on.
+// General holds StatusUsage too: the switch of the agents' usage in the
+// status bar (ADR-0043), absent on. Snapshot.UsageItems took its place
+// (ADR-0114): it is only read, for a false to become an empty choice, and
+// goes as the file is next saved.
 type General struct {
 	ConnectLastHost, AutoCollapseRight, AutoReconnect Value[bool]
 	StatusUsage                                       Value[bool]
@@ -111,14 +113,17 @@ type Agent struct {
 
 // Snapshot owns its slices and maps. Store methods copy them at the boundary.
 type Snapshot struct {
-	Appearance    Appearance
-	Terminal      Terminal
-	Chat          Chat
-	Preview       Preview
-	Presets       []SpawnPreset
-	Subagents     Subagents
-	Agents        map[string]Agent
-	Quick         []string // nil is the default quick area; [] explicitly clears it.
+	Appearance Appearance
+	Terminal   Terminal
+	Chat       Chat
+	Preview    Preview
+	Presets    []SpawnPreset
+	Subagents  Subagents
+	Agents     map[string]Agent
+	Quick      []string // nil is the default quick area; [] explicitly clears it.
+	// UsageItems are general.statusUsageItems, the windows the status bar
+	// shows in order (ADR-0114): nil is the default, [] none.
+	UsageItems    []string
 	General       General
 	Permissions   map[string]Value[string]
 	Notifications Notifications
@@ -137,6 +142,7 @@ func (v Snapshot) clone() Snapshot {
 	v.Presets = slices.Clone(v.Presets)
 	v.Subagents = v.Subagents.clone()
 	v.Quick = slices.Clone(v.Quick)
+	v.UsageItems = slices.Clone(v.UsageItems)
 	v.Agents = maps.Clone(v.Agents)
 	v.Permissions = maps.Clone(v.Permissions)
 	v.Shortcuts = maps.Clone(v.Shortcuts)
@@ -158,6 +164,9 @@ func (v Snapshot) Equal(b Snapshot) bool {
 		return false
 	}
 	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || !v.Chat.equal(b.Chat) || v.Preview != b.Preview || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || !agentsEqual(v.Agents, b.Agents) {
+		return false
+	}
+	if (v.UsageItems == nil) != (b.UsageItems == nil) || !slices.Equal(v.UsageItems, b.UsageItems) {
 		return false
 	}
 	if v.General != b.General || v.Notifications != b.Notifications || v.Ports != b.Ports ||
@@ -260,6 +269,24 @@ func array(m object, key string) []string {
 var permissionKey = regexp.MustCompile(`^[a-z][a-z.]{0,63}$`)
 var shortcutKey = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]{0,63}$`)
 var chatBarItem = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+var usageItem = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}\.[0-9]{1,4}[a-z]$`)
+
+// readUsageItems reads general.statusUsageItems: nil without an array, the
+// strings shaped as items otherwise.
+func readUsageItems(g object) []string {
+	var entries []json.RawMessage
+	if json.Unmarshal(g["statusUsageItems"], &entries) != nil || entries == nil {
+		return nil
+	}
+	items := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		var item string
+		if json.Unmarshal(entry, &item) == nil && usageItem.MatchString(item) {
+			items = append(items, item)
+		}
+	}
+	return items
+}
 
 func readChatBar(chat object) ChatBar {
 	bar := readObject(chat["bar"])
@@ -342,6 +369,7 @@ func decode(fields object) Snapshot {
 	v.Quick = array(fields, "quick")
 	g := obj(fields["general"])
 	r := obj(g["reconnect"])
+	v.UsageItems = readUsageItems(g)
 	v.General = General{
 		ConnectLastHost:   read[bool](g, "connectLastHost", nil),
 		CloseAction:       read(g, "closeAction", oneOf("ask", "quit", "tray")),
@@ -626,6 +654,7 @@ func updateFields(current, original object, v Snapshot, cur Snapshot) object {
 	put(g, "autoCollapseRight", v.General.AutoCollapseRight)
 	put(g, "autoSplit", v.General.AutoSplit)
 	put(g, "statusUsage", v.General.StatusUsage)
+	putArray(g, "statusUsageItems", v.UsageItems)
 	r := obj(g["reconnect"])
 	put(r, "auto", v.General.AutoReconnect)
 	put(r, "maxIntervalSeconds", v.General.MaxIntervalSeconds)
