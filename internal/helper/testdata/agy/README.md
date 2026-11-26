@@ -14,6 +14,10 @@ Paths, ids, the account and prompts are replaced; nothing else is edited.
   reminder, the plan handed to the execution model, a review that came due and the report handed to the
   planning model. The plan and the report are replaced, and the plan quotes its closing tag; the last row
   is the report's handoff with the report and its tags cut out (ADR-0112).
+- `swarm-parked.jsonl`: the first 28 rows of a real `/swarm` coordinator's record (agy 1.5.18, 2026-11-26,
+  ADR-0127): the turn that adds five workers and replies, then a turn the board woke that ends on
+  `swarm_wait`. The prompt, the reply, the thinking, tool arguments other than `since` and tool output
+  other than `swarm_wait`'s are replaced; agy's own `SYSTEM_MESSAGE` texts are kept.
 - `hooks/`: hook payloads as agy wrote them to stdin, one per event.
 - `statusline.json`: one input of the `statusLine` command.
 - `screens/`: `tmux capture-pane -e -p` of the TUI, every row of the pane. `screens.json` gives each

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -327,5 +328,51 @@ func TestTurnsClaudeChangeFixture(t *testing.T) {
 	// distinct files; main.py and style.css each occur twice.
 	if got.Files != 7 || got.Steps != 9 || got.Added != 68 || got.Removed != 3 {
 		t.Fatalf("real changes=%+v", got)
+	}
+}
+
+// TestTurnsAgyParked: a turn the swarm's board woke that ends on swarm_wait
+// parked, it did not reply (ADR-0127). The record is a real coordinator's.
+func TestTurnsAgyParked(t *testing.T) {
+	data, err := os.ReadFile("testdata/agy/swarm-parked.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parse := func(lines []string) []proto.ChatRow {
+		var rows []proto.ChatRow
+		for _, line := range lines {
+			r, _, _ := (agyAgent{}).ChatRecord([]byte(line))
+			rows = append(rows, r...)
+		}
+		return rows
+	}
+	fixture := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	got := turnsSummarize(parse(fixture), false, true)
+	if len(got) != 2 || got[0].Origin != "user" || got[0].End != "done" || !strings.HasPrefix(got[0].Reply, "Started a read-only review swarm") ||
+		got[1].Origin != "wake" || got[1].End != "parked" || got[1].Reply != "" || got[1].EndedAt == "" || got[1].Step != nil {
+		t.Fatalf("parked=%+v", got)
+	}
+	// Still running until the agent is idle or the next post wakes it.
+	if got := turnsSummarize(parse(fixture), false, false); got[1].End != "" {
+		t.Fatalf("running=%+v", got[1])
+	}
+	woken := `{"step_index":28,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-11-26T15:33:13Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-26T15:33:12Z sender=system priority=MESSAGE_PRIORITY_HIGH content=[swarm] new board message #8\n</SYSTEM_MESSAGE>"}`
+	if got := turnsSummarize(parse(append(slices.Clone(fixture), woken)), false, false); len(got) != 3 || got[1].End != "parked" || got[2].Origin != "wake" || got[2].End != "" {
+		t.Fatalf("woken again=%+v", got)
+	}
+	// A swarm_wait that failed did not park the turn.
+	failed := strings.Replace(fixture[27], `"status":"DONE"`, `"status":"ERROR"`, 1)
+	if got := turnsSummarize(parse(append(slices.Clone(fixture[:27]), failed)), false, true); got[1].End != "done" {
+		t.Fatalf("failed wait=%+v", got[1])
+	}
+	// Only the calls the turn ends with count.
+	rows := []proto.ChatRow{
+		{Kind: "notice", Notice: "wake"},
+		{Kind: "toolUse", Tool: "swarm_wait", ToolID: "s1"},
+		{Kind: "toolResult", ToolID: "s1"},
+		{Kind: "text", Text: "Done."},
+	}
+	if got := turnsSummarize(rows, false, true); got[0].End != "done" {
+		t.Fatalf("words after the wait=%+v", got[0])
 	}
 }

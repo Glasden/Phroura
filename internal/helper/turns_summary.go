@@ -134,6 +134,9 @@ func turnsSummarize(rows []proto.ChatRow, partial, idle bool) []proto.Turn {
 		if t.End == "" && (j < len(all) || idle) {
 			t.End = "done"
 		}
+		if t.End == "done" && turnsParked(items) {
+			t.End = "parked"
+		}
 		if t.End != "" {
 			t.EndedAt = lastAt
 		}
@@ -204,6 +207,19 @@ func turnsSummarize(rows []proto.ChatRow, partial, idle bool) []proto.Turn {
 		out = out[len(out)-turnsKeep:]
 	}
 	return out
+}
+
+// turnsParked reports whether a turn ended parked on agy's swarm_wait (§6.22,
+// ADR-0127): among the run of tool calls the turn ends with, one is swarm_wait
+// and its result came back without an error. swarm_wait ends a turn as soon as
+// it is called, so only its own batch comes after it.
+func turnsParked(items []turnsItem) bool {
+	for k := len(items) - 1; k >= 0 && items[k].Kind == proto.ChatKindToolUse; k-- {
+		if it := items[k]; it.Tool == "swarm_wait" && it.result != nil && !it.result.Error {
+			return true
+		}
+	}
+	return false
 }
 
 func turnsProject(turns []proto.Turn, steps bool) []proto.Turn {

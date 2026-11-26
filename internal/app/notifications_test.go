@@ -175,6 +175,46 @@ func TestTurnEndWithoutReply(t *testing.T) {
 	}
 }
 
+// TestTurnEndParked: a turn that parked to wait for what it left behind (an agy
+// swarm's coordinator on swarm_wait, ADR-0127) ends, with no news: no
+// notification and no "updated". The reply after it is told.
+func TestTurnEndParked(t *testing.T) {
+	h := newHarness(t)
+	a, p := h.a, h.p
+	const name = "ph-app-1"
+	a.addSession(name)
+	p.focused = false
+	now := time.Unix(1000, 0)
+	a.now = func() time.Time { return now }
+	running := status(name, proto.StateRunning, "", "")
+	parked := turnEnd(name)
+	parked.Params.End = proto.StatusEndParked
+	parked.Params.Background = &proto.StatusBackground{Other: 1}
+	for range 3 {
+		a.applyStatus(running)
+		now = now.Add(time.Minute)
+		a.applyStatus(parked)
+		now = now.Add(time.Minute)
+	}
+	if len(p.notifications) != 0 {
+		t.Fatalf("notified a parked turn: %+v", p.notifications)
+	}
+	if r := a.row(t, name); r.Updated || r.Background.Total() == 0 || r.State != widget.SessionIdle {
+		t.Fatalf("a parked turn: updated %v, background %+v, state %v", r.Updated, r.Background, r.State)
+	}
+	a.applyStatus(running)
+	now = now.Add(time.Second)
+	done := turnEnd(name)
+	done.Params.Message = "The review is done."
+	a.applyStatus(done)
+	if len(p.notifications) != 1 || !strings.Contains(p.notifications[0].Body, "The review is done.") {
+		t.Fatalf("the reply after parking: %+v", p.notifications)
+	}
+	if r := a.row(t, name); !r.Updated {
+		t.Fatal("the reply after parking did not mark the row")
+	}
+}
+
 func TestTurnEndNotificationSwitches(t *testing.T) {
 	h := newHarness(t)
 	a, p := h.a, h.p

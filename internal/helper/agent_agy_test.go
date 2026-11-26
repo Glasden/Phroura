@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -429,5 +430,99 @@ func TestAgyStopWithoutReply(t *testing.T) {
 	var sent proto.SessionStatusParams
 	if err := json.Unmarshal(f.calls[len(f.calls)-1].params, &sent); err != nil || !sent.TurnEnd || sent.End != proto.StatusEndInterrupted || sent.Message != "" || sent.Background == nil {
 		t.Fatalf("sent %+v %v", sent, err)
+	}
+}
+
+// TestAgyStopParked: a turn the swarm's board woke that ends on swarm_wait parked
+// to wait for the next post (ADR-0127). The record is a real coordinator's.
+func TestAgyStopParked(t *testing.T) {
+	data, err := os.ReadFile("testdata/agy/swarm-parked.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	root := t.TempDir()
+	record := agyTranscript(root, agyTestID)
+	if err := os.MkdirAll(path.Dir(record), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(lines ...string) {
+		t.Helper()
+		if err := os.WriteFile(record, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finish := func() *proto.SessionStatusParams {
+		t.Helper()
+		p := &proto.SessionStatusParams{State: proto.StateIdle, TurnEnd: true, Background: &proto.StatusBackground{Other: 1},
+			Agent: &proto.StatusAgent{Kind: proto.AgentAgy, SessionID: agyTestID, TranscriptPath: record}}
+		if !(agyAgent{}).FinishHook(context.Background(), Env{}, p) {
+			t.Fatal("status discarded")
+		}
+		if err := p.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	write(fixture...)
+	if p := finish(); p.End != proto.StatusEndParked || p.Message != "" {
+		t.Fatalf("parked on swarm_wait: %+v", p)
+	}
+	// The turn that added the workers replied: it is told as a reply.
+	write(fixture[:18]...)
+	if p := finish(); p.End != "" || !strings.HasPrefix(p.Message, "Started a read-only review swarm") {
+		t.Fatalf("the reply after adding workers: %+v", p)
+	}
+	// swarm_wait called, its result not yet written: not known to have parked.
+	write(fixture[:27]...)
+	if p := finish(); p.End != "" || p.Message != "" {
+		t.Fatalf("no result yet: %+v", p)
+	}
+	failed := strings.Replace(fixture[27], `"status":"DONE"`, `"status":"ERROR"`, 1)
+	write(append(slices.Clone(fixture[:27]), failed)...)
+	if p := finish(); p.End != "" {
+		t.Fatalf("a failed swarm_wait: %+v", p)
+	}
+	// A batch with another call: every result is written before it counts.
+	batch := `{"step_index":26,"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"post_message","args":{}},{"name":"swarm_wait","args":{"since":7}}]}`
+	wait := `{"step_index":28,"type":"GENERIC","status":"DONE","content":"Waiting for a message that calls on you by name."}`
+	posted := `{"step_index":27,"type":"GENERIC","status":"DONE","content":"{\"status\":\"posted\",\"seq\":8}"}`
+	write(append(slices.Clone(fixture[:26]), batch, wait)...)
+	if p := finish(); p.End != "" {
+		t.Fatalf("a batch with a result missing: %+v", p)
+	}
+	write(append(slices.Clone(fixture[:26]), batch, posted, wait)...)
+	if p := finish(); p.End != proto.StatusEndParked {
+		t.Fatalf("a batch that posts and waits: %+v", p)
+	}
+	// Other tools alone do not park a turn.
+	write(append(slices.Clone(fixture[:26]), strings.Replace(fixture[26], "swarm_wait", "read_board", 1), fixture[27])...)
+	if p := finish(); p.End != "" {
+		t.Fatalf("parked without swarm_wait: %+v", p)
+	}
+	// Through the hook: the turn still ends, with what runs behind it; a cancel
+	// stays a cancel.
+	write(fixture...)
+	stop := func(reason string) string {
+		return `{"hookEventName":"Stop","conversationId":"` + agyTestID + `","transcriptPath":"` + record + `","cwd":"/home/u/proj","fullyIdle":false,"terminationReason":"` + reason + `"}`
+	}
+	for _, tc := range []struct{ reason, end string }{
+		{"TERMINAL_STEP_TYPE", proto.StatusEndParked},
+		{"USER_CANCELED", proto.StatusEndInterrupted},
+	} {
+		f := newHookTerminal(t, fakeOpts{})
+		env := hookEnv(f)
+		env.Stdin = strings.NewReader(stop(tc.reason))
+		runHook(t, env, proto.AgentAgy)
+		f.mu.Lock()
+		calls := slices.Clone(f.calls)
+		f.mu.Unlock()
+		if len(calls) == 0 {
+			t.Fatalf("%s: no status sent", tc.reason)
+		}
+		var sent proto.SessionStatusParams
+		if err := json.Unmarshal(calls[len(calls)-1].params, &sent); err != nil || !sent.TurnEnd || sent.End != tc.end || sent.Message != "" || sent.Background == nil {
+			t.Fatalf("%s: sent %+v %v", tc.reason, sent, err)
+		}
 	}
 }

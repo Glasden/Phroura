@@ -196,20 +196,26 @@ func (agyAgent) FinishHook(ctx context.Context, env Env, p *proto.SessionStatusP
 	ctx, cancel := context.WithTimeout(ctx, agyPresenceBudget)
 	defer cancel()
 	// Stop carries no reply, and the record has it by then: read beside the lookup,
-	// within the same budget, it gives the notification its words (§5.5). A read
-	// that runs late leaves the message out, not the turn's end. A turn that ended
-	// in no reply has none to read.
-	var reply chan string
+	// within the same budget, it gives the notification its words, or tells a turn
+	// parked on the swarm's board (§5.5, ADR-0127). A read that runs late leaves the
+	// message out, not the turn's end. A turn that ended in no reply has none to
+	// read.
+	type tail struct {
+		reply  string
+		parked bool
+	}
+	var reply chan tail
 	if p.TurnEnd && p.End == "" && p.Agent != nil && p.Agent.TranscriptPath != "" {
 		record := p.Agent.TranscriptPath
-		reply = make(chan string, 1)
+		reply = make(chan tail, 1)
 		go func() {
 			defer func() {
 				if recover() != nil {
-					reply <- ""
+					reply <- tail{}
 				}
 			}()
-			reply <- agyStopReply(record)
+			text, parked := agyStopTail(record)
+			reply <- tail{text, parked}
 		}()
 	}
 	_, id := agyPresence(ctx, env, env.getppid(), true)
@@ -218,8 +224,11 @@ func (agyAgent) FinishHook(ctx context.Context, env Env, p *proto.SessionStatusP
 	}
 	if reply != nil {
 		select {
-		case text := <-reply:
-			p.Message = statusMessage(text)
+		case t := <-reply:
+			p.Message = statusMessage(t.reply)
+			if t.parked {
+				p.End = proto.StatusEndParked
+			}
 		case <-ctx.Done():
 		}
 	}

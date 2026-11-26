@@ -240,8 +240,10 @@ func (a *App) applyStatus(s chana.Status) {
 		a.notifySession(name, body)
 	}
 	// A turn ends where the hook says so (turnEnd, protocol §5.5) or where
-	// running turns idle; no agent kind is special here.
-	finished := p.State == proto.StateIdle && (p.TurnEnd || had && prev.state == proto.StateRunning)
+	// running turns idle; no agent kind is special here. One that parked to wait
+	// for what it left behind to wake it is no news (ADR-0127).
+	parked := p.End == proto.StatusEndParked
+	finished := p.State == proto.StateIdle && (p.TurnEnd || had && prev.state == proto.StateRunning) && !parked
 	notifyTurnEnd := false
 	a.editSession(name, func(row *widget.Session) {
 		a.showStatus(row, st)
@@ -252,8 +254,8 @@ func (a *App) applyStatus(s chana.Status) {
 		}
 		// A child's reply goes to its parent, which is what the user waits on,
 		// unless the user asked for children's turns too (ADR-0084). A turn the
-		// user cancelled tells them nothing (ADR-0122).
-		notifyTurnEnd = newTurnEnd && p.End != proto.StatusEndInterrupted && (row.Child == "" || a.m.Settings.NotifySubagents)
+		// user cancelled tells them nothing (ADR-0122), nor one that parked.
+		notifyTurnEnd = newTurnEnd && p.End != proto.StatusEndInterrupted && !parked && (row.Child == "" || a.m.Settings.NotifySubagents)
 	})
 	if notifyTurnEnd && a.m.Settings.NotifyTurnEnd && a.outOfSight(name) {
 		body := replyOpening(p.Message)
