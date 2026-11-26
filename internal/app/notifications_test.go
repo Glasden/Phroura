@@ -134,6 +134,37 @@ func TestTurnEndNotifiedOnce(t *testing.T) {
 	step("back to idle without a turn's end", time.Second, idle, 3)
 }
 
+// TestTurnEndWithoutReplyNotNotified: a turn that ended in no reply (agy's error
+// or cancel, ADR-0118) is still a turn's end, but there is nothing to tell.
+func TestTurnEndWithoutReplyNotNotified(t *testing.T) {
+	h := newHarness(t)
+	a, p := h.a, h.p
+	const name = "ph-app-1"
+	a.addSession(name)
+	p.focused = false
+	now := time.Unix(1000, 0)
+	a.now = func() time.Time { return now }
+	running := status(name, proto.StateRunning, "", "")
+	a.applyStatus(running)
+	quiet := turnEnd(name)
+	quiet.Params.NoReply = true
+	quiet.Params.Background = &proto.StatusBackground{Other: 1}
+	a.applyStatus(quiet)
+	if len(p.notifications) != 0 {
+		t.Fatalf("notified a turn without a reply: %+v", p.notifications)
+	}
+	if r := a.row(t, name); !r.Updated || r.Background.Total() == 0 {
+		t.Fatalf("the turn's end did not count: updated %v, background %+v", r.Updated, r.Background)
+	}
+	now = now.Add(time.Minute)
+	a.applyStatus(running)
+	now = now.Add(time.Second)
+	a.applyStatus(turnEnd(name))
+	if len(p.notifications) != 1 {
+		t.Fatalf("the next reply was not told: %d", len(p.notifications))
+	}
+}
+
 func TestTurnEndNotificationSwitches(t *testing.T) {
 	h := newHarness(t)
 	a, p := h.a, h.p

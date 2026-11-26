@@ -222,6 +222,9 @@ type SessionStatusParams struct {
 	// Background is what the agent left running behind the turn that ended
 	// (ADR-0044), nil for nothing: only with TurnEnd.
 	Background *StatusBackground `json:"background,omitempty"`
+	// NoReply marks a turn's end that is no reply (§5.5): the terminal does
+	// not notify it. Only with TurnEnd.
+	NoReply bool `json:"noReply,omitempty"`
 }
 
 // MaxStatusBackground is the most a count of a status's background says.
@@ -272,6 +275,9 @@ func (p *SessionStatusParams) Validate() *Error {
 	}
 	if p.TurnEnd && p.State != StateIdle {
 		return Errorf(CodeInvalidParams, "turnEnd requires state idle")
+	}
+	if p.NoReply && !p.TurnEnd {
+		return Errorf(CodeInvalidParams, "noReply requires turnEnd")
 	}
 	if b := p.Background; b != nil {
 		if !p.TurnEnd {

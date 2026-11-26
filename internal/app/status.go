@@ -251,8 +251,9 @@ func (a *App) applyStatus(s chana.Status) {
 			row.Updated = true
 		}
 		// A child's reply goes to its parent, which is what the user waits on,
-		// unless the user asked for children's turns too (ADR-0084).
-		notifyTurnEnd = newTurnEnd && (row.Child == "" || a.m.Settings.NotifySubagents)
+		// unless the user asked for children's turns too (ADR-0084). A turn that
+		// ended in no reply has nothing to tell (ADR-0118).
+		notifyTurnEnd = newTurnEnd && !p.NoReply && (row.Child == "" || a.m.Settings.NotifySubagents)
 	})
 	if notifyTurnEnd && a.m.Settings.NotifyTurnEnd && a.outOfSight(name) {
 		body := replyOpening(p.Message)

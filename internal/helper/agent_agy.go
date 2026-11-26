@@ -38,12 +38,14 @@ func (a agyAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatusP
 		return nil, nil
 	}
 	// Intentionally omit user input, errors and all other unrelated payload fields.
+	// The termination reason is only compared, never kept.
 	var event struct {
-		Name       string `json:"hookEventName"`
-		ID         string `json:"conversationId"`
-		Transcript string `json:"transcriptPath"`
-		CWD        string `json:"cwd"`
-		FullyIdle  *bool  `json:"fullyIdle"`
+		Name        string          `json:"hookEventName"`
+		ID          string          `json:"conversationId"`
+		Transcript  string          `json:"transcriptPath"`
+		CWD         string          `json:"cwd"`
+		FullyIdle   *bool           `json:"fullyIdle"`
+		Termination json.RawMessage `json:"terminationReason"`
 	}
 	if err := json.Unmarshal(input, &event); err != nil {
 		return nil, err
@@ -61,9 +63,26 @@ func (a agyAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatusP
 		if hook.TurnEnd && event.FullyIdle != nil && !*event.FullyIdle {
 			p.Background = &proto.StatusBackground{Other: 1}
 		}
+		p.NoReply = hook.TurnEnd && agyEndsWithoutReply(event.Termination)
 		return p, nil
 	}
 	return nil, nil
+}
+
+// agyEndsWithoutReply tells the Stops whose turn agy says ended in no reply, by
+// the reasons its hook documentation lists (§5.5). NO_TOOL_CALL is the normal end;
+// a reason it does not list, or one renamed, reads the record as before, so a
+// change in agy costs a notification its words, never the notification.
+func agyEndsWithoutReply(raw json.RawMessage) bool {
+	var reason string
+	if json.Unmarshal(raw, &reason) != nil {
+		return false
+	}
+	switch reason {
+	case "ERROR", "USER_CANCELED", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "MAX_TOKEN_BUDGET_EXCEEDED", "TERMINAL_CUSTOM_HOOK":
+		return true
+	}
+	return false
 }
 
 // agyPresence bounds both the ancestor walk and fd scan. Blocking filesystem
@@ -173,9 +192,10 @@ func (agyAgent) FinishHook(ctx context.Context, env Env, p *proto.SessionStatusP
 	defer cancel()
 	// Stop carries no reply, and the record has it by then: read beside the lookup,
 	// within the same budget, it gives the notification its words (§5.5). A read
-	// that runs late leaves the message out, not the turn's end.
+	// that runs late leaves the message out, not the turn's end. A turn that ended
+	// in no reply has none to read.
 	var reply chan string
-	if p.TurnEnd && p.Agent != nil && p.Agent.TranscriptPath != "" {
+	if p.TurnEnd && !p.NoReply && p.Agent != nil && p.Agent.TranscriptPath != "" {
 		record := p.Agent.TranscriptPath
 		reply = make(chan string, 1)
 		go func() {

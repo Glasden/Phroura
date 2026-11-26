@@ -59,7 +59,7 @@ func TestAgyHookFixtures(t *testing.T) {
 		if p == nil || p.Agent.Kind != proto.AgentAgy || p.Agent.SessionID != agyTestID || p.Agent.CWD != "/home/u/proj" || p.Agent.TranscriptPath != agyTranscript("/home/u/.gemini", agyTestID) {
 			t.Fatalf("fixture %s: %+v", entry.Name(), p)
 		}
-		if header.Event == "PreInvocation" && (p.State != proto.StateRunning || p.TurnEnd) || header.Event == "Stop" && (p.State != proto.StateIdle || !p.TurnEnd || p.Background != nil) {
+		if header.Event == "PreInvocation" && (p.State != proto.StateRunning || p.TurnEnd) || header.Event == "Stop" && (p.State != proto.StateIdle || !p.TurnEnd || p.Background != nil || p.NoReply) {
 			t.Fatalf("mapping %s: %+v", entry.Name(), p)
 		}
 	}
@@ -88,6 +88,8 @@ func TestAgyHookSentinel(t *testing.T) {
 	for _, input := range []string{
 		`{"hookEventName":"PreInvocation","lastUserInput":"` + sentinel + `","terminationReason":"` + sentinel + `","error":"` + sentinel + `"}`,
 		`{"hookEventName":"Stop","lastUserInput":{"arbitrary":"` + sentinel + `"}}`,
+		`{"hookEventName":"Stop","terminationReason":"` + sentinel + `","error":"` + sentinel + `"}`,
+		`{"hookEventName":"Stop","terminationReason":"ERROR","error":"` + sentinel + `"}`,
 		`{"hookEventName":123,"lastUserInput":"` + sentinel + `"}`,
 	} {
 		env.Stdin = strings.NewReader(input)
@@ -301,6 +303,31 @@ func TestAgyStopReplyMessage(t *testing.T) {
 	if got := stop(); got != "" {
 		t.Fatalf("reply across a user input %q", got)
 	}
+	// A background task's end wakes agy with a SYSTEM_MESSAGE: a turn so begun
+	// that ends in no reply has none, not the turn's before it.
+	sys := line(0, "SYSTEM_MESSAGE", "<SYSTEM_MESSAGE>task done</SYSTEM_MESSAGE>", false)
+	for _, tc := range []struct {
+		desc  string
+		lines []string
+		want  string
+	}{
+		{"woken, no reply", []string{line(0, "USER_INPUT", "first", false), line(1, "PLANNER_RESPONSE", "Waiting for the tests.", false),
+			sys, line(3, "PLANNER_RESPONSE", "", true), line(4, "GENERIC", "running", false)}, ""},
+		{"woken, nothing yet", []string{line(0, "USER_INPUT", "first", false), line(1, "PLANNER_RESPONSE", "Waiting for the tests.", false), sys}, ""},
+		{"woken, replied", []string{line(0, "USER_INPUT", "first", false), line(1, "PLANNER_RESPONSE", "Waiting for the tests.", false),
+			sys, line(3, "PLANNER_RESPONSE", "", true), line(4, "GENERIC", "ok", false), line(5, "PLANNER_RESPONSE", "Tests pass.", false)}, "Tests pass."},
+		{"a system message inside the turn", []string{line(0, "USER_INPUT", "first", false), line(1, "PLANNER_RESPONSE", "", true),
+			line(2, "GENERIC", "ok", false), sys, line(4, "PLANNER_RESPONSE", "Done.", false)}, "Done."},
+		{"the last response calls tools", []string{line(0, "USER_INPUT", "first", false), line(1, "PLANNER_RESPONSE", "Earlier.", false),
+			line(2, "PLANNER_RESPONSE", "Let me check.", true), line(3, "GENERIC", "ok", false)}, ""},
+		{"an empty response and its error", []string{line(0, "USER_INPUT", "first", false), line(1, "PLANNER_RESPONSE", "Earlier.", false),
+			`{"step_index":2,"type":"PLANNER_RESPONSE"}`, line(3, "ERROR_MESSAGE", "model output must contain either output text or tool calls", false)}, ""},
+	} {
+		write(tc.lines...)
+		if got := stop(); got != tc.want {
+			t.Fatalf("%s: reply %q, want %q", tc.desc, got, tc.want)
+		}
+	}
 	// Only a turn's end reads the record.
 	write(line(0, "USER_INPUT", "first", false), line(1, "PLANNER_RESPONSE", "done", false))
 	if got := stop(); got != "done" {
@@ -329,6 +356,78 @@ func TestAgyStopReplyMessage(t *testing.T) {
 	}
 	var sent proto.SessionStatusParams
 	if err := json.Unmarshal(f.calls[len(f.calls)-1].params, &sent); err != nil || sent.Message != "Hook reply." || !sent.TurnEnd {
+		t.Fatalf("sent %+v %v", sent, err)
+	}
+}
+
+// A Stop agy says ended in no reply (an error, a cancel, a limit) carries
+// noReply and reads no record, where an older reply could pass for its own
+// (protocol §5.5).
+func TestAgyStopWithoutReply(t *testing.T) {
+	root := t.TempDir()
+	record := agyTranscript(root, agyTestID)
+	if err := os.MkdirAll(path.Dir(record), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(record, []byte(`{"step_index":0,"type":"USER_INPUT","content":"hi"}
+{"step_index":1,"type":"PLANNER_RESPONSE","content":"An older reply."}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stop := func(reason string) string {
+		s := `{"hookEventName":"Stop","conversationId":"` + agyTestID + `","transcriptPath":"` + record + `","cwd":"/home/u/proj","fullyIdle":false`
+		if reason != "" {
+			s += `,"terminationReason":` + reason
+		}
+		return s + "}"
+	}
+	for _, tc := range []struct {
+		reason  string
+		noReply bool
+	}{
+		{`"ERROR"`, true},
+		{`"USER_CANCELED"`, true},
+		{`"MAX_INVOCATIONS"`, true},
+		{`"MAX_FORCED_INVOCATIONS"`, true},
+		{`"MAX_TOKEN_BUDGET_EXCEEDED"`, true},
+		{`"TERMINAL_CUSTOM_HOOK"`, true},
+		// The normal end, and what agy does not document or may rename, read the
+		// record: a change in agy must not silence every turn's end.
+		{`"NO_TOOL_CALL"`, false},
+		{`"TERMINAL_STEP_TYPE"`, false},
+		{`"SOMETHING_NEW"`, false},
+		{`false`, false},
+		{`{"reason":"ERROR"}`, false},
+		{"", false},
+	} {
+		p, err := parseHook(proto.AgentAgy, []byte(stop(tc.reason)))
+		if err != nil || p == nil || p.State != proto.StateIdle || !p.TurnEnd || p.Background == nil || p.NoReply != tc.noReply {
+			t.Fatalf("%s: %+v %v", tc.reason, p, err)
+		}
+		if !(agyAgent{}).FinishHook(context.Background(), Env{}, p) {
+			t.Fatalf("%s: status discarded", tc.reason)
+		}
+		if want := map[bool]string{true: "", false: "An older reply."}[tc.noReply]; p.Message != want {
+			t.Fatalf("%s: message %q, want %q", tc.reason, p.Message, want)
+		}
+		if err := p.Validate(); err != nil {
+			t.Fatalf("%s: %v", tc.reason, err)
+		}
+	}
+	if p, err := parseHook(proto.AgentAgy, []byte(`{"hookEventName":"PreInvocation","terminationReason":"ERROR"}`)); err != nil || p == nil || p.NoReply {
+		t.Fatal("noReply off a turn's end", p, err)
+	}
+	// Through the hook, the turn still ends, for delegation and the row alike.
+	f := newHookTerminal(t, fakeOpts{})
+	env := hookEnv(f)
+	env.Stdin = strings.NewReader(stop(`"USER_CANCELED"`))
+	runHook(t, env, proto.AgentAgy)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) == 0 {
+		t.Fatal("no status sent")
+	}
+	var sent proto.SessionStatusParams
+	if err := json.Unmarshal(f.calls[len(f.calls)-1].params, &sent); err != nil || !sent.TurnEnd || !sent.NoReply || sent.Message != "" || sent.Background == nil {
 		t.Fatalf("sent %+v %v", sent, err)
 	}
 }
