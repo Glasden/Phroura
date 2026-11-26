@@ -171,9 +171,8 @@ func (a *App) chatProbeSoon(cs *chatState) {
 // again, armed anew, as a hold after a key gives up. A hold after a key is its own.
 func (a *App) chatPromptGapHold(cs *chatState) {
 	p := &cs.pane.Prompt
-	if p.Native() {
-		return
-	}
+	// The panel holds too: it answers through serve with the token it showed, which a
+	// prompt drawn alike after the gap would have as well.
 	switch {
 	case cs.prompt.misses < chatPromptGone:
 		p.Hold = true

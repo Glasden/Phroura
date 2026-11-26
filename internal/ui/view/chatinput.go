@@ -20,7 +20,7 @@ import (
 func chatSendRetry(s ChatSend) bool {
 	switch s {
 	case ChatSendReady, ChatSendAway, ChatSendMode, ChatSendComposer, ChatSendCommand, ChatSendFailed, ChatSendSwitchLost, ChatModelChanged,
-		ChatQueueDelivered:
+		ChatQueueDelivered, ChatSendPromptMissed, ChatSendPromptUnsure:
 		return true
 	}
 	return false
@@ -590,6 +590,10 @@ func chatSendWord(tx locales.Messages, s ChatSend) string {
 		return tx.ChatModelConflict()
 	case ChatModelChanged:
 		return tx.ChatModelChanged()
+	case ChatSendPromptMissed:
+		return tx.ChatSendPromptMissed()
+	case ChatSendPromptUnsure:
+		return tx.ChatSendPromptUnsure()
 	case ChatSendKeys:
 		return tx.ChatSendKeys()
 	case ChatSendRestart:

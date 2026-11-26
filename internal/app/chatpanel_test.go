@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -35,8 +36,14 @@ func TestChatNativePromptPlacement(t *testing.T) {
 	ct := h.term(t, "one")
 	ct.term.Resize(120, 40)
 	t0 := h.a.now()
+	var logMu sync.Mutex
 	var logs []string
-	h.a.o.Logf = func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
+	// Background requests log from their own goroutines.
+	h.a.o.Logf = func(format string, args ...any) {
+		logMu.Lock()
+		defer logMu.Unlock()
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
 	before := nativePrompt("one", "a")
 	before.Agent = &proto.PaneAgent{Kind: proto.AgentClaude, State: proto.StateWaiting, Waiting: proto.AgentWaitingQuestion}
 	before.Cols, before.Rows = 70, 20
@@ -88,8 +95,23 @@ func TestChatNativePromptPlacement(t *testing.T) {
 			t.Fatalf("box %d: %+v", tc.box, p)
 		}
 	}
-	if want := []string{"chat prompt: terminal fallback (claude, no-form)", "chat prompt: terminal fallback (claude, mode)", "chat prompt: terminal fallback (claude, size)"}; !slices.Equal(logs, want) {
-		t.Fatalf("logs %v, want %v", logs, want)
+	// Other parts of the app log as they please; what this tells is the fallback's. None
+	// of them has what the screen showed, or its token (AGENTS.md invariant 3).
+	logMu.Lock()
+	defer logMu.Unlock()
+	var fallbacks []string
+	for _, l := range logs {
+		if strings.HasPrefix(l, "chat prompt: terminal fallback") {
+			fallbacks = append(fallbacks, l)
+		}
+		for _, s := range []string{"comment", "Which one?", "First", "a choice", before.Screen.Token, redraw.Screen.Token, embedded.Screen.Token} {
+			if strings.Contains(l, s) {
+				t.Fatalf("a log line has the screen's %q: %q", s, l)
+			}
+		}
+	}
+	if want := []string{"chat prompt: terminal fallback (claude, no-form)", "chat prompt: terminal fallback (claude, mode)", "chat prompt: terminal fallback (claude, size)"}; !slices.Equal(fallbacks, want) {
+		t.Fatalf("fallback logs %v, want %v", fallbacks, want)
 	}
 }
 
@@ -110,13 +132,16 @@ func TestChatNativePromptIdentityAndDraft(t *testing.T) {
 		nativePrompt("fourth", "b"), chatPromptNone(30), chatPromptNone(30))
 	h.a.now = func() time.Time { return now }
 	pane.Draft, pane.PromptWords = "another draft", "words for the prompt"
+	// A read of none holds the panel as it holds the terminal's rows (ADR-0124): the
+	// prompt after it may be another drawn alike, with the same token.
 	for i, tc := range []struct {
 		box   int
 		rearm bool
 		open  bool
+		hold  bool
 	}{
-		{1, true, true}, {2, true, true}, {2, false, true}, {2, false, true},
-		{3, true, true}, {3, false, true}, {4, true, true}, {4, false, true}, {4, false, false},
+		{1, true, true, false}, {2, true, true, false}, {2, false, true, false}, {2, false, true, true},
+		{3, true, true, false}, {3, false, true, false}, {4, true, true, false}, {4, false, true, true}, {4, false, false, false},
 	} {
 		since := pane.Prompt.Since
 		now = now.Add(time.Second)
@@ -125,7 +150,7 @@ func TestChatNativePromptIdentityAndDraft(t *testing.T) {
 		}
 		h.nextRead(t)
 		p := pane.Prompt
-		if p.Native() != tc.open || p.Box != tc.box || p.Hold || tc.open && p.Since != since {
+		if p.Native() != tc.open || p.Box != tc.box || p.Hold != tc.hold || tc.open && p.Since != since {
 			t.Fatalf("read %d: %+v", i, p)
 		}
 	}
@@ -297,7 +322,9 @@ func TestChatPanelFailureNotices(t *testing.T) {
 				t.Fatalf("prompt %+v, calls %d", p.Prompt, len(calls))
 			}
 			read := len(h.f.promptReads()) == 2
-			if read != tc.reread || (p.Prompt.Since != start) != tc.reread || (p.Prompt.Box == 2) != (tc.id == "two") {
+			// The same prompt drawn again keeps its 500 ms; any other is armed anew.
+			rearm := tc.reread && tc.want != view.ChatPromptRedrawn
+			if read != tc.reread || (p.Prompt.Since != start) != rearm || (p.Prompt.Box == 2) != (tc.id == "two") {
 				t.Fatalf("reread %v, prompt %+v", read, p.Prompt)
 			}
 		})
@@ -611,5 +638,187 @@ func TestChatPanelNextBusyKeepsFilledScreen(t *testing.T) {
 	until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
 	if p.Prompt.Screen.Token != filled.Screen.Token || p.Prompt.Screen.Form.Input.Text != words || p.Prompt.Notice != view.ChatPromptBusy {
 		t.Fatalf("filled prompt %+v", p.Prompt)
+	}
+}
+
+// TestChatPanelHeldAfterAReadOfNone: a read of none between two reads of a prompt holds
+// the panel: nothing it asks goes, as the prompt there now may be another drawn alike,
+// with the same token; the next read arms it anew (ADR-0124, protocol §6.14).
+func TestChatPanelHeldAfterAReadOfNone(t *testing.T) {
+	before := nativePrompt("", "a")
+	h, p := panelHarness(t, before)
+	calls := make(chan struct{}, 2)
+	h.f.mu.Lock()
+	h.f.keys = func(proto.ChatKeysParams) (proto.ChatActionResult, error) {
+		calls <- struct{}{}
+		return proto.ChatActionResult{Sent: true}, nil
+	}
+	h.f.mu.Unlock()
+	h.f.answerPrompt(chatPromptNone(30), before)
+	h.nextRead(t)
+	if !p.Prompt.Native() || !p.Prompt.Hold {
+		t.Fatalf("after a read of none: %+v", p.Prompt)
+	}
+	h.act(view.ChatPromptAct{Kind: view.ChatPromptKeysAnswer, Token: before.Screen.Token, Keys: []string{"1"}})
+	h.p.drain()
+	if len(calls) != 0 || p.Prompt.Doing != view.ChatPromptIdle {
+		t.Fatalf("held, and %d presses, prompt %+v", len(calls), p.Prompt)
+	}
+	box := p.Prompt.Box
+	h.nextRead(t)
+	if p.Prompt.Hold || p.Prompt.Box != box+1 {
+		t.Fatalf("the prompt after the gap isn't armed anew: %+v", p.Prompt)
+	}
+}
+
+// TestChatPanelEscapeThenAnotherPrompt: words that close a prompt to go as a message go
+// to the Chat's box when another prompt comes up before the agent is idle: not to it,
+// nor after it.
+func TestChatPanelEscapeThenAnotherPrompt(t *testing.T) {
+	before := nativePrompt("one", "a")
+	agent := proto.PaneAgent{Kind: proto.AgentClaude, PID: 4712, State: proto.StateWaiting, TranscriptPath: chatRecord}
+	before.Agent = &agent
+	h, p := panelHarness(t, before)
+	p.Draft, p.PromptWords = "draft", "words for one"
+	other := nativePrompt("two", "b")
+	other.Agent = &agent
+	idle := chatPromptNone(30)
+	end := agent
+	end.State = proto.StateIdle
+	idle.Agent = &end
+	h.f.answerPrompt(other, idle)
+	h.act(view.ChatPromptAct{Kind: view.ChatPromptWords, Token: before.Screen.Token, Text: p.PromptWords})
+	until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
+	if len(h.f.sendCalls()) != 0 {
+		t.Fatalf("sent past another prompt: %+v", h.f.sendCalls())
+	}
+	if !p.Prompt.Native() || p.Prompt.Box != 2 || p.PromptWords != "" || p.Draft != "draft\n\nwords for one" ||
+		h.a.chats["one"].send.refused != view.ChatSendChanged {
+		t.Fatalf("prompt %+v, words %q, draft %q, refusal %v", p.Prompt, p.PromptWords, p.Draft, h.a.chats["one"].send.refused)
+	}
+}
+
+// TestChatPanelFilledOtherwise: words filled into a multiple choice page's field go on
+// to its next page only if the field then holds them.
+func TestChatPanelFilledOtherwise(t *testing.T) {
+	before, after := nativePrompt("one", "a"), nativePrompt("one", "b")
+	for _, res := range []proto.ChatPromptResult{before, after} {
+		f := res.Screen.Form
+		f.Multi, f.Next = true, []string{"Enter"}
+		f.Input = &proto.ChatFormInput{Kind: proto.ChatFormInputAnswer}
+		f.Options[0].Checked = new(false)
+	}
+	after.Screen.Form.Input.Text, after.Screen.Form.Input.Checked = "someone else's", new(true)
+	h, p := panelHarness(t, before)
+	start := p.Prompt.Since
+	h.a.now = func() time.Time { return start.Add(time.Second) }
+	p.PromptWords = "my answer"
+	keys := make(chan proto.ChatKeysParams, 2)
+	h.f.mu.Lock()
+	h.f.keys = func(req proto.ChatKeysParams) (proto.ChatActionResult, error) {
+		keys <- req
+		return proto.ChatActionResult{Sent: true}, nil
+	}
+	h.f.fill = func(proto.ChatFillParams) (proto.ChatSendResult, error) { return proto.ChatSendResult{Sent: true}, nil }
+	h.f.mu.Unlock()
+	h.f.answerPrompt(after)
+	h.act(view.ChatPromptAct{Kind: view.ChatPromptWordsNext, Token: before.Screen.Token, Text: p.PromptWords})
+	until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
+	if len(keys) != 0 || p.Prompt.Notice != view.ChatPromptUnconfirmed || p.Prompt.Since != start || p.PromptWords != "" {
+		t.Fatalf("%d presses, prompt %+v, words %q", len(keys), p.Prompt, p.PromptWords)
+	}
+}
+
+func TestChatPanelFilled(t *testing.T) {
+	long := strings.Repeat("word ", 100)
+	for _, tc := range []struct {
+		read, sent string
+		want       bool
+	}{
+		{"my answer", "my answer", true},
+		{"my\nanswer ", "my answer", true},
+		{"", "", false},
+		{"someone else's", "my answer", false},
+		{long[:40] + "…", long, true},
+		{"other…", long, false},
+		{"…", long, false},
+	} {
+		if got := chatPanelFilled(tc.read, tc.sent); got != tc.want {
+			t.Errorf("chatPanelFilled(%q, %q) = %v", tc.read, tc.sent, got)
+		}
+	}
+}
+
+// TestChatPanelOutcomes: what isn't known of an answer is said so; and when the prompt
+// is gone after it, the status line says what came of it.
+func TestChatPanelOutcomes(t *testing.T) {
+	t.Run("timeout", func(t *testing.T) {
+		before := nativePrompt("one", "a")
+		h, p := panelHarness(t, before)
+		h.f.answerPrompt(before)
+		// A call's own deadline, as the client's context ends it: the keys may or may
+		// not have gone in.
+		h.a.chatPanelFailed(h.panelOp(), "", context.DeadlineExceeded)
+		until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
+		if p.Prompt.Notice != view.ChatPromptUncertain {
+			t.Fatalf("prompt %+v", p.Prompt)
+		}
+	})
+	for _, tc := range []struct {
+		name   string
+		reason string
+		err    error
+		want   view.ChatSend
+	}{
+		{"kept back", proto.ChatReasonChanged, nil, view.ChatSendPromptMissed},
+		{"unknown", "", context.DeadlineExceeded, view.ChatSendPromptUnsure},
+	} {
+		t.Run("gone "+tc.name, func(t *testing.T) {
+			before := nativePrompt("one", "a")
+			h, p := panelHarness(t, before)
+			h.f.answerPrompt(chatPromptNone(30))
+			h.a.chatPanelFailed(h.panelOp(), tc.reason, tc.err)
+			until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
+			if p.Prompt.Open || h.a.chats["one"].send.refused != tc.want {
+				t.Fatalf("prompt %+v, refusal %v", p.Prompt, h.a.chats["one"].send.refused)
+			}
+		})
+	}
+}
+
+// panelOp has the shown Chat's panel answering, as chatPromptAct would have it, with no
+// call on its way: for a test to say how the call came out.
+func (h *chatHarness) panelOp() *chatPanelAction {
+	cs, c := h.a.chats["one"], h.a.current
+	op := &chatPanelAction{c: c, q: c.chatQueue, cs: cs, name: "one", agent: cs.agent, path: cs.path,
+		proc: cs.proc, panePID: cs.prompt.panePID, follows: cs.follows, before: cs.pane.Prompt, id: cs.prompt.id, started: h.a.now()}
+	cs.prompt.action = op
+	cs.pane.Prompt.Doing = view.ChatPromptAnswering
+	return op
+}
+
+// TestChatPanelFilledThenGone: words filled into a multiple choice page whose prompt is
+// gone at the next read may have gone with it, or not: the status line says it isn't known.
+func TestChatPanelFilledThenGone(t *testing.T) {
+	before := nativePrompt("one", "a")
+	f := before.Screen.Form
+	f.Multi, f.Next = true, []string{"Enter"}
+	f.Input = &proto.ChatFormInput{Kind: proto.ChatFormInputAnswer}
+	f.Options[0].Checked = new(false)
+	h, p := panelHarness(t, before)
+	p.PromptWords = "my answer"
+	keys := make(chan proto.ChatKeysParams, 2)
+	h.f.mu.Lock()
+	h.f.keys = func(req proto.ChatKeysParams) (proto.ChatActionResult, error) {
+		keys <- req
+		return proto.ChatActionResult{Sent: true}, nil
+	}
+	h.f.fill = func(proto.ChatFillParams) (proto.ChatSendResult, error) { return proto.ChatSendResult{Sent: true}, nil }
+	h.f.mu.Unlock()
+	h.f.answerPrompt(chatPromptNone(30))
+	h.act(view.ChatPromptAct{Kind: view.ChatPromptWordsNext, Token: before.Screen.Token, Text: p.PromptWords})
+	until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
+	if len(keys) != 0 || p.Prompt.Open || h.a.chats["one"].send.refused != view.ChatSendPromptUnsure {
+		t.Fatalf("%d presses, prompt %+v, refusal %v", len(keys), p.Prompt, h.a.chats["one"].send.refused)
 	}
 }

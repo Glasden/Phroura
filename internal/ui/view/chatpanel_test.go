@@ -470,3 +470,121 @@ func TestChatTermColor(t *testing.T) {
 		t.Fatalf("a background isn't a wash: %v %v", c, ok)
 	}
 }
+
+// TestChatPanelFieldEnterIsTheField: Enter in the field answers with what is in it as
+// Enter comes, typed in the same frame or not, in place of the option chosen.
+func TestChatPanelFieldEnterIsTheField(t *testing.T) {
+	tx := locales.In("en")
+	tt, _, actions, show := chatPanelRun(t, nil)
+	show(chatPanelPermission(), 1)
+	chatPanelGoIn(t, tt)
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	if err := tt.Click(tx.ChatPanelOther()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Focused(tx.ChatPanelOther()) {
+		t.Fatal("a click on the field, in, didn't give it the keyboard")
+	}
+	tt.Type("deny it")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	chatPanelWant(t, actions, ChatPromptAct{Kind: ChatPromptWords, Token: chatPanelToken, Option: -1, Text: "deny it"})
+}
+
+// TestChatPanelHeldTakesNoKeys: while the prompt is held, or an answer is on its way,
+// the panel's keys do nothing, not even move the choice; Esc still leaves.
+func TestChatPanelHeldTakesNoKeys(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions, show := chatPanelRun(t, nil)
+	p := m.Chats[m.Shown]
+	show(chatPanelPermission(), 1)
+	chatPanelGoIn(t, tt)
+	for _, held := range []func(){
+		func() { p.Prompt.Hold = true },
+		func() { p.Prompt.Doing = ChatPromptAnswering },
+	} {
+		held()
+		tt.Frame()
+		tt.Key(0, ui.KeyDown)
+		tt.Key(0, ui.Key0+2)
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		p.Prompt.Hold, p.Prompt.Doing = false, ChatPromptIdle
+		tt.Frame()
+		if len(chatPanelActs(actions)) != 0 || !tt.HasText(tx.ChatPanelChoose("Yes")) {
+			t.Fatalf("keys while held: acted %+v, %q", chatPanelActs(actions), tt.Texts())
+		}
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	chatPanelWant(t, actions, ChatPromptAct{Kind: ChatPromptKeysAnswer, Token: chatPanelToken, Keys: []string{"1"}, Option: 0})
+	p.Prompt.Hold = true
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(tx.ChatList()) {
+		t.Fatal("Esc while held didn't leave")
+	}
+}
+
+// TestChatPanelButtonKeepsTheKeyboard: the button, pressed, gives way to its spinner;
+// the keyboard stays in the panel, for the next prompt (ADR-0124 §4).
+func TestChatPanelButtonKeepsTheKeyboard(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions, show := chatPanelRun(t, nil)
+	p := m.Chats[m.Shown]
+	show(chatPanelPermission(), 1)
+	chatPanelGoIn(t, tt)
+	if err := tt.Click(tx.ChatPanelChoose("Yes")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	chatPanelWant(t, actions, ChatPromptAct{Kind: ChatPromptKeysAnswer, Token: chatPanelToken, Keys: []string{"1"}, Option: 0})
+	p.Prompt.Doing = ChatPromptAnswering
+	tt.Frame()
+	tt.Frame()
+	if !chatPanelIn(tt) {
+		t.Fatal("the button's spinner took the keyboard out of the panel")
+	}
+	tt.Advance(100 * time.Millisecond)
+	show(chatPanelPlan(), 2)
+	if !tt.Focused(tx.ChatPanelOptions()) {
+		t.Fatal("the next prompt isn't on the keyboard")
+	}
+}
+
+// TestChatPanelWordsCloseAMultipleChoice: words in the field of a multiple choice page
+// with none of its own go as a message, the page closed, whatever is chosen (ADR-0050).
+func TestChatPanelWordsCloseAMultipleChoice(t *testing.T) {
+	tx := locales.In("en")
+	tt, _, actions, show := chatPanelRun(t, nil)
+	s := chatPanelQuestion()
+	s.Form.Input = nil
+	show(s, 1)
+	chatPanelGoIn(t, tt)
+	if err := tt.Click(tx.ChatPanelOther()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("none of these")
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	chatPanelWant(t, actions, ChatPromptAct{Kind: ChatPromptWords, Token: chatPanelToken, Option: -1, Text: "none of these"})
+}
+
+// TestChatPanelRawWithNothingAbove: with no question read, so nothing over the options,
+// the whole screen is still a click away.
+func TestChatPanelRawWithNothingAbove(t *testing.T) {
+	tx := locales.In("en")
+	tt, _, _, show := chatPanelRun(t, nil)
+	s := chatPanelPermission()
+	s.Form.Question = ""
+	show(s, 1)
+	if !tt.HasText(tx.ChatPanelExpandRaw()) {
+		t.Fatalf("no way to the whole screen: %q", tt.Texts())
+	}
+}

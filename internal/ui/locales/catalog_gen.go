@@ -19322,32 +19322,64 @@ func (msgs Messages) ChatPanelUnconfirmedTitle() string {
 	return Catalog.Format(msgs.locale, "chatPanelUnconfirmedTitle", nil)
 }
 
-// ChatPanelOfflineTitle says "The connection dropped; the answer didn’t go"
+// ChatPanelOfflineTitle says "The connection dropped; the answer may not have gone"
 // in the language the app shows.
 //
-// Notice in the prompt panel.
+// Notice in the prompt panel: the connection went while an answer was on
+// its way, which may or may not have reached the terminal.
 func ChatPanelOfflineTitle() string { return In(i18n.Locale()).ChatPanelOfflineTitle() }
 
-// ChatPanelOfflineTitle says "The connection dropped; the answer didn’t go"
+// ChatPanelOfflineTitle says "The connection dropped; the answer may not have gone"
 // in the language of msgs.
 //
-// Notice in the prompt panel.
+// Notice in the prompt panel: the connection went while an answer was on
+// its way, which may or may not have reached the terminal.
 func (msgs Messages) ChatPanelOfflineTitle() string {
 	return Catalog.Format(msgs.locale, "chatPanelOfflineTitle", nil)
 }
 
-// ChatPanelOfflineBody says "Once connected, the prompt is read again; answer it then."
+// ChatPanelOfflineBody says "Once connected, the prompt is read again; look at it before you answer again."
 // in the language the app shows.
 //
 // Body of the notice above.
 func ChatPanelOfflineBody() string { return In(i18n.Locale()).ChatPanelOfflineBody() }
 
-// ChatPanelOfflineBody says "Once connected, the prompt is read again; answer it then."
+// ChatPanelOfflineBody says "Once connected, the prompt is read again; look at it before you answer again."
 // in the language of msgs.
 //
 // Body of the notice above.
 func (msgs Messages) ChatPanelOfflineBody() string {
 	return Catalog.Format(msgs.locale, "chatPanelOfflineBody", nil)
+}
+
+// ChatPanelUncertainTitle says "Not sure the answer went in"
+// in the language the app shows.
+//
+// Notice in the prompt panel: the server took too long to say whether it
+// pressed the keys.
+func ChatPanelUncertainTitle() string { return In(i18n.Locale()).ChatPanelUncertainTitle() }
+
+// ChatPanelUncertainTitle says "Not sure the answer went in"
+// in the language of msgs.
+//
+// Notice in the prompt panel: the server took too long to say whether it
+// pressed the keys.
+func (msgs Messages) ChatPanelUncertainTitle() string {
+	return Catalog.Format(msgs.locale, "chatPanelUncertainTitle", nil)
+}
+
+// ChatPanelUncertainBody says "Look in the terminal before you answer again."
+// in the language the app shows.
+//
+// Body of the notice above.
+func ChatPanelUncertainBody() string { return In(i18n.Locale()).ChatPanelUncertainBody() }
+
+// ChatPanelUncertainBody says "Look in the terminal before you answer again."
+// in the language of msgs.
+//
+// Body of the notice above.
+func (msgs Messages) ChatPanelUncertainBody() string {
+	return Catalog.Format(msgs.locale, "chatPanelUncertainBody", nil)
 }
 
 // ChatPanelTerminalTitle says "Didn’t go; nothing was pressed"
@@ -19734,6 +19766,38 @@ func ChatModelChanged() string { return In(i18n.Locale()).ChatModelChanged() }
 // The model picker was opened on settings that have since changed.
 func (msgs Messages) ChatModelChanged() string {
 	return Catalog.Format(msgs.locale, "chatModelChanged", nil)
+}
+
+// ChatSendPromptMissed says "The prompt changed; your answer wasn't pressed"
+// in the language the app shows.
+//
+// Chat's status line after an answer from the prompt panel that the server
+// kept back, the prompt gone or no longer the panel.
+func ChatSendPromptMissed() string { return In(i18n.Locale()).ChatSendPromptMissed() }
+
+// ChatSendPromptMissed says "The prompt changed; your answer wasn't pressed"
+// in the language of msgs.
+//
+// Chat's status line after an answer from the prompt panel that the server
+// kept back, the prompt gone or no longer the panel.
+func (msgs Messages) ChatSendPromptMissed() string {
+	return Catalog.Format(msgs.locale, "chatSendPromptMissed", nil)
+}
+
+// ChatSendPromptUnsure says "Not sure your answer went in; look in the terminal"
+// in the language the app shows.
+//
+// Chat's status line after an answer from the prompt panel whose outcome is
+// unknown, the prompt gone or no longer the panel.
+func ChatSendPromptUnsure() string { return In(i18n.Locale()).ChatSendPromptUnsure() }
+
+// ChatSendPromptUnsure says "Not sure your answer went in; look in the terminal"
+// in the language of msgs.
+//
+// Chat's status line after an answer from the prompt panel whose outcome is
+// unknown, the prompt gone or no longer the panel.
+func (msgs Messages) ChatSendPromptUnsure() string {
+	return Catalog.Format(msgs.locale, "chatSendPromptUnsure", nil)
 }
 
 // ChatModelDefault says "Default"

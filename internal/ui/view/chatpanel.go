@@ -72,7 +72,9 @@ func chatPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name strin
 		c.After(chatPromptArm - since)
 	}
 	idle := pr.Doing == ChatPromptIdle
-	can := armed && idle
+	// Held: a read found no prompt since this one showed, and the next may be another
+	// drawn just alike, which only the next read can tell (protocol §6.14).
+	can := armed && idle && !pr.Hold
 	shown := chatPanelShown(p.Agent, f)
 	dialog := pr.Waiting == proto.AgentWaitingDialog
 	press := func(kind ChatPromptActKind, keys []string, option int, text string) {
@@ -101,9 +103,15 @@ func chatPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name strin
 			}
 			panel.Border(1, border)
 			focus := carry
-			if !carry && p.promptIn && p.promptFocus && !in {
+			if !carry && !p.promptRefocus && p.promptIn && p.promptFocus && !in {
 				// The user went out of it, to the list or anywhere: it takes nothing again.
 				p.promptIn = false
+			}
+			if p.promptRefocus {
+				// The button that had the keyboard gave way to its spinner: the keyboard
+				// stays in the panel, on its options (ADR-0124 §4).
+				p.promptRefocus = false
+				focus = focus || p.promptIn
 			}
 			p.promptFocus = in || carry
 			st := ui.Local(panel, "panel", func() chatPanelState { return chatPanelState{box: -1, sel: -1} })
@@ -140,10 +148,28 @@ func chatPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name strin
 				}
 				focus = true
 			}
-			act := chatPanelAct(tx, p, f, shown, st.sel)
+			act := chatPanelAct(tx, p, f, shown, st.sel, p.PromptWords)
 			submit := func() {
 				if act.do != nil && can {
+					p.promptRefocus = true
 					act.do(press)
+				}
+			}
+			box := pr.Box
+			enter := func(text string) {
+				// The field's Enter can come between frames, with what was typed since the
+				// last one: what it does is worked out from the field as it is now, for the
+				// prompt this frame showed, and only as the frame would have let it.
+				if !can || p.Prompt.Box != box || p.Prompt.Doing != ChatPromptIdle || p.Prompt.Hold {
+					return
+				}
+				sel := st.sel
+				if strings.TrimSpace(text) != "" && !f.Multi {
+					// Writing another answer takes the place of a choice.
+					sel = -1
+				}
+				if a := chatPanelAct(tx, p, f, shown, sel, text); a.do != nil {
+					a.do(press)
 				}
 			}
 			panel.Children(func() {
@@ -156,7 +182,7 @@ func chatPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name strin
 						if dialog {
 							para(c, tx.ChatPanelDialogNote(), t.Type.Small, t.Color.TextSecondary)
 						}
-						chatPanelUpper(c, t, tx, m, p, name, st, p.promptIn)
+						chatPanelUpper(c, t, tx, m, p, name, st, p.promptIn, p.promptIn && armed)
 						if f.Question != "" || f.Multi {
 							ui.Column(c).Gap(t.Space(1)).Children(func() {
 								if f.Question != "" {
@@ -202,7 +228,7 @@ func chatPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name strin
 						}
 					})
 				})
-				chatPanelBottom(c, t, tx, p, f, dialog, armed, idle, act, submit, press)
+				chatPanelBottom(c, t, tx, p, f, dialog, armed, idle, act, submit, enter, press)
 			})
 		})
 	})
@@ -216,7 +242,9 @@ func chatPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name strin
 // way: those keys go, not to be sent later.
 func chatPanelKeys(opts ui.Element, f *proto.ChatForm, shown []int, st *chatPanelState, cur int, can bool, answer func(int), leave func()) {
 	for d := 0; d <= 9; d++ {
-		if !opts.Shortcut(0, ui.Key0+ui.Key(d)) {
+		if !opts.Shortcut(0, ui.Key0+ui.Key(d)) || !can {
+			// Taken and dropped while it can't answer: not even the choice moves, for
+			// an Enter after the 500 ms to answer with (§3.2 rule 8).
 			continue
 		}
 		digit := strconv.Itoa(d)
@@ -231,6 +259,14 @@ func chatPanelKeys(opts ui.Element, f *proto.ChatForm, shown []int, st *chatPane
 	}
 	at := slices.Index(shown, st.sel)
 	switch {
+	case opts.Shortcut(0, ui.KeyEscape):
+		leave()
+	case !can:
+		// The rest are taken and dropped as the digits are.
+		opts.Shortcut(0, ui.KeyUp)
+		opts.Shortcut(0, ui.KeyDown)
+		opts.Shortcut(0, ui.KeyEnter)
+		opts.Shortcut(0, ui.KeySpace)
 	case opts.Shortcut(0, ui.KeyUp):
 		if at < 0 {
 			st.sel = cur
@@ -246,15 +282,13 @@ func chatPanelKeys(opts ui.Element, f *proto.ChatForm, shown []int, st *chatPane
 	case opts.Shortcut(0, ui.KeyEnter):
 		if st.sel < 0 {
 			st.sel = cur
-		} else if can {
+		} else {
 			answer(st.sel)
 		}
 	case opts.Shortcut(0, ui.KeySpace):
-		if f.Multi && st.sel >= 0 && can {
+		if f.Multi && st.sel >= 0 {
 			answer(st.sel)
 		}
-	case opts.Shortcut(0, ui.KeyEscape):
-		leave()
 	}
 }
 
@@ -268,10 +302,9 @@ type chatPanelAction struct {
 
 // chatPanelAct is what the button does with the option chosen, sel, and the other
 // answer the user wrote (DESIGN-mobile §6.1, §6.3, §6.4).
-func chatPanelAct(tx locales.Messages, p *ChatPane, f *proto.ChatForm, shown []int, sel int) chatPanelAction {
+func chatPanelAct(tx locales.Messages, p *ChatPane, f *proto.ChatForm, shown []int, sel int, text string) chatPanelAction {
 	pr := &p.Prompt
-	words := strings.TrimSpace(p.PromptWords)
-	text := p.PromptWords
+	words := strings.TrimSpace(text)
 	switch pr.Doing {
 	case ChatPromptAnswering:
 		return chatPanelAction{label: tx.ChatPanelSending(), busy: true}
@@ -286,7 +319,10 @@ func chatPanelAct(tx locales.Messages, p *ChatPane, f *proto.ChatForm, shown []i
 		return chatPanelAction{label: tx.ChatPanelSendingWords(), busy: true}
 	}
 	takes := f.Input != nil || len(f.Cancel) > 0
-	if takes && words != "" && sel < 0 && !(f.Multi && f.Input != nil) {
+	// A multiple choice with a field of its own takes the words with its next page
+	// (below); one with none, by closing it and sending them, whatever is ticked or
+	// chosen (ADR-0050 §3).
+	if takes && words != "" && (f.Multi && f.Input == nil || !f.Multi && sel < 0) {
 		label := tx.ChatPanelSendWords()
 		if f.Input != nil {
 			switch f.Input.Kind {
@@ -401,6 +437,8 @@ func chatPanelNotice(c *ui.Context, t *theme.Tokens, tx locales.Messages, n Chat
 		ic, title, body = icons.SquareTerminal, tx.ChatPanelUnconfirmedTitle(), tx.ChatPanelInTerminalBody()
 	case ChatPromptOffline:
 		ic, title, body = icons.WifiOff, tx.ChatPanelOfflineTitle(), tx.ChatPanelOfflineBody()
+	case ChatPromptUncertain:
+		ic, title, body = icons.SquareTerminal, tx.ChatPanelUncertainTitle(), tx.ChatPanelUncertainBody()
 	default:
 		ic, title, body = icons.Info, tx.ChatPanelTerminalTitle(), tx.ChatPanelTerminalBody()
 	}
@@ -424,16 +462,17 @@ func chatPanelNotice(c *ui.Context, t *theme.Tokens, tx locales.Messages, n Chat
 // §6.2), else the box's rows above the question, as the terminal shows them; with the
 // toggles that show all of it and the whole box as the terminal has it. keys says that
 // the toggles take the keyboard.
-func chatPanelUpper(c *ui.Context, t *theme.Tokens, tx locales.Messages, m *Model, p *ChatPane, name string, st *chatPanelState, keys bool) {
+//
+// live says that what the plan's Markdown holds takes the pointer and the keyboard, its
+// links and its code's copy buttons: once the user is in and the panel is armed, as the
+// rest of the panel (§3.2 rule 8).
+func chatPanelUpper(c *ui.Context, t *theme.Tokens, tx locales.Messages, m *Model, p *ChatPane, name string, st *chatPanelState, keys, live bool) {
 	s := p.Prompt.Screen
 	upper := chatScreenUpper(s.Lines, s.Form.Question)
 	plan, found := chatPanelPlanText(p)
 	cut := found && !chatPlanMatches(plan, upper)
 	if cut {
 		plan = ""
-	}
-	if plan == "" && len(upper) == 0 {
-		return
 	}
 	ui.Column(c.Key("chat-panel-upper")).Gap(t.Space(0.5)).Children(func() {
 		var long bool
@@ -444,8 +483,8 @@ func chatPanelUpper(c *ui.Context, t *theme.Tokens, tx locales.Messages, m *Mode
 		case plan != "":
 			rows = strings.Count(strings.TrimRight(plan, "\n"), "\n") + 1
 			long = rows > chatPanelPlanLines
-			chatPanelPlanBlock(c, t, tx, m, p, name, plan, rows, long && !st.all)
-		default:
+			chatPanelPlanBlock(c, t, tx, m, p, name, plan, rows, long && !st.all, live)
+		case len(upper) > 0:
 			rows = chatTermRows(upper)
 			long = rows > chatPanelFoldRows
 			if cut {
@@ -497,16 +536,23 @@ func chatPanelToggle(c *ui.Context, t *theme.Tokens, key, label string, keys boo
 // chatPanelPlanBlock builds the plan the agent asks to leave plan mode with, from its
 // record (ADR-0124 §2): as Markdown under a line that says how long it is, its start
 // only while fold, fading out under its edge.
-func chatPanelPlanBlock(c *ui.Context, t *theme.Tokens, tx locales.Messages, m *Model, p *ChatPane, name, plan string, rows int, fold bool) {
+func chatPanelPlanBlock(c *ui.Context, t *theme.Tokens, tx locales.Messages, m *Model, p *ChatPane, name, plan string, rows int, fold, live bool) {
 	ui.Row(c).Height(t.Height.Compact).AlignItems(ui.Center).Gap(t.Space(1.5)).Children(func() {
 		icon(c, icons.FileText, t.Icon.Small, t.Color.TextMuted)
 		text(c, tx.ChatPanelPlanHeader(rows), t.Type.Caption, t.Color.TextMuted)
 	})
 	k := t.Chat.BlockMarkdown
-	ui.Column(c.Key("chat-panel-plan")).Border(1, t.Color.Hairline).Radius(t.Radius.Md).Padding(t.Space(2), t.Space(2.5)).Children(func() {
+	// Till live, a click on it goes to the panel, which goes in.
+	ui.Column(c.Key("chat-panel-plan")).Border(1, t.Color.Hairline).Radius(t.Radius.Md).Padding(t.Space(2), t.Space(2.5)).
+		IgnoreInput(!live).Children(func() {
 		clip := ui.Column(c).Shrink(0)
 		clip.Children(func() {
-			mdView(c, t, p.mdText("chat-panel-plan"), plan, false, k, t.Color.TextSecondary, func(url string) { m.chatLink(p, name, plan, url) })
+			// As a reply: what can't show as Markdown shows as it is (§3.2 rule 7).
+			if d := p.mdText("chat-panel-plan"); d.blocked(plan) != mdOK {
+				chatPlain(c, t, plan, t.Color.TextSecondary)
+			} else {
+				mdView(c, t, d, plan, false, k, t.Color.TextSecondary, func(url string) { m.chatLink(p, name, plan, url) })
+			}
 			if fold {
 				ui.Box(c.Key("fade")).Absolute().Left(0).Right(0).Bottom(0).Height(t.Chat.FadeHeight).
 					Gradient(colorx.WithAlpha(t.Color.Raised, 0), t.Color.Raised, 180).PassThrough()
@@ -571,7 +617,7 @@ func chatPanelOption(c *ui.Context, t *theme.Tokens, f *proto.ChatForm, i int, c
 // prompt takes one, and the buttons. Before the user goes in neither takes the keyboard,
 // nor the pointer: a click on them goes in, as on the rest of the panel.
 func chatPanelBottom(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, f *proto.ChatForm, dialog, armed, idle bool,
-	act chatPanelAction, do func(), press func(ChatPromptActKind, []string, int, string)) {
+	act chatPanelAction, do func(), enter func(string), press func(ChatPromptActKind, []string, int, string)) {
 	takes := f.Input != nil || len(f.Cancel) > 0
 	ui.Row(c.Key("chat-panel-bottom")).Shrink(0).AlignItems(ui.End).Gap(t.Space(2)).
 		Padding(t.Space(0.5), t.Space(3.5), t.Space(3), t.Space(3.5)).IgnoreInput(!p.promptIn).Children(func() {
@@ -594,8 +640,9 @@ func chatPanelBottom(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *Cha
 				area.OnTextKey(func(k ui.TextKey) bool {
 					switch {
 					case k.Key == ui.KeyEnter && k.Mods == 0:
-						// Enter is the button; Shift+Enter breaks the line.
-						do()
+						// Enter is the button, for the field as it is now; Shift+Enter
+						// breaks the line.
+						enter(k.Text())
 						return true
 					case k.Key == ui.KeyEscape && k.Mods == 0:
 						p.promptLeave = true
@@ -609,7 +656,8 @@ func chatPanelBottom(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *Cha
 		}
 		if dialog && len(f.Cancel) > 0 && idle {
 			cancel := f.Cancel
-			if widget.Button(c, widget.Ghost, tx.ChatPanelDialogEsc(), widget.Arming(armed, 1)).Shrink(0).Clicked() && armed {
+			if widget.Button(c, widget.Ghost, tx.ChatPanelDialogEsc(), widget.Arming(armed, 1)).Shrink(0).Clicked() && armed && !p.Prompt.Hold {
+				p.promptRefocus = true
 				press(ChatPromptKeysClose, cancel, -1, "")
 			}
 		}

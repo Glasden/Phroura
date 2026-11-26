@@ -4,12 +4,17 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
 )
+
+// errPanelNoRead is what a reread brings when no read came back in time: the prompt
+// stays as it showed, for the reads that come after to tell.
+var errPanelNoRead = errors.New("no read in time")
 
 const (
 	chatPanelReadEvery = 100 * time.Millisecond
@@ -41,7 +46,10 @@ func (a *App) chatPromptAct(name string, act *view.ChatPromptAct) {
 		return
 	}
 	p := &cs.pane.Prompt
-	if !p.Native() || p.Doing != view.ChatPromptIdle || p.Screen.Token != act.Token {
+	if !p.Native() || p.Doing != view.ChatPromptIdle || p.Screen.Token != act.Token || p.Hold || cs.prompt.holdGap {
+		// Held: a read found none since this prompt showed, and one drawn just alike
+		// may be there now, whose token would be the same (protocol §6.14). The next
+		// read tells, and arms it anew.
 		return
 	}
 	f := p.Screen.Form
@@ -248,7 +256,17 @@ func chatPanelSameTicks(before, after *proto.ChatForm) bool {
 func (a *App) chatPanelFilledNext(op *chatPanelAction, res proto.ChatPromptResult, err error) {
 	if err == nil && a.chatPanelSameForm(op, res) {
 		f := res.Screen.Form
-		if chatPanelSameTicks(op.before.Screen.Form, f) && chatPanelChecked(f.Input) && f.Input.Text != "" && len(f.Next) != 0 {
+		if chatPanelSameTicks(op.before.Screen.Form, f) && chatPanelChecked(f.Input) && len(f.Next) != 0 && !chatPanelFilled(f.Input.Text, op.text) {
+			// The field holds something else than what went in, or what can't be told
+			// from it: the page stays, for the user to look at before going on.
+			if f.Input.Text != "" {
+				// What went in is in the TUI's field now, as the notice says.
+				op.cs.pane.PromptWords = ""
+			}
+			a.chatPanelShow(op, res, nil, false, view.ChatPromptUnconfirmed, false)
+			return
+		}
+		if chatPanelSameTicks(op.before.Screen.Form, f) && chatPanelChecked(f.Input) && len(f.Next) != 0 {
 			a.chatPromptShowNative(op.cs, op.name, res)
 			op.before, op.id = op.cs.pane.Prompt, res.ID
 			a.AfterFrame()
@@ -256,7 +274,28 @@ func (a *App) chatPanelFilledNext(op *chatPanelAction, res proto.ChatPromptResul
 			return
 		}
 	}
+	if err == nil && !res.Open && !res.InMode {
+		// The words went in, and the prompt went before its page was turned: by the TUI
+		// on them, or by another hand; which, isn't known.
+		a.chatPanelShow(op, res, nil, true, view.ChatPromptUnconfirmed, false)
+		return
+	}
 	a.chatPanelShow(op, res, err, true, view.ChatPromptNoNotice, true)
+}
+
+// chatPanelFilled says that what a read found in a prompt's field, read, is the text
+// that was filled, sent: alike but for the white space the screen wraps, or its start
+// when the server cut it (proto.MaxChatFormTextChars).
+func chatPanelFilled(read, sent string) bool {
+	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	r, s := norm(read), norm(sent)
+	if r == s {
+		return r != ""
+	}
+	if cut, ok := strings.CutSuffix(r, "…"); ok && strings.TrimSpace(cut) != "" {
+		return strings.HasPrefix(s, strings.TrimSpace(cut))
+	}
+	return false
 }
 
 func (a *App) chatPanelSameForm(op *chatPanelAction, res proto.ChatPromptResult) bool {
@@ -271,16 +310,16 @@ func (a *App) chatPanelReread(op *chatPanelAction, token string, done func(proto
 	var read func()
 	var expired bool
 	var last proto.ChatPromptResult
-	lastErr := context.DeadlineExceeded
-	if token != "" {
-		op.deadline = a.after(chatPanelReadLimit, func() {
-			expired = true
-			op.stopTimers()
-			if a.chatPanelCurrent(op) {
-				done(last, lastErr)
-			}
-		})
-	}
+	lastErr := errPanelNoRead
+	// One read on a refusal is bounded as the rereads after a key are: a read stuck on
+	// the server does not keep the panel from the user for a whole call's time.
+	op.deadline = a.after(chatPanelReadLimit, func() {
+		expired = true
+		op.stopTimers()
+		if a.chatPanelCurrent(op) {
+			done(last, lastErr)
+		}
+	})
 	read = func() {
 		asked := a.now()
 		chatPanelCall(a, op, func(ctx context.Context) (proto.ChatPromptResult, error) {
@@ -331,6 +370,12 @@ func (a *App) chatPanelFailed(op *chatPanelAction, reason string, err error) {
 	switch {
 	case chatPanelDisconnected(err):
 		a.chatPanelOffline(op)
+	case errors.Is(err, context.DeadlineExceeded):
+		// The keys may have gone in or not: a read shows what is there now, and the
+		// notice says what isn't known.
+		a.chatPanelReread(op, "", func(res proto.ChatPromptResult, err error) {
+			a.chatPanelShow(op, res, err, true, view.ChatPromptUncertain, false)
+		})
 	case err != nil:
 		a.chatPanelFinish(op, view.ChatPromptTerminal)
 	case reason == proto.ChatReasonBusy:
@@ -359,7 +404,7 @@ func (a *App) chatPanelFailed(op *chatPanelAction, reason string, err error) {
 func (a *App) chatPanelShow(op *chatPanelAction, res proto.ChatPromptResult, err error, arm bool, notice view.ChatPromptNotice, redraw bool) {
 	cs, p := op.cs, &op.cs.pane.Prompt
 	if err != nil {
-		if notice == view.ChatPromptNoNotice {
+		if notice == view.ChatPromptNoNotice && !errors.Is(err, errPanelNoRead) {
 			if chatPanelDisconnected(err) {
 				notice = view.ChatPromptOffline
 			} else {
@@ -367,13 +412,18 @@ func (a *App) chatPanelShow(op *chatPanelAction, res proto.ChatPromptResult, err
 			}
 		}
 	} else if !res.Open && !res.InMode {
+		if redraw && notice == view.ChatPromptNoNotice {
+			// Kept back, and the prompt went: the status line says so (chatPanelFinish).
+			notice = view.ChatPromptChanged
+		}
 		chatPromptClear(cs)
 		cs.prompt.id, cs.prompt.fallback, cs.prompt.holdGap = "", false, false
 	} else {
 		if redraw {
 			notice = view.ChatPromptChanged
 			if a.chatPanelSameForm(op, res) {
-				notice = view.ChatPromptRedrawn
+				// The same prompt: its 500 ms are not to run again.
+				notice, arm = view.ChatPromptRedrawn, false
 			}
 		}
 		a.chatPromptPlace(cs, op.name, true, res, nil)
@@ -387,8 +437,18 @@ func (a *App) chatPanelShow(op *chatPanelAction, res proto.ChatPromptResult, err
 func (a *App) chatPanelFinish(op *chatPanelAction, notice view.ChatPromptNotice) {
 	cs := op.cs
 	chatPanelStop(cs)
-	if cs.pane.Prompt.Open {
+	if cs.pane.Prompt.Native() {
 		cs.pane.Prompt.Notice = notice
+	} else if notice != view.ChatPromptNoNotice {
+		// The prompt went, or shows as the terminal's rows, where no notice shows: the
+		// status line tells what came of the answer.
+		why := view.ChatSendPromptMissed
+		switch notice {
+		case view.ChatPromptUnconfirmed, view.ChatPromptOffline, view.ChatPromptUncertain, view.ChatPromptTerminal:
+			// What serve did with them isn't known: an error may come after the keys.
+			why = view.ChatSendPromptUnsure
+		}
+		a.chatSendRefused(cs, why)
 	}
 	if cs.prompt.on && a.live(op.c) && op.c.chatQueue == op.q {
 		a.chatPromptReadIn(op.c, cs, chatPromptEvery)
@@ -429,6 +489,13 @@ func (a *App) chatPanelWaitIdle(op *chatPanelAction) {
 			}
 			return
 		}
+		if res.Open && !res.InMode && !a.chatPanelSameForm(op, res) {
+			// Another prompt came up after the Esc: the words were for the one closed,
+			// and go neither to this one nor after it, but to the Chat's box.
+			op.stopTimers()
+			a.chatPanelWordsMissed(op, res)
+			return
+		}
 		st := a.statuses[op.name]
 		idle := st.state == proto.StateIdle && a.chatTold(op.name, op.cs) &&
 			(op.proc.pid == 0 || st.chatProcess == op.proc) && chatSameRecord(op.agent, st.chatRecord, op.path) &&
@@ -440,6 +507,20 @@ func (a *App) chatPanelWaitIdle(op *chatPanelAction) {
 		}
 		op.retry = a.after(chatPromptEvery, func() { a.chatPanelWaitIdle(op) })
 	})
+}
+
+// chatPanelWordsMissed ends a send of words in place of a prompt that another prompt
+// came up after: the words go to the Chat's box, and the panel shows the new prompt,
+// armed anew. UI thread.
+func (a *App) chatPanelWordsMissed(op *chatPanelAction, res proto.ChatPromptResult) {
+	cs := op.cs
+	if cs.pane.PromptWords == "" {
+		cs.pane.PromptWords = op.text
+	}
+	chatPromptDraft(cs.pane)
+	a.chatSendRefused(cs, view.ChatSendChanged)
+	a.chatPromptPlace(cs, op.name, true, res, nil)
+	a.chatPanelFinish(op, view.ChatPromptNoNotice)
 }
 
 func chatPanelDisconnected(err error) bool {

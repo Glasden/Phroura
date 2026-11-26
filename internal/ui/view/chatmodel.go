@@ -126,8 +126,11 @@ const (
 	ChatPromptFocus
 	// ChatPromptUnconfirmed: the words may sit in the prompt's field, not submitted.
 	ChatPromptUnconfirmed
-	// ChatPromptOffline: the connection went: nothing reached the server.
+	// ChatPromptOffline: the connection went: what was on its way may or may not have
+	// reached the terminal.
 	ChatPromptOffline
+	// ChatPromptUncertain: the server took too long to say whether it pressed the keys.
+	ChatPromptUncertain
 	// ChatPromptTerminal: anything else (copy-mode, the agent not in front, its state
 	// unknown, a failure): the user looks in the terminal.
 	ChatPromptTerminal
@@ -259,6 +262,12 @@ const (
 	// ChatModelConflict: OpenCode's TUI and its session disagree on the model.
 	ChatModelConflict
 	ChatModelChanged
+	// ChatSendPromptMissed: an answer from the prompt's panel was kept back, and the
+	// prompt is gone or shows as the terminal's rows now, where the panel can't say so.
+	ChatSendPromptMissed
+	// ChatSendPromptUnsure: an answer from the prompt's panel may or may not have gone
+	// in, and the prompt is gone or shows as the terminal's rows now.
+	ChatSendPromptUnsure
 )
 
 // ChatModelState is the agent's model settings as its record last said them (protocol
@@ -498,6 +507,9 @@ type ChatPane struct {
 	// that Esc in the panel asked to go back to the list, which takes the keyboard as
 	// the Chat is built.
 	promptNative, promptLeave bool
+	// promptRefocus puts the keyboard back on the panel's options in the next frame: the
+	// button that had it gave way to its spinner.
+	promptRefocus bool
 	// fillEnd says that the agent's suggestion went into the box: the caret goes after
 	// it as the box is built (ADR-0119).
 	fillEnd bool
