@@ -35040,21 +35040,21 @@ func (msgs Messages) ChatRecapLabel(agent string) string {
 // in the language the app shows.
 //
 // Chat: by the Tab key cap under the message box, while the box offers the
-// prompt the agent suggests in dim text: Tab, or a click here, puts it in
-// the box, unsent.
+// prompt the agent suggests in dim text: Tab or the Right arrow, or a click
+// here, puts it in the box, unsent.
 func ChatSuggestionFill() string { return In(i18n.Locale()).ChatSuggestionFill() }
 
 // ChatSuggestionFill says "Fill in"
 // in the language of msgs.
 //
 // Chat: by the Tab key cap under the message box, while the box offers the
-// prompt the agent suggests in dim text: Tab, or a click here, puts it in
-// the box, unsent.
+// prompt the agent suggests in dim text: Tab or the Right arrow, or a click
+// here, puts it in the box, unsent.
 func (msgs Messages) ChatSuggestionFill() string {
 	return Catalog.Format(msgs.locale, "chatSuggestionFill", nil)
 }
 
-// ChatSuggestionFillTip says "Put the prompt {agent} suggests in the box, to send or change"
+// ChatSuggestionFillTip says "Put the prompt {agent} suggests in the box, to send or change; Tab or → does too"
 // in the language the app shows.
 //
 // Chat: tooltip of the fill-in hint under the message box. agent is the
@@ -35063,7 +35063,7 @@ func ChatSuggestionFillTip(agent string) string {
 	return In(i18n.Locale()).ChatSuggestionFillTip(agent)
 }
 
-// ChatSuggestionFillTip says "Put the prompt {agent} suggests in the box, to send or change"
+// ChatSuggestionFillTip says "Put the prompt {agent} suggests in the box, to send or change; Tab or → does too"
 // in the language of msgs.
 //
 // Chat: tooltip of the fill-in hint under the message box. agent is the

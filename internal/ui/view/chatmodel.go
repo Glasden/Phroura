@@ -361,6 +361,9 @@ type ChatPane struct {
 	// promptBack says that the prompt went with the keyboard in it and the box empty:
 	// the box takes the keyboard as it is built.
 	promptBack bool
+	// fillEnd says that the agent's suggestion went into the box: the caret goes after
+	// it as the box is built (ADR-0119).
+	fillEnd bool
 	// dockH is how tall the box under the list was in the last frame. lastSent is
 	// what the user last sent, which Up brings back into an empty box.
 	dockH    float32

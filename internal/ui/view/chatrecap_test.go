@@ -129,6 +129,50 @@ func TestChatSuggestionTab(t *testing.T) {
 	}
 }
 
+// TestChatSuggestionFillPutsTheCaretAtTheEnd: Tab, Right and the hint each put the
+// suggestion in the box with the caret after it, what is typed next going on its end.
+func TestChatSuggestionFillPutsTheCaretAtTheEnd(t *testing.T) {
+	tx := locales.In("en")
+	suggestion := "keep the filter in the URL too"
+	for _, how := range []string{"tab", "right", "click"} {
+		t.Run(how, func(t *testing.T) {
+			tt, m, actions := chatRun(t, func(m *Model) {
+				chatIdle(m)
+				m.Chats[m.Shown].SetSuggestion(suggestion)
+			})
+			p := m.Chats[m.Shown]
+			if !tt.Focused(tx.ChatComposer()) {
+				tt.Click(tx.ChatComposer())
+				tt.Frame()
+			}
+			switch how {
+			case "tab":
+				tt.Key(0, ui.KeyTab)
+			case "right":
+				tt.Key(0, ui.KeyRight)
+			case "click":
+				tt.Click(tx.ChatSuggestionFill())
+			}
+			tt.Frame()
+			tt.Frame()
+			if p.Draft != suggestion {
+				t.Fatalf("the box holds %q", p.Draft)
+			}
+			if !tt.Focused(tx.ChatComposer()) {
+				t.Fatal("the keyboard left the box")
+			}
+			tt.Type("!")
+			tt.Frame()
+			if want := suggestion + "!"; p.Draft != want {
+				t.Fatalf("typed after the fill: %q, want %q", p.Draft, want)
+			}
+			if got := chatActed(actions, DoChatSend); len(got) != 0 {
+				t.Fatalf("sent %+v", got)
+			}
+		})
+	}
+}
+
 // TestChatRecapShots exports the recap cards and the suggestion, to look at (§12):
 // PHROURA_RECAP_SHOTS names the directory.
 func TestChatRecapShots(t *testing.T) {

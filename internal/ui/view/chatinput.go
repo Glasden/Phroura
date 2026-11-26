@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -159,6 +160,13 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 		Placeholder(chatPlaceholder(tx, m, p, name)).Label(tx.ChatComposer()).
 		ReadOnly(p.Sending)
 	in.OnTextKey(func(k ui.TextKey) bool { return chatComposerKey(m, p, name, k) })
+	if p.fillEnd {
+		// The box holds the suggestion from this build on: the caret goes after it, to
+		// change or send it as it is.
+		n := utf8.RuneCountInString(p.Draft)
+		in.SetTextSelection(n, n)
+		p.fillEnd = false
+	}
 	if attachments {
 		in.OnPaste(func(text string) bool {
 			// The app handles files and pictures when the clipboard holds no
@@ -228,9 +236,11 @@ func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
 	case k.Key == ui.KeyUp && k.Mods == 0 && k.Text() == "" && p.lastSent != "" && !p.Sending:
 		k.SetText(p.lastSent)
 		return true
-	case k.Key == ui.KeyTab && k.Mods == 0 && k.Text() == "" && chatSuggestion(m, p, name) != "":
+	case (k.Key == ui.KeyTab || k.Key == ui.KeyRight) && k.Mods == 0 && k.Text() == "" && chatSuggestion(m, p, name) != "":
 		// Into the box, never sent from here: the user sends it as any text (ADR-0119).
+		// Right, as in the agent's own box: in an empty box it moves nothing.
 		k.SetText(chatSuggestion(m, p, name))
+		p.fillEnd = true
 		return true
 	case k.Key == ui.KeyPageUp && k.Mods == 0:
 		first, _ := p.list.Visible()

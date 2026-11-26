@@ -67,7 +67,7 @@ func chatSuggestionFill(c *ui.Context, t *theme.Tokens, p *ChatPane, s string, b
 		text(c, tx.ChatSuggestionFill(), t.Type.Caption, t.Color.TextMuted)
 	})
 	if hint.Clicked() {
-		p.Draft = s
+		p.Draft, p.fillEnd = s, true
 		back()
 	}
 }

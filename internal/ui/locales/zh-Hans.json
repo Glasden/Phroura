@@ -2323,7 +2323,7 @@
   "chatRecapNext": "下一步",
   "chatRecapLabel": "{agent} 的回顾",
   "chatSuggestionFill": "填入",
-  "chatSuggestionFillTip": "把 {agent} 推荐的提示词填进输入框，可以改了再发",
+  "chatSuggestionFillTip": "把 {agent} 推荐的提示词填进输入框，可以改了再发；也可以按 Tab 或 →",
   "gitBranchesTitle": "分支",
   "gitBranchNew": "新建分支…",
   "gitBranchFilter": "筛选分支",
