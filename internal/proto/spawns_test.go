@@ -549,6 +549,22 @@ func TestParsePresetsFileUnattendedOffFailsClosed(t *testing.T) {
 	}
 }
 
+func TestParsePresetsFileQuietRemindOffFailsOpen(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"":                        false,
+		`,"quietRemindOff":false`: false,
+		`,"quietRemindOff":true`:  true,
+		`,"quietRemindOff":null`:  false,
+		`,"quietRemindOff":"yes"`: false,
+		`,"quietRemindOff":1`:     false,
+	} {
+		p, ok := ParsePresetsFile([]byte(`{"version":1,"at":"2026-11-26T08:00:00Z"` + raw + `,"presets":[]}`))
+		if !ok || p.QuietRemindOff != want {
+			t.Errorf("%q: ok=%v quietRemindOff=%v, want %v", raw, ok, p.QuietRemindOff, want)
+		}
+	}
+}
+
 func TestPresetsPlaces(t *testing.T) {
 	repo, dir := "/home/u/proj/.git", "/srv/scratch"
 	p := PresetsSetParams{Places: []SpawnsPlace{{Repo: &repo}, {Dir: &dir}}, Presets: []PublishedPreset{testPublishedPreset()}}

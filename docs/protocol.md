@@ -1906,6 +1906,7 @@ serve 依次做：
   checks.json     报告结果的 CLI 跑完 check 后写，O_EXCL；await --recheck 用 tmp 加 rename 替换
   announced       认领标记，O_EXCL：第一个报告这一轮的 CLI 的 caller（见下），{"conversation": "…", "task": "…", "at": "…"}，不知道时是 {}；旧版本建的是空文件
   needs_user      最近一次为之返回过的阻塞（那一行事件的 at），只往后改
+  quiet           最近一次为之提醒过的安静（那段安静开始前最后一行事件的 e，§7.8，ADR-0125），每段安静写一次
   delegate-receipt.json  delegate、send 启动成功后写，卡片待处理时由之后的 wait 补写（§7.8），O_EXCL：{"wait": "background|poll", "caller": {…}}。wait 只给重试的 send 照原来的方式回执用，不是事实，没有时按调用方的能力表，认不出就 poll；caller 是发起这一轮的命令（见下），不知道时省略
   brief.md        delegate、send 启动成功后写，卡片待处理时由之后的 wait 按交接记录补写（§7.8），O_EXCL：这一轮父 agent 写的简报正文（头部之后的部分；send 不含 --changes 附加的那段），原样，最多 64 KiB，超出的截掉。只给 Chat 显示（ADR-0045），不是事实
   result.json     报告这一轮结果的 CLI（delegate、send、await）写，tmp 加 rename：它打印的信封（§7.8 的 --json 形状，没有 claim.reply 和 next）。同一轮再报告（点名的 await、--recheck）就替换。只给 Chat 显示，不是事实的来源
@@ -1969,7 +1970,7 @@ serve 依次做：
 - 回合：`UserPromptSubmit` 开始新回合，回合号从 1 起，只在这里加一；带 `continues` 的不开新回合，它的 `turnId` 归到最近一个带 `bgWork` 结束的回合，没有就归到当前回合。`turnId` 已经属于某个回合的再来一次不开新回合，也不算取代。第一个回合开始之前都是 `starting`。`SessionStart`（任何 `source`）、Claude 的 `idle_prompt` 不改变回合状态。Claude 的定时任务提交的 prompt 和手打的分不出来，算新回合，这是已知的限制，默认的第 1 回合不受影响。
 - 回合内：`waiting` 就是 `waiting`，`running` 就是 `running`。用户批准之后，要等工具跑完的 `PostToolUse` 才回到 `running`，长命令期间还是 `waiting`，这是已知的限制，所以 `approval` 只是提示。
 - 结束：带 `turnEnd` 的第一个事件结束回合，`bgWork` 的按下一条。之后再来的 `Stop` 替换回复，按 `turnId` 归到它所属的回合（Codex 同一个 `turnId` 偶尔发两次，Claude 的后台任务结束后还有一个 `Stop`）。notify 只在还没有回复时补上。当前回合有 `turnId`，而结束事件的 `turnId` 不属于任何回合时，是另一个回合的结束，它的开始没写进文件（hook 写失败）：这一行既不结束当前回合，也不替换回复，交付别的任务的回复比多等更糟。回合没有 `turnId` 时分不出来，归到当前回合。结束之后这一回合又来了 `running` 或 `waiting`（子代理的除外），是用户自己的 `Stop` hook 拦下来让它接着干：回合重新打开，等下一个结束，那个结束说过的一律不算了（回复、失败、后台任务的计时）。`at` 不晚于那个结束的行不算，它是几个 hook 同时写时排在后面的，那时候回合还没结束。安静 1 秒之内没等到这些事件的话，`join` 已经交付了中间的回复，再 `join` 一次读到最新的，这是已知的限制，`Stop` 本身看不出会不会被拦。
-- 后台任务：带 `bgWork` 的 `Stop` 先不结束回合，最多等到这一回合第一个带 `bgWork` 的 `Stop` 之后 60 秒。其间来了不带 `bgWork` 的 `Stop`，回合照常结束。到时间还没有，或者来了不带 `continues` 的 `UserPromptSubmit`、进程退出、会话没了，回合就以当时最新的回复结束，`background` 为 `true`（循环任务、长驻进程不会再有事件，不能一直等）。时间按事件行里的算，是文件和当前时间的纯函数，`join` 重跑不会重新计时。之后来的 `Stop` 照常替换回复，再 `join` 一次读到最新的。
+- 后台任务：带 `bgWork` 的 `Stop` 先不结束回合，最多等到这一回合第一个带 `bgWork` 的 `Stop` 之后 60 秒。其间来了不带 `bgWork` 的 `Stop`，回合照常结束。到时间还没有，或者来了不带 `continues` 的 `UserPromptSubmit`、进程退出、会话没了，回合就以当时最新的回复结束，`background` 为 `true`（循环任务、长驻进程不会再有事件，不能一直等）。时间按事件行里的算，是文件和当前时间的纯函数，`join` 重跑不会重新计时。之后来的 `Stop` 照常替换回复，再 `join` 一次读到最新的。委派的一轮不按这 60 秒结算，见 §7.8 的"结算"（ADR-0125）。
 - 失败：`StopFailure` 结束回合，结局是失败，原因 `turn_failed`。已经有回复的回合不受影响（后台任务结束后那一下失败了，之前的回复还是对的）。之后同一回合来了 `Stop`，结局改成正常。
 - 定下来：`turnEnd` 之后 1 秒没有新事件才算有结局，真实模型下 notify 比 `Stop` 晚 0.26 到 0.34 秒。新回合开始、进程退出或会话没了时不用等。时间取到这一行为止最晚的 `at`：解析不了或倒退的不算数，几个 hook 同时写，行的顺序不一定是时间的顺序。
 - 回复：都没有回复文件时，目标回合是最新回合才按它的 `turnId` 读 transcript 末尾，否则读到的是后面回合的内容，算 `no_reply`。
@@ -1979,7 +1980,7 @@ serve 依次做：
   - Claude 看最后一条 `user` 或 `assistant` 行（`last-prompt`、`mode` 这类记账行跳过）。`user` 行带 `interruptedMessageId` 算 `interrupted`，被打断时没有 hook；回合开头落到 1 MiB 之外、窗口里还没有带 `promptId` 的行时，这一行仍算这个回合的。`assistant` 行的 `stop_reason` 是 `end_turn`，且最后一条 hook 和 transcript 的修改时间都过去了 30 秒算结束，回复取这一行：`Stop` 的 hook 可能丢（超时、崩溃），不能一直等；等 30 秒是因为用户自己的 `Stop` hook 可能拦下来让它接着干，所以从 `end_turn` 写下来的时候算，不从回合开始算。回合有 `turnId`，窗口里却认不出这个 `end_turn` 属于哪个回合时，不算结束；回合没有 `turnId` 时只能看末尾。
   - Codex 按这一回合的 `turn_id` 找：`task_complete` 带 `error` 算失败，原因 `turn_failed`（API 失败时没有 hook），带 `last_agent_message` 算结束；`turn_aborted` 算 `interrupted`。
   - agy 按这一回合的 `turnId` 找：从 `step_index` 为这个下标的最后一行 `USER_INPUT` 起，到下一行 `USER_INPUT` 之前；窗口里没有这一行时认不出。最后一行是 `content` 非空、没有 `tool_calls` 的 `PLANNER_RESPONSE` 算结束，回复取它，安静的要求同 Claude（30 秒）。agy 的记录里没有打断的痕迹（Esc 之后只留着那行 `USER_INPUT`），所以不读成 `interrupted`；被打断的这一轮要等用户接着打字开新回合，按"取代"定。
-- 子代理：这一回合里开始的 `SubagentStart`（`UserPromptSubmit` 之后、`Stop` 之前的行）到 `Stop` 时还没有 `agentId` 相同的 `SubagentStop`，表示回合结束时子代理还没跑完，它们的结果不在这条回复里（Codex 要到下一条 prompt 之前才交给模型）。再等也不会有新的 `Stop`，所以 `join` 照常返回，在 stderr 注明，`--json` 的 `subagents` 为 `true`。同一个 `turnId` 的第二个 `Stop` 是罕见的竞态（相隔约 0.1 秒），由上面的"结束"和"定下来"吸收。notify 比 `Stop` 晚，不改这个判断；回合只有 notify、没有 `Stop` 时才按 notify 的时刻算。
+- 子代理：这一回合里开始的 `SubagentStart`（`UserPromptSubmit` 之后、`Stop` 之前的行）到 `Stop` 时还没有 `agentId` 相同的 `SubagentStop`，表示回合结束时子代理还没跑完，它们的结果不在这条回复里（Codex 要到下一条 prompt 之前才交给模型）。再等也不会有新的 `Stop`，所以 `join` 照常返回，在 stderr 注明，`--json` 的 `subagents` 为 `true`。委派的一轮等子代理结束再结算，见 §7.8 的"结算"（ADR-0125）。同一个 `turnId` 的第二个 `Stop` 是罕见的竞态（相隔约 0.1 秒），由上面的"结束"和"定下来"吸收。notify 比 `Stop` 晚，不改这个判断；回合只有 notify、没有 `Stop` 时才按 notify 的时刻算。
 - `no_signal`：`started` 之后 60 秒还没有 `UserPromptSubmit`：仍是 `starting`，`reason` 为 `no_signal`（§7.7）。Claude 的 `SessionStart` 能绑定会话，但首条 prompt 没提交时之后什么都没有，所以绑定不算。Codex 的 hook 没批准时 notify 照报，它开始不了回合（标题线程也走它），也不算，它带的回复也不用。Codex 续接的对话还开在别的窗格时也是这样：它弹对话框要先关掉那边，按 `r` 重试之后 prompt 留在输入框里，要用户按回车。计时只用文件里的时间，`join` 重跑不会重新计时。终端据此把会话标成需要处理，不发任何按键。
 
 **结局一览。** serve、`join`、`children` 都按这张表。`spawn.state` 和左栏看最新回合，`join` 看目标回合（§7.7）：
@@ -2010,6 +2011,7 @@ serve 依次做：
 - `root` 是 `cwd` 所在工作树的根（`rev-parse --show-toplevel`），路径都相对它，用 `/` 分隔。`format` 是仓库的对象格式（`rev-parse --show-object-format`），哈希在 Go 里按它算，等同 `git hash-object --no-filters`，不写对象库；符号链接算链接本身的文字，和 git 存的一样。
 - `dirty` 来自 `status --porcelain=v2 -z --untracked-files=all --ignore-submodules=all`：改过的、暂存的、未跟踪的，改名的两个路径都算；忽略的文件和子模块里的改动不算。
 - **谁写**：`base.json` 由 serve 在 `agent.launch` 的第 2 步写。`end.json` 在这一轮结束（§7.8 的结论不再是 `working`、`needs_user`）后由第一个观察者写：终端连着时是 serve，它照常轮询结果目录，跟着的一轮在它看到结束之前会话就没了，也在不再跟之前写；没连着时是正在等或正在看的 CLI，标 `late: true`。两者都用 `O_EXCL`，先写成的算数。
+- **结算的回复**（ADR-0125）：`tui` 模式的 `end.json` 另带 `reply`，是结算时第 1 回合那条回复所在事件的 `e`（§7.8 的"结算"），没有回复时省略。此后 serve 和 CLI 都从 `replies/<reply>.md` 取这一轮的回复，算 STATUS、结论和 `subagents`，不再用此刻折叠出的回复。`base.json`、`exec` 模式的 `end.json` 没有这个字段（`exec` 的回复就是 `result.md`）。旧版本写的、没有 `reply` 的 `end.json` 照旧按此刻折叠。
 - **改动**：候选路径是两张快照 `dirty` 的并集，加上两个 `head` 不同时 `diff --name-only -z --no-renames <开始> <结束>` 的结果。一个路径在某一刻的内容：在那张快照的 `dirty` 里就取它，否则取那个 `head` 里的 blob（`ls-tree -r -z`，没有就是 `-`）。开始和结束不同的路径算改动：开始是 `-` 为 `A`，结束是 `-` 为 `D`，否则 `M`；有一边是 `?` 的照样列出，`partial` 为 `true`。
 - **行数**：开始时不脏的已跟踪路径用 `diff --numstat -z --no-renames <开始的 head> -- <路径>…`（拿工作树比）；新增的未跟踪文件在 Go 里数换行（numstat 没给出的新增路径也这样，比如提交之后又被移出了索引），前 8000 字节里有 NUL 算二进制；二进制和开始时就脏的路径（开始时的内容没有存）为 `null`。行数拿的是此刻的工作树，所以 numstat 前后各核对一次：此刻这个路径的内容和结束快照里的不同（结束之后又被改过，比如 check 改写了它，或者算的时候有人在写）或者读不了时，它的行数也是 `null`，不算 `partial`，改动本身照样算。
 - **提交**：`commits` 是 `rev-list --count <开始>..<结束>`；开始的 `head` 不是结束的祖先（reset、rebase）时 `rewritten` 为 `true`。
@@ -3417,7 +3419,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 ### 6.30 `presets.set`
 
-桌面把这台服务器的子代理预设编译好，发布到服务器，给手机代接和无人代接用（§5.8、§5.9，ADR-0093、0097）。时机同 `launch.set`：每次 hello 之后发一次，用户改了子代理或 agent 的设置时再发；新服务器在选定沿用哪台之前不发（ADR-0086）。没有对应的 CLI，agent 调不到。
+桌面把这台服务器的子代理预设编译好，发布到服务器，给手机代接和无人代接用（§5.8、§5.9，ADR-0093、0097）；委派的等待进程也读其中的 `quietRemindOff`（§7.8，ADR-0125）。时机同 `launch.set`：每次 hello 之后发一次，用户改了子代理或 agent 的设置时再发；新服务器在选定沿用哪台之前不发（ADR-0086）。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // presets.set params
@@ -3426,6 +3428,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
   "disabled": false,
   "listDisabled": false,
   "unattendedOff": false,
+  "quietRemindOff": false,
   "maxRunning": 4,
   "places": [{"repo": "/home/u/proj/.git"}, {"dir": "/srv/scratch"}],
   "visibility": {"claude": ["codex/impl", "codex/audit"]},
@@ -3443,6 +3446,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 ```
 
 - `off`：子代理的总开关关着（ADR-0018）；这时 `presets` 为空。`disabled`：方法级的 `agent.spawn` 是 `disabled`；这时 `presets` 也为空。`listDisabled`：方法级的 `agent.presets` 不是 `auto`（手机不为列预设弹卡，`confirm` 也按停用算）。三者都可省略，省略为 false；读文件时 `listDisabled` 的值不合格按 true。`unattendedOff`：桌面设置里关了"没有设备在线时也启动免确认的子 agent"（ADR-0097），无人代接按不在处理（§5.9）；可省略，省略为 false，读文件时值不合格按 true。
+- `quietRemindOff`（ADR-0125）：桌面设置里关了"后台久无动静时提醒派活的 agent"，委派的等待进程不为安静返回（§7.8 的"取回"）。可省略，省略为 false；读文件时值不合格、文件没有或读不出都按 false：宁可多提醒一次。它不放宽任何权限，agent 改了它也只影响协调者多久被叫醒一次。
 - `maxRunning`：可选，1–8，同设置（ADR-0018）。代接按它和硬上限的较小值算。
 - `places`：可选，0–256 项，桌面为这台服务器允许过的位置（ADR-0066 的"总是允许"），每项只有 `repo` 或 `dir` 之一，干净的绝对路径，≤ 4096 字节，同 `spawns.accept` 的 `places`（§6.32）。读文件时不合格的项丢掉，带 `null`、两个键都有或有别的键的也算不合格：读不懂的条目可能是更窄的授权，不能当成整个位置。
 - `visibility`：可选，同设置：键是调用方的 kind，值是它能看到的 `kind/name`，至多 16 个键、每个至多 64 项，每项的两段分别合 kind 和 `ValidSpawnName` 的规则。
@@ -4476,6 +4480,8 @@ sp_3c4d billing ph-billing-1 running
 [phroura] When you stop, begin your final message with exactly one line:
   STATUS: done | STATUS: partial | STATUS: question | STATUS: failed
 then a summary of at most three sentences, a blank line, and your full report.
+If you start sub-agents, background tasks or other agents, write the STATUS line only after you have their results; messages before that must not start with STATUS.
+If they do not resume you when they finish, wait for them in this turn.
 If you need an answer or a file outside your scope, end your turn with STATUS: question.
 Do not open a question dialog: nobody who can answer it is watching.
 Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes elsewhere are reported to the sender.
@@ -4485,17 +4491,32 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 
 **STATUS 的解析。** 对第 1 回合的回复（§6.12 解读之后的）：第一个非空行去掉开头的 `#`、`>`、`*`、`_`、`` ` `` 和空白，不分大小写匹配 `^status:\s*(done|partial|question|failed)\b`，不匹配再看最后一个非空行。摘要是 STATUS 行之后到下一个空行之前的内容（STATUS 行是最后一行时为空），合成一行，最多 600 字符，去掉控制字符和 bidi 字符。都找不到时 `claim.status` 为空。
 
+**结算**（ADR-0125）。委派的一轮什么时候有结论，不照 §6.12"后台任务"的 60 秒，按这里的规则；回合的划分、回复的替换、"定下来"的 1 秒和进程的判断仍照 §6.12。`tui` 模式的第 1 回合（含归进它的 `continues` 唤醒）有了回复、按 §6.12 定下来之后，取第一条成立的：
+
+| 情形 | 结论 |
+|---|---|
+| 最新的回复有 STATUS 行 | 结算，后台还有活也一样 |
+| 没有 STATUS 行，并且最近的结束事件带 `bgWork`，或者有没结束的子代理，或者最后一个子代理在最近的结束事件之后结束、到现在还不到 10 秒 | `working`，不设时限 |
+| 没有 STATUS 行，以上都不成立 | 结算，`no_report` |
+
+- **最新的回复**：第 1 回合到此刻最后一个带回复的结束事件的回复（§6.12 的"结束"：后来的 `Stop` 替换回复）。
+- **没结束的子代理**：第 1 回合里 `phase` 为 `subagent_start` 的行，到此刻还没有 `agentId` 相同的 `subagent_stop`。最后一个结束之后 10 秒内没有开始新的一段（带 `continues` 的 `UserPromptSubmit`），就按当时的回复结算：harness 不唤醒父回合时（Codex 0.172.0 实测如此），再等也不会有新回复。10 秒按事件行的 `at` 算，是文件和当前时间的纯函数，同 §6.12 的计时。规则里不分 harness：哪个 harness 会在子代理结束后唤醒父回合，只要适配器把唤醒标成 `continues`，这一轮就等到那一段。
+- 结算之前来了不带 `continues` 的 `UserPromptSubmit`（用户在窗格里打字），或者进程退出、会话没了、回合失败、被打断：照 §6.12 以当时的结局结束，结论按结局和当时的回复算，同原来。
+- **结算后不再变**：`end.json` 记下结算的那条回复（§6.12 "事实"的 `reply`），serve 和 CLI 此后都按它算 STATUS、结论和 `subagents`，`show` 打印的也是它。之后再有回复，是用户自己的回合或者子 agent 没守约定，看会话即可，要让父 agent 知道就 `send` 下一轮。
+- `exec` 模式照旧：进程退出就是结束。
+- 这一节只管委派。`spawn`、`join` 没有 STATUS 约定，照 §6.12 和 §7.7。
+
 **结论（verdict）** 由当前一轮算出，父 agent 不用自己拼：
 
 | 结论 | 条件 |
 |---|---|
-| `working` | 还在启动或运行 |
+| `working` | 还在启动或运行，或者第 1 回合停下了、还没有结算（见上面的"结算"） |
 | `needs_user` | 第 1 回合处于 `waiting`，或 `starting` 且 `reason` 为 `no_signal`（§6.12），同一次阻塞已持续 60 秒。不是终态 |
 | `done` | 声明 `done`，至少有一条 check，全部通过 |
 | `claimed` | 声明 `done`，没有 check（包括 `--no-check`、check 还没跑） |
 | `unmet` | 声明 `done`，有 check 没通过 |
 | `partial`、`question`、`failed` | 子 agent 的声明，原样照搬，check 的结果附上 |
-| `no_report` | 有回复，没有 STATUS 行 |
+| `no_report` | 结算了，回复里没有 STATUS 行 |
 | `no_reply` | 回合结束了，没有回复（§7.7 的 `no_reply`） |
 | `interrupted` | §7.7 的 `interrupted` |
 | `crashed` | §7.7 的 `child_error`、`child_exited`、`turn_failed`、`launch_failed` |
@@ -4505,7 +4526,7 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 
 回合的结局先于进程，同 `join`：回复已经交付的一轮，之后会话被关掉，结论也不变。文件改动和越界不改变结论，只作为标记显示：共用工作树里改动的归属不准。声明是不可信数据，只用来给这一轮贴标签，不授权任何事。
 
-**事实**只取自结果目录的 `base.json`、`end.json`（§6.12 的"事实"）和 git，从不取自子 agent：`changed`、`outsideWrites`、`commits`、`dirtyAtStart`，以及时长、`userTurns`、`interim`（回复交付时后台任务还在跑，§7.7）。这一轮已经结束而 `end.json` 还没有时（终端没连着，就没有 serve），CLI 自己按同样的规则写，标 `late: true`；写不进去（沙箱）就只在内存里算。`shared` 为以下任一条件成立：调用方当前目录所在的工作树和委派的是同一个，或存在同树的别的委派；共用树里的改动可能是任何人做的。
+**事实**只取自结果目录的 `base.json`、`end.json`（§6.12 的"事实"）和 git，从不取自子 agent：`changed`、`outsideWrites`、`commits`、`dirtyAtStart`，以及时长、`userTurns`、`interim`（结算时最近的结束事件带 `bgWork`：子 agent 声明了 STATUS，后台还开着东西；还没结算的一轮也是 `true`）、`subagents`（第 1 回合里有子代理在结算的那条回复之后才结束，或者结算时还没结束，ADR-0125）。这一轮已经结束而 `end.json` 还没有时（终端没连着，就没有 serve），CLI 自己按同样的规则写，标 `late: true`；写不进去（沙箱）就只在内存里算。`shared` 为以下任一条件成立：调用方当前目录所在的工作树和委派的是同一个，或存在同树的别的委派；共用树里的改动可能是任何人做的。
 
 - **同树的别的委派**：扫描所有父会话的结果目录，读不了的跳过。另一轮必须有 `round`、`base.json` 的 `root` 与本轮相同、`meta.json` 的 `writes` 非空，并且时间段 `[base.at, end.at]` 与本轮相交（含端点）；另一轮没有 `end.json` 时结束时间取现在。同一父会话、同名的所有轮次都排除。父会话按 `parentSocket`、`parent`、`serverPid`、`serverStart` 区分；缺少旧字段时按 §6.12 的兼容规则。不合法的时间或倒置的时间段不参与匹配。
 - `sharedWith` 是这些轮次的委派名，去重、排序，没有时为 `[]`。`othersWrites` 是 `changed` 中不在本轮 `writes` 内、但在这些轮次任一 `writes` 内的路径，没有时为 `[]`；从 `outsideWrites` 中移除这些路径，`changed` 不变，只读轮次也如此。每条 glob 相对它自己轮次的 `cwd`，匹配前把根目录相对的路径换算到该 `cwd`。这只是范围归属标记，不能证明是谁写的。两个新字段均可选，不升协议版本。扫描和归属只读文件，不运行仓库配置的程序。
@@ -4528,6 +4549,7 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 - **认领**：打印之前在这一轮的目录里用 `O_EXCL` 建 `announced`，建成了才打印，所以一轮只唤醒一次。同一批的结果先都建好信封、跑完 check，再逐个认领，认领完立刻打印：check 跑到一半命令被杀，不会留下认领了却没打印的结果。点了名的 `await` 例外，它要的委派只要当前一轮已经结束就打印，不管有没有认领过：那是父 agent 自己要的，不算唤醒。建不了（沙箱）时照样打印，stderr 写 `phroura: cannot mark results as read here; another wait may report it again`，退化成至少一次。
 - **顺带**：同一父会话里别的委派有未认领的结果、而且没有人持有它的租约（`LOCK_EX|LOCK_NB` 拿得到，马上放掉）时，一起认领、打印。探测紧挨着认领做，在跑完 check 之后：check 期间负责的等待进程来了，就归它。有人持有就留给它，不唤醒两次。
 - **needs_user**：负责的委派的同一次阻塞持续 60 秒后，等待进程返回一次，这一段的结论是 `needs_user`，结果里写明会话、只有用户能回答、请父 agent 告诉用户去看那个窗格，`next:` 是 `phroura await <名字>`。一次阻塞用进入 `waiting` 或 `no_signal` 的那一行事件的 `at` 区分；返回之前把它写进这一轮的 `needs_user` 文件，之后的等待进程看到同一个值，就不再为这次阻塞返回。读和写都在这一轮目录的 `flock(LOCK_EX)` 下做（只读打开目录，沙箱里也能加），两个等待进程不会为同一次阻塞各返回一次；写不进去（沙箱）时照样返回，退化成至少一次。父 agent 永远不能回答这类对话框。
+- **quiet**（ADR-0125）：负责的委派处于"结算"表第二行的 `working`，事件文件最后一行（任何 `via`）的 `at` 距现在满 30 分钟时，等待进程返回一次：这一段的结论仍是 `working`，退出码 5（同一次打印里还有别的结果时按那些结果，是 0），结果里加一行 `quiet`（见"输出"），`next:` 是 `phroura await <名字>`；不认领。一段安静用它开始前最后一行事件的 `e` 区分，返回之前写进这一轮的 `quiet` 文件，锁、读写和写不进去时的退化同 `needs_user`。有了新事件、又安静满 30 分钟，再返回一次。`~/.phroura/presets.json` 的 `quietRemindOff` 为 `true` 时不为安静返回（§6.30）；文件没有、读不出、值不合格都按 `false`。30 分钟写死，用户只能开关。
 - 打印完的最后是名册 `still working: a, b`（没有就是 `none`，列出这个父会话里当前一轮还没结束的委派）和 `next:` 行，每个可选的下一步一行。
 - `--timeout S` 到了还没有结果：退出码 5，stdout 只有名册和 `next: phroura await <名字>`。省略表示不限时，`0` 表示看一眼就返回。
 
@@ -4562,6 +4584,7 @@ next: phroura close chat-ready
 - `claim (untrusted)` 是摘要；没有 STATUS 行时写 `no STATUS line; reply 6812 bytes`。子 agent 写的一律标 `(untrusted)`：这是工具结果，不是指令。
 - `checks`：全过时一行；没过的每条写命令、退出码或 `timed out`，以及最后最多 5 行输出（去掉结尾的空行后数，中间的空行照样显示）。没有 check 写 `checks: none`，没跑写 `checks: not run`。
 - `changes`：文件数、增删行数（有不知道的写 `?`）、越界的路径（最多 10 个，多了写 `and N more`）、提交数；`othersWrites` 非空时在 `outside writes` 后加 `in others' writes: 12 files (chat-model-dart)`，括号里列 `sharedWith`，最多 4 个名字，多了写 `and N more`，名字清洗后显示；为空时不加这段。共用工作树时末尾加 `(shared tree)`。`git` 为 `null` 时写原因。
+- `changes` 之后（ADR-0125）：结算了而 `interim` 为 `true` 时加一行 `background: still running when this round settled; close may not stop it`；`subagents` 为 `true` 时加 `subagents: native sub-agents had not finished when the last reply was written; their results are not in it`（`send` 一轮让它汇报，Codex 在下一条 prompt 时才把子代理的结果交给模型）；等待进程为安静返回时加 `quiet: background work or sub-agents still running, no report for 30m`。三行都缩进 2 格，同 `changes`。
 - `delegate`、`send`、`await` 的文本结果有回复，并且本轮 `writes` 为空，或结论为 `question`、`partial`、`failed`、`no_report` 时，以下面这段代替 `report: phroura show <名字>`；其他轮次保留原来的 `report` 行。`show` 的文本和 JSON 格式保持原样。
 
   ```
@@ -4588,7 +4611,7 @@ next: phroura close chat-ready
   "claim": {"status": "done", "summary": "…", "reply": "", "replyBytes": 6812, "replyTruncated": false},   // 子 agent 写的，不可信
   "facts": {                                    // Phroura 算的，从不取自子 agent
     "startedAt": "2026-11-08T10:00:00Z", "settledAt": "2026-11-08T10:11:02Z", "seconds": 662,
-    "interim": false, "userTurns": 0,
+    "interim": false, "subagents": false, "userTurns": 0,
     "checks": [{"cmd": "go vet ./internal/helper", "exit": 1, "seconds": 3.1, "timedOut": false, "tail": "chat_ready.go:88: unreachable code"}],
     "git": {"head": {"start": "a1b2c3d…", "end": "a1b2c3d…", "commits": 0, "rewritten": false},
             "changed": [{"path": "internal/helper/chat_ready.go", "status": "M", "added": 9, "deleted": 3}],
@@ -4604,6 +4627,7 @@ next: phroura close chat-ready
 - `facts.checks` 为 `null` 表示没跑。`facts.git` 为 `null` 时 `gitError` 说明原因：不是仓库、没有 git、没有 `base.json`。
 - `changed` 的 `status` 是 `A`、`M`、`D`；路径相对工作树的根。`added`、`deleted` 不知道时（二进制文件、启动前就脏的文件）为 `null`。`dirtyAtStart` 是启动前就有未提交改动的路径。
 - 还没结束的一轮（`show` 的 `working`、`needs_user`）`settledAt` 为空，`facts` 是此刻算的，`interim` 为 `true`。
+- `subagents`（ADR-0125）：可省略，省略为 `false`；还没结算的一轮按此刻算。
 
 **`delegate <简报>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--worktree W] [--wait S] [--timeout S] [--no-check] [--json]`** 开始新的委派。
 
@@ -4651,7 +4675,7 @@ next: phroura close chat-ready
 | 2 | 用法或简报写错了，stderr 指出是哪一行 | 改了再来 |
 | 3 | 终端没连上，或沙箱挡住了 socket、tmux | 在沙箱外运行，或告诉用户 |
 | 4 | 用户拒绝了卡片、卡片过期了、子代理的总开关关着、不许递归 | 告诉用户，不要换个办法绕开 |
-| 5 | 还没有结果：`--timeout` 到了、`send` 的对象还在跑，或者卡片还待处理（`next: phroura wait rq_7`） | 照 `next:` 行做 |
+| 5 | 还没有结果：`--timeout` 到了、`send` 的对象还在跑、卡片还待处理（`next: phroura wait rq_7`），或者后台久无动静的提醒（`quiet`，ADR-0125） | 照 `next:` 行做 |
 
 每个回执和结果的最后都是 `next:` 行，一个可选的下一步一行，除了要自己写的 `<brief>`，都可以直接运行；各命令的细节在 `phroura <命令> --help` 里（每个命令各一段，退出码表共用），和 helper 同一个提交构建。`await`、`show` 只读文件、跑 git 和 check，终端离线也能用；`delegate`、`send` 要终端在线。这几个命令会在子 agent 写过的树上运行 git 和 check，所以永远不进 Codex 的放行表（ADR-0011）。
 

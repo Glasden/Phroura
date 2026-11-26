@@ -31,9 +31,12 @@ type PresetsSetParams struct {
 	// ListDisabled: the desktop's method level for agent.presets is not auto.
 	ListDisabled bool `json:"listDisabled"`
 	// UnattendedOff: the desktop turned off spawning with no device online (§5.9).
-	UnattendedOff bool                `json:"unattendedOff"`
-	MaxRunning    *int                `json:"maxRunning,omitempty"`
-	Visibility    map[string][]string `json:"visibility,omitempty"`
+	UnattendedOff bool `json:"unattendedOff"`
+	// QuietRemindOff: the desktop turned off waking the coordinator after a
+	// quiet half hour of background work (§7.8, ADR-0125).
+	QuietRemindOff bool                `json:"quietRemindOff"`
+	MaxRunning     *int                `json:"maxRunning,omitempty"`
+	Visibility     map[string][]string `json:"visibility,omitempty"`
 	// Places are the desktop's always-allowed locations on this server (ADR-0066).
 	Places  []SpawnsPlace     `json:"places,omitempty"`
 	Presets []PublishedPreset `json:"presets"`
@@ -189,6 +192,7 @@ func ParsePresetsFile(data []byte) (PresetsSetParams, bool) {
 		Disabled   json.RawMessage `json:"disabled"`
 		List       json.RawMessage `json:"listDisabled"`
 		Unattended json.RawMessage `json:"unattendedOff"`
+		Quiet      json.RawMessage `json:"quietRemindOff"`
 		MaxRunning json.RawMessage `json:"maxRunning"`
 		Visibility json.RawMessage `json:"visibility"`
 		Places     json.RawMessage `json:"places"`
@@ -208,6 +212,8 @@ func ParsePresetsFile(data []byte) (PresetsSetParams, bool) {
 	if s := string(bytes.TrimSpace(record.Unattended)); s != "" && s != "false" {
 		p.UnattendedOff = true
 	}
+	// Only a JSON true turns the reminder off: a bad value reminds (ADR-0125).
+	_ = json.Unmarshal(record.Quiet, &p.QuietRemindOff)
 	var places []json.RawMessage
 	if json.Unmarshal(record.Places, &places) == nil && len(places) <= maxSpawnPlaces {
 		for _, raw := range places {
