@@ -1263,6 +1263,7 @@ hello 之后，serve 立即执行一次清理（§6.11），并在后台检查�
   | 光标可见、在输入框里；输入框上沿正上方紧挨着一块行，去掉行首空白后都以 `┃` 开头（往上到第一行不是这样的为止，最多 16 行）；块里第一行去掉 `┃` 和两边空白后是 `<type> needs approval for <Tool>`，最后一个去掉 `┃` 和空白后不空的行是 `ctrl+k approve · alt+j manage`（1.5.16，S38，ADR-0110：子代理在等批准） | `waiting`，`subagent` |
   | 光标可见、在输入框里；从输入框的上沿往上，到空行、另一条整行宽的线、屏幕顶或 10 行为止，有一行是"第 0 列一个盲文字符（U+2800 到 U+28FF）、两个空格、接着非空白"（转圈行；它和上沿之间可以隔着 `└ Tip` 行、`▸` 开头的排队消息行和 `  ⎿  Sending to agent...` 行） | `running` |
   | 光标可见、在输入框里，上面没有转圈行 | `idle` |
+  | 光标可见、屏幕上没有输入框；按下面光标隐藏的几行认得出等待的种类，§6.14 定位得到提示框、它正处于输入栏的编辑态（§6.14 agy 的 `form` 一段的 (a)），光标在当前项那一行下面、底栏上面（1.5.18：Write-in 的输入栏改显示终端自己的光标，ADR-0124 第 3 级实测） | `waiting`，种类同那几行 |
   | 光标隐藏；最后一条整行宽的线后面没有第二条；线下第一个非空行以 `Requesting permission for:` 开头 | `waiting`，`permission` |
   | 同上，以 `Question N/M:` 开头 | `waiting`，`question` |
   | 光标隐藏；底栏是改文件框的那条（`↑/↓ Navigate · f full diff`，可以带 ` · ctrl+r Review`，放不下时按段折成几行，§6.14 agy 的 `last`），底栏紧上面一行是空行，下面至多两个非空行（最后一行是状态栏；两行时上面那行是在框里按过 Esc 后出现的、以 `Esc disabled during file edits` 开头的提示），它上面从 1 起连续编号的选项上方最近的问话恰好是 `Accept this file edit?` 或 `Allow creation of this file?`，上面没有提问框的 `Question N/M:`，选项里没有 `Write-in...`、`Your answer:`（1.5.16，ADR-0110 §8 第 3 级实测：默认和计划模式下改文件、建文件之前的批准框；长 diff 会把顶线顶出屏幕，有没有顶线都一样） | `waiting`，`permission` |
@@ -3411,10 +3412,11 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
   - **焦点**：输入栏那一项的几行（编号行和续行）里有反显（`reverse`）的段，终端光标所在的行也在这几行里。没有焦点时没有反显，光标在 `❯` 那一列。
   - **空**：编号行的标签是占位文字。`answer` 单选是 `Type something.`，多选是 `Type something`；`revise` 是 `Tell Claude what to change`；`deny` 是 `No, and tell Claude what to do differently`（按 Tab 之后 `No` 这一项变成它）。
   - **文字出现**：编号行的标签不是占位文字（`deny` 先去掉开头的 `No, `），把它和续行接起来、去掉所有空白之后，是这句话去掉所有空白之后的前缀，至少一个字。长的话在框里折行，开头还在屏幕上。
-- **agy**（1.5.14，S33，ADR-0090 §1）：
+- **agy**（1.5.14，S33，ADR-0090 §1；1.5.18 第 3 级复测，ADR-0124）：
   - **到达**：`answer` 在单选、编号不超过 9 且光标不在 `Write-in...` 上时直接按该项的屏幕编号键（立即打开 `Your answer:`）；多选、第 10 项起或光标已在 `Write-in...` 上时，从 `current` 用 `Up`、`Down` 移到 `Write-in...` 再按 `Enter`；`deny` 从 `current` 用 `Up`、`Down` 移到 `No, cancel` 那一项再按 `Tab`。
-  - **焦点与空**：agy 隐藏的终端硬件光标停在最后重绘行而非输入点，焦点只认反显（`reverse`）假光标。`answer` 要求 `current` 停在 `Write-in...`，下方出现 `Your answer:`、底栏以 `enter Submit` 开头，且 `Your answer:` 紧下一行有反显段并为空白；`deny` 要求 `current` 停在 `No, and tell Antigravity CLI what to do differently`、底栏为 `enter Submit`，且紧下一行以 `    >` 开头、有反显段、去掉 `    >` 后为空白。框上部的说明与其余选项文字、勾选须与按键前一致。
-  - **文字出现与提交**：输入行末尾仍有反显光标，去掉空白后的文字是待填内容去掉空白后的非空前缀；确认后按 `Enter` 提交（单选、多选的 `Write-in...` 与权限框 `deny` 均一次 `Enter` 提交，`submit` 都为真）。
+  - **焦点与空**：agy 隐藏的终端硬件光标停在最后重绘行而非输入点，焦点只认反显（`reverse`）假光标。`answer` 要求 `current` 停在 `Write-in...`，下方出现 `Your answer:`、底栏以 `enter Submit` 开头，且 `Your answer:` 紧下一行有反显段并为空白；`deny` 要求 `current` 停在 `No, and tell Antigravity CLI what to do differently`、底栏为 `enter Submit`，且紧下一行以 `    >` 开头、有反显段、去掉 `    >` 后为空白。框上部的说明与其余选项文字、勾选须与按键前一致。输入栏到下一项为止：这次对话里拒绝过同一条命令时，`No, and tell …` 下面紧跟着两项 `No, and always deny …`（本对话、写配置文件；都不进 `options`，§6.14），它们不算输入栏；按键之后 `form` 的解析在输入栏处停下，读到的选项只到输入栏那一项时，只比它前面的项（1.5.18 实测）。
+  - **1.5.18 的 Write-in**：输入栏不再画反显，改显示终端自己的光标。`Your answer:` 下面到下一项或底栏为止一格反显都没有时，焦点和文字都按光标认：光标要可见；空的时候这几行全是空白，光标在 `Your answer:` 紧下一行的第 2 列（两格缩进）；写了字时光标在最后一个有字的行、紧跟最后一个字之后。续行同样缩进两格。
+  - **文字出现与提交**：输入行末尾仍有反显光标，去掉空白后的文字是待填内容去掉空白后的非空前缀（1.5.18 的 Write-in：按上一条的光标，去掉空白后的文字等于待填内容去掉空白后的样子；输入栏只有几行高，长的话只显示末尾，写满到底栏上面的空行时是它的后缀也算）；确认后按 `Enter` 提交（单选、多选的 `Write-in...` 与权限框 `deny` 均一次 `Enter` 提交，`submit` 都为真）。
 - 这些是屏幕的长相，没有文档，Claude Code 和 agy 升级后和定位、`form` 一起回归。认错的后果是不给 `input`（客户端退回 Esc 加 `chat.send`），或者在 `focus`、`unconfirmed` 停下：不会提交空的回答，也不会在没有焦点时粘贴。
 
 ### 6.30 `presets.set`

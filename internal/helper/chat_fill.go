@@ -14,12 +14,14 @@ const (
 
 // chatFillScreen is the same crop used for the prompt token, with the
 // terminal cursor row and reverse spans that screen trimming would remove.
+// cursorVisible is known only for an agent whose screen state serve reads.
 type chatFillScreen struct {
 	lines                   []string
 	styled                  [][]proto.ChatSpan
 	reverse                 []chatScreenReverse
 	cols                    int
 	cursorColumn, cursorRow int
+	cursorVisible           bool
 }
 
 type chatFillPlan struct {

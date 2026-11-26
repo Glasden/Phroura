@@ -16,7 +16,9 @@ var agyFormOption = regexp.MustCompile(`^(\s*)(?:(>)\s+)?([0-9]+)\. (.+)$`)
 const (
 	agyWriteInLabel     = "Write-in..."
 	agyYourAnswerHeader = "Your answer:"
-	agyDenyCancelLabel  = "No, cancel"
+	// agyAnswerIndent is where the answer under agyYourAnswerHeader starts.
+	agyAnswerIndent    = 2
+	agyDenyCancelLabel = "No, cancel"
 	// agyPersistNumber is the choice of a command's permission prompt that allows it
 	// for good, writing settings.json (ADR-0061 §7).
 	agyPersistNumber  = 3
@@ -996,7 +998,13 @@ func (check agyFillCheck) headerMatches(lines []string, first int) bool {
 func (check agyFillCheck) confirmed(screen chatFillScreen, text string) bool {
 	after := parseAgyFormAs(screen.lines, screen.cols, &check.before.multi)
 	before, target := check.before, check.target
-	if after == nil || !after.editing || len(after.options) != len(before.options) ||
+	// The choice being written is the last read: a command denied before has its "No,
+	// and always deny" choices after the amended No, below its field.
+	read := len(before.options)
+	if after != nil && len(after.options) == target+1 {
+		read = target + 1
+	}
+	if after == nil || !after.editing || len(after.options) != read ||
 		after.multi != before.multi || after.current != target ||
 		!check.headerMatches(screen.lines, after.options[0].row) {
 		return false
@@ -1017,21 +1025,38 @@ func (check agyFillCheck) confirmed(screen chatFillScreen, text string) bool {
 		return false
 	}
 	opt := after.options[target]
+	// The field ends at the next choice, as it read before.
+	limit := after.footerRow
+	if target+1 < len(before.options) {
+		limit = agyChoiceRow(screen.lines, opt.row+1, after.footerRow, before.options[target+1])
+	}
 	switch check.kind {
 	case proto.ChatFormInputDeny:
-		return check.confirmDeny(screen, opt, after.footerRow, text)
+		return check.confirmDeny(screen, opt, limit, text)
 	case proto.ChatFormInputAnswer:
-		return check.confirmAnswer(screen, opt.row, after.footerRow, opt.firstLabel, text)
+		return check.confirmAnswer(screen, opt.row, limit, opt.firstLabel, text)
 	}
 	return false
 }
 
-func (agyFillCheck) confirmDeny(screen chatFillScreen, opt agyFormRow, footerRow int, text string) bool {
+// agyChoiceRow finds the first row of choice in lines from to limit, by its number and
+// first row's label; limit when it is not there.
+func agyChoiceRow(lines []string, from, limit int, choice agyFormRow) int {
+	for row := from; row < limit; row++ {
+		m := agyFormOption.FindStringSubmatch(lines[row])
+		if m != nil && m[3] == strconv.Itoa(choice.number) && strings.TrimSpace(m[4]) == choice.firstLabel {
+			return row
+		}
+	}
+	return limit
+}
+
+func (agyFillCheck) confirmDeny(screen chatFillScreen, opt agyFormRow, limit int, text string) bool {
 	if agyNormalizedOptionText(opt) != agyDenyAmendLabel {
 		return false
 	}
 	amendRow := -1
-	for row := opt.row + 1; row < footerRow; row++ {
+	for row := opt.row + 1; row < limit; row++ {
 		if strings.HasPrefix(screen.lines[row], "    >") {
 			amendRow = row
 			break
@@ -1040,10 +1065,10 @@ func (agyFillCheck) confirmDeny(screen chatFillScreen, opt agyFormRow, footerRow
 			return false
 		}
 	}
-	if amendRow < 0 || amendRow >= footerRow {
+	if amendRow < 0 || amendRow >= limit {
 		return false
 	}
-	inputEnd := agyFillInputEnd(screen, amendRow, footerRow)
+	inputEnd := agyFillInputEnd(screen, amendRow, limit)
 	if inputEnd <= amendRow {
 		return false
 	}
@@ -1058,12 +1083,12 @@ func (agyFillCheck) confirmDeny(screen chatFillScreen, opt agyFormRow, footerRow
 	return agyFillTextMatches(screen, amendRow, inputEnd, b.String(), text)
 }
 
-func (agyFillCheck) confirmAnswer(screen chatFillScreen, optRow, footerRow int, label, text string) bool {
+func (agyFillCheck) confirmAnswer(screen chatFillScreen, optRow, limit int, label, text string) bool {
 	if label != agyWriteInLabel {
 		return false
 	}
 	answerHeader := -1
-	for row := optRow + 1; row < footerRow; row++ {
+	for row := optRow + 1; row < limit; row++ {
 		trimmed := strings.TrimSpace(screen.lines[row])
 		if trimmed == "" {
 			continue
@@ -1073,15 +1098,45 @@ func (agyFillCheck) confirmAnswer(screen chatFillScreen, optRow, footerRow int, 
 		}
 		break
 	}
-	if answerHeader < 0 || answerHeader+1 >= footerRow {
+	if answerHeader < 0 || answerHeader+1 >= limit {
 		return false
 	}
-	inputEnd := agyFillInputEnd(screen, answerHeader+1, footerRow)
+	start := answerHeader + 1
+	if !slices.ContainsFunc(screen.reverse[start:limit], func(r chatScreenReverse) bool { return r.present }) {
+		return agyFillCursorMatches(screen, start, limit, text)
+	}
+	inputEnd := agyFillInputEnd(screen, answerHeader+1, limit)
 	if inputEnd <= answerHeader+1 {
 		return false
 	}
 	shown := strings.Join(screen.lines[answerHeader+1:inputEnd], "\n")
 	return agyFillTextMatches(screen, answerHeader+1, inputEnd, shown, text)
+}
+
+// agyFillCursorMatches reads the Write-in... answer by the terminal's own cursor,
+// which agy 1.5.18 shows there instead of drawing a reversed cell: on the field's
+// first row at its indent while empty, just past the last character once written.
+// The field shows the whole answer, or only its last rows once a long one fills it
+// down to the blank row above the footer; a paste still arriving shows its start.
+func agyFillCursorMatches(screen chatFillScreen, start, limit int, text string) bool {
+	if !screen.cursorVisible {
+		return false
+	}
+	end := start
+	for row := start; row < limit; row++ {
+		if strings.TrimSpace(screen.lines[row]) != "" {
+			end = row + 1
+		}
+	}
+	if text == "" {
+		return end == start && screen.cursorRow == start && screen.cursorColumn == agyAnswerIndent
+	}
+	if end == start || screen.cursorRow != end-1 || screen.cursorColumn != tmuxSearchWidth(screen.lines[end-1]) {
+		return false
+	}
+	shown, want := claudeFillCompact(strings.Join(screen.lines[start:end], "\n")), claudeFillCompact(text)
+	full := end == limit-1
+	return shown != "" && (want == shown || full && strings.HasSuffix(want, shown))
 }
 
 func agyFillInputEnd(screen chatFillScreen, start, limit int) int {

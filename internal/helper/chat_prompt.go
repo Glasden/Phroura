@@ -154,7 +154,7 @@ func (s *serveState) captureChatPromptWithCursor(ctx context.Context, session, k
 	fill := chatFillScreen{}
 	if cursor {
 		reverse = make([]chatScreenReverse, len(lines))
-		fill.cursorColumn, fill.cursorRow = cursorX, cursorY
+		fill.cursorColumn, fill.cursorRow, fill.cursorVisible = cursorX, cursorY, cursorVisible
 	}
 	if content {
 		styled, lines = parseChatScreenRecordingReverse(lines, reverse)

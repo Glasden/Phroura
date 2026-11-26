@@ -324,6 +324,14 @@ func TestAgyChatFillSequence(t *testing.T) {
 			keys:    []string{"3", "Enter"},
 		},
 		{
+			name:    "single select write-in at the terminal's cursor (agy 1.5.18)",
+			start:   "q-cursor-open",
+			focused: "q-cursor-focus",
+			filled:  "q-cursor-filled",
+			text:    "MariaDB 11 自己选的",
+			keys:    []string{"4", "Enter"},
+		},
+		{
 			name:    "multi select write-in preserves checked box",
 			start:   "q-multi-ticked",
 			focused: "q-multi-focus",
@@ -345,6 +353,14 @@ func TestAgyChatFillSequence(t *testing.T) {
 			focused: "perm-tab-no",
 			filled:  "perm-tab-filled",
 			text:    "Do not run echo; reply ONLY with AMENDED_FEEDBACK_RECEIVED",
+			keys:    []string{"Down", "Down", "Down", "Tab", "Enter"},
+		},
+		{
+			name:    "permission deny of a command denied before, its always-deny choices below",
+			start:   "perm-denied-open",
+			focused: "perm-denied-tab",
+			filled:  "perm-denied-filled",
+			text:    "Not now. Reply with exactly: DENIED-L3",
 			keys:    []string{"Down", "Down", "Down", "Tab", "Enter"},
 		},
 		{

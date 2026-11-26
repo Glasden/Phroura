@@ -86,6 +86,18 @@ func TestAgyPromptFixtures(t *testing.T) {
 		"q-review-hint":         {proto.StateWaiting, proto.AgentWaitingQuestion, true, 32, 41, true, false, 2, proto.ChatFormInputAnswer},
 		"q-review-cut":          {proto.StateWaiting, proto.AgentWaitingQuestion, true, 39, 48, false, false, 0, ""},
 		"perm-review-cut":       {proto.StateWaiting, proto.AgentWaitingPermission, true, 27, 41, false, false, 0, ""},
+		// agy 1.5.18: the Write-in... is written at the terminal's own cursor.
+		"q-cursor-open":   {proto.StateWaiting, proto.AgentWaitingQuestion, true, 21, 31, true, false, 3, proto.ChatFormInputAnswer},
+		"q-cursor-focus":  {proto.StateWaiting, proto.AgentWaitingQuestion, true, 21, 36, false, false, 0, ""},
+		"q-cursor-filled": {proto.StateWaiting, proto.AgentWaitingQuestion, true, 21, 36, false, false, 0, ""},
+		"q-cursor-lines":  {proto.StateWaiting, proto.AgentWaitingQuestion, true, 21, 36, false, false, 0, ""},
+		"q-cursor-wrap":   {proto.StateWaiting, proto.AgentWaitingQuestion, true, 21, 36, false, false, 0, ""},
+		"q-cursor-tail":   {proto.StateWaiting, proto.AgentWaitingQuestion, true, 21, 36, false, false, 0, ""},
+		// A command denied before: "No, and always deny" choices below No.
+		"perm-denied-open":   {proto.StateWaiting, proto.AgentWaitingPermission, true, 13, 31, true, false, 3, proto.ChatFormInputDeny},
+		"perm-denied-no":     {proto.StateWaiting, proto.AgentWaitingPermission, true, 13, 31, true, false, 3, proto.ChatFormInputDeny},
+		"perm-denied-tab":    {proto.StateWaiting, proto.AgentWaitingPermission, true, 12, 31, false, false, 0, ""},
+		"perm-denied-filled": {proto.StateWaiting, proto.AgentWaitingPermission, true, 12, 31, false, false, 0, ""},
 	}
 	fixtures := agyPromptFixtures(t)
 	if len(fixtures) != len(wants) {
@@ -211,6 +223,10 @@ func TestAgyPromptFixtures(t *testing.T) {
 				assertAgyPromptKeys(t, prompt, f.Cols, "1", "2", "4", "Escape")
 			case f.Name == "q-review-hint":
 				assertAgyPromptOptions(t, screen.Form, []string{"Red", "Blue"}, []string{"1", "2"})
+			case f.Name == "perm-denied-open":
+				assertAgyPromptOptions(t, screen.Form, []string{"Yes, run command", "Yes, and always allow in this conversation ", "No, cancel"}, []string{"1", "2", "4"})
+			case f.Name == "q-cursor-open":
+				assertAgyPromptOptions(t, screen.Form, []string{"Postgres", "SQLite", "DuckDB"}, []string{"1", "2", "3"})
 			}
 		})
 	}
@@ -1245,5 +1261,104 @@ func TestAgyBrokenPersistNoteHidesFirstChoice(t *testing.T) {
 	}
 	if adapter.AllowPromptKeys(lines, cols, []string{"1"}) || adapter.AllowPromptKeys(lines, cols, []string{"Enter"}) {
 		t.Fatal("key for a choice with a broken persist note allowed")
+	}
+}
+
+// agyFillFixtureScreen crops a fixture as chat.fill sees it: the prompt's rows from
+// its first to its last, with the reversed cells and the terminal's cursor.
+func agyFillFixtureScreen(t *testing.T, f agyPromptFixture) chatFillScreen {
+	t.Helper()
+	raw := strings.Split(strings.TrimSuffix(agyPromptRaw(t, f.Name), "\n"), "\n")
+	reverse := make([]chatScreenReverse, len(raw))
+	styled, plain := parseChatScreenRecordingReverse(raw, reverse)
+	adapter := agyAgent{}
+	state, _ := adapter.ReadScreenState(plain, f.Cols, f.CursorX, f.CursorY, f.CursorVisible)
+	last := -1
+	for i, line := range plain {
+		if strings.TrimSpace(line) != "" {
+			last = i
+		}
+	}
+	first, open := adapter.LocateStatePrompt(plain[:last+1], f.Cols, state)
+	if !open {
+		t.Fatalf("%s: prompt not open", f.Name)
+	}
+	if end := adapter.LocatePromptEnd(plain[:last+1], f.Cols, first); end >= first && end <= last {
+		last = end
+	}
+	return chatFillScreen{
+		lines: plain[first : last+1], styled: styled[first : last+1], reverse: reverse[first : last+1], cols: f.Cols,
+		cursorColumn: f.CursorX, cursorRow: f.CursorY - first, cursorVisible: f.CursorVisible,
+	}
+}
+
+func TestAgyWriteInTerminalCursor(t *testing.T) {
+	fixtures := map[string]agyPromptFixture{}
+	for _, f := range agyPromptFixtures(t) {
+		fixtures[f.Name] = f
+	}
+	adapter := agyAgent{}
+	open := agyFillFixtureScreen(t, fixtures["q-cursor-open"])
+	plan, reason := adapter.ChatPromptFill(open, proto.ChatFormInput{Kind: proto.ChatFormInputAnswer, Submit: true})
+	if reason != "" || !slices.Equal(plan.arrival, []string{"4"}) || plan.finish != "Enter" {
+		t.Fatalf("plan = %+v, %q", plan, reason)
+	}
+	const filled = "MariaDB 11 自己选的"
+	lines := "西柚\n少糖"
+	wrap := "Use Postgres 16 with logical replication, because the reporting side needs a read replica and we already run it elsewhere; 不要 SQLite。"
+	tail := "line 6: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n" +
+		"line 7: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+	for _, tc := range []struct {
+		name, fixture, text string
+		edit                func(*chatFillScreen)
+		want                bool
+	}{
+		{"empty field", "q-cursor-focus", "", nil, true},
+		{"empty field, cursor hidden", "q-cursor-focus", "", func(s *chatFillScreen) { s.cursorVisible = false }, false},
+		{"empty field, cursor off its indent", "q-cursor-focus", "", func(s *chatFillScreen) { s.cursorColumn++ }, false},
+		{"empty field, cursor a row down", "q-cursor-focus", "", func(s *chatFillScreen) { s.cursorRow++ }, false},
+		{"written field is not empty", "q-cursor-filled", "", nil, false},
+		{"one line", "q-cursor-filled", filled, nil, true},
+		{"one line, cursor before its end", "q-cursor-filled", filled, func(s *chatFillScreen) { s.cursorColumn-- }, false},
+		{"one line, cursor hidden", "q-cursor-filled", filled, func(s *chatFillScreen) { s.cursorVisible = false }, false},
+		{"other words", "q-cursor-filled", "MariaDB 10", nil, false},
+		{"start of the words only", "q-cursor-filled", filled + " 和别的", nil, false},
+		{"end of the words in a field not full", "q-cursor-filled", "Use " + filled, nil, false},
+		{"lines", "q-cursor-lines", lines, nil, true},
+		{"wrapped", "q-cursor-wrap", wrap, nil, true},
+		{"a full field shows the end", "q-cursor-tail", "line 1\n" + tail, nil, true},
+		{"a full field, other end", "q-cursor-tail", tail + " more", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			screen := agyFillFixtureScreen(t, fixtures[tc.fixture])
+			if tc.edit != nil {
+				tc.edit(&screen)
+			}
+			if got := plan.confirmed(screen, proto.NormalizeChatText(tc.text)); got != tc.want {
+				t.Fatalf("confirmed = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	// The state is waiting only with the cursor in the field being written.
+	f := fixtures["q-cursor-filled"]
+	raw := strings.Split(strings.TrimSuffix(agyPromptRaw(t, f.Name), "\n"), "\n")
+	_, plain := parseChatScreen(raw)
+	for _, tc := range []struct {
+		name    string
+		x, y    int
+		visible bool
+		want    string
+	}{
+		{"in the field", f.CursorX, f.CursorY, true, proto.StateWaiting},
+		{"hidden", f.CursorX, f.CursorY, false, proto.StateWaiting},
+		{"on the option", 2, 29, true, ""},
+		{"on the footer", 2, 36, true, ""},
+		{"below the prompt", 0, 39, true, ""},
+	} {
+		t.Run("state "+tc.name, func(t *testing.T) {
+			if state, _ := adapter.ReadScreenState(plain, f.Cols, tc.x, tc.y, tc.visible); state != tc.want {
+				t.Fatalf("state = %q, want %q", state, tc.want)
+			}
+		})
 	}
 }

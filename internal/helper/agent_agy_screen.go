@@ -213,7 +213,7 @@ func (agyAgent) ReadScreenState(rows []string, cols, cursorX, cursorY int, curso
 	if cursorVisible {
 		top, _, ok := agyComposerBox(rows, cols, cursorX, cursorY)
 		if !ok {
-			return "", ""
+			return agyEditingState(rows, cols, cursorY)
 		}
 		if first, _ := agyApprovalBlock(rows, top); first != top {
 			return proto.StateWaiting, proto.AgentWaitingSubagent
@@ -231,6 +231,35 @@ func (agyAgent) ReadScreenState(rows []string, cols, cursorX, cursorY int, curso
 		return proto.StateWaiting, waiting
 	}
 	return "", ""
+}
+
+// agyEditingState reads an open-ended dialog whose Write-in... or amended "No" is
+// being written, which agy 1.5.18 shows with the terminal's cursor in the field instead
+// of a reversed cell: waiting only with the cursor below the option being written and
+// above the dialog's footer; anything else with a visible cursor and no box is unknown.
+func agyEditingState(rows []string, cols, cursorY int) (state, waiting string) {
+	last := -1
+	for i, row := range rows {
+		if agyRule(row, cols) {
+			last = i
+		}
+	}
+	waiting = agyPromptWaiting(rows, cols, last)
+	if waiting == "" {
+		return "", ""
+	}
+	first, ok := (agyAgent{}).LocatePrompt(rows, cols)
+	if !ok {
+		return "", ""
+	}
+	form := parseAgyForm(rows[first:], cols)
+	if form == nil || !form.editing {
+		return "", ""
+	}
+	if row := cursorY - first; row <= form.options[form.current].row || row >= form.footerRow {
+		return "", ""
+	}
+	return proto.StateWaiting, waiting
 }
 
 func (agyAgent) EmptyChatComposer(rows []string, cols, cursorX, cursorY int) bool {
