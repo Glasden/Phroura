@@ -2043,9 +2043,11 @@ type Action struct {
 	// Commands are the model picker's commands for DoChatCommand (ChatCommandValid),
 	// which go one after another (ADR-0113); by a pointer, as Action stays comparable.
 	Commands *[]string
-	Method   string // a channel A method, for DoRevokeGrant
-	Host     string // remote host for DoTunnelCreate
-	Port     int    // the remote port, for DoPort*; zero dismisses the current prompt
+	// Prompt is how DoChatPromptAct answers; by a pointer, as Action stays comparable.
+	Prompt *ChatPromptAct
+	Method string // a channel A method, for DoRevokeGrant
+	Host   string // remote host for DoTunnelCreate
+	Port   int    // the remote port, for DoPort*; zero dismisses the current prompt
 	// Path is a path on the server: absolute, but as the user typed it
 	// for DoOpenPath.
 	Path string
@@ -2443,6 +2445,9 @@ const (
 	// §6.34); DoChatWithdraw pulls what can come back of it into the Chat's box.
 	DoChatSendNow
 	DoChatWithdraw
+	// DoChatPromptAct answers the prompt Session's Chat shows as a panel of its own, as
+	// Prompt says, on the screen of its token (ADR-0124).
+	DoChatPromptAct
 	// DoChatCommand sends Name, a command of the Chat's model picker (ChatCommandValid),
 	// to Session's agent as DoChatSend would, and waits for its result (ADR-0024).
 	DoChatCommand

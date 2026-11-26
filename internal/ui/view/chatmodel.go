@@ -39,21 +39,140 @@ const (
 	ChatGone
 )
 
-// ChatPrompt is where the agent's prompt is on its screen, as the app last found it
-// (ADR-0023): the Chat shows those rows of the terminal itself, for the user to answer
-// in. Rows count from the top of the screen, from 0.
+// ChatPrompt is the agent's prompt on its screen, as the app last found it. A prompt the
+// server read with a form (protocol §6.14's screen) the Chat draws as a panel of its own,
+// answered through the server (ADR-0124: Native). Any other it shows as the rows of the
+// terminal itself, for the user to answer in (ADR-0023). Rows count from the top of the
+// screen, from 0.
 type ChatPrompt struct {
-	// Open says that the rows First to Last show. A prompt the app can't tell is
-	// open too, with all of the screen.
+	// Open says that the prompt shows: the panel, or the rows First to Last. A prompt
+	// the app can't tell is open too, with all of the screen.
 	Open        bool
 	First, Last int
-	// Since is when it came: the pointer does nothing on it before Since and
+	// Since is when it came: the pointer and the keys do nothing on it before Since and
 	// chatPromptArm (DESIGN §3.2 rule 8), as a click there answers. Another Since is
-	// another prompt, which the user has not gone into. Hold says that the keys are held
-	// after Enter or Escape, till a read tells what came of it.
+	// another prompt, which the user has not gone into, or a panel armed anew. Hold says
+	// that the keys are held after Enter or Escape in the terminal's rows, till a read
+	// tells what came of it.
 	Since time.Time
 	Hold  bool
+
+	// Screen is the prompt as the server last read it with content (protocol §6.14),
+	// made safe (ChatScreenClean); nil when the read came without one. While a panel's
+	// answer is on its way (Doing) it stays the screen the user answered.
+	Screen *proto.ChatScreen
+	// Waiting is what the agent waits for (protocol §6.5's waiting): permission,
+	// question or dialog, "" when nothing said.
+	Waiting string
+	// WaitedSince is when the session began to wait, for the panel to say how long;
+	// zero when not known.
+	WaitedSince time.Time
+	// Box counts the prompts the panel showed: another prompt adds one, and a redraw of
+	// the same one (a tick, the cursor, the same choices drawn again) does not. The
+	// panel's own choice of an option goes with it.
+	Box int
+	// Doing is the panel's answer on its way, from its DoChatPromptAct till the read
+	// after it lands: the panel takes nothing meanwhile. Ticking is 1 + the option of
+	// a multiple choice whose tick is on its way, 0 for none.
+	Doing   ChatPromptDoing
+	Ticking int
+	// Notice says why the panel's last answer did not go (DESIGN-mobile §6.5), till
+	// the next goes or another prompt shows.
+	Notice ChatPromptNotice
 }
+
+// Native says that the Chat draws a panel of its own for the prompt (ADR-0124): the
+// server read it with a form of at least one option. Otherwise the terminal's rows show.
+func (p ChatPrompt) Native() bool {
+	return p.Open && p.Screen != nil && p.Screen.Form != nil && len(p.Screen.Form.Options) > 0
+}
+
+// ChatPromptDoing is what a prompt's panel has on its way (ADR-0124).
+type ChatPromptDoing int
+
+const (
+	ChatPromptIdle ChatPromptDoing = iota
+	// ChatPromptAnswering: an option's keys, which answer the prompt.
+	ChatPromptAnswering
+	// ChatPromptTicking: a multiple choice's option's keys, which tick it (Ticking).
+	ChatPromptTicking
+	// ChatPromptNexting: a multiple choice page's next, after the user's words if any.
+	ChatPromptNexting
+	// ChatPromptWording: the user's own words, into the prompt's own field, or as a
+	// message once the prompt is closed.
+	ChatPromptWording
+	// ChatPromptClosing: the key that closes a dialog.
+	ChatPromptClosing
+)
+
+// ChatPromptNotice is why a prompt's panel's last answer did not go (ADR-0124, as
+// DESIGN-mobile §6.5). Nothing was pressed unless it says so.
+type ChatPromptNotice int
+
+const (
+	ChatPromptNoNotice ChatPromptNotice = iota
+	// ChatPromptChanged: the screen was no longer the one the token named; the panel
+	// shows what it is now.
+	ChatPromptChanged
+	// ChatPromptRedrawn: the same choices, drawn again: the user answers again.
+	ChatPromptRedrawn
+	// ChatPromptBusy: another client of the server was acting on the pane (the phone).
+	ChatPromptBusy
+	// ChatPromptDraft: the prompt's own field held text already, as typed in the
+	// terminal.
+	ChatPromptDraft
+	// ChatPromptFocus: the field could not be reached: the cursor may have moved,
+	// nothing went in.
+	ChatPromptFocus
+	// ChatPromptUnconfirmed: the words may sit in the prompt's field, not submitted.
+	ChatPromptUnconfirmed
+	// ChatPromptOffline: the connection went: nothing reached the server.
+	ChatPromptOffline
+	// ChatPromptTerminal: anything else (copy-mode, the agent not in front, its state
+	// unknown, a failure): the user looks in the terminal.
+	ChatPromptTerminal
+)
+
+// ChatPromptAct is what the user did in a prompt's panel (ADR-0124), for
+// DoChatPromptAct: on the screen of Token, as the panel showed it.
+type ChatPromptAct struct {
+	Kind ChatPromptActKind
+	// Token is the token of the screen the panel showed (protocol §6.14): the server
+	// presses nothing on another.
+	Token string
+	// Keys are what ChatPromptKeysAnswer, ChatPromptKeysTick, ChatPromptKeysNext and
+	// ChatPromptKeysClose press: an option's keys, the form's next or its cancel, as
+	// the screen gave them.
+	Keys []string
+	// Option is the option answered or ticked, from 0; -1 for none.
+	Option int
+	// Text is the user's own words, for ChatPromptWords and ChatPromptWordsNext.
+	Text string
+}
+
+// ChatPromptActKind is how a prompt's panel answers (ADR-0124).
+type ChatPromptActKind int
+
+const (
+	// ChatPromptKeysAnswer presses an option's keys, which answer the prompt
+	// (chat.keys): another prompt after it is armed anew.
+	ChatPromptKeysAnswer ChatPromptActKind = iota
+	// ChatPromptKeysTick presses a multiple choice's option's keys, which tick it: the
+	// page stays.
+	ChatPromptKeysTick
+	// ChatPromptKeysNext presses a multiple choice page's next.
+	ChatPromptKeysNext
+	// ChatPromptKeysClose presses the dialog's cancel.
+	ChatPromptKeysClose
+	// ChatPromptWords answers with Text: into the prompt's own field (chat.fill) when
+	// the form has one, else, when a key closes the prompt, by closing it and sending
+	// Text as a message once the agent is idle (ADR-0050 §3).
+	ChatPromptWords
+	// ChatPromptWordsNext fills Text into a multiple choice page's own field, then
+	// presses the page's next on the screen read after it, if that is still the page
+	// the user saw (DESIGN-mobile §6.4).
+	ChatPromptWordsNext
+)
 
 // ChatSend is what stands in the way of sending from a Chat, as the app last found it
 // (ADR-0023): the text goes only when nothing does, and stays in the box otherwise.
@@ -324,6 +443,10 @@ type ChatPane struct {
 	// Draft is what the user is writing to the agent. The view edits it; the app
 	// empties it as the text goes to the terminal, and only then.
 	Draft string
+	// PromptWords is the other answer the user writes in a prompt's panel (ADR-0124).
+	// The view edits it; the app empties it as it answers the prompt, and moves it into
+	// Draft when the prompt goes with it unsent.
+	PromptWords string
 	// Inserts are texts the user put into the box from elsewhere, as a path or a
 	// commit (§9.16): Insert adds them, and the box takes them at its caret as it
 	// is next built, emptying them.
