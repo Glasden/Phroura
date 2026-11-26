@@ -40,14 +40,18 @@ func openSession(ctx context.Context, client *ssh.Client) (*ssh.Session, error) 
 	}
 }
 
+// limitedOutput holds its buffer in a field: an embedded bytes.Buffer would
+// lend it ReadFrom, which io.Copy prefers to Write, bypassing the limit.
 type limitedOutput struct {
-	bytes.Buffer
+	buf      bytes.Buffer
 	limit    int
 	exceeded chan struct{}
 }
 
+func (w *limitedOutput) Bytes() []byte { return w.buf.Bytes() }
+
 func (w *limitedOutput) Write(b []byte) (int, error) {
-	if len(b) > w.limit-w.Len() {
+	if len(b) > w.limit-w.buf.Len() {
 		if w.exceeded != nil {
 			select {
 			case w.exceeded <- struct{}{}:
@@ -56,7 +60,7 @@ func (w *limitedOutput) Write(b []byte) (int, error) {
 		}
 		return 0, errors.New("exec stdout exceeds size limit")
 	}
-	return w.Buffer.Write(b)
+	return w.buf.Write(b)
 }
 
 func (ex sshExecutor) Run(ctx context.Context, command string, limit int) ([]byte, error) {
@@ -70,6 +74,13 @@ func (ex sshExecutor) Run(ctx context.Context, command string, limit int) ([]byt
 	go func() { defer s.Close(); done <- s.Run(command) }()
 	select {
 	case err := <-done:
+		// Run waits for the copy, so an overflow has signalled by now; a
+		// prefix of too long an output is not a result, whatever the exit.
+		select {
+		case <-out.exceeded:
+			return nil, errors.New("exec stdout exceeds size limit")
+		default:
+		}
 		return out.Bytes(), err
 	case <-out.exceeded:
 		go s.Close()

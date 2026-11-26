@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -570,12 +571,17 @@ func TestLimitedOutput(t *testing.T) {
 	if _, err := w.Write([]byte("extra")); err == nil {
 		t.Fatal("accepted excessive output")
 	}
-	if w.Len() != 256 {
-		t.Fatalf("buffer size %d", w.Len())
+	if len(w.Bytes()) != 256 {
+		t.Fatalf("buffer size %d", len(w.Bytes()))
 	}
 	select {
 	case <-w.exceeded:
 	default:
 		t.Fatal("excessive output did not signal interruption")
+	}
+	// io.Copy, which the SSH session uses, prefers a ReaderFrom to Write.
+	w = &limitedOutput{limit: 256, exceeded: make(chan struct{}, 1)}
+	if _, err := io.Copy(w, struct{ io.Reader }{strings.NewReader(strings.Repeat("x", 1024))}); err == nil || len(w.Bytes()) > 256 {
+		t.Fatalf("io.Copy bypassed the limit: %d bytes, err %v", len(w.Bytes()), err)
 	}
 }
