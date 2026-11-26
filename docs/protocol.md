@@ -1141,7 +1141,7 @@ hello 之后，serve 立即执行一次清理（§6.11），并在后台检查�
 | `git.worktrees` | 仓库的 worktree 列表，各自改动与相对默认分支合入状态 | — |
 | `git.log` / `git.refs` | 提交历史；分支列表（ADR-0031） | — |
 | `git.ignored` | 判断当前目录下被 git 忽略的条目 | — |
-| `git.run` / `git.cancel` | 暂存、取消暂存、丢弃、提交与 worktree 增删，作为后台作业执行；取消作业（ADR-0031、0091） | `git.job` |
+| `git.run` / `git.cancel` | 暂存、取消暂存、丢弃、提交，worktree 增删，分支的切换和增删，抓取、拉取、推送，作为后台作业执行；取消作业（ADR-0031、0091） | `git.job` |
 | `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
 | `fs.run` / `fs.cancel` | 递归删除文件浏览里选中的条目，作为后台作业执行；取消作业（§6.24，ADR-0059） | `fs.job` |
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
@@ -1467,6 +1467,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `old` 为 base 版本，`new` 为工作区版本（`staged: true` 时为暂存区版本）；新增文件的 `old` 为 null，删除文件的 `new` 为 null。`path` 相对仓库根目录，不能是绝对路径或含 `..` 段。
 - 每侧内容上限 384 KiB，超出时 `truncated: true`、该侧为 null；两侧编码后整条响应仍超过单条消息上限（§4.1）时，两侧都为 null、`truncated: true`。非 UTF-8 或含 NUL 的内容视为二进制：`binary: true`、内容为 null。工作区里的符号链接按链接文本比较（git 存的也是它），不跟随。
 - serve 跑 git 不经 shell，关掉 pager、外部 diff、textconv 和 fsmonitor，不加可选锁；整个请求最多 5 秒。
+- **受控配置视图**（ADR-0121，本节和 §6.12 的所有读共用）：每次读先在 `~/.phroura/run/gitview/view-<boot_id>-<PID 命名空间>-<serve 的进程号>-<随机名>/`（`gitview` 0700，路径上的 `.phroura`、`run`、`gitview` 都不能是符号链接）建一个影子 git 目录，这一次的 git 命令都带 `GIT_DIR=<影子>`、`GIT_WORK_TREE=<工作树根>`、`GIT_OBJECT_DIRECTORY=<真实的对象库>`，读完就删，serve 启动时清掉同一次开机、同一 PID 命名空间里建它的进程已经不在的和一天以前的；视图不跨过写作业，写完要读就新开。影子里 common dir 的条目都链回原仓库，只有 `HEAD` 复制、`config` 生成（linked worktree 另有一层：它自己 git 目录的条目链回去，`HEAD` 复制，`commondir` 指向影子）。生成的 `config` 取仓库层（`config --local --includes --list -z`，开着 `extensions.worktreeConfig` 时接上 `--worktree` 那一层）里白名单内的键：仓库格式和 `extensions`、读工作区要用的 `core.*`、`index.*`、改名检测、`remote.<名>.fetch`、`remote.<名>.url`（值换成占位）、`branch.<名>.remote/merge`、子模块的路径和 ignore；过滤器、驱动、hook、fsmonitor、pager、颜色、别名、凭据、签名、URL 改写一律不进。全局和系统层照常读，其中的过滤器经影子枚举后照下面的办法用 `-c` 清空，其中有部分克隆的设置时同样不运行。全局配置里按仓库位置或远端地址生效的条件 include 在视图里按影子判断，通常不生效。所以仓库配置在读的途中被改也不影响这一次读。报路径的布局命令（`worktree list`、`rev-parse --git-dir`、`--git-common-dir`、`--absolute-git-dir`）不读工作区内容，在影子外跑；建影子要的布局和配置快照也在影子外取。影子建不起来时这一次读不运行 git，按各方法现有的错误返回，不退回不受控的运行。读工作区的 `status`、`diff` 一律带 `--ignore-submodules=dirty`：只比子模块检出的提交，不在子模块里起 git，子模块里未提交的改动不计入。
 - 嵌套在工作区里的 linked worktree（未跟踪的目录，它的 `.git` 是内容以 `gitdir:` 开头的文件）不算这个工作区的改动，不进 `files`：差异显示不了目录，它的改动属于它自己的工作区（`git.worktrees`）。
 - **`head`**（两个方法都有）：给了就比较提交 `base` 到提交 `head`，不看工作区和暂存区，`new` 取自 `head`。这时 `base` 省略表示 `head` 的第一个父提交，`head` 没有父提交时以空树为基准，这就是"这个提交改了什么"。写法规则同 `base`，不存在 → `not_found`。`files` 里都是 `staged: false`，没有 `?` 和 `U`；`git.fileVersions` 同时给 `staged: true` → `invalid_params`。
 - **`mergeBase: true`**（两个方法都有）：把基准换成 `base` 和另一侧的合并基（`git merge-base`，有几个时取第一个）；另一侧是 `head`，没给 `head` 时是 `HEAD`。要同时给 `base`，否则 `invalid_params`；没有共同祖先 → `not_found`。
@@ -1476,7 +1477,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
   - `upstream` 是当前分支的上游的短名；没设上游或 HEAD 游离时省略。`ahead`、`behind` 是 HEAD 有而上游没有、上游有而 HEAD 没有的提交数；上游设了但那个引用已经不在时，`upstream` 照常给，这两个省略。只比本地已有的引用，serve 不联网。
   - `fetchedAt` 是上次 fetch 的时间：这个 worktree 的 git 目录和 common dir 里 `FETCH_HEAD` 较新的 mtime；没有这个文件时省略。
   - `operation` 是没做完的操作，没有时省略。serve 只看这个 worktree 的 git 目录里的标记，不解析 `git status` 的文字，按这个顺序取第一个：`rebase`（有 `rebase-merge`，或有 `rebase-apply` 而没有 `rebase-apply/applying`）、`am`（有 `rebase-apply/applying`）、`merge`（`MERGE_HEAD`）、`cherry-pick`（`CHERRY_PICK_HEAD`）、`revert`（`REVERT_HEAD`）、`bisect`（`BISECT_LOG`）。
-- **`split: true`**（两个方法都有，ADR-0031 阶段 2）：按暂存区把改动分成两段，给 Git 标签的"已暂存""未暂存"两组和它们的按钮用。只能和省略的或为 `HEAD` 的 `base` 一起给，同时给 `head` 或 `mergeBase` 返回 `invalid_params`。这时 `staged: true` 的仍是暂存区相对 HEAD；`staged: false` 的已跟踪文件换成**工作区相对暂存区**，`status` 取工作区那一列（`M`、`D`），增删行数也按这一段算；未跟踪和冲突的照旧。`git.fileVersions` 给了 `split`、`staged: false` 时，`old` 是暂存区的版本（`:0:<path>`），暂存区里没有它（未跟踪、冲突）时为 null。仓库还没有提交时，HEAD 按空树算。给了 `split` 的 `git.changes` 先中和仓库配置的 clean、process 过滤器（`-c filter.<名字>.clean= -c filter.<名字>.process= -c filter.<名字>.required=false`），守 ADR-0031 的"读不执行仓库配置的程序"；代价是 stat 信息过期的过滤文件（比如被 touch 过的 LFS 文件）会显示成未暂存的改动，暂存它时真正的过滤器运行，git 发现没有变化，刷新后这一条消失。不给 `split` 的旧比较还保留过滤器，等 serve 的 git 配置视图一起改（`docs/PROGRESS.md`）。
+- **`split: true`**（两个方法都有，ADR-0031 阶段 2）：按暂存区把改动分成两段，给 Git 标签的"已暂存""未暂存"两组和它们的按钮用。只能和省略的或为 `HEAD` 的 `base` 一起给，同时给 `head` 或 `mergeBase` 返回 `invalid_params`。这时 `staged: true` 的仍是暂存区相对 HEAD；`staged: false` 的已跟踪文件换成**工作区相对暂存区**，`status` 取工作区那一列（`M`、`D`），增删行数也按这一段算；未跟踪和冲突的照旧。`git.fileVersions` 给了 `split`、`staged: false` 时，`old` 是暂存区的版本（`:0:<path>`），暂存区里没有它（未跟踪、冲突）时为 null。仓库还没有提交时，HEAD 按空树算。仓库配置的过滤器在受控配置视图里不存在，全局的被清空（上面），守 ADR-0031 的"读不执行仓库配置的程序"，给不给 `split` 都一样；代价是 stat 信息过期的过滤文件（比如被 touch 过的 LFS 文件）会显示成改动，暂存它时真正的过滤器运行，git 发现没有变化，刷新后这一条消失。
 - **`oldId`、`newId`**（`git.fileVersions` 的结果）：两侧各自的版本号，是 serve 返回的那份字节的 SHA-256 十六进制，那一侧为 null 时省略。终端不解析，hunk 操作时原样交回 `git.run`，serve 据此确认这段时间里两侧都没变。
 - **`hunks: true`**（`git.fileVersions` 的结果）：可以对这个文件做 hunk 级的操作（`git.run`），否则省略，终端只给文件级的。条件全满足才给：给了 `split`；两侧都有文本（不为 null）；两侧都不含 `\r`；路径的 `filter`、`ident`、`working-tree-encoding` 属性都没设（`check-attr`，只读，不执行程序）；`staged: false` 的那一段另外要求 git 写回工作区时不会把 LF 换成 CRLF。后几条不满足时，暂存区里存的字节可能不等于工作区的：换行转换、过滤器（含 LFS）、关键字展开、编码转换都会让由显示的文本拼出的补丁静默地写错（`spikes/17-git-write` G-hunk）。读进暂存区时 `text`、`eol` 和 `core.autocrlf` 只把 CRLF 换成 LF，文本里没有 `\r` 时什么也不做，所以按块暂存、取消暂存（`apply --cached`，不经过转换）不看它们；按块丢弃是 `apply` 写工作区，写出时会按它们把每一行的 LF 换成 CRLF，整个文件都变（`core.autocrlf=true` 实测）。所以未暂存那一段还按 git 的 `convert.c`（`convert_attrs`、`output_eol`）判断：`text`、`crlf`（旧写法）、`eol` 三个属性加配置 `core.autocrlf`、`core.eol`（`config -z --get-regexp '^core\.(autocrlf|eol)$'`），结论是 `text`/`auto` 遇上 CRLF 的换行规则时不给；`text=auto` 时 git 还会看内容，这里一律按会转换算。读不出属性或配置也不给。属性和配置按 serve 自己的环境读，作业在登录 shell 的环境里跑（下面的"环境"），两者的 `HOME`、`XDG_CONFIG_HOME`、`GIT_CONFIG_GLOBAL` 不同时结论可能不一致，和 `filter` 那几项一样是已知的限制。
 
@@ -1502,7 +1503,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - 不是 git 仓库 → `not_found`；服务器没有 git → `unsupported`；`repo` 不是绝对路径或含 NUL → `invalid_params`；列出失败 → `internal_error`。
 - `worktrees` 按 `git worktree list` 的顺序，第一项是主 worktree（`main: true`）。裸仓库本身、标记为 `prunable` 的和目录已经不存在的条目不列；因此裸仓库的 linked worktree 全都是 `main: false`。最多 32 条，超出时截断，结果带 `"truncated": true`（未截断时省略）。`current` 不在截断后的列表里时照常返回。
 - `branch` 是分支短名，HEAD 游离时为 `""`；`head` 是完整哈希，还没有提交时为 null。
-- `changes` 是这个工作区里改动的路径数（`git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=dirty` 的条数，重命名算一条，不含上面 §6.8 说的嵌套 linked worktree）。列表会被自动轮询，所以子模块只比检出的提交，不进子模块跑 `status`：子模块自己配置的过滤器不会被执行，子模块里未提交的改动也不计入。每棵树的 `status` 前先枚举它的过滤器并用 `-c` 清空；名字里带 `=` 的过滤器没法这样覆盖（`-c` 在第一个 `=` 处切开），遇到时这一条不运行 `status`，`changes`、`state` 为 null，主 worktree 遇到时整个调用 `internal_error`。`state` 是这些改动的不透明指纹：对每条状态记录加上该路径的 lstat 结果（大小和 mtime，最多 2000 条，取不到就只算记录）求 SHA-256 的十六进制。终端只比较它是否相等，不解析。同一文件被再次修改时 `state` 也会变，被 git 忽略的文件变化不影响它。没有改动时 `changes` 为 0，`state` 是空输入的指纹。
+- `changes` 是这个工作区里改动的路径数（`git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=dirty` 的条数，重命名算一条，不含上面 §6.8 说的嵌套 linked worktree）。子模块只比检出的提交，不进子模块跑 `status`：子模块自己配置的过滤器不会被执行，子模块里未提交的改动也不计入。每棵树的 `status` 在它自己的受控配置视图里跑（§6.8）；全局或系统配置里有名字带 `=` 的过滤器时没法用 `-c` 覆盖（`-c` 在第一个 `=` 处切开），遇到时这一条不运行 `status`，`changes`、`state` 为 null，主 worktree 遇到时整个调用 `internal_error`；仓库配置里的过滤器不进视图，名字怎样都不影响。`state` 是这些改动的不透明指纹：对每条状态记录加上该路径的 lstat 结果（大小和 mtime，最多 2000 条，取不到就只算记录）求 SHA-256 的十六进制。终端只比较它是否相等，不解析。同一文件被再次修改时 `state` 也会变，被 git 忽略的文件变化不影响它。没有改动时 `changes` 为 0，`state` 是空输入的指纹。
 - 某个 worktree 的状态在时限内读不出来时，那一条的 `changes` 和 `state` 都为 null，其余照常返回，不让整个调用失败。
 - `upstream`、`ahead`、`behind` 是这个 worktree 检出的分支相对上游的状态，含义和省略规则同 `git.changes`（ADR-0031）。它们取自同一次 `git status` 的分支行（`-b`），不多跑进程；状态读不出来时和 HEAD 游离时省略。
 - `base`、`baseAhead`、`baseBehind`（都可选，ADR-0091）：相对仓库默认分支（按 `git.refs` 的 `default` 规则取 `origin/HEAD`、唯一远端 `HEAD`、本地 `main` 或本地 `master`）的状态。`base` 为默认分支短名；`baseAhead`、`baseBehind` 是 `git rev-list --left-right --count <默认分支>...<head>` 算出的当前提交领先、落后默认分支的提交数。没有默认分支、`head` 为 null（还没有提交）或时限内算不出时省略。
@@ -1523,7 +1524,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `dir` 是绝对路径；`names` 为这一层的 1–2000 个条目名，每个为非空、有效 UTF-8 的单个路径段，不含 `/`、NUL，不是 `.` 或 `..`。不符合时返回 `invalid_params`。
 - `dir` 不在 git 工作区里 → `not_found`；服务器没有 git → `unsupported`；查询失败或超过整个请求 5 秒的时限 → `internal_error`；结果超过单条消息上限 → `too_large`。
 - 语义同 `git check-ignore`：已跟踪的文件不算忽略。serve 用 lstat 判断是否为目录，目录按带结尾 `/` 的路径查询，以支持只匹配目录的规则；符号链接按文件查询、不跟随。读取期间消失或无法 lstat 的条目跳过。`.git` 本身不报告。`ignored` 只包含输入的条目名，按输入顺序去重；没有匹配时为 `[]`。
-- 不经 shell，关掉 pager、fsmonitor、外部 diff 和 textconv，不加可选锁（`GIT_OPTIONAL_LOCKS=0`）。名字用 `check-ignore --stdin -z` 传入，不放进命令行参数；每个路径加 `./` 前缀，避免带冒号等名字被解释成特殊路径。沿用 `git.changes` 的环境隔离和输出上限。
+- 不经 shell，关掉 pager、fsmonitor、外部 diff 和 textconv，不加可选锁（`GIT_OPTIONAL_LOCKS=0`），在受控配置视图里跑（§6.8）。名字用 `check-ignore --stdin -z` 传入，不放进命令行参数；每个路径加 `./` 前缀，避免带冒号等名字被解释成特殊路径。沿用 `git.changes` 的环境隔离和输出上限。
 
 #### `git.log`
 
@@ -1576,18 +1577,20 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
   ],
   "remotes": [
     {"name": "origin/main", "hash": "a1b2c3d…", "time": "2026-11-09T08:00:00Z"}
-  ]
+  ],
+  "remoteNames": ["origin"]
 }
 ```
 
 - `branches` 是本地分支，`remotes` 是远端跟踪分支（`<远端>/HEAD` 不列），各自按最后一次提交的提交者时间从新到旧，各最多 500 条，超出时截断，结果带 `"truncated": true`（未截断时省略）。没有时为 `[]`。
 - `head: true` 标出 `repo` 所在 worktree 检出的分支。`worktree` 是检出了这个分支的 worktree 的根目录，没有哪个 worktree 检出它时省略。`upstream`、`ahead`、`behind` 的含义和省略规则同 `git.changes`。
+- `remoteNames` 是仓库配置的远端的名字（`git remote`，只读配置），按名字排序，最多 32 个，没有时省略。终端用它给第一次推送列远端，并从远端跟踪分支的名字里分出远端那一段（远端名可以带 `/`）。不带远端的地址：地址里可能有用户名和口令（不变量 3）。名字不合 `proto.ValidGitBranch` 的不列。
 - `default` 是仓库的默认分支，给"和默认分支的分叉点"这个基准用：`origin` 的 `HEAD` 指向的远端跟踪分支，没有 `origin` 而只有一个远端时用那个远端的；取不到时依次取存在的本地分支 `main`、`master`；都没有就省略。
 - 错误、时限、环境隔离同 `git.log`。名字来自仓库，终端按不可信文本显示。
 
 #### `git.run` / `git.cancel`
 
-Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、丢弃、提交。只由用户在面板里的点击或按键发出，自动的调用（轮询、刷新、自动显示、agent 的 `diff.open`）从不发它；不涉及通道 A，没有 agent CLI 映射。和上面的读方法不同，写按**用户自己的 git 环境**执行：hook、过滤器、签名照常运行，结果和用户在 shell 里敲同一条命令一样（§8）。
+Git 标签里写的那一半（ADR-0031 阶段 2 到 4）：暂存、取消暂存、丢弃、提交；增删 worktree；切换、新建、删除分支；抓取、拉取、推送。只由用户在面板里的点击或按键发出，自动的调用（轮询、刷新、自动显示、agent 的 `diff.open`）从不发它；不涉及通道 A，没有 agent CLI 映射。和上面的读方法不同，写按**用户自己的 git 环境**执行：hook、过滤器、签名、凭据助手、`core.sshCommand` 照常运行，结果和用户在 shell 里敲同一条命令一样（§8）。抓取、拉取、推送是仅有的联网调用，serve 从不自己发起（不做自动 fetch）。
 
 ```jsonc
 // git.run params：文件级
@@ -1605,6 +1608,16 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 // worktree 增删（ADR-0091）
 {"repo": "/home/u/proj", "op": "worktree.add", "worktree": "feat-auth", "base": "main"}
 {"repo": "/home/u/proj", "op": "worktree.remove", "worktree": "/home/u/proj/.phroura/worktrees/feat-auth", "branch": "wt/feat-auth", "head": "9f86d081", "deleteBranch": true}
+// 分支（阶段 3）：切换；从远端跟踪分支建同名的本地分支并切过去；删除
+{"repo": "/home/u/proj", "op": "switch", "branch": "fix/login"}
+{"repo": "/home/u/proj", "op": "branch.create", "branch": "feat/x", "base": "origin/feat/x", "track": true, "switch": true}
+{"repo": "/home/u/proj", "op": "branch.delete", "branch": "fix/login", "head": "a1b2c3d4"}
+{"repo": "/home/u/proj", "op": "branch.delete", "branch": "fix/login", "head": "a1b2c3d4", "force": true}
+// 同步（阶段 4）：抓取、拉取（只快进）、推送到上游；第一次推送时设上游
+{"repo": "/home/u/proj", "op": "fetch"}
+{"repo": "/home/u/proj", "op": "pull"}
+{"repo": "/home/u/proj", "op": "push"}
+{"repo": "/home/u/proj", "op": "push", "remote": "origin"}
 // git.run result：作业已经接下，在后台执行
 {"job": "gj_1"}
 
@@ -1630,17 +1643,36 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
   "exit": 0, "env": "login", "elapsedMs": 140,
   "worktree": {"path": "/home/u/proj/.phroura/worktrees/feat-auth", "branch": "wt/feat-auth"}
 }}
+{"jsonrpc":"2.0","method":"git.job","params":{
+  "job": "gj_4", "repo": "/home/u/proj", "op": "branch.delete", "state": "done",
+  "exit": 0, "env": "login", "elapsedMs": 35,
+  "output": "Deleted branch fix/login (was a1b2c3d).\n",
+  "branch": {"name": "fix/login", "hash": "a1b2c3d4e5f6…"}
+}}
+{"jsonrpc":"2.0","method":"git.job","params":{
+  "job": "gj_5", "repo": "/home/u/proj", "op": "push", "state": "failed",
+  "exit": 128, "reason": "auth", "env": "login", "elapsedMs": 412,
+  "output": "git@example.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n…",
+  "push": {"remote": "origin", "branch": "feat", "ref": "refs/heads/feat"}
+}}
 ```
 
 **参数**
 
-- `repo`：绝对路径，worktree 里的任何目录；不是 git 仓库 → `not_found`。文件级、提交与 hunk 命令在它所在 worktree 的根目录里执行，路径都相对这个根；`worktree.add` 与 `worktree.remove` 在仓库主工作树里执行。
-- `op`：`stage`、`unstage`、`discard`、`commit`、`worktree.add`、`worktree.remove` 之一，其它值返回 `invalid_params`；阶段 3、4 其余的 `op`（`switch`、`branch.create`、`branch.delete`、`fetch`、`pull`、`push`）这一版返回 `unsupported`。
+- `repo`：绝对路径，worktree 里的任何目录；不是 git 仓库 → `not_found`。文件级、提交、hunk、分支和同步命令在它所在 worktree 的根目录里执行，路径都相对这个根；`worktree.add` 与 `worktree.remove` 在仓库主工作树里执行。
+- `op`：`stage`、`unstage`、`discard`、`commit`、`worktree.add`、`worktree.remove`、`switch`、`branch.create`、`branch.delete`、`fetch`、`pull`、`push` 之一，其它值返回 `invalid_params`。每个 `op` 只收下面写给它的字段，多给了别的也返回 `invalid_params`。
 - `paths`、`untracked`：每项是一个文件的路径，规则同 `git.fileVersions` 的 `path`（相对、不含 `..` 段、不含 NUL），两个合起来 1–2000 项，按字面匹配，不是通配。终端传的是用户点击那一刻列出的文件，文件夹的按钮展开成它下面列出的文件，不传目录：丢弃的确认对话框列出的就是要动的全部。重命名要连旧路径一起给。
 - `path`、`hunk`、`versions`：hunk 级操作，和 `paths` 互斥，只有 `stage`、`unstage`、`discard` 有。`hunk` 是 `split` 比较（§6.8）里 `old`、`new` 两段文本的行范围：行按 `\n` 切开（所以以 `\n` 结尾的文本末尾多一个空行，空文本是 0 行），从 0 起、左闭右开，`0 ≤ start ≤ end ≤ 行数`。`versions` 是终端显示这块时 `git.fileVersions` 给的 `oldId`、`newId`，两个都要有。
 - `message`：提交信息，去掉首尾空白后不能为空，最多 65536 个字符，不含 NUL；只有 `commit` 有，`commit` 必须有。`amend`：可选，`true` 时修改上一次提交。`commit` 的 `paths` 可选，`untracked`、hunk 不能给。
 - **新增 worktree**（`worktree.add`，ADR-0091）：`worktree` 必填，合法的名称（匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`，不含 `..`，不以 `.` 或 `.lock` 结尾），先幂等确保 `<common-dir>/info/exclude` 含 `/.phroura/`（写临时文件后原子替换，不原地追加，与它硬链接的其他文件不受影响；其后有可能匹配 `.phroura` 的否定规则时再追加一行），在 `<主工作树>/.phroura/worktrees/<worktree>` 建树，git 以 `--git-dir` 绑定到预先解析的公共目录，不从受管目录重新发现仓库；建好后核对新树属于这个仓库（公共目录一致、登记反指回它），不符或认不出是哪次登记时不删任何东西，报告留下的目录和分支；git 报错但目标目录已建好（例如 `post-checkout` 失败）时不删，报告留下的位置；建好后 `.phroura/` 仍未被忽略（上层 `.gitignore` 有否定规则）时在 `output` 末尾给一行 `warning:`、成功事件带 `worktree.warning`，不改 `.gitignore`；`branch` 可选（合法的本地分支名，默认 `wt/<worktree>`，和 `detach` 互斥）；`base` 可选（同 `git.changes` 的提交名，建分支或 `detach` 时省略取 `HEAD`）；`detach` 可选布尔。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`force`、`deleteBranch` 同给。
-- **移除 worktree**（`worktree.remove`，ADR-0091）：`worktree` 必填，可以是合法的托管名（仅匹配 `<主工作树>/.phroura/worktrees/<worktree>`，不含控制字符与 `..`）或规范绝对路径（不以 `/` 结尾、不含控制字符、空段、`.`、`..`，匹配仓库登记的某个 linked worktree）；不能移除主工作树。`branch` 可选（期望当时检出的分支名）、`detach` 可选布尔（仅在未传 `branch` 且 `deleteBranch` 为假时使用，`true` 表示期望当前为游离 HEAD；两者都省略表示不限制分支身份）与 `head` 可选（期望当前 HEAD 提交哈希，7–64 位十六进制字符）；给了任一期望值而实际目标已变化时在移除前拒绝（`reason: "changed"`）。`worktree.add` 和 `worktree.remove` 开始写之前还核对仓库公共目录仍是受理作业时的那个目录，同一路径换成别的仓库也报 `changed`。`force` 可选布尔；目标树里还套着别的 linked worktree（例如它被忽略的 `.claude/worktrees/` 里）时，带不带 `force` 都拒绝（无 `reason`）：`git worktree remove` 会连同里层的工作区和改动一起删掉。从这些检查到 git 删完树，serve 持有委派认领锁（`~/.phroura/spawn/worktree-claims` 目录上的 flock），与 `phroura delegate` 的建树、复用和写认领互斥，拿不到锁就失败。未传 `force` 时在移除前依次检查：有活跃会话（pane 的工作目录或会话的起始目录）落在该树或它下面的树时以 `reason: "busy"` 拒绝；有尚未开始的委派认领了该树（`phroura delegate` 等审批期间写下的认领，读不出来的认领也算）时以 `reason: "busy"` 拒绝；有未提交或未跟踪改动以 `reason: "dirty"` 拒绝；有未合入默认分支且未推送到远端的本地提交，或勾 `deleteBranch` 时待删分支尚未合入默认分支（无默认分支时回落主工作树 HEAD），均以 `reason: "unmerged"` 拒绝。`deleteBranch` 可选布尔，移除 worktree 后顺带按预检确认过的提交哈希删除它检出的本地分支（`update-ref -d`；引用在移除途中前进、另一棵 worktree 仍检出或正在 rebase、bisect 这个分支时保留分支并报告警告，某棵 worktree 的状态读不出来（包括登记目录缺 `HEAD`）按在用处理；删除后发现另一棵 worktree 刚检出它时以零旧值 `update-ref` 放回原哈希，这一步不受 `git.cancel` 影响，放不回时警告给出重建命令；没有提交的分支、主工作树所在分支和默认分支不删），并仅在刚移除的是托管 worktree 时清理空的 `.phroura/worktrees` 与 `.phroura`。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`base` 同给，`detach` 也不能与 `branch` 或 `deleteBranch` 同给。
+- **移除 worktree**（`worktree.remove`，ADR-0091）：`worktree` 必填，可以是合法的托管名（仅匹配 `<主工作树>/.phroura/worktrees/<worktree>`，不含控制字符与 `..`）或规范绝对路径（不以 `/` 结尾、不含控制字符、空段、`.`、`..`，匹配仓库登记的某个 linked worktree）；不能移除主工作树。`branch` 可选（期望当时检出的分支名）、`detach` 可选布尔（仅在未传 `branch` 且 `deleteBranch` 为假时使用，`true` 表示期望当前为游离 HEAD；两者都省略表示不限制分支身份）与 `head` 可选（期望当前 HEAD 提交哈希，7–64 位十六进制字符）；给了任一期望值而实际目标已变化时在移除前拒绝（`reason: "changed"`）。`worktree.add` 和 `worktree.remove` 开始写之前还核对仓库公共目录仍是受理作业时的那个目录，同一路径换成别的仓库也报 `changed`。`force` 可选布尔；目标树里还套着其他 Git 仓库或 linked worktree（包括忽略目录深处）时，带不带 `force` 都拒绝（无 `reason`），在输出中列出最多四个相对路径。本仓库已登记的子模块由 Git 按原规则处理。检查有界，无法完成时拒绝移除。从这些检查到 git 删完树，serve 持有委派认领锁（`~/.phroura/spawn/worktree-claims` 目录上的 flock），与 `phroura delegate` 的建树、复用和写认领互斥，拿不到锁就失败。未传 `force` 时在移除前依次检查：有活跃会话（pane 的工作目录或会话的起始目录）落在该树或它下面的树时以 `reason: "busy"` 拒绝；有尚未开始的委派认领了该树（`phroura delegate` 等审批期间写下的认领，读不出来的认领也算）时以 `reason: "busy"` 拒绝；有未提交或未跟踪改动以 `reason: "dirty"` 拒绝；有未合入默认分支且未推送到远端的本地提交，或勾 `deleteBranch` 时待删分支尚未合入默认分支（无默认分支时回落主工作树 HEAD），均以 `reason: "unmerged"` 拒绝。`deleteBranch` 可选布尔，移除 worktree 后顺带按预检确认过的提交哈希删除它检出的本地分支（`update-ref --no-deref -d`，不跟随符号引用；引用在移除途中前进、另一棵 worktree 仍检出或正在 rebase、bisect 这个分支时保留分支并报告警告，某棵 worktree 的状态读不出来（包括登记目录缺 `HEAD`、`worktrees/` 下的登记不是目录或没出现在 `worktree list` 里）按在用处理；删除后发现另一棵 worktree 刚检出它时以零旧值 `update-ref --no-deref` 放回原哈希，这一步不受 `git.cancel` 影响，放不回时警告给出重建命令；没有提交的分支、主工作树所在分支和默认分支不删），并仅在刚移除的是托管 worktree 时清理空的 `.phroura/worktrees` 与 `.phroura`。不能与 `paths`、`untracked`、hunk 字段、`message`、`amend`、`base` 同给，`detach` 也不能与 `branch` 或 `deleteBranch` 同给。
+- **切换分支**（`switch`，阶段 3）：`branch` 必填，是这个仓库现有的本地分支（规则同 `worktree.add` 的 `branch`，`proto.ValidGitBranch`：不以 `-` 开头、不含空白和控制字符、满足 `check-ref-format --branch`），不存在 → `reason: "changed"`。只切到本地分支：远端跟踪分支用 `branch.create` 带 `switch`，不靠 git 按名字猜（`--no-guess`）。工作区的改动由 git 带过去，会被覆盖时 git 拒绝，serve 不加 `--merge`、`--discard-changes`、`--force`。这个分支已经检出在别的 worktree 里时 git 拒绝，终端不提供（`git.refs` 的 `worktree`）。有没做完的操作（`git.changes` 的 `operation`）时不切 → `reason: "operation"`，`branch.create` 带 `switch` 时也一样。
+- **新建分支**（`branch.create`）：`branch` 必填，新分支的名字（同上）；`base` 可选，起点（同 `git.changes` 的 `base`，省略时为 `HEAD`），serve 先解析成提交哈希再交给 git；`track` 可选布尔，`true` 时 `base` 必须是远端跟踪分支的短名（如 `origin/feat/x`，`refs/remotes/<base>` 存在，否则 `reason: "changed"`），新分支把它设为上游，这时交给 git 的是 `refs/remotes/<base>` 而不是哈希；`false` 或省略时显式不设上游，不受 `branch.autoSetupMerge` 影响。`switch` 可选布尔，`true` 时建好就切过去（一条 `git switch -c`）。同名分支已存在时 git 拒绝。
+- **删除分支**（`branch.delete`）：`branch` 必填，本地分支；`head` 可选，终端显示时它指向的提交（7–64 位十六进制，前缀匹配），现在不是它 → `reason: "changed"`，不删 agent 刚提交上去的东西。`force` 可选布尔，省略时用 `-d`：git 因为没合并而拒绝时（serve 只读地核对：这个分支有上游且上游的引用在时看它是否已合进上游，否则看是否已合进 `HEAD`，和 git 的判断一致，不读 git 的话），作业以 `reason: "unmerged"` 失败，终端再出危险样式的确认，确认后带 `force` 重发，用 `-D`。检出在某个 worktree 里的分支 git 拒绝删除。成功时事件的 `branch` 带它删除前的哈希，界面写出来，误删了能 `git branch <名字> <哈希>` 找回：输出里有这个分支的 `Deleted branch <名字> (was <缩写>).`（英文环境）时按它解析，否则是开始删之前最后读到的。不删远端分支。已知的限制：删除按名字执行，预检之后、git 拿到锁之前别的进程把这个分支推进了（它没检出在任何 worktree 里，否则 git 拒绝），删掉的是新的提交；认得出 git 的那句输出时恢复哈希仍是对的。
+- **抓取**（`fetch`）：没有别的字段。`git fetch` 不带参数，按用户的配置取当前分支的远端（没有时 `origin`），`fetch.prune` 之类照用户的。
+- **拉取**（`pull`）：没有别的字段。只快进：`--ff-only`，并用 `--no-rebase` 盖住 `pull.rebase`，所以不会产生合并提交，也不会变基。HEAD 游离 → `reason: "detached"`；当前分支没有上游、或上游不在远端上（`branch.<名字>.remote` 为 `.`）→ `reason: "upstream"`；有没做完的操作（`git.changes` 的 `operation`）→ `reason: "operation"`。和上游分叉、快进不了时 git 拒绝，serve 随后只读地数领先落后，两边都不为 0 时 `reason: "diverged"`：合并、变基交给 agent 或终端（ADR-0031）。
+- **推送**（`push`）：不带 `remote` 时推到上游，目的地就是界面上写的那个：远端是 `%(upstream:remotename)`，远端的引用是 `%(upstream:remoteref)`（`for-each-ref`，只读），交给 git 的是显式的 `refs/heads/<分支>:<远端的引用>`，不经 `push.default`、`branch.<名字>.pushRemote` 和远端的 `push` 规则，也不会顺带推别的分支；要按这些配置推的用户在终端里推。HEAD 游离 → `reason: "detached"`；没有上游、上游不在远端上、远端的名字不合 `proto.ValidGitBranch`，或远端的引用不在 `refs/heads/` 下 → `reason: "upstream"`：推送只推到分支。带 `remote` 时是第一次推送：`remote` 是这个仓库现有的远端名（规则同 `branch`，不在 `git remote` 里 → `reason: "changed"`），推到同名的远端分支并设为上游（`-u`）。不做强制推送；被拒（远端有本地没有的提交）时原样显示 git 的话。有没做完的操作时照常推。
+- **凭据**：抓取、拉取、推送在没有终端的会话里运行（见下面的"作业"），要口令的地方直接失败：没有 agent 缓存的带口令密钥、不认识的主机密钥（`StrictHostKeyChecking` 要问）、没有凭据助手的 HTTPS（`GIT_TERMINAL_PROMPT=0`）。serve 按输出判断出是认证失败时 `reason: "auth"`，判断不出就不给；不管有没有原因，终端对失败的同步作业都提供"在终端里运行"（ADR-0031 的退路）。已知的限制（`spikes/17-git-write` G-auth）：远端的 sshd 允许口令登录时，没有终端的 ssh 在公钥失败后会以空口令试三次（`NumberOfPasswordPrompts`），开着 fail2ban 的服务器可能因此封掉这台机器的地址；ssh 默认没有连接超时，远端不可达时要两分钟左右才失败，期间可以取消。两者都要改 ssh 的参数才能避免，那会盖掉用户自己的 `core.sshCommand`，所以不做。
 - 不合规则返回 `invalid_params`，不建作业。
 
 **命令表**。`op` 和参数决定 argv，终端传不了别的参数。每条都是 `git --no-pager --literal-pathspecs -c core.quotePath=false -C <根目录>` 加下表：
@@ -1657,7 +1689,15 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 | `unstage` | hunk | `apply --cached --whitespace=nowarn -` | 补丁 |
 | `discard` | hunk | `apply --whitespace=nowarn -` | 补丁 |
 | `worktree.add` | | `--git-dir=<公共目录> worktree add -b <分支> -- <路径> <基准>`；已有分支省去 `-b`；`detach` 时换 `--detach` | |
-| `worktree.remove` | | `--git-dir=<公共目录> worktree remove [--force] -- <路径>`；`deleteBranch` 时再跑 `--git-dir=<公共目录> update-ref -d refs/heads/<分支> <哈希>`（分支没有提交或仍被别的 worktree 使用时不删） | |
+| `worktree.remove` | | `--git-dir=<公共目录> worktree remove [--force] -- <路径>`；`deleteBranch` 时再跑 `--git-dir=<公共目录> update-ref --no-deref -d refs/heads/<分支> <哈希>`（分支没有提交或仍被别的 worktree 使用时不删） | |
+| `switch` | | `switch --no-guess -- <分支>` | |
+| `branch.create` | | `branch --no-track -- <分支> <基准的哈希>`；`track` 时 `branch --track -- <分支> refs/remotes/<基准>` | |
+| `branch.create` | `switch` | `switch --no-track -c <分支> -- <基准的哈希>`；`track` 时 `switch --track -c <分支> -- refs/remotes/<基准>` | |
+| `branch.delete` | | `branch -d -- <分支>`；`force` 时 `branch -D -- <分支>` | |
+| `fetch` | | `fetch` | |
+| `pull` | | `pull --no-rebase --ff-only` | |
+| `push` | | `push -- <远端> refs/heads/<分支>:<远端的引用>` | |
+| `push` | `remote` | `push -u -- <远端> refs/heads/<分支>:refs/heads/<分支>` | |
 
 - 表和 helper 里的命令表由测试绑定，改一边另一边就失败（做法同 ADR-0011）。
 - **丢弃未跟踪的文件**：serve 先用只读的 `ls-files -z --others --exclude-standard` 确认每一项现在仍是未跟踪、没被忽略的普通文件或符号链接，有一项不是就整个不做（`reason: "changed"`）；然后在根目录里逐个删掉，不跟随符号链接。删空的目录留着。
@@ -1692,19 +1732,26 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 **事件 `git.job`**
 
 - 每个作业结束时发一次，不发进行中的。`state`：`done`（主 git 操作以 0 退出）、`failed`、`canceled`。
-- `exit` 是 git 的退出码，没运行到 git（`changed`、`pushed`、`dirty`、`unmerged`）或被杀时省略。`commit` 带 `paths` 时，暂存那一步失败就以它的退出码结束，不再提交；`worktree.remove` 一旦主 `worktree remove` 以 0 退出即视为移除完成（`state: "done"`、`exit: 0`、带 `worktree`），若后续可选 `deleteBranch` 失败或在间隙被 `git.cancel` 中断，仍保持 `state: "done"` 与 `exit: 0`，`worktree` 不带 `branchDeleted`、带 `worktree.warning`。主 `worktree remove` 已自行退出时，取消只清理它留下的后台进程，不改它的退出码。
+- `exit` 是 git 的退出码，没运行到 git（`changed`、`pushed`、`dirty`、`operation`、`upstream`、`detached`，以及 `worktree.remove` 的 `unmerged`）或被杀时省略；`branch.delete` 的 `unmerged`、`pull` 的 `diverged`、同步的 `auth` 是 git 跑过之后判断的，带 git 的退出码。`commit` 带 `paths` 时，暂存那一步失败就以它的退出码结束，不再提交；`worktree.remove` 一旦主 `worktree remove` 以 0 退出即视为移除完成（`state: "done"`、`exit: 0`、带 `worktree`），若后续可选 `deleteBranch` 失败或在间隙被 `git.cancel` 中断，仍保持 `state: "done"` 与 `exit: 0`，`worktree` 不带 `branchDeleted`、带 `worktree.warning`。主 `worktree remove` 已自行退出时，取消只清理它留下的后台进程，不改它的退出码。
 - `reason`：只在 `failed` 时可能有，终端据它给提示，没有就只显示输出。
   - `changed`：校验时发现要动的东西变了，什么都没做。
   - `pushed`：要修改的提交已经推送了。
   - `busy`：移除 worktree 时仍有活跃会话或 pane 停留在该目录，且未传 `force`。
   - `dirty`：移除 worktree 时工作区有未提交或未跟踪改动，且未传 `force`。
-  - `unmerged`：移除 worktree 时有未合入默认分支且未推送到远端的本地提交，或要求删除的分支尚未合入默认分支，且未传 `force`。
+  - `unmerged`：移除 worktree 时有未合入默认分支且未推送到远端的本地提交，或要求删除的分支尚未合入默认分支，且未传 `force`；`branch.delete` 不带 `force` 时分支没合进上游（没有上游时是 `HEAD`），git 拒绝了。
+  - `operation`：有没做完的 rebase、merge 之类，不切分支、不拉取。
+  - `upstream`：拉取或推送时当前分支没有上游，或上游不在远端上。
+  - `detached`：HEAD 游离，没有可拉取、推送的分支。
+  - `diverged`：拉取时本地和上游分叉了，快进不了。
+  - `auth`：抓取、拉取、推送时认证失败。serve 按输出判断，有下面任何一句就算：`Permission denied (publickey`、`Permission denied (keyboard-interactive`、`Host key verification failed`、`read_passphrase: can't open /dev/tty`、`incorrect passphrase`（这几句是 OpenSSH 的，不随语言变），`terminal prompts disabled`、`could not read Username`、`could not read Password`、`Authentication failed`（git 的，服务器的语言不是英文时可能认不出）。
   - `timeout`：超过 10 分钟被杀。
   - `sign`：提交时签名要口令而失败。serve 按输出判断：有 `[GNUPG:] FAILURE sign`、`gpg failed to sign the data` 或 `incorrect passphrase supplied to decrypt private key`（ssh 格式的签名）。前一个是 gpg 的状态行、后一个是 ssh-keygen 的话，都不随语言变。终端提示签名要输入口令，并给"在终端里运行"（ADR-0031 的退路）。
 - `env`：`login` 或 `serve`，这个作业用的环境（见上）；没运行到 git 时省略。`elapsedMs`：从开始执行（取环境之后）到结束。
 - `output`：stdout 和 stderr 按到达的顺序合在一起，只留末尾 64 KiB，在 UTF-8 字符边界截断，无效的字节换成 U+FFFD；截掉了前面的带 `"outputTruncated": true`。它来自 hook 和 git，是不可信文本，也可能带凭据：终端清洗后只显示在面板里，不进活动日志；serve 不把它写进日志，日志只记 `op`、`state`、退出码和耗时。没有输出时省略。
 - `commit`：提交成功时才有。`hash` 是新提交的完整哈希；`files` 是它相对第一个父提交改了几个路径（根提交相对空树）。提交的是执行那一刻的暂存区，agent 可能同时在动它，所以终端显示这两个数，不显示点击时算的。
-- `worktree`：`worktree.add` 或 `worktree.remove` 成功时可有。`path` 是该 worktree 的规范绝对路径，`branch` 是当时检出的分支短名（游离或无分支时省略）；`worktree.remove` 删掉了分支时带 `branchDeleted: true`，没删时省略；分支删除失败时带提示 `warning`；`worktree.add` 建好后 `.phroura/` 仍未被忽略时也带 `warning`（同一句也写进 `output`），终端以通知显示。失败时 git 自己的输出在前，helper 补充的说明（例如留下的 worktree 位置）写在其后。
+- `branch`：`switch`、`branch.create`、`branch.delete` 成功时才有。`name` 是切到的、建好的或删掉的分支，`hash` 是它那时指向的提交（删除时是删除前的），完整哈希。
+- `push`：`push` 的作业算出了目的地就带，成功失败都有：`remote`、本地的 `branch`、远端的引用 `ref`（完整的 `refs/heads/…`），带了 `remote` 参数的那种另有 `setUpstream: true`。终端的"在终端里运行"据此拼同一条 `git push`，名字先按 `proto.ValidGitBranch` 检查再做单引号转义。
+- `worktree`：`worktree.add` 或 `worktree.remove` 成功时可有。`path` 是该 worktree 的规范绝对路径，`branch` 是当时检出的分支短名（游离或无分支时省略）；`worktree.remove` 删掉了分支时带 `branchDeleted: true`，没删时省略；分支删除失败时带提示 `warning`，已知提示以 `worktree removed, but branch <分支> was not deleted (` 或 `worktree removed, but branch <分支> was deleted while another worktree checked it out and could not be restored;` 开头，终端据此选用本地化提示，其他内容用通用警告；`worktree.add` 建好后 `.phroura/` 仍未被忽略时也带 `warning`（同一句也写进 `output`），终端以通知显示。失败时 git 自己的输出在前，helper 补充的说明（例如留下的 worktree 位置）写在其后。
 
 ### 6.9 `fs.watch` / `fs.unwatch`
 
@@ -1968,8 +2015,8 @@ serve 依次做：
 - **越界**：`outsideWrites` 是改动里不匹配任何一条 `writes`（§7.8 的 glob）的路径。`writes` 相对委派的 `cwd`，先把路径换算成相对 `cwd` 的，在 `cwd` 之外的一律越界；只读委派的任何改动起初都算越界；结果信封再按 §7.8 扫描同树且时间重叠的别的委派，将其范围内的路径移到 `othersWrites`，并记录 `sharedWith` 和 `shared`。这一步只读结果目录的 `meta.json`、`base.json`、`end.json`，不执行命令。
 - **上限**：一张快照最多 2000 个路径，比较时候选路径也最多 2000 个（排序后取前面的）；整次最多 3 秒，包括读文件算哈希，单次读卡住也按时返回，那个路径记 `?`；超了就停下、`partial` 为 `true`；单个文件超过 8 MiB 不读，记 `?`。
 - **读文件**：经工作树根的 `os.Root`，不读出根之外。路径中间某一段是符号链接时，git 认为它不在工作树里，记 `-`；末级是符号链接时算链接的文字；FIFO、设备等记 `?`。
-- **不执行仓库配置的程序**：子 agent 可能改过 `.git/config` 和 `.gitattributes`，而 serve 在沙箱外运行。每次调用都是 `git --no-pager --no-optional-locks --literal-pathspecs -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.untrackedCache=false -c core.quotePath=false -C <root>`，环境带 `GIT_OPTIONAL_LOCKS=0`、`GIT_TERMINAL_PROMPT=0`、`GIT_NO_LAZY_FETCH=1`、`LC_ALL=C`；每张快照、每次比较的第一条调用是 `config -z --get-regexp '^(filter\.|extensions\.partialclone$|remote\..*\.promisor$)'`：配置了的过滤器每个都加上 `-c filter.<名字>.clean= -c filter.<名字>.smudge= -c filter.<名字>.process= -c filter.<名字>.required=false`；是部分克隆（`extensions.partialclone` 有值或某个 remote 的 `promisor` 为真）时不再运行 git，`error` 为 `partial clone`：缺失的对象会触发抓取，执行 `core.sshCommand` 之类并写对象库，旧版 git 不认 `GIT_NO_LAZY_FETCH`。`diff` 一律带 `--no-ext-diff --no-textconv`；`status` 不进子模块。哈希在 Go 里算，不调 `hash-object`。所以它不写索引、不跑过滤器、fsmonitor 和 hook，`git` 本身不在或不是仓库时整个快照只有 `error`（不变量 7）。
-- **已知的限制**：过滤器按每次采集开始时的配置中和，采集期间并发改配置能和它竞态。serve 的其它 git 调用（文件树、变更预览）不中和过滤器，同属一类，要靠给 serve 的所有 git 调用一个受控的配置视图来解决（`docs/PROGRESS.md`）。
+- **不执行仓库配置的程序**：子 agent 可能改过 `.git/config` 和 `.gitattributes`，而 serve 在沙箱外运行。每次调用都是 `git --no-pager --no-optional-locks --literal-pathspecs -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.untrackedCache=false -c core.quotePath=false`，在这棵树的受控配置视图里跑（§6.8，`GIT_DIR` 是影子、`GIT_WORK_TREE` 是 `<root>`），环境带 `GIT_OPTIONAL_LOCKS=0`、`GIT_TERMINAL_PROMPT=0`、`GIT_NO_LAZY_FETCH=1`、`LC_ALL=C`；建视图时在影子外读的仓库层和 worktree 层配置（`config --local`/`--worktree --includes --list -z`）里看有没有 `extensions.partialclone` 和 `remote.<名>.promisor`，视图建好后经视图枚举 `filter.*`、`extensions.partialclone`、`remote.*.promisor`（只剩全局和系统层的；后两样有就按部分克隆算），过滤器每个都加上 `-c filter.<名字>.clean= -c filter.<名字>.smudge= -c filter.<名字>.process= -c filter.<名字>.required=false`；是部分克隆（`extensions.partialclone` 有值或某个 remote 的 `promisor` 为真）时不再运行 git，`error` 为 `partial clone`：缺失的对象会触发抓取，执行 `core.sshCommand` 之类并写对象库，旧版 git 不认 `GIT_NO_LAZY_FETCH`。`diff` 一律带 `--no-ext-diff --no-textconv`；`status` 不进子模块。哈希在 Go 里算，不调 `hash-object`。所以它不写索引、不跑过滤器、fsmonitor 和 hook，`git` 本身不在或不是仓库时整个快照只有 `error`（不变量 7）。
+- 仓库配置在采集途中被改不影响这一次采集：视图建好后 git 只读影子里生成的配置（ADR-0121，S39 实测）。全局和系统层不在视图里，按采集开始时的枚举清空过滤器；它们不随 agent 变，agent 能改 `~/.gitconfig` 时已经不受沙箱约束。
 
 ### 6.13 `chat.subscribe` / `chat.unsubscribe` / `chat.history`
 
@@ -4413,6 +4460,7 @@ sp_3c4d billing ph-billing-1 running
 
 - glob 按 `/` 分段，每段是 `path.Match` 的模式，`**` 匹配任意多段（含零段），以 `/` 结尾表示整个目录。不能是绝对路径，不能有 `.`、`..` 段，最多 32 条，每条最多 256 字节。
 - `check` 最多 16 条，每条一行、最多 1 KiB、没有控制字符。
+- 派发后连接中断或等不到答复、无法确认结果时，CLI 在 stderr 逐项列出本次新建并保留的 worktree 路径、分支及清理命令。退出码沿用原错误的约定。
 - `send` 的简报可以只有正文。写了 `writes`、`check` 就从这一轮起替换原来的；`preset` 和原来不同、写了 `name`、`cwd` 或 `worktree`，是用法错误。
 
 **发给子 agent 的 prompt** 由 CLI 拼好再交给 `agent.spawn`，卡片上看到的就是全文（serve 照旧在最前面加 §6.12 的来源行）。正文之前一行：
@@ -4624,7 +4672,7 @@ agent-browser 的 CLI 和 daemon 之间走 Unix socket，agent 的沙箱开着�
 
 - `phroura worktree create <name> [--base REV] [--branch B] [--detach] [--reuse] [--json]`：经 `git rev-parse --git-common-dir` 定位主工作树（在子 worktree 里调用也不套娃），幂等地将 `/.phroura/` 写入 `<common-dir>/info/exclude`（不改 `.gitignore`），在 `<主工作树>/.phroura/worktrees/<name>` 创建 worktree（默认新分支 `wt/<name>`）。`<name>` 匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` 且不含 `..`、不以 `.` 或 `.lock` 结尾。
 - `phroura worktree list [--json]`：列出所有 worktree、分支与改动数、相对仓库默认分支的 `baseAhead`/`baseBehind`，以及当前工作在各 worktree 的 Phroura tmux 会话（嵌套在 `.phroura/worktrees/` 下的 worktree 不会归到主工作树名下）。
-- `phroura worktree remove <name|path> [--force] [--delete-branch] [--json]`：拒绝移除主工作树和里面套着别的 worktree 的树；未传 `--force` 时，存在活跃会话或尚未开始的委派认领（`busy`）、未提交改动（`dirty`）或未合入且未推送到远端的提交（`unmerged`）时拒绝删除（退出码 1）；目标不存在返回退出码 6。`--delete-branch` 删掉原分支（受保护的主/默认分支除外），并清理空的 `.phroura/worktrees` 与 `.phroura` 目录。
+- `phroura worktree remove <name|path> [--force] [--delete-branch] [--json]`：拒绝移除主工作树和里面套着其他 Git 仓库或 worktree 的树（子模块按 Git 的规则处理）；未传 `--force` 时，存在活跃会话或尚未开始的委派认领（`busy`）、未提交改动（`dirty`）或未合入且未推送到远端的提交（`unmerged`）时拒绝删除（退出码 1）；目标不存在返回退出码 6。`--delete-branch` 删掉原分支（受保护的主/默认分支除外），并清理空的 `.phroura/worktrees` 与 `.phroura` 目录。
 - `phroura worktree path <name> [--json]`：查找并打印已存在 worktree 的路径，不存在返回退出码 6。
 
 ---
@@ -4645,7 +4693,7 @@ agent-browser 的 CLI 和 daemon 之间走 Unix socket，agent 的沙箱开着�
 | 服务器上的其它用户往 OTel 接收端灌数据（ADR-0101） | 接收端只听 `127.0.0.1`，要 Bearer token（定长比较）；token 在 0700 目录的 0600 文件里，不进 setup 的报告和任何日志。只收白名单里的事件和字段，提示词、工具参数、邮箱不落盘。**不防**：同 uid 的进程读得到 token，能伪造用量；账本只用来显示，不影响任何权限和上限。回环端口证明不了接收方是谁：服务器重启后、统计进程起来之前，别的本地服务先占了这个端口时，agent 会把 token 和事件发给它（统计进程只能重试绑定）。 |
 | 被注入的 agent 操作浏览器（ADR-0035） | 默认关；每个会话要用户允许一次。调试端口不出本机，agent 只经网关看到、操作自己建的标签；网关逐条放行方法，本机文件、cookie、别的标签、前台都碰不到。局域网的 host 逐个确认，本机的服务只放行隧道的端口。用户接管期间网关关掉请求日志，密码不进 agent 的输出。**不防**：允许之后，agent 能以用户的登录状态访问公网网站（标签和预览共用 profile）；用户交还标签后，页面上的一切它都读得到；调试端口开着时，本机任何进程都能连它（只在回环上）。 |
 | 被注入的 agent 派发子 agent | 启动命令只来自终端编译的预设（桌面本机的设置；手机代接、无人代接时是桌面经通道 B 发布到服务器的 `presets.json`，§5.8、§5.9），agent 只能选名字。**不防**能写 `~/.phroura` 的 agent：它改得动 `presets.json`，也换得掉 hook 每次在沙箱外执行的 `~/.phroura/bin/phroura`（ADR-0097）。无人代接只启动免确认的一批，没有回答卡片的方法，agent 冒充不了"允许"；桌面转交的内容和认领文件被伪造，只能让手机按它自己的规则处理一批，或者让卡片提前结束；默认要确认，卡片显示最终命令行；硬上限按连接计；布局和焦点不归 agent 决定。子 agent 的回复按不可信数据处理，委派的声明和事实分开放，文本里标 `(untrusted)`。委派的 check 由父 agent 自己的 CLI 在它自己的沙箱里运行，终端和 serve 从不执行；事实的 git 调用不执行仓库配置的任何程序（§6.12）。`agent.spawn` 不进 Codex 的放行表（ADR-0011），沙箱里的 agent 要经过 Codex 自己的批准。费用不防，只靠上限和界面看得见。 |
-| 被注入的 agent 在仓库里放 hook、过滤器，等用户点提交 | git 的读（§6.8、§6.12）不执行仓库配置的任何程序，凡是自动发生的调用只走读。写（`git.run`）只由用户在 Git 标签里的点击发出，按用户自己的环境执行，hook、过滤器、签名照常运行，和用户在自己的 shell 里敲同一条命令一样：面板没有多开一个口子，也没有防住。在意的用户应该让 agent 的沙箱不能写 `.git`。通道 A 没有 git 的写，agent 不能经终端代办（ADR-0031）。作业输出可能带凭据，只显示在面板里，不进日志。 |
+| 被注入的 agent 在仓库里放 hook、过滤器，等用户点提交 | git 的读（§6.8、§6.12）在受控配置视图里跑，不执行仓库配置的任何程序（ADR-0121），凡是自动发生的调用只走读。写（`git.run`）只由用户在 Git 标签里的点击发出，按用户自己的环境执行，hook、过滤器、签名照常运行，和用户在自己的 shell 里敲同一条命令一样：面板没有多开一个口子，也没有防住。在意的用户应该让 agent 的沙箱不能写 `.git`。通道 A 没有 git 的写，agent 不能经终端代办（ADR-0031）。作业输出可能带凭据，只显示在面板里，不进日志。抓取、拉取、推送会运行凭据助手和 `core.sshCommand`，同样只在用户点击时发生，serve 不自动 fetch。 |
 | 被注入的 agent 让用户删错、改错文件（ADR-0059） | 文件的写只由用户在文件浏览和查看器里的点击、按键发出，通道 A 没有这些方法。删除先确认，确认框列出点击那一刻的名字；`fs.run` 逐项核对种类，不跟随符号链接、不跨挂载点，不删 home 和它的祖先。保存前按内容的哈希比对，变了就不写。**不防**：agent 把文件换成符号链接后，用户保存会写到链接指向的文件，查看器写明链接指向哪里；用户有权限删的东西，确认之后都删得掉，和他在 shell 里敲 `rm -rf` 一样。 |
 
 ---
