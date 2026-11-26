@@ -81,18 +81,11 @@ func limitGitLog(r *proto.GitLogResult) {
 func (s *serveState) gitLog(ctx context.Context, p proto.GitLogParams) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	g, err := newGitRunner(s.cli.env, p.Repo)
+	g, err := s.openGitRead(ctx, p.Repo, false, "git log timed out")
 	if err != nil {
 		return nil, err
 	}
-	root, err := g.root(ctx)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, proto.Errorf(proto.CodeInternalError, "git log timed out")
-		}
-		return nil, err
-	}
-	g.repo = root
+	defer g.closeView()
 	refs, err := g.namedRefs(ctx, true)
 	if err != nil {
 		return nil, err

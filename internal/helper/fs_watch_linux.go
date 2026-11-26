@@ -15,11 +15,13 @@ import (
 )
 
 type inotifyWatch struct {
-	fd      int
-	p       proto.FSWatchParams
-	dirs    map[int]string
-	polling bool
-	ctx     context.Context
+	fd           int
+	p            proto.FSWatchParams
+	dirs         map[int]string
+	polling      bool
+	ctx          context.Context
+	viewPath     string
+	hideViewRoot bool
 }
 
 var inotifyAddWatch = syscall.InotifyAddWatch
@@ -31,12 +33,15 @@ func watchDirectoryIdentity(info os.FileInfo) string {
 	return ""
 }
 
-func newWatchBackend(ctx context.Context, p proto.FSWatchParams) (watchBackend, error) {
+func newWatchBackend(ctx context.Context, p proto.FSWatchParams, viewRoots ...string) (watchBackend, error) {
 	fd, err := syscall.InotifyInit1(syscall.IN_NONBLOCK | syscall.IN_CLOEXEC)
 	if err != nil {
 		return nil, proto.Errorf(proto.CodeUnsupported, "inotify is unavailable")
 	}
 	w := &inotifyWatch{fd: fd, p: p, ctx: ctx, dirs: map[int]string{}}
+	if p.IsRecursive() && len(viewRoots) > 0 {
+		w.viewPath, w.hideViewRoot = watchViewPath(p.Path, viewRoots[0])
+	}
 	if err = w.addTree(""); err != nil {
 		w.close()
 		if errors.Is(err, syscall.ENOSPC) || errors.Is(err, errWatchLimit) && findGitRoot(p.Path) != "" {
@@ -50,6 +55,10 @@ func newWatchBackend(ctx context.Context, p proto.FSWatchParams) (watchBackend, 
 	}
 	return w, nil
 }
+func (w *inotifyWatch) isViewPath(relative string) bool {
+	return w.hideViewRoot || isWatchViewPath(relative, w.viewPath)
+}
+
 func (w *inotifyWatch) mode() string {
 	if w.polling {
 		return "poll"
@@ -71,13 +80,16 @@ func (w *inotifyWatch) addTree(relative string) error {
 		if !info.IsDir() {
 			return nil
 		}
-		directories++
-		if directories > maxFSItems || len(w.dirs) > maxFSItems {
-			return errWatchLimit
-		}
 		fullRelative := path.Join(relative, name)
 		if fullRelative == "." {
 			fullRelative = ""
+		}
+		if fullRelative != "" && w.isViewPath(fullRelative) {
+			return fs.SkipDir
+		}
+		directories++
+		if directories > maxFSItems || len(w.dirs) > maxFSItems {
+			return errWatchLimit
 		}
 		// Register the pinned directory, not a name whose parents can be swapped
 		// for symlinks between the traversal and inotify_add_watch.
@@ -151,7 +163,7 @@ func (w *inotifyWatch) handleEvents(buffer []byte) ([]string, bool, error) {
 		if relative == "." {
 			relative = ""
 		}
-		if ignoredPath(relative, w.p.Ignore) {
+		if w.isViewPath(relative) || ignoredPath(relative, w.p.Ignore) {
 			continue
 		}
 		if relative != "" && len(names) < 1000 && pathBytes+len(relative) <= maxFSPathBytes {

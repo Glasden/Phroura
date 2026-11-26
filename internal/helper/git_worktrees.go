@@ -15,45 +15,51 @@ import (
 	"sync"
 	"time"
 
+	"phroura/internal/gitview"
 	"phroura/internal/proto"
 )
 
 func (s *serveState) gitWorktrees(ctx context.Context, p proto.GitWorktreesParams) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	g, err := newGitRunner(s.cli.env, p.Repo)
+	g, err := newServeGitRunner(s.cli.env, p.Repo)
 	if err != nil {
 		return nil, err
 	}
 	root, err := g.root(ctx)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, proto.Errorf(proto.CodeInternalError, "git repository lookup timed out")
-		}
 		return nil, err
 	}
 	g.repo = root
-	g, err = g.withoutFilters(ctx)
+	out, err := g.worktreeList(ctx, "")
 	if err != nil {
 		return nil, err
 	}
-	out, err := g.run(ctx, "worktree", "list", "--porcelain", "-z")
-	if err != nil && ctx.Err() == nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			out, err = g.run(ctx, "worktree", "list", "--porcelain")
-		}
-	}
-	if err != nil || ctx.Err() != nil {
-		return nil, proto.Errorf(proto.CodeInternalError, "git worktree listing failed")
-	}
 	worktrees, truncated := parseGitWorktrees(out)
 	result := proto.GitWorktreesResult{Current: root, Worktrees: worktrees, Truncated: truncated}
-	def := resolveWorktreeDefaultRef(ctx, g)
+	var main, current gitRunner
 	for i := range result.Worktrees {
-		if w := &result.Worktrees[i]; !w.Main {
+		w := &result.Worktrees[i]
+		if !w.Main {
 			w.CreatedAt = worktreeCreatedAt(w.Path)
+			continue
 		}
+		main, err = g.forWorktree(ctx, w.Path)
+		if err != nil {
+			return nil, err
+		}
+		defer main.closeView()
+	}
+	if main.repo == root {
+		current = main
+	} else if current, err = g.forWorktree(ctx, root); err == nil {
+		defer current.closeView()
+	}
+	def := worktreeDefaultRef{}
+	if current.view != nil {
+		def = resolveWorktreeDefaultRef(ctx, current)
+	} else if main.view != nil {
+		def = resolveWorktreeDefaultRef(ctx, main)
 	}
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup
@@ -69,16 +75,33 @@ statuses:
 			defer wg.Done()
 			defer func() { <-sem }()
 			w := &result.Worktrees[i]
+
+			var runner gitRunner
+			switch {
+			case w.Main:
+				runner = main
+			case w.Path == root:
+				runner = current
+				if runner.view == nil {
+					return
+				}
+			default:
+				var err error
+				runner, err = g.forWorktree(ctx, w.Path)
+				if err != nil {
+					return
+				}
+				defer runner.closeView()
+			}
+			if ctx.Err() != nil {
+				return
+			}
 			if def.fullRef != "" && w.Head != nil {
-				ahead, behind := worktreeBaseDivergence(ctx, g, def.fullRef, *w.Head)
+				ahead, behind := worktreeBaseDivergence(ctx, runner, def.fullRef, *w.Head)
 				if ctx.Err() == nil && ahead != nil && behind != nil {
 					w.Base = def.display
 					w.BaseAhead, w.BaseBehind = ahead, behind
 				}
-			}
-			runner, err := g.forWorktree(ctx, w.Path)
-			if err != nil || ctx.Err() != nil {
-				return
 			}
 			// -b 的头一行顺带给出上游和领先落后，不多跑进程。
 			// 列表会被自动轮询：=dirty 只比子模块检出的提交，不在子模块里
@@ -88,7 +111,7 @@ statuses:
 				return
 			}
 			header, records := cutStatusBranch(status)
-			changes, state := gitWorktreeState(w.Path, records)
+			changes, state := gitWorktreeState(w.Path, records, runner.view)
 			if ctx.Err() == nil {
 				w.Changes, w.State = &changes, &state
 				if w.Branch != "" {
@@ -101,69 +124,102 @@ statuses:
 	return result, nil
 }
 
+// worktreeList locates real worktrees. Git before 2.36 lacks -z.
+func (g gitRunner) worktreeList(ctx context.Context, commonDir string) ([]byte, error) {
+	args := []string{"worktree", "list", "--porcelain"}
+	if commonDir != "" {
+		args = worktreeGitArgv(commonDir, args...)
+	}
+	out, err := g.layout(ctx, append(args, "-z")...)
+	if err != nil && ctx.Err() == nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			out, err = g.layout(ctx, args...)
+		}
+	}
+	if err != nil || ctx.Err() != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "git worktree listing failed")
+	}
+	return out, nil
+}
+
 // 两种 porcelain 格式共用字段解析；-z 保留路径里的换行和引号。
 func parseGitWorktrees(out []byte) ([]proto.GitWorktree, bool) {
 	return parseGitWorktreesLimit(out, proto.MaxGitWorktrees)
 }
 
 func parseGitWorktreesLimit(out []byte, limit int) ([]proto.GitWorktree, bool) {
+	result := []proto.GitWorktree{}
+	truncated := false
+	for i, record := range gitWorktreeRecords(out) {
+		if record.bare || record.prunable {
+			continue
+		}
+		if info, err := os.Lstat(record.root); err != nil || !info.IsDir() {
+			continue
+		}
+		if limit > 0 && len(result) >= limit {
+			truncated = true
+			continue
+		}
+		entry := proto.GitWorktree{Path: record.root, Main: i == 0}
+		if strings.Trim(record.head, "0") != "" {
+			entry.Head = &record.head
+		}
+		if !record.detached {
+			entry.Branch = strings.TrimPrefix(record.ref, "refs/heads/")
+		}
+		result = append(result, entry)
+	}
+	return result, truncated
+}
+
+type gitWorktreeRecord struct {
+	root, head, ref          string
+	bare, prunable, detached bool
+}
+
+func gitWorktreeRecords(out []byte) []gitWorktreeRecord {
 	nul := bytes.ContainsRune(out, 0)
 	separator := "\n"
 	if nul {
 		separator = "\x00"
 	}
-	result := []proto.GitWorktree{}
-	var entry proto.GitWorktree
-	var bare, prunable, detached, truncated bool
-	entries := 0
+	var records []gitWorktreeRecord
+	var entry gitWorktreeRecord
 	flush := func() {
-		if entry.Path == "" {
-			return
+		if entry.root != "" {
+			records = append(records, entry)
 		}
-		entry.Main = entries == 0
-		entries++
-		info, err := os.Lstat(entry.Path)
-		if !bare && !prunable && err == nil && info.IsDir() {
-			if detached {
-				entry.Branch = ""
-			}
-			if limit <= 0 || len(result) < limit {
-				result = append(result, entry)
-			} else {
-				truncated = true
-			}
-		}
-		entry = proto.GitWorktree{}
-		bare, prunable, detached = false, false, false
+		entry = gitWorktreeRecord{}
 	}
-	for _, record := range strings.Split(string(out), separator) {
+	for record := range strings.SplitSeq(string(out), separator) {
 		key, value, _ := strings.Cut(record, " ")
 		switch key {
 		case "":
 			flush()
 		case "worktree":
+			flush()
 			if !nul && strings.HasPrefix(value, `"`) {
 				if unquoted, err := strconv.Unquote(value); err == nil {
 					value = unquoted
 				}
 			}
-			entry.Path = value
+			entry.root = value
 		case "HEAD":
-			if strings.Trim(value, "0") != "" {
-				entry.Head = &value
-			}
+			entry.head = value
 		case "branch":
-			entry.Branch = strings.TrimPrefix(value, "refs/heads/")
+			entry.ref = value
 		case "detached":
-			detached = true
+			entry.detached = true
 		case "bare":
-			bare = true
+			entry.bare = true
 		case "prunable":
-			prunable = true
+			entry.prunable = true
 		}
 	}
 	flush()
-	return result, truncated
+	return records
 }
 
 // worktreeCreatedAt 取 linked worktree 的创建时间：git 目录里 commondir 的 mtime。
@@ -236,7 +292,7 @@ func parseStatusBranch(header string) (string, *int, *int) {
 	return upstream, &ahead, &behind
 }
 
-func gitWorktreeState(root string, status []byte) (int, string) {
+func gitWorktreeState(root string, status []byte, view *gitview.View) (int, string) {
 	h := sha256.New()
 	changes := 0
 	records := bytes.Split(status, []byte{0})
@@ -246,7 +302,8 @@ func gitWorktreeState(root string, status []byte) (int, string) {
 			continue
 		}
 		name := string(r[3:])
-		if nestedLinkedWorktree(root, name, string(r[:2])) {
+		if (bytes.HasPrefix(r, []byte("??")) && view.IsTemporaryPath(name)) ||
+			nestedLinkedWorktree(root, name, string(r[:2])) {
 			continue
 		}
 		h.Write(r)

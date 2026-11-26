@@ -39,7 +39,7 @@ func (s *serveState) checkSpawnCwd(ctx context.Context, p proto.AgentCheckCwdPar
 	defer cancel()
 	git, err := findExecutable(s.cli.env, "git")
 	query := func(dir, arg string) string {
-		out, err := (gitRunner{executable: git, repo: dir, env: s.cli.env}).run(ctx, "rev-parse", arg)
+		out, err := (gitRunner{executable: git, repo: dir, env: s.cli.env}).layout(ctx, "rev-parse", arg)
 		if err != nil {
 			return ""
 		}
@@ -248,7 +248,7 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 	// The facts' starting point, before the child can change anything; written
 	// with its reason when git cannot tell (§6.12).
 	if p.Round > 0 {
-		snapshot := delegationGit(s.cli.env).Snapshot(ctx, p.CWD, s.cli.env.now())
+		snapshot := s.delegationGit().Snapshot(ctx, p.CWD, s.cli.env.now())
 		if e = spawnWriteJSON(dir, proto.SpawnBaseFile, snapshot); e != nil {
 			return nil, proto.Errorf(proto.CodeInternalError, "facts could not be written")
 		}

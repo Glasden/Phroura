@@ -29,18 +29,30 @@ const (
 )
 
 // Git runs a trusted executable with interactive prompts and lazy fetching disabled.
-// Filters configured when collection starts are neutralized. Concurrent changes to
-// repository configuration can race that enumeration and are not isolated here.
+// Serve supplies OpenReadView to isolate repository configuration. CLI callers
+// use the existing filter overrides in their own process.
 type Git struct {
-	Path string
-	Env  []string
+	Path         string
+	Env          []string
+	OpenReadView func(ctx context.Context, executable, worktree string, env []string) (GitReadView, error)
 }
+
+// GitReadView supplies the environment and options for one bounded facts read.
+type GitReadView interface {
+	Environment([]string) []string
+	ReadFlags() []string
+	IsTemporaryPath(string) bool
+	Close()
+}
+
+var ErrPartialClone = errors.New("partial clone")
 
 type gitRun struct {
 	git     Git
 	ctx     context.Context
 	dir     string
 	filters []string
+	view    GitReadView
 }
 
 func (g Git) environment() []string {
@@ -58,16 +70,16 @@ func (g Git) environment() []string {
 }
 
 type boundedOutput struct {
-	bytes.Buffer
+	buf      bytes.Buffer
 	exceeded bool
 }
 
 func (b *boundedOutput) Write(p []byte) (int, error) {
-	if len(p) > maxGitOutput-b.Len() {
+	if len(p) > maxGitOutput-b.buf.Len() {
 		b.exceeded = true
 		return 0, errors.New("git output limit exceeded")
 	}
-	return b.Buffer.Write(p)
+	return b.buf.Write(p)
 }
 func (r *gitRun) run(args ...string) ([]byte, error) {
 	if r.git.Path == "" {
@@ -78,6 +90,9 @@ func (r *gitRun) run(args ...string) ([]byte, error) {
 	flags = append(flags, args...)
 	cmd := exec.CommandContext(r.ctx, r.git.Path, flags...)
 	cmd.Env = r.git.environment()
+	if r.view != nil {
+		cmd.Env = r.view.Environment(cmd.Env)
+	}
 	cmd.WaitDelay = 100 * time.Millisecond
 	input, err := os.Open(os.DevNull)
 	if err != nil {
@@ -95,10 +110,8 @@ func (r *gitRun) run(args ...string) ([]byte, error) {
 	if output.exceeded {
 		return nil, errors.New("git output limit exceeded")
 	}
-	return output.Bytes(), err
+	return output.buf.Bytes(), err
 }
-
-var errPartialClone = errors.New("partial clone")
 
 func (r *gitRun) discoverFilters() error {
 	out, err := r.run("config", "-z", "--get-regexp", `^(filter\.|extensions\.partialclone$|remote\..*\.promisor$)`)
@@ -112,10 +125,10 @@ func (r *gitRun) discoverFilters() error {
 	for _, record := range strings.Split(string(out), "\x00") {
 		key, value, hasValue := strings.Cut(record, "\n")
 		if key == "extensions.partialclone" && value != "" {
-			return errPartialClone
+			return ErrPartialClone
 		}
 		if strings.HasPrefix(key, "remote.") && strings.HasSuffix(key, ".promisor") && !falsePromisor(value, hasValue) {
-			return errPartialClone
+			return ErrPartialClone
 		}
 		if !strings.HasPrefix(key, "filter.") {
 			continue
@@ -166,6 +179,39 @@ func falsePromisor(value string, hasValue bool) bool {
 	return true
 }
 
+func (r *gitRun) openView() error {
+	v, err := r.git.OpenReadView(r.ctx, r.git.Path, r.dir, r.git.environment())
+	if err != nil {
+		return err
+	}
+	r.view, r.filters = v, v.ReadFlags()
+	return nil
+}
+
+func (r *gitRun) close() {
+	if r.view != nil {
+		r.view.Close()
+	}
+}
+
+// start resolves the root as a layout query, then prepares the reader for it.
+func (r *gitRun) start() error {
+	if r.git.OpenReadView == nil {
+		if err := r.discoverFilters(); err != nil {
+			return err
+		}
+	}
+	out, err := r.run("rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
+	}
+	r.dir = strings.TrimSuffix(string(out), "\n")
+	if r.git.OpenReadView != nil {
+		return r.openView()
+	}
+	return nil
+}
+
 func unavailable(err error) bool {
 	var e *exec.Error
 	var p *os.PathError
@@ -177,11 +223,11 @@ func (g Git) Toplevel(ctx context.Context, dir string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, factsBudget)
 	defer cancel()
 	r := gitRun{git: g, ctx: ctx, dir: dir}
-	if err := r.discoverFilters(); err != nil {
+	defer r.close()
+	if err := r.start(); err != nil {
 		return "", err
 	}
-	out, err := r.run("rev-parse", "--show-toplevel")
-	return strings.TrimSuffix(string(out), "\n"), err
+	return r.dir, nil
 }
 
 // Snapshot records dirty blob hashes under a bounded time and path budget.
@@ -191,8 +237,9 @@ func (g Git) Snapshot(ctx context.Context, cwd string, now time.Time) proto.Fact
 	at := now.UTC().Format(time.RFC3339Nano)
 	failure := func(msg string) proto.FactsSnapshot { return proto.FactsSnapshot{At: at, Error: msg} }
 	r := gitRun{git: g, ctx: ctx, dir: cwd}
-	if err := r.discoverFilters(); err != nil {
-		if errors.Is(err, errPartialClone) {
+	defer r.close()
+	if err := r.start(); err != nil {
+		if errors.Is(err, ErrPartialClone) {
 			return failure("partial clone")
 		}
 		if ctx.Err() != nil {
@@ -203,15 +250,7 @@ func (g Git) Snapshot(ctx context.Context, cwd string, now time.Time) proto.Fact
 		}
 		return failure("not a git repository")
 	}
-	root, err := r.run("rev-parse", "--show-toplevel")
-	if err != nil {
-		if ctx.Err() != nil {
-			return failure("timed out")
-		}
-		return failure("not a git repository")
-	}
-	s := proto.FactsSnapshot{At: at, Root: strings.TrimSuffix(string(root), "\n"), Dirty: map[string]string{}}
-	r.dir = s.Root
+	s := proto.FactsSnapshot{At: at, Root: r.dir, Dirty: map[string]string{}}
 	format, err := r.run("rev-parse", "--show-object-format")
 	if err != nil {
 		if ctx.Err() != nil {
@@ -220,6 +259,11 @@ func (g Git) Snapshot(ctx context.Context, cwd string, now time.Time) proto.Fact
 		return failure("cannot read git object format")
 	}
 	s.Format = strings.TrimSpace(string(format))
+	// Before Git 2.29 rev-parse echoes this unknown option, and SHA-1 is
+	// the only supported object format.
+	if r.view != nil && s.Format == "--show-object-format" {
+		s.Format = "sha1"
+	}
 	if s.Format != "sha1" && s.Format != "sha256" {
 		return failure("unsupported git object format")
 	}
@@ -240,7 +284,7 @@ func (g Git) Snapshot(ctx context.Context, cwd string, now time.Time) proto.Fact
 		s.Partial = true
 		return s
 	}
-	paths, partial := statusPaths(status)
+	paths, partial := statusPaths(status, r.view)
 	s.Partial = partial
 	fsRoot, complete, err := openRootWithinBudget(ctx, s.Root)
 	if !complete {
@@ -278,7 +322,7 @@ func (g Git) Snapshot(ctx context.Context, cwd string, now time.Time) proto.Fact
 	return s
 }
 
-func statusPaths(data []byte) ([]string, bool) {
+func statusPaths(data []byte, view GitReadView) ([]string, bool) {
 	var paths []string
 	seen := map[string]bool{}
 	partial := false
@@ -309,6 +353,9 @@ func statusPaths(data []byte) ([]string, bool) {
 		case '?':
 			if len(s) >= 2 {
 				p = s[2:]
+			}
+			if view != nil && view.IsTemporaryPath(p) {
+				continue
 			}
 		case '1':
 			fields := strings.SplitN(s, " ", 9)
@@ -622,7 +669,14 @@ func (g Git) Compare(ctx context.Context, base, end proto.FactsSnapshot, cwd str
 	ctx, cancel := context.WithTimeout(ctx, factsBudget)
 	defer cancel()
 	r := gitRun{git: g, ctx: ctx, dir: base.Root}
-	if err := r.discoverFilters(); err != nil {
+	defer r.close()
+	var err error
+	if g.OpenReadView != nil {
+		err = r.openView()
+	} else {
+		err = r.discoverFilters()
+	}
+	if err != nil {
 		return nil, fmt.Errorf("git configuration: %w", err)
 	}
 	result := &proto.DelegationGit{Head: proto.DelegationHead{Start: base.Head, End: end.Head}, Changed: []proto.DelegationChange{}, OutsideWrites: []string{}, SharedWith: []string{}, OthersWrites: []string{}, DirtyAtStart: []string{}, Partial: base.Partial || end.Partial, Late: end.Late}
@@ -786,7 +840,7 @@ func (g Git) Compare(ctx context.Context, base, end proto.FactsSnapshot, cwd str
 	stats := map[string][2]*int{}
 	numstatSeen := map[string]bool{}
 	for start := 0; start < len(numstatPaths); start += 128 {
-		args := []string{"diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--no-renames", base.Head, "--"}
+		args := []string{"diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--numstat", "-z", "--no-renames", base.Head, "--"}
 		args = append(args, numstatPaths[start:min(start+128, len(numstatPaths))]...)
 		out, err := r.run(args...)
 		if err != nil {

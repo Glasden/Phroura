@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"phroura/internal/gitview"
 	"phroura/internal/proto"
 	"phroura/internal/spawnrules"
 	"phroura/internal/version"
@@ -66,6 +67,7 @@ func (c *cli) serve(args []string) int {
 		}
 		return s.serveStats()
 	}
+	gitview.Clean(gitViewRoot(c.env), c.env.now())
 	input := c.env.Stdin
 	if input == nil {
 		input = strings.NewReader("")

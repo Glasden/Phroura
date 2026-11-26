@@ -3,12 +3,14 @@ package helper
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path"
 	"strings"
 	"time"
 
 	"phroura/internal/delegation"
+	"phroura/internal/gitview"
 	"phroura/internal/proto"
 )
 
@@ -27,6 +29,22 @@ func delegationGit(e Env) delegation.Git {
 	}
 	if home, err := e.homeDir(); err == nil {
 		g.Env = append(g.Env, "HOME="+home)
+	}
+	return g
+}
+
+func (s *serveState) delegationGit() delegation.Git {
+	g := delegationGit(s.cli.env)
+	root := gitViewRoot(s.cli.env)
+	g.OpenReadView = func(ctx context.Context, executable, worktree string, env []string) (delegation.GitReadView, error) {
+		view, err := gitview.Open(ctx, executable, worktree, root, env)
+		if errors.Is(err, gitview.ErrPartialClone) {
+			return nil, delegation.ErrPartialClone
+		}
+		if err != nil {
+			return nil, err
+		}
+		return view, nil
 	}
 	return g
 }
@@ -145,7 +163,7 @@ func (s *serveState) writeDelegationEnd(meta proto.SpawnMeta) {
 		if err != nil {
 			return
 		}
-		snapshot := delegationGit(s.cli.env).Snapshot(context.Background(), meta.CWD, s.cli.env.now())
+		snapshot := s.delegationGit().Snapshot(context.Background(), meta.CWD, s.cli.env.now())
 		data, err := json.Marshal(snapshot)
 		if err != nil {
 			return

@@ -3,6 +3,7 @@ package helper
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -64,35 +65,67 @@ func TestWorktreeRemoveKeepsBranchUsedElsewhere(t *testing.T) {
 }
 
 func TestWorktreeBranchInUseStates(t *testing.T) {
-	common := t.TempDir()
-	write := func(rel, content string) {
-		t.Helper()
-		writeTestFile(t, path.Join(common, rel), content)
+	e, repo, _ := worktreeFixture(t)
+	g, err := newGitRunner(e, repo)
+	if err != nil {
+		t.Fatal(err)
 	}
-	write("HEAD", "ref: refs/heads/main\n")
-	write("worktrees/a/HEAD", "0123456789abcdef0123456789abcdef01234567\n")
-	write("worktrees/a/rebase-merge/head-name", "refs/heads/feat\n")
-	write("worktrees/b/HEAD", "0123456789abcdef0123456789abcdef01234567\n")
-	write("worktrees/b/rebase-apply/head-name", "refs/heads/patch\n")
-	write("worktrees/c/HEAD", "ref: refs/heads/topic\n")
-	write("worktrees/d/HEAD", "0123456789abcdef0123456789abcdef01234567\n")
-	write("worktrees/d/BISECT_START", "hunt\n")
+	common := path.Join(repo, ".git")
+	for name, state := range map[string]struct{ file, value string }{
+		"a": {"rebase-merge/head-name", "refs/heads/feat"},
+		"b": {"rebase-apply/head-name", "refs/heads/patch"},
+		"d": {"BISECT_START", "hunt"},
+	} {
+		linked := path.Join(t.TempDir(), name)
+		testGit(t, e, repo, "worktree", "add", "-q", "--detach", linked)
+		admin := strings.TrimSpace(testGit(t, e, linked, "rev-parse", "--absolute-git-dir"))
+		writeTestFile(t, path.Join(admin, state.file), state.value+"\n")
+	}
+	topic := path.Join(t.TempDir(), "topic")
+	testGit(t, e, repo, "worktree", "add", "-q", "-b", "topic", topic)
 	for branch, want := range map[string]bool{"main": true, "feat": true, "patch": true, "topic": true, "hunt": true, "free": false} {
-		got, err := worktreeBranchInUse(common, branch)
+		got, err := worktreeBranchInUse(t.Context(), g, common, branch)
 		if err != nil || got != want {
 			t.Errorf("%s: in use=%v err=%v, want %v", branch, got, err, want)
 		}
 	}
-	// A registered worktree whose HEAD is missing is unknown, not free.
-	if err := os.MkdirAll(path.Join(common, "worktrees/e"), 0o755); err != nil {
+	admin := strings.TrimSpace(testGit(t, e, topic, "rev-parse", "--absolute-git-dir"))
+	head := path.Join(admin, "HEAD")
+	if err := os.Remove(head); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := worktreeBranchInUse(common, "free"); err == nil {
-		t.Errorf("missing HEAD: in use=%v err=nil", got)
+	if used, err := worktreeBranchInUse(t.Context(), g, common, "free"); !used || err == nil {
+		t.Errorf("missing HEAD: in use=%v err=%v", used, err)
 	}
-	write("worktrees/e/HEAD", "0123456789abc\n") // cut short
-	if got, err := worktreeBranchInUse(common, "free"); err == nil {
-		t.Errorf("truncated HEAD: in use=%v err=nil", got)
+	writeTestFile(t, head, "0123456789abc\n")
+	if used, err := worktreeBranchInUse(t.Context(), g, common, "free"); !used || err == nil {
+		t.Errorf("truncated HEAD: in use=%v err=%v", used, err)
+	}
+}
+
+// A registration Git reaches through a symlink still counts: a rebase of
+// "sym" recorded there must not leave the branch looking free.
+func TestWorktreeBranchInUseSymlinkedRegistration(t *testing.T) {
+	e, repo, _ := worktreeFixture(t)
+	g, err := newGitRunner(e, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	common := path.Join(repo, ".git")
+	testGit(t, e, repo, "branch", "sym")
+	linked := path.Join(t.TempDir(), "linked")
+	testGit(t, e, repo, "worktree", "add", "-q", "--detach", linked)
+	admin := strings.TrimSpace(testGit(t, e, linked, "rev-parse", "--absolute-git-dir"))
+	writeTestFile(t, path.Join(admin, "rebase-merge/head-name"), "refs/heads/sym\n")
+	moved := path.Join(t.TempDir(), "admin")
+	if err := os.Rename(admin, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, admin); err != nil {
+		t.Fatal(err)
+	}
+	if used, err := worktreeBranchInUse(t.Context(), g, common, "sym"); !used {
+		t.Fatalf("symlinked registration: in use=%v err=%v", used, err)
 	}
 }
 
@@ -359,22 +392,7 @@ func TestWorktreeCreateReportsTheBranchItCreated(t *testing.T) {
 	}
 }
 
-func TestWorktreeBranchInUseUnreadableAndRestore(t *testing.T) {
-	common := t.TempDir()
-	writeTestFile(t, path.Join(common, "HEAD"), "ref: refs/heads/main\n")
-	head := path.Join(common, "worktrees/a/HEAD")
-	writeTestFile(t, head, "ref: refs/heads/feat\n")
-	if err := os.Chmod(head, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(head, 0o644) })
-	if _, err := os.ReadFile(head); err == nil {
-		t.Skip("running with permissions that read mode-0 files")
-	}
-	if used, err := worktreeBranchInUse(common, "free"); err == nil {
-		t.Fatalf("unreadable HEAD: used=%v err=nil", used)
-	}
-
+func TestWorktreeBranchInUseRestoreAfterCancellation(t *testing.T) {
 	// A worktree that checks the branch out between the scan and the delete
 	// gets it back.
 	e, repo, base := worktreeFixture(t)
@@ -575,6 +593,149 @@ func TestWorktreeRemoveRefusesNestedWorktree(t *testing.T) {
 	}
 	if _, err := os.Stat(path.Join(inner, "work")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// git init -b is newer than the minimum Git version supported by worktree remove.
+func nestedRepositoryFixture(t *testing.T) (Env, string) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git unavailable")
+	}
+	e := testMethodEnv(t)
+	e.LookPath = func(name string) (string, error) {
+		if name == "git" {
+			return git, nil
+		}
+		return "", exec.ErrNotFound
+	}
+	repo := t.TempDir()
+	e.Getwd = func() (string, error) { return repo, nil }
+	testGit(t, e, repo, "init", "-q")
+	testGit(t, e, repo, "symbolic-ref", "HEAD", "refs/heads/main")
+	testGit(t, e, repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "base")
+	return e, repo
+}
+
+func TestWorktreeRemoveRefusesForeignRepositories(t *testing.T) {
+	e, repo := nestedRepositoryFixture(t)
+	res, err := createManagedWorktree(t.Context(), e, repo, worktreeCreateOptions{Name: "outer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, path.Join(repo, ".git/info/exclude"), "/.phroura/\n/node_modules/\n/.claude/\n")
+	foreign, independent := nestedRepositoryFixture(t)
+	standalone := "node_modules/deep/pkg/standalone"
+	linked := ".claude/cache/deep/linked"
+	testGit(t, foreign, independent, "clone", "-q", "--", independent, path.Join(res.Path, standalone))
+	testGit(t, foreign, independent, "worktree", "add", "-q", "--detach", path.Join(res.Path, linked))
+	for _, rel := range []string{standalone, linked} {
+		writeTestFile(t, path.Join(res.Path, rel, "unsaved"), "uncommitted\n")
+	}
+	t.Logf("git clean -n -d -x: %q", testGit(t, e, res.Path, "clean", "-n", "-d", "-x"))
+	for _, force := range []bool{false, true} {
+		_, err := removeManagedWorktree(t.Context(), e, repo, res.Path, worktreeRemoveOptions{Force: force, IgnoreSessions: true})
+		if err == nil || !strings.Contains(err.Error(), standalone) || !strings.Contains(err.Error(), linked) {
+			t.Errorf("force=%v: err=%v", force, err)
+		}
+	}
+	if code, stdout, stderr := runCLI(t, e, "worktree", "remove", "outer", "--force"); code != proto.ExitError || stdout != "" ||
+		!strings.Contains(stderr, standalone) || !strings.Contains(stderr, linked) {
+		t.Errorf("CLI: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	t.Setenv("SHELL", "/unknown")
+	peer := newServePeer(t, e)
+	peer.hello(t)
+	var started proto.GitRunResult
+	if err := peer.call(proto.MethodGitRun, proto.GitRunParams{Repo: repo, Op: proto.GitRunWorktreeRemove, Worktree: "outer", Force: true}, &started); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case n := <-peer.notifications:
+			if n.method != proto.NotifyGitJob {
+				continue
+			}
+			var job proto.GitJob
+			if err := json.Unmarshal(n.raw, &job); err != nil {
+				t.Fatal(err)
+			}
+			if job.Job != started.Job || job.State != proto.GitJobFailed || job.Reason != "" ||
+				!strings.Contains(job.Output, standalone) || !strings.Contains(job.Output, linked) {
+				t.Errorf("git.run: %+v", job)
+			}
+		case <-peer.ctx.Done():
+			t.Fatal("no git.job event")
+		}
+		break
+	}
+	for _, rel := range []string{standalone, linked} {
+		if got, err := os.ReadFile(path.Join(res.Path, rel, "unsaved")); err != nil || string(got) != "uncommitted\n" {
+			t.Errorf("%s: %q, %v", rel, got, err)
+		}
+	}
+}
+
+func TestWorktreeRemovePreservesGitSubmoduleRules(t *testing.T) {
+	e, repo := nestedRepositoryFixture(t)
+	m, module := nestedRepositoryFixture(t)
+	testGit(t, e, repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", "--", module, "deps/module")
+	testGit(t, e, repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "add submodule")
+	res, err := createManagedWorktree(t.Context(), e, repo, worktreeCreateOptions{Name: "with-module"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testGit(t, e, res.Path, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--", "deps/module")
+	marker, err := os.ReadFile(path.Join(res.Path, "deps/module/.git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("submodule gitfile: %s", marker)
+	if err := runWorktreeGitCLI(t.Context(), e, "git", repo, "worktree", "remove", "--", res.Path); err == nil || !strings.Contains(err.Error(), "submodules") {
+		t.Fatalf("git worktree remove: %v", err)
+	}
+	if _, err := removeManagedWorktree(t.Context(), e, repo, res.Path, worktreeRemoveOptions{IgnoreSessions: true}); err == nil || !strings.Contains(err.Error(), "submodules") {
+		t.Fatalf("unforced remove: %v", err)
+	}
+	const rel = "deps/module/node_modules/deep/other"
+	inside := path.Join(res.Path, rel)
+	testGit(t, m, module, "clone", "-q", "--", module, inside)
+	t.Logf("git clean -n -d -x with foreign repository inside tracked submodule: %q", testGit(t, e, res.Path, "clean", "-n", "-d", "-x"))
+	if _, err := removeManagedWorktree(t.Context(), e, repo, res.Path, worktreeRemoveOptions{Force: true}); err == nil || !strings.Contains(err.Error(), rel) {
+		t.Fatalf("nested foreign repository removal: %v", err)
+	}
+	if err := os.RemoveAll(inside); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := removeManagedWorktree(t.Context(), e, repo, res.Path, worktreeRemoveOptions{Force: true}); err != nil {
+		t.Fatalf("forced remove: %v", err)
+	}
+	if _, err := os.Stat(res.Path); !os.IsNotExist(err) {
+		t.Fatalf("worktree still exists: %v", err)
+	}
+}
+
+func TestWorktreeRemoveAllowsOrdinaryIgnoredFilesAndSymlinks(t *testing.T) {
+	e, repo := nestedRepositoryFixture(t)
+	_, independent := nestedRepositoryFixture(t)
+	res, err := createManagedWorktree(t.Context(), e, repo, worktreeCreateOptions{Name: "ignored"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, path.Join(repo, ".git/info/exclude"), "/.phroura/\n/node_modules/\n")
+	writeTestFile(t, path.Join(res.Path, "node_modules/pkg/ordinary"), "ignored file\n")
+	if err := os.Symlink(independent, path.Join(res.Path, "node_modules/pkg/link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := removeManagedWorktree(t.Context(), e, repo, res.Path, worktreeRemoveOptions{IgnoreSessions: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(res.Path); !os.IsNotExist(err) {
+		t.Fatalf("worktree still exists: %v", err)
+	}
+	if _, err := os.Stat(path.Join(independent, ".git")); err != nil {
+		t.Fatalf("symlink target was removed: %v", err)
 	}
 }
 
@@ -797,6 +958,52 @@ func TestWorktreeUnreadableHeadNamedAndGitReasonShown(t *testing.T) {
 	code, _, stderr = runCLI(t, e, "worktree", "remove", "bad", "--force")
 	if code == 0 || !strings.Contains(stderr, "git worktree failed (exit ") || !strings.Contains(stderr, "): ") {
 		t.Fatalf("remove: code=%d stderr=%q", code, stderr)
+	}
+}
+
+func TestWorktreeRemoveRefusesInvalidGitFile(t *testing.T) {
+	for _, name := range []string{"symlink", "malformed", "multiple-lines", "oversized", "directory"} {
+		t.Run(name, func(t *testing.T) {
+			e, repo := nestedRepositoryFixture(t)
+			res, err := createManagedWorktree(t.Context(), e, repo, worktreeCreateOptions{Name: "unsafe"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			marker := path.Join(res.Path, ".git")
+			switch name {
+			case "symlink":
+				if err := os.Rename(marker, path.Join(res.Path, "gitfile")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("gitfile", marker); err != nil {
+					t.Fatal(err)
+				}
+			case "malformed":
+				writeTestFile(t, marker, "this is not a gitdir line\n")
+			case "multiple-lines":
+				gitfile, err := os.ReadFile(marker)
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeTestFile(t, marker, string(gitfile)+"\n")
+			case "oversized":
+				writeTestFile(t, marker, "gitdir: "+strings.Repeat("x", 4096)+"\n")
+			case "directory":
+				if err := os.Remove(marker); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(marker, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			code, _, stderr := runCLI(t, e, "worktree", "remove", "unsafe", "--force")
+			if code != proto.ExitError || !strings.Contains(stderr, "cannot verify worktree Git directory") {
+				t.Fatalf("remove: code=%d stderr=%q", code, stderr)
+			}
+			if _, err := os.Lstat(marker); err != nil {
+				t.Fatalf("worktree marker was removed: %v", err)
+			}
+		})
 	}
 }
 

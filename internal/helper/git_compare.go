@@ -121,7 +121,7 @@ func (g gitRunner) worktreeState(ctx context.Context, r *proto.GitChangesResult)
 	var latest time.Time
 	var gitdir string
 	for _, flag := range []string{"--absolute-git-dir", "--git-common-dir"} {
-		out, err := g.run(ctx, "rev-parse", flag)
+		out, err := g.layout(ctx, "rev-parse", flag)
 		if err != nil {
 			continue
 		}

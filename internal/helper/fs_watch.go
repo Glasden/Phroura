@@ -49,7 +49,7 @@ func (s *serveState) watch(ctx context.Context, req *proto.Request, p proto.FSWa
 	if err != nil || !info.IsDir() {
 		return nil, proto.Errorf(proto.CodeNotFound, "watch directory does not exist")
 	}
-	backend, err := newWatchBackend(ctx, p)
+	backend, err := newWatchBackend(ctx, p, gitViewRoot(s.cli.env))
 	if err != nil {
 		return nil, err
 	}
@@ -110,6 +110,32 @@ func ignoredPath(name string, ignore []string) bool {
 		}
 	}
 	return false
+}
+
+// watchViewPath compares real paths so a symlinked HOME still identifies
+// the view root, even before serve creates it.
+func watchViewPath(watched, viewRoot string) (relative string, inside bool) {
+	if !path.IsAbs(viewRoot) {
+		return "", false
+	}
+	home, err := spawnRealDir(path.Dir(path.Dir(path.Dir(viewRoot))))
+	if err != nil {
+		return "", false
+	}
+	watched, err = spawnRealDir(watched)
+	if err != nil {
+		return "", false
+	}
+	viewRoot = path.Join(home, ".phroura", "run", "gitview")
+	relative, contains := strings.CutPrefix(viewRoot, strings.TrimSuffix(watched, "/")+"/")
+	if contains {
+		return relative, false
+	}
+	return "", watched == viewRoot || strings.HasPrefix(watched, viewRoot+"/")
+}
+
+func isWatchViewPath(relative, viewPath string) bool {
+	return viewPath != "" && (relative == viewPath || strings.HasPrefix(relative, viewPath+"/"))
 }
 
 // Pruning is handler-only; workers only close their done channel.
@@ -214,15 +240,23 @@ func (s *serveState) pollFiles(ctx context.Context, p proto.FSWatchParams) (map[
 		root = findGitRoot(p.Path)
 	}
 	if root != "" {
-		git, err := newGitRunner(s.cli.env, root)
+		git, err := newServeGitRunner(s.cli.env, root)
 		if err == nil {
-			out, err := git.run(ctx, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", p.Path)
+			git, err = git.openRead(ctx, false, "git repository lookup timed out")
+			if err != nil {
+				return nil, err
+			}
+			defer git.closeView()
+			out, err := git.run(ctx, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--", p.Path)
 			if err != nil {
 				return nil, err
 			}
 			for _, file := range parseGitStatus(out) {
 				if err := ctx.Err(); err != nil {
 					return nil, err
+				}
+				if file.Status == "?" && git.view.IsTemporaryPath(file.Path) {
+					continue
 				}
 				full := path.Join(root, file.Path)
 				relative := strings.TrimPrefix(full, strings.TrimSuffix(p.Path, "/")+"/")
@@ -237,7 +271,14 @@ func (s *serveState) pollFiles(ctx context.Context, p proto.FSWatchParams) (map[
 			return result, nil
 		}
 	}
+	viewPath, _ := watchViewPath(p.Path, gitViewRoot(s.cli.env))
 	err := walkDirectory(ctx, p.Path, p.Ignore, p.IsRecursive(), func(relative string, info os.FileInfo, _ *os.Root) error {
+		if isWatchViewPath(relative, viewPath) {
+			if p.IsRecursive() && info.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
 		if relative != "" {
 			if len(result) >= maxFSItems {
 				return errWatchLimit

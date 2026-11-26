@@ -679,3 +679,20 @@ func TestFactsLeafReplacementIsUnknown(t *testing.T) {
 		t.Fatalf("replacement was hashed: %+v", s)
 	}
 }
+
+func TestFactsGitCommandOutputLimit(t *testing.T) {
+	if _, err := exec.LookPath("head"); err != nil {
+		t.Skip("head is unavailable")
+	}
+	dir := t.TempDir()
+	executable := path.Join(dir, "git")
+	program := fmt.Sprintf("#!/bin/sh\nexec head -c %d /dev/zero\n", maxGitOutput+1)
+	if err := os.WriteFile(executable, []byte(program), 0700); err != nil {
+		t.Fatal(err)
+	}
+	run := gitRun{git: Git{Path: executable}, ctx: t.Context(), dir: dir}
+	out, err := run.run("status")
+	if out != nil || err == nil || err.Error() != "git output limit exceeded" {
+		t.Fatalf("git returned %d bytes, %v", len(out), err)
+	}
+}

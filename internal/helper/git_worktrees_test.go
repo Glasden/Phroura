@@ -327,11 +327,11 @@ func TestGitWorktreeStateRecords(t *testing.T) {
 	root := t.TempDir()
 	// 旧路径即使看起来像另一条状态，也必须合并进重命名记录。
 	a := []byte("R  missing\x00?? old\x00 M other\x00")
-	n, state := gitWorktreeState(root, a)
+	n, state := gitWorktreeState(root, a, nil)
 	if n != 2 || len(state) != sha256.Size*2 {
 		t.Fatalf("rename count=%d state=%q", n, state)
 	}
-	_, changed := gitWorktreeState(root, []byte("R  missing\x00?? different\x00 M other\x00"))
+	_, changed := gitWorktreeState(root, []byte("R  missing\x00?? different\x00 M other\x00"), nil)
 	if state == changed {
 		t.Fatal("rename source missing from fingerprint")
 	}
@@ -341,17 +341,17 @@ func TestGitWorktreeStateRecords(t *testing.T) {
 	if err := os.Symlink("target", path.Join(root, "link")); err != nil {
 		t.Fatal(err)
 	}
-	_, before := gitWorktreeState(root, []byte(" M link\x00"))
+	_, before := gitWorktreeState(root, []byte(" M link\x00"), nil)
 	writeTestFile(t, target, "second longer")
-	_, after := gitWorktreeState(root, []byte(" M link\x00"))
+	_, after := gitWorktreeState(root, []byte(" M link\x00"), nil)
 	if before != after {
 		t.Fatal("fingerprint followed symlink")
 	}
 	// 第 2001 条起只纳入状态记录。
 	out := []byte(strings.Repeat(" M missing\x00", maxGitFiles) + " M target\x00")
-	n, before = gitWorktreeState(root, out)
+	n, before = gitWorktreeState(root, out, nil)
 	writeTestFile(t, target, "third")
-	_, after = gitWorktreeState(root, out)
+	_, after = gitWorktreeState(root, out, nil)
 	if n != maxGitFiles+1 || before != after {
 		t.Fatal("lstat limit was not respected")
 	}
@@ -378,8 +378,8 @@ func TestNestedLinkedWorktree(t *testing.T) {
 			t.Fatalf("%q %q: %t", tc.name, tc.status, got)
 		}
 	}
-	n, state := gitWorktreeState(root, []byte("?? linked/\x00?? ordinary/\x00"))
-	n2, state2 := gitWorktreeState(root, []byte("?? ordinary/\x00"))
+	n, state := gitWorktreeState(root, []byte("?? linked/\x00?? ordinary/\x00"), nil)
+	n2, state2 := gitWorktreeState(root, []byte("?? ordinary/\x00"), nil)
 	if n != 1 || n2 != n || state != state2 {
 		t.Fatal("nested worktree contributed to fingerprint")
 	}

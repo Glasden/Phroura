@@ -1127,6 +1127,11 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 				// The card can outlive a connection failure; its claims stay with it.
 				c.keepWorktreeClaimsPending(f, rq)
 			}
+			var link *linkError
+			var timeout *timeoutError
+			if resumed != "" || errors.Is(err, errConnectionLost) || errors.As(err, &link) || errors.As(err, &timeout) {
+				c.reportRetainedDelegationWorktrees(rollbacks)
+			}
 		}
 		return c.delegateCallError(err, p.Children[0].Name)
 	}
@@ -1193,6 +1198,22 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 		return c.pollDelegationReceipt(metas, failures, f.bools["json"])
 	}
 	return c.waitDelegations(delegateWaitOptions{names: owned, timeout: f.timeout, noCheck: f.bools["no-check"], asJSON: f.bools["json"], initial: failures})
+}
+
+func (c *cli) reportRetainedDelegationWorktrees(rollbacks []*createdWorktreeRollback) {
+	for _, rb := range rollbacks {
+		if rb == nil {
+			continue
+		}
+		branch := ""
+		if rb.createdBranch != "" {
+			branch = " (created branch " + textsafe.Line(rb.createdBranch, 0) + ")"
+		} else if rb.initialBranch != "" {
+			branch = " (branch " + textsafe.Line(rb.initialBranch, 0) + ")"
+		}
+		c.stderr.printf("phroura: kept worktree %s%s; after checking that it is no longer in use, run: phroura worktree remove %s --delete-branch\n",
+			textsafe.Line(rb.wtPath, 0), branch, path.Base(rb.wtPath))
+	}
 }
 
 func (c *cli) delegateLaunchFailure(m proto.SpawnMeta, failure *proto.SpawnChildError) proto.DelegationEnvelope {

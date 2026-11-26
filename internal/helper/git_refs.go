@@ -76,13 +76,13 @@ func (g gitRunner) namedRefs(ctx context.Context, tags bool) ([]gitNamedRef, err
 // Keep all worktree HEADs: git.log's starts and git.refs's associations are
 // independent of the display cap on git.worktrees.
 func (g gitRunner) historyWorktrees(ctx context.Context) (heads []string, branches map[string]string, err error) {
-	out, e := g.run(ctx, "worktree", "list", "--porcelain", "-z")
+	out, e := g.layout(ctx, "worktree", "list", "--porcelain", "-z")
 	if e != nil && ctx.Err() == nil {
 		// Git before 2.36 has no -z, as gitWorktrees allows for: its lines
 		// are the same records.
 		var exit *exec.ExitError
 		if errors.As(e, &exit) {
-			if out, e = g.run(ctx, "worktree", "list", "--porcelain"); e == nil {
+			if out, e = g.layout(ctx, "worktree", "list", "--porcelain"); e == nil {
 				out = bytes.ReplaceAll(out, []byte{'\n'}, []byte{0})
 			}
 		}
@@ -118,27 +118,32 @@ func (g gitRunner) historyWorktrees(ctx context.Context) (heads []string, branch
 	return heads, branches, nil
 }
 
-func (g gitRunner) defaultBranch(ctx context.Context, refs []gitNamedRef) string {
-	remotes, err := g.run(ctx, "remote")
-	if err == nil {
-		names := strings.Fields(string(remotes))
-		remote := ""
-		for _, name := range names {
-			if name == "origin" {
-				remote = "origin"
-			}
+func (g gitRunner) remoteNames(ctx context.Context) ([]string, error) {
+	out, err := g.run(ctx, "remote")
+	if err != nil || len(out) == 0 {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\n"), "\n"), nil
+}
+
+func (g gitRunner) defaultBranch(ctx context.Context, refs []gitNamedRef, remoteNames []string) string {
+	remote := ""
+	for _, name := range remoteNames {
+		if name == "origin" {
+			remote = "origin"
+			break
 		}
-		if remote == "" && len(names) == 1 {
-			remote = names[0]
-		}
-		if remote != "" {
-			out, e := g.run(ctx, "symbolic-ref", "-q", "refs/remotes/"+remote+"/HEAD")
-			if e == nil {
-				name := strings.TrimPrefix(strings.TrimSuffix(string(out), "\n"), "refs/remotes/")
-				for _, ref := range refs {
-					if ref.kind == proto.GitRefRemote && ref.name == name {
-						return name
-					}
+	}
+	if remote == "" && len(remoteNames) == 1 {
+		remote = remoteNames[0]
+	}
+	if remote != "" {
+		out, err := g.run(ctx, "symbolic-ref", "-q", "refs/remotes/"+remote+"/HEAD")
+		if err == nil {
+			name := strings.TrimPrefix(strings.TrimSuffix(string(out), "\n"), "refs/remotes/")
+			for _, ref := range refs {
+				if ref.kind == proto.GitRefRemote && ref.name == name {
+					return name
 				}
 			}
 		}
@@ -156,18 +161,11 @@ func (g gitRunner) defaultBranch(ctx context.Context, refs []gitNamedRef) string
 func (s *serveState) gitRefs(ctx context.Context, p proto.GitRefsParams) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	g, err := newGitRunner(s.cli.env, p.Repo)
+	g, err := s.openGitRead(ctx, p.Repo, false, "git reference lookup timed out")
 	if err != nil {
 		return nil, err
 	}
-	root, err := g.root(ctx)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, proto.Errorf(proto.CodeInternalError, "git reference lookup timed out")
-		}
-		return nil, err
-	}
-	g.repo = root
+	defer g.closeView()
 	refs, err := g.namedRefs(ctx, false)
 	if err != nil {
 		return nil, err
@@ -184,7 +182,17 @@ func (s *serveState) gitRefs(ctx context.Context, p proto.GitRefsParams) (any, e
 		}
 		return refs[i].name < refs[j].name
 	})
-	r := proto.GitRefsResult{Default: g.defaultBranch(ctx, refs), Branches: []proto.GitBranch{}, Remotes: []proto.GitBranch{}}
+	remoteNames, _ := g.remoteNames(ctx)
+	r := proto.GitRefsResult{Default: g.defaultBranch(ctx, refs, remoteNames), Branches: []proto.GitBranch{}, Remotes: []proto.GitBranch{}}
+	sort.Strings(remoteNames)
+	for _, name := range remoteNames {
+		if len(r.RemoteNames) >= proto.MaxGitRemoteNames {
+			break
+		}
+		if proto.ValidGitBranch(name) {
+			r.RemoteNames = append(r.RemoteNames, name)
+		}
+	}
 	for _, ref := range refs {
 		if ref.kind == proto.GitRefTag {
 			continue

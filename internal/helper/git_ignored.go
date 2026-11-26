@@ -16,16 +16,11 @@ import (
 func (s *serveState) gitIgnored(ctx context.Context, p proto.GitIgnoredParams) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	g, err := newGitRunner(s.cli.env, p.Dir)
+	g, err := s.openGitRead(ctx, p.Dir, true, "git repository lookup timed out")
 	if err != nil {
 		return nil, err
 	}
-	if _, err = g.root(ctx); err != nil {
-		if ctx.Err() != nil {
-			return nil, proto.Errorf(proto.CodeInternalError, "git repository lookup timed out")
-		}
-		return nil, err
-	}
+	defer g.closeView()
 	var input bytes.Buffer
 	names := make(map[string]string, len(p.Names))
 	for _, name := range p.Names {

@@ -24,29 +24,47 @@ var gitOutputGrace = time.Second
 // Alternatives and sequences refer to other rows rather than duplicating argv.
 type gitRunCommand struct {
 	op, form, command, stdin string
-	argv                     []string
+	argv, alternate          []string
 }
 
 var gitRunCommands = []gitRunCommand{
-	{"stage", "paths", "add -A --pathspec-from-file=- --pathspec-file-nul", "路径，NUL 分隔", []string{"add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"}},
-	{"unstage", "paths", "reset -q --pathspec-from-file=- --pathspec-file-nul", "路径", []string{"reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"}},
-	{"discard", "paths", "restore --worktree --pathspec-from-file=- --pathspec-file-nul", "路径", []string{"restore", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"}},
-	{"discard", "untracked", "不跑 git，见下", "", nil},
-	{"commit", "", "commit -F -；amend 时 commit --amend -F -", "提交信息", []string{"commit", "-F", "-"}},
-	{"commit", "paths", "先按 stage 那一行暂存，成功了再按上一行提交", "", nil},
-	{"stage", "hunk", "apply --cached --whitespace=nowarn -", "serve 拼的补丁", []string{"apply", "--cached", "--whitespace=nowarn", "-"}},
-	{"unstage", "hunk", "apply --cached --whitespace=nowarn -", "补丁", []string{"apply", "--cached", "--whitespace=nowarn", "-"}},
-	{"discard", "hunk", "apply --whitespace=nowarn -", "补丁", []string{"apply", "--whitespace=nowarn", "-"}},
-	{proto.GitRunWorktreeAdd, "", "--git-dir=<公共目录> worktree add -b <分支> -- <路径> <基准>；已有分支省去 -b；detach 时换 --detach", "", nil},
-	{proto.GitRunWorktreeRemove, "", "--git-dir=<公共目录> worktree remove [--force] -- <路径>；deleteBranch 时再跑 --git-dir=<公共目录> update-ref -d refs/heads/<分支> <哈希>（分支没有提交或仍被别的 worktree 使用时不删）", "", nil},
+	{"stage", "paths", "add -A --pathspec-from-file=- --pathspec-file-nul", "路径，NUL 分隔", []string{"add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"}, nil},
+	{"unstage", "paths", "reset -q --pathspec-from-file=- --pathspec-file-nul", "路径", []string{"reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"}, nil},
+	{"discard", "paths", "restore --worktree --pathspec-from-file=- --pathspec-file-nul", "路径", []string{"restore", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"}, nil},
+	{"discard", "untracked", "不跑 git，见下", "", nil, nil},
+	{"commit", "", "commit -F -；amend 时 commit --amend -F -", "提交信息", []string{"commit", "-F", "-"}, []string{"commit", "--amend", "-F", "-"}},
+	{"commit", "paths", "先按 stage 那一行暂存，成功了再按上一行提交", "", nil, nil},
+	{"stage", "hunk", "apply --cached --whitespace=nowarn -", "serve 拼的补丁", []string{"apply", "--cached", "--whitespace=nowarn", "-"}, nil},
+	{"unstage", "hunk", "apply --cached --whitespace=nowarn -", "补丁", []string{"apply", "--cached", "--whitespace=nowarn", "-"}, nil},
+	{"discard", "hunk", "apply --whitespace=nowarn -", "补丁", []string{"apply", "--whitespace=nowarn", "-"}, nil},
+	{proto.GitRunWorktreeAdd, "", "--git-dir=<公共目录> worktree add -b <分支> -- <路径> <基准>；已有分支省去 -b；detach 时换 --detach", "", nil, nil},
+	{proto.GitRunWorktreeRemove, "", "--git-dir=<公共目录> worktree remove [--force] -- <路径>；deleteBranch 时再跑 --git-dir=<公共目录> update-ref --no-deref -d refs/heads/<分支> <哈希>（分支没有提交或仍被别的 worktree 使用时不删）", "", nil, nil},
+	{proto.GitRunSwitch, "", "switch --no-guess -- <分支>", "", []string{"switch", "--no-guess", "--", "<分支>"}, nil},
+	{proto.GitRunBranchCreate, "", "branch --no-track -- <分支> <基准的哈希>；track 时 branch --track -- <分支> refs/remotes/<基准>", "",
+		[]string{"branch", "--no-track", "--", "<分支>", "<基准的哈希>"}, []string{"branch", "--track", "--", "<分支>", "refs/remotes/<基准>"}},
+	{proto.GitRunBranchCreate, "switch", "switch --no-track -c <分支> -- <基准的哈希>；track 时 switch --track -c <分支> -- refs/remotes/<基准>", "",
+		[]string{"switch", "--no-track", "-c", "<分支>", "--", "<基准的哈希>"}, []string{"switch", "--track", "-c", "<分支>", "--", "refs/remotes/<基准>"}},
+	{proto.GitRunBranchDelete, "", "branch -d -- <分支>；force 时 branch -D -- <分支>", "",
+		[]string{"branch", "-d", "--", "<分支>"}, []string{"branch", "-D", "--", "<分支>"}},
+	{proto.GitRunFetch, "", "fetch", "", []string{"fetch"}, nil},
+	{proto.GitRunPull, "", "pull --no-rebase --ff-only", "", []string{"pull", "--no-rebase", "--ff-only"}, nil},
+	{proto.GitRunPush, "", "push -- <远端> refs/heads/<分支>:<远端的引用>", "", []string{"push", "--", "<远端>", "refs/heads/<分支>:<远端的引用>"}, nil},
+	{proto.GitRunPush, "remote", "push -u -- <远端> refs/heads/<分支>:refs/heads/<分支>", "", []string{"push", "-u", "--", "<远端>", "refs/heads/<分支>:refs/heads/<分支>"}, nil},
 }
 
-func gitRunArgv(op, form string, amend bool) []string {
+func gitRunArgv(op, form string, alternate bool, replacements ...string) []string {
 	for _, r := range gitRunCommands {
 		if r.op == op && r.form == form {
-			args := append([]string{}, r.argv...)
-			if op == proto.GitRunCommit && amend {
-				args = append([]string{"commit", "--amend"}, args[1:]...)
+			argv := r.argv
+			if alternate {
+				argv = r.alternate
+			}
+			args := append([]string{}, argv...)
+			if len(replacements) > 0 {
+				replacer := strings.NewReplacer(replacements...)
+				for i, arg := range args {
+					args[i] = replacer.Replace(arg)
+				}
 			}
 			return args
 		}
@@ -84,7 +102,7 @@ func (s *serveState) gitRun(ctx context.Context, req *proto.Request, p proto.Git
 	if !proto.GitRunSupported(toolVersion(readCtx, s.cli.env, "git", "--version", "git version ")) {
 		return nil, proto.Errorf(proto.CodeUnsupported, "git 2.25 or later is required")
 	}
-	g, err := newGitRunner(s.cli.env, p.Repo)
+	g, err := newServeGitRunner(s.cli.env, p.Repo)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +111,7 @@ func (s *serveState) gitRun(ctx context.Context, req *proto.Request, p proto.Git
 		return nil, err
 	}
 	g.repo = root
-	common, err := g.run(readCtx, "rev-parse", "--git-common-dir")
+	common, err := g.layout(readCtx, "rev-parse", "--git-common-dir")
 	if err != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "git common directory lookup failed")
 	}
@@ -218,7 +236,9 @@ func gitUntracked(ctx context.Context, g gitRunner, names []string) (*os.Root, b
 	}
 	allowed := map[string]bool{}
 	for _, name := range strings.Split(string(out), "\x00") {
-		allowed[name] = true
+		if !g.view.IsTemporaryPath(name) {
+			allowed[name] = true
+		}
 	}
 	root, err := os.OpenRoot(g.repo)
 	if err != nil {
@@ -247,6 +267,7 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 		if ctx.Err() != nil && !worktreeRemoved {
 			event.Exit = nil
 			event.Commit = nil
+			event.Branch = nil
 			event.Reason = ""
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				event.State = proto.GitJobFailed
@@ -260,6 +281,9 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 					event.Reason = proto.GitJobSign
 				}
 			}
+		} else if event.State == proto.GitJobFailed && event.Exit != nil && proto.GitRunSync(j.p.Op) && event.Reason == "" && gitSyncAuthFailure(event.Output) {
+			// A confirmed divergence from the read runner takes precedence.
+			event.Reason = proto.GitJobAuth
 		}
 		exit := "none"
 		if event.Exit != nil {
@@ -268,6 +292,7 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 		s.diagnostic(fmt.Sprintf("git job op=%s state=%s exit=%s elapsedMs=%d", j.p.Op, event.State, exit, event.ElapsedMs))
 	}()
 	p, g := j.p, j.g
+	g.releaseView()
 	if ctx.Err() != nil {
 		return
 	}
@@ -296,6 +321,14 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 			return
 		}
 	}
+	if len(p.Untracked) > 0 || p.Amend {
+		var err error
+		g, err = g.withReadView(ctx, g.repo)
+		if err != nil {
+			return
+		}
+		defer g.releaseView()
+	}
 	var untracked *os.Root
 	if len(p.Untracked) > 0 {
 		var ok bool
@@ -317,7 +350,9 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 		}
 	}
 
+	g.releaseView()
 	executable := gitWriteExecutable(env, g.executable)
+
 	runIn := func(repoDir string, argv []string, input string) bool {
 		if ctx.Err() != nil {
 			return false
@@ -385,6 +420,7 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 			Base:         p.Base,
 			Detach:       p.Detach,
 			ExpectCommon: j.common,
+			ViewRoot:     g.viewRoot,
 			CustomExec:   execWorktree,
 		})
 		if err != nil {
@@ -405,6 +441,7 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 			ExpectedHead:        p.Head,
 			CheckExpectedBranch: p.Branch != "" || p.Detach,
 			ExpectCommon:        j.common,
+			ViewRoot:            g.viewRoot,
 			Tmux:                &s.tmux,
 			CustomExec:          execWorktree,
 			BranchExec:          execWorktreeBranch,
@@ -423,6 +460,14 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 			BranchDeleted: res.BranchDeleted,
 			Warning:       res.Warning,
 		}
+	case p.Op == proto.GitRunSwitch || p.Op == proto.GitRunBranchCreate || p.Op == proto.GitRunBranchDelete:
+		if !runGitBranchJob(ctx, g, p, &event, output, run) {
+			return
+		}
+	case proto.GitRunSync(p.Op):
+		if !runGitSyncJob(ctx, g, p, &event, run) {
+			return
+		}
 	case p.IsHunk():
 		if !run(gitRunArgv(p.Op, "hunk", false), patch) {
 			return
@@ -434,19 +479,7 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 		if !run(gitRunArgv(p.Op, "", p.Amend), p.Message) {
 			return
 		}
-		hash, err := g.revision(ctx, "HEAD")
-		if err == nil {
-			files, e := g.run(ctx, "diff-tree", "--no-ext-diff", "--no-textconv", "--root", "--no-commit-id", "--name-only", "-r", "-z", hash, "--")
-			// diff-tree omits merge commits unless their first parent is explicit.
-			parents, e2 := g.run(ctx, "rev-list", "--parents", "-n", "1", hash, "--")
-			fields := strings.Fields(string(parents))
-			if e2 == nil && len(fields) > 1 {
-				files, e = g.run(ctx, "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", fields[1], hash, "--")
-			}
-			if e == nil {
-				event.Commit = &proto.GitJobCommit{Hash: hash, Files: strings.Count(string(files), "\x00")}
-			}
-		}
+		event.Commit = gitCommitMetadata(ctx, g)
 	default:
 		if len(p.Paths) > 0 && !run(gitRunArgv(p.Op, "paths", false), gitPathsInput(p.Paths)) {
 			return
@@ -471,6 +504,28 @@ func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (even
 	event.State = proto.GitJobDone
 	return
 }
+func gitCommitMetadata(ctx context.Context, g gitRunner) *proto.GitJobCommit {
+	g, err := g.withReadView(ctx, g.repo)
+	if err != nil {
+		return nil
+	}
+	defer g.closeView()
+	hash, err := g.revision(ctx, "HEAD")
+	if err == nil {
+		files, e := g.run(ctx, "diff-tree", "--no-ext-diff", "--no-textconv", "--root", "--no-commit-id", "--name-only", "-r", "-z", hash, "--")
+		// diff-tree omits merge commits unless their first parent is explicit.
+		parents, e2 := g.run(ctx, "rev-list", "--parents", "-n", "1", hash, "--")
+		fields := strings.Fields(string(parents))
+		if e2 == nil && len(fields) > 1 {
+			files, e = g.run(ctx, "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", fields[1], hash, "--")
+		}
+		if e == nil {
+			return &proto.GitJobCommit{Hash: hash, Files: strings.Count(string(files), "\x00")}
+		}
+	}
+	return nil
+}
+
 func gitWriteExecutable(env []string, fallback string) string {
 	foundPath := false
 	var search string

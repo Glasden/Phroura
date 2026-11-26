@@ -3,10 +3,12 @@ package helper
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"phroura/internal/proto"
 )
@@ -147,20 +149,36 @@ func TestGitResponseLimits(t *testing.T) {
 		t.Fatalf("files=%d truncated=%v", len(result.Files), result.Truncated)
 	}
 }
-func TestGitKeepsCleanFilters(t *testing.T) {
+func TestGitChangesNeverRunsCleanFilters(t *testing.T) {
 	e, repo := tempGit(t)
-	testGit(t, e, repo, "config", "filter.test.clean", "tr a-z A-Z")
+	marker := path.Join(t.TempDir(), "ran")
+	testGit(t, e, repo, "config", "filter.test.clean", "touch "+marker+"; tr a-z A-Z")
 	writeTestFile(t, path.Join(repo, ".gitattributes"), "file filter=test\n")
 	writeTestFile(t, path.Join(repo, "file"), "lower\n")
 	testGit(t, e, repo, "add", "--", ".")
 	testGit(t, e, repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "filtered")
-	s := serveState{cli: &cli{env: e}}
-	got, err := s.gitChanges(context.Background(), proto.GitChangesParams{Repo: repo})
-	if err != nil {
+	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.(proto.GitChangesResult).Files) != 0 {
-		t.Fatal("clean filter was disabled")
+	// Stale stat information makes git read the file again, through its
+	// filter when one is configured.
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(path.Join(repo, "file"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	s := serveState{cli: &cli{env: e}}
+	for _, split := range []bool{false, true} {
+		if _, err := s.gitChanges(context.Background(), proto.GitChangesParams{Repo: repo, Split: split}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(marker); err == nil {
+			t.Fatalf("split=%v: the repository's clean filter ran (ADR-0121)", split)
+		}
+	}
+	// The same read outside serve runs it: the test still sets the trap.
+	testGit(t, e, repo, "diff", "--numstat", "HEAD")
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("plain git did not run the filter; the test proves nothing")
 	}
 }
 

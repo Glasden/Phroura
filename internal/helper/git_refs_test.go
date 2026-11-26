@@ -2,13 +2,46 @@ package helper
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
 	"phroura/internal/proto"
 )
+
+func TestGitRefsRemoteNames(t *testing.T) {
+	e, repo := tempGit(t)
+	s := serveState{cli: &cli{env: e}}
+	encoded, err := json.Marshal(historyRefs(t, &s, repo))
+	if err != nil || strings.Contains(string(encoded), `"remoteNames"`) {
+		t.Fatalf("refs without remotes = %s, %v", encoded, err)
+	}
+
+	for _, name := range []string{"zulu", "nested/team", "alpha"} {
+		testGit(t, e, repo, "remote", "add", name, "https://example.invalid/repo")
+	}
+	testGit(t, e, repo, "config", "remote.bad name.url", "https://example.invalid/repo")
+	got := historyRefs(t, &s, repo)
+	if !slices.Equal(got.RemoteNames, []string{"alpha", "nested/team", "zulu"}) || len(got.Remotes) != 0 {
+		t.Fatalf("refs with configured remotes = %+v", got)
+	}
+
+	want := []string{"alpha"}
+	for i := 0; i < proto.MaxGitRemoteNames; i++ {
+		name := fmt.Sprintf("batch-%02d", i)
+		testGit(t, e, repo, "remote", "add", name, "https://example.invalid/repo")
+		if len(want) < proto.MaxGitRemoteNames {
+			want = append(want, name)
+		}
+	}
+	got = historyRefs(t, &s, repo)
+	if !slices.Equal(got.RemoteNames, want) || got.Truncated {
+		t.Fatalf("remote names = %v, truncated = %t, want %v", got.RemoteNames, got.Truncated, want)
+	}
+}
 
 func historyRefs(t *testing.T, s *serveState, repo string) proto.GitRefsResult {
 	t.Helper()

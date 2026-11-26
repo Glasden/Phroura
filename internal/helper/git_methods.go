@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"phroura/internal/gitview"
 	"phroura/internal/proto"
 )
 
@@ -28,6 +29,8 @@ type gitRunner struct {
 	executable, repo string
 	env              Env
 	readFlags        []string
+	viewRoot         string
+	view             *gitview.View
 }
 
 func newGitRunner(e Env, repo string) (gitRunner, error) {
@@ -53,21 +56,18 @@ func (g gitRunner) runCommand(ctx context.Context, args ...string) ([]byte, erro
 	return g.runCommandInput(ctx, nil, args...)
 }
 func (g gitRunner) runCommandInput(ctx context.Context, input io.Reader, args ...string) ([]byte, error) {
+	if g.viewRoot != "" && g.view == nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "git configuration view failed")
+	}
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, g.executable, args...)
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = input
-	for _, variable := range os.Environ() {
-		key, _, _ := strings.Cut(variable, "=")
-		if !strings.HasPrefix(key, "GIT_") && key != "LC_ALL" && key != "HOME" {
-			cmd.Env = append(cmd.Env, variable)
-		}
+	cmd.Env = g.environment()
+	if g.view != nil {
+		cmd.Env = g.view.Environment(cmd.Env)
 	}
-	if home, err := g.env.homeDir(); err == nil {
-		cmd.Env = append(cmd.Env, "HOME="+home)
-	}
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C")
 	output := &limitedCommandOutput{limit: 16 << 20}
 	cmd.Stdout = output
 	cmd.Stderr = io.Discard
@@ -78,31 +78,46 @@ func (g gitRunner) runCommandInput(ctx context.Context, input io.Reader, args ..
 	if output.overflow {
 		return nil, proto.Errorf(proto.CodeTooLarge, "git output exceeds limit")
 	}
-	out := output.Bytes()
+	out := output.buf.Bytes()
 	if out == nil {
 		out = []byte{}
 	}
 	return out, err
 }
 
+func (g gitRunner) environment() []string {
+	var env []string
+	for _, variable := range os.Environ() {
+		key, _, _ := strings.Cut(variable, "=")
+		if !strings.HasPrefix(key, "GIT_") && key != "LC_ALL" && key != "HOME" {
+			env = append(env, variable)
+		}
+	}
+	if home, err := g.env.homeDir(); err == nil {
+		env = append(env, "HOME="+home)
+	}
+	env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C")
+	return env
+}
+
 type limitedCommandOutput struct {
-	bytes.Buffer
+	buf      bytes.Buffer
 	limit    int
 	overflow bool
 }
 
 func (b *limitedCommandOutput) Write(p []byte) (int, error) {
 	n := len(p)
-	left := b.limit - b.Len()
+	left := b.limit - b.buf.Len()
 	if len(p) > left {
 		b.overflow = true
 		p = p[:left]
 	}
-	b.Buffer.Write(p)
+	b.buf.Write(p)
 	return n, nil
 }
 func (g gitRunner) root(ctx context.Context) (string, error) {
-	out, err := g.run(ctx, "rev-parse", "--show-toplevel")
+	out, err := g.layout(ctx, "rev-parse", "--show-toplevel")
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", proto.Errorf(proto.CodeInternalError, "git repository lookup timed out")
@@ -229,7 +244,7 @@ func gitUnmerged(x, y byte) bool {
 }
 
 func (g gitRunner) diff(ctx context.Context, base string, staged bool, kind string, paths ...string) ([]byte, error) {
-	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--find-renames", kind, "-z"}
+	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--find-renames", kind, "-z"}
 	if staged {
 		args = append(args, "--cached")
 	}
@@ -296,15 +311,12 @@ func parseNumstat(out []byte) map[string]lineCounts {
 func (s *serveState) gitChanges(ctx context.Context, p proto.GitChangesParams) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	g, err := newGitRunner(s.cli.env, p.Repo)
+	g, err := s.openGitRead(ctx, p.Repo, false, "git repository lookup timed out")
 	if err != nil {
 		return nil, err
 	}
-	root, err := g.root(ctx)
-	if err != nil {
-		return nil, err
-	}
-	g.repo = root
+	defer g.closeView()
+	root := g.repo
 	base, head, compared, err := g.comparison(ctx, p)
 	if err != nil {
 		return nil, err
@@ -330,15 +342,9 @@ func (s *serveState) gitChanges(ctx context.Context, p proto.GitChangesParams) (
 		limitGitChanges(&result)
 		return result, nil
 	}
-	if p.Split {
-		g, err = g.withoutFilters(ctx)
-		if err != nil {
-			return nil, err
-		}
-	}
 	// Preserve staged and working changes separately when both affect one file.
 	// Both old sides are base, matching fileVersions' explicit staged switch.
-	status, err := g.run(ctx, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--")
+	status, err := g.run(ctx, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--")
 	if err != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "git status failed")
 	}
@@ -362,7 +368,7 @@ func (s *serveState) gitChanges(ctx context.Context, p proto.GitChangesParams) (
 		}
 	}
 	for _, file := range parseGitStatus(status) {
-		if file.Status == "?" {
+		if file.Status == "?" && !g.view.IsTemporaryPath(file.Path) {
 			untracked = append(untracked, file)
 		}
 	}
@@ -490,15 +496,12 @@ func (g gitRunner) blob(ctx context.Context, spec string) ([]byte, bool, error) 
 func (s *serveState) gitFileVersions(ctx context.Context, p proto.GitFileVersionsParams) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	g, err := newGitRunner(s.cli.env, p.Repo)
+	g, err := s.openGitRead(ctx, p.Repo, false, "git repository lookup timed out")
 	if err != nil {
 		return nil, err
 	}
-	root, err := g.root(ctx)
-	if err != nil {
-		return nil, err
-	}
-	g.repo = root
+	defer g.closeView()
+	root := g.repo
 	hash, _, compared, err := g.comparison(ctx, p.Changes())
 	if err != nil {
 		return nil, err
@@ -632,8 +635,7 @@ func gitVersionMetadata(ctx context.Context, g gitRunner, name string, split, st
 	r.Hunks = true
 }
 
-// Legacy combined comparisons retain their existing filter semantics. Split
-// reads, which power the write panel, must never invoke a clean/process driver.
+// withoutFilters retains the CLI’s existing filter overrides.
 func (g gitRunner) withoutFilters(ctx context.Context) (gitRunner, error) {
 	out, err := g.run(ctx, "config", "-z", "--name-only", "--get-regexp", `^filter\..*\.(clean|process|required)$`)
 	if err != nil {
@@ -660,9 +662,11 @@ func (g gitRunner) withoutFilters(ctx context.Context) (gitRunner, error) {
 	return g, nil
 }
 
-// forWorktree returns a filter-isolated runner configured against wtPath so
-// per-worktree extensions.worktreeConfig filters cannot execute on auto reads.
+// forWorktree opens a new read scope. The caller closes it when finished.
 func (g gitRunner) forWorktree(ctx context.Context, wtPath string) (gitRunner, error) {
-	r := gitRunner{executable: g.executable, repo: wtPath, env: g.env}
+	r := gitRunner{executable: g.executable, repo: wtPath, env: g.env, viewRoot: g.viewRoot}
+	if r.viewRoot != "" {
+		return r.withReadView(ctx, wtPath)
+	}
 	return r.withoutFilters(ctx)
 }

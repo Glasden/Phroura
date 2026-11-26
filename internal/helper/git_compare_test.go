@@ -204,7 +204,7 @@ func TestGitCompareWorktreeState(t *testing.T) {
 	// Read metadata failures are optional and cannot fail the core comparison.
 	tool := path.Join(t.TempDir(), "git")
 	real := g.executable
-	writeTestFile(t, tool, "#!/bin/sh\ncase \"$*\" in *'for-each-ref'*|*'rev-parse --absolute-git-dir'*|*'rev-parse --git-common-dir'*) exit 1;; esac\nexec "+shellQuote(real)+" \"$@\"\n")
+	writeTestFile(t, tool, "#!/bin/sh\ncase \"$*\" in *'for-each-ref'*|*'rev-parse --absolute-git-dir'|*'rev-parse --git-common-dir') exit 1;; esac\nexec "+shellQuote(real)+" \"$@\"\n")
 	if err := os.Chmod(tool, 0700); err != nil {
 		t.Fatal(err)
 	}

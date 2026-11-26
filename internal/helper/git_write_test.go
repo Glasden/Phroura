@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -36,7 +37,7 @@ func runGitTestJob(t *testing.T, s *serveState, repo string, p proto.GitRunParam
 	if err := p.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	g, err := newGitRunner(s.cli.env, repo)
+	g, err := newServeGitRunner(s.cli.env, repo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,17 +276,26 @@ func TestGitRunCommandProtocolTable(t *testing.T) {
 		rows = append(rows, cells)
 	}
 	var want [][]string
+	alternateLabels := map[string]string{proto.GitRunCommit: "amend", proto.GitRunBranchCreate: "track", proto.GitRunBranchDelete: "force"}
 	for _, r := range gitRunCommands {
 		want = append(want, []string{r.op, r.form, r.command, r.stdin})
-		if r.argv != nil && r.op != "commit" && strings.Join(r.argv, " ") != r.command {
+		if r.argv == nil {
+			continue
+		}
+		command := strings.Join(gitRunArgv(r.op, r.form, false), " ")
+		if r.alternate != nil {
+			label, ok := alternateLabels[r.op]
+			if !ok {
+				t.Fatalf("missing alternate label: %s/%s", r.op, r.form)
+			}
+			command += "；" + label + " 时 " + strings.Join(gitRunArgv(r.op, r.form, true), " ")
+		}
+		if command != r.command {
 			t.Fatalf("argv diverged: %s/%s", r.op, r.form)
 		}
 	}
 	if !reflect.DeepEqual(rows, want) {
 		t.Fatalf("protocol table=%v, implementation=%v", rows, want)
-	}
-	if strings.Join(gitRunArgv("commit", "", false), " ")+"；amend 时 "+strings.Join(gitRunArgv("commit", "", true), " ") != gitRunCommands[4].command {
-		t.Fatal("commit argv diverged")
 	}
 }
 func gitPeerRun(t *testing.T, p *servePeer, params proto.GitRunParams) string {
@@ -630,9 +640,17 @@ func TestGitRunLiteralPathsAndStageFailure(t *testing.T) {
 	if j.State != "failed" || j.Exit == nil || *j.Exit == 0 || j.Commit != nil {
 		t.Fatalf("stage failure=%+v", j)
 	}
-	g, _ := newGitRunner(e, repo)
-	if _, err := g.revision(context.Background(), "HEAD"); err == nil {
-		t.Fatal("commit ran after stage failed")
+	g, err := newGitRunner(e, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headMissing := func() bool {
+		out, err := g.run(t.Context(), "rev-parse", "--verify", "--quiet", "HEAD")
+		var exit *exec.ExitError
+		return len(out) == 0 && errors.As(err, &exit) && exit.ExitCode() == 1
+	}
+	if !headMissing() {
+		t.Fatal("HEAD is no longer unborn after staging failed")
 	}
 	// The first add can race with other index changes: commit records the actual
 	// index at execution, including files already staged before this request.
@@ -641,6 +659,9 @@ func TestGitRunLiteralPathsAndStageFailure(t *testing.T) {
 	gitJobDone(t, j)
 	if j.Commit == nil || j.Commit.Files != 7 {
 		t.Fatal("did not count the executed index")
+	}
+	if headMissing() {
+		t.Fatal("HEAD check missed a successfully created commit")
 	}
 }
 func TestGitRunUnstageUnbornAndUntrackedRefusals(t *testing.T) {
@@ -986,7 +1007,7 @@ func TestGitWorktreesFiltersAndRemoveEdgeCases(t *testing.T) {
 		wtCancel := canonicalWorktreePath(path.Join(repo, ".phroura/worktrees/cancelafter"))
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		g, _ := newGitRunner(e, repo)
+		g, _ := newServeGitRunner(e, repo)
 		realGit, _ := exec.LookPath("git")
 		fakeBin := t.TempDir()
 		fakeGit := path.Join(fakeBin, "git")

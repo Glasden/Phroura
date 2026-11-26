@@ -743,6 +743,7 @@ func TestDelegateCLIWorktreeSugar(t *testing.T) {
 
 		// 2. Transport drop (connection closed mid-reply) must NOT roll back.
 		dropWT := path.Join(repo, ".phroura/worktrees/dropme")
+		otherWT := path.Join(repo, ".phroura/worktrees/dropsecond")
 		term2 := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, conn *proto.Conn) (any, error) {
 			if req.Method == proto.MethodAgentPresets {
 				return delegateCLIPresets(), nil
@@ -752,9 +753,30 @@ func TestDelegateCLIWorktreeSugar(t *testing.T) {
 		}})
 		e2 := delegateCLITerminalEnv(e, term2)
 		f2 := delegateCLIBrief(t, e2, "drop.md", "preset: impl\nworktree: dropme\n---\n# drop\nWork.")
-		_, _, _ = runCLI(t, e2, "delegate", f2)
-		if _, err := os.Stat(dropWT); err != nil {
-			t.Fatalf("worktree rolled back on transport drop: %v", err)
+		f2b := delegateCLIBrief(t, e2, "dropsecond.md", "preset: impl\nworktree: dropsecond\n---\n# second\nWork.")
+		reused, err := createManagedWorktree(t.Context(), e2, repo, worktreeCreateOptions{Name: "dropreuse"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f2c := delegateCLIBrief(t, e2, "dropreuse.md", "preset: impl\nworktree: dropreuse\n---\n# reuse\nWork.")
+		code, stdout, stderr := runCLI(t, e2, "delegate", "--json", f2, f2b, f2c)
+		if code != proto.ExitError || stdout != "" || !strings.Contains(stderr, "connection lost") {
+			t.Fatalf("transport drop: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+		}
+		if strings.Contains(stderr, reused.Path) {
+			t.Fatalf("reported a pre-existing worktree: %q", stderr)
+		}
+		for _, wt := range []string{dropWT, otherWT} {
+			if _, err := os.Stat(wt); err != nil {
+				t.Fatalf("worktree rolled back on transport drop: %v", err)
+			}
+			name := path.Base(wt)
+			branch := "wt/" + name
+			testGit(t, e2, wt, "show-ref", "--verify", "refs/heads/"+branch)
+			if strings.Count(stderr, "kept worktree "+wt+" (created branch "+branch+")") != 1 ||
+				!strings.Contains(stderr, "phroura worktree remove "+name+" --delete-branch") {
+				t.Fatalf("missing or duplicate cleanup details for %s: %q", wt, stderr)
+			}
 		}
 
 		// 3. Partial child error with non-empty Session must NOT roll back.
