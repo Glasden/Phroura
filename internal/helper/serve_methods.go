@@ -178,7 +178,18 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 	case proto.MethodAgentCheckCwd:
 		var p proto.AgentCheckCwdParams
 		if err = decodeMethod(req, &p); err == nil {
-			result, err = s.checkSpawnCwd(ctx, p)
+			// Its git queries can take seconds on a loaded server: the queue
+			// goes on meanwhile, up to maxCheckCwds of them (§6.12).
+			if s.checkCwds.Add(1) > maxCheckCwds {
+				s.checkCwds.Add(-1)
+				err = proto.Errorf(proto.CodeRateLimited, "too many directory checks in progress")
+			} else if reply := req.Defer(); !s.worker(ctx, func() {
+				defer s.checkCwds.Add(-1)
+				reply(s.checkSpawnCwd(ctx, p))
+			}) {
+				s.checkCwds.Add(-1)
+				err = proto.ErrClosed
+			}
 		}
 	case proto.MethodAgentLaunch:
 		var p proto.AgentLaunchParams
@@ -357,6 +368,9 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 	}
 	return result, err, true
 }
+
+// maxCheckCwds bounds the agent.checkCwd requests in progress at once.
+const maxCheckCwds = 16
 
 // maxGitReads bounds the git.changes and git.worktrees requests in progress
 // at once; past it they are refused as rate_limited (§6.8).

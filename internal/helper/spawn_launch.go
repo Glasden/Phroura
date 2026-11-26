@@ -7,9 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"phroura/internal/proto"
@@ -35,37 +37,59 @@ func (s *serveState) checkSpawnCwd(ctx context.Context, p proto.AgentCheckCwdPar
 	}
 	r := proto.AgentCheckCwdResult{CWD: cwd, Sessions: []string{}}
 	snapshotCtx := ctx
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	git, err := findExecutable(s.cli.env, "git")
-	query := func(dir, arg string) string {
-		out, err := (gitRunner{executable: git, repo: dir, env: s.cli.env}).layout(ctx, "rev-parse", arg)
-		if err != nil {
-			return ""
+	// query prints one line per argument. A path with a newline in it makes
+	// more lines and counts as a failed query, which only ever asks for a card.
+	query := func(dir string, args ...string) []string {
+		out, err := (gitRunner{executable: git, repo: dir, env: s.cli.env}).layout(ctx, append([]string{"rev-parse"}, args...)...)
+		if err != nil || ctx.Err() != nil {
+			return nil
 		}
-		return strings.TrimSuffix(string(out), "\n")
+		text, whole := strings.CutSuffix(string(out), "\n")
+		lines := strings.Split(text, "\n")
+		if !whole || len(lines) != len(args) || slices.Contains(lines, "") {
+			return nil
+		}
+		return lines
+	}
+	commonDir := func(dir, name string) string {
+		if !path.IsAbs(name) {
+			name = path.Join(dir, name)
+		}
+		real, _ := spawnRealDir(name)
+		return real
 	}
 	if err == nil {
-		if worktree := query(cwd, "--show-toplevel"); worktree != "" {
-			r.Worktree, _ = spawnRealDir(worktree)
+		// The child's and the parent's queries run at once: on a loaded server
+		// each git process can wait a second for the CPU (§6.12).
+		var parentCommon string
+		var wg sync.WaitGroup
+		if p.ParentCWD != "" {
+			wg.Go(func() {
+				// Opening the parent's directory can be slow too; repo does
+				// not depend on it (§6.12).
+				parent, err := spawnRealDir(p.ParentCWD)
+				if err != nil {
+					return
+				}
+				if lines := query(parent, "--git-common-dir"); lines != nil {
+					parentCommon = commonDir(parent, lines[0])
+				}
+			})
 		}
-		common := query(cwd, "--git-common-dir")
-		if common != "" && !path.IsAbs(common) {
-			common = path.Join(cwd, common)
+		var common string
+		// Git before 2.25 printed nothing for --show-toplevel outside a work
+		// tree, so the first answer says whether there is one.
+		if lines := query(cwd, "--is-inside-work-tree", "--show-toplevel", "--git-common-dir"); lines != nil && lines[0] == "true" {
+			r.Worktree, _ = spawnRealDir(lines[1])
+			common = commonDir(cwd, lines[2])
 		}
-		common, _ = spawnRealDir(common)
-		// Before the parent's queries, which share the budget: repo does not
-		// depend on parentCwd (§6.12).
+		wg.Wait()
 		if r.Worktree != "" && common != "" {
 			r.Repo = common
-		}
-		if parent, err := spawnRealDir(p.ParentCWD); p.ParentCWD != "" && err == nil {
-			pc := query(parent, "--git-common-dir")
-			if pc != "" && !path.IsAbs(pc) {
-				pc = path.Join(parent, pc)
-			}
-			pc, _ = spawnRealDir(pc)
-			r.SameRepo = ctx.Err() == nil && r.Worktree != "" && common != "" && common == pc
+			r.SameRepo = ctx.Err() == nil && common == parentCommon
 		}
 	}
 	// Snapshot lookup has its own budget; a failed optional git query must not

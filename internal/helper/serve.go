@@ -163,6 +163,7 @@ type serveState struct {
 	gitEnvSource     string
 	gitWorktreeCache worktreeCache
 	gitReads         atomic.Int32
+	checkCwds        atomic.Int32
 	searchMu         sync.Mutex
 	searches         map[string]tmuxSearchCache
 	usageProbeCtx    context.Context

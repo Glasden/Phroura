@@ -2,6 +2,8 @@ package helper
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path"
@@ -107,5 +109,120 @@ func TestSpawnCheckCwdQueryFailureIsNotSameRepo(t *testing.T) {
 	raw, err := s.checkSpawnCwd(context.Background(), proto.AgentCheckCwdParams{CWD: home, ParentCWD: home})
 	if err != nil || raw.(proto.AgentCheckCwdResult).SameRepo || raw.(proto.AgentCheckCwdResult).Repo != "" {
 		t.Fatal(raw, err)
+	}
+}
+
+func TestSpawnCheckCwdQueriesAtOnce(t *testing.T) {
+	e, repo, _ := worktreeFixture(t)
+	linked := path.Join(t.TempDir(), "linked")
+	testGit(t, e, repo, "worktree", "add", "-b", "spawn-test", linked)
+	entered := t.TempDir()
+	// Each query waits until both have started: one after the other, the
+	// first would wait out the budget and the child would not count as in
+	// the parent's repo.
+	wrapWorktreeGit(t, &e, `case "$*" in
+  *rev-parse*)
+    mktemp -p `+shellQuote(entered)+` > /dev/null
+    while [ "$(ls `+shellQuote(entered)+` | wc -l)" -lt 2 ]; do sleep 0.02; done
+    ;;
+esac`)
+	s := spawnTestState(e, tmuxRunner{env: e})
+	raw, err := s.checkSpawnCwd(t.Context(), proto.AgentCheckCwdParams{CWD: linked, ParentCWD: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := raw.(proto.AgentCheckCwdResult); !r.SameRepo || r.Worktree != linked || r.Repo != path.Join(repo, ".git") {
+		t.Fatalf("cwd %+v", r)
+	}
+	if calls, err := os.ReadDir(entered); err != nil || len(calls) != 2 {
+		t.Fatalf("git calls %d, %v", len(calls), err)
+	}
+}
+
+func TestSpawnCheckCwdRateLimited(t *testing.T) {
+	s := spawnTestState(Env{}, tmuxRunner{})
+	params, _ := json.Marshal(proto.AgentCheckCwdParams{CWD: "/"})
+	check := func(ctx context.Context) error {
+		_, err := s.handle(ctx, &proto.Request{Method: proto.MethodAgentCheckCwd, Params: params})
+		return err
+	}
+	// The last free place is taken; a worker that cannot start gives it back.
+	s.checkCwds.Store(maxCheckCwds - 1)
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := check(stopped); !errors.Is(err, proto.ErrClosed) {
+		t.Fatalf("last place: %v", err)
+	}
+	if got := s.checkCwds.Load(); got != maxCheckCwds-1 {
+		t.Fatalf("checks in progress after a refused worker = %d", got)
+	}
+	s.checkCwds.Store(maxCheckCwds)
+	requireCode(t, check(t.Context()), proto.CodeRateLimited)
+	if got := s.checkCwds.Load(); got != maxCheckCwds {
+		t.Fatalf("checks in progress = %d, want %d", got, maxCheckCwds)
+	}
+}
+
+func TestSpawnCheckCwdUnreadableAnswerIsNotSameRepo(t *testing.T) {
+	home := t.TempDir()
+	git := path.Join(home, "git")
+	e := Env{LookPath: func(name string) (string, error) {
+		if name == "git" {
+			return git, nil
+		}
+		return "", exec.ErrNotFound
+	}}
+	s := spawnTestState(e, tmuxRunner{env: e})
+	for _, answer := range []string{
+		// Old Git printed nothing for --show-toplevel outside a work tree:
+		// with a newline in the common dir the lines would still add up.
+		"false\\n%s\\n%s\\n",
+		// Cut short: the last line has no end.
+		"true\\n%s\\n%s",
+	} {
+		script := "#!/bin/sh\nprintf '" + answer + "' " + shellQuote(home) + " " + shellQuote(home) + "\n"
+		if err := os.WriteFile(git, []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := s.checkSpawnCwd(t.Context(), proto.AgentCheckCwdParams{CWD: home, ParentCWD: home})
+		if r, _ := raw.(proto.AgentCheckCwdResult); err != nil || r.SameRepo || r.Repo != "" || r.Worktree != "" {
+			t.Fatalf("answer %q: %+v, %v", answer, raw, err)
+		}
+	}
+}
+
+func TestSpawnCheckCwdRepliesOutOfOrder(t *testing.T) {
+	e, repo, _ := worktreeFixture(t)
+	dir := t.TempDir()
+	entered, release := path.Join(dir, "entered"), path.Join(dir, "release")
+	wrapWorktreeGit(t, &e, `case "$*" in
+  *rev-parse*)
+    : > `+shellQuote(entered)+`
+    while [ ! -e `+shellQuote(release)+` ]; do sleep 0.02; done
+    ;;
+esac`)
+	p := newServePeer(t, e)
+	p.hello(t)
+	done := make(chan error, 1)
+	go func() {
+		var r proto.AgentCheckCwdResult
+		done <- p.call(proto.MethodAgentCheckCwd, proto.AgentCheckCwdParams{CWD: repo, ParentCWD: repo}, &r)
+	}()
+	waitForWorktreeTest(t, "agent.checkCwd's git query", func() bool {
+		_, err := os.Stat(entered)
+		return err == nil
+	})
+	var launch proto.LaunchGetResult
+	if err := p.call(proto.MethodLaunchGet, nil, &launch); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("agent.checkCwd replied before release: %v", err)
+	default:
+	}
+	writeTestFile(t, release, "released")
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

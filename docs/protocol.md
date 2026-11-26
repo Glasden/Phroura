@@ -1847,6 +1847,8 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 ```
 
 - serve 对两个路径做 `Clean` 和 realpath，比较 git common dir。两边都在 git 仓库里、common dir 相同时 `sameRepo` 才是 `true`；不是仓库、没有 git、查询超时或失败都是 `false`（不变量 7）。`worktree` 是 `cwd` 所在工作树的根，没有就省略。`repo` 是 `cwd` 所在仓库 common dir 的 realpath，和 `worktree` 一样在不是工作树、没有 git、查询超时或失败时省略；终端用它认用户允许过的仓库（§5.3，ADR-0066），与 `parentCwd` 无关。`sessions` 是窗格目录在这个工作树（没有工作树时是 `cwd`）里的会话，卡片用它警告并发写。`cwd` 不存在返回 `not_found`。
+- 查询：`cwd` 的工作树根和 common dir 合成一次 `git rev-parse --show-toplevel --git-common-dir`，和 `parentCwd` 的 `git rev-parse --git-common-dir` 同时跑，共用 5 秒的取消期限。前一个查询前面再加 `--is-inside-work-tree`，第一行不是 `true` 就当不在工作树里（2.25 以前的 git 在工作树外对 `--show-toplevel` 什么都不印）；输出不以换行结尾、行数和查询的项数对不上（路径里带换行）都算查询失败。负载高时一个 git 进程就可能等上一秒（ADR-0126），挨个跑三次、只给 2 秒时常常超时，`auto` 的预设就因为 `sameRepo` 为 `false` 弹出卡片。
+- **回复的顺序**：同 §6.27，serve 收下后接着处理后面的请求，查完才回复。serve 处理到它时已有 16 个在查，就立即回 `rate_limited`。
 - 终端在权限锁外调用（`situationOf` 不能阻塞），回来后复核路由版本（§5.3）。卡片和 `agent.launch` 都用它返回的 `cwd`。
 
 ```jsonc
