@@ -228,17 +228,18 @@ func readChatDelegation(env Env, root *os.Root, m proto.SpawnMeta, old chatDeleg
 		}
 	}
 	if delegationSettled(row.Verdict) {
-		if entry.settledAt.IsZero() {
-			entry.settledAt = env.now()
-			if !spawn.SettledAt.IsZero() {
-				entry.settledAt = spawn.SettledAt
-			}
-		}
-		if hasEnd {
+		switch {
+		case hasEnd:
 			row.SettledAt = end.At
 			if at, err := time.Parse(time.RFC3339Nano, end.At); err == nil {
 				entry.settledAt = at
 			}
+		case !spawn.SettledAt.IsZero():
+			entry.settledAt = spawn.SettledAt
+			row.SettledAt = spawn.SettledAt.UTC().Format(time.RFC3339Nano)
+		}
+		if entry.settledAt.IsZero() {
+			entry.settledAt = env.now()
 		}
 	}
 	stop := env.now()

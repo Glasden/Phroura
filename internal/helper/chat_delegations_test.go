@@ -527,7 +527,7 @@ func TestChatDelegationsCacheWaitsForEndSnapshot(t *testing.T) {
 	*now = now.Add(5 * time.Second)
 	var cache chatDelegationsCache
 	row := chatDelegationOne(t, e, "parent", &cache)
-	if row.Verdict != proto.VerdictClaimed || row.SettledAt != "" || calls != 1 {
+	if row.Verdict != proto.VerdictClaimed || row.SettledAt != now.Format(time.RFC3339Nano) || calls != 1 || cache.rounds[m.ID].files != nil {
 		t.Fatal("missing candidate conclusion")
 	}
 	// With identical files, the adapter retracts its old conclusion at the next

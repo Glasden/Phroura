@@ -54,8 +54,8 @@ func TestDelegationSettlementProbes(t *testing.T) {
 		settled    string
 		subagents  bool
 	}{
-		{"swarm-probe", proto.AgentAgy, []string{"07:50:09.004", "07:52:46.629"}, proto.VerdictClaimed, false},
-		{"codex-sub-probe", proto.AgentCodex, []string{"08:22:26.721", "08:23:53.942732634", "08:23:53.942732635"}, proto.VerdictNoReport, true},
+		{"swarm-probe", proto.AgentAgy, []string{"07:50:09.004", "07:52:46.629", "07:52:47.629"}, proto.VerdictClaimed, false},
+		{"codex-sub-probe", proto.AgentCodex, []string{"08:22:26.721", "08:23:53.942732635", "08:23:54.942732634", "08:23:54.942732635"}, proto.VerdictNoReport, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, root, meta, now := spawnFixture(t)
@@ -166,7 +166,7 @@ func TestDelegationSettlementStatusAndForcedEnd(t *testing.T) {
 			if o, _ := delegationOutcome(e, root, m, spawnProbe{}); delegation.Verdict(o, nil, *now) != proto.VerdictWorking {
 				t.Fatalf("turn settled without a second of quiet: %+v", o)
 			}
-			*now = now.Add(time.Second)
+			*now = now.Add(2 * time.Second)
 			switch tc.name {
 			case "manual":
 				appendDelegationEvents(t, root, stamped(turnEvent(proto.SpawnPhaseStart, "manual"), now.Format(time.RFC3339Nano)))
@@ -182,7 +182,7 @@ func TestDelegationSettlementStatusAndForcedEnd(t *testing.T) {
 				}
 			case "interrupt":
 				appendDelegationEvents(t, root, stamped(turnEvent(proto.SpawnPhaseInterrupt, "first"), now.Format(time.RFC3339Nano)))
-				*now = now.Add(time.Second)
+				*now = now.Add(2 * time.Second)
 			}
 			code, out, stderr := runCLI(t, e, "show", m.Name, "--json")
 			var env proto.DelegationEnvelope
@@ -225,7 +225,7 @@ func TestDelegationSettlementContinuesAfterSubagentStop(t *testing.T) {
 		t.Fatal("reply write failed")
 	}
 	appendDelegationEvents(t, root, latest)
-	*now = now.Add(time.Second)
+	*now = now.Add(2 * time.Second)
 	if o, r := delegationOutcome(e, root, m, spawnProbe{}); delegation.Verdict(o, nil, *now) != proto.VerdictClaimed || r.Subagents {
 		t.Fatalf("follow-up: %+v, %+v", o, r)
 	}
@@ -239,7 +239,7 @@ func TestDelegationSettlementFrozenReply(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			e, root, m, now, stop := delegationTestTurn(t, 615, name, "STATUS: done\nOriginal report.", true)
-			*now = now.Add(time.Second)
+			*now = now.Add(2 * time.Second)
 			s := spawnTestState(e, tmuxRunner{env: e})
 			var snapshot proto.TmuxSpawn
 			if serveFirst {
@@ -308,7 +308,7 @@ func TestDelegationSettlementEndCompatibility(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, root, m, now, stop := delegationTestTurn(t, 620, tc.name, "STATUS: done", false)
-			*now = now.Add(time.Second)
+			*now = now.Add(2 * time.Second)
 			if tc.noReply {
 				if err := root.Remove(path.Join(proto.SpawnRepliesDir, stop.E+".md")); err != nil {
 					t.Fatal(err)

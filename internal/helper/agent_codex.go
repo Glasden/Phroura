@@ -248,8 +248,9 @@ func (a codexAgent) ParseTurn(src hookSource, input []byte) (*turnReport, error)
 }
 
 type codexTurnLine struct {
-	Type    string `json:"type"`
-	Payload struct {
+	Type      string          `json:"type"`
+	Timestamp json.RawMessage `json:"timestamp"`
+	Payload   struct {
 		Type   string          `json:"type"`
 		TurnID string          `json:"turn_id"`
 		Reply  string          `json:"last_agent_message"`
@@ -303,7 +304,10 @@ func (codexAgent) OutcomeFromTranscript(name, turnID string) (turnOutcome, bool)
 				}
 				out, known = turnOutcome{Failed: true, Error: e.Message}, true
 			} else if p.Reply != "" {
-				out, known = turnOutcome{Ended: true, Reply: p.Reply}, true
+				var timestamp string
+				_ = json.Unmarshal(l.Timestamp, &timestamp)
+				since, _ := time.Parse(time.RFC3339Nano, timestamp)
+				out, known = turnOutcome{Ended: true, Reply: p.Reply, Since: since}, true
 			}
 		}
 	}

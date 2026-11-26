@@ -50,8 +50,8 @@ func TestDelegationDeadlineAgreesBeforeAndAfterEnd(t *testing.T) {
 		t.Run(fmt.Sprintf("serve-first-%t", serveFirst), func(t *testing.T) {
 			const original = "STATUS: done\nOriginal."
 			e, root, m, now, first := delegationTestTurn(t, 630, "deadline", original, false)
-			*now = now.Add(time.Second)
-			deadline := *now
+			deadline := now.Add(time.Second)
+			*now = deadline.Add(time.Second)
 			s := spawnTestState(e, tmuxRunner{env: e})
 			c := &cli{env: e}
 			if err := root.Mkdir(proto.SpawnEndFile, 0700); err != nil {
@@ -122,7 +122,7 @@ func spawnHasEnd(root *os.Root) bool {
 func TestDelegationAwaitKeepsResultDuringBatch(t *testing.T) {
 	delegateCLIFast(t)
 	e, root, m, now, first := delegationTestTurn(t, 634, "batch-deadline", "STATUS: done\nOriginal.", false)
-	*now = now.Add(time.Second)
+	*now = now.Add(2 * time.Second)
 	observations := 0
 	e.Now = func() time.Time {
 		at := *now
@@ -223,7 +223,7 @@ func TestDelegationContinuationRejectsLateEndAndDuplicateStart(t *testing.T) {
 		t.Fatalf("verdict=%s outcome=%+v", got, r)
 	}
 	delegationReviewReply(t, root, "second", "STATUS: done\nFinal second Stop.", *now, false)
-	*now = now.Add(time.Second)
+	*now = now.Add(2 * time.Second)
 	if got, _ := delegationReviewVerdict(e, root, m, spawnProbe{}); got != proto.VerdictClaimed {
 		t.Fatal(got)
 	}
@@ -253,17 +253,19 @@ func TestDelegationSubagentsDeduplicateAndPairByTime(t *testing.T) {
 					t.Fatal(got)
 				}
 				appendDelegationEvents(t, root, stop)
+				appendDelegationEvents(t, root, event(proto.SpawnPhaseSubagentStop, 12))
 				*now = began.Add(15*time.Second - time.Nanosecond)
 				if got, _ := delegationReviewVerdict(e, root, m, spawnProbe{}); got != proto.VerdictWorking {
 					t.Fatalf("grace ended early: %s", got)
 				}
 			}
-			*now = began.Add(15 * time.Second)
-			if got, r := delegationReviewVerdict(e, root, m, spawnProbe{}); got != proto.VerdictNoReport || r.Subagents == reverse {
+			*now = began.Add(16 * time.Second)
+			if got, r := delegationReviewVerdict(e, root, m, spawnProbe{}); got != proto.VerdictNoReport ||
+				r.Subagents == reverse || !reverse && !r.SettledAt.Equal(began.Add(15*time.Second)) {
 				t.Fatalf("verdict=%s outcome=%+v", got, r)
 			}
 			if !reverse {
-				delegationReviewReply(t, root, "first", "STATUS: done\nLate after the grace period.", *now, false)
+				delegationReviewReply(t, root, "first", "STATUS: done\nLate after the grace period.", began.Add(15*time.Second), false)
 				*now = now.Add(time.Second)
 				if got, r := delegationReviewVerdict(e, root, m, spawnProbe{}); got != proto.VerdictNoReport || r.Reply != "Draft." {
 					t.Fatalf("a reply at the grace deadline replaced the report: %s %+v", got, r)
@@ -296,7 +298,7 @@ func TestDelegationFailedAndInterruptedHooksSettleForOneSecond(t *testing.T) {
 					delegationReviewReply(t, root, "first", "STATUS: done", now.Add(50*time.Millisecond), false)
 					want = proto.VerdictClaimed
 				}
-				*now = now.Add(1050 * time.Millisecond)
+				*now = now.Add(2050 * time.Millisecond)
 				if got, _ := delegationReviewVerdict(e, root, m, spawnProbe{}); got != want {
 					t.Fatalf("got %s want %s", got, want)
 				}

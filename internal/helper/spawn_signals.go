@@ -288,16 +288,19 @@ func (s *serveState) spawnSnapshot(ctx context.Context) (proto.TmuxSnapshot, err
 				open = true
 			}
 		}
-		if !open && !proto.SpawnRunning(r.State) && meta.Round > 0 {
+		closed := !open && !proto.SpawnRunning(r.State)
+		waitingForDelegation := false
+		if closed && meta.Round > 0 {
 			// The session is gone before a poll saw the round settle: take
-			// the end snapshot now, or only a late CLI would (§6.12).
+			// the end snapshot once in-flight events have arrived (§7.8).
 			var gone proto.TmuxSpawn
 			s.annotateDelegation(dir, meta, &gone)
+			waitingForDelegation = gone.Verdict == proto.VerdictWorking && !s.delegations[meta.ID].spawn.PinnedEnd
 		}
 		dir.Close()
 		// Keep a closed round until its pending end snapshot has published so
 		// a failed write can be retried even after the session has disappeared.
-		if !open && !proto.SpawnRunning(r.State) && !s.pendingEnd(meta.ID) {
+		if closed && !waitingForDelegation && !s.pendingEnd(meta.ID) {
 			delete(s.spawnKnown, meta.ID)
 			delete(s.spawnProbes, meta.ID)
 			s.forgetDelegation(meta.ID)

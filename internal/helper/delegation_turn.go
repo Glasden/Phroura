@@ -59,11 +59,13 @@ func (a delegationSubagent) running() bool {
 
 type delegationTurn struct {
 	hooks                           spawnFold // binding and last-hook evidence for transcript reads
-	started, superseded             bool
+	started, superseded, laterTurn  bool
+	stopped, continuing             bool
 	segment, lastNamedSegment       string
 	segments                        map[string]bool
 	state                           string
 	endAt, settleFrom, settledAt    time.Time
+	takeoverAt                      time.Time
 	background, failed, interrupted bool
 	errText                         string
 	reply                           delegationReply
@@ -105,10 +107,10 @@ func (t *delegationTurn) subagent(event proto.SpawnEvent, at time.Time) {
 			t.running++
 		} else {
 			t.running--
+			if a.stop.After(t.lastSubagentStop) {
+				t.lastSubagentStop = a.stop
+			}
 		}
-	}
-	if a.started && !a.running() && a.stop.After(t.lastSubagentStop) {
-		t.lastSubagentStop = a.stop
 	}
 }
 
@@ -133,19 +135,32 @@ func (t *delegationTurn) startSegment(id string) {
 	t.failed, t.interrupted, t.errText = false, false, ""
 }
 
+func (t delegationTurn) manualStart(event proto.SpawnEvent) bool {
+	return event.Via == proto.SpawnViaHook && event.SessionID == t.hooks.SessionID &&
+		event.Phase == proto.SpawnPhaseStart && !event.Continues && !t.segments[event.TurnID]
+}
+
 // foldDelegationTurn stops at the first deadline, before applying the line
 // whose effective time reaches it. A manual prompt also ends the first turn.
 // Spawn/join keep their separate fold and can still replace later replies.
 func foldDelegationTurn(events []proto.SpawnEvent, index map[string]delegationReply, now time.Time) delegationTurn {
 	t := delegationTurn{segments: map[string]bool{}, subagents: map[string]delegationSubagent{}}
 	var lineAt time.Time
-	for _, event := range events {
+	for i, event := range events {
 		at := spawnEventTime(event)
 		if at.After(lineAt) {
 			lineAt = at
 		}
 		if deadline := t.deadline(); !deadline.IsZero() && !deadline.After(lineAt) {
 			t.settledAt = deadline
+			// The suffix cannot change the frozen hook reply, but it can
+			// make transcript reply recovery unsafe.
+			for _, later := range events[i:] {
+				if t.manualStart(later) {
+					t.laterTurn = true
+					break
+				}
+			}
 			return t
 		}
 		if event.Via != proto.SpawnViaHook {
@@ -161,15 +176,19 @@ func foldDelegationTurn(events []proto.SpawnEvent, index map[string]delegationRe
 			continue
 		}
 		t.hooks.LastAt, t.hooks.LastE = lineAt, event.E
+		if !t.settleFrom.IsZero() && lineAt.Sub(t.settleFrom) < time.Second {
+			t.settleFrom = lineAt
+		}
 		if event.Phase == proto.SpawnPhaseStart {
 			if event.TurnID != "" && t.segments[event.TurnID] {
 				continue
 			}
-			if t.started && !event.Continues {
-				t.superseded = true
+			if t.started && t.manualStart(event) {
+				t.superseded, t.laterTurn, t.takeoverAt = true, true, at
 				return t
 			}
 			if t.started || !event.Continues {
+				t.continuing = event.Continues && t.stopped
 				t.startSegment(event.TurnID)
 			}
 			continue
@@ -177,19 +196,18 @@ func foldDelegationTurn(events []proto.SpawnEvent, index map[string]delegationRe
 		if !t.started || event.TurnEnd && !t.acceptsEnd(event.TurnID) {
 			continue
 		}
-		if !t.settleFrom.IsZero() && lineAt.Sub(t.settleFrom) < time.Second {
-			t.settleFrom = lineAt
-		}
 		switch {
 		case event.Phase == proto.SpawnPhaseSubagentStart || event.Phase == proto.SpawnPhaseSubagentStop:
 			t.subagent(event, at)
 		case event.Phase == proto.SpawnPhaseInterrupt && t.acceptsEnd(event.TurnID):
 			t.endAt, t.settleFrom = lineAt, lineAt
-			t.interrupted, t.failed = true, false
+			t.stopped, t.interrupted, t.failed = true, true, false
 		case event.TurnEnd:
+			t.stopped = true
 			if reply, ok := index[event.E]; event.Reply && ok && (!event.Fallback || t.reply.id == "") {
 				reply.truncated = reply.truncated || event.Truncated
 				t.reply, t.replyAt, t.replySubagents = reply, lineAt, t.running > 0
+				t.settleFrom = lineAt
 			}
 			if !event.Fallback || t.endAt.IsZero() {
 				t.endAt, t.settleFrom = lineAt, lineAt
@@ -198,10 +216,10 @@ func foldDelegationTurn(events []proto.SpawnEvent, index map[string]delegationRe
 			}
 		case event.State == proto.SpawnStateRunning || event.State == proto.SpawnStateWaiting:
 			t.state = event.State
-			if event.Phase == "" && event.AgentID == "" && t.acceptsEnd(event.TurnID) &&
-				!t.background && !t.endAt.IsZero() && at.After(t.endAt) {
+			if event.Phase == "" && event.AgentID == "" && (event.TurnID == "" || event.TurnID == t.lastNamedSegment) &&
+				!t.interrupted && !t.endAt.IsZero() && at.After(t.endAt) {
 				t.startSegment(t.segment)
-				t.state = event.State
+				t.state, t.background = event.State, false
 				t.reply, t.replyAt, t.replySubagents = delegationReply{}, time.Time{}, false
 			}
 		}
@@ -239,12 +257,31 @@ func (t delegationTurn) finishHook(replies *os.Root, reader turnReporter, r spaw
 }
 
 func (t delegationTurn) hookTranscriptReply(reader turnReporter, r spawnOutcome) spawnOutcome {
-	if r.ReplyE == "" && !t.superseded && reader != nil {
+	if r.ReplyE == "" && !t.laterTurn && reader != nil {
 		if reply, ok := reader.ReplyFromTranscript(t.hooks.Transcript, t.lastNamedSegment); ok {
 			r.Reply, r.ReplyTruncated = cutSpawnText(reply, proto.MaxSpawnReplyBytes)
 		}
 	}
 	return r
+}
+
+// exit.json precedes the exited row on disk. Include its timestamp so readers
+// in that interval still allow the in-flight hooks to finish.
+func delegationProcessReady(root *os.Root, events []proto.SpawnEvent) time.Time {
+	var last time.Time
+	if len(events) > 0 {
+		last = spawnEventTime(events[len(events)-1])
+	}
+	var exit proto.SpawnExit
+	if spawnJSON(root, proto.SpawnExitFile, &exit) {
+		if at, err := time.Parse(time.RFC3339Nano, exit.At); err == nil && at.After(last) {
+			last = at
+		}
+	}
+	if last.IsZero() {
+		return last
+	}
+	return last.Add(time.Second)
 }
 
 func spawnEvaluateDelegation(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe, events []proto.SpawnEvent) spawnOutcome {
@@ -255,7 +292,9 @@ func spawnEvaluateDelegation(e Env, root *os.Root, meta proto.SpawnMeta, prior s
 	}
 	t := foldDelegationTurn(events, delegationReplyIndex(replies, events), now)
 	reader, _ := lookupAdapter(meta.Kind).(turnReporter)
-	if !t.settledAt.IsZero() && !now.Before(t.settledAt) {
+	// The deadline cuts the event prefix. Publishing waits another second
+	// for hooks that stamped their time before that cut to finish appending.
+	if !t.settledAt.IsZero() && !now.Before(t.settledAt.Add(time.Second)) {
 		r := spawnOutcome{SpawnJoinResult: proto.SpawnJoinResult{ID: meta.ID, Session: meta.Session, AgentSessionID: t.hooks.SessionID, Turn: 1}, SettledAt: t.settledAt}
 		return t.finishHook(replies, reader, r)
 	}
@@ -266,6 +305,17 @@ func spawnEvaluateDelegation(e Env, root *os.Root, meta proto.SpawnMeta, prior s
 	}
 	gone := r.State == proto.SpawnStateExited || r.State == proto.SpawnStateClosed || r.State == proto.SpawnStateInterrupted
 	forced := gone || t.superseded
+	switch {
+	case t.superseded:
+		r.SettledAt = t.takeoverAt
+	case gone:
+		ready := delegationProcessReady(root, events)
+		if now.Before(ready) {
+			r.State, r.Reason = proto.SpawnStateRunning, ""
+			return t.hookReply(replies, r)
+		}
+		r.SettledAt = ready
+	}
 	if !t.started {
 		if !gone && r.State != proto.SpawnStateFailed && r.Reason != proto.SpawnReasonSuspended {
 			r.State, r.Reason = proto.SpawnStateStarting, ""
@@ -286,7 +336,7 @@ func spawnEvaluateDelegation(e Env, root *os.Root, meta proto.SpawnMeta, prior s
 			r.State, r.Reason = proto.SpawnStateRunning, ""
 		}
 		r = t.hookReply(replies, r)
-		r.BackgroundPending = !t.failed && !t.interrupted && now.Sub(t.settleFrom) >= time.Second
+		r.BackgroundPending = t.settledAt.IsZero() && !t.failed && !t.interrupted && now.Sub(t.settleFrom) >= time.Second
 		if r.BackgroundPending && r.ReplyE == "" {
 			r = t.hookTranscriptReply(reader, r)
 			if status, _ := delegation.ParseClaim(r.Reply); status != "" {
@@ -306,20 +356,19 @@ func spawnEvaluateDelegation(e Env, root *os.Root, meta proto.SpawnMeta, prior s
 	r.Probe.TranscriptKnown, r.Probe.TranscriptGone, r.Probe.TranscriptOutcome = probe.TranscriptKnown, probe.TranscriptGone, probe.TranscriptOutcome
 	if state != "" && (probe.TranscriptKnown || t.reply.id == "") {
 		r.State, r.Reason = state, reason
+		if t.laterTurn {
+			reply = ""
+		}
 		r.Reply, r.ReplyTruncated = cutSpawnText(reply, proto.MaxSpawnReplyBytes)
 		r.Error, _ = cutSpawnText(errText, maxSpawnErrorBytes)
-		r.Subagents = t.running > 0
+		written := probe.TranscriptOutcome.Since
+		r.Subagents = t.running > 0 || t.lastSubagentStop.After(written)
 		if state == proto.SpawnStateIdle && reason == "" && !forced {
 			status, _ := delegation.ParseClaim(r.Reply)
 			// Recognition supplies the ready time. When the adapter also knows
-			// when the reply was written, a later subagent stop can extend it.
-			at := probe.TranscriptAt
-			written := probe.TranscriptOutcome.Since
-			if written.IsZero() {
-				written = at
-			}
-			r.Subagents = r.Subagents || t.lastSubagentStop.After(written)
-			deadline := delegation.SettlementDeadline(at, written, t.lastSubagentStop, status != "", false, t.running > 0)
+			// when the reply was written, only later subagent stops can extend
+			// it. Without a timestamp, count every matched stop conservatively.
+			deadline := delegation.SettlementDeadline(probe.TranscriptAt, written, t.lastSubagentStop, status != "", false, t.running > 0)
 			if deadline.IsZero() || now.Before(deadline) {
 				r.State, r.Reason, r.BackgroundPending = proto.SpawnStateRunning, "", true
 			} else {
@@ -333,6 +382,7 @@ func spawnEvaluateDelegation(e Env, root *os.Root, meta proto.SpawnMeta, prior s
 	}
 	if !gone && r.State != proto.SpawnStateFailed && r.Reason != proto.SpawnReasonSuspended {
 		r.State, r.Reason = t.state, ""
+		r.BackgroundPending = t.continuing
 	}
 	return t.hookReply(replies, r)
 }
