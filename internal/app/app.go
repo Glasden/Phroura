@@ -270,6 +270,10 @@ type App struct {
 	statuses           map[string]agentStatus      // UI thread: session.status by session
 	liveContexts       map[string]liveContext      // UI thread: last agent.context by session
 	liveModels         map[string]liveModel        // UI thread: the last agent.model by session (ADR-0037)
+	focusSeenAt        map[string]time.Time        // UI thread: when each session last showed, wall clock (ADR-0123)
+	focusTimer         func()                      // UI thread: stops the wait for the next session to go unseen
+	focusDue           time.Time                   // UI thread: when that wait ends, zero for none
+	focusGen           uint64                      // UI thread: counts the waits stopped
 	resumable          map[string]resumableSession // UI thread: gone sessions whose conversations rows resume, by name
 	closing            map[string]int              // UI thread: closes on their way, by session; those are not to be resumable
 	hookRoots          map[string][]string         // UI thread: sessions.list roots hooks told of, by agent
@@ -381,10 +385,12 @@ type terminalTab struct {
 	// chatCleared is when the Chat last pressed the agent's clearing key here
 	// (chatsend.go): of the terminal, as the key went into it. UI thread.
 	chatCleared time.Time
-	// focus reports the focus to its program (ADR-0119); focusShown is where
-	// the focus was as its terminal was last built, this frame. UI thread.
+	// focus reports the focus to its program (ADR-0119); focusBuilt says that
+	// its terminal was built this frame, focusSeen that the session showed in
+	// the last frame with the window in front (ADR-0123). UI thread.
 	focus      *focusReport
-	focusShown *bool
+	focusBuilt bool
+	focusSeen  bool
 }
 
 func New(o Options) *App {
@@ -622,9 +628,8 @@ func (a *App) buildTerminal(c *ui.Context, slot ui.Element, session string) ui.E
 		el = terminal.View(c.Key("term-"+session), tab.term).Fill()
 		linkTip(c, slot, tab.term)
 	})
-	// As the view's own report would have it: the window's focus with it.
-	shown := el.Focused()
-	tab.focusShown = &shown
+	// It shows, whether it has the keyboard or not (ADR-0123).
+	tab.focusBuilt = true
 	if session == a.m.Shown {
 		a.m.TermSize.Cols, a.m.TermSize.Rows = tab.term.Size()
 	}
@@ -646,6 +651,7 @@ func (a *App) Shutdown() {
 	a.stopSearch(true)
 	a.dropPastes(nil, nil, false)
 	a.shutdown = true
+	a.stopFocusTimer()
 	a.chatBarNotReady()
 	a.clearSpawnExpiry()
 	a.stopWorktreePoll()

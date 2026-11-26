@@ -638,6 +638,8 @@ func (a *App) dropSession(name string) {
 		}
 	}
 	delete(a.sessionDirs, name)
+	// A session made under the name later is not one the user saw (ADR-0123).
+	delete(a.focusSeenAt, name)
 	a.chatDrop(name)
 	a.m.CloseTab(name)
 	a.clearSessionRightTabs(name)
@@ -749,6 +751,7 @@ func (a *App) renameView(old, name string) {
 		a.sessionDirs[name] = dir
 	}
 	a.chatRename(old, name)
+	a.focusRename(old, name)
 	if st, ok := a.statuses[old]; ok {
 		delete(a.statuses, old)
 		a.statuses[name] = st
