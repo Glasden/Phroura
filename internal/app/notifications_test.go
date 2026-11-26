@@ -134,9 +134,10 @@ func TestTurnEndNotifiedOnce(t *testing.T) {
 	step("back to idle without a turn's end", time.Second, idle, 3)
 }
 
-// TestTurnEndWithoutReplyNotNotified: a turn that ended in no reply (agy's error
-// or cancel, ADR-0118) is still a turn's end, but there is nothing to tell.
-func TestTurnEndWithoutReplyNotNotified(t *testing.T) {
+// TestTurnEndWithoutReply: a turn that ended in no reply (ADR-0122) is still a
+// turn's end. The user's cancel tells them nothing; an error or a limit says it
+// stopped, not the last reply nor "replied".
+func TestTurnEndWithoutReply(t *testing.T) {
 	h := newHarness(t)
 	a, p := h.a, h.p
 	const name = "ph-app-1"
@@ -147,11 +148,11 @@ func TestTurnEndWithoutReplyNotNotified(t *testing.T) {
 	running := status(name, proto.StateRunning, "", "")
 	a.applyStatus(running)
 	quiet := turnEnd(name)
-	quiet.Params.NoReply = true
+	quiet.Params.End = proto.StatusEndInterrupted
 	quiet.Params.Background = &proto.StatusBackground{Other: 1}
 	a.applyStatus(quiet)
 	if len(p.notifications) != 0 {
-		t.Fatalf("notified a turn without a reply: %+v", p.notifications)
+		t.Fatalf("notified a cancelled turn: %+v", p.notifications)
 	}
 	if r := a.row(t, name); !r.Updated || r.Background.Total() == 0 {
 		t.Fatalf("the turn's end did not count: updated %v, background %+v", r.Updated, r.Background)
@@ -162,6 +163,15 @@ func TestTurnEndWithoutReplyNotNotified(t *testing.T) {
 	a.applyStatus(turnEnd(name))
 	if len(p.notifications) != 1 {
 		t.Fatalf("the next reply was not told: %d", len(p.notifications))
+	}
+	now = now.Add(time.Minute)
+	a.applyStatus(running)
+	now = now.Add(time.Second)
+	failed := turnEnd(name)
+	failed.Params.End, failed.Params.Message = proto.StatusEndError, "an older reply"
+	a.applyStatus(failed)
+	if len(p.notifications) != 2 || p.notifications[1].Body != locales.In(i18n.Locale()).NotifyTurnEndStoppedBody() {
+		t.Fatalf("a turn stopped short: %+v", p.notifications)
 	}
 }
 

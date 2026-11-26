@@ -251,13 +251,17 @@ func (a *App) applyStatus(s chana.Status) {
 			row.Updated = true
 		}
 		// A child's reply goes to its parent, which is what the user waits on,
-		// unless the user asked for children's turns too (ADR-0084). A turn that
-		// ended in no reply has nothing to tell (ADR-0118).
-		notifyTurnEnd = newTurnEnd && !p.NoReply && (row.Child == "" || a.m.Settings.NotifySubagents)
+		// unless the user asked for children's turns too (ADR-0084). A turn the
+		// user cancelled tells them nothing (ADR-0122).
+		notifyTurnEnd = newTurnEnd && p.End != proto.StatusEndInterrupted && (row.Child == "" || a.m.Settings.NotifySubagents)
 	})
 	if notifyTurnEnd && a.m.Settings.NotifyTurnEnd && a.outOfSight(name) {
 		body := replyOpening(p.Message)
-		if body == "" {
+		switch {
+		case p.End == proto.StatusEndError:
+			// It stopped short of a reply: neither the last one nor "replied".
+			body = locales.In(i18n.Locale()).NotifyTurnEndStoppedBody()
+		case body == "":
 			body = locales.In(i18n.Locale()).NotifyTurnEndBody()
 		}
 		a.notifySession(name, body)

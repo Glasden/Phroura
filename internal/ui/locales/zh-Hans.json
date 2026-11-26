@@ -832,6 +832,7 @@
   "notifyMore": "另有 {count} 条",
   "notifyWaitingBody": "在等你",
   "notifyTurnEndBody": "已回复",
+  "notifyTurnEndStoppedBody": "没有回复就停下了",
   "notifyRequestBody": "等你处理：{what}",
   "appIconWaiting": "有会话在等你处理",
   "appIconUpdated": "有你还没看的更新",

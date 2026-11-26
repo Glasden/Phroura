@@ -1682,6 +1682,8 @@
   "@notifyWaitingBody": {"description": "Body of the system notification sent as a session's agent waits for the user."},
   "notifyTurnEndBody": "Replied",
   "@notifyTurnEndBody": {"description": "Body of the system notification sent as a session's agent ends a turn out of sight."},
+  "notifyTurnEndStoppedBody": "Stopped without a reply",
+  "@notifyTurnEndStoppedBody": {"description": "Body of the system notification sent as a session's agent stops a turn out of sight without replying: on an error, or on a limit of its own."},
   "notifyRequestBody": "Wants your answer: {what}",
   "@notifyRequestBody": {"description": "Body of the system notification sent as a request card comes. what is the request's action, as the card titles it.", "placeholders": {"what": {"type": "String", "example": "open example.com"}}},
   "appIconWaiting": "Something is waiting for you",

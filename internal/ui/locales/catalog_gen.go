@@ -12922,6 +12922,22 @@ func (msgs Messages) NotifyTurnEndBody() string {
 	return Catalog.Format(msgs.locale, "notifyTurnEndBody", nil)
 }
 
+// NotifyTurnEndStoppedBody says "Stopped without a reply"
+// in the language the app shows.
+//
+// Body of the system notification sent as a session's agent stops a turn
+// out of sight without replying: on an error, or on a limit of its own.
+func NotifyTurnEndStoppedBody() string { return In(i18n.Locale()).NotifyTurnEndStoppedBody() }
+
+// NotifyTurnEndStoppedBody says "Stopped without a reply"
+// in the language of msgs.
+//
+// Body of the system notification sent as a session's agent stops a turn
+// out of sight without replying: on an error, or on a limit of its own.
+func (msgs Messages) NotifyTurnEndStoppedBody() string {
+	return Catalog.Format(msgs.locale, "notifyTurnEndStoppedBody", nil)
+}
+
 // NotifyRequestBody says "Wants your answer: {what}"
 // in the language the app shows.
 //

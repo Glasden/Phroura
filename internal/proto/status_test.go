@@ -66,17 +66,17 @@ func TestSessionStatusVector(t *testing.T) {
 	if (*StatusBackground)(nil).Total() != 0 {
 		t.Error("no background counts something")
 	}
-	// The noReply example of protocol §5.5.
-	const noReply = `{"state": "idle", "turnEnd": true, "noReply": true}`
-	if doc, err := os.ReadFile("../../docs/protocol.md"); err != nil || !strings.Contains(string(doc), "`"+noReply+"`") {
-		t.Errorf("protocol.md no longer shows the noReply example (%v)", err)
+	// The end example of protocol §5.5.
+	const end = `{"state": "idle", "turnEnd": true, "end": "interrupted"}`
+	if doc, err := os.ReadFile("../../docs/protocol.md"); err != nil || !strings.Contains(string(doc), "`"+end+"`") {
+		t.Errorf("protocol.md no longer shows the end example (%v)", err)
 	}
-	var quiet SessionStatusParams
-	if err := json.Unmarshal([]byte(noReply), &quiet); err != nil || quiet != (SessionStatusParams{State: StateIdle, TurnEnd: true, NoReply: true}) || quiet.Validate() != nil {
-		t.Errorf("noReply example decoded %+v, %v", quiet, err)
+	var cancelled SessionStatusParams
+	if err := json.Unmarshal([]byte(end), &cancelled); err != nil || cancelled != (SessionStatusParams{State: StateIdle, TurnEnd: true, End: StatusEndInterrupted}) || cancelled.Validate() != nil {
+		t.Errorf("end example decoded %+v, %v", cancelled, err)
 	}
-	if b, err := json.Marshal(quiet); err != nil || string(b) != `{"state":"idle","turnEnd":true,"noReply":true}` {
-		t.Errorf("noReply params %s %v", b, err)
+	if b, err := json.Marshal(cancelled); err != nil || string(b) != `{"state":"idle","turnEnd":true,"end":"interrupted"}` {
+		t.Errorf("end params %s %v", b, err)
 	}
 }
 
@@ -89,7 +89,8 @@ func TestSessionStatusValidate(t *testing.T) {
 		{State: StateIdle, Agent: &StatusAgent{Kind: AgentClaude, Model: strings.Repeat("m", MaxChatModelIDBytes)}},
 		{State: StateIdle, TurnEnd: true, Background: &StatusBackground{}},
 		{State: StateIdle, TurnEnd: true, Background: &StatusBackground{Subagents: MaxStatusBackground, Workflows: MaxStatusBackground, Other: MaxStatusBackground}},
-		{State: StateIdle, TurnEnd: true, NoReply: true, Background: &StatusBackground{Other: 1}},
+		{State: StateIdle, TurnEnd: true, End: StatusEndInterrupted, Background: &StatusBackground{Other: 1}},
+		{State: StateIdle, TurnEnd: true, End: StatusEndError},
 	}
 	for _, p := range ok {
 		if err := p.Validate(); err != nil {
@@ -115,8 +116,9 @@ func TestSessionStatusValidate(t *testing.T) {
 		{State: StateIdle, TurnEnd: true, Background: &StatusBackground{Subagents: -1}},
 		{State: StateIdle, TurnEnd: true, Background: &StatusBackground{Workflows: MaxStatusBackground + 1}},
 		{State: StateIdle, TurnEnd: true, Background: &StatusBackground{Other: MaxStatusBackground + 1}},
-		{State: StateIdle, NoReply: true},
-		{State: StateRunning, NoReply: true},
+		{State: StateIdle, End: StatusEndInterrupted},
+		{State: StateRunning, End: StatusEndError},
+		{State: StateIdle, TurnEnd: true, End: "done"},
 	}
 	for _, p := range bad {
 		if err := p.Validate(); err == nil || err.Code != CodeInvalidParams {

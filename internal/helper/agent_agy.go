@@ -63,26 +63,31 @@ func (a agyAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatusP
 		if hook.TurnEnd && event.FullyIdle != nil && !*event.FullyIdle {
 			p.Background = &proto.StatusBackground{Other: 1}
 		}
-		p.NoReply = hook.TurnEnd && agyEndsWithoutReply(event.Termination)
+		if hook.TurnEnd {
+			p.End = agyTurnEnd(event.Termination)
+		}
 		return p, nil
 	}
 	return nil, nil
 }
 
-// agyEndsWithoutReply tells the Stops whose turn agy says ended in no reply, by
-// the reasons its hook documentation lists (§5.5). NO_TOOL_CALL is the normal end;
-// a reason it does not list, or one renamed, reads the record as before, so a
-// change in agy costs a notification its words, never the notification.
-func agyEndsWithoutReply(raw json.RawMessage) bool {
+// agyTurnEnd is how a Stop's turn ended when agy says it ended in no reply, by
+// the reasons its hook documentation lists (§5.5): the user's cancel, or an error
+// or a limit. NO_TOOL_CALL is the normal end; a reason it does not list, or one
+// renamed, reads the record as before, so a change in agy costs a notification
+// its words, never the notification.
+func agyTurnEnd(raw json.RawMessage) string {
 	var reason string
 	if json.Unmarshal(raw, &reason) != nil {
-		return false
+		return ""
 	}
 	switch reason {
-	case "ERROR", "USER_CANCELED", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "MAX_TOKEN_BUDGET_EXCEEDED", "TERMINAL_CUSTOM_HOOK":
-		return true
+	case "USER_CANCELED":
+		return proto.StatusEndInterrupted
+	case "ERROR", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "MAX_TOKEN_BUDGET_EXCEEDED", "TERMINAL_CUSTOM_HOOK":
+		return proto.StatusEndError
 	}
-	return false
+	return ""
 }
 
 // agyPresence bounds both the ancestor walk and fd scan. Blocking filesystem
@@ -195,7 +200,7 @@ func (agyAgent) FinishHook(ctx context.Context, env Env, p *proto.SessionStatusP
 	// that runs late leaves the message out, not the turn's end. A turn that ended
 	// in no reply has none to read.
 	var reply chan string
-	if p.TurnEnd && !p.NoReply && p.Agent != nil && p.Agent.TranscriptPath != "" {
+	if p.TurnEnd && p.End == "" && p.Agent != nil && p.Agent.TranscriptPath != "" {
 		record := p.Agent.TranscriptPath
 		reply = make(chan string, 1)
 		go func() {

@@ -59,7 +59,7 @@ func TestAgyHookFixtures(t *testing.T) {
 		if p == nil || p.Agent.Kind != proto.AgentAgy || p.Agent.SessionID != agyTestID || p.Agent.CWD != "/home/u/proj" || p.Agent.TranscriptPath != agyTranscript("/home/u/.gemini", agyTestID) {
 			t.Fatalf("fixture %s: %+v", entry.Name(), p)
 		}
-		if header.Event == "PreInvocation" && (p.State != proto.StateRunning || p.TurnEnd) || header.Event == "Stop" && (p.State != proto.StateIdle || !p.TurnEnd || p.Background != nil || p.NoReply) {
+		if header.Event == "PreInvocation" && (p.State != proto.StateRunning || p.TurnEnd) || header.Event == "Stop" && (p.State != proto.StateIdle || !p.TurnEnd || p.Background != nil || p.End != "") {
 			t.Fatalf("mapping %s: %+v", entry.Name(), p)
 		}
 	}
@@ -361,7 +361,7 @@ func TestAgyStopReplyMessage(t *testing.T) {
 }
 
 // A Stop agy says ended in no reply (an error, a cancel, a limit) carries
-// noReply and reads no record, where an older reply could pass for its own
+// how it ended and reads no record, where an older reply could pass for its own
 // (protocol §5.5).
 func TestAgyStopWithoutReply(t *testing.T) {
 	root := t.TempDir()
@@ -381,40 +381,40 @@ func TestAgyStopWithoutReply(t *testing.T) {
 		return s + "}"
 	}
 	for _, tc := range []struct {
-		reason  string
-		noReply bool
+		reason string
+		end    string
 	}{
-		{`"ERROR"`, true},
-		{`"USER_CANCELED"`, true},
-		{`"MAX_INVOCATIONS"`, true},
-		{`"MAX_FORCED_INVOCATIONS"`, true},
-		{`"MAX_TOKEN_BUDGET_EXCEEDED"`, true},
-		{`"TERMINAL_CUSTOM_HOOK"`, true},
+		{`"USER_CANCELED"`, proto.StatusEndInterrupted},
+		{`"ERROR"`, proto.StatusEndError},
+		{`"MAX_INVOCATIONS"`, proto.StatusEndError},
+		{`"MAX_FORCED_INVOCATIONS"`, proto.StatusEndError},
+		{`"MAX_TOKEN_BUDGET_EXCEEDED"`, proto.StatusEndError},
+		{`"TERMINAL_CUSTOM_HOOK"`, proto.StatusEndError},
 		// The normal end, and what agy does not document or may rename, read the
 		// record: a change in agy must not silence every turn's end.
-		{`"NO_TOOL_CALL"`, false},
-		{`"TERMINAL_STEP_TYPE"`, false},
-		{`"SOMETHING_NEW"`, false},
-		{`false`, false},
-		{`{"reason":"ERROR"}`, false},
-		{"", false},
+		{`"NO_TOOL_CALL"`, ""},
+		{`"TERMINAL_STEP_TYPE"`, ""},
+		{`"SOMETHING_NEW"`, ""},
+		{`false`, ""},
+		{`{"reason":"ERROR"}`, ""},
+		{"", ""},
 	} {
 		p, err := parseHook(proto.AgentAgy, []byte(stop(tc.reason)))
-		if err != nil || p == nil || p.State != proto.StateIdle || !p.TurnEnd || p.Background == nil || p.NoReply != tc.noReply {
+		if err != nil || p == nil || p.State != proto.StateIdle || !p.TurnEnd || p.Background == nil || p.End != tc.end {
 			t.Fatalf("%s: %+v %v", tc.reason, p, err)
 		}
 		if !(agyAgent{}).FinishHook(context.Background(), Env{}, p) {
 			t.Fatalf("%s: status discarded", tc.reason)
 		}
-		if want := map[bool]string{true: "", false: "An older reply."}[tc.noReply]; p.Message != want {
+		if want := map[bool]string{true: "", false: "An older reply."}[tc.end != ""]; p.Message != want {
 			t.Fatalf("%s: message %q, want %q", tc.reason, p.Message, want)
 		}
 		if err := p.Validate(); err != nil {
 			t.Fatalf("%s: %v", tc.reason, err)
 		}
 	}
-	if p, err := parseHook(proto.AgentAgy, []byte(`{"hookEventName":"PreInvocation","terminationReason":"ERROR"}`)); err != nil || p == nil || p.NoReply {
-		t.Fatal("noReply off a turn's end", p, err)
+	if p, err := parseHook(proto.AgentAgy, []byte(`{"hookEventName":"PreInvocation","terminationReason":"ERROR"}`)); err != nil || p == nil || p.End != "" {
+		t.Fatal("end off a turn's end", p, err)
 	}
 	// Through the hook, the turn still ends, for delegation and the row alike.
 	f := newHookTerminal(t, fakeOpts{})
@@ -427,7 +427,7 @@ func TestAgyStopWithoutReply(t *testing.T) {
 		t.Fatal("no status sent")
 	}
 	var sent proto.SessionStatusParams
-	if err := json.Unmarshal(f.calls[len(f.calls)-1].params, &sent); err != nil || !sent.TurnEnd || !sent.NoReply || sent.Message != "" || sent.Background == nil {
+	if err := json.Unmarshal(f.calls[len(f.calls)-1].params, &sent); err != nil || !sent.TurnEnd || sent.End != proto.StatusEndInterrupted || sent.Message != "" || sent.Background == nil {
 		t.Fatalf("sent %+v %v", sent, err)
 	}
 }
