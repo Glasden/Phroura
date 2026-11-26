@@ -382,9 +382,6 @@ type terminalTab struct {
 	// thread keeps it as the session is renamed, for the worker to read.
 	session atomic.Pointer[string]
 	keyAt   atomic.Int64 // Unix nanoseconds: UI key handler writes, PTY writer reads
-	// chatCleared is when the Chat last pressed the agent's clearing key here
-	// (chatsend.go): of the terminal, as the key went into it. UI thread.
-	chatCleared time.Time
 	// focus reports the focus to its program (ADR-0119); focusBuilt says that
 	// its terminal was built this frame, focusSeen that the session showed in
 	// the last frame with the window in front (ADR-0123). UI thread.
@@ -995,6 +992,8 @@ func (a *App) do(action view.Action) {
 		a.chatAttachCopy(action.Session, action.Item)
 	case view.DoChatSend:
 		a.chatSend(action.Session, action.Name, action.On)
+	case view.DoChatPromptAct:
+		a.chatPromptAct(action.Session, action.Prompt)
 	case view.DoChatInterrupt:
 		a.chatInterrupt(action.Session)
 	case view.DoChatSendNow:

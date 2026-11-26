@@ -1,11 +1,11 @@
 package app
 
 import (
-	"phroura/internal/chana"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
+	"phroura/internal/chana"
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
 )
@@ -21,13 +21,20 @@ func (h *chatHarness) switchTimers() []*fakeTimer {
 	return out
 }
 
-// command has the picker of "one"'s Chat send command, and lets its Enter go.
+func (f *chatServe) modelRequests() []proto.ChatModelParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.modelCalls)
+}
+
+// command has the picker of "one"'s Chat send a model command via serve.
 func (h *chatHarness) command(t *testing.T, command string) {
 	t.Helper()
-	n := len(h.f.readyChecks())
+	n := len(h.f.modelRequests())
 	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Commands: &[]string{command}})
-	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) > n && len(h.enterTimers()) == 1 })
-	h.enter(t)
+	until(t, h.p.drain, func() bool {
+		return len(h.f.modelRequests()) > n && h.a.chats["one"].send.switching == command
+	})
 }
 
 // subID is the subscription of "one"'s Chat.
@@ -48,7 +55,11 @@ func TestChatCommandWaitsForItsResult(t *testing.T) {
 	h.f.answerPrompt(chatPromptNone(30))
 	pane.Draft = "half a thought"
 	h.command(t, "/model opus")
-	until(t, h.p.drain, func() bool { return ct.input() == "\x1b[200~/model opus\x1b[201~\r" })
+	if got := h.f.modelRequests(); len(got) != 1 || got[0] != (proto.ChatModelParams{
+		Session: "one", Agent: proto.AgentClaude, TranscriptPath: chatRecord, Model: "opus",
+	}) || ct.input() != "" || len(h.f.readyChecks()) != 0 {
+		t.Fatalf("model calls %+v, PTY %q", got, ct.input())
+	}
 	h.a.AfterFrame()
 	if pane.Draft != "half a thought" || pane.Send != view.ChatSendSwitching {
 		t.Fatalf("draft %q, send %v", pane.Draft, pane.Send)
@@ -56,10 +67,10 @@ func TestChatCommandWaitsForItsResult(t *testing.T) {
 	until(t, h.p.drain, func() bool { return len(h.f.promptReads()) == 1 })
 
 	// A send now could land in the agent's confirmation: it stays in the box.
-	n := len(h.f.readyChecks())
+	n := len(h.f.sendCalls())
 	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "half a thought"})
 	h.p.drain()
-	if len(h.f.readyChecks()) != n {
+	if len(h.f.sendCalls()) != n {
 		t.Fatal("a send went while the switch waited")
 	}
 
@@ -78,10 +89,10 @@ func TestChatCommandWaitsForItsResult(t *testing.T) {
 func TestChatCommandShowsTheConfirmation(t *testing.T) {
 	h, pane, ct := chatSending(t)
 	ct.term.Resize(120, 40)
-	h.f.answerPrompt(chatPromptAt(31, 37))
+	h.f.answerPrompt(nativePrompt("confirm", "a"))
 	h.command(t, "/effort low")
 	until(t, h.p.drain, func() bool { return pane.Prompt.Open })
-	if pane.Prompt.First != 31 || pane.Prompt.Last != 37 {
+	if !pane.Prompt.Native() {
 		t.Fatalf("prompt %+v", pane.Prompt)
 	}
 	timers := h.switchTimers()
@@ -151,25 +162,16 @@ func TestChatCommandGivesUp(t *testing.T) {
 func TestChatCommandsGoOneByOne(t *testing.T) {
 	h, pane, ct := chatSending(t)
 	h.f.answerPrompt(chatPromptNone(30))
-	n := len(h.f.readyChecks())
 	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Commands: &[]string{"/model sonnet", "/effort max", "/fast on"}})
-	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) > n && len(h.enterTimers()) == 1 })
-	h.enter(t)
-	until(t, h.p.drain, func() bool { return ct.input() == "\x1b[200~/model sonnet\x1b[201~\r" })
-	h.p.drain()
-	h.a.AfterFrame()
-	if strings.Contains(ct.input(), "/effort") || pane.Send != view.ChatSendSwitching {
-		t.Fatalf("input %q, send %v before the first result", ct.input(), pane.Send)
+	until(t, h.p.drain, func() bool { return h.a.chats["one"].send.switching == "/model sonnet" })
+	if got := h.f.modelRequests(); len(got) != 1 || got[0].Model != "sonnet" || pane.Send != view.ChatSendSwitching {
+		t.Fatalf("calls %+v, send %v before the first result", got, pane.Send)
 	}
-	n = len(h.f.readyChecks())
 	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: h.subID(), Start: 300, End: 500,
 		Rows: commandRows(300, "/model sonnet", "Set model to Sonnet 5.5")})
-	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) > n && len(h.enterTimers()) == 1 })
-	h.enter(t)
-	until(t, h.p.drain, func() bool { return strings.HasSuffix(ct.input(), "\x1b[200~/effort max\x1b[201~\r") })
-	h.a.AfterFrame()
-	if pane.Send != view.ChatSendSwitching || len(h.switchTimers()) != 1 {
-		t.Fatalf("send %v, %d waits on the second", pane.Send, len(h.switchTimers()))
+	until(t, h.p.drain, func() bool { return h.a.chats["one"].send.switching == "/effort max" })
+	if got := h.f.modelRequests(); len(got) != 2 || got[1].Effort != "max" || pane.Send != view.ChatSendSwitching || len(h.switchTimers()) != 1 {
+		t.Fatalf("calls %+v, send %v, %d waits on the second", got, pane.Send, len(h.switchTimers()))
 	}
 	// The second shows no result: the third never goes.
 	timers := h.switchTimers()
@@ -177,14 +179,14 @@ func TestChatCommandsGoOneByOne(t *testing.T) {
 	timers[0].fn()
 	h.p.drain()
 	h.a.AfterFrame()
-	if pane.Send != view.ChatSendSwitchLost || strings.Contains(ct.input(), "/fast") || len(h.enterTimers()) != 0 {
+	if pane.Send != view.ChatSendSwitchLost || ct.input() != "" || len(h.f.modelRequests()) != 2 {
 		t.Fatalf("send %v, input %q after a lost result", pane.Send, ct.input())
 	}
 	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: h.subID(), Start: 500, End: 700,
 		Rows: commandRows(500, "/effort max", "Set effort level to max")})
 	h.p.drain()
-	if strings.Contains(ct.input(), "/fast") {
-		t.Fatalf("the third went after the wait was given up: %q", ct.input())
+	if got := h.f.modelRequests(); len(got) != 2 {
+		t.Fatalf("the third went after the wait was given up: %+v", got)
 	}
 }
 
@@ -200,8 +202,8 @@ func TestChatCommandOnlyThePickers(t *testing.T) {
 	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one", Commands: &[]string{}})
 	h.a.do(view.Action{Kind: view.DoChatCommand, Session: "one"})
 	h.p.drain()
-	if len(h.f.readyChecks()) != 0 || ct.input() != "" {
-		t.Fatalf("%d checks, input %q", len(h.f.readyChecks()), ct.input())
+	if len(h.f.modelRequests()) != 0 || ct.input() != "" {
+		t.Fatalf("%d model calls, input %q", len(h.f.modelRequests()), ct.input())
 	}
 }
 
@@ -405,23 +407,25 @@ func TestCodexChatModelSwitch(t *testing.T) {
 		choose.Name = level
 		h.a.do(choose)
 	}
-	if len(h.f.readyChecks()) != 0 || h.a.chats["one"].send.busy {
+	if len(h.f.modelRequests()) != 0 || h.a.chats["one"].send.busy {
 		t.Fatal("submitted an unsupported level or a no-op")
 	}
 	pane.Draft = "keep this"
 	choose.Name = proto.ChatEffortUltra
 	h.a.do(choose)
-	until(t, h.p.drain, func() bool { return len(h.enterTimers()) == 1 })
-	h.enter(t)
-	want := bracketed("/model gpt-6-astra --reasoning=ultra") + "\r"
-	until(t, h.p.drain, func() bool { return term.input() == want })
+	until(t, h.p.drain, func() bool { return h.a.chats["one"].send.switching != "" })
+	if got := h.f.modelRequests(); len(got) != 1 || got[0] != (proto.ChatModelParams{
+		Session: "one", Agent: proto.AgentCodex, TranscriptPath: codexChatRecord, Model: model, Effort: proto.ChatEffortUltra,
+	}) || term.input() != "" {
+		t.Fatalf("model calls %+v, PTY %q", got, term.input())
+	}
 	if pane.Send != view.ChatSendSwitching || pane.Draft != "keep this" || len(h.f.promptReads()) != 0 {
 		t.Fatalf("send %v, draft %q, prompt reads %v", pane.Send, pane.Draft, h.f.promptReads())
 	}
 	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 300, End: 400,
 		Model: &proto.ChatModel{ID: model, Effort: proto.ChatEffortUltra}})
 	until(t, h.p.drain, func() bool { return pane.AgentModel.Effort == proto.ChatEffortUltra && pane.Send == view.ChatSendReady })
-	if len(h.switchTimers()) != 0 || len(h.f.readyChecks()) != 1 {
+	if len(h.switchTimers()) != 0 || len(h.f.readyChecks()) != 0 {
 		t.Fatalf("waits %d, checks %v", len(h.switchTimers()), h.f.readyChecks())
 	}
 }
@@ -467,5 +471,111 @@ func TestChatModelWindowMerges(t *testing.T) {
 	h.a.chatNote("one", proto.AgentClaude, chatOther, agentProcess{}, true, "new")
 	if pane.AgentModel.Window != 0 || cs.base.Window != 0 {
 		t.Fatal("new record carried another model's window")
+	}
+}
+
+func TestChatModelCommandParams(t *testing.T) {
+	claude, _ := proto.LookupAgent(proto.AgentClaude)
+	codex, _ := proto.LookupAgent(proto.AgentCodex)
+	rows := []struct {
+		command string
+		params  proto.ChatModelParams
+	}{
+		{"/effort ultracode on", proto.ChatModelParams{Ultracode: new(true)}},
+		{"/effort ultracode off", proto.ChatModelParams{Ultracode: new(false)}},
+		{"/fast on", proto.ChatModelParams{Fast: new(true)}},
+		{"/fast off", proto.ChatModelParams{Fast: new(false)}},
+	}
+	check := func(spec proto.AgentSpec, command string, want proto.ChatModelParams) {
+		t.Helper()
+		t.Run(command, func(t *testing.T) {
+			want.Agent = spec.Kind
+			got, ok := chatModelCommandParams(spec, command)
+			equalBool := func(a, b *bool) bool {
+				return a == nil && b == nil || a != nil && b != nil && *a == *b
+			}
+			if !ok || !equalBool(got.Ultracode, want.Ultracode) || !equalBool(got.Fast, want.Fast) {
+				t.Fatalf("reverse %q: %+v, accepted %v, want %+v", command, got, ok, want)
+			}
+			got.Ultracode, got.Fast = want.Ultracode, want.Fast
+			if got != want {
+				t.Fatalf("reverse %q: %+v, want %+v", command, got, want)
+			}
+			if back, ok := proto.ChatModelCommand(spec, want); !ok || back != command {
+				t.Fatalf("forward: %q, accepted %v, want %q", back, ok, command)
+			}
+		})
+	}
+	for _, row := range rows {
+		check(claude, row.command, row.params)
+	}
+	for _, alias := range proto.ClaudeChatModelAliases() {
+		check(claude, "/model "+alias, proto.ChatModelParams{Model: alias})
+	}
+	for _, effort := range proto.ClaudeChatModelEfforts() {
+		check(claude, "/effort "+effort, proto.ChatModelParams{Effort: effort})
+	}
+	const model = "gpt-6.2-sol"
+	for _, effort := range codex.ChatEfforts {
+		base := "/model " + model + " --reasoning=" + effort
+		check(codex, base, proto.ChatModelParams{Model: model, Effort: effort})
+		for _, speed := range codex.ChatSpeeds {
+			check(codex, base+" --speed="+speed, proto.ChatModelParams{Model: model, Effort: effort, Speed: speed})
+		}
+	}
+	for _, command := range []string{"", "/model opus", "/model x --reasoning=auto", "/model x --reasoning=low --speed=",
+		"/model x --reasoning=low --speed=flex", "/model x --reasoning=low\r/clear", "/model  x --reasoning=low"} {
+		if _, ok := chatModelCommandParams(codex, command); ok {
+			t.Errorf("accepted %q", command)
+		}
+	}
+}
+
+func TestChatModelSwitchRefusalViaServe(t *testing.T) {
+	for _, tc := range []struct {
+		result proto.ChatModelResult
+		want   view.ChatSend
+	}{
+		{proto.ChatModelResult{Reason: proto.ChatReadyDraft}, view.ChatSendComposer},
+		{proto.ChatModelResult{Reason: proto.ChatReadyWaiting, Pasted: true}, view.ChatSendLeft},
+		{proto.ChatModelResult{Reason: proto.ChatReasonConversation}, view.ChatSendChanged},
+	} {
+		t.Run(tc.result.Reason, func(t *testing.T) {
+			h := chatApp(t)
+			pane := h.shown(t)
+			h.setupReport(proto.SetupOK)
+			h.status(proto.StateIdle)
+			h.f.mu.Lock()
+			h.f.model = func(proto.ChatModelParams) (proto.ChatModelResult, error) { return tc.result, nil }
+			h.f.mu.Unlock()
+			pane.Draft = "a draft"
+			h.a.chatCommand("one", []string{"/model opus", "/effort max"})
+			until(t, h.p.drain, func() bool { return len(h.f.modelRequests()) == 1 && !pane.Sending })
+			if pane.Send != tc.want || pane.Draft != "a draft" || len(h.f.readyChecks()) != 0 || len(h.switchTimers()) != 0 {
+				t.Fatalf("send %v, draft %q, checks %v, waits %d", pane.Send, pane.Draft, h.f.readyChecks(), len(h.switchTimers()))
+			}
+		})
+	}
+}
+
+func TestChatModelSwitchRecordResultBeforeReply(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	h.setupReport(proto.SetupOK)
+	h.status(proto.StateIdle)
+	sub := h.subID()
+	h.f.mu.Lock()
+	h.f.model = func(p proto.ChatModelParams) (proto.ChatModelResult, error) {
+		if p.Model == "opus" {
+			_ = h.f.server.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: sub, Start: 300, End: 500,
+				Rows: commandRows(300, "/model opus", "Set model to Opus")})
+		}
+		return proto.ChatModelResult{Sent: true}, nil
+	}
+	h.f.mu.Unlock()
+	h.a.chatCommand("one", []string{"/model opus", "/effort max"})
+	until(t, h.p.drain, func() bool { return h.a.chats["one"].send.switching == "/effort max" })
+	if got := h.f.modelRequests(); len(got) != 2 || got[1].Effort != "max" || pane.Send != view.ChatSendSwitching {
+		t.Fatalf("model calls %+v, send %v", got, pane.Send)
 	}
 }

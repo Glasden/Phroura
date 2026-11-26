@@ -13,10 +13,9 @@ import (
 
 // While a Chat shows, the app has the server read its session's screen and the agent's
 // own record (protocol §6.14). The record says what the agent is doing, sooner than the
-// tmux snapshot and where no hook does (ADR-0034, applySelf); the screen says where the
-// prompt is while the session waits, and the Chat shows those rows of the terminal
-// (ADR-0023). For an agent that keeps no record, only the hook says that the session
-// waits, and the screen that the prompt went, which nothing else tells after Esc.
+// tmux snapshot and where no hook does (ADR-0034, applySelf). The screen supplies
+// the form for a native panel (ADR-0124), or the terminal rows for its fallback
+// (ADR-0023).
 const (
 	// chatPromptEvery is how often the screen is read while a prompt is to come or
 	// shows: it comes 310–410 ms after its hook (S10). As often while nothing told
@@ -59,6 +58,9 @@ type chatPromptState struct {
 	// shows is the whole screen, for want of a prompt the adapter tells.
 	id       string
 	fallback bool
+	panePID  int
+	// logged records the terminal fallback for the box that is showing.
+	logged bool
 	// holdAfter, set by Enter or Escape in the embedded prompt, holds the keys till
 	// a read asked for from then comes back (chatPromptHoldSettle). holdGap says that
 	// a read found no prompt since one showed (held or not, or showed the whole screen
@@ -77,6 +79,7 @@ type chatPromptState struct {
 	gen     int
 	stopped *atomic.Bool
 	failed  bool
+	action  *chatPanelAction
 }
 
 // chatAwaits says whether a Chat looks for a prompt on its session's screen: the
@@ -99,26 +102,35 @@ func (a *App) chatTold(name string, cs *chatState) bool {
 // after the Chat did something there. The rest of the time the tmux snapshot brings the
 // record, every two seconds, and the hooks what they tell.
 func (a *App) chatProbes(name string, cs *chatState) bool {
-	return a.chatAwaits(name, cs) || !a.chatTold(name, cs) || a.now().Before(cs.prompt.soon)
+	return a.chatAwaits(name, cs) || cs.pane.Prompt.Native() || !a.chatTold(name, cs) || a.now().Before(cs.prompt.soon)
 }
 
 // chatPromptSync reads the screen of a Chat that shows while there is something to read
 // it for (chatProbes), and stops as there no longer is. UI thread.
 func (a *App) chatPromptSync(c *connection, name string, cs *chatState, shows bool) {
 	spec, _ := proto.LookupAgent(cs.agent)
-	if !shows || !spec.ChatPrompt || c == nil || !a.live(c) || c.chatQueue == nil || !a.chatProbes(name, cs) {
+	if !shows || !spec.ChatPrompt || c == nil || !a.live(c) || c.chatQueue == nil {
 		a.chatPromptStop(cs)
 		return
 	}
 	ps := &cs.prompt
+	if op := ps.action; op != nil {
+		if op.sameTarget(a) {
+			return
+		}
+		a.chatPromptForget(cs)
+	}
+	if !a.chatProbes(name, cs) {
+		a.chatPromptStop(cs)
+		return
+	}
 	if !ps.on {
 		*ps = chatPromptState{on: true, gen: ps.gen + 1, stopped: new(atomic.Bool), soon: ps.soon}
 	}
 	if waits := a.chatAwaits(name, cs); waits != ps.waits {
-		ps.waits, ps.since, ps.seen, ps.misses = waits, a.now(), false, 0
-		ps.id, ps.fallback, ps.holdAfter, ps.holdGap = "", false, time.Time{}, false
+		a.chatPromptWait(cs, waits)
 		if !waits {
-			cs.pane.Prompt = view.ChatPrompt{}
+			chatPromptClear(cs)
 		}
 		// Word of a wait came, or of its end: not at the pace of nothing awaited.
 		a.chatProbeNow(c, cs)
@@ -153,13 +165,15 @@ func (a *App) chatProbeSoon(cs *chatState) {
 	a.AfterFrame()
 }
 
-// chatPromptStop ends the reading, and takes the prompt off the Chat. UI thread.
 // chatPromptGapHold holds the keys after a read of none till a read tells what shows.
 // Reads that keep finding none at another size than the terminal's leave the whole
 // screen shown, not gone (chatPromptPlace): after chatPromptGone of them it takes keys
 // again, armed anew, as a hold after a key gives up. A hold after a key is its own.
 func (a *App) chatPromptGapHold(cs *chatState) {
 	p := &cs.pane.Prompt
+	if p.Native() {
+		return
+	}
 	switch {
 	case cs.prompt.misses < chatPromptGone:
 		p.Hold = true
@@ -168,7 +182,9 @@ func (a *App) chatPromptGapHold(cs *chatState) {
 	}
 }
 
+// chatPromptStop ends the reading and takes the prompt off the Chat. UI thread.
 func (a *App) chatPromptStop(cs *chatState) {
+	chatPanelStop(cs)
 	if cs.prompt.timer != nil {
 		cs.prompt.timer()
 	}
@@ -178,17 +194,51 @@ func (a *App) chatPromptStop(cs *chatState) {
 	if cs.prompt.on || cs.prompt.busy {
 		cs.prompt = chatPromptState{gen: cs.prompt.gen + 1, soon: cs.prompt.soon}
 	}
-	cs.pane.Prompt = view.ChatPrompt{}
+	chatPromptClear(cs)
 }
 
 // chatPromptForget takes the prompt off a Chat that went on to another conversation of
 // the same agent, and looks for one anew: what showed was the one before's, and one
 // that shows from now is another (§9.20). UI thread.
 func (a *App) chatPromptForget(cs *chatState) {
+	chatPanelStop(cs)
 	ps := &cs.prompt
 	ps.since, ps.seen, ps.misses = a.now(), false, 0
 	ps.id, ps.fallback, ps.holdAfter, ps.holdGap = "", false, time.Time{}, false
-	cs.pane.Prompt = view.ChatPrompt{}
+	chatPromptClear(cs)
+}
+
+func chatPromptDraft(p *view.ChatPane) {
+	if p.PromptWords == "" {
+		return
+	}
+	if p.Draft != "" {
+		p.Draft += "\n\n"
+	}
+	p.Draft += p.PromptWords
+	p.PromptWords = ""
+}
+
+func chatPromptClear(cs *chatState) {
+	chatPromptDraft(cs.pane)
+	cs.pane.Prompt = view.ChatPrompt{Box: cs.pane.Prompt.Box}
+	cs.prompt.logged, cs.prompt.panePID = false, 0
+}
+
+func (a *App) chatPromptWait(cs *chatState, waits bool) {
+	ps := &cs.prompt
+	ps.waits, ps.since = waits, a.now()
+	if waits && cs.pane.Prompt.Native() {
+		cs.pane.Prompt.WaitedSince = ps.since
+		return
+	}
+	ps.seen, ps.misses = false, 0
+	ps.id, ps.fallback, ps.holdAfter, ps.holdGap = "", false, time.Time{}, false
+}
+
+func chatPromptParams(name, agent string) proto.ChatPromptParams {
+	spec, _ := proto.LookupAgent(agent)
+	return proto.ChatPromptParams{Session: name, Agent: agent, Content: spec.ChatKeys}
 }
 
 // chatName is the session a Chat is now of: renames move it.
@@ -205,12 +255,12 @@ func (a *App) chatPromptRead(c *connection, cs *chatState) {
 	ps := &cs.prompt
 	ps.timer = nil
 	name, ok := a.chatName(cs)
-	if !ok || !ps.on || ps.busy || !a.live(c) || c.chatQueue == nil {
+	if !ok || !ps.on || ps.busy || ps.action != nil || !a.live(c) || c.chatQueue == nil {
 		return
 	}
 	ps.busy = true
 	gen, q, stopped, asked, follows := ps.gen, c.chatQueue, ps.stopped, a.now(), cs.follows
-	p := proto.ChatPromptParams{Session: name, Agent: cs.agent}
+	p := chatPromptParams(name, cs.agent)
 	q.add(a.worker, func() {
 		if stopped.Load() {
 			// Stopped while it waited its turn: the screen is read only while the Chat
@@ -233,6 +283,9 @@ func (a *App) chatPromptFound(c *connection, cs *chatState, gen int, asked time.
 		return
 	}
 	ps.busy = false
+	if ps.action != nil {
+		return
+	}
 	name, ok := a.chatName(cs)
 	if !ok {
 		return
@@ -244,19 +297,25 @@ func (a *App) chatPromptFound(c *connection, cs *chatState, gen int, asked time.
 	// prompt it found was that one's, at its rows.
 	stale := staleHold || follows != cs.follows
 	if !stale && err == nil && res.Agent != nil && proto.ShownAgentKind(res.Agent.Kind) == cs.agent {
-		a.applySelf(name, *res.Agent, asked)
+		a.chatPromptApplySelf(name, *res.Agent, asked)
+		if gen != ps.gen || follows != cs.follows {
+			a.AfterFrame()
+			return
+		}
 	}
-	waiting := a.statuses[name].state == proto.StateWaiting
-	if waits := a.chatAwaits(name, cs); waits != ps.waits {
+	st := a.statuses[name]
+	waits := a.chatAwaits(name, cs)
+	ended := ps.waits && !waits
+	if waits != ps.waits {
 		// What the agent's record just said began a wait, or ended one.
-		ps.waits, ps.since, ps.seen, ps.misses = waits, a.now(), false, 0
-		ps.id, ps.fallback, ps.holdAfter, ps.holdGap = "", false, time.Time{}, false
+		a.chatPromptWait(cs, waits)
 	}
-	if ps.waits {
+	if waits || !ended && st.waiting != proto.AgentWaitingSubagent &&
+		(cs.pane.Prompt.Native() || err == nil && chatPromptHasForm(res)) {
 		missed := false
 		recognized := ps.seen && !ps.fallback
 		if !stale {
-			missed = a.chatPromptPlace(cs, name, waiting, res, err)
+			missed = a.chatPromptPlace(cs, name, st.state == proto.StateWaiting, res, err)
 		}
 		if !stale && !ps.holdAfter.IsZero() {
 			switch {
@@ -283,7 +342,7 @@ func (a *App) chatPromptFound(c *connection, cs *chatState, gen int, asked time.
 		}
 	} else {
 		ps.id, ps.fallback, ps.holdAfter, ps.holdGap = "", false, time.Time{}, false
-		cs.pane.Prompt = view.ChatPrompt{}
+		chatPromptClear(cs)
 		if err != nil && !ps.failed {
 			a.logf("chat prompt failed (%s)", codeReason(err))
 			ps.failed = true
@@ -308,7 +367,7 @@ func (a *App) chatPromptFound(c *connection, cs *chatState, gen int, asked time.
 	every := chatPromptIdle
 	switch {
 	case ps.waits && ps.seen && !cs.pane.Prompt.Open:
-	case ps.waits, a.now().Before(ps.soon):
+	case ps.waits, cs.pane.Prompt.Native(), a.now().Before(ps.soon):
 		every = chatPromptEvery
 	}
 	ps.timer = a.after(every, func() {
@@ -326,7 +385,10 @@ func (a *App) chatPromptFound(c *connection, cs *chatState, gen int, asked time.
 // shows. UI thread.
 func (a *App) chatPromptPlace(cs *chatState, name string, waiting bool, res proto.ChatPromptResult, err error) (missed bool) {
 	ps := &cs.prompt
-	// With no terminal yet nothing shows, whatever it is said to be.
+	if err == nil && chatPromptHasForm(res) {
+		a.chatPromptShowNative(cs, name, res)
+		return false
+	}
 	cols, rows := res.Cols, res.Rows
 	if tab := a.terminals[name]; tab != nil && tab.term != nil {
 		cols, rows = tab.term.Size()
@@ -342,7 +404,7 @@ func (a *App) chatPromptPlace(cs *chatState, name string, waiting bool, res prot
 			ps.failed = true
 		}
 		if unknown && !cs.pane.Prompt.Open {
-			a.chatPromptShow(cs, 0, rows-1, "", true)
+			a.chatPromptShow(cs, 0, rows-1, "", true, "unknown")
 		}
 		if p := &cs.pane.Prompt; p.Open && (ps.holdGap || !ps.holdAfter.IsZero()) && rows > 0 {
 			// A read of none came since what shows was placed, or a key that may have
@@ -356,13 +418,20 @@ func (a *App) chatPromptPlace(cs *chatState, name string, waiting bool, res prot
 				p.Hold, p.Since = false, a.now()
 			}
 		}
-	case (res.InMode || res.Cols != cols || res.Rows != rows) && (waiting || res.Open):
+	case (res.InMode || res.Cols != cols || res.Rows != rows) && (waiting || res.Open || cs.pane.Prompt.Native()):
 		// What shows is not what the agent drew, or not at these rows: all of it.
+		reason := "size"
+		if res.InMode {
+			reason = "mode"
+		}
 		if !res.Open {
 			// Nor did it find a prompt: as a read of none, to a key held. What showed is
 			// still what it was, if not where.
 			ps.misses++
 			if p := &cs.pane.Prompt; p.Open {
+				if p.Native() {
+					a.chatPromptShow(cs, 0, rows-1, "", true, reason)
+				}
 				// All of the screen shows for now: one recognized after is armed anew,
 				// as one that replaces a whole-screen fallback, and no key goes in till
 				// then.
@@ -371,15 +440,18 @@ func (a *App) chatPromptPlace(cs *chatState, name string, waiting bool, res prot
 				a.chatPromptGapHold(cs)
 				return true
 			}
-			a.chatPromptShow(cs, 0, rows-1, "", true)
+			a.chatPromptShow(cs, 0, rows-1, "", true, reason)
 			return false
 		}
-		a.chatPromptShow(cs, 0, rows-1, res.ID, res.ID == "")
+		a.chatPromptShow(cs, 0, rows-1, res.ID, res.ID == "", reason)
 		// It found one, if not where: one is there.
 		ps.seen, ps.misses = true, 0
 	case res.Open && res.First != nil:
 		ps.seen, ps.misses = true, 0
-		a.chatPromptShow(cs, *res.First, res.Last, res.ID, false)
+		a.chatPromptShow(cs, *res.First, res.Last, res.ID, false, "no-form")
+	case res.Open:
+		ps.seen, ps.misses = true, 0
+		a.chatPromptShow(cs, 0, rows-1, res.ID, false, "no-form")
 	default:
 		ps.misses++
 		if ps.seen && cs.pane.Prompt.Open {
@@ -393,11 +465,11 @@ func (a *App) chatPromptPlace(cs *chatState, name string, waiting bool, res prot
 		switch {
 		case ps.seen && ps.misses >= chatPromptGone:
 			ps.id, ps.fallback, ps.holdAfter, ps.holdGap = "", false, time.Time{}, false
-			cs.pane.Prompt = view.ChatPrompt{}
+			chatPromptClear(cs)
 		case unknown && res.Last >= 0:
-			a.chatPromptShow(cs, 0, res.Last, "", true)
+			a.chatPromptShow(cs, 0, res.Last, "", true, "unknown")
 		case unknown:
-			a.chatPromptShow(cs, 0, rows-1, "", true)
+			a.chatPromptShow(cs, 0, rows-1, "", true, "unknown")
 		}
 		return cs.pane.Prompt.Open
 	}
@@ -407,22 +479,32 @@ func (a *App) chatPromptPlace(cs *chatState, name string, waiting bool, res prot
 // chatPromptShow shows the rows first to last, from now if none showed, if a real prompt
 // replaced an unknown whole-screen fallback, or if another prompt replaced the one on
 // screen between reads: a click or Enter waits 500 ms (§3.2 rule 8, §9.20).
-func (a *App) chatPromptShow(cs *chatState, first, last int, id string, fallback bool) {
+func (a *App) chatPromptShow(cs *chatState, first, last int, id string, fallback bool, reason string) {
 	p := &cs.pane.Prompt
 	if last < first {
 		return
 	}
 	ps := &cs.prompt
-	rearm := !p.Open ||
-		ps.fallback && !fallback ||
-		id != "" && ps.id != "" && id != ps.id ||
-		ps.holdGap
+	native := p.Native()
+	rearm := !p.Open || native || ps.fallback && !fallback ||
+		id != "" && ps.id != "" && id != ps.id || ps.holdGap
+	if native {
+		chatPromptDraft(cs.pane)
+		ps.holdAfter = time.Time{}
+	}
 	if rearm {
+		p.Box++
 		p.Since = a.now()
+		p.Notice = view.ChatPromptNoNotice
+		ps.logged = false
 		if ps.holdAfter.IsZero() {
 			// Keys held since a read of none go in again, to the prompt armed anew.
 			p.Hold = false
 		}
+	}
+	if !ps.logged {
+		a.logf("chat prompt: terminal fallback (%s, %s)", cs.agent, reason)
+		ps.logged = true
 	}
 	ps.holdGap = false
 	ps.fallback = fallback
@@ -432,6 +514,68 @@ func (a *App) chatPromptShow(cs *chatState, first, last int, id string, fallback
 		ps.id = ""
 	}
 	p.Open, p.First, p.Last = true, first, last
+	p.Screen, p.Waiting, p.WaitedSince = nil, "", time.Time{}
+}
+
+func chatPromptHasForm(res proto.ChatPromptResult) bool {
+	return res.Open && !res.InMode && res.Screen != nil && res.Screen.Form != nil && len(res.Screen.Form.Options) > 0
+}
+
+func (a *App) chatPromptWaiting(name string, res proto.ChatPromptResult) string {
+	if res.Agent != nil && res.Agent.Waiting != "" {
+		return res.Agent.Waiting
+	}
+	return a.statuses[name].waiting
+}
+
+func (a *App) chatPromptApplySelf(name string, agent proto.PaneAgent, asked time.Time) {
+	if st := a.statuses[name]; agent.State == proto.StateWaiting && agent.Waiting == "" &&
+		st.state == proto.StateWaiting && st.kind == proto.ShownAgentKind(agent.Kind) {
+		agent.Waiting = st.waiting
+	}
+	a.applySelf(name, agent, asked)
+}
+
+func (a *App) chatPromptShowNative(cs *chatState, name string, res proto.ChatPromptResult) {
+	ps, p := &cs.prompt, &cs.pane.Prompt
+	waiting := a.chatPromptWaiting(name, res)
+	screen := view.ChatScreenClean(res.Screen)
+	if !p.Native() || ps.holdGap || !chatPromptSameForm(ps.id, *p, res.ID, waiting, screen) {
+		p.Box++
+		p.Since, p.Notice = a.now(), view.ChatPromptNoNotice
+		ps.panePID = 0
+	}
+	if res.Agent != nil && proto.ShownAgentKind(res.Agent.Kind) == cs.agent && res.Agent.PID != 0 {
+		ps.panePID = res.Agent.PID
+	}
+	p.Open, p.Screen, p.Waiting, p.WaitedSince = true, screen, waiting, ps.since
+	p.First, p.Last, p.Hold = 0, 0, false
+	ps.id, ps.seen, ps.misses, ps.fallback, ps.logged = res.ID, true, 0, false, false
+	ps.holdAfter, ps.holdGap = time.Time{}, false
+}
+
+// The id covers the whole box, including any rows outside the visible screen.
+// With older helpers, identical permission choices can belong to different requests.
+func chatPromptSameForm(id string, p view.ChatPrompt, nextID, waiting string, screen *proto.ChatScreen) bool {
+	if id != "" && nextID != "" {
+		return id == nextID
+	}
+	if p.Waiting == proto.AgentWaitingPermission || waiting == proto.AgentWaitingPermission {
+		return p.Waiting == waiting && p.Screen.Token == screen.Token
+	}
+	f, g := p.Screen.Form, screen.Form
+	if p.Waiting != waiting || f.Question != g.Question || f.Multi != g.Multi || len(f.Options) != len(g.Options) {
+		return false
+	}
+	if (f.Input == nil) != (g.Input == nil) || f.Input != nil && f.Input.Kind != g.Input.Kind {
+		return false
+	}
+	for i := range f.Options {
+		if f.Options[i].Label != g.Options[i].Label {
+			return false
+		}
+	}
+	return true
 }
 
 // chatPromptReadIn has the next read come in d, in place of the one on its timer. UI
@@ -466,7 +610,7 @@ func (a *App) terminalPromptKey(tab *terminalTab, mods ui.Modifiers, key ui.Key)
 		return false
 	}
 	ps := &cs.prompt
-	if !cs.pane.Prompt.Open || !ps.holdAfter.IsZero() || cs.pane.Prompt.Hold || !cs.pane.PromptEntered() {
+	if !cs.pane.Prompt.Open || cs.pane.Prompt.Native() || !ps.holdAfter.IsZero() || cs.pane.Prompt.Hold || !cs.pane.PromptEntered() {
 		// The Chat shows in place of the terminal, which takes keys only in a prompt
 		// the user went into as it shows now. The rest are left over from one gone or
 		// held, or from one before another armed in its place, before a frame takes

@@ -136,8 +136,8 @@ func TestChatSteerRefusalsKeepDraft(t *testing.T) {
 			t.Fatalf("%s pasted=%v: send %v, draft %q, sent %d", tc.reason, tc.pasted, pane.Send, pane.Draft, pane.Sent)
 		}
 	}
-	if term.input() != "" || len(h.f.readyChecks()) != 0 || len(h.clearTimers()) != 0 {
-		t.Fatalf("terminal %q, ready calls %v, draft clears %d", term.input(), h.f.readyChecks(), len(h.clearTimers()))
+	if term.input() != "" || len(h.f.readyChecks()) != 0 {
+		t.Fatalf("terminal %q, ready calls %v", term.input(), h.f.readyChecks())
 	}
 	for _, timer := range *h.timers {
 		if !timer.stopped && timer.d == chatRefusedFor {

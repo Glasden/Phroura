@@ -558,12 +558,10 @@ func TestChatAttachCommandLeavesAttachments(t *testing.T) {
 	chatReadyAttachments(h, "/uploads/one.txt")
 	pane.Attachments[0].State = view.ChatAttachFailed
 	pane.Draft = "draft"
-	h.a.chatCommand("one", []string{"/model sonnet"})
-	until(t, h.p.drain, func() bool { return len(h.enterTimers()) == 1 })
-	want := bracketed("/model sonnet")
-	until(t, h.p.drain, func() bool { return ct.input() == want })
-	h.enter(t)
-	until(t, h.p.drain, func() bool { return ct.input() == want+"\r" })
+	h.command(t, "/model sonnet")
+	if ct.input() != "" {
+		t.Fatal("model command reached the PTY")
+	}
 	if len(pane.Attachments) != 1 || pane.Draft != "draft" || pane.Sent != 0 {
 		t.Fatal("command changed composer")
 	}

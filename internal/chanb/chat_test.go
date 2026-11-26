@@ -307,3 +307,52 @@ func TestChatCallsStayWithTheirServe(t *testing.T) {
 		t.Fatalf("reached %q", reached)
 	}
 }
+
+func TestChatPromptActionCalls(t *testing.T) {
+	token := strings.Repeat("b", proto.ChatTokenHexChars)
+	keys := proto.ChatKeysParams{Session: "one", Agent: proto.AgentClaude, Token: token, Keys: []string{"Up", "Enter"}}
+	fill := proto.ChatFillParams{Session: "one", Agent: proto.AgentClaude, Token: token, Text: "a different\nanswer"}
+	keysSeen, fillSeen := make(chan proto.ChatKeysParams, 1), make(chan proto.ChatFillParams, 1)
+	f := newFake(func(_ context.Context, req *proto.Request) (any, error) {
+		switch req.Method {
+		case proto.MethodHello:
+			return helloResult(false), nil
+		case proto.MethodChatKeys:
+			var p proto.ChatKeysParams
+			if err := req.Decode(&p); err != nil {
+				return nil, err
+			}
+			keysSeen <- p
+			return proto.ChatActionResult{Sent: true}, nil
+		case proto.MethodChatFill:
+			var p proto.ChatFillParams
+			if err := req.Decode(&p); err != nil {
+				return nil, err
+			}
+			fillSeen <- p
+			return proto.ChatSendResult{Reason: proto.ChatReasonUnconfirmed, Pasted: true}, nil
+		}
+		return nil, proto.Errorf(proto.CodeMethodNotFound, "unexpected method")
+	})
+	ready := make(chan *ChatCalls, 1)
+	c := Start(testContext(t), nil, Options{Dial: f.dial, OnState: func(s State) {
+		if s.Kind == Ready {
+			ready <- s.Chat
+		}
+	}})
+	defer func() { c.Close(); f.stopped(t) }()
+	chat := receive(t, ready)
+	ctx := testContext(t)
+	if res, err := chat.Keys(ctx, keys); err != nil || res != (proto.ChatActionResult{Sent: true}) {
+		t.Fatalf("keys response %+v, err %v", res, err)
+	}
+	if got := receive(t, keysSeen); got.Session != keys.Session || got.Agent != keys.Agent || got.Token != keys.Token || !slices.Equal(got.Keys, keys.Keys) {
+		t.Fatalf("keys params %+v", got)
+	}
+	if res, err := chat.Fill(ctx, fill); err != nil || res != (proto.ChatSendResult{Reason: proto.ChatReasonUnconfirmed, Pasted: true}) {
+		t.Fatalf("fill response %+v, err %v", res, err)
+	}
+	if got := receive(t, fillSeen); got != fill {
+		t.Fatalf("fill params %+v", got)
+	}
+}

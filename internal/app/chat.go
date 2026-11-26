@@ -508,6 +508,9 @@ func (a *App) chatRename(old, name string) {
 	// comes back of it is not this one's (protocol §6.14). The next frame reads by
 	// the new name, if it is to.
 	a.chatPromptStop(cs)
+	if cs.send.switchPending != nil {
+		a.chatSendForget(cs)
+	}
 	if spec, _ := proto.LookupAgent(cs.agent); spec.ChatSubscribeSession() {
 		// Active branches and screen queues target the named session.
 		a.chatEndSubscription(cs)

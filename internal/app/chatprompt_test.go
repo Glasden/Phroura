@@ -66,10 +66,10 @@ func TestChatPromptOnlyWhileItWaitsAndShows(t *testing.T) {
 	h.f.answerPrompt(chatPromptAt(11, 22))
 	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
 	h.waiting(t, now)
-	if got := h.f.promptReads()[0]; got != (proto.ChatPromptParams{Session: "one", Agent: proto.AgentClaude}) {
+	if got := h.f.promptReads()[0]; got != (proto.ChatPromptParams{Session: "one", Agent: proto.AgentClaude, Content: true}) {
 		t.Fatalf("read %+v", got)
 	}
-	if pane.Prompt != (view.ChatPrompt{Open: true, First: 11, Last: 22, Since: now}) {
+	if pane.Prompt != (view.ChatPrompt{Open: true, First: 11, Last: 22, Since: now, Box: 1}) {
 		t.Fatalf("prompt %+v", pane.Prompt)
 	}
 	// It stays as it came: the pointer waits from when it did.
@@ -129,7 +129,7 @@ func TestChatPromptNotToldShowsAll(t *testing.T) {
 	}
 	h.a.now = func() time.Time { return start.Add(chatPromptGrace) }
 	h.nextRead(t)
-	if pane.Prompt != (view.ChatPrompt{Open: true, First: 0, Last: 30, Since: start.Add(chatPromptGrace)}) {
+	if pane.Prompt != (view.ChatPrompt{Open: true, First: 0, Last: 30, Since: start.Add(chatPromptGrace), Box: 1}) {
 		t.Fatalf("prompt %+v", pane.Prompt)
 	}
 	// Never told, it never goes by the screen: only the hook ends it.
@@ -198,7 +198,7 @@ func TestChatPromptDoesNotTakeOver(t *testing.T) {
 	if !pane.Prompt.Open || h.a.m.Shown != "one" || !pane.On || h.a.m.Chats["two"].On {
 		t.Fatalf("prompt %+v, shown %q", pane.Prompt, h.a.m.Shown)
 	}
-	if reads := h.f.promptReads(); !slices.Equal(reads, []proto.ChatPromptParams{{Session: "one", Agent: proto.AgentClaude}}) {
+	if reads := h.f.promptReads(); !slices.Equal(reads, []proto.ChatPromptParams{{Session: "one", Agent: proto.AgentClaude, Content: true}}) {
 		t.Fatalf("reads %v", reads)
 	}
 }

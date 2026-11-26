@@ -127,20 +127,9 @@ func TestPiChatSendsThroughHelper(t *testing.T) {
 
 	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: message})
 	until(t, h.p.drain, func() bool { return pane.Sent == 1 })
-	if pane.Draft != "" || len(h.f.readyChecks()) != 0 || len(h.enterTimers()) != 0 {
-		t.Fatalf("confirmed send: draft %q, PTY checks %+v, Enter timers %d", pane.Draft, h.f.readyChecks(), len(h.enterTimers()))
+	if pane.Draft != "" || len(h.f.readyChecks()) != 0 {
+		t.Fatalf("confirmed send: draft %q, PTY checks %+v", pane.Draft, h.f.readyChecks())
 	}
-}
-
-// enterTimers are the Enters on their way after a paste.
-func (h *chatHarness) enterTimers() []*fakeTimer {
-	var out []*fakeTimer
-	for _, timer := range *h.timers {
-		if !timer.stopped && timer.d == chatEnterAfter {
-			out = append(out, timer)
-		}
-	}
-	return out
 }
 
 // chatSending is "one" showing its Chat, idle, its hooks as this helper's, its terminal
@@ -182,19 +171,6 @@ func chatPTYSending(t *testing.T) (*chatHarness, *view.ChatPane, *chatTerm) {
 		t.Fatalf("send %v", pane.Send)
 	}
 	return h, pane, ct
-}
-
-// enter lets the Enter on its way after a paste go.
-func (h *chatHarness) enter(t *testing.T) {
-	t.Helper()
-	enters := h.enterTimers()
-	if len(enters) != 1 {
-		t.Fatalf("%d Enters on their way", len(enters))
-	}
-	enters[0].stopped = true
-	enters[0].fn()
-	h.p.drain()
-	h.a.AfterFrame()
 }
 
 // TestChatSendKeptBack: what stands in the way keeps the text in the box, and nothing
@@ -250,58 +226,13 @@ func TestChatSendKeptBack(t *testing.T) {
 			}
 			h.p.drain()
 			h.a.AfterFrame()
-			if pane.Send != tc.want || pane.Draft != "hello" || ct.input() != "" || len(h.enterTimers()) != 0 {
+			if pane.Send != tc.want || pane.Draft != "hello" || ct.input() != "" {
 				t.Fatalf("send %v, draft %q, input %q", pane.Send, pane.Draft, ct.input())
 			}
 			if !tc.asks && len(h.f.sendCalls()) != 0 {
 				t.Fatalf("asked the server: %v", h.f.sendCalls())
 			}
 		})
-	}
-}
-
-// holdReady has the server's check wait for the returned func.
-func (h *chatHarness) holdReady() (release func()) {
-	hold := make(chan struct{})
-	h.f.mu.Lock()
-	h.f.ready = func(proto.ChatReadyParams) (proto.ChatReadyResult, error) {
-		<-hold
-		return proto.ChatReadyResult{Ready: true}, nil
-	}
-	h.f.mu.Unlock()
-	return func() { close(hold) }
-}
-
-// TestChatCommandHoldsEnterAsATurnBegins: a turn began between the picker command's paste
-// and its Enter, and can be at a prompt already: Enter stays back, and the Chat says so.
-func TestChatCommandHoldsEnterAsATurnBegins(t *testing.T) {
-	for _, state := range []string{proto.StateWaiting, proto.StateRunning} {
-		t.Run(state, func(t *testing.T) {
-			h, pane, ct := chatSending(t)
-			h.a.chatCommand("one", []string{"/model sonnet"})
-			until(t, h.p.drain, func() bool { return len(h.enterTimers()) == 1 })
-			paste := bracketed("/model sonnet")
-			until(t, h.p.drain, func() bool { return ct.input() == paste })
-			h.status(state)
-			h.enter(t)
-			h.status(proto.StateRunning)
-			if ct.input() != paste || pane.Send != view.ChatSendHeld {
-				t.Fatalf("input %q, send %v", ct.input(), pane.Send)
-			}
-		})
-	}
-}
-
-func TestChatCommandHoldsEnterWhenSwitchingToTerminal(t *testing.T) {
-	h, _, ct := chatSending(t)
-	h.a.chatCommand("one", []string{"/model sonnet"})
-	until(t, h.p.drain, func() bool { return len(h.enterTimers()) == 1 })
-	paste := bracketed("/model sonnet")
-	until(t, h.p.drain, func() bool { return ct.input() == paste })
-	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
-	h.enter(t)
-	if ct.input() != paste || h.a.chats["one"].send.busy {
-		t.Fatalf("terminal input %q, send still pending %v", ct.input(), h.a.chats["one"].send.busy)
 	}
 }
 

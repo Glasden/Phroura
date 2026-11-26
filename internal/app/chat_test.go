@@ -76,6 +76,8 @@ type chatServe struct {
 	// reads asked for.
 	prompt  func(proto.ChatPromptParams) (proto.ChatPromptResult, error)
 	prompts []proto.ChatPromptParams
+	keys    func(proto.ChatKeysParams) (proto.ChatActionResult, error)
+	fill    func(proto.ChatFillParams) (proto.ChatSendResult, error)
 	// ready answers chat.ready, ready without it; readies are the checks asked for.
 	ready      func(proto.ChatReadyParams) (proto.ChatReadyResult, error)
 	readies    []proto.ChatReadyParams
@@ -87,6 +89,7 @@ type chatServe struct {
 	withdraw   func(proto.ChatWithdrawParams) (proto.ChatWithdrawResult, error)
 	models     func(proto.ChatModelsParams) (proto.ChatModelsResult, error)
 	model      func(proto.ChatModelParams) (proto.ChatModelResult, error)
+	modelCalls []proto.ChatModelParams
 	// agentModels answers agent.models, nothing listed without it; agentModelAsks are
 	// the kinds asked for.
 	agentModels    func(proto.AgentModelsParams) (proto.AgentModelsResult, error)
@@ -333,6 +336,30 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				return proto.ChatPromptResult{Last: -1, Cols: 120, Rows: 40}, nil
 			}
 			return answer(p)
+		case proto.MethodChatKeys:
+			var p proto.ChatKeysParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			answer := f.keys
+			f.mu.Unlock()
+			if answer == nil {
+				return proto.ChatActionResult{Sent: true}, nil
+			}
+			return answer(p)
+		case proto.MethodChatFill:
+			var p proto.ChatFillParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			answer := f.fill
+			f.mu.Unlock()
+			if answer == nil {
+				return proto.ChatSendResult{Sent: true}, nil
+			}
+			return answer(p)
 		case proto.MethodChatReady:
 			var p proto.ChatReadyParams
 			if err := r.Decode(&p); err != nil {
@@ -411,11 +438,13 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				return nil, err
 			}
 			f.mu.Lock()
+			f.modelCalls = append(f.modelCalls, p)
 			answer := f.model
 			f.mu.Unlock()
 			if answer != nil {
 				return answer(p)
 			}
+			return proto.ChatModelResult{Sent: true}, nil
 		case proto.MethodAgentModels:
 			var p proto.AgentModelsParams
 			if err := r.Decode(&p); err != nil {

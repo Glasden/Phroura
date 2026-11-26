@@ -4,35 +4,15 @@ import (
 	"context"
 	"errors"
 	"path"
-	"slices"
 	"time"
-
-	"github.com/egoist/mygo/plugins/terminal"
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
 )
 
-// PTY-backed sending goes the way typing does (ADR-0023): the text is pasted into the
-// session's terminal, and Enter follows. Enter at a prompt answers it, and text that
-// reaches a shell runs there, so it goes only when nothing stands in the way: the agent
-// idle, as its hooks or its own record last said (ADR-0034), and the server finding the
-// agent in the pane's foreground and idle by its record right then (protocol §6.15).
-// Not as it runs: a prompt can take keys before word of it reaches the terminal
-// (spikes/11-chat-send), and an Enter sent in that moment answered it.
 const (
-	// chatEnterAfter is how long after the paste Enter goes: an Enter that comes with
-	// the end of the paste can be taken as part of it.
-	chatEnterAfter = 50 * time.Millisecond
 	// chatRefusedFor is how long what kept a send back stays on the Chat's bar.
 	chatRefusedFor = 8 * time.Second
-	// chatClearAfter is how long after the clearing key the server looks again, for the
-	// agent to have redrawn its box.
-	chatClearAfter = 200 * time.Millisecond
-	// chatClearEvery is the least time between two clearing keys in one terminal.
-	// Claude's is Ctrl+C, and a second one within about a second of the first exits it
-	// (S18: at 0.75 s it did, at 1.05 s not; typing in between does not disarm it).
-	chatClearEvery = 3 * time.Second
 	// chatImageWaitMost is how much longer than a call a send with images may take on the
 	// server, which waits for the agent to attach each: Claude took 2.4 s for a 6 MB
 	// screenshot (ADR-0042).
@@ -54,11 +34,12 @@ type chatSendState struct {
 	// result (chatswitch.go); switchFrom is where the record ended as it went, and
 	// switchTimer cancels the wait's end. switchNext are the commands that go after it,
 	// one by one as each shows in the record (ADR-0113).
-	switching   string
-	switchFrom  int64
-	switchTimer func()
-	switchModel proto.ChatModel
-	switchNext  []string
+	switching     string
+	switchPending *chatSwitchTarget
+	switchFrom    int64
+	switchTimer   func()
+	switchModel   proto.ChatModel
+	switchNext    []string
 }
 
 // chatSendBlock is what stands in the way of sending from a session's Chat, as the app
@@ -253,7 +234,7 @@ func (a *App) chatSendForget(cs *chatState) {
 // keeps it in the box; otherwise the server checks the pane first. UI thread.
 func (a *App) chatSend(name, text string, afterTurn bool) {
 	cs := a.chats[name]
-	if cs == nil || cs.send.busy {
+	if cs == nil || cs.send.busy || cs.prompt.action != nil {
 		return
 	}
 	spec, _ := proto.LookupAgent(cs.agent)
@@ -344,70 +325,6 @@ func chatDirectRefusal(reason string) view.ChatSend {
 	default:
 		return view.ChatSendUnconfirmed
 	}
-}
-
-// chatCommand takes the commands of the Chat's model picker: the first goes as a send
-// does, the box keeping what the user writes, and the Chat waits for its result
-// (ADR-0024); each of the others goes as the one before shows in the record, and none
-// after one that shows no result (ADR-0113). Only the picker's own commands go, and
-// only to an agent that has it. UI thread.
-func (a *App) chatCommand(name string, commands []string) {
-	cs := a.chats[name]
-	if cs == nil || cs.send.busy || len(commands) == 0 || slices.ContainsFunc(commands, func(cmd string) bool {
-		return !view.ChatCommandValid(cmd)
-	}) {
-		return
-	}
-	if spec, _ := proto.LookupAgent(cs.agent); !spec.ChatModel || spec.ChatModelCatalog || !spec.ChatSend {
-		return
-	}
-	command, next := commands[0], slices.Clone(commands[1:])
-	a.noteInput(name)
-	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
-		a.chatPasteCommand(cs, term, command, func() {
-			a.chatSwitchBegin(cs, command)
-			cs.send.switchNext = next
-		})
-	})
-}
-
-// chatPasteCommand pastes a command of the model picker into a checked terminal, and
-// Enter after chatEnterAfter if nothing came up in between: an Enter that comes with the
-// end of the paste can be taken as part of it. The caller owns the command's state. UI
-// thread.
-func (a *App) chatPasteCommand(cs *chatState, term *terminal.Terminal, command string, submitted func()) {
-	gen, c := cs.send.gen, a.current
-	term.Paste(command)
-	cs.send.busy = true
-	a.after(chatEnterAfter, func() {
-		if cs.send.gen != gen {
-			return
-		}
-		cs.send.busy = false
-		if a.shutdown {
-			return
-		}
-		// Still the same session's terminal on the same connection.
-		name, ok := a.chatName(cs)
-		if !ok || a.current != c || !a.live(c) {
-			return
-		}
-		if tab := a.terminals[name]; tab == nil || tab.term != term {
-			return
-		}
-		defer a.AfterFrame()
-		// A prompt can have come up since the paste.
-		if a.chatSendBlock(name, cs) != view.ChatSendReady {
-			a.logf("chat send: Enter held back")
-			a.chatSendRefused(cs, view.ChatSendHeld)
-			return
-		}
-		term.Send([]byte{'\r'})
-		a.chatProbeSoon(cs)
-		if submitted != nil {
-			submitted()
-		}
-	})
 }
 
 // chatInterrupt asks the running agent in a session's foreground pane to stop. UI thread.
@@ -518,133 +435,4 @@ func chatAPIRefusal(reason string, err error, interrupt bool) view.ChatSend {
 	default:
 		return view.ChatSendFailed
 	}
-}
-
-// chatClearDraft empties the agent's input box for a send that found text left in it,
-// and has the server look again: Claude puts a prompt back there when a turn is
-// interrupted before it wrote anything, and what the Chat sends would be appended to
-// it. One press of the agent's clearing key, and not again in this terminal for a
-// while, whoever asks: see chatClearEvery. False when it pressed nothing, and the send
-// is to be kept back as by any draft. The caller has seen that nothing else stands in
-// the send's way. UI thread.
-func (a *App) chatClearDraft(name string, cs *chatState, want view.ChatSend, act func(term *terminal.Terminal)) bool {
-	spec, _ := proto.LookupAgent(cs.agent)
-	tab := a.terminals[name]
-	if spec.ChatClear == "" || want != view.ChatSendReady || tab == nil || tab.term == nil {
-		return false
-	}
-	now := a.now()
-	if !tab.chatCleared.IsZero() && now.Sub(tab.chatCleared) < chatClearEvery {
-		return false
-	}
-	tab.chatCleared = now
-	tab.term.Send([]byte(spec.ChatClear))
-	a.logf("chat send: cleared the agent's input box")
-	cs.send.busy = true
-	gen, c := cs.send.gen, a.current
-	a.after(chatClearAfter, func() {
-		if cs.send.gen != gen {
-			return
-		}
-		cs.send.busy = false
-		if a.shutdown {
-			return
-		}
-		defer a.AfterFrame()
-		if now, ok := a.chatName(cs); !ok || now != name || a.current != c || !a.live(c) {
-			return
-		}
-		a.chatChecked(name, cs, want, act)
-	})
-	return true
-}
-
-// chatChecked has the server check the session's pane (protocol §6.15), and then, if it
-// found the agent there and nothing changed meanwhile, does act with the session's
-// terminal, on the UI thread. want is what chatSendBlock is to say, before and after:
-// ready for a send, running for the interrupt. What kept it back shows for a while.
-// UI thread.
-func (a *App) chatChecked(name string, cs *chatState, want view.ChatSend, act func(term *terminal.Terminal)) {
-	if cs.send.busy || !cs.pane.On {
-		return
-	}
-	a.chatSendClear(cs)
-	if a.chatSendBlock(name, cs) != want {
-		a.chatSendSync(name, cs)
-		return
-	}
-	tab := a.terminals[name]
-	if tab == nil || tab.term == nil {
-		a.chatSendRefused(cs, view.ChatSendOffline)
-		return
-	}
-	term := tab.term
-	c := a.current
-	serve := c.chatQueue.serve
-	cs.send.busy = true
-	cs.send.gen++
-	gen := cs.send.gen
-	p := proto.ChatReadyParams{Session: name, Agent: cs.agent, Interrupt: want == view.ChatSendRunning}
-	a.chatSendSync(name, cs)
-	// Not through the Chat's queue: nothing hangs on its order, and a page of history
-	// before it would keep the user waiting.
-	a.worker(func() {
-		ctx, cancel := context.WithTimeout(c.ctx, chatCallTimeout)
-		res, err := serve.Ready(ctx, p)
-		cancel()
-		a.o.Platform.Post(func() {
-			if a.shutdown || cs.send.gen != gen {
-				return
-			}
-			cs.send.busy = false
-			defer a.AfterFrame()
-			now, ok := a.chatName(cs)
-			switch {
-			case !ok:
-				return
-			case err != nil:
-				a.logf("chat send check failed (%s)", codeReason(err))
-				a.chatSendRefused(cs, view.ChatSendFailed)
-				return
-			case now != name || a.current != c || !a.live(c):
-				// What the server found is of the pane by the old name, which another
-				// session can have taken, or of another connection.
-				a.chatSendRefused(cs, view.ChatSendFailed)
-				return
-			case a.terminals[name] != tab || tab.term != term:
-				return
-			case res.Ready && res.Reason == "":
-			case res.Reason == proto.ChatReadyInMode:
-				a.chatSendRefused(cs, view.ChatSendMode)
-				return
-			case res.Reason == proto.ChatReadyComposer:
-				a.chatSendRefused(cs, view.ChatSendComposer)
-				return
-			case res.Reason == proto.ChatReadyDraft:
-				// Again, as below: the clearing key is not for a prompt.
-				if a.chatSendBlock(name, cs) != want {
-					return
-				}
-				if !a.chatClearDraft(name, cs, want, act) {
-					a.chatSendRefused(cs, view.ChatSendComposer)
-				}
-				return
-			case res.Reason == proto.ChatReadyWaiting || res.Reason == proto.ChatReadyRunning || res.Reason == proto.ChatReadyIdle:
-				// The agent's own record says otherwise than the app knew: the next
-				// read of it shows what it is doing, and that says why nothing went.
-				a.chatSendRefused(cs, view.ChatSendChanged)
-				a.chatProbeSoon(cs)
-				return
-			default:
-				// Not ready, or ready with a reason, which no answer to a check says.
-				a.chatSendRefused(cs, view.ChatSendAway)
-				return
-			}
-			// Again, as a hook can have come in the time the server took.
-			if a.chatSendBlock(name, cs) != want {
-				return
-			}
-			act(term)
-		})
-	})
 }

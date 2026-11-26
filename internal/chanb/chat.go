@@ -66,6 +66,20 @@ func (s *ChatCalls) Prompt(ctx context.Context, p proto.ChatPromptParams) (proto
 	return result, err
 }
 
+// Keys presses the prompt's keys if its screen still matches the token.
+func (s *ChatCalls) Keys(ctx context.Context, p proto.ChatKeysParams) (proto.ChatActionResult, error) {
+	var result proto.ChatActionResult
+	err := call(ctx, s.conn, proto.MethodChatKeys, p, &result)
+	return result, err
+}
+
+// Fill writes an answer in the prompt's own input field.
+func (s *ChatCalls) Fill(ctx context.Context, p proto.ChatFillParams) (proto.ChatSendResult, error) {
+	var result proto.ChatSendResult
+	err := call(ctx, s.conn, proto.MethodChatFill, p, &result)
+	return result, err
+}
+
 // Ready checks whether the current tmux pane can deliver input to the agent.
 func (s *ChatCalls) Ready(ctx context.Context, p proto.ChatReadyParams) (proto.ChatReadyResult, error) {
 	var result proto.ChatReadyResult

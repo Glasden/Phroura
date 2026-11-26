@@ -3,9 +3,9 @@ package app
 import (
 	"context"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"time"
-
-	"github.com/egoist/mygo/plugins/terminal"
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
@@ -21,10 +21,20 @@ const (
 	chatSwitchWait = 10 * time.Second
 )
 
-// chatSwitchBegin starts the wait for command's result, as Enter went. UI thread.
-func (a *App) chatSwitchBegin(cs *chatState, command string) {
+// chatSwitchTarget also watches for results arriving before the model RPC reply.
+type chatSwitchTarget struct {
+	command string
+	from    int64
+	model   proto.ChatModel
+	seen    bool
+	stopped atomic.Bool
+}
+
+// chatSwitchBegin waits for the record once serve confirms sending the command.
+func (a *App) chatSwitchBegin(cs *chatState, target *chatSwitchTarget, next []string) {
 	a.chatSwitchEnd(cs)
-	cs.send.switching, cs.send.switchFrom = command, cs.end
+	cs.send.switching, cs.send.switchFrom = target.command, target.from
+	cs.send.switchModel, cs.send.switchNext = target.model, next
 	a.chatSwitchArm(cs)
 }
 
@@ -53,6 +63,10 @@ func (a *App) chatSwitchArm(cs *chatState) {
 
 // chatSwitchEnd stops waiting. UI thread.
 func (a *App) chatSwitchEnd(cs *chatState) {
+	if target := cs.send.switchPending; target != nil {
+		target.stopped.Store(true)
+		cs.send.switchPending = nil
+	}
 	if cs.send.switchTimer != nil {
 		cs.send.switchTimer()
 	}
@@ -64,26 +78,140 @@ func (a *App) chatSwitchEnd(cs *chatState) {
 // from Claude, after the position where the command went; Claude's next command goes
 // then. UI thread.
 func (a *App) chatSwitchResult(cs *chatState, p proto.ChatRowsParams) {
-	if cs.send.switching == "" {
-		return
+	s := &cs.send
+	if target := s.switchPending; target != nil {
+		target.seen = target.seen || chatSwitchConfirmed(p, target.from, target.command, target.model)
 	}
-	if want := cs.send.switchModel; want.ID != "" {
-		if p.End > cs.send.switchFrom && p.Model != nil && p.Model.ID == want.ID && p.Model.Effort == want.Effort &&
-			(want.Speed == "" || p.Model.Speed == want.Speed) {
-			a.chatSwitchEnd(cs)
-		}
-		return
+	if s.switching != "" && chatSwitchConfirmed(p, s.switchFrom, s.switching, s.switchModel) {
+		a.chatSwitchAdvance(cs)
+	}
+}
+
+func chatSwitchConfirmed(p proto.ChatRowsParams, from int64, command string, want proto.ChatModel) bool {
+	if want.ID != "" {
+		return p.End > from && p.Model != nil && p.Model.ID == want.ID && p.Model.Effort == want.Effort &&
+			(want.Speed == "" || p.Model.Speed == want.Speed)
 	}
 	for _, r := range p.Rows {
-		if r.Kind == proto.ChatKindUser && r.Offset >= cs.send.switchFrom && r.Text == cs.send.switching {
-			next := cs.send.switchNext
-			a.chatSwitchEnd(cs)
-			if name, ok := a.chatName(cs); ok && len(next) != 0 {
-				a.chatCommand(name, next)
+		if r.Kind == proto.ChatKindUser && r.Offset >= from && r.Text == command {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) chatSwitchAdvance(cs *chatState) {
+	next := cs.send.switchNext
+	a.chatSwitchEnd(cs)
+	if name, ok := a.chatName(cs); ok && len(next) != 0 {
+		a.chatCommand(name, next)
+	}
+}
+
+// chatModelCommandParams reverses the canonical commands of the recorded Chat
+// pickers. Round tripping checks the protocol's aliases, levels and tiers.
+func chatModelCommandParams(spec proto.AgentSpec, command string) (proto.ChatModelParams, bool) {
+	p := proto.ChatModelParams{Agent: spec.Kind}
+	switch spec.Kind {
+	case proto.AgentClaude:
+		switch command {
+		case proto.ChatUltracodeOn, proto.ChatUltracodeOff:
+			p.Ultracode = new(command == proto.ChatUltracodeOn)
+		case proto.ChatFastOn, proto.ChatFastOff:
+			p.Fast = new(command == proto.ChatFastOn)
+		default:
+			prefix, arg, _ := strings.Cut(command, " ")
+			switch prefix {
+			case proto.ChatModelCommandPrefix:
+				p.Model = arg
+			case proto.ChatEffortCommandPrefix:
+				p.Effort = arg
 			}
+		}
+	case proto.AgentCodex:
+		args, _ := strings.CutPrefix(command, proto.ChatModelCommandPrefix+" ")
+		model, settings, _ := strings.Cut(args, " --reasoning=")
+		p.Model = model
+		p.Effort, p.Speed, _ = strings.Cut(settings, " --speed=")
+	default:
+		return p, false
+	}
+	canonical, ok := proto.ChatModelCommand(spec, p)
+	return p, ok && command == canonical
+}
+
+// chatCommand submits the Claude picker's changes one at a time, advancing only
+// as each command appears in the record (ADR-0113).
+func (a *App) chatCommand(name string, commands []string) {
+	cs := a.chats[name]
+	if cs == nil || cs.send.busy || len(commands) == 0 {
+		return
+	}
+	spec, _ := proto.LookupAgent(cs.agent)
+	if spec.Kind != proto.AgentClaude {
+		return
+	}
+	for _, command := range commands {
+		if _, ok := chatModelCommandParams(spec, command); !ok {
 			return
 		}
 	}
+	a.chatSwitchSend(name, cs, spec, commands[0], slices.Clone(commands[1:]))
+}
+
+func (a *App) chatSwitchSend(name string, cs *chatState, spec proto.AgentSpec, command string, next []string) {
+	c := a.current
+	if !cs.pane.On || cs.path == "" || cs.send.busy || cs.prompt.action != nil || a.chatSendBlock(name, cs) != view.ChatSendReady {
+		return
+	}
+	p, ok := chatModelCommandParams(spec, command)
+	p.Session, p.TranscriptPath = name, cs.path
+	if !ok || p.Validate() != nil {
+		return
+	}
+	target := &chatSwitchTarget{command: command, from: cs.end}
+	if spec.Kind == proto.AgentCodex {
+		target.model = proto.ChatModel{ID: p.Model, Effort: p.Effort, Speed: p.Speed}
+	}
+	a.noteInput(name)
+	a.chatSendClear(cs)
+	cs.send.busy, cs.send.serverAction = true, true
+	cs.send.switchPending = target
+	cs.send.gen++
+	gen, q := cs.send.gen, c.chatQueue
+	a.chatSendSync(name, cs)
+	q.add(a.worker, func() {
+		if target.stopped.Load() {
+			return
+		}
+		ctx, cancel := context.WithTimeout(c.ctx, chatCallTimeout)
+		res, err := q.serve.Model(ctx, p)
+		cancel()
+		a.o.Platform.Post(func() {
+			if a.shutdown || cs.send.gen != gen {
+				return
+			}
+			cs.send.busy, cs.send.serverAction, cs.send.switchPending = false, false, nil
+			defer a.AfterFrame()
+			if a.chats[name] != cs || !a.live(c) || c.chatQueue != q || cs.path != p.TranscriptPath {
+				return
+			}
+			switch {
+			case res.Pasted:
+				a.chatSendRefused(cs, view.ChatSendLeft)
+			case err != nil:
+				a.chatSendRefused(cs, view.ChatSendFailed)
+			case res.Sent && res.Reason == "":
+				a.chatSwitchBegin(cs, target, next)
+				if target.seen {
+					a.chatSwitchAdvance(cs)
+				}
+			default:
+				a.chatSendRefused(cs, chatSteerRefusal(res.Reason))
+			}
+			a.chatProbeSoon(cs)
+		})
+	})
 }
 
 // chatModels refreshes the choices when the picker opens. A stale response belongs
@@ -173,13 +301,7 @@ func (a *App) chatModelChoose(name, id, effort, speed string, roles *[2]proto.Ch
 	if !ok {
 		return
 	}
-	a.noteInput(name)
-	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
-		a.chatPasteCommand(cs, term, command, func() {
-			a.chatSwitchBegin(cs, command)
-			cs.send.switchModel = proto.ChatModel{ID: id, Effort: effort, Speed: speed}
-		})
-	})
+	a.chatSwitchSend(name, cs, spec, command, nil)
 }
 
 // chatModelTake takes what an event says of the agent's model settings (protocol §6.13):
