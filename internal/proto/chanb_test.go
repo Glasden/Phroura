@@ -390,6 +390,86 @@ func TestDeferredResponse(t *testing.T) {
 	}
 }
 
+// An Unqueued request is served as it is read, ahead of a slow request
+// served in order, but never before the first request has been served.
+func TestUnqueuedRequestsSkipTheOrder(t *testing.T) {
+	a, b := net.Pipe()
+	hello, release := make(chan struct{}), make(chan struct{})
+	server := NewConn(a, ConnOptions{
+		First:    "hello",
+		Unqueued: func(method string) bool { return method == "poll" },
+		Handler: func(_ context.Context, req *Request) (any, error) {
+			switch req.Method {
+			case "hello":
+				<-hello
+			case "slow":
+				<-release
+			case "poll":
+				reply := req.Defer()
+				go reply(map[string]string{"m": "poll"}, nil)
+				return nil, nil
+			}
+			return map[string]string{"m": req.Method}, nil
+		},
+	})
+	go server.Run()
+	defer server.Close()
+	r := NewReader(b)
+	w := NewWriter(b)
+	defer b.Close()
+	w.Write(&Message{ID: json.RawMessage("1"), Method: "hello"})
+	w.Write(&Message{ID: json.RawMessage("2"), Method: "poll"})
+	close(hello)
+	for _, want := range []string{"1", "2"} {
+		if m, err := r.Read(); err != nil || string(m.ID) != want {
+			t.Fatalf("got %+v, %v: want %s, the poll behind hello", m, err, want)
+		}
+	}
+	w.Write(&Message{ID: json.RawMessage("3"), Method: "slow"})
+	w.Write(&Message{ID: json.RawMessage("4"), Method: "poll"})
+	if m, err := r.Read(); err != nil || string(m.ID) != "4" || string(m.Result) != `{"m":"poll"}` {
+		t.Fatalf("got %+v, %v: want the poll ahead of the slow request", m, err)
+	}
+	w.Write(&Message{ID: json.RawMessage("5"), Method: "fast"})
+	close(release)
+	for _, want := range []string{"3", "5"} {
+		if m, err := r.Read(); err != nil || string(m.ID) != want {
+			t.Fatalf("got %+v, %v: want %s in order", m, err, want)
+		}
+	}
+}
+
+// CallWritten reports the write before the response arrives.
+func TestCallWritten(t *testing.T) {
+	a, b := net.Pipe()
+	answer := make(chan struct{})
+	server := NewConn(a, ConnOptions{Handler: func(_ context.Context, req *Request) (any, error) {
+		<-answer
+		return map[string]int{"n": 1}, nil
+	}})
+	client := NewConn(b, ConnOptions{})
+	go server.Run()
+	go client.Run()
+	defer server.Close()
+	defer client.Close()
+	written := make(chan struct{})
+	done := make(chan error, 1)
+	var got map[string]int
+	go func() {
+		done <- client.CallWritten(context.Background(), "m", nil, &got, func() { close(written) })
+	}()
+	<-written
+	select {
+	case err := <-done:
+		t.Fatalf("returned before the response: %v", err)
+	default:
+	}
+	close(answer)
+	if err := <-done; err != nil || got["n"] != 1 {
+		t.Fatalf("got %v, %v", got, err)
+	}
+}
+
 func TestValidAgentSessionID(t *testing.T) {
 	for id, want := range map[string]bool{
 		"8f3c2a1e-0b6d-4c1a-9f0e-2d3b4c5d6e7f": true,

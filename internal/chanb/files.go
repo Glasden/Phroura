@@ -21,7 +21,9 @@ func (c *Client) PathResolve(ctx context.Context, p proto.PathResolveParams) (pr
 }
 
 // GitChanges lists changes. Returned paths and names are untrusted server data.
-// Allow at least CallTimeout; cancellation restarts the entire serve connection.
+// serve answers it out of order (§6.8): a timeout or cancellation after the
+// request was written only gives this answer up, without closing the
+// connection or restarting serve; see callUnqueued.
 func (c *Client) GitChanges(ctx context.Context, p proto.GitChangesParams) (proto.GitChangesResult, error) {
 	var r proto.GitChangesResult
 	if err := p.Validate(); err != nil {
@@ -29,7 +31,7 @@ func (c *Client) GitChanges(ctx context.Context, p proto.GitChangesParams) (prot
 	}
 	conn, err := c.current()
 	if err == nil {
-		err = call(ctx, conn, proto.MethodGitChanges, p, &r)
+		err = callUnqueued(ctx, conn, proto.MethodGitChanges, p, &r)
 	}
 	return r, err
 }

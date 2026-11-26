@@ -8,6 +8,7 @@ import (
 	"io"
 	"strconv"
 	"sync"
+	"sync/atomic"
 )
 
 // ErrClosed is returned by calls on a closed Conn.
@@ -110,6 +111,10 @@ type Conn struct {
 	handler  Handler
 	onNotify func(method string, params json.RawMessage)
 	first    string
+	unqueued func(method string) bool
+	// served is set once the first request has been served; Unqueued
+	// requests wait in the order until then, behind hello.
+	served atomic.Bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -136,6 +141,13 @@ type ConnOptions struct {
 	// it is a request, and closes the connection. The Handler still judges
 	// the request itself (the token).
 	First string
+	// Unqueued, when set, picks the methods whose requests skip the order
+	// requests are served in: once the first request has been served, Run
+	// hands them to the Handler as it reads them, so a slow request served
+	// before them does not hold them up (git.changes and git.worktrees, §6.8).
+	// Their Handler must Defer the response or answer at once, as Run reads
+	// nothing else while it runs.
+	Unqueued func(method string) bool
 }
 
 // NewConn returns a Conn on rwc. Call Run to start reading.
@@ -148,6 +160,7 @@ func NewConn(rwc io.ReadWriteCloser, opts ConnOptions) *Conn {
 		handler:  opts.Handler,
 		onNotify: opts.OnNotify,
 		first:    opts.First,
+		unqueued: opts.Unqueued,
 		ctx:      ctx,
 		cancel:   cancel,
 		pending:  map[string]chan *Message{},
@@ -213,6 +226,10 @@ func (c *Conn) Run() error {
 			c.reply(m.ID, nil, Errorf(CodeMethodNotFound, "unknown method %s", m.Method))
 		default:
 			req := &Request{Method: m.Method, Params: m.Params, id: m.ID, conn: c}
+			if c.unqueued != nil && c.served.Load() && c.unqueued(m.Method) {
+				c.serveOne(req)
+				continue
+			}
 			select {
 			case reqs <- req:
 			default:
@@ -232,29 +249,36 @@ func isMessageError(err error) bool {
 // serve answers requests one at a time, in order.
 func (c *Conn) serve(reqs <-chan *Request) {
 	for req := range reqs {
-		if c.isClosed() {
-			continue
+		c.serveOne(req)
+		c.served.Store(true)
+	}
+}
+
+// serveOne serves a request: on serve's goroutine, in order, or on Run's
+// for an Unqueued one.
+func (c *Conn) serveOne(req *Request) {
+	if c.isClosed() {
+		return
+	}
+	result, err := c.handle(req)
+	if req.deferred {
+		if err != nil {
+			req.respond(nil, err)
 		}
-		result, err := c.handle(req)
-		if req.deferred {
-			if err != nil {
-				req.respond(nil, err)
-			}
-			continue
-		}
-		e := responseError(err)
-		if e != nil {
-			result = nil
-		}
-		c.reply(req.id, result, e)
-		if req.close {
-			c.Close()
-			continue
-		}
-		if e == nil && !c.isClosed() {
-			for _, fn := range req.after {
-				fn()
-			}
+		return
+	}
+	e := responseError(err)
+	if e != nil {
+		result = nil
+	}
+	c.reply(req.id, result, e)
+	if req.close {
+		c.Close()
+		return
+	}
+	if e == nil && !c.isClosed() {
+		for _, fn := range req.after {
+			fn()
 		}
 	}
 }
@@ -295,6 +319,13 @@ func (c *Conn) reply(id json.RawMessage, result any, e *Error) {
 // into result unless nil. An error response returns its *Error. Notifications
 // that came before the response have been heard when it returns.
 func (c *Conn) Call(ctx context.Context, method string, params, result any) error {
+	return c.CallWritten(ctx, method, params, result, nil)
+}
+
+// CallWritten is Call that runs written, unless nil, once the request is
+// written and before waiting for the response. ctx ends the wait only then:
+// a write the other end does not read holds the call.
+func (c *Conn) CallWritten(ctx context.Context, method string, params, result any, written func()) error {
 	raw, err := marshalObject(params)
 	if err != nil {
 		return err
@@ -317,6 +348,9 @@ func (c *Conn) Call(ctx context.Context, method string, params, result any) erro
 	if err := c.w.Write(&Message{ID: id, Method: method, Params: raw}); err != nil {
 		forget()
 		return err
+	}
+	if written != nil {
+		written()
 	}
 	answer := func(m *Message) error {
 		if m.Error != nil {

@@ -452,6 +452,66 @@ func callNoClose(ctx context.Context, conn *proto.Conn, method string, params an
 	return proto.ErrClosed
 }
 
+// callUnqueued is call for git.changes and git.worktrees, which serve
+// answers out of order (§6.8): such a request holds up nothing behind it, so
+// when ctx ends after it was written, only its answer is given up and the
+// connection stays open. A slow answer means a loaded server, where
+// restarting serve would throw away all of its work and start it again. A
+// request not even written by then is a peer that stopped reading: as with
+// callCtx, the connection is closed and serve restarted. result is only
+// written when callUnqueued returns nil.
+// unqueuedWriteGrace is how long callUnqueued waits, once ctx ended, for a
+// write that may have just finished.
+const unqueuedWriteGrace = time.Second
+
+func callUnqueued[T any](ctx context.Context, conn *proto.Conn, method string, params any, result *T) error {
+	var raw json.RawMessage
+	written := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- conn.CallWritten(ctx, method, params, &raw, func() { close(written) }) }()
+	var err error
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		select {
+		case err = <-done:
+		case <-written:
+			// The call returns as soon as it sees ctx end.
+			err = <-done
+		default:
+			// The write may have just ended, its goroutine not yet run on:
+			// give it a moment before deciding serve stopped reading.
+			grace := time.NewTimer(unqueuedWriteGrace)
+			select {
+			case err = <-done:
+			case <-written:
+				err = <-done
+			case <-grace.C:
+				conn.Close()
+				err = ctx.Err()
+			}
+			grace.Stop()
+		}
+	}
+	if err == nil {
+		var decoded T
+		if json.Unmarshal(raw, &decoded) != nil {
+			// Decoder errors must not echo remote text.
+			return proto.ErrClosed
+		}
+		*result = decoded
+		return nil
+	}
+	if e, ok := proto.AsError(err); ok {
+		return e
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, proto.ErrTooLarge) {
+		return err
+	}
+	// Transport errors must not echo the request or remote text.
+	return proto.ErrClosed
+}
+
 // Hello returns this serve's hello only while it is ready.
 func (c *Client) Hello() (proto.ServeHelloResult, bool) {
 	c.mu.Lock()

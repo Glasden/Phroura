@@ -727,6 +727,73 @@ func TestCallCancelledWhileWriteBlocks(t *testing.T) {
 	r.state(t, Restarting)
 }
 
+// TestUnqueuedGitCallWithStuckWriteRestarts: an out-of-order git call that
+// could not even be written by its deadline means serve stopped reading, so
+// the client gives that serve up as for any other call.
+func TestUnqueuedGitCallWithStuckWriteRestarts(t *testing.T) {
+	for _, method := range []string{proto.MethodGitChanges, proto.MethodGitWorktrees} {
+		t.Run(method, func(t *testing.T) {
+			r := newRecorder()
+			o := r.options()
+			o.Backoff = func(int) time.Duration { return time.Hour }
+			var dials atomic.Int32
+			dial, _ := stuckPeer(t)
+			o.Dial = func(ctx context.Context) (io.ReadWriteCloser, error) {
+				if dials.Add(1) > 1 {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				return dial(ctx)
+			}
+			c := Start(testContext(t), nil, o)
+			defer c.Close()
+			r.state(t, Ready)
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancel()
+			result := make(chan error, 1)
+			go func() {
+				var err error
+				if method == proto.MethodGitChanges {
+					_, err = c.GitChanges(ctx, proto.GitChangesParams{Repo: "/r"})
+				} else {
+					_, err = c.GitWorktrees(ctx, proto.GitWorktreesParams{Repo: "/r"})
+				}
+				result <- err
+			}()
+			if err := receive(t, result); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("unwritten %s: %v", method, err)
+			}
+			r.state(t, Restarting)
+		})
+	}
+}
+
+// TestUnqueuedGitCallUndecodableResult: a result that does not decode gives
+// a closed-connection error and leaves the caller's result empty.
+func TestUnqueuedGitCallUndecodableResult(t *testing.T) {
+	f := newFake(func(ctx context.Context, req *proto.Request) (any, error) {
+		switch req.Method {
+		case proto.MethodHello:
+			return helloResult(false), nil
+		case proto.MethodGitChanges:
+			return map[string]any{"root": "/r", "files": 42}, nil
+		}
+		return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
+	})
+	r := newRecorder()
+	o := r.options()
+	o.Dial = f.dial
+	ctx := testContext(t)
+	c := Start(ctx, nil, o)
+	r.state(t, Ready)
+	res, err := c.GitChanges(ctx, proto.GitChangesParams{Repo: "/r"})
+	if !errors.Is(err, proto.ErrClosed) || res.Root != "" {
+		t.Fatalf("undecodable result: %+v, %v", res, err)
+	}
+	c.Close()
+	f.stopped(t)
+}
+
 func TestCloseWithUnresponsivePeer(t *testing.T) {
 	r := newRecorder()
 	o := r.options()
@@ -873,6 +940,76 @@ func TestLaunchSetAfterHelloBeforeSubscriptionsReady(t *testing.T) {
 	unblock()
 	if err := receive(t, done); err != nil {
 		t.Fatalf("launch after hello: %v", err)
+	}
+}
+
+// TestOutOfOrderGitTimeoutKeepsServe: serve answers git.changes and
+// git.worktrees out of order (§6.8), so one that times out only gives its
+// answer up: the connection stays open, calls after it go on, the late
+// answer is dropped, and serve is not restarted.
+func TestOutOfOrderGitTimeoutKeepsServe(t *testing.T) {
+	for _, method := range []string{proto.MethodGitChanges, proto.MethodGitWorktrees} {
+		t.Run(method, func(t *testing.T) {
+			release := make(chan struct{})
+			answered := make(chan struct{}, 2)
+			f := newFake(func(ctx context.Context, req *proto.Request) (any, error) {
+				switch req.Method {
+				case proto.MethodHello:
+					return helloResult(false), nil
+				case proto.MethodTmuxKillSession:
+					return struct{}{}, nil
+				case method:
+					reply := req.Defer()
+					go func() {
+						<-release
+						if method == proto.MethodGitChanges {
+							reply(proto.GitChangesResult{Root: "/r", Files: []proto.GitChange{}}, nil)
+						} else {
+							reply(proto.GitWorktreesResult{Current: "/r", Worktrees: []proto.GitWorktree{}}, nil)
+						}
+						answered <- struct{}{}
+					}()
+					return nil, nil
+				}
+				return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
+			})
+			r := newRecorder()
+			o := r.options()
+			o.Dial = f.dial
+			ctx := testContext(t)
+			c := Start(ctx, nil, o)
+			r.state(t, Ready)
+			ask := func(ctx context.Context) (string, error) {
+				if method == proto.MethodGitChanges {
+					res, err := c.GitChanges(ctx, proto.GitChangesParams{Repo: "/r"})
+					return res.Root, err
+				}
+				res, err := c.GitWorktrees(ctx, proto.GitWorktreesParams{Repo: "/r"})
+				return res.Current, err
+			}
+			short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+			defer cancel()
+			if _, err := ask(short); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("unanswered %s: %v", method, err)
+			}
+			if _, ready := c.Hello(); !ready {
+				t.Fatalf("%s timing out closed the connection", method)
+			}
+			if err := c.KillSession(ctx, "ph-a-1"); err != nil {
+				t.Fatalf("call after the given-up %s: %v", method, err)
+			}
+			close(release)
+			receive(t, answered)
+			if got, err := ask(ctx); err != nil || got != "/r" {
+				t.Fatalf("%s after the late answer: %q, %v", method, got, err)
+			}
+			receive(t, answered)
+			if dials := f.dials.Load(); dials != 1 {
+				t.Fatalf("serve was restarted: %d dials", dials)
+			}
+			c.Close()
+			f.stopped(t)
+		})
 	}
 }
 
