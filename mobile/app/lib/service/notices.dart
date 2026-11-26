@@ -81,7 +81,8 @@ AgentNotice spawnNotice(
 }
 
 String? turnEndedBody(L10n l10n, [TurnSummary? summary]) => switch (summary?.end) {
-  TurnEnding.interrupted => null,
+  // The user stopped it, or it parked to be woken (ADR-0122, ADR-0127): no news.
+  TurnEnding.interrupted || TurnEnding.parked => null,
   TurnEnding.error => l10n.noticeTurnError(TextSafe.line(summary?.error ?? '', 120)),
   _ => replyOpening(summary?.reply ?? '') ?? l10n.noticeReplied,
 };

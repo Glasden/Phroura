@@ -256,6 +256,8 @@ void main() {
     expect(body, isNot(contains('\n')));
     expect(body, isNot(contains('\u001b')));
     expect(turnEndedBody(zh, const TurnSummary(end: TurnEnding.interrupted)), null);
+    // A swarm's coordinator parked on swarm_wait: no reply, no news (ADR-0127).
+    expect(turnEndedBody(zh, const TurnSummary(end: TurnEnding.parked)), null);
   });
   // The session's directory, as core gives it; the transcript is the pane's.
   const transcript = '/home/u/.claude/projects/p/a.jsonl';

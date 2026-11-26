@@ -52,6 +52,8 @@ void main() {
     expect(variants[1].end, TurnEnding.interrupted);
     expect(variants[2].partial, true);
     expect(variants[2].startedAt, isNull);
+    expect(variants[3].origin, 'wake');
+    expect(variants[3].end, TurnEnding.parked);
     for (final t in variants) {
       expect(TurnSummary.fromJson(t.toJson()).toJson(), t.toJson());
     }

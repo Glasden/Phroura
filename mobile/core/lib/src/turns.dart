@@ -66,6 +66,10 @@ enum TurnEnding {
   interrupted,
   error,
 
+  /// The agent stopped to wait for what it left in the background to wake it
+  /// (an agy swarm's coordinator on swarm_wait, ADR-0127): no reply, not done.
+  parked,
+
   /// A value this client does not know: ended, somehow.
   other;
 
@@ -74,6 +78,7 @@ enum TurnEnding {
     'done' => done,
     'interrupted' => interrupted,
     'error' => error,
+    'parked' => parked,
     _ => other,
   };
 }
