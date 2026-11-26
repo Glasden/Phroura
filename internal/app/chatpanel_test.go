@@ -969,3 +969,54 @@ func TestChatPanelWordsAsEnterTook(t *testing.T) {
 		t.Fatalf("words %q, prompt %+v", p.PromptWords, p.Prompt)
 	}
 }
+
+// TestChatPanelHeldThroughABoxWithoutForm: after the panel's words went in, the agent
+// draws its box once more with them and no form; the panel stays, held, and the terminal
+// shows only if that lasts (chatPromptAnsweredFor). A box that then goes takes it away.
+func TestChatPanelHeldThroughABoxWithoutForm(t *testing.T) {
+	for _, gone := range []bool{false, true} {
+		t.Run(fmt.Sprintf("gone %v", gone), func(t *testing.T) {
+			before := nativePrompt("one", "a")
+			before.Screen.Form.Input = &proto.ChatFormInput{Kind: proto.ChatFormInputDeny, Submit: true}
+			h, p := panelHarness(t, before)
+			now := h.a.now()
+			h.a.now = func() time.Time { return now }
+			h.f.mu.Lock()
+			h.f.fill = func(proto.ChatFillParams) (proto.ChatSendResult, error) {
+				return proto.ChatSendResult{Sent: true}, nil
+			}
+			h.f.mu.Unlock()
+			written := nativePrompt("one", "b")
+			written.Screen.Form = nil
+			if gone {
+				h.f.answerPrompt(written, written, chatPromptNone(30))
+			} else {
+				h.f.answerPrompt(written)
+			}
+			box := p.Prompt.Box
+			h.act(view.ChatPromptAct{Kind: view.ChatPromptWords, Token: before.Screen.Token, Text: "not now"})
+			until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
+			if !p.Prompt.Native() || !p.Prompt.Hold || p.Prompt.Box != box {
+				t.Fatalf("after the words, a box without a form: %+v", p.Prompt)
+			}
+			now = now.Add(chatPromptAnsweredFor - time.Millisecond)
+			h.nextRead(t)
+			if !p.Prompt.Native() || !p.Prompt.Hold || p.Prompt.Box != box {
+				t.Fatalf("a read later: %+v", p.Prompt)
+			}
+			now = now.Add(time.Millisecond)
+			h.nextRead(t)
+			if gone {
+				// Two reads of none in a row (chatPromptGone).
+				h.nextRead(t)
+				if p.Prompt.Open {
+					t.Fatalf("the box went: %+v", p.Prompt)
+				}
+				return
+			}
+			if p.Prompt.Native() || p.Prompt.Hold || p.Prompt.Box != box+1 || p.Prompt.Since != now {
+				t.Fatalf("past chatPromptAnsweredFor: %+v", p.Prompt)
+			}
+		})
+	}
+}

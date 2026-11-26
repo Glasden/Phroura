@@ -214,6 +214,7 @@ func (a *App) chatPanelKeys(op *chatPanelAction, token string, keys []string, wo
 			a.chatPanelFailed(op, res.Reason, err)
 			return
 		}
+		op.cs.prompt.answered = a.now()
 		a.chatPanelReread(op, token, func(res proto.ChatPromptResult, err error) {
 			if wordsNext && err == nil && !a.chatPanelSameForm(op, res) {
 				op.cs.pane.PromptWords = ""
@@ -248,6 +249,7 @@ func (a *App) chatPanelWords(op *chatPanelAction, next bool) {
 		case err != nil || !res.Sent:
 			a.chatPanelFailed(op, res.Reason, err)
 		default:
+			op.cs.prompt.answered = a.now()
 			if !next || f.Input.Submit {
 				op.cs.pane.PromptWords = ""
 				a.chatPanelReread(op, token, func(res proto.ChatPromptResult, err error) {

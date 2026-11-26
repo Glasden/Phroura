@@ -42,6 +42,11 @@ const (
 	// to take away. One drawn in its place by then has another id, and is armed anew
 	// (DESIGN §3.2 rule 8, §9.20).
 	chatPromptHoldSettle = 150 * time.Millisecond
+	// chatPromptAnsweredFor is how long after the panel's keys or words went in a box
+	// read without a form keeps the panel, held: an agent draws its box once more on the
+	// answer before taking it away, the words in an amended No or a Write-in..., or
+	// leaves its rows a moment as it goes (S24, S33). Past it the terminal shows.
+	chatPromptAnsweredFor = 3 * time.Second
 )
 
 // chatPromptState is the reading of one Chat's screen.
@@ -68,6 +73,9 @@ type chatPromptState struct {
 	holdAfter  time.Time
 	holdGap    bool
 	holdMisses int
+	// answered is when the panel's keys or words last went in, till a form or no
+	// prompt is read (chatPromptAnsweredFor).
+	answered time.Time
 	// soon is until when the reads stay frequent (chatProbeSoonFor).
 	soon time.Time
 	// busy says that a read is on its way, and timer cancels the next. gen goes up as
@@ -221,7 +229,7 @@ func chatPromptDraft(p *view.ChatPane) {
 func chatPromptClear(cs *chatState) {
 	chatPromptDraft(cs.pane)
 	cs.pane.Prompt = view.ChatPrompt{Box: cs.pane.Prompt.Box}
-	cs.prompt.logged, cs.prompt.panePID = false, 0
+	cs.prompt.logged, cs.prompt.panePID, cs.prompt.answered = false, 0, time.Time{}
 }
 
 func (a *App) chatPromptWait(cs *chatState, waits bool) {
@@ -445,6 +453,12 @@ func (a *App) chatPromptPlace(cs *chatState, name string, waiting bool, res prot
 		a.chatPromptShow(cs, 0, rows-1, res.ID, res.ID == "", reason)
 		// It found one, if not where: one is there.
 		ps.seen, ps.misses = true, 0
+	case res.Open && cs.pane.Prompt.Native() && !ps.answered.IsZero() && a.now().Sub(ps.answered) < chatPromptAnsweredFor:
+		// The panel's answer went in, and the agent draws its box once more on it with
+		// no form to draw before it takes it away: the panel stays, held, for the reads
+		// after to tell.
+		ps.seen, ps.misses = true, 0
+		cs.pane.Prompt.Hold = true
 	case res.Open && res.First != nil:
 		ps.seen, ps.misses = true, 0
 		a.chatPromptShow(cs, *res.First, res.Last, res.ID, false, "no-form")
@@ -550,7 +564,7 @@ func (a *App) chatPromptShowNative(cs *chatState, name string, res proto.ChatPro
 	p.Open, p.Screen, p.Waiting, p.WaitedSince = true, screen, waiting, ps.since
 	p.First, p.Last, p.Hold = 0, 0, false
 	ps.id, ps.seen, ps.misses, ps.fallback, ps.logged = res.ID, true, 0, false, false
-	ps.holdAfter, ps.holdGap = time.Time{}, false
+	ps.holdAfter, ps.holdGap, ps.answered = time.Time{}, false, time.Time{}
 }
 
 // The id covers the whole box, including any rows outside the visible screen.
