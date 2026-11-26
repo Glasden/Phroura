@@ -230,7 +230,7 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 	case proto.MethodGitChanges:
 		var p proto.GitChangesParams
 		if err = decodeMethod(req, &p); err == nil {
-			result, err = s.gitChanges(ctx, p)
+			err = s.gitRead(ctx, req, func(readCtx context.Context) (any, error) { return s.gitChanges(readCtx, p) })
 		}
 	case proto.MethodGitLog:
 		var p proto.GitLogParams
@@ -245,7 +245,7 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 	case proto.MethodGitWorktrees:
 		var p proto.GitWorktreesParams
 		if err = decodeMethod(req, &p); err == nil {
-			result, err = s.gitWorktrees(ctx, p)
+			err = s.gitRead(ctx, req, func(readCtx context.Context) (any, error) { return s.gitWorktreesBy(readCtx, ctx, p) })
 		}
 	case proto.MethodGitIgnored:
 		var p proto.GitIgnoredParams
@@ -357,6 +357,33 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 	}
 	return result, err, true
 }
+
+// maxGitReads bounds the git.changes and git.worktrees requests in progress
+// at once; past it they are refused as rate_limited (§6.8).
+const maxGitReads = 32
+
+// gitRead answers a git.changes or git.worktrees request in the background:
+// Run hands them over as it reads them (Unqueued), so their time limit
+// counts from now (§6.8).
+func (s *serveState) gitRead(ctx context.Context, req *proto.Request, read func(context.Context) (any, error)) error {
+	if s.gitReads.Add(1) > maxGitReads {
+		s.gitReads.Add(-1)
+		return proto.Errorf(proto.CodeRateLimited, "too many git reads in progress")
+	}
+	readCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	reply := req.Defer()
+	if !s.worker(ctx, func() {
+		defer s.gitReads.Add(-1)
+		defer cancel()
+		reply(read(readCtx))
+	}) {
+		cancel()
+		s.gitReads.Add(-1)
+		return proto.ErrClosed
+	}
+	return nil
+}
+
 func (s *serveState) worker(ctx context.Context, fn func()) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

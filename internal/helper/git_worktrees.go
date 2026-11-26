@@ -12,16 +12,21 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"phroura/internal/gitview"
 	"phroura/internal/proto"
 )
 
-func (s *serveState) gitWorktrees(ctx context.Context, p proto.GitWorktreesParams) (any, error) {
-	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+func (s *serveState) gitWorktrees(serveCtx context.Context, p proto.GitWorktreesParams) (any, error) {
+	ctx, cancel := context.WithTimeout(serveCtx, commandTimeout)
 	defer cancel()
+	return s.gitWorktreesBy(ctx, serveCtx, p)
+}
+
+// gitWorktreesBy answers within ctx's time limit; the worktree reads it
+// starts run on under serveCtx, the connection's.
+func (s *serveState) gitWorktreesBy(ctx, serveCtx context.Context, p proto.GitWorktreesParams) (any, error) {
 	g, err := newServeGitRunner(s.cli.env, p.Repo)
 	if err != nil {
 		return nil, err
@@ -35,7 +40,8 @@ func (s *serveState) gitWorktrees(ctx context.Context, p proto.GitWorktreesParam
 	if err != nil {
 		return nil, err
 	}
-	worktrees, truncated := parseGitWorktrees(out)
+	records := gitWorktreeRecords(out)
+	worktrees, truncated := worktreesFromRecords(records, proto.MaxGitWorktrees)
 	result := proto.GitWorktreesResult{Current: root, Worktrees: worktrees, Truncated: truncated}
 	var main, current gitRunner
 	for i := range result.Worktrees {
@@ -61,67 +67,41 @@ func (s *serveState) gitWorktrees(ctx context.Context, p proto.GitWorktreesParam
 	} else if main.view != nil {
 		def = resolveWorktreeDefaultRef(ctx, main)
 	}
-	sem := make(chan struct{}, 4)
-	var wg sync.WaitGroup
-statuses:
-	for i := range result.Worktrees {
-		select {
-		case sem <- struct{}{}:
-		case <-ctx.Done():
-			break statuses
-		}
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			w := &result.Worktrees[i]
-
-			var runner gitRunner
-			switch {
-			case w.Main:
-				runner = main
-			case w.Path == root:
-				runner = current
-				if runner.view == nil {
-					return
-				}
-			default:
-				var err error
-				runner, err = g.forWorktree(ctx, w.Path)
-				if err != nil {
-					return
-				}
-				defer runner.closeView()
-			}
-			if ctx.Err() != nil {
-				return
-			}
-			if def.fullRef != "" && w.Head != nil {
-				ahead, behind := worktreeBaseDivergence(ctx, runner, def.fullRef, *w.Head)
-				if ctx.Err() == nil && ahead != nil && behind != nil {
-					w.Base = def.display
-					w.BaseAhead, w.BaseBehind = ahead, behind
-				}
-			}
-			// -b 的头一行顺带给出上游和领先落后，不多跑进程。
-			// 列表会被自动轮询：=dirty 只比子模块检出的提交，不在子模块里
-			// 跑 status，子模块自己配置的过滤器不会被执行。
-			status, err := runner.run(ctx, "status", "--porcelain=v1", "-b", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--")
-			if err != nil || ctx.Err() != nil {
-				return
-			}
-			header, records := cutStatusBranch(status)
-			changes, state := gitWorktreeState(w.Path, records, runner.view)
-			if ctx.Err() == nil {
-				w.Changes, w.State = &changes, &state
-				if w.Branch != "" {
-					w.Upstream, w.Ahead, w.Behind = parseStatusBranch(header)
-				}
-			}
-		}(i)
+	if len(records) > 0 {
+		s.readWorktreeStatuses(ctx, serveCtx, g, records[0].root, &result, def)
 	}
-	wg.Wait()
 	return result, nil
+}
+
+func readWorktreeStatus(ctx context.Context, g gitRunner, key worktreeReadingKey) (worktreeReading, bool) {
+	runner, err := g.forWorktree(ctx, key.path)
+	if err != nil {
+		return worktreeReading{}, false
+	}
+	defer runner.closeView()
+	var reading worktreeReading
+	if key.baseRef != "" && key.head != "" {
+		reading.baseAhead, reading.baseBehind = worktreeBaseDivergence(ctx, runner, key.baseRef, key.head)
+	}
+	// The branch line includes upstream divergence. Only compare submodule
+	// commits, so status never runs a submodule's configured filters.
+	status, err := runner.run(ctx, "status", "--porcelain=v1", "-b", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--")
+	if err != nil || ctx.Err() != nil {
+		return worktreeReading{}, false
+	}
+	header, records := cutStatusBranch(status)
+	if branch, ok := statusLocalBranch(header); !ok || branch != key.branch {
+		return worktreeReading{}, false
+	}
+	changes, state, err := gitWorktreeState(ctx, key.path, records, runner.view)
+	if err != nil {
+		return worktreeReading{}, false
+	}
+	reading.changes, reading.state = &changes, &state
+	if key.branch != "" {
+		reading.upstream, reading.ahead, reading.behind = parseStatusBranch(header)
+	}
+	return reading, ctx.Err() == nil
 }
 
 // worktreeList locates real worktrees. Git before 2.36 lacks -z.
@@ -144,14 +124,10 @@ func (g gitRunner) worktreeList(ctx context.Context, commonDir string) ([]byte, 
 }
 
 // 两种 porcelain 格式共用字段解析；-z 保留路径里的换行和引号。
-func parseGitWorktrees(out []byte) ([]proto.GitWorktree, bool) {
-	return parseGitWorktreesLimit(out, proto.MaxGitWorktrees)
-}
-
-func parseGitWorktreesLimit(out []byte, limit int) ([]proto.GitWorktree, bool) {
+func worktreesFromRecords(records []gitWorktreeRecord, limit int) ([]proto.GitWorktree, bool) {
 	result := []proto.GitWorktree{}
 	truncated := false
-	for i, record := range gitWorktreeRecords(out) {
+	for i, record := range records {
 		if record.bare || record.prunable {
 			continue
 		}
@@ -251,8 +227,42 @@ func cutStatusBranch(status []byte) (string, []byte) {
 	if !bytes.HasPrefix(status, []byte("## ")) {
 		return "", status
 	}
-	header, rest, _ := bytes.Cut(status, []byte{0})
+	header, rest, ok := bytes.Cut(status, []byte{0})
+	if !ok {
+		return "", status
+	}
 	return string(header[3:]), rest
+}
+
+// statusLocalBranch reads the short local name from a porcelain v1 branch line.
+func statusLocalBranch(header string) (string, bool) {
+	if header == "HEAD (no branch)" {
+		return "", true
+	}
+	// An unborn branch may already have an upstream configured; Git before
+	// 2.15 wrote "Initial commit on" for it.
+	branch, unborn := strings.CutPrefix(header, "No commits yet on ")
+	if !unborn {
+		branch = strings.TrimPrefix(header, "Initial commit on ")
+	}
+	if local, tracking, ok := strings.Cut(branch, "..."); ok {
+		upstream, counts, bracket := strings.Cut(tracking, " [")
+		if !statusRefName(upstream) || (bracket && !strings.HasSuffix(counts, "]")) {
+			return "", false
+		}
+		branch = local
+	}
+	if !statusRefName(branch) || branch == "HEAD" {
+		return "", false
+	}
+	return branch, true
+}
+
+// Git forbids ASCII whitespace and control bytes in ref names. Use byte-level
+// rules here because status can report names created outside Phroura.
+func statusRefName(name string) bool {
+	return name != "" && !strings.Contains(name, "..") && !strings.ContainsAny(name, ":*?[\\^~") &&
+		strings.IndexFunc(name, func(r rune) bool { return r <= ' ' || r == 0x7f }) == -1
 }
 
 // parseStatusBranch 读 status -b 的头一行，如 "main...origin/main [ahead 1, behind 2]"。
@@ -292,12 +302,15 @@ func parseStatusBranch(header string) (string, *int, *int) {
 	return upstream, &ahead, &behind
 }
 
-func gitWorktreeState(root string, status []byte, view *gitview.View) (int, string) {
+func gitWorktreeState(ctx context.Context, root string, status []byte, view *gitview.View) (int, string, error) {
 	h := sha256.New()
 	changes := 0
-	records := bytes.Split(status, []byte{0})
-	for i := 0; i < len(records); i++ {
-		r := records[i]
+	for status != nil {
+		if err := ctx.Err(); err != nil {
+			return 0, "", err
+		}
+		var r []byte
+		r, status, _ = bytes.Cut(status, []byte{0})
 		if len(r) < 4 {
 			continue
 		}
@@ -308,12 +321,11 @@ func gitWorktreeState(root string, status []byte, view *gitview.View) (int, stri
 		}
 		h.Write(r)
 		h.Write([]byte{0})
-		if r[0] == 'R' || r[0] == 'C' || r[1] == 'R' || r[1] == 'C' {
-			if i+1 < len(records) {
-				i++
-				h.Write(records[i])
-				h.Write([]byte{0})
-			}
+		if status != nil && (r[0] == 'R' || r[0] == 'C' || r[1] == 'R' || r[1] == 'C') {
+			var source []byte
+			source, status, _ = bytes.Cut(status, []byte{0})
+			h.Write(source)
+			h.Write([]byte{0})
 		}
 		if changes < maxGitFiles {
 			if info, err := os.Lstat(path.Join(root, name)); err == nil {
@@ -322,7 +334,10 @@ func gitWorktreeState(root string, status []byte, view *gitview.View) (int, stri
 		}
 		changes++
 	}
-	return changes, hex.EncodeToString(h.Sum(nil))
+	if err := ctx.Err(); err != nil {
+		return 0, "", err
+	}
+	return changes, hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // git 把嵌套的仓库作为未跟踪目录返回；linked worktree 的 .git 是文件。

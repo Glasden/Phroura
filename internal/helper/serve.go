@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"phroura/internal/gitview"
@@ -74,7 +75,13 @@ func (c *cli) serve(args []string) int {
 	}
 	usageProbeCtx, cancelUsageProbes := context.WithCancel(context.Background())
 	s.usageProbeCtx = usageProbeCtx
-	conn := proto.NewConn(stdioStream{input, c.stdout}, proto.ConnOptions{Handler: s.handle, First: proto.MethodHello})
+	conn := proto.NewConn(stdioStream{input, c.stdout}, proto.ConnOptions{
+		Handler: s.handle,
+		First:   proto.MethodHello,
+		Unqueued: func(method string) bool {
+			return method == proto.MethodGitChanges || method == proto.MethodGitWorktrees
+		},
+	})
 	err = conn.Run()
 	cancelUsageProbes()
 	// Mark closed under the same lock used to register workers. Conn also
@@ -154,6 +161,8 @@ type serveState struct {
 	gitEnvReady      chan struct{}
 	gitEnv           []string
 	gitEnvSource     string
+	gitWorktreeCache worktreeCache
+	gitReads         atomic.Int32
 	searchMu         sync.Mutex
 	searches         map[string]tmuxSearchCache
 	usageProbeCtx    context.Context

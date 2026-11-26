@@ -179,7 +179,7 @@ func resolveWorktreeRepoWithView(ctx context.Context, env Env, dir, viewRoot str
 	if err != nil {
 		return managedWorktreeRepo{}, err
 	}
-	worktrees, _ := parseGitWorktreesLimit(out, 0)
+	worktrees, _ := worktreesFromRecords(gitWorktreeRecords(out), 0)
 	mainRoot := ""
 	for _, w := range worktrees {
 		if w.Main {
@@ -756,8 +756,8 @@ func (g gitRunner) worktreeDirtyCount(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	n, _ := gitWorktreeState(g.repo, out, g.view)
-	return n, nil
+	n, _, err := gitWorktreeState(ctx, g.repo, out, g.view)
+	return n, err
 }
 
 func openManagedWorktreesRoot(mainRoot string, create bool) (wtRoot *os.Root, wtFile *os.File, realParent string, cleanup func(), err error) {
@@ -1723,7 +1723,7 @@ func removeManagedWorktree(ctx context.Context, env Env, cwd, target string, opt
 	if err != nil {
 		return worktreeRemoveResult{}, err
 	}
-	repo.worktrees, _ = parseGitWorktreesLimit(out, 0)
+	repo.worktrees, _ = worktreesFromRecords(gitWorktreeRecords(out), 0)
 	current, managed, err := resolveWorktreeTarget(repo, cwd, target, opts.AllowRelative)
 	if err != nil || current.Main || current.Path != wt.Path {
 		return worktreeRemoveResult{}, &worktreeConflictError{
@@ -1957,10 +1957,11 @@ func listManagedWorktrees(ctx context.Context, env Env, cwd string) (worktreeLis
 		if runner, err := repo.g.forWorktree(ctx, w.Path); err == nil {
 			if status, err := runner.run(ctx, "status", "--porcelain=v1", "-b", "-z", "--untracked-files=all", "--"); err == nil {
 				header, records := cutStatusBranch(status)
-				changes, _ := gitWorktreeState(w.Path, records, runner.view)
-				items[i].Changes = &changes
-				if w.Branch != "" {
-					items[i].Upstream, items[i].Ahead, items[i].Behind = parseStatusBranch(header)
+				if changes, _, err := gitWorktreeState(ctx, w.Path, records, runner.view); err == nil {
+					items[i].Changes = &changes
+					if w.Branch != "" {
+						items[i].Upstream, items[i].Ahead, items[i].Behind = parseStatusBranch(header)
+					}
 				}
 			}
 		}

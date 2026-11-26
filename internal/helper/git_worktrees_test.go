@@ -40,6 +40,7 @@ func TestGitWorktrees(t *testing.T) {
 	// 锁定的工作区仍可列出；嵌套工作区自己的改动不属于父工作区。
 	testGit(t, e, repo, "worktree", "lock", "--reason", "in use", sibling)
 	writeTestFile(t, path.Join(nested, "edit"), "nested change\n")
+	advance := worktreeTestClock(&e)
 	p := newServePeer(t, e)
 	p.hello(t)
 	load := func(dir string) proto.GitWorktreesResult {
@@ -49,6 +50,10 @@ func TestGitWorktrees(t *testing.T) {
 			t.Fatal(err)
 		}
 		return got
+	}
+	loadFresh := func() proto.GitWorktree {
+		advance(3 * time.Second)
+		return load(repo).Worktrees[0]
 	}
 	order := []string{nested, sibling}
 	sort.Strings(order)
@@ -87,19 +92,19 @@ func TestGitWorktrees(t *testing.T) {
 	if err := os.Chtimes(path.Join(repo, "edit"), mtime, mtime); err != nil {
 		t.Fatal(err)
 	}
-	before := load(repo).Worktrees[0]
+	before := loadFresh()
 	// 内容长度相同，确保这个断言能发现指纹漏算 mtime。
 	writeTestFile(t, path.Join(repo, "edit"), "another\n")
 	mtime = mtime.Add(2 * time.Second)
 	if err := os.Chtimes(path.Join(repo, "edit"), mtime, mtime); err != nil {
 		t.Fatal(err)
 	}
-	after := load(repo).Worktrees[0]
+	after := loadFresh()
 	if *before.Changes != 1 || *after.Changes != 1 || *before.State == *after.State {
 		t.Fatalf("second edit: before=%+v after=%+v", before, after)
 	}
 	writeTestFile(t, path.Join(repo, "ignored"), "ignored change\n")
-	ignored := load(repo).Worktrees[0]
+	ignored := loadFresh()
 	if *ignored.State != *after.State || *ignored.Changes != 1 {
 		t.Fatal("ignored file changed state")
 	}
@@ -107,7 +112,7 @@ func TestGitWorktrees(t *testing.T) {
 		t.Fatalf("changes=%+v err=%v", changes, err)
 	}
 	writeTestFile(t, path.Join(repo, "edit"), "base\n")
-	clean := load(repo).Worktrees[0]
+	clean := loadFresh()
 	if *clean.Changes != 0 || *clean.State != emptyState {
 		t.Fatalf("restored worktree=%+v", clean)
 	}
@@ -268,7 +273,7 @@ func TestParseGitWorktrees(t *testing.T) {
 				sep, linkedPath = "\x00", linked
 			}
 			out := strings.Join([]string{"worktree " + main, "HEAD " + head, "branch refs/heads/main", "future some value", "", "worktree " + linkedPath, "HEAD " + strings.Repeat("0", 40), "detached", "locked reason", "", "worktree " + main, "prunable reason", "", "worktree " + main, "bare", "", "worktree " + path.Join(main, "missing"), ""}, sep)
-			got, truncated := parseGitWorktrees([]byte(out))
+			got, truncated := worktreesFromRecords(gitWorktreeRecords([]byte(out)), proto.MaxGitWorktrees)
 			want := []proto.GitWorktree{{Path: main, Branch: "main", Head: &head, Main: true}, {Path: linked}}
 			if truncated || !reflect.DeepEqual(got, want) {
 				t.Fatalf("parsed=%+v truncated=%t", got, truncated)
@@ -276,13 +281,13 @@ func TestParseGitWorktrees(t *testing.T) {
 		})
 	}
 	// 第一项按过滤前的位置决定；裸仓库过滤后不能把 linked 标成 main。
-	got, _ := parseGitWorktrees([]byte("worktree " + main + "\x00bare\x00\x00worktree " + linked + "\x00detached\x00\x00"))
+	got, _ := worktreesFromRecords(gitWorktreeRecords([]byte("worktree "+main+"\x00bare\x00\x00worktree "+linked+"\x00detached\x00\x00")), proto.MaxGitWorktrees)
 	if len(got) != 1 || got[0].Main {
 		t.Fatalf("filtered main=%+v", got)
 	}
 	for _, count := range []int{proto.MaxGitWorktrees, proto.MaxGitWorktrees + 1} {
 		out := strings.Repeat("worktree "+main+"\x00HEAD "+head+"\x00\x00", count)
-		got, truncated := parseGitWorktrees([]byte(out))
+		got, truncated := worktreesFromRecords(gitWorktreeRecords([]byte(out)), proto.MaxGitWorktrees)
 		if len(got) != proto.MaxGitWorktrees || truncated != (count > proto.MaxGitWorktrees) {
 			t.Fatalf("count=%d: len=%d truncated=%t", count, len(got), truncated)
 		}
@@ -325,13 +330,21 @@ func TestParseStatusBranch(t *testing.T) {
 
 func TestGitWorktreeStateRecords(t *testing.T) {
 	root := t.TempDir()
+	fingerprint := func(status []byte) (int, string) {
+		t.Helper()
+		n, state, err := gitWorktreeState(t.Context(), root, status, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n, state
+	}
 	// 旧路径即使看起来像另一条状态，也必须合并进重命名记录。
 	a := []byte("R  missing\x00?? old\x00 M other\x00")
-	n, state := gitWorktreeState(root, a, nil)
+	n, state := fingerprint(a)
 	if n != 2 || len(state) != sha256.Size*2 {
 		t.Fatalf("rename count=%d state=%q", n, state)
 	}
-	_, changed := gitWorktreeState(root, []byte("R  missing\x00?? different\x00 M other\x00"), nil)
+	_, changed := fingerprint([]byte("R  missing\x00?? different\x00 M other\x00"))
 	if state == changed {
 		t.Fatal("rename source missing from fingerprint")
 	}
@@ -341,19 +354,43 @@ func TestGitWorktreeStateRecords(t *testing.T) {
 	if err := os.Symlink("target", path.Join(root, "link")); err != nil {
 		t.Fatal(err)
 	}
-	_, before := gitWorktreeState(root, []byte(" M link\x00"), nil)
+	_, before := fingerprint([]byte(" M link\x00"))
 	writeTestFile(t, target, "second longer")
-	_, after := gitWorktreeState(root, []byte(" M link\x00"), nil)
+	_, after := fingerprint([]byte(" M link\x00"))
 	if before != after {
 		t.Fatal("fingerprint followed symlink")
 	}
 	// 第 2001 条起只纳入状态记录。
 	out := []byte(strings.Repeat(" M missing\x00", maxGitFiles) + " M target\x00")
-	n, before = gitWorktreeState(root, out, nil)
+	n, before = fingerprint(out)
 	writeTestFile(t, target, "third")
-	_, after = gitWorktreeState(root, out, nil)
+	_, after = fingerprint(out)
 	if n != maxGitFiles+1 || before != after {
 		t.Fatal("lstat limit was not respected")
+	}
+}
+
+type fingerprintTestContext struct {
+	context.Context
+	cancel context.CancelFunc
+	checks int
+}
+
+func (ctx *fingerprintTestContext) Err() error {
+	ctx.checks++
+	if ctx.checks == 2 {
+		ctx.cancel()
+	}
+	return ctx.Context.Err()
+}
+
+func TestGitWorktreeStateCanceledDuringScan(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	scan := &fingerprintTestContext{Context: ctx, cancel: cancel}
+	n, state, err := gitWorktreeState(scan, t.TempDir(), []byte(" M one\x00 M two\x00 M three\x00"), nil)
+	if err != context.Canceled || n != 0 || state != "" {
+		t.Fatalf("canceled fingerprint = (%d, %q, %v)", n, state, err)
 	}
 }
 
@@ -378,9 +415,9 @@ func TestNestedLinkedWorktree(t *testing.T) {
 			t.Fatalf("%q %q: %t", tc.name, tc.status, got)
 		}
 	}
-	n, state := gitWorktreeState(root, []byte("?? linked/\x00?? ordinary/\x00"), nil)
-	n2, state2 := gitWorktreeState(root, []byte("?? ordinary/\x00"), nil)
-	if n != 1 || n2 != n || state != state2 {
+	n, state, err := gitWorktreeState(t.Context(), root, []byte("?? linked/\x00?? ordinary/\x00"), nil)
+	n2, state2, err2 := gitWorktreeState(t.Context(), root, []byte("?? ordinary/\x00"), nil)
+	if err != nil || err2 != nil || n != 1 || n2 != n || state != state2 {
 		t.Fatal("nested worktree contributed to fingerprint")
 	}
 }
@@ -460,6 +497,7 @@ func TestGitWorktreesTimeouts(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 			defer cancel()
 			value, err := s.gitWorktrees(ctx, proto.GitWorktreesParams{Repo: repo})
+			s.workers.Wait()
 			if phase != "status" {
 				requireCode(t, err, proto.CodeInternalError)
 			} else {

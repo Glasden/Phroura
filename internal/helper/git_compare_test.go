@@ -267,6 +267,7 @@ func TestGitTrackingDivergedAndDetached(t *testing.T) {
 	testGit(t, e, repo, "checkout", "side")
 	local := historyCommit(t, e, repo, "local\n", 1700000020)
 	testGit(t, e, repo, "branch", "--set-upstream-to=origin/main", "side")
+	advance := worktreeTestClock(&e)
 	s := serveState{cli: &cli{env: e}}
 	got := historyChanges(t, &s, proto.GitChangesParams{Repo: repo})
 	if got.Upstream != "origin/main" || got.Ahead == nil || *got.Ahead != 1 || got.Behind == nil || *got.Behind != 1 {
@@ -279,6 +280,7 @@ func TestGitTrackingDivergedAndDetached(t *testing.T) {
 	// git.worktrees says the same, read from git status's branch line.
 	worktree := func() proto.GitWorktree {
 		t.Helper()
+		advance(3 * time.Second)
 		value, err := s.gitWorktrees(context.Background(), proto.GitWorktreesParams{Repo: repo})
 		if err != nil {
 			t.Fatal(err)
