@@ -84,7 +84,7 @@ func TestTurnsProtocolVectors(t *testing.T) {
 		JSONRPC string             `json:"jsonrpc"`
 		Method  string             `json:"method"`
 		Params  TurnsChangedParams `json:"params"`
-	}{}, &TurnsUnsubscribeParams{}, &TurnsUnsubscribeResult{}, &PaneTurns{}, &Turn{}, &Turn{}, &Turn{}}
+	}{}, &TurnsUnsubscribeParams{}, &TurnsUnsubscribeResult{}, &PaneTurns{}, &Turn{}, &Turn{}, &Turn{}, &Turn{}}
 	if len(vectors) != len(values) {
 		t.Fatalf("got %d vectors, want %d", len(vectors), len(values))
 	}

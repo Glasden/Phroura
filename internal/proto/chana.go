@@ -222,16 +222,19 @@ type SessionStatusParams struct {
 	// Background is what the agent left running behind the turn that ended
 	// (ADR-0044), nil for nothing: only with TurnEnd.
 	Background *StatusBackground `json:"background,omitempty"`
-	// End says how a turn that ended in no reply ended (§5.5): StatusEndInterrupted
-	// or StatusEndError, "" for one that ended as turns do. Only with TurnEnd.
+	// End says how a turn that ended in no reply ended (§5.5): StatusEndInterrupted,
+	// StatusEndError or StatusEndParked, "" for one that ended as turns do. Only
+	// with TurnEnd.
 	End string `json:"end,omitempty"`
 }
 
-// The ends of a turn that ended in no reply (§5.5): the user cancelled it, or it
-// stopped short, on an error or a limit.
+// The ends of a turn that ended in no reply (§5.5): the user cancelled it, it
+// stopped short, on an error or a limit, or the agent parked to wait for what it
+// left in the background to wake it (ADR-0127).
 const (
 	StatusEndInterrupted = "interrupted"
 	StatusEndError       = "error"
+	StatusEndParked      = "parked"
 )
 
 // MaxStatusBackground is the most a count of a status's background says.
@@ -285,12 +288,12 @@ func (p *SessionStatusParams) Validate() *Error {
 	}
 	switch p.End {
 	case "":
-	case StatusEndInterrupted, StatusEndError:
+	case StatusEndInterrupted, StatusEndError, StatusEndParked:
 		if !p.TurnEnd {
 			return Errorf(CodeInvalidParams, "end requires turnEnd")
 		}
 	default:
-		return Errorf(CodeInvalidParams, "end must be interrupted or error")
+		return Errorf(CodeInvalidParams, "end must be interrupted, error or parked")
 	}
 	if b := p.Background; b != nil {
 		if !p.TurnEnd {

@@ -91,6 +91,7 @@ func TestSessionStatusValidate(t *testing.T) {
 		{State: StateIdle, TurnEnd: true, Background: &StatusBackground{Subagents: MaxStatusBackground, Workflows: MaxStatusBackground, Other: MaxStatusBackground}},
 		{State: StateIdle, TurnEnd: true, End: StatusEndInterrupted, Background: &StatusBackground{Other: 1}},
 		{State: StateIdle, TurnEnd: true, End: StatusEndError},
+		{State: StateIdle, TurnEnd: true, End: StatusEndParked, Background: &StatusBackground{Other: 1}},
 	}
 	for _, p := range ok {
 		if err := p.Validate(); err != nil {
@@ -118,6 +119,7 @@ func TestSessionStatusValidate(t *testing.T) {
 		{State: StateIdle, TurnEnd: true, Background: &StatusBackground{Other: MaxStatusBackground + 1}},
 		{State: StateIdle, End: StatusEndInterrupted},
 		{State: StateRunning, End: StatusEndError},
+		{State: StateIdle, End: StatusEndParked},
 		{State: StateIdle, TurnEnd: true, End: "done"},
 	}
 	for _, p := range bad {
