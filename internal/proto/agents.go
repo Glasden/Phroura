@@ -85,9 +85,12 @@ type AgentSpec struct {
 	ChatPrompt       bool // locate and embed a terminal prompt (§6.14)
 	// ChatKeys can answer prompts (§6.21): it needs the agent's own state
 	// and an adapter that locates its prompt.
-	ChatKeys      bool
-	ChatFill      bool // fill a prompt's own text field (§6.29); requires ChatKeys
-	ChatInterrupt bool // send the TUI's interrupt key (§6.15)
+	ChatKeys bool
+	ChatFill bool // fill a prompt's own text field (§6.29); requires ChatKeys
+	// ChatPromptOmit are the labels of options the desktop's prompt panel leaves out
+	// (ADR-0124 §2): Claude's "Chat about this" does what writing another answer does.
+	ChatPromptOmit []string
+	ChatInterrupt  bool // send the TUI's interrupt key (§6.15)
 	// ChatSteer says that chat.send also sends while the agent runs, into its TUI's own
 	// send queue, with a submit chord that prompts ignore (§6.20, ADR-0098); it needs a
 	// SetupKeys file, or ChatSteerDefaultKey. ChatSteerTurn: it can also queue for after the turn. ChatSendNow
@@ -270,6 +273,7 @@ var Agents = []AgentSpec{
 		ChatPrompt:        true,
 		ChatKeys:          true,
 		ChatFill:          true,
+		ChatPromptOmit:    []string{"Chat about this"},
 		ChatInterrupt:     true,
 		ChatSteer:         true,
 		ChatSuggestScreen: true,

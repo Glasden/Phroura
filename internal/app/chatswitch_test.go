@@ -490,7 +490,7 @@ func TestChatModelCommandParams(t *testing.T) {
 		t.Helper()
 		t.Run(command, func(t *testing.T) {
 			want.Agent = spec.Kind
-			got, ok := chatModelCommandParams(spec, command)
+			got, ok := proto.ChatModelCommandParams(spec, command)
 			equalBool := func(a, b *bool) bool {
 				return a == nil && b == nil || a != nil && b != nil && *a == *b
 			}
@@ -525,7 +525,7 @@ func TestChatModelCommandParams(t *testing.T) {
 	}
 	for _, command := range []string{"", "/model opus", "/model x --reasoning=auto", "/model x --reasoning=low --speed=",
 		"/model x --reasoning=low --speed=flex", "/model x --reasoning=low\r/clear", "/model  x --reasoning=low"} {
-		if _, ok := chatModelCommandParams(codex, command); ok {
+		if _, ok := proto.ChatModelCommandParams(codex, command); ok {
 			t.Errorf("accepted %q", command)
 		}
 	}

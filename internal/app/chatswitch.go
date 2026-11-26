@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -108,38 +107,6 @@ func (a *App) chatSwitchAdvance(cs *chatState) {
 	}
 }
 
-// chatModelCommandParams reverses the canonical commands of the recorded Chat
-// pickers. Round tripping checks the protocol's aliases, levels and tiers.
-func chatModelCommandParams(spec proto.AgentSpec, command string) (proto.ChatModelParams, bool) {
-	p := proto.ChatModelParams{Agent: spec.Kind}
-	switch spec.Kind {
-	case proto.AgentClaude:
-		switch command {
-		case proto.ChatUltracodeOn, proto.ChatUltracodeOff:
-			p.Ultracode = new(command == proto.ChatUltracodeOn)
-		case proto.ChatFastOn, proto.ChatFastOff:
-			p.Fast = new(command == proto.ChatFastOn)
-		default:
-			prefix, arg, _ := strings.Cut(command, " ")
-			switch prefix {
-			case proto.ChatModelCommandPrefix:
-				p.Model = arg
-			case proto.ChatEffortCommandPrefix:
-				p.Effort = arg
-			}
-		}
-	case proto.AgentCodex:
-		args, _ := strings.CutPrefix(command, proto.ChatModelCommandPrefix+" ")
-		model, settings, _ := strings.Cut(args, " --reasoning=")
-		p.Model = model
-		p.Effort, p.Speed, _ = strings.Cut(settings, " --speed=")
-	default:
-		return p, false
-	}
-	canonical, ok := proto.ChatModelCommand(spec, p)
-	return p, ok && command == canonical
-}
-
 // chatCommand submits the Claude picker's changes one at a time, advancing only
 // as each command appears in the record (ADR-0113).
 func (a *App) chatCommand(name string, commands []string) {
@@ -148,11 +115,12 @@ func (a *App) chatCommand(name string, commands []string) {
 		return
 	}
 	spec, _ := proto.LookupAgent(cs.agent)
-	if spec.Kind != proto.AgentClaude {
+	if spec.ChatModelCatalog {
+		// One structured choice, not a picker's commands in turn (chatModelChoose).
 		return
 	}
 	for _, command := range commands {
-		if _, ok := chatModelCommandParams(spec, command); !ok {
+		if _, ok := proto.ChatModelCommandParams(spec, command); !ok {
 			return
 		}
 	}
@@ -164,13 +132,14 @@ func (a *App) chatSwitchSend(name string, cs *chatState, spec proto.AgentSpec, c
 	if !cs.pane.On || cs.path == "" || cs.send.busy || cs.prompt.action != nil || a.chatSendBlock(name, cs) != view.ChatSendReady {
 		return
 	}
-	p, ok := chatModelCommandParams(spec, command)
+	p, ok := proto.ChatModelCommandParams(spec, command)
 	p.Session, p.TranscriptPath = name, cs.path
 	if !ok || p.Validate() != nil {
 		return
 	}
 	target := &chatSwitchTarget{command: command, from: cs.end}
-	if spec.Kind == proto.AgentCodex {
+	if spec.ChatModelCatalog {
+		// The record tells the settings, not the command (ADR-0030).
 		target.model = proto.ChatModel{ID: p.Model, Effort: p.Effort, Speed: p.Speed}
 	}
 	a.noteInput(name)

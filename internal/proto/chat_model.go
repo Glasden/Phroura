@@ -150,6 +150,43 @@ func ChatModelCommand(spec AgentSpec, p ChatModelParams) (string, bool) {
 	return "", false
 }
 
+// ChatModelCommandParams reads command back into the selection ChatModelCommand
+// makes it of, ok only when command is exactly what that selection makes: the
+// desktop's picker hands chat.model what it would once have pasted (ADR-0124 §5),
+// and the round trip checks the aliases, levels and tiers.
+func ChatModelCommandParams(spec AgentSpec, command string) (ChatModelParams, bool) {
+	p := ChatModelParams{Agent: spec.Kind}
+	if !spec.ChatModel || spec.ChatModelLive {
+		return p, false
+	}
+	if spec.ChatModelCatalog {
+		args, ok := strings.CutPrefix(command, ChatModelCommandPrefix+" ")
+		if !ok {
+			return p, false
+		}
+		model, settings, _ := strings.Cut(args, " --reasoning=")
+		p.Model = model
+		p.Effort, p.Speed, _ = strings.Cut(settings, " --speed=")
+	} else {
+		switch command {
+		case ChatUltracodeOn, ChatUltracodeOff:
+			p.Ultracode = new(command == ChatUltracodeOn)
+		case ChatFastOn, ChatFastOff:
+			p.Fast = new(command == ChatFastOn)
+		default:
+			prefix, arg, _ := strings.Cut(command, " ")
+			switch prefix {
+			case ChatModelCommandPrefix:
+				p.Model = arg
+			case ChatEffortCommandPrefix:
+				p.Effort = arg
+			}
+		}
+	}
+	canonical, ok := ChatModelCommand(spec, p)
+	return p, ok && command == canonical
+}
+
 // ChatModelCommandValid recognizes exactly the fixed Claude picker commands.
 // Catalog commands are generated from validated structured selections instead.
 func ChatModelCommandValid(text string) bool {
