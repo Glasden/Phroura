@@ -1101,6 +1101,7 @@ agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连�
 - `serve --unattended` 是无人代接的常驻进程（§5.9），不走通道 B，不属于任何连接。
 - `serve --stats` 是统计进程（§6.35），同样不走通道 B，不属于任何连接。
 - serve 意外退出时，终端按 1s、2s、4s… 退避重启（上限 30s），重新 `hello` 并恢复全部订阅。
+- 终端等每个请求的回复都有期限（一般 15 秒，`chat.send` 这些方法按各自的说明更长），等不到就关掉这个 serve，按上一条重启：serve 一次只答一个请求，一个请求等不到，说明后面的请求都卡在它后面。不挡后面请求的调用例外，超时只放弃这一次、不关通道 B：`git.changes`、`git.worktrees`（serve 不让它们排队，§6.8，ADR-0126；请求在时限内都没能写出去时照旧重启，那说明 serve 已经不读输入了），以及 `tmux.noteInput`（§6.31）。
 - 方向：终端发请求；serve 回响应，并主动发**通知**（事件）。serve 不向终端发请求。
 
 ### 6.2 `hello`
@@ -1468,7 +1469,8 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `files` 最多 2000 条，超出时截断，结果带 `"truncated": true`（未截断时省略）。
 - `old` 为 base 版本，`new` 为工作区版本（`staged: true` 时为暂存区版本）；新增文件的 `old` 为 null，删除文件的 `new` 为 null。`path` 相对仓库根目录，不能是绝对路径或含 `..` 段。
 - 每侧内容上限 384 KiB，超出时 `truncated: true`、该侧为 null；两侧编码后整条响应仍超过单条消息上限（§4.1）时，两侧都为 null、`truncated: true`。非 UTF-8 或含 NUL 的内容视为二进制：`binary: true`、内容为 null。工作区里的符号链接按链接文本比较（git 存的也是它），不跟随。
-- serve 跑 git 不经 shell，关掉 pager、外部 diff、textconv 和 fsmonitor，不加可选锁；整个请求最多 5 秒。
+- serve 跑 git 不经 shell，关掉 pager、外部 diff、textconv 和 fsmonitor，不加可选锁；整个请求最多 5 秒，从 serve 收到请求算起。
+- **回复的顺序**（`git.changes` 和下面的 `git.worktrees`，ADR-0126）：`hello` 处理完以后，这两个方法不进逐个处理的队列，serve 读到就开始处理，前面有慢的请求（等图片的 `chat.send`）也不用等；读完才回复，回复可能排在先来或后来的请求的回复之前或之后，终端按 `id` 对回复。它们是终端轮询得最勤的请求，负载高时一个就要读满 5 秒，排队会挡住后面所有的请求。终端等不到回复只放弃这一次，不关通道 B（§6.1）。这两个方法合计同时最多处理 32 个，再来的立即回 `rate_limited`。`git.fileVersions` 照旧按顺序处理。
 - **受控配置视图**（ADR-0121，本节和 §6.12 的所有读共用）：每次读先在 `~/.phroura/run/gitview/view-<boot_id>-<PID 命名空间>-<serve 的进程号>-<随机名>/`（`gitview` 0700，路径上的 `.phroura`、`run`、`gitview` 都不能是符号链接）建一个影子 git 目录，这一次的 git 命令都带 `GIT_DIR=<影子>`、`GIT_WORK_TREE=<工作树根>`、`GIT_OBJECT_DIRECTORY=<真实的对象库>`，读完就删，serve 启动时清掉同一次开机、同一 PID 命名空间里建它的进程已经不在的和一天以前的；视图不跨过写作业，写完要读就新开。影子里 common dir 的条目都链回原仓库，只有 `HEAD` 复制、`config` 生成（linked worktree 另有一层：它自己 git 目录的条目链回去，`HEAD` 复制，`commondir` 指向影子）。生成的 `config` 取仓库层（`config --local --includes --list -z`，开着 `extensions.worktreeConfig` 时接上 `--worktree` 那一层）里白名单内的键：仓库格式和 `extensions`、读工作区要用的 `core.*`、`index.*`、改名检测、`remote.<名>.fetch`、`remote.<名>.url`（值换成占位）、`branch.<名>.remote/merge`、子模块的路径和 ignore；过滤器、驱动、hook、fsmonitor、pager、颜色、别名、凭据、签名、URL 改写一律不进。全局和系统层照常读，其中的过滤器经影子枚举后照下面的办法用 `-c` 清空，其中有部分克隆的设置时同样不运行。全局配置里按仓库位置或远端地址生效的条件 include 在视图里按影子判断，通常不生效。所以仓库配置在读的途中被改也不影响这一次读。报路径的布局命令（`worktree list`、`rev-parse --git-dir`、`--git-common-dir`、`--absolute-git-dir`）不读工作区内容，在影子外跑；建影子要的布局和配置快照也在影子外取。影子建不起来时这一次读不运行 git，按各方法现有的错误返回，不退回不受控的运行。读工作区的 `status`、`diff` 一律带 `--ignore-submodules=dirty`：只比子模块检出的提交，不在子模块里起 git，子模块里未提交的改动不计入。
 - 嵌套在工作区里的 linked worktree（未跟踪的目录，它的 `.git` 是内容以 `gitdir:` 开头的文件）不算这个工作区的改动，不进 `files`：差异显示不了目录，它的改动属于它自己的工作区（`git.worktrees`）。
 - **`head`**（两个方法都有）：给了就比较提交 `base` 到提交 `head`，不看工作区和暂存区，`new` 取自 `head`。这时 `base` 省略表示 `head` 的第一个父提交，`head` 没有父提交时以空树为基准，这就是"这个提交改了什么"。写法规则同 `base`，不存在 → `not_found`。`files` 里都是 `staged: false`，没有 `?` 和 `U`；`git.fileVersions` 同时给 `staged: true` → `invalid_params`。
@@ -1506,11 +1508,13 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `worktrees` 按 `git worktree list` 的顺序，第一项是主 worktree（`main: true`）。裸仓库本身、标记为 `prunable` 的和目录已经不存在的条目不列；因此裸仓库的 linked worktree 全都是 `main: false`。最多 32 条，超出时截断，结果带 `"truncated": true`（未截断时省略）。`current` 不在截断后的列表里时照常返回。
 - `branch` 是分支短名，HEAD 游离时为 `""`；`head` 是完整哈希，还没有提交时为 null。
 - `changes` 是这个工作区里改动的路径数（`git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=dirty` 的条数，重命名算一条，不含上面 §6.8 说的嵌套 linked worktree）。子模块只比检出的提交，不进子模块跑 `status`：子模块自己配置的过滤器不会被执行，子模块里未提交的改动也不计入。每棵树的 `status` 在它自己的受控配置视图里跑（§6.8）；全局或系统配置里有名字带 `=` 的过滤器时没法用 `-c` 覆盖（`-c` 在第一个 `=` 处切开），遇到时这一条不运行 `status`，`changes`、`state` 为 null，主 worktree 遇到时整个调用 `internal_error`；仓库配置里的过滤器不进视图，名字怎样都不影响。`state` 是这些改动的不透明指纹：对每条状态记录加上该路径的 lstat 结果（大小和 mtime，最多 2000 条，取不到就只算记录）求 SHA-256 的十六进制。终端只比较它是否相等，不解析。同一文件被再次修改时 `state` 也会变，被 git 忽略的文件变化不影响它。没有改动时 `changes` 为 0，`state` 是空输入的指纹。
-- 某个 worktree 的状态在时限内读不出来时，那一条的 `changes` 和 `state` 都为 null，其余照常返回，不让整个调用失败。
+- 某个 worktree 的状态在时限内读不出来时，用下面说的同一份的旧读数；没有能用的读数时，那一条的 `changes` 和 `state` 都为 null，其余照常返回，不让整个调用失败。
 - `upstream`、`ahead`、`behind` 是这个 worktree 检出的分支相对上游的状态，含义和省略规则同 `git.changes`（ADR-0031）。它们取自同一次 `git status` 的分支行（`-b`），不多跑进程；状态读不出来时和 HEAD 游离时省略。
-- `base`、`baseAhead`、`baseBehind`（都可选，ADR-0091）：相对仓库默认分支（按 `git.refs` 的 `default` 规则取 `origin/HEAD`、唯一远端 `HEAD`、本地 `main` 或本地 `master`）的状态。`base` 为默认分支短名；`baseAhead`、`baseBehind` 是 `git rev-list --left-right --count <默认分支>...<head>` 算出的当前提交领先、落后默认分支的提交数。没有默认分支、`head` 为 null（还没有提交）或时限内算不出时省略。
+- `base`、`baseAhead`、`baseBehind`（都可选，ADR-0091）：相对仓库默认分支（按 `git.refs` 的 `default` 规则取 `origin/HEAD`、唯一远端 `HEAD`、本地 `main` 或本地 `master`）的状态。`base` 为默认分支短名；`baseAhead`、`baseBehind` 是 `git rev-list --left-right --count <默认分支>...<head>` 算出的当前提交领先、落后默认分支的提交数。没有默认分支、`head` 为 null（还没有提交）时省略；时限内算不出时用下面说的同一份旧读数里的，也没有就省略。
 - `createdAt` 是 linked worktree 的创建时间：它的 git 目录（工作区的 `.git` 文件指出）里 `commondir` 文件的 mtime。这个文件只有 `git worktree add` 写，`git worktree move`、`repair` 和平常的提交都不碰它。主 worktree 和取不到时省略。
-- 同时最多跑 4 个 `git status`；整个请求最多 5 秒。git 的环境隔离和输出上限同 `git.changes`。路径来自服务器，终端按不可信文本显示。
+- **读数的复用**（ADR-0126）：一个 worktree 来自 `status` 和 `rev-list` 的字段（`changes`、`state`、`upstream`、`ahead`、`behind`、`baseAhead`、`baseBehind`）是一份读数。serve 在自己的进程里按 worktree 记下最近的一份和它开始读的时刻；路径、`branch`、`head`、默认分支都对得上才算同一份，对不上就当作没有。重读时 `status -b` 报的本地分支和列表里的 `branch` 不一样（读的当中切了分支），算这次读失败。`status` 读失败时整份读数不更新；只是 `rev-list` 失败时，`status` 的字段照常更新，`baseAhead`、`baseBehind` 沿用同一份旧读数里的。`repo` 所在的 worktree（`current`）的读数是 2 秒内开始读的就直接用；其余 worktree 的读数在这个仓库的重读间隔内就直接用。重读间隔 = 其余 worktree 的条数 × 这个仓库每次重读的平均耗时（指数移动平均，新值占 0.25，从拿到名额起算，含建视图、`rev-list` 和 `status`），限在 2 到 60 秒之间，也就是 4 路并发下全部重读一遍的估计耗时的 4 倍：服务器闲时和以前一样几乎每次都读，负载高时自动放慢。同一个 worktree 同一时间只读一次，后来的请求等这一次的结果。
+- 重读不跟着请求结束：整个 serve 同时最多跑 4 个，等名额最多 5 秒，拿到名额后最多 5 秒。请求只等到收到后 5 秒，还没读完的条目用同一份的旧读数，没有就是 null；没读完的接着读，存下来留给之后的请求。读失败的保留旧读数，在它再次变旧之前不重试。列表没截断时，不在列表里的 worktree 的读数删掉；最多记 64 个仓库，多了删最久没被查过的。`root`、worktree 列表、默认分支和 `createdAt` 每次请求照旧现读。
+- git 的环境隔离和输出上限同 `git.changes`。路径来自服务器，终端按不可信文本显示。
 
 #### `git.ignored`
 
