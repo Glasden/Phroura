@@ -2382,7 +2382,7 @@ serve 依次做：
 
 ### 6.14 `chat.prompt`
 
-Chat 视图用它做两件事（ADR-0023、0034、0090）：定位 agent 的提示框在屏幕上的哪几行，以及拿到 agent 自己记或读屏得出的状态（§6.5 的 `agent.state`），比 2 秒一次的快照快。serve 读会话窗格当前的屏幕，按 agent 的适配器判断。不带 `content` 时屏幕的文字不出 serve，只回行号：桌面端显示的是自己终端视图里的那几行，不渲染读到的内容。手机没有终端，带 `content` 拿提示框的内容（见本节末尾，ADR-0050）。桌面终端只在 Chat 显示着、并且有事要看时调用：会话在 `waiting`、Chat 刚发出东西或按了中断的 2 秒内、模型切换命令还没有看到结果时（ADR-0024），每 300 ms 一次；认出过的提示框没了而状态还是 `waiting`、或者还没有任何来源说过 agent 在做什么时，每秒一次。其余时候不调用，状态靠 hook 和 2 秒一次的快照。同一个 Chat 同一时间只有一个调用，Chat 收起、没事可看或会话改名时，还没发出的调用不再发。没有对应的 CLI，agent 调不到。
+Chat 视图用它做两件事（ADR-0023、0034、0090）：定位 agent 的提示框在屏幕上的哪几行，以及拿到 agent 自己记或读屏得出的状态（§6.5 的 `agent.state`），比 2 秒一次的快照快。serve 读会话窗格当前的屏幕，按 agent 的适配器判断。不带 `content` 时屏幕的文字不出 serve，只回行号。手机没有终端，带 `content` 拿提示框的内容（见本节末尾，ADR-0050）。桌面对有 `ChatKeys` 的 agent 也带 `content`：结果有 `form` 时 Chat 自己画面板，没有时仍按行号显示自己终端视图里的那几行（ADR-0124）。桌面终端只在 Chat 显示着、并且有事要看时调用：会话在 `waiting`、Chat 刚发出东西或按了中断的 2 秒内、模型切换命令还没有看到结果时（ADR-0024），每 300 ms 一次；认出过的提示框没了而状态还是 `waiting`、或者还没有任何来源说过 agent 在做什么时，每秒一次。其余时候不调用，状态靠 hook 和 2 秒一次的快照。同一个 Chat 同一时间只有一个调用，Chat 收起、没事可看或会话改名时，还没发出的调用不再发。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // chat.prompt params
@@ -2424,7 +2424,7 @@ Chat 视图用它做两件事（ADR-0023、0034、0090）：定位 agent 的提�
 - 服务器没有 tmux 时回 `unsupported`，别的 tmux 失败回 `internal_error`，错误信息是固定的英文短句。读回的屏幕超过 1 MiB 回 `internal_error`。
 - 屏幕的内容不进日志和错误信息（不变量 3 的做法）；只有带 `content` 时，提示框那几行才进结果。
 
-**内容（`content`，ADR-0050）**：手机显示提示框、作答时用。
+**内容（`content`，ADR-0050、0124）**：手机和桌面的面板显示提示框、作答时用。
 
 ```jsonc
 // chat.prompt params
@@ -2878,7 +2878,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 ### 6.21 `chat.keys`
 
-往提示框发键，用来作答（ADR-0050）。客户端先用 `chat.prompt` 带 `content` 读到提示框和它的令牌，用户确认之后带着令牌来；serve 重新读屏，屏幕还是令牌说的那一屏才按键。没有对应的 CLI，agent 调不到。
+往提示框发键，用来作答（ADR-0050）。手机和桌面的提示框面板都用（ADR-0124）。客户端先用 `chat.prompt` 带 `content` 读到提示框和它的令牌，用户确认之后带着令牌来；serve 重新读屏，屏幕还是令牌说的那一屏才按键。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // chat.keys params：选第 2 项
@@ -2959,7 +2959,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 ### 6.23 `chat.model`
 
-在服务器上替客户端切换 agent 的模型和思考强度。Claude 和 Codex 由 serve 按 proto 的固定表生成命令（ADR-0056）。Claude 使用 ADR-0024 的 `/model <别名>`、`/effort <级别>`、`/effort ultracode on`、`/effort ultracode off` 和 ADR-0103 的 `/fast on`、`/fast off`，Codex 使用 ADR-0030 的 `/model <id> --reasoning=<等级>`，改速度时末尾加 ` --speed=<档位>`（ADR-0103）。桌面对这两种 agent 仍往自己的 PTY 粘贴同一张表里的命令，只有第一条消息之前的 Codex 经本方法（要靠结果里的 `current` 知道换没换成，ADR-0082）。Pi 和 OpenCode 的桌面选择器以及 Pi 的手机选择器通过本方法操作当前 TUI（ADR-0079），agy 的两端选择器也是（ADR-0090）。该方法只开放给终端客户端。
+在服务器上替客户端切换 agent 的模型和思考强度。Claude 和 Codex 由 serve 按 proto 的固定表生成命令（ADR-0056）。Claude 使用 ADR-0024 的 `/model <别名>`、`/effort <级别>`、`/effort ultracode on`、`/effort ultracode off` 和 ADR-0103 的 `/fast on`、`/fast off`，Codex 使用 ADR-0030 的 `/model <id> --reasoning=<等级>`，改速度时末尾加 ` --speed=<档位>`（ADR-0103）。桌面和手机对这两种 agent 都经本方法（ADR-0124；第一条消息之前的 Codex 要靠结果里的 `current` 知道换没换成，ADR-0082）。Pi 和 OpenCode 的桌面选择器以及 Pi 的手机选择器通过本方法操作当前 TUI（ADR-0079），agy 的两端选择器也是（ADR-0090）。该方法只开放给终端客户端。
 
 ```jsonc
 // chat.model params：Claude 换模型，一次只换一项
@@ -3378,7 +3378,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 ### 6.29 `chat.fill`
 
-把用户写的一句话填进提示框自带的输入栏，作为这个框的回答（ADR-0083）：提问框的 "Type something"、权限框 `No` 的补充说明、计划框的 "Tell Claude what to change"。模型收到的是这一次调用的结果，没有单独的"用户拒绝"，Claude 的 Code Mode 下也一样（Esc 加 `chat.send` 在 Code Mode 下只拒绝代码里的那次调用，模型会先对拒绝回话）。客户端先用 `chat.prompt` 带 `content` 读到 `form.input` 和令牌，用户写好之后带着令牌来；serve 在窗格锁里做完到达、确认、粘贴和提交。没有对应的 CLI，agent 调不到。
+把用户写的一句话填进提示框自带的输入栏，作为这个框的回答（ADR-0083）：提问框的 "Type something"、权限框 `No` 的补充说明、计划框的 "Tell Claude what to change"。手机和桌面的提示框面板都用（ADR-0124）。模型收到的是这一次调用的结果，没有单独的"用户拒绝"，Claude 的 Code Mode 下也一样（Esc 加 `chat.send` 在 Code Mode 下只拒绝代码里的那次调用，模型会先对拒绝回话）。客户端先用 `chat.prompt` 带 `content` 读到 `form.input` 和令牌，用户写好之后带着令牌来；serve 在窗格锁里做完到达、确认、粘贴和提交。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // chat.fill params
