@@ -18610,6 +18610,774 @@ func (msgs Messages) ChatPromptGoIn() string {
 	return Catalog.Format(msgs.locale, "chatPromptGoIn", nil)
 }
 
+// ChatPanelOptions says "Choices"
+// in the language the app shows.
+//
+// Accessible name of the list of choices in the panel of an agent prompt in
+// Chat.
+func ChatPanelOptions() string { return In(i18n.Locale()).ChatPanelOptions() }
+
+// ChatPanelOptions says "Choices"
+// in the language of msgs.
+//
+// Accessible name of the list of choices in the panel of an agent prompt in
+// Chat.
+func (msgs Messages) ChatPanelOptions() string {
+	return Catalog.Format(msgs.locale, "chatPanelOptions", nil)
+}
+
+// ChatPanelStatusPermission says "Waiting for your approval"
+// in the language the app shows.
+//
+// First line of the panel of an agent prompt in Chat: the agent asks for
+// permission.
+func ChatPanelStatusPermission() string { return In(i18n.Locale()).ChatPanelStatusPermission() }
+
+// ChatPanelStatusPermission says "Waiting for your approval"
+// in the language of msgs.
+//
+// First line of the panel of an agent prompt in Chat: the agent asks for
+// permission.
+func (msgs Messages) ChatPanelStatusPermission() string {
+	return Catalog.Format(msgs.locale, "chatPanelStatusPermission", nil)
+}
+
+// ChatPanelStatusQuestion says "Waiting for your answer"
+// in the language the app shows.
+//
+// First line of the prompt panel in Chat: the agent asks a question.
+func ChatPanelStatusQuestion() string { return In(i18n.Locale()).ChatPanelStatusQuestion() }
+
+// ChatPanelStatusQuestion says "Waiting for your answer"
+// in the language of msgs.
+//
+// First line of the prompt panel in Chat: the agent asks a question.
+func (msgs Messages) ChatPanelStatusQuestion() string {
+	return Catalog.Format(msgs.locale, "chatPanelStatusQuestion", nil)
+}
+
+// ChatPanelStatusDialog says "A dialog is open in the terminal"
+// in the language the app shows.
+//
+// First line of the prompt panel in Chat when the prompt is a dialog the
+// user opened in the terminal, not the agent asking.
+func ChatPanelStatusDialog() string { return In(i18n.Locale()).ChatPanelStatusDialog() }
+
+// ChatPanelStatusDialog says "A dialog is open in the terminal"
+// in the language of msgs.
+//
+// First line of the prompt panel in Chat when the prompt is a dialog the
+// user opened in the terminal, not the agent asking.
+func (msgs Messages) ChatPanelStatusDialog() string {
+	return Catalog.Format(msgs.locale, "chatPanelStatusDialog", nil)
+}
+
+// ChatPanelStatusSwitch says "The switch needs your confirmation"
+// in the language the app shows.
+//
+// First line of the prompt panel in Chat when the prompt is the
+// confirmation of a model switch made from Chat.
+func ChatPanelStatusSwitch() string { return In(i18n.Locale()).ChatPanelStatusSwitch() }
+
+// ChatPanelStatusSwitch says "The switch needs your confirmation"
+// in the language of msgs.
+//
+// First line of the prompt panel in Chat when the prompt is the
+// confirmation of a model switch made from Chat.
+func (msgs Messages) ChatPanelStatusSwitch() string {
+	return Catalog.Format(msgs.locale, "chatPanelStatusSwitch", nil)
+}
+
+// ChatPanelWaitedNow says "{status} · just now"
+// in the language the app shows.
+//
+// First line of the prompt panel: status is one of the waiting phrases; the
+// wait began less than a minute ago.
+func ChatPanelWaitedNow(status string) string { return In(i18n.Locale()).ChatPanelWaitedNow(status) }
+
+// ChatPanelWaitedNow says "{status} · just now"
+// in the language of msgs.
+//
+// First line of the prompt panel: status is one of the waiting phrases; the
+// wait began less than a minute ago.
+func (msgs Messages) ChatPanelWaitedNow(status string) string {
+	return Catalog.Format(msgs.locale, "chatPanelWaitedNow", map[string]any{"status": status})
+}
+
+// ChatPanelWaitedMinutes says "{status} · {n, plural, one {# minute} other {# minutes}}"
+// in the language the app shows.
+//
+// First line of the prompt panel: how long the agent has been waiting, in
+// minutes.
+func ChatPanelWaitedMinutes(status string, n int) string {
+	return In(i18n.Locale()).ChatPanelWaitedMinutes(status, n)
+}
+
+// ChatPanelWaitedMinutes says "{status} · {n, plural, one {# minute} other {# minutes}}"
+// in the language of msgs.
+//
+// First line of the prompt panel: how long the agent has been waiting, in
+// minutes.
+func (msgs Messages) ChatPanelWaitedMinutes(status string, n int) string {
+	return Catalog.Format(msgs.locale, "chatPanelWaitedMinutes", map[string]any{"status": status, "n": n})
+}
+
+// ChatPanelWaitedHours says "{status} · {n, plural, one {# hour} other {# hours}}"
+// in the language the app shows.
+//
+// First line of the prompt panel: how long the agent has been waiting, in
+// hours.
+func ChatPanelWaitedHours(status string, n int) string {
+	return In(i18n.Locale()).ChatPanelWaitedHours(status, n)
+}
+
+// ChatPanelWaitedHours says "{status} · {n, plural, one {# hour} other {# hours}}"
+// in the language of msgs.
+//
+// First line of the prompt panel: how long the agent has been waiting, in
+// hours.
+func (msgs Messages) ChatPanelWaitedHours(status string, n int) string {
+	return Catalog.Format(msgs.locale, "chatPanelWaitedHours", map[string]any{"status": status, "n": n})
+}
+
+// ChatPanelKeys says "Digits answer · ↑↓ choose · Enter answers · Esc goes back"
+// in the language the app shows.
+//
+// Hint at the right of the prompt panel while the keyboard is in it, single
+// choice.
+func ChatPanelKeys() string { return In(i18n.Locale()).ChatPanelKeys() }
+
+// ChatPanelKeys says "Digits answer · ↑↓ choose · Enter answers · Esc goes back"
+// in the language of msgs.
+//
+// Hint at the right of the prompt panel while the keyboard is in it, single
+// choice.
+func (msgs Messages) ChatPanelKeys() string {
+	return Catalog.Format(msgs.locale, "chatPanelKeys", nil)
+}
+
+// ChatPanelKeysMulti says "Digits or Space tick · ↑↓ move · Esc goes back"
+// in the language the app shows.
+//
+// Hint at the right of the prompt panel while the keyboard is in it,
+// multiple choice.
+func ChatPanelKeysMulti() string { return In(i18n.Locale()).ChatPanelKeysMulti() }
+
+// ChatPanelKeysMulti says "Digits or Space tick · ↑↓ move · Esc goes back"
+// in the language of msgs.
+//
+// Hint at the right of the prompt panel while the keyboard is in it,
+// multiple choice.
+func (msgs Messages) ChatPanelKeysMulti() string {
+	return Catalog.Format(msgs.locale, "chatPanelKeysMulti", nil)
+}
+
+// ChatPanelDialogNote says "This was opened in the terminal; the agent isn’t asking. Messages can’t be sent while it’s open."
+// in the language the app shows.
+//
+// Note in the prompt panel for a dialog the user opened in the terminal.
+func ChatPanelDialogNote() string { return In(i18n.Locale()).ChatPanelDialogNote() }
+
+// ChatPanelDialogNote says "This was opened in the terminal; the agent isn’t asking. Messages can’t be sent while it’s open."
+// in the language of msgs.
+//
+// Note in the prompt panel for a dialog the user opened in the terminal.
+func (msgs Messages) ChatPanelDialogNote() string {
+	return Catalog.Format(msgs.locale, "chatPanelDialogNote", nil)
+}
+
+// ChatPanelMultiHint says "Choose any · each tick goes to the box in the terminal"
+// in the language the app shows.
+//
+// Under the question of a multiple choice in the prompt panel.
+func ChatPanelMultiHint() string { return In(i18n.Locale()).ChatPanelMultiHint() }
+
+// ChatPanelMultiHint says "Choose any · each tick goes to the box in the terminal"
+// in the language of msgs.
+//
+// Under the question of a multiple choice in the prompt panel.
+func (msgs Messages) ChatPanelMultiHint() string {
+	return Catalog.Format(msgs.locale, "chatPanelMultiHint", nil)
+}
+
+// ChatPanelFrame says "What is to be approved"
+// in the language the app shows.
+//
+// Accessible name of the block of terminal rows above the question in the
+// prompt panel.
+func ChatPanelFrame() string { return In(i18n.Locale()).ChatPanelFrame() }
+
+// ChatPanelFrame says "What is to be approved"
+// in the language of msgs.
+//
+// Accessible name of the block of terminal rows above the question in the
+// prompt panel.
+func (msgs Messages) ChatPanelFrame() string {
+	return Catalog.Format(msgs.locale, "chatPanelFrame", nil)
+}
+
+// ChatPanelRaw says "As in the terminal"
+// in the language the app shows.
+//
+// Accessible name of the block showing the whole prompt as the terminal has
+// it.
+func ChatPanelRaw() string { return In(i18n.Locale()).ChatPanelRaw() }
+
+// ChatPanelRaw says "As in the terminal"
+// in the language of msgs.
+//
+// Accessible name of the block showing the whole prompt as the terminal has
+// it.
+func (msgs Messages) ChatPanelRaw() string {
+	return Catalog.Format(msgs.locale, "chatPanelRaw", nil)
+}
+
+// ChatPanelExpandAll says "{n, plural, one {Show # row} other {Show all # rows}}"
+// in the language the app shows.
+//
+// Toggle under a long block of terminal rows in the prompt panel.
+func ChatPanelExpandAll(n int) string { return In(i18n.Locale()).ChatPanelExpandAll(n) }
+
+// ChatPanelExpandAll says "{n, plural, one {Show # row} other {Show all # rows}}"
+// in the language of msgs.
+//
+// Toggle under a long block of terminal rows in the prompt panel.
+func (msgs Messages) ChatPanelExpandAll(n int) string {
+	return Catalog.Format(msgs.locale, "chatPanelExpandAll", map[string]any{"n": n})
+}
+
+// ChatPanelExpandPlan says "Show the whole plan"
+// in the language the app shows.
+//
+// Toggle under a long plan in the prompt panel.
+func ChatPanelExpandPlan() string { return In(i18n.Locale()).ChatPanelExpandPlan() }
+
+// ChatPanelExpandPlan says "Show the whole plan"
+// in the language of msgs.
+//
+// Toggle under a long plan in the prompt panel.
+func (msgs Messages) ChatPanelExpandPlan() string {
+	return Catalog.Format(msgs.locale, "chatPanelExpandPlan", nil)
+}
+
+// ChatPanelCollapse says "Show less"
+// in the language the app shows.
+//
+// Toggle that folds the block back.
+func ChatPanelCollapse() string { return In(i18n.Locale()).ChatPanelCollapse() }
+
+// ChatPanelCollapse says "Show less"
+// in the language of msgs.
+//
+// Toggle that folds the block back.
+func (msgs Messages) ChatPanelCollapse() string {
+	return Catalog.Format(msgs.locale, "chatPanelCollapse", nil)
+}
+
+// ChatPanelExpandRaw says "Show as in the terminal"
+// in the language the app shows.
+//
+// Toggle in the prompt panel: shows the whole prompt as the terminal has
+// it, choices and hints too, to check against.
+func ChatPanelExpandRaw() string { return In(i18n.Locale()).ChatPanelExpandRaw() }
+
+// ChatPanelExpandRaw says "Show as in the terminal"
+// in the language of msgs.
+//
+// Toggle in the prompt panel: shows the whole prompt as the terminal has
+// it, choices and hints too, to check against.
+func (msgs Messages) ChatPanelExpandRaw() string {
+	return Catalog.Format(msgs.locale, "chatPanelExpandRaw", nil)
+}
+
+// ChatPanelCollapseRaw says "Hide the terminal’s view"
+// in the language the app shows.
+//
+// Toggle that hides the whole prompt as the terminal has it.
+func ChatPanelCollapseRaw() string { return In(i18n.Locale()).ChatPanelCollapseRaw() }
+
+// ChatPanelCollapseRaw says "Hide the terminal’s view"
+// in the language of msgs.
+//
+// Toggle that hides the whole prompt as the terminal has it.
+func (msgs Messages) ChatPanelCollapseRaw() string {
+	return Catalog.Format(msgs.locale, "chatPanelCollapseRaw", nil)
+}
+
+// ChatPanelPlanHeader says "{n, plural, one {Plan · # line} other {Plan · # lines}}"
+// in the language the app shows.
+//
+// Line above the plan, from the agent’s record, in the prompt panel.
+func ChatPanelPlanHeader(n int) string { return In(i18n.Locale()).ChatPanelPlanHeader(n) }
+
+// ChatPanelPlanHeader says "{n, plural, one {Plan · # line} other {Plan · # lines}}"
+// in the language of msgs.
+//
+// Line above the plan, from the agent’s record, in the prompt panel.
+func (msgs Messages) ChatPanelPlanHeader(n int) string {
+	return Catalog.Format(msgs.locale, "chatPanelPlanHeader", map[string]any{"n": n})
+}
+
+// ChatPanelPlanScreenOnly says "Only the start the terminal shows"
+// in the language the app shows.
+//
+// Line above the plan rows in the prompt panel when the record’s plan
+// doesn’t match the screen.
+func ChatPanelPlanScreenOnly() string { return In(i18n.Locale()).ChatPanelPlanScreenOnly() }
+
+// ChatPanelPlanScreenOnly says "Only the start the terminal shows"
+// in the language of msgs.
+//
+// Line above the plan rows in the prompt panel when the record’s plan
+// doesn’t match the screen.
+func (msgs Messages) ChatPanelPlanScreenOnly() string {
+	return Catalog.Format(msgs.locale, "chatPanelPlanScreenOnly", nil)
+}
+
+// ChatPanelOther says "Another answer"
+// in the language the app shows.
+//
+// Accessible name of the field for another answer in the prompt panel.
+func ChatPanelOther() string { return In(i18n.Locale()).ChatPanelOther() }
+
+// ChatPanelOther says "Another answer"
+// in the language of msgs.
+//
+// Accessible name of the field for another answer in the prompt panel.
+func (msgs Messages) ChatPanelOther() string {
+	return Catalog.Format(msgs.locale, "chatPanelOther", nil)
+}
+
+// ChatPanelOtherHint says "Or write another answer…"
+// in the language the app shows.
+//
+// Placeholder of the field for another answer in the prompt panel.
+func ChatPanelOtherHint() string { return In(i18n.Locale()).ChatPanelOtherHint() }
+
+// ChatPanelOtherHint says "Or write another answer…"
+// in the language of msgs.
+//
+// Placeholder of the field for another answer in the prompt panel.
+func (msgs Messages) ChatPanelOtherHint() string {
+	return Catalog.Format(msgs.locale, "chatPanelOtherHint", nil)
+}
+
+// ChatPanelOtherPlanHint says "Change the plan? Write what to change…"
+// in the language the app shows.
+//
+// Placeholder of the field when the answer revises a plan.
+func ChatPanelOtherPlanHint() string { return In(i18n.Locale()).ChatPanelOtherPlanHint() }
+
+// ChatPanelOtherPlanHint says "Change the plan? Write what to change…"
+// in the language of msgs.
+//
+// Placeholder of the field when the answer revises a plan.
+func (msgs Messages) ChatPanelOtherPlanHint() string {
+	return Catalog.Format(msgs.locale, "chatPanelOtherPlanHint", nil)
+}
+
+// ChatPanelChoose says "Answer “{label}”"
+// in the language the app shows.
+//
+// Button of the prompt panel: answer with the chosen option, named by its
+// label as the screen has it.
+func ChatPanelChoose(label string) string { return In(i18n.Locale()).ChatPanelChoose(label) }
+
+// ChatPanelChoose says "Answer “{label}”"
+// in the language of msgs.
+//
+// Button of the prompt panel: answer with the chosen option, named by its
+// label as the screen has it.
+func (msgs Messages) ChatPanelChoose(label string) string {
+	return Catalog.Format(msgs.locale, "chatPanelChoose", map[string]any{"label": label})
+}
+
+// ChatPanelChooseNth says "Answer with option {n}"
+// in the language the app shows.
+//
+// Button of the prompt panel when the chosen option’s label is too long
+// to name.
+func ChatPanelChooseNth(n int) string { return In(i18n.Locale()).ChatPanelChooseNth(n) }
+
+// ChatPanelChooseNth says "Answer with option {n}"
+// in the language of msgs.
+//
+// Button of the prompt panel when the chosen option’s label is too long
+// to name.
+func (msgs Messages) ChatPanelChooseNth(n int) string {
+	return Catalog.Format(msgs.locale, "chatPanelChooseNth", map[string]any{"n": n})
+}
+
+// ChatPanelChooseFirst says "Choose an answer first"
+// in the language the app shows.
+//
+// Button of the prompt panel, disabled, while no option is chosen.
+func ChatPanelChooseFirst() string { return In(i18n.Locale()).ChatPanelChooseFirst() }
+
+// ChatPanelChooseFirst says "Choose an answer first"
+// in the language of msgs.
+//
+// Button of the prompt panel, disabled, while no option is chosen.
+func (msgs Messages) ChatPanelChooseFirst() string {
+	return Catalog.Format(msgs.locale, "chatPanelChooseFirst", nil)
+}
+
+// ChatPanelCheckFirst says "Tick at least one first"
+// in the language the app shows.
+//
+// Button of a multiple choice in the prompt panel, disabled, while nothing
+// is ticked.
+func ChatPanelCheckFirst() string { return In(i18n.Locale()).ChatPanelCheckFirst() }
+
+// ChatPanelCheckFirst says "Tick at least one first"
+// in the language of msgs.
+//
+// Button of a multiple choice in the prompt panel, disabled, while nothing
+// is ticked.
+func (msgs Messages) ChatPanelCheckFirst() string {
+	return Catalog.Format(msgs.locale, "chatPanelCheckFirst", nil)
+}
+
+// ChatPanelNext says "Next"
+// in the language the app shows.
+//
+// Button of a multiple choice page in the prompt panel: finishes the page.
+func ChatPanelNext() string { return In(i18n.Locale()).ChatPanelNext() }
+
+// ChatPanelNext says "Next"
+// in the language of msgs.
+//
+// Button of a multiple choice page in the prompt panel: finishes the page.
+func (msgs Messages) ChatPanelNext() string {
+	return Catalog.Format(msgs.locale, "chatPanelNext", nil)
+}
+
+// ChatPanelWithWords says "Answer with this"
+// in the language the app shows.
+//
+// Button of the prompt panel: the words written go into the prompt’s own
+// field as the answer.
+func ChatPanelWithWords() string { return In(i18n.Locale()).ChatPanelWithWords() }
+
+// ChatPanelWithWords says "Answer with this"
+// in the language of msgs.
+//
+// Button of the prompt panel: the words written go into the prompt’s own
+// field as the answer.
+func (msgs Messages) ChatPanelWithWords() string {
+	return Catalog.Format(msgs.locale, "chatPanelWithWords", nil)
+}
+
+// ChatPanelDenyWithWords says "Don’t approve, send this"
+// in the language the app shows.
+//
+// Button of the prompt panel: deny the permission and tell the agent the
+// words written.
+func ChatPanelDenyWithWords() string { return In(i18n.Locale()).ChatPanelDenyWithWords() }
+
+// ChatPanelDenyWithWords says "Don’t approve, send this"
+// in the language of msgs.
+//
+// Button of the prompt panel: deny the permission and tell the agent the
+// words written.
+func (msgs Messages) ChatPanelDenyWithWords() string {
+	return Catalog.Format(msgs.locale, "chatPanelDenyWithWords", nil)
+}
+
+// ChatPanelReviseWithWords says "Revise the plan with this"
+// in the language the app shows.
+//
+// Button of the prompt panel: ask for the plan to be revised with the words
+// written.
+func ChatPanelReviseWithWords() string { return In(i18n.Locale()).ChatPanelReviseWithWords() }
+
+// ChatPanelReviseWithWords says "Revise the plan with this"
+// in the language of msgs.
+//
+// Button of the prompt panel: ask for the plan to be revised with the words
+// written.
+func (msgs Messages) ChatPanelReviseWithWords() string {
+	return Catalog.Format(msgs.locale, "chatPanelReviseWithWords", nil)
+}
+
+// ChatPanelSendWords says "Send this"
+// in the language the app shows.
+//
+// Button of the prompt panel: close the prompt and send the words written
+// as a message.
+func ChatPanelSendWords() string { return In(i18n.Locale()).ChatPanelSendWords() }
+
+// ChatPanelSendWords says "Send this"
+// in the language of msgs.
+//
+// Button of the prompt panel: close the prompt and send the words written
+// as a message.
+func (msgs Messages) ChatPanelSendWords() string {
+	return Catalog.Format(msgs.locale, "chatPanelSendWords", nil)
+}
+
+// ChatPanelSending says "Answering…"
+// in the language the app shows.
+//
+// In place of the prompt panel’s button while the answer goes.
+func ChatPanelSending() string { return In(i18n.Locale()).ChatPanelSending() }
+
+// ChatPanelSending says "Answering…"
+// in the language of msgs.
+//
+// In place of the prompt panel’s button while the answer goes.
+func (msgs Messages) ChatPanelSending() string {
+	return Catalog.Format(msgs.locale, "chatPanelSending", nil)
+}
+
+// ChatPanelSendingWords says "Sending…"
+// in the language the app shows.
+//
+// In place of the prompt panel’s button while the prompt is closed and
+// the words sent.
+func ChatPanelSendingWords() string { return In(i18n.Locale()).ChatPanelSendingWords() }
+
+// ChatPanelSendingWords says "Sending…"
+// in the language of msgs.
+//
+// In place of the prompt panel’s button while the prompt is closed and
+// the words sent.
+func (msgs Messages) ChatPanelSendingWords() string {
+	return Catalog.Format(msgs.locale, "chatPanelSendingWords", nil)
+}
+
+// ChatPanelSyncing says "Updating the terminal…"
+// in the language the app shows.
+//
+// In place of the prompt panel’s button while a tick or a page goes to
+// the terminal.
+func ChatPanelSyncing() string { return In(i18n.Locale()).ChatPanelSyncing() }
+
+// ChatPanelSyncing says "Updating the terminal…"
+// in the language of msgs.
+//
+// In place of the prompt panel’s button while a tick or a page goes to
+// the terminal.
+func (msgs Messages) ChatPanelSyncing() string {
+	return Catalog.Format(msgs.locale, "chatPanelSyncing", nil)
+}
+
+// ChatPanelDialogEsc says "Close it with Esc"
+// in the language the app shows.
+//
+// Button of the prompt panel for a dialog: presses Esc in the terminal.
+func ChatPanelDialogEsc() string { return In(i18n.Locale()).ChatPanelDialogEsc() }
+
+// ChatPanelDialogEsc says "Close it with Esc"
+// in the language of msgs.
+//
+// Button of the prompt panel for a dialog: presses Esc in the terminal.
+func (msgs Messages) ChatPanelDialogEsc() string {
+	return Catalog.Format(msgs.locale, "chatPanelDialogEsc", nil)
+}
+
+// ChatPanelChangedTitle says "The prompt just changed; nothing was pressed"
+// in the language the app shows.
+//
+// Notice in the prompt panel: the screen was another prompt by the time the
+// answer went.
+func ChatPanelChangedTitle() string { return In(i18n.Locale()).ChatPanelChangedTitle() }
+
+// ChatPanelChangedTitle says "The prompt just changed; nothing was pressed"
+// in the language of msgs.
+//
+// Notice in the prompt panel: the screen was another prompt by the time the
+// answer went.
+func (msgs Messages) ChatPanelChangedTitle() string {
+	return Catalog.Format(msgs.locale, "chatPanelChangedTitle", nil)
+}
+
+// ChatPanelChangedBody says "By the time you answered, the terminal showed the prompt below. Read it before you choose."
+// in the language the app shows.
+//
+// Body of the notice above.
+func ChatPanelChangedBody() string { return In(i18n.Locale()).ChatPanelChangedBody() }
+
+// ChatPanelChangedBody says "By the time you answered, the terminal showed the prompt below. Read it before you choose."
+// in the language of msgs.
+//
+// Body of the notice above.
+func (msgs Messages) ChatPanelChangedBody() string {
+	return Catalog.Format(msgs.locale, "chatPanelChangedBody", nil)
+}
+
+// ChatPanelRedrawnTitle says "The prompt was drawn again; nothing was pressed. Answer again."
+// in the language the app shows.
+//
+// Notice in the prompt panel: the same prompt was redrawn as the answer
+// went.
+func ChatPanelRedrawnTitle() string { return In(i18n.Locale()).ChatPanelRedrawnTitle() }
+
+// ChatPanelRedrawnTitle says "The prompt was drawn again; nothing was pressed. Answer again."
+// in the language of msgs.
+//
+// Notice in the prompt panel: the same prompt was redrawn as the answer
+// went.
+func (msgs Messages) ChatPanelRedrawnTitle() string {
+	return Catalog.Format(msgs.locale, "chatPanelRedrawnTitle", nil)
+}
+
+// ChatPanelBusyTitle says "Another client is acting on this session; nothing was pressed"
+// in the language the app shows.
+//
+// Notice in the prompt panel: the phone, say, was sending to this session.
+func ChatPanelBusyTitle() string { return In(i18n.Locale()).ChatPanelBusyTitle() }
+
+// ChatPanelBusyTitle says "Another client is acting on this session; nothing was pressed"
+// in the language of msgs.
+//
+// Notice in the prompt panel: the phone, say, was sending to this session.
+func (msgs Messages) ChatPanelBusyTitle() string {
+	return Catalog.Format(msgs.locale, "chatPanelBusyTitle", nil)
+}
+
+// ChatPanelBusyBody says "Answer again once it is done."
+// in the language the app shows.
+//
+// Body of the notice above.
+func ChatPanelBusyBody() string { return In(i18n.Locale()).ChatPanelBusyBody() }
+
+// ChatPanelBusyBody says "Answer again once it is done."
+// in the language of msgs.
+//
+// Body of the notice above.
+func (msgs Messages) ChatPanelBusyBody() string {
+	return Catalog.Format(msgs.locale, "chatPanelBusyBody", nil)
+}
+
+// ChatPanelDraftTitle says "The prompt’s field in the terminal already has text; nothing was pressed"
+// in the language the app shows.
+//
+// Notice in the prompt panel.
+func ChatPanelDraftTitle() string { return In(i18n.Locale()).ChatPanelDraftTitle() }
+
+// ChatPanelDraftTitle says "The prompt’s field in the terminal already has text; nothing was pressed"
+// in the language of msgs.
+//
+// Notice in the prompt panel.
+func (msgs Messages) ChatPanelDraftTitle() string {
+	return Catalog.Format(msgs.locale, "chatPanelDraftTitle", nil)
+}
+
+// ChatPanelInTerminalBody says "Look at the text in the terminal: submit it there, or delete it and send from here."
+// in the language the app shows.
+//
+// Body of the notices about text left in the prompt’s field in the
+// terminal.
+func ChatPanelInTerminalBody() string { return In(i18n.Locale()).ChatPanelInTerminalBody() }
+
+// ChatPanelInTerminalBody says "Look at the text in the terminal: submit it there, or delete it and send from here."
+// in the language of msgs.
+//
+// Body of the notices about text left in the prompt’s field in the
+// terminal.
+func (msgs Messages) ChatPanelInTerminalBody() string {
+	return Catalog.Format(msgs.locale, "chatPanelInTerminalBody", nil)
+}
+
+// ChatPanelFocusTitle says "Couldn’t reach the prompt’s field; nothing was typed"
+// in the language the app shows.
+//
+// Notice in the prompt panel.
+func ChatPanelFocusTitle() string { return In(i18n.Locale()).ChatPanelFocusTitle() }
+
+// ChatPanelFocusTitle says "Couldn’t reach the prompt’s field; nothing was typed"
+// in the language of msgs.
+//
+// Notice in the prompt panel.
+func (msgs Messages) ChatPanelFocusTitle() string {
+	return Catalog.Format(msgs.locale, "chatPanelFocusTitle", nil)
+}
+
+// ChatPanelFocusBody says "The cursor in the terminal may have moved. Look before you answer again."
+// in the language the app shows.
+//
+// Body of the notice above.
+func ChatPanelFocusBody() string { return In(i18n.Locale()).ChatPanelFocusBody() }
+
+// ChatPanelFocusBody says "The cursor in the terminal may have moved. Look before you answer again."
+// in the language of msgs.
+//
+// Body of the notice above.
+func (msgs Messages) ChatPanelFocusBody() string {
+	return Catalog.Format(msgs.locale, "chatPanelFocusBody", nil)
+}
+
+// ChatPanelUnconfirmedTitle says "The words may be left in the terminal’s field, not submitted"
+// in the language the app shows.
+//
+// Notice in the prompt panel.
+func ChatPanelUnconfirmedTitle() string { return In(i18n.Locale()).ChatPanelUnconfirmedTitle() }
+
+// ChatPanelUnconfirmedTitle says "The words may be left in the terminal’s field, not submitted"
+// in the language of msgs.
+//
+// Notice in the prompt panel.
+func (msgs Messages) ChatPanelUnconfirmedTitle() string {
+	return Catalog.Format(msgs.locale, "chatPanelUnconfirmedTitle", nil)
+}
+
+// ChatPanelOfflineTitle says "The connection dropped; the answer didn’t go"
+// in the language the app shows.
+//
+// Notice in the prompt panel.
+func ChatPanelOfflineTitle() string { return In(i18n.Locale()).ChatPanelOfflineTitle() }
+
+// ChatPanelOfflineTitle says "The connection dropped; the answer didn’t go"
+// in the language of msgs.
+//
+// Notice in the prompt panel.
+func (msgs Messages) ChatPanelOfflineTitle() string {
+	return Catalog.Format(msgs.locale, "chatPanelOfflineTitle", nil)
+}
+
+// ChatPanelOfflineBody says "Once connected, the prompt is read again; answer it then."
+// in the language the app shows.
+//
+// Body of the notice above.
+func ChatPanelOfflineBody() string { return In(i18n.Locale()).ChatPanelOfflineBody() }
+
+// ChatPanelOfflineBody says "Once connected, the prompt is read again; answer it then."
+// in the language of msgs.
+//
+// Body of the notice above.
+func (msgs Messages) ChatPanelOfflineBody() string {
+	return Catalog.Format(msgs.locale, "chatPanelOfflineBody", nil)
+}
+
+// ChatPanelTerminalTitle says "Didn’t go; nothing was pressed"
+// in the language the app shows.
+//
+// Notice in the prompt panel for any other reason.
+func ChatPanelTerminalTitle() string { return In(i18n.Locale()).ChatPanelTerminalTitle() }
+
+// ChatPanelTerminalTitle says "Didn’t go; nothing was pressed"
+// in the language of msgs.
+//
+// Notice in the prompt panel for any other reason.
+func (msgs Messages) ChatPanelTerminalTitle() string {
+	return Catalog.Format(msgs.locale, "chatPanelTerminalTitle", nil)
+}
+
+// ChatPanelTerminalBody says "Take a look in the terminal."
+// in the language the app shows.
+//
+// Body of the notice above.
+func ChatPanelTerminalBody() string { return In(i18n.Locale()).ChatPanelTerminalBody() }
+
+// ChatPanelTerminalBody says "Take a look in the terminal."
+// in the language of msgs.
+//
+// Body of the notice above.
+func (msgs Messages) ChatPanelTerminalBody() string {
+	return Catalog.Format(msgs.locale, "chatPanelTerminalBody", nil)
+}
+
 // ChatComposer says "Message to the agent"
 // in the language the app shows.
 //

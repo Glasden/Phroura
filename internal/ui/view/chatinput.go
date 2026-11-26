@@ -371,9 +371,10 @@ func chatWaits(m *Model, p *ChatPane, name string) bool {
 }
 
 // chatAnswer says that the agent waits at the prompt the Chat shows: the prompt takes the
-// answer, not the box, where Enter only ever sends (§9.20).
+// answer, not the box, where Enter only ever sends (§9.20). A panel shows only for a
+// prompt on the screen (ADR-0124).
 func chatAnswer(m *Model, p *ChatPane, name string) bool {
-	return p.promptOpen() && m.Terminal != nil && chatWaits(m, p, name)
+	return p.promptOpen() && (p.Prompt.Native() || m.Terminal != nil && chatWaits(m, p, name))
 }
 
 // chatGoIn says that the box says how to go into the agent's prompt: it waits there, and

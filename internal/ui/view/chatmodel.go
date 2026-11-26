@@ -493,6 +493,11 @@ type ChatPane struct {
 	// promptBack says that the prompt went with the keyboard in it and the box empty:
 	// the box takes the keyboard as it is built.
 	promptBack bool
+	// promptNative says that the prompt showed as a panel of the Chat's own in the last
+	// frame (ADR-0124): another in its place keeps the keyboard in it. promptLeave says
+	// that Esc in the panel asked to go back to the list, which takes the keyboard as
+	// the Chat is built.
+	promptNative, promptLeave bool
 	// fillEnd says that the agent's suggestion went into the box: the caret goes after
 	// it as the box is built (ADR-0119).
 	fillEnd bool

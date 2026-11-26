@@ -174,17 +174,45 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 			chatMark(c, t, p, lift)
 		}
 		height := float32(0)
-		if p.promptOpen() && m.Terminal != nil {
+		native := p.Prompt.Native()
+		if p.promptOpen() && (native || m.Terminal != nil) {
+			carry := false
 			if p.promptIn && !p.promptAt.Equal(p.Prompt.Since) {
-				// Another prompt in place of the one the user went into, with no frame
-				// between them, as while the window is hidden: this one is gone into as
-				// any, by the user, and not before it is armed (§3.2 rule 8).
-				p.promptIn = false
-				if p.promptFocus && own {
+				switch {
+				case native && p.promptNative:
+					// Another prompt in the panel the user is in: the keyboard stays, and
+					// the 500 ms keep what it was pressing from the new one (ADR-0124 §4).
+					p.promptAt = p.Prompt.Since
+				case native && p.promptFocus:
+					// The panel in place of the terminal's rows the user was in: as above.
+					p.promptAt, carry = p.Prompt.Since, true
+				default:
+					// Another prompt in place of the one the user went into, with no frame
+					// between them, as while the window is hidden: this one is gone into as
+					// any, by the user, and not before it is armed (§3.2 rule 8).
+					p.promptIn = false
+					if p.promptFocus && own {
+						list.Focus()
+					}
+				}
+			}
+			if native {
+				room := float32(0)
+				if h := root.LayoutBounds().H; h > 0 {
+					room = (h - p.dockH) * chatPanelRoom
+				}
+				height = chatPanel(c, t, m, p, name, list, room, carry)
+			} else {
+				height = chatPrompt(c, t, m, p, name)
+			}
+			if p.promptLeave {
+				// Esc in the panel: back to the list, where typing goes nowhere; nothing
+				// goes to the terminal (ADR-0124 §3).
+				p.promptIn, p.promptLeave = false, false
+				if own {
 					list.Focus()
 				}
 			}
-			height = chatPrompt(c, t, m, p, name)
 		} else {
 			if p.promptFocus && own {
 				// The prompt went with the keyboard in it, answered or taken back:
@@ -199,8 +227,9 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 					p.promptBack = true
 				}
 			}
-			p.promptFocus, p.promptIn = false, false
+			p.promptFocus, p.promptIn, p.promptLeave = false, false, false
 		}
+		p.promptNative = native && p.promptOpen()
 		p.promptEnter = false
 		height += chatDock(c, t, m, s, p, name, own, keyboard)
 		if lift > 0 {
