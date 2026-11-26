@@ -28,6 +28,7 @@ const (
 	SpawnChecksFile    = "checks.json"
 	SpawnAnnouncedFile = "announced"
 	SpawnNeedsUserFile = "needs_user"
+	SpawnQuietFile     = "quiet"
 )
 
 // Verdicts of a round (§7.8's table).
@@ -167,18 +168,31 @@ type SpawnReplace struct {
 	Created string `json:"created"`
 }
 
-// FactsSnapshot is base.json and end.json (§6.12's facts). Error set means the
-// other fields are absent.
+// FactsSnapshot is base.json and end.json (§6.12's facts). Error set means git
+// facts are unavailable. Reply and Settlement are only written to TUI ends.
 type FactsSnapshot struct {
-	At      string            `json:"at"`
-	Root    string            `json:"root,omitempty"`
-	Format  string            `json:"format,omitempty"`
-	Head    string            `json:"head,omitempty"`
-	Branch  string            `json:"branch,omitempty"`
-	Dirty   map[string]string `json:"dirty,omitempty"`
-	Partial bool              `json:"partial,omitempty"`
-	Late    bool              `json:"late,omitempty"`
-	Error   string            `json:"error,omitempty"`
+	At         string                `json:"at"`
+	Root       string                `json:"root,omitempty"`
+	Format     string                `json:"format,omitempty"`
+	Head       string                `json:"head,omitempty"`
+	Branch     string                `json:"branch,omitempty"`
+	Dirty      map[string]string     `json:"dirty,omitempty"`
+	Partial    bool                  `json:"partial,omitempty"`
+	Late       bool                  `json:"late,omitempty"`
+	Error      string                `json:"error,omitempty"`
+	Reply      string                `json:"reply,omitempty"`
+	Settlement *DelegationSettlement `json:"settlement,omitempty"`
+}
+
+// DelegationSettlement preserves the runtime conclusion and facts that can
+// change after the reply event, including for a turn without a hook reply.
+type DelegationSettlement struct {
+	Exit            int    `json:"exit"`
+	Reason          string `json:"reason,omitempty"`
+	Background      bool   `json:"background,omitempty"`
+	Subagents       bool   `json:"subagents,omitempty"`
+	ReplyTruncated  bool   `json:"replyTruncated,omitempty"`
+	TranscriptReply string `json:"transcriptReply,omitempty"`
 }
 
 // Values of FactsSnapshot.Dirty besides a hash: no file, and unknown.
@@ -213,6 +227,7 @@ type DelegationEnvelope struct {
 	Claim    DelegationClaim    `json:"claim"`
 	Facts    DelegationFacts    `json:"facts"`
 	Next     []string           `json:"next"`
+	Quiet    bool               `json:"-"` // text-only notice for this wait
 }
 
 // DelegationDelegate says who did the round and how it was delivered.
@@ -251,6 +266,7 @@ type DelegationFacts struct {
 	SettledAt string         `json:"settledAt"`
 	Seconds   int            `json:"seconds"`
 	Interim   bool           `json:"interim"`
+	Subagents bool           `json:"subagents,omitempty"`
 	UserTurns int            `json:"userTurns"`
 	Checks    []CheckResult  `json:"checks"`
 	Git       *DelegationGit `json:"git"`

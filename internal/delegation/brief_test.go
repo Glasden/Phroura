@@ -113,6 +113,8 @@ func TestNames(t *testing.T) {
 const readonlyTail = `[phroura] When you stop, begin your final message with exactly one line:
   STATUS: done | STATUS: partial | STATUS: question | STATUS: failed
 then a summary of at most three sentences, a blank line, and your full report.
+If you start sub-agents, background tasks or other agents, write the STATUS line only after you have their results; messages before that must not start with STATUS.
+If they do not resume you when they finish, wait for them in this turn.
 If you need an answer or a file outside your scope, end your turn with STATUS: question.
 Do not open a question dialog: nobody who can answer it is watching.
 Scope: read-only; do not change any file. Changes are reported to the sender.`

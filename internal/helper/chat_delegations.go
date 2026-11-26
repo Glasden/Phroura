@@ -185,15 +185,18 @@ func readChatDelegation(env Env, root *os.Root, m proto.SpawnMeta, old chatDeleg
 	}
 	before := chatDelegationFiles(root, names)
 	events := spawnEvents(root)
-	var fold spawnFold
 	if m.Mode == proto.SpawnModeTUI {
 		events = spawnAllEvents(root)
-		fold = foldSpawnTurns(events)
+		fold := foldSpawnTurnEvents(events, true)
 		if fold.Transcript != "" {
 			names[fold.Transcript] = nil
 		}
 		if len(fold.Turns) > 0 && len(fold.Turns[0].ReplyE) <= 64 && spawnHexID(fold.Turns[0].ReplyE) {
 			names[path.Join(proto.SpawnRepliesDir, fold.Turns[0].ReplyE+".md")] = nil
+		}
+		var end proto.FactsSnapshot
+		if delegateReadJSON(root, proto.SpawnEndFile, &end) && len(end.Reply) <= 64 && spawnHexID(end.Reply) {
+			names[path.Join(proto.SpawnRepliesDir, end.Reply+".md")] = nil
 		}
 		dependencies := chatDelegationFiles(root, names)
 		for name, info := range dependencies {
@@ -227,14 +230,10 @@ func readChatDelegation(env Env, root *os.Root, m proto.SpawnMeta, old chatDeleg
 		row.Claim = &proto.ChatDelegationClaim{Status: status, Summary: summary}
 		if m.Mode == proto.SpawnModeExec {
 			row.ReplyPath = path.Join(dir, proto.SpawnResultFile)
-		} else {
-			if len(fold.Turns) > 0 && len(fold.Turns[0].ReplyE) <= 64 && spawnHexID(fold.Turns[0].ReplyE) {
-				reply := path.Join(proto.SpawnRepliesDir, fold.Turns[0].ReplyE+".md")
-				names[reply] = nil
-				if f, err := root.Lstat(reply); err == nil && f.Mode().IsRegular() {
-					row.ReplyPath = path.Join(dir, reply)
-				}
-			}
+		} else if spawn.ReplyE != "" {
+			reply := path.Join(proto.SpawnRepliesDir, spawn.ReplyE+".md")
+			names[reply] = nil
+			row.ReplyPath = path.Join(dir, reply)
 		}
 	}
 	var end proto.FactsSnapshot

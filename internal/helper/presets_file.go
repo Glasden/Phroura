@@ -82,7 +82,11 @@ func samePresetRecord(old, next []byte) bool {
 }
 
 func (s *serveState) readPublishedPresets() (proto.PresetsSetParams, *proto.Error) {
-	if dir, err := s.cli.launchDir(false); err == nil {
+	return s.cli.readPublishedPresets()
+}
+
+func (c *cli) readPublishedPresets() (proto.PresetsSetParams, *proto.Error) {
+	if dir, err := c.launchDir(false); err == nil {
 		defer dir.Close()
 		if data, _, err := readPresetBytes(dir); err == nil {
 			if p, ok := proto.ParsePresetsFile(data); ok {

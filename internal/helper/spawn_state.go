@@ -39,6 +39,9 @@ type spawnOutcome struct {
 	Error                       string
 	ProcessState, ProcessReason string
 	ProcState                   bool
+	ReplyE                      string
+	BackgroundPending           bool
+	QuietEvent                  string
 }
 type spawnProcess struct {
 	Comm, State, Start string
@@ -327,11 +330,19 @@ func spawnEvaluateTurn(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnPr
 	} else {
 		events = spawnEvents(root)
 	}
+	return spawnEvaluateTurnEvents(e, root, meta, prior, target, events, false)
+}
+
+func spawnEvaluateTurnEvents(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe, target int, events []proto.SpawnEvent, delegate bool) spawnOutcome {
+	var fold spawnFold
+	if meta.Mode == proto.SpawnModeTUI {
+		fold = foldSpawnTurnEvents(events, delegate)
+	}
 	// A concluded target is delivered without consulting /proc at all. This
 	// also keeps offline/sandbox joins independent of process visibility.
 	if meta.Mode == proto.SpawnModeTUI && target > 0 {
 		pending := spawnOutcome{SpawnJoinResult: proto.SpawnJoinResult{ID: meta.ID, Session: meta.Session, AgentSessionID: meta.Resume, State: proto.SpawnStateRunning}, Probe: prior}
-		pending = spawnEvaluateTUI(e, root, meta, prior, target, events, pending)
+		pending = spawnEvaluateTUI(e, root, meta, prior, target, events, fold, pending, delegate)
 		if pending.State == proto.SpawnStateIdle || pending.State == proto.SpawnStateInterrupted {
 			return pending
 		}
@@ -341,14 +352,13 @@ func spawnEvaluateTurn(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnPr
 	if meta.Mode != proto.SpawnModeTUI {
 		return r
 	}
-	return spawnEvaluateTUI(e, root, meta, prior, target, events, r)
+	return spawnEvaluateTUI(e, root, meta, prior, target, events, fold, r, delegate)
 }
-func spawnEvaluateTUI(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe, target int, events []proto.SpawnEvent, r spawnOutcome) spawnOutcome {
+func spawnEvaluateTUI(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe, target int, events []proto.SpawnEvent, fold spawnFold, r spawnOutcome, delegate bool) spawnOutcome {
 	r.ProcessState, r.ProcessReason = r.State, r.Reason
 	// The process probe and transcript cache have independent invalidation rules.
 	r.Probe.TranscriptAt, r.Probe.TranscriptEvent = prior.TranscriptAt, prior.TranscriptEvent
 	r.Probe.TranscriptOutcome, r.Probe.TranscriptKnown, r.Probe.TranscriptGone = prior.TranscriptOutcome, prior.TranscriptKnown, prior.TranscriptGone
-	fold := foldSpawnTurns(events)
 	if fold.Transcript != "" {
 		r.AgentSessionID = fold.SessionID
 	}
@@ -365,22 +375,26 @@ func spawnEvaluateTUI(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnPro
 	if number > 0 && number <= len(fold.Turns) {
 		t := &fold.Turns[number-1]
 		latest := number == len(fold.Turns)
-		state, reason, transcriptReply, errText, background := spawnTurnConclusion(e.now(), fold, t, latest, gone, reader, &r.Probe)
+		var state, reason, errText string
+		var background bool
+		if delegate {
+			r.Subagents = t.delegation.subagentsAtReply()
+		}
+		if delegate && (!t.delegation.endAt.IsZero() || t.Interrupted) {
+			r = evaluateDelegationHookTurn(e.now(), root, fold, t, latest, gone || r.State == proto.SpawnStateFailed, reader, r)
+			if r.State == proto.SpawnStateIdle || r.State == proto.SpawnStateInterrupted {
+				return r
+			}
+		} else {
+			state, reason, r.Reply, errText, background = spawnTurnConclusion(e.now(), fold, t, latest, gone, reader, &r.Probe)
+		}
 		if state != "" {
-			r.Background, r.Subagents, r.Error = background, t.Subagents, errText
-			r.Reply = transcriptReply
+			r.Background, r.Error = background, errText
+			if !delegate {
+				r.Subagents = t.Subagents
+			}
 			if target > 0 && t.ReplyE != "" {
-				// E is untrusted file content. Only generated IDs can name a reply.
-				if len(t.ReplyE) <= 64 && spawnHexID(t.ReplyE) {
-					if replies, err := openCleanupRoot(root, proto.SpawnRepliesDir); err == nil {
-						b, err := spawnRead(replies, t.ReplyE+".md", proto.MaxSpawnReplyBytes+1)
-						replies.Close()
-						if err == nil {
-							r.Reply, r.ReplyTruncated = cutSpawnText(string(b), proto.MaxSpawnReplyBytes)
-							r.ReplyTruncated = r.ReplyTruncated || t.Truncated
-						}
-					}
-				}
+				r = spawnReadTurnReply(root, t, r)
 			}
 			if target > 0 && r.Reply == "" && reason == "" && latest && reader != nil {
 				if reply, ok := reader.ReplyFromTranscript(fold.Transcript, t.lastID()); ok {
@@ -412,7 +426,8 @@ func spawnEvaluateTUI(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnPro
 		}
 		if !gone && r.State != proto.SpawnStateFailed && r.Reason != proto.SpawnReasonSuspended {
 			r.State, r.Reason = t.State, ""
-			if !t.EndAt.IsZero() || !t.BgAt.IsZero() {
+			if (!delegate && (!t.EndAt.IsZero() || !t.BgAt.IsZero())) ||
+				(delegate && !t.delegation.endAt.IsZero() && !t.delegation.active) {
 				r.State = proto.SpawnStateRunning
 			}
 		}
@@ -432,6 +447,25 @@ func spawnEvaluateTUI(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnPro
 				}
 			}
 		}
+	}
+	return r
+}
+
+func spawnReadTurnReply(root *os.Root, t *spawnTurn, r spawnOutcome) spawnOutcome {
+	// E is untrusted file content. Only generated IDs can name a reply.
+	if len(t.ReplyE) > 64 || !spawnHexID(t.ReplyE) {
+		return r
+	}
+	replies, err := openCleanupRoot(root, proto.SpawnRepliesDir)
+	if err != nil {
+		return r
+	}
+	defer replies.Close()
+	b, err := spawnRead(replies, t.ReplyE+".md", proto.MaxSpawnReplyBytes+1)
+	if err == nil {
+		r.ReplyE = t.ReplyE
+		r.Reply, r.ReplyTruncated = cutSpawnText(string(b), proto.MaxSpawnReplyBytes)
+		r.ReplyTruncated = r.ReplyTruncated || t.Truncated
 	}
 	return r
 }

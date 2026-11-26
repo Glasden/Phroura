@@ -1,0 +1,11 @@
+{"e":"00000000000000000000000000000001","at":"2026-11-26T08:22:14.469704737Z","via":"spawn","event":"started","shell":42,"shellStart":"100","pidns":"pid:[17]"}
+{"e":"00000000000000000000000000000002","at":"2026-11-26T08:22:15.324259294Z","via":"serve","event":"state","state":"running"}
+{"e":"00000000000000000000000000000003","at":"2026-11-26T08:22:19.616161482Z","via":"hook","event":"SessionStart","state":"idle","sessionId":"fixture-1","transcript":"/fixture/nonexistent-transcript.jsonl"}
+{"e":"00000000000000000000000000000004","at":"2026-11-26T08:22:19.854883063Z","via":"hook","event":"UserPromptSubmit","phase":"start","state":"running","sessionId":"fixture-1","turnId":"fixture-2","transcript":"/fixture/nonexistent-transcript.jsonl"}
+{"e":"00000000000000000000000000000005","at":"2026-11-26T08:22:23.891287841Z","via":"hook","event":"agent-turn-complete","fallback":true,"state":"idle","turnEnd":true,"sessionId":"fixture-3","turnId":"fixture-4","reply":true}
+{"e":"00000000000000000000000000000006","at":"2026-11-26T08:22:25.375985945Z","via":"hook","event":"SubagentStart","phase":"subagent_start","sessionId":"fixture-1","turnId":"fixture-5","agentId":"fixture-6"}
+{"e":"00000000000000000000000000000007","at":"2026-11-26T08:22:25.441659169Z","via":"hook","event":"Stop","state":"idle","turnEnd":true,"sessionId":"fixture-1","turnId":"fixture-2","transcript":"/fixture/nonexistent-transcript.jsonl","reply":true}
+{"e":"00000000000000000000000000000008","at":"2026-11-26T08:22:25.72054885Z","via":"hook","event":"agent-turn-complete","fallback":true,"state":"idle","turnEnd":true,"sessionId":"fixture-1","turnId":"fixture-2","reply":true}
+{"e":"00000000000000000000000000000009","at":"2026-11-26T08:23:43.942732635Z","via":"hook","event":"SubagentStop","phase":"subagent_stop","sessionId":"fixture-1","turnId":"fixture-5","agentId":"fixture-6"}
+{"e":"0000000000000000000000000000000a","at":"2026-11-26T08:23:43.956061081Z","via":"hook","event":"agent-turn-complete","fallback":true,"state":"idle","turnEnd":true,"sessionId":"fixture-6","turnId":"fixture-5","reply":true}
+{"e":"0000000000000000000000000000000b","at":"2026-11-26T08:27:09.275286376Z","via":"serve","event":"state","state":"closed","reason":"session_closed"}

@@ -55,6 +55,19 @@ type spawnTurn struct {
 	// agent's idle reminder, no longer reopens the question (§6.12).
 	SettleFrom time.Time
 	subagents  map[string]int
+	delegation delegationTurn
+}
+
+type delegationTurn struct {
+	endAt, settleFrom, replyAt, lastSubagentStop time.Time
+	background, active, replySubagents           bool
+	runningSubagents                             int
+	activeTurnID                                 string
+}
+
+func (d delegationTurn) subagentsAtReply() bool {
+	return d.replySubagents || d.runningSubagents > 0 ||
+		!d.replyAt.IsZero() && d.lastSubagentStop.After(d.replyAt)
 }
 
 // lastID is the turn's most recent native ID: a continued turn has several, and an
@@ -79,6 +92,12 @@ func spawnEventTime(e proto.SpawnEvent) time.Time {
 
 // Folding is independent of native hook event names and process inspection.
 func foldSpawnTurns(events []proto.SpawnEvent) spawnFold {
+	return foldSpawnTurnEvents(events, false)
+}
+
+// A delegation only follows the first turn up to the first manual takeover.
+// The shared fold still owns hook binding, native turn IDs and reply precedence.
+func foldSpawnTurnEvents(events []proto.SpawnEvent, delegate bool) spawnFold {
 	var f spawnFold
 	owners := map[string]int{}
 	// The latest turn with background work: a continuation is its, whatever has
@@ -110,6 +129,9 @@ func foldSpawnTurns(events []proto.SpawnEvent) spawnFold {
 			if t := &f.Turns[current]; !t.SettleFrom.IsZero() && f.LastAt.Sub(t.SettleFrom) < time.Second {
 				t.SettleFrom = f.LastAt
 			}
+			if d := &f.Turns[current].delegation; !d.settleFrom.IsZero() && f.LastAt.Sub(d.settleFrom) < time.Second {
+				d.settleFrom = f.LastAt
+			}
 		}
 		known, owned := owners[e.TurnID]
 		switch {
@@ -124,6 +146,9 @@ func foldSpawnTurns(events []proto.SpawnEvent) spawnFold {
 					}
 				}
 				f.Turns = append(f.Turns, spawnTurn{Number: len(f.Turns) + 1, State: proto.SpawnStateRunning, subagents: map[string]int{}})
+				if delegate && current >= 0 {
+					return f
+				}
 				owner = len(f.Turns) - 1
 			} else if bgTurn >= 0 {
 				owner = bgTurn
@@ -141,23 +166,47 @@ func foldSpawnTurns(events []proto.SpawnEvent) spawnFold {
 			continue
 		}
 		t := &f.Turns[owner]
+		d := &t.delegation
+		if delegate && e.Phase == proto.SpawnPhaseStart && e.Continues && !d.endAt.IsZero() {
+			d.active = true
+			d.activeTurnID = e.TurnID
+			t.State = proto.SpawnStateRunning
+		}
 		switch e.Phase {
 		case proto.SpawnPhaseSubagentStart:
-			if e.AgentID != "" && t.EndAt.IsZero() {
+			if e.AgentID != "" && (delegate || t.EndAt.IsZero()) {
 				t.subagents[e.AgentID]++
+				d.runningSubagents++
 			}
 		case proto.SpawnPhaseSubagentStop:
 			if t.subagents[e.AgentID] > 0 {
 				t.subagents[e.AgentID]--
+				d.runningSubagents--
+				if at := spawnEventTime(e); at.After(d.lastSubagentStop) {
+					d.lastSubagentStop = at
+				}
 			}
 		case proto.SpawnPhaseInterrupt:
-			if t.EndAt.IsZero() {
+			if delegate || t.EndAt.IsZero() {
 				t.Interrupted = true
 			}
 		}
 		if e.TurnEnd {
+			if delegate && d.active && d.activeTurnID != "" && e.TurnID != "" && d.activeTurnID != e.TurnID {
+				// A delayed Stop or notify from the previous segment cannot
+				// conclude a continuation with a different native turn ID.
+				continue
+			}
 			if e.Reply && (!e.Fallback || t.ReplyE == "") {
 				t.ReplyE, t.Truncated = e.E, e.Truncated
+				d.replyAt, d.replySubagents = f.LastAt, d.runningSubagents > 0
+			}
+			// A fallback can finish a segment on its own. When it follows a
+			// Stop it only lengthens the settlement quiet, including for bgWork.
+			if delegate && (!e.Fallback || d.endAt.IsZero() || d.active) {
+				d.endAt, d.background, d.active = f.LastAt, e.BgWork, false
+				d.settleFrom = f.LastAt
+				d.activeTurnID = ""
 			}
 			if !e.Fallback {
 				t.Failed = e.Failed && t.ReplyE == ""
@@ -196,8 +245,16 @@ func foldSpawnTurns(events []proto.SpawnEvent) spawnFold {
 			// Work of its own since the end: a Stop hook of the user's held the turn and
 			// it carries on, to another end. Nothing that end said stands any more. A
 			// line from before it is one that lost the race to the file: no work since.
-			if owner == len(f.Turns)-1 && !t.EndAt.IsZero() && spawnEventTime(e).After(t.EndAt) && e.Phase == "" && e.AgentID == "" && (owned || len(t.TurnIDs) == 0) {
-				*t = spawnTurn{Number: t.Number, TurnIDs: t.TurnIDs, State: t.State, subagents: t.subagents}
+			end := t.EndAt
+			if delegate {
+				end = d.endAt
+				if d.background || d.active {
+					end = time.Time{}
+				}
+			}
+			if owner == len(f.Turns)-1 && !end.IsZero() && spawnEventTime(e).After(end) && e.Phase == "" && e.AgentID == "" && (owned || len(t.TurnIDs) == 0) {
+				*t = spawnTurn{Number: t.Number, TurnIDs: t.TurnIDs, State: t.State, subagents: t.subagents,
+					delegation: delegationTurn{runningSubagents: d.runningSubagents, lastSubagentStop: d.lastSubagentStop}}
 			}
 		}
 	}

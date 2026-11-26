@@ -34,6 +34,7 @@ type delegateObservation struct {
 	outcome delegation.Outcome
 	spawn   spawnOutcome
 	verdict string
+	quiet   bool
 }
 
 func delegateReadJSON(root *os.Root, name string, value any) bool {
@@ -124,6 +125,37 @@ func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full
 		return env, ""
 	}
 	defer root.Close()
+	now := c.env.now()
+	events := spawnEvents(root)
+	if m.Mode == proto.SpawnModeTUI {
+		events = spawnAllEvents(root)
+		env.Facts.UserTurns = max(0, len(foldSpawnTurns(events).Turns)-1)
+	}
+	var base, end proto.FactsSnapshot
+	hasBase := delegateReadJSON(root, proto.SpawnBaseFile, &base)
+	hasEnd := delegateReadJSON(root, proto.SpawnEndFile, &end)
+	if !hasEnd {
+		end = delegationGit(c.env).Snapshot(context.Background(), m.CWD, now)
+		if delegationSettled(obs.verdict) {
+			end.Late = true
+			delegationEndReply(&end, m, obs.outcome, obs.spawn)
+			if dir, err := spawnPath(c.env, m.ID); err == nil {
+				data, _ := json.Marshal(end)
+				_, _ = delegation.WriteOnce(dir, proto.SpawnEndFile, data)
+				var published proto.FactsSnapshot
+				if hasEnd = delegateReadJSON(root, proto.SpawnEndFile, &published); hasEnd {
+					end = published
+				}
+			}
+		}
+	}
+	if hasEnd {
+		// The immutable winner supplies both the facts and the reply even
+		// when another waiter or serve published while we took the snapshot.
+		if o, r, ok := delegationOutcomeFromEnd(root, m, events, end); ok {
+			obs.outcome, obs.spawn = o, r
+		}
+	}
 	reply := obs.outcome.Reply
 	env.Claim.Status, env.Claim.Summary = delegation.ParseClaim(reply)
 	env.Claim.ReplyBytes = len(reply)
@@ -133,14 +165,8 @@ func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full
 	}
 	if !noCheck {
 		env.Facts.Checks = delegateStoredChecks(root)
-
 	}
-	env.Verdict = delegation.Verdict(obs.outcome, env.Facts.Checks, c.env.now())
-	events := spawnEvents(root)
-	if m.Mode == proto.SpawnModeTUI {
-		events = spawnAllEvents(root)
-		env.Facts.UserTurns = max(0, len(foldSpawnTurns(events).Turns)-1)
-	}
+	env.Verdict = delegation.Verdict(obs.outcome, env.Facts.Checks, now)
 	env.Facts.StartedAt = m.Created
 	for _, ev := range events {
 		if ev.Via == proto.SpawnViaSpawn && ev.Event == proto.SpawnEventStarted {
@@ -149,21 +175,7 @@ func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full
 		}
 	}
 	env.Facts.Interim = !delegationSettled(env.Verdict) || obs.spawn.Background
-	var base, end proto.FactsSnapshot
-	hasBase := delegateReadJSON(root, proto.SpawnBaseFile, &base)
-	hasEnd := delegateReadJSON(root, proto.SpawnEndFile, &end)
-	if !hasEnd {
-		end = delegationGit(c.env).Snapshot(context.Background(), m.CWD, c.env.now())
-		if delegationSettled(env.Verdict) {
-			end.Late = true
-			if dir, err := spawnPath(c.env, m.ID); err == nil {
-				data, _ := json.Marshal(end)
-				_, _ = delegation.WriteOnce(dir, proto.SpawnEndFile, data)
-				// Serve may have published concurrently. The immutable winner is facts.
-				_ = delegateReadJSON(root, proto.SpawnEndFile, &end)
-			}
-		}
-	}
+	env.Facts.Subagents = obs.spawn.Subagents
 	if delegationSettled(env.Verdict) {
 		env.Facts.SettledAt = end.At
 	}
@@ -179,7 +191,7 @@ func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full
 			delegation.AttributeWrites(git, base.Root, m.CWD, m.Writes, sharedDelegations(c.env, m, base, end))
 		}
 	}
-	stop := c.env.now()
+	stop := now
 	if env.Facts.SettledAt != "" {
 		if at, err := time.Parse(time.RFC3339Nano, env.Facts.SettledAt); err == nil {
 			stop = at
@@ -190,10 +202,27 @@ func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full
 	}
 	if runChecks && !noCheck && delegation.NeedsChecks(obs.outcome) {
 		env.Facts.Checks = c.delegateRunChecks(root, m, recheck)
-		env.Verdict = delegation.Verdict(obs.outcome, env.Facts.Checks, c.env.now())
+		env.Verdict = delegation.Verdict(obs.outcome, env.Facts.Checks, now)
 	}
 	env.Next = delegation.Next(env)
 	return env, reply
+}
+
+func (c *cli) claimDelegationQuiet(m proto.SpawnMeta, dir, event string) (bool, error) {
+	return delegation.ClaimQuiet(dir, event, func() bool {
+		// Checks or git for another result may have delayed this batch. A
+		// stale observer cannot replace the marker for a newer quiet period.
+		root, err := spawnDirectory(c.env, m.ID)
+		if err != nil {
+			return false
+		}
+		defer root.Close()
+		events := spawnAllEvents(root)
+		var end proto.FactsSnapshot
+		var exit proto.SpawnExit
+		return len(events) > 0 && events[len(events)-1].E == event &&
+			!delegateReadJSON(root, proto.SpawnEndFile, &end) && !spawnJSON(root, proto.SpawnExitFile, &exit)
+	})
 }
 
 func (c *cli) printDelegationResults(results []proto.DelegationEnvelope, working []string, next []string, asJSON bool) {
@@ -269,6 +298,12 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 				continue
 			}
 			probes[m.ID] = obs.spawn.Probe
+			if owned[name] && obs.verdict == proto.VerdictWorking && obs.spawn.QuietEvent != "" &&
+				delegation.QuietMark(dir) != obs.spawn.QuietEvent {
+				presets, _ := c.readPublishedPresets()
+				obs.quiet = !presets.QuietRemindOff
+				ready = ready || obs.quiet
+			}
 			observations = append(observations, obs)
 			if !delegationSettled(obs.verdict) {
 				working = append(working, name)
@@ -303,10 +338,11 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 				m := obs.meta
 				dir, _ := spawnPath(c.env, m.ID)
 				needsUser := obs.verdict == proto.VerdictNeedsUser && owned[m.Name] && !obs.outcome.Blocked.IsZero()
-				if !needsUser && !delegationSettled(obs.verdict) {
+				notification := needsUser || obs.quiet
+				if !notification && !delegationSettled(obs.verdict) {
 					continue
 				}
-				if !needsUser && delegation.Claimed(dir) && !(owned[m.Name] && opts.explicit) {
+				if !notification && delegation.Claimed(dir) && !(owned[m.Name] && opts.explicit) {
 					continue
 				}
 				// Avoid slow work for an incidental result already assigned to another
@@ -315,7 +351,10 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 					continue
 				}
 				recheck := opts.recheck && opts.explicit && owned[m.Name] && !rechecked[m.ID] && delegation.NeedsChecks(obs.outcome)
-				env, reply := c.delegateEnvelope(obs, !needsUser, opts.noCheck, false, recheck)
+				env, reply := c.delegateEnvelope(obs, !notification, opts.noCheck, false, recheck)
+				if notification && env.Verdict != obs.verdict {
+					continue
+				}
 				if !opts.asJSON && delegation.InlineReply(m.Writes, env.Verdict) {
 					env.Claim.Reply = reply
 				}
@@ -325,10 +364,23 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 				prepared = append(prepared, preparedResult{env: env, observation: obs, dir: dir, needsUser: needsUser})
 			}
 			results := append([]proto.DelegationEnvelope{}, opts.initial...)
+			quietResults := 0
 			// This phase contains only short lease/claim operations immediately before
 			// output. Incidental results must probe leases again after all slow work.
 			for _, item := range prepared {
 				obs, dir := item.observation, item.dir
+				if obs.quiet {
+					ok, err := c.claimDelegationQuiet(obs.meta, dir, obs.spawn.QuietEvent)
+					if err != nil && ok {
+						c.stderr.printf("phroura: cannot mark this quiet period as read here; another wait may report it again\n")
+					}
+					if ok {
+						item.env.Quiet = true
+						results = append(results, item.env)
+						quietResults++
+					}
+					continue
+				}
 				if item.needsUser {
 					ok, err := delegation.ClaimNeedsUser(dir, obs.outcome.Blocked.UTC().Format(time.RFC3339Nano))
 					if err != nil {
@@ -371,6 +423,9 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 			})
 			if len(results) > 0 {
 				c.printDelegationResults(results, working, nil, opts.asJSON)
+				if quietResults == len(results) {
+					return 5
+				}
 				return 0
 			}
 			if len(working) == 0 {

@@ -9,6 +9,8 @@ import (
 	"os"
 	"path"
 	"time"
+
+	"phroura/internal/proto"
 )
 
 // WriteOnce publishes a complete 0600 file exclusively using a hard link.
@@ -124,10 +126,11 @@ func LeaseHeld(metaPath string) bool {
 
 // NeedsUserMark returns the last reported block's timestamp.
 func NeedsUserMark(dir string) string {
-	data, err := os.ReadFile(path.Join(dir, "needs_user"))
-	if err != nil {
-		return ""
-	}
+	return notificationMark(dir, proto.SpawnNeedsUserFile)
+}
+
+func notificationMark(dir, name string) string {
+	data, _ := os.ReadFile(path.Join(dir, name))
 	return string(data)
 }
 
@@ -139,51 +142,73 @@ func ClaimNeedsUser(dir, at string) (bool, error) {
 	if err != nil {
 		return false, errors.New("invalid needs_user timestamp")
 	}
-	lock, err := os.Open(dir)
+	lock, err := lockNotification(dir)
 	if err != nil {
 		return false, err
 	}
 	defer lock.Close()
+	stored, parseErr := time.Parse(time.RFC3339Nano, NeedsUserMark(dir))
+	if parseErr == nil && !incoming.After(stored) {
+		return false, nil
+	}
+	return true, writeNotification(dir, proto.SpawnNeedsUserFile, at)
+}
+
+// QuietMark returns the last event ID for which a quiet period was reported.
+func QuietMark(dir string) string {
+	return notificationMark(dir, proto.SpawnQuietFile)
+}
+
+// ClaimQuiet reports a quiet period once. current verifies, under the same
+// directory lock as needs_user, that this is still the latest observed period.
+func ClaimQuiet(dir, event string, current func() bool) (bool, error) {
+	lock, err := lockNotification(dir)
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	if QuietMark(dir) == event || !current() {
+		return false, nil
+	}
+	return true, writeNotification(dir, proto.SpawnQuietFile, event)
+}
+
+func lockNotification(dir string) (*os.File, error) {
+	lock, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		err = lockFile(lock, true)
 		if err == nil {
-			break
+			return lock, nil
 		}
 		if !lockBusy(err) {
-			return false, err
+			lock.Close()
+			return nil, err
 		}
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return false, fmt.Errorf("needs_user lock: timed out: %w", err)
+			lock.Close()
+			return nil, fmt.Errorf("notification lock: timed out: %w", err)
 		}
 		time.Sleep(min(20*time.Millisecond, remaining))
 	}
-	data, err := os.ReadFile(path.Join(dir, "needs_user"))
-	if err == nil {
-		stored, parseErr := time.Parse(time.RFC3339Nano, string(data))
-		if parseErr == nil && !incoming.After(stored) {
-			return false, nil
-		}
-	}
-	if err := markNeedsUser(dir, at); err != nil {
-		return true, err
-	}
-	return true, nil
 }
 
-func markNeedsUser(dir, at string) error {
-	f, err := os.CreateTemp(dir, ".needs-user-*")
+func writeNotification(dir, name, mark string) error {
+	f, err := os.CreateTemp(dir, ".delegation-notification-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if _, err = f.WriteString(at); err != nil {
+	if _, err = f.WriteString(mark); err != nil {
 		f.Close()
 		return err
 	}
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path.Join(dir, "needs_user"))
+	return os.Rename(f.Name(), path.Join(dir, name))
 }

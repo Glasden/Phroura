@@ -34,8 +34,8 @@ Omit writes for read-only work; repeated --check replaces all brief checks.
 --timeout limits waiting (omitted: unlimited, 0: one look); --no-check skips
 checks (which run as you in cwd). --json prints facts and untrusted claims;
 text prints up to 16 KiB if read-only or not done; full: phroura show <name>.
-For background waiting, run in background and end turn; otherwise follow next.
-If killed, recover with phroura await <name>.
+Background work may return exit 5 once per 30m quiet period. Await again.
+Run in background and end turn, or follow next. If killed, phroura await <name>.
 `
 	sendHelp = `
 
@@ -47,8 +47,8 @@ allowed paths; repeated --check replaces checks. Otherwise both are inherited.
 --wait waits for approval (default 600 seconds). --timeout limits result
 waiting (omitted: unlimited, 0: one look). --no-check skips acceptance checks.
 Checks run as you in cwd; --json prints facts and untrusted claims as JSON.
-Retrying an undelivered identical brief recovers its receipt without resending.
-If killed, recover with phroura await <name>.
+Exit 5 can mean 30m of quiet background work. If killed: phroura await <name>.
+Retry an identical undelivered brief to recover its receipt without resending.
 `
 	awaitHelp = `
 
@@ -56,6 +56,7 @@ Wait for any named delegation, or all delegations in this parent session.
 Named finished results print even if already read; other unread results may
 come along. With no running or unread results, return immediately.
 --timeout limits waiting (omitted: unlimited, 0: one look).
+Background work may return exit 5 once per 30m quiet period. Await again.
 --no-check skips acceptance checks; otherwise cached check results are reused.
 --recheck requires names and cannot combine with --no-check: run checks again
 once per named finished round and atomically replace its cached results.

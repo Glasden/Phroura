@@ -49,7 +49,7 @@ func ParseClaim(reply string) (status, summary string) {
 	return "", ""
 }
 
-// Outcome is the kind-agnostic first-turn result of join.
+// Outcome is the kind-agnostic first-turn result of a delegation.
 type Outcome struct {
 	Exit    int
 	Reason  string
@@ -59,6 +59,18 @@ type Outcome struct {
 
 // NeedsUserAfter is how long a block must persist before notifying the sender.
 const NeedsUserAfter = 60 * time.Second
+
+// QuietAfter is how long a stopped round with outstanding work can go without
+// an event before a waiter reports it as quiet.
+const QuietAfter = 30 * time.Minute
+
+// WaitingForBackground applies §7.8 after a hook end has settled. A running
+// continuation counts as outstanding work, but cannot trigger a quiet notice.
+func WaitingForBackground(now time.Time, reply string, background, subagentsRunning bool, end, subagentsStopped time.Time) bool {
+	status, _ := ParseClaim(reply)
+	return status == "" && (background || subagentsRunning ||
+		subagentsStopped.After(end) && now.Sub(subagentsStopped) < 10*time.Second)
+}
 
 // NeedsChecks reports whether the first turn has delivered a reply.
 func NeedsChecks(o Outcome) bool { return o.Exit == 0 }
@@ -130,6 +142,7 @@ func FormatDuration(seconds int) string {
 // Next returns commands appropriate for the current verdict.
 func Next(env proto.DelegationEnvelope) []string {
 	n := env.Name
+	send := "phroura send " + n + " <brief>"
 	switch env.Verdict {
 	case proto.VerdictWorking:
 		return []string{"phroura await " + n}
@@ -137,11 +150,14 @@ func Next(env proto.DelegationEnvelope) []string {
 		// Telling the user is in the result: a next line is a command to run.
 		return []string{"phroura await " + n}
 	case proto.VerdictQuestion:
+		if env.Facts.Subagents {
+			return []string{send, "phroura close " + n}
+		}
 		return []string{"phroura send " + n + " <answer-brief>", "phroura close " + n}
 	case proto.VerdictUnmet:
-		return []string{"phroura send " + n + " <brief>", "phroura await " + n + " --recheck", "phroura close " + n}
+		return []string{send, "phroura await " + n + " --recheck", "phroura close " + n}
 	default:
-		return []string{"phroura send " + n + " <brief>", "phroura close " + n}
+		return []string{send, "phroura close " + n}
 	}
 }
 
@@ -284,6 +300,15 @@ func FormatResult(env proto.DelegationEnvelope) string {
 			b.WriteString(" (partial)")
 		}
 		b.WriteByte('\n')
+	}
+	if f.Interim && proto.VerdictSettled(env.Verdict) {
+		b.WriteString("  background: still running when this round settled; close may not stop it\n")
+	}
+	if f.Subagents {
+		b.WriteString("  subagents: native sub-agents had not finished when the last reply was written; their results are not in it\n")
+	}
+	if env.Quiet {
+		b.WriteString("  quiet: background work or sub-agents still running, no report for 30m\n")
 	}
 	if len(d.PresetChanged) > 0 {
 		var fields []string
