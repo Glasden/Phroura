@@ -408,6 +408,11 @@ func (a *App) changesAction(act view.Action) {
 				a.openChangeDoc(tab, f, act.Item == 1)
 			}
 		}
+	case view.DoHistoryCopy:
+		// Not a choice of what the tab shows: it stays as it is.
+		if tab, _ := a.rightTabs[act.Tab].(*diffTab); tab != nil {
+			a.copyCommitMessage(tab, act.Name)
+		}
 	case view.DoDiffMode, view.DoHistoryScope, view.DoHistoryMore, view.DoHistoryRetry, view.DoHistoryOpen, view.DoCompareClose:
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {

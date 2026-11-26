@@ -163,7 +163,7 @@ func historyZoomBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, width fl
 	}
 	ui.Row(c).Grow(1).Shrink(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		ui.Column(c.Key("list")).Width(list).Shrink(0).MinHeight(0).Children(func() {
-			commits(c, t, d, act, open, chosen)
+			commits(c, t, m, d, id, act, open, chosen)
 		})
 		ui.Box(c).Width(1).Shrink(0).Background(t.Color.Hairline)
 		side := ui.Column(c.Key("changes")).Grow(1).Shrink(1).MinWidth(0).MinHeight(0)

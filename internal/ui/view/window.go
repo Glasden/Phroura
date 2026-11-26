@@ -571,6 +571,8 @@ func noticeText(tx locales.Messages, notice Notice) string {
 		return tx.NoticeImageCopied()
 	case NoticeImageCopyFailed:
 		return tx.NoticeImageCopyFailed()
+	case NoticeCommitCopyFailed:
+		return tx.NoticeCommitCopyFailed()
 	case NoticeChatAttachMost:
 		return tx.NoticeChatAttachMost(notice.Count)
 	case NoticeNewCommand:

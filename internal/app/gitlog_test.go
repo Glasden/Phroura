@@ -2,10 +2,12 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
@@ -508,5 +510,88 @@ func TestDiffForkPointAndBranches(t *testing.T) {
 	lists, _, _ := f.calls()
 	if last := lists[len(lists)-1]; last.Base != "main" || last.MergeBase {
 		t.Fatalf("the agent's listing asked %+v", last)
+	}
+}
+
+// A commit's whole message goes on the clipboard, read anew and made safe as
+// Chat's text is to copy; the toast counts it, and says so when the read
+// fails. A hash that is not one asks nothing (§9.8).
+func TestHistoryCopiesMessage(t *testing.T) {
+	f := &diffServe{result: proto.GitChangesResult{Root: "/project", Branch: "main", Head: headPointer(0), Files: []proto.GitChange{change("a", false, 1)}}}
+	f.log = func(p proto.GitLogParams) (proto.GitLogResult, error) {
+		switch {
+		case !p.Body:
+			return proto.GitLogResult{Commits: chain(3), State: "s1"}, nil
+		case p.Rev == chainHash(2):
+			body := "Why:\n\x1b[31mred\x1b[0m and \u202ehidden\n"
+			return proto.GitLogResult{Commits: []proto.GitCommit{{Hash: p.Rev, Subject: "fix: the thing", Body: &body}}}, nil
+		case p.Rev == chainHash(1):
+			// Not the commit asked for.
+			return proto.GitLogResult{Commits: []proto.GitCommit{{Hash: chainHash(0), Subject: "other"}}}, nil
+		}
+		return proto.GitLogResult{}, proto.Errorf(proto.CodeNotFound, "no such commit")
+	}
+	a, p, _ := diffFixture(t, f)
+	browseTimers(a)
+	a.openDiff("one", "/project", "")
+	tab := awaitDiff(t, a, p, "one")
+	clipboard := func() []string {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return slices.Clone(p.clipboard)
+	}
+	notice := func(text view.NoticeText) *view.Notice {
+		for i := range a.m.Notices {
+			if a.m.Notices[i].Text == text {
+				return &a.m.Notices[i]
+			}
+		}
+		return nil
+	}
+
+	a.do(view.Action{Kind: view.DoHistoryCopy, Tab: tab.id, Name: chainHash(2)})
+	want := "fix: the thing\n\nWhy:\nred and hidden"
+	until(t, p.drain, func() bool { return len(clipboard()) == 1 && notice(view.NoticeClipboard) != nil })
+	if got := clipboard()[0]; got != want {
+		t.Fatalf("copied %q, want %q", got, want)
+	}
+	if n := notice(view.NoticeClipboard); n == nil || n.Count != utf8.RuneCountInString(want) || n.Arg != "" {
+		t.Fatalf("toast %+v", n)
+	}
+	if calls := f.logCalls(); calls[len(calls)-1] != (proto.GitLogParams{Repo: "/project", Rev: chainHash(2), Limit: 1, Body: true}) {
+		t.Fatalf("asked %+v", calls[len(calls)-1])
+	}
+
+	for _, hash := range []string{chainHash(1), chainHash(9)} {
+		a.m.Notices = nil
+		a.do(view.Action{Kind: view.DoHistoryCopy, Tab: tab.id, Name: hash})
+		until(t, p.drain, func() bool { return notice(view.NoticeCommitCopyFailed) != nil })
+	}
+	asked := len(f.logCalls())
+	a.do(view.Action{Kind: view.DoHistoryCopy, Tab: tab.id, Name: "HEAD"})
+	a.do(view.Action{Kind: view.DoHistoryCopy, Tab: tab.id, Name: "-p"})
+	time.Sleep(50 * time.Millisecond)
+	p.drain()
+	if len(f.logCalls()) != asked || len(clipboard()) != 1 {
+		t.Fatalf("asked for a hash that is not one: %+v, clipboard %q", f.logCalls()[asked:], clipboard())
+	}
+}
+
+func TestCommitMessage(t *testing.T) {
+	body := "\n\n"
+	for _, tc := range []struct {
+		name string
+		c    proto.GitCommit
+		want string
+	}{
+		{"subject", proto.GitCommit{Subject: "fix"}, "fix"},
+		{"blank-body", proto.GitCommit{Subject: "fix", Body: &body}, "fix"},
+		{"bidi", proto.GitCommit{Subject: "a\u202eb"}, "ab"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := commitMessage(tc.c); got != tc.want {
+				t.Fatalf("commitMessage = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

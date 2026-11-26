@@ -220,7 +220,10 @@ func gitBranches(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff, o
 				case item == 1:
 					*open = false
 					st.askNew(d, b.Name)
-				case item == 3:
+				case item == 2:
+					*open = false
+					copyText(m, b.Name)
+				case item == 4:
 					*open = false
 					m.do(Action{Kind: DoGitBranchDelete, Tab: id, Dir: d.Repo, Name: b.Name, Head: b.Hash})
 				}
@@ -240,7 +243,7 @@ func gitBranches(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff, o
 // checked out, its name, and the worktree that has it or when its last
 // commit was made; then its menu. It returns whether the row was clicked
 // and the menu's item chosen, -1 for none: 0 switches, 1 starts a new
-// branch there, 3 deletes it.
+// branch there, 2 copies its name, 4 deletes it.
 func gitBranchRow(c *ui.Context, t *theme.Tokens, tx locales.Messages, d *Diff, b DiffBranch, canSwitch, busy bool) (bool, int) {
 	name := textsafe.Line(b.Name, 96)
 	current := b.Name == d.Branch
@@ -285,6 +288,7 @@ func gitBranchRow(c *ui.Context, t *theme.Tokens, tx locales.Messages, d *Diff, 
 		chosen = widget.Menu(c, more, open, []widget.MenuItem{
 			{Icon: icons.GitBranch, Label: tx.GitBranchSwitch(), Disabled: current || other || !canSwitch},
 			{Icon: icons.Plus, Label: tx.GitBranchNewFrom(), Disabled: busy},
+			{Icon: icons.Copy, Label: tx.GitBranchCopyName()},
 			{Separator: true},
 			{Icon: icons.Trash2, Label: tx.GitBranchDelete(), Danger: true, Disabled: current || b.Worktree != "" || busy},
 		})

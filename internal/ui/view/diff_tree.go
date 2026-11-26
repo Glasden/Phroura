@@ -163,7 +163,7 @@ func (d *Diff) groupTree(g diffGroup) []diffRow {
 // diffTreeFiles builds the rows of the tree in the list of changed files,
 // height high each. Choosing a file shows its change; a click on a folder
 // opens or closes it, as → and ← do.
-func diffTreeFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, rows []diffRow, height float32, act func(ActionKind)) {
+func diffTreeFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, rows []diffRow, height float32, act func(ActionKind), menu *func()) {
 	for _, r := range rows {
 		b := ui.ButtonBase(c.Key(r.key)).Height(height).Shrink(0).Radius(t.Radius.Sm).Padding(0, theme.Space(1.5)).
 			AlignItems(ui.Center)
@@ -210,6 +210,7 @@ func diffTreeFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string,
 				})
 			})
 		})
+		fileRowMenu(c, m, d, id, f, b, menu)
 	}
 }
 

@@ -155,18 +155,37 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 	if p.promptOpen() {
 		least = chatComposerLinesPrompt
 	}
+	// Text the user inserted from a menu (§9.16) goes in where the caret was as
+	// the box was last built, as typing would, and the caret after it. A box the
+	// keyboard isn't in with its caret at the start takes it after what it holds.
+	// Before the box is built: it takes what Draft holds as it is built.
+	caret := -1
+	if len(p.Inserts) > 0 {
+		at := p.caret
+		if at == 0 && !p.caretIn {
+			at = utf8.RuneCountInString(p.Draft)
+		}
+		p.Draft, caret = takeInserts(p.Draft, at, p.Inserts)
+		p.Inserts = nil
+	}
 	in := ui.TextAreaBase(c, &p.Draft).Lines(least, chatComposerLinesMost).Margin(0, t.Space(1.5), 0, 0).
 		FontSize(t.Type.Reading.Size).LineHeight(t.Chat.Markdown.LineHeight).FocusRing(false).
 		Placeholder(chatPlaceholder(tx, m, p, name)).Label(tx.ChatComposer()).
 		ReadOnly(p.Sending)
 	in.OnTextKey(func(k ui.TextKey) bool { return chatComposerKey(m, p, name, k) })
-	if p.fillEnd {
+	switch {
+	case p.fillEnd:
 		// The box holds the suggestion from this build on: the caret goes after it, to
 		// change or send it as it is.
 		n := utf8.RuneCountInString(p.Draft)
 		in.SetTextSelection(n, n)
 		p.fillEnd = false
+	case caret >= 0:
+		in.SetTextSelection(caret, caret)
+	default:
+		_, p.caret = in.TextAnchorCaret()
 	}
+	p.caretIn = in.Focused()
 	if attachments {
 		in.OnPaste(func(text string) bool {
 			// The app handles files and pictures when the clipboard holds no

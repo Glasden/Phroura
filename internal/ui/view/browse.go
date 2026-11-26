@@ -876,7 +876,7 @@ func entryIcon(e Entry) icons.Name {
 // entryMenu is the menu (§9.16) of an entry of dir and what its items do:
 // Open, or for a folder in the tree, whether it shows open being *open, Expand
 // or Collapse and Open alone; Create project here, for a folder no project
-// is; Insert path in terminal, unless its path holds a line break or another
+// is; Insert path, in the terminal or the Chat's box (insertItem), unless its path holds a line break or another
 // control character, which would run what follows; Show changes, for a
 // changed file; the paths to copy; Download, for a file.
 func entryMenu(c *ui.Context, m *Model, id string, b *Browse, dir string, e Entry, open *bool) ([]widget.MenuItem, func(int)) {
@@ -927,7 +927,7 @@ func entryMenu(c *ui.Context, m *Model, id string, b *Browse, dir string, e Entr
 		})
 	}
 	if proto.ValidInputLine(full) {
-		add(widget.MenuItem{Icon: icons.TextCursorInput, Label: tx.MenuInsertPath()}, send(DoInsertPath))
+		add(insertItem(m, tx.MenuInsertPath(), tx.MenuInsertPathChat()), send(DoInsertPath))
 	}
 	if !e.Dir && gitLetter(e.Git) != 0 {
 		add(widget.MenuItem{Icon: icons.GitCompare, Label: tx.MenuShowChanges()}, send(DoBrowseChanges))

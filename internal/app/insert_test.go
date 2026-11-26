@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"testing"
 	"time"
 
@@ -182,4 +183,68 @@ func TestInsertPathShownTerminalAndActivePane(t *testing.T) {
 	delete(a.terminals, "one")
 	a.do(view.Action{Kind: view.DoInsertPath, Path: "/project/file"})
 	checkInsertedInput(t, other, otherServer, "")
+}
+
+func TestChatPathText(t *testing.T) {
+	for _, tc := range []struct{ name, abs, base, want string }{
+		{"child", "/project/src/main.go", "/project", "src/main.go"},
+		{"same", "/project", "/project", "."},
+		{"outside", "/other/file", "/project", "/other/file"},
+		{"option", "/project/-rf", "/project", "-rf"},
+		{"shell", "/project/$HOME'!", "/project", "$HOME'!"},
+		{"space", "/project/a b", "/project", "`a b`"},
+		{"backtick-space", "/project/a`b c", "/project", "``a`b c``"},
+		{"backtick-ends", "/project/`a b`", "/project", "`` `a b` ``"},
+		{"unicode", "/project/中文 文件", "/project", "`中文 文件`"},
+		{"control", "/project/a\nb", "/project", ""},
+		{"relative", "file", "/project", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := chatPathText(tc.abs, tc.base)
+			if got != tc.want || (err != nil) != (tc.want == "") {
+				t.Fatalf("chatPathText = %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+// While the shown session shows its Chat, an insert goes into the Chat's box,
+// unquoted, and nothing into the terminal behind it; not while a send is on
+// its way. Without the Chat it goes to the terminal as before, and a commit
+// as its hash (§9.8, §9.16).
+func TestInsertIntoShownChat(t *testing.T) {
+	a := newRightTabsApp(t)
+	a.placeSession("project", "/project", "one", "")
+	term, server := insertTerminal(t)
+	a.terminals["one"] = &terminalTab{term: term}
+	a.serverHome = "/home/u"
+	pane := &view.ChatPane{Available: true, On: true, Agent: proto.AgentClaude}
+	a.m.Chats = map[string]*view.ChatPane{"one": pane}
+	hash := "3a801c9b0e8e76ea3a801c9b0e8e76ea3a801c9b"
+
+	a.do(view.Action{Kind: view.DoInsertPath, Path: "/project/src/a b.go"})
+	a.do(view.Action{Kind: view.DoInsertCommit, Name: hash})
+	if want := []string{"`src/a b.go`", hash}; !slices.Equal(pane.Inserts, want) {
+		t.Fatalf("inserts %q, want %q", pane.Inserts, want)
+	}
+	checkInsertedInput(t, term, server, "")
+
+	pane.Inserts = nil
+	pane.Sending = true
+	a.do(view.Action{Kind: view.DoInsertPath, Path: "/project/file"})
+	if len(pane.Inserts) != 0 {
+		t.Fatalf("inserted while sending: %q", pane.Inserts)
+	}
+	checkInsertedInput(t, term, server, "")
+
+	pane.Sending, pane.On = false, false
+	a.do(view.Action{Kind: view.DoInsertCommit, Name: hash})
+	checkInsertedInput(t, term, server, " "+hash+" ")
+	for _, bad := range []string{"", "HEAD", "abc", "3a801c9b; rm -rf ~", "3a801c9b\n"} {
+		a.do(view.Action{Kind: view.DoInsertCommit, Name: bad})
+	}
+	checkInsertedInput(t, term, server, "")
+	if len(pane.Inserts) != 0 {
+		t.Fatalf("the Chat took an insert while hidden: %q", pane.Inserts)
+	}
 }

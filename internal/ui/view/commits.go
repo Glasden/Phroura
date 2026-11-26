@@ -241,7 +241,7 @@ func compareHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Act
 			act(DoCompareClose)
 		}
 		if cmp.Commit != nil {
-			mono(c, t, short(cmp.Commit.Hash), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+			commitHash(c, t, m, d, id, *cmp.Commit)
 			text(c, textsafe.Line(cmp.Commit.Subject, 200), t.Type.Small, t.Color.Text).FontWeight(theme.Medium).Shrink(1).MinWidth(0)
 		} else {
 			base := cmp.Base
@@ -285,9 +285,14 @@ func compareHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Act
 					text(c, tx.CommitLocal(), t.Type.Caption, st.Text)
 				}).Padding(0, theme.Space(2), 0, theme.Space(1.5)).Tooltip(tx.HistoryLocal())
 			}
+			grow(c)
+			if proto.ValidGitCommitHash(commit.Hash) &&
+				widget.IconButton(c.Key("copy-message"), icons.Copy, tx.CommitCopyMessage(), widget.Compact()).Shrink(0).Clicked() {
+				// Read anew: the body shown may not have come yet.
+				m.do(Action{Kind: DoHistoryCopy, Tab: id, Name: commit.Hash})
+			}
 			// The message as Markdown or as it was written (ADR-0107 §3).
 			if msg != "" {
-				grow(c)
 				mdFlip(c, &d.msgMd, why, widget.Compact()).Shrink(0)
 			}
 		})
@@ -342,7 +347,7 @@ func commitWhen(c *ui.Context, tx locales.Messages, tm time.Time) string {
 // shows its changes; the list's end reads older commits as it comes into
 // view, once for a length, and by its button after that. chosen is the
 // hash of the commit whose changes show beside the list, "" for none.
-func commits(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), open func(string), chosen string) {
+func commits(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, act func(ActionKind), open func(string), chosen string) {
 	tx := locales.In(c.Locale())
 	h := &d.History
 	if len(h.Commits) == 0 {
@@ -390,6 +395,7 @@ func commits(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), open
 		return h.Commits[i].Hash
 	}
 	var clicked string
+	var menu func()
 	box.Children(func() {
 		ui.List(c, &d.commitList, rows, func(i int) {
 			if i >= n {
@@ -405,14 +411,22 @@ func commits(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), open
 				row = h.Rows[i]
 			}
 			commit := h.Commits[i]
-			if commitRow(c, t, commit, row, lanes, h.Lanes > g.MaxLanes, wide, narrow, commit.Hash == chosen) && commit.Hash != chosen {
+			hit, b := commitRow(c, t, commit, row, lanes, h.Lanes > g.MaxLanes, wide, narrow, commit.Hash == chosen)
+			if hit && commit.Hash != chosen {
 				clicked = commit.Hash
+			}
+			ma := commitMenu(c, m, d, id, commit)
+			if j := widget.ContextMenu(c, b, ma.items); j >= 0 {
+				menu = func() { ma.run(j) }
 			}
 		}).Grow(1).Shrink(1).MinHeight(0).Padding(theme.Space(.5), theme.Space(2), theme.Space(2), theme.Space(2)).Label(tx.GitModeHistory())
 	})
+	// Once the rows are built: the app may change the list at once.
 	if clicked != "" {
-		// Once the rows are built: the app may change the list at once.
 		open(clicked)
+	}
+	if menu != nil {
+		menu()
 	}
 }
 
@@ -431,14 +445,14 @@ func commitsMore(c *ui.Context, t *theme.Tokens, h *History, act func(ActionKind
 }
 
 // commitRow is a commit's row, lanes of the graph wide at its left, and
-// reports a click. A commit no remote branch has is a ring in the graph,
+// reports a click, with the row for its menu. A commit no remote branch has is a ring in the graph,
 // the others dots: unpushed is a state to see, not one that waits for the
 // user (§5.3). A merge's subject is secondary: it tells less than the
 // commits it merges. over says some row has more lanes than are drawn,
 // which keeps a slot for their count; wide rows name the author and the
 // hash too, narrow ones fewer names. on marks the commit whose changes
 // show beside the list: what is muted elsewhere is secondary on it (§5.2).
-func commitRow(c *ui.Context, t *theme.Tokens, commit Commit, row gitgraph.Row, lanes int, over, wide, narrow, on bool) bool {
+func commitRow(c *ui.Context, t *theme.Tokens, commit Commit, row gitgraph.Row, lanes int, over, wide, narrow, on bool) (bool, ui.Element) {
 	tx := locales.In(c.Locale())
 	g := t.Graph
 	subject := textsafe.Line(commit.Subject, 200)
@@ -486,7 +500,7 @@ func commitRow(c *ui.Context, t *theme.Tokens, commit Commit, row gitgraph.Row, 
 		}
 		text(c, commitWhen(c, tx, commit.Time), t.Type.Caption, muted).Shrink(0)
 	})
-	return b.Clicked()
+	return b.Clicked(), b
 }
 
 // commitNames are the branches and tags on a commit, the first commitRefs

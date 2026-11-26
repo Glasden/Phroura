@@ -855,7 +855,8 @@ func (a *App) do(action view.Action) {
 	case view.DoNewWorktree, view.DoRemoveWorktree:
 		a.worktreeAction(action)
 	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoChangeOpen, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll, view.DoDiffFork, view.DoDiffTurn, view.DoDiffRefs,
-		view.DoDiffMode, view.DoHistoryScope, view.DoHistoryMore, view.DoHistoryRetry, view.DoHistoryOpen, view.DoCompareClose:
+		view.DoDiffMode, view.DoHistoryScope, view.DoHistoryMore, view.DoHistoryRetry, view.DoHistoryOpen, view.DoCompareClose,
+		view.DoHistoryCopy:
 		a.changesAction(action)
 	case view.DoRevealDownload:
 		a.revealDownload(action.Path)
@@ -1016,7 +1017,7 @@ func (a *App) do(action view.Action) {
 		a.probeUsage(action.Agent, true)
 	case view.DoSpendRetry:
 		a.spendRetry()
-	case view.DoChatCopy:
+	case view.DoChatCopy, view.DoCopyText:
 		a.chatCopy(action.Name)
 	case view.DoChatLink:
 		a.chatLink(action.Session, action.Path)
@@ -1031,6 +1032,8 @@ func (a *App) do(action view.Action) {
 		a.tabMenu(action)
 	case view.DoInsertPath:
 		a.insertPath(action.Path)
+	case view.DoInsertCommit:
+		a.insertCommit(action.Name)
 	case view.DoOpenPath:
 		a.openTypedPath(action.Path, action.Tab)
 	case view.DoOpenComplete:

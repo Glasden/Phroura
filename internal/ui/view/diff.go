@@ -112,7 +112,7 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 			}
 		case d.Mode == DiffHistory:
 			if !historyHead(c, t, m, d, act, id) {
-				commits(c, t, d, act, open, "")
+				commits(c, t, m, d, id, act, open, "")
 				// A switch, a pull or a push goes from the header in
 				// History too: its line shows here.
 				gitJobLine(c, t, m, d, id)
@@ -126,7 +126,7 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 				return
 			}
 			if len(d.Files) == 0 {
-				diffClean(c, t, d, act, open)
+				diffClean(c, t, m, d, id, act, open)
 				gitJobLine(c, t, m, d, id)
 				return
 			}
@@ -156,7 +156,7 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 // agent narrowed the list to has none, or the working tree is clean, and
 // then the latest commits show under the word, which is where the changes
 // went.
-func diffClean(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), open func(string)) {
+func diffClean(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, act func(ActionKind), open func(string)) {
 	tx := locales.In(c.Locale())
 	if d.Filter != "" {
 		// Not the tree: what the agent narrowed the list to.
@@ -176,7 +176,7 @@ func diffClean(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), op
 	ui.Row(c).Shrink(0).Padding(theme.Space(1), theme.Space(4)).Children(func() {
 		text(c, tx.HistoryRecent(), t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium)
 	})
-	commits(c, t, d, act, open, "")
+	commits(c, t, m, d, id, act, open, "")
 }
 
 // diffHead is the header's second row over the changes (§9.8): what they
@@ -565,12 +565,13 @@ func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(base string,
 	if base == "" {
 		base = "HEAD"
 	}
-	label := tx.DiffBase(textsafe.Line(base, 32))
+	// A commit chosen as the base, from History, shows as its short hash.
+	label := tx.DiffBase(textsafe.Line(short(base), 32))
 	switch {
 	case d.Turn:
 		label = tx.DiffBaseTurn()
 	case d.Fork:
-		label = tx.DiffBaseFork(textsafe.Line(base, 32))
+		label = tx.DiffBaseFork(textsafe.Line(short(base), 32))
 	}
 	b := ui.ButtonBase(c.Key("base")).Height(t.Chip.Height).Shrink(1).MinWidth(0).Padding(0, theme.Space(1.5)).
 		Gap(theme.Space(1)).AlignItems(ui.Center).Radius(t.Chip.Radius).Label(tx.DiffBaseChoose())
@@ -794,6 +795,14 @@ func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Actio
 		// The body's room is the list's: no handle to share it.
 		list.Height(0).Grow(1).Shrink(1).MinHeight(0)
 	}
+	// What a row's menu chose, done once the rows are built: a write may
+	// change the list at once.
+	var menu func()
+	defer func() {
+		if menu != nil {
+			menu()
+		}
+	}()
 	list.Children(func() {
 		ui.Column(c).Padding(pad, 0).Gap(gap).Children(func() {
 			for gi, g := range groups {
@@ -801,14 +810,14 @@ func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Actio
 					diffGroupHead(c, t, m, d, id, g, groupFiles(d.Files, g), row)
 				}
 				if m.Settings.DiffTree {
-					diffTreeFiles(c, t, m, d, id, tree[gi], row, act)
+					diffTreeFiles(c, t, m, d, id, tree[gi], row, act, &menu)
 					continue
 				}
 				for i, f := range d.Files {
 					if d.Split && fileGroup(f) != g {
 						continue
 					}
-					diffFileRow(c, t, m, d, id, i, row, act)
+					diffFileRow(c, t, m, d, id, i, row, act, &menu)
 				}
 			}
 		})
@@ -842,8 +851,9 @@ func diffFileKey(f DiffFile) string {
 	return f.Path
 }
 
-// diffFileRow is file i's row of the flat list, height high.
-func diffFileRow(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, i int, height float32, act func(ActionKind)) {
+// diffFileRow is file i's row of the flat list, height high; what its menu
+// chooses goes into menu, to be done once the rows are built.
+func diffFileRow(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, i int, height float32, act func(ActionKind), menu *func()) {
 	f := d.Files[i]
 	key := diffFileKey(f)
 	b := ui.ButtonBase(c.Key(key)).Height(height).Shrink(0).Radius(t.Radius.Md).Padding(0, theme.Space(2)).
@@ -871,6 +881,7 @@ func diffFileRow(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, i
 			counts(c, t, f.Added, f.Removed)
 		}
 	})
+	fileRowMenu(c, m, d, id, f, b, menu)
 }
 
 // diffPath is a changed file's path in the list: its directory muted and

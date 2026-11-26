@@ -103,6 +103,8 @@ const (
 	// The user copied an image (§9.11.4), or that failed.
 	NoticeImageCopied
 	NoticeImageCopyFailed
+	// Reading a commit's message to copy it failed (§9.8).
+	NoticeCommitCopyFailed
 	// Files attached to a Chat went past ChatAttachMost (Count): those past it
 	// were left out (ADR-0025).
 	NoticeChatAttachMost
@@ -2259,8 +2261,10 @@ const (
 	DoBrowsePaste     // upload the files on the clipboard, if any, into folder Path
 	DoDownload        // save a copy of Path on this machine, where the user chooses
 	// DoInsertPath types Path into the shown session's input line, quoted
-	// for the shell, without Enter (§9.16).
+	// for the shell, without Enter, or into its Chat's box while that shows
+	// (§9.16); DoInsertCommit the commit hash Name the same way (§9.8).
 	DoInsertPath
+	DoInsertCommit
 	// DoBrowseProject shows the file browser of Project, at Dir, in the
 	// shown session's right island (§9.13, §9.17); Chat's directory sends
 	// only Dir.
@@ -2310,9 +2314,12 @@ const (
 	DoHistoryRetry
 	// DoHistoryOpen shows the changes of the commit Name, a hash History
 	// lists, in Tab; DoCompareClose shows the working tree's again, or the
-	// history the commit was opened from.
+	// history the commit was opened from. DoHistoryCopy puts the whole
+	// message of the commit Name on the clipboard, which the list doesn't
+	// carry (§9.8).
 	DoHistoryOpen
 	DoCompareClose
+	DoHistoryCopy
 	// DoDiffAll lists all of Tab's changes, not only those under the
 	// path an agent narrowed them to (Diff.Filter).
 	DoDiffAll
@@ -2411,8 +2418,10 @@ const (
 	// DoStatsShow opens Session's data tab and chooses it, the right island
 	// showing (ADR-0101): the user's doing only.
 	DoStatsShow
-	// DoChatCopy puts Name on the clipboard: a message of a Chat.
+	// DoChatCopy puts Name on the clipboard: a message of a Chat. DoCopyText
+	// puts Name there too: what a menu of the Git tab copies (§9.8).
 	DoChatCopy
+	DoCopyText
 	// DoChatLink opens Path, a link in a reply in Session's Chat, once it is parsed.
 	DoChatLink
 	// DoChatImage takes Image, an image a tool's result or a message of the user's

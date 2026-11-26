@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"phroura/internal/chanb"
 	"phroura/internal/gitgraph"
 	"phroura/internal/proto"
+	"phroura/internal/textsafe"
 	"phroura/internal/ui/view"
 )
 
@@ -115,6 +118,54 @@ func (a *App) readCommitMessage(tab *diffTab) {
 			}
 		})
 	})
+}
+
+// copyCommitMessage puts the whole message of the commit hash of tab's
+// repository on the clipboard (§9.8): read anew, as the list carries only
+// subjects, and made safe as Chat's text is to copy (textsafe.Reading). The
+// toast says how long it was, never the text; it says too when the read
+// failed, as nothing else would.
+func (a *App) copyCommitMessage(tab *diffTab, hash string) {
+	c := a.current
+	if !proto.ValidGitCommitHash(hash) || tab.diff.Repo == "" || c == nil || !a.live(c) || c.serveClient() == nil {
+		return
+	}
+	serve, repo := c.serveClient(), tab.diff.Repo
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+		defer cancel()
+		r, err := serve.GitLog(ctx, proto.GitLogParams{Repo: repo, Rev: hash, Limit: 1, Body: true})
+		text := ""
+		if err == nil && len(r.Commits) == 1 && r.Commits[0].Hash == hash {
+			text = commitMessage(r.Commits[0])
+		}
+		if text != "" {
+			// Off the UI thread: another program may hold the clipboard a while.
+			err = a.o.Platform.WriteClipboard(text)
+		}
+		a.o.Platform.Post(func() {
+			if a.shutdown {
+				return
+			}
+			if err != nil || text == "" {
+				// Never the error's text: the message may be in it.
+				a.logf("git: copying a commit's message failed (%T)", err)
+				a.notify(view.NoticeError, view.NoticeCommitCopyFailed)
+				return
+			}
+			a.copied("", utf8.RuneCountInString(text))
+		})
+	})
+}
+
+// commitMessage is c's whole message as it is copied: its subject, then its
+// body after a blank line, as git writes them.
+func commitMessage(c proto.GitCommit) string {
+	msg := c.Subject
+	if c.Body != nil && strings.TrimSpace(*c.Body) != "" {
+		msg += "\n\n" + *c.Body
+	}
+	return strings.TrimSpace(textsafe.Reading(msg))
 }
 
 // commitOf is a commit as the model has it. worktrees are the branches

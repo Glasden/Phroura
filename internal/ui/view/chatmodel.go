@@ -2,6 +2,7 @@ package view
 
 import (
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
@@ -323,6 +324,14 @@ type ChatPane struct {
 	// Draft is what the user is writing to the agent. The view edits it; the app
 	// empties it as the text goes to the terminal, and only then.
 	Draft string
+	// Inserts are texts the user put into the box from elsewhere, as a path or a
+	// commit (§9.16): Insert adds them, and the box takes them at its caret as it
+	// is next built, emptying them.
+	Inserts []string
+	// caret is where the box's caret was as it was last built, in runes, and caretIn
+	// says that the keyboard was in it: where Inserts go.
+	caret   int
+	caretIn bool
 	// Attachments are the files that go with the next send, in the order added
 	// (ADR-0025). The app keeps them, and empties them as Draft goes.
 	Attachments []ChatAttachment
@@ -532,6 +541,43 @@ func (p *ChatPane) chatSpec() proto.AgentSpec {
 // ReadOnly reports whether the agent's Chat has no composer.
 func (p *ChatPane) ReadOnly() bool {
 	return !p.chatSpec().ChatSend
+}
+
+// CanInsert says whether the box takes text from elsewhere now (§9.16): the Chat
+// shows with a box, and no send is on its way, which takes what the box holds.
+func (p *ChatPane) CanInsert() bool {
+	return p.On && !p.ReadOnly() && !p.Sending
+}
+
+// Insert puts s into the box at its caret as the box is next built, a space
+// either side where the text there has none, and reports whether the box takes
+// it: not while CanInsert says no.
+func (p *ChatPane) Insert(s string) bool {
+	if s == "" || !p.CanInsert() {
+		return false
+	}
+	p.Inserts = append(p.Inserts, s)
+	return true
+}
+
+// takeInserts puts what Insert kept into draft at caret, an offset in runes,
+// and returns the text and where the caret goes: after what went in.
+func takeInserts(draft string, caret int, inserts []string) (string, int) {
+	r := []rune(draft)
+	caret = min(max(caret, 0), len(r))
+	for _, s := range inserts {
+		if caret > 0 && !unicode.IsSpace(r[caret-1]) {
+			s = " " + s
+		}
+		if caret == len(r) || !unicode.IsSpace(r[caret]) {
+			// At the end too: what the user writes next is a word of its own.
+			s += " "
+		}
+		in := []rune(s)
+		r = append(r[:caret], append(in, r[caret:]...)...)
+		caret += len(in)
+	}
+	return string(r), caret
 }
 
 // EnterPrompt records that the user went into the prompt that shows now, armed, by

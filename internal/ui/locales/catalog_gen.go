@@ -8146,6 +8146,136 @@ func (msgs Messages) CommitLocal() string {
 	return Catalog.Format(msgs.locale, "commitLocal", nil)
 }
 
+// CommitCopyHash says "Copy commit hash"
+// in the language the app shows.
+//
+// Git tab, a commit's context menu and the commit view's short hash button:
+// copy the commit's full hash.
+func CommitCopyHash() string { return In(i18n.Locale()).CommitCopyHash() }
+
+// CommitCopyHash says "Copy commit hash"
+// in the language of msgs.
+//
+// Git tab, a commit's context menu and the commit view's short hash button:
+// copy the commit's full hash.
+func (msgs Messages) CommitCopyHash() string {
+	return Catalog.Format(msgs.locale, "commitCopyHash", nil)
+}
+
+// CommitCopyShort says "Copy short hash"
+// in the language the app shows.
+//
+// Git tab, a commit's context menu: copy the first seven digits of the
+// commit's hash.
+func CommitCopyShort() string { return In(i18n.Locale()).CommitCopyShort() }
+
+// CommitCopyShort says "Copy short hash"
+// in the language of msgs.
+//
+// Git tab, a commit's context menu: copy the first seven digits of the
+// commit's hash.
+func (msgs Messages) CommitCopyShort() string {
+	return Catalog.Format(msgs.locale, "commitCopyShort", nil)
+}
+
+// CommitCopySubject says "Copy subject"
+// in the language the app shows.
+//
+// Git tab, a commit's context menu: copy the first line of the commit's
+// message.
+func CommitCopySubject() string { return In(i18n.Locale()).CommitCopySubject() }
+
+// CommitCopySubject says "Copy subject"
+// in the language of msgs.
+//
+// Git tab, a commit's context menu: copy the first line of the commit's
+// message.
+func (msgs Messages) CommitCopySubject() string {
+	return Catalog.Format(msgs.locale, "commitCopySubject", nil)
+}
+
+// CommitCopyMessage says "Copy message"
+// in the language the app shows.
+//
+// Git tab, a commit's context menu and the commit view's button: copy the
+// commit's whole message, subject and body.
+func CommitCopyMessage() string { return In(i18n.Locale()).CommitCopyMessage() }
+
+// CommitCopyMessage says "Copy message"
+// in the language of msgs.
+//
+// Git tab, a commit's context menu and the commit view's button: copy the
+// commit's whole message, subject and body.
+func (msgs Messages) CommitCopyMessage() string {
+	return Catalog.Format(msgs.locale, "commitCopyMessage", nil)
+}
+
+// CommitInsertHash says "Insert hash in terminal"
+// in the language the app shows.
+//
+// Git tab, a commit's context menu: type the commit's hash into the
+// session's input line, without pressing Enter.
+func CommitInsertHash() string { return In(i18n.Locale()).CommitInsertHash() }
+
+// CommitInsertHash says "Insert hash in terminal"
+// in the language of msgs.
+//
+// Git tab, a commit's context menu: type the commit's hash into the
+// session's input line, without pressing Enter.
+func (msgs Messages) CommitInsertHash() string {
+	return Catalog.Format(msgs.locale, "commitInsertHash", nil)
+}
+
+// CommitInsertHashChat says "Insert hash in Chat"
+// in the language the app shows.
+//
+// Git tab, a commit's context menu, while the session shows its Chat: put
+// the commit's hash into the Chat's message box at its caret, without
+// sending.
+func CommitInsertHashChat() string { return In(i18n.Locale()).CommitInsertHashChat() }
+
+// CommitInsertHashChat says "Insert hash in Chat"
+// in the language of msgs.
+//
+// Git tab, a commit's context menu, while the session shows its Chat: put
+// the commit's hash into the Chat's message box at its caret, without
+// sending.
+func (msgs Messages) CommitInsertHashChat() string {
+	return Catalog.Format(msgs.locale, "commitInsertHashChat", nil)
+}
+
+// CommitCompareFrom says "Compare with this commit"
+// in the language the app shows.
+//
+// Git tab, a commit's context menu: show the changes view against this
+// commit, i.e. everything changed since it, committed or not.
+func CommitCompareFrom() string { return In(i18n.Locale()).CommitCompareFrom() }
+
+// CommitCompareFrom says "Compare with this commit"
+// in the language of msgs.
+//
+// Git tab, a commit's context menu: show the changes view against this
+// commit, i.e. everything changed since it, committed or not.
+func (msgs Messages) CommitCompareFrom() string {
+	return Catalog.Format(msgs.locale, "commitCompareFrom", nil)
+}
+
+// CommitHashTip says "Copy full hash {hash}"
+// in the language the app shows.
+//
+// Commit view: tooltip of the short hash, a button that copies the full
+// hash.
+func CommitHashTip(hash string) string { return In(i18n.Locale()).CommitHashTip(hash) }
+
+// CommitHashTip says "Copy full hash {hash}"
+// in the language of msgs.
+//
+// Commit view: tooltip of the short hash, a button that copies the full
+// hash.
+func (msgs Messages) CommitHashTip(hash string) string {
+	return Catalog.Format(msgs.locale, "commitHashTip", map[string]any{"hash": hash})
+}
+
 // HistoryWorktree says "{name} · checked out in another worktree"
 // in the language the app shows.
 //
@@ -10543,17 +10673,35 @@ func (msgs Messages) MenuOpen() string {
 // MenuInsertPath says "Insert path in terminal"
 // in the language the app shows.
 //
-// Context menu of a file browser entry: type its path into the session's
-// input line, without pressing Enter.
+// Context menu of a file browser entry or a Git tab's changed file: type
+// its path into the session's input line, without pressing Enter.
 func MenuInsertPath() string { return In(i18n.Locale()).MenuInsertPath() }
 
 // MenuInsertPath says "Insert path in terminal"
 // in the language of msgs.
 //
-// Context menu of a file browser entry: type its path into the session's
-// input line, without pressing Enter.
+// Context menu of a file browser entry or a Git tab's changed file: type
+// its path into the session's input line, without pressing Enter.
 func (msgs Messages) MenuInsertPath() string {
 	return Catalog.Format(msgs.locale, "menuInsertPath", nil)
+}
+
+// MenuInsertPathChat says "Insert path in Chat"
+// in the language the app shows.
+//
+// Context menu of a file browser entry or a Git tab's changed file, while
+// the session shows its Chat: put its path into the Chat's message box at
+// its caret, without sending.
+func MenuInsertPathChat() string { return In(i18n.Locale()).MenuInsertPathChat() }
+
+// MenuInsertPathChat says "Insert path in Chat"
+// in the language of msgs.
+//
+// Context menu of a file browser entry or a Git tab's changed file, while
+// the session shows its Chat: put its path into the Chat's message box at
+// its caret, without sending.
+func (msgs Messages) MenuInsertPathChat() string {
+	return Catalog.Format(msgs.locale, "menuInsertPathChat", nil)
 }
 
 // MenuShowChanges says "Show changes"
@@ -15776,6 +15924,22 @@ func NoticeImageCopyFailed() string { return In(i18n.Locale()).NoticeImageCopyFa
 // Toast: copying an image to the clipboard failed.
 func (msgs Messages) NoticeImageCopyFailed() string {
 	return Catalog.Format(msgs.locale, "noticeImageCopyFailed", nil)
+}
+
+// NoticeCommitCopyFailed says "Couldn't copy the commit message"
+// in the language the app shows.
+//
+// Toast: reading a commit's message from the server to copy it, or putting
+// it on the clipboard, failed.
+func NoticeCommitCopyFailed() string { return In(i18n.Locale()).NoticeCommitCopyFailed() }
+
+// NoticeCommitCopyFailed says "Couldn't copy the commit message"
+// in the language of msgs.
+//
+// Toast: reading a commit's message from the server to copy it, or putting
+// it on the clipboard, failed.
+func (msgs Messages) NoticeCommitCopyFailed() string {
+	return Catalog.Format(msgs.locale, "noticeCommitCopyFailed", nil)
 }
 
 // NoticeChatAttachMost says "{count, plural, one {A message takes at most # attachment; the rest weren't added} other {A message takes at most # a…"
@@ -35197,17 +35361,63 @@ func (msgs Messages) GitBranchSwitch() string {
 // GitBranchNewFrom says "New branch from here…"
 // in the language the app shows.
 //
-// Git tab, branch row menu: open the new-branch dialog starting at this
-// branch.
+// Git tab, branch row menu and a commit's context menu: open the new-branch
+// dialog starting at this branch or commit.
 func GitBranchNewFrom() string { return In(i18n.Locale()).GitBranchNewFrom() }
 
 // GitBranchNewFrom says "New branch from here…"
 // in the language of msgs.
 //
-// Git tab, branch row menu: open the new-branch dialog starting at this
-// branch.
+// Git tab, branch row menu and a commit's context menu: open the new-branch
+// dialog starting at this branch or commit.
 func (msgs Messages) GitBranchNewFrom() string {
 	return Catalog.Format(msgs.locale, "gitBranchNewFrom", nil)
+}
+
+// GitBranchCopyName says "Copy branch name"
+// in the language the app shows.
+//
+// Git tab, branch row menu: copy the branch's name.
+func GitBranchCopyName() string { return In(i18n.Locale()).GitBranchCopyName() }
+
+// GitBranchCopyName says "Copy branch name"
+// in the language of msgs.
+//
+// Git tab, branch row menu: copy the branch's name.
+func (msgs Messages) GitBranchCopyName() string {
+	return Catalog.Format(msgs.locale, "gitBranchCopyName", nil)
+}
+
+// GitFileOpen says "Open file"
+// in the language the app shows.
+//
+// Git tab, a changed file's context menu: open the file as it is now in the
+// file viewer.
+func GitFileOpen() string { return In(i18n.Locale()).GitFileOpen() }
+
+// GitFileOpen says "Open file"
+// in the language of msgs.
+//
+// Git tab, a changed file's context menu: open the file as it is now in the
+// file viewer.
+func (msgs Messages) GitFileOpen() string {
+	return Catalog.Format(msgs.locale, "gitFileOpen", nil)
+}
+
+// GitFileFolder says "Open containing folder"
+// in the language the app shows.
+//
+// Git tab, a changed file's context menu: show the folder that holds the
+// file in the file browser.
+func GitFileFolder() string { return In(i18n.Locale()).GitFileFolder() }
+
+// GitFileFolder says "Open containing folder"
+// in the language of msgs.
+//
+// Git tab, a changed file's context menu: show the folder that holds the
+// file in the file browser.
+func (msgs Messages) GitFileFolder() string {
+	return Catalog.Format(msgs.locale, "gitFileFolder", nil)
 }
 
 // GitBranchDelete says "Delete branch"
