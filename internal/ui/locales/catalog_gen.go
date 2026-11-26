@@ -19382,6 +19382,36 @@ func (msgs Messages) ChatPanelUncertainBody() string {
 	return Catalog.Format(msgs.locale, "chatPanelUncertainBody", nil)
 }
 
+// ChatPanelUnreadTitle says "Pressed, but the screen after it wasn’t read"
+// in the language the app shows.
+//
+// Notice in the prompt panel: the keys went in, and reading the screen
+// after them failed.
+func ChatPanelUnreadTitle() string { return In(i18n.Locale()).ChatPanelUnreadTitle() }
+
+// ChatPanelUnreadTitle says "Pressed, but the screen after it wasn’t read"
+// in the language of msgs.
+//
+// Notice in the prompt panel: the keys went in, and reading the screen
+// after them failed.
+func (msgs Messages) ChatPanelUnreadTitle() string {
+	return Catalog.Format(msgs.locale, "chatPanelUnreadTitle", nil)
+}
+
+// ChatPanelUnreadBody says "Look in the terminal before going on."
+// in the language the app shows.
+//
+// Body of the notice above.
+func ChatPanelUnreadBody() string { return In(i18n.Locale()).ChatPanelUnreadBody() }
+
+// ChatPanelUnreadBody says "Look in the terminal before going on."
+// in the language of msgs.
+//
+// Body of the notice above.
+func (msgs Messages) ChatPanelUnreadBody() string {
+	return Catalog.Format(msgs.locale, "chatPanelUnreadBody", nil)
+}
+
 // ChatPanelTerminalTitle says "Didn’t go; nothing was pressed"
 // in the language the app shows.
 //

@@ -129,8 +129,11 @@ const (
 	// ChatPromptOffline: the connection went: what was on its way may or may not have
 	// reached the terminal.
 	ChatPromptOffline
-	// ChatPromptUncertain: the server took too long to say whether it pressed the keys.
+	// ChatPromptUncertain: the server took too long to say whether it pressed the keys,
+	// or failed in a way that doesn't say.
 	ChatPromptUncertain
+	// ChatPromptUnread: the keys went, and no read of the screen after them came back.
+	ChatPromptUnread
 	// ChatPromptTerminal: anything else (copy-mode, the agent not in front, its state
 	// unknown, a failure): the user looks in the terminal.
 	ChatPromptTerminal
@@ -471,6 +474,10 @@ type ChatPane struct {
 	// its way: the box takes no other till it lands.
 	Send    ChatSend
 	Sending bool
+	// PromptSaid is what came of an answer the panel gave, where the panel can't say it
+	// (the prompt went, or shows as the terminal's rows), for a while: the status line
+	// says it, over the wait. ChatSendReady while there is nothing to say.
+	PromptSaid ChatSend
 	// Steer says whether the agent's process takes Phroura's submit chord, which lets
 	// what the user writes go as it runs, into its TUI's own queue (protocol §6.5's
 	// steer, ADR-0098): proto.SteerReady, SteerRestart or SteerSetup; "" for an agent

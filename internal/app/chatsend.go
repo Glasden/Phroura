@@ -30,6 +30,10 @@ type chatSendState struct {
 	// refused is what kept the last send back, while it shows; clear cancels it.
 	refused view.ChatSend
 	clear   func()
+	// saidClear ends what the status line says of the prompt panel's last answer
+	// (view.ChatPane.PromptSaid); said counts the sayings and their ends.
+	saidClear func()
+	said      int
 	// switching is the model picker's command that went, "" while none waits for its
 	// result (chatswitch.go); switchFrom is where the record ended as it went, and
 	// switchTimer cancels the wait's end. switchNext are the commands that go after it,
@@ -214,6 +218,33 @@ func (a *App) chatSendRefused(cs *chatState, why view.ChatSend) {
 	})
 }
 
+// chatPromptSay has the status line say what came of the prompt panel's answer, for as
+// long as a refusal shows, over the wait. UI thread.
+func (a *App) chatPromptSay(cs *chatState, why view.ChatSend) {
+	a.chatPromptUnsay(cs)
+	cs.pane.PromptSaid = why
+	// A timer whose fn was posted as it was stopped must not end what came after.
+	n := cs.send.said
+	cs.send.saidClear = a.after(chatRefusedFor, func() {
+		if cs.send.said != n {
+			return
+		}
+		a.chatPromptUnsay(cs)
+		if !a.shutdown {
+			a.AfterFrame()
+		}
+	})
+}
+
+// chatPromptUnsay takes it back: another answer, or the Chat gone on. UI thread.
+func (a *App) chatPromptUnsay(cs *chatState) {
+	cs.send.said++
+	if cs.send.saidClear != nil {
+		cs.send.saidClear()
+	}
+	cs.pane.PromptSaid, cs.send.saidClear = view.ChatSendReady, nil
+}
+
 func (a *App) chatSendClear(cs *chatState) {
 	if cs.send.clear != nil {
 		cs.send.clear()
@@ -225,6 +256,7 @@ func (a *App) chatSendClear(cs *chatState) {
 // or reads another record, or the user went to the terminal. UI thread.
 func (a *App) chatSendForget(cs *chatState) {
 	a.chatSendClear(cs)
+	a.chatPromptUnsay(cs)
 	a.chatSwitchEnd(cs)
 	cs.send.busy, cs.send.modelApplying, cs.send.serverAction = false, false, false
 	cs.send.gen++

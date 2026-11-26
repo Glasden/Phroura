@@ -1296,6 +1296,8 @@
   "chatPanelOfflineBody": "连上之后会重新读这个框，看过再决定要不要再答。",
   "chatPanelUncertainTitle": "不确定这一下按下去没有",
   "chatPanelUncertainBody": "回终端看一眼，再决定要不要再答。",
+  "chatPanelUnreadTitle": "按下去了，但没读到之后的屏幕",
+  "chatPanelUnreadBody": "回终端看一眼，再决定下一步。",
   "chatPanelTerminalTitle": "没有发出去，什么都没按",
   "chatPanelTerminalBody": "回终端看一眼。",
   "chatComposer": "给 agent 的消息",

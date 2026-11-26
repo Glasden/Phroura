@@ -588,3 +588,49 @@ func TestChatPanelRawWithNothingAbove(t *testing.T) {
 		t.Fatalf("no way to the whole screen: %q", tt.Texts())
 	}
 }
+
+// TestChatPanelEnterActTakesTheField: Enter answers with the field as it comes, which
+// the model may not have caught up with.
+func TestChatPanelEnterActTakesTheField(t *testing.T) {
+	tx := locales.In("en")
+	p := &ChatPane{PromptWords: "deny"}
+	s := ChatScreenClean(chatPanelPermission())
+	p.Prompt = ChatPrompt{Open: true, Screen: s, Box: 1}
+	f := s.Form
+	shown := chatPanelShown(proto.AgentClaude, f)
+	var got []ChatPromptAct
+	press := func(kind ChatPromptActKind, keys []string, option int, text string) {
+		got = append(got, ChatPromptAct{Kind: kind, Keys: keys, Option: option, Text: text})
+	}
+	a := chatPanelEnterAct(tx, p, f, shown, 0, "deny it")
+	if a.do == nil {
+		t.Fatal("Enter in the field does nothing")
+	}
+	a.do(press)
+	if len(got) != 1 || got[0].Kind != ChatPromptWords || got[0].Text != "deny it" || got[0].Option != -1 {
+		t.Fatalf("Enter with the field %q: %+v", "deny it", got)
+	}
+	// An empty field is the choice.
+	got = nil
+	chatPanelEnterAct(tx, p, f, shown, 0, " ").do(press)
+	if len(got) != 1 || got[0].Kind != ChatPromptKeysAnswer || got[0].Option != 0 {
+		t.Fatalf("Enter with the field empty: %+v", got)
+	}
+}
+
+// TestChatPanelSaidOverTheWait: what came of the panel's last answer shows in the status
+// line, over the wait, while the prompt is gone or in the terminal's rows.
+func TestChatPanelSaidOverTheWait(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _, _ := chatPanelRun(t, nil)
+	p := m.Chats[m.Shown]
+	tt.Frame()
+	if !tt.HasText(tx.ChatWaiting()) {
+		t.Fatalf("no wait in the status line: %q", tt.Texts())
+	}
+	p.PromptSaid = ChatSendPromptUnsure
+	tt.Frame()
+	if !tt.HasText(tx.ChatSendPromptUnsure()) || tt.HasText(tx.ChatWaiting()) {
+		t.Fatalf("the status line doesn't say what came of the answer: %q", tt.Texts())
+	}
+}

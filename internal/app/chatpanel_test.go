@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -290,18 +291,23 @@ func TestChatPanelFailureNotices(t *testing.T) {
 		reread       bool
 		id           string
 		want         view.ChatPromptNotice
+		// rearm: the 500 ms run again. Not for the same prompt read again after serve
+		// pressed nothing; for another, or after keys that may have gone.
+		rearm bool
 	}{
-		{"changed same", proto.ChatReasonChanged, nil, true, "one", view.ChatPromptRedrawn},
-		{"changed next", proto.ChatReasonChanged, nil, true, "two", view.ChatPromptChanged},
-		{"idle", proto.ChatReadyIdle, nil, true, "one", view.ChatPromptRedrawn},
-		{"running", proto.ChatReadyRunning, nil, true, "two", view.ChatPromptChanged},
-		{"draft", proto.ChatReadyDraft, nil, true, "one", view.ChatPromptDraft},
-		{"focus", proto.ChatReasonFocus, nil, true, "one", view.ChatPromptFocus},
-		{"unconfirmed", proto.ChatReasonUnconfirmed, nil, true, "two", view.ChatPromptUnconfirmed},
-		{"busy", proto.ChatReasonBusy, nil, false, "", view.ChatPromptBusy},
-		{"copy-mode", proto.ChatReadyInMode, nil, false, "", view.ChatPromptTerminal},
-		{"unknown", "future", nil, false, "", view.ChatPromptTerminal},
-		{"RPC error", "", proto.Errorf(proto.CodeInternalError, "answer sentinel"), false, "", view.ChatPromptTerminal},
+		{"changed same", proto.ChatReasonChanged, nil, true, "one", view.ChatPromptRedrawn, false},
+		{"changed next", proto.ChatReasonChanged, nil, true, "two", view.ChatPromptChanged, true},
+		{"idle", proto.ChatReadyIdle, nil, true, "one", view.ChatPromptRedrawn, false},
+		{"running", proto.ChatReadyRunning, nil, true, "two", view.ChatPromptChanged, true},
+		{"draft", proto.ChatReadyDraft, nil, true, "one", view.ChatPromptDraft, false},
+		{"focus", proto.ChatReasonFocus, nil, true, "one", view.ChatPromptFocus, false},
+		{"unconfirmed", proto.ChatReasonUnconfirmed, nil, true, "two", view.ChatPromptUnconfirmed, true},
+		{"busy", proto.ChatReasonBusy, nil, false, "", view.ChatPromptBusy, false},
+		{"copy-mode", proto.ChatReadyInMode, nil, false, "", view.ChatPromptTerminal, false},
+		{"unknown", "future", nil, false, "", view.ChatPromptTerminal, false},
+		{"refused before", "", proto.Errorf(proto.CodeInvalidParams, "answer sentinel"), false, "", view.ChatPromptTerminal, false},
+		// An error may come after the keys: it isn't known whether they went.
+		{"RPC error", "", proto.Errorf(proto.CodeInternalError, "answer sentinel"), true, "one", view.ChatPromptUncertain, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := nativePrompt("one", "a")
@@ -322,9 +328,7 @@ func TestChatPanelFailureNotices(t *testing.T) {
 				t.Fatalf("prompt %+v, calls %d", p.Prompt, len(calls))
 			}
 			read := len(h.f.promptReads()) == 2
-			// The same prompt drawn again keeps its 500 ms; any other is armed anew.
-			rearm := tc.reread && tc.want != view.ChatPromptRedrawn
-			if read != tc.reread || (p.Prompt.Since != start) != rearm || (p.Prompt.Box == 2) != (tc.id == "two") {
+			if read != tc.reread || (p.Prompt.Since != start) != tc.rearm || (p.Prompt.Box == 2) != (tc.id == "two") {
 				t.Fatalf("reread %v, prompt %+v", read, p.Prompt)
 			}
 		})
@@ -693,8 +697,8 @@ func TestChatPanelEscapeThenAnotherPrompt(t *testing.T) {
 		t.Fatalf("sent past another prompt: %+v", h.f.sendCalls())
 	}
 	if !p.Prompt.Native() || p.Prompt.Box != 2 || p.PromptWords != "" || p.Draft != "draft\n\nwords for one" ||
-		h.a.chats["one"].send.refused != view.ChatSendChanged {
-		t.Fatalf("prompt %+v, words %q, draft %q, refusal %v", p.Prompt, p.PromptWords, p.Draft, h.a.chats["one"].send.refused)
+		p.PromptSaid != view.ChatSendChanged {
+		t.Fatalf("prompt %+v, words %q, draft %q, said %v", p.Prompt, p.PromptWords, p.Draft, p.PromptSaid)
 	}
 }
 
@@ -724,13 +728,14 @@ func TestChatPanelFilledOtherwise(t *testing.T) {
 	h.f.answerPrompt(after)
 	h.act(view.ChatPromptAct{Kind: view.ChatPromptWordsNext, Token: before.Screen.Token, Text: p.PromptWords})
 	until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
-	if len(keys) != 0 || p.Prompt.Notice != view.ChatPromptUnconfirmed || p.Prompt.Since != start || p.PromptWords != "" {
+	if len(keys) != 0 || p.Prompt.Notice != view.ChatPromptUnconfirmed || p.Prompt.Since != start || p.PromptWords != "my answer" {
 		t.Fatalf("%d presses, prompt %+v, words %q", len(keys), p.Prompt, p.PromptWords)
 	}
 }
 
 func TestChatPanelFilled(t *testing.T) {
-	long := strings.Repeat("word ", 100)
+	long := strings.Repeat("word ", 500)
+	cut := string([]rune(long)[:proto.MaxChatFormTextChars-1]) + "…"
 	for _, tc := range []struct {
 		read, sent string
 		want       bool
@@ -739,8 +744,12 @@ func TestChatPanelFilled(t *testing.T) {
 		{"my\nanswer ", "my answer", true},
 		{"", "", false},
 		{"someone else's", "my answer", false},
-		{long[:40] + "…", long, true},
-		{"other…", long, false},
+		// Cut by the server: its start, to the limit.
+		{cut, long, true},
+		{cut, "other " + long, false},
+		// Shorter than the limit, an ellipsis is what someone wrote.
+		{long[:40] + "…", long, false},
+		{"wait…", "wait for me", false},
 		{"…", long, false},
 	} {
 		if got := chatPanelFilled(tc.read, tc.sent); got != tc.want {
@@ -779,8 +788,8 @@ func TestChatPanelOutcomes(t *testing.T) {
 			h.f.answerPrompt(chatPromptNone(30))
 			h.a.chatPanelFailed(h.panelOp(), tc.reason, tc.err)
 			until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
-			if p.Prompt.Open || h.a.chats["one"].send.refused != tc.want {
-				t.Fatalf("prompt %+v, refusal %v", p.Prompt, h.a.chats["one"].send.refused)
+			if p.Prompt.Open || p.PromptSaid != tc.want {
+				t.Fatalf("prompt %+v, said %v", p.Prompt, p.PromptSaid)
 			}
 		})
 	}
@@ -818,7 +827,145 @@ func TestChatPanelFilledThenGone(t *testing.T) {
 	h.f.answerPrompt(chatPromptNone(30))
 	h.act(view.ChatPromptAct{Kind: view.ChatPromptWordsNext, Token: before.Screen.Token, Text: p.PromptWords})
 	until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
-	if len(keys) != 0 || p.Prompt.Open || h.a.chats["one"].send.refused != view.ChatSendPromptUnsure {
-		t.Fatalf("%d presses, prompt %+v, refusal %v", len(keys), p.Prompt, h.a.chats["one"].send.refused)
+	if len(keys) != 0 || p.Prompt.Open || p.PromptSaid != view.ChatSendPromptUnsure {
+		t.Fatalf("%d presses, prompt %+v, said %v", len(keys), p.Prompt, p.PromptSaid)
+	}
+}
+
+// TestChatPanelLateTimerIsDropped: a timer of an earlier step whose fn was posted as it
+// was stopped does nothing: here the reread's deadline after the read came, as the
+// filled page's next key is on its way, which must go once.
+func TestChatPanelLateTimerIsDropped(t *testing.T) {
+	before, filled := nativePrompt("one", "a"), nativePrompt("one", "b")
+	const words = "my answer"
+	for _, res := range []proto.ChatPromptResult{before, filled} {
+		f := res.Screen.Form
+		f.Multi, f.Next = true, []string{"Enter"}
+		f.Input = &proto.ChatFormInput{Kind: proto.ChatFormInputAnswer}
+		f.Options[0].Checked = new(false)
+	}
+	filled.Screen.Form.Input.Text, filled.Screen.Form.Input.Checked = words, new(true)
+	h, p := panelHarness(t, before)
+	p.PromptWords = words
+	var presses atomic.Int32
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	h.f.mu.Lock()
+	h.f.keys = func(proto.ChatKeysParams) (proto.ChatActionResult, error) {
+		presses.Add(1)
+		<-release
+		return proto.ChatActionResult{Sent: true}, nil
+	}
+	h.f.fill = func(proto.ChatFillParams) (proto.ChatSendResult, error) { return proto.ChatSendResult{Sent: true}, nil }
+	h.f.mu.Unlock()
+	h.f.answerPrompt(filled, chatPromptNone(30))
+	h.act(view.ChatPromptAct{Kind: view.ChatPromptWordsNext, Token: before.Screen.Token, Text: words})
+	until(t, h.p.drain, func() bool { return presses.Load() == 1 })
+	var late *fakeTimer
+	for _, timer := range *h.timers {
+		if timer.d == chatPanelReadLimit && timer.stopped {
+			late = timer
+		}
+	}
+	if late == nil {
+		t.Fatal("no stopped deadline of the reread")
+	}
+	late.fn()
+	h.p.drain()
+	release <- struct{}{}
+	until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
+	time.Sleep(20 * time.Millisecond)
+	h.p.drain()
+	if n := presses.Load(); n != 1 {
+		t.Fatalf("the next key went %d times", n)
+	}
+}
+
+// TestChatPanelEscapeThenAlike: after the Esc, a read of none, then a prompt just like
+// the one closed, then idle: that prompt was another, and the words don't go past it.
+func TestChatPanelEscapeThenAlike(t *testing.T) {
+	before := nativePrompt("one", "a")
+	agent := proto.PaneAgent{Kind: proto.AgentClaude, PID: 4712, State: proto.StateWaiting, TranscriptPath: chatRecord}
+	before.Agent = &agent
+	h, p := panelHarness(t, before)
+	p.PromptWords = "words for one"
+	running, idle := chatPromptNone(30), chatPromptNone(30)
+	next, end := agent, agent
+	next.State, end.State = proto.StateRunning, proto.StateIdle
+	running.Agent, idle.Agent = &next, &end
+	h.f.answerPrompt(running, before, idle)
+	h.act(view.ChatPromptAct{Kind: view.ChatPromptWords, Token: before.Screen.Token, Text: p.PromptWords})
+	until(t, h.p.drain, func() bool {
+		if h.panelHasTimer(chatPromptEvery) {
+			h.panelFire(t, chatPromptEvery)
+		}
+		return p.Prompt.Doing == view.ChatPromptIdle
+	})
+	if len(h.f.sendCalls()) != 0 || p.PromptSaid != view.ChatSendChanged || p.Draft != "words for one" {
+		t.Fatalf("sends %+v, said %v, draft %q", h.f.sendCalls(), p.PromptSaid, p.Draft)
+	}
+}
+
+// TestChatPanelRefusalReadDeadline: the one read after serve kept the keys back is
+// bounded too, and what serve said stands when it doesn't come.
+func TestChatPanelRefusalReadDeadline(t *testing.T) {
+	before := nativePrompt("one", "a")
+	h, p := panelHarness(t, before)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	h.f.mu.Lock()
+	h.f.keys = func(proto.ChatKeysParams) (proto.ChatActionResult, error) {
+		return proto.ChatActionResult{Reason: proto.ChatReasonChanged}, nil
+	}
+	h.f.prompt = func(proto.ChatPromptParams) (proto.ChatPromptResult, error) {
+		<-release
+		return chatPromptNone(30), nil
+	}
+	h.f.mu.Unlock()
+	h.act(view.ChatPromptAct{Kind: view.ChatPromptKeysAnswer, Token: before.Screen.Token, Keys: []string{"1"}})
+	until(t, h.p.drain, func() bool { return h.panelHasTimer(chatPanelReadLimit) })
+	h.panelFire(t, chatPanelReadLimit)
+	if p.Prompt.Doing != view.ChatPromptIdle || !p.Prompt.Native() || p.Prompt.Notice != view.ChatPromptChanged {
+		t.Fatalf("prompt after the deadline %+v", p.Prompt)
+	}
+}
+
+// TestChatPanelUnread: keys that went, and a read after them that failed: the panel
+// says the keys went and the rest isn't known, not that nothing was pressed.
+func TestChatPanelUnread(t *testing.T) {
+	before := nativePrompt("one", "a")
+	h, p := panelHarness(t, before)
+	h.f.mu.Lock()
+	h.f.keys = func(proto.ChatKeysParams) (proto.ChatActionResult, error) {
+		return proto.ChatActionResult{Sent: true}, nil
+	}
+	h.f.prompt = func(proto.ChatPromptParams) (proto.ChatPromptResult, error) {
+		return proto.ChatPromptResult{}, proto.Errorf(proto.CodeInternalError, "read sentinel")
+	}
+	h.f.mu.Unlock()
+	h.act(view.ChatPromptAct{Kind: view.ChatPromptKeysAnswer, Token: before.Screen.Token, Keys: []string{"1"}})
+	until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
+	if p.Prompt.Notice != view.ChatPromptUnread {
+		t.Fatalf("prompt %+v", p.Prompt)
+	}
+}
+
+// TestChatPanelWordsAsEnterTook: what goes back to the panel's field is the words as
+// Enter took them, not what the model had of the field before its last keys.
+func TestChatPanelWordsAsEnterTook(t *testing.T) {
+	before := nativePrompt("one", "a")
+	before.Screen.Form.Input = &proto.ChatFormInput{Kind: proto.ChatFormInputAnswer, Submit: true}
+	h, p := panelHarness(t, before)
+	p.PromptWords = "wait for"
+	h.f.mu.Lock()
+	h.f.fill = func(proto.ChatFillParams) (proto.ChatSendResult, error) {
+		return proto.ChatSendResult{Reason: proto.ChatReadyDraft}, nil
+	}
+	h.f.mu.Unlock()
+	h.f.answerPrompt(before)
+	h.act(view.ChatPromptAct{Kind: view.ChatPromptWords, Token: before.Screen.Token, Text: "wait for me to check"})
+	until(t, h.p.drain, func() bool { return p.Prompt.Doing == view.ChatPromptIdle })
+	if p.PromptWords != "wait for me to check" || p.Prompt.Notice != view.ChatPromptDraft {
+		t.Fatalf("words %q, prompt %+v", p.PromptWords, p.Prompt)
 	}
 }

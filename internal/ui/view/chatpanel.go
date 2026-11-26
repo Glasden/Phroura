@@ -163,12 +163,7 @@ func chatPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name strin
 				if !can || p.Prompt.Box != box || p.Prompt.Doing != ChatPromptIdle || p.Prompt.Hold {
 					return
 				}
-				sel := st.sel
-				if strings.TrimSpace(text) != "" && !f.Multi {
-					// Writing another answer takes the place of a choice.
-					sel = -1
-				}
-				if a := chatPanelAct(tx, p, f, shown, sel, text); a.do != nil {
+				if a := chatPanelEnterAct(tx, p, f, shown, st.sel, text); a.do != nil {
 					a.do(press)
 				}
 			}
@@ -298,6 +293,16 @@ type chatPanelAction struct {
 	busy  bool
 	// do answers through press; nil when the button can't.
 	do func(press func(kind ChatPromptActKind, keys []string, option int, text string))
+}
+
+// chatPanelEnterAct is what Enter in the panel's field does, with text, what the field
+// holds as Enter comes: the model may not have it yet, nor the button its action.
+func chatPanelEnterAct(tx locales.Messages, p *ChatPane, f *proto.ChatForm, shown []int, sel int, text string) chatPanelAction {
+	if strings.TrimSpace(text) != "" && !f.Multi {
+		// Writing another answer takes the place of a choice.
+		sel = -1
+	}
+	return chatPanelAct(tx, p, f, shown, sel, text)
 }
 
 // chatPanelAct is what the button does with the option chosen, sel, and the other
@@ -439,6 +444,8 @@ func chatPanelNotice(c *ui.Context, t *theme.Tokens, tx locales.Messages, n Chat
 		ic, title, body = icons.WifiOff, tx.ChatPanelOfflineTitle(), tx.ChatPanelOfflineBody()
 	case ChatPromptUncertain:
 		ic, title, body = icons.SquareTerminal, tx.ChatPanelUncertainTitle(), tx.ChatPanelUncertainBody()
+	case ChatPromptUnread:
+		ic, title, body = icons.SquareTerminal, tx.ChatPanelUnreadTitle(), tx.ChatPanelUnreadBody()
 	default:
 		ic, title, body = icons.Info, tx.ChatPanelTerminalTitle(), tx.ChatPanelTerminalBody()
 	}

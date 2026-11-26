@@ -20,7 +20,7 @@ import (
 func chatSendRetry(s ChatSend) bool {
 	switch s {
 	case ChatSendReady, ChatSendAway, ChatSendMode, ChatSendComposer, ChatSendCommand, ChatSendFailed, ChatSendSwitchLost, ChatModelChanged,
-		ChatQueueDelivered, ChatSendPromptMissed, ChatSendPromptUnsure:
+		ChatQueueDelivered:
 		return true
 	}
 	return false
@@ -443,7 +443,10 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	// into the prompt.
 	hint := chatGoIn(m, p, name) && p.Draft != ""
 	steer, steerSetup := chatSteerWhy(tx, p)
-	if !(waiting && !answer) && !refused && !failed && !hint && steer == "" {
+	// What came of the panel's last answer, for the few seconds it shows, comes before
+	// the wait: the wait is what it is about.
+	said := p.PromptSaid != ChatSendReady
+	if !said && !(waiting && !answer) && !refused && !failed && !hint && steer == "" {
 		return
 	}
 	say := func(s string) {
@@ -452,6 +455,8 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	ui.Row(c.Key("chat-status")).Height(t.Height.Compact).AlignItems(ui.Center).Gap(t.Space(2)).
 		Padding(0, t.Space(1), 0, t.Space(3.5)).Children(func() {
 		switch {
+		case said:
+			say(chatSendWord(tx, p.PromptSaid))
 		case waiting && !answer:
 			dot(c, 6, t.Color.AccentDot)
 			say(tx.ChatWaiting())
