@@ -17,7 +17,7 @@ S7_ROOT=<同一目录> python3 -I internal/app/testdata/l3chat/prep_claude.py do
 
 ## agy
 
-假 HOME 只把 `antigravity-oauth-token`、`installation_id` 链到真实的 `~/.gemini/antigravity-cli`，brain 等都留在假 HOME 里，用完删掉，真实的 `~/.gemini` 不写。用本机账号的真实模型，会消耗额度。`L3_AGY_ROOT` 要短（agy 的 socket 在下面），而且不能是符号链接。脚本把 agy 切到会问命令权限的默认模式（Shift+Tab 轮到底栏没有模式名）。
+假 HOME 只把 `antigravity-oauth-token`、`installation_id` 链到真实的 `~/.gemini/antigravity-cli`，brain 等都留在假 HOME 里，用完删掉，真实的 `~/.gemini` 不写。用本机账号的真实模型，会消耗额度。`L3_AGY_ROOT` 要短（agy 的 socket 在下面），可以是符号链接（serve 按文件身份比记录路径，第 3 级就经链接跑过）。脚本把 agy 切到会问命令权限的默认模式（Shift+Tab 轮到底栏没有模式名）。
 
 ```sh
 mkdir -m 700 /tmp/<短名>

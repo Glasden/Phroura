@@ -254,9 +254,13 @@ func (l *liveChat) noteFallback() {
 	fallback := pr.Open && !pr.Native()
 	if fallback && !l.inFallback {
 		l.shots++
-		screen := l.tmux("capture-pane", "-p", "-t", "="+l.rig.Session+":")
+		target := "=" + l.rig.Session + ":"
+		screen := l.tmux("capture-pane", "-p", "-t", target)
+		cursor := l.tmux("display-message", "-p", "-t", target, "#{pane_width}x#{pane_height}, cursor #{cursor_x},#{cursor_y} shown #{cursor_flag}, bracketed paste #{bracket_paste_flag}, focus #{pane_focus_in}")
 		name := filepath.Join(dir, fmt.Sprintf("fallback-%02d.txt", l.shots))
-		_ = os.WriteFile(name, []byte(fmt.Sprintf("box %d, waiting %q, since %v\n\n%s", pr.Box, pr.Waiting, time.Since(pr.Since).Round(time.Millisecond), screen)), 0o600)
+		_ = os.WriteFile(name, []byte(fmt.Sprintf("box %d, waiting %q, since %v; %s\n\n%s", pr.Box, pr.Waiting, time.Since(pr.Since).Round(time.Millisecond), strings.TrimSpace(cursor), screen)), 0o600)
+		// The cells' styles too: a TUI may draw its cursor as a reversed cell.
+		_ = os.WriteFile(strings.TrimSuffix(name, ".txt")+".ansi", []byte(l.tmux("capture-pane", "-e", "-p", "-t", target)), 0o600)
 		l.t.Logf("fallback %d kept: %s", l.shots, name)
 	}
 	l.inFallback = fallback
