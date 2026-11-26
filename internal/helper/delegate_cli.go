@@ -1300,8 +1300,8 @@ func (c *cli) sendDelegation(args []string) int {
 	}
 	changes := ""
 	if f.bools["changes"] {
-		var end proto.FactsSnapshot
-		if !delegateReadJSON(root, proto.SpawnEndFile, &end) {
+		end, ok := readDelegationEnd(root)
+		if !ok {
 			root.Close()
 			return c.delegationFailure("cannot compute changes without end.json", "phroura show "+m.Name)
 		}

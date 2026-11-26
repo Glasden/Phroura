@@ -418,11 +418,11 @@ func TestDelegateCLIShowTUILaterTurn(t *testing.T) {
 	for i := 1; i <= 2; i++ {
 		at := e.now().Add(time.Duration(-30+i*5) * time.Second)
 		turn := fmt.Sprintf("turn-%d", i)
-		event := fmt.Sprintf("%04x", i)
+		event := fmt.Sprintf("%032x", i)
 		if err := spawnAppend(root, proto.SpawnEvent{E: event, At: at.Format(time.RFC3339Nano), Via: proto.SpawnViaHook, Phase: proto.SpawnPhaseStart, State: proto.SpawnStateRunning, SessionID: "agent-session", TurnID: turn, Transcript: transcript}); err != nil {
 			t.Fatal(err)
 		}
-		event = fmt.Sprintf("%04x", i+10)
+		event = fmt.Sprintf("%032x", i+10)
 		if ok, _ := spawnHookReply(root, event, fmt.Sprintf("STATUS: done\nTurn %d.\n", i)); !ok {
 			t.Fatal("reply")
 		}

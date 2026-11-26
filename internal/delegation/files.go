@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"time"
@@ -130,7 +131,29 @@ func NeedsUserMark(dir string) string {
 }
 
 func notificationMark(dir, name string) string {
-	data, _ := os.ReadFile(path.Join(dir, name))
+	const maxMark = 64 // RFC3339Nano timestamps and 32-byte event IDs
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	before, err := root.Lstat(name)
+	if err != nil || !before.Mode().IsRegular() || before.Size() > maxMark {
+		return ""
+	}
+	f, err := openFactsFile(root, name)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(before, info) {
+		return ""
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxMark+1))
+	if err != nil || len(data) > maxMark {
+		return ""
+	}
 	return string(data)
 }
 

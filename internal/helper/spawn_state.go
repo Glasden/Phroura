@@ -42,6 +42,8 @@ type spawnOutcome struct {
 	ReplyE                      string
 	BackgroundPending           bool
 	QuietEvent                  string
+	SettledAt                   time.Time
+	PinnedEnd                   bool
 }
 type spawnProcess struct {
 	Comm, State, Start string
@@ -330,19 +332,19 @@ func spawnEvaluateTurn(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnPr
 	} else {
 		events = spawnEvents(root)
 	}
-	return spawnEvaluateTurnEvents(e, root, meta, prior, target, events, false)
+	return spawnEvaluateTurnEvents(e, root, meta, prior, target, events)
 }
 
-func spawnEvaluateTurnEvents(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe, target int, events []proto.SpawnEvent, delegate bool) spawnOutcome {
+func spawnEvaluateTurnEvents(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe, target int, events []proto.SpawnEvent) spawnOutcome {
 	var fold spawnFold
 	if meta.Mode == proto.SpawnModeTUI {
-		fold = foldSpawnTurnEvents(events, delegate)
+		fold = foldSpawnTurns(events)
 	}
 	// A concluded target is delivered without consulting /proc at all. This
 	// also keeps offline/sandbox joins independent of process visibility.
 	if meta.Mode == proto.SpawnModeTUI && target > 0 {
 		pending := spawnOutcome{SpawnJoinResult: proto.SpawnJoinResult{ID: meta.ID, Session: meta.Session, AgentSessionID: meta.Resume, State: proto.SpawnStateRunning}, Probe: prior}
-		pending = spawnEvaluateTUI(e, root, meta, prior, target, events, fold, pending, delegate)
+		pending = spawnEvaluateTUI(e, root, meta, prior, target, events, fold, pending)
 		if pending.State == proto.SpawnStateIdle || pending.State == proto.SpawnStateInterrupted {
 			return pending
 		}
@@ -352,9 +354,9 @@ func spawnEvaluateTurnEvents(e Env, root *os.Root, meta proto.SpawnMeta, prior s
 	if meta.Mode != proto.SpawnModeTUI {
 		return r
 	}
-	return spawnEvaluateTUI(e, root, meta, prior, target, events, fold, r, delegate)
+	return spawnEvaluateTUI(e, root, meta, prior, target, events, fold, r)
 }
-func spawnEvaluateTUI(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe, target int, events []proto.SpawnEvent, fold spawnFold, r spawnOutcome, delegate bool) spawnOutcome {
+func spawnEvaluateTUI(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe, target int, events []proto.SpawnEvent, fold spawnFold, r spawnOutcome) spawnOutcome {
 	r.ProcessState, r.ProcessReason = r.State, r.Reason
 	// The process probe and transcript cache have independent invalidation rules.
 	r.Probe.TranscriptAt, r.Probe.TranscriptEvent = prior.TranscriptAt, prior.TranscriptEvent
@@ -375,24 +377,10 @@ func spawnEvaluateTUI(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnPro
 	if number > 0 && number <= len(fold.Turns) {
 		t := &fold.Turns[number-1]
 		latest := number == len(fold.Turns)
-		var state, reason, errText string
-		var background bool
-		if delegate {
-			r.Subagents = t.delegation.subagentsAtReply()
-		}
-		if delegate && (!t.delegation.endAt.IsZero() || t.Interrupted) {
-			r = evaluateDelegationHookTurn(e.now(), root, fold, t, latest, gone || r.State == proto.SpawnStateFailed, reader, r)
-			if r.State == proto.SpawnStateIdle || r.State == proto.SpawnStateInterrupted {
-				return r
-			}
-		} else {
-			state, reason, r.Reply, errText, background = spawnTurnConclusion(e.now(), fold, t, latest, gone, reader, &r.Probe)
-		}
+		state, reason, transcriptReply, errText, background := spawnTurnConclusion(e.now(), fold, t, latest, gone, reader, &r.Probe)
 		if state != "" {
-			r.Background, r.Error = background, errText
-			if !delegate {
-				r.Subagents = t.Subagents
-			}
+			r.Background, r.Subagents, r.Error = background, t.Subagents, errText
+			r.Reply = transcriptReply
 			if target > 0 && t.ReplyE != "" {
 				r = spawnReadTurnReply(root, t, r)
 			}
@@ -426,8 +414,7 @@ func spawnEvaluateTUI(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnPro
 		}
 		if !gone && r.State != proto.SpawnStateFailed && r.Reason != proto.SpawnReasonSuspended {
 			r.State, r.Reason = t.State, ""
-			if (!delegate && (!t.EndAt.IsZero() || !t.BgAt.IsZero())) ||
-				(delegate && !t.delegation.endAt.IsZero() && !t.delegation.active) {
+			if !t.EndAt.IsZero() || !t.BgAt.IsZero() {
 				r.State = proto.SpawnStateRunning
 			}
 		}

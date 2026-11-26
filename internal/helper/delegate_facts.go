@@ -39,12 +39,12 @@ func sharedDelegations(env Env, meta proto.SpawnMeta, base, end proto.FactsSnaps
 		if err != nil {
 			continue
 		}
-		var otherBase, otherEnd proto.FactsSnapshot
+		var otherBase proto.FactsSnapshot
 		hasBase := delegateReadJSON(root, proto.SpawnBaseFile, &otherBase)
 		// A missing end is still running; an unreadable or malformed end is not
 		// evidence of a running round, so skip it rather than invent overlap.
 		_, statErr := root.Lstat(proto.SpawnEndFile)
-		hasEnd := delegateReadJSON(root, proto.SpawnEndFile, &otherEnd)
+		otherEnd, hasEnd := readDelegationEnd(root)
 		root.Close()
 		if !hasBase || otherBase.Root != base.Root || !hasEnd && !os.IsNotExist(statErr) {
 			continue

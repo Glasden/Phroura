@@ -64,12 +64,21 @@ const NeedsUserAfter = 60 * time.Second
 // an event before a waiter reports it as quiet.
 const QuietAfter = 30 * time.Minute
 
-// WaitingForBackground applies §7.8 after a hook end has settled. A running
-// continuation counts as outstanding work, but cannot trigger a quiet notice.
-func WaitingForBackground(now time.Time, reply string, background, subagentsRunning bool, end, subagentsStopped time.Time) bool {
-	status, _ := ParseClaim(reply)
-	return status == "" && (background || subagentsRunning ||
-		subagentsStopped.After(end) && now.Sub(subagentsStopped) < 10*time.Second)
+// SettlementDeadline applies §7.8 to an ended segment. An outstanding task
+// without a STATUS has no deadline. ready is when the end itself has settled.
+func SettlementDeadline(ready, end, subagentsStopped time.Time, hasStatus, background, subagentsRunning bool) time.Time {
+	if hasStatus {
+		return ready
+	}
+	if background || subagentsRunning {
+		return time.Time{}
+	}
+	if subagentsStopped.After(end) {
+		if grace := subagentsStopped.Add(10 * time.Second); grace.After(ready) {
+			return grace
+		}
+	}
+	return ready
 }
 
 // NeedsChecks reports whether the first turn has delivered a reply.

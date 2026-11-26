@@ -131,20 +131,24 @@ func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full
 		events = spawnAllEvents(root)
 		env.Facts.UserTurns = max(0, len(foldSpawnTurns(events).Turns)-1)
 	}
-	var base, end proto.FactsSnapshot
+	var base proto.FactsSnapshot
 	hasBase := delegateReadJSON(root, proto.SpawnBaseFile, &base)
-	hasEnd := delegateReadJSON(root, proto.SpawnEndFile, &end)
+	end, hasEnd := readDelegationEnd(root)
 	if !hasEnd {
-		end = delegationGit(c.env).Snapshot(context.Background(), m.CWD, now)
+		at := obs.spawn.SettledAt
+		if at.IsZero() {
+			at = now
+		}
+		end = delegationGit(c.env).Snapshot(context.Background(), m.CWD, at)
 		if delegationSettled(obs.verdict) {
 			end.Late = true
 			delegationEndReply(&end, m, obs.outcome, obs.spawn)
 			if dir, err := spawnPath(c.env, m.ID); err == nil {
 				data, _ := json.Marshal(end)
 				_, _ = delegation.WriteOnce(dir, proto.SpawnEndFile, data)
-				var published proto.FactsSnapshot
-				if hasEnd = delegateReadJSON(root, proto.SpawnEndFile, &published); hasEnd {
+				if published, ok := readDelegationEnd(root); ok {
 					end = published
+					hasEnd = true
 				}
 			}
 		}
@@ -208,7 +212,7 @@ func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full
 	return env, reply
 }
 
-func (c *cli) claimDelegationQuiet(m proto.SpawnMeta, dir, event string) (bool, error) {
+func (c *cli) claimDelegationQuiet(m proto.SpawnMeta, dir, event string, probe spawnProbe) (bool, error) {
 	return delegation.ClaimQuiet(dir, event, func() bool {
 		// Checks or git for another result may have delayed this batch. A
 		// stale observer cannot replace the marker for a newer quiet period.
@@ -217,11 +221,12 @@ func (c *cli) claimDelegationQuiet(m proto.SpawnMeta, dir, event string) (bool, 
 			return false
 		}
 		defer root.Close()
-		events := spawnAllEvents(root)
-		var end proto.FactsSnapshot
-		var exit proto.SpawnExit
-		return len(events) > 0 && events[len(events)-1].E == event &&
-			!delegateReadJSON(root, proto.SpawnEndFile, &end) && !spawnJSON(root, proto.SpawnExitFile, &exit)
+		o, r := delegationOutcome(c.env, root, m, probe)
+		if r.QuietEvent != event || delegation.Verdict(o, nil, c.env.now()) != proto.VerdictWorking {
+			return false
+		}
+		presets, _ := c.readPublishedPresets()
+		return !presets.QuietRemindOff
 	})
 }
 
@@ -370,7 +375,7 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 			for _, item := range prepared {
 				obs, dir := item.observation, item.dir
 				if obs.quiet {
-					ok, err := c.claimDelegationQuiet(obs.meta, dir, obs.spawn.QuietEvent)
+					ok, err := c.claimDelegationQuiet(obs.meta, dir, obs.spawn.QuietEvent, obs.spawn.Probe)
 					if err != nil && ok {
 						c.stderr.printf("phroura: cannot mark this quiet period as read here; another wait may report it again\n")
 					}

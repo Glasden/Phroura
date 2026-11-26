@@ -182,6 +182,7 @@ func TestDelegationSettlementStatusAndForcedEnd(t *testing.T) {
 				}
 			case "interrupt":
 				appendDelegationEvents(t, root, stamped(turnEvent(proto.SpawnPhaseInterrupt, "first"), now.Format(time.RFC3339Nano)))
+				*now = now.Add(time.Second)
 			}
 			code, out, stderr := runCLI(t, e, "show", m.Name, "--json")
 			var env proto.DelegationEnvelope

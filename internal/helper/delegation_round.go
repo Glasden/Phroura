@@ -69,59 +69,31 @@ func delegationBlocked(events []proto.SpawnEvent, reason string) time.Time {
 	return at
 }
 
-// evaluateDelegationHookTurn applies the delegation rule after the shared fold
-// has assigned the hook events and replies to the first turn.
-func evaluateDelegationHookTurn(now time.Time, root *os.Root, fold spawnFold, t *spawnTurn, latest, gone bool, reader turnReporter, r spawnOutcome) spawnOutcome {
-	d := t.delegation
-	forced := !latest || gone || t.Interrupted || t.Failed
-	if !forced && now.Sub(d.settleFrom) < time.Second {
-		return r
-	}
-	r = spawnReadTurnReply(root, t, r)
-	if r.Reply == "" && !d.active && !t.Failed && !t.Interrupted && latest && reader != nil {
-		if reply, ok := reader.ReplyFromTranscript(fold.Transcript, t.lastID()); ok {
-			r.Reply, r.ReplyTruncated = cutSpawnText(reply, proto.MaxSpawnReplyBytes)
-			r.ReplyE = ""
-		}
-	}
-	r.Background = d.background
-	if !forced && delegation.WaitingForBackground(now, r.Reply, d.background || d.active, d.runningSubagents > 0, d.endAt, d.lastSubagentStop) {
-		r.BackgroundPending = !d.active
-		r.State, r.Reason = proto.SpawnStateRunning, ""
-		return r
-	}
-	r.State, r.Reason = proto.SpawnStateIdle, ""
-	if t.Interrupted {
-		r.State, r.Reason = proto.SpawnStateInterrupted, proto.SpawnReasonInterrupted
-	} else if t.Failed {
-		r.Reason = proto.SpawnReasonTurnFailed
-		r.Error, _ = cutSpawnText(t.Error, maxSpawnErrorBytes)
-	}
-	return r
-}
-
-// delegationOutcome is the common input to §7.8's verdict for serve and CLI.
+// delegationOutcome is the common input to §7.8's verdict for serve, Chat and CLI.
 func delegationOutcome(e Env, root *os.Root, meta proto.SpawnMeta, probe spawnProbe) (delegation.Outcome, spawnOutcome) {
 	var events []proto.SpawnEvent
-	delegate := meta.Round > 0 && meta.Mode == proto.SpawnModeTUI
 	if meta.Mode == proto.SpawnModeTUI {
 		events = spawnAllEvents(root)
-		if delegate {
-			var end proto.FactsSnapshot
-			if delegateReadJSON(root, proto.SpawnEndFile, &end) {
-				if o, r, ok := delegationOutcomeFromEnd(root, meta, events, end); ok {
-					return o, r
-				}
-				// Old ends still use the join fold that originally settled them.
-				delegate = false
-			}
-		}
 	} else {
 		events = spawnEvents(root)
 	}
+	return delegationOutcomeWithEvents(e, root, meta, probe, events)
+}
+
+func delegationOutcomeWithEvents(e Env, root *os.Root, meta proto.SpawnMeta, probe spawnProbe, events []proto.SpawnEvent) (delegation.Outcome, spawnOutcome) {
 	now := e.now()
 	e.Now = func() time.Time { return now }
-	r := spawnEvaluateTurnEvents(e, root, meta, probe, 1, events, delegate)
+	var r spawnOutcome
+	end, hasEnd := readDelegationEnd(root)
+	if meta.Round > 0 && meta.Mode == proto.SpawnModeTUI && !hasEnd {
+		r = spawnEvaluateDelegation(e, root, meta, probe, events)
+	} else {
+		if o, saved, ok := delegationOutcomeFromEnd(root, meta, events, end); ok {
+			return o, saved
+		}
+		// Old and invalid ends use the live join fold.
+		r = spawnEvaluateTurnEvents(e, root, meta, probe, 1, events)
+	}
 	exit := spawnJoinCode(&r)
 	o := delegation.Outcome{Exit: exit, Reason: r.Reason, Reply: r.Reply}
 	if exit == 5 && (r.Reason == proto.SpawnReasonApproval || r.Reason == proto.SpawnReasonNoSignal) {
@@ -136,36 +108,83 @@ func delegationOutcome(e Env, root *os.Root, meta proto.SpawnMeta, probe spawnPr
 	return o, r
 }
 
+// Decode the optional pin independently so malformed fields do not hide the
+// git facts or make an old end indistinguishable from a missing file.
+func readDelegationEnd(root *os.Root) (proto.FactsSnapshot, bool) {
+	var disk struct {
+		proto.FactsSnapshot
+		Reply      json.RawMessage `json:"reply"`
+		Settlement json.RawMessage `json:"settlement"`
+	}
+	if !delegateReadJSON(root, proto.SpawnEndFile, &disk) {
+		return proto.FactsSnapshot{}, false
+	}
+	end := disk.FactsSnapshot
+	if disk.Reply != nil {
+		var reply string
+		if json.Unmarshal(disk.Reply, &reply) != nil || !validDelegationReplyID(reply) {
+			return end, true
+		}
+		end.Reply = reply
+	}
+	if disk.Settlement != nil {
+		var saved struct {
+			proto.DelegationSettlement
+			Exit *int `json:"exit"`
+		}
+		if json.Unmarshal(disk.Settlement, &saved) != nil || saved.Exit == nil || *saved.Exit < 0 || *saved.Exit > 5 {
+			end.Reply = ""
+			return end, true
+		}
+		saved.DelegationSettlement.Exit = *saved.Exit
+		end.Settlement = &saved.DelegationSettlement
+	}
+	return end, true
+}
+
 func delegationOutcomeFromEnd(root *os.Root, meta proto.SpawnMeta, events []proto.SpawnEvent, end proto.FactsSnapshot) (delegation.Outcome, spawnOutcome, bool) {
 	if meta.Mode != proto.SpawnModeTUI || end.Settlement == nil && end.Reply == "" {
 		return delegation.Outcome{}, spawnOutcome{}, false
 	}
-	fold := foldSpawnTurnEvents(events, true)
-	r := spawnOutcome{SpawnJoinResult: proto.SpawnJoinResult{ID: meta.ID, Session: meta.Session, AgentSessionID: meta.Resume, Turn: 1}}
-	if fold.Transcript != "" {
-		r.AgentSessionID = fold.SessionID
+	r := spawnOutcome{SpawnJoinResult: proto.SpawnJoinResult{ID: meta.ID, Session: meta.Session, AgentSessionID: meta.Resume, Turn: 1}, PinnedEnd: true}
+	r.SettledAt, _ = time.Parse(time.RFC3339Nano, end.At)
+	for _, event := range events {
+		if event.Via == proto.SpawnViaHook && event.Transcript != "" {
+			r.AgentSessionID = event.SessionID
+			break
+		}
 	}
 	if end.Reply != "" {
-		r = spawnReadTurnReply(root, &spawnTurn{ReplyE: end.Reply}, r)
+		replies, err := openCleanupRoot(root, proto.SpawnRepliesDir)
+		if err != nil {
+			return delegation.Outcome{}, spawnOutcome{}, false
+		}
+		defer replies.Close()
+		text, truncated, err := readDelegationReply(replies, end.Reply)
+		if err != nil {
+			return delegation.Outcome{}, spawnOutcome{}, false
+		}
+		r.Reply, r.ReplyE, r.ReplyTruncated = text, end.Reply, truncated
 	}
 	if saved := end.Settlement; saved != nil {
-		r.Background, r.Subagents = saved.Background, saved.Subagents
-		r.ReplyTruncated = r.ReplyTruncated || saved.ReplyTruncated
-		if end.Reply == "" {
-			r.Reply = saved.TranscriptReply
+		if saved.Exit < 0 || saved.Exit > 5 {
+			return delegation.Outcome{}, spawnOutcome{}, false
 		}
+		r.Background, r.Subagents = saved.Background, saved.Subagents
+		if end.Reply == "" {
+			r.Reply, r.ReplyTruncated = cutSpawnText(saved.TranscriptReply, proto.MaxSpawnReplyBytes)
+		}
+		r.ReplyTruncated = r.ReplyTruncated || saved.ReplyTruncated
 		return delegation.Outcome{Exit: saved.Exit, Reason: saved.Reason, Reply: r.Reply}, r, true
 	}
-	// A reply-only end can be reconstructed up to its event without including
-	// any later reply or changing a fact as that later turn runs.
+	// A reply-only end gets its historical facts from the prefix containing it.
 	for i, event := range events {
 		if event.E == end.Reply {
-			atReply := foldSpawnTurnEvents(events[:i+1], true)
-			if len(atReply.Turns) > 0 {
-				t := atReply.Turns[0]
-				r.Background, r.Subagents = t.delegation.background, t.delegation.subagentsAtReply()
-				r.ReplyTruncated = r.ReplyTruncated || t.Truncated
-			}
+			status, _ := delegation.ParseClaim(r.Reply)
+			index := map[string]delegationReply{end.Reply: {id: end.Reply, hasStatus: status != ""}}
+			t := foldDelegationTurn(events[:i+1], index, time.Time{})
+			r.Background, r.Subagents = t.background, t.running > 0 || t.replySubagents
+			r.ReplyTruncated = r.ReplyTruncated || event.Truncated
 			break
 		}
 	}
@@ -178,10 +197,14 @@ func delegationEndReply(end *proto.FactsSnapshot, meta proto.SpawnMeta, o delega
 	if meta.Mode != proto.SpawnModeTUI {
 		return
 	}
-	end.Reply = r.ReplyE
+	if validDelegationReplyID(r.ReplyE) {
+		end.Reply = r.ReplyE
+	}
 	end.Settlement = &proto.DelegationSettlement{Exit: o.Exit, Reason: o.Reason, Background: r.Background, Subagents: r.Subagents, ReplyTruncated: r.ReplyTruncated}
 	if end.Reply == "" {
-		end.Settlement.TranscriptReply = o.Reply
+		reply, truncated := cutSpawnText(o.Reply, proto.MaxSpawnReplyBytes)
+		end.Settlement.TranscriptReply = reply
+		end.Settlement.ReplyTruncated = r.ReplyTruncated || truncated
 	}
 }
 
@@ -200,12 +223,24 @@ func delegationSettled(verdict string) bool {
 	return verdict != "" && verdict != proto.VerdictWorking && verdict != proto.VerdictNeedsUser
 }
 
-// delegationRound is what serve keeps of a round between polls: once settled,
-// its outcome does not change, and only checks.json and the claim still do.
+// A pending write retains its first result, including process or transcript
+// evidence that is only known to this observer. It can be retried on a poll.
 type delegationRound struct {
 	outcome   delegation.Outcome
+	spawn     spawnOutcome
 	settledAt time.Time
-	published bool
+	tries     int // end.json writes started for this round
+}
+
+// maxDelegationEndTries bounds the git snapshots serve spends on an end.json
+// it cannot write; a late CLI still writes one (§7.8).
+const maxDelegationEndTries = 5
+
+// pendingEnd: serve settled the round and may still publish its end.json, so
+// it keeps following the round after the session has gone. Under spawnMu.
+func (s *serveState) pendingEnd(id string) bool {
+	round, known := s.delegations[id]
+	return known && !round.spawn.PinnedEnd && round.tries < maxDelegationEndTries
 }
 
 // annotateDelegation fills a round's verdict, round and unread marker in the
@@ -214,52 +249,42 @@ type delegationRound struct {
 // the poll.
 func (s *serveState) annotateDelegation(root *os.Root, meta proto.SpawnMeta, spawn *proto.TmuxSpawn) {
 	now := s.cli.env.now()
-	if s.delegations == nil {
-		s.delegations = map[string]delegationRound{}
-	}
 	round, known := s.delegations[meta.ID]
-	var r spawnOutcome
-	if !known {
-		var o delegation.Outcome
-		o, r = delegationOutcome(s.cli.env, root, meta, s.spawnProbes[meta.ID])
-		verdict := delegation.Verdict(o, nil, now)
-		if !delegationSettled(verdict) {
-			spawn.Round, spawn.Verdict = meta.Round, verdict
-			return
-		}
-		round = delegationRound{outcome: o, settledAt: now}
-	}
-	if !round.published {
+	hasEnd := false
+	// A pinned end.json never changes (WriteOnce): only checks and the claim
+	// are read again. Anything else is folded again until it is pinned.
+	if !known || !round.spawn.PinnedEnd {
 		var end proto.FactsSnapshot
-		if delegateReadJSON(root, proto.SpawnEndFile, &end) {
-			round.published = true
-			if meta.Mode == proto.SpawnModeTUI {
-				o, _, ok := delegationOutcomeFromEnd(root, meta, spawnAllEvents(root), end)
-				round.published = ok
-				if ok {
-					round.outcome = o
-				} else if known {
-					round.outcome, _ = delegationOutcome(s.cli.env, root, meta, s.spawnProbes[meta.ID])
+		end, hasEnd = readDelegationEnd(root)
+		if hasEnd || !known {
+			o, r := delegationOutcome(s.cli.env, root, meta, s.spawnProbes[meta.ID])
+			at := r.SettledAt
+			if at.IsZero() {
+				at, _ = time.Parse(time.RFC3339Nano, end.At)
+				if at.IsZero() {
+					at = now
 				}
 			}
-			if at, err := time.Parse(time.RFC3339Nano, end.At); err == nil {
-				round.settledAt = at
-			}
-			if !round.published {
-				// An old TUI end has no pinned reply. Keep reading the same
-				// current fold as the CLI.
-				delete(s.delegations, meta.ID)
-			}
-		} else if !known {
-			s.writeDelegationEnd(meta, now, round.outcome, r)
-			s.delegations[meta.ID] = round
-		}
-		if round.published {
-			s.delegations[meta.ID] = round
+			round = delegationRound{outcome: o, spawn: r, settledAt: at, tries: round.tries}
 		}
 	}
 	spawn.Round = meta.Round
 	spawn.Verdict = delegation.Verdict(round.outcome, delegationChecks(root), now)
+	if s.delegations == nil {
+		s.delegations = map[string]delegationRound{}
+	}
+	switch {
+	case round.spawn.PinnedEnd:
+		s.delegations[meta.ID] = round
+	case hasEnd:
+		// An old end.json without a pin: fold it on every poll, as the CLI does.
+		delete(s.delegations, meta.ID)
+	case delegationSettled(spawn.Verdict):
+		if round.tries < maxDelegationEndTries && s.writeDelegationEnd(meta, round.settledAt, round.outcome, round.spawn) {
+			round.tries++
+		}
+		s.delegations[meta.ID] = round
+	}
 	dir, err := spawnPath(s.cli.env, meta.ID)
 	spawn.Unread = delegationSettled(spawn.Verdict) && err == nil && now.Sub(round.settledAt) >= time.Minute &&
 		!delegation.Claimed(dir) && !delegation.LeaseHeld(path.Join(dir, proto.SpawnMetaFile))
@@ -267,12 +292,12 @@ func (s *serveState) annotateDelegation(root *os.Root, meta proto.SpawnMeta, spa
 
 // writeDelegationEnd takes the end snapshot of a settled round once; the first
 // writer wins (§6.12). Under spawnMu.
-func (s *serveState) writeDelegationEnd(meta proto.SpawnMeta, at time.Time, o delegation.Outcome, r spawnOutcome) {
+func (s *serveState) writeDelegationEnd(meta proto.SpawnMeta, at time.Time, o delegation.Outcome, r spawnOutcome) bool {
 	if s.delegationEnding == nil {
 		s.delegationEnding = map[string]bool{}
 	}
 	if s.delegationEnding[meta.ID] {
-		return
+		return false
 	}
 	s.delegationEnding[meta.ID] = true
 	go func() {
@@ -293,6 +318,7 @@ func (s *serveState) writeDelegationEnd(meta proto.SpawnMeta, at time.Time, o de
 		}
 		_, _ = delegation.WriteOnce(dir, proto.SpawnEndFile, data)
 	}()
+	return true
 }
 
 // forgetDelegation drops what serve kept of a round it no longer follows.

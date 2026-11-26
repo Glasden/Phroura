@@ -295,7 +295,9 @@ func (s *serveState) spawnSnapshot(ctx context.Context) (proto.TmuxSnapshot, err
 			s.annotateDelegation(dir, meta, &gone)
 		}
 		dir.Close()
-		if !open && !proto.SpawnRunning(r.State) {
+		// Keep a closed round until its pending end snapshot has published so
+		// a failed write can be retried even after the session has disappeared.
+		if !open && !proto.SpawnRunning(r.State) && !s.pendingEnd(meta.ID) {
 			delete(s.spawnKnown, meta.ID)
 			delete(s.spawnProbes, meta.ID)
 			s.forgetDelegation(meta.ID)

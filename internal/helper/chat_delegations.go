@@ -13,7 +13,7 @@ import (
 	"phroura/internal/proto"
 )
 
-// A subscription owns this cache. Only settled outcomes with end.json are reused; locks and
+// A subscription owns this cache. Only pinned settled outcomes are reused; locks and
 // the age-based unread bit are sampled even when every file is unchanged.
 type chatDelegationsCache struct {
 	rounds map[string]chatDelegationCached
@@ -184,28 +184,19 @@ func readChatDelegation(env Env, root *os.Root, m proto.SpawnMeta, old chatDeleg
 		names[name] = nil
 	}
 	before := chatDelegationFiles(root, names)
-	events := spawnEvents(root)
+	end, hasEnd := readDelegationEnd(root)
+	var events []proto.SpawnEvent
 	if m.Mode == proto.SpawnModeTUI {
 		events = spawnAllEvents(root)
-		fold := foldSpawnTurnEvents(events, true)
-		if fold.Transcript != "" {
-			names[fold.Transcript] = nil
+		if end.Reply != "" {
+			name := path.Join(proto.SpawnRepliesDir, end.Reply+".md")
+			names[name] = nil
+			before[name], _ = root.Lstat(name)
 		}
-		if len(fold.Turns) > 0 && len(fold.Turns[0].ReplyE) <= 64 && spawnHexID(fold.Turns[0].ReplyE) {
-			names[path.Join(proto.SpawnRepliesDir, fold.Turns[0].ReplyE+".md")] = nil
-		}
-		var end proto.FactsSnapshot
-		if delegateReadJSON(root, proto.SpawnEndFile, &end) && len(end.Reply) <= 64 && spawnHexID(end.Reply) {
-			names[path.Join(proto.SpawnRepliesDir, end.Reply+".md")] = nil
-		}
-		dependencies := chatDelegationFiles(root, names)
-		for name, info := range dependencies {
-			if _, known := before[name]; !known {
-				before[name] = info
-			}
-		}
+	} else {
+		events = spawnEvents(root)
 	}
-	o, spawn := delegationOutcome(env, root, m, old.probe)
+	o, spawn := delegationOutcomeWithEvents(env, root, m, old.probe, events)
 	checks := delegationChecks(root)
 	row := proto.ChatDelegation{ID: m.ID, Name: m.Name, Round: m.Round, Kind: m.Kind, Preset: m.Preset, Model: m.Model, Effort: m.Effort, Mode: m.Mode, Session: m.Session, CWD: m.CWD, Writes: m.Writes, Checks: m.Checks, CheckResults: checks, Verdict: delegation.Verdict(o, checks, env.now()), StartedAt: m.Created}
 	entry := chatDelegationCached{row: row, probe: spawn.Probe, settledAt: old.settledAt}
@@ -236,12 +227,14 @@ func readChatDelegation(env Env, root *os.Root, m proto.SpawnMeta, old chatDeleg
 			row.ReplyPath = path.Join(dir, reply)
 		}
 	}
-	var end proto.FactsSnapshot
 	if delegationSettled(row.Verdict) {
 		if entry.settledAt.IsZero() {
 			entry.settledAt = env.now()
+			if !spawn.SettledAt.IsZero() {
+				entry.settledAt = spawn.SettledAt
+			}
 		}
-		if delegateReadJSON(root, proto.SpawnEndFile, &end) {
+		if hasEnd {
 			row.SettledAt = end.At
 			if at, err := time.Parse(time.RFC3339Nano, end.At); err == nil {
 				entry.settledAt = at
@@ -271,6 +264,9 @@ func readChatDelegation(env Env, root *os.Root, m proto.SpawnMeta, old chatDeleg
 		}
 	}
 	entry.row = row
+	if !hasEnd || m.Mode == proto.SpawnModeTUI && !spawn.PinnedEnd {
+		return entry
+	}
 	after := chatDelegationFiles(root, names)
 	// New reply/transcript dependencies were discovered while folding. They are
 	// statted now; any change among the original files prevents caching this read.

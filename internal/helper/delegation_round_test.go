@@ -259,8 +259,31 @@ func TestDelegationEndWhenSessionGone(t *testing.T) {
 	if !known {
 		t.Fatal("serve does not follow the round")
 	}
+	if err := dir.Mkdir(proto.SpawnEndFile, 0700); err != nil {
+		t.Fatal(err)
+	}
 	mustTmux(t, runner, "kill-session", "-t", "=ph-auth-1")
 	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := s.spawnSnapshot(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		s.spawnMu.Lock()
+		_, pending := s.delegations[p.ID]
+		_, known = s.spawnKnown[p.ID]
+		s.spawnMu.Unlock()
+		if !known || time.Now().After(deadline) {
+			t.Fatal("serve did not retain a pending end for the closed round")
+		}
+		if pending {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	waitDelegationEndWrite(t, s, p.ID)
+	if err := dir.Remove(proto.SpawnEndFile); err != nil {
+		t.Fatal(err)
+	}
 	for {
 		if _, err := s.spawnSnapshot(context.Background()); err != nil {
 			t.Fatal(err)
@@ -276,5 +299,20 @@ func TestDelegationEndWhenSessionGone(t *testing.T) {
 			t.Fatal("end.json was not written for a round whose session is gone")
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// serve keeps following a closed round only while it may still publish the
+// end.json: not once it is pinned, and not after the bounded retries.
+func TestDelegationPendingEndIsBounded(t *testing.T) {
+	s := &serveState{delegations: map[string]delegationRound{
+		"retrying": {tries: 1},
+		"spent":    {tries: maxDelegationEndTries},
+		"pinned":   {spawn: spawnOutcome{PinnedEnd: true}},
+	}}
+	for id, want := range map[string]bool{"retrying": true, "spent": false, "pinned": false, "unknown": false} {
+		if got := s.pendingEnd(id); got != want {
+			t.Errorf("pendingEnd(%s) = %v, want %v", id, got, want)
+		}
 	}
 }

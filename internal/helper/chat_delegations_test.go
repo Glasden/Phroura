@@ -435,7 +435,7 @@ func TestChatDelegationsFirstTUITurn(t *testing.T) {
 	for i := 1; i <= 2; i++ {
 		at := e.now().Add(time.Duration(-30+i*5) * time.Second)
 		turn := fmt.Sprintf("turn-%d", i)
-		event := fmt.Sprintf("%04x", i+10)
+		event := fmt.Sprintf("%032x", i+10)
 		if err := spawnAppend(root, proto.SpawnEvent{E: fmt.Sprintf("%04x", i), At: at.Format(time.RFC3339Nano), Via: proto.SpawnViaHook, Phase: proto.SpawnPhaseStart, State: proto.SpawnStateRunning, SessionID: "agent-session", TurnID: turn, Transcript: transcript}); err != nil {
 			t.Fatal(err)
 		}
@@ -448,8 +448,15 @@ func TestChatDelegationsFirstTUITurn(t *testing.T) {
 	}
 	var cache chatDelegationsCache
 	row := chatDelegationOne(t, e, "parent", &cache)
-	if row.Claim == nil || row.Claim.Summary != "Turn 1." || row.Verdict != proto.VerdictClaimed || !strings.HasSuffix(row.ReplyPath, "/replies/000b.md") {
+	first := fmt.Sprintf("%032x", 11)
+	if row.Claim == nil || row.Claim.Summary != "Turn 1." || row.Verdict != proto.VerdictClaimed || !strings.HasSuffix(row.ReplyPath, "/replies/"+first+".md") {
 		t.Fatal("snapshot did not select first turn")
+	}
+	if err := spawnWriteJSON(root, proto.SpawnEndFile, proto.FactsSnapshot{At: e.now().Format(time.RFC3339Nano), Reply: first, Settlement: &proto.DelegationSettlement{Exit: 0}}); err != nil {
+		t.Fatal(err)
+	}
+	if row := chatDelegationOne(t, e, "parent", &cache); row.Verdict != proto.VerdictClaimed || cache.rounds[m.ID].files == nil {
+		t.Fatal("pinned result was not cached")
 	}
 	// The actual reply file is a cache dependency, including same-directory edits.
 	replies, err := openCleanupRoot(root, proto.SpawnRepliesDir)
@@ -457,7 +464,7 @@ func TestChatDelegationsFirstTUITurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer replies.Close()
-	if err := spawnAtomic(replies, "000b.md", []byte("STATUS: partial\nEdited first reply.")); err != nil {
+	if err := spawnAtomic(replies, first+".md", []byte("STATUS: partial\nEdited first reply.")); err != nil {
 		t.Fatal(err)
 	}
 	row = chatDelegationOne(t, e, "parent", &cache)
@@ -548,8 +555,15 @@ func TestChatDelegationsCacheWaitsForEndSnapshot(t *testing.T) {
 	out = turnOutcome{}
 	*now = now.Add(5 * time.Second)
 	row = chatDelegationOne(t, e, "parent", &cache)
-	if row.Verdict != proto.VerdictClaimed || calls != 3 {
-		t.Fatal("confirmed settled round was re-folded")
+	if row.Verdict != proto.VerdictWorking || calls != 4 || cache.rounds[m.ID].files != nil {
+		t.Fatal("legacy end cached an unpinned conclusion")
+	}
+	if err := spawnWriteJSON(root, proto.SpawnEndFile, proto.FactsSnapshot{At: at, Settlement: &proto.DelegationSettlement{Exit: 0, TranscriptReply: "STATUS: done\nFinal."}}); err != nil {
+		t.Fatal(err)
+	}
+	row = chatDelegationOne(t, e, "parent", &cache)
+	if row.Verdict != proto.VerdictClaimed || calls != 4 || cache.rounds[m.ID].files == nil {
+		t.Fatal("pinned round was re-folded instead of cached")
 	}
 }
 

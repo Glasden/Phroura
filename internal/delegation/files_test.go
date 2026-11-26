@@ -5,11 +5,70 @@ package delegation
 import (
 	"os"
 	"path"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
+
+	"phroura/internal/proto"
 )
+
+func TestNotificationMarkRejectsSpecialAndOversizedFiles(t *testing.T) {
+	for _, mark := range []struct {
+		name, text string
+		read       func(string) string
+	}{
+		{proto.SpawnNeedsUserFile, "2026-11-26T09:30:00.123456789Z", NeedsUserMark},
+		{proto.SpawnQuietFile, strings.Repeat("a", 32), QuietMark},
+	} {
+		t.Run(mark.name, func(t *testing.T) {
+			dir := t.TempDir()
+			target := path.Join(dir, mark.name)
+			if err := os.WriteFile(target, []byte(mark.text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := mark.read(dir); got != mark.text {
+				t.Fatal("regular marker was unreadable")
+			}
+			if err := os.Rename(target, path.Join(dir, "value")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("value", target); err != nil {
+				t.Fatal(err)
+			}
+			if got := mark.read(dir); got != "" {
+				t.Fatal("marker followed a symlink")
+			}
+			if err := os.Remove(target); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(target, []byte(strings.Repeat("a", 65)), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := mark.read(dir); got != "" {
+				t.Fatal("accepted an oversized marker")
+			}
+			if err := os.Remove(target); err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Mkfifo(target, 0600); err != nil {
+				t.Fatal(err)
+			}
+			result := make(chan string, 1)
+			go func() { result <- mark.read(dir) }()
+			select {
+			case got := <-result:
+				if got != "" {
+					t.Fatal("accepted a FIFO as a marker")
+				}
+			case <-time.After(time.Second):
+				t.Fatal("blocked on a FIFO")
+			}
+		})
+	}
+}
 
 func TestWriteOnceAndClaim(t *testing.T) {
 	dir := t.TempDir()
