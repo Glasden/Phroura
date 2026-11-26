@@ -41,7 +41,7 @@ func (s *serveState) readAgyPickerTarget(ctx context.Context, session, transcrip
 	start := processStartTicks(env, proc, pane.agentPID)
 	home := agyProcessHome(env, proc)
 	_, conversation, record, _ := (agyAgent{}).ReadSelfState(env, pane.agentPID, &s.selfStates)
-	if pid != 0 && pane.agentPID != pid || transcript != "" && record != transcript {
+	if pid != 0 && pane.agentPID != pid || transcript != "" && !chatSameRecordFile(record, transcript) {
 		return agyPickerTarget{}, proto.ChatReasonChanged, nil
 	}
 	if start == "" {

@@ -273,11 +273,11 @@ func (c *chatScreenQueuePane) accepts(ctx context.Context, env Env, pid int, kin
 	// Re-resolve the record every time: the running TUI can change records.
 	if reader, ok := lookupAdapter(kind).(selfStateReader); ok {
 		_, _, current, _ := reader.ReadSelfState(env, c.agent.PID, nil)
-		return current != "" && current == record
+		return current != "" && chatSameRecordFile(current, record)
 	}
 	agent := *c.agent
 	readAgentHookState(readHookStates(ctx, env), &agent)
-	return agent.State == "" || agent.TranscriptPath == record
+	return agent.State == "" || chatSameRecordFile(agent.TranscriptPath, record)
 }
 
 func (q *chatSubscriptionQueue) change(ctx context.Context, s *serveState, p proto.ChatSubscribeParams, reset, rewind bool) chatSubscriptionValues {

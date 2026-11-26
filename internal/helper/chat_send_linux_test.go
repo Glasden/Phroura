@@ -695,3 +695,37 @@ func TestChatSendWaitsForTheTurn(t *testing.T) {
 		}
 	})
 }
+
+func TestChatConversationChangedAcrossSpellings(t *testing.T) {
+	const brain = ".gemini/antigravity-cli/brain/4dc0ae3d-516c-47e5-93b7-3a3da4171e8e/.system_generated/logs/transcript_full.jsonl"
+	dir := t.TempDir()
+	real := path.Join(dir, "data/u")
+	record := path.Join(real, brain)
+	writeTestFile(t, record, "{}\n")
+	// The home as the agent's hook names it, through a link.
+	linked := path.Join(dir, "home-u")
+	if err := os.Symlink(real, linked); err != nil {
+		t.Fatal(err)
+	}
+	// The same conversation copied elsewhere: another file.
+	copied := path.Join(dir, "other/u", brain)
+	writeTestFile(t, copied, "{}\n")
+	for _, tc := range []struct {
+		name, want, has string
+		changed         bool
+	}{
+		{"the same path", record, record, false},
+		{"through a link", path.Join(linked, brain), record, false},
+		{"a copy elsewhere", copied, record, true},
+		{"a record not there", path.Join(dir, "gone", brain), record, true},
+		{"nothing wanted", "", record, false},
+		{"record unknown", record, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agent := proto.PaneAgent{Kind: proto.AgentAgy, PID: 200, TranscriptPath: tc.has}
+			if got := chatConversationChanged(tc.want, agent); got != tc.changed {
+				t.Fatalf("changed = %v, want %v", got, tc.changed)
+			}
+		})
+	}
+}

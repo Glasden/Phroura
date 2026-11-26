@@ -16,7 +16,7 @@ func (claudeAgent) ChatSuggestionIdle(env Env, cache *agentStateCache, pid int, 
 	// Use the same cached choice as snapshots without changing which record
 	// later sends will resolve.
 	_, current := row.transcript(env, cache, config, start, pid, false)
-	return current == record
+	return chatSameRecordFile(current, record)
 }
 
 func (claudeAgent) ReadChatScreenSuggestion(pane chatReadyPane) proto.ChatSuggestion {

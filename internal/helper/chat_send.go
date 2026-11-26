@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"os"
 	"strings"
 	"time"
 
@@ -116,8 +117,29 @@ func (s *serveState) chatSendAgent(ctx context.Context, pane chatReadyPane, kind
 	return agent
 }
 
+// chatConversationChanged tells whether the agent's record is no longer the one the
+// caller wants.
 func chatConversationChanged(want string, agent proto.PaneAgent) bool {
-	return want != "" && agent.TranscriptPath != "" && want != agent.TranscriptPath
+	return want != "" && agent.TranscriptPath != "" && !chatSameRecordFile(want, agent.TranscriptPath)
+}
+
+// chatSameRecordFile tells whether two paths name one record: the same path, or the
+// same file reached another way. A hook names the record as the agent spells it, under
+// a home reached through a link, say, and the agent's own state from /proc resolves
+// the links. A copy of the conversation elsewhere, as a resumed one, is another file.
+func chatSameRecordFile(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if a == "" || b == "" {
+		return false
+	}
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	bi, err := os.Stat(b)
+	return err == nil && os.SameFile(ai, bi)
 }
 
 // chatComposerParker is a screen-state TUI that can hide the cursor on its input
