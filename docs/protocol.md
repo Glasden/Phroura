@@ -4537,7 +4537,7 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 **验收命令**由报告结果的那个 CLI（`delegate`、`send`、`await`）以父 agent 的身份运行：那个 CLI 在哪里运行，它们就在哪里运行（`delegate`、`send` 要连 socket，沙箱里的 agent 多半要在沙箱外运行它们，见附录 C），工作目录是委派的 `cwd`，`sh -c <命令>`，stdin 是 `/dev/null`，环境沿用 CLI 的。终端和 serve 从不执行它们。
 
 - 结论是 `done`、`claimed`、`unmet`、`partial`、`question`、`failed`、`no_report` 的轮次才跑。按顺序一条一条跑，前面失败了也接着跑。每条限时 5 分钟，到时杀掉整个进程组，记 `timedOut`；保留 stdout 和 stderr 合在一起的最后 40 行，去掉控制字符和 bidi 字符、TAB 换成 4 个空格之后每行最多 400 字节。
-- 同一时刻只跑一组：`flock` 结果目录的上一级 `~/.phroura/spawn/`。所有父会话共用这把锁，4 核的机器上不会同时跑两套测试。
+- 同一时刻只跑一组：`flock` 结果目录的上一级 `~/.phroura/spawn/`。所有父会话共用这把锁，4 核的机器上不会同时跑两套测试。没有验收命令的轮次不拿这把锁，直接写空的结果，不排在别的委派的测试后面。
 - 结果原子写进这一轮的 `checks.json`（§6.12）。已经有就直接用，不重跑，除非 `await --recheck`。结果反映的是跑的那一刻的整个工作树，不只是这个委派的改动。`show` 从不跑 check，`--no-check` 跳过。
 
 **取回。** `agent.spawn` 的结果带着调用方的等待方式（§5.5 的 `wait`），`delegate`、`send` 据此决定：

@@ -137,6 +137,25 @@ func TestRunChecksLockCancellation(t *testing.T) {
 	}
 }
 
+func TestRunChecksWithoutCommandsSkipsLock(t *testing.T) {
+	dir := t.TempDir()
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := lockFile(f, true); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	result := RunChecks(ctx, dir, nil, CheckOptions{LockPath: dir})
+	if result == nil || len(result) != 0 || time.Since(start) > time.Second {
+		t.Fatalf("no checks waited for the lock: %+v after %v", result, time.Since(start))
+	}
+}
+
 func TestSanitizeTailExpandsTabs(t *testing.T) {
 	for _, tt := range []struct{ in, want string }{
 		{"a\tb", "a    b"}, {strings.Repeat("x", 399) + "\tend", strings.Repeat("x", 399) + " "},

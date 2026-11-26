@@ -24,6 +24,11 @@ type CheckOptions struct {
 // RunChecks runs all commands in order, retaining only bounded output tails.
 func RunChecks(ctx context.Context, cwd string, cmds []string, opts CheckOptions) []proto.CheckResult {
 	results := make([]proto.CheckResult, 0, len(cmds))
+	// Nothing to serialize: a round without checks must not wait behind
+	// another delegation's long checks for the shared lock.
+	if len(cmds) == 0 {
+		return results
+	}
 	var lock *os.File
 	var lockErr error
 	if opts.LockPath != "" {
