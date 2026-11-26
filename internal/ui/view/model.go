@@ -129,6 +129,10 @@ const (
 	// A worktree was created, but a .gitignore rule re-includes .phroura/
 	// (Arg is its name).
 	NoticeWorktreeCreatedNotIgnored
+	// A worktree was removed and its former branch needs checking (Arg is the branch).
+	NoticeWorktreeRemovedBranchUncertain
+	// A worktree was removed with an unrecognized warning.
+	NoticeWorktreeRemovedWarning
 )
 
 // Notice is a toast the app asks the view to show (§9.6).
@@ -915,6 +919,10 @@ type Diff struct {
 	// Write offers the writes on the groups: stage, unstage, discard and
 	// commit, which the server's git can run (2.25 or later).
 	Write bool
+	// Runs says the server's git runs writes (2.25 or later), whatever the
+	// view shows: the branches of the worktree popover and the sync menu
+	// of the header are offered while it is set (ADR-0031 stages 3, 4).
+	Runs bool
 	// Commit is the commit box's state, which the view edits.
 	Commit CommitBox
 	// Job is the last write the user started in the tab and how it went,
@@ -990,6 +998,8 @@ type Diff struct {
 	treeClosed map[string]bool
 	// confirm is the discard the dialog asks about.
 	confirm gitConfirm
+	// branch is the branches' and sync's dialogs and filter (gitbranch.go).
+	branch gitBranchUI
 	// listOnly says the list is all the tab shows in this frame: the files the
 	// user chooses open in the center (ADR-0120 §3). The full-window history's
 	// list never is.
@@ -1029,11 +1039,28 @@ type GitJob struct {
 	// Hash and Files are the commit a commit job made.
 	Hash  string
 	Files int
+	// Branch and BranchHash are the branch a branch job switched to,
+	// created or deleted and its commit then (the one before, for a
+	// deletion); for a deletion refused as unmerged, the branch and the
+	// commit it was asked for at, which "Delete anyway" deletes with force.
+	Branch, BranchHash string
+	// Push is where a push job pushed, or meant to; nil for other jobs and
+	// while serve could not tell.
+	Push *GitPush
 	// Terminal offers "Run in terminal", which runs the same command in a
 	// shell session where a passphrase can be typed.
 	Terminal bool
 	// open says the output shows: the view's.
 	open bool
+}
+
+// GitPush is where a push goes (protocol §6.8 git.job): Remote, the local
+// Branch and the remote's full Ref; SetUpstream for a first push. The
+// server's, checked: names proto.ValidGitBranch passes, Ref under
+// refs/heads/.
+type GitPush struct {
+	Remote, Branch, Ref string
+	SetUpstream         bool
 }
 
 // GitJobState is where a GitJob is.
@@ -1065,6 +1092,10 @@ type DiffRefs struct {
 	// "" while it is not known.
 	Default  string
 	Branches []DiffBranch
+	// Remotes are the names of the repository's remotes, sorted: where a
+	// first push can go, and what a remote-tracking branch's name starts
+	// with (a remote's name may hold "/").
+	Remotes []string
 }
 
 // GitSync is how a branch stands to its upstream as of the last fetch
@@ -1083,6 +1114,10 @@ type DiffBranch struct {
 	Name   string
 	Remote bool
 	Time   time.Time
+	// Hash is the commit it points at. A local branch's Worktree is the
+	// root of the worktree that has it checked out, "" for none, and
+	// Upstream its upstream's short name, "" for none.
+	Hash, Worktree, Upstream string
 }
 
 // DiffMode is one of a Git tab's views.
@@ -2050,6 +2085,10 @@ type Action struct {
 	Head string
 	// DeleteBranch tells DoRemoveWorktree to also delete Branch after removal.
 	DeleteBranch bool
+	// Track has DoGitBranchCreate set Base, a remote-tracking branch, as
+	// the new branch's upstream; Force has DoGitBranchDelete delete a branch
+	// git refused as unmerged.
+	Track, Force bool
 }
 
 // ActionKind is the kind of an Action.
@@ -2293,6 +2332,20 @@ const (
 	DoGitCancel
 	DoGitTerminal
 	DoGitDismiss
+	// The branches and the sync (ADR-0031 stages 3, 4), each the user's
+	// click in Dir, the worktree the tab showed then. DoGitSwitch switches
+	// to the local branch Name. DoGitBranchCreate creates the branch Name
+	// at Base ("" for HEAD), tracking Base while Track, and switches to it
+	// while On. DoGitBranchDelete deletes the local branch Name, which was
+	// at Head as it showed, with -D while Force. DoGitFetch fetches,
+	// DoGitPull pulls fast-forward only, DoGitPush pushes to the upstream,
+	// or for a first push to the remote Name, setting it as the upstream.
+	DoGitSwitch
+	DoGitBranchCreate
+	DoGitBranchDelete
+	DoGitFetch
+	DoGitPull
+	DoGitPush
 	// DoRevealDownload shows the downloaded copy at local Path in the
 	// system's file manager, from NoticeDownloaded's toast.
 	DoRevealDownload

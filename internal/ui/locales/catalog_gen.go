@@ -29460,6 +29460,40 @@ func (msgs Messages) NoticeWorktreeRemovedBranchKept(name string) string {
 	return Catalog.Format(msgs.locale, "noticeWorktreeRemovedBranchKept", map[string]any{"name": name})
 }
 
+// NoticeWorktreeRemovedBranchUncertain says "Removed worktree; check branch {name}"
+// in the language the app shows.
+//
+// Toast warning when the helper could not restore a branch after removing
+// its worktree.
+func NoticeWorktreeRemovedBranchUncertain(name string) string {
+	return In(i18n.Locale()).NoticeWorktreeRemovedBranchUncertain(name)
+}
+
+// NoticeWorktreeRemovedBranchUncertain says "Removed worktree; check branch {name}"
+// in the language of msgs.
+//
+// Toast warning when the helper could not restore a branch after removing
+// its worktree.
+func (msgs Messages) NoticeWorktreeRemovedBranchUncertain(name string) string {
+	return Catalog.Format(msgs.locale, "noticeWorktreeRemovedBranchUncertain", map[string]any{"name": name})
+}
+
+// NoticeWorktreeRemovedWarning says "Removed worktree, with a warning"
+// in the language the app shows.
+//
+// Toast warning when worktree removal succeeded with an unrecognized
+// warning.
+func NoticeWorktreeRemovedWarning() string { return In(i18n.Locale()).NoticeWorktreeRemovedWarning() }
+
+// NoticeWorktreeRemovedWarning says "Removed worktree, with a warning"
+// in the language of msgs.
+//
+// Toast warning when worktree removal succeeded with an unrecognized
+// warning.
+func (msgs Messages) NoticeWorktreeRemovedWarning() string {
+	return Catalog.Format(msgs.locale, "noticeWorktreeRemovedWarning", nil)
+}
+
 // ChatModelPlanner says "Planner"
 // in the language the app shows.
 //
@@ -35020,4 +35054,1096 @@ func ChatSuggestionFillTip(agent string) string {
 // agent's name, as Claude Code.
 func (msgs Messages) ChatSuggestionFillTip(agent string) string {
 	return Catalog.Format(msgs.locale, "chatSuggestionFillTip", map[string]any{"agent": agent})
+}
+
+// GitBranchesTitle says "Branches"
+// in the language the app shows.
+//
+// Git tab, worktree popover: title of the section listing the branches.
+func GitBranchesTitle() string { return In(i18n.Locale()).GitBranchesTitle() }
+
+// GitBranchesTitle says "Branches"
+// in the language of msgs.
+//
+// Git tab, worktree popover: title of the section listing the branches.
+func (msgs Messages) GitBranchesTitle() string {
+	return Catalog.Format(msgs.locale, "gitBranchesTitle", nil)
+}
+
+// GitBranchNew says "New branch…"
+// in the language the app shows.
+//
+// Git tab, worktree popover: button opening the new-branch dialog.
+func GitBranchNew() string { return In(i18n.Locale()).GitBranchNew() }
+
+// GitBranchNew says "New branch…"
+// in the language of msgs.
+//
+// Git tab, worktree popover: button opening the new-branch dialog.
+func (msgs Messages) GitBranchNew() string {
+	return Catalog.Format(msgs.locale, "gitBranchNew", nil)
+}
+
+// GitBranchFilter says "Filter branches"
+// in the language the app shows.
+//
+// Git tab, worktree popover: field narrowing the branches to those with
+// what is typed in their names.
+func GitBranchFilter() string { return In(i18n.Locale()).GitBranchFilter() }
+
+// GitBranchFilter says "Filter branches"
+// in the language of msgs.
+//
+// Git tab, worktree popover: field narrowing the branches to those with
+// what is typed in their names.
+func (msgs Messages) GitBranchFilter() string {
+	return Catalog.Format(msgs.locale, "gitBranchFilter", nil)
+}
+
+// GitBranchOperation says "{op}: no switching branches until it ends"
+// in the language the app shows.
+//
+// Git tab, worktree popover and new-branch dialog: why switching is not
+// offered. op is a chip text such as "Rebase in progress".
+func GitBranchOperation(op string) string { return In(i18n.Locale()).GitBranchOperation(op) }
+
+// GitBranchOperation says "{op}: no switching branches until it ends"
+// in the language of msgs.
+//
+// Git tab, worktree popover and new-branch dialog: why switching is not
+// offered. op is a chip text such as "Rebase in progress".
+func (msgs Messages) GitBranchOperation(op string) string {
+	return Catalog.Format(msgs.locale, "gitBranchOperation", map[string]any{"op": op})
+}
+
+// GitBranchInWorktree says "in {name}"
+// in the language the app shows.
+//
+// Git tab, worktree popover: a branch row's note that another worktree, by
+// its folder's name, has it checked out; clicking the row shows that
+// worktree.
+func GitBranchInWorktree(name string) string { return In(i18n.Locale()).GitBranchInWorktree(name) }
+
+// GitBranchInWorktree says "in {name}"
+// in the language of msgs.
+//
+// Git tab, worktree popover: a branch row's note that another worktree, by
+// its folder's name, has it checked out; clicking the row shows that
+// worktree.
+func (msgs Messages) GitBranchInWorktree(name string) string {
+	return Catalog.Format(msgs.locale, "gitBranchInWorktree", map[string]any{"name": name})
+}
+
+// GitBranchRemote says "remote"
+// in the language the app shows.
+//
+// Git tab, worktree popover: a remote-tracking branch row's note; clicking
+// makes a local branch tracking it and switches to it.
+func GitBranchRemote() string { return In(i18n.Locale()).GitBranchRemote() }
+
+// GitBranchRemote says "remote"
+// in the language of msgs.
+//
+// Git tab, worktree popover: a remote-tracking branch row's note; clicking
+// makes a local branch tracking it and switches to it.
+func (msgs Messages) GitBranchRemote() string {
+	return Catalog.Format(msgs.locale, "gitBranchRemote", nil)
+}
+
+// GitBranchMenu says "Branch actions"
+// in the language the app shows.
+//
+// Git tab, worktree popover: label of a branch row's menu button.
+func GitBranchMenu() string { return In(i18n.Locale()).GitBranchMenu() }
+
+// GitBranchMenu says "Branch actions"
+// in the language of msgs.
+//
+// Git tab, worktree popover: label of a branch row's menu button.
+func (msgs Messages) GitBranchMenu() string {
+	return Catalog.Format(msgs.locale, "gitBranchMenu", nil)
+}
+
+// GitBranchSwitch says "Switch to this branch"
+// in the language the app shows.
+//
+// Git tab, branch row menu: switch the worktree to the branch.
+func GitBranchSwitch() string { return In(i18n.Locale()).GitBranchSwitch() }
+
+// GitBranchSwitch says "Switch to this branch"
+// in the language of msgs.
+//
+// Git tab, branch row menu: switch the worktree to the branch.
+func (msgs Messages) GitBranchSwitch() string {
+	return Catalog.Format(msgs.locale, "gitBranchSwitch", nil)
+}
+
+// GitBranchNewFrom says "New branch from here…"
+// in the language the app shows.
+//
+// Git tab, branch row menu: open the new-branch dialog starting at this
+// branch.
+func GitBranchNewFrom() string { return In(i18n.Locale()).GitBranchNewFrom() }
+
+// GitBranchNewFrom says "New branch from here…"
+// in the language of msgs.
+//
+// Git tab, branch row menu: open the new-branch dialog starting at this
+// branch.
+func (msgs Messages) GitBranchNewFrom() string {
+	return Catalog.Format(msgs.locale, "gitBranchNewFrom", nil)
+}
+
+// GitBranchDelete says "Delete branch"
+// in the language the app shows.
+//
+// Git tab, branch row menu: delete the local branch (git branch -d).
+func GitBranchDelete() string { return In(i18n.Locale()).GitBranchDelete() }
+
+// GitBranchDelete says "Delete branch"
+// in the language of msgs.
+//
+// Git tab, branch row menu: delete the local branch (git branch -d).
+func (msgs Messages) GitBranchDelete() string {
+	return Catalog.Format(msgs.locale, "gitBranchDelete", nil)
+}
+
+// GitBranchLoading says "Reading the branches…"
+// in the language the app shows.
+//
+// Git tab, worktree popover: while the branches are being read.
+func GitBranchLoading() string { return In(i18n.Locale()).GitBranchLoading() }
+
+// GitBranchLoading says "Reading the branches…"
+// in the language of msgs.
+//
+// Git tab, worktree popover: while the branches are being read.
+func (msgs Messages) GitBranchLoading() string {
+	return Catalog.Format(msgs.locale, "gitBranchLoading", nil)
+}
+
+// GitBranchNone says "No branch matches"
+// in the language the app shows.
+//
+// Git tab, worktree popover: the filter matches no branch.
+func GitBranchNone() string { return In(i18n.Locale()).GitBranchNone() }
+
+// GitBranchNone says "No branch matches"
+// in the language of msgs.
+//
+// Git tab, worktree popover: the filter matches no branch.
+func (msgs Messages) GitBranchNone() string {
+	return Catalog.Format(msgs.locale, "gitBranchNone", nil)
+}
+
+// GitBranchNewTitle says "New branch"
+// in the language the app shows.
+//
+// Git tab: title of the new-branch dialog.
+func GitBranchNewTitle() string { return In(i18n.Locale()).GitBranchNewTitle() }
+
+// GitBranchNewTitle says "New branch"
+// in the language of msgs.
+//
+// Git tab: title of the new-branch dialog.
+func (msgs Messages) GitBranchNewTitle() string {
+	return Catalog.Format(msgs.locale, "gitBranchNewTitle", nil)
+}
+
+// GitBranchNameLabel says "Name"
+// in the language the app shows.
+//
+// New-branch dialog: label of the branch name field.
+func GitBranchNameLabel() string { return In(i18n.Locale()).GitBranchNameLabel() }
+
+// GitBranchNameLabel says "Name"
+// in the language of msgs.
+//
+// New-branch dialog: label of the branch name field.
+func (msgs Messages) GitBranchNameLabel() string {
+	return Catalog.Format(msgs.locale, "gitBranchNameLabel", nil)
+}
+
+// GitBranchNameInvalid says "Not a valid branch name"
+// in the language the app shows.
+//
+// New-branch dialog: the typed name is not a branch name git takes.
+func GitBranchNameInvalid() string { return In(i18n.Locale()).GitBranchNameInvalid() }
+
+// GitBranchNameInvalid says "Not a valid branch name"
+// in the language of msgs.
+//
+// New-branch dialog: the typed name is not a branch name git takes.
+func (msgs Messages) GitBranchNameInvalid() string {
+	return Catalog.Format(msgs.locale, "gitBranchNameInvalid", nil)
+}
+
+// GitBranchNameTaken says "A branch named {name} exists"
+// in the language the app shows.
+//
+// New-branch dialog: the typed name is taken.
+func GitBranchNameTaken(name string) string { return In(i18n.Locale()).GitBranchNameTaken(name) }
+
+// GitBranchNameTaken says "A branch named {name} exists"
+// in the language of msgs.
+//
+// New-branch dialog: the typed name is taken.
+func (msgs Messages) GitBranchNameTaken(name string) string {
+	return Catalog.Format(msgs.locale, "gitBranchNameTaken", map[string]any{"name": name})
+}
+
+// GitBranchBaseLabel says "Start at"
+// in the language the app shows.
+//
+// New-branch dialog: label of the field naming where the branch starts.
+func GitBranchBaseLabel() string { return In(i18n.Locale()).GitBranchBaseLabel() }
+
+// GitBranchBaseLabel says "Start at"
+// in the language of msgs.
+//
+// New-branch dialog: label of the field naming where the branch starts.
+func (msgs Messages) GitBranchBaseLabel() string {
+	return Catalog.Format(msgs.locale, "gitBranchBaseLabel", nil)
+}
+
+// GitBranchBaseCurrent says "The current commit"
+// in the language the app shows.
+//
+// New-branch dialog: placeholder of the start field, left empty for HEAD.
+func GitBranchBaseCurrent() string { return In(i18n.Locale()).GitBranchBaseCurrent() }
+
+// GitBranchBaseCurrent says "The current commit"
+// in the language of msgs.
+//
+// New-branch dialog: placeholder of the start field, left empty for HEAD.
+func (msgs Messages) GitBranchBaseCurrent() string {
+	return Catalog.Format(msgs.locale, "gitBranchBaseCurrent", nil)
+}
+
+// GitBranchTracks says "{base} becomes its upstream"
+// in the language the app shows.
+//
+// New-branch dialog: the start is a remote-tracking branch, which the new
+// branch will track.
+func GitBranchTracks(base string) string { return In(i18n.Locale()).GitBranchTracks(base) }
+
+// GitBranchTracks says "{base} becomes its upstream"
+// in the language of msgs.
+//
+// New-branch dialog: the start is a remote-tracking branch, which the new
+// branch will track.
+func (msgs Messages) GitBranchTracks(base string) string {
+	return Catalog.Format(msgs.locale, "gitBranchTracks", map[string]any{"base": base})
+}
+
+// GitBranchSwitchAfter says "Switch to it"
+// in the language the app shows.
+//
+// New-branch dialog: checkbox to switch the worktree to the new branch.
+func GitBranchSwitchAfter() string { return In(i18n.Locale()).GitBranchSwitchAfter() }
+
+// GitBranchSwitchAfter says "Switch to it"
+// in the language of msgs.
+//
+// New-branch dialog: checkbox to switch the worktree to the new branch.
+func (msgs Messages) GitBranchSwitchAfter() string {
+	return Catalog.Format(msgs.locale, "gitBranchSwitchAfter", nil)
+}
+
+// GitBranchAgentHere says "An agent is working in this worktree: switching changes the files under it"
+// in the language the app shows.
+//
+// New-branch dialog and confirmations: an agent works in the worktree that
+// is about to switch branches.
+func GitBranchAgentHere() string { return In(i18n.Locale()).GitBranchAgentHere() }
+
+// GitBranchAgentHere says "An agent is working in this worktree: switching changes the files under it"
+// in the language of msgs.
+//
+// New-branch dialog and confirmations: an agent works in the worktree that
+// is about to switch branches.
+func (msgs Messages) GitBranchAgentHere() string {
+	return Catalog.Format(msgs.locale, "gitBranchAgentHere", nil)
+}
+
+// GitBranchCreateAction says "Create"
+// in the language the app shows.
+//
+// New-branch dialog: the button creating the branch.
+func GitBranchCreateAction() string { return In(i18n.Locale()).GitBranchCreateAction() }
+
+// GitBranchCreateAction says "Create"
+// in the language of msgs.
+//
+// New-branch dialog: the button creating the branch.
+func (msgs Messages) GitBranchCreateAction() string {
+	return Catalog.Format(msgs.locale, "gitBranchCreateAction", nil)
+}
+
+// GitAskSwitchTitle says "Switch to {name}?"
+// in the language the app shows.
+//
+// Git tab: title of the confirmation of a switch while an agent works in
+// the worktree.
+func GitAskSwitchTitle(name string) string { return In(i18n.Locale()).GitAskSwitchTitle(name) }
+
+// GitAskSwitchTitle says "Switch to {name}?"
+// in the language of msgs.
+//
+// Git tab: title of the confirmation of a switch while an agent works in
+// the worktree.
+func (msgs Messages) GitAskSwitchTitle(name string) string {
+	return Catalog.Format(msgs.locale, "gitAskSwitchTitle", map[string]any{"name": name})
+}
+
+// GitAskSwitchBody says "An agent is working in this worktree. Switching changes the files in it, and what the agent does next lands on the ne…"
+// in the language the app shows.
+//
+// Git tab: body of the confirmation of a switch while an agent works in the
+// worktree.
+func GitAskSwitchBody() string { return In(i18n.Locale()).GitAskSwitchBody() }
+
+// GitAskSwitchBody says "An agent is working in this worktree. Switching changes the files in it, and what the agent does next lands on the ne…"
+// in the language of msgs.
+//
+// Git tab: body of the confirmation of a switch while an agent works in the
+// worktree.
+func (msgs Messages) GitAskSwitchBody() string {
+	return Catalog.Format(msgs.locale, "gitAskSwitchBody", nil)
+}
+
+// GitAskSwitchAction says "Switch"
+// in the language the app shows.
+//
+// Git tab: the button confirming a switch.
+func GitAskSwitchAction() string { return In(i18n.Locale()).GitAskSwitchAction() }
+
+// GitAskSwitchAction says "Switch"
+// in the language of msgs.
+//
+// Git tab: the button confirming a switch.
+func (msgs Messages) GitAskSwitchAction() string {
+	return Catalog.Format(msgs.locale, "gitAskSwitchAction", nil)
+}
+
+// GitAskPullTitle says "{count, plural, =0 {Pull from the upstream?} one {Pull # commit?} other {Pull # commits?}}"
+// in the language the app shows.
+//
+// Git tab: title of the confirmation of a pull while an agent works in the
+// worktree.
+func GitAskPullTitle(count int) string { return In(i18n.Locale()).GitAskPullTitle(count) }
+
+// GitAskPullTitle says "{count, plural, =0 {Pull from the upstream?} one {Pull # commit?} other {Pull # commits?}}"
+// in the language of msgs.
+//
+// Git tab: title of the confirmation of a pull while an agent works in the
+// worktree.
+func (msgs Messages) GitAskPullTitle(count int) string {
+	return Catalog.Format(msgs.locale, "gitAskPullTitle", map[string]any{"count": count})
+}
+
+// GitAskPullBody says "An agent is working in this worktree. Pulling changes the files in it."
+// in the language the app shows.
+//
+// Git tab: body of the confirmation of a pull while an agent works in the
+// worktree.
+func GitAskPullBody() string { return In(i18n.Locale()).GitAskPullBody() }
+
+// GitAskPullBody says "An agent is working in this worktree. Pulling changes the files in it."
+// in the language of msgs.
+//
+// Git tab: body of the confirmation of a pull while an agent works in the
+// worktree.
+func (msgs Messages) GitAskPullBody() string {
+	return Catalog.Format(msgs.locale, "gitAskPullBody", nil)
+}
+
+// GitAskPullAction says "Pull"
+// in the language the app shows.
+//
+// Git tab: the button confirming a pull.
+func GitAskPullAction() string { return In(i18n.Locale()).GitAskPullAction() }
+
+// GitAskPullAction says "Pull"
+// in the language of msgs.
+//
+// Git tab: the button confirming a pull.
+func (msgs Messages) GitAskPullAction() string {
+	return Catalog.Format(msgs.locale, "gitAskPullAction", nil)
+}
+
+// GitAskDeleteTitle says "Delete unmerged branch {name}?"
+// in the language the app shows.
+//
+// Git tab: title of the confirmation deleting with force a branch git
+// refused to delete as not merged.
+func GitAskDeleteTitle(name string) string { return In(i18n.Locale()).GitAskDeleteTitle(name) }
+
+// GitAskDeleteTitle says "Delete unmerged branch {name}?"
+// in the language of msgs.
+//
+// Git tab: title of the confirmation deleting with force a branch git
+// refused to delete as not merged.
+func (msgs Messages) GitAskDeleteTitle(name string) string {
+	return Catalog.Format(msgs.locale, "gitAskDeleteTitle", map[string]any{"name": name})
+}
+
+// GitAskDeleteBody says "It has commits not in its upstream (or the current commit, without one). Once deleted, only its hash gets it back: gi…"
+// in the language the app shows.
+//
+// Git tab: body of the confirmation of a forced branch deletion, with the
+// command that restores it.
+func GitAskDeleteBody(name string, hash string) string {
+	return In(i18n.Locale()).GitAskDeleteBody(name, hash)
+}
+
+// GitAskDeleteBody says "It has commits not in its upstream (or the current commit, without one). Once deleted, only its hash gets it back: gi…"
+// in the language of msgs.
+//
+// Git tab: body of the confirmation of a forced branch deletion, with the
+// command that restores it.
+func (msgs Messages) GitAskDeleteBody(name string, hash string) string {
+	return Catalog.Format(msgs.locale, "gitAskDeleteBody", map[string]any{"name": name, "hash": hash})
+}
+
+// GitAskDeleteAction says "Delete"
+// in the language the app shows.
+//
+// Git tab: the danger button deleting an unmerged branch.
+func GitAskDeleteAction() string { return In(i18n.Locale()).GitAskDeleteAction() }
+
+// GitAskDeleteAction says "Delete"
+// in the language of msgs.
+//
+// Git tab: the danger button deleting an unmerged branch.
+func (msgs Messages) GitAskDeleteAction() string {
+	return Catalog.Format(msgs.locale, "gitAskDeleteAction", nil)
+}
+
+// GitSyncMenu says "Sync"
+// in the language the app shows.
+//
+// Git tab header: label of the sync menu button while how the branch stands
+// is not known.
+func GitSyncMenu() string { return In(i18n.Locale()).GitSyncMenu() }
+
+// GitSyncMenu says "Sync"
+// in the language of msgs.
+//
+// Git tab header: label of the sync menu button while how the branch stands
+// is not known.
+func (msgs Messages) GitSyncMenu() string {
+	return Catalog.Format(msgs.locale, "gitSyncMenu", nil)
+}
+
+// GitSyncUnpublished says "This branch has no upstream"
+// in the language the app shows.
+//
+// Git tab header: tooltip of the publish button of a branch without an
+// upstream.
+func GitSyncUnpublished() string { return In(i18n.Locale()).GitSyncUnpublished() }
+
+// GitSyncUnpublished says "This branch has no upstream"
+// in the language of msgs.
+//
+// Git tab header: tooltip of the publish button of a branch without an
+// upstream.
+func (msgs Messages) GitSyncUnpublished() string {
+	return Catalog.Format(msgs.locale, "gitSyncUnpublished", nil)
+}
+
+// GitSyncPublishShort says "Publish"
+// in the language the app shows.
+//
+// Git tab header: short text of the sync menu button of a branch without an
+// upstream.
+func GitSyncPublishShort() string { return In(i18n.Locale()).GitSyncPublishShort() }
+
+// GitSyncPublishShort says "Publish"
+// in the language of msgs.
+//
+// Git tab header: short text of the sync menu button of a branch without an
+// upstream.
+func (msgs Messages) GitSyncPublishShort() string {
+	return Catalog.Format(msgs.locale, "gitSyncPublishShort", nil)
+}
+
+// GitFetch says "Fetch"
+// in the language the app shows.
+//
+// Git tab, sync menu: git fetch.
+func GitFetch() string { return In(i18n.Locale()).GitFetch() }
+
+// GitFetch says "Fetch"
+// in the language of msgs.
+//
+// Git tab, sync menu: git fetch.
+func (msgs Messages) GitFetch() string {
+	return Catalog.Format(msgs.locale, "gitFetch", nil)
+}
+
+// GitFetchNever says "never fetched"
+// in the language the app shows.
+//
+// Git tab, sync menu: beside Fetch, the repository was never fetched.
+func GitFetchNever() string { return In(i18n.Locale()).GitFetchNever() }
+
+// GitFetchNever says "never fetched"
+// in the language of msgs.
+//
+// Git tab, sync menu: beside Fetch, the repository was never fetched.
+func (msgs Messages) GitFetchNever() string {
+	return Catalog.Format(msgs.locale, "gitFetchNever", nil)
+}
+
+// GitPull says "Pull"
+// in the language the app shows.
+//
+// Git tab, sync menu: pull, fast-forward only, while nothing is to pull.
+func GitPull() string { return In(i18n.Locale()).GitPull() }
+
+// GitPull says "Pull"
+// in the language of msgs.
+//
+// Git tab, sync menu: pull, fast-forward only, while nothing is to pull.
+func (msgs Messages) GitPull() string {
+	return Catalog.Format(msgs.locale, "gitPull", nil)
+}
+
+// GitPullCount says "{count, plural, one {Pull # commit} other {Pull # commits}}"
+// in the language the app shows.
+//
+// Git tab, sync menu: pull the upstream's commits, fast-forward only.
+func GitPullCount(count int) string { return In(i18n.Locale()).GitPullCount(count) }
+
+// GitPullCount says "{count, plural, one {Pull # commit} other {Pull # commits}}"
+// in the language of msgs.
+//
+// Git tab, sync menu: pull the upstream's commits, fast-forward only.
+func (msgs Messages) GitPullCount(count int) string {
+	return Catalog.Format(msgs.locale, "gitPullCount", map[string]any{"count": count})
+}
+
+// GitPushTo says "Push to {upstream}"
+// in the language the app shows.
+//
+// Git tab, sync menu: push, while nothing is to push.
+func GitPushTo(upstream string) string { return In(i18n.Locale()).GitPushTo(upstream) }
+
+// GitPushTo says "Push to {upstream}"
+// in the language of msgs.
+//
+// Git tab, sync menu: push, while nothing is to push.
+func (msgs Messages) GitPushTo(upstream string) string {
+	return Catalog.Format(msgs.locale, "gitPushTo", map[string]any{"upstream": upstream})
+}
+
+// GitPushCount says "{count, plural, one {Push # commit to {upstream}} other {Push # commits to {upstream}}}"
+// in the language the app shows.
+//
+// Git tab, sync menu: push the branch's commits to its upstream.
+func GitPushCount(count int, upstream string) string {
+	return In(i18n.Locale()).GitPushCount(count, upstream)
+}
+
+// GitPushCount says "{count, plural, one {Push # commit to {upstream}} other {Push # commits to {upstream}}}"
+// in the language of msgs.
+//
+// Git tab, sync menu: push the branch's commits to its upstream.
+func (msgs Messages) GitPushCount(count int, upstream string) string {
+	return Catalog.Format(msgs.locale, "gitPushCount", map[string]any{"count": count, "upstream": upstream})
+}
+
+// GitPublishTo says "Publish to {remote}"
+// in the language the app shows.
+//
+// Git tab, sync menu: first push of the branch to the remote, setting it as
+// the upstream.
+func GitPublishTo(remote string) string { return In(i18n.Locale()).GitPublishTo(remote) }
+
+// GitPublishTo says "Publish to {remote}"
+// in the language of msgs.
+//
+// Git tab, sync menu: first push of the branch to the remote, setting it as
+// the upstream.
+func (msgs Messages) GitPublishTo(remote string) string {
+	return Catalog.Format(msgs.locale, "gitPublishTo", map[string]any{"remote": remote})
+}
+
+// GitPublishNoRemote says "No remote to publish to"
+// in the language the app shows.
+//
+// Git tab, sync menu: the repository has no remote.
+func GitPublishNoRemote() string { return In(i18n.Locale()).GitPublishNoRemote() }
+
+// GitPublishNoRemote says "No remote to publish to"
+// in the language of msgs.
+//
+// Git tab, sync menu: the repository has no remote.
+func (msgs Messages) GitPublishNoRemote() string {
+	return Catalog.Format(msgs.locale, "gitPublishNoRemote", nil)
+}
+
+// GitSyncDiverged says "Diverged from the upstream: merging is for the agent or the terminal"
+// in the language the app shows.
+//
+// Git tab, sync menu: neither pull nor push can go, as both sides have
+// commits.
+func GitSyncDiverged() string { return In(i18n.Locale()).GitSyncDiverged() }
+
+// GitSyncDiverged says "Diverged from the upstream: merging is for the agent or the terminal"
+// in the language of msgs.
+//
+// Git tab, sync menu: neither pull nor push can go, as both sides have
+// commits.
+func (msgs Messages) GitSyncDiverged() string {
+	return Catalog.Format(msgs.locale, "gitSyncDiverged", nil)
+}
+
+// GitJobSwitch says "Switching branches…"
+// in the language the app shows.
+//
+// Git tab, bottom line: a switch runs.
+func GitJobSwitch() string { return In(i18n.Locale()).GitJobSwitch() }
+
+// GitJobSwitch says "Switching branches…"
+// in the language of msgs.
+//
+// Git tab, bottom line: a switch runs.
+func (msgs Messages) GitJobSwitch() string {
+	return Catalog.Format(msgs.locale, "gitJobSwitch", nil)
+}
+
+// GitJobBranchCreate says "Creating the branch…"
+// in the language the app shows.
+//
+// Git tab, bottom line: a branch is being created.
+func GitJobBranchCreate() string { return In(i18n.Locale()).GitJobBranchCreate() }
+
+// GitJobBranchCreate says "Creating the branch…"
+// in the language of msgs.
+//
+// Git tab, bottom line: a branch is being created.
+func (msgs Messages) GitJobBranchCreate() string {
+	return Catalog.Format(msgs.locale, "gitJobBranchCreate", nil)
+}
+
+// GitJobBranchDelete says "Deleting the branch…"
+// in the language the app shows.
+//
+// Git tab, bottom line: a branch is being deleted.
+func GitJobBranchDelete() string { return In(i18n.Locale()).GitJobBranchDelete() }
+
+// GitJobBranchDelete says "Deleting the branch…"
+// in the language of msgs.
+//
+// Git tab, bottom line: a branch is being deleted.
+func (msgs Messages) GitJobBranchDelete() string {
+	return Catalog.Format(msgs.locale, "gitJobBranchDelete", nil)
+}
+
+// GitJobFetch says "Fetching…"
+// in the language the app shows.
+//
+// Git tab, bottom line: a fetch runs.
+func GitJobFetch() string { return In(i18n.Locale()).GitJobFetch() }
+
+// GitJobFetch says "Fetching…"
+// in the language of msgs.
+//
+// Git tab, bottom line: a fetch runs.
+func (msgs Messages) GitJobFetch() string {
+	return Catalog.Format(msgs.locale, "gitJobFetch", nil)
+}
+
+// GitJobPull says "Pulling…"
+// in the language the app shows.
+//
+// Git tab, bottom line: a pull runs.
+func GitJobPull() string { return In(i18n.Locale()).GitJobPull() }
+
+// GitJobPull says "Pulling…"
+// in the language of msgs.
+//
+// Git tab, bottom line: a pull runs.
+func (msgs Messages) GitJobPull() string {
+	return Catalog.Format(msgs.locale, "gitJobPull", nil)
+}
+
+// GitJobPush says "Pushing…"
+// in the language the app shows.
+//
+// Git tab, bottom line: a push runs.
+func GitJobPush() string { return In(i18n.Locale()).GitJobPush() }
+
+// GitJobPush says "Pushing…"
+// in the language of msgs.
+//
+// Git tab, bottom line: a push runs.
+func (msgs Messages) GitJobPush() string {
+	return Catalog.Format(msgs.locale, "gitJobPush", nil)
+}
+
+// GitJobSwitchFailed says "Switching failed"
+// in the language the app shows.
+//
+// Git tab, bottom line: the switch failed.
+func GitJobSwitchFailed() string { return In(i18n.Locale()).GitJobSwitchFailed() }
+
+// GitJobSwitchFailed says "Switching failed"
+// in the language of msgs.
+//
+// Git tab, bottom line: the switch failed.
+func (msgs Messages) GitJobSwitchFailed() string {
+	return Catalog.Format(msgs.locale, "gitJobSwitchFailed", nil)
+}
+
+// GitJobBranchCreateFailed says "Creating the branch failed"
+// in the language the app shows.
+//
+// Git tab, bottom line: creating the branch failed.
+func GitJobBranchCreateFailed() string { return In(i18n.Locale()).GitJobBranchCreateFailed() }
+
+// GitJobBranchCreateFailed says "Creating the branch failed"
+// in the language of msgs.
+//
+// Git tab, bottom line: creating the branch failed.
+func (msgs Messages) GitJobBranchCreateFailed() string {
+	return Catalog.Format(msgs.locale, "gitJobBranchCreateFailed", nil)
+}
+
+// GitJobBranchDeleteFailed says "Deleting the branch failed"
+// in the language the app shows.
+//
+// Git tab, bottom line: deleting the branch failed.
+func GitJobBranchDeleteFailed() string { return In(i18n.Locale()).GitJobBranchDeleteFailed() }
+
+// GitJobBranchDeleteFailed says "Deleting the branch failed"
+// in the language of msgs.
+//
+// Git tab, bottom line: deleting the branch failed.
+func (msgs Messages) GitJobBranchDeleteFailed() string {
+	return Catalog.Format(msgs.locale, "gitJobBranchDeleteFailed", nil)
+}
+
+// GitJobFetchFailed says "Fetch failed"
+// in the language the app shows.
+//
+// Git tab, bottom line: the fetch failed.
+func GitJobFetchFailed() string { return In(i18n.Locale()).GitJobFetchFailed() }
+
+// GitJobFetchFailed says "Fetch failed"
+// in the language of msgs.
+//
+// Git tab, bottom line: the fetch failed.
+func (msgs Messages) GitJobFetchFailed() string {
+	return Catalog.Format(msgs.locale, "gitJobFetchFailed", nil)
+}
+
+// GitJobPullFailed says "Pull failed"
+// in the language the app shows.
+//
+// Git tab, bottom line: the pull failed.
+func GitJobPullFailed() string { return In(i18n.Locale()).GitJobPullFailed() }
+
+// GitJobPullFailed says "Pull failed"
+// in the language of msgs.
+//
+// Git tab, bottom line: the pull failed.
+func (msgs Messages) GitJobPullFailed() string {
+	return Catalog.Format(msgs.locale, "gitJobPullFailed", nil)
+}
+
+// GitJobPushFailed says "Push failed"
+// in the language the app shows.
+//
+// Git tab, bottom line: the push failed.
+func GitJobPushFailed() string { return In(i18n.Locale()).GitJobPushFailed() }
+
+// GitJobPushFailed says "Push failed"
+// in the language of msgs.
+//
+// Git tab, bottom line: the push failed.
+func (msgs Messages) GitJobPushFailed() string {
+	return Catalog.Format(msgs.locale, "gitJobPushFailed", nil)
+}
+
+// GitJobBranchCreated says "Created {name}"
+// in the language the app shows.
+//
+// Git tab, bottom line: the branch was created.
+func GitJobBranchCreated(name string) string { return In(i18n.Locale()).GitJobBranchCreated(name) }
+
+// GitJobBranchCreated says "Created {name}"
+// in the language of msgs.
+//
+// Git tab, bottom line: the branch was created.
+func (msgs Messages) GitJobBranchCreated(name string) string {
+	return Catalog.Format(msgs.locale, "gitJobBranchCreated", map[string]any{"name": name})
+}
+
+// GitJobBranchDeleted says "Deleted {name}"
+// in the language the app shows.
+//
+// Git tab, bottom line: the branch was deleted.
+func GitJobBranchDeleted(name string) string { return In(i18n.Locale()).GitJobBranchDeleted(name) }
+
+// GitJobBranchDeleted says "Deleted {name}"
+// in the language of msgs.
+//
+// Git tab, bottom line: the branch was deleted.
+func (msgs Messages) GitJobBranchDeleted(name string) string {
+	return Catalog.Format(msgs.locale, "gitJobBranchDeleted", map[string]any{"name": name})
+}
+
+// GitJobBranchWas says "was at {hash}"
+// in the language the app shows.
+//
+// Git tab, bottom line: the commit a deleted branch pointed at, which
+// brings it back.
+func GitJobBranchWas(hash string) string { return In(i18n.Locale()).GitJobBranchWas(hash) }
+
+// GitJobBranchWas says "was at {hash}"
+// in the language of msgs.
+//
+// Git tab, bottom line: the commit a deleted branch pointed at, which
+// brings it back.
+func (msgs Messages) GitJobBranchWas(hash string) string {
+	return Catalog.Format(msgs.locale, "gitJobBranchWas", map[string]any{"hash": hash})
+}
+
+// GitJobFetched says "Fetched"
+// in the language the app shows.
+//
+// Git tab, bottom line: the fetch went through.
+func GitJobFetched() string { return In(i18n.Locale()).GitJobFetched() }
+
+// GitJobFetched says "Fetched"
+// in the language of msgs.
+//
+// Git tab, bottom line: the fetch went through.
+func (msgs Messages) GitJobFetched() string {
+	return Catalog.Format(msgs.locale, "gitJobFetched", nil)
+}
+
+// GitJobPulled says "Pulled"
+// in the language the app shows.
+//
+// Git tab, bottom line: the pull went through.
+func GitJobPulled() string { return In(i18n.Locale()).GitJobPulled() }
+
+// GitJobPulled says "Pulled"
+// in the language of msgs.
+//
+// Git tab, bottom line: the pull went through.
+func (msgs Messages) GitJobPulled() string {
+	return Catalog.Format(msgs.locale, "gitJobPulled", nil)
+}
+
+// GitJobPushDone says "Pushed to {target}"
+// in the language the app shows.
+//
+// Git tab, bottom line: the push went through, to the remote branch.
+func GitJobPushDone(target string) string { return In(i18n.Locale()).GitJobPushDone(target) }
+
+// GitJobPushDone says "Pushed to {target}"
+// in the language of msgs.
+//
+// Git tab, bottom line: the push went through, to the remote branch.
+func (msgs Messages) GitJobPushDone(target string) string {
+	return Catalog.Format(msgs.locale, "gitJobPushDone", map[string]any{"target": target})
+}
+
+// GitJobPublished says "Published to {target}, now the upstream"
+// in the language the app shows.
+//
+// Git tab, bottom line: the first push went through and set the upstream.
+func GitJobPublished(target string) string { return In(i18n.Locale()).GitJobPublished(target) }
+
+// GitJobPublished says "Published to {target}, now the upstream"
+// in the language of msgs.
+//
+// Git tab, bottom line: the first push went through and set the upstream.
+func (msgs Messages) GitJobPublished(target string) string {
+	return Catalog.Format(msgs.locale, "gitJobPublished", map[string]any{"target": target})
+}
+
+// GitJobOperation says "A rebase, merge or the like is unfinished"
+// in the language the app shows.
+//
+// Git tab, bottom line: why a switch or pull did not run.
+func GitJobOperation() string { return In(i18n.Locale()).GitJobOperation() }
+
+// GitJobOperation says "A rebase, merge or the like is unfinished"
+// in the language of msgs.
+//
+// Git tab, bottom line: why a switch or pull did not run.
+func (msgs Messages) GitJobOperation() string {
+	return Catalog.Format(msgs.locale, "gitJobOperation", nil)
+}
+
+// GitJobUpstream says "The branch has no upstream"
+// in the language the app shows.
+//
+// Git tab, bottom line: why a pull or push did not run.
+func GitJobUpstream() string { return In(i18n.Locale()).GitJobUpstream() }
+
+// GitJobUpstream says "The branch has no upstream"
+// in the language of msgs.
+//
+// Git tab, bottom line: why a pull or push did not run.
+func (msgs Messages) GitJobUpstream() string {
+	return Catalog.Format(msgs.locale, "gitJobUpstream", nil)
+}
+
+// GitJobDetached says "HEAD is detached: no branch"
+// in the language the app shows.
+//
+// Git tab, bottom line: why a pull or push did not run.
+func GitJobDetached() string { return In(i18n.Locale()).GitJobDetached() }
+
+// GitJobDetached says "HEAD is detached: no branch"
+// in the language of msgs.
+//
+// Git tab, bottom line: why a pull or push did not run.
+func (msgs Messages) GitJobDetached() string {
+	return Catalog.Format(msgs.locale, "gitJobDetached", nil)
+}
+
+// GitJobDiverged says "Diverged from the upstream: no fast-forward"
+// in the language the app shows.
+//
+// Git tab, bottom line: why the pull failed.
+func GitJobDiverged() string { return In(i18n.Locale()).GitJobDiverged() }
+
+// GitJobDiverged says "Diverged from the upstream: no fast-forward"
+// in the language of msgs.
+//
+// Git tab, bottom line: why the pull failed.
+func (msgs Messages) GitJobDiverged() string {
+	return Catalog.Format(msgs.locale, "gitJobDiverged", nil)
+}
+
+// GitJobAuth says "Authentication failed: the key needs its passphrase, or there are no credentials"
+// in the language the app shows.
+//
+// Git tab, bottom line: why a fetch, pull or push failed.
+func GitJobAuth() string { return In(i18n.Locale()).GitJobAuth() }
+
+// GitJobAuth says "Authentication failed: the key needs its passphrase, or there are no credentials"
+// in the language of msgs.
+//
+// Git tab, bottom line: why a fetch, pull or push failed.
+func (msgs Messages) GitJobAuth() string {
+	return Catalog.Format(msgs.locale, "gitJobAuth", nil)
+}
+
+// GitJobBranchUnmerged says "not merged"
+// in the language the app shows.
+//
+// Git tab, bottom line: why git refused to delete the branch.
+func GitJobBranchUnmerged() string { return In(i18n.Locale()).GitJobBranchUnmerged() }
+
+// GitJobBranchUnmerged says "not merged"
+// in the language of msgs.
+//
+// Git tab, bottom line: why git refused to delete the branch.
+func (msgs Messages) GitJobBranchUnmerged() string {
+	return Catalog.Format(msgs.locale, "gitJobBranchUnmerged", nil)
+}
+
+// GitJobRefChanged says "The branch just changed: have another look"
+// in the language the app shows.
+//
+// Git tab, bottom line: the branch moved or went away since it was shown;
+// nothing ran.
+func GitJobRefChanged() string { return In(i18n.Locale()).GitJobRefChanged() }
+
+// GitJobRefChanged says "The branch just changed: have another look"
+// in the language of msgs.
+//
+// Git tab, bottom line: the branch moved or went away since it was shown;
+// nothing ran.
+func (msgs Messages) GitJobRefChanged() string {
+	return Catalog.Format(msgs.locale, "gitJobRefChanged", nil)
+}
+
+// GitJobDeleteAnyway says "Delete anyway…"
+// in the language the app shows.
+//
+// Git tab, bottom line: opens the confirmation deleting the unmerged branch
+// with force.
+func GitJobDeleteAnyway() string { return In(i18n.Locale()).GitJobDeleteAnyway() }
+
+// GitJobDeleteAnyway says "Delete anyway…"
+// in the language of msgs.
+//
+// Git tab, bottom line: opens the confirmation deleting the unmerged branch
+// with force.
+func (msgs Messages) GitJobDeleteAnyway() string {
+	return Catalog.Format(msgs.locale, "gitJobDeleteAnyway", nil)
+}
+
+// GitHunkKeys says "Alt+S stages the change at the caret, Alt+D discards it"
+// in the language the app shows.
+//
+// Git tab, change body: screen reader description of the keys acting on the
+// hunk at the caret, for a file not staged. Keep the keys.
+func GitHunkKeys() string { return In(i18n.Locale()).GitHunkKeys() }
+
+// GitHunkKeys says "Alt+S stages the change at the caret, Alt+D discards it"
+// in the language of msgs.
+//
+// Git tab, change body: screen reader description of the keys acting on the
+// hunk at the caret, for a file not staged. Keep the keys.
+func (msgs Messages) GitHunkKeys() string {
+	return Catalog.Format(msgs.locale, "gitHunkKeys", nil)
+}
+
+// GitHunkKeysStaged says "Alt+U unstages the change at the caret"
+// in the language the app shows.
+//
+// Git tab, change body: screen reader description of the key unstaging the
+// hunk at the caret, for a staged file. Keep the key.
+func GitHunkKeysStaged() string { return In(i18n.Locale()).GitHunkKeysStaged() }
+
+// GitHunkKeysStaged says "Alt+U unstages the change at the caret"
+// in the language of msgs.
+//
+// Git tab, change body: screen reader description of the key unstaging the
+// hunk at the caret, for a staged file. Keep the key.
+func (msgs Messages) GitHunkKeysStaged() string {
+	return Catalog.Format(msgs.locale, "gitHunkKeysStaged", nil)
+}
+
+// GitHunkNone says "The caret is not in a change"
+// in the language the app shows.
+//
+// Git tab, change body: announced when a hunk key is pressed with the caret
+// outside every hunk.
+func GitHunkNone() string { return In(i18n.Locale()).GitHunkNone() }
+
+// GitHunkNone says "The caret is not in a change"
+// in the language of msgs.
+//
+// Git tab, change body: announced when a hunk key is pressed with the caret
+// outside every hunk.
+func (msgs Messages) GitHunkNone() string {
+	return Catalog.Format(msgs.locale, "gitHunkNone", nil)
+}
+
+// GitHunkKeyTip says "{action} ({key})"
+// in the language the app shows.
+//
+// Git tab, hunk bar: tooltip of a button, its action and its key.
+func GitHunkKeyTip(action string, key string) string {
+	return In(i18n.Locale()).GitHunkKeyTip(action, key)
+}
+
+// GitHunkKeyTip says "{action} ({key})"
+// in the language of msgs.
+//
+// Git tab, hunk bar: tooltip of a button, its action and its key.
+func (msgs Messages) GitHunkKeyTip(action string, key string) string {
+	return Catalog.Format(msgs.locale, "gitHunkKeyTip", map[string]any{"action": action, "key": key})
 }

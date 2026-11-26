@@ -62,21 +62,24 @@ type worktreePending struct {
 }
 
 type worktreeState struct {
-	repos       map[string]*worktreeRepo
-	byPath      map[string]string // clean dir -> mainRoot, or "" when confirmed non-git
-	nonGitAt    map[string]time.Time
-	checking    map[string]bool
-	checkedAt   map[string]time.Time
-	inFlight    int
-	queue       []string
-	queued      map[string]bool
-	forceQueued map[string]bool
-	rerun       map[string]bool
-	rerunForce  map[string]bool
-	pollTimer   func()
-	gen         uint64
-	jobs        map[string]*worktreeJob
-	pending     map[string]*worktreePending
+	candidateConn   *connection
+	candidateReady  bool
+	candidateProbes map[string]bool // candidate dir -> request was dispatched
+	repos           map[string]*worktreeRepo
+	byPath          map[string]string // clean dir -> mainRoot, or "" when confirmed non-git
+	nonGitAt        map[string]time.Time
+	checking        map[string]bool
+	checkedAt       map[string]time.Time
+	inFlight        int
+	queue           []string
+	queued          map[string]bool
+	forceQueued     map[string]bool
+	rerun           map[string]bool
+	rerunForce      map[string]bool
+	pollTimer       func()
+	gen             uint64
+	jobs            map[string]*worktreeJob
+	pending         map[string]*worktreePending
 }
 
 func (a *App) initWorktrees() {
@@ -210,6 +213,12 @@ func (a *App) resetWorktreeQueue() {
 	a.worktrees.gen++
 	a.worktrees.inFlight = 0
 	a.worktrees.queue = nil
+	a.worktrees.candidateReady = false
+	for dir, dispatched := range a.worktrees.candidateProbes {
+		if !dispatched {
+			delete(a.worktrees.candidateProbes, dir)
+		}
+	}
 	clear(a.worktrees.checking)
 	clear(a.worktrees.queued)
 	clear(a.worktrees.forceQueued)
@@ -276,6 +285,12 @@ func (a *App) worktreesReady(c *connection) {
 	}
 	clear(a.worktrees.nonGitAt)
 	a.refreshAllProjectWorktrees(c, true)
+	if a.worktrees.candidateConn != c {
+		a.worktrees.candidateConn = c
+		a.worktrees.candidateProbes = map[string]bool{}
+	}
+	a.worktrees.candidateReady = true
+	a.projectCandidates()
 	a.syncWorktreePoll()
 }
 
@@ -316,35 +331,35 @@ func (a *App) cachedWorktreePath(dir string) (root string, known bool) {
 	return root, known
 }
 
-func (a *App) refreshProjectWorktrees(c *connection, dir string, force bool) {
+func (a *App) refreshProjectWorktrees(c *connection, dir string, force bool) bool {
 	a.initWorktrees()
 	dir = a.projectPath(dir)
 	if dir == "" || c == nil || !a.live(c) {
-		return
+		return false
 	}
 	serve := c.serveClient()
 	if serve == nil {
-		return
+		return false
 	}
 	hello, ready := serve.Hello()
 	if !ready || !hello.Git.Available {
-		return
+		return false
 	}
 	if a.worktrees.checking[dir] {
 		if force {
 			a.worktrees.rerun[dir] = true
 			a.worktrees.rerunForce[dir] = true
 		}
-		return
+		return false
 	}
 	if a.worktrees.queued[dir] {
 		if force {
 			a.worktrees.forceQueued[dir] = true
 		}
-		return
+		return false
 	}
 	if !force && a.worktreeCheckRecent(dir) {
-		return
+		return false
 	}
 	a.worktrees.queue = append(a.worktrees.queue, dir)
 	a.worktrees.queued[dir] = true
@@ -352,6 +367,7 @@ func (a *App) refreshProjectWorktrees(c *connection, dir string, force bool) {
 		a.worktrees.forceQueued[dir] = true
 	}
 	a.pumpWorktreeChecks(c)
+	return true
 }
 
 func (a *App) pumpWorktreeChecks(c *connection) {
@@ -386,6 +402,9 @@ func (a *App) pumpWorktreeChecks(c *connection) {
 		a.worktrees.inFlight++
 		a.worktrees.checking[dir] = true
 		a.worktrees.checkedAt[dir] = a.now()
+		if _, candidate := a.worktrees.candidateProbes[dir]; a.worktrees.candidateConn == c && candidate {
+			a.worktrees.candidateProbes[dir] = true
+		}
 		a.worker(func() {
 			ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 			defer cancel()
@@ -848,6 +867,30 @@ func (a *App) notifyWorktree(level view.NoticeLevel, text view.NoticeText, arg s
 	a.AfterFrame()
 }
 
+func (a *App) notifyWorktreeRemoval(wj *worktreeJob, result *proto.GitJobWorktree, done bool) {
+	if result != nil {
+		// Match the helper's diagnostics (§6.8). The warning is untrusted and
+		// only selects a localized message.
+		branch := result.Branch
+		prefix := "worktree removed, but branch " + branch
+		switch {
+		case branch != "" && strings.HasPrefix(result.Warning, prefix+" was deleted while another worktree checked it out and could not be restored;"):
+			a.notifyWorktree(view.NoticeWarning, view.NoticeWorktreeRemovedBranchUncertain, branch)
+			return
+		case branch != "" && (strings.HasPrefix(result.Warning, prefix+" was not deleted (") ||
+			(result.Warning == "" && wj.deleteBranch && !result.BranchDeleted)):
+			a.notifyWorktree(view.NoticeWarning, view.NoticeWorktreeRemovedBranchKept, branch)
+			return
+		case result.Warning != "":
+			a.notifyWorktree(view.NoticeWarning, view.NoticeWorktreeRemovedWarning, "")
+			return
+		}
+	}
+	if done {
+		a.notifyWorktree(view.NoticeInfo, view.NoticeWorktreeRemoved, wj.name)
+	}
+}
+
 func (a *App) worktreeAction(act view.Action) {
 	c := a.current
 	if c == nil || !a.live(c) || c.serveClient() == nil {
@@ -1083,11 +1126,7 @@ func (a *App) worktreeJobEnded(c *connection, j proto.GitJob) bool {
 				a.newSession(view.Action{Kind: view.DoNewSession, Project: wj.project, Dir: createdPath, Agent: wj.agent})
 			}
 		case proto.GitRunWorktreeRemove:
-			if j.Worktree != nil && (j.Worktree.Warning != "" || (wj.deleteBranch && !j.Worktree.BranchDeleted && j.Worktree.Branch != "")) {
-				a.notifyWorktree(view.NoticeWarning, view.NoticeWorktreeRemovedBranchKept, cmp.Or(j.Worktree.Branch, wj.name))
-			} else {
-				a.notifyWorktree(view.NoticeInfo, view.NoticeWorktreeRemoved, wj.name)
-			}
+			a.notifyWorktreeRemoval(wj, j.Worktree, true)
 			fallbackRoot := wj.repo
 			if repo := a.repoContainingDir(wj.repo); repo != nil && repo.mainRoot != "" {
 				fallbackRoot = repo.mainRoot
@@ -1108,9 +1147,7 @@ func (a *App) worktreeJobEnded(c *connection, j proto.GitJob) bool {
 		if j.Worktree != nil {
 			a.refreshProjectWorktrees(c, wj.repo, true)
 			if j.Op == proto.GitRunWorktreeRemove {
-				if j.Worktree.Warning != "" || (wj.deleteBranch && !j.Worktree.BranchDeleted && j.Worktree.Branch != "") {
-					a.notifyWorktree(view.NoticeWarning, view.NoticeWorktreeRemovedBranchKept, cmp.Or(j.Worktree.Branch, wj.name))
-				}
+				a.notifyWorktreeRemoval(wj, j.Worktree, false)
 				fallbackRoot := wj.repo
 				if repo := a.repoContainingDir(wj.repo); repo != nil && repo.mainRoot != "" {
 					fallbackRoot = repo.mainRoot

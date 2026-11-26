@@ -11,7 +11,7 @@ import (
 	"phroura/internal/ui/view"
 )
 
-// The Git tab's writes (ADR-0031 stage 2): git.run, only ever from the
+// The Git tab's writes (ADR-0031): git.run, only ever from the
 // user's click in the tab (view.DoGit*), never from an automatic path or
 // channel A. A job runs on serve; its end comes as git.job.
 
@@ -33,6 +33,8 @@ type gitWriteState struct {
 	amend   bool
 	message string
 	paths   []string
+	// The original target of a branch deletion, for "Delete anyway".
+	deleteBranch, deleteHead string
 	// amendHead is the commit Amendable was found for, "" for none yet;
 	// amendBusy says it is being found.
 	amendHead string
@@ -73,7 +75,16 @@ func (a *App) gitAction(act view.Action) {
 		return
 	}
 	// The click was in the worktree the tab still shows.
-	if !d.Write || !d.Split || d.Compare != nil || d.Repo == "" || act.Dir != d.Repo || tab.gitRunning() {
+	if d.Repo == "" || act.Dir != d.Repo || tab.gitRunning() {
+		return
+	}
+	if p := gitBranchParams(act); p.Op != "" {
+		if d.Runs {
+			a.runGitAction(tab, p)
+		}
+		return
+	}
+	if !d.Write || !d.Split || d.Compare != nil {
 		return
 	}
 	p := proto.GitRunParams{Repo: d.Repo}
@@ -161,12 +172,12 @@ func (a *App) runGitAction(tab *diffTab, p proto.GitRunParams) {
 	a.runGit(tab, p)
 }
 
-// diffWritable has the tab offer the writes when its listing is grouped
-// and serve's git runs them (2.25 or later), and finds out whether the
-// commit at head can be amended. UI thread.
+// diffWritable enables git.run according to serve's git version, and limits
+// file and commit writes to a grouped working-tree listing. UI thread.
 func (a *App) diffWritable(tab *diffTab, serve *chanb.Client, head *string) {
 	hello, _ := serve.Hello()
-	tab.diff.Write = tab.lastSplit && tab.diff.Compare == nil && proto.GitRunSupported(hello.Git)
+	tab.diff.Runs = proto.GitRunSupported(hello.Git)
+	tab.diff.Write = tab.diff.Runs && tab.lastSplit && tab.diff.Compare == nil
 	if tab.diff.Write {
 		a.checkAmendable(tab, head)
 	}
@@ -187,6 +198,9 @@ func (a *App) runGit(tab *diffTab, p proto.GitRunParams) {
 	job := &view.GitJob{Op: p.Op, State: view.GitJobRunning, Started: a.now(), Exit: -1}
 	tab.diff.Job = job
 	tab.write.repo, tab.write.cancel = p.Repo, false
+	if p.Op == proto.GitRunBranchDelete {
+		tab.write.deleteBranch, tab.write.deleteHead = p.Branch, p.Head
+	}
 	lost := c.gitLost
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
@@ -250,7 +264,13 @@ func (a *App) gitJobEnded(c *connection, j proto.GitJob) {
 	}
 	delete(a.gitJobs, j.Job)
 	tab.write.job, tab.write.jobConn, tab.write.serveConn, tab.write.cancel = "", nil, nil, false
-	if a.rightTabs[tab.id] != tab {
+	stillOpen := a.rightTabs[tab.id] == tab
+	if !stillOpen || tab.write.repo != tab.diff.Repo {
+		if gitBranchOrSync(j.Op) {
+			a.refreshProjectWorktrees(c, tab.write.repo, true)
+		}
+	}
+	if !stillOpen {
 		return
 	}
 	if tab.write.repo != tab.diff.Repo {
@@ -281,6 +301,15 @@ func (a *App) gitJobEnded(c *connection, j proto.GitJob) {
 	if job.State == view.GitJobDone && j.Commit != nil && proto.ValidGitRevision(j.Commit.Hash) {
 		job.Hash, job.Files = j.Commit.Hash, max(0, j.Commit.Files)
 	}
+	if b := j.Branch; b != nil && proto.ValidGitBranch(b.Name) && b.Hash != "" && proto.ValidGitRevision(b.Hash) {
+		job.Branch, job.BranchHash = b.Name, b.Hash
+	}
+	if job.Op == proto.GitRunBranchDelete && job.State == view.GitJobFailed && j.Reason == proto.GitJobUnmerged {
+		job.Branch, job.BranchHash = tab.write.deleteBranch, tab.write.deleteHead
+	}
+	if p := j.Push; p != nil && validGitPush(p.Remote, p.Branch, p.Ref) {
+		job.Push = &view.GitPush{Remote: p.Remote, Branch: p.Branch, Ref: p.Ref, SetUpstream: p.SetUpstream}
+	}
 	if j.Reason == proto.GitJobPushed {
 		// Pushed since it was found amendable: find out again.
 		tab.diff.Commit.Amendable, tab.diff.Commit.Amend, tab.write.amendHead = false, false, ""
@@ -296,6 +325,23 @@ func (a *App) gitJobEnded(c *connection, j proto.GitJob) {
 	// hooks where the login shell's environment is.
 	job.Terminal = job.State == view.GitJobFailed && job.Op == proto.GitRunCommit && a.tmuxAvailable &&
 		(job.Reason == proto.GitJobSign || job.ServeEnv && job.Reason == "")
+	if proto.GitRunSync(job.Op) {
+		job.Terminal = job.State == view.GitJobFailed && j.Exit != nil && j.Reason != proto.GitJobDiverged && a.tmuxAvailable &&
+			(job.Op != proto.GitRunPush || job.Push != nil)
+	}
+	if gitBranchOrSync(job.Op) {
+		// The branches were read for the popover, which may still be
+		// open: read them again rather than leave it empty.
+		read := tab.diff.Refs.Branches != nil || tab.refsBusy
+		tab.invalidateRefs()
+		if read {
+			defer a.readRefs(tab)
+		}
+		tab.refreshGitState = true
+		if tab.diff.History.State == view.HistoryFailed {
+			tab.diff.History.State = view.HistoryUnread
+		}
+	}
 	a.logf("git job %s ended: %s", j.Op, j.State)
 	// What it changed shows now, not at the next refresh.
 	tab.dirtyAll = true
@@ -309,6 +355,13 @@ func (a *App) gitJobEnded(c *connection, j proto.GitJob) {
 func (a *App) gitJobsLost(c *connection) {
 	c.gitLost++
 	a.worktreeJobsLost(c)
+	if !a.gitRunSupported(c) {
+		for _, registered := range a.rightTabs {
+			if tab, ok := registered.(*diffTab); ok && tab.connection == c {
+				tab.diff.Write, tab.diff.Runs = false, false
+			}
+		}
+	}
 	for id, tab := range a.gitJobs {
 		if tab.write.jobConn != c {
 			continue
@@ -347,14 +400,19 @@ func (a *App) cancelGit(tab *diffTab) {
 	})
 }
 
-// gitTerminal runs the failed commit again in a new session in the
-// worktree, where the passphrase signing wants is asked for (ADR-0031):
-// its message, and the files it staged first, are written to files first,
-// as a session's input is one line. Phroura asks for no passphrase itself.
+// gitTerminal retries a failed job in a new session in its worktree, where
+// git can prompt for credentials (ADR-0031). For a commit, its message and
+// the paths to stage first go in files so the command fits on one line.
 func (a *App) gitTerminal(tab *diffTab) {
 	d, c := tab.diff, a.current
-	if d.Job == nil || !d.Job.Terminal || d.Repo == "" || tab.write.repo != d.Repo || c == nil || !a.live(c) || c.files == nil ||
-		tab.write.message == "" {
+	if d.Job == nil || !d.Job.Terminal || d.Repo == "" || tab.write.repo != d.Repo || c == nil || !a.live(c) {
+		return
+	}
+	if proto.GitRunSync(d.Job.Op) {
+		a.startGitTerminal(d.Repo, gitSyncTerminalInput(d.Job.Op, d.Job.Push))
+		return
+	}
+	if d.Job.Op != proto.GitRunCommit || c.files == nil || tab.write.message == "" {
 		return
 	}
 	root, message, amend, paths := d.Repo, tab.write.message, tab.write.amend, tab.write.paths
@@ -381,19 +439,22 @@ func (a *App) gitTerminal(tab *diffTab) {
 				a.logf("git terminal: writing the message failed (%s)", codeReason(err))
 				return
 			}
-			input := gitTerminalInput(file, list, amend)
-			if !proto.ValidInputLine(input) {
-				return
-			}
-			project := path.Base(root)
-			for _, g := range a.m.Groups {
-				if g.Dir == root {
-					project = g.Project
-				}
-			}
-			a.makeSession(view.Action{Kind: view.DoNewSession, Project: project, Dir: root}, input, false)
+			a.startGitTerminal(root, gitTerminalInput(file, list, amend))
 		})
 	})
+}
+
+func (a *App) startGitTerminal(root, input string) {
+	if input == "" || !proto.ValidInputLine(input) {
+		return
+	}
+	project := path.Base(root)
+	for _, g := range a.m.Groups {
+		if g.Dir == root {
+			project = g.Project
+		}
+	}
+	a.makeSession(view.Action{Kind: view.DoNewSession, Project: project, Dir: root}, input, false)
 }
 
 // gitTerminalInput is the line "Run in terminal" types: the commit with

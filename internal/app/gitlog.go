@@ -248,22 +248,29 @@ func (a *App) appendCommits(tab *diffTab, r proto.GitLogResult, worktrees map[st
 	d.History.More = r.More
 }
 
-// readRefs reads the branches tab's base is chosen among (§9.8), when its
-// popover opens: they are not kept up to date behind it. What was read
-// stays while a read fails.
+// invalidateRefs discards the cached list and any read started before a job
+// ended or the tab was released. The next popover opening reads again.
+func (tab *diffTab) invalidateRefs() {
+	tab.refsGeneration++
+	tab.refsBusy = false
+	tab.diff.Refs = view.DiffRefs{}
+}
+
+// readRefs reads the branches when their popover opens (§9.8). If the read
+// fails, the tab keeps any list it still has.
 func (a *App) readRefs(tab *diffTab) {
 	c := a.current
 	if tab.diff.Repo == "" || tab.refsBusy || c == nil || !a.live(c) || c.serveClient() == nil {
 		return
 	}
-	serve, repo, generation := c.serveClient(), tab.diff.Repo, tab.generation
+	serve, repo, generation := c.serveClient(), tab.diff.Repo, tab.refsGeneration
 	tab.refsBusy = true
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
 		r, err := serve.GitRefs(ctx, proto.GitRefsParams{Repo: repo})
 		a.o.Platform.Post(func() {
-			if a.rightTabs[tab.id] != tab {
+			if a.rightTabs[tab.id] != tab || tab.refsGeneration != generation {
 				return
 			}
 			tab.refsBusy = false
@@ -271,15 +278,23 @@ func (a *App) readRefs(tab *diffTab) {
 				a.logf("branch listing failed (%s)", codeReason(err))
 				return
 			}
-			if tab.generation != generation || tab.diff.Repo != repo || !a.live(c) {
+			if tab.diff.Repo != repo || !a.live(c) {
 				return
 			}
 			refs := view.DiffRefs{Default: r.Default}
 			for i, list := range [][]proto.GitBranch{r.Branches, r.Remotes} {
 				for _, b := range list {
-					branch := view.DiffBranch{Name: b.Name, Remote: i == 1}
+					branch := view.DiffBranch{Name: b.Name, Hash: b.Hash, Remote: i == 1}
+					if !branch.Remote {
+						branch.Worktree, branch.Upstream = b.Worktree, b.Upstream
+					}
 					branch.Time, _ = time.Parse(time.RFC3339, b.Time)
 					refs.Branches = append(refs.Branches, branch)
+				}
+			}
+			for _, name := range r.RemoteNames {
+				if proto.ValidGitBranch(name) {
+					refs.Remotes = append(refs.Remotes, name)
 				}
 			}
 			tab.diff.Refs = refs

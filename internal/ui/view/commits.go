@@ -48,13 +48,17 @@ func gitHead(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff, act f
 	ui.Row(c).Height(diffHeadHeight).Shrink(0).Padding(theme.Space(1), theme.Space(2), 0, theme.Space(3.5)).Gap(theme.Space(2)).
 		AlignItems(ui.Center).Children(func() {
 		switch {
-		case len(d.Worktrees) > 1 || (d.Write && len(d.Worktrees) > 0):
+		case len(d.Worktrees) > 1 || ((d.Write || d.Runs) && len(d.Worktrees) > 0):
 			diffWorktree(c, t, m, id, d, setWorktree)
 		case d.Branch != "":
 			icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
 			mono(c, t, textsafe.Line(d.Branch, 48), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 		}
-		gitSync(c, t, d.GitSync)
+		if d.Runs && d.Branch != "" {
+			gitSyncMenu(c, t, m, id, d)
+		} else {
+			gitSync(c, t, d.GitSync)
+		}
 		gitOperation(c, t, d.Operation)
 		grow(c)
 		mode := d.Mode
@@ -141,21 +145,8 @@ func (d GitSync) Known() bool {
 // a state to see, which the terminal or the agent ends (ADR-0031).
 func gitOperation(c *ui.Context, t *theme.Tokens, op string) {
 	tx := locales.In(c.Locale())
-	var name string
-	switch op {
-	case proto.GitOpRebase:
-		name = tx.GitOpRebase()
-	case proto.GitOpAm:
-		name = tx.GitOpAm()
-	case proto.GitOpMerge:
-		name = tx.GitOpMerge()
-	case proto.GitOpCherryPick:
-		name = tx.GitOpCherryPick()
-	case proto.GitOpRevert:
-		name = tx.GitOpRevert()
-	case proto.GitOpBisect:
-		name = tx.GitOpBisect()
-	default:
+	name := gitOperationName(tx, op)
+	if name == "" {
 		return
 	}
 	st := theme.ChipStyle{Background: colorTint(t, t.Color.Warning), Text: t.Color.Text}
@@ -163,6 +154,25 @@ func gitOperation(c *ui.Context, t *theme.Tokens, op string) {
 		icon(c, icons.TriangleAlert, t.Icon.Small, t.Color.Warning)
 		text(c, name, t.Type.Caption, st.Text)
 	}).Tooltip(tx.GitOpTip())
+}
+
+// gitOperationName is the chip's text for op, "" for none known.
+func gitOperationName(tx locales.Messages, op string) string {
+	switch op {
+	case proto.GitOpRebase:
+		return tx.GitOpRebase()
+	case proto.GitOpAm:
+		return tx.GitOpAm()
+	case proto.GitOpMerge:
+		return tx.GitOpMerge()
+	case proto.GitOpCherryPick:
+		return tx.GitOpCherryPick()
+	case proto.GitOpRevert:
+		return tx.GitOpRevert()
+	case proto.GitOpBisect:
+		return tx.GitOpBisect()
+	}
+	return ""
 }
 
 // historyHead is the header's second row over the commits (§9.8): which

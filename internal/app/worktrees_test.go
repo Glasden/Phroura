@@ -392,6 +392,71 @@ func TestWorktreeCandidateProbesShareOneBudget(t *testing.T) {
 	}
 }
 
+func TestWorktreeCandidateProbesStayBoundedAcrossRegrouping(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	f := &worktreeServe{}
+	a, p, c := worktreeApp(t, f, now, nil)
+	a.now = func() time.Time { return now }
+	until(t, p.drain, func() bool { return c.watchEpoch > 0 && !a.historyBusy })
+	var sessions []proto.TmuxSession
+	for i := range 25 {
+		sessions = append(sessions, tmuxSession(fmt.Sprintf("active-%02d", i), fmt.Sprintf("/active/%02d", i), 0))
+	}
+	waitForProbes := func() {
+		t.Helper()
+		until(t, p.drain, func() bool { return a.worktrees.inFlight == 0 && len(a.worktrees.queue) == 0 })
+	}
+	a.applyTmux(proto.TmuxSnapshot{Sessions: sessions[:5]})
+	waitForProbes()
+	now = now.Add(2 * worktreeRefreshInterval)
+	a.applyTmux(proto.TmuxSnapshot{Sessions: sessions})
+	waitForProbes()
+	a.applyTmux(proto.TmuxSnapshot{Sessions: sessions[20:]})
+	waitForProbes()
+	f.mu.Lock()
+	looks := slices.Clone(f.looks)
+	f.mu.Unlock()
+	if len(looks) != 20 {
+		t.Fatalf("probed %d candidate directories across regrouping, want 20: %v", len(looks), looks)
+	}
+	slices.Sort(looks)
+	for i, dir := range looks {
+		if dir != sessions[i].Path {
+			t.Fatalf("probed candidate directories %v, want each of the first 20 exactly once", looks)
+		}
+	}
+	if got := len(a.m.ProjectCandidates); got != 5 {
+		t.Fatalf("shown candidate directories = %d, want 5", got)
+	}
+
+	a.retireConnection(c)
+	f.mu.Lock()
+	f.snapshot.Sessions = sessions[20:]
+	f.mu.Unlock()
+	ctx, cancel := context.WithCancel(a.ctx)
+	next := &connection{ctx: ctx, cancel: cancel}
+	a.current = next
+	a.connections = append(a.connections, next)
+	a.deployHelper(next)
+	until(t, p.drain, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.looks) >= 25 && a.worktrees.inFlight == 0 && len(a.worktrees.queue) == 0
+	})
+	f.mu.Lock()
+	looks = slices.Clone(f.looks[20:])
+	f.mu.Unlock()
+	slices.Sort(looks)
+	if len(looks) != 5 {
+		t.Fatalf("new connection probed %v, want five candidates", looks)
+	}
+	for i, dir := range looks {
+		if dir != sessions[20+i].Path {
+			t.Fatalf("new connection probed %v, want the five new candidates", looks)
+		}
+	}
+}
+
 func TestWorktreePollRetriesNonGitProjectAfterExpiry(t *testing.T) {
 	const dir = "/x/late"
 	now := time.Unix(1_700_000_000, 0)
@@ -1084,6 +1149,18 @@ func TestWorktreeTruncationKeepsPushedOutTreeWithSession(t *testing.T) {
 	if got := a.worktreeRootForDir("/x/w31/pkg"); got == "/x/w31" {
 		t.Fatal("pushed-out tree without sessions was kept")
 	}
+	// A direct lookup can identify the omitted tree as Current, even
+	// without a session. An authoritative listing can then drop it.
+	a.noteRepoWorktrees(c, "/x/w31", proto.GitWorktreesResult{Current: "/x/w31", Worktrees: next, Truncated: true})
+	g := groupAt(t, a, mainDir)
+	if !slices.ContainsFunc(g.Worktrees, func(w view.ProjectWorktree) bool { return w.Path == "/x/w31" }) {
+		t.Fatal("directly observed current tree without sessions was hidden")
+	}
+	a.noteRepoWorktrees(c, mainDir, listing(mainDir, next[0]))
+	g = groupAt(t, a, mainDir)
+	if len(g.Worktrees) != 0 || a.worktreeRootForDir("/x/w31/pkg") != "" {
+		t.Fatalf("omitted tree survived a complete listing: %+v", g.Worktrees)
+	}
 }
 
 // worktree.add's warning (.phroura/ still not ignored) is shown, not dropped.
@@ -1117,6 +1194,35 @@ func TestWorktreeAddWarningIsNotified(t *testing.T) {
 	})
 	if slices.ContainsFunc(a.m.Notices, func(n view.Notice) bool { return n.Text == view.NoticeWorktreeCreated }) {
 		t.Fatalf("plain created notice shown as well: %+v", a.m.Notices)
+	}
+}
+
+func TestWorktreeRemoveWarningsAreLocalizedByMeaning(t *testing.T) {
+	const branch = "wt/feat-ui"
+	for _, state := range []string{proto.GitJobDone, proto.GitJobCanceled} {
+		t.Run(state, func(t *testing.T) {
+			a, _, c := worktreeApp(t, &worktreeServe{}, time.Unix(1_700_000_000, 0), nil)
+			a.initWorktrees()
+			for _, tc := range []struct {
+				warning string
+				notice  view.NoticeText
+				arg     string
+			}{
+				{"worktree removed, but branch " + branch + " was not deleted (context canceled)", view.NoticeWorktreeRemovedBranchKept, branch},
+				{"worktree removed, but branch " + branch + " was deleted while another worktree checked it out and could not be restored; recreate it with: git branch " + branch + " abc1234", view.NoticeWorktreeRemovedBranchUncertain, branch},
+				{"unexpected server text\x1b[31m", view.NoticeWorktreeRemovedWarning, ""},
+				{"", view.NoticeWorktreeRemovedBranchKept, branch},
+			} {
+				a.m.Notices = nil
+				a.worktrees.jobs["gj_1"] = &worktreeJob{conn: c, name: "feat-ui", deleteBranch: true}
+				a.worktreeJobEnded(c, proto.GitJob{Job: "gj_1", Op: proto.GitRunWorktreeRemove, State: state,
+					Worktree: &proto.GitJobWorktree{Branch: branch, Warning: tc.warning}})
+				want := []view.Notice{{Level: view.NoticeWarning, Text: tc.notice, Arg: tc.arg}}
+				if !slices.Equal(a.m.Notices, want) {
+					t.Errorf("warning %q: got %+v, want %+v", tc.warning, a.m.Notices, want)
+				}
+			}
+		})
 	}
 }
 

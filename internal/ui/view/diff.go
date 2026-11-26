@@ -31,6 +31,9 @@ const (
 	// diffWorktreeRows is how many worktrees the popover shows before it
 	// scrolls.
 	diffWorktreeRows = 8
+	// diffWorktreeRowsBranches is as many while the branches show under
+	// them, a half to say there are more.
+	diffWorktreeRowsBranches = 4.5
 )
 
 // diffSplitWidth is the body's width from which it shows the versions
@@ -58,6 +61,7 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 		// The dialog is the tab's whatever shows: it asks about the files
 		// of the click, which may be gone from the list since.
 		gitConfirmDialog(c, t, m, &d.confirm, d.Repo, id)
+		gitBranchDialogs(c, t, m, d, id)
 		// Files the user chooses open in the center: the list is all the tab
 		// shows (ADR-0120 §3).
 		d.listOnly = m.Settings.OpenIn == OpenInCenter
@@ -109,6 +113,9 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 		case d.Mode == DiffHistory:
 			if !historyHead(c, t, m, d, act, id) {
 				commits(c, t, d, act, open, "")
+				// A switch, a pull or a push goes from the header in
+				// History too: its line shows here.
+				gitJobLine(c, t, m, d, id)
 			}
 			return
 		default:
@@ -120,9 +127,7 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 			}
 			if len(d.Files) == 0 {
 				diffClean(c, t, d, act, open)
-				if d.Split {
-					gitJobLine(c, t, m, d, id)
-				}
+				gitJobLine(c, t, m, d, id)
 				return
 			}
 			// The commits that come in place of the changes are the
@@ -133,19 +138,17 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 		if !d.listOnly {
 			diffBody(c, t, m, d, act, id)
 		}
-		if d.Compare == nil && d.Split {
-			// What lies under the body, which the list leaves room for.
-			under := ui.Column(c.Key("diff-under")).Shrink(0)
-			d.underH = under.Bounds().H
-			under.Children(func() {
-				if d.Write {
-					commitBox(c, t, m, d, id)
-				}
-				gitJobLine(c, t, m, d, id)
-			})
-		} else {
-			d.underH = 0
-		}
+		// What lies under the body, which the list leaves room for: the
+		// commit box, and the line of the last write, which the header's
+		// branches and sync start whatever the list shows.
+		under := ui.Column(c.Key("diff-under")).Shrink(0)
+		d.underH = under.Bounds().H
+		under.Children(func() {
+			if d.Write && d.Compare == nil && d.Split {
+				commitBox(c, t, m, d, id)
+			}
+			gitJobLine(c, t, m, d, id)
+		})
 	})
 }
 
@@ -360,8 +363,14 @@ func diffWorktree(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff, 
 	if b.Hovered() || *open {
 		b.Background(t.Color.StateHover)
 	}
+	writes := d.Write || d.Runs
 	if b.Clicked() {
 		*open = !*open
+		if *open && d.Runs {
+			// The branches under the worktrees, read as it opens: they
+			// are not kept up to date behind it.
+			m.do(Action{Kind: DoDiffRefs, Tab: id})
+		}
 	}
 	b.Children(func() {
 		icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted).Shrink(0)
@@ -374,17 +383,22 @@ func diffWorktree(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff, 
 		ui.Row(c).Padding(theme.Space(2), theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
 			text(c, tx.DiffWorktreeTitle(), t.Type.BodyStrong, t.Color.Text)
 			grow(c)
-			if d.Write && widget.Button(c, widget.Ghost, tx.WorktreeNew(), widget.Compact(), widget.Icon(icons.Plus)).
+			if writes && widget.Button(c, widget.Ghost, tx.WorktreeNew(), widget.Compact(), widget.Icon(icons.Plus)).
 				Shrink(0).Clicked() {
 				*open = false
 				askNewWorktree(m, mainRoot, projectOfRepo(m, mainRoot), worktreeDefaultBase(d), id, false)
 				c.Invalidate()
 			}
 		})
-		ui.Scroll(c.Key("worktrees")).MaxHeight(diffWorktreeRows * diffWorktreeRowHeight(t)).Children(func() {
+		rows := float32(diffWorktreeRows)
+		if d.Runs {
+			// The branches come under them: the two share the room.
+			rows = diffWorktreeRowsBranches
+		}
+		ui.Scroll(c.Key("worktrees")).MaxHeight(rows * diffWorktreeRowHeight(t)).Children(func() {
 			ui.Column(c).Children(func() {
 				for _, w := range d.Worktrees {
-					clicked, menuItem := diffWorktreeRow(c.Key(w.Path), t, tx, m, d.Write, w, w.Path == d.Repo)
+					clicked, menuItem := diffWorktreeRow(c.Key(w.Path), t, tx, m, writes, w, w.Path == d.Repo)
 					if clicked {
 						*open = false
 						if w.Path != d.Repo {
@@ -411,6 +425,9 @@ func diffWorktree(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff, 
 				}
 			})
 		})
+		if d.Runs {
+			gitBranches(c, t, m, id, d, open, choose)
+		}
 	})
 	// New session here, chosen in the popover, opens under the chooser.
 	if m.forms.newAt == (diffNewAt{id}) {
@@ -887,12 +904,11 @@ func diffBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 	f := d.Files[d.Chosen]
 	// The hunks take their own buttons while the tab writes and the server
 	// says the file's bytes are the text shown (protocol §6.8).
-	var bar func(*ui.Context, ui.Element, *editor.DiffHunkActions)
+	var hw *hunkWrite
 	if d.Split && d.Write && d.Compare == nil && d.Body.Hunks && fileGroup(f) != groupConflicts {
-		site := hunkSite{id: id, repo: d.Repo, body: d.Body, busy: d.gitBusy(), confirm: &d.confirm}
-		bar = func(c *ui.Context, el ui.Element, a *editor.DiffHunkActions) { gitHunkBar(c, t, m, site, f, el, a) }
+		hw = &hunkWrite{m: m, site: hunkSite{id: id, repo: d.Repo, body: d.Body, busy: d.gitBusy(), confirm: &d.confirm}, f: f}
 	}
-	changeBody(c, t, m, id, d.Repo, f, d.Body, &d.md, 0, bar, func() { act(DoDiffChoose) })
+	changeBody(c, t, m, id, d.Repo, f, d.Body, &d.md, 0, hw, func() { act(DoDiffChoose) })
 }
 
 // changeBody is the change body of the file f of the worktree repo, as a Git tab
@@ -901,7 +917,7 @@ func diffBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 // Markdown file's new version while md says so, or what stands for them; retry
 // reads it again. inset is the room left and right of the code past the island's.
 func changeBody(c *ui.Context, t *theme.Tokens, m *Model, id, repo string, f DiffFile, b DiffBody, md *diffMd, inset float32,
-	bar func(*ui.Context, ui.Element, *editor.DiffHunkActions), retry func()) {
+	hw *hunkWrite, retry func()) {
 	tx := locales.In(c.Locale())
 	// The handle above leaves room over the code, a notice none under it.
 	var top float32
@@ -931,7 +947,7 @@ func changeBody(c *ui.Context, t *theme.Tokens, m *Model, id, repo string, f Dif
 				mdPage(c, t, &md.md, s, top, theme.Space(2.5), func(link string) { m.mdFileLink(&md.md, id, file, s, link) })
 				return
 			}
-			diffCode(c, t, b.Code, f.Path, top, m.Settings.PreviewWrap, bar)
+			diffCode(c, t, b.Code, f.Path, top, m.Settings.PreviewWrap, hw)
 		}
 	})
 }
@@ -940,7 +956,7 @@ func changeBody(c *ui.Context, t *theme.Tokens, m *Model, id, repo string, f Dif
 // (§9.11.3), read only, in a box on Stage inset in the island, top under
 // what is above it; bar, unless nil, fills the bar of the hunk under the
 // pointer or the caret.
-func diffCode(c *ui.Context, t *theme.Tokens, dv *editor.DiffState, name string, top float32, wrap bool, bar func(*ui.Context, ui.Element, *editor.DiffHunkActions)) {
+func diffCode(c *ui.Context, t *theme.Tokens, dv *editor.DiffState, name string, top float32, wrap bool, hw *hunkWrite) {
 	box := ui.Box(c).Grow(1).Shrink(1).MinHeight(0).Margin(top, theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).
 		Padding(theme.Space(1), 0).Radius(t.Radius.Lg).Background(t.Color.Stage).Border(1, t.Color.Hairline).Clip()
 	dv.Editable = false
@@ -948,13 +964,21 @@ func diffCode(c *ui.Context, t *theme.Tokens, dv *editor.DiffState, name string,
 	dv.Theme = t.Code.DiffTheme
 	dv.Font = ui.Font{Family: t.Font.Mono, Size: t.Type.Small.Size, Features: "calt=0, liga=0"}
 	dv.Indicators = editor.DiffClassic
-	dv.HunkActions, dv.RenderHunkActions = bar != nil, bar
+	dv.HunkActions, dv.RenderHunkActions = hw != nil, nil
+	if hw != nil {
+		dv.RenderHunkActions = func(c *ui.Context, el ui.Element, a *editor.DiffHunkActions) {
+			gitHunkBar(c, t, hw.m, hw.site, hw.f, el, a)
+		}
+	}
 	dv.Layout = editor.DiffUnified
 	if box.Bounds().W >= diffSplitWidth {
 		dv.Layout = editor.DiffSplit
 	}
 	box.Label(path.Base(name)).Children(func() {
-		editor.DiffView(c, dv).Fill()
+		v := editor.DiffView(c, dv).Fill()
+		if hw != nil {
+			gitHunkKeys(c, v, dv, hw)
+		}
 	})
 }
 

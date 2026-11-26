@@ -370,3 +370,44 @@ func TestGitWriteHunkVersions(t *testing.T) {
 		t.Fatalf("stage hunk: %+v", got)
 	}
 }
+
+// The hunk at the caret takes the bar's actions from the keyboard: Alt+S
+// stages it, Alt+D asks to discard it; outside every hunk a key says so.
+func TestGitWriteHunkKeys(t *testing.T) {
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := diffEdit(writable)(t, "en", now)
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	tx := locales.In("en")
+	d := m.Right.Tabs[1].Diff
+	tt.Frame()
+	// The caret on line 10, in the hunk of lines 9 to 11 (git-write-hunk).
+	tt.ClickAt(1150, 548)
+	tt.Frame()
+	got = nil
+	tt.Key(ui.Alt, ui.KeyS)
+	tt.Frame()
+	if len(got) != 1 || got[0].Kind != DoGitHunk || got[0].Hunk == nil || got[0].Hunk.Op != proto.GitRunStage ||
+		got[0].Path != "src/routes/search/+page.svelte" || got[0].Dir != d.Repo {
+		t.Fatalf("Alt+S: %+v", got)
+	}
+	got = nil
+	tt.Key(ui.Alt, ui.KeyD)
+	tt.Frame()
+	if len(got) != 0 || !d.confirm.open || d.confirm.hunk == nil {
+		t.Fatalf("Alt+D did not ask: %+v", got)
+	}
+	d.confirm.open = false
+	tt.Frame()
+	// The caret on line 2, outside every hunk: eight lines of 18 up.
+	tt.ClickAt(1150, 548-8*18)
+	tt.Frame()
+	got = nil
+	tt.Key(ui.Alt, ui.KeyS)
+	tt.Frame()
+	if len(got) != 0 || !slices.Contains(tt.Announcements(), tx.GitHunkNone()) {
+		t.Fatalf("outside a hunk: %+v %q", got, tt.Announcements())
+	}
+}

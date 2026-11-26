@@ -32,6 +32,7 @@ type diffTab struct {
 	lastQuestion                                proto.GitChangesParams
 	dirty                                       map[string]bool
 	dirtyAll                                    bool
+	refreshGitState                             bool // refresh the header even if a job made the comparison invalid
 	bodyPath                                    string
 	bodyStaged                                  bool
 	reading                                     bool // the chosen file's versions are being read
@@ -47,8 +48,10 @@ type diffTab struct {
 	// plain: opened by "Changes" or by itself, which ask nothing of a tab
 	// they merge into.
 	plain bool
-	// refsBusy: the branches are being read.
-	refsBusy bool
+	// refsGeneration invalidates a listing started before a job ended or
+	// the tab was released. refsBusy says a current read is in flight.
+	refsGeneration uint64
+	refsBusy       bool
 	// commits is the tab's History besides what the model holds.
 	commits commitsState
 	// lastSplit says last was asked with split (protocol §6.8).
@@ -56,7 +59,7 @@ type diffTab struct {
 	// stagedTarget has the next listing choose the target's entry in the
 	// staged group (diff.open's staged, ADR-0031), once.
 	stagedTarget bool
-	// write is the tab's side of its writes (ADR-0031 stage 2).
+	// write is the tab's side of its writes (ADR-0031).
 	write gitWriteState
 	// turn is the last turn the tab shows in place of the working tree's
 	// changes, nil while it doesn't (ADR-0040, diffturn.go).
@@ -95,6 +98,7 @@ func (tab *diffTab) stopTimer() {
 func (tab *diffTab) release(_ *App) {
 	tab.generation++
 	tab.readGeneration++
+	tab.invalidateRefs()
 	tab.commits.generation++
 	tab.commits.busy, tab.commits.again, tab.commits.more = false, false, false
 	tab.diff.History.Paging = false
@@ -113,6 +117,8 @@ func (tab *diffTab) release(_ *App) {
 	tab.busy, tab.pending = false, false
 	tab.next = time.Time{}
 	tab.diff.Poll = 0
+	tab.diff.Write, tab.diff.Runs = false, false
+	tab.refreshGitState = false
 }
 
 // selectDiffTab chooses tab in its pane, leaving the pane as it is.
@@ -701,12 +707,25 @@ func (a *App) startDiff(tab *diffTab) {
 	asked, turn := tab.question(repo), tab.turnAsk()
 	dirty, all := tab.dirty, tab.dirtyAll
 	tab.dirty, tab.dirtyAll = nil, false
+	refreshGitState := tab.refreshGitState
+	tab.refreshGitState = false
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
 		result, err := serve.GitChanges(ctx, asked)
 		if err == nil && !serverPath(result.Root) {
 			err = proto.Errorf(proto.CodeInternalError, "invalid repository root")
+		}
+		status, statusOK := result, err == nil
+		if refreshGitState && isNotFound(err) && (asked.Head != "" || asked.MergeBase || asked.Revision() != "HEAD") {
+			// A branch can disappear while the tab uses it as a baseline.
+			// Read the worktree's state without changing what it compares.
+			statusCtx, cancelStatus := context.WithTimeout(c.ctx, chanb.CallTimeout)
+			defer cancelStatus()
+			r, statusErr := serve.GitChanges(statusCtx, proto.GitChangesParams{Repo: repo})
+			if statusErr == nil && serverPath(r.Root) && path.Clean(r.Root) == repo {
+				status, statusOK = r, true
+			}
 		}
 		// The last turn's files in the repository, as they stand against
 		// before the turn (ADR-0040).
@@ -718,11 +737,11 @@ func (a *App) startDiff(tab *diffTab) {
 			turnEntries, turnErr = listTurn(listed, serve, turn, path.Clean(result.Root))
 		}
 		var rawWorktrees *proto.GitWorktreesResult
-		if err == nil {
+		if statusOK {
 			// The chooser's; without it the head shows the branch as before.
 			listed, cancelList := context.WithTimeout(c.ctx, chanb.CallTimeout)
 			defer cancelList()
-			if r, listErr := serve.GitWorktrees(listed, proto.GitWorktreesParams{Repo: result.Root}); listErr == nil {
+			if r, listErr := serve.GitWorktrees(listed, proto.GitWorktreesParams{Repo: status.Root}); listErr == nil {
 				cleaned := cleanWorktrees(r)
 				rawWorktrees = &cleaned
 			}
@@ -742,6 +761,7 @@ func (a *App) startDiff(tab *diffTab) {
 					tab.dirty[p] = true
 				}
 				tab.dirtyAll = tab.dirtyAll || all
+				tab.refreshGitState = tab.refreshGitState || refreshGitState
 				tab.pending, tab.next = true, time.Time{}
 				a.startDiff(tab)
 				return
@@ -757,7 +777,7 @@ func (a *App) startDiff(tab *diffTab) {
 					// A commit that is not there: its files stay empty, the
 					// tab and its history stay.
 					tab.diff.Files, tab.diff.Chosen, tab.diff.Body = nil, -1, view.DiffBody{}
-				} else if isNotFound(err) && tab.listed {
+				} else if !statusOK && isNotFound(err) && tab.listed {
 					a.checkDiffRepo(tab, c)
 				}
 				if !tab.listed {
@@ -771,6 +791,12 @@ func (a *App) startDiff(tab *diffTab) {
 					tab.dirty[p] = true
 				}
 				tab.dirtyAll = tab.dirtyAll || all
+				if statusOK {
+					a.applyDiffStatus(tab, c, status, rawWorktrees)
+					a.commitsListed(tab, status.Head, all)
+				} else {
+					tab.refreshGitState = tab.refreshGitState || refreshGitState
+				}
 				a.logf("diff listing failed (%s)", codeReason(err))
 			} else {
 				result.Root = path.Clean(result.Root)
@@ -780,13 +806,9 @@ func (a *App) startDiff(tab *diffTab) {
 				tab.last, tab.lastSplit, tab.listed = result, asked.Split, true
 				tab.lastQuestion = asked
 				tab.lastQuestion.Repo = result.Root
-				tab.diff.Repo, tab.diff.Branch, tab.diff.Truncated, tab.diff.State = result.Root, result.Branch, result.Truncated, view.DiffReady
-				diffStatus(tab.diff, result)
+				tab.diff.Repo, tab.diff.Truncated, tab.diff.State = result.Root, result.Truncated, view.DiffReady
+				a.applyDiffStatus(tab, c, result, rawWorktrees)
 				a.diffWritable(tab, serve, result.Head)
-				if rawWorktrees != nil {
-					a.noteRepoWorktrees(c, result.Root, *rawWorktrees)
-					tab.diff.Worktrees = a.enrichDiffWorktrees(*rawWorktrees)
-				}
 				for i := range a.rightPane(tab.owner).Tabs {
 					model := &a.rightPane(tab.owner).Tabs[i]
 					if model.ID == tab.id {
@@ -815,6 +837,15 @@ func (a *App) startDiff(tab *diffTab) {
 			a.startDiff(tab)
 		})
 	})
+}
+
+func (a *App) applyDiffStatus(tab *diffTab, c *connection, r proto.GitChangesResult, worktrees *proto.GitWorktreesResult) {
+	tab.diff.Branch = r.Branch
+	diffStatus(tab.diff, r)
+	if worktrees != nil {
+		a.noteRepoWorktrees(c, tab.diff.Repo, *worktrees)
+		tab.diff.Worktrees = a.enrichDiffWorktrees(*worktrees)
+	}
 }
 
 // Resolve an initially unknown repository root without creating duplicate tabs.

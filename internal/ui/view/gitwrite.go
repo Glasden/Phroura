@@ -279,27 +279,80 @@ type hunkSite struct {
 func gitHunkBar(c *ui.Context, t *theme.Tokens, m *Model, s hunkSite, f DiffFile, bar ui.Element, a *editor.DiffHunkActions) {
 	tx := locales.In(c.Locale())
 	h := a.Hunk
-	id := s.id
-	ref := func(op string) *GitHunkRef {
-		return &GitHunkRef{Op: op, OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd,
-			OldID: s.body.OldID, NewID: s.body.NewID}
-	}
 	busy := s.busy
+	button := func(key string, kind widget.ButtonKind, label string, ic icons.Name, keys, op string) {
+		b := widget.Button(c.Key(key), kind, label, widget.Compact(), widget.Icon(ic), widget.Disabled(busy)).
+			Tooltip(tx.GitHunkKeyTip(label, keys))
+		if b.Clicked() {
+			s.act(m, f, h, op)
+		}
+	}
 	bar.Gap(theme.Space(1)).Padding(theme.Space(.5)).Radius(t.Radius.Md).Background(t.Color.Overlay).Border(1, t.Color.Border).
 		Children(func() {
 			if f.Staged {
-				if widget.Button(c.Key("unstage"), widget.Ghost, tx.GitHunkUnstage(), widget.Compact(), widget.Icon(icons.Minus), widget.Disabled(busy)).Clicked() {
-					m.do(Action{Kind: DoGitHunk, Tab: id, Dir: s.repo, Hunk: ref(proto.GitRunUnstage), Path: f.Path})
-				}
+				button("unstage", widget.Ghost, tx.GitHunkUnstage(), icons.Minus, "Alt+U", proto.GitRunUnstage)
 				return
 			}
-			if widget.Button(c.Key("discard"), widget.Ghost, tx.GitHunkDiscard(), widget.Compact(), widget.Icon(icons.Undo2), widget.Disabled(busy)).Clicked() {
-				s.confirm.ask(nil, ref(proto.GitRunDiscard), f.Path, s.repo)
-			}
-			if widget.Button(c.Key("stage"), widget.Secondary, tx.GitHunkStage(), widget.Compact(), widget.Icon(icons.Plus), widget.Disabled(busy)).Clicked() {
-				m.do(Action{Kind: DoGitHunk, Tab: id, Dir: s.repo, Hunk: ref(proto.GitRunStage), Path: f.Path})
-			}
+			button("discard", widget.Ghost, tx.GitHunkDiscard(), icons.Undo2, "Alt+D", proto.GitRunDiscard)
+			button("stage", widget.Secondary, tx.GitHunkStage(), icons.Plus, "Alt+S", proto.GitRunStage)
 		})
+}
+
+// act runs op on the hunk h of the file f shown, as its button in the bar
+// or its key does: a discard asks first; nothing while a write runs.
+func (s hunkSite) act(m *Model, f DiffFile, h editor.DiffHunk, op string) {
+	if s.busy {
+		return
+	}
+	ref := &GitHunkRef{Op: op, OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd,
+		OldID: s.body.OldID, NewID: s.body.NewID}
+	if op == proto.GitRunDiscard {
+		s.confirm.ask(nil, ref, f.Path, s.repo)
+		return
+	}
+	m.do(Action{Kind: DoGitHunk, Tab: s.id, Dir: s.repo, Hunk: ref, Path: f.Path})
+}
+
+// hunkWrite is what a change body's hunks act through while it writes: the
+// model, where the writes go, and the file shown.
+type hunkWrite struct {
+	m    *Model
+	site hunkSite
+	f    DiffFile
+}
+
+// gitHunkKeys are the keys on the change body v, of dv, acting on the hunk
+// the caret is in as the bar's buttons do, which Tab does not reach in
+// mygo's bar: Alt+S stages, Alt+D discards (asking first), and Alt+U
+// unstages in a staged file's body. A screen reader is told them with the
+// body; pressed with the caret outside every hunk, a key says so.
+func gitHunkKeys(c *ui.Context, v ui.Element, dv *editor.DiffState, w *hunkWrite) {
+	tx := locales.In(c.Locale())
+	op := ""
+	if w.f.Staged {
+		v.Description(tx.GitHunkKeysStaged())
+		if v.Shortcut(ui.Alt, ui.KeyU) {
+			op = proto.GitRunUnstage
+		}
+	} else {
+		v.Description(tx.GitHunkKeys())
+		switch {
+		case v.Shortcut(ui.Alt, ui.KeyS):
+			op = proto.GitRunStage
+		case v.Shortcut(ui.Alt, ui.KeyD):
+			op = proto.GitRunDiscard
+		}
+	}
+	if op == "" {
+		return
+	}
+	hunks := dv.Hunks()
+	i, inside := dv.CurrentHunk()
+	if !inside || i < 0 || i >= len(hunks) {
+		c.Announce(tx.GitHunkNone())
+		return
+	}
+	w.site.act(w.m, w.f, hunks[i], op)
 }
 
 // commitBox is the commit box under the changes (§9.8): the message, the
@@ -399,7 +452,7 @@ func hasText(s string) bool {
 // that went as asked otherwise leaves no line: the list says it.
 func gitJobLine(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
 	j := d.Job
-	if j == nil || j.State == GitJobDone && j.Op != proto.GitRunCommit {
+	if j == nil || j.State == GitJobDone && !gitJobDoneLine(j.Op) {
 		return
 	}
 	tx := locales.In(c.Locale())
@@ -409,9 +462,13 @@ func gitJobLine(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
 	case GitJobRunning:
 		what = map[string]string{proto.GitRunStage: tx.GitJobStage(), proto.GitRunUnstage: tx.GitJobUnstage(),
 			proto.GitRunDiscard: tx.GitJobDiscard(), proto.GitRunCommit: tx.GitJobCommit(),
-			proto.GitRunWorktreeAdd: tx.GitJobWorktreeAdd(), proto.GitRunWorktreeRemove: tx.GitJobWorktreeRemove()}[j.Op]
+			proto.GitRunWorktreeAdd: tx.GitJobWorktreeAdd(), proto.GitRunWorktreeRemove: tx.GitJobWorktreeRemove(),
+			proto.GitRunSwitch: tx.GitJobSwitch(), proto.GitRunBranchCreate: tx.GitJobBranchCreate(),
+			proto.GitRunBranchDelete: tx.GitJobBranchDelete(), proto.GitRunFetch: tx.GitJobFetch(),
+			proto.GitRunPull: tx.GitJobPull(), proto.GitRunPush: tx.GitJobPush()}[j.Op]
 	case GitJobDone:
-		what, col, ic = tx.GitJobCommitted(textsafe.Line(j.Hash[:min(7, len(j.Hash))], 7), j.Files), t.Color.Success, icons.CircleCheck
+		col, ic = t.Color.Success, icons.CircleCheck
+		what, why = gitJobDoneWords(tx, d, j)
 	case GitJobCanceled:
 		what = tx.GitJobCanceled()
 	case GitJobLost:
@@ -419,9 +476,27 @@ func gitJobLine(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
 	default:
 		what = map[string]string{proto.GitRunStage: tx.GitJobStageFailed(), proto.GitRunUnstage: tx.GitJobUnstageFailed(),
 			proto.GitRunDiscard: tx.GitJobDiscardFailed(), proto.GitRunCommit: tx.GitJobCommitFailed(),
-			proto.GitRunWorktreeAdd: tx.GitJobWorktreeAddFailed(), proto.GitRunWorktreeRemove: tx.GitJobWorktreeRemoveFailed()}[j.Op]
+			proto.GitRunWorktreeAdd: tx.GitJobWorktreeAddFailed(), proto.GitRunWorktreeRemove: tx.GitJobWorktreeRemoveFailed(),
+			proto.GitRunSwitch: tx.GitJobSwitchFailed(), proto.GitRunBranchCreate: tx.GitJobBranchCreateFailed(),
+			proto.GitRunBranchDelete: tx.GitJobBranchDeleteFailed(), proto.GitRunFetch: tx.GitJobFetchFailed(),
+			proto.GitRunPull: tx.GitJobPullFailed(), proto.GitRunPush: tx.GitJobPushFailed()}[j.Op]
 		col, ic = t.Color.Danger, icons.CircleX
+		branchOp := j.Op == proto.GitRunSwitch || j.Op == proto.GitRunBranchCreate || j.Op == proto.GitRunBranchDelete
 		switch {
+		case j.Reason == proto.GitJobUnmerged && j.Op == proto.GitRunBranchDelete:
+			why = tx.GitJobBranchUnmerged()
+		case j.Reason == proto.GitJobChanged && branchOp:
+			why = tx.GitJobRefChanged()
+		case j.Reason == proto.GitJobOperation:
+			why = tx.GitJobOperation()
+		case j.Reason == proto.GitJobUpstream:
+			why = tx.GitJobUpstream()
+		case j.Reason == proto.GitJobDetached:
+			why = tx.GitJobDetached()
+		case j.Reason == proto.GitJobDiverged:
+			why = tx.GitJobDiverged()
+		case j.Reason == proto.GitJobAuth:
+			why = tx.GitJobAuth()
 		case j.Reason == proto.GitJobSign:
 			why = tx.GitJobSign()
 		case j.Reason == proto.GitJobChanged:
@@ -457,7 +532,8 @@ func gitJobLine(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
 			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(1.5)).AlignItems(ui.Baseline).Children(func() {
 				text(c, what, t.Type.Small, t.Color.Text).FontWeight(theme.Medium).Shrink(0)
 				if why != "" {
-					text(c, why, t.Type.Caption, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+					// Cut short in a narrow pane: the whole of it on hover.
+					text(c, why, t.Type.Caption, t.Color.TextSecondary).Shrink(1).MinWidth(0).Tooltip(why)
 				}
 			})
 			switch {
@@ -469,6 +545,11 @@ func gitJobLine(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
 			case j.Terminal:
 				if widget.Button(c.Key("terminal"), widget.Secondary, tx.GitJobTerminal(), widget.Compact(), widget.Icon(icons.SquareTerminal)).Shrink(0).Clicked() {
 					act(DoGitTerminal)
+				}
+			case j.State == GitJobFailed && j.Op == proto.GitRunBranchDelete && j.Reason == proto.GitJobUnmerged &&
+				j.Branch != "" && j.BranchHash != "":
+				if widget.Button(c.Key("force"), widget.Danger, tx.GitJobDeleteAnyway(), widget.Compact()).Shrink(0).Clicked() {
+					d.branch.askDelete(id, d, j.Branch, j.BranchHash)
 				}
 			}
 			if j.Output != "" && j.State == GitJobFailed {
@@ -499,6 +580,50 @@ func gitJobLine(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
 			})
 		})
 	})
+}
+
+// gitJobDoneLine says a write that went as asked leaves a line: a commit,
+// a branch made or deleted (with the commit that brings it back), and the
+// network's three, whose outcome the list does not show. A switch shows in
+// the header, the rest in the list.
+func gitJobDoneLine(op string) bool {
+	switch op {
+	case proto.GitRunCommit, proto.GitRunBranchCreate, proto.GitRunBranchDelete:
+		return true
+	}
+	return proto.GitRunSync(op)
+}
+
+// gitJobDoneWords are what a done job's line says, and the muted words
+// after it.
+func gitJobDoneWords(tx locales.Messages, d *Diff, j *GitJob) (what, why string) {
+	short := func(h string) string { return textsafe.Line(h[:min(7, len(h))], 7) }
+	name := textsafe.Line(j.Branch, 48)
+	switch j.Op {
+	case proto.GitRunCommit:
+		return tx.GitJobCommitted(short(j.Hash), j.Files), ""
+	case proto.GitRunBranchCreate:
+		return tx.GitJobBranchCreated(name), ""
+	case proto.GitRunBranchDelete:
+		if j.BranchHash != "" {
+			why = tx.GitJobBranchWas(short(j.BranchHash))
+		}
+		return tx.GitJobBranchDeleted(name), why
+	case proto.GitRunFetch:
+		return tx.GitJobFetched(), ""
+	case proto.GitRunPull:
+		return tx.GitJobPulled(), ""
+	case proto.GitRunPush:
+		if p := j.Push; p != nil {
+			target := textsafe.Line(p.Remote+"/"+strings.TrimPrefix(p.Ref, "refs/heads/"), 64)
+			if p.SetUpstream {
+				return tx.GitJobPublished(target), ""
+			}
+			return tx.GitJobPushDone(target), ""
+		}
+		return tx.GitJobPushDone(textsafe.Line(d.Upstream, 64)), ""
+	}
+	return "", ""
 }
 
 // diffFolderEnd is the end of a folder's row in a group's tree while the

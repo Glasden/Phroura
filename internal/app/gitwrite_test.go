@@ -31,8 +31,8 @@ func gitWriteFixture(t *testing.T, f *diffServe) (*App, *fakePlatform, *connecti
 	browseTimers(a)
 	a.openDiff("one", "/project", "")
 	tab := awaitDiff(t, a, p, "one")
-	if !tab.diff.Split || !tab.diff.Write {
-		t.Fatalf("split=%v write=%v", tab.diff.Split, tab.diff.Write)
+	if !tab.diff.Split || !tab.diff.Write || !tab.diff.Runs {
+		t.Fatalf("split=%v write=%v runs=%v", tab.diff.Split, tab.diff.Write, tab.diff.Runs)
 	}
 	return a, p, c, tab
 }
@@ -227,8 +227,8 @@ func TestGitWriteOffers(t *testing.T) {
 	a, p, _ := diffFixture(t, f)
 	a.openDiff("one", "/project", "")
 	tab := awaitDiff(t, a, p, "one")
-	if !tab.diff.Split || tab.diff.Write {
-		t.Fatalf("git 2.20: split=%v write=%v", tab.diff.Split, tab.diff.Write)
+	if !tab.diff.Split || tab.diff.Write || tab.diff.Runs {
+		t.Fatalf("git 2.20: split=%v write=%v runs=%v", tab.diff.Split, tab.diff.Write, tab.diff.Runs)
 	}
 	doGit(a, tab, view.DoGitStage, entry(tab.diff, "b", false))
 	if runs, _ := f.gitCalls(); len(runs) != 0 || tab.diff.Job != nil {
@@ -323,12 +323,15 @@ func TestGitWriteRetargetForgetsTheJob(t *testing.T) {
 	until(t, p.drain, func() bool { return d.Job != nil && d.Job.Terminal })
 	d.Commit.Amendable, d.Commit.Amend = true, true
 	a.retargetDiff(tab, "/wt")
+	if d.Runs || d.Write {
+		t.Fatal("writes offered before the worktree was listed")
+	}
 	if d.Job != nil || d.Commit.Amend || d.Commit.Amendable || tab.write.amendHead != "" {
 		t.Fatalf("kept the other worktree's job %+v or amend %+v", d.Job, d.Commit)
 	}
 	tab = awaitDiff(t, a, p, "one")
-	if d.Repo != "/wt" {
-		t.Fatalf("repo %q", d.Repo)
+	if d.Repo != "/wt" || !d.Runs {
+		t.Fatalf("repo=%q runs=%v", d.Repo, d.Runs)
 	}
 	// Running while the tab turns: shown until it ends, its end not.
 	doGit(a, tab, view.DoGitStage, entry(d, "b", false))

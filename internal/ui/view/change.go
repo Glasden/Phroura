@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
@@ -48,12 +47,11 @@ func changeView(c *ui.Context, t *theme.Tokens, m *Model, id string, ch *Change)
 	}
 	// The hunks take their buttons as they do in the Git tab (§9.8), and wait for
 	// a write of its.
-	var bar func(*ui.Context, ui.Element, *editor.DiffHunkActions)
+	var hw *hunkWrite
 	if ch.Split && ch.Write && ch.Body.Hunks && fileGroup(f) != groupConflicts {
-		site := hunkSite{id: id, repo: ch.Repo, body: ch.Body, busy: ch.Git != nil && ch.Git.gitBusy(), confirm: &ch.confirm}
-		bar = func(c *ui.Context, el ui.Element, a *editor.DiffHunkActions) { gitHunkBar(c, t, m, site, f, el, a) }
+		hw = &hunkWrite{m: m, site: hunkSite{id: id, repo: ch.Repo, body: ch.Body, busy: ch.Git != nil && ch.Git.gitBusy(), confirm: &ch.confirm}, f: f}
 	}
-	changeBody(c, t, m, id, ch.Repo, f, ch.Body, &ch.md, 0, bar, func() { m.do(Action{Kind: DoDiffRetry, Tab: id}) })
+	changeBody(c, t, m, id, ch.Repo, f, ch.Body, &ch.md, 0, hw, func() { m.do(Action{Kind: DoDiffRetry, Tab: id}) })
 }
 
 // changePath is a change doc's path in its head, from the worktree: a renamed

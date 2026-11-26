@@ -421,10 +421,21 @@ func (a *App) projectCandidates() {
 	for _, dir := range dirs[:min(maxRecentCandidates, len(dirs))] {
 		out = append(out, view.ProjectCandidate{Dir: dir, Project: proto.SessionFolder(dir, a.serverHome)})
 	}
-	if c := a.current; c != nil {
-		for _, cand := range out[:min(maxCandidateProbes, len(out))] {
-			if _, known := a.cachedWorktreePath(cand.Dir); !known {
-				a.refreshProjectWorktrees(c, cand.Dir, false)
+	// Regrouping can change the first candidates while probes are still queued.
+	// Keep their shared budget until the SSH connection changes.
+	if c := a.current; c != nil && a.worktrees.candidateConn == c && a.worktrees.candidateReady {
+		probes := a.worktrees.candidateProbes
+		for _, cand := range out {
+			if len(probes) >= maxCandidateProbes {
+				break
+			}
+			_, seen := probes[cand.Dir]
+			if _, known := a.cachedWorktreePath(cand.Dir); known || seen {
+				continue
+			}
+			probes[cand.Dir] = false
+			if !a.refreshProjectWorktrees(c, cand.Dir, false) {
+				delete(probes, cand.Dir)
 			}
 		}
 	}

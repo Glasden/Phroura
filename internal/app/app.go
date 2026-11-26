@@ -843,7 +843,8 @@ func (a *App) do(action view.Action) {
 		view.DoBrowseRemoveAsk, view.DoBrowseRemove, view.DoBrowseChmod, view.DoBrowseOpCancel, view.DoBrowseOpDismiss,
 		view.DoBrowseMove, view.DoBrowseCopy, view.DoBrowseDuplicate, view.DoBrowseUpload, view.DoBrowseDropFiles, view.DoBrowsePaste:
 		a.browseWriteAction(action)
-	case view.DoGitStage, view.DoGitUnstage, view.DoGitDiscard, view.DoGitHunk, view.DoGitCommit, view.DoGitAmend, view.DoGitCancel, view.DoGitTerminal, view.DoGitDismiss:
+	case view.DoGitStage, view.DoGitUnstage, view.DoGitDiscard, view.DoGitHunk, view.DoGitCommit, view.DoGitAmend, view.DoGitCancel, view.DoGitTerminal, view.DoGitDismiss,
+		view.DoGitSwitch, view.DoGitBranchCreate, view.DoGitBranchDelete, view.DoGitFetch, view.DoGitPull, view.DoGitPush:
 		a.gitAction(action)
 	case view.DoNewWorktree, view.DoRemoveWorktree:
 		a.worktreeAction(action)
