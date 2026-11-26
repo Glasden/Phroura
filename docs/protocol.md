@@ -2011,7 +2011,7 @@ serve 依次做：
 - `root` 是 `cwd` 所在工作树的根（`rev-parse --show-toplevel`），路径都相对它，用 `/` 分隔。`format` 是仓库的对象格式（`rev-parse --show-object-format`），哈希在 Go 里按它算，等同 `git hash-object --no-filters`，不写对象库；符号链接算链接本身的文字，和 git 存的一样。
 - `dirty` 来自 `status --porcelain=v2 -z --untracked-files=all --ignore-submodules=all`：改过的、暂存的、未跟踪的，改名的两个路径都算；忽略的文件和子模块里的改动不算。
 - **谁写**：`base.json` 由 serve 在 `agent.launch` 的第 2 步写。`end.json` 在这一轮结束（§7.8 的结论不再是 `working`、`needs_user`）后由第一个观察者写：终端连着时是 serve，它照常轮询结果目录，跟着的一轮在它看到结束之前会话就没了，也在不再跟之前写；没连着时是正在等或正在看的 CLI，标 `late: true`。两者都用 `O_EXCL`，先写成的算数。
-- **结算的回复**（ADR-0125）：`tui` 模式的 `end.json` 另带 `reply`，是结算时第 1 回合那条回复所在事件的 `e`（§7.8 的"结算"），没有回复时省略。此后 serve 和 CLI 都从 `replies/<reply>.md` 取这一轮的回复，算 STATUS、结论和 `subagents`，不再用此刻折叠出的回复。`base.json`、`exec` 模式的 `end.json` 没有这个字段（`exec` 的回复就是 `result.md`）。旧版本写的、没有 `reply` 的 `end.json` 照旧按此刻折叠。
+- **结算的回复**（ADR-0125）：`tui` 模式的 `end.json` 另带 `reply`，是结算时第 1 回合那条回复所在事件的 `e`（§7.8 的"结算"），没有回复时省略。此后 serve 和 CLI 都从 `replies/<reply>.md` 取这一轮的回复，算 STATUS、结论和 `subagents`，不再用此刻折叠出的回复。同时另带 `settlement`，是结算时的结局：`exit`、`reason`（§7.7 `join` 的退出码和原因）、`background`、`subagents`、`replyTruncated`，回复不来自事件（取自会话记录，§6.12 的"回复"）时另有 `transcriptReply`，是那段回复的原文（上限同回复）。有 `settlement` 时两边按它出结论，不再折叠：被打断、没有回复这类没有 `reply` 的结局，之后来了新事件也不变。两个字段同样是结果目录里的不可信内容：`reply` 不是事件的 `e` 那种 32 位小写十六进制，或者 `replies/` 里没有这个文件，`settlement` 不是对象、`exit` 不是 `join` 的退出码（0–5）时，当作没有这两个字段，按此刻折叠；`transcriptReply` 超过回复的上限时截断。`base.json`、`exec` 模式的 `end.json` 没有这两个字段（`exec` 的回复就是 `result.md`）。旧版本写的、两个都没有的 `end.json` 照旧按此刻折叠。
 - **改动**：候选路径是两张快照 `dirty` 的并集，加上两个 `head` 不同时 `diff --name-only -z --no-renames <开始> <结束>` 的结果。一个路径在某一刻的内容：在那张快照的 `dirty` 里就取它，否则取那个 `head` 里的 blob（`ls-tree -r -z`，没有就是 `-`）。开始和结束不同的路径算改动：开始是 `-` 为 `A`，结束是 `-` 为 `D`，否则 `M`；有一边是 `?` 的照样列出，`partial` 为 `true`。
 - **行数**：开始时不脏的已跟踪路径用 `diff --numstat -z --no-renames <开始的 head> -- <路径>…`（拿工作树比）；新增的未跟踪文件在 Go 里数换行（numstat 没给出的新增路径也这样，比如提交之后又被移出了索引），前 8000 字节里有 NUL 算二进制；二进制和开始时就脏的路径（开始时的内容没有存）为 `null`。行数拿的是此刻的工作树，所以 numstat 前后各核对一次：此刻这个路径的内容和结束快照里的不同（结束之后又被改过，比如 check 改写了它，或者算的时候有人在写）或者读不了时，它的行数也是 `null`，不算 `partial`，改动本身照样算。
 - **提交**：`commits` 是 `rev-list --count <开始>..<结束>`；开始的 `head` 不是结束的祖先（reset、rebase）时 `rewritten` 为 `true`。
@@ -4499,9 +4499,11 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 | 没有 STATUS 行，并且最近的结束事件带 `bgWork`，或者有没结束的子代理，或者最后一个子代理在最近的结束事件之后结束、到现在还不到 10 秒 | `working`，不设时限 |
 | 没有 STATUS 行，以上都不成立 | 结算，`no_report` |
 
-- **最新的回复**：第 1 回合到此刻最后一个带回复的结束事件的回复（§6.12 的"结束"：后来的 `Stop` 替换回复）。
-- **没结束的子代理**：第 1 回合里 `phase` 为 `subagent_start` 的行，到此刻还没有 `agentId` 相同的 `subagent_stop`。最后一个结束之后 10 秒内没有开始新的一段（带 `continues` 的 `UserPromptSubmit`），就按当时的回复结算：harness 不唤醒父回合时（Codex 0.172.0 实测如此），再等也不会有新回复。10 秒按事件行的 `at` 算，是文件和当前时间的纯函数，同 §6.12 的计时。规则里不分 harness：哪个 harness 会在子代理结束后唤醒父回合，只要适配器把唤醒标成 `continues`，这一轮就等到那一段。
-- 结算之前来了不带 `continues` 的 `UserPromptSubmit`（用户在窗格里打字），或者进程退出、会话没了、回合失败、被打断：照 §6.12 以当时的结局结束，结论按结局和当时的回复算，同原来。
+- **最新的回复**：第 1 回合到此刻最后一个带回复的结束事件的回复（§6.12 的"结束"：后来的 `Stop` 替换回复）。正在跑或刚结束的一段有自己的 `turnId`，而结束事件的 `turnId` 是已经结束的前一段的，它是迟到的行，不替换回复、不结束这一段；带 `continues` 的开始，`turnId` 是已经结束的一段的，是重复的行，不重开。没有 `turnId` 的分不出来，照文件顺序算（agy 的唤醒段如此）。
+- **没结束的子代理**：第 1 回合里 `phase` 为 `subagent_start` 的 `agentId`，到此刻还没有 `at` 不早于那次开始的、`agentId` 相同的 `subagent_stop`。按 `agentId` 算，同一个开始两次只算一个；`subagent_stop` 先写进文件、开始的行 `at` 不晚于它的，那次开始已经结束了（几个 hook 同时写）。最后一个结束之后 10 秒内没有开始新的一段（带 `continues` 的 `UserPromptSubmit`），就按当时的回复结算：harness 不唤醒父回合时（Codex 0.172.0 实测如此），再等也不会有新回复。10 秒按事件行的 `at` 算，是文件和当前时间的纯函数，同 §6.12 的计时。规则里不分 harness：哪个 harness 会在子代理结束后唤醒父回合，只要适配器把唤醒标成 `continues`，这一轮就等到那一段。
+- **结算的时刻**：按文件里行的顺序看，表第一次给出"结算"的时刻：结束事件定下来的时刻（§6.12 的 1 秒，时间同样取到那一行为止最晚的 `at`）；第二行在等子代理时，是最后一个子代理结束满 10 秒的时刻，两者取晚的。这一刻之后的行不算进这一轮，读到它们的时候这一轮已经结算了。所以 serve、Chat 和 CLI 不论在哪一刻读、谁先写 `end.json`，只要已经过了这一刻，得到的都是同一条回复和同一个结论；`end.json` 是把它记下来，见下面的"结算后不再变"。
+- **从会话记录认出的结束**：第 1 回合或它最后一段续接没有结束事件（hook 丢了），按 §6.12 的"没有事件的结局"从会话记录认出已经结束时，同样过这张表：会话记录看不出 `bgWork`，按没有算，子代理照上面的规则；时刻是认出的那一次读取。续接的一段在跑时也照样读，否则丢了它的 `Stop` 这一轮就永远停在 `working`。
+- 结算之前来了不带 `continues` 的 `UserPromptSubmit`（用户在窗格里打字），或者进程退出、会话没了、回合失败、被打断：照 §6.12 以当时的结局结束，结论按结局和当时的回复算，同原来。回合失败、被打断同样要按 §6.12 定下来，1 秒内来的 `Stop` 照常把结局改成正常；只有进程退出、会话没了、用户打字不用等。
 - **结算后不再变**：`end.json` 记下结算的那条回复（§6.12 "事实"的 `reply`），serve 和 CLI 此后都按它算 STATUS、结论和 `subagents`，`show` 打印的也是它。之后再有回复，是用户自己的回合或者子 agent 没守约定，看会话即可，要让父 agent 知道就 `send` 下一轮。
 - `exec` 模式照旧：进程退出就是结束。
 - 这一节只管委派。`spawn`、`join` 没有 STATUS 约定，照 §6.12 和 §7.7。
@@ -4549,7 +4551,7 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 - **认领**：打印之前在这一轮的目录里用 `O_EXCL` 建 `announced`，建成了才打印，所以一轮只唤醒一次。同一批的结果先都建好信封、跑完 check，再逐个认领，认领完立刻打印：check 跑到一半命令被杀，不会留下认领了却没打印的结果。点了名的 `await` 例外，它要的委派只要当前一轮已经结束就打印，不管有没有认领过：那是父 agent 自己要的，不算唤醒。建不了（沙箱）时照样打印，stderr 写 `phroura: cannot mark results as read here; another wait may report it again`，退化成至少一次。
 - **顺带**：同一父会话里别的委派有未认领的结果、而且没有人持有它的租约（`LOCK_EX|LOCK_NB` 拿得到，马上放掉）时，一起认领、打印。探测紧挨着认领做，在跑完 check 之后：check 期间负责的等待进程来了，就归它。有人持有就留给它，不唤醒两次。
 - **needs_user**：负责的委派的同一次阻塞持续 60 秒后，等待进程返回一次，这一段的结论是 `needs_user`，结果里写明会话、只有用户能回答、请父 agent 告诉用户去看那个窗格，`next:` 是 `phroura await <名字>`。一次阻塞用进入 `waiting` 或 `no_signal` 的那一行事件的 `at` 区分；返回之前把它写进这一轮的 `needs_user` 文件，之后的等待进程看到同一个值，就不再为这次阻塞返回。读和写都在这一轮目录的 `flock(LOCK_EX)` 下做（只读打开目录，沙箱里也能加），两个等待进程不会为同一次阻塞各返回一次；写不进去（沙箱）时照样返回，退化成至少一次。父 agent 永远不能回答这类对话框。
-- **quiet**（ADR-0125）：负责的委派处于"结算"表第二行的 `working`，事件文件最后一行（任何 `via`）的 `at` 距现在满 30 分钟时，等待进程返回一次：这一段的结论仍是 `working`，退出码 5（同一次打印里还有别的结果时按那些结果，是 0），结果里加一行 `quiet`（见"输出"），`next:` 是 `phroura await <名字>`；不认领。一段安静用它开始前最后一行事件的 `e` 区分，返回之前写进这一轮的 `quiet` 文件，锁、读写和写不进去时的退化同 `needs_user`。有了新事件、又安静满 30 分钟，再返回一次。`~/.phroura/presets.json` 的 `quietRemindOff` 为 `true` 时不为安静返回（§6.30）；文件没有、读不出、值不合格都按 `false`。30 分钟写死，用户只能开关。
+- **quiet**（ADR-0125）：负责的委派处于"结算"表第二行的 `working`，事件文件最后一行（任何 `via`）的 `at` 距现在满 30 分钟时，等待进程返回一次：这一段的结论仍是 `working`，退出码 5（同一次打印里还有别的结果时按那些结果，是 0），结果里加一行 `quiet`（见"输出"），`next:` 是 `phroura await <名字>`；不认领。一段安静用它开始前最后一行事件的 `e` 区分，返回之前在锁里再确认一次：这一轮还是这一段安静、还是 `working`、开关还开着，然后写进这一轮的 `quiet` 文件；锁、读写和写不进去时的退化同 `needs_user`。有了新事件、又安静满 30 分钟，再返回一次。`~/.phroura/presets.json` 的 `quietRemindOff` 为 `true` 时不为安静返回（§6.30）；文件没有、读不出、值不合格都按 `false`。30 分钟写死，用户只能开关。
 - 打印完的最后是名册 `still working: a, b`（没有就是 `none`，列出这个父会话里当前一轮还没结束的委派）和 `next:` 行，每个可选的下一步一行。
 - `--timeout S` 到了还没有结果：退出码 5，stdout 只有名册和 `next: phroura await <名字>`。省略表示不限时，`0` 表示看一眼就返回。
 
