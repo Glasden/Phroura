@@ -147,4 +147,10 @@ type GitRefsResult struct {
 	Branches  []GitBranch `json:"branches"`
 	Remotes   []GitBranch `json:"remotes"`
 	Truncated bool        `json:"truncated,omitempty"`
+	// RemoteNames are the repository's remotes, sorted, at most
+	// MaxGitRemoteNames: names alone, as their URLs may hold credentials.
+	RemoteNames []string `json:"remoteNames,omitempty"`
 }
+
+// MaxGitRemoteNames is how many remotes git.refs names.
+const MaxGitRemoteNames = 32

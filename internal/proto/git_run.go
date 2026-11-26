@@ -24,11 +24,21 @@ const (
 	GitRunCommit         = "commit"
 	GitRunWorktreeAdd    = "worktree.add"
 	GitRunWorktreeRemove = "worktree.remove"
+	// Branches (ADR-0031 stage 3).
+	GitRunSwitch       = "switch"
+	GitRunBranchCreate = "branch.create"
+	GitRunBranchDelete = "branch.delete"
+	// Sync (ADR-0031 stage 4): the only writes that go on the network.
+	GitRunFetch = "fetch"
+	GitRunPull  = "pull"
+	GitRunPush  = "push"
 )
 
-// gitRunLater are the ops of ADR-0031's later stages, answered with
-// unsupported by this version.
-var gitRunLater = []string{"switch", "branch.create", "branch.delete", "fetch", "pull", "push"}
+// GitRunSync reports whether op goes on the network: fetch, pull or push,
+// which "Run in terminal" is offered for whenever they fail.
+func GitRunSync(op string) bool {
+	return op == GitRunFetch || op == GitRunPull || op == GitRunPush
+}
 
 // Limits of git.run (§6.8).
 const (
@@ -63,6 +73,12 @@ const (
 	GitJobUnmerged = "unmerged" // worktree to remove has unmerged local commits
 	GitJobTimeout  = "timeout"  // killed after GitJobTimeoutSecs
 	GitJobSign     = "sign"     // signing the commit needed a passphrase
+	// Stages 3 and 4. Unmerged also says branch.delete's -d was refused.
+	GitJobOperation = "operation" // a rebase, merge… is unfinished: no switch, no pull
+	GitJobUpstream  = "upstream"  // pull or push: no upstream, or not on a remote
+	GitJobDetached  = "detached"  // pull or push: HEAD is detached
+	GitJobDiverged  = "diverged"  // pull: the branch and its upstream forked
+	GitJobAuth      = "auth"      // fetch, pull or push: authentication failed
 )
 
 // The environments a job ran in.
@@ -137,6 +153,12 @@ type GitRunParams struct {
 	Detach       bool         `json:"detach,omitempty"`
 	Force        bool         `json:"force,omitempty"`
 	DeleteBranch bool         `json:"deleteBranch,omitempty"`
+	// Track has branch.create set its base, a remote-tracking branch, as
+	// the new branch's upstream; Switch has it switch to the new branch.
+	Track  bool `json:"track,omitempty"`
+	Switch bool `json:"switch,omitempty"`
+	// Remote is where a first push goes, setting the upstream.
+	Remote string `json:"remote,omitempty"`
 }
 
 // ValidGitCommitHash reports whether s is a 7–64 character hexadecimal commit
@@ -216,13 +238,13 @@ func (p *GitRunParams) Validate() *Error {
 	}
 	switch p.Op {
 	case GitRunStage, GitRunUnstage, GitRunDiscard, GitRunCommit, GitRunWorktreeAdd, GitRunWorktreeRemove:
+	case GitRunSwitch, GitRunBranchCreate, GitRunBranchDelete, GitRunFetch, GitRunPull, GitRunPush:
+		return p.validateBranchOrSync()
 	default:
-		for _, later := range gitRunLater {
-			if p.Op == later {
-				return Errorf(CodeUnsupported, "git op is not supported by this version")
-			}
-		}
 		return Errorf(CodeInvalidParams, "unknown git op")
+	}
+	if p.Track || p.Switch || p.Remote != "" {
+		return Errorf(CodeInvalidParams, "track, switch and remote belong to branch and sync ops")
 	}
 	if p.Op == GitRunWorktreeAdd || p.Op == GitRunWorktreeRemove {
 		if len(p.Paths) != 0 || len(p.Untracked) != 0 || p.IsHunk() || p.Message != "" || p.Amend {
@@ -312,6 +334,51 @@ func (p *GitRunParams) Validate() *Error {
 	return nil
 }
 
+// validateBranchOrSync checks the ops of stages 3 and 4, which take only
+// the fields §6.8 gives each of them.
+func (p *GitRunParams) validateBranchOrSync() *Error {
+	if len(p.Paths) != 0 || len(p.Untracked) != 0 || p.IsHunk() || p.Message != "" || p.Amend ||
+		p.Worktree != "" || p.Detach || p.DeleteBranch {
+		return Errorf(CodeInvalidParams, "%s takes no file, commit or worktree parameters", p.Op)
+	}
+	allowed := map[string]bool{}
+	switch p.Op {
+	case GitRunSwitch:
+		allowed["branch"] = true
+	case GitRunBranchCreate:
+		allowed["branch"], allowed["base"], allowed["track"], allowed["switch"] = true, true, true, true
+	case GitRunBranchDelete:
+		allowed["branch"], allowed["head"], allowed["force"] = true, true, true
+	case GitRunPush:
+		allowed["remote"] = true
+	}
+	given := map[string]bool{
+		"branch": p.Branch != "", "base": p.Base != "", "track": p.Track, "switch": p.Switch,
+		"head": p.Head != "", "force": p.Force, "remote": p.Remote != "",
+	}
+	for name, set := range given {
+		if set && !allowed[name] {
+			return Errorf(CodeInvalidParams, "%s does not take %s", p.Op, name)
+		}
+	}
+	if allowed["branch"] && !ValidGitBranch(p.Branch) {
+		return Errorf(CodeInvalidParams, "invalid branch name")
+	}
+	if p.Base != "" && !ValidGitRevision(p.Base) {
+		return Errorf(CodeInvalidParams, "invalid base revision")
+	}
+	if p.Track && (p.Base == "" || !ValidGitBranch(p.Base)) {
+		return Errorf(CodeInvalidParams, "track needs a remote-tracking branch as base")
+	}
+	if p.Head != "" && !ValidGitCommitHash(p.Head) {
+		return Errorf(CodeInvalidParams, "invalid head commit hash")
+	}
+	if p.Remote != "" && !ValidGitBranch(p.Remote) {
+		return Errorf(CodeInvalidParams, "invalid remote name")
+	}
+	return nil
+}
+
 // ValidGitPath checks a path relative to a worktree's root, as
 // git.fileVersions and git.run take them.
 func ValidGitPath(name string) *Error {
@@ -360,6 +427,24 @@ type GitJob struct {
 	OutputTruncated bool            `json:"outputTruncated,omitempty"`
 	Commit          *GitJobCommit   `json:"commit,omitempty"`
 	Worktree        *GitJobWorktree `json:"worktree,omitempty"`
+	Branch          *GitJobBranch   `json:"branch,omitempty"`
+	Push            *GitJobPush     `json:"push,omitempty"`
+}
+
+// GitJobBranch is the branch a switch, branch.create or branch.delete job
+// switched to, created or deleted, and the commit it was at then.
+type GitJobBranch struct {
+	Name string `json:"name"`
+	Hash string `json:"hash"`
+}
+
+// GitJobPush is where a push job pushed, or meant to: the remote, the local
+// branch and the remote's full ref; SetUpstream for a first push.
+type GitJobPush struct {
+	Remote      string `json:"remote"`
+	Branch      string `json:"branch"`
+	Ref         string `json:"ref"`
+	SetUpstream bool   `json:"setUpstream,omitempty"`
 }
 
 // GitJobCommit is the commit a commit job made: its hash, and how many

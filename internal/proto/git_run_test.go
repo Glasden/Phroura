@@ -26,12 +26,22 @@ func TestGitRunVectors(t *testing.T) {
 		{`{"repo":"/home/u/proj","op":"stage","path":"src/app.ts","hunk":{"oldStart":3,"oldEnd":5,"newStart":3,"newEnd":7},"versions":{"old":"9f86d081…","new":"2c26b46b…"}}`, &GitRunParams{}},
 		{`{"repo":"/home/u/proj","op":"worktree.add","worktree":"feat-auth","base":"main"}`, &GitRunParams{}},
 		{`{"repo":"/home/u/proj","op":"worktree.remove","worktree":"/home/u/proj/.phroura/worktrees/feat-auth","branch":"wt/feat-auth","head":"9f86d081","deleteBranch":true}`, &GitRunParams{}},
+		{`{"repo":"/home/u/proj","op":"switch","branch":"fix/login"}`, &GitRunParams{}},
+		{`{"repo":"/home/u/proj","op":"branch.create","branch":"feat/x","base":"origin/feat/x","track":true,"switch":true}`, &GitRunParams{}},
+		{`{"repo":"/home/u/proj","op":"branch.delete","branch":"fix/login","head":"a1b2c3d4"}`, &GitRunParams{}},
+		{`{"repo":"/home/u/proj","op":"branch.delete","branch":"fix/login","head":"a1b2c3d4","force":true}`, &GitRunParams{}},
+		{`{"repo":"/home/u/proj","op":"fetch"}`, &GitRunParams{}},
+		{`{"repo":"/home/u/proj","op":"pull"}`, &GitRunParams{}},
+		{`{"repo":"/home/u/proj","op":"push"}`, &GitRunParams{}},
+		{`{"repo":"/home/u/proj","op":"push","remote":"origin"}`, &GitRunParams{}},
 		{`{"job":"gj_1"}`, &GitRunResult{}},
 		{`{"job":"gj_1"}`, &GitCancelParams{}},
 		{`{}`, &GitCancelResult{}},
 		{`{"job":"gj_1","repo":"/home/u/proj","op":"commit","state":"done","exit":0,"env":"login","elapsedMs":830,"output":"[STARTED] Preparing lint-staged...\n…","commit":{"hash":"c3d4e5f…","files":3}}`, &GitJob{}},
 		{`{"job":"gj_2","repo":"/home/u/proj","op":"commit","state":"failed","exit":128,"reason":"sign","env":"login","elapsedMs":1032,"output":"error: gpg failed to sign the data:\n…\nfatal: failed to write commit object\n"}`, &GitJob{}},
 		{`{"job":"gj_3","repo":"/home/u/proj","op":"worktree.add","state":"done","exit":0,"env":"login","elapsedMs":140,"worktree":{"path":"/home/u/proj/.phroura/worktrees/feat-auth","branch":"wt/feat-auth"}}`, &GitJob{}},
+		{`{"job":"gj_4","repo":"/home/u/proj","op":"branch.delete","state":"done","exit":0,"env":"login","elapsedMs":35,"output":"Deleted branch fix/login (was a1b2c3d).\n","branch":{"name":"fix/login","hash":"a1b2c3d4e5f6…"}}`, &GitJob{}},
+		{`{"job":"gj_5","repo":"/home/u/proj","op":"push","state":"failed","exit":128,"reason":"auth","env":"login","elapsedMs":412,"output":"git@example.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n…","push":{"remote":"origin","branch":"feat","ref":"refs/heads/feat"}}`, &GitJob{}},
 	}
 	for _, tc := range tests {
 		if err := json.Unmarshal([]byte(tc.raw), tc.value); err != nil {
@@ -111,17 +121,49 @@ func TestGitRunValidation(t *testing.T) {
 		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Detach: true, Branch: "wt/a"},
 		{Repo: "/r", Op: GitRunWorktreeRemove, Worktree: "/r/wt", Detach: true, DeleteBranch: true},
 		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "feat-1", Head: "abc1234"},
+		{Repo: "/r", Op: GitRunWorktreeAdd, Worktree: "feat-1", Track: true},
+		{Repo: "/r", Op: GitRunStage, Paths: []string{"a"}, Remote: "origin"},
+		{Repo: "/r", Op: GitRunCommit, Message: "m", Switch: true},
+		{Repo: "/r", Op: GitRunSwitch},
+		{Repo: "/r", Op: GitRunSwitch, Branch: "-b"},
+		{Repo: "/r", Op: GitRunSwitch, Branch: "a b"},
+		{Repo: "/r", Op: GitRunSwitch, Branch: "main", Base: "HEAD"},
+		{Repo: "/r", Op: GitRunSwitch, Branch: "main", Force: true},
+		{Repo: "/r", Op: GitRunSwitch, Branch: "main", Paths: []string{"a"}},
+		{Repo: "/r", Op: GitRunBranchCreate},
+		{Repo: "/r", Op: GitRunBranchCreate, Branch: "x", Base: "--all"},
+		{Repo: "/r", Op: GitRunBranchCreate, Branch: "x", Track: true},
+		{Repo: "/r", Op: GitRunBranchCreate, Branch: "x", Base: "HEAD~1", Track: true},
+		{Repo: "/r", Op: GitRunBranchCreate, Branch: "x", Head: "abc1234"},
+		{Repo: "/r", Op: GitRunBranchCreate, Branch: "x", Worktree: "wt"},
+		{Repo: "/r", Op: GitRunBranchDelete},
+		{Repo: "/r", Op: GitRunBranchDelete, Branch: "x", Head: "HEAD"},
+		{Repo: "/r", Op: GitRunBranchDelete, Branch: "x", Switch: true},
+		{Repo: "/r", Op: GitRunBranchDelete, Branch: "x", DeleteBranch: true},
+		{Repo: "/r", Op: GitRunFetch, Branch: "main"},
+		{Repo: "/r", Op: GitRunFetch, Remote: "origin"},
+		{Repo: "/r", Op: GitRunPull, Force: true},
+		{Repo: "/r", Op: GitRunPush, Force: true},
+		{Repo: "/r", Op: GitRunPush, Branch: "main"},
+		{Repo: "/r", Op: GitRunPush, Remote: "-o"},
+		{Repo: "/r", Op: GitRunPush, Remote: "a b"},
 	}
 	for _, p := range bad {
 		if e := p.Validate(); e == nil || e.Code != CodeInvalidParams {
 			t.Errorf("%+v: %v, want invalid_params", p, e)
 		}
 	}
-	later := GitRunParams{Repo: "/r", Op: "push"}
-	if e := later.Validate(); e == nil || e.Code != CodeUnsupported {
-		t.Errorf("push: %v, want unsupported", e)
-	}
 	good := []GitRunParams{
+		{Repo: "/r", Op: GitRunSwitch, Branch: "fix/login"},
+		{Repo: "/r", Op: GitRunBranchCreate, Branch: "feat/x"},
+		{Repo: "/r", Op: GitRunBranchCreate, Branch: "feat/x", Base: "HEAD~2", Switch: true},
+		{Repo: "/r", Op: GitRunBranchCreate, Branch: "feat/x", Base: "origin/feat/x", Track: true, Switch: true},
+		{Repo: "/r", Op: GitRunBranchDelete, Branch: "fix/login"},
+		{Repo: "/r", Op: GitRunBranchDelete, Branch: "fix/login", Head: "a1b2c3d4", Force: true},
+		{Repo: "/r", Op: GitRunFetch},
+		{Repo: "/r", Op: GitRunPull},
+		{Repo: "/r", Op: GitRunPush},
+		{Repo: "/r", Op: GitRunPush, Remote: "origin"},
 		{Repo: "/r", Op: GitRunDiscard, Untracked: []string{"a"}},
 		{Repo: "/r", Op: GitRunCommit, Message: strings.Repeat("字", MaxGitMessage)},
 		{Repo: "/r", Op: GitRunDiscard, Path: "a b/\"c\"", Hunk: &GitHunk{}, Versions: versions},
