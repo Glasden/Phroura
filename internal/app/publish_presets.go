@@ -12,10 +12,10 @@ import (
 	"phroura/internal/proto"
 )
 
-func publishedPresets(settings chana.SpawnSettings, unattendedOff bool, methodLevel, listLevel chana.Level, containsToken func(chana.SpawnPreset) bool) proto.PresetsSetParams {
+func publishedPresets(settings chana.SpawnSettings, unattendedOff, quietRemindOff bool, methodLevel, listLevel chana.Level, containsToken func(chana.SpawnPreset) bool) proto.PresetsSetParams {
 	p := proto.PresetsSetParams{
 		Off: settings.Off, Disabled: methodLevel == chana.Disabled,
-		ListDisabled: listLevel != chana.Auto, UnattendedOff: unattendedOff,
+		ListDisabled: listLevel != chana.Auto, UnattendedOff: unattendedOff, QuietRemindOff: quietRemindOff,
 		Visibility: settings.Visible, Presets: []proto.PublishedPreset{},
 	}
 	if settings.MaxRunning != 0 {
@@ -91,7 +91,7 @@ func publishable(p proto.PresetsSetParams) (proto.PresetsSetParams, bool) {
 // disabledPresets lists and starts nothing, keeping p's switches.
 func disabledPresets(p proto.PresetsSetParams) proto.PresetsSetParams {
 	return proto.PresetsSetParams{
-		Off: p.Off, Disabled: true, ListDisabled: true, UnattendedOff: p.UnattendedOff, Presets: []proto.PublishedPreset{},
+		Off: p.Off, Disabled: true, ListDisabled: true, UnattendedOff: p.UnattendedOff, QuietRemindOff: p.QuietRemindOff, Presets: []proto.PublishedPreset{},
 	}
 }
 
@@ -133,7 +133,7 @@ func (a *App) publishPresetsWithRetry(retryDelay time.Duration) {
 	if channel != nil {
 		containsToken = channel.SpawnPresetContainsToken
 	}
-	p := publishedPresets(a.spawnSettings, a.appliedSubagents.NoUnattended, methodLevel, listLevel, containsToken)
+	p := publishedPresets(a.spawnSettings, a.appliedSubagents.NoUnattended, a.appliedSubagents.NoQuietRemind, methodLevel, listLevel, containsToken)
 	c.presetsVersion, c.presetsLevel = a.spawnSettingsVersion, methodLevel
 	if c.presetsSent != nil && reflect.DeepEqual(*c.presetsSent, p) {
 		return

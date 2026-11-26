@@ -203,18 +203,23 @@ func TestSpawnPresetPublicationUnattendedAndPlaces(t *testing.T) {
 		return published()[n-1]
 	}
 	p := await(1)
-	if p.UnattendedOff || len(p.Places) != 2 || p.Places[0].Repo == nil || *p.Places[0].Repo != "/srv/repo/.git" ||
+	if p.UnattendedOff || p.QuietRemindOff || len(p.Places) != 2 || p.Places[0].Repo == nil || *p.Places[0].Repo != "/srv/repo/.git" ||
 		p.Places[1].Dir == nil || *p.Places[1].Dir != "/srv/scratch" {
 		t.Fatalf("published unattended flag or places: %+v", p)
 	}
 	subagents.NoUnattended = true
 	h.a.syncSettings()
-	if got := await(2); !got.UnattendedOff || len(got.Places) != 2 {
+	if got := await(2); !got.UnattendedOff || got.QuietRemindOff || len(got.Places) != 2 {
 		t.Fatalf("turning unattended spawns off was not published: %+v", got)
+	}
+	subagents.NoQuietRemind = true
+	h.a.syncSettings()
+	if got := await(3); !got.QuietRemindOff || !got.UnattendedOff {
+		t.Fatalf("turning the quiet reminder off was not published: %+v", got)
 	}
 	subagents.Places = append(subagents.Places, view.SpawnPlace{Host: h.a.o.Host, Dir: "/srv/new"})
 	h.a.syncSettings()
-	if got := await(3); len(got.Places) != 3 || *got.Places[2].Dir != "/srv/new" {
+	if got := await(4); len(got.Places) != 3 || *got.Places[2].Dir != "/srv/new" {
 		t.Fatalf("a newly allowed place was not published: %+v", got.Places)
 	}
 }
@@ -259,17 +264,18 @@ func TestPublishedPlacesKeepsTheLatestWithinTheLimit(t *testing.T) {
 	}
 	p := publishedPresets(chana.SpawnSettings{Places: places, Presets: []chana.SpawnPreset{
 		{Kind: proto.AgentCodex, Name: "impl", Mode: proto.SpawnModeExec, Command: "run", Level: chana.Auto},
-	}}, true, chana.Confirm, chana.Auto, nil)
+	}}, true, false, chana.Confirm, chana.Auto, nil)
 	if _, valid := publishable(p); !valid {
 		t.Fatal("long places made the presets unpublishable")
 	}
 }
 
-// Published as disabled, settings keep the unattended switch (ADR-0097).
+// Published as disabled, settings keep the unattended (ADR-0097) and quiet
+// reminder (ADR-0125) switches.
 func TestDisabledPresetsKeepTheUnattendedSwitch(t *testing.T) {
-	bad := proto.PresetsSetParams{UnattendedOff: true, Presets: []proto.PublishedPreset{{Kind: "nope"}}}
+	bad := proto.PresetsSetParams{UnattendedOff: true, QuietRemindOff: true, Presets: []proto.PublishedPreset{{Kind: "nope"}}}
 	got, valid := publishable(bad)
-	if valid || !got.Disabled || !got.UnattendedOff || len(got.Presets) != 0 {
+	if valid || !got.Disabled || !got.UnattendedOff || !got.QuietRemindOff || len(got.Presets) != 0 {
 		t.Fatalf("publishable() = %+v, %v", got, valid)
 	}
 }
@@ -281,7 +287,7 @@ func TestSpawnPresetPublicationOmitsProtectedPresets(t *testing.T) {
 			System: "system", SystemPayload: "payload", Fp: "0123456789abcdef", Model: "codex-model", Effort: "high"},
 		{Kind: proto.AgentCodex, Name: "protected", Mode: proto.SpawnModeExec, Command: "run", SystemPayload: "protected sentinel"},
 	}}
-	p := publishedPresets(settings, false, chana.Confirm, chana.Auto, func(p chana.SpawnPreset) bool { return strings.Contains(p.SystemPayload, "protected sentinel") })
+	p := publishedPresets(settings, false, false, chana.Confirm, chana.Auto, func(p chana.SpawnPreset) bool { return strings.Contains(p.SystemPayload, "protected sentinel") })
 	want := proto.PublishedPreset{
 		Kind: proto.AgentCodex, Name: "safe", Mode: proto.SpawnModeExec, Command: "run", Level: "confirm",
 		Description: "safe description", Resume: "restore {id}", DelegateCommand: "delegate", DelegateResume: "delegate restore {id}",

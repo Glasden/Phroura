@@ -1165,6 +1165,15 @@ func dispatchSection(c *ui.Context, t *theme.Tokens, s *Settings) {
 			widget.Switch(c, &unattended.v, "").Label(tx.SettingsSubUnattended())
 		})
 		first = false
+		// The server's wait wakes the delegating agent after a quiet half hour
+		// (ADR-0125); the switch is published like the one above.
+		quiet := page.flag("quietRemind")
+		if quiet.sync(!sub.NoQuietRemind) {
+			sub.NoQuietRemind = !quiet.v
+		}
+		settingsItem(c, t, first, tx.SettingsSubQuietRemind(), tx.SettingsSubQuietRemindNote(), func() {
+			widget.Switch(c, &quiet.v, "").Label(tx.SettingsSubQuietRemind())
+		})
 		for _, a := range s.Agents {
 			tmpl := AgentInfoOf(a.Kind).Spawn
 			if tmpl == nil || tmpl.HideFooter == (SpawnPiece{}) {

@@ -17922,6 +17922,40 @@ func (msgs Messages) SettingsSubUnattendedNote() string {
 	return Catalog.Format(msgs.locale, "settingsSubUnattendedNote", nil)
 }
 
+// SettingsSubQuietRemind says "Remind the delegating agent when background work goes quiet"
+// in the language the app shows.
+//
+// Settings, Sub-agents, When spawning: switch, on by default. A delegating
+// agent waiting for a sub-agent's report is woken once per 30 quiet minutes
+// while the sub-agent's background work or its own sub-agents still run.
+func SettingsSubQuietRemind() string { return In(i18n.Locale()).SettingsSubQuietRemind() }
+
+// SettingsSubQuietRemind says "Remind the delegating agent when background work goes quiet"
+// in the language of msgs.
+//
+// Settings, Sub-agents, When spawning: switch, on by default. A delegating
+// agent waiting for a sub-agent's report is woken once per 30 quiet minutes
+// while the sub-agent's background work or its own sub-agents still run.
+func (msgs Messages) SettingsSubQuietRemind() string {
+	return Catalog.Format(msgs.locale, "settingsSubQuietRemind", nil)
+}
+
+// SettingsSubQuietRemindNote says "When a sub-agent's background work goes 30 minutes with nothing new and no report, the agent that delegated it is wok…"
+// in the language the app shows.
+//
+// Settings, Sub-agents: under Remind the delegating agent when background
+// work goes quiet.
+func SettingsSubQuietRemindNote() string { return In(i18n.Locale()).SettingsSubQuietRemindNote() }
+
+// SettingsSubQuietRemindNote says "When a sub-agent's background work goes 30 minutes with nothing new and no report, the agent that delegated it is wok…"
+// in the language of msgs.
+//
+// Settings, Sub-agents: under Remind the delegating agent when background
+// work goes quiet.
+func (msgs Messages) SettingsSubQuietRemindNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubQuietRemindNote", nil)
+}
+
 // SettingsSubCommonSystem says "Common system prompt"
 // in the language the app shows.
 //

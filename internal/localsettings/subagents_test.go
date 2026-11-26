@@ -115,7 +115,7 @@ func TestSubagentsVisibilityPresenceAndValidation(t *testing.T) {
 }
 
 func TestSubagentsDefaultsOmitted(t *testing.T) {
-	for _, v := range []Subagents{{}, {Enabled: Of(true), SystemPrompt: Of(""), MaxRunning: Of(8), AutoClose: Of("off"), CloseEndedTabs: Of(true), Unattended: Of(true), HideFooter: map[string]bool{"codex": false}}} {
+	for _, v := range []Subagents{{}, {Enabled: Of(true), SystemPrompt: Of(""), MaxRunning: Of(8), AutoClose: Of("off"), CloseEndedTabs: Of(true), Unattended: Of(true), QuietRemind: Of(true), HideFooter: map[string]bool{"codex": false}}} {
 		fields := object{}
 		putSubagents(fields, v)
 		if len(fields) != 0 {
@@ -162,6 +162,25 @@ func TestSubagentsUnattended(t *testing.T) {
 		t.Fatalf("off written as %s", raw(fields))
 	}
 	if (Subagents{Unattended: Of(false)}).Equal(Subagents{}) {
+		t.Fatal("Equal missed the field")
+	}
+}
+
+// Waking the delegating agent after a quiet half hour is on when nothing says
+// otherwise, so only off is written (ADR-0125).
+func TestSubagentsQuietRemind(t *testing.T) {
+	if got := decodeSubagents(raw(map[string]any{})).QuietRemind; got.Present {
+		t.Fatalf("absent decoded as %+v", got)
+	}
+	if got := decodeSubagents(raw(map[string]any{"quietRemind": 0})).QuietRemind; got.Present {
+		t.Fatalf("a number decoded as %+v", got)
+	}
+	fields := object{}
+	putSubagents(fields, Subagents{QuietRemind: Of(false)})
+	if back := decodeSubagents(fields["subagents"]).QuietRemind; !back.Present || back.V {
+		t.Fatalf("off written as %s", raw(fields))
+	}
+	if (Subagents{QuietRemind: Of(false)}).Equal(Subagents{}) {
 		t.Fatal("Equal missed the field")
 	}
 }

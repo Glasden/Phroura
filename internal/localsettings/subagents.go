@@ -21,6 +21,9 @@ type Subagents struct {
 	// Unattended is starting auto presets with no device online (ADR-0097);
 	// absent is on.
 	Unattended Value[bool]
+	// QuietRemind is waking a delegating agent once per quiet half hour of a
+	// round's background work (ADR-0125); absent is on.
+	QuietRemind Value[bool]
 	// VisibilityKept is what a caller seeing all (absent from Visibility) chose
 	// before, for switching back. Builds without it ignore the key: all stays all.
 	VisibilityKept map[string][]string
@@ -49,6 +52,7 @@ func (s Subagents) Equal(o Subagents) bool {
 	return (s.Places == nil) == (o.Places == nil) && slices.Equal(s.Places, o.Places) &&
 		s.Enabled == o.Enabled && s.SystemPrompt == o.SystemPrompt &&
 		s.MaxRunning == o.MaxRunning && s.AutoClose == o.AutoClose && s.CloseEndedTabs == o.CloseEndedTabs && s.Unattended == o.Unattended &&
+		s.QuietRemind == o.QuietRemind &&
 		maps.Equal(s.HideFooter, o.HideFooter) && visibilityEqual(s.Visibility, o.Visibility) &&
 		visibilityEqual(s.VisibilityKept, o.VisibilityKept)
 }
@@ -65,6 +69,7 @@ func decodeSubagents(data json.RawMessage) Subagents {
 		AutoClose:      read(m, "autoClose", oneOf("off", "5m", "15m", "60m")),
 		CloseEndedTabs: read[bool](m, "closeEndedTabs", nil),
 		Unattended:     read[bool](m, "unattended", nil),
+		QuietRemind:    read[bool](m, "quietRemind", nil),
 	}
 	s.Visibility, s.VisibilityKept = decodeVisibility(m["visibility"]), decodeVisibility(m["visibilityKept"])
 	footer := obj(m["hideFooter"])
@@ -119,12 +124,15 @@ func putSubagents(fields object, s Subagents) {
 	if enabled.V {
 		enabled = Value[bool]{}
 	}
-	closeEnded, unattended := s.CloseEndedTabs, s.Unattended
+	closeEnded, unattended, quiet := s.CloseEndedTabs, s.Unattended, s.QuietRemind
 	if closeEnded.V {
 		closeEnded = Value[bool]{}
 	}
 	if unattended.V {
 		unattended = Value[bool]{}
+	}
+	if quiet.V {
+		quiet = Value[bool]{}
 	}
 	if system.V == "" || !validSystem(system.V) {
 		system = Value[string]{}
@@ -141,6 +149,7 @@ func putSubagents(fields object, s Subagents) {
 	put(m, "autoClose", autoClose)
 	put(m, "closeEndedTabs", closeEnded)
 	put(m, "unattended", unattended)
+	put(m, "quietRemind", quiet)
 	putVisibility(m, "visibility", s.Visibility, 2)
 	putVisibility(m, "visibilityKept", s.VisibilityKept, 2)
 	footer := obj(m["hideFooter"])
