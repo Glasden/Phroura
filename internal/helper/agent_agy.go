@@ -75,7 +75,8 @@ func (a agyAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatusP
 // the reasons its hook documentation lists (§5.5): the user's cancel, or an error
 // or a limit. NO_TOOL_CALL is the normal end; a reason it does not list, or one
 // renamed, reads the record as before, so a change in agy costs a notification
-// its words, never the notification.
+// its words, never the notification. An error's turn that the record shows
+// parked on swarm_wait is told parked instead (FinishHook, ADR-0128).
 func agyTurnEnd(raw json.RawMessage) string {
 	var reason string
 	if json.Unmarshal(raw, &reason) != nil {
@@ -198,14 +199,16 @@ func (agyAgent) FinishHook(ctx context.Context, env Env, p *proto.SessionStatusP
 	// Stop carries no reply, and the record has it by then: read beside the lookup,
 	// within the same budget, it gives the notification its words, or tells a turn
 	// parked on the swarm's board (§5.5, ADR-0127). A read that runs late leaves the
-	// message out, not the turn's end. A turn that ended in no reply has none to
-	// read.
+	// message out, not the turn's end. A turn agy says ended in an error or by a
+	// hook gets no words from it, yet may have parked: the swarm parks a turn on
+	// swarm_wait through a hook of its own, told as TERMINAL_CUSTOM_HOOK (ADR-0128).
+	// A cancel is the user's and is read as one.
 	type tail struct {
 		reply  string
 		parked bool
 	}
 	var reply chan tail
-	if p.TurnEnd && p.End == "" && p.Agent != nil && p.Agent.TranscriptPath != "" {
+	if p.TurnEnd && (p.End == "" || p.End == proto.StatusEndError) && p.Agent != nil && p.Agent.TranscriptPath != "" {
 		record := p.Agent.TranscriptPath
 		reply = make(chan tail, 1)
 		go func() {
@@ -225,9 +228,11 @@ func (agyAgent) FinishHook(ctx context.Context, env Env, p *proto.SessionStatusP
 	if reply != nil {
 		select {
 		case t := <-reply:
-			p.Message = statusMessage(t.reply)
-			if t.parked {
+			switch {
+			case t.parked:
 				p.End = proto.StatusEndParked
+			case p.End == "":
+				p.Message = statusMessage(t.reply)
 			}
 		case <-ctx.Done():
 		}

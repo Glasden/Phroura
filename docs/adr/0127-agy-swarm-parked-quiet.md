@@ -1,6 +1,6 @@
 # ADR-0127 agy 停下来等 swarm 留言的回合不发通知
 
-- 状态：已采纳（2026-11-26，用户同意；第 2 级全过；第 3 级只做了回放：oci1 上这次 swarm 的完整记录 146 行，14 个回合结束点里 11 个认作 `parked`、3 个带回复，和实际一致；没对真实 agy 跑 swarm，`terminationReason` 没实测；Windows、手机真机没跑）
+- 状态：已采纳（2026-11-26，用户同意；第 2 级全过；第 3 级只做了回放：oci1 上这次 swarm 的完整记录 146 行，14 个回合结束点里 11 个认作 `parked`、3 个带回复，和实际一致；没对真实 agy 跑 swarm，`terminationReason` 没实测；Windows、手机真机没跑）；`terminationReason` 2026-11-27 实测是 `TERMINAL_CUSTOM_HOOK`，第 2 条"出错的几种不读记录"因此让本决定在桌面上没有生效，已被 ADR-0128 修订
 - 日期：2026-11-26
 
 ## 背景

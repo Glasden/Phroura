@@ -500,16 +500,27 @@ func TestAgyStopParked(t *testing.T) {
 	if p := finish(); p.End != "" {
 		t.Fatalf("parked without swarm_wait: %+v", p)
 	}
-	// Through the hook: the turn still ends, with what runs behind it; a cancel
-	// stays a cancel.
-	write(fixture...)
+	// Through the hook: the turn still ends, with what runs behind it. agy 1.5.18
+	// tells a turn parked on swarm_wait TERMINAL_CUSTOM_HOOK (measured, ADR-0128);
+	// any reason but a cancel parks it when the record says so. A turn the record
+	// does not show parked keeps the end agy gave it, and an error no words.
 	stop := func(reason string) string {
 		return `{"hookEventName":"Stop","conversationId":"` + agyTestID + `","transcriptPath":"` + record + `","cwd":"/home/u/proj","fullyIdle":false,"terminationReason":"` + reason + `"}`
 	}
-	for _, tc := range []struct{ reason, end string }{
-		{"TERMINAL_STEP_TYPE", proto.StatusEndParked},
-		{"USER_CANCELED", proto.StatusEndInterrupted},
+	for _, tc := range []struct {
+		reason string
+		lines  []string
+		end    string
+	}{
+		{"TERMINAL_CUSTOM_HOOK", fixture, proto.StatusEndParked},
+		{"TERMINAL_STEP_TYPE", fixture, proto.StatusEndParked},
+		{"NO_TOOL_CALL", fixture, proto.StatusEndParked},
+		{"ERROR", fixture, proto.StatusEndParked},
+		{"USER_CANCELED", fixture, proto.StatusEndInterrupted},
+		{"TERMINAL_CUSTOM_HOOK", fixture[:27], proto.StatusEndError},
+		{"TERMINAL_CUSTOM_HOOK", fixture[:18], proto.StatusEndError},
 	} {
+		write(tc.lines...)
 		f := newHookTerminal(t, fakeOpts{})
 		env := hookEnv(f)
 		env.Stdin = strings.NewReader(stop(tc.reason))
@@ -518,11 +529,11 @@ func TestAgyStopParked(t *testing.T) {
 		calls := slices.Clone(f.calls)
 		f.mu.Unlock()
 		if len(calls) == 0 {
-			t.Fatalf("%s: no status sent", tc.reason)
+			t.Fatalf("%s, %d lines: no status sent", tc.reason, len(tc.lines))
 		}
 		var sent proto.SessionStatusParams
 		if err := json.Unmarshal(calls[len(calls)-1].params, &sent); err != nil || !sent.TurnEnd || sent.End != tc.end || sent.Message != "" || sent.Background == nil {
-			t.Fatalf("%s: sent %+v %v", tc.reason, sent, err)
+			t.Fatalf("%s, %d lines: sent %+v %v", tc.reason, len(tc.lines), sent, err)
 		}
 	}
 }
