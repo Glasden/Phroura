@@ -4797,7 +4797,7 @@ next: phroura close chat-ready
     report: phroura show auth-review
   still working: api
   next: phroura send store <brief>
-  next: phroura send auth-review <brief> --reviews store
+  next: phroura send auth-review <brief> --reviews store,api
   next: phroura close auth-review
   ```
 
