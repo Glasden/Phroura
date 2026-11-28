@@ -112,6 +112,6 @@ agent 的行为由三处决定，Phroura 能动的只有最后一处：
 ## 验证
 
 - **V1**（S41，2026-11-28，第 3 级：Claude Code 2.1.332 配回环假模型，看请求体，`-p` 和交互式一样）：带说明启动，`system` 里有一份；同一进程 `/clear` 后还有；恢复时不带参数还有，带别的不生效，再带同一份不重复；恢复时不带参数再 `/clear` 就没有了，带了就还有；普通对话带着说明恢复，没有。Claude 把每次请求的系统提示词作为 `prompt_snapshot` 写进记录，恢复时用记录里的。定下第 6 条：恢复照样带说明，带 `resume` 的 `role` 要求对话记在 `roles.json` 里。
-- **第 1 级**：`launch.start` 的 `role`（拼出的命令、shell 检查、`coordinator.md` 的写法、kind 不合格）；快照 `role` 的条件（选项加 argv、选项加记录、手动重开的不算）；`roles.json` 的上限和淘汰；`sessions.list` 的 `role`；说明正文在 sh、bash、dash、zsh、fish 里逐字节到达（同 `TestPresetLinesThroughShells`）。
+- **第 1 级**：`launch.start` 的 `role`（拼出的命令、shell 检查、`coordinator.md` 的写法、kind 不合格）；快照 `role` 的条件（选项加 argv、选项加记录、手动重开的不算）；`roles.json` 的上限和淘汰；`sessions.list` 的 `role`；说明正文在 sh、bash、dash、zsh、fish 里逐字节到达（末尾的换行除外：命令替换会去掉）（同 `TestPresetLinesThroughShells`）。
 - **第 2 级**：设置页这一段和新建弹出层的卡片，导出截图看。
 - **第 5 级**：用户用协调者会话跑一批真实的活：派活、复核、修复环、交给用户。

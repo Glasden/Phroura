@@ -53,10 +53,11 @@ type LaunchCoordinator struct {
 	System string `json:"system"`
 }
 
-// ValidCoordinatorSystem is the shape of a coordinator's text; whether it
-// holds a channel A token is serve's check.
+// ValidCoordinatorSystem is the shape of a coordinator's text: something other than
+// whitespace, as it reaches the agent through command substitution, which drops
+// its trailing newlines. Whether it holds a channel A token is serve's check.
 func ValidCoordinatorSystem(s string) bool {
-	return s != "" && len(s) <= MaxSpawnSystemBytes && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
+	return strings.TrimSpace(s) != "" && len(s) <= MaxSpawnSystemBytes && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
 
 // LaunchRoles are the roles kind's sessions can be started in (launch.get).

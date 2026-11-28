@@ -143,7 +143,9 @@ func TestLaunchCoordinator(t *testing.T) {
 		}
 	}
 	config, _ := DefaultLaunch(AgentClaude)
-	for _, s := range []string{"", "a\x00b", "a\xffb", strings.Repeat("a", MaxSpawnSystemBytes+1)} {
+	// Only whitespace would reach the agent as nothing: command substitution drops
+	// the trailing newlines (ADR-0130's V-level 1).
+	for _, s := range []string{"", "\n", " \t\n", "a\x00b", "a\xffb", strings.Repeat("a", MaxSpawnSystemBytes+1)} {
 		p := LaunchSetParams{Agents: []LaunchConfig{config}, Coordinator: &LaunchCoordinator{System: s}}
 		if e := p.Validate(); e == nil || e.Code != CodeInvalidParams {
 			t.Fatalf("invalid coordinator text accepted: %q", s[:min(len(s), 8)])

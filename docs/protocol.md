@@ -3282,7 +3282,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 - `agents`：能启动的 agent 各至多一项，不重复。`command` 必填，1–4095 字节；`resume` 可选，空或省略表示这个 agent 不能恢复，可以不含 `{id}`（同桌面：照原样执行）；两者都要过 `ValidInputLine`（§6.5 `input` 的规则）。`roots` 可选，0–32 项（`MaxSessionRoots`），每项 1–4096 字节、不含控制字符，是绝对路径、`~` 或以 `~/` 开头，可以带 `*`（§6.7）；空数组或省略表示默认值。桌面发的是填上默认值之后的有效值。
 - `order`：可选，桌面项目行快捷区里 agent 的先后（不含 shell 和预设），kind 取自 `agents`，不重复。
-- `coordinator`：可选，协调者会话的设置（ADR-0130）。`system` 是追加给协调者的说明，合法 UTF-8，不含 NUL，1 到 65536 字节（`MaxSpawnSystemBytes`）；含服务器上发布的通道 A token 或 `phone.token` 时回 `invalid_params`（不变量 3：它会进 agent 的上下文和 argv）。桌面发的是填上缺省之后的有效值；缺省是 `proto.DefaultCoordinatorSystem`，即上面例子里的那段。省略时 `launch.start` 用缺省。
+- `coordinator`：可选，协调者会话的设置（ADR-0130）。`system` 是追加给协调者的说明，合法 UTF-8，不含 NUL，有非空白字符，最多 65536 字节（`MaxSpawnSystemBytes`）；它经命令替换进 argv，末尾的换行到不了 agent；含服务器上发布的通道 A token 或 `phone.token` 时回 `invalid_params`（不变量 3：它会进 agent 的上下文和 argv）。桌面发的是填上缺省之后的有效值；缺省是 `proto.DefaultCoordinatorSystem`，即上面例子里的那段。省略时 `launch.start` 用缺省。
 - 任何一项不合格、或者写出的文件会超过 256 KiB（`launch.get` 读的上限）时回 `invalid_params`，什么都不写。
 - 写 `~/.phroura/launch.json`：一行 JSON `{"version": 1, "at": "<RFC 3339，UTC，精确到秒>", "agents": [...], "order": [...], "coordinator": {...}}`，`agents`、`order`、`coordinator` 照参数，没给 `coordinator` 时不写这一项。同目录临时文件再 rename，文件 0600；`~/.phroura` 或文件是符号链接、属主不是当前用户时回 `internal_error`，不写。`agents`、`order`、`coordinator` 和文件里的相同时不写（`at` 不变），`changed` 为 `false`。
 - 只有桌面调用它，桌面不从服务器读回。几台桌面都连这台服务器时，后写的为准。
