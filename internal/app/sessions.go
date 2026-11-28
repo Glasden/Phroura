@@ -54,8 +54,9 @@ func groupSessionsWithIndex(snap proto.TmuxSnapshot, home string, prev []view.Gr
 		}
 		seen[ts.Name] = true
 		s := sessionRow(ts)
+		s.Unclaimed = max(0, ts.Unclaimed)
 		if ts.ID != "" {
-			s.Unclaimed = unclaimed[ts.ID]
+			s.Unclaimed += unclaimed[ts.ID]
 		}
 		if old, ok := before[ts.Name]; ok {
 			s.Title, s.Unread = old.Title, old.Unread

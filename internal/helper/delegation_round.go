@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path"
 	"strings"
 	"time"
 
@@ -229,7 +228,8 @@ type delegationRound struct {
 	outcome   delegation.Outcome
 	spawn     spawnOutcome
 	settledAt time.Time
-	tries     int // end.json writes started for this round
+	tries     int                 // end.json writes started for this round
+	index     *spawnSnapshotIndex // only at spawnIndexKey
 }
 
 // maxDelegationEndTries bounds the git snapshots serve spends on an end.json
@@ -247,7 +247,7 @@ func (s *serveState) pendingEnd(id string) bool {
 // snapshot (§6.5), and has end.json written once it settles (§6.12). Under
 // spawnMu; the facts run in their own goroutine, so a slow git does not hold
 // the poll.
-func (s *serveState) annotateDelegation(root *os.Root, meta proto.SpawnMeta, spawn *proto.TmuxSpawn) {
+func (s *serveState) annotateDelegation(root *os.Root, meta proto.SpawnMeta, spawn *proto.TmuxSpawn) time.Time {
 	now := s.cli.env.now()
 	round, known := s.delegations[meta.ID]
 	hasEnd := false
@@ -285,9 +285,11 @@ func (s *serveState) annotateDelegation(root *os.Root, meta proto.SpawnMeta, spa
 		}
 		s.delegations[meta.ID] = round
 	}
-	dir, err := spawnPath(s.cli.env, meta.ID)
-	spawn.Unread = delegationSettled(spawn.Verdict) && err == nil && now.Sub(round.settledAt) >= time.Minute &&
-		!delegation.Claimed(dir) && !delegation.LeaseHeld(path.Join(dir, proto.SpawnMetaFile))
+	if delegationSettled(spawn.Verdict) {
+		spawn.Unread = delegationUnread(s.cli.env, meta.ID, round.settledAt, now)
+		return round.settledAt
+	}
+	return time.Time{}
 }
 
 // writeDelegationEnd takes the end snapshot of a settled round once; the first

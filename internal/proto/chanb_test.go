@@ -10,6 +10,20 @@ import (
 	"testing"
 )
 
+func TestTmuxSessionUnclaimed(t *testing.T) {
+	var session TmuxSession
+	if err := json.Unmarshal([]byte(`{"id":"$1","unclaimed":2}`), &session); err != nil || session.Unclaimed != 2 {
+		t.Fatalf("could not decode unclaimed count: %d, %v", session.Unclaimed, err)
+	}
+	if data, err := json.Marshal(session); err != nil || !strings.Contains(string(data), `"unclaimed":2`) {
+		t.Fatalf("could not encode unclaimed count: %s, %v", data, err)
+	}
+	session.Unclaimed = 0
+	if data, err := json.Marshal(session); err != nil || strings.Contains(string(data), `"unclaimed"`) {
+		t.Fatalf("packed zero unclaimed count: %s, %v", data, err)
+	}
+}
+
 // Vectors from docs/protocol.md §6.2 and §6.5, without their comments.
 const (
 	serveHelloLine  = `{"jsonrpc":"2.0","id":0,"method":"hello","params":{"protocol":1,"terminal":"0.1.0"}}`

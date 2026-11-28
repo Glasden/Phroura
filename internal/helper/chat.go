@@ -831,6 +831,23 @@ func (r *chatForward) next(ctx context.Context, start, size int64) (int64, error
 	return start, nil
 }
 
+const maxChatRowsWithSnapshotsBytes = 960 << 10
+
+func (q *chatSubscriptionQueue) notifyChatRows(req *proto.Request, event proto.ChatRowsParams, change chatSubscriptionValues) error {
+	if event.Agents != nil || event.Delegations != nil {
+		event.Queue, event.Suggestion, event.Recap = change.queue, change.suggestion, change.recap
+		params, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		const envelopeBytes = len(`{"jsonrpc":"2.0","method":"` + proto.NotifyChatRows + `","params":}`)
+		if len(params)+envelopeBytes > maxChatRowsWithSnapshotsBytes {
+			return q.notifySeparateSnapshots(req, event, change)
+		}
+	}
+	return q.notify(req, event, change)
+}
+
 func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.ChatSubscribeParams, c *chatSubscription, initial os.FileInfo, identity string, finish func()) {
 	f, selected := c.record()
 	cursor, emitted := int64(0), int64(0)
@@ -841,10 +858,9 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 	// event never consumes invisible records or changes metadata emission.
 	reader, hasAgents := selected.(chatAgentsReader)
 	agentsCache := chatAgentsCache{ctx: ctx}
-	var emittedAgents proto.ChatAgents
-	var sentAgents *proto.ChatAgents
+	var agents, sentAgents *proto.ChatAgents
 	var delegationsCache chatDelegationsCache
-	var emittedDelegations *proto.ChatDelegations
+	var delegations, sentDelegations *proto.ChatDelegations
 	conversation := ""
 	if reader, ok := selected.(chatConversationReader); ok {
 		if id, main := reader.ChatConversation(p.Path); main {
@@ -868,9 +884,9 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 	var nextSnapshotRead time.Time
 	var pendingSnapshots chan snapshots
 	snapshotsInitialized := false
-	readChanges := func() (*proto.ChatAgents, *proto.ChatDelegations) {
+	refreshSnapshots := func(waitForFirst bool) {
 		if s.cli == nil || !hasAgents && conversation == "" {
-			return nil, nil
+			return
 		}
 		var value snapshots
 		if pendingSnapshots != nil {
@@ -878,38 +894,64 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 			case value = <-pendingSnapshots:
 				pendingSnapshots = nil
 			default:
-				return nil, nil
+				return
 			}
 		} else {
 			if time.Now().Before(nextSnapshotRead) {
-				return nil, nil
+				return
 			}
 			nextSnapshotRead = time.Now().Add(time.Second)
-			if snapshotsInitialized {
+			if snapshotsInitialized || !waitForFirst {
 				// Read both snapshots together away from the record loop. Slow disk
 				// reads cannot stall chat rows, and simultaneous changes share an event.
 				pendingSnapshots = make(chan snapshots, 1)
+				snapshotsInitialized = true
 				ready := pendingSnapshots
 				go func() { ready <- readSnapshots() }()
-				return nil, nil
+				return
 			}
 			value = readSnapshots()
 			snapshotsInitialized = true
 		}
-		var agents *proto.ChatAgents
-		if hasAgents && value.agents.Valid() && !reflect.DeepEqual(value.agents, emittedAgents) {
-			emittedAgents = value.agents
+		if hasAgents && value.agents.Valid() {
 			agents = &value.agents
-			sentAgents = agents
 		}
-		var delegations *proto.ChatDelegations
 		if conversation != "" {
-			delegations = chatDelegationsChanged(value.delegations, emittedDelegations)
+			delegations = &value.delegations
+		}
+	}
+	withSnapshots := func(event proto.ChatRowsParams) proto.ChatRowsParams {
+		if agents != nil {
+			if event.Reset || sentAgents == nil {
+				if !agents.Empty() {
+					event.Agents = agents
+				}
+			} else if !reflect.DeepEqual(agents, sentAgents) {
+				event.Agents = agents
+			}
 		}
 		if delegations != nil {
-			emittedDelegations = delegations
+			if event.Reset {
+				if !delegations.Empty() {
+					event.Delegations = delegations
+				}
+			} else {
+				event.Delegations = chatDelegationsChanged(*delegations, sentDelegations)
+			}
 		}
-		return agents, delegations
+		return event
+	}
+	notify := func(event proto.ChatRowsParams, change chatSubscriptionValues) error {
+		if err := c.queue.notifyChatRows(req, event, change); err != nil {
+			return err
+		}
+		if event.Reset || event.Agents != nil {
+			sentAgents = event.Agents
+		}
+		if event.Reset || event.Delegations != nil {
+			sentDelegations = event.Delegations
+		}
+		return nil
 	}
 	// Any non-cancellation exit ends the subscription, including an I/O error
 	// while preparing reset or reading a later batch. Invalidate the ID first.
@@ -984,14 +1026,11 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		if value, checked := metaPoll.refresh(ctx, s, p.Session, true); checked {
 			resetMeta = value
 		}
-		agents, delegations := readChanges()
+		refreshSnapshots(true)
 		c.queue.refresh(ctx, s, p, size)
-		if rewound {
-			agents, delegations = sentAgents, emittedDelegations
-		}
 		event := proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end,
-			Rows: result.Rows, Meta: resetMeta, Model: resetModel, Context: resetUsage, Agents: agents, Delegations: delegations}
-		if c.queue.notify(req, event, c.queue.change(ctx, s, p, true, rewound)) != nil {
+			Rows: result.Rows, Meta: resetMeta, Model: resetModel, Context: resetUsage}
+		if notify(withSnapshots(event), c.queue.change(ctx, s, p, true, rewound)) != nil {
 			return false
 		}
 		cursor, emitted = end, end
@@ -1138,6 +1177,7 @@ tail:
 			return
 		}
 		change := c.queue.change(ctx, s, p, false, false)
+		refreshSnapshots(false)
 		recordChanged := len(rows) > 0 || changedMeta != nil || changedModel != nil || changedUsage != nil
 		if len(rows) == 0 && c.queue.screenOnly(change) && (recordChanged || c.queue.standalone(change)) {
 			if c.queue.notify(req, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: rows}, change) != nil {
@@ -1148,7 +1188,7 @@ tail:
 		if recordChanged || c.queue.standalone(change) {
 			event := proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: cursor, Rows: rows,
 				Meta: changedMeta, Model: changedModel, Context: changedUsage}
-			if c.queue.notify(req, event, change) != nil {
+			if notify(withSnapshots(event), change) != nil {
 				return
 			}
 			change = chatSubscriptionValues{}
@@ -1159,11 +1199,9 @@ tail:
 			emittedModel = model
 			emittedUsage = usage
 		}
-		agents, delegations := readChanges()
-		if agents != nil || delegations != nil {
-			event := proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted,
-				Rows: []proto.ChatRow{}, Agents: agents, Delegations: delegations}
-			if c.queue.notify(req, event, change) != nil {
+		event := withSnapshots(proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: []proto.ChatRow{}})
+		if event.Agents != nil || event.Delegations != nil {
+			if notify(event, change) != nil {
 				return
 			}
 		}

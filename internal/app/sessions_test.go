@@ -92,6 +92,25 @@ func TestSessionPanesNormalizeAgentKind(t *testing.T) {
 	}
 }
 
+func TestGroupSessionsAddsClosedDelegations(t *testing.T) {
+	parent := tmuxSession("ph-parent", "/home/u/work", 0)
+	parent.Unclaimed = 2
+	child := tmuxSession("ph-child", "/home/u/work", 0)
+	child.Spawn = &proto.TmuxSpawn{Parent: parent.ID, Round: 1, Unread: true}
+	groups := groupSessions(proto.TmuxSnapshot{Sessions: []proto.TmuxSession{parent, child}}, "/home/u", nil, false, nil, localstate.Projects{}, nil)
+	for _, g := range groups {
+		for _, row := range g.Sessions {
+			if row.Name == parent.Name {
+				if row.Unclaimed != 3 {
+					t.Fatalf("parent unclaimed = %d, want 3", row.Unclaimed)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("parent session missing")
+}
+
 // What the snapshot does not tell is kept from the rows shown so far, and
 // a session it lacks stays only where keep says so.
 func TestGroupSessionsCarryOver(t *testing.T) {

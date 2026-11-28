@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path"
+	"slices"
 	"time"
 
 	"phroura/internal/proto"
@@ -222,15 +223,13 @@ func (s *serveState) spawnSnapshot(ctx context.Context) (proto.TmuxSnapshot, err
 	if s.spawnKnown == nil {
 		s.spawnKnown = map[string]proto.SpawnMeta{}
 	}
-	// Discover offline leftovers once. Later polls touch only open sessions
-	// and those just removed, rather than rereading a day of completed jobs.
-	if !s.spawnLoaded {
-		for _, meta := range spawnMetas(s.cli.env) {
-			s.spawnKnown[meta.ID] = meta
-		}
-		s.spawnLoaded = true
-	}
-	for _, session := range snap.Sessions {
+	index := s.spawnIndex()
+	index.refresh(ctx, s.cli.env, s.spawnKnown, !s.spawnLoaded)
+	s.spawnLoaded = s.spawnLoaded || index.unscanned == 0
+	sessions := make(map[string]*proto.TmuxSession, len(snap.Sessions))
+	for i := range snap.Sessions {
+		session := &snap.Sessions[i]
+		sessions[session.ID] = session
 		if session.Spawn == nil {
 			continue
 		}
@@ -246,10 +245,42 @@ func (s *serveState) spawnSnapshot(ctx context.Context) (proto.TmuxSnapshot, err
 			dir.Close()
 		}
 	}
-	for _, meta := range s.spawnKnown {
+	var server spawnSnapshotServer
+	if snap.Socket != "" && !index.overflow && index.unscanned == 0 {
+		for _, entry := range index.rounds {
+			meta := entry.meta
+			parent := sessions[meta.Parent]
+			if meta.Round > 0 && meta.ParentSocket == snap.Socket && parent != nil && !spawnRoundPresent(sessions[meta.TmuxID], meta, snap.Socket) {
+				server = s.spawnCountServer(ctx, snap.Socket, parent)
+				break
+			}
+		}
+	}
+	// Live children are always sampled. Rotate through offline leftovers so
+	// even a large directory cannot fill a poll with round folds.
+	var toProbe, offline []string
+	for id, meta := range s.spawnKnown {
+		if spawnRoundOpen(sessions[meta.TmuxID], meta, snap.Socket) {
+			toProbe = append(toProbe, id)
+		} else {
+			offline = append(offline, id)
+		}
+	}
+	slices.Sort(offline)
+	start, exact := slices.BinarySearch(offline, index.lastOffline)
+	if exact {
+		start++
+	}
+	for i := range min(maxSnapshotOfflineSpawns, len(offline)) {
+		id := offline[(start+i)%len(offline)]
+		toProbe = append(toProbe, id)
+		index.lastOffline = id
+	}
+	for _, id := range toProbe {
 		if ctx.Err() != nil {
 			break
 		}
+		meta := s.spawnKnown[id]
 		dir, err := spawnDirectory(s.cli.env, meta.ID)
 		if err != nil {
 			delete(s.spawnKnown, meta.ID)
@@ -276,25 +307,30 @@ func (s *serveState) spawnSnapshot(ctx context.Context) (proto.TmuxSnapshot, err
 				_ = spawnAppend(dir, proto.SpawnEvent{At: s.cli.env.now().UTC().Format(time.RFC3339Nano), Via: proto.SpawnViaServe, Event: proto.SpawnEventState, State: processState, Reason: processReason})
 			}
 		}
-		open := false
-		for i := range snap.Sessions {
-			session := &snap.Sessions[i]
-			if session.Spawn != nil && session.Spawn.ID == meta.ID && session.ID == meta.TmuxID && session.Created == meta.Created && snap.Socket == meta.Socket {
-				session.Spawn.State = r.State
-				session.Spawn.Reason = r.Reason
-				if meta.Round > 0 {
-					s.annotateDelegation(dir, meta, session.Spawn)
+		session := sessions[meta.TmuxID]
+		open := spawnRoundOpen(session, meta, snap.Socket)
+		entry := index.rounds[id]
+		if open {
+			session.Spawn.State = r.State
+			session.Spawn.Reason = r.Reason
+			if meta.Round > 0 {
+				at := s.annotateDelegation(dir, meta, session.Spawn)
+				if entry != nil {
+					entry.settledAt = at
 				}
-				open = true
 			}
 		}
 		closed := !open && !proto.SpawnRunning(r.State)
 		waitingForDelegation := false
-		if closed && meta.Round > 0 {
+		if meta.Round > 0 && (closed || !open && server.matches(meta) && meta.ParentSocket == snap.Socket) {
 			// The session is gone before a poll saw the round settle: take
 			// the end snapshot once in-flight events have arrived (§7.8).
 			var gone proto.TmuxSpawn
-			s.annotateDelegation(dir, meta, &gone)
+			at := s.annotateDelegation(dir, meta, &gone)
+			if entry != nil && !at.IsZero() {
+				entry.settledAt = at
+			}
+			closed = closed || !at.IsZero()
 			waitingForDelegation = gone.Verdict == proto.VerdictWorking && !s.delegations[meta.ID].spawn.PinnedEnd
 		}
 		dir.Close()
@@ -306,5 +342,6 @@ func (s *serveState) spawnSnapshot(ctx context.Context) (proto.TmuxSnapshot, err
 			s.forgetDelegation(meta.ID)
 		}
 	}
+	index.count(s.cli.env, snap.Socket, server, sessions)
 	return snap, nil
 }

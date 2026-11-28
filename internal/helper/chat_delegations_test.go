@@ -41,6 +41,95 @@ func chatDelegationOne(t *testing.T, env Env, conversation string, cache *chatDe
 	return got.Rounds[0]
 }
 
+func TestChatDelegationsReviewProjection(t *testing.T) {
+	e := delegateCLIEnv(t)
+	block := delegateCLIMeta(e, 1700, "store")
+	chatDelegationWrite(t, e, block, delegation.Caller{Conversation: "parent"}, delegation.Caller{}, "STATUS: done\nSummary.")
+	root, err := spawnDirectory(e, block.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	base, err := spawnBase(e, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+	const id = "rv_0123456789abcdef"
+	const name = "store-review"
+	if err := base.MkdirAll("reviews/"+id, 0700); err != nil {
+		t.Fatal(err)
+	}
+	registration, err := base.OpenRoot("reviews/" + id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registration.Close()
+	meta := block
+	meta.ID, meta.Name, meta.ServerPid = id, name, block.ServerPid+1
+	reg := struct {
+		proto.SpawnMeta
+		Blocks []chatReviewDiskBlock `json:"blocks"`
+	}{meta, []chatReviewDiskBlock{{Name: block.Name, ID: block.ID}}}
+	var cache chatDelegationsCache
+	writeRegistration := func(want string) {
+		t.Helper()
+		if err := spawnWriteJSON(registration, "registration.json", reg); err != nil {
+			t.Fatal(err)
+		}
+		if got := chatDelegationOne(t, e, "parent", &cache).ReviewedBy; got != want {
+			t.Fatalf("reviewedBy = %q, want %q", got, want)
+		}
+	}
+	writeRegistration("")
+	reg.ServerPid = block.ServerPid
+	writeRegistration(name)
+	if err := spawnAtomic(registration, "launched", []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := chatDelegationOne(t, e, "parent", &cache).ReviewedBy; got != "" {
+		t.Fatalf("launched registration remained pending: %q", got)
+	}
+	if err := spawnAtomic(root, proto.SpawnAnnouncedFile, []byte(`{"review":"store-review"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := chatDelegationOne(t, e, "parent", &cache).ReviewedBy; got != name {
+		t.Fatalf("announced review = %q, want %q", got, name)
+	}
+
+	review := delegateCLIMeta(e, 1701, name)
+	chatDelegationWrite(t, e, review, delegation.Caller{Conversation: "review-parent"}, delegation.Caller{}, "STATUS: done\nSummary.")
+	reviewRoot, err := spawnDirectory(e, review.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reviewRoot.Close()
+	launch := `{"registration":"rv_0123456789abcdef","blocks":[{"name":"store","id":"sp_00000000000006a4"},{"name":"auth","id":"sp_00000000000006a2","carried":true}],"excluded":[{"name":"api","id":"sp_00000000000006a3"}]}`
+	if err := spawnAtomic(reviewRoot, "review.json", []byte(launch)); err != nil {
+		t.Fatal(err)
+	}
+	report := `{"review":{"verdict":"fix","blocks":[{"name":"store","verdict":"fix","findings":[{"id":"store-1","text":"finding details"}],"findingsMore":1},{"name":"api","verdict":"excluded"}],"cross":[],"crossMore":1,"integration":{"path":"/hidden","applied":["store","auth"]},"gates":[{"name":"trees","ok":true,"detail":"gate details"}]}}`
+	if err := spawnAtomic(reviewRoot, "result.json", []byte(report)); err != nil {
+		t.Fatal(err)
+	}
+	row := chatDelegationOne(t, e, "review-parent", &cache)
+	if !slices.Equal(row.Reviews, []string{"store", "auth"}) || row.Review == nil || row.Review.Verdict != "fix" || row.Review.Cross != 1 ||
+		len(row.Review.Blocks) != 2 || row.Review.Blocks[0].Findings != 2 || row.Review.Blocks[1].Verdict != "excluded" ||
+		row.Review.Integration == nil || !slices.Equal(row.Review.Integration.Applied, []string{"store", "auth"}) ||
+		!slices.Equal(row.Review.Gates, []proto.ChatDelegationReviewGate{{Name: "trees", OK: true}}) {
+		t.Fatalf("unexpected review projection: %v %+v", row.Reviews, row.Review)
+	}
+	if encoded, _ := json.Marshal(row); strings.Contains(string(encoded), "details") || strings.Contains(string(encoded), "/hidden") {
+		t.Fatal("review projection included findings, gate details or integration path")
+	}
+	if err := spawnAtomic(reviewRoot, "result.json", []byte(`{"facts":{"gitError":"no git"},"review":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if row := chatDelegationOne(t, e, "review-parent", &cache); row.Review != nil || row.GitError != "no git" {
+		t.Fatal("malformed review hid unrelated round results")
+	}
+}
+
 // TestChatDelegationsCalledAt: when the command that started a round did goes to the
 // Chat of the conversation that started it, in UTC; a time that doesn't parse goes
 // nowhere (ADR-0052).

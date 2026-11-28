@@ -178,6 +178,8 @@ type TmuxSession struct {
 	Windows  []TmuxWindow `json:"windows"` // never null on the wire
 	// Spawn is set on a session agent.launch made (ADR-0016).
 	Spawn *TmuxSpawn `json:"spawn,omitempty"`
+	// Unclaimed counts unread current delegation rounds whose child sessions are gone.
+	Unclaimed int `json:"unclaimed,omitempty"`
 }
 
 // TmuxWindow is a window of a session.

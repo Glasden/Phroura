@@ -22,6 +22,89 @@ func chatDelegationSample() ChatDelegation {
 	}
 }
 
+func TestChatDelegationsTotalBudget(t *testing.T) {
+	input := func(count int) ChatDelegations {
+		d := ChatDelegations{}
+		for i := range count {
+			r := ChatDelegation{ID: fmt.Sprintf("sp_%016x", i), Name: "work", Round: i + 1, Verdict: VerdictDone}
+			d.Rounds = append(d.Rounds, r)
+		}
+		return d
+	}
+	normalize := func(t *testing.T, d ChatDelegations) ChatDelegations {
+		t.Helper()
+		if raw, _ := json.Marshal(d); len(raw) <= MaxChatDelegationsBytes || d.Valid() {
+			t.Fatalf("accepted oversized input (%d bytes)", len(raw))
+		}
+		out := d.Normalized()
+		if raw, _ := json.Marshal(out); len(raw) > MaxChatDelegationsBytes || !out.Valid() {
+			t.Fatalf("normalized value invalid (%d bytes)", len(raw))
+		}
+		if !reflect.DeepEqual(out, out.Normalized()) {
+			t.Fatal("budget did not produce a stable snapshot")
+		}
+		return out
+	}
+	t.Run("oldest tails before briefs", func(t *testing.T) {
+		d := input(2)
+		tail := strings.Repeat("<", MaxChatDelegationTail)
+		for i := range d.Rounds {
+			r := &d.Rounds[i]
+			r.Brief, r.BriefBytes = "task", 4
+			for range MaxDelegationChecks {
+				r.CheckResults = append(r.CheckResults, CheckResult{Cmd: "true", Tail: tail})
+			}
+		}
+		out := normalize(t, d)
+		if len(out.Rounds) != 2 || out.Rounds[0].Brief != "task" || out.Rounds[1].Brief != "task" {
+			t.Fatal("lost briefs or rounds while removing tails")
+		}
+		for i, result := range out.Rounds[0].CheckResults {
+			if result.Tail != "" || result.Cmd != "true" || out.Rounds[1].CheckResults[i].Tail != tail || d.Rounds[0].CheckResults[i].Tail != tail {
+				t.Fatal("tail trimming changed a newer round, check result or the input")
+			}
+		}
+	})
+	t.Run("oldest briefs keep bytes and path", func(t *testing.T) {
+		d := input(12)
+		for i := range d.Rounds {
+			r := &d.Rounds[i]
+			r.Brief = strings.Repeat("<", MaxChatDelegationBrief)
+			r.BriefBytes = len(r.Brief)
+			r.BriefPath = "/tmp/brief.md"
+		}
+		d.Rounds[11].CheckResults = []CheckResult{{Cmd: "true", Tail: "tail"}}
+		out := normalize(t, d)
+		if len(out.Rounds) != 12 || out.Rounds[11].CheckResults[0].Tail != "" || out.Rounds[2].Brief == "" {
+			t.Fatal("briefs were removed before the remaining tail, or too many were removed")
+		}
+		for _, r := range out.Rounds[:2] {
+			if r.Brief != "" || r.BriefBytes != MaxChatDelegationBrief || r.BriefPath != "/tmp/brief.md" {
+				t.Fatal("a discarded brief lost its byte count or path")
+			}
+		}
+	})
+	t.Run("oldest entire rounds last", func(t *testing.T) {
+		d := input(MaxChatDelegations)
+		for i := range d.Rounds {
+			r := &d.Rounds[i]
+			r.CWD = "/" + strings.Repeat("<", MaxChatDelegationPathSize-1)
+			r.ReplyPath = r.CWD
+			r.Brief, r.BriefBytes = "task", 4
+			r.CheckResults = []CheckResult{{Cmd: "true", Tail: "tail"}}
+		}
+		out := normalize(t, d)
+		if len(out.Rounds) != 5 {
+			t.Fatalf("kept %d rounds, want 5", len(out.Rounds))
+		}
+		for i, r := range out.Rounds {
+			if r.Round != MaxChatDelegations-4+i || r.Brief != "" || r.CheckResults[0].Tail != "" {
+				t.Fatal("whole-round trimming changed order or retained content from earlier stages")
+			}
+		}
+	})
+}
+
 func TestChatDelegationsValid(t *testing.T) {
 	ok := ChatDelegations{Rounds: []ChatDelegation{chatDelegationSample()}}
 	if !ok.Valid() {

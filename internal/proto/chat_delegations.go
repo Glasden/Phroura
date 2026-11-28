@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"encoding/json"
 	"path"
 	"slices"
 	"strings"
@@ -22,6 +23,7 @@ const (
 	// MaxChatDelegationPathBytes is what the rounds' file lists take together,
 	// encoded, the round created last first: one past it keeps its counts only.
 	MaxChatDelegationPathBytes = 96 << 10
+	MaxChatDelegationsBytes    = 256 << 10
 	// MaxChatTaskResult bounds what a task notice says its task reported.
 	MaxChatTaskResult = 4 << 10
 	// MaxChatTaskStatus bounds a task notice's status word.
@@ -122,6 +124,92 @@ type ChatDelegation struct {
 	PresetChanged []PresetChange         `json:"presetChanged,omitempty"`
 	UserTurns     int                    `json:"userTurns,omitempty"`
 	ReplyPath     string                 `json:"replyPath,omitempty"`
+	Reviews       []string               `json:"reviews,omitempty"`
+	Review        *ChatDelegationReview  `json:"review,omitempty"`
+	ReviewedBy    string                 `json:"reviewedBy,omitempty"`
+}
+
+// ChatDelegationReview is the ADR-0129 result projected for Chat. It carries
+// counts of findings; their text stays in the CLI result.
+type ChatDelegationReview struct {
+	Verdict     string                           `json:"verdict"`
+	Blocks      []ChatDelegationReviewBlock      `json:"blocks"`
+	Cross       int                              `json:"cross"`
+	Integration *ChatDelegationReviewIntegration `json:"integration,omitempty"`
+	Gates       []ChatDelegationReviewGate       `json:"gates"`
+}
+
+type ChatDelegationReviewBlock struct {
+	Name     string `json:"name"`
+	Verdict  string `json:"verdict,omitempty"`
+	Findings int    `json:"findings"`
+}
+
+type ChatDelegationReviewIntegration struct {
+	Applied []string `json:"applied"`
+	Error   string   `json:"error,omitempty"`
+}
+
+type ChatDelegationReviewGate struct {
+	Name string `json:"name"`
+	OK   bool   `json:"ok"`
+}
+
+func validChatReviewVerdict(s string) bool {
+	return s == "pass" || s == "fix" || s == "escalate"
+}
+
+func (r *ChatDelegationReview) valid() bool {
+	if !validChatReviewVerdict(r.Verdict) || r.Cross < 0 || r.Blocks == nil || r.Gates == nil {
+		return false
+	}
+	for _, b := range r.Blocks {
+		if !ValidDelegationName(b.Name) || b.Findings < 0 || b.Verdict != "" && b.Verdict != "excluded" && !validChatReviewVerdict(b.Verdict) {
+			return false
+		}
+	}
+	for _, g := range r.Gates {
+		if g.Name == "" || !validChatText(g.Name, MaxChatDelegationText) {
+			return false
+		}
+	}
+	return r.Integration == nil || validChatReviewNames(r.Integration.Applied) && validChatText(r.Integration.Error, MaxChatAgentNoteBytes)
+}
+
+func validChatReviewNames(names []string) bool {
+	for _, name := range names {
+		if !ValidDelegationName(name) {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *ChatDelegationReview) normalized() *ChatDelegationReview {
+	if r == nil || !validChatReviewVerdict(r.Verdict) {
+		return nil
+	}
+	out := &ChatDelegationReview{Verdict: r.Verdict, Cross: max(0, r.Cross), Blocks: []ChatDelegationReviewBlock{}, Gates: []ChatDelegationReviewGate{}}
+	for _, b := range r.Blocks {
+		if !ValidDelegationName(b.Name) {
+			continue
+		}
+		if b.Verdict != "excluded" && !validChatReviewVerdict(b.Verdict) {
+			b.Verdict = ""
+		}
+		b.Findings = max(0, b.Findings)
+		out.Blocks = append(out.Blocks, b)
+	}
+	for _, g := range r.Gates {
+		if g.Name = chatAgentText(g.Name, MaxChatDelegationText); g.Name != "" {
+			out.Gates = append(out.Gates, g)
+		}
+	}
+	if r.Integration != nil {
+		applied := chatKeep(r.Integration.Applied, ValidDelegationName, len(r.Integration.Applied))
+		out.Integration = &ChatDelegationReviewIntegration{Applied: append([]string{}, applied...), Error: chatAgentText(r.Integration.Error, MaxChatAgentNoteBytes)}
+	}
+	return out
 }
 
 // ChatDelegationClaim is the child's STATUS and summary: untrusted.
@@ -177,12 +265,16 @@ func (d ChatDelegations) Valid() bool {
 		}
 		lists += chatDelegationListBytes(d.Rounds[i].Changes)
 	}
-	return lists <= MaxChatDelegationPathBytes
+	encoded, err := json.Marshal(d)
+	return lists <= MaxChatDelegationPathBytes && err == nil && len(encoded) <= MaxChatDelegationsBytes
 }
 
 func (r *ChatDelegation) valid() bool {
 	if !ValidSpawnID(r.ID) || !ValidDelegationName(r.Name) || r.Round < 1 || !ValidVerdict(r.Verdict) ||
 		r.Task != "" && !ValidChatAgentID(r.Task) || r.Reported != "" && !ValidChatAgentID(r.Reported) {
+		return false
+	}
+	if !validChatReviewNames(r.Reviews) || r.ReviewedBy != "" && !ValidDelegationName(r.ReviewedBy) || r.Review != nil && !r.Review.valid() {
 		return false
 	}
 	for _, s := range []string{r.Kind, r.Preset, r.Model, r.Effort, r.Mode, r.Session} {
@@ -276,6 +368,7 @@ func validChatDelegationRel(p string) bool {
 // created.
 func (d ChatDelegations) Normalized() ChatDelegations {
 	out := ChatDelegations{Rounds: []ChatDelegation{}}
+	var briefPaths []string
 	for _, r := range d.Rounds {
 		if !ValidSpawnID(r.ID) || !ValidDelegationName(r.Name) || r.Round < 1 || !ValidVerdict(r.Verdict) {
 			continue
@@ -286,6 +379,11 @@ func (d ChatDelegations) Normalized() ChatDelegations {
 		if !ValidChatAgentID(r.Reported) {
 			r.Reported = ""
 		}
+		r.Reviews = chatKeep(r.Reviews, ValidDelegationName, len(r.Reviews))
+		if !ValidDelegationName(r.ReviewedBy) {
+			r.ReviewedBy = ""
+		}
+		r.Review = r.Review.normalized()
 		r.Kind, r.Preset, r.Model = chatAgentText(r.Kind, MaxChatDelegationText), chatAgentText(r.Preset, MaxChatDelegationText), chatAgentText(r.Model, MaxChatDelegationText)
 		r.Effort, r.Mode, r.Session = chatAgentText(r.Effort, MaxChatDelegationText), chatAgentText(r.Mode, MaxChatDelegationText), chatAgentText(r.Session, MaxChatDelegationText)
 		r.StartedAt, r.SettledAt, r.CalledAt = chatAgentText(r.StartedAt, MaxChatDelegationText), chatAgentText(r.SettledAt, MaxChatDelegationText), chatAgentText(r.CalledAt, MaxChatDelegationText)
@@ -302,6 +400,7 @@ func (d ChatDelegations) Normalized() ChatDelegations {
 		}
 		r.BriefBytes = max(r.BriefBytes, len(r.Brief))
 		r.Brief = ChatBlockHead(r.Brief, MaxChatDelegationBrief)
+		briefPaths = append(briefPaths, r.BriefPath)
 		if r.BriefBytes <= len(r.Brief) {
 			r.BriefPath = ""
 		}
@@ -390,13 +489,54 @@ func (d ChatDelegations) Normalized() ChatDelegations {
 	}
 	out.Rounds = chatAgentsLast(out.Rounds, MaxChatDelegations)
 	chatDelegationPathBudget(out.Rounds)
+	out.Rounds = chatDelegationBudget(out.Rounds, briefPaths[len(briefPaths)-len(out.Rounds):])
 	return out
+}
+
+// Drop tails across the oldest rounds first, then their briefs, then entire
+// rounds. Track the encoded size per round so each cut only re-encodes its round.
+func chatDelegationBudget(rounds []ChatDelegation, briefPaths []string) []ChatDelegation {
+	const emptySize = len(`{"rounds":[]}`)
+	sizes := make([]int, len(rounds))
+	total := emptySize + max(0, len(rounds)-1)
+	update := func(i int) {
+		encoded, _ := json.Marshal(rounds[i])
+		total += len(encoded) - sizes[i]
+		sizes[i] = len(encoded)
+	}
+	for i := range rounds {
+		update(i)
+	}
+	for i := 0; total > MaxChatDelegationsBytes && i < len(rounds); i++ {
+		changed := false
+		for j := range rounds[i].CheckResults {
+			if rounds[i].CheckResults[j].Tail != "" {
+				rounds[i].CheckResults[j].Tail = ""
+				changed = true
+			}
+		}
+		if changed {
+			update(i)
+		}
+	}
+	for i := 0; total > MaxChatDelegationsBytes && i < len(rounds); i++ {
+		if rounds[i].Brief != "" {
+			rounds[i].Brief = ""
+			rounds[i].BriefPath = briefPaths[i]
+			update(i)
+		}
+	}
+	removed := 0
+	for total > MaxChatDelegationsBytes {
+		total -= sizes[removed] + 1
+		removed++
+	}
+	return rounds[removed:]
 }
 
 // chatDelegationPathBudget keeps the rounds' file lists within
 // MaxChatDelegationPathBytes, from the round created last: the lists of a round
-// past it, and of every round before that, go, their counts staying. It bounds
-// only the lists: the rest of the rounds has no bound together (PROGRESS).
+// past it, and of every round before that, go, their counts staying.
 func chatDelegationPathBudget(rounds []ChatDelegation) {
 	budget := MaxChatDelegationPathBytes
 	for i := len(rounds) - 1; i >= 0; i-- {
