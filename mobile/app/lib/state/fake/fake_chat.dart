@@ -17,9 +17,10 @@ import 'fake_attachments.dart';
 /// and a few the chat tests add (`f2`, `empty`). Unknown ids are empty
 /// conversations.
 class FakeChats implements ChatSource {
-  FakeChats(this.now, {this.olderAfter = const Duration(seconds: 1), this.steerDemo = false});
+  FakeChats(this.now, {this.olderAfter = const Duration(seconds: 1), this.steerDemo = false, this.reviewDemo = false});
   final DateTime now;
   final bool steerDemo;
+  final bool reviewDemo;
 
   /// How long loading older rows takes; null holds it until
   /// [FakeChat.finishOlder] (the tests' screenshots of it).
@@ -50,7 +51,11 @@ class FakeChats implements ChatSource {
             : const ChatQueue(),
       ),
       r'$5' => FakeChat(const [], error: 'gone'),
-      r'$6' => FakeChat(f.results(), delegations: f.settledRound, model: f.opus),
+      r'$6' => FakeChat(
+        f.results(includeReview: reviewDemo),
+        delegations: f.settledRounds(includeReview: reviewDemo),
+        model: f.opus,
+      ),
       r'$7' => FakeChat(f.older(), model: f.codex, older: f.olderStill(), olderAfter: olderAfter),
       'attach' => FakeChat(f.attached(), model: f.opus),
       'orch' => FakeChat(f.orchestrator(), model: f.orchestratorModel),
@@ -666,11 +671,18 @@ class _Fixture {
   /// with its report, the planning model hands a plan back, and a review comes
   /// due again, agy writing it without the report.
   List<ChatRow> orchestrator() {
-    const report = '进度汇报：\n\n1. **已完成**：worktree 列表和 `phroura worktree add`，`go test ./internal/helper` 通过。\n2. **剩下**：新建对话框。';
+    const report =
+        '进度汇报：\n\n1. **已完成**：worktree 列表和 `phroura worktree add`，`go test ./internal/helper` 通过。\n2. **剩下**：新建对话框。';
     const plan = '按计划进行。接着做新建对话框：\n\n1. 在 `internal/ui/view` 加对话框。\n2. 跑界面测试。';
     return [
       user(t(14, 15, 0), '给 worktree 加上新建对话框。'),
-      use(t(14, 15, 10), 's3', 'run_command', 'go test ./internal/helper', text: 'CommandLine: go test ./internal/helper'),
+      use(
+        t(14, 15, 10),
+        's3',
+        'run_command',
+        'go test ./internal/helper',
+        text: 'CommandLine: go test ./internal/helper',
+      ),
       result(t(14, 15, 40), 's3', 'ok  phroura/internal/helper  31.2s'),
       use(t(14, 16, 0), 's5', 'enter_plan_mode', '', text: 'reason: $report'),
       result(t(14, 16, 0), 's5', 'Entered plan mode.'),
@@ -912,13 +924,66 @@ class _Fixture {
   Map<String, Object?> get workingRound => {
     'rounds': [_round(settled: false)],
   };
-  Map<String, Object?> get settledRound => {
-    'rounds': [_round(settled: true)],
+  Map<String, Object?> settledRounds({required bool includeReview}) => {
+    'rounds': [_round(settled: true), if (includeReview) ..._reviewRounds],
   };
+
+  Map<String, Object?> _tagRound(String id, String name, String task, DateTime start, DateTime end) => {
+    'id': id,
+    'name': name,
+    'round': 1,
+    'task': task,
+    'reported': 'b-tags-review',
+    'kind': 'codex',
+    'model': 'gpt-6.1-sol',
+    'verdict': 'done',
+    'startedAt': start.toUtc().toIso8601String(),
+    'settledAt': end.toUtc().toIso8601String(),
+    'seconds': end.difference(start).inSeconds,
+  };
+
+  List<Map<String, Object?>> get _reviewRounds => [
+    {
+      ..._tagRound('sp_7c5bc376554e', 'search-tags', 'b-search-tags', t(14, 1), t(14, 9)),
+      'preset': 'impl',
+      'reviewedBy': 'tags-review',
+      'checks': ['go test ./internal/search/...', 'go vet ./internal/search/...'],
+      'checkResults': [
+        {'cmd': 'go test ./internal/search/...', 'exit': 0, 'seconds': 3.2},
+        {'cmd': 'go vet ./internal/search/...', 'exit': 0, 'seconds': 1.1},
+      ],
+    },
+    {
+      ..._tagRound('sp_3cfe5447c05a', 'seed-tags', 'b-seed-tags', t(14, 1, 5), t(14, 7)),
+      'preset': 'impl',
+      'reviewedBy': 'tags-review',
+    },
+    {
+      ..._tagRound('sp_14088595da9b', 'tags-review', 'b-tags-review', t(14, 10), t(14, 17)),
+      'preset': 'audit',
+      'reviews': ['search-tags', 'seed-tags'],
+      'review': {
+        'verdict': 'fix',
+        'blocks': [
+          {'name': 'search-tags', 'verdict': 'fix', 'findings': 2},
+          {'name': 'seed-tags', 'verdict': 'pass', 'findings': 0},
+        ],
+        'cross': 0,
+        'integration': {
+          'applied': ['search-tags', 'seed-tags'],
+        },
+        'gates': [
+          {'name': 'verdict', 'ok': true},
+          {'name': 'trees', 'ok': true},
+          {'name': 'integration', 'ok': true},
+        ],
+      },
+    },
+  ];
 
   // F3: a delegated round's result heads a turn with two screenshots; the
   // next turn stops on an API error.
-  List<ChatRow> results() => [
+  List<ChatRow> results({required bool includeReview}) => [
     notice(
       t(13, 51, 5),
       'task',
@@ -943,6 +1008,29 @@ class _Fixture {
     use(t(13, 55, 20), 'toolu_f5', 'Read', '$api/internal/admin/routes.go'),
     result(t(13, 55, 21), 'toolu_f5', _lines(64, (i) => '$i\tline')),
     notice(t(13, 56), 'apiError', text: 'API 错误 529 · Overloaded'),
+    if (includeReview) ...[
+      user(t(14, 0), '把搜索和种子数据的标签改动分两块做，合起来复核一次。'),
+      use(t(14, 0, 20), 'toolu_tags_search', 'Bash', 'phroura delegate search-tags'),
+      result(t(14, 0, 21), 'toolu_tags_search', '', ref: 'b-search-tags'),
+      use(t(14, 0, 30), 'toolu_tags_seed', 'Bash', 'phroura delegate seed-tags'),
+      result(t(14, 0, 31), 'toolu_tags_seed', '', ref: 'b-seed-tags'),
+      use(t(14, 0, 40), 'toolu_tags_review', 'Bash', 'phroura delegate --review tags-review'),
+      result(t(14, 0, 41), 'toolu_tags_review', '', ref: 'b-tags-review'),
+      text(t(14, 0, 45), '两块已派出，等它们结束后开始复核。'),
+      turnEnd(t(14, 0, 46), 46000),
+      notice(
+        t(14, 17, 5),
+        'task',
+        text: 'Background command "Review tags-review" completed (exit code 0)',
+        extra: {
+          'toolId': 'toolu_tags_review',
+          'ref': 'b-tags-review',
+          'task': {'status': 'completed'},
+        },
+      ),
+      text(t(14, 17, 10), '种子数据这块通过了。搜索这块还有两处要修。'),
+      turnEnd(t(14, 17, 11), 6000),
+    ],
   ];
 
   // F4: the rows from the latest compaction on, with more before them.

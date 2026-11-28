@@ -48,6 +48,9 @@ enum Scenario {
   /// The running Codex session can steer and holds both queue timings.
   steer,
 
+  /// The coordinator in ph-docs-1 has a finished delegation review.
+  review,
+
   /// An idle Claude session with a transcript recap and a prompt suggestion.
   claudeRecap,
 
@@ -64,7 +67,7 @@ PhoneStore fakeStore(Scenario s, {DateTime? now, AppSettings? settings}) {
   return PhoneStore(
     servers: FakeServers.one(FakeConnection(fakeConnection(s, at)), sessions),
     sessions: sessions,
-    chats: FakeChats(at, steerDemo: s == Scenario.steer),
+    chats: FakeChats(at, steerDemo: s == Scenario.steer, reviewDemo: s == Scenario.review),
     prompts: FakePrompts(sessions),
     settings: settings ?? AppSettings(),
     device: FakeDevice(at),

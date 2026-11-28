@@ -84,7 +84,11 @@ class _RecordPageState extends State<RecordPage> {
         e.cwd.isNotEmpty &&
         sessions.launchers.any((x) => x.resumable && x.agent == e.agent);
     final project = projectOf(e.cwd, sessions.projects)?.name ?? _folder(e.cwd);
-    if (e.openIn == _entry.openIn && resumable == _resumable && project == _project && e.title == _entry.title) {
+    if (e.openIn == _entry.openIn &&
+        resumable == _resumable &&
+        project == _project &&
+        e.title == _entry.title &&
+        e.coordinator == _entry.coordinator) {
       return false;
     }
     _entry = e;
@@ -112,7 +116,7 @@ class _RecordPageState extends State<RecordPage> {
       return;
     }
     _resuming = true;
-    final started = await server.sessions.start(e.agent!, e.cwd, resume: e.id);
+    final started = await server.sessions.start(e.agent!, e.cwd, resume: e.id, coordinator: e.coordinator);
     _resuming = false;
     if (!mounted) return;
     if (started.sessionId != null) {

@@ -77,12 +77,22 @@ class SessionRow extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text.rich(
-                                  TextSpan(children: searchMatched(TextSafe.line(s.title, rowTextMost), mark ?? '', t)),
-                                  style: t.rowTitle,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text.rich(
+                                        TextSpan(
+                                          children: searchMatched(TextSafe.line(s.title, rowTextMost), mark ?? '', t),
+                                        ),
+                                        style: t.rowTitle,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    // A coordinator session says so after its title (ADR-0130).
+                                    if (s.coordinator) ...[const SizedBox(width: 5), const CoordinatorMark()],
+                                  ],
                                 ),
                                 const SizedBox(height: 3),
                                 _Preview(session: s, live: live, home: home, mark: mark),

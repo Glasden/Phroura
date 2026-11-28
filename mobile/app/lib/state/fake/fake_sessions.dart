@@ -172,7 +172,7 @@ class FakeSessions extends ChangeNotifier implements SessionsSource {
   int _next = 100;
 
   @override
-  Future<Started> start(AgentKind agent, String cwd, {String? resume}) async {
+  Future<Started> start(AgentKind agent, String cwd, {String? resume, bool coordinator = false}) async {
     started.add((agent, cwd, resume));
     await holdStart?.future;
     if (refuseStart != null) return Started.not(refuseStart!);
@@ -189,6 +189,7 @@ class FakeSessions extends ChangeNotifier implements SessionsSource {
         path: cwd,
         created: _launchedAt,
         launching: agent,
+        coordinator: coordinator,
       ),
     ];
     return Started(id);
@@ -232,7 +233,7 @@ List<ChatRow> Function(HistoryEntry) typicalContents(DateTime now) =>
 
 /// What the desktop published (ADR-0068 §1), in its quick order.
 const typicalLaunchers = [
-  Launcher(agent: AgentKind.claude, command: 'claude', resumable: true),
+  Launcher(agent: AgentKind.claude, command: 'claude', resumable: true, canCoordinate: true),
   Launcher(agent: AgentKind.codex, command: 'command codex --yolo', resumable: true),
   Launcher(agent: AgentKind.pi, command: 'pi', resumable: true),
   Launcher(agent: AgentKind.agy, command: 'agy', resumable: true),
@@ -339,6 +340,7 @@ List<SessionView> typicalSessions(DateTime now) {
       path: '/home/u/docs',
       created: _at(40),
       agent: AgentKind.claude,
+      coordinator: true,
       state: SessionState.idle,
       lastEventAt: today.subtract(const Duration(hours: 5, minutes: 20)),
       preview: '改好了，顺手删了过期的端口说明',
@@ -543,6 +545,7 @@ List<ProjectView> typicalProjects(DateTime now) {
     required String cwd,
     required int key,
     String? openIn,
+    bool coordinator = false,
   }) => [
     for (var i = 0; i < titles.length; i++)
       HistoryEntry(
@@ -552,6 +555,7 @@ List<ProjectView> typicalProjects(DateTime now) {
         id: '0199a1b2-3c4d-7e5f-8a6b-${(key * 100 + i).toString().padLeft(12, '0')}',
         cwd: cwd,
         openIn: i == 0 ? openIn : null,
+        coordinator: i == 0 && coordinator,
         path: '/home/u/.claude/projects/${cwd.replaceAll('/', '-')}/${key * 100 + i}.jsonl',
       ),
   ];
@@ -588,7 +592,13 @@ List<ProjectView> typicalProjects(DateTime now) {
       path: '/home/u/docs',
       branch: 'main',
       pinned: 3,
-      history: history(['API 文档换成从注释生成', '补上部署的排错一节', '统一术语表', '修死链'], AgentKind.claude, cwd: '/home/u/docs', key: 47),
+      history: history(
+        ['API 文档换成从注释生成', '补上部署的排错一节', '统一术语表', '修死链'],
+        AgentKind.claude,
+        cwd: '/home/u/docs',
+        key: 47,
+        coordinator: true,
+      ),
     ),
     ProjectView(
       name: 'atlas-cli',

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../shell/routes.dart';
 import '../../state/chat.dart';
 import '../../state/sessions.dart';
@@ -105,7 +106,8 @@ class _ChatPageState extends State<ChatPage> {
             a.state == b.state &&
             a.stateKnown == b.stateKnown &&
             a.launching == b.launching &&
-            a.stalled == b.stalled;
+            a.stalled == b.stalled &&
+            a.coordinator == b.coordinator;
 
   @override
   Widget build(BuildContext context) {
@@ -114,7 +116,7 @@ class _ChatPageState extends State<ChatPage> {
     final live = session?.state == SessionState.running || session?.state == SessionState.waiting;
     return ChatView(
       handle: _handle!,
-      subtitle: _subtitle(session),
+      subtitle: _subtitle(L10n.of(context), session),
       session: session,
       agent: session?.agent,
       live: live,
@@ -140,12 +142,13 @@ class _ChatPageState extends State<ChatPage> {
     openChat(context, id);
   }
 
-  /// "title · project"; a session without an agent shows its name and
-  /// folder (§5.1).
-  static String _subtitle(SessionView? s) {
+  /// "title · project", after "coordinator" in a coordinator session
+  /// (ADR-0130), where the end would give way; a session without an agent
+  /// shows its name and folder (§5.1).
+  static String _subtitle(L10n l, SessionView? s) {
     if (s == null) return '';
     final server = s.serverName == null ? '' : '${s.serverName} · ';
     if (s.agent == null) return '$server${s.name} · ${homePath(s.path)}';
-    return '${s.title} · $server${s.project}';
+    return '${s.coordinator ? '${l.chatCoordinator} · ' : ''}${s.title} · $server${s.project}';
   }
 }

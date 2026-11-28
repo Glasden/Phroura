@@ -31,10 +31,11 @@ class SessionRecord {
     this.updatedAt,
     this.root,
     this.transcriptPath,
+    this.role,
   });
   final String agent, id, cwd, title;
   final DateTime? startedAt, updatedAt;
-  final String? root, transcriptPath;
+  final String? root, transcriptPath, role;
   factory SessionRecord.fromJson(JsonMap j) => SessionRecord(
     agent: j['agent'] as String? ?? '',
     id: j['id'] as String? ?? '',
@@ -44,6 +45,7 @@ class SessionRecord {
     updatedAt: jsonTime(j['updatedAt']),
     root: j['root'] as String?,
     transcriptPath: j['transcriptPath'] as String?,
+    role: j['role'] == 'coordinator' ? 'coordinator' : null,
   );
   JsonMap toJson() => {
     'agent': agent,
@@ -54,6 +56,7 @@ class SessionRecord {
     if (updatedAt != null) 'updatedAt': updatedAt!.toUtc().toIso8601String(),
     if (root != null) 'root': root,
     if (transcriptPath != null) 'transcriptPath': transcriptPath,
+    if (role != null) 'role': role,
   };
 }
 

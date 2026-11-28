@@ -342,7 +342,8 @@ class SpawnSessions implements SessionsSource {
   @override
   List<Launcher> get launchers => base.launchers;
   @override
-  Future<Started> start(AgentKind agent, String cwd, {String? resume}) => base.start(agent, cwd, resume: resume);
+  Future<Started> start(AgentKind agent, String cwd, {String? resume, bool coordinator = false}) =>
+      base.start(agent, cwd, resume: resume, coordinator: coordinator);
   @override
   Future<Closed> close(String sessionId) => base.close(sessionId);
 }

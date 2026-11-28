@@ -49,7 +49,12 @@ class _HistoryPageState extends State<HistoryPage> {
       return;
     }
     setState(() => _resuming = e.id);
-    final started = await server.sessions.start(e.agent!, e.cwd.isNotEmpty ? e.cwd : project.path, resume: e.id);
+    final started = await server.sessions.start(
+      e.agent!,
+      e.cwd.isNotEmpty ? e.cwd : project.path,
+      resume: e.id,
+      coordinator: e.coordinator,
+    );
     if (!mounted) return;
     setState(() => _resuming = null);
     if (started.sessionId != null) {
@@ -135,12 +140,23 @@ class _HistoryPageState extends State<HistoryPage> {
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(
-                                    child: Text(
-                                      TextSafe.line(entries[i].title, rowTextMost),
-                                      style: t.body.copyWith(height: 1.35),
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      overflow: TextOverflow.ellipsis,
+                                    child: Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            TextSafe.line(entries[i].title, rowTextMost),
+                                            style: t.body.copyWith(height: 1.35),
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        // Resumed, it is a coordinator again (ADR-0130).
+                                        if (entries[i].coordinator) ...[
+                                          const SizedBox(width: 5),
+                                          const CoordinatorMark(),
+                                        ],
+                                      ],
                                     ),
                                   ),
                                   const SizedBox(width: 12),

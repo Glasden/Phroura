@@ -25,6 +25,7 @@ class TmuxSession {
     this.attached = 0,
     this.windows = const [],
     this.spawn,
+    this.role,
   });
   final String name;
   final String id;
@@ -33,6 +34,7 @@ class TmuxSession {
   final int attached;
   final List<TmuxWindow> windows;
   final JsonMap? spawn;
+  final String? role;
   factory TmuxSession.fromJson(JsonMap j) => TmuxSession(
     name: j['name'] as String? ?? '',
     id: j['id'] as String? ?? '',
@@ -41,6 +43,7 @@ class TmuxSession {
     attached: j['attached'] as int? ?? 0,
     windows: jsonList(j['windows'], TmuxWindow.fromJson),
     spawn: optionalMap(j['spawn']),
+    role: j['role'] == 'coordinator' ? 'coordinator' : null,
   );
   JsonMap toJson() => {
     'name': name,
@@ -50,6 +53,7 @@ class TmuxSession {
     'attached': attached,
     'windows': windows.map((e) => e.toJson()).toList(),
     if (spawn != null) 'spawn': spawn,
+    if (role != null) 'role': role,
   };
 }
 

@@ -197,6 +197,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
     at: r.updatedAt ?? r.startedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
     agent: AgentKind.of(r.agent),
     path: r.transcriptPath ?? '',
+    coordinator: r.role == 'coordinator',
   );
 
   @override
@@ -497,6 +498,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
             prompt: state == SessionState.waiting ? prompts?.current(s.id) : null,
             attached: s.attached > 0,
             spawned: s.spawn != null,
+            coordinator: s.role == 'coordinator',
             launching: _starting[key]?.agent,
             stalled: _starting[key] != null && now().difference(_starting[key]!.at) >= const Duration(seconds: 20),
           );
@@ -537,6 +539,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
           s.unread,
           s.attached,
           s.spawned,
+          s.coordinator,
           s.launching?.name,
           s.stalled,
           s.prompt?.token,
@@ -671,6 +674,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
             command: agents[kind]!.command,
             resumable: agents[kind]!.resume?.isNotEmpty == true,
             fromDesktop: agents[kind]!.source == 'terminal',
+            canCoordinate: agents[kind]!.roles.contains('coordinator'),
           ),
     ]);
   }
@@ -743,7 +747,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
   }
 
   @override
-  Future<Started> start(AgentKind agent, String cwd, {String? resume}) async {
+  Future<Started> start(AgentKind agent, String cwd, {String? resume, bool coordinator = false}) async {
     if (_disposed || backend.status.value.phase != LinkPhase.online) return const Started.not(NotStarted.offline);
     if (_launching == Launching.oldHelper) return const Started.not(NotStarted.oldHelper);
     final at = now();
@@ -752,7 +756,14 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
         : null;
     try {
       final result = await backend.launchStart(
-        LaunchStartParams(agent: agent.name, cwd: cwd, resume: resume, cols: 120, rows: 36),
+        LaunchStartParams(
+          agent: agent.name,
+          cwd: cwd,
+          resume: resume,
+          role: coordinator ? 'coordinator' : null,
+          cols: 120,
+          rows: 36,
+        ),
       );
       final session = await _waitForSession(result.name);
       if (session == null) return const Started.not(NotStarted.failed);

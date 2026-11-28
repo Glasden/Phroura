@@ -78,8 +78,8 @@ class ServerSessions extends ChangeNotifier implements SessionsSource {
   @override
   List<Launcher> get launchers => inner.launchers;
   @override
-  Future<Started> start(AgentKind agent, String cwd, {String? resume}) async =>
-      (await inner.start(agent, cwd, resume: resume)).onServer(server);
+  Future<Started> start(AgentKind agent, String cwd, {String? resume, bool coordinator = false}) async =>
+      (await inner.start(agent, cwd, resume: resume, coordinator: coordinator)).onServer(server);
   @override
   Future<Closed> close(String sessionId) async {
     final id = _tmux(sessionId);
@@ -230,7 +230,8 @@ class MergedSessions extends ChangeNotifier implements SessionsSource {
   @override
   List<Launcher> get launchers => _parts.length == 1 ? _only.launchers : const [];
   @override
-  Future<Started> start(AgentKind agent, String cwd, {String? resume}) => _only.start(agent, cwd, resume: resume);
+  Future<Started> start(AgentKind agent, String cwd, {String? resume, bool coordinator = false}) =>
+      _only.start(agent, cwd, resume: resume, coordinator: coordinator);
 
   @override
   void dispose() {

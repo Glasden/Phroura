@@ -9,6 +9,7 @@ import '../../state/servers.dart';
 import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
+import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
 import '../messages/session_bits.dart';
 
@@ -55,21 +56,22 @@ class NewSessionSheet extends StatefulWidget {
 }
 
 class _NewSessionSheetState extends State<NewSessionSheet> {
-  /// The agent being started: the others wait.
-  AgentKind? _starting;
+  /// The row being started, its agent and whether as a coordinator: the
+  /// others wait.
+  (AgentKind, bool)? _starting;
   NotStarted? _problem;
 
-  Future<void> _start(AgentKind agent) async {
+  Future<void> _start(AgentKind agent, {bool coordinator = false}) async {
     final server = StoreScope.of(context).servers.of(widget.project.server);
     if (server == null || server.connection.value.state != LinkState.online) {
       setState(() => _problem = NotStarted.offline);
       return;
     }
     setState(() {
-      _starting = agent;
+      _starting = (agent, coordinator);
       _problem = null;
     });
-    final started = await server.sessions.start(agent, widget.project.path);
+    final started = await server.sessions.start(agent, widget.project.path, coordinator: coordinator);
     if (!mounted) return;
     if (started.sessionId != null) {
       Navigator.of(context).pop(started.sessionId);
@@ -134,15 +136,27 @@ class _NewSessionSheetState extends State<NewSessionSheet> {
                       ],
                     ),
                   ),
-                  for (final x in launchers)
+                  for (final x in launchers) ...[
                     DecoratedBox(
                       decoration: hairline,
                       child: _LauncherRow(
                         launcher: x,
-                        starting: _starting == x.agent,
+                        starting: _starting == (x.agent, false),
                         onTap: _starting == null ? () => _start(x.agent) : null,
                       ),
                     ),
+                    // Its coordinator session right after it (ADR-0130).
+                    if (x.canCoordinate)
+                      DecoratedBox(
+                        decoration: hairline,
+                        child: _LauncherRow(
+                          launcher: x,
+                          coordinator: true,
+                          starting: _starting == (x.agent, true),
+                          onTap: _starting == null ? () => _start(x.agent, coordinator: true) : null,
+                        ),
+                      ),
+                  ],
                   if (_problem != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
@@ -166,12 +180,15 @@ class _NewSessionSheetState extends State<NewSessionSheet> {
 }
 
 /// An agent to start: its mark in a round chip, its name, and the command
-/// the server will type, in mono (ADR-0068 §3).
+/// the server will type, in mono (ADR-0068 §3). Its [coordinator] session
+/// has Network for a mark and says what the role does instead (ADR-0130):
+/// its command is the agent's with the coordinator's instructions.
 class _LauncherRow extends StatelessWidget {
-  const _LauncherRow({required this.launcher, required this.starting, required this.onTap});
+  const _LauncherRow({required this.launcher, required this.starting, required this.onTap, this.coordinator = false});
   final Launcher launcher;
   final bool starting;
   final VoidCallback? onTap;
+  final bool coordinator;
 
   @override
   Widget build(BuildContext context) {
@@ -197,7 +214,9 @@ class _LauncherRow extends StatelessWidget {
                     height: 40,
                     decoration: BoxDecoration(color: t.chip, shape: BoxShape.circle),
                     alignment: Alignment.center,
-                    child: AgentMark(launcher.agent, size: 20, color: t.color.text),
+                    child: coordinator
+                        ? PhIconView(PhIcon.network, size: 20, color: t.color.text)
+                        : AgentMark(launcher.agent, size: 20, color: t.color.text),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -205,15 +224,28 @@ class _LauncherRow extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(agentName(l, launcher.agent), style: t.body.copyWith(fontWeight: FontWeight.w500)),
-                        const SizedBox(height: 2),
                         Text(
-                          TextSafe.line(launcher.command, pathTextMost),
-                          style: t.monoText(12, height: 1.4).copyWith(color: t.color.textMuted),
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
+                          coordinator
+                              ? l.newSessionCoordinator(agentName(l, launcher.agent))
+                              : agentName(l, launcher.agent),
+                          style: t.body.copyWith(fontWeight: FontWeight.w500),
                         ),
+                        const SizedBox(height: 2),
+                        if (coordinator)
+                          Text(
+                            l.newSessionCoordinatorNote,
+                            style: t.caption.copyWith(color: t.color.textMuted, height: 1.4),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          )
+                        else
+                          Text(
+                            TextSafe.line(launcher.command, pathTextMost),
+                            style: t.monoText(12, height: 1.4).copyWith(color: t.color.textMuted),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                       ],
                     ),
                   ),

@@ -60,6 +60,7 @@ class SessionView {
     this.prompt,
     this.attached = false,
     this.spawned = false,
+    this.coordinator = false,
     this.launching,
     this.stalled = false,
     this.server = '',
@@ -128,6 +129,9 @@ class SessionView {
   /// An agent sent it out (protocol §6.5 `spawn`).
   final bool spawned;
 
+  /// The server recognized the session as a coordinator (ADR-0130).
+  final bool coordinator;
+
   /// This phone started it with this agent, which its pane has not shown yet
   /// (ADR-0068 §3); null once it did, or for any other session.
   final AgentKind? launching;
@@ -169,6 +173,7 @@ class SessionView {
         prompt: prompt,
         attached: attached,
         spawned: spawned,
+        coordinator: coordinator,
         launching: launching,
         stalled: stalled,
         server: server ?? this.server,
@@ -263,12 +268,16 @@ class HistoryEntry {
     this.openIn,
     this.path = '',
     this.server = '',
+    this.coordinator = false,
   });
 
   /// Untrusted text.
   final String title;
   final DateTime at;
   final AgentKind? agent;
+
+  /// The server recorded the conversation's coordinator role (ADR-0130).
+  final bool coordinator;
 
   /// The agent's own id of the conversation, which resuming names.
   final String id;
@@ -300,6 +309,7 @@ class HistoryEntry {
     openIn: openIn == null ? null : sessionKey(server, openIn!),
     path: path,
     server: server,
+    coordinator: coordinator,
   );
 }
 
@@ -338,7 +348,13 @@ class ContentPage {
 /// will type, as the desktop published it.
 @immutable
 class Launcher {
-  const Launcher({required this.agent, required this.command, this.resumable = false, this.fromDesktop = true});
+  const Launcher({
+    required this.agent,
+    required this.command,
+    this.resumable = false,
+    this.fromDesktop = true,
+    this.canCoordinate = false,
+  });
   final AgentKind agent;
 
   /// The command, for the card. Untrusted text: it comes from the server.
@@ -350,6 +366,9 @@ class Launcher {
   /// False: the defaults, until a desktop of this version connects to the
   /// server once.
   final bool fromDesktop;
+
+  /// The server advertises the coordinator role for this agent.
+  final bool canCoordinate;
 }
 
 /// Whether this server starts sessions for the phone.
@@ -533,8 +552,9 @@ abstract class SessionsSource implements Listenable {
 
   /// Starts [agent] in [cwd], or resumes its conversation [resume] there: the
   /// new session once the snapshot has it, which shows [SessionView.launching]
-  /// until its pane shows the agent.
-  Future<Started> start(AgentKind agent, String cwd, {String? resume});
+  /// until its pane shows the agent. For a resume, [coordinator] follows
+  /// the role on the conversation's record.
+  Future<Started> start(AgentKind agent, String cwd, {String? resume, bool coordinator = false});
 
   /// Closes the session the snapshot knows by [sessionId], and only that one
   /// (its tmux id and creation time).

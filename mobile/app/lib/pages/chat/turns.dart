@@ -217,6 +217,74 @@ class RoundFile {
   final bool outside;
 }
 
+/// The synthesized result of a review round (protocol §6.13, ADR-0129).
+class ReviewSummary {
+  const ReviewSummary({
+    required this.verdict,
+    this.blocks = const [],
+    this.cross = 0,
+    this.integration,
+    this.gates = const [],
+  });
+
+  final String verdict;
+  final List<ReviewBlock> blocks;
+  final int cross;
+  final ReviewIntegration? integration;
+  final List<ReviewGate> gates;
+
+  static ReviewSummary? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final verdict = j['verdict'];
+    if (verdict is! String || !const {'pass', 'fix', 'escalate'}.contains(verdict)) return null;
+    final cross = j['cross'];
+    final integration = j['integration'];
+    return ReviewSummary(
+      verdict: verdict,
+      blocks: [for (final b in _list(j['blocks'])) ?ReviewBlock.fromJson(b)],
+      cross: cross is int && cross >= 0 ? cross : 0,
+      integration: integration is Map
+          ? ReviewIntegration(applied: _strings(integration['applied']), error: _str(integration['error']))
+          : null,
+      gates: [
+        for (final g in _list(j['gates']))
+          if (g case {'name': String name, 'ok': bool ok} when name.isNotEmpty) ReviewGate(name: name, ok: ok),
+      ],
+    );
+  }
+}
+
+class ReviewBlock {
+  const ReviewBlock({required this.name, this.verdict, required this.findings});
+
+  final String name;
+  final String? verdict;
+  final int findings;
+
+  static ReviewBlock? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final name = _str(j['name']);
+    final verdict = j['verdict'];
+    final findings = j['findings'];
+    if (name == null || (verdict != null && verdict is! String) || findings is! int || findings < 0) return null;
+    return ReviewBlock(name: name, verdict: _str(verdict), findings: findings);
+  }
+}
+
+class ReviewIntegration {
+  const ReviewIntegration({this.applied = const [], this.error});
+
+  final List<String> applied;
+  final String? error;
+}
+
+class ReviewGate {
+  const ReviewGate({required this.name, required this.ok});
+
+  final String name;
+  final bool ok;
+}
+
 /// One round of a delegation (protocol §6.13 delegations.rounds, ADR-0045).
 class RoundInfo {
   const RoundInfo({
@@ -246,6 +314,9 @@ class RoundInfo {
     this.commits = 0,
     this.shared = false,
     this.dirtyAtStart = 0,
+    this.reviews = const [],
+    this.reviewedBy,
+    this.review,
   });
 
   final String id, name, verdict;
@@ -259,6 +330,9 @@ class RoundInfo {
   final List<RoundFile> files;
   final int more, outside, commits, dirtyAtStart;
   final bool shared;
+  final List<String> reviews;
+  final String? reviewedBy;
+  final ReviewSummary? review;
 
   /// Still going: the round has not settled.
   bool get working => verdict == 'working' || verdict == 'needs_user';
@@ -303,6 +377,9 @@ class RoundInfo {
       model: _str(j['model']),
       effort: _str(j['effort']),
       session: _str(j['session']),
+      reviews: _strings(j['reviews']),
+      reviewedBy: _str(j['reviewedBy']),
+      review: ReviewSummary.fromJson(j['review']),
       writes: [for (final w in (j['writes'] is List ? j['writes'] as List : const [])) ?_str(w)],
       checks: [for (final c in (j['checks'] is List ? j['checks'] as List : const [])) ?_str(c)],
       brief: _str(j['brief']),
@@ -848,3 +925,5 @@ String? awaitedDelegation(ChatRow use) {
 
 String? _str(Object? v) => v is String && v.isNotEmpty ? v : null;
 int? _int(Object? v) => v is int ? v : (v is num ? v.toInt() : null);
+List<Object?> _list(Object? v) => v is List ? v : const [];
+List<String> _strings(Object? v) => [for (final item in _list(v)) ?_str(item)];

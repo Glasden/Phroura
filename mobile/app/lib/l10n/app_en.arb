@@ -3047,5 +3047,175 @@
   "chatFill": "Fill in",
   "@chatFill": {"description": "Chip in the input while its placeholder is the prompt the agent suggests: puts it in the input, unsent (ADR-0119)."},
   "chatFillLabel": "Put the prompt {agent} suggests in the input",
-  "@chatFillLabel": {"description": "Screen-reader label of the fill-in chip.", "placeholders": {"agent": {"type": "String", "example": "Claude Code"}}}
+  "@chatFillLabel": {"description": "Screen-reader label of the fill-in chip.", "placeholders": {"agent": {"type": "String", "example": "Claude Code"}}},
+  "chatReviewPassed": "Review passed",
+  "@chatReviewPassed": {
+    "description": "A block's or a review batch's verdict: the reviewer passed it (ADR-0129)."
+  },
+  "chatReviewFix": "Fixes asked",
+  "@chatReviewFix": {
+    "description": "A review verdict: the reviewer asks for fixes."
+  },
+  "chatReviewEscalate": "Needs a decision",
+  "@chatReviewEscalate": {
+    "description": "A review verdict: the reviewer leaves it to the user or the coordinator."
+  },
+  "chatReviewAwaiting": "Awaiting review",
+  "@chatReviewAwaiting": {
+    "description": "A finished block whose review has not started yet."
+  },
+  "chatReviewRunning": "In review",
+  "@chatReviewRunning": {
+    "description": "A finished block whose review is running."
+  },
+  "chatReviewNone": "No review verdict",
+  "@chatReviewNone": {
+    "description": "The review ended without a verdict on this block."
+  },
+  "chatReviewTag": "Review",
+  "@chatReviewTag": {
+    "description": "Starts the line of a review round's card, in place of \"Delegation\"."
+  },
+  "chatReviewTitle": "Review verdict",
+  "@chatReviewTitle": {
+    "description": "Heads the blocks' verdicts in a review's result card."
+  },
+  "chatReviewExcluded": "Left out",
+  "@chatReviewExcluded": {
+    "description": "A block the review left out: it had not finished."
+  },
+  "chatReviewFindings": "{count, plural, =1{1 finding} other{{count} findings}}",
+  "@chatReviewFindings": {
+    "description": "Findings the reviewer made on a block.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatReviewCross": "{count, plural, =1{1 finding across blocks} other{{count} findings across blocks}}",
+  "@chatReviewCross": {
+    "description": "Findings on how the blocks fit together.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatReviewApplied": "{count, plural, =1{1 block applies cleanly} other{{count} blocks apply together}}",
+  "@chatReviewApplied": {
+    "description": "The blocks merged into the integration tree.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatReviewIntegrationFailed": "Blocks don't apply together: {error}",
+  "@chatReviewIntegrationFailed": {
+    "description": "The blocks did not merge; the error is the server's words.",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "chatReviewGates": "Failed gates: {gates}",
+  "@chatReviewGates": {
+    "description": "The review's gates that failed, joined.",
+    "placeholders": {
+      "gates": {
+        "type": "String"
+      }
+    }
+  },
+  "chatReviewGateVerdict": "the reviewer's verdict",
+  "@chatReviewGateVerdict": {
+    "description": "A gate: the reviewer's own verdict."
+  },
+  "chatReviewGateTrees": "the blocks' trees",
+  "@chatReviewGateTrees": {
+    "description": "A gate: the blocks' trees did not change during the review."
+  },
+  "chatReviewGateIntegration": "the integration tree",
+  "@chatReviewGateIntegration": {
+    "description": "A gate: the blocks merged and their checks passed together."
+  },
+  "chatReviewChecks": "Checks {passed}/{total}",
+  "@chatReviewChecks": {
+    "description": "A block's checks in a review's result card.",
+    "placeholders": {
+      "passed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "chatReviewCountPassed": "{count} passed",
+  "@chatReviewCountPassed": {
+    "description": "Blocks the review passed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatReviewCountFix": "{count} to fix",
+  "@chatReviewCountFix": {
+    "description": "Blocks the review asks to fix.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatReviewCountEscalate": "{count} need a decision",
+  "@chatReviewCountEscalate": {
+    "description": "Blocks the review leaves to a decision.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatReviewCountExcluded": "{count} left out",
+  "@chatReviewCountExcluded": {
+    "description": "Blocks the review left out.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatReviewBlocks": "Reviews",
+  "@chatReviewBlocks": {
+    "description": "A review task card's row: the blocks it reviews."
+  },
+  "chatReviewBy": "Reviewed by",
+  "@chatReviewBy": {
+    "description": "A block task card's row: the review that holds it."
+  },
+  "sessionCoordinator": "Coordinator session",
+  "@sessionCoordinator": {
+    "description": "Read for the mark after a coordinator session's title (ADR-0130)."
+  },
+  "chatCoordinator": "coordinator",
+  "@chatCoordinator": {
+    "description": "Ends the line under a coordinator session's conversation title."
+  },
+  "newSessionCoordinator": "{agent} coordinator",
+  "@newSessionCoordinator": {
+    "description": "The new-session sheet's row that starts a coordinator session.",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "newSessionCoordinatorNote": "Hands out the work and tracks it; sub-agents implement and review",
+  "@newSessionCoordinatorNote": {
+    "description": "Under the coordinator row of the new-session sheet."
+  }
 }

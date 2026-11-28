@@ -646,3 +646,18 @@ class _MoverState extends State<Mover> with SingleTickerProviderStateMixin {
 /// several (DESIGN-mobile §16.2).
 String placeOf(SessionView s) =>
     TextSafe.line(s.serverName == null ? s.project : '${s.serverName} · ${s.project}', rowTextMost);
+
+/// The mark after a coordinator session's title (ADR-0130, DESIGN-mobile
+/// §3.2): Network, muted, read out as "Coordinator session".
+class CoordinatorMark extends StatelessWidget {
+  const CoordinatorMark({super.key, this.size = 14});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: L10n.of(context).sessionCoordinator,
+    child: ExcludeSemantics(
+      child: PhIconView(PhIcon.network, size: size, color: Tokens.of(context).color.textMuted),
+    ),
+  );
+}

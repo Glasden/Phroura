@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../l10n/app_localizations.dart';
 import '../../state/models.dart';
@@ -9,6 +10,7 @@ import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
 import 'format.dart';
 import 'markdown.dart';
+import 'review_state.dart';
 import 'scope.dart';
 import 'turns.dart';
 
@@ -671,8 +673,71 @@ Widget roundState(BuildContext context, RoundInfo r) {
   if (r.verdict == 'checking') {
     return StateWord(l.chatDelegationChecking, color: t.color.textSecondary, spinner: scope.live);
   }
+  if (reviewLook(l, t, reviewStage(scope.transcript.rounds, r)) case final rv?) return rv.word(scope.live);
   final v = verdictLook(l, t, r);
   return StateWord(v.word, color: v.color, weight: FontWeight.w500);
+}
+
+/// How a review stands for a round (ADR-0129, DESIGN §9.20): a held block's
+/// stage (awaiting its review, in review, then the review's verdict on it)
+/// or a review round's verdict on the batch. Null when the review says
+/// nothing about it: the round shows its own verdict.
+ReviewLook? reviewLook(L10n l, Tokens t, ReviewStage s) {
+  final c = t.color;
+  ReviewLook verdict(String v) => switch (v) {
+    'pass' => ReviewLook(l.chatReviewPassed, c.success, icon: PhIcon.circleCheck),
+    'fix' => ReviewLook(l.chatReviewFix, c.warning, icon: PhIcon.wrench),
+    _ => ReviewLook(l.chatReviewEscalate, c.warning, icon: PhIcon.triangleAlert),
+  };
+  return switch (s.kind) {
+    ReviewStageKind.notApplicable => null,
+    ReviewStageKind.batch => verdict(s.review!.verdict),
+    ReviewStageKind.awaiting => ReviewLook(l.chatReviewAwaiting, c.textMuted, quiet: true),
+    ReviewStageKind.running => ReviewLook(l.chatReviewRunning, c.textMuted, quiet: true, spin: true),
+    ReviewStageKind.noConclusion => ReviewLook(l.chatReviewNone, c.warning),
+    ReviewStageKind.pass => verdict('pass'),
+    ReviewStageKind.fix => verdict('fix'),
+    ReviewStageKind.escalate => verdict('escalate'),
+  };
+}
+
+/// A review's word for a card's head: its color, the mark the card shows in
+/// its square, and a spinner while the review runs.
+class ReviewLook {
+  const ReviewLook(this.text, this.color, {this.icon, this.spin = false, this.quiet = false});
+  final String text;
+  final Color color;
+  final PhIcon? icon;
+  final bool spin;
+
+  /// A stage on the way, not a verdict: not in bold.
+  final bool quiet;
+
+  StateWord word(bool live) =>
+      StateWord(text, color: color, spinner: spin && live, weight: quiet ? null : FontWeight.w500);
+}
+
+/// "1 passed · 1 to fix": a review's blocks by verdict, for a compact line.
+List<InlineSpan> reviewCounts(L10n l, Tokens t, ReviewSummary review) {
+  int n(String v) => review.blocks.where((b) => b.verdict == v).length;
+  final parts = <InlineSpan>[
+    if (n('pass') > 0) TextSpan(text: l.chatReviewCountPassed(n('pass'))),
+    if (n('fix') > 0) TextSpan(text: l.chatReviewCountFix(n('fix'))),
+    if (n('escalate') > 0) TextSpan(text: l.chatReviewCountEscalate(n('escalate'))),
+    if (n('excluded') > 0)
+      TextSpan(
+        text: l.chatReviewCountExcluded(n('excluded')),
+        style: TextStyle(color: t.color.textMuted),
+      ),
+    if (review.cross > 0)
+      TextSpan(
+        text: l.chatReviewCross(review.cross),
+        style: TextStyle(color: t.color.warning),
+      ),
+  ];
+  return [
+    for (final (i, p) in parts.indexed) ...[if (i > 0) const TextSpan(text: ' · '), p],
+  ];
 }
 
 String _preset(RoundInfo r) => [?r.kind, ?r.preset].join('/');
@@ -701,7 +766,7 @@ class DelegationTaskCard extends StatelessWidget {
         state: roundState(context, r),
         line: TextSpan(
           text: [
-            l.chatDelegation,
+            if (r.reviews.isNotEmpty) l.chatReviewTag else l.chatDelegation,
             if (_preset(r).isNotEmpty) _preset(r),
             ?r.model,
             if (r.checks.isNotEmpty) l.chatDelegationChecksCount(r.checks.length),
@@ -721,6 +786,7 @@ class DelegationTaskCard extends StatelessWidget {
                 name: r.name,
                 round: l.chatRound(r.round),
                 line: [
+                  if (r.reviews.isNotEmpty) l.chatReviewTag,
                   if (_preset(r).isNotEmpty) _preset(r),
                   if (r.model != null) [r.model!, if (r.effort != null) effortWord(l, r.effort)].join(' '),
                   ?r.session,
@@ -736,6 +802,16 @@ class DelegationTaskCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 8),
+                ],
+                // What the review reviews, or the review that holds the block
+                // (ADR-0129).
+                if (r.reviews.isNotEmpty) ...[
+                  _contract(l.chatReviewBlocks, labelStyle, [Text(r.reviews.join(', '), style: value)]),
+                  const SizedBox(height: 4),
+                ],
+                if (r.reviewedBy != null) ...[
+                  _contract(l.chatReviewBy, labelStyle, [Text(r.reviewedBy!, style: value)]),
+                  const SizedBox(height: 4),
                 ],
                 _contract(l.chatDelegationWrites, labelStyle, [
                   r.writes.isEmpty
@@ -865,9 +941,15 @@ class DelegationResultCard extends StatelessWidget {
     final scope = ChatScope.of(context);
     final r = round;
     final v = verdictLook(l, t, r);
-    final icon = v.icon == null
+    // A held block shows its review's stage, a review its verdict (ADR-0129).
+    final rl = reviewLook(l, t, reviewStage(scope.transcript.rounds, r));
+    final review = r.reviews.isNotEmpty ? r.review : null;
+    final mark = rl == null ? v.icon : rl.icon;
+    final markColor = rl == null ? v.color : rl.color;
+    final icon = mark == null
         ? AgentMark(_kind(r.kind), size: 15, color: t.color.textSecondary)
-        : PhIconView(v.icon!, size: 16, color: v.color);
+        : PhIconView(mark, size: 16, color: markColor);
+    final state = rl?.word(scope.live) ?? StateWord(v.word, color: v.color, weight: FontWeight.w500);
     int? sum(int? Function(RoundFile f) of) {
       int? s;
       for (final f in r.files) {
@@ -884,6 +966,7 @@ class DelegationResultCard extends StatelessWidget {
     final changedCount = r.files.length + r.more;
     final line = TextSpan(
       children: [
+        if (review != null) ...[...reviewCounts(l, t, review), const TextSpan(text: ' · ')],
         // What the whole card never folds away comes first (§5.5).
         if (r.outside > 0)
           TextSpan(
@@ -905,13 +988,7 @@ class DelegationResultCard extends StatelessWidget {
     return FoldingCard(
       id: 'res:${r.id}',
       label: r.name,
-      compact: CompactCard(
-        icon: icon,
-        name: r.name,
-        round: l.chatRound(r.round),
-        state: StateWord(v.word, color: v.color, weight: FontWeight.w500),
-        line: line,
-      ),
+      compact: CompactCard(icon: icon, name: r.name, round: l.chatRound(r.round), state: state, line: line),
       full: (context, fold) => CardFrame(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -920,13 +997,15 @@ class DelegationResultCard extends StatelessWidget {
               icon: icon,
               name: r.name,
               round: l.chatRound(r.round),
-              state: StateWord(v.word, color: v.color, weight: FontWeight.w500),
+              state: state,
               line: [
+                if (r.reviews.isNotEmpty) l.chatReviewTag,
                 if (r.seconds != null) l.chatProcessDone(spoken(l, Duration(seconds: r.seconds!))).split(' · ').last,
                 if (_preset(r).isNotEmpty) _preset(r),
                 ?r.model,
               ].join(' · '),
             ),
+            if (review != null) _ReviewSection(review: review, round: r),
             _section(t, padding: const EdgeInsets.fromLTRB(14, 10, 14, 10), [
               Text(l.chatDelegationClaimTitle, style: t.tiny.copyWith(color: t.color.textMuted)),
               const SizedBox(height: 4),
@@ -1004,6 +1083,139 @@ class DelegationResultCard extends StatelessWidget {
 
   /// Files listed before "show more": those outside its scope always.
   static int f0(RoundInfo r) => r.outside > ChatSize.changeFiles ? r.outside : ChatSize.changeFiles;
+}
+
+/// A review's verdict on its blocks, first in its result card (ADR-0129,
+/// DESIGN §9.20): a row per block with what Phroura measured of it, then
+/// the findings across blocks, the integration and the gates that failed.
+class _ReviewSection extends StatelessWidget {
+  const _ReviewSection({required this.review, required this.round});
+  final ReviewSummary review;
+  final RoundInfo round;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final rounds = ChatScope.of(context).transcript.rounds;
+    final failed = [
+      for (final g in review.gates)
+        if (!g.ok)
+          switch (g.name) {
+            'verdict' => l.chatReviewGateVerdict,
+            'trees' => l.chatReviewGateTrees,
+            'integration' => l.chatReviewGateIntegration,
+            _ => TextSafe.line(g.name, 64),
+          },
+    ];
+    final note = t.small.copyWith(height: 1.5);
+    final integration = review.integration;
+    return _section(t, padding: const EdgeInsets.fromLTRB(14, 10, 14, 8), [
+      Text(l.chatReviewTitle, style: t.tiny.copyWith(color: t.color.textMuted)),
+      const SizedBox(height: 2),
+      for (final b in review.blocks) _ReviewBlockRow(block: b, round: blockOf(rounds, round, b.name)),
+      if (review.cross > 0) Text(l.chatReviewCross(review.cross), style: note.copyWith(color: t.color.warning)),
+      if (integration != null)
+        if (integration.error case final error?)
+          Text(
+            l.chatReviewIntegrationFailed(TextSafe.line(error, 240)),
+            style: note.copyWith(color: t.color.warning),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          )
+        else
+          Text(l.chatReviewApplied(integration.applied.length), style: note.copyWith(color: t.color.textSecondary)),
+      if (failed.isNotEmpty) Text(l.chatReviewGates(failed.join(', ')), style: note.copyWith(color: t.color.warning)),
+    ]);
+  }
+}
+
+/// A block in a review's verdict: its name and verdict, and under them its
+/// checks and changes as Phroura measured them, with the findings' count.
+class _ReviewBlockRow extends StatelessWidget {
+  const _ReviewBlockRow({required this.block, required this.round});
+  final ReviewBlock block;
+
+  /// The block's round the review held; null when the snapshot lost it.
+  final RoundInfo? round;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final b = block;
+    final kind = switch (b.verdict) {
+      'pass' => ReviewStageKind.pass,
+      'fix' => ReviewStageKind.fix,
+      'escalate' => ReviewStageKind.escalate,
+      _ => ReviewStageKind.notApplicable,
+    };
+    final look = reviewLook(l, t, ReviewStage(kind));
+    final r = round;
+    final passed = r?.checkResults.where((c) => c.passed).length ?? 0;
+    final checks = r?.checkResults.length ?? 0;
+    final changed = r == null ? 0 : r.files.length + r.more;
+    int? sum(int? Function(RoundFile f) of) {
+      int? s;
+      for (final f in r?.files ?? const <RoundFile>[]) {
+        final n = of(f);
+        if (n != null) s = (s ?? 0) + n;
+      }
+      return s;
+    }
+
+    final facts = <List<InlineSpan>>[
+      if (checks > 0)
+        [
+          TextSpan(
+            text: l.chatReviewChecks(passed, checks),
+            style: TextStyle(color: passed < checks ? t.color.warning : null),
+          ),
+        ],
+      if (changed > 0)
+        [
+          TextSpan(text: '${l.chatDelegationChanged(changed)} '),
+          ...plusMinus(t, sum((f) => f.added), sum((f) => f.deleted)),
+        ],
+      if (b.findings > 0) [TextSpan(text: l.chatReviewFindings(b.findings))],
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  TextSafe.line(b.name, 64),
+                  style: t.callout.copyWith(color: t.color.textSecondary),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (b.verdict == 'excluded')
+                StateWord(l.chatReviewExcluded)
+              else if (look != null)
+                StateWord(look.text, color: look.color, icon: look.icon, weight: FontWeight.w500),
+            ],
+          ),
+          if (facts.isNotEmpty)
+            Text.rich(
+              TextSpan(
+                children: [
+                  for (final (i, f) in facts.indexed) ...[if (i > 0) const TextSpan(text: ' · '), ...f],
+                ],
+              ),
+              style: t.tiny.copyWith(color: t.color.textMuted),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _CheckResultRow extends StatelessWidget {
