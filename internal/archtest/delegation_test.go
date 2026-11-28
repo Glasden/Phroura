@@ -15,7 +15,10 @@ import (
 // delegationImports is all the delegation core may import from this module:
 // what a harness can do reaches it through the capability tables in proto,
 // never through the helper's adapters or the terminal (ADR-0027).
-var delegationImports = []string{"phroura/internal/proto", "phroura/internal/textsafe"}
+//
+// gitview is the controlled git config view (ADR-0121): a leaf on the
+// standard library that names no agent kind, used by the review integration.
+var delegationImports = []string{"phroura/internal/proto", "phroura/internal/textsafe", "phroura/internal/gitview"}
 
 // delegationKindUses lists what in src names an agent kind: a proto Agent*
 // constant, a kind literal anywhere, or an import outside delegationImports.
