@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -269,5 +270,157 @@ func TestReviewCLIRecoversInterruptedLaunch(t *testing.T) {
 	code, out, stderr = runCLI(t, f.env, "await", "--timeout", "0")
 	if code != 0 || strings.Contains(out, "launch interrupted") {
 		t.Fatalf("the interruption was delivered again: %d %q %q", code, out, stderr)
+	}
+}
+
+func TestReviewCLISendReturnsBlockClaimedByAnotherWaiter(t *testing.T) {
+	var workerRound, otherRound atomic.Pointer[proto.SpawnMeta]
+	settle := func(env Env, m proto.SpawnMeta, reply string) {
+		t.Helper()
+		// Publish settlement without replacing meta.json. The waiter still
+		// holds its lease on that file.
+		root, err := spawnDirectory(env, m.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		if err := spawnAtomic(root, proto.SpawnResultFile, []byte(reply)); err != nil {
+			t.Fatal(err)
+		}
+		if err := spawnWriteJSON(root, proto.SpawnExitFile, proto.SpawnExit{Code: 0, At: env.now().Format(time.RFC3339Nano)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := newReviewCLIFixture(t, func(f *reviewCLIFixture, req *proto.Request) (any, error) {
+		child := reviewCLIParams(t, req).Children[0]
+		switch child.Name {
+		case "l3r":
+			if child.Round == 2 {
+				m := otherRound.Load()
+				if m == nil {
+					t.Error("review launched before starting the unrelated batch")
+					return nil, proto.Errorf(proto.CodeInvalidParams, "unexpected review launch")
+				}
+				settle(f.env, *m, "STATUS: done\nUnrelated batch finished.")
+			}
+			reviewer := f.record(t, child, "STATUS: done\nREVIEW l3s: pass")
+			return reviewCLISpawnResult(proto.WaitPoll, reviewer), nil
+		case "l3s":
+			m := f.record(t, child, "")
+			workerRound.Store(&m)
+			return reviewCLISpawnResult(proto.WaitBackground, m), nil
+		case "unrelated":
+			m := f.record(t, child, "")
+			otherRound.Store(&m)
+			return reviewCLISpawnResult(proto.WaitBackground, m), nil
+		default:
+			t.Errorf("unexpected delegation %s", child.Name)
+			return nil, proto.Errorf(proto.CodeInvalidParams, "unexpected delegation")
+		}
+	})
+	f.startBlock(t, "l3s", "STATUS: done\nInitial work.")
+	code, out, stderr := runCLI(t, f.env, "delegate", f.brief(t, "reviews: l3s\n", "Audit."), "--name", "l3r")
+	reviewCLICheckOutput(t, code, 0, out, stderr)
+	code, out, stderr = runCLI(t, f.env, "await", "--timeout", "0")
+	reviewCLICheckOutput(t, code, 0, out, stderr, "review pass")
+
+	// Signal after waitDelegations takes the round lease. Park the sender
+	// there until the unrelated batch has launched and reported the review.
+	atWait := func(round *atomic.Pointer[proto.SpawnMeta], entered chan<- struct{}, release <-chan struct{}) Env {
+		env := f.env
+		var once sync.Once
+		env.Now = func() time.Time {
+			if m := round.Load(); m != nil {
+				dir, _ := spawnPath(f.env, m.ID)
+				if delegation.LeaseHeld(path.Join(dir, proto.SpawnMetaFile)) {
+					once.Do(func() {
+						close(entered)
+						if release != nil {
+							<-release
+						}
+					})
+				}
+			}
+			return f.env.now()
+		}
+		return env
+	}
+	type result struct {
+		code        int
+		out, stderr string
+	}
+	var waits sync.WaitGroup
+	resumeSend := make(chan struct{})
+	var unparkOnce sync.Once
+	unpark := func() { unparkOnce.Do(func() { close(resumeSend) }) }
+	defer func() {
+		unpark()
+		waits.Wait()
+	}()
+	start := func(env Env, args ...string) <-chan result {
+		done := make(chan result, 1)
+		waits.Go(func() {
+			code, out, stderr := runCLI(t, env, args...)
+			done <- result{code, out, stderr}
+		})
+		return done
+	}
+	waitForLease := func(entered <-chan struct{}, done <-chan result) {
+		t.Helper()
+		select {
+		case <-entered:
+		case r := <-done:
+			t.Fatalf("command returned before taking its lease: %d %q %q", r.code, r.out, r.stderr)
+		case <-time.After(10 * time.Second):
+			t.Fatal("command never took its lease")
+		}
+	}
+	receive := func(done <-chan result) result {
+		t.Helper()
+		select {
+		case r := <-done:
+			return r
+		case <-time.After(10 * time.Second):
+			t.Fatal("command never finished")
+			return result{}
+		}
+	}
+
+	workerWaiting := make(chan struct{})
+	work := delegateCLIBrief(t, f.env, "work.md", "Revise the block.")
+	sender := start(atWait(&workerRound, workerWaiting, resumeSend), "send", "l3s", work, "--timeout", "10", "--json")
+	waitForLease(workerWaiting, sender)
+	followUp := delegateCLIBrief(t, f.env, "followup.md", "Review the revised block.")
+	code, out, stderr = runCLI(t, f.env, "send", "l3r", followUp, "--reviews", "l3s")
+	reviewCLICheckOutput(t, code, 0, out, stderr, "l3r  round 2")
+
+	otherWaiting := make(chan struct{})
+	brief := delegateCLIBrief(t, f.env, "other.md", "name: unrelated\npreset: impl\n---\nAn unrelated batch.")
+	other := start(atWait(&otherRound, otherWaiting, nil), "delegate", brief, "--timeout", "10", "--json")
+	waitForLease(otherWaiting, other)
+	m := *workerRound.Load()
+	settle(f.env, m, "STATUS: done\nRevised block finished.")
+	otherResult := receive(other)
+	reviewCLICheckOutput(t, otherResult.code, 0, otherResult.out, otherResult.stderr)
+	reviewResults := delegateCLIResult(t, otherResult.out).Results
+	if len(reviewResults) != 2 || !slices.ContainsFunc(reviewResults, func(env proto.DelegationEnvelope) bool {
+		return env.Name == "l3r" && env.Round == 2 && env.Review != nil
+	}) || slices.ContainsFunc(reviewResults, func(env proto.DelegationEnvelope) bool { return env.Name == m.Name }) {
+		t.Fatalf("unexpected results from the unrelated batch: %s", otherResult.out)
+	}
+	before := delegateCardsRead(t, f.env, m.ID, proto.SpawnAnnouncedFile)
+	if delegation.ReadCaller(before).Review != "l3r" {
+		t.Fatal("the unrelated waiter did not announce the block for its review")
+	}
+	unpark()
+	sent := receive(sender)
+	reviewCLICheckOutput(t, sent.code, 0, sent.out, sent.stderr)
+	reported := delegateCLIResult(t, sent.out).Results
+	if len(reported) != 1 || reported[0].ID != m.ID || reported[0].Round != 2 ||
+		reported[0].Verdict != proto.VerdictClaimed || reported[0].Claim.Summary != "Revised block finished." {
+		t.Fatalf("named send lost its round: %s", sent.out)
+	}
+	if after := delegateCardsRead(t, f.env, m.ID, proto.SpawnAnnouncedFile); !bytes.Equal(before, after) {
+		t.Fatal("named send replaced the review's announcement")
 	}
 }

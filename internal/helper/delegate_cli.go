@@ -1332,7 +1332,9 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 	if len(owned) == 0 || result.Wait != proto.WaitBackground {
 		return c.pollDelegationReceipt(metas, failures, f.bools["json"], reviewName)
 	}
-	return c.waitDelegations(delegateWaitOptions{names: owned, timeout: f.timeout, noCheck: f.bools["no-check"], asJSON: f.bools["json"], initial: failures, approvalWait: &f.wait})
+	// A continuation is a send to a named delegation. Its result is wanted
+	// even if a review has already claimed the round.
+	return c.waitDelegations(delegateWaitOptions{names: owned, explicit: p.Children[0].Prev != "", timeout: f.timeout, noCheck: f.bools["no-check"], asJSON: f.bools["json"], initial: failures, approvalWait: &f.wait})
 }
 
 func (c *cli) reportRetainedDelegationWorktrees(rollbacks []*createdWorktreeRollback) {
@@ -1437,7 +1439,7 @@ func (c *cli) sendDelegation(args []string) int {
 			if c.delegateReceiptWait(candidate) != proto.WaitBackground {
 				return c.pollDelegationReceipt([]proto.SpawnMeta{candidate}, nil, f.bools["json"])
 			}
-			return c.waitDelegations(delegateWaitOptions{names: []string{candidate.Name}, timeout: f.timeout, noCheck: f.bools["no-check"], asJSON: f.bools["json"]})
+			return c.waitDelegations(delegateWaitOptions{names: []string{candidate.Name}, explicit: true, timeout: f.timeout, noCheck: f.bools["no-check"], asJSON: f.bools["json"]})
 		}
 	}
 	if isReview {
