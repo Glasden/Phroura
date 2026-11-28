@@ -1246,6 +1246,7 @@ hello 之后，serve 立即执行一次清理（§6.11），并在后台检查�
 ```
 
 - `spawn`：可选，这个会话是 `agent.launch` 建的子会话时才有：`{"id": "sp_1a2b", "parent": "$3", "name": "auth", "preset": "impl", "state": "starting", "reason": "no_signal"}`。`preset` 可选，取自 `@phroura-preset`，只作显示。委派（ADR-0027）另有 `round`、`verdict` 和 `unread`，取自结果目录：`verdict` 按 §7.8 的表算，check 只读 `checks.json`，还没有时声明 `done` 显示为 `claimed`；`unread` 为 `true` 表示这一轮结束超过 60 秒，既没有 `announced`，也没有等待进程持有它的租约（`LOCK_SH|LOCK_NB` 拿得到），父 agent 的唤醒可能丢了。终端据此在父会话那一行显示"有未读结果"。前三个取自它的 tmux 用户选项，`state`、`reason`（可选）是 serve 按 §6.12 算的。`parent` 是父会话的 tmux session ID，父会话改名不受影响。终端用它把子会话归到父会话下面、计算硬上限（§5.3）、标记需要处理的会话，以及显示 `exec` 模式的左栏状态（§6.12）。
+- `unclaimed`：可选的正整数，0 时省略（ADR-0129）。父会话是这个会话、子会话已经不在了（被关掉或被自动关闭，ADR-0018、0019）的委派里，当前一轮 `unread` 的个数，规则同 `spawn.unread`。子会话还在的委派照旧由它自己的 `spawn.unread` 表示，不重复计。只算父会话的 tmux server 就是这次快照的 server（`parentSocket`、`serverPid`、`serverStart` 都对得上，规则同 §6.12 的"父会话"）的轮次。终端把它加到这个会话那一行的"有未读结果"上（DESIGN §9.2 的"有更新"）。serve 按结果目录的修改时间缓存，结束了的轮次不每次重算。新增可选字段，不升协议版本。
 - 窗格的 `agent`：serve 从 `pane_pid` 沿子进程往下找，按 §5.2 的识别规则取离窗格最近的一个 agent 进程（按层广度优先，同一层取 pid 小的）。不用 `pane_current_command` 判断：前台进程是包装器（账号切换工具、shim）时，它不是 agent 的名字（ADR-0006）。
 - `agent` 的 `state`、`sessionId`、`transcriptPath`（都可选，ADR-0034）：这个 agent 的自述状态和当前对话，serve 按适配器从 agent 的内部文件读会话、读文件或屏幕得出状态，读不到的字段各自省略。`{"kind": "claude", "pid": 4712, "state": "waiting", "sessionId": "8f3c2a1b-…", "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a1b-….jsonl"}`。
   - `state` 是 `idle`、`running`、`waiting` 之一（§5.5 的同名状态）。它和 hook 报的状态说的是同一件事，来源不同：hook 是事件，会漏（终端没连着、Esc 关掉提示框、打断一轮都不触发 hook）；这里是 agent 进程此刻自己写的，或 serve 在当前屏幕上认出的。终端按"后到的为准"合并两者，见 §5.5 的"自述状态"。
@@ -1917,11 +1918,30 @@ serve 依次做：
   delegate-receipt.json  delegate、send 启动成功后写，卡片待处理时由之后的 wait 补写（§7.8），O_EXCL：{"wait": "background|poll", "caller": {…}}。wait 只给重试的 send 照原来的方式回执用，不是事实，没有时按调用方的能力表，认不出就 poll；caller 是发起这一轮的命令（见下），不知道时省略
   brief.md        delegate、send 启动成功后写，卡片待处理时由之后的 wait 按交接记录补写（§7.8），O_EXCL：这一轮父 agent 写的简报正文（头部之后的部分；send 不含 --changes 附加的那段），原样，最多 64 KiB，超出的截掉。只给 Chat 显示（ADR-0045），不是事实
   result.json     报告这一轮结果的 CLI（delegate、send、await）写，tmp 加 rename：它打印的信封（§7.8 的 --json 形状，没有 claim.reply 和 next）。同一轮再报告（点名的 await、--recheck）就替换。只给 Chat 显示，不是事实的来源
+  review.json     只有复核（ADR-0129，§7.8"复核"）：启动它的 CLI 在启动成功后写，O_EXCL，内容是登记目录的 launch.json 加上 "registration"（登记 id）
+  review-end.json 只有复核：第一个报告这一轮的 CLI 在跑 check 之前写，O_EXCL：{"at": "…", "fingerprints": {"<树的绝对路径>": "<指纹>"}}
 ```
+
+**复核的登记**（ADR-0129，§7.8"复核"）放在结果目录旁边，同样只由 CLI 读写，serve 只为 Chat 读（§6.13）：
+
+```
+~/.phroura/spawn/reviews/<登记 id>/      目录 0700，文件 0600，都是 tmp 加 rename 或 O_EXCL
+  registration.json  登记时写，之后不变：{"id", "name", "round", "prev", "msgKey", "preset", "kind", "parentSocket", "parent", "serverPid", "serverStart",
+                     "blocks": [{"name": "store", "id": "sp_…"}], "checks": […] 或 null, "body": "…", "caller": {…}, "created": "…"}
+  launched           抢到启动权的进程写，O_EXCL：{"pid": 1234, "at": "…"}
+  launch.json        启动前写：{"blocks": [{"name", "id", "round", "root", "start", "verdict", "shared", "othersWrites", "fingerprint", "carried", "since", "prior"}],
+                     "excluded": [{"name", "id", "reason"}], "integration": {"path", "start", "applied", "error", "fingerprint"}, "reviewed": ["store"]}
+  facts.md           给复核者的事实超过 48 KiB 时的全文
+  void.json          作废时写，O_EXCL：{"reason": "…", "at": "…"}
+```
+
+- `<登记 id>` 是 `rv_` 加 16 到 64 位小写十六进制。`registration.json` 的 `round` 是复核将要开始的那一轮，复验时 `prev` 是复核当前一轮的 id；`blocks` 是各块的名字和登记轮，按名单的顺序；`checks` 为 null 表示启动时取并集；`body` 是复核简报的正文，通道 A 的 token 先换成 `[redacted]`；caller 的规则同回执，含 token 时不写。`parent` 这几项同 `meta.json`，认父会话的规则同 §6.12 的"父会话"。
+- 一个登记有了 `launched` 或 `void.json` 就不再是待启动的。目录随 `spawn/` 的清理在 24 小时后删除；之后还有轮次的 `review.json` 指向它也不要紧，`review.json` 自己带着合成要用的一切。
+- 读的一方对每个文件做大小上限（`registration.json`、`launch.json` 各 256 KiB，`facts.md` 1 MiB）和形状检查，不合格的登记当作不存在。
 
 委派的字段（`round`、`prev`、`msgKey`、`writes`、`checks`、`presetFp`、`model`、`effort`）只在 `round` ≥ 1 时出现，`round` 大于 1 时必须有 `prev`；`writes`、`checks`、`msgKey` 的规则见 §7.8，`presetFp` 是 16 位十六进制，`model`、`effort` 规则同预设的同名字段（ADR-0018）。不合规则返回 `invalid_params`。这几个字段只给 CLI 读，serve 只据 `round` 决定写不写 `base.json`、`end.json`，从不执行 `checks`。`O_EXCL` 的文件都先写临时文件再 `link` 成目标名，目标已存在就放弃：读的一方要么看不到，要么看到完整的内容。
 
-**caller**（ADR-0045）：运行 CLI 的那个 agent 对话和它的后台任务，是调用方 harness 的一项能力，由适配器从环境里读，核心只当不透明的字符串比较。`conversation` 是这个对话的记录在 `chat.subscribe` 里的标识（Claude 是记录文件名去掉 `.jsonl`，取自 `CLAUDE_CODE_SESSION_ID`；agy 是 `brain/<id>` 的 `<id>`，取自 `ANTIGRAVITY_CONVERSATION_ID`）；`task` 是 harness 给这次命令的后台任务 id（Claude 是 `readlink /proc/self/fd/1` 匹配 `/tasks/<id>.output` 时的 `<id>`；前台运行时也有，只是记录里找不到它；agy 没有，它的命令跑在伪终端上）。两个都匹配 `^[0-9A-Za-z_-]{1,64}$`，不匹配的省略；都没有时不写 `caller`（`announced` 写 `{}`）。`at` 是这个 CLI 开始运行的时刻（RFC 3339，UTC，带小数秒），有 `conversation` 时才写（ADR-0052）：记录里永远不出现 `task` 时（Claude Code Mode 的代码里跑的命令、前台运行的命令），Chat 靠它把这一轮放到发起它的那次调用附近。读的一方把不是 JSON 的 `announced`（旧的空文件）当作没有 `caller`。`brief.md`、`result.json`、`caller` 写不了（沙箱、权限）只少显示，不影响委派，stderr 不另提示。
+**caller**（ADR-0045）：运行 CLI 的那个 agent 对话和它的后台任务，是调用方 harness 的一项能力，由适配器从环境里读，核心只当不透明的字符串比较。`conversation` 是这个对话的记录在 `chat.subscribe` 里的标识（Claude 是记录文件名去掉 `.jsonl`，取自 `CLAUDE_CODE_SESSION_ID`；agy 是 `brain/<id>` 的 `<id>`，取自 `ANTIGRAVITY_CONVERSATION_ID`）；`task` 是 harness 给这次命令的后台任务 id（Claude 是 `readlink /proc/self/fd/1` 匹配 `/tasks/<id>.output` 时的 `<id>`；前台运行时也有，只是记录里找不到它；agy 没有，它的命令跑在伪终端上）。两个都匹配 `^[0-9A-Za-z_-]{1,64}$`，不匹配的省略；都没有时不写 `caller`（`announced` 写 `{}`）。`at` 是这个 CLI 开始运行的时刻（RFC 3339，UTC，带小数秒），有 `conversation` 时才写（ADR-0052）：记录里永远不出现 `task` 时（Claude Code Mode 的代码里跑的命令、前台运行的命令），Chat 靠它把这一轮放到发起它的那次调用附近。读的一方把不是 JSON 的 `announced`（旧的空文件）当作没有 `caller`。复核启动时替进了复核的块建的 `announced` 是 `{"review": "<复核名>", "at": "…"}`（ADR-0129），`review` 的规则同委派名；它没有 `conversation`，Chat 按回执的 caller 选这一轮。`brief.md`、`result.json`、`caller` 写不了（沙箱、权限）只少显示，不影响委派，stderr 不另提示。
 
 每次派发一个新目录，所以 `result.md` 不会是旧的：`codex exec -o` 失败时既不创建也不动已有文件。
 
@@ -2260,7 +2280,7 @@ serve 依次做：
   - `swarms`（ADR-0110，现在只有 agy）：这个对话当协调者的 swarm，至多一项。`id` 是 swarm 的 id；`toolId` 是第一次加成员的那次调用；`title`；`goal` 是一句话的目标；`state`；`posts` 是留言板上的条数（第一次没解析的部分按行数算，见 §6.38 的"读法"）；`last` 是最新一条留言 `{"seq", "agent", "time", "text"}`，`text` 只取第一行；`members` 是成员，按加入的先后排，各有 `name`、`id`（成员自己的对话，打开它的记录用）、`role`（`worker`、`monitor`、`narrator`……照 agent 自己的写法）、`model`、`state`。`startedAt`、`endedAt` 同工作流，`endedAt` 只在 `done` 时有。swarm 的成员同时是协调者的子代理，它们只列在 `members` 里，不再出现在 `subagents` 里。
   - `state` 是 `running`、`done`（结束了，不表示任务做成了）、`failed`（因错误结束）、`stopped`（用户或 agent 停掉的）、`interrupted`（文件没说结束，而这个对话已经没有活着的 agent 进程，或者 agy 的进程是后来重开的），`idle`（只用在 swarm 和它的成员上：没结束，停下来等留言，ADR-0110）。工作流自己的 `failed` 是脚本出错；一个代理 `failed` 不等于工作流 `failed`。
   - 上限：`subagents` 200 项、`workflows` 20 项、每个工作流的 `agents` 200 项、`phases` 50 项、`swarms` 1 项、每个 swarm 的 `members` 200 项，超出的丢最早开始的；swarm 的 `title`、成员的 `role`、`model` 最长 128 字节，成员的 `name` 和 `last.agent` 最长 64 字节，`goal` 最长 1024 字节，`last.text` 最长 256 字节，同样是合法 UTF-8、不含 NUL 和控制字符，超长的截断；`posts` 是非负整数，`last.seq` 是正整数，`last.time` 同 `startedAt`；成员的 `name`、`id` 或 `state` 不合格时丢掉这个成员，`last` 的 `seq` 或 `agent` 不合格时省略 `last`，`time` 不合格时只省略 `time`；`id`、`run`、`parent` 匹配 `^[0-9A-Za-z_-]{1,64}$`；`toolId`、`scriptToolId` 最长 128 字节，`type`、`model`、`name`、`phases` 的每一项最长 128 字节，`label` 最长 256 字节，`summary`、`error` 最长 1024 字节，都是合法 UTF-8、不含 NUL 和控制字符，超长的在 rune 边界截断；`tokens`、`toolCalls`、`durationMs` 是非负整数；`startedAt`、`endedAt` 是 UTC 的 RFC 3339 时刻，写成 `Z` 结尾、精确到秒（`2026-11-17T05:58:02Z`），`endedAt` 不早于 `startedAt`，不合格的省略。`file` 必须是干净的绝对路径、最长 4096 字节、合法 UTF-8、不含控制字符，不合格时省略，不截断。一项的 `id`、`run` 或 `state` 不合格时丢掉这一项，别的字段不合格时省略那个字段。
-  - 总大小：整个 `agents` 编码后最多 512 KiB。超出时服务器先去掉已结束（不是 `running`、`idle`）的工作流的 `agents` 列表；还放不下，就在三个列表里按 `startedAt` 从最早开始的整项去掉（没有 `startedAt` 的算最早），`running`、`idle` 的最后才去，直到放得下。一帧 `chat.rows` 连同行放不下时，`agents`、`delegations` 改用不带行的另一帧发（`start`、`end` 都是这一帧的 `end`）。
+  - 总大小：整个 `agents` 编码后最多 512 KiB。超出时服务器先去掉已结束（不是 `running`、`idle`）的工作流的 `agents` 列表；还放不下，就在三个列表里按 `startedAt` 从最早开始的整项去掉（没有 `startedAt` 的算最早），`running`、`idle` 的最后才去，直到放得下。一帧 `chat.rows` 连同行编码后超过 960 KiB 时，`agents`、`delegations` 不放进这一帧，紧接着用一条 `rows` 为空的事件发（`start`、`end` 都是这一帧的 `end`）。带 `file` 的 `reset` 也一样（ADR-0129）：reset 里省略它们，表示"没有"，紧接着的那一条和它不同，所以带上当前的值。两样的上限（512 KiB、256 KiB）保证单独的那一条放得下。
   - 发送：serve 最多每秒看一次。带 `file` 的 `reset` 带当前的值，一项都没有时省略。之后只在和这个订阅上一次发出的值不同时带，带的是完整的当前值，终端整个替换；省略表示没变。没有新的记录行时单独发一条 `rows` 为空、`start` 等于 `end`（都等于上一条的 `end`）的事件。给了 `after` 续订时 serve 不知道终端有什么：第一次读到的值非空就发一次。不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `agents`。
   - 读这些文件出错（没有目录、格式变了、超过大小）不影响行：读不懂的那一项丢掉，全读不懂就不带 `agents`。和其他字段一样是不可信文本；这是新增可选字段，不升协议版本。
 
@@ -2299,7 +2319,9 @@ serve 依次做：
   - `startedAt`、`settledAt`、`seconds` 同信封的 `facts`；`claim` 是 `{status, summary}`，从回复解析，回复本身不带；`checkResults` 是 `checks.json` 的结果，每条的 `tail` 只留末尾至多 2048 字节，从整行开始。
   - 有 `result.json` 时另带：`changes` 是 `{files, more, outside, commits, rewritten, shared, partial, dirtyAtStart}`，`files` 是信封 `facts.git.changed` 的前 50 项（`path`、`status`、`added`、`deleted`，同信封），`outsideWrites` 里的排在最前，接着是 `othersWrites` 里的，其余照原来的顺序；`more` 是没列出的个数；`outside` 是 `outsideWrites` 的前 50 项，顺序同 `files`；`dirtyAtStart` 是开始时已经脏的文件的个数。`changes` 另有几个可选字段（ADR-0077），都按 `result.json` 和 `base.json` 算：`outsideMore` 是 `outsideWrites` 没列进 `outside` 的个数；`othersWrites`、`othersMore` 同 `outside`、`outsideMore`，取自信封的 `othersWrites`；`sharedWith` 是信封的 `sharedWith`，最多 20 个；所以 `files` 里每个越界的、落在别的委派范围里的文件都在相应的列表里。`added`、`deleted` 是 `changed` 全部文件（不只列出的）的增删行数之和，只算知道行数的文件，一个都不知道时省略；终端两个都有才显示合计。`root` 是 `base.json` 的 `root`，即这些路径相对的工作树的根，终端打开文件时拿它拼路径，没有时退回 `cwd`。为 0 和空的省略。其余：`gitError` 同信封；`presetChanged` 同信封，空的省略；`userTurns` 同信封。
   - `replyPath` 是这一轮第一个回合的回复所在文件（`replies/<e>.md` 或 `result.md`）的绝对路径，有回复时才带，给文件查看器打开。
+  - 复核（ADR-0129，§7.8"复核"）：复核的轮次另带 `reviews`，是 `review.json` 里这一轮审的和携带的块名，按名单的顺序；报告过（有 `result.json`）之后另带 `review`，取自 `result.json` 里信封的 `review`，只留 `{"verdict", "blocks": [{"name", "verdict", "findings": <条数>}], "cross": <条数>, "integration": {"applied", "error"}, "gates": [{"name", "ok"}]}`，发现的文字不带。块的轮次另带 `reviewedBy`（复核名）：它的 `announced` 是复核替它建的，或者有待启动的登记把它列为登记轮。块名和复核名同委派名的规则，`verdict` 是合成结论里的值，不合格的字段省略。都是新增可选字段，不升协议版本，手机忽略。
   - 上限：`name` 同委派名；`kind`、`preset`、`model`、`effort`、`mode`、`session` 最长 128 字节；路径（`cwd`、`briefPath`、`replyPath`、`changes.root`）是干净的绝对路径、最长 4096 字节；`changes.sharedWith` 的每项同委派名，不合格的丢掉；`files`、`outside`、`othersWrites` 的路径相对工作树的根，不以 `/` 开头、没有 `..` 这一级，不合格的丢掉并分别计入 `more`、`outsideMore`、`othersMore`；各轮的这三个列表编码后合起来最多 96 KiB（每项按路径编码后的字节数加固定的开销算，`<`、`>`、`&` 算 6 个字节），从最后建的一轮往前算，放不下的那一轮和更早的只留个数（列表清空，个数计入 `more` 等），超过的整个 `delegations` 不合格；`writes`、`checks` 同 §7.8 的规则；`claim.summary` 同 `MaxDelegationSummaryChars`；`checkResults` 最多 16 条；文字都是合法 UTF-8，`brief`、`tail` 里只许换行和制表符这两种控制字符。一轮的 `id`、`name`、`round` 或 `verdict` 不合格时丢掉这一轮，别的字段不合格时省略。
+  - 总大小（ADR-0129）：整个 `delegations` 编码后最多 256 KiB。超出时从最早建的一轮起依次去掉各轮 `checkResults` 的 `tail`，再去掉 `brief`（留下 `briefBytes`，`briefPath` 照常给），还放不下就从最早建的一轮起整轮去掉，直到放得下。
   - 发送同 `agents`：serve 最多每秒看一次，变了才带完整的当前值，终端整个替换；没有新的记录行时单独发一条 `rows` 为空、`start` 等于 `end` 的事件。读不到的轮次丢掉，全都读不到就不带。不带 `file` 的 `reset`、`ended` 事件、`chat.history` 结果和子代理记录的订阅不带它。结束了的轮次 serve 按文件的大小和修改时间缓存，不每秒重算。
   - 都是不可信文本：简报是父 agent 写的，`claim` 和 `tail` 来自子 agent 和它跑的命令。终端清洗后显示，不进日志。
 - **Claude 的后台任务通知**（2.1.322，spike S21、S22）：文字以 `<task-notification>` 开头的用户消息，和 `attachment.type` 为 `queued_command`、`commandMode` 为 `task-notification` 的排队消息（看 `attachment.prompt`），都给 `notice: "task"`，`text` 照旧取 `<summary>`。`<tool-use-id>` 给 `toolId`，`<task-id>` 给 `ref`，`<status>` 给 `task.status`；`<result>` 给 `task.result`：从第一个 `<result>` 到最后一个 `</result>` 之间（结果是子代理写的，里面可能出现同样的标签），去掉首尾空白；`<usage>` 在最后一个 `</result>` 之后（没有结果时在 `<summary>` 之后）找，`<subagent_tokens>`、`<tool_uses>`、`<duration_ms>` 给 `tokens`、`toolUses`、`durationMs`。普通的后台命令没有 `<result>` 和 `<usage>`。
@@ -2379,7 +2401,7 @@ serve 依次做：
 **上限。**
 
 - 单条的 `text` 最多 256 KiB，单条编码后最多 384 KiB，所有新字段都计入；带 `patch` 时若编码超限先丢掉整个 `patch`（保留行数），仍超限则从 `text` 尾部截断并设 `truncated`。保留开头，看全文回终端。
-- 一条事件或 `chat.history` 结果里的 `rows` 编码后最多 768 KiB，所以 `rows` 本身不会超过 §4.1 的 1 MiB；同一条事件里的 `agents`、`delegations` 另算，合起来还没有整体上限。同一记录行的多条不拆开，放不下时留前面的，并给最后一条设 `truncated`。
+- 一条事件或 `chat.history` 结果里的 `rows` 编码后最多 768 KiB，所以 `rows` 本身不会超过 §4.1 的 1 MiB；同一条事件里的 `agents`（最多 512 KiB）、`delegations`（最多 256 KiB）另算，连同行放不下时改用紧接着的另一条事件（§6.13 `agents` 的"总大小"）。同一记录行的多条不拆开，放不下时留前面的，并给最后一条设 `truncated`。
 - 同一记录行最多处理 1024 个块，多的丢弃，给最后一条设 `truncated`。
 - 超过 16 MiB 的记录行不解析，产生一条 `notice: "skipped"`，位置照常前进。
 - 一次事件或 `chat.history` 扫描的原始内容到 8 MiB 就不再开始新的一行，这也是 `reset` 那一条能往回看的范围。
@@ -4472,6 +4494,7 @@ sp_3c4d billing ph-billing-1 running
 | `check` | 验收命令，可以重复，一行一条，`sh -c` 执行 |
 | `cwd` | 委派的工作目录，默认是调用方当前的目录（在 worktree 里就是那个 worktree），相对路径按它解析；与 `worktree` 互斥 |
 | `worktree` | 仅 `delegate` 可选（ADR-0091）：托管 worktree 名字，或写 `auto` 取委派的 `name`。连接终端且预设校验通过后自动制备或复用 `<主工作树>/.phroura/worktrees/<name>` 作为 `cwd`（分支名自动避让），与 `cwd` 互斥 |
+| `reviews` | 复核要审的委派名，逗号分隔，1 到 8 个（ADR-0129，见下面的"复核"）。只用于 `delegate` 和复核的 `send`；与 `writes`、`cwd`、`worktree` 互斥 |
 
 - glob 按 `/` 分段，每段是 `path.Match` 的模式，`**` 匹配任意多段（含零段），以 `/` 结尾表示整个目录。不能是绝对路径，不能有 `.`、`..` 段，最多 32 条，每条最多 256 字节。
 - `check` 最多 16 条，每条一行、最多 1 KiB、没有控制字符。
@@ -4642,14 +4665,14 @@ next: phroura close chat-ready
 - 还没结束的一轮（`show` 的 `working`、`needs_user`）`settledAt` 为空，`facts` 是此刻算的，`interim` 为 `true`。
 - `subagents`（ADR-0125）：可省略，省略为 `false`；还没结算的一轮按此刻算。
 
-**`delegate <简报>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--worktree W] [--wait S] [--timeout S] [--no-check] [--json]`** 开始新的委派。
+**`delegate <简报>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--worktree W] [--review R] [--wait S] [--timeout S] [--no-check] [--json]`** 开始新的委派。
 
 - 1 到 8 份简报，一次 `agent.spawn`，一张卡片。多于一份时不能用 `--name`，`--worktree` 在多份简报时只能为 `auto`；批内各条解析出的 worktree 名字不能重复；`--cwd` 与 `--worktree` 互斥。其余 flag 对每一份都生效。`--wait` 是等卡片的秒数，规则同 `spawn`，但 `delegate`、`send` 默认取上限 600：命令多半在后台运行，用户可能一时不在。
 - 若本次为 `worktree` 新建了托管工作树而 `agent.spawn` 返回错误（拒绝、过期、禁用等，不包括 `pending` 退出码 5），或单个子项启动失败，CLI 自动强删该新建的空 worktree 及对应新分支。
 - 名字被这个父会话里活着的委派（当前一轮的会话还在）占着：退出码 1，`next: phroura send <名字> <brief>`，或者换个名字。被已关闭的委派占着：开始新的委派，`round` 从 1 起，stderr 警告 `replacing closed delegation <名字>`。
 - 一批里某一条启动失败，那一条的结论是 `crashed`，stderr 写原因；全部失败时退出码 1。
 
-**`send <名字> <简报> [--writes G] [--check C]... [--changes] [--wait S] [--timeout S] [--no-check] [--json]`** 同一对话的下一轮：回答提问、要求修正、追加工作都用它。
+**`send <名字> <简报> [--writes G] [--check C]... [--changes] [--reviews B] [--wait S] [--timeout S] [--no-check] [--json]`** 同一对话的下一轮：回答提问、要求修正、追加工作都用它。
 
 - 前提：委派存在，否则退出码 1；当前一轮已经结束，还在跑就退出码 5、`next: phroura await <名字>`，不排队；当前一轮有 agent 会话 id，否则退出码 1，提示装好 agent 的 hook（Codex 还要在 `/hooks` 里批准）。
 - 做法：一条 `agent.spawn` 子项，`resume` 是当前一轮的 agent 会话 id，`prev` 是当前一轮的 id，`round` 加一，kind、预设、`cwd`、`name` 沿用。终端批准后先关掉上一轮的会话再启动（§6.12 的 `replace`），因为 Codex 不打开别处开着的对话；代价是窗格换一个。上一轮的会话已经没了时直接启动。
@@ -4679,15 +4702,145 @@ next: phroura close chat-ready
 
 **`close <名字|id>...`** 规则同 §7.7 的 `close`，名字指委派当前一轮的会话。调用方必须是它的父会话（§6.12 的"父会话"），否则按不存在处理；`close <id>` 也查这一条。记录留着，24 小时内仍可以 `send`。名字没有找到任何同名记录时，该目标算成功，stderr 写一行 `phroura: <名字>: nothing to close (no delegation of that name here; closed ones are cleaned up)`（可能已经自动关闭并清理）。有记录但不是调用方的子会话仍按原来的不存在错误处理（名字退出码 1）；id 不存在仍是 6。一批里继续处理所有目标，退出码取第一个失败目标的退出码。关掉的里面有委派（按名字，或者 id 指的是委派）时，最后一行是 `next: phroura show`，和别的委派命令一样以 `next:` 结尾。
 
+**复核**（ADR-0129）。简报头带 `reviews` 的委派是**复核**，名单里的委派是它的**块**。复核者是只读的委派，拿到协调者的要求、Phroura 测得的事实和各块合起来的改动，不拿 worker 的声明和回复；Phroura 再按块合成复核结论。复核本身的名字、轮次、`send`、`show`、`close`、`await` 和它自己这一轮的结论照上面的规则，这里只写不同的地方。
+
+- **简报**：`reviews` 是逗号分隔的委派名，1 到 8 个，不重复，各合乎委派名的规则，不能是复核自己的名字。只用于 `delegate` 和复核的 `send`（在 `send` 里等同 `--reviews`）。写了 `reviews` 又写了 `writes`、`cwd`、`worktree`（或给了同名的 flag）是用法错误，退出码 2：复核只读，目录由 Phroura 定。`check` 写了就用写的；不写时，启动时取各块登记轮的 `checks` 的并集（按文本去重，按块在名单里的顺序、块内原来的顺序），超过 16 条复核不启动（见"启动没成"），请协调者自己写合起来的 check。
+- **块的条件**：是这个父会话里的委派；当前一轮的 `writes` 非空；有自己的工作树，即 `base.json` 的 `root` 和调用方当前目录所在的工作树不同，同一份复核里两块的 `root` 也不同。只读的委派不能是块：审它就得给复核者看它的回复。一个块同时只能在一份待启动的复核里。名字不存在退出码 1；其余不合条件退出码 2，stderr 每块一行写明原因。
+- **`delegate <简报>... --review <复核简报>`**：照常派这一批（同一张卡片），派发成功后登记一份 `reviews` 是这一批的复核。复核简报和这一批一起先查完，有问题整批都不发。复核简报必须自己写 `preset`；`--preset`、`--check` 这些 flag 只作用于块的简报。复核简报写了 `reviews` 就必须和这一批的名字一致（顺序可以不同，按这一批的顺序）。块的条件在派发前按简报查：每份简报 `writes` 非空，并且有 `worktree`（含 `--worktree auto`），或者 `cwd` 所在的工作树和调用方的不同、彼此也不同。卡片待处理时（退出码 5），复核简报随交接记录保存，之后的 `wait` 在块启动之后登记；卡片被拒绝、过期或块全部启动失败时不登记。部分块启动失败时，失败的块照样在名单里，启动时剔出。
+- **`delegate <复核简报>`**：简报头写 `reviews`，单独登记一份复核，审已经在跑或已经结束的委派。必须是唯一的一份简报；和别的简报一起给是用法错误，要一起派用 `--review`。
+- **登记**：复核不马上启动，先在 `~/.phroura/spawn/reviews/<登记 id>/` 写一份待启动记录（§6.12）。块在登记时的当前一轮是它的**登记轮**；协调者之后又 `send` 了这一块，登记轮就不再是当前一轮，这一块在启动时剔出（`superseded`），要审新的一轮用"复验"补进来。复核的名字被这个父会话里活着的委派或另一份待启动的复核占着，或者集成树的路径被别的 worktree 占着时，退出码 1，`next: phroura show`。登记成功后 `delegate` 照常打印这一批的回执，复核出现在名册里；等待方式是 `background` 时接着等。
+- **扣着和剔出**：块的登记轮结算、要跑的 check 跑完之后，结论是 `done`、`claimed` 的**进复核**，在复核启动之前**扣着**：不算"顺带"，不点名的 `await` 不单独打印它，点名的 `await <块>` 照旧打印（那是协调者自己要的）。其余结论的块、登记轮已经不是当前一轮的块、记录已经被清理的块**剔出**：照上面的规则作为普通结果交给协调者（认领、打印、顺带都照旧），复核不等它。
+- **由谁启动**：每一块都进了复核或被剔出之后启动。只由这个父会话的 CLI 推进：等待中的 `delegate`、`send`、`await`（`--timeout 0` 也算）每次读结果目录时顺带看这个父会话的待启动复核，条件满足就在登记目录里用 `O_EXCL` 建 `launched`，建成的那个进程启动它。`show` 不推进，serve 不代为启动。协调者的等待进程不在时，复核要等它下次 `await` 才启动；这期间结束的块没被认领，父会话那一行照常显示"有未读结果"（§6.5）。
+- **启动的步骤**：
+  1. 给进复核的块的登记轮建 `announced`，caller 是 `{"review": "<复核名>", "at": "…"}`；已经有了就不动。
+  2. 一块都没进：在登记目录写 `void.json`，这一次的结果里写一行 `review auth-review: not started (no block to review: api question, store superseded)`，不启动。
+  3. 建集成树（见下）。
+  4. 取各棵树的指纹（见下），连同各块的登记轮、`root`、`head.start`，此刻算的 `shared`、`othersWrites`，以及集成树的结果，原子写进登记目录的 `launch.json`。
+  5. 拼 prompt（见"给复核者的内容"），调 `agent.spawn`：一条只读的委派子项，名字、预设取自登记；`cwd` 是集成树，合不起来时是第一块的树；`checks` 是复核的 check，合不起来时为空。复验时带 `resume`、`prev`，同 `send`。
+  6. 启动成功后，在复核这一轮的目录里写 `review.json`（`launch.json` 的内容加上登记 id，O_EXCL）、`brief.md`（复核简报的正文）和回执，stderr 写 `phroura: auth-review started in ph-proj-4 (reviewing store, api); if this command is killed: phroura await auth-review`。这个进程从此负责这一轮复核。
+- **启动没成**：用户拒绝卡片、卡片过期、`policy_denied`（包括没有设备在线、预设要确认时的 cause `unattended`）、check 的并集超过 16 条、启动失败：写 `void.json`，结果里写一行 `review auth-review: not started (<原因>)`，`next: phroura delegate <review-brief>`。这一次打印里只有这一行时，前三种退出码 4，其余退出码 1；有别的结果时照常。卡片在 `--wait` 内没处理，照"卡片待处理"留下交接记录（另带登记 id），之后的 `wait` 照 `launch.json` 写 `review.json`。抢到 `launched` 之后、写下 `review.json` 之前进程被杀：之后报告或显示复核名下的一轮时，没有 `review.json`，而登记目录里有同一父会话、同名、同轮次、已建 `launched` 的 `launch.json`，就照它补写。
+- **集成树**：`<块所在仓库的主工作树>/.phroura/worktrees/<复核名>`，分离 HEAD，位置和 `info/exclude` 的规则同 ADR-0091 的托管 worktree。起点是各块 `head.start` 里其余都是它祖先的那一个。以下情形**合不起来**：各块不在同一个仓库（common dir 不同）；起点里没有这样的一个；路径被占着，而占着的不是这个复核上一轮留下、指纹没变的集成树（是的话先删掉再建）；某一块应用失败；部分克隆的仓库。
+  - **取改动**：在每块自己的工作树里，用 Phroura 的临时索引文件（`GIT_INDEX_FILE`，用完删掉）做 `read-tree HEAD`、`add -A`、`write-tree`，得到树 T，再取 `diff --binary --full-index <head.start> T`。含未跟踪的文件（不含被忽略的）、删除、改名、权限位和 worker 的提交。不动块的索引、HEAD、引用和文件。
+  - **应用**：`worktree add --detach --no-checkout`，再检出起点；按块在名单里的顺序 `apply --binary --intent-to-add`，结果留成未提交的改动，复核者用 `git diff` 就看得到全部，新文件也在内。某一块失败就删掉集成树。
+  - **不执行仓库配置的程序**：建树、取改动、应用、取指纹的 git 命令都照 §6.12"事实"的办法跑：受控配置视图、`core.hooksPath=/dev/null`、fsmonitor 关掉、过滤器清空、`diff` 不用外部程序。仓库配置里的过滤器、hook、fsmonitor 全程都不运行。代价：LFS 这类靠过滤器的文件在集成树里是指针，合起来的 check 碰到它们会失败。
+  - **合不起来时**复核者看各块自己的树：`cwd` 是第一块的树，prompt 里列出每棵树；不跑合起来的 check；结果写 `integration: failed (<原因>)`。
+  - 集成树是看和测用的临时树，不是合并的结果，不从它提交。`close <复核名>` 关掉会话之后（会话已经没了也一样），集成树的指纹等于最后记下的（`review-end.json` 里的，没有就用 `launch.json` 里的），就 `worktree remove --force` 删掉；不等就留着，stderr 写 `phroura: kept <路径>: changed since the review`。
+- **指纹**是一棵树此刻的完整内容：`HEAD` 的完整哈希（还没有提交时写 `unborn`），加上像"取改动"那样做出的树 T 的 id。单字节的改动、新的未跟踪文件都会改变它，被忽略的文件不算。
+- **给复核者的内容**：CLI 拼好 prompt 交给 `agent.spawn`，卡片上看到的就是全文（serve 照旧在最前面加来源行）。依次是：
+  1. 一行 `[phroura] Review "auth-review", round 1. The sender sees only your final message.`
+  2. 复核简报的正文，原样。
+  3. Phroura 生成的一段，形如下例，不放任何块的 `claim` 和回复。每块一节：工作树、起点、这一块从第 1 轮到登记轮各轮的简报正文（取自各轮的 `brief.md`，缩进 4 格），改动的文件和增删（最多 60 个，多了写 `... and N more`）、越界和 `othersWrites`，check 的结果（没过的带末尾最多 5 行），复验时另有 `since review round N:`，即上一次审到的树和此刻之间改动的路径（两棵树 T 之间的 `diff-tree -r --name-status`，最多 60 个）。携带的块（见"复验"）只写一行 `Block "auth": unchanged since review round 1 (tree …)`。最后是集成树：路径、起点、应用了哪几块，或者合不起来的原因。路径照"输出"的规则写。这一段超过 48 KiB 时写进登记目录的 `facts.md`，prompt 里只写 `[phroura] Computed by Phroura, not written by the sender or the workers: see <路径> (N bytes).`
+  ```
+  [phroura] Computed by Phroura, not written by the sender or the workers:
+
+  Block "store" (round 2)
+    tree: /home/u/proj/.phroura/worktrees/store
+    start: a1b2c3d4e5f6
+    requirements, round 1:
+      # store
+      Refresh tokens under the store lock. ...
+    requirements, round 2:
+      Fix store-1 from the review. ...
+    changes: 2 files +40 -3; outside writes: none; in others' writes: none
+      M internal/store/refresh.go +30 -2
+      A internal/store/refresh_test.go +10 -1
+    checks: 1/1 pass
+    since review round 1:
+      M internal/store/refresh.go
+
+  Block "auth": unchanged since review round 1 (tree /home/u/proj/.phroura/worktrees/auth)
+
+  Integration tree: /home/u/proj/.phroura/worktrees/auth-review (start a1b2c3d4e5f6; applied: auth, store)
+  ```
+
+  4. 固定的尾段，代替上面给 worker 的那段：
+
+  ```
+  [phroura] Review each block on its own, then how the blocks fit together. You see the sender's requirements and Phroura's measurements, not the workers' accounts of their work.
+  When you stop, begin your final message with exactly one line:
+    STATUS: done | STATUS: partial | STATUS: question | STATUS: failed
+  then exactly one line per block:
+    REVIEW <block>: pass | fix | escalate
+  then your findings, one per line, at most 10 per block and 10 across blocks:
+    FINDING <block>-<n> <path>:<line> <one sentence>
+    FINDING cross-<n> <path>:<line> <one sentence>
+  then a blank line and your full report.
+  fix: the worker can correct it within its requirements. escalate: it needs the sender's decision (a requirement is unclear or wrong, blocks conflict, the scope must change).
+  Scope: read-only; do not change any file, and do not run formatters or generators that write. Changes are reported to the sender.
+  ```
+
+  只审一块时，尾段的第一句换成 `[phroura] Review the block.`，其余不变。整条 prompt 仍受 120 KiB 的限制，超出时复核不启动（"启动没成"，退出码 1）。
+- **结算之后**：报告复核那一轮的 CLI，在跑 check 之前再取一次 `review.json` 里每棵树的指纹，用 `O_EXCL` 写进这一轮的 `review-end.json`；已经有了就用它。`show` 不取，没有时按此刻算、不写。
+- **`REVIEW`、`FINDING` 的解析**：只看 STATUS 行（照上面的解析，但必须是第一个非空行）之后、第一个空行之前的**头部**。头部的每一行先去掉开头的 `#`、`>`、`*`、`_`、`-`、`` ` `` 和空白，以及结尾的 `` ` `` 和空白。`REVIEW <块>: pass|fix|escalate`（关键字不分大小写）是对这一块的意见，同一块两行意见不同就算解析不了。`FINDING <块>-<n> <其余>` 和 `FINDING cross-<n> <其余>` 是发现，`<块>` 必须是这一轮审的块，`<n>` 是正整数，`<其余>` 去掉控制字符和 bidi 字符后最多 300 字节。头部里别的行、名单以外的块不算数。空行之后的全文不解析：写在报告里的 `REVIEW` 行不算数。STATUS 不在第一个非空行时没有头部，各块的意见都算缺。
+- **合成结论**：Phroura 按块合成，复核者的意见只是其中一项输入。
+
+  | 块的复核结论 | 条件 |
+  |---|---|
+  | `excluded` | 被剔出的块（它的结果已经单独交给协调者） |
+  | `escalate` | 意见缺了、解析不了或者是 `escalate`；这块的树在复核期间变了（`launch.json` 和 `review-end.json` 的指纹不同）；`launch.json` 里它的 `shared` 为真；它的 `othersWrites` 非空 |
+  | `fix` | 意见是 `fix`，上一行都不成立 |
+  | `pass` | 意见是 `pass`，上面都不成立 |
+
+  每块的 `reasons` 逐条写成立的条件（`reviewer: escalate`、`no REVIEW line`、`tree changed during the review`、`shared tree`、`others' writes`）。整批另有三道门：`verdict`（复核这一轮的结论是 `done` 或 `claimed`；`unmet` 是合起来的 check 没过）、`trees`（复核看过的每棵树的指纹都没变）、`integration`（集成树建成、各块都应用了）。有一道不过，这一批里的 `pass` 一律改成 `escalate`，原因写 `gate: <门>`。整批的结论：有门不过、有块是 `escalate` 或者有跨块的发现，是 `escalate`；否则有块是 `fix`，是 `fix`；否则（审的块和携带的块全都 `pass`）是 `pass`。携带的块按 `prior` 参加这一步。复核还没结算时没有合成结论，按它自己的结论显示（`working` 等）。合成是 `review.json`、`review-end.json`、结算的回复和 `checks.json` 的纯函数，`show` 和后来的报告得到同样的结果。
+- **输出**：复核的结果代替进了复核的各块各自的结果。
+
+  ```
+  auth-review  round 1  review fix  codex/audit gpt-6.1-sol xhigh  14m10s
+    blocks:
+      auth   pass      done, 3 files +120 -8, checks 2/2
+      store  fix       done, 2 files +40 -3, checks 1/1
+        store-1 internal/store/refresh.go:40 the token is written before the lock is taken (untrusted)
+      api    excluded  question, reported separately
+    cross: none
+    integration: .phroura/worktrees/auth-review, 2 blocks applied, checks 3/3 pass
+    gates: ok
+    report: phroura show auth-review
+  still working: api
+  next: phroura send store <brief>
+  next: phroura send auth-review <brief> --reviews store
+  next: phroura close auth-review
+  ```
+
+  - 第一行同普通结果，第三列换成 `review <整批的结论>`；还没结算时照普通结果。
+  - `blocks:` 每块一行：名字、复核结论、这一块登记轮的 §7.8 结论和改动、check 的摘要；不是 `pass` 的块，下一行起缩进 6 格写 `reasons`（来自复核者意见的那条不写）和发现，发现末尾标 `(untrusted)`。每块最多 10 条发现、跨块最多 10 条，多了写 `and N more`。携带的块写 `unchanged since review round N`。
+  - `cross:` 跨块的发现，没有写 `none`。`integration:` 路径（相对主工作树）、应用的块数、合起来的 check 的摘要；合不起来写 `integration: failed (<原因>)`。`gates:` 全过写 `ok`，否则逐道写 `trees changed (store)`、`verdict unmet`、`integration failed`。
+  - 复核的回复不附在结果里，用 `report:` 行，全文 `show <复核名>`。
+  - `next:` 依次是：每个 `fix`、`escalate` 的块 `phroura send <块> <brief>`；有 `fix`、`escalate` 或 `excluded` 的块时 `phroura send <复核名> <brief> --reviews <这些块，逗号分隔>`；最后 `phroura close <复核名>`。
+  - 发现和其余子 agent 写的文字一样，输出前再清洗一次，不能伪造 Phroura 的输出行。
+- **`--json`**：复核的信封另有可选的 `review`，还没结算时省略；`claim`、`facts` 不变。
+
+  ```jsonc
+  "review": {
+    "verdict": "fix",
+    "blocks": [
+      {"name": "auth", "id": "sp_9d1e…", "round": 1, "verdict": "pass", "delegation": "done", "reasons": [], "findings": []},
+      {"name": "store", "id": "sp_4c7a…", "round": 2, "verdict": "fix", "delegation": "done", "reasons": ["reviewer: fix"],
+       "findings": [{"id": "store-1", "text": "internal/store/refresh.go:40 the token is written before the lock is taken"}], "findingsMore": 0},
+      {"name": "api", "id": "sp_0b3f…", "round": 1, "verdict": "excluded", "delegation": "question", "reasons": ["question"], "findings": []}
+    ],
+    "cross": [], "crossMore": 0,
+    "integration": {"path": "/home/u/proj/.phroura/worktrees/auth-review", "start": "a1b2c3d…", "applied": ["auth", "store"], "error": ""},
+    "gates": [{"name": "verdict", "ok": true, "detail": "done"}, {"name": "trees", "ok": true, "detail": ""}, {"name": "integration", "ok": true, "detail": ""}]
+  }
+  ```
+
+  携带的块另有 `"carried": true` 和 `"since": <上次审它的复核轮次>`。`findings` 的 `text` 是清洗后的 `<其余>`，`id` 是 `<块>-<n>` 或 `cross-<n>`。
+- **复验**：`send <复核名> <简报> [--reviews a,b]` 是同一个复核者的下一轮：照 `send` 的前提（复核当前一轮已经结束），但不马上启动，同样先登记，由等待进程启动（续接上一轮的对话，同 `send` 的做法）。目标不是复核（当前一轮没有 `review.json`）时给 `--reviews` 是用法错误；复核的 `send` 不接受 `--writes`、`--changes`。
+  - **这一轮审哪些块**：`--reviews`（或简报头的 `reviews`）点名的块，可以是这个复核以前审过的，也可以是新的（新的要合乎块的条件）；不点名时取上一轮复核结论是 `fix`、`escalate`、`excluded` 的块。另外，以前审过、上一轮没被剔出的块，当前一轮比上次审的那一轮新，或者启动时指纹和上次记下的不同，也自动加进来审。
+  - **携带的块**：以前审过、上一轮没被剔出、这一轮不审的块。它们的树照样应用进集成树，结果里保留上一轮的复核结论（`launch.json` 的 `prior`），写 `unchanged since review round N`；它们的树在复核期间变了，或者有门不过，同样改成 `escalate`。剔出的块不应用、不携带，要审就点名。
+  - 每次重建集成树，合起来的 check 重新跑。幂等同 `send`：`msgKey` 记在登记里，同一父会话、同名、同轮次、同 `msgKey` 的登记已经有了就沿用，不再登记一次。
+- **名册**：`show` 的名册里，待启动的复核一行 `auth-review  review pending  waiting: store, api`（`waiting` 是登记轮还没有终态的块；都有了而还没启动时写 `ready; run: phroura await`），扣着的块行尾加 `held for review auth-review`，启动了的复核照普通委派一行，结论列在结算后写 `review <整批的结论>`。名册的 `still working:` 包括待启动的复核。`--json` 的名册另有 `"pending": [{"name", "blocks", "waiting", "registered"}]`。作废的登记不列出。
+- **递归**：复核者和块都不能再委派（§5.3），不变。
+
 **退出码**（`delegate`、`send`、`await`、`show`，`--help` 里写着同一张表）：
 
 | 码 | 含义 | 父 agent 怎么办 |
 |---|---|---|
 | 0 | 打印了结果，不管结论是什么（包括 `failed`、`question`、`needs_user`） | 读它 |
-| 1 | 动作没做成：名字不存在、已被占用、预设找不到、`send` 的前提不满足、启动失败。原因在 stderr | 照 `next:` 行做 |
+| 1 | 动作没做成：名字不存在、已被占用、预设找不到、`send` 的前提不满足、启动失败、集成树的路径被占着。原因在 stderr | 照 `next:` 行做 |
 | 2 | 用法或简报写错了，stderr 指出是哪一行 | 改了再来 |
 | 3 | 终端没连上，或沙箱挡住了 socket、tmux | 在沙箱外运行，或告诉用户 |
-| 4 | 用户拒绝了卡片、卡片过期了、子代理的总开关关着、不许递归 | 告诉用户，不要换个办法绕开 |
+| 4 | 用户拒绝了卡片、卡片过期了、子代理的总开关关着、不许递归；复核的启动被拒（只有这一行结果时） | 告诉用户，不要换个办法绕开 |
 | 5 | 还没有结果：`--timeout` 到了、`send` 的对象还在跑、卡片还待处理（`next: phroura wait rq_7`），或者后台久无动静的提醒（`quiet`，ADR-0125） | 照 `next:` 行做 |
 
 每个回执和结果的最后都是 `next:` 行，一个可选的下一步一行，除了要自己写的 `<brief>`，都可以直接运行；各命令的细节在 `phroura <命令> --help` 里（每个命令各一段，退出码表共用），和 helper 同一个提交构建。`await`、`show` 只读文件、跑 git 和 check，终端离线也能用；`delegate`、`send` 要终端在线。这几个命令会在子 agent 写过的树上运行 git 和 check，所以永远不进 Codex 的放行表（ADR-0011）。
@@ -4956,6 +5109,7 @@ Gemini CLI（`gemini`）仍只识别，与 agy 是两个产品，不安装这些
 - **要用户复制一段文本时**（命令、连接串）：`phroura copy` 把它放到终端的复制卡片上，用户点"复制"才进剪贴板；命令立即返回，告诉用户去点卡片即可，不要说"已复制"。
 - **隔离与管理 worktree**：需要隔离、并行或实验性改仓库时用 `phroura worktree`（`create`/`list`/`remove`，ADR-0091），优先于各家 harness 私有目录或 `/tmp`。它自动把 `/.phroura/` 写进 `.git/info/exclude`，不要修改 `.gitignore`。不走通道 A，也不进 Codex 放行表。
 - **委派给别的 agent**：只有用户或 skill 要求时才用 `phroura delegate`，详见 `phroura delegate --help`。桌面不在、手机连着时，`presets`、`spawn`、`delegate`、`send` 照常可用，卡片在手机上；设备都不在时免确认的预设照常启动，要确认的返回 `policy_denied`（cause `unattended`），自己接着做；别的命令照旧退出码 3（ADR-0093、0097）。语法、退出码和怎么等都在 help 和每个回执的 `next:` 行里，不写进常驻说明（ADR-0016、ADR-0027）。`delegate`、`send` 要连 socket；`await`、`show` 只读文件，在沙箱里跑时 check 也在沙箱里跑。在沙箱外批准 `delegate`、`send`，等于也让简报里的 check 在沙箱外运行，而批准时只看得到命令行（已知的限制，PROGRESS 有后续）。
+- **复核**（ADR-0129）：要独立复核就在派活时加 `--review <复核简报>`，或单独派一份写了 `reviews` 的复核。复核者只读，看不到 worker 的自述，Phroura 按块合成 `pass`、`fix`、`escalate`、`excluded`。复核简报写要证明或找出反例的结论清单，修复环怎么走、几轮后交给用户，按 skill 的规则。
 - **沙箱配置**（`spikes/03-agent-sandbox`）：沙箱默认拦住通道 A 的 socket，要用户配置，或者每次批准沙箱外执行。
   - Codex 的 `read-only`、`workspace-write` 都连不上（seccomp 对 `connect` 返回 `EPERM`，与路径和可写目录无关）。在设置里为 Codex 启用 Phroura 时，setup 写 `<配置目录>/rules/phroura.rules`（§7.6，ADR-0011），用 `prefix_rule(pattern=["phroura", ["ping", "preview", …]], decision="allow")` 让已实现的 agent 子命令在沙箱外执行（实测在真实会话里生效，Codex 把命令包成 `bash -lc` 也照样命中；项目里的 `.codex/rules/` 只在受信任的项目里加载），以后实现一个命令就加进 helper 的放行表；`secret run` 会在沙箱外执行任意命令，不能放进去。打开沙箱网络（`network.enabled`）也能连上，但整个沙箱随之能联网。规则按命令名匹配，所以 `phroura` 要在 PATH 里（§3 第 5 条），用绝对路径调用不会命中。
   - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 逐条列 `"phroura <子命令> *"`（`"phroura ping *"`、`"phroura preview *"`……），子命令和 Codex 的放行表同源（含 `presets`），不列 `secret`、`spawn`、`close`、`__spawn`、`browser`，也不列 `delegate`、`send`、`await`：它们在哪里运行，简报里的 check 就在哪里运行。不要写 `"phroura *"`：实测它让 `phroura secret run … -- <命令>` 在沙箱外执行了任意命令。或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。沙箱要 `bubblewrap` 和 `socat` 才起得来，缺 `socat` 时 Claude Code 只警告、不开沙箱。
