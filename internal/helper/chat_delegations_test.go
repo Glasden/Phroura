@@ -474,8 +474,9 @@ func TestChatDelegationsRunningAndReadOnly(t *testing.T) {
 }
 func TestChatDelegationsChanged(t *testing.T) {
 	empty := proto.ChatDelegations{}.Normalized()
-	if chatDelegationsChanged(empty, nil) != nil {
-		t.Fatal("first empty snapshot")
+	firstEmpty := chatDelegationsChanged(empty, nil)
+	if firstEmpty == nil || !firstEmpty.Valid() || !firstEmpty.Empty() || chatDelegationsChanged(empty, firstEmpty) != nil {
+		t.Fatal("resume must send the first empty snapshot once")
 	}
 	value := proto.ChatDelegations{Rounds: []proto.ChatDelegation{{ID: testSpawnID, Name: "task", Round: 1, Verdict: proto.VerdictWorking}}}.Normalized()
 	first := chatDelegationsChanged(value, nil)

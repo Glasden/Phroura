@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"path"
 	"reflect"
 	"strings"
@@ -67,6 +68,58 @@ func TestChatBudgetResetAndSubagents(t *testing.T) {
 	standalone := subagentsSubscribeTest(t, p, record)
 	if !reflect.DeepEqual(standalone.Delegations, second.Delegations) {
 		t.Fatal("subagents and Chat delivered different trimmed rounds")
+	}
+}
+
+func TestChatBudgetResumeSnapshotAvailability(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		unreadable bool
+	}{{name: "empty"}, {name: "unreadable", unreadable: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			env, record := chatAgentsFixture(t, "done", false)
+			conversation := strings.TrimSuffix(path.Base(record), ".jsonl")
+			agentMeta := path.Join(strings.TrimSuffix(record, ".jsonl"), "subagents", "agent-a88e9e908d2e49469.meta.json")
+			m := delegateCLIMeta(env, 2010, "task")
+			chatDelegationWrite(t, env, m, delegation.Caller{Conversation: conversation}, delegation.Caller{}, "STATUS: done\nSummary.")
+			dir, err := spawnPath(env, m.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := newServePeer(t, env)
+			p.hello(t)
+			first := chatSubscribeTest(t, p, record, 100)
+			if !first.Reset || first.Agents == nil || first.Agents.Empty() || first.Delegations == nil || first.Delegations.Empty() {
+				t.Fatal("initial reset did not establish both snapshots")
+			}
+			if err := p.call(proto.MethodChatUnsubscribe, proto.ChatUnsubscribeParams{SubscriptionID: "cs_test"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if tc.unreadable {
+				writeTestFile(t, agentMeta, "{")
+				writeTestFile(t, path.Join(dir, proto.SpawnMetaFile), "{")
+			} else {
+				if err := os.Remove(agentMeta); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.RemoveAll(dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			params := proto.ChatSubscribeParams{SubscriptionID: "cs_test", Agent: proto.AgentClaude, Path: record, After: &first.End, File: first.File}
+			if err := p.call(proto.MethodChatSubscribe, params, nil); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.unreadable {
+				clear := chatEvent(t, p)
+				if clear.Reset || clear.Ended || clear.File != "" || clear.Start != first.End || clear.End != first.End || len(clear.Rows) != 0 ||
+					clear.Agents == nil || !clear.Agents.Empty() || clear.Delegations == nil || !clear.Delegations.Empty() {
+					t.Fatal("resume did not send both empty snapshots at the old cursor")
+				}
+				checkChatBudgetEvents(t, clear)
+			}
+			chatAgentsNoEvent(t, p, 1400*time.Millisecond)
+		})
 	}
 }
 

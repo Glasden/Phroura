@@ -17,7 +17,8 @@ import (
 // A subscription owns this cache. Only pinned settled outcomes are reused; locks and
 // the age-based unread bit are sampled even when every file is unchanged.
 type chatDelegationsCache struct {
-	rounds map[string]chatDelegationCached
+	rounds   map[string]chatDelegationCached
+	readable bool
 }
 type chatDelegationCached struct {
 	row       proto.ChatDelegation
@@ -64,28 +65,15 @@ func chatDelegationFilesEqual(a, b map[string]os.FileInfo) bool {
 }
 
 func readChatDelegations(env Env, conversation string, cache *chatDelegationsCache) proto.ChatDelegations {
+	cache.readable = false
 	if !proto.ValidChatAgentID(conversation) {
 		return proto.ChatDelegations{}.Normalized()
 	}
 	if cache.rounds == nil {
 		cache.rounds = map[string]chatDelegationCached{}
 	}
-	var selected []proto.SpawnMeta
+	selected, complete := selectChatDelegations(env, conversation)
 	seen := map[string]bool{}
-	for _, m := range spawnMetas(env) {
-		if m.Round < 1 {
-			continue
-		}
-		root, err := spawnDirectory(env, m.ID)
-		if err != nil {
-			continue
-		}
-		caller, announced := readChatDelegationCallers(root)
-		root.Close()
-		if caller.Conversation == conversation || announced.Conversation == conversation {
-			selected = append(selected, m)
-		}
-	}
 	sort.Slice(selected, func(i, j int) bool {
 		a, _ := time.Parse(time.RFC3339Nano, selected[i].Created)
 		b, _ := time.Parse(time.RFC3339Nano, selected[j].Created)
@@ -106,7 +94,7 @@ func readChatDelegations(env Env, conversation string, cache *chatDelegationsCac
 		}
 		// The pre-filter root was closed. Attribution must come from the same
 		// pinned round directory that supplies this row, including cache hits.
-		caller, announced := readChatDelegationCallers(root)
+		caller, announced, _ := readChatDelegationCallers(root)
 		if caller.Conversation != conversation && announced.Conversation != conversation {
 			root.Close()
 			continue
@@ -153,6 +141,7 @@ func readChatDelegations(env Env, conversation string, cache *chatDelegationsCac
 			delete(cache.rounds, id)
 		}
 	}
+	readable := !out.Empty() || complete && len(selected) == 0
 	out = out.Normalized()
 	// Apply the same token redaction as the printed envelope before
 	// these new file-derived fields become visible over the protocol.
@@ -169,18 +158,75 @@ func readChatDelegations(env Env, conversation string, cache *chatDelegationsCac
 			}
 		}
 	}
+	cache.readable = readable
 	return out
+}
+
+// A successful scan with no matching rounds can clear a resumed Chat. An
+// unreadable directory or round must not turn into an authoritative clear.
+func selectChatDelegations(env Env, conversation string) ([]proto.SpawnMeta, bool) {
+	base, err := spawnBase(env, false)
+	if err != nil {
+		return nil, false
+	}
+	defer base.Close()
+	f, err := base.Open(".")
+	if err != nil {
+		return nil, false
+	}
+	entries, err := f.ReadDir(-1)
+	f.Close()
+	complete := err == nil
+	var selected []proto.SpawnMeta
+	for _, entry := range entries {
+		id := entry.Name()
+		if !proto.ValidSpawnID(id) {
+			continue
+		}
+		dir, err := openCleanupRoot(base, id)
+		if err != nil {
+			complete = complete && os.IsNotExist(err)
+			continue
+		}
+		var meta proto.SpawnMeta
+		if !spawnJSON(dir, proto.SpawnMetaFile, &meta) || meta.ID != id {
+			_, err := dir.Lstat(proto.SpawnMetaFile)
+			complete = complete && os.IsNotExist(err)
+		} else if meta.Round > 0 && !proto.ValidDelegationName(meta.Name) {
+			complete = false
+		} else if meta.Round > 0 {
+			caller, announced, readable := readChatDelegationCallers(dir)
+			complete = complete && readable
+			if caller.Conversation == conversation || announced.Conversation == conversation {
+				selected = append(selected, meta)
+			}
+		}
+		dir.Close()
+	}
+	return selected, complete
 }
 
 // A failed decode may have populated fields before reporting its error. Only
 // an entirely successful receipt read can contribute caller attribution.
-func readChatDelegationCallers(root *os.Root) (caller, announced delegation.Caller) {
+func readChatDelegationCallers(root *os.Root) (caller, announced delegation.Caller, readable bool) {
+	readable = true
 	var receipt delegateReceipt
-	if delegateReadJSON(root, delegateReceiptFile, &receipt) && receipt.Caller != nil {
-		caller = *receipt.Caller
+	if delegateReadJSON(root, delegateReceiptFile, &receipt) {
+		if receipt.Caller != nil {
+			caller = *receipt.Caller
+		}
+	} else {
+		_, err := root.Lstat(delegateReceiptFile)
+		readable = os.IsNotExist(err)
 	}
-	data, _ := spawnRead(root, proto.SpawnAnnouncedFile, 64<<10)
-	return caller, delegation.ReadCaller(data)
+	const maxAnnounced = 64 << 10
+	data, err := spawnRead(root, proto.SpawnAnnouncedFile, maxAnnounced+1)
+	if err == nil && len(data) <= maxAnnounced {
+		announced = delegation.ReadCaller(data)
+	} else {
+		readable = readable && os.IsNotExist(err)
+	}
+	return
 }
 
 // The shared readers open directories by path. Compare that path to the
@@ -478,9 +524,9 @@ func chatDelegationScope(paths []string, order map[string]int) ([]string, int) {
 	return paths[:listed], len(paths) - listed
 }
 
-// Silence repeated normalized values, including a first empty snapshot.
+// A resume has no previous value. Its first readable snapshot can be empty.
 func chatDelegationsChanged(current proto.ChatDelegations, previous *proto.ChatDelegations) *proto.ChatDelegations {
-	if previous == nil && current.Empty() || previous != nil && reflect.DeepEqual(current, *previous) {
+	if previous != nil && reflect.DeepEqual(current, *previous) {
 		return nil
 	}
 	return &current

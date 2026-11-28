@@ -119,7 +119,7 @@ func TestGroupSessionsCarryOver(t *testing.T) {
 			{Name: "ph-web-1", Title: "Fix the login redirect", Updated: true, Unread: 2},
 			{Name: "ph-web-2"},
 		}},
-		{Project: "atlas", Sessions: []widget.Session{{Name: "ph-atlas-1"}}},
+		{Project: "atlas", Sessions: []widget.Session{{Name: "ph-atlas-1", Unclaimed: 1}}},
 	}
 	snap := proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
 		tmuxSession("ph-web-1", "/home/u/web", 1, window(true, pane("%1", "claude", proto.AgentClaude, true))),
@@ -138,6 +138,9 @@ func TestGroupSessionsCarryOver(t *testing.T) {
 	}
 	if !got[1].Sessions[0].Offline {
 		t.Error("a kept session is not offline with the others")
+	}
+	if got := got[1].Sessions[0].Unclaimed; got != 0 {
+		t.Errorf("closed parent kept %d unclaimed results", got)
 	}
 	// A delegation's child kept for its tab is no longer the round's session (ADR-0077).
 	prev[1].Sessions[0].Spawn = "sp_3f9a1c0d2b4e6f70"

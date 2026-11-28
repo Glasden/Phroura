@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -848,6 +850,62 @@ func (q *chatSubscriptionQueue) notifyChatRows(req *proto.Request, event proto.C
 	return q.notify(req, event, change)
 }
 
+// The agent readers also return a zero value when their sources cannot be
+// read. Only a readable empty snapshot can replace the client's old state.
+func chatEmptyAgentsReadable(reader chatAgentsReader, record string, cache *chatAgentsCache) bool {
+	switch reader.(type) {
+	case claudeAgent:
+		dir := path.Join(strings.TrimSuffix(record, ".jsonl"), "subagents")
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return false
+		}
+		for _, entry := range entries {
+			name, agent := strings.CutPrefix(entry.Name(), "agent-")
+			id, meta := strings.CutSuffix(name, ".meta.json")
+			if agent && meta && validClaudeAgentFileID(id) {
+				return false
+			}
+		}
+		workflows, err := os.ReadDir(path.Join(dir, "workflows"))
+		return (err == nil || os.IsNotExist(err)) && !slices.ContainsFunc(workflows, func(entry os.DirEntry) bool {
+			return entry.IsDir() && validClaudeWorkflowRun(entry.Name())
+		})
+	case agyAgent:
+		idx := cache.agy.indexes[record]
+		if idx == nil || !idx.main || len(idx.workflows) != 0 {
+			return false
+		}
+		sys := path.Dir(path.Dir(record))
+		var entries []os.DirEntry
+		dir, err := openDirectory(path.Join(sys, "subagents"))
+		if err == nil {
+			entries, err = dir.ReadDir(agyAgentDirectoryLimit)
+			dir.Close()
+			// EOF confirms the whole directory fit in the reader's budget.
+			if err != io.EOF {
+				return false
+			}
+		} else if !os.IsNotExist(err) {
+			return false
+		}
+		if slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+			id, ok := strings.CutSuffix(entry.Name(), ".json")
+			return ok && agyUUID.MatchString(id)
+		}) {
+			return false
+		}
+		config := path.Join(sys, "swarm", "swarm.json")
+		if _, err := os.Lstat(config); os.IsNotExist(err) {
+			return true
+		}
+		value, _ := cache.agy.files[config].value.(agySwarmConfig)
+		return value.Backend != "" && value.Backend != "local"
+	default:
+		return true
+	}
+}
+
 func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.ChatSubscribeParams, c *chatSubscription, initial os.FileInfo, identity string, finish func()) {
 	f, selected := c.record()
 	cursor, emitted := int64(0), int64(0)
@@ -868,16 +926,30 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		}
 	}
 	type snapshots struct {
-		agents      proto.ChatAgents
-		delegations proto.ChatDelegations
+		agents      *proto.ChatAgents
+		delegations *proto.ChatDelegations
 	}
+	emptyAgents := proto.ChatAgents{}
+	emptyDelegations := proto.ChatDelegations{Rounds: []proto.ChatDelegation{}}
 	readSnapshots := func() snapshots {
 		var value snapshots
 		if hasAgents {
-			value.agents = limitAgentsSnapshot(reader.ChatAgents(s.cli.env, p.Path, &agentsCache))
+			current := reader.ChatAgents(s.cli.env, p.Path, &agentsCache)
+			if !current.Empty() || chatEmptyAgentsReadable(reader, p.Path, &agentsCache) {
+				current = limitAgentsSnapshot(current)
+				if current.Valid() {
+					if current.Empty() {
+						current = emptyAgents
+					}
+					value.agents = &current
+				}
+			}
 		}
 		if conversation != "" {
-			value.delegations = readChatDelegations(s.cli.env, conversation, &delegationsCache)
+			current := readChatDelegations(s.cli.env, conversation, &delegationsCache)
+			if delegationsCache.readable {
+				value.delegations = &current
+			}
 		}
 		return value
 	}
@@ -913,16 +985,11 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 			value = readSnapshots()
 			snapshotsInitialized = true
 		}
-		if hasAgents && value.agents.Valid() {
-			agents = &value.agents
-		}
-		if conversation != "" {
-			delegations = &value.delegations
-		}
+		agents, delegations = value.agents, value.delegations
 	}
 	withSnapshots := func(event proto.ChatRowsParams) proto.ChatRowsParams {
 		if agents != nil {
-			if event.Reset || sentAgents == nil {
+			if event.Reset {
 				if !agents.Empty() {
 					event.Agents = agents
 				}
@@ -945,10 +1012,15 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		if err := c.queue.notifyChatRows(req, event, change); err != nil {
 			return err
 		}
-		if event.Reset || event.Agents != nil {
+		if event.Reset {
+			// A reset without snapshots establishes an empty baseline. A resume
+			// starts with no baseline, so its first readable value always goes out.
+			sentAgents, sentDelegations = &emptyAgents, &emptyDelegations
+		}
+		if event.Agents != nil {
 			sentAgents = event.Agents
 		}
-		if event.Reset || event.Delegations != nil {
+		if event.Delegations != nil {
 			sentDelegations = event.Delegations
 		}
 		return nil

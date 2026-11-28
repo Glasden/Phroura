@@ -146,3 +146,33 @@ func TestSpawnSnapshotUnclaimedMetadataPublication(t *testing.T) {
 		t.Fatal("the index missed metadata published after the parent directory scan")
 	}
 }
+
+func TestSpawnSnapshotUnclaimedChecksLeaseBeforeClaim(t *testing.T) {
+	e, _, meta, now := spawnFixture(t)
+	dir, err := spawnPath(e, meta.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metaPath := path.Join(dir, proto.SpawnMetaFile)
+	lease, ok := delegation.TryLease(metaPath)
+	if !ok {
+		t.Fatal("could not obtain lease")
+	}
+	defer lease.Release()
+	checked := false
+	leaseHeld := func(file string) bool {
+		checked = true
+		if file != metaPath || !delegation.LeaseHeld(file) {
+			t.Fatal("reader did not reach the held lease")
+		}
+		// Finish the wait just before the reader observes the released lease.
+		if ok, err := delegation.Claim(dir); !ok || err != nil {
+			t.Fatalf("publish claim: %v, %v", ok, err)
+		}
+		lease.Release()
+		return delegation.LeaseHeld(file)
+	}
+	if delegationUnreadWithLease(e, meta.ID, now.Add(-time.Minute), *now, leaseHeld) || !checked {
+		t.Fatal("round counted as unread while the waiter published its claim and released the lease")
+	}
+}

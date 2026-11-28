@@ -200,14 +200,20 @@ func (c *spawnSnapshotIndex) count(env Env, socket string, server spawnSnapshotS
 }
 
 func delegationUnread(env Env, id string, settledAt, now time.Time) bool {
+	return delegationUnreadWithLease(env, id, settledAt, now, delegation.LeaseHeld)
+}
+
+func delegationUnreadWithLease(env Env, id string, settledAt, now time.Time, leaseHeld func(string) bool) bool {
 	if settledAt.IsZero() || now.Sub(settledAt) < time.Minute {
 		return false
 	}
 	dir, err := spawnPath(env, id)
-	if err != nil || delegation.Claimed(dir) {
+	if err != nil {
 		return false
 	}
 	meta := path.Join(dir, proto.SpawnMetaFile)
 	info, err := os.Lstat(meta)
-	return err == nil && info.Mode().IsRegular() && !delegation.LeaseHeld(meta)
+	// The waiter publishes announced before releasing the lease. Read the
+	// marker after checking the lease to observe a claim made during the poll.
+	return err == nil && info.Mode().IsRegular() && !leaseHeld(meta) && !delegation.Claimed(dir)
 }
