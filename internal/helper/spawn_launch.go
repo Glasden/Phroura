@@ -2,10 +2,8 @@ package helper
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"slices"
 	"sort"
@@ -138,30 +136,22 @@ func (t tmuxRunner) spawnLine(ctx context.Context, p proto.AgentLaunchParams) (s
 	if err != nil {
 		return "", proto.Errorf(proto.CodeInternalError, "shell lookup failed")
 	}
-	shell := strings.TrimSpace(string(out))
+	defaultShell := string(out)
 	out, err = t.run(ctx, "show-options", "-gv", "default-command")
 	if err != nil {
 		return "", proto.Errorf(proto.CodeInternalError, "shell lookup failed")
 	}
-	if command := strings.Fields(string(out)); len(command) > 0 {
-		shell = strings.Trim(command[0], "'\"")
+	shell := launchShellPath(defaultShell, string(out))
+	fishVersionError := ""
+	if launcher != nil || p.System != "" {
+		fishVersionError = "spawn with prompt files requires fish 3.4 or later"
+	}
+	if err := validateLaunchShell(ctx, shell, fishVersionError); err != nil {
+		return "", err
 	}
 	status := "$?"
-	base := path.Base(shell)
-	switch base {
-	case "sh", "bash", "dash", "zsh", "ksh":
-	case "fish":
+	if path.Base(shell) == "fish" {
 		status = "$status"
-		if launcher != nil || p.System != "" {
-			check, cancel := context.WithTimeout(ctx, 2*time.Second)
-			version, err := exec.CommandContext(check, shell, "--version").Output()
-			cancel()
-			if err == nil && spawnOldFish(string(version)) {
-				return "", proto.Errorf(proto.CodeUnsupported, "spawn with prompt files requires fish 3.4 or later")
-			}
-		}
-	default:
-		return "", proto.Errorf(proto.CodeUnsupported, "shell is unsupported")
 	}
 	helper, err := os.Executable()
 	if err != nil {
@@ -169,29 +159,10 @@ func (t tmuxRunner) spawnLine(ctx context.Context, p proto.AgentLaunchParams) (s
 	}
 	prefix := shellQuote(helper) + " __spawn " + shellQuote(p.ID)
 	line := prefix + " started; " + input + "; " + prefix + " exited " + status
-	if len(line) > proto.MaxSpawnLineBytes {
-		return "", proto.Errorf(proto.CodeInvalidParams, "launch line is too long")
+	if err := validateLaunchLine(ctx, shell, line, "preset failed shell syntax check"); err != nil {
+		return "", err
 	}
-	if !proto.ValidInputLine(line) {
-		return "", proto.Errorf(proto.CodeInvalidParams, "launch line is invalid")
-	}
-	args := []string{"-n", "-c", line}
-	if base == "zsh" {
-		args = append([]string{"-f"}, args...)
-	}
-	if base == "fish" {
-		args = append([]string{"--no-config"}, args...)
-	}
-	check, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	// Discard diagnostics: shell errors may echo a command containing private
-	// text. Protocol asks for its first line; invariant 3 takes precedence.
-	err = exec.CommandContext(check, shell, args...).Run()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && check.Err() == nil {
-		return "", proto.Errorf(proto.CodeInvalidParams, "preset failed shell syntax check")
-	}
-	return line, nil // missing shell/timeouts are optional checks
+	return line, nil
 }
 func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams) (result any, err error) {
 	// The child's prompt goes into its own conversation. Protect every channel

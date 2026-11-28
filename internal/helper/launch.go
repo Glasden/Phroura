@@ -1,24 +1,34 @@
 package helper
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"os"
+	"os/exec"
 	"path"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"phroura/internal/proto"
 )
 
-const maxLaunchFile = 64 << 10
+const (
+	maxLaunchFile   = 256 << 10
+	launchFile      = "launch.json"
+	coordinatorFile = "coordinator.md"
+)
 
 type launchRecord struct {
-	Version int               `json:"version"`
-	At      string            `json:"at"`
-	Agents  []json.RawMessage `json:"agents"`
-	Order   []string          `json:"order"`
+	Version     int               `json:"version"`
+	At          string            `json:"at"`
+	Agents      []json.RawMessage `json:"agents"`
+	Order       []string          `json:"order"`
+	Coordinator json.RawMessage   `json:"coordinator"`
 }
 
 // Invalid agent entries are decoded separately: an older or damaged entry must
@@ -32,16 +42,32 @@ func readLaunchRecord(r io.Reader) *launchRecord {
 	return &record
 }
 
+func (s *serveState) readLaunchSettings() *launchRecord {
+	dir, err := s.cli.launchDir(false)
+	if err != nil {
+		return nil
+	}
+	defer dir.Close()
+	f, err := dir.open(launchFile)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	return readLaunchRecord(f)
+}
+
 func (s *serveState) launchGet() proto.LaunchGetResult {
-	var record *launchRecord
-	if dir, err := s.cli.launchDir(false); err == nil {
-		defer dir.Close()
-		if f, err := dir.open(); err == nil {
-			record = readLaunchRecord(f)
-			f.Close()
+	return effectiveLaunch(s.readLaunchSettings())
+}
+
+func (record *launchRecord) coordinatorSystem() string {
+	if record != nil {
+		var settings proto.LaunchCoordinator
+		if utf8.Valid(record.Coordinator) && json.Unmarshal(record.Coordinator, &settings) == nil && proto.ValidCoordinatorSystem(settings.System) {
+			return settings.System
 		}
 	}
-	return effectiveLaunch(record)
+	return ""
 }
 
 func effectiveLaunch(record *launchRecord) proto.LaunchGetResult {
@@ -80,6 +106,7 @@ func effectiveLaunch(record *launchRecord) proto.LaunchGetResult {
 	result := proto.LaunchGetResult{Agents: []proto.LaunchAgent{}, Order: []string{}}
 	appendKind := func(kind string) {
 		if a, ok := settings[kind]; ok {
+			a.Roles = proto.LaunchRoles(kind)
 			result.Order = append(result.Order, kind)
 			result.Agents = append(result.Agents, a)
 			terminal = terminal || a.Source == "terminal"
@@ -104,6 +131,23 @@ func (s *serveState) launchSet(p proto.LaunchSetParams) (proto.LaunchSetResult, 
 	if err := p.Validate(); err != nil {
 		return proto.LaunchSetResult{}, err
 	}
+	if p.Coordinator != nil && s.cli.publishedChannelTokens().contains(p.Coordinator.System) {
+		return proto.LaunchSetResult{}, proto.Errorf(proto.CodeInvalidParams, "coordinator text contains protected channel data")
+	}
+	record := struct {
+		Version     int                      `json:"version"`
+		At          string                   `json:"at"`
+		Agents      []proto.LaunchConfig     `json:"agents"`
+		Order       []string                 `json:"order"`
+		Coordinator *proto.LaunchCoordinator `json:"coordinator,omitempty"`
+	}{1, s.cli.env.now().UTC().Format(time.RFC3339), p.Agents, p.Order, p.Coordinator}
+	b, err := json.Marshal(record)
+	if err != nil {
+		return proto.LaunchSetResult{}, proto.Errorf(proto.CodeInvalidParams, "launch settings encoding failed")
+	}
+	if len(b)+1 > maxLaunchFile {
+		return proto.LaunchSetResult{}, proto.Errorf(proto.CodeInvalidParams, "launch settings are too large")
+	}
 	dir, err := s.cli.launchDir(true)
 	if err != nil {
 		return proto.LaunchSetResult{}, proto.Errorf(proto.CodeInternalError, "launch settings are unavailable")
@@ -113,7 +157,7 @@ func (s *serveState) launchSet(p proto.LaunchSetParams) (proto.LaunchSetResult, 
 	if err := dir.lock(); err != nil {
 		return proto.LaunchSetResult{}, proto.Errorf(proto.CodeInternalError, "launch settings lock failed")
 	}
-	if f, err := dir.open(); err == nil {
+	if f, err := dir.open(launchFile); err == nil {
 		record := readLaunchRecord(f)
 		f.Close()
 		if record != nil {
@@ -121,42 +165,39 @@ func (s *serveState) launchSet(p proto.LaunchSetParams) (proto.LaunchSetResult, 
 			b, _ := json.Marshal(record.Agents)
 			if json.Unmarshal(b, &agents) == nil && slices.EqualFunc(agents, p.Agents, func(a, b proto.LaunchConfig) bool {
 				return a.Kind == b.Kind && a.Command == b.Command && a.Resume == b.Resume && slices.Equal(a.Roots, b.Roots)
-			}) && slices.Equal(record.Order, p.Order) {
+			}) && slices.Equal(record.Order, p.Order) && sameLaunchCoordinator(record, p.Coordinator) {
 				return proto.LaunchSetResult{Changed: false}, nil
 			}
 		}
-	} else if !launchFileMissing(err) {
+	} else if !os.IsNotExist(err) {
 		return proto.LaunchSetResult{}, proto.Errorf(proto.CodeInternalError, "launch settings are unsafe")
 	}
-	record := struct {
-		Version int                  `json:"version"`
-		At      string               `json:"at"`
-		Agents  []proto.LaunchConfig `json:"agents"`
-		Order   []string             `json:"order"`
-	}{1, s.cli.env.now().UTC().Format(time.RFC3339), p.Agents, p.Order}
-	b, err := json.Marshal(record)
-	if err != nil {
-		return proto.LaunchSetResult{}, proto.Errorf(proto.CodeInvalidParams, "launch settings encoding failed")
-	}
-	// launch.get reads at most maxLaunchFile: a larger file would read back as defaults.
-	if len(b)+1 > maxLaunchFile {
-		return proto.LaunchSetResult{}, proto.Errorf(proto.CodeInvalidParams, "launch settings are too large")
-	}
-	if err := dir.write(append(b, '\n')); err != nil {
+	if err := dir.write(launchFile, append(b, '\n')); err != nil {
 		return proto.LaunchSetResult{}, proto.Errorf(proto.CodeInternalError, "launch settings write failed")
 	}
 	return proto.LaunchSetResult{Changed: true}, nil
+}
+
+func sameLaunchCoordinator(record *launchRecord, coordinator *proto.LaunchCoordinator) bool {
+	if coordinator == nil {
+		return len(record.Coordinator) == 0
+	}
+	return record.coordinatorSystem() == coordinator.System
 }
 
 func (s *serveState) launchStart(ctx context.Context, p proto.LaunchStartParams) (any, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
 	}
+	if p.Role != "" && p.Resume != "" && s.roles.current(s.cli.env)[roleKey{p.Agent, p.Resume}] != p.Role {
+		return nil, proto.Errorf(proto.CodeInvalidParams, "resume conversation has no coordinator role")
+	}
 	if _, err := findExecutable(s.tmux.env, "tmux"); err != nil {
 		return nil, proto.Errorf(proto.CodeUnsupported, "tmux is unavailable")
 	}
 	command := ""
-	for _, a := range s.launchGet().Agents {
+	record := s.readLaunchSettings()
+	for _, a := range effectiveLaunch(record).Agents {
 		if a.Kind != p.Agent {
 			continue
 		}
@@ -182,7 +223,136 @@ func (s *serveState) launchStart(ctx context.Context, p proto.LaunchStartParams)
 	}
 	cwd = path.Clean(cwd)
 	folder := proto.SessionFolder(cwd, home)
-	return startLaunchSession(ctx, s.tmux, folder, proto.TmuxNewSessionParams{CWD: cwd, Input: command, Options: map[string]string{"status": "off"}, Cols: p.Cols, Rows: p.Rows})
+	options := map[string]string{"status": "off"}
+	if p.Role != "" {
+		var err error
+		command, err = s.coordinatorLine(ctx, record, p.Agent, command)
+		if err != nil {
+			return nil, err
+		}
+		options[roleOption] = p.Role
+	}
+	return startLaunchSession(ctx, s.tmux, folder, proto.TmuxNewSessionParams{CWD: cwd, Input: command, Options: options, Cols: p.Cols, Rows: p.Rows})
+}
+
+func (s *serveState) coordinatorLine(ctx context.Context, record *launchRecord, kind, command string) (string, error) {
+	system := record.coordinatorSystem()
+	if system == "" {
+		system = proto.DefaultCoordinatorSystem
+	}
+	if s.cli.publishedChannelTokens().contains(system) {
+		return "", proto.Errorf(proto.CodeInvalidParams, "coordinator text contains protected channel data")
+	}
+	home, _ := s.cli.env.homeDir()
+	// Keep the same traversal as opening HOME, including any symlink before "..".
+	filename := strings.TrimRight(home, "/") + "/.phroura/" + coordinatorFile
+	if !path.IsAbs(home) || strings.ContainsAny(filename, "'\\") || !proto.ValidInputLine(filename) {
+		return "", proto.Errorf(proto.CodeInternalError, "coordinator file path is invalid")
+	}
+	if err := writeCoordinator(s.cli.env, system); err != nil {
+		return "", proto.Errorf(proto.CodeInternalError, "coordinator file write failed")
+	}
+	spec, _ := proto.LookupAgent(kind)
+	line := command + " " + spec.CoordinatorFlag + " \"$(cat '" + filename + "')\""
+	if err := s.tmux.checkCoordinatorLine(ctx, line); err != nil {
+		return "", err
+	}
+	return line, nil
+}
+
+func writeCoordinator(env Env, system string) error {
+	dir, err := openLaunchDirectory(env, true)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if err := dir.lock(); err != nil {
+		return err
+	}
+	body := []byte(system)
+	if f, err := dir.open(coordinatorFile); err == nil {
+		info, statErr := f.Stat()
+		old, err := io.ReadAll(io.LimitReader(f, int64(len(body)+1)))
+		f.Close()
+		if statErr != nil {
+			return statErr
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode() == 0600 && bytes.Equal(old, body) {
+			return nil
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return dir.write(coordinatorFile, body)
+}
+
+func (t tmuxRunner) checkCoordinatorLine(ctx context.Context, line string) error {
+	// start-server allows the lookup to read tmux's configuration even when
+	// this will be the first session. An empty server normally exits on its own.
+	out, err := t.runEscaped(ctx, "start-server", ";", "show-options", "-gv", "default-shell", ";", "show-options", "-gv", "default-command")
+	shell, command, found := strings.Cut(string(out), "\n")
+	if err != nil || !found {
+		return proto.Errorf(proto.CodeInternalError, "shell lookup failed")
+	}
+	shell = launchShellPath(shell, command)
+	if err := validateLaunchShell(ctx, shell, "coordinator sessions require fish 3.4 or later"); err != nil {
+		return err
+	}
+	return validateLaunchLine(ctx, shell, line, "launch line failed shell syntax check")
+}
+
+func launchShellPath(shell, command string) string {
+	if fields := strings.Fields(command); len(fields) > 0 {
+		return strings.Trim(fields[0], "'\"")
+	}
+	return strings.TrimSpace(shell)
+}
+
+// fishVersionError is empty for launch lines that do not use prompt files.
+func validateLaunchShell(ctx context.Context, shell, fishVersionError string) error {
+	switch path.Base(shell) {
+	case "sh", "bash", "dash", "zsh", "ksh":
+	case "fish":
+		if fishVersionError != "" {
+			check, cancel := context.WithTimeout(ctx, 2*time.Second)
+			version, err := exec.CommandContext(check, shell, "--version").Output()
+			cancel()
+			if err == nil && spawnOldFish(string(version)) {
+				return proto.Errorf(proto.CodeUnsupported, "%s", fishVersionError)
+			}
+		}
+	default:
+		return proto.Errorf(proto.CodeUnsupported, "shell is unsupported")
+	}
+	return nil
+}
+
+func validateLaunchLine(ctx context.Context, shell, line, syntaxError string) error {
+	if len(line) > proto.MaxSpawnLineBytes {
+		return proto.Errorf(proto.CodeInvalidParams, "launch line is too long")
+	}
+	if !proto.ValidInputLine(line) {
+		return proto.Errorf(proto.CodeInvalidParams, "launch line is invalid")
+	}
+	args := []string{"-n", "-c", line}
+	switch path.Base(shell) {
+	case "zsh":
+		args = append([]string{"-f"}, args...)
+	case "fish":
+		args = append([]string{"--no-config"}, args...)
+	}
+	check, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	// Discard diagnostics, which may echo private parts of the command.
+	err := exec.CommandContext(check, shell, args...).Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && check.Err() == nil {
+		return proto.Errorf(proto.CodeInvalidParams, "%s", syntaxError)
+	}
+	return nil // missing shell/timeouts are optional checks
 }
 
 // Keep the naming/retry loop independent of file access, so concurrent-name

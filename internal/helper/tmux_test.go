@@ -26,7 +26,7 @@ func paneRecord(fields ...string) string { return strings.Join(fields, testSep) 
 // would: testSep in it replaced with the separator its -F asks for.
 func snapshotCommand(file string) string {
 	return "sep=$(printf '%s\\n' \"$@\" | grep -o '|[0-9a-f]\\{32\\}\\$p|' | head -n 1)\n" +
-		"sed \"s/" + testSep + "/$sep/g\" " + shellQuote(file) + "\n"
+		"sed -e \"s/" + testSep + "/$sep/g\" -e \"s/" + snapshotRolePrefix(testSep) + "/|role-${sep#|}/g\" " + shellQuote(file) + "\n"
 }
 
 // TestParsePanesOddPaths checks records whose paths hold tabs, newlines
@@ -556,6 +556,33 @@ func TestTmuxCommandFailures(t *testing.T) {
 	requireCode(t, err, proto.CodeInternalError)
 	if strings.Contains(err.Error(), sentinel) || strings.Contains(p.logs.String(), sentinel) {
 		t.Fatal("secret leaked through error")
+	}
+}
+
+func TestTmuxSnapshotRoleQueryPreservesConnectionErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, diagnostic string
+		code             int
+	}{
+		{"absent", "error connecting to private-test-socket (No such file or directory)", 0},
+		{"unreachable", "error connecting to private-test-socket (Permission denied)", proto.CodeInternalError},
+		{"failed", "tmux failed", proto.CodeInternalError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := path.Join(t.TempDir(), "calls")
+			runner := searchFakeRunner(t, "printf '%s\\n' \"$*\" >> "+shellQuote(calls)+"\nprintf '%s\\n' "+shellQuote(tc.diagnostic)+" >&2\nexit 1")
+			got, err := runner.snapshot(t.Context())
+			if tc.code == 0 {
+				if err != nil || !reflect.DeepEqual(got, proto.TmuxSnapshot{Sessions: []proto.TmuxSession{}}) {
+					t.Fatalf("snapshot = %+v, err = %v", got, err)
+				}
+			} else {
+				requireCode(t, err, tc.code)
+			}
+			if b, err := os.ReadFile(calls); err != nil || strings.Count(string(b), "\n") != 1 || !strings.Contains(string(b), "run-shell -C") {
+				t.Fatalf("expected only the combined query, got %q (%v)", b, err)
+			}
+		})
 	}
 }
 

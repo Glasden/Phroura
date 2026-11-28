@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"phroura/internal/proto"
@@ -80,9 +81,11 @@ func (o *commandOutput) Write(p []byte) (int, error) {
 }
 
 type tmuxRunner struct {
-	env        Env
-	socket     string
-	selfStates *agentStateCache
+	env                  Env
+	socket               string
+	selfStates           *agentStateCache
+	roles                *roleStore
+	unsupportedRoleQuery *atomic.Pointer[tmuxSnapshotServer]
 }
 
 func (t tmuxRunner) run(ctx context.Context, args ...string) ([]byte, error) {
@@ -92,14 +95,17 @@ func (t tmuxRunner) run(ctx context.Context, args ...string) ([]byte, error) {
 // runIn is run with the tmux client in dir. A session made without -c starts
 // there: -c is a format, and a directory's name is not to be read as one.
 func (t tmuxRunner) runIn(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return t.runEscapedIn(ctx, dir, tmuxArgs(args)...)
+}
+
+func tmuxArgs(args []string) []string {
 	escaped := make([]string, len(args))
 	for i, a := range args {
 		escaped[i] = tmuxArg(a)
 	}
-	return t.runEscapedIn(ctx, dir, escaped...)
+	return escaped
 }
 
-// runEscaped is used only when composing an atomic tmux command sequence.
 // Callers escape values and insert the literal separator themselves.
 func (t tmuxRunner) runEscaped(ctx context.Context, args ...string) ([]byte, error) {
 	return t.runEscapedIn(ctx, "", args...)
@@ -149,6 +155,10 @@ var paneFields = []string{
 // newline, which a path may hold.
 func paneFormat(sep string) string { return strings.Join(paneFields, sep) + sep }
 
+// The role marker uses the same random token as the field separator but
+// cannot be formed by a pane field followed by its separator.
+func snapshotRolePrefix(sep string) string { return "|role-" + strings.TrimPrefix(sep, "|") }
+
 func noTmuxServer(output []byte) bool {
 	text := string(output)
 	return strings.Contains(text, "no server running") || strings.Contains(text, "error connecting to") || strings.Contains(text, "No such file or directory")
@@ -161,8 +171,12 @@ func noTmuxServer(output []byte) bool {
 // tell. A server that goes on being cut off stays an error, never taken for one
 // that is not there.
 func (t tmuxRunner) query(ctx context.Context, args ...string) ([]byte, error) {
+	return t.queryEscaped(ctx, tmuxArgs(args)...)
+}
+
+func (t tmuxRunner) queryEscaped(ctx context.Context, args ...string) ([]byte, error) {
 	for wait := 5 * time.Millisecond; ; wait *= 2 {
-		out, err := t.run(ctx, args...)
+		out, err := t.runEscaped(ctx, args...)
 		text := string(out)
 		if err == nil || wait > 100*time.Millisecond || !strings.Contains(text, "server exited unexpectedly") && !strings.Contains(text, "no current target") {
 			return out, err
@@ -175,6 +189,96 @@ func (t tmuxRunner) query(ctx context.Context, args ...string) ([]byte, error) {
 	}
 }
 
+type tmuxSnapshotServer struct {
+	socket string
+	pid    int
+	start  string
+}
+
+func (t tmuxRunner) snapshotServer(out []byte, sep string, screens bool) tmuxSnapshotServer {
+	fieldCount := len(paneFields) + 1 // #{pid} follows the protocol fields
+	if screens {
+		fieldCount += 2
+	}
+	for record := range strings.SplitSeq(proto.TmuxPrinted(string(out), sep), sep+"\n") {
+		fields := strings.Split(record, sep)
+		if len(fields) == fieldCount && fields[13] != "" {
+			if pid, err := strconv.Atoi(fields[len(paneFields)]); err == nil && pid > 0 {
+				return tmuxSnapshotServer{fields[13], pid, spawnServerStart(t.env, pid)}
+			}
+		}
+	}
+	return tmuxSnapshotServer{}
+}
+
+func (t tmuxRunner) querySnapshot(ctx context.Context, sep string, screens bool) ([]byte, error) {
+	format := paneFormat(sep) + "#{pid}" + sep
+	if screens {
+		format += "#{pane_in_mode}" + sep + "#{pane_dead}" + sep
+	}
+	panes := []string{"list-panes", "-a", "-F", tmuxArg(format)}
+	cache := t.unsupportedRoleQuery
+	var server tmuxSnapshotServer
+	if cache != nil {
+		if cached := cache.Load(); cached != nil {
+			out, err := t.queryEscaped(ctx, panes...)
+			if err != nil {
+				return out, err
+			}
+			server = t.snapshotServer(out, sep, screens)
+			if server == *cached {
+				return out, nil
+			}
+			cache.CompareAndSwap(cached, nil)
+		}
+	}
+	// Formats (including list-sessions) resolve user options through the active
+	// pane and window. Use the session scope of show-options instead. run-shell
+	// -C expands the session loop into tmux commands on the same client.
+	roleCommands := "#{S:display-message -p '" + snapshotRolePrefix(sep) + "#{session_id}" + sep + "' ; show-options -qv -t '#{session_id}' " + roleOption + " ; }"
+	// Defer parsing -C until after list-panes so an older server still reports
+	// its identity before rejecting the role lookup.
+	roleQuery := "run-shell -C " + shellQuote(roleCommands)
+	out, err := t.queryEscaped(ctx, append(panes, ";", "if-shell", "-F", "1", tmuxArg(roleQuery))...)
+	if !tmuxRoleQueryUnsupported(out, sep, err) {
+		return out, err
+	}
+	if rejected := t.snapshotServer(out, sep, screens); rejected.pid > 0 {
+		server = rejected
+	}
+	out, err = t.queryEscaped(ctx, panes...)
+	if err == nil && cache != nil {
+		if current := t.snapshotServer(out, sep, screens); current.pid > 0 && (server.pid == 0 || server == current) {
+			cache.CompareAndSwap(nil, &current)
+		}
+	}
+	return out, err
+}
+
+func tmuxRoleQueryUnsupported(out []byte, sep string, err error) bool {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || !exit.Exited() {
+		return false
+	}
+	diagnostic := proto.TmuxPrinted(string(out), sep)
+	if lastPane := strings.LastIndex(diagnostic, sep+"\n"); lastPane >= 0 {
+		diagnostic = diagnostic[lastPane+len(sep)+1:]
+	}
+	unsupported := false
+	for line := range strings.SplitSeq(diagnostic, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "error connecting to "), strings.HasPrefix(line, "no server running"), line == "server exited unexpectedly", line == "no current target":
+			return false
+		case line == "command run-shell: unknown flag -C", line == "unknown command: run-shell", strings.HasPrefix(line, "usage: run-shell "),
+			line == "command if-shell: unknown flag -F", line == "unknown command: if-shell", strings.HasPrefix(line, "usage: if-shell "),
+			line == "unknown command: show-options", strings.HasPrefix(line, "command show-options: unknown flag "), strings.HasPrefix(line, "usage: show-options "):
+			unsupported = true
+		}
+	}
+	return unsupported
+}
+
 func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
 	return t.snapshotWithScreens(ctx, false)
 }
@@ -182,11 +286,7 @@ func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
 // Only the serve polling snapshot opts in; ports and spawn launch use snapshot.
 func (t tmuxRunner) snapshotWithScreens(ctx context.Context, screens bool) (proto.TmuxSnapshot, error) {
 	sep := proto.NewTmuxSep()
-	format := paneFormat(sep)
-	if screens {
-		format += "#{pane_in_mode}" + sep + "#{pane_dead}" + sep
-	}
-	out, err := t.query(ctx, "list-panes", "-a", "-F", format)
+	out, err := t.querySnapshot(ctx, sep, screens)
 	if err != nil {
 		if e, ok := proto.AsError(err); ok {
 			return proto.TmuxSnapshot{}, e
@@ -198,7 +298,15 @@ func (t tmuxRunner) snapshotWithScreens(ctx context.Context, screens bool) (prot
 		}
 		return proto.TmuxSnapshot{}, proto.Errorf(proto.CodeInternalError, "tmux snapshot failed")
 	}
-	output := proto.TmuxPrinted(string(out), sep)
+	rolePrefix := snapshotRolePrefix(sep)
+	output, optionOutput, _ := strings.Cut(proto.TmuxPrinted(string(out), sep), rolePrefix)
+	roleOptions := make(map[string]bool)
+	for record := range strings.SplitSeq(optionOutput, rolePrefix) {
+		id, value, _ := strings.Cut(record, sep+"\n")
+		if value == proto.RoleCoordinator+"\n" && proto.ValidTmuxSessionID(id) {
+			roleOptions[id] = true
+		}
+	}
 	var capture map[string]bool
 	if screens {
 		output, capture = snapshotScreenPanes(output, sep)
@@ -207,35 +315,65 @@ func (t tmuxRunner) snapshotWithScreens(ctx context.Context, screens bool) (prot
 	procs := scanProcesses(ctx, t.env.ProcRoot)
 	hookStates := readHookStates(ctx, t.env)
 	captured := map[string]*agentScreen{}
+	var roles map[roleKey]string
+	if t.roles != nil {
+		roles = t.roles.current(t.env)
+	}
+	var newRoles []roleKey
 	for si := range snapshot.Sessions {
-		for wi := range snapshot.Sessions[si].Windows {
-			for pi := range snapshot.Sessions[si].Windows[wi].Panes {
-				pane := &snapshot.Sessions[si].Windows[wi].Panes[pi]
+		session := &snapshot.Sessions[si]
+		for wi := range session.Windows {
+			for pi := range session.Windows[wi].Panes {
+				pane := &session.Windows[wi].Panes[pi]
 				pane.Agent = procs.agent(pane.PID)
 				if pane.Agent == nil {
 					continue
 				}
-				if reader, ok := lookupAdapter(pane.Agent.Kind).(paneStateReader); ok {
-					pane.Agent.State, pane.Agent.SessionID = reader.ReadPaneState(ctx, t.env, t.selfStates, pane.Agent.PID, pane.ID, snapshot.Socket)
+				t.fillPaneAgentState(ctx, pane, snapshot.Socket, capture[pane.ID], captured, hookStates)
+				if !proto.CanCoordinate(pane.Agent.Kind) {
 					continue
 				}
-				var screen *agentScreen
-				if capture[pane.ID] {
-					if _, ok := lookupAdapter(pane.Agent.Kind).(screenStateReader); ok {
-						var seen bool
-						screen, seen = captured[pane.ID]
-						if !seen {
-							screen = t.captureAgentScreen(ctx, pane.ID)
-							captured[pane.ID] = screen
-						}
+				key := roleKey{pane.Agent.Kind, pane.Agent.SessionID}
+				if roles[key] != proto.RoleCoordinator {
+					if !roleOptions[session.ID] {
+						continue
+					}
+					spec, _ := proto.LookupAgent(pane.Agent.Kind)
+					if !procs.paneHasArg(pane.PID, pane.Agent.PID, spec.CoordinatorFlag) {
+						continue
+					}
+					if key.id != "" {
+						newRoles = append(newRoles, key)
 					}
 				}
-				readAgentSelfState(t.env, t.selfStates, pane.Agent, screen)
-				readAgentHookState(hookStates, pane.Agent)
+				session.Role = proto.RoleCoordinator
 			}
 		}
 	}
+	if t.roles != nil && ctx.Err() == nil {
+		t.roles.remember(t.env, newRoles)
+	}
 	return snapshot, nil
+}
+
+func (t tmuxRunner) fillPaneAgentState(ctx context.Context, pane *proto.TmuxPane, socket string, capture bool, captured map[string]*agentScreen, hookStates []hookStateRecord) {
+	if reader, ok := lookupAdapter(pane.Agent.Kind).(paneStateReader); ok {
+		pane.Agent.State, pane.Agent.SessionID = reader.ReadPaneState(ctx, t.env, t.selfStates, pane.Agent.PID, pane.ID, socket)
+		return
+	}
+	var screen *agentScreen
+	if capture {
+		if _, ok := lookupAdapter(pane.Agent.Kind).(screenStateReader); ok {
+			var seen bool
+			screen, seen = captured[pane.ID]
+			if !seen {
+				screen = t.captureAgentScreen(ctx, pane.ID)
+				captured[pane.ID] = screen
+			}
+		}
+	}
+	readAgentSelfState(t.env, t.selfStates, pane.Agent, screen)
+	readAgentHookState(hookStates, pane.Agent)
 }
 
 // Keep mode/dead metadata internal; it is only a capture guard, not protocol data.
@@ -244,7 +382,7 @@ func snapshotScreenPanes(output, sep string) (string, map[string]bool) {
 	var records strings.Builder
 	for _, record := range strings.Split(output, sep+"\n") {
 		fields := strings.Split(record, sep)
-		if len(fields) == len(paneFields)+2 {
+		if len(fields) == len(paneFields)+2 || len(fields) == len(paneFields)+3 {
 			n := len(fields)
 			capture[fields[8]] = fields[n-2] == "0" && fields[n-1] == "0"
 			record = strings.Join(fields[:n-2], sep)
@@ -271,7 +409,7 @@ func parsePanes(output, sep string) proto.TmuxSnapshot {
 			record = record[strings.LastIndexByte(record[:i], '\n')+1:]
 		}
 		f := strings.Split(record, sep)
-		if len(f) != len(paneFields) && len(f) != 17 && len(f) != 14 {
+		if len(f) != len(paneFields)+1 && len(f) != len(paneFields) && len(f) != 17 && len(f) != 14 {
 			continue
 		}
 		socket = cmp.Or(socket, f[13])
@@ -286,7 +424,7 @@ func parsePanes(output, sep string) proto.TmuxSnapshot {
 			session = &proto.TmuxSession{Name: f[0], ID: f[1], Path: f[2], Created: time.Unix(created, 0).UTC().Format(time.RFC3339), Attached: attached, Windows: []proto.TmuxWindow{}}
 			if len(f) >= 17 && proto.ValidSpawnID(f[14]) {
 				session.Spawn = &proto.TmuxSpawn{ID: f[14], Parent: f[15], Name: f[16], State: proto.SpawnStateStarting}
-				if len(f) == len(paneFields) {
+				if len(f) >= len(paneFields) {
 					session.Spawn.Preset = f[17]
 				}
 			}
@@ -368,18 +506,32 @@ func (t tmuxRunner) newSession(ctx context.Context, p proto.TmuxNewSessionParams
 		}
 		args = append(args, strings.Join(quoted, " "))
 	}
-	if _, err := t.runIn(ctx, cwd, args...); err != nil {
-		return nil, proto.Errorf(proto.CodeInternalError, "tmux session creation failed")
-	}
 	// The colon is required by tmux 3.4 set-option target parsing, too.
-	for _, key := range sortedKeys(p.Options) {
-		if _, err := t.run(ctx, "set-option", "-t", "="+p.Name+":", key, p.Options[key]); err != nil {
-			return nil, proto.Errorf(proto.CodeInternalError, "tmux session option failed")
+	target := "=" + p.Name + ":"
+	if p.Options[roleOption] == proto.RoleCoordinator {
+		// Publish the role and status with the session, before a snapshot can
+		// see it and before the command can start an agent.
+		for i := range args {
+			args[i] = tmuxArg(args[i])
+		}
+		for _, key := range sortedKeys(p.Options) {
+			args = append(args, ";", "set-option", "-t", tmuxArg(target), tmuxArg(key), tmuxArg(p.Options[key]))
+		}
+		if _, err := t.runEscapedIn(ctx, cwd, args...); err != nil {
+			return nil, proto.Errorf(proto.CodeInternalError, "tmux session creation failed")
+		}
+	} else {
+		if _, err := t.runIn(ctx, cwd, args...); err != nil {
+			return nil, proto.Errorf(proto.CodeInternalError, "tmux session creation failed")
+		}
+		for _, key := range sortedKeys(p.Options) {
+			if _, err := t.run(ctx, "set-option", "-t", target, key, p.Options[key]); err != nil {
+				return nil, proto.Errorf(proto.CodeInternalError, "tmux session option failed")
+			}
 		}
 	}
 	if p.Input != "" {
 		// The colon selects the current window/pane of this exact session.
-		target := "=" + p.Name + ":"
 		if _, err := t.run(ctx, "send-keys", "-t", target, "-l", "--", p.Input); err != nil {
 			return nil, proto.Errorf(proto.CodeInternalError, "tmux session input failed")
 		}

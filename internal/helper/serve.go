@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"phroura/internal/gitview"
 	"phroura/internal/proto"
@@ -59,6 +60,8 @@ func (c *cli) serve(args []string) int {
 	}
 	s := &serveState{cli: c, tmux: tmuxRunner{env: c.env, socket: f.values["tmux-socket"]}, tmuxNudge: make(chan struct{}, 1)}
 	s.tmux.selfStates = &s.selfStates
+	s.tmux.roles = &s.roles
+	s.tmux.unsupportedRoleQuery = new(atomic.Pointer[tmuxSnapshotServer])
 	if f.bools["unattended"] {
 		return s.serveUnattended()
 	}
@@ -106,6 +109,7 @@ func (c *cli) serve(args []string) int {
 type serveState struct {
 	turns          turnsState
 	selfStates     agentStateCache
+	roles          roleStore
 	chatNow        func() time.Time
 	chatDelay      func(context.Context, time.Duration) error
 	steerFor       func(kind string, agentPID int) agentSteerState // tests: replaces agentSteer's reading (ADR-0098)
@@ -229,6 +233,9 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 		if err := decodeMethod(req, &p); err != nil {
 			return nil, err
 		}
+		if p.Coordinator != nil && !utf8.Valid(req.Params) {
+			return nil, proto.Errorf(proto.CodeInvalidParams, "invalid coordinator text")
+		}
 		return s.launchSet(p)
 	case proto.MethodLaunchGet:
 		var p proto.LaunchGetParams
@@ -242,6 +249,15 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 			return nil, err
 		}
 		result, err := s.launchStart(ctx, p)
+		if p.Role != "" {
+			outcome := "failed"
+			if err == nil {
+				outcome = "ok"
+			}
+			s.logMu.Lock()
+			s.writeServeLog(fmt.Sprintf("launch.start agent=%s resume=%t role=%s result=%s", p.Agent, p.Resume != "", p.Role, outcome))
+			s.logMu.Unlock()
+		}
 		if err == nil {
 			s.nudgeTmux()
 		}

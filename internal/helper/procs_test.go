@@ -3,10 +3,33 @@ package helper
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"phroura/internal/proto"
 )
+
+func TestPaneCoordinatorFlagOnlyOnMatchedChain(t *testing.T) {
+	const flag = "--append-system-prompt"
+	tree := scanProcesses(t.Context(), writeProcTree(t,
+		fakeProc{pid: 10, ppid: 1, comm: "wrapper", cmdline: []string{"outside", flag}},
+		fakeProc{pid: 100, ppid: 10, comm: "sh", cmdline: []string{"sh", "-c", "claude " + flag}},
+		fakeProc{pid: 200, ppid: 100, comm: "wrapper", cmdline: []string{"wrapper", flag}},
+		fakeProc{pid: 300, ppid: 200, comm: "claude"},
+		fakeProc{pid: 400, ppid: 100, comm: "claude", cmdline: []string{"claude", flag + "=value"}},
+		fakeProc{pid: 500, ppid: 100, comm: "claude", cmdline: []string{strings.Repeat("x", maxCmdlineSize-len(flag)-1), flag + "-different"}},
+	))
+	for _, tc := range []struct {
+		pane, agent int
+		want        bool
+	}{
+		{100, 300, true}, {200, 300, true}, {100, 400, false}, {100, 500, false}, {200, 400, false},
+	} {
+		if got := tree.paneHasArg(tc.pane, tc.agent, flag); got != tc.want {
+			t.Errorf("pane %d agent %d has flag = %t, want %t", tc.pane, tc.agent, got, tc.want)
+		}
+	}
+}
 
 func TestPaneAgentBreadthFirst(t *testing.T) {
 	tests := []struct {

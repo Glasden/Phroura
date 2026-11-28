@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"bytes"
 	"context"
 	"path"
 	"sort"
@@ -83,6 +84,34 @@ func (tree processTree) agent(pid int) *proto.PaneAgent {
 		level = next
 	}
 	return nil
+}
+
+// paneHasArg walks the same chain as agent, back from the selected agent to
+// the pane. Arguments in other processes in the pane cannot establish a role.
+func (tree processTree) paneHasArg(panePID, agentPID int, arg string) bool {
+	found := false
+	for pid, depth := agentPID, 0; depth < maxAncestors; depth++ {
+		process := tree.processes[pid]
+		if process == nil {
+			break
+		}
+		if !found {
+			cmdline, err := readFileLimit(path.Join(tree.root, strconv.Itoa(pid), "cmdline"), maxCmdlineSize)
+			if end := bytes.LastIndexByte(cmdline, 0); err == nil && end >= 0 {
+				for word := range bytes.SplitSeq(cmdline[:end], []byte{0}) {
+					if string(word) == arg {
+						found = true
+						break
+					}
+				}
+			}
+		}
+		if pid == panePID {
+			return found
+		}
+		pid = process.parent
+	}
+	return false
 }
 
 func processStartTicks(env Env, proc string, pid int) string {

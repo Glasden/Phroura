@@ -111,6 +111,13 @@ func (s *serveState) sessionsList(ctx context.Context, p proto.SessionsListParam
 			ordered = ordered[:p.ListLimit()]
 		}
 	}
+	if len(ordered) > 0 {
+		roles := s.roles.current(s.cli.env)
+		for i := range ordered {
+			value := &ordered[i].value
+			value.Role = roles[roleKey{value.Agent, value.ID}]
+		}
+	}
 	return sessionResult(ordered)
 }
 
