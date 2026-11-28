@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"strings"
@@ -100,29 +101,53 @@ func ValidDelegationName(name string) bool {
 // ValidWritesPattern reports whether p is one glob of writes (§7.8): relative,
 // slash-separated, each segment a path.Match pattern or **, no . or ..
 // segments, a trailing slash for a whole directory.
-func ValidWritesPattern(p string) bool {
-	if p == "" || len(p) > MaxDelegationWritesBytes || hasControl(p) || strings.HasPrefix(p, "/") {
-		return false
+func ValidWritesPattern(p string) bool { return WritesPatternProblem(p) == "" }
+
+// WritesPatternProblem says which rule of ValidWritesPattern p breaks, with
+// the limit when it is one, or "" when p is valid. The CLI prints it.
+func WritesPatternProblem(p string) string {
+	switch {
+	case p == "":
+		return "empty pattern"
+	case len(p) > MaxDelegationWritesBytes:
+		return fmt.Sprintf("%d bytes, at most %d", len(p), MaxDelegationWritesBytes)
+	case hasControl(p):
+		return "has a control character"
+	case strings.HasPrefix(p, "/"):
+		return "absolute; make it relative to cwd"
 	}
-	segments := strings.Split(strings.TrimSuffix(p, "/"), "/")
-	for _, s := range segments {
-		if s == "" || s == "." || s == ".." {
-			return false
-		}
-		if s == "**" {
+	for _, s := range strings.Split(strings.TrimSuffix(p, "/"), "/") {
+		switch {
+		case s == "":
+			return "has an empty segment"
+		case s == "." || s == "..":
+			return "has a . or .. segment"
+		case s == "**":
 			continue
 		}
 		if _, err := path.Match(s, ""); err != nil {
-			return false
+			return "malformed glob"
 		}
 	}
-	return true
+	return ""
 }
 
 // ValidCheckCommand reports whether c is one check (§7.8): one line of at most
 // 1 KiB without control characters.
-func ValidCheckCommand(c string) bool {
-	return strings.TrimSpace(c) != "" && len(c) <= MaxDelegationCheckBytes && !hasControl(c)
+func ValidCheckCommand(c string) bool { return CheckCommandProblem(c) == "" }
+
+// CheckCommandProblem says which rule of ValidCheckCommand c breaks, with the
+// limit when it is one, or "" when c is valid. The CLI prints it.
+func CheckCommandProblem(c string) string {
+	switch {
+	case strings.TrimSpace(c) == "":
+		return "empty command"
+	case len(c) > MaxDelegationCheckBytes:
+		return fmt.Sprintf("%d bytes, at most %d; split it into several checks", len(c), MaxDelegationCheckBytes)
+	case hasControl(c):
+		return "has a tab, line break or other control character"
+	}
+	return ""
 }
 
 // validDelegation checks the delegation fields agent.spawn's child and

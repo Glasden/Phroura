@@ -28,14 +28,14 @@ const (
 
 Start 1 to 8 briefs; --name requires one. Brief: preset (required),
 name/writes/check/cwd/worktree, then --- and body. Flags override headers.
-Omit writes for read-only work; repeated --check replaces all brief checks.
---wait waits for approval (default 600 seconds); --cwd sets the directory;
---worktree uses .phroura/worktrees/<name> (or auto), never with --cwd.
---timeout limits waiting (omitted: unlimited, 0: one look); --no-check skips
-checks (which run as you in cwd). --json prints facts and untrusted claims;
-text prints up to 16 KiB if read-only or not done; full: phroura show <name>.
-Background work may return exit 5 once per 30m quiet period. Await again.
-Run in background and end turn, or follow next. If killed, phroura await <name>.
+writes: up to 32 comma-separated globs (dir/** for a tree); omit for read-only
+work. check: up to 16, one line of at most 1 KiB each, run by sh -c as you in
+cwd; repeated --check replaces them. --wait waits for approval (default 600 s);
+--worktree uses .phroura/worktrees/<name> (or auto), never with --cwd. --timeout
+limits waiting (omitted: unlimited, 0: one look); --no-check skips checks.
+--json prints facts and untrusted claims; full report: phroura show <name>.
+Background work may return exit 5 once per 30m quiet period. Await again. Run in
+background and end turn, or follow next. If killed, phroura await <name>.
 `
 	sendHelp = `
 
@@ -142,6 +142,8 @@ type delegateFlags struct {
 	*parsedArgs
 	checks    []string
 	checksSet bool
+	writes    []string
+	writesSet bool
 	briefs    []string
 	timeout   *time.Duration
 	wait      int
@@ -172,8 +174,11 @@ func parseDelegateFlags(args []string, spec flagSpec) (*delegateFlags, error) {
 					}
 					value = args[i]
 				}
-				if !proto.ValidCheckCommand(value) || len(checks) >= proto.MaxDelegationChecks {
-					return nil, errors.New("invalid or too many check commands")
+				if problem := proto.CheckCommandProblem(value); problem != "" {
+					return nil, errors.New("invalid --check: " + problem)
+				}
+				if len(checks) >= proto.MaxDelegationChecks {
+					return nil, fmt.Errorf("more than %d --check values", proto.MaxDelegationChecks)
 				}
 				checks = append(checks, value)
 				continue
@@ -194,6 +199,17 @@ func parseDelegateFlags(args []string, spec flagSpec) (*delegateFlags, error) {
 	if err != nil {
 		return nil, err
 	}
+	var writes []string
+	v, writesSet := f.values["writes"]
+	if writesSet {
+		if writes, err = delegation.ParseWrites(v); err != nil {
+			var problems usageProblems
+			for _, be := range err.(delegation.BriefErrors) {
+				problems = append(problems, "--writes: "+be.Msg)
+			}
+			return nil, problems
+		}
+	}
 	timeout, err := spawnTimeout(f)
 	if err != nil {
 		return nil, err
@@ -205,17 +221,51 @@ func parseDelegateFlags(args []string, spec flagSpec) (*delegateFlags, error) {
 	if !given {
 		wait = proto.MaxWait
 	}
-	return &delegateFlags{parsedArgs: f, checks: checks, checksSet: checksSet, timeout: timeout, wait: wait}, nil
+	return &delegateFlags{parsedArgs: f, checks: checks, checksSet: checksSet, writes: writes, writesSet: writesSet, timeout: timeout, wait: wait}, nil
 }
 
-func (c *cli) delegateBrief(file string, f *delegateFlags) (delegation.Brief, error) {
+// usageProblems are several usage errors, printed one per line so that a
+// parent agent fixes them all in one go.
+type usageProblems []string
+
+func (p usageProblems) Error() string { return strings.Join(p, "\n") }
+
+// usageErrors prints each of err's problems, then the synopsis once.
+func (c *cli) usageErrors(err error, synopsis string) int {
+	var problems usageProblems
+	if !errors.As(err, &problems) {
+		problems = usageProblems{err.Error()}
+	}
+	for _, p := range problems {
+		c.stderr.printf("phroura: usage: %s\n", p)
+	}
+	c.stderr.printf("%s\n", synopsis)
+	return proto.ExitUsage
+}
+
+// briefLabel names a brief in a usage error.
+func briefLabel(file string) string {
+	if file == "-" {
+		return "stdin"
+	}
+	return textsafe.Line(file, 256)
+}
+
+// delegateBrief reads and parses one brief and applies the flags. Its problems
+// name the brief and, for a header, the line.
+func (c *cli) delegateBrief(file string, f *delegateFlags) (delegation.Brief, usageProblems) {
+	label := briefLabel(file)
 	data, err := c.spawnInput(file, proto.MaxSpawnPromptBytes+(64<<10)+1)
 	if err != nil || len(data) > proto.MaxSpawnPromptBytes+(64<<10) {
-		return delegation.Brief{}, errors.New("brief is unavailable or too large")
+		return delegation.Brief{}, usageProblems{label + ": brief is unavailable or too large"}
 	}
 	b, err := delegation.ParseBrief(data)
 	if err != nil {
-		return b, err
+		var problems usageProblems
+		for _, be := range err.(delegation.BriefErrors) {
+			problems = append(problems, fmt.Sprintf("%s line %d: %s", label, be.Line, be.Msg))
+		}
+		return b, problems
 	}
 	if v, ok := f.values["preset"]; ok {
 		b.Preset = v
@@ -225,22 +275,18 @@ func (c *cli) delegateBrief(file string, f *delegateFlags) (delegation.Brief, er
 	}
 	if v, ok := f.values["cwd"]; ok {
 		if b.Worktree != "" {
-			return b, errors.New("cannot combine --cwd with brief worktree")
+			return b, usageProblems{label + ": cannot combine --cwd with brief worktree"}
 		}
 		b.CWD = v
 	}
 	if v, ok := f.values["worktree"]; ok {
 		if b.CWD != "" {
-			return b, errors.New("cannot combine --worktree with brief cwd")
+			return b, usageProblems{label + ": cannot combine --worktree with brief cwd"}
 		}
 		b.Worktree = v
 	}
-	if v, ok := f.values["writes"]; ok {
-		b.Writes, err = delegation.ParseWrites(v)
-		if err != nil {
-			return b, err
-		}
-		b.WritesSet = true
+	if f.writesSet {
+		b.Writes, b.WritesSet = slices.Clone(f.writes), true
 	}
 	if f.checksSet {
 		b.Checks = append([]string{}, f.checks...)
@@ -773,7 +819,7 @@ func (c *cli) delegate(args []string) int {
 	defer c.captureSensitiveOutput()()
 	f, err := parseDelegateFlags(args, flagSpec{"preset": true, "name": true, "writes": true, "check": true, "cwd": true, "worktree": true, "wait": true, "timeout": true, "no-check": false, "json": false})
 	if err != nil {
-		return c.usageError(err.Error(), usageDelegate)
+		return c.usageErrors(err, usageDelegate)
 	}
 	if f.help {
 		fmt.Fprint(c.stdout, usageDelegate+delegateHelp+delegationExitHelp)
@@ -800,66 +846,74 @@ func (c *cli) delegate(args []string) int {
 	}
 	var children []proto.AgentSpawnChild
 	var presetNames []string
+	briefs := make([]delegation.Brief, len(f.args))
+	cwds := make([]string, len(f.args))
 	wtNames := make([]string, len(f.args))
 	used := map[string]bool{}
 	usedWorktrees := map[string]bool{}
-	current := delegationCurrent(c.env)
-	workDir := ""
+	workDir, workDirRead := "", false
+	// Check every brief before acting on any, and report all their problems.
+	var problems usageProblems
 	for i, file := range f.args {
-		b, err := c.delegateBrief(file, f)
-		if err != nil {
-			return c.usageError(err.Error(), usageDelegate)
+		b, briefProblems := c.delegateBrief(file, f)
+		if len(briefProblems) > 0 {
+			problems = append(problems, briefProblems...)
+			continue
 		}
+		label := briefLabel(file)
+		problem := func(msg string) { problems = append(problems, label+": "+msg) }
 		if b.Name == "" {
 			b.Name = delegation.DefaultName(b.Body, file)
 		}
 		if !proto.ValidDelegationName(b.Name) || used[b.Name] {
-			return c.usageError("provide a usable, unique delegation name", usageDelegate)
+			problem("provide a usable, unique delegation name")
 		}
 		used[b.Name] = true
 		if b.Preset == "" {
-			return c.usageError("preset is required", usageDelegate)
-		}
-		if _, code := resolveDelegatePreset(b.Preset, nil); code == 2 {
-			return c.usageError("invalid preset", usageDelegate)
+			problem("preset is required")
+		} else if _, code := resolveDelegatePreset(b.Preset, nil); code == 2 {
+			problem("invalid preset")
 		}
 		if len(delegation.Prompt(b.Name, 1, b.Body, "", b.Writes)) > proto.MaxSpawnPromptBytes {
-			return c.usageError("prompt is too large", usageDelegate)
+			problem("prompt is too large")
 		}
-
 		wtName := b.Worktree
 		if wtName == "auto" {
 			wtName = b.Name
 		}
-		cwd := ""
-		if wtName != "" {
-			if !proto.ValidWorktreeName(wtName) {
-				return c.usageError("invalid worktree name", usageDelegate)
+		switch {
+		case wtName == "":
+			if cwds[i], err = c.spawnCwd(b.CWD); err != nil {
+				problem("cwd is unavailable")
 			}
-			if usedWorktrees[wtName] {
-				return c.usageError("duplicate worktree in batch", usageDelegate)
-			}
+		case !proto.ValidWorktreeName(wtName):
+			problem("invalid worktree name")
+		case usedWorktrees[wtName]:
+			problem("duplicate worktree in batch")
+		default:
 			usedWorktrees[wtName] = true
 			wtNames[i] = wtName
-			if workDir == "" {
-				workDir = c.env.getwd()
+			if !workDirRead {
+				workDir, workDirRead = c.env.getwd(), true
 				if !path.IsAbs(workDir) {
-					return c.usageError("cwd is unavailable", usageDelegate)
+					problem("cwd is unavailable")
 				}
 			}
-		} else {
-			cwd, err = c.spawnCwd(b.CWD)
-			if err != nil {
-				return c.usageError("cwd is unavailable", usageDelegate)
-			}
 		}
+		briefs[i] = b
+	}
+	if len(problems) > 0 {
+		return c.usageErrors(problems, usageDelegate)
+	}
+	current := delegationCurrent(c.env)
+	for i, b := range briefs {
 		if old, ok := current[b.Name]; ok {
 			if !c.delegationClosed(old) {
 				return c.delegationFailure("delegation name is in use: "+b.Name, "phroura send "+b.Name+" <brief>")
 			}
 			c.stderr.printf("phroura: replacing closed delegation %s\n", b.Name)
 		}
-		children = append(children, proto.AgentSpawnChild{Name: b.Name, CWD: cwd, Round: 1, Writes: b.Writes, Checks: b.Checks, Prompt: delegation.Prompt(b.Name, 1, b.Body, "", b.Writes)})
+		children = append(children, proto.AgentSpawnChild{Name: b.Name, CWD: cwds[i], Round: 1, Writes: b.Writes, Checks: b.Checks, Prompt: delegation.Prompt(b.Name, 1, b.Body, "", b.Writes)})
 		presetNames = append(presetNames, b.Preset)
 		f.briefs = append(f.briefs, b.Body)
 	}
@@ -1231,7 +1285,7 @@ func (c *cli) sendDelegation(args []string) int {
 	defer c.captureSensitiveOutput()()
 	f, err := parseDelegateFlags(args, flagSpec{"writes": true, "check": true, "changes": false, "wait": true, "timeout": true, "no-check": false, "json": false})
 	if err != nil {
-		return c.usageError(err.Error(), usageSend)
+		return c.usageErrors(err, usageSend)
 	}
 	if f.help {
 		fmt.Fprint(c.stdout, usageSend+sendHelp+delegationExitHelp)
@@ -1244,9 +1298,9 @@ func (c *cli) sendDelegation(args []string) int {
 	if !ok {
 		return c.delegationFailure("delegation not found", "phroura show")
 	}
-	b, err := c.delegateBrief(f.args[1], f)
-	if err != nil {
-		return c.usageError(err.Error(), usageSend)
+	b, problems := c.delegateBrief(f.args[1], f)
+	if len(problems) > 0 {
+		return c.usageErrors(problems, usageSend)
 	}
 	if b.Name != "" || b.CWD != "" || b.Worktree != "" || b.Preset != "" && b.Preset != m.Preset && b.Preset != m.Kind+"/"+m.Preset {
 		return c.usageError("send must keep the name, cwd, worktree and preset", usageSend)

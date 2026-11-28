@@ -4462,7 +4462,7 @@ sp_3c4d billing ph-billing-1 running
 - 一轮只看结果目录的第 1 回合，就是父 agent 发的那一条。用户在窗格里接着打的回合记为 `userTurns`，不唤醒父 agent，用 `show --turn N` 读。
 - 状态：`launching`（卡片和启动）→ `working` ⇄ `needs_user` → 结束；`send` 开始下一轮。记录随 §6.11 清理，会话结束 24 小时后删除，在那之前都可以 `send`。
 
-**简报**是文件，或用 `-` 从 stdin 读。文件以 `key: value` 行开头、并且在第一个恰好是 `---` 的行之前每个非空行都是这种形式时，那一段是头部，之后是正文；否则整个文件都是正文，所以以 Markdown 分隔线开头的正文不会被误读。头部用标准库解析，不是 YAML。未知的键、重复的单值键、不合规则的值都以退出码 2 退出，stderr 写出行号：拼错的 `check` 不会被悄悄丢掉。每个键都有同名的 flag，flag 优先；`--check` 可以重复，给了就整体替换头部的 `check`。
+**简报**是文件，或用 `-` 从 stdin 读。文件以 `key: value` 行开头、并且在第一个恰好是 `---` 的行之前每个非空行都是这种形式时，那一段是头部，之后是正文；否则整个文件都是正文，所以以 Markdown 分隔线开头的正文不会被误读。头部用标准库解析，不是 YAML。未知的键、重复的单值键、不合规则的值都以退出码 2 退出：拼错的 `check` 不会被悄悄丢掉。`delegate` 查完所有简报才退出，什么都不发；stderr 每个问题一行，写明简报文件（stdin 写 `stdin`）、行号和违反的规则，超了上限的写出实际的数和上限（例如 `a.md line 4: writes has 41 patterns, at most 32; cover a directory with dir/**`），父 agent 一次改完，不用去读源码。flag 的问题以 `--writes:`、`invalid --check:` 开头。每个键都有同名的 flag，flag 优先；`--check` 可以重复，给了就整体替换头部的 `check`。
 
 | 键 | 含义 |
 |---|---|

@@ -292,8 +292,50 @@ func TestDelegateCLIUsageAndExitCodes(t *testing.T) {
 		t.Fatalf("offline=%d", code)
 	}
 	bad := delegateCLIBrief(t, e, "bad.md", "preset: impl\nchek: false\n---\nTask")
-	if code, _, stderr := runCLI(t, e, "delegate", bad); code != 2 || !strings.Contains(stderr, "brief line 2") {
+	if code, _, stderr := runCLI(t, e, "delegate", bad); code != 2 || !strings.Contains(stderr, bad+" line 2: unknown key") {
 		t.Fatalf("bad brief: %d %s", code, stderr)
+	}
+}
+
+// Every brief is checked before anything is sent: one run prints all the
+// problems, each naming its brief and line, with sizes and limits.
+func TestDelegateCLIReportsEveryBriefProblem(t *testing.T) {
+	e := delegateCLIEnv(t)
+	a := delegateCLIBrief(t, e, "a.md", "preset: impl\nwrites: "+strings.Repeat("a/x, ", 32)+"a/y\n---\nTask A")
+	ok := delegateCLIBrief(t, e, "ok.md", "preset: impl\n---\nTask OK")
+	b := delegateCLIBrief(t, e, "b.md", "preset: impl\ncheck: cd x && "+strings.Repeat("y", 1100)+"\ncheck: echo\tz\n---\nTask B")
+	code, out, stderr := runCLI(t, e, "delegate", a, ok, b)
+	want := "phroura: usage: " + a + " line 2: writes has 33 patterns, at most 32; cover a directory with dir/**\n" +
+		"phroura: usage: " + b + " line 2: invalid check: 1108 bytes, at most 1024; split it into several checks\n" +
+		"phroura: usage: " + b + " line 3: invalid check: has a tab, line break or other control character\n" +
+		usageDelegate + "\n"
+	if code != 2 || out != "" || stderr != want {
+		t.Fatalf("code=%d out=%q stderr:\n%s\nwant:\n%s", code, out, stderr, want)
+	}
+	for _, tt := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"--writes", "/abs, b//c", ok}, []string{
+			`phroura: usage: --writes: invalid writes pattern "/abs": absolute; make it relative to cwd`,
+			`phroura: usage: --writes: invalid writes pattern "b//c": has an empty segment`,
+		}},
+		{[]string{"--check", strings.Repeat("y", 2000), ok}, []string{"phroura: usage: invalid --check: 2000 bytes, at most 1024; split it into several checks"}},
+		{[]string{"--name", "one", ok, ok}, []string{"phroura: usage: --name requires a single brief"}},
+	} {
+		code, _, stderr := runCLI(t, e, append([]string{"delegate"}, tt.args...)...)
+		if code != 2 || stderr != strings.Join(tt.want, "\n")+"\n"+usageDelegate+"\n" {
+			t.Errorf("%q: code=%d stderr:\n%s", tt.args, code, stderr)
+		}
+	}
+	// send reports a brief's problems the same way.
+	delegateCLIWriteMeta(t, e, delegateCLIMeta(e, 1, "task"), "")
+	s := delegateCLIBrief(t, e, "s.md", "writes: a, /b\ncheck: \n---\nMore")
+	code, _, stderr = runCLI(t, e, "send", "task", s)
+	want = "phroura: usage: " + s + ` line 1: invalid writes pattern "/b": absolute; make it relative to cwd` + "\n" +
+		"phroura: usage: " + s + ` line 2: empty value for "check"` + "\n" + usageSend + "\n"
+	if code != 2 || stderr != want {
+		t.Fatalf("send: code=%d stderr:\n%s\nwant:\n%s", code, stderr, want)
 	}
 }
 

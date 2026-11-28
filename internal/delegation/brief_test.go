@@ -29,11 +29,11 @@ func TestParseBrief(t *testing.T) {
 		{name: "unknown", input: "preset: impl\nchek: test\n---\n", header: true, line: 2, msg: `unknown key "chek"`},
 		{name: "duplicate", input: "name: one\n\nname: two\n---\n", header: true, line: 3, msg: `duplicate key "name"`},
 		{name: "empty", input: "writes: \n---\n", header: true, line: 1, msg: `empty value for "writes"`},
-		{name: "invalid writes", input: "name: task\nwrites: ../x\n---\n", header: true, line: 2, msg: `invalid writes pattern "../x"`},
+		{name: "invalid writes", input: "name: task\nwrites: ../x\n---\n", header: true, line: 2, msg: `invalid writes pattern "../x": has a . or .. segment`},
 		{name: "invalid name", input: "name: sp_task\n---\n", header: true, line: 1, msg: "invalid name"},
 		{name: "invalid preset", input: "preset: a/b/c\n---\n", header: true, line: 1, msg: "invalid preset"},
 		{name: "empty preset part", input: "preset: /b\n---\n", header: true, line: 1, msg: "invalid preset"},
-		{name: "invalid check", input: "check: echo\tx\n---\n", header: true, line: 1, msg: "invalid check command"},
+		{name: "invalid check", input: "check: echo\tx\n---\n", header: true, line: 1, msg: "invalid check: has a tab, line break or other control character"},
 		{name: "invalid worktree", input: "worktree: ../bad\n---\n", header: true, line: 1, msg: "invalid worktree name"},
 		{name: "cwd and worktree", input: "cwd: sub\nworktree: feat\n---\n", header: true, line: 2, msg: "cannot set both cwd and worktree"},
 		{name: "worktree and cwd", input: "worktree: auto\ncwd: sub\n---\n", header: true, line: 2, msg: "cannot set both cwd and worktree"},
@@ -72,6 +72,49 @@ func TestParseBrief(t *testing.T) {
 	_, err := ParseBrief([]byte(strings.Repeat("check: true\n", proto.MaxDelegationChecks+1) + "---\n"))
 	if err == nil {
 		t.Fatal("excess checks accepted")
+	}
+}
+
+// A brief with several problems reports all of them at once, in line order,
+// each with its line, and limits with the actual size.
+func TestParseBriefReportsEveryProblem(t *testing.T) {
+	var writes []string
+	for i := range 41 {
+		writes = append(writes, fmt.Sprintf("src/f%d.ts", i))
+	}
+	writes[3] = "/abs"
+	input := "preset: codex/impl\n" +
+		"chek: x\n" +
+		"writes: " + strings.Join(writes, ", ") + "\n" +
+		"check: cd frontend && npx vitest run " + strings.Repeat("tests/unit/a.test.ts ", 120) + "\n" +
+		strings.Repeat("check: true\n", proto.MaxDelegationChecks+2) +
+		"---\nBody\n"
+	_, err := ParseBrief([]byte(input))
+	var errs BriefErrors
+	if !errors.As(err, &errs) {
+		t.Fatalf("error = %#v", err)
+	}
+	var got []string
+	for _, e := range errs {
+		got = append(got, fmt.Sprintf("%d %s", e.Line, e.Msg))
+	}
+	checkLen := len("cd frontend && npx vitest run " + strings.Repeat("tests/unit/a.test.ts ", 120))
+	want := []string{
+		`2 unknown key "chek"`,
+		"3 writes has 41 patterns, at most 32; cover a directory with dir/**",
+		`3 invalid writes pattern "/abs": absolute; make it relative to cwd`,
+		fmt.Sprintf("4 invalid check: %d bytes, at most 1024; split it into several checks", checkLen-1),
+		fmt.Sprintf("%d more than %d checks", 5+proto.MaxDelegationChecks, proto.MaxDelegationChecks),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("errors:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if !strings.HasPrefix(err.Error(), "brief line 2: unknown key") || strings.Count(err.Error(), "\n") != len(want)-1 {
+		t.Fatalf("Error() = %q", err.Error())
+	}
+	var first *BriefError
+	if !errors.As(err, &first) || first.Line != 2 {
+		t.Fatalf("errors.As(*BriefError) = %#v", first)
 	}
 }
 

@@ -148,3 +148,41 @@ func TestVerdictSettled(t *testing.T) {
 		}
 	}
 }
+
+// The problems name the rule broken and, for a limit, the size and the limit;
+// the CLI prints them so that a parent agent can fix a brief without reading
+// the source.
+func TestDelegationProblems(t *testing.T) {
+	for _, tt := range []struct{ pattern, want string }{
+		{"src/**", ""}, {"docs/", ""}, {"a/**/b?.[ch]", ""},
+		{"", "empty pattern"},
+		{strings.Repeat("a", 300), "300 bytes, at most 256"},
+		{"a\tb", "has a control character"},
+		{"/root", "absolute; make it relative to cwd"},
+		{"a//b", "has an empty segment"},
+		{"a/../b", "has a . or .. segment"},
+		{"a/./b", "has a . or .. segment"},
+		{"[", "malformed glob"},
+	} {
+		if got := WritesPatternProblem(tt.pattern); got != tt.want {
+			t.Errorf("WritesPatternProblem(%q) = %q, want %q", tt.pattern, got, tt.want)
+		}
+		if ValidWritesPattern(tt.pattern) != (tt.want == "") {
+			t.Errorf("ValidWritesPattern(%q) disagrees with its problem", tt.pattern)
+		}
+	}
+	for _, tt := range []struct{ check, want string }{
+		{"cd frontend && npx vitest run", ""},
+		{strings.Repeat("x", MaxDelegationCheckBytes), ""},
+		{" ", "empty command"},
+		{strings.Repeat("x", 2431), "2431 bytes, at most 1024; split it into several checks"},
+		{"echo\tx", "has a tab, line break or other control character"},
+	} {
+		if got := CheckCommandProblem(tt.check); got != tt.want {
+			t.Errorf("CheckCommandProblem(%.20q) = %q, want %q", tt.check, got, tt.want)
+		}
+		if ValidCheckCommand(tt.check) != (tt.want == "") {
+			t.Errorf("ValidCheckCommand(%.20q) disagrees with its problem", tt.check)
+		}
+	}
+}
