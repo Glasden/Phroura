@@ -9,7 +9,7 @@ import (
 
 func TestLaunchProtocolVectors(t *testing.T) {
 	vectors := chatSectionVectors(t, "### 6.26 ", "### 6.27 ")
-	values := []any{&LaunchSetParams{}, &LaunchSetResult{}, &LaunchGetParams{}, &LaunchGetResult{}, &LaunchGetResult{}, &LaunchStartParams{}, &LaunchStartParams{}, &LaunchStartResult{}}
+	values := []any{&LaunchSetParams{}, &LaunchSetResult{}, &LaunchGetParams{}, &LaunchGetResult{}, &LaunchGetResult{}, &LaunchStartParams{}, &LaunchStartParams{}, &LaunchStartParams{}, &LaunchStartResult{}}
 	if len(vectors) != len(values) {
 		t.Fatalf("vectors = %d, want %d", len(vectors), len(values))
 	}
@@ -24,6 +24,15 @@ func TestLaunchProtocolVectors(t *testing.T) {
 		d, ok := DefaultLaunch(a.Kind)
 		if !ok || a.Command != d.Command || a.Resume != d.Resume || !slices.Equal(a.Roots, d.Roots) || a.Source != "default" {
 			t.Fatalf("default differs from protocol: %s", a.Kind)
+		}
+	}
+	var set LaunchSetParams
+	if err := json.Unmarshal(vectors[0], &set); err != nil || set.Coordinator == nil || set.Coordinator.System != DefaultCoordinatorSystem {
+		t.Fatalf("protocol's coordinator example is not DefaultCoordinatorSystem: %v", err)
+	}
+	for _, a := range defaults.Agents {
+		if !slices.Equal(a.Roles, LaunchRoles(a.Kind)) {
+			t.Fatalf("protocol's roles for %s = %v, want %v", a.Kind, a.Roles, LaunchRoles(a.Kind))
 		}
 	}
 	for _, method := range []string{MethodLaunchSet, MethodLaunchGet, MethodLaunchStart} {
@@ -102,6 +111,47 @@ func TestLaunchValidation(t *testing.T) {
 		{Kind: AgentClaude, Command: "claude", Resume: "no-placeholder", Roots: []string{"~", "/srv/*", "~/profiles/*"}},
 	} {
 		if e := a.Validate(); e != nil {
+			t.Fatal(e)
+		}
+	}
+}
+
+func TestLaunchCoordinator(t *testing.T) {
+	for _, a := range Agents {
+		want := a.Kind == AgentClaude
+		if CanCoordinate(a.Kind) != want || (len(LaunchRoles(a.Kind)) == 1) != want {
+			t.Fatalf("CanCoordinate(%s) = %v, want %v", a.Kind, CanCoordinate(a.Kind), want)
+		}
+		if a.CoordinatorFlag != "" && a.CoordinatorWait != WaitBackground {
+			t.Fatalf("%s has a coordinator flag but polls", a.Kind)
+		}
+	}
+	if CanCoordinate("unknown") || LaunchRoles("unknown") != nil {
+		t.Fatal("unknown kind can coordinate")
+	}
+	ok := LaunchStartParams{Agent: AgentClaude, CWD: "~", Role: RoleCoordinator, Resume: "8f3c2a1b-0000-4000-8000-000000000000"}
+	if e := ok.Validate(); e != nil {
+		t.Fatal(e)
+	}
+	for _, p := range []LaunchStartParams{
+		{Agent: AgentClaude, CWD: "~", Role: "worker"},
+		{Agent: AgentCodex, CWD: "~", Role: RoleCoordinator},
+		{Agent: AgentAgy, CWD: "~", Role: RoleCoordinator},
+	} {
+		if e := p.Validate(); e == nil || e.Code != CodeInvalidParams {
+			t.Fatalf("invalid role accepted: %+v", p)
+		}
+	}
+	config, _ := DefaultLaunch(AgentClaude)
+	for _, s := range []string{"", "a\x00b", "a\xffb", strings.Repeat("a", MaxSpawnSystemBytes+1)} {
+		p := LaunchSetParams{Agents: []LaunchConfig{config}, Coordinator: &LaunchCoordinator{System: s}}
+		if e := p.Validate(); e == nil || e.Code != CodeInvalidParams {
+			t.Fatalf("invalid coordinator text accepted: %q", s[:min(len(s), 8)])
+		}
+	}
+	for _, s := range []string{DefaultCoordinatorSystem, "多行\n说明", strings.Repeat("a", MaxSpawnSystemBytes)} {
+		p := LaunchSetParams{Agents: []LaunchConfig{config}, Coordinator: &LaunchCoordinator{System: s}}
+		if e := p.Validate(); e != nil {
 			t.Fatal(e)
 		}
 	}

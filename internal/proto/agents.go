@@ -215,6 +215,11 @@ type AgentSpec struct {
 	// wait): WaitBackground only after its wake-up was measured (spike W1),
 	// else WaitPoll.
 	CoordinatorWait string
+	// CoordinatorFlag appends to its system prompt, the text being the next
+	// argument (ADR-0130). Set only where resuming keeps a conversation's first
+	// system prompt and a repeated flag adds no second copy, measured as S41
+	// did: a coordinator must stay one across resume and /clear.
+	CoordinatorFlag string
 	// Interrupt is how stop interrupts a round of it (phase 3).
 	Interrupt AgentInterrupt
 }
@@ -247,6 +252,13 @@ const (
 
 // NoInterrupt is a kind that cannot be interrupted by stop.
 var NoInterrupt = AgentInterrupt{TUIKey: InterruptNone, TUIConfirm: InterruptNone, ExecSignal: InterruptNone, ExecResult: InterruptNone}
+
+// CanCoordinate says whether a coordinator session of kind can be opened
+// (ADR-0130): it waits in the background and has a CoordinatorFlag.
+func CanCoordinate(kind string) bool {
+	spec, ok := LookupAgent(kind)
+	return ok && spec.CoordinatorWait == WaitBackground && spec.CoordinatorFlag != ""
+}
 
 // CoordinatorWaitOf is kind's way of waiting as a coordinator; WaitPoll for an
 // unknown kind or one that declares none: at worst it costs turns, it never
@@ -307,6 +319,8 @@ var Agents = []AgentSpec{
 		// Background Bash wakes an idle session without touching a draft (W1).
 		// Esc waits for S-stop: on the folder-trust dialog it exits.
 		CoordinatorWait: WaitBackground,
+		// S41: resume keeps the first request's system prompt; /clear takes the flag.
+		CoordinatorFlag: "--append-system-prompt",
 		Interrupt:       AgentInterrupt{TUIKey: InterruptNone, TUIConfirm: InterruptByTranscript, ExecSignal: "INT", ExecResult: InterruptReadsAborted},
 	},
 	{

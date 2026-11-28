@@ -297,7 +297,7 @@ void main() {
     final block = copies['6.26.0'] as String;
     expect(File('../../docs/protocol.md').readAsStringSync(), contains(block));
     final examples = _objects(block);
-    expect(examples, hasLength(8));
+    expect(examples, hasLength(9));
     for (final index in [3, 4]) {
       final input = examples[index];
       final result = LaunchGetResult.fromJson(input);
@@ -305,6 +305,8 @@ void main() {
       expect(result.agents.map((a) => a.kind), result.order);
       expect(result.agents.map((a) => a.source), everyElement(index == 3 ? 'terminal' : 'default'));
       expect(result.agents.first.roots, ['~/.claude', '~/.claude-profiles/*']);
+      expect(result.agents.first.roles, ['coordinator']);
+      expect(result.agents[1].roles, isEmpty);
       expect(result.agents[1].command, index == 3 ? 'command codex --yolo' : 'codex --no-daemon');
       expect(
         result.agents[1].resume,
@@ -315,18 +317,19 @@ void main() {
       expect(result.toJson(), expected);
       expect(LaunchGetResult.fromJson(result.toJson()).toJson(), expected);
     }
-    for (final index in [5, 6]) {
+    for (final index in [5, 6, 7]) {
       final params = LaunchStartParams.fromJson(examples[index]);
       expect(params.toJson(), examples[index]);
       expect(LaunchStartParams.fromJson(params.toJson()).toJson(), examples[index]);
-      expect(params.resume, index == 5 ? isNull : '0199a1b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b');
-      expect(params.cols, index == 5 ? isNull : 120);
-      expect(params.rows, index == 5 ? isNull : 36);
+      expect(params.resume, index == 6 ? '0199a1b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b' : isNull);
+      expect(params.role, index == 7 ? 'coordinator' : isNull);
+      expect(params.cols, index == 6 ? 120 : isNull);
+      expect(params.rows, index == 6 ? 36 : isNull);
     }
-    final started = LaunchStartResult.fromJson(examples[7]);
+    final started = LaunchStartResult.fromJson(examples[8]);
     expect(started.name, 'ph-proj-2');
-    expect(started.toJson(), examples[7]);
-    expect(LaunchStartResult.fromJson(started.toJson()).toJson(), examples[7]);
+    expect(started.toJson(), examples[8]);
+    expect(LaunchStartResult.fromJson(started.toJson()).toJson(), examples[8]);
   });
   test('tmux.killSession snapshot identity roundtrips verbatim (§6.5)', () {
     final block = copies['6.5.2'] as String;

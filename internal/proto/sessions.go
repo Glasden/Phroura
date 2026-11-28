@@ -118,6 +118,8 @@ type AgentSession struct {
 	UpdatedAt      string `json:"updatedAt"`
 	Root           string `json:"root"`
 	TranscriptPath string `json:"transcriptPath"`
+	// Role is the conversation's role from roles.json (§6.7, ADR-0130).
+	Role string `json:"role,omitempty"`
 }
 
 // SessionsListResult is sessions.list's result.

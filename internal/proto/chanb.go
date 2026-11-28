@@ -180,6 +180,9 @@ type TmuxSession struct {
 	Spawn *TmuxSpawn `json:"spawn,omitempty"`
 	// Unclaimed counts unread current delegation rounds whose child sessions are gone.
 	Unclaimed int `json:"unclaimed,omitempty"`
+	// Role is RoleCoordinator on a coordinator session (§6.5, ADR-0130); a
+	// client ignores a value it does not know.
+	Role string `json:"role,omitempty"`
 }
 
 // TmuxWindow is a window of a session.

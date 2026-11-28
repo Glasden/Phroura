@@ -8,10 +8,14 @@ class LaunchAgent {
     this.resume,
     this.roots = const [],
     required this.source,
+    this.roles = const [],
   });
   final String kind, command;
   final String? resume;
   final List<String> roots;
+
+  /// Roles its sessions can be started in; "coordinator" is the one known (ADR-0130).
+  final List<String> roles;
 
   /// "terminal" or "default"; retain unknown future values.
   final String source;
@@ -21,6 +25,7 @@ class LaunchAgent {
     resume: j['resume'] as String?,
     roots: List<String>.from(j['roots'] as List? ?? const []),
     source: j['source'] as String,
+    roles: List<String>.from(j['roles'] as List? ?? const []),
   );
   JsonMap toJson() => {
     'kind': kind,
@@ -28,6 +33,7 @@ class LaunchAgent {
     if (resume != null) 'resume': resume,
     'roots': roots,
     'source': source,
+    if (roles.isNotEmpty) 'roles': roles,
   };
 }
 
@@ -50,14 +56,19 @@ class LaunchGetResult {
 
 /// The server selects the command and session name; resume is a conversation ID.
 class LaunchStartParams {
-  const LaunchStartParams({required this.agent, required this.cwd, this.resume, this.cols, this.rows});
+  const LaunchStartParams({required this.agent, required this.cwd, this.resume, this.role, this.cols, this.rows});
   final String agent, cwd;
   final String? resume;
+
+  /// "coordinator" opens a coordinator session (ADR-0130); a resume needs the
+  /// conversation to be one already.
+  final String? role;
   final int? cols, rows;
   factory LaunchStartParams.fromJson(JsonMap j) => LaunchStartParams(
     agent: j['agent'] as String,
     cwd: j['cwd'] as String,
     resume: j['resume'] as String?,
+    role: j['role'] as String?,
     cols: j['cols'] as int?,
     rows: j['rows'] as int?,
   );
@@ -65,6 +76,7 @@ class LaunchStartParams {
     'agent': agent,
     'cwd': cwd,
     if (resume != null) 'resume': resume,
+    if (role != null) 'role': role,
     if (cols != null) 'cols': cols,
     if (rows != null) 'rows': rows,
   };

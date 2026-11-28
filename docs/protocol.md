@@ -71,6 +71,8 @@ Windows 本机：Phroura 终端                          服务器
   bin/phroura                       0755  helper
   claude-plugin/                    0700  Claude Code 的 Phroura 插件（§7.6 的插件目标，ADR-0038），setup 建，serve 随 helper 更新
   launch.json                       0600  桌面同步过来的启动设置（§6.26，ADR-0068），serve 写
+  coordinator.md                    0600  协调者会话追加的说明（§6.26，ADR-0130），serve 在 `launch.start` 带 `role` 时写
+  roles.json                        0600  当过协调者的对话（§6.5，ADR-0130），serve 写
   presets.json                      0600  桌面发布过来的子代理预设（§6.30，ADR-0093），serve 写；手机代接和无人代接照它定级别（ADR-0097）
   steer.json                        0600  setup 把 Codex 的提交和弦写进哪个 `config.toml`、在什么时刻（§7.6，ADR-0098），setup 写；serve 据此判断进程要不要重开
   prices.json                       0600  用户自己写的价目，覆盖或补充内嵌的（§6.35，ADR-0101），Phroura 不写
@@ -1247,6 +1249,13 @@ hello 之后，serve 立即执行一次清理（§6.11），并在后台检查�
 
 - `spawn`：可选，这个会话是 `agent.launch` 建的子会话时才有：`{"id": "sp_1a2b", "parent": "$3", "name": "auth", "preset": "impl", "state": "starting", "reason": "no_signal"}`。`preset` 可选，取自 `@phroura-preset`，只作显示。委派（ADR-0027）另有 `round`、`verdict` 和 `unread`，取自结果目录：`verdict` 按 §7.8 的表算，check 只读 `checks.json`，还没有时声明 `done` 显示为 `claimed`；`unread` 为 `true` 表示这一轮结束超过 60 秒，既没有 `announced`，也没有等待进程持有它的租约（`LOCK_SH|LOCK_NB` 拿得到），父 agent 的唤醒可能丢了。终端据此在父会话那一行显示"有未读结果"。前三个取自它的 tmux 用户选项，`state`、`reason`（可选）是 serve 按 §6.12 算的。`parent` 是父会话的 tmux session ID，父会话改名不受影响。终端用它把子会话归到父会话下面、计算硬上限（§5.3）、标记需要处理的会话，以及显示 `exec` 模式的左栏状态（§6.12）。
 - `unclaimed`：可选的正整数，0 时省略（ADR-0129）。父会话是这个会话、子会话已经不在了（被关掉或被自动关闭，ADR-0018、0019）的委派里，当前一轮 `unread` 的个数，规则同 `spawn.unread`。子会话还在的委派照旧由它自己的 `spawn.unread` 表示，不重复计。只算父会话的 tmux server 就是这次快照的 server（`parentSocket`、`serverPid`、`serverStart` 都对得上，规则同 §6.12 的"父会话"）的轮次。终端把它加到这个会话那一行的"有未读结果"上（DESIGN §9.2 的"有更新"）。serve 按结果目录的修改时间缓存，结束了的轮次不每次重算。新增可选字段，不升协议版本。
+- `role`：可选，现在只有 `"coordinator"`（协调者会话，ADR-0130）。会话里有能当协调者的 agent（`proto.Agents` 的 `CoordinatorWait` 是 `background`、有 `CoordinatorFlag`；现在只有 Claude Code），并且这个 agent 满足下面一条时给：
+  - 会话有用户选项 `@phroura-role`、值是 `coordinator`，并且从 `pane_pid` 到 agent 进程这一串里，有一个进程的 argv（`/proc/<pid>/cmdline`，读不了当作没有）里有一项等于 `CoordinatorFlag`（Claude 是 `--append-system-prompt`）。启动命令的包装器丢掉了参数时说明也没送到，不给。
+  - 它的 `sessionId` 记在 `roles.json` 里（下面）。这一条不要求 `@phroura-role`：Claude 恢复时沿用对话第一次请求时的系统提示词，不管在哪个会话里恢复、带没带参数（S41）。
+
+  会话里几个窗格有 agent 时，任一个满足就给。用户在同一个 tmux 会话里退出协调者、手动再开一个 agent，两条都不满足就不再给。
+  - **记下**：快照里一个会话有 `role`、给出它的那个 agent 有 `sessionId` 时，serve 把 `{"agent": "claude", "id": "<sessionId>", "role": "coordinator", "at": "<RFC 3339，UTC，精确到秒>"}` 加进 `~/.phroura/roles.json`。`/clear` 换出的新对话照样加上：进程是同一个，argv 还带着参数（S41）。文件是一行 JSON `{"version": 1, "conversations": [...]}`，按加入的先后排，同一 `agent` 和 `id` 只有一条，`at` 是第一次记下的时刻；超过 512 条时去掉最前面的。只在多了一条时写：同目录临时文件再 rename，0600；`~/.phroura` 或文件是符号链接、属主不是当前用户时不写（同 `launch.json`，§6.26），写不了下次快照再试。读的时候文件不存在、不是当前用户拥有的常规文件（不跟随符号链接）、超过 128 KiB、`version` 不是 1 或解析不了，都当作空；`agent` 不是已知的 kind、`id` 不过 `ValidAgentSessionID`、`role` 不认识的条目跳过。serve 按文件的修改时间缓存。
+  - 新增可选字段，不升协议版本；手机忽略。
 - 窗格的 `agent`：serve 从 `pane_pid` 沿子进程往下找，按 §5.2 的识别规则取离窗格最近的一个 agent 进程（按层广度优先，同一层取 pid 小的）。不用 `pane_current_command` 判断：前台进程是包装器（账号切换工具、shim）时，它不是 agent 的名字（ADR-0006）。
 - `agent` 的 `state`、`sessionId`、`transcriptPath`（都可选，ADR-0034）：这个 agent 的自述状态和当前对话，serve 按适配器从 agent 的内部文件读会话、读文件或屏幕得出状态，读不到的字段各自省略。`{"kind": "claude", "pid": 4712, "state": "waiting", "sessionId": "8f3c2a1b-…", "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a1b-….jsonl"}`。
   - `state` 是 `idle`、`running`、`waiting` 之一（§5.5 的同名状态）。它和 hook 报的状态说的是同一件事，来源不同：hook 是事件，会漏（终端没连着、Esc 关掉提示框、打断一轮都不触发 hook）；这里是 agent 进程此刻自己写的，或 serve 在当前屏幕上认出的。终端按"后到的为准"合并两者，见 §5.5 的"自述状态"。
@@ -1407,6 +1416,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `id` 必须匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`（Claude Code 和 Codex 的会话 ID 都是 UUID）。拼出的恢复命令会在 shell 里执行，而 `id` 来自文件名、记录内容或 hook，按不可信处理：serve 跳过 `id` 不合规则的记录；终端拼命令前再查一次，hook 报来的 `agent.sessionId` 也一样，不合规则就不提供恢复。
 - `since` 按 `updatedAt` 过滤；结果按 `updatedAt` 从新到旧排，最多 `limit` 条（默认 200，上限 1000），编码后整条响应超过单条消息上限（§4.1）时从旧的一端截掉。
 - `title` 去掉控制字符、连续空白并成一个空格，截断到 80 字符。终端照样按不可信文本显示。
+- `role`：可选，这个对话记在 `roles.json` 里时给它的角色，现在只有 `"coordinator"`（§6.5，ADR-0130）。客户端据此把它恢复成协调者会话（`launch.start` 带 `role`，§6.26）。
 - 按 agent 写适配器，目前四个：
   - **Claude Code**：`<root>/projects/*/*.jsonl`（子目录里的子代理记录不算），`id` 是文件名去掉 `.jsonl`。`cwd` 和 `startedAt` 取开头第一条带它们的记录（目录名的编码有损，不可靠）；`updatedAt` 取结尾最后一条带 `timestamp` 的记录，没有就用 mtime。`title` 依次取（同 Claude Code 自己的顺序）：用户 `/rename` 起的名字，结尾里最后一条 `type: "custom-title"` 的 `customTitle`；Claude 写的标题，结尾里最后一条 `type: "ai-title"` 的 `aiTitle`；`type: "summary"` 的 `summary`；开头里第一条用户消息（`type: "user"`，不是 `isMeta`、`isSidechain`，内容是字符串或第一个 `text` 块，不以 `<` 开头）。Claude 在回合结束时把 `custom-title`、`ai-title` 再写一遍到结尾，一个长回合里它们会被挤出结尾的窗口；带图的第一条消息一行就能超过开头的窗口。所以结尾里两种标题都没有时，从文件开头往下逐行找第一条 `custom-title` 或 `ai-title`（优先前者）和第一条用户消息，最多读 2 MiB，两样都找到就停：Claude 第一次写标题是在第一条消息和随它附带的内容之后，实测都在开头 1.7 MiB 以内（2026-11-23）。开头读不到 `cwd` 的文件跳过。读到的记录（头尾两段）的 `entrypoint` 全以 `sdk-` 开头（`claude -p`、SDK，交互式是 `cli`）的也跳过，和 Codex 的 `exec` 一样：对话归发起它的程序，列出来的话每派发一次就多一行。其中也有别的 `entrypoint` 的照常列出：用户自己的对话被脚本续接过，还是用户的。默认的恢复命令是 `claude --resume <id>`。
   - **Codex**：`<root>/sessions/**/rollout-*.jsonl`，首行 `type: "session_meta"` 的 `payload` 里有 `id`、`cwd`、`timestamp`（作 `startedAt`）；`updatedAt` 用 mtime。`payload.source` 是对象（子代理）、为 `"exec"` 或 `"mcp"`、或带 `parent_thread_id` 的跳过。`title` 依次取：`<root>/session_index.jsonl` 里该 `id` 最后一条的 `thread_name`；`<root>/history.jsonl` 里该会话（`session_id`）第一条的 `text`。这两个索引各只读结尾最多 1 MiB。默认的恢复命令是 `codex --no-daemon resume <id>`（§5.2）。
@@ -3209,7 +3219,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 ### 6.26 `launch.set` / `launch.get` / `launch.start`
 
-启动设置在服务器上的镜像，和按它新建会话（ADR-0068）。桌面的启动命令、恢复命令和会话记录目录存在本机（ADR-0006），手机拿不到；桌面每次连上 serve 把它们发布到服务器，手机读出来显示，并请 serve 按它新建、恢复。手机不发命令行，命令和会话名由 serve 定。桌面自己新建时仍按本机设置拼命令、调 `tmux.newSession`。没有对应的 CLI，agent 调不到。
+启动设置在服务器上的镜像，和按它新建会话（ADR-0068）；协调者会话也由它新建（ADR-0130）。桌面的启动命令、恢复命令和会话记录目录存在本机（ADR-0006），手机拿不到；桌面每次连上 serve 把它们发布到服务器，手机读出来显示，并请 serve 按它新建、恢复。手机不发命令行，命令和会话名由 serve 定。桌面自己新建时仍按本机设置拼命令、调 `tmux.newSession`。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // launch.set params：桌面每次 hello 之后发一次，用户改了这几项设置时再发
@@ -3220,7 +3230,8 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
     {"kind": "pi", "command": "pi", "resume": "pi --session {id}", "roots": ["~/.pi/agent"]},
     {"kind": "agy", "command": "agy", "resume": "agy --conversation {id}", "roots": ["~/.gemini"]}
   ],
-  "order": ["claude", "codex"]
+  "order": ["claude", "codex"],
+  "coordinator": {"system": "This session is a coordinator. Hand implementation, fixes and their review to sub-agents with `phroura delegate` (assign a reviewer with `--review`), following your delegation skill. Do not edit code, read diffs or run the verification yourself; track progress, act on the reviewers' verdicts as the skill says, and report to the user. Do work yourself only when the user asks you to."}
 }
 // launch.set result
 {"changed": true}
@@ -3230,7 +3241,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 // launch.get result
 {
   "agents": [
-    {"kind": "claude", "command": "claude", "resume": "claude --resume {id}", "roots": ["~/.claude", "~/.claude-profiles/*"], "source": "terminal"},
+    {"kind": "claude", "command": "claude", "resume": "claude --resume {id}", "roots": ["~/.claude", "~/.claude-profiles/*"], "source": "terminal", "roles": ["coordinator"]},
     {"kind": "codex", "command": "command codex --yolo", "resume": "command codex --yolo resume {id}", "roots": ["~/.codex"], "source": "terminal"},
     {"kind": "pi", "command": "pi", "resume": "pi --session {id}", "roots": ["~/.pi/agent"], "source": "terminal"},
     {"kind": "agy", "command": "agy", "resume": "agy --conversation {id}", "roots": ["~/.gemini"], "source": "terminal"}
@@ -3241,7 +3252,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 // 这台服务器还没被新版桌面连过
 {
   "agents": [
-    {"kind": "claude", "command": "claude", "resume": "claude --resume {id}", "roots": ["~/.claude", "~/.claude-profiles/*"], "source": "default"},
+    {"kind": "claude", "command": "claude", "resume": "claude --resume {id}", "roots": ["~/.claude", "~/.claude-profiles/*"], "source": "default", "roles": ["coordinator"]},
     {"kind": "codex", "command": "codex --no-daemon", "resume": "codex --no-daemon resume {id}", "roots": ["~/.codex"], "source": "default"},
     {"kind": "pi", "command": "pi", "resume": "pi --session {id}", "roots": ["~/.pi/agent"], "source": "default"},
     {"kind": "agy", "command": "agy", "resume": "agy --conversation {id}", "roots": ["~/.gemini"], "source": "default"}
@@ -3252,6 +3263,8 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 // launch.start params
 {"agent": "claude", "cwd": "/home/u/proj"}
 {"agent": "codex", "cwd": "~/proj", "resume": "0199a1b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b", "cols": 120, "rows": 36}
+// 协调者会话（ADR-0130）
+{"agent": "claude", "cwd": "/home/u/proj", "role": "coordinator"}
 // launch.start result
 {"name": "ph-proj-2"}
 ```
@@ -3269,14 +3282,16 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 - `agents`：能启动的 agent 各至多一项，不重复。`command` 必填，1–4095 字节；`resume` 可选，空或省略表示这个 agent 不能恢复，可以不含 `{id}`（同桌面：照原样执行）；两者都要过 `ValidInputLine`（§6.5 `input` 的规则）。`roots` 可选，0–32 项（`MaxSessionRoots`），每项 1–4096 字节、不含控制字符，是绝对路径、`~` 或以 `~/` 开头，可以带 `*`（§6.7）；空数组或省略表示默认值。桌面发的是填上默认值之后的有效值。
 - `order`：可选，桌面项目行快捷区里 agent 的先后（不含 shell 和预设），kind 取自 `agents`，不重复。
-- 任何一项不合格、或者写出的文件会超过 64 KiB（`launch.get` 读的上限）时回 `invalid_params`，什么都不写。
-- 写 `~/.phroura/launch.json`：一行 JSON `{"version": 1, "at": "<RFC 3339，UTC，精确到秒>", "agents": [...], "order": [...]}`，`agents`、`order` 照参数。同目录临时文件再 rename，文件 0600；`~/.phroura` 或文件是符号链接、属主不是当前用户时回 `internal_error`，不写。`agents`、`order` 和文件里的相同时不写（`at` 不变），`changed` 为 `false`。
+- `coordinator`：可选，协调者会话的设置（ADR-0130）。`system` 是追加给协调者的说明，合法 UTF-8，不含 NUL，1 到 65536 字节（`MaxSpawnSystemBytes`）；含服务器上发布的通道 A token 或 `phone.token` 时回 `invalid_params`（不变量 3：它会进 agent 的上下文和 argv）。桌面发的是填上缺省之后的有效值；缺省是 `proto.DefaultCoordinatorSystem`，即上面例子里的那段。省略时 `launch.start` 用缺省。
+- 任何一项不合格、或者写出的文件会超过 256 KiB（`launch.get` 读的上限）时回 `invalid_params`，什么都不写。
+- 写 `~/.phroura/launch.json`：一行 JSON `{"version": 1, "at": "<RFC 3339，UTC，精确到秒>", "agents": [...], "order": [...], "coordinator": {...}}`，`agents`、`order`、`coordinator` 照参数，没给 `coordinator` 时不写这一项。同目录临时文件再 rename，文件 0600；`~/.phroura` 或文件是符号链接、属主不是当前用户时回 `internal_error`，不写。`agents`、`order`、`coordinator` 和文件里的相同时不写（`at` 不变），`changed` 为 `false`。
 - 只有桌面调用它，桌面不从服务器读回。几台桌面都连这台服务器时，后写的为准。
 
 **`launch.get`。**
 
 - `agents`：每个能启动的 agent 一项，顺序同 `order`。`source` 为 `terminal` 时各字段取自 `launch.json`，为 `default` 时取上面的默认值；`roots` 在文件里为空时取默认值，`source` 仍是 `terminal`。`resume` 为空时省略。
-- 文件不存在、读不出、超过 64 KiB、`version` 不是 1，或者不是当前用户拥有的常规文件（不跟随符号链接）时，全部取默认值。文件里不合格的一项，和文件里没有的 agent（桌面比 helper 旧时可能没有），各自取默认值。
+- `roles`：可选，这个 agent 能开成的角色，现在只有 `"coordinator"`：`proto.Agents` 里它的 `CoordinatorWait` 是 `background`、有 `CoordinatorFlag`（ADR-0130）。手机据此决定给不给"协调者"的入口。
+- 文件不存在、读不出、超过 256 KiB、`version` 不是 1，或者不是当前用户拥有的常规文件（不跟随符号链接）时，全部取默认值。文件里不合格的一项，和文件里没有的 agent（桌面比 helper 旧时可能没有），各自取默认值。
 - `order`：文件里的 `order` 里还能启动的 kind，接着是其余的、按 `proto.Agents` 的顺序。
 - `at`：文件的 `at`，全部取默认值时省略。
 - 命令和路径来自用户的设置，客户端照常按不可信文本显示。
@@ -3286,8 +3301,15 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - `agent`：能启动的 kind，否则 `invalid_params`。
 - `cwd`：同 `tmux.newSession`（绝对路径，或 `~`、以 `~/` 开头），不是已有的目录回 `not_found`。
 - `resume`：可选，要恢复的对话 ID，必须过 `ValidAgentSessionID`（§6.7），否则 `invalid_params`；这个 agent 没有恢复命令时同样回 `invalid_params`。
+- `role`：可选，现在只有 `"coordinator"`（ADR-0130），这个 agent 的 `launch.get` 里没有这个角色时回 `invalid_params`。同时带 `resume` 时，这个对话（同一 `agent`、`id`）必须记在 `roles.json` 里（§6.5），否则 `invalid_params`：普通对话不能靠恢复变成协调者（S41），标出来就是错的。
 - `cols`、`rows`：同 `tmux.newSession`。
 - 命令：按 `launch.get` 的规则取这个 agent 的启动命令；带 `resume` 时取恢复命令，把每个 `{id}` 换成它。结果再过一次 `ValidInputLine`，不过回 `invalid_params`。
+- **带 `role` 时**（ADR-0130）：
+  1. 说明取 `launch.json` 的 `coordinator.system`，没有或不合格时取 `proto.DefaultCoordinatorSystem`；含通道 A token 或 `phone.token` 时回 `invalid_params`。
+  2. 写 `~/.phroura/coordinator.md`：同目录临时文件再 rename，0600，内容相同不写；`~/.phroura` 或文件是符号链接、属主不是当前用户时回 `internal_error`。几个协调者会话共用这一份：说明在进程启动时读进去，之后改了只影响新对话（恢复的对话沿用第一次请求时的那份，S41）。
+  3. 命令后面接一个空格、`CoordinatorFlag`、一个空格和 `"$(cat '<coordinator.md 的绝对路径>')"`；恢复时也接（S41：Claude 恢复时沿用对话里的那份、不会出现两份，不接的话恢复后 `/clear` 开出的对话就没有说明了）。路径含 `'`、`\` 或控制字符时回 `internal_error`。
+  4. 登录 shell 的检查同 `agent.launch`（§6.12 第 1 步）：按 `default-shell` 选 shell，不认识的回 `unsupported`，fish 低于 3.4 回 `unsupported`（不认 `$(...)`）；整行超过 4095 字节回 `invalid_params`；再用同一个 shell 只解析不执行，不过回 `invalid_params`，shell 不在或超时跳过这一项。
+  5. `options` 另加 `@phroura-role`：`coordinator`，和 `status` 在同一次 tmux 调用里写（§6.5 的 `role` 认这个选项）。
 - 会话名：`proto.SessionName`（原来的 `view.SessionName`）。文件夹名是 `cwd` 展开、整理后的最后一段，`cwd` 就是家目录时是 `~`；其中的 `.`、`:`、`~`、`/`、`#`、`$`、`\`、空白、控制字符和格式字符换成 `_`，去掉两头的 `_`；剩下为空时，`cwd` 是 `/` 的写 `root`，否则写 `home`。名字是 `ph-<文件夹名>-<n>`，`n` 从 1 起取第一个 tmux 里还没有的；整个名字超过 64 个字符时截短文件夹名。tmux 报会话已存在（另一个客户端同时建了同名的）时 `n` 加一重试，最多 16 次，还不行回 `internal_error`。
 
   | `cwd` | 已有的会话 | 名字 |
@@ -3299,7 +3321,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
   | `/srv/my app.v2` | 无 | `ph-my_app_v2-1` |
 - 然后同 `tmux.newSession`：`input` 是上面的命令，`options` 是 `{"status": "off"}`（和桌面新建的一样，桌面挂上去时没有 tmux 的状态栏），会话建好就返回会话名，不等 agent 起来。
 - 不检查 agent 起没起来：客户端看快照里这个会话的窗格有没有认出这个 kind（§6.5），自己定超时。
-- 错误：服务器没有 tmux 回 `unsupported`；别的 tmux 失败回 `internal_error`。命令、路径不进日志和错误信息，日志只记 kind、是不是恢复和结果。
+- 错误：服务器没有 tmux 回 `unsupported`；别的 tmux 失败回 `internal_error`。命令、路径和说明不进日志和错误信息，日志只记 kind、是不是恢复、`role` 和结果。
 - 手机这把钥匙以后要限制到手机用得到的方法时（ADR-0047 第 6 条），放行 `launch.start` 和 `tmux.killSession`，不放行带 `input` 的 `tmux.newSession`。
 
 ### 6.27 `agent.models`
