@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/proto"
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
@@ -489,9 +490,11 @@ type historyBody string
 // list: gone, it shows as it was and does nothing.
 func groupSessionRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, s widget.Session, resumeDir string, menu, resumable []widget.MenuItem, nav *listNav, live bool) {
 	s = m.withParent(s)
+	s.Coordinator = m.SessionRoles[s.Name] == proto.RoleCoordinator
 	if cv, ok := g.Resumes[s.Name]; ok && s.State == widget.SessionResumable {
 		// Like a history row, the whole row resumes (§9.13): there is no
 		// session left to show.
+		s.Coordinator = cv.Role == proto.RoleCoordinator
 		r := widget.SessionRow(c, s, m.selected(s.Name), resumable)
 		if !live {
 			return
@@ -499,7 +502,7 @@ func groupSessionRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, s widget
 		nav.row(r.Row)
 		switch {
 		case (r.Row.Clicked() || r.Resume || r.Menu == resumableResume) && !m.NoTmux:
-			m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: cmp.Or(cv.CWD, resumeDir), Agent: cv.Agent, ID: cv.ID})
+			m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: cmp.Or(cv.CWD, resumeDir), Agent: cv.Agent, ID: cv.ID, Role: cv.Role})
 		case r.Menu == resumableForget:
 			m.do(Action{Kind: DoForgetSession, Session: s.Name})
 		}
@@ -776,7 +779,12 @@ func historyRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, h Conversatio
 			mark = icons.Bot
 		}
 		icon(c, mark, t.Icon.Small, t.Color.TextMuted).Shrink(0)
-		text(c, title, t.Type.Small, col).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
+			text(c, title, t.Type.Small, col).SingleLine().Shrink(1).MinWidth(0)
+			if h.Role == proto.RoleCoordinator {
+				icon(c, icons.Network, t.Icon.Small, t.Color.TextMuted).Shrink(0).Label(tx.SessionCoordinator()).Tooltip(tx.SessionCoordinator())
+			}
+		})
 		// The day and the button share the row's end, the button's width,
 		// so that the row does not reflow as the pointer comes. A hidden
 		// button takes no focus: it shows as Tab reaches the row, for the
@@ -796,7 +804,7 @@ func historyRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, h Conversatio
 		})
 	})
 	if resume {
-		m.do(Action{Kind: DoResume, Project: g.Project, Dir: cmp.Or(h.CWD, g.Dir), Agent: h.Agent, ID: h.ID})
+		m.do(Action{Kind: DoResume, Project: g.Project, Dir: cmp.Or(h.CWD, g.Dir), Agent: h.Agent, ID: h.ID, Role: h.Role})
 	}
 	return row
 }

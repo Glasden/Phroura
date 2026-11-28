@@ -45,6 +45,7 @@ func defaultSettings() view.Settings {
 		NotifyWaiting: true, NotifyTurnEnd: true, NotifyRequests: true, NotifyMerge: true,
 		AgentTunnelCloseAfter: view.DefaultAgentTunnelCloseAfter,
 		Shortcuts:             view.DefaultShortcuts(), Version: version.Version, Protocol: proto.Version,
+		CoordinatorSystem: proto.DefaultCoordinatorSystem, CoordinatorDefault: true,
 	}
 	for _, m := range chana.Configurable() {
 		level := slices.Index([]chana.Level{chana.Auto, chana.Confirm, chana.Disabled}, m.Default)
@@ -59,6 +60,10 @@ func defaultSettings() view.Settings {
 
 func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	s := defaultSettings()
+	if proto.ValidCoordinatorSystem(v.CoordinatorSystem) {
+		s.CoordinatorSystem = v.CoordinatorSystem
+		s.CoordinatorDefault = v.CoordinatorSystem == proto.DefaultCoordinatorSystem
+	}
 	sub := v.Subagents
 	s.Subagents = view.Subagents{
 		Off: sub.Enabled.Present && !sub.Enabled.V, Visibility: maps.Clone(sub.Visibility), VisibilityKept: maps.Clone(sub.VisibilityKept),
@@ -244,6 +249,7 @@ func applyServerLayer(s *view.Settings, layer localsettings.Server) {
 	v.SetTopServer(layer)
 	from := settingsFromDisk(v)
 	s.Agents, s.Quick = from.Agents, from.Quick
+	s.CoordinatorSystem, s.CoordinatorDefault = from.CoordinatorSystem, from.CoordinatorDefault
 	s.Subagents.Presets = from.Subagents.Presets
 	s.Subagents.Visibility, s.Subagents.VisibilityKept = from.Subagents.Visibility, from.Subagents.VisibilityKept
 	s.SubagentsPage = view.Settings{}.SubagentsPage
@@ -254,6 +260,7 @@ func applyServerLayer(s *view.Settings, layer localsettings.Server) {
 // edits them.
 func keepServerLayer(dst *view.Settings, src view.Settings) {
 	dst.Agents, dst.Quick = src.Agents, src.Quick
+	dst.CoordinatorSystem, dst.CoordinatorDefault = src.CoordinatorSystem, src.CoordinatorDefault
 	dst.Subagents.Presets = src.Subagents.Presets
 	dst.Subagents.Visibility, dst.Subagents.VisibilityKept = src.Subagents.Visibility, src.Subagents.VisibilityKept
 	dst.SubagentsPage = src.SubagentsPage
@@ -320,6 +327,9 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 		p.LineHeight = override(settingsLineHeights[s.LineHeight], settingsLineHeights[view.DefaultLineHeight])
 	}
 	v := localsettings.Snapshot{Appearance: p, Agents: map[string]localsettings.Agent{}}
+	if s.CoordinatorSystem != proto.DefaultCoordinatorSystem && proto.ValidCoordinatorSystem(s.CoordinatorSystem) {
+		v.CoordinatorSystem = s.CoordinatorSystem
+	}
 	v.Presets = []localsettings.SpawnPreset{}
 	sub := s.Subagents
 	if sub.Places != nil {

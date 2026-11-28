@@ -308,30 +308,56 @@ func newCards(c *ui.Context, t *theme.Tokens, m *Model, from newFrom) ui.Element
 	first := quickFirst(&m.Settings)
 	grid := ui.Grid(c).Columns(newCardColumns).Gap(theme.Space(2)).FocusGroup(ui.Horizontal).Label(tx.NewSessionRun())
 	down, up := grid.Shortcut(0, ui.KeyDown), grid.Shortcut(0, ui.KeyUp)
-	cards := make([]ui.Element, len(entries))
+	cards := make([]ui.Element, 0, len(entries)+1)
+	off := make([]bool, 0, len(entries)+1) // cards the arrows step over
 	var chosen ui.Element
 	at := -1
 	grid.Children(func() {
-		for i, e := range entries {
-			cards[i] = newCard(c.Key("card-"+e.Kind), t, e, tx)
-			if cards[i].Focused() {
-				at = i
+		for _, e := range entries {
+			card := newCard(c.Key("card-"+e.Kind), t, e, tx)
+			cards, off = append(cards, card), append(off, false)
+			if card.Focused() {
+				at = len(cards) - 1
 			}
 			if e.Kind == first {
-				chosen = cards[i]
+				chosen = card
 			}
-			if cards[i].Clicked() {
+			if card.Clicked() {
 				m.forms.newOpen[from] = false
 				m.do(Action{Kind: DoNewSession, Project: f.project(m), Dir: f.dir, Agent: e.agent()})
 			}
+			// An agent that can coordinate has a card of its coordinator
+			// session after its own (ADR-0130 §1).
+			state, ok := m.CoordinatorEntry(e.Kind)
+			if !ok {
+				continue
+			}
+			card = newCoordinatorCard(c.Key("coordinator-"+e.Kind), t, e, tx, state, m.NoTmux)
+			cards, off = append(cards, card), append(off, m.NoTmux || coordinatorWhy(tx, state) != "")
+			if card.Focused() {
+				at = len(cards) - 1
+			}
+			if card.Clicked() && state == CoordinatorAvailable && !m.NoTmux {
+				m.forms.newOpen[from] = false
+				m.do(Action{Kind: DoNewCoordinatorSession, Project: f.project(m), Dir: f.dir, Agent: e.Kind})
+			}
 		}
 	})
+	to := -1
 	switch {
 	case at < 0:
 	case down && at/newCardColumns < (len(cards)-1)/newCardColumns:
-		cards[min(at+newCardColumns, len(cards)-1)].Focus()
+		to = min(at+newCardColumns, len(cards)-1)
 	case up && at >= newCardColumns:
-		cards[at-newCardColumns].Focus()
+		to = at - newCardColumns
+	}
+	// A card that is off takes no focus: the one before it in its row does, the
+	// agent's own card before its coordinator's.
+	for to > 0 && off[to] && to%newCardColumns > 0 {
+		to--
+	}
+	if to >= 0 && !off[to] {
+		cards[to].Focus()
 	}
 	return chosen
 }
@@ -356,6 +382,56 @@ func newCard(c *ui.Context, t *theme.Tokens, e quickEntry, tx locales.Messages) 
 		icon(c, e.Icon, t.Icon.Large, t.Color.Text)
 		text(c, e.Name, t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
 	})
+}
+
+// newCoordinatorCard builds the card of e's coordinator session: as e's card, its
+// mark Network and its name the role's; off, faded, its tooltip saying why, while
+// the entry can't start one (ADR-0130 §1).
+func newCoordinatorCard(c *ui.Context, t *theme.Tokens, e quickEntry, tx locales.Messages, state CoordinatorAvailability, noTmux bool) ui.Element {
+	label := tx.NewSessionCoordinatorLabel(e.Name)
+	why := coordinatorWhy(tx, state)
+	if noTmux {
+		why = tx.SidebarNoTmuxDisabled()
+	}
+	off := why != ""
+	card := ui.ButtonBase(c).Column().Height(theme.Space(16)).MinWidth(0).Padding(0, theme.Space(1)).Gap(theme.Space(2)).
+		Radius(t.Radius.Md).AlignItems(ui.Center).Justify(ui.Center).Disabled(off).
+		Label(label).Transition(t.Motion.Colors())
+	tip := label
+	if off {
+		tip = why
+	}
+	card.Tooltip(tip)
+	pressed := !off && card.Pressed()
+	bg, scale := t.Color.StateHover, float32(1)
+	if !off && (pressed || card.Hovered() || card.FocusVisible()) {
+		bg = t.Color.StateActive
+	}
+	if pressed {
+		scale = t.Motion.PressScale
+	}
+	if off {
+		card.Opacity(t.Opacity.Dim)
+	}
+	card.Background(bg).AnimatePose(ui.Pose{Scale: scale}, ui.Animation{Duration: t.Motion.Fast.Duration, Ease: t.Motion.Fast.Ease})
+	return card.Children(func() {
+		icon(c, icons.Network, t.Icon.Large, t.Color.Text)
+		text(c, tx.NewSessionCoordinator(), t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
+	})
+}
+
+// coordinatorWhy is why a coordinator session can't be started now, "" when it
+// can.
+func coordinatorWhy(tx locales.Messages, state CoordinatorAvailability) string {
+	switch state {
+	case CoordinatorOff:
+		return tx.CoordinatorWhyOff()
+	case CoordinatorUnsynced:
+		return tx.CoordinatorWhyUnsynced()
+	case CoordinatorOffline:
+		return tx.CoordinatorWhyOffline()
+	}
+	return ""
 }
 
 // startPick closes the popover for the folder picker, which opens beside

@@ -335,7 +335,7 @@ func memberView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, key strin
 				// The agent's conversation is known: resuming it beats
 				// a new shell of the same name (§9.12).
 				m.standIn(s, own, empty(c, t, icons.SquareTerminal, tx.TerminalSessionEnded(), tx.TerminalSessionEndedDesc(), tx.TerminalResumeAgent(), func() {
-					om.do(Action{Kind: DoResume, Session: name, Project: g.Project, Dir: g.Dir, Agent: cv.Agent, ID: cv.ID})
+					om.do(Action{Kind: DoResume, Session: name, Project: g.Project, Dir: g.Dir, Agent: cv.Agent, ID: cv.ID, Role: cv.Role})
 				}))
 				return
 			}

@@ -943,6 +943,67 @@ func TestLaunchSetAfterHelloBeforeSubscriptionsReady(t *testing.T) {
 	}
 }
 
+func TestLaunchStart(t *testing.T) {
+	type launchCall struct {
+		method string
+		params proto.LaunchStartParams
+	}
+	calls := make(chan launchCall, 2)
+	subscribed, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	want := proto.LaunchStartResult{Name: "ph-repo-2"}
+	f := newFake(func(_ context.Context, req *proto.Request) (any, error) {
+		switch req.Method {
+		case proto.MethodHello:
+			return helloResult(true), nil
+		case proto.MethodTmuxSubscribe:
+			close(subscribed)
+			<-release
+			return snapshot("one"), nil
+		default:
+			call := launchCall{method: req.Method}
+			err := req.Decode(&call.params)
+			calls <- call
+			if err != nil {
+				return nil, err
+			}
+			return want, nil
+		}
+	})
+	r := newRecorder()
+	o := r.options()
+	o.Dial = f.dial
+	ctx := testContext(t)
+	c := Start(ctx, nil, o)
+	defer func() { unblock(); c.Close(); f.stopped(t) }()
+	receive(t, subscribed)
+
+	p := proto.LaunchStartParams{Agent: proto.AgentClaude, CWD: "~/repo",
+		Role: proto.RoleCoordinator, Resume: "conversation-id", Cols: 120, Rows: 36}
+	_, err := c.LaunchStart(ctx, p)
+	assertCode(t, err, proto.CodeNotReady)
+	unblock()
+	r.state(t, Ready)
+
+	invalid := p
+	invalid.Agent = proto.AgentCodex
+	_, err = c.LaunchStart(ctx, invalid)
+	assertCode(t, err, proto.CodeInvalidParams)
+	select {
+	case sent := <-calls:
+		t.Fatalf("launch.start sent an unexpected request: %+v", sent)
+	default:
+	}
+
+	result, err := c.LaunchStart(ctx, p)
+	if err != nil || result != want {
+		t.Fatalf("launch.start result = %+v, error = %v, want %+v", result, err, want)
+	}
+	if got, want := receive(t, calls), (launchCall{method: proto.MethodLaunchStart, params: p}); got != want {
+		t.Fatalf("sent %+v, want %+v", got, want)
+	}
+}
+
 // TestOutOfOrderGitTimeoutKeepsServe: serve answers git.changes and
 // git.worktrees out of order (§6.8), so one that times out only gives its
 // answer up: the connection stays open, calls after it go on, the late

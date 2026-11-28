@@ -625,6 +625,8 @@ func noticeText(tx locales.Messages, notice Notice) string {
 		return tx.NoticeWorktreeRemovedBranchUncertain(textsafe.Line(notice.Arg, 64))
 	case NoticeWorktreeRemovedWarning:
 		return tx.NoticeWorktreeRemovedWarning()
+	case NoticeCoordinatorSystem:
+		return tx.NoticeCoordinatorSystem()
 	case NoticeWorktreeCreatedNotIgnored:
 		return tx.NoticeWorktreeCreatedNotIgnored(textsafe.Line(notice.Arg, 64))
 	}

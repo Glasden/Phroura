@@ -187,7 +187,7 @@ func paletteItems(c *ui.Context, t *theme.Tokens, m *Model) []paletteItem {
 					m.Page = PageMain
 					if resume {
 						// Like its row in the left column, the session is gone.
-						m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: g.Dir, Agent: cv.Agent, ID: cv.ID})
+						m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: g.Dir, Agent: cv.Agent, ID: cv.ID, Role: cv.Role})
 						return
 					}
 					show(m, s.Name)

@@ -8,11 +8,15 @@ func (a *App) notify(level view.NoticeLevel, text view.NoticeText) {
 	if a.shutdown {
 		return
 	}
+	queueNotice(&a.m, level, text)
+}
+
+func queueNotice(m *view.Model, level view.NoticeLevel, text view.NoticeText) {
 	n := view.Notice{Level: level, Text: text}
-	for _, queued := range a.m.Notices {
+	for _, queued := range m.Notices {
 		if queued == n {
 			return
 		}
 	}
-	a.m.Notices = append(a.m.Notices, n)
+	m.Notices = append(m.Notices, n)
 }

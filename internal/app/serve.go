@@ -15,8 +15,7 @@ import (
 	"phroura/internal/ui/widget"
 )
 
-// newSessionTimeout bounds tmux.newSession, a few tmux commands on the
-// server.
+// newSessionTimeout bounds tmux.newSession and launch.start.
 const newSessionTimeout = 15 * time.Second
 
 // codeReason names err by its code alone, never by text the other end sent.
@@ -73,6 +72,7 @@ func (a *App) startServe(c *connection, helper string) {
 					c.launchReady = true
 					c.launchEpoch++
 					c.launchSent = nil
+					c.launchApplied = nil
 					c.presetsSent = nil
 					a.syncLaunchSettings()
 					a.syncSpawnSettings()
@@ -183,6 +183,9 @@ func (a *App) startServe(c *connection, helper string) {
 				}
 				if s.Kind != chanb.Ready {
 					c.launchReady = false
+					c.launchEpoch++
+					c.launchApplied = nil
+					a.m.CoordinatorSynced = false
 					c.modelsReady = false
 					// A serve started again knows nothing of the old one's jobs.
 					a.gitJobsLost(c)
@@ -322,6 +325,15 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 		}
 	}
 	a.tmux = &s
+	a.m.SessionRoles = nil
+	for _, ts := range s.Sessions {
+		if ts.Role == proto.RoleCoordinator {
+			if a.m.SessionRoles == nil {
+				a.m.SessionRoles = map[string]string{}
+			}
+			a.m.SessionRoles[ts.Name] = ts.Role
+		}
+	}
 	a.spawnState.Update(s)
 	// A session gone takes its browser endpoint along (§5.5).
 	if c := a.current; c != nil && c.browser != nil {
@@ -377,16 +389,22 @@ func (a *App) newSession(act view.Action) {
 	a.makeSession(act, input, true)
 }
 
-// resume makes a session in act's project resuming its agent's
-// conversation act.ID: the agent's resume command, {id} replaced, typed
-// into the session's shell (ADR-0006). The ID came from the server, so it
-// is checked again before it goes into a command line (protocol §6.7).
+// resume makes a session in act's project resuming its agent's conversation.
+// The ID came from the server and is checked again (protocol §6.7).
 // UI thread.
 func (a *App) resume(act view.Action) {
+	coordinator := a.resumeRole(act) == proto.RoleCoordinator
+	if !coordinator && act.Session != "" {
+		a.forgetResumable(act.Session)
+	}
 	ag := a.agent(act.Agent)
 	if ag == nil || act.Dir == "" || !proto.ValidAgentSessionID(act.ID) {
 		a.logf("resume: no such agent, or the conversation's ID is not valid")
 		a.notify(view.NoticeError, view.NoticeResumeInvalid)
+		return
+	}
+	if coordinator {
+		a.makeCoordinatorSession(act, act.ID)
 		return
 	}
 	input := strings.ReplaceAll(ag.ResumeCommand(), "{id}", act.ID)
@@ -414,6 +432,13 @@ func (a *App) agent(kind string) *view.Agent {
 // once it starts, and shows it once it is made. It returns the name asked for,
 // "" when it asked for none. UI thread.
 func (a *App) makeSession(act view.Action, input string, userProject bool) string {
+	return a.prepareSession(act, userProject, func(c *connection, serve *chanb.Client, project, dir string, persistProject bool) string {
+		return a.startTmuxNewSession(c, serve, act, project, dir, input, persistProject)
+	})
+}
+
+// prepareSession resolves the folder and project shared by both session starts.
+func (a *App) prepareSession(act view.Action, userProject bool, start func(*connection, *chanb.Client, string, string, bool) string) string {
 	c := a.current
 	if c == nil || !a.live(c) || c.serveClient() == nil || !a.tmuxAvailable {
 		a.logf("new session: channel B or tmux is not available")
@@ -451,7 +476,7 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) strin
 		}
 	}
 	if !needWorktreeCheck {
-		return a.startTmuxNewSession(c, serve, act, project, dir, input, userProject)
+		return start(c, serve, project, dir, userProject)
 	}
 	a.worker(func() {
 		wtCtx, wtCancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
@@ -474,7 +499,7 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) strin
 				// project while git worktree ownership could not be resolved.
 				persistProject = false
 			}
-			a.startTmuxNewSession(c, serve, act, project, dir, input, persistProject)
+			start(c, serve, project, dir, persistProject)
 		})
 	})
 	return ""
@@ -484,17 +509,7 @@ func (a *App) startTmuxNewSession(c *connection, serve *chanb.Client, act view.A
 	name := proto.SessionName(project, a.sessionTaken)
 	a.creating[name] = true
 	p := proto.TmuxNewSessionParams{Name: name, CWD: dir, Input: input, Options: map[string]string{"status": "off"}}
-	// Open at the size it will have, or the first attach resizes tmux's 80x24
-	// and an agent's TUI redraws twice. Preserve the legacy unsized request
-	// when no single-pane view has ever been laid out.
-	var sized bool
-	p.Cols, p.Rows, sized = a.m.GridOf(name)
-	if !sized {
-		p.Cols, p.Rows = a.m.TermSize.Cols, a.m.TermSize.Rows
-		if a.m.Layout != nil && (p.Cols <= 0 || p.Rows <= 0) {
-			p.Cols, p.Rows = 120, 36
-		}
-	}
+	p.Cols, p.Rows = a.sessionStartGrid(name)
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, newSessionTimeout)
 		defer cancel()
@@ -514,18 +529,34 @@ func (a *App) startTmuxNewSession(c *connection, serve *chanb.Client, act view.A
 				return
 			}
 			if a.live(c) {
-				if persistProject {
-					a.editProject(view.Action{Kind: view.DoNewSession, Dir: dir})
-				}
-				a.placeSession(project, dir, name, act.Agent)
-				a.openSession(name)
-				a.chatOpenDefault(name)
-				// The user made it to see it: cards of the stack it joined give way.
-				a.m.ForUser(name)
+				a.showMadeSession(project, dir, name, act.Agent, persistProject, false)
 			}
 		})
 	})
 	return name
+}
+
+// sessionStartGrid uses the size the new terminal will have on its first frame.
+// A name of "" is a new member whose name will be assigned by serve.
+func (a *App) sessionStartGrid(name string) (cols, rows int) {
+	if cols, rows, ok := a.m.GridOf(name); ok {
+		return cols, rows
+	}
+	cols, rows = a.m.TermSize.Cols, a.m.TermSize.Rows
+	if a.m.Layout != nil && (cols <= 0 || rows <= 0) {
+		return 120, 36
+	}
+	return cols, rows
+}
+
+func (a *App) showMadeSession(project, dir, name, agent string, persistProject, attachOnly bool) {
+	if persistProject {
+		a.editProject(view.Action{Kind: view.DoNewSession, Dir: dir})
+	}
+	a.placeSession(project, dir, name, agent)
+	a.openSessionMode(name, attachOnly)
+	a.chatOpenDefault(name)
+	a.m.ForUser(name)
 }
 
 // sessionCallTimeout bounds tmux.killSession and tmux.renameSession.
@@ -630,14 +661,9 @@ func (a *App) dropSession(name string) {
 		snapshot.Sessions = slices.DeleteFunc(slices.Clone(snapshot.Sessions), func(s proto.TmuxSession) bool { return s.Name == name })
 		a.tmux = &snapshot
 	}
-	if tab := a.terminals[name]; tab != nil {
-		a.dropPastes(tab, nil, false)
-		delete(a.terminals, name)
-		if tab.close != nil {
-			go tab.close()
-		}
-	}
+	a.discardTerminal(name)
 	delete(a.sessionDirs, name)
+	delete(a.m.SessionRoles, name)
 	// A session made under the name later is not one the user saw (ADR-0123).
 	delete(a.focusSeenAt, name)
 	a.chatDrop(name)
@@ -749,6 +775,10 @@ func (a *App) renameView(old, name string) {
 	if dir, ok := a.sessionDirs[old]; ok {
 		delete(a.sessionDirs, old)
 		a.sessionDirs[name] = dir
+	}
+	if role, ok := a.m.SessionRoles[old]; ok {
+		delete(a.m.SessionRoles, old)
+		a.m.SessionRoles[name] = role
 	}
 	a.chatRename(old, name)
 	a.focusRename(old, name)

@@ -75,6 +75,7 @@ type connection struct {
 	launchEpoch      uint64                  // UI thread; each ready serve needs its own publication
 	launchBusy       bool                    // UI thread; serializes publications, keeping the latest last
 	launchSent       *proto.LaunchSetParams  // UI thread; last attempted settings on this serve
+	launchApplied    *proto.LaunchSetParams  // UI thread; settings acknowledged by this serve
 	presetsBusy      bool                    // UI thread
 	presetsSent      *proto.PresetsSetParams // UI thread; reset on each serve hello
 	presetsRejected  *proto.PresetsSetParams // UI thread; what serve refused as invalid
@@ -109,6 +110,7 @@ func (c *connection) close() {
 
 func (a *App) retire(c *connection) {
 	if a.current == c {
+		a.m.CoordinatorSynced = false
 		a.chatBarNotReady()
 		a.clearSpawnExpiry()
 		a.resetWorktreeQueue()
@@ -401,6 +403,7 @@ func (a *App) onConnected(client *ssh.Client, _ bool) {
 			a.retireConnection(old)
 		}
 		a.current = c
+		a.m.CoordinatorSynced = false
 		a.m.Ports = nil
 		a.m.Tunnels, a.m.TunnelForm = nil, view.TunnelForm{}
 		a.watchTunnels(c)
@@ -683,6 +686,21 @@ func (a *App) openSessionShow(name string, attachOnly bool, show func(string)) {
 // startTerminal replaces a terminal without changing the shown or mounted tabs.
 func (a *App) startTerminal(c *connection, name, id string, attachOnly bool) {
 	a.worker(a.prepareTerminal(c, name, id, attachOnly))
+}
+
+// discardTerminal releases a PTY while leaving the window's tab in place.
+func (a *App) discardTerminal(name string) {
+	if tab := a.terminals[name]; tab != nil {
+		a.dropPastes(tab, nil, false)
+		delete(a.terminals, name)
+		if tab.stopExitGrace != nil {
+			tab.stopExitGrace()
+			tab.stopExitGrace = nil
+		}
+		if tab.close != nil {
+			go tab.close()
+		}
+	}
 }
 
 // prepareTerminal captures UI state before returning the worker's opening job.
@@ -990,10 +1008,11 @@ func (a *App) terminalTitle(tab *terminalTab, title string) {
 
 func (a *App) terminalExited(c *connection, tab *terminalTab) {
 	a.o.Platform.Post(func() {
-		if !a.live(c) || a.tabName(tab) == "" {
+		if !a.live(c) || a.tabName(tab) == "" || tab.stopExitGrace != nil {
 			return
 		}
-		a.after(2*time.Second, func() {
+		tab.stopExitGrace = a.after(2*time.Second, func() {
+			tab.stopExitGrace = nil
 			if name := a.tabName(tab); !a.shutdown && c.ctx.Err() == nil && a.current == c && name != "" {
 				a.m.Ended[name] = true
 			}

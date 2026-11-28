@@ -28,6 +28,9 @@ type subagentsPage struct {
 	flags      map[string]*bound[bool]
 	// visModes are the visibility table's columns' choices, by caller.
 	visModes map[string]*bound[int]
+	// coordDraft is the coordinator's text as the user edits it, coordBase the
+	// settings' when the draft last took it (ADR-0130 §5).
+	coordDraft, coordBase string
 }
 
 // presetEdit is a preset being edited: a draft, which only Save takes into
@@ -110,6 +113,38 @@ func subagentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	ui.Column(c).MaxWidth(880).Gap(theme.Space(7)).Children(func() {
 		subagentMaster(c, t, m, rs)
 		ui.Column(c).Gap(theme.Space(3)).Children(func() { dispatchSection(c, t, s) })
+		ui.Column(c).Gap(theme.Space(3)).Children(func() { coordinatorSection(c, t, m) })
+	})
+}
+
+// coordinatorSection is "Coordinator sessions" (ADR-0130 §5): the text a
+// coordinator session's agent is given, this server's, as a draft only Save takes
+// into the settings, and Restore default.
+func coordinatorSection(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	s := &m.Settings
+	page := &s.SubagentsPage
+	// A draft left as it was follows the settings.
+	if page.coordBase != s.CoordinatorSystem && page.coordDraft == page.coordBase {
+		page.coordDraft = s.CoordinatorSystem
+	}
+	page.coordBase = s.CoordinatorSystem
+	subagentHeading(c, t, &s.Subagents, tx.SettingsCoordinator(), tx.SettingsCoordinatorScope(), tx.SettingsCoordinatorNote())
+	monoArea(c, t, &page.coordDraft, tx.SettingsCoordinator(), 5)
+	ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+		if s.CoordinatorDefault && page.coordDraft == s.CoordinatorSystem {
+			text(c, tx.SettingsCoordinatorIsDefault(), t.Type.Caption, t.Color.TextMuted)
+		}
+		grow(c)
+		if widget.Button(c, widget.Ghost, tx.SettingsCoordinatorRestore(), widget.Compact(),
+			widget.Disabled(s.CoordinatorDefault && page.coordDraft == s.CoordinatorSystem)).Clicked() {
+			page.coordDraft = proto.DefaultCoordinatorSystem
+			m.do(Action{Kind: DoResetCoordinatorSystem})
+		}
+		if widget.Button(c, widget.Primary, tx.SettingsCoordinatorSave(), widget.Compact(),
+			widget.Disabled(page.coordDraft == s.CoordinatorSystem)).Clicked() {
+			m.do(Action{Kind: DoSetCoordinatorSystem, System: page.coordDraft})
+		}
 	})
 }
 

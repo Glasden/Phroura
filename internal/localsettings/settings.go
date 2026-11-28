@@ -113,14 +113,15 @@ type Agent struct {
 
 // Snapshot owns its slices and maps. Store methods copy them at the boundary.
 type Snapshot struct {
-	Appearance Appearance
-	Terminal   Terminal
-	Chat       Chat
-	Preview    Preview
-	Presets    []SpawnPreset
-	Subagents  Subagents
-	Agents     map[string]Agent
-	Quick      []string // nil is the default quick area; [] explicitly clears it.
+	Appearance        Appearance
+	Terminal          Terminal
+	Chat              Chat
+	Preview           Preview
+	Presets           []SpawnPreset
+	Subagents         Subagents
+	Agents            map[string]Agent
+	Quick             []string // nil is the default quick area; [] explicitly clears it.
+	CoordinatorSystem string   // the top-level override, as in Server
 	// UsageItems are general.statusUsageItems, the windows the status bar
 	// shows in order (ADR-0114): nil is the default, [] none.
 	UsageItems    []string
@@ -163,7 +164,8 @@ func (v Snapshot) Equal(b Snapshot) bool {
 	if !v.Subagents.Equal(b.Subagents) || v.ServersRead != b.ServersRead || !maps.EqualFunc(v.Servers, b.Servers, Server.Equal) {
 		return false
 	}
-	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || !v.Chat.equal(b.Chat) || v.Preview != b.Preview || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || !agentsEqual(v.Agents, b.Agents) {
+	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || !v.Chat.equal(b.Chat) || v.Preview != b.Preview || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || !agentsEqual(v.Agents, b.Agents) ||
+		v.CoordinatorSystem != b.CoordinatorSystem {
 		return false
 	}
 	if (v.UsageItems == nil) != (b.UsageItems == nil) || !slices.Equal(v.UsageItems, b.UsageItems) {
@@ -367,6 +369,7 @@ func decode(fields object) Snapshot {
 	v.Presets = decodePresets(fields["presets"])
 	v.Subagents = decodeSubagents(fields["subagents"])
 	v.Quick = array(fields, "quick")
+	v.CoordinatorSystem = decodeCoordinator(fields)
 	g := obj(fields["general"])
 	r := obj(g["reconnect"])
 	v.UsageItems = readUsageItems(g)
@@ -639,6 +642,7 @@ func updateFields(current, original object, v Snapshot, cur Snapshot) object {
 	put(preview, "openIn", v.Preview.OpenIn)
 	putObject(fields, "preview", preview, 1)
 	putAgents(fields, v.Agents, 1)
+	putCoordinator(fields, v.CoordinatorSystem, 1)
 	if v.Servers != nil || v.ServersRead {
 		putServers(fields, original["servers"], v.Servers, cur.Servers)
 	}

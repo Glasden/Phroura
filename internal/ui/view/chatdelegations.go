@@ -293,6 +293,9 @@ type chatRoundState struct {
 	mark  icons.Name
 	spin  bool
 	needs bool
+	// review is the stage or verdict of a review that took the state over
+	// (chatReviewState), tip what more its tooltip says.
+	review, tip string
 }
 
 func chatRoundStateOf(c *ui.Context, t *theme.Tokens, tx locales.Messages, g *chatDels, r *proto.ChatDelegation) chatRoundState {
@@ -309,6 +312,9 @@ func chatRoundStateOf(c *ui.Context, t *theme.Tokens, tx locales.Messages, g *ch
 		return chatRoundState{word: tx.ChatDelegationChecking(), col: t.Color.TextMuted, spin: true}
 	case chatAwaitingChecks(r):
 		return chatRoundState{word: tx.ChatDelegationAwaitingChecks(), col: t.Color.TextMuted}
+	}
+	if s, ok := chatReviewState(t, tx, g, r); ok {
+		return s
 	}
 	v := SessionVerdictOf(r.Verdict)
 	return chatRoundState{word: widget.SessionVerdictWord(tx, v), col: widget.SessionVerdictTone(t, v), mark: chatVerdictIcon(r.Verdict)}
@@ -329,7 +335,11 @@ func chatRoundTook(c *ui.Context, g *chatDels, r *proto.ChatDelegation) time.Dur
 
 // chatRoundStateView builds a round's state at the end of a card's head.
 func chatRoundStateView(c *ui.Context, t *theme.Tokens, g *chatDels, s chatRoundState) {
-	ui.Row(c).Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+	row := ui.Row(c)
+	if s.tip != "" {
+		row.Tooltip(s.tip)
+	}
+	row.Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 		switch {
 		case s.spin:
 			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, !g.live)
@@ -401,7 +411,7 @@ func chatTaskCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int) 
 			chatCardMark(c, t, chatKindMark(r.Kind), t.Color.TextSecondary)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(.5)).Children(func() {
 				chatRoundName(c, t, tx, r)
-				if about := chatJoin(chatPresetName(r), strings.TrimSpace(r.Model+" "+r.Effort), r.Session); about != "" {
+				if about := chatJoin(chatReviewWord(tx, r), chatPresetName(r), strings.TrimSpace(r.Model+" "+r.Effort), r.Session); about != "" {
 					text(c, about, t.Type.Small, t.Color.TextMuted).Tooltip(about)
 				}
 			})
@@ -538,6 +548,20 @@ func chatContract(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPa
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(1)).Children(body)
 		})
 	}
+	if len(r.Reviews) > 0 {
+		row(tx.ChatReviewBlocks(), func() {
+			ui.Row(c).Shrink(0).Wrap().Gap(t.Space(3)).Children(func() {
+				for _, name := range r.Reviews {
+					text(c, name, t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0).Tooltip(name)
+				}
+			})
+		})
+	}
+	if r.ReviewedBy != "" {
+		row(tx.ChatReviewBy(), func() {
+			text(c, r.ReviewedBy, t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0).Tooltip(r.ReviewedBy)
+		})
+	}
 	row(tx.ChatDelegationWrites(), func() {
 		if len(r.Writes) == 0 {
 			text(c, tx.ChatDelegationReadOnly(), t.Type.Small, t.Color.TextMuted)
@@ -605,14 +629,20 @@ func chatResultCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int
 				if r.Seconds > 0 {
 					took = tx.ChatWorkflowTook(chatSpan(tx, time.Duration(r.Seconds)*time.Second))
 				}
-				if about := chatJoin(took, chatPresetName(r), r.Model); about != "" {
+				if about := chatJoin(chatReviewWord(tx, r), took, chatPresetName(r), r.Model); about != "" {
 					text(c, about, t.Type.Small, t.Color.TextMuted).Tooltip(about)
 				}
 			})
 			chatRoundStateView(c, t, &p.dels, state)
 			chatCardChevron(c, t, p, &f)
 		})
-		chatCardBody(c, card, f, func() { chatResultFacts(c, t, tx, r) }, func() { chatResultBody(c, t, m, p, card, r) })
+		chatCardBody(c, card, f, func() {
+			if r.Review != nil {
+				chatReviewFacts(c, t, tx, r.Review)
+			} else {
+				chatResultFacts(c, t, tx, r)
+			}
+		}, func() { chatResultBody(c, t, m, p, card, r) })
 	})
 }
 
@@ -621,6 +651,10 @@ func chatResultCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int
 // to the whole report and the session.
 func chatResultBody(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, card ui.Element, r *proto.ChatDelegation) {
 	tx := locales.In(c.Locale())
+	if r.Review != nil {
+		chatRule(c, t)
+		chatReviewSection(c, t, tx, &p.dels, r)
+	}
 	chatRule(c, t)
 	chatSection(c, t, tx.ChatDelegationClaimTitle(), func() { chatClaim(c, t, tx, r) })
 	chatRule(c, t)

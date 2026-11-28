@@ -92,7 +92,7 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(1.5)).Children(func() {
 				if readOnly {
 					para(c, tx.ChatReadOnly(), t.Type.Small, t.Color.TextMuted).Padding(0, t.Space(3.5))
-					chatWhere(c, t, m, s, p)
+					chatWhere(c, t, m, s, p, name)
 					return
 				}
 				chatApprovalBar(c, t, m, p, name)
@@ -127,7 +127,7 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 						})
 					}
 				})
-				chatWhere(c, t, m, s, p)
+				chatWhere(c, t, m, s, p, name)
 			})
 		})
 	})
@@ -501,8 +501,9 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 // island's view of it: the directory to the file browser there, the branch to the Git
 // tab of the agent's directory, which is where the branch is, a worktree's maybe.
 // They open for this stack's session, which takes the focus first.
-func chatWhere(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane) {
-	if p.Dir == "" && p.Branch == "" {
+func chatWhere(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane, name string) {
+	coordinator := m.SessionRoles[name] == proto.RoleCoordinator
+	if p.Dir == "" && p.Branch == "" && !coordinator {
 		return
 	}
 	tx := locales.In(c.Locale())
@@ -516,6 +517,14 @@ func chatWhere(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPan
 	// box's.
 	ui.Row(c.Key("chat-where")).Height(t.Height.Compact).AlignItems(ui.Center).Gap(t.Space(1)).
 		Padding(0, t.Space(1), 0, t.Space(2)).Children(func() {
+		// A coordinator session says so first (ADR-0130 §8): words, not a button.
+		if coordinator {
+			ui.Row(c.Key("chat-role")).Height(t.Chip.Height).Shrink(0).Padding(0, t.Space(1.5)).Gap(t.Space(1.5)).
+				AlignItems(ui.Center).Label(tx.SessionCoordinator()).Tooltip(tx.SessionCoordinator()).Children(func() {
+				icon(c, icons.Network, t.Icon.Small, t.Color.TextMuted).Shrink(0)
+				text(c, tx.NewSessionCoordinator(), t.Type.Small, t.Color.TextMuted).Shrink(0)
+			})
+		}
 		if p.Dir != "" {
 			dir := tilde(p.Home, p.Dir)
 			full := tx.ChatDirOpen(textsafe.MiddlePath(dir, 96))

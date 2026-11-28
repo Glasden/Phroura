@@ -568,6 +568,21 @@ func (c *Client) LaunchSet(ctx context.Context, p proto.LaunchSetParams) (proto.
 	return result, err
 }
 
+// LaunchStart starts or resumes an agent session without logging commands.
+// Its readiness and error semantics match NewSession.
+func (c *Client) LaunchStart(ctx context.Context, p proto.LaunchStartParams) (proto.LaunchStartResult, error) {
+	var result proto.LaunchStartResult
+	if err := p.Validate(); err != nil {
+		return result, err
+	}
+	conn, err := c.current()
+	if err != nil {
+		return result, err
+	}
+	err = call(ctx, conn, proto.MethodLaunchStart, p, &result)
+	return result, err
+}
+
 func (c *Client) afterHello() (*proto.Conn, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -135,6 +135,9 @@ const (
 	NoticeWorktreeRemovedBranchUncertain
 	// A worktree was removed with an unrecognized warning.
 	NoticeWorktreeRemovedWarning
+	// The coordinator text was not saved: too long, control characters or the
+	// channel token (ADR-0130).
+	NoticeCoordinatorSystem
 )
 
 // Notice is a toast the app asks the view to show (§9.6).
@@ -199,6 +202,11 @@ type Model struct {
 	// the pinned first in the user's order and the others by name, then
 	// Other while it has sessions.
 	Groups []Group
+	// SessionRoles holds the recognized roles of this server's live sessions
+	// by tmux name. Resumable rows take their role from Group.Resumes.
+	SessionRoles map[string]string
+	// CoordinatorSynced says serve has acknowledged the current launch settings.
+	CoordinatorSynced bool
 	// SessionsOnly lists only the projects with session rows and the pinned
 	// ones, the others folded under a line at the list's end (ADR-0116,
 	// ADR-0117): the server's switch, kept with its projects.
@@ -408,6 +416,32 @@ type Model struct {
 	about aboutState
 	// conn: the connection's dialogs (§9.10).
 	conn connDialogs
+}
+
+// CoordinatorAvailability is the reason a supported agent's entry is disabled.
+type CoordinatorAvailability string
+
+const (
+	CoordinatorAvailable CoordinatorAvailability = ""
+	CoordinatorOff       CoordinatorAvailability = "off"
+	CoordinatorUnsynced  CoordinatorAvailability = "unsynced"
+	CoordinatorOffline   CoordinatorAvailability = "offline"
+)
+
+// CoordinatorEntry reports availability and whether to show the entry for kind.
+func (m *Model) CoordinatorEntry(kind string) (CoordinatorAvailability, bool) {
+	switch {
+	case !proto.CanCoordinate(kind):
+		return CoordinatorAvailable, false
+	case m.Host.State != ConnConnected:
+		return CoordinatorOffline, true
+	case m.Settings.Subagents.Off:
+		return CoordinatorOff, true
+	case !m.CoordinatorSynced || m.ServerCard != nil:
+		return CoordinatorUnsynced, true
+	default:
+		return CoordinatorAvailable, true
+	}
 }
 
 // TermSearch is the terminal's search bar (§9.12). The view owns Open,
@@ -762,6 +796,7 @@ type Conversation struct {
 	// ID stands for {id} in the resume command: checked with
 	// proto.ValidAgentSessionID before it comes here.
 	ID      string
+	Role    string // proto.RoleCoordinator or empty
 	Title   string // the server's, untrusted; "" when it has none
 	CWD     string // original recorded working directory, for DoResume
 	Updated time.Time
@@ -1713,6 +1748,9 @@ type Settings struct {
 	// tabs and the preset being edited, not saved.
 	Subagents     Subagents
 	SubagentsPage subagentsPage
+	// CoordinatorSystem is the explanation in effect on this server.
+	CoordinatorSystem  string
+	CoordinatorDefault bool
 	// AgentOpen is the kind of the agent whose detail the Agents group shows,
 	// "" for its list (ADR-0105); the page's state, not saved.
 	AgentOpen string
@@ -2029,6 +2067,8 @@ type Action struct {
 	Project string
 	Dir     string // Project's directory on the server
 	Agent   string // an agent's kind, of Settings.Agents
+	Role    string // the conversation's role for DoResume
+	System  string // the explanation for DoSetCoordinatorSystem
 	// Tab is a right island tab's ID; for DoChatHistory and the DoChatImage ones,
 	// the subagents tab whose record asks, "" for the conversation's Chat.
 	Tab  string
@@ -2507,6 +2547,12 @@ const (
 	// the doc (the head's "Open in center"), 0 leaves it in the list (a click in
 	// the list while files open in the center).
 	DoChangeOpen
+	// DoNewCoordinatorSession takes Agent, Project and Dir like DoNewSession.
+	DoNewCoordinatorSession
+	// DoSetCoordinatorSystem saves System for this server. An empty value
+	// uses the default, as does DoResetCoordinatorSystem.
+	DoSetCoordinatorSystem
+	DoResetCoordinatorSystem
 )
 
 // Where the user's files and Git tabs open (Settings.OpenIn, ADR-0108 §2), and

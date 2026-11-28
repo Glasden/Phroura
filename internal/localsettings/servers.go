@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"phroura/internal/proto"
 )
 
 // Server is one server's layer of the settings (ADR-0086): what describes that
@@ -17,6 +19,8 @@ type Server struct {
 	Agents  map[string]Agent // command, resume and roots by kind
 	Quick   []string         // nil is the default quick area; [] explicitly clears it.
 	Presets []SpawnPreset    // nil means no edits to the presets
+	// CoordinatorSystem overrides the coordinator's explanation; "" uses the default.
+	CoordinatorSystem string
 	// Visibility and VisibilityKept are the sub-agents' preset lists by caller,
 	// as Subagents has them: they name this server's presets.
 	Visibility, VisibilityKept map[string][]string
@@ -38,7 +42,7 @@ func (v Server) clone() Server {
 func (v Server) Equal(b Server) bool {
 	return agentsEqual(v.Agents, b.Agents) &&
 		(v.Quick == nil) == (b.Quick == nil) && slices.Equal(v.Quick, b.Quick) &&
-		presetsEqual(v.Presets, b.Presets) &&
+		presetsEqual(v.Presets, b.Presets) && v.CoordinatorSystem == b.CoordinatorSystem &&
 		visibilityEqual(v.Visibility, b.Visibility) && visibilityEqual(v.VisibilityKept, b.VisibilityKept)
 }
 
@@ -82,7 +86,7 @@ func ValidServerKey(key string) bool {
 // has its own yet (ADR-0086).
 func (v Snapshot) TopServer() Server {
 	return Server{
-		Agents: v.Agents, Quick: v.Quick, Presets: v.Presets,
+		Agents: v.Agents, Quick: v.Quick, Presets: v.Presets, CoordinatorSystem: v.CoordinatorSystem,
 		Visibility: v.Subagents.Visibility, VisibilityKept: v.Subagents.VisibilityKept,
 	}.clone()
 }
@@ -91,6 +95,7 @@ func (v Snapshot) TopServer() Server {
 func (v *Snapshot) SetTopServer(layer Server) {
 	layer = layer.clone()
 	v.Agents, v.Quick, v.Presets = layer.Agents, layer.Quick, layer.Presets
+	v.CoordinatorSystem = layer.CoordinatorSystem
 	v.Subagents.Visibility, v.Subagents.VisibilityKept = layer.Visibility, layer.VisibilityKept
 }
 
@@ -148,8 +153,35 @@ func decodeServer(m object) Server {
 	sub := obj(m["subagents"])
 	return Server{
 		Agents: decodeAgents(m["agents"]), Quick: array(m, "quick"), Presets: decodePresets(m["presets"]),
-		Visibility: decodeVisibility(sub["visibility"]), VisibilityKept: decodeVisibility(sub["visibilityKept"]),
+		CoordinatorSystem: decodeCoordinator(m),
+		Visibility:        decodeVisibility(sub["visibility"]), VisibilityKept: decodeVisibility(sub["visibilityKept"]),
 	}
+}
+
+func decodeCoordinator(fields object) string {
+	m := obj(fields["coordinator"])
+	return read(m, "system", func(s string) bool {
+		return utf8.Valid(m["system"]) && coordinatorOverride(s) != ""
+	}).V
+}
+
+func coordinatorOverride(system string) string {
+	if system == proto.DefaultCoordinatorSystem || !proto.ValidCoordinatorSystem(system) {
+		return ""
+	}
+	return system
+}
+
+func putCoordinator(fields object, system string, depth int) {
+	m := obj(fields["coordinator"])
+	if system = coordinatorOverride(system); system != "" {
+		m["system"] = raw(system)
+	} else if _, present := m["system"]; present {
+		delete(m, "system")
+	} else {
+		return
+	}
+	putObject(fields, "coordinator", m, depth)
 }
 
 // putServers changes only supplied layers that differ from their saved values.
@@ -163,16 +195,21 @@ func putServers(fields object, original json.RawMessage, updates, current map[st
 		}
 		old, exists := current[k]
 		next := v
+		next.CoordinatorSystem = coordinatorOverride(v.CoordinatorSystem)
 		next.Agents = make(map[string]Agent, len(old.Agents)+len(v.Agents))
 		maps.Copy(next.Agents, old.Agents)
 		maps.Copy(next.Agents, v.Agents)
 		if next.Presets == nil {
 			next.Presets = old.Presets
 		}
-		if exists && old.Equal(next) && (v.Presets == nil || samePresets(v.Presets, old.Presets)) {
+		entry := obj(m[k])
+		// Also clear an explicitly stored default when this layer is saved.
+		hasSystem := obj(entry["coordinator"])["system"] != nil
+		if exists && old.Equal(next) && (v.Presets == nil || samePresets(v.Presets, old.Presets)) &&
+			(!hasSystem || next.CoordinatorSystem != "") {
 			continue
 		}
-		entry := obj(m[k])
+		putCoordinator(entry, next.CoordinatorSystem, 3)
 		putAgents(entry, v.Agents, 3)
 		if v.Presets != nil && !samePresets(old.Presets, v.Presets) {
 			presets := mergePresetEntries(obj(opened[k])["presets"], v.Presets, 4)

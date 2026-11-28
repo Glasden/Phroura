@@ -63,7 +63,8 @@ func (a *App) noteVanished(next proto.TmuxSnapshot, changes map[string]string) {
 				r.title = row.Title
 			}
 		})
-		r.conversation = view.Conversation{Agent: st.kind, Mark: view.AgentInfoOf(st.kind).Icon, ID: st.id, Title: r.title, CWD: cwd}
+		r.conversation = view.Conversation{Agent: st.kind, Mark: view.AgentInfoOf(st.kind).Icon, ID: st.id,
+			Role: resumableCoordinatorRole(old, st.kind, st.id), Title: r.title, CWD: cwd}
 		if a.resumable == nil {
 			a.resumable = map[string]resumableSession{}
 		}
@@ -110,6 +111,10 @@ func (a *App) withResumable(groups []view.Group) []view.Group {
 	slices.Sort(names)
 	for _, name := range names {
 		r := a.resumable[name]
+		conversation := r.conversation
+		if role, listed := a.historyRole(conversation.Agent, conversation.ID); listed {
+			conversation.Role = role
+		}
 		row := widget.Session{Name: name, Title: r.title, Icon: r.conversation.Mark, State: widget.SessionResumable}
 		// A row kept for the session's tab (groupSessions' keep) turns
 		// resumable in place, in the group it sits in.
@@ -140,7 +145,7 @@ func (a *App) withResumable(groups []view.Group) []view.Group {
 		if g.Resumes == nil {
 			g.Resumes = map[string]view.Conversation{}
 		}
-		g.Resumes[name] = r.conversation
+		g.Resumes[name] = conversation
 	}
 	return a.reorderProjects(out)
 }

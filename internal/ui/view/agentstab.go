@@ -83,6 +83,9 @@ type boardItems struct {
 	needs          int
 	working        bool
 	marks          []icons.Name
+	// blocks are, by a review's latest round, the latest rounds of the blocks it
+	// holds: their rows lie under its (ADR-0129).
+	blocks map[int][]int
 }
 
 // items works out the tab's rows. A subagent another started lies under it, in its
@@ -141,12 +144,22 @@ func (b *chatBoard) items() boardItems {
 			latest[r.Name] = i
 		}
 	}
+	// A block whose review has a round lies under the review's row, which runs while
+	// any of them does and sorts by the latest of them.
+	type roundGroup struct {
+		running bool
+		at      time.Time
+	}
+	groups := map[int]*roundGroup{}
+	var tops []int
 	newest, mark := time.Time{}, icons.Name(0)
 	for _, name := range names {
 		i := latest[name]
 		r := &b.dels.rounds[i]
 		running := boardRoundRunning(r)
 		out.working = out.working || running
+		// Held for a review that hasn't reported, a block's work isn't over.
+		running = running || boardInReview(&b.dels, r)
 		if r.Verdict == proto.VerdictNeedsUser {
 			out.needs++
 		}
@@ -160,7 +173,29 @@ func (b *chatBoard) items() boardItems {
 				at = settled
 			}
 		}
-		add(boardItem{kind: boardRound, i: i, at: at}, running)
+		top := i
+		if j, ok := latest[r.ReviewedBy]; ok && r.ReviewedBy != r.Name && len(b.dels.rounds[j].Reviews) > 0 {
+			top = j
+			if out.blocks == nil {
+				out.blocks = map[int][]int{}
+			}
+			out.blocks[j] = append(out.blocks[j], i)
+		}
+		g, ok := groups[top]
+		if !ok {
+			g = &roundGroup{}
+			groups[top] = g
+			tops = append(tops, top)
+		}
+		if running && !g.running {
+			g.running, g.at = true, time.Time{}
+		}
+		if running == g.running && at.After(g.at) {
+			g.at = at
+		}
+	}
+	for _, i := range tops {
+		add(boardItem{kind: boardRound, i: i, at: groups[i].at}, groups[i].running)
 	}
 	latestFirst := func(a, b boardItem) int {
 		switch {
@@ -194,6 +229,16 @@ func (b *chatBoard) items() boardItems {
 // or its checks yet to run.
 func boardRoundRunning(r *proto.ChatDelegation) bool {
 	return r.Verdict == proto.VerdictWorking || r.Verdict == proto.VerdictNeedsUser || chatAwaitingChecks(r)
+}
+
+// boardInReview says that block round r is held for a review that hasn't reported
+// yet, or hasn't started (ADR-0129).
+func boardInReview(g *chatDels, r *proto.ChatDelegation) bool {
+	if !chatHeld(r) {
+		return false
+	}
+	rv := g.reviewOf(r)
+	return rv == nil || boardRoundRunning(rv)
 }
 
 // boardAt is when an item sorts by: its start while it runs, else its end, or its
@@ -272,7 +317,7 @@ func agentsList(c *ui.Context, t *theme.Tokens, m *Model, a *AgentsTab, p *ChatP
 					case boardSwarm:
 						agentsSwarmRows(c, t, m, a, b, &bl, it.i)
 					case boardRound:
-						agentsRoundRow(c, t, m, b, it.i)
+						agentsReviewRows(c, t, m, a, b, items.blocks[it.i], it.i)
 					}
 				}
 			}
@@ -465,13 +510,57 @@ func agentsSwarmRows(c *ui.Context, t *theme.Tokens, m *Model, a *AgentsTab, b *
 // there, else the reply it saved (ADR-0077): the user's click, which may change
 // what the center shows.
 func agentsRoundRow(c *ui.Context, t *theme.Tokens, m *Model, b *chatBoard, i int) {
+	agentsRoundLine(c, t, m, b, i, agentsLine{})
+}
+
+// agentsReviewRows builds the row of delegation i and, for a review, the rows of
+// the blocks it holds under it, while it is unfolded: by default while any of them
+// runs (§9.11.9).
+func agentsReviewRows(c *ui.Context, t *theme.Tokens, m *Model, a *AgentsTab, b *chatBoard, blocks []int, i int) {
+	r := &b.dels.rounds[i]
+	if len(r.Reviews) == 0 {
+		agentsRoundRow(c, t, m, b, i)
+		return
+	}
+	key := "review:" + r.Name
+	open, set := a.folds[key]
+	if !set {
+		// In a coordinator session the reviews are what it does: they stay open
+		// (ADR-0130 §8).
+		open = m.SessionRoles[a.Session] == proto.RoleCoordinator || boardRoundRunning(r) || slices.ContainsFunc(blocks, func(k int) bool {
+			return boardRoundRunning(&b.dels.rounds[k]) || boardInReview(&b.dels, &b.dels.rounds[k])
+		})
+	}
+	fold := agentsLine{flow: len(blocks) > 0, open: open}
+	if agentsRoundLine(c, t, m, b, i, fold) {
+		if a.folds == nil {
+			a.folds = map[string]bool{}
+		}
+		a.folds[key] = !open
+	}
+	if !open {
+		return
+	}
+	for _, k := range blocks {
+		agentsRoundLine(c, t, m, b, k, agentsLine{inset: t.Chat.Indent})
+	}
+}
+
+// agentsRoundLine builds a delegation's row as agentsRoundRow says, with what of
+// shape tells: how far in it lies, and whether it unfolds and folds what lies under
+// it, as a workflow's does, rather than show its session. It reports such a click.
+func agentsRoundLine(c *ui.Context, t *theme.Tokens, m *Model, b *chatBoard, i int, shape agentsLine) bool {
 	tx := locales.In(c.Locale())
 	r := &b.dels.rounds[i]
 	s := chatRoundStateOf(c, t, tx, &b.dels, r)
-	l := agentsLine{mark: chatKindMark(r.Kind), name: r.Name, about: chatJoin(chatPresetName(r), tx.DelegationRound(r.Round)),
-		label: tx.ChatDelegationLabel(r.Name, r.Round, s.word)}
+	l := agentsLine{mark: chatKindMark(r.Kind), name: r.Name, about: chatJoin(chatReviewWord(tx, r), chatPresetName(r), tx.DelegationRound(r.Round)),
+		label: tx.ChatDelegationLabel(r.Name, r.Round, s.word), inset: shape.inset, flow: shape.flow, open: shape.open}
 	session, live := chatRoundSession(m, r)
 	switch {
+	case shape.flow && shape.open:
+		l.tip = tx.AgentsFold()
+	case shape.flow:
+		l.tip = tx.AgentsUnfold()
 	case live:
 		l.tip = tx.ChatDelegationOpenSession()
 	case r.ReplyPath != "":
@@ -489,19 +578,21 @@ func agentsRoundRow(c *ui.Context, t *theme.Tokens, m *Model, b *chatBoard, i in
 			return
 		}
 		chatRoundStateView(c, t, &b.dels, s)
-		if !boardRoundRunning(r) {
+		if !boardRoundRunning(r) && !boardInReview(&b.dels, r) {
 			if at := boardTime(r.SettledAt); !at.IsZero() {
 				text(c, agentsAgo(c, tx, at), t.Type.Small, t.Color.TextMuted)
 			}
 		}
 	}
-	if agentsRow(c.Key("round-"+r.Name), t, l, end) {
-		if live {
-			m.do(Action{Kind: DoOpenSession, Session: session})
-		} else {
-			m.do(Action{Kind: DoOpenPath, Path: r.ReplyPath})
-		}
+	clicked := agentsRow(c.Key("round-"+r.Name), t, l, end)
+	switch {
+	case !clicked || shape.flow:
+	case live:
+		m.do(Action{Kind: DoOpenSession, Session: session})
+	default:
+		m.do(Action{Kind: DoOpenPath, Path: r.ReplyPath})
 	}
+	return clicked && shape.flow
 }
 
 // agentsEnd builds how a subagent or a workflow stands at the end of its row: while

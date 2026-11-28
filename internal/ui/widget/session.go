@@ -84,6 +84,9 @@ type Session struct {
 	Spawn string
 	// Preset is the preset a child runs, shown after its title (ADR-0018).
 	Preset string
+	// Coordinator marks a coordinator session (ADR-0130): Network after its
+	// title, and a line of its tooltip.
+	Coordinator bool
 	// Note is what Phroura knows of a child that its marker cannot say. The
 	// tooltip says it in place of Status.
 	Note SessionNote
@@ -296,6 +299,10 @@ func SessionRow(c *ui.Context, s Session, selected bool, menu []MenuItem) Sessio
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(t.Space(12)).AlignItems(ui.Baseline).Gap(t.Space(1)).Opacity(content).Children(func() {
 			ui.Text(c, title).SingleLine().Shrink(1).MinWidth(0).
 				FontSize(t.Type.Body.Size).FontWeight(weight).TextColor(tr.Title)
+			if s.Coordinator {
+				icons.Icon(c, icons.Network, t.Icon.Small).Shrink(0).AlignSelf(ui.Center).TextColor(t.Color.TextMuted).
+					Label(msgs.SessionCoordinator())
+			}
 			if s.Preset != "" && s.Preset != title {
 				ui.Text(c, "· "+textsafe.Line(s.Preset, 32)).SingleLine().Shrink(0).
 					FontSize(t.Type.Caption.Size).FontWeight(t.Type.Caption.Weight).TextColor(t.Color.TextMuted)
@@ -517,6 +524,9 @@ func sessionTip(msgs locales.Messages, s Session, now time.Time) string {
 	lines := []string{textsafe.Line(s.DisplayName(), 200)}
 	if s.Parent != "" {
 		lines = append(lines, msgs.SessionChildOf(textsafe.Line(cmp.Or(s.ParentTitle, s.Parent), 200)))
+	}
+	if s.Coordinator {
+		lines = append(lines, msgs.SessionCoordinator())
 	}
 	switch note := sessionNote(msgs, s.Note); {
 	case note != "":

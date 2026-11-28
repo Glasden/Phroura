@@ -371,13 +371,14 @@ type App struct {
 }
 
 type terminalTab struct {
-	connection *connection
-	id         string
-	term       *terminal.Terminal
-	font       terminalFontSettings
-	close      func()
-	title      string        // as its program set it, made safe to show
-	opened     chan struct{} // closed after the bounded opening attempt, before its UI post
+	connection    *connection
+	id            string
+	term          *terminal.Terminal
+	font          terminalFontSettings
+	close         func()
+	title         string        // as its program set it, made safe to show
+	opened        chan struct{} // closed after the bounded opening attempt, before its UI post
+	stopExitGrace func()        // cancels the delayed Ended mark, on the UI thread
 	// session is the name a job waiting in the restore queue attaches: the UI
 	// thread keeps it as the session is renamed, for the worker to read.
 	session atomic.Pointer[string]
@@ -928,6 +929,10 @@ func (a *App) do(action view.Action) {
 		a.editProject(action)
 	case view.DoNewSession:
 		a.newSession(action)
+	case view.DoNewCoordinatorSession:
+		a.makeCoordinatorSession(action, "")
+	case view.DoSetCoordinatorSystem, view.DoResetCoordinatorSystem:
+		editCoordinatorSystem(&a.m, a.current, action)
 	case view.DoCloseSession:
 		a.closeSession(action.Session)
 	case view.DoRenameSession:
@@ -935,9 +940,6 @@ func (a *App) do(action view.Action) {
 	case view.DoHistory:
 		a.listHistory(a.current, true)
 	case view.DoResume:
-		if action.Session != "" {
-			a.forgetResumable(action.Session)
-		}
 		a.resume(action)
 	case view.DoForgetSession:
 		a.forgetResumable(action.Session)

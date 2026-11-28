@@ -282,6 +282,15 @@ func chatRoundStateGroup(t *theme.Tokens, tx locales.Messages, r *proto.ChatDele
 	case chatAwaitingChecks(r):
 		return "awaiting", 1, many
 	}
+	switch s.review {
+	case "":
+	case chatReviewAwaiting, chatReviewRunning:
+		return "r:" + s.review, 1, many
+	case proto.ReviewPass:
+		return "r:" + s.review, 3, many
+	default:
+		return "r:" + s.review, 2, many
+	}
 	switch r.Verdict {
 	case proto.VerdictCrashed, proto.VerdictUnmet, proto.VerdictFailed:
 		return "v:" + r.Verdict, 2, many

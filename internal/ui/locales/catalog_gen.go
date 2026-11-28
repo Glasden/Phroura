@@ -27502,6 +27502,584 @@ func (msgs Messages) ChatDelegationOutsideTip() string {
 	return Catalog.Format(msgs.locale, "chatDelegationOutsideTip", nil)
 }
 
+// ChatReviewPassed says "Review passed"
+// in the language the app shows.
+//
+// Chat and the subagents tab: a delegation review's (ADR-0129) verdict, or
+// a block's in it, that it passed.
+func ChatReviewPassed() string { return In(i18n.Locale()).ChatReviewPassed() }
+
+// ChatReviewPassed says "Review passed"
+// in the language of msgs.
+//
+// Chat and the subagents tab: a delegation review's (ADR-0129) verdict, or
+// a block's in it, that it passed.
+func (msgs Messages) ChatReviewPassed() string {
+	return Catalog.Format(msgs.locale, "chatReviewPassed", nil)
+}
+
+// ChatReviewFix says "Fixes asked"
+// in the language the app shows.
+//
+// Chat and the subagents tab: a review's verdict, or a block's, that the
+// reviewer asks for fixes. Not an error: the coordinator sends them on.
+func ChatReviewFix() string { return In(i18n.Locale()).ChatReviewFix() }
+
+// ChatReviewFix says "Fixes asked"
+// in the language of msgs.
+//
+// Chat and the subagents tab: a review's verdict, or a block's, that the
+// reviewer asks for fixes. Not an error: the coordinator sends them on.
+func (msgs Messages) ChatReviewFix() string {
+	return Catalog.Format(msgs.locale, "chatReviewFix", nil)
+}
+
+// ChatReviewEscalate says "Needs a decision"
+// in the language the app shows.
+//
+// Chat and the subagents tab: a review's verdict, or a block's, that the
+// coordinator (or the user) must decide what to do.
+func ChatReviewEscalate() string { return In(i18n.Locale()).ChatReviewEscalate() }
+
+// ChatReviewEscalate says "Needs a decision"
+// in the language of msgs.
+//
+// Chat and the subagents tab: a review's verdict, or a block's, that the
+// coordinator (or the user) must decide what to do.
+func (msgs Messages) ChatReviewEscalate() string {
+	return Catalog.Format(msgs.locale, "chatReviewEscalate", nil)
+}
+
+// ChatReviewAwaiting says "Awaiting review"
+// in the language the app shows.
+//
+// Chat and the subagents tab: a delegation whose round ended and waits for
+// its review to start.
+func ChatReviewAwaiting() string { return In(i18n.Locale()).ChatReviewAwaiting() }
+
+// ChatReviewAwaiting says "Awaiting review"
+// in the language of msgs.
+//
+// Chat and the subagents tab: a delegation whose round ended and waits for
+// its review to start.
+func (msgs Messages) ChatReviewAwaiting() string {
+	return Catalog.Format(msgs.locale, "chatReviewAwaiting", nil)
+}
+
+// ChatReviewRunning says "In review"
+// in the language the app shows.
+//
+// Chat and the subagents tab: a delegation whose review runs.
+func ChatReviewRunning() string { return In(i18n.Locale()).ChatReviewRunning() }
+
+// ChatReviewRunning says "In review"
+// in the language of msgs.
+//
+// Chat and the subagents tab: a delegation whose review runs.
+func (msgs Messages) ChatReviewRunning() string {
+	return Catalog.Format(msgs.locale, "chatReviewRunning", nil)
+}
+
+// ChatReviewNone says "No review verdict"
+// in the language the app shows.
+//
+// Chat and the subagents tab: a delegation whose review ended without a
+// verdict on it.
+func ChatReviewNone() string { return In(i18n.Locale()).ChatReviewNone() }
+
+// ChatReviewNone says "No review verdict"
+// in the language of msgs.
+//
+// Chat and the subagents tab: a delegation whose review ended without a
+// verdict on it.
+func (msgs Messages) ChatReviewNone() string {
+	return Catalog.Format(msgs.locale, "chatReviewNone", nil)
+}
+
+// ChatReviewFindingsIn says "{count, plural, one {# finding} other {# findings}} from {reviewer}"
+// in the language the app shows.
+//
+// Chat and the subagents tab: tooltip of a block's review verdict, how many
+// findings the review has on it.
+func ChatReviewFindingsIn(count int, reviewer string) string {
+	return In(i18n.Locale()).ChatReviewFindingsIn(count, reviewer)
+}
+
+// ChatReviewFindingsIn says "{count, plural, one {# finding} other {# findings}} from {reviewer}"
+// in the language of msgs.
+//
+// Chat and the subagents tab: tooltip of a block's review verdict, how many
+// findings the review has on it.
+func (msgs Messages) ChatReviewFindingsIn(count int, reviewer string) string {
+	return Catalog.Format(msgs.locale, "chatReviewFindingsIn", map[string]any{"count": count, "reviewer": reviewer})
+}
+
+// ChatReviewTag says "Review"
+// in the language the app shows.
+//
+// Chat and the subagents tab: first word of what a delegation that reviews
+// others (ADR-0129) is, before its preset.
+func ChatReviewTag() string { return In(i18n.Locale()).ChatReviewTag() }
+
+// ChatReviewTag says "Review"
+// in the language of msgs.
+//
+// Chat and the subagents tab: first word of what a delegation that reviews
+// others (ADR-0129) is, before its preset.
+func (msgs Messages) ChatReviewTag() string {
+	return Catalog.Format(msgs.locale, "chatReviewTag", nil)
+}
+
+// ChatReviewTitle says "Review verdict"
+// in the language the app shows.
+//
+// Chat: title of the part of a review's result card with the verdict on
+// each block.
+func ChatReviewTitle() string { return In(i18n.Locale()).ChatReviewTitle() }
+
+// ChatReviewTitle says "Review verdict"
+// in the language of msgs.
+//
+// Chat: title of the part of a review's result card with the verdict on
+// each block.
+func (msgs Messages) ChatReviewTitle() string {
+	return Catalog.Format(msgs.locale, "chatReviewTitle", nil)
+}
+
+// ChatReviewExcluded says "Left out"
+// in the language the app shows.
+//
+// Chat: a block the review left out (it ended otherwise than done, or was
+// delegated again), on the review's result card.
+func ChatReviewExcluded() string { return In(i18n.Locale()).ChatReviewExcluded() }
+
+// ChatReviewExcluded says "Left out"
+// in the language of msgs.
+//
+// Chat: a block the review left out (it ended otherwise than done, or was
+// delegated again), on the review's result card.
+func (msgs Messages) ChatReviewExcluded() string {
+	return Catalog.Format(msgs.locale, "chatReviewExcluded", nil)
+}
+
+// ChatReviewFindings says "{count, plural, one {# finding} other {# findings}}"
+// in the language the app shows.
+//
+// Chat: how many findings a review has on a block, after its verdict.
+func ChatReviewFindings(count int) string { return In(i18n.Locale()).ChatReviewFindings(count) }
+
+// ChatReviewFindings says "{count, plural, one {# finding} other {# findings}}"
+// in the language of msgs.
+//
+// Chat: how many findings a review has on a block, after its verdict.
+func (msgs Messages) ChatReviewFindings(count int) string {
+	return Catalog.Format(msgs.locale, "chatReviewFindings", map[string]any{"count": count})
+}
+
+// ChatReviewCross says "{count, plural, one {# finding across blocks} other {# findings across blocks}}"
+// in the language the app shows.
+//
+// Chat: how many of a review's findings span several blocks.
+func ChatReviewCross(count int) string { return In(i18n.Locale()).ChatReviewCross(count) }
+
+// ChatReviewCross says "{count, plural, one {# finding across blocks} other {# findings across blocks}}"
+// in the language of msgs.
+//
+// Chat: how many of a review's findings span several blocks.
+func (msgs Messages) ChatReviewCross(count int) string {
+	return Catalog.Format(msgs.locale, "chatReviewCross", map[string]any{"count": count})
+}
+
+// ChatReviewIntegrationFailed says "Blocks don't apply together: {error}"
+// in the language the app shows.
+//
+// Chat: the blocks' changes did not apply together onto the integration
+// tree; error is Phroura's reason, in English.
+func ChatReviewIntegrationFailed(error string) string {
+	return In(i18n.Locale()).ChatReviewIntegrationFailed(error)
+}
+
+// ChatReviewIntegrationFailed says "Blocks don't apply together: {error}"
+// in the language of msgs.
+//
+// Chat: the blocks' changes did not apply together onto the integration
+// tree; error is Phroura's reason, in English.
+func (msgs Messages) ChatReviewIntegrationFailed(error string) string {
+	return Catalog.Format(msgs.locale, "chatReviewIntegrationFailed", map[string]any{"error": error})
+}
+
+// ChatReviewApplied says "{count, plural, one {# block applies cleanly} other {# blocks apply together}}"
+// in the language the app shows.
+//
+// Chat: how many blocks' changes applied together onto the integration
+// tree.
+func ChatReviewApplied(count int) string { return In(i18n.Locale()).ChatReviewApplied(count) }
+
+// ChatReviewApplied says "{count, plural, one {# block applies cleanly} other {# blocks apply together}}"
+// in the language of msgs.
+//
+// Chat: how many blocks' changes applied together onto the integration
+// tree.
+func (msgs Messages) ChatReviewApplied(count int) string {
+	return Catalog.Format(msgs.locale, "chatReviewApplied", map[string]any{"count": count})
+}
+
+// ChatReviewGates says "Failed gates: {gates}"
+// in the language the app shows.
+//
+// Chat: the checks of a review's synthesis that failed, joined with the
+// list separator.
+func ChatReviewGates(gates string) string { return In(i18n.Locale()).ChatReviewGates(gates) }
+
+// ChatReviewGates says "Failed gates: {gates}"
+// in the language of msgs.
+//
+// Chat: the checks of a review's synthesis that failed, joined with the
+// list separator.
+func (msgs Messages) ChatReviewGates(gates string) string {
+	return Catalog.Format(msgs.locale, "chatReviewGates", map[string]any{"gates": gates})
+}
+
+// ChatReviewGateVerdict says "the reviewer's verdict"
+// in the language the app shows.
+//
+// Chat: the gate that the reviewer's report has a verdict Phroura can read,
+// as a failed gate.
+func ChatReviewGateVerdict() string { return In(i18n.Locale()).ChatReviewGateVerdict() }
+
+// ChatReviewGateVerdict says "the reviewer's verdict"
+// in the language of msgs.
+//
+// Chat: the gate that the reviewer's report has a verdict Phroura can read,
+// as a failed gate.
+func (msgs Messages) ChatReviewGateVerdict() string {
+	return Catalog.Format(msgs.locale, "chatReviewGateVerdict", nil)
+}
+
+// ChatReviewGateTrees says "the blocks' trees"
+// in the language the app shows.
+//
+// Chat: the gate that the blocks' trees did not change during the review,
+// as a failed gate.
+func ChatReviewGateTrees() string { return In(i18n.Locale()).ChatReviewGateTrees() }
+
+// ChatReviewGateTrees says "the blocks' trees"
+// in the language of msgs.
+//
+// Chat: the gate that the blocks' trees did not change during the review,
+// as a failed gate.
+func (msgs Messages) ChatReviewGateTrees() string {
+	return Catalog.Format(msgs.locale, "chatReviewGateTrees", nil)
+}
+
+// ChatReviewGateIntegration says "the integration tree"
+// in the language the app shows.
+//
+// Chat: the gate that the integration tree's checks passed, as a failed
+// gate.
+func ChatReviewGateIntegration() string { return In(i18n.Locale()).ChatReviewGateIntegration() }
+
+// ChatReviewGateIntegration says "the integration tree"
+// in the language of msgs.
+//
+// Chat: the gate that the integration tree's checks passed, as a failed
+// gate.
+func (msgs Messages) ChatReviewGateIntegration() string {
+	return Catalog.Format(msgs.locale, "chatReviewGateIntegration", nil)
+}
+
+// ChatReviewChecks says "Checks {passed}/{total}"
+// in the language the app shows.
+//
+// Chat: how many of a block's checks passed, on the review's result card.
+func ChatReviewChecks(passed int, total int) string {
+	return In(i18n.Locale()).ChatReviewChecks(passed, total)
+}
+
+// ChatReviewChecks says "Checks {passed}/{total}"
+// in the language of msgs.
+//
+// Chat: how many of a block's checks passed, on the review's result card.
+func (msgs Messages) ChatReviewChecks(passed int, total int) string {
+	return Catalog.Format(msgs.locale, "chatReviewChecks", map[string]any{"passed": passed, "total": total})
+}
+
+// ChatReviewCountPassed says "{count} passed"
+// in the language the app shows.
+//
+// Chat: how many blocks passed review, on a folded result card.
+func ChatReviewCountPassed(count int) string { return In(i18n.Locale()).ChatReviewCountPassed(count) }
+
+// ChatReviewCountPassed says "{count} passed"
+// in the language of msgs.
+//
+// Chat: how many blocks passed review, on a folded result card.
+func (msgs Messages) ChatReviewCountPassed(count int) string {
+	return Catalog.Format(msgs.locale, "chatReviewCountPassed", map[string]any{"count": count})
+}
+
+// ChatReviewCountFix says "{count} to fix"
+// in the language the app shows.
+//
+// Chat: how many blocks the reviewer asks fixes for, on a folded result
+// card.
+func ChatReviewCountFix(count int) string { return In(i18n.Locale()).ChatReviewCountFix(count) }
+
+// ChatReviewCountFix says "{count} to fix"
+// in the language of msgs.
+//
+// Chat: how many blocks the reviewer asks fixes for, on a folded result
+// card.
+func (msgs Messages) ChatReviewCountFix(count int) string {
+	return Catalog.Format(msgs.locale, "chatReviewCountFix", map[string]any{"count": count})
+}
+
+// ChatReviewCountEscalate says "{count} need a decision"
+// in the language the app shows.
+//
+// Chat: how many blocks need a decision, on a folded result card.
+func ChatReviewCountEscalate(count int) string {
+	return In(i18n.Locale()).ChatReviewCountEscalate(count)
+}
+
+// ChatReviewCountEscalate says "{count} need a decision"
+// in the language of msgs.
+//
+// Chat: how many blocks need a decision, on a folded result card.
+func (msgs Messages) ChatReviewCountEscalate(count int) string {
+	return Catalog.Format(msgs.locale, "chatReviewCountEscalate", map[string]any{"count": count})
+}
+
+// ChatReviewCountExcluded says "{count} left out"
+// in the language the app shows.
+//
+// Chat: how many blocks the review left out, on a folded result card.
+func ChatReviewCountExcluded(count int) string {
+	return In(i18n.Locale()).ChatReviewCountExcluded(count)
+}
+
+// ChatReviewCountExcluded says "{count} left out"
+// in the language of msgs.
+//
+// Chat: how many blocks the review left out, on a folded result card.
+func (msgs Messages) ChatReviewCountExcluded(count int) string {
+	return Catalog.Format(msgs.locale, "chatReviewCountExcluded", map[string]any{"count": count})
+}
+
+// ChatReviewBlocks says "Reviews"
+// in the language the app shows.
+//
+// Chat: label of the row of a review's task card listing the delegations it
+// reviews.
+func ChatReviewBlocks() string { return In(i18n.Locale()).ChatReviewBlocks() }
+
+// ChatReviewBlocks says "Reviews"
+// in the language of msgs.
+//
+// Chat: label of the row of a review's task card listing the delegations it
+// reviews.
+func (msgs Messages) ChatReviewBlocks() string {
+	return Catalog.Format(msgs.locale, "chatReviewBlocks", nil)
+}
+
+// ChatReviewBy says "Reviewed by"
+// in the language the app shows.
+//
+// Chat: label of the row of a delegation's task card naming the review that
+// holds it.
+func ChatReviewBy() string { return In(i18n.Locale()).ChatReviewBy() }
+
+// ChatReviewBy says "Reviewed by"
+// in the language of msgs.
+//
+// Chat: label of the row of a delegation's task card naming the review that
+// holds it.
+func (msgs Messages) ChatReviewBy() string {
+	return Catalog.Format(msgs.locale, "chatReviewBy", nil)
+}
+
+// SessionCoordinator says "Coordinator session"
+// in the language the app shows.
+//
+// Left column: tooltip line and label of the mark of a coordinator session
+// (ADR-0130), which hands its work to sub-agents.
+func SessionCoordinator() string { return In(i18n.Locale()).SessionCoordinator() }
+
+// SessionCoordinator says "Coordinator session"
+// in the language of msgs.
+//
+// Left column: tooltip line and label of the mark of a coordinator session
+// (ADR-0130), which hands its work to sub-agents.
+func (msgs Messages) SessionCoordinator() string {
+	return Catalog.Format(msgs.locale, "sessionCoordinator", nil)
+}
+
+// NewSessionCoordinator says "Coordinator"
+// in the language the app shows.
+//
+// New-session popover: name on the card that starts a coordinator session
+// of the agent whose card is before it (ADR-0130).
+func NewSessionCoordinator() string { return In(i18n.Locale()).NewSessionCoordinator() }
+
+// NewSessionCoordinator says "Coordinator"
+// in the language of msgs.
+//
+// New-session popover: name on the card that starts a coordinator session
+// of the agent whose card is before it (ADR-0130).
+func (msgs Messages) NewSessionCoordinator() string {
+	return Catalog.Format(msgs.locale, "newSessionCoordinator", nil)
+}
+
+// NewSessionCoordinatorLabel says "New {agent} coordinator session"
+// in the language the app shows.
+//
+// New-session popover: tooltip and label of the coordinator card.
+func NewSessionCoordinatorLabel(agent string) string {
+	return In(i18n.Locale()).NewSessionCoordinatorLabel(agent)
+}
+
+// NewSessionCoordinatorLabel says "New {agent} coordinator session"
+// in the language of msgs.
+//
+// New-session popover: tooltip and label of the coordinator card.
+func (msgs Messages) NewSessionCoordinatorLabel(agent string) string {
+	return Catalog.Format(msgs.locale, "newSessionCoordinatorLabel", map[string]any{"agent": agent})
+}
+
+// CoordinatorWhyOff says "Sub-agents are off: a coordinator session couldn't delegate"
+// in the language the app shows.
+//
+// New-session popover: tooltip of the coordinator card while the
+// sub-agents' main switch is off.
+func CoordinatorWhyOff() string { return In(i18n.Locale()).CoordinatorWhyOff() }
+
+// CoordinatorWhyOff says "Sub-agents are off: a coordinator session couldn't delegate"
+// in the language of msgs.
+//
+// New-session popover: tooltip of the coordinator card while the
+// sub-agents' main switch is off.
+func (msgs Messages) CoordinatorWhyOff() string {
+	return Catalog.Format(msgs.locale, "coordinatorWhyOff", nil)
+}
+
+// CoordinatorWhyUnsynced says "This server's launch settings aren't synced yet"
+// in the language the app shows.
+//
+// New-session popover: tooltip of the coordinator card before the server
+// took the launch settings (ADR-0086).
+func CoordinatorWhyUnsynced() string { return In(i18n.Locale()).CoordinatorWhyUnsynced() }
+
+// CoordinatorWhyUnsynced says "This server's launch settings aren't synced yet"
+// in the language of msgs.
+//
+// New-session popover: tooltip of the coordinator card before the server
+// took the launch settings (ADR-0086).
+func (msgs Messages) CoordinatorWhyUnsynced() string {
+	return Catalog.Format(msgs.locale, "coordinatorWhyUnsynced", nil)
+}
+
+// CoordinatorWhyOffline says "Not connected to the server"
+// in the language the app shows.
+//
+// New-session popover: tooltip of the coordinator card while disconnected.
+func CoordinatorWhyOffline() string { return In(i18n.Locale()).CoordinatorWhyOffline() }
+
+// CoordinatorWhyOffline says "Not connected to the server"
+// in the language of msgs.
+//
+// New-session popover: tooltip of the coordinator card while disconnected.
+func (msgs Messages) CoordinatorWhyOffline() string {
+	return Catalog.Format(msgs.locale, "coordinatorWhyOffline", nil)
+}
+
+// SettingsCoordinator says "Coordinator sessions"
+// in the language the app shows.
+//
+// Settings, Sub-agents: title of the section of the text a coordinator
+// session's agent is given (ADR-0130).
+func SettingsCoordinator() string { return In(i18n.Locale()).SettingsCoordinator() }
+
+// SettingsCoordinator says "Coordinator sessions"
+// in the language of msgs.
+//
+// Settings, Sub-agents: title of the section of the text a coordinator
+// session's agent is given (ADR-0130).
+func (msgs Messages) SettingsCoordinator() string {
+	return Catalog.Format(msgs.locale, "settingsCoordinator", nil)
+}
+
+// SettingsCoordinatorScope says "Per server"
+// in the language the app shows.
+//
+// Settings, Sub-agents: where the coordinator text applies, after its
+// title.
+func SettingsCoordinatorScope() string { return In(i18n.Locale()).SettingsCoordinatorScope() }
+
+// SettingsCoordinatorScope says "Per server"
+// in the language of msgs.
+//
+// Settings, Sub-agents: where the coordinator text applies, after its
+// title.
+func (msgs Messages) SettingsCoordinatorScope() string {
+	return Catalog.Format(msgs.locale, "settingsCoordinatorScope", nil)
+}
+
+// SettingsCoordinatorNote says "Appended to the system prompt of a coordinator session you start from New session. It takes effect only as a session …"
+// in the language the app shows.
+//
+// Settings, Sub-agents: what the coordinator text is and when it applies.
+func SettingsCoordinatorNote() string { return In(i18n.Locale()).SettingsCoordinatorNote() }
+
+// SettingsCoordinatorNote says "Appended to the system prompt of a coordinator session you start from New session. It takes effect only as a session …"
+// in the language of msgs.
+//
+// Settings, Sub-agents: what the coordinator text is and when it applies.
+func (msgs Messages) SettingsCoordinatorNote() string {
+	return Catalog.Format(msgs.locale, "settingsCoordinatorNote", nil)
+}
+
+// SettingsCoordinatorIsDefault says "The default text"
+// in the language the app shows.
+//
+// Settings, Sub-agents: says the coordinator text is the default one.
+func SettingsCoordinatorIsDefault() string { return In(i18n.Locale()).SettingsCoordinatorIsDefault() }
+
+// SettingsCoordinatorIsDefault says "The default text"
+// in the language of msgs.
+//
+// Settings, Sub-agents: says the coordinator text is the default one.
+func (msgs Messages) SettingsCoordinatorIsDefault() string {
+	return Catalog.Format(msgs.locale, "settingsCoordinatorIsDefault", nil)
+}
+
+// SettingsCoordinatorRestore says "Restore default"
+// in the language the app shows.
+//
+// Settings, Sub-agents: button putting the default coordinator text back.
+func SettingsCoordinatorRestore() string { return In(i18n.Locale()).SettingsCoordinatorRestore() }
+
+// SettingsCoordinatorRestore says "Restore default"
+// in the language of msgs.
+//
+// Settings, Sub-agents: button putting the default coordinator text back.
+func (msgs Messages) SettingsCoordinatorRestore() string {
+	return Catalog.Format(msgs.locale, "settingsCoordinatorRestore", nil)
+}
+
+// SettingsCoordinatorSave says "Save"
+// in the language the app shows.
+//
+// Settings, Sub-agents: button saving the edited coordinator text.
+func SettingsCoordinatorSave() string { return In(i18n.Locale()).SettingsCoordinatorSave() }
+
+// SettingsCoordinatorSave says "Save"
+// in the language of msgs.
+//
+// Settings, Sub-agents: button saving the edited coordinator text.
+func (msgs Messages) SettingsCoordinatorSave() string {
+	return Catalog.Format(msgs.locale, "settingsCoordinatorSave", nil)
+}
+
 // ChatDelegationCommits says "{count, plural, one {# commit} other {# commits}}"
 // in the language the app shows.
 //
@@ -30568,6 +31146,24 @@ func NoticeWorktreeRemovedWarning() string { return In(i18n.Locale()).NoticeWork
 // warning.
 func (msgs Messages) NoticeWorktreeRemovedWarning() string {
 	return Catalog.Format(msgs.locale, "noticeWorktreeRemovedWarning", nil)
+}
+
+// NoticeCoordinatorSystem says "Couldn't save the coordinator text: it's too long or contains something that can't be used"
+// in the language the app shows.
+//
+// Toast after the user saved the coordinator sessions text (Settings,
+// Subagents) and it was too long, had control characters or contained the
+// channel token; nothing was saved.
+func NoticeCoordinatorSystem() string { return In(i18n.Locale()).NoticeCoordinatorSystem() }
+
+// NoticeCoordinatorSystem says "Couldn't save the coordinator text: it's too long or contains something that can't be used"
+// in the language of msgs.
+//
+// Toast after the user saved the coordinator sessions text (Settings,
+// Subagents) and it was too long, had control characters or contained the
+// channel token; nothing was saved.
+func (msgs Messages) NoticeCoordinatorSystem() string {
+	return Catalog.Format(msgs.locale, "noticeCoordinatorSystem", nil)
 }
 
 // ChatModelPlanner says "Planner"

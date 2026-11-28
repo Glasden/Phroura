@@ -799,7 +799,7 @@ func (s *Shell) doFrom(a *App, action view.Action) {
 	case view.DoDisconnectServer:
 		s.disconnect(a)
 		return
-	case view.DoOpenSession, view.DoNewSession, view.DoResume, view.DoBrowseProject, view.DoOpenChanges:
+	case view.DoOpenSession, view.DoNewSession, view.DoNewCoordinatorSession, view.DoResume, view.DoBrowseProject, view.DoOpenChanges:
 		// What shows in the center or the right island: the server's
 		// becomes the window's.
 		s.makeCurrent(a)
@@ -1161,6 +1161,12 @@ func (s *Shell) do(action view.Action) {
 		}
 		s.decideServer()
 		applyServerLayer(&s.Model().Settings, localsettings.Server{})
+	case view.DoSetCoordinatorSystem, view.DoResetCoordinatorSystem:
+		if s.app != nil {
+			s.app.do(action)
+		} else {
+			editCoordinatorSystem(&s.idle, nil, action)
+		}
 	case view.DoConnect:
 		s.Connect(action.Name)
 	case view.DoSwitchHost:

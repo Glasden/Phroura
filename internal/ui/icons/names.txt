@@ -133,3 +133,5 @@ timer
 gauge
 # 模型选择器的顶档（ADR-0113）
 flame
+# 协调者会话（ADR-0130）
+network

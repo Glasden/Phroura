@@ -176,6 +176,8 @@ func TestNewSessionPopover(t *testing.T) {
 
 // TestNewSessionCardKeys checks the arrows among the cards: Left and Right
 // along them, Up and Down from row to row, to the last card of a shorter row.
+// Claude's coordinator card stands after Claude's, off while not connected: the
+// arrows step over it (ADR-0130).
 func TestNewSessionCardKeys(t *testing.T) {
 	tx := locales.In("en")
 	var got []Action
@@ -192,12 +194,13 @@ func TestNewSessionCardKeys(t *testing.T) {
 	}{
 		{ui.KeyRight, codex},
 		{ui.KeyDown, openCode},
-		{ui.KeyDown, openCode},
-		{ui.KeyUp, codex},
-		{ui.KeyUp, codex},
-		{ui.KeyRight, pi},
 		{ui.KeyDown, shell},
-		{ui.KeyLeft, openCode},
+		{ui.KeyDown, shell},
+		{ui.KeyUp, pi},
+		{ui.KeyUp, claude},
+		{ui.KeyUp, claude},
+		{ui.KeyRight, codex},
+		{ui.KeyDown, openCode},
 		{ui.KeyLeft, agy},
 		{ui.KeyUp, claude},
 		{ui.KeyLeft, shell},
