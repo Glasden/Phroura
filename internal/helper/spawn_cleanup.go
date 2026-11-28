@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"phroura/internal/delegation"
 	"phroura/internal/proto"
 )
 
@@ -125,10 +127,12 @@ func (s *serveState) cleanupSpawn(ctx context.Context, base *os.Root) {
 		return
 	}
 	defer root.Close()
+	before := s.cli.env.now().Add(-delegateHandoffMaxAge)
 	if handoffs, err := openCleanupRoot(root, delegateHandoffDir); err == nil {
-		cleanupOldRoot(ctx, handoffs, s.cli.env.now().Add(-24*time.Hour))
+		cleanupOldRoot(ctx, handoffs, before)
 		handoffs.Close()
 	}
+	cleanupReviewRegistrations(ctx, root, before)
 	identities, known := s.spawnCleanupSessions(ctx)
 	socket := s.tmux.socket
 	if socket == "" {
@@ -250,5 +254,46 @@ func (s *serveState) cleanupSpawn(ctx context.Context, base *os.Root) {
 		if root.RemoveAll(c.id) == nil {
 			total -= c.size
 		}
+	}
+}
+
+func cleanupReviewRegistrations(ctx context.Context, spawn *os.Root, before time.Time) {
+	root, err := openCleanupRoot(spawn, delegation.ReviewRegistrationsDir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	dir, err := root.Open(".")
+	if err != nil {
+		return
+	}
+	entries, err := dir.ReadDir(-1)
+	dir.Close()
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return
+		}
+		id := entry.Name()
+		if !entry.IsDir() || !delegation.ValidReviewID(id) {
+			continue
+		}
+		info, err := root.Lstat(id)
+		if err != nil || !info.IsDir() || !info.ModTime().Before(before) {
+			continue
+		}
+		// Review files are published atomically. The directory mtime tracks
+		// the last publication, and the launch lock protects that transition.
+		record := reviewRecord{dir: path.Join(root.Name(), id)}
+		unlock, err := record.tryLaunchLock()
+		if err != nil {
+			continue
+		}
+		if current, err := root.Lstat(id); err == nil && os.SameFile(info, current) && current.ModTime().Before(before) {
+			_ = root.RemoveAll(id)
+		}
+		unlock()
 	}
 }

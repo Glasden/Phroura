@@ -9,8 +9,92 @@ import (
 	"testing"
 	"time"
 
+	"phroura/internal/delegation"
 	"phroura/internal/proto"
 )
+
+func TestSpawnCleanupReviewRegistrations(t *testing.T) {
+	reviewers := make(chan proto.SpawnMeta, 1)
+	f := newReviewCLIFixture(t, func(f *reviewCLIFixture, req *proto.Request) (any, error) {
+		reviewer := f.record(t, reviewCLIParams(t, req).Children[0], "")
+		reviewers <- reviewer
+		return reviewCLISpawnResult(proto.WaitPoll, reviewer), nil
+	})
+	f.startBlock(t, "alpha", "STATUS: done")
+	code, out, stderr := runCLI(t, f.env, "delegate", f.brief(t, "reviews: alpha\n", "Audit alpha."))
+	reviewCLICheckOutput(t, code, 0, out, stderr)
+	code, out, stderr = runCLI(t, f.env, "await", "--timeout", "0")
+	reviewCLICheckOutput(t, code, proto.ExitPending, out, stderr, "still working: audit")
+	reviewer := <-reviewers
+	reviewDir, _ := spawnPath(f.env, reviewer.ID)
+	review, ok := delegation.ReadReviewRound(reviewDir)
+	if !ok {
+		t.Fatal("review round snapshot missing")
+	}
+
+	f.startBlock(t, "beta", "")
+	code, out, stderr = runCLI(t, f.env, "delegate", f.brief(t, "reviews: beta\n", "Audit beta."), "--name", "recent")
+	reviewCLICheckOutput(t, code, 0, out, stderr)
+	now := f.env.now()
+	old := now.Add(-25 * time.Hour)
+	touch := func(name string, at time.Time) {
+		t.Helper()
+		if err := os.Chtimes(name, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expiredDir, freshDir := "", ""
+	for _, record := range reviewRecords(f.env) {
+		switch record.Name {
+		case "audit":
+			expiredDir = record.dir
+			for _, name := range []string{delegation.ReviewRegistrationFile, delegation.ReviewLaunchedFile, delegation.ReviewLaunchFile} {
+				touch(path.Join(expiredDir, name), old)
+			}
+			touch(expiredDir, old)
+		case "recent":
+			freshDir = record.dir
+			touch(path.Join(freshDir, delegation.ReviewRegistrationFile), old)
+			touch(freshDir, now.Add(-23*time.Hour))
+		}
+	}
+	if expiredDir == "" || freshDir == "" {
+		t.Fatal("expected an expired and a recent registration")
+	}
+	linked := path.Join(path.Dir(expiredDir), "rv_ffffffffffffffff")
+	outside := t.TempDir()
+	touch(outside, old)
+	if err := os.Symlink(outside, linked); err != nil {
+		t.Fatal(err)
+	}
+	e := f.env
+	e.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	s := spawnTestState(e, tmuxRunner{env: e})
+	root, err := os.OpenRoot(path.Join(e.getenv("HOME"), ".phroura"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	s.cleanupSpawn(context.Background(), root)
+	if _, err := os.Lstat(expiredDir); !os.IsNotExist(err) {
+		t.Fatalf("expired registration for a running review remained: %v", err)
+	}
+	if _, ok := delegation.ReadReviewRegistration(freshDir); !ok {
+		t.Fatal("cleanup removed the old registration file from a recent directory")
+	}
+	if _, err := os.Lstat(linked); err != nil {
+		t.Fatalf("cleanup removed a directory link: %v", err)
+	}
+	if _, err := os.Stat(path.Join(reviewer.CWD, "alpha")); err != nil {
+		t.Fatalf("cleanup touched the review's integration tree: %v", err)
+	}
+	if stored, ok := delegation.ReadReviewRound(reviewDir); !ok || stored.Registration != review.Registration {
+		t.Fatal("cleanup touched the running round's review.json")
+	}
+	delegateCLIWriteMeta(t, f.env, reviewer, "STATUS: done\nREVIEW alpha: pass")
+	code, out, stderr = runCLI(t, f.env, "show", "audit")
+	reviewCLICheckOutput(t, code, 0, out, stderr, "review pass")
+}
 
 func TestSpawnCleanupRules(t *testing.T) {
 	for _, tc := range []struct {

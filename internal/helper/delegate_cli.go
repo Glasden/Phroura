@@ -20,35 +20,35 @@ import (
 )
 
 const (
-	usageDelegate = "usage: phroura delegate <brief>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--worktree W] [--wait S] [--timeout S] [--no-check] [--json]"
-	usageSend     = "usage: phroura send <name> <brief> [--writes G] [--check C]... [--changes] [--wait S] [--timeout S] [--no-check] [--json]"
+	usageDelegate = "usage: phroura delegate <brief>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--worktree W] [--review R] [--wait S] [--timeout S] [--no-check] [--json]"
+	usageSend     = "usage: phroura send <name> <brief> [--writes G] [--check C]... [--changes] [--reviews B] [--wait S] [--timeout S] [--no-check] [--json]"
 	usageAwait    = "usage: phroura await [<name>...] [--timeout S] [--no-check] [--recheck] [--json]"
 	usageShow     = "usage: phroura show [<name>] [--turn N] [--json]"
 	delegateHelp  = `
 
-Start 1 to 8 briefs; --name requires one. Brief: preset (required),
-name/writes/check/cwd/worktree, then --- and body. Flags override headers.
-writes: up to 32 comma-separated globs (dir/** for a tree); omit for read-only
-work. check: up to 16, one line of at most 1 KiB each, run by sh -c as you in
-cwd; repeated --check replaces them. --wait waits for approval (default 600 s);
---worktree uses .phroura/worktrees/<name> (or auto), never with --cwd. --timeout
-limits waiting (omitted: unlimited, 0: one look); --no-check skips checks.
---json prints facts and untrusted claims; full report: phroura show <name>.
-Background work may return exit 5 once per 30m quiet period. Await again. Run in
-background and end turn, or follow next. If killed, phroura await <name>.
+Start 1 to 8 briefs. Brief: preset/name/writes/check/cwd/worktree/reviews,
+then --- and body. Flags override headers. --name requires one brief.
+--review R registers a read-only review. R sets its own preset. Each block
+needs writes and a separate worktree. A lone brief with reviews registers
+a review of existing delegations. --worktree auto can name a tree per block.
+writes: up to 32 globs. check: up to 16 shell commands, 1 KiB per line.
+--wait waits for approval (default 600 s). --timeout limits result waiting
+(omitted: unlimited, 0: one look). --no-check skips checks.
+--json prints facts and untrusted claims. Full report: phroura show <name>.
+Quiet background work may return exit 5 after 30m. Follow next or await again.
 `
 	sendHelp = `
 
-Start the next round in the same agent conversation after its current round
-ends; a running round returns exit 5. Name, cwd and preset stay the same.
-Provide a brief for an answer, correction or more work. --writes replaces
-allowed paths; repeated --check replaces checks. Otherwise both are inherited.
---changes appends measured paths changed since the previous end.json snapshot.
---wait waits for approval (default 600 seconds). --timeout limits result
-waiting (omitted: unlimited, 0: one look). --no-check skips acceptance checks.
-Checks run as you in cwd; --json prints facts and untrusted claims as JSON.
-Exit 5 can mean 30m of quiet background work. If killed: phroura await <name>.
+Start the next round in the same agent conversation after it ends.
+Name, cwd and preset stay the same. --writes and --check are inherited
+unless supplied. --changes adds paths changed since the previous round.
+For a review, choose blocks with --reviews a,b or the reviews header.
+A review rejects --writes and --changes.
+--wait waits for approval (default 600 s). --timeout limits result waiting
+(omitted: unlimited, 0: one look). --no-check skips checks run in cwd.
+--json prints facts and untrusted claims. A running round returns exit 5.
 Retry an identical undelivered brief to recover its receipt without resending.
+Quiet background work may return exit 5 after 30m. Follow next or await again.
 `
 	awaitHelp = `
 
@@ -68,7 +68,9 @@ Checks run as you in cwd. Incidental results are not rechecked.
 Inspect without blocking, claiming results or running checks.
 Without a name, list current rounds in this parent session; unread marks
 finished results that have not been claimed. With a name, print the current
-round's facts and full untrusted reply (up to 256 KiB).
+round's facts and full untrusted reply (up to 256 KiB). The roster lists
+pending reviews and the blocks held for them. Show a review by name to read
+its combined verdict and full reply.
 --turn N requires a name and selects reply N within the current round,
 including turns entered by the user in its pane; exec mode has only turn 1.
 --json prints the roster or full result as JSON. Works with terminal offline.
@@ -92,6 +94,7 @@ type delegatePendingProgress struct {
 	children []proto.AgentSpawnChild
 	claimIDs []string
 	claimed  string // the request the claims were tied to
+	handoff  func(string)
 }
 
 func (p *delegatePendingProgress) setClaims(ids []string) {
@@ -125,6 +128,9 @@ func (p *delegatePendingProgress) printAt(c *cli, requestID, location string) {
 	// saying so. The wait is short, this is the connection's reader.
 	if delegateRequestID(requestID) && p.claimed != requestID {
 		p.claimed = requestID
+		if p.handoff != nil {
+			p.handoff(requestID)
+		}
 		if len(p.claimIDs) > 0 && !c.convertWorktreeClaims(p.claimIDs, requestID, 2*time.Second) {
 			c.stderr.printf("phroura: warning: worktree claims could not be tied to %s yet\n", requestID)
 		}
@@ -151,6 +157,7 @@ type delegateFlags struct {
 	// pending approval took them over and they outlive the command.
 	claimIDs   []string
 	claimsKept bool
+	review     *delegation.ReviewRegistration
 }
 
 // Preserve repeated --check values without changing the shared flag parser.
@@ -267,7 +274,7 @@ func (c *cli) delegateBrief(file string, f *delegateFlags) (delegation.Brief, us
 		}
 		return b, problems
 	}
-	if v, ok := f.values["preset"]; ok {
+	if v, ok := f.values["preset"]; ok && len(b.Reviews) == 0 {
 		b.Preset = v
 	}
 	if v, ok := f.values["name"]; ok {
@@ -817,7 +824,7 @@ func (c *cli) writeWorktreeClaim(root *os.Root, i int, cwd string) (string, erro
 
 func (c *cli) delegate(args []string) int {
 	defer c.captureSensitiveOutput()()
-	f, err := parseDelegateFlags(args, flagSpec{"preset": true, "name": true, "writes": true, "check": true, "cwd": true, "worktree": true, "wait": true, "timeout": true, "no-check": false, "json": false})
+	f, err := parseDelegateFlags(args, flagSpec{"preset": true, "name": true, "writes": true, "check": true, "cwd": true, "worktree": true, "review": true, "wait": true, "timeout": true, "no-check": false, "json": false})
 	if err != nil {
 		return c.usageErrors(err, usageDelegate)
 	}
@@ -854,6 +861,7 @@ func (c *cli) delegate(args []string) int {
 	workDir, workDirRead := "", false
 	// Check every brief before acting on any, and report all their problems.
 	var problems usageProblems
+	reviewFile, batchReview := f.values["review"]
 	for i, file := range f.args {
 		b, briefProblems := c.delegateBrief(file, f)
 		if len(briefProblems) > 0 {
@@ -869,10 +877,20 @@ func (c *cli) delegate(args []string) int {
 			problem("provide a usable, unique delegation name")
 		}
 		used[b.Name] = true
+		if len(b.Reviews) > 0 {
+			problems = append(problems, reviewBriefProblems(b, f, label)...)
+			if len(f.args) != 1 || batchReview {
+				problem("a brief with reviews must be supplied alone; use --review to review a batch")
+			}
+		}
 		if b.Preset == "" {
 			problem("preset is required")
 		} else if _, code := resolveDelegatePreset(b.Preset, nil); code == 2 {
 			problem("invalid preset")
+		}
+		briefs[i] = b
+		if len(b.Reviews) > 0 {
+			continue
 		}
 		if len(delegation.Prompt(b.Name, 1, b.Body, "", b.Writes)) > proto.MaxSpawnPromptBytes {
 			problem("prompt is too large")
@@ -900,13 +918,40 @@ func (c *cli) delegate(args []string) int {
 				}
 			}
 		}
-		briefs[i] = b
+	}
+	var reviewBrief delegation.Brief
+	if batchReview {
+		var reviewProblems usageProblems
+		reviewBrief, reviewProblems = c.prepareBatchReview(reviewFile, briefs, cwds, wtNames)
+		problems = append(problems, reviewProblems...)
 	}
 	if len(problems) > 0 {
 		return c.usageErrors(problems, usageDelegate)
 	}
 	current := delegationCurrent(c.env)
+	records := reviewRecords(c.env)
+	if len(briefs[0].Reviews) > 0 {
+		return c.delegateReview(briefs[0], f, current, records)
+	}
+	if batchReview {
+		reg, err := c.newReviewRegistration(reviewBrief, reviewBrief.Reviews)
+		if err != nil {
+			return c.delegationFailure(err.Error(), "phroura show")
+		}
+		if conflict := c.reviewNameConflict(reg, current, records); conflict != "" {
+			return c.delegationFailure(conflict, "phroura show")
+		}
+		if problems := reviewPendingConflicts(reg, records); len(problems) > 0 {
+			return c.usageErrors(problems, usageDelegate)
+		}
+		f.review = &reg
+	}
 	for i, b := range briefs {
+		for _, record := range records {
+			if record.Name == b.Name && (record.pending || reviewStarting(record, current)) {
+				return c.delegationFailure("review name is in use: "+b.Name, "phroura show")
+			}
+		}
 		if old, ok := current[b.Name]; ok {
 			if !c.delegationClosed(old) {
 				return c.delegationFailure("delegation name is in use: "+b.Name, "phroura send "+b.Name+" <brief>")
@@ -916,6 +961,18 @@ func (c *cli) delegate(args []string) int {
 		children = append(children, proto.AgentSpawnChild{Name: b.Name, CWD: cwds[i], Round: 1, Writes: b.Writes, Checks: b.Checks, Prompt: delegation.Prompt(b.Name, 1, b.Body, "", b.Writes)})
 		presetNames = append(presetNames, b.Preset)
 		f.briefs = append(f.briefs, b.Body)
+	}
+	if f.review != nil {
+		repoDir := children[0].CWD
+		if wtNames[0] != "" {
+			repoDir = workDir
+		}
+		if slices.Contains(wtNames, f.review.Name) {
+			return c.delegationFailure("review integration path is occupied: "+f.review.Name, "phroura show")
+		}
+		if err := c.checkReviewPath(repoDir, f.review.Name, delegation.ReviewLaunchTree{}); err != nil {
+			return c.delegationFailure("review integration path: "+err.Error(), "phroura show")
+		}
 	}
 	c.quietPending = true
 	c.delegatePending = &delegatePendingProgress{}
@@ -941,6 +998,13 @@ func (c *cli) delegate(args []string) int {
 			return c.usageError("preset is invalid or ambiguous; use kind/name", usageDelegate)
 		}
 		children[i].Kind, children[i].Preset = preset.Kind, preset.Name
+	}
+	if f.review != nil {
+		preset, code := resolveDelegatePreset(reviewBrief.Preset, presets.Presets)
+		if code != 0 {
+			return c.reviewPresetFailure(code)
+		}
+		f.review.Kind, f.review.Preset = preset.Kind, preset.Name
 	}
 	rollbacks := make([]*createdWorktreeRollback, len(children))
 	defer func() {
@@ -1154,6 +1218,13 @@ func (c *cli) delegateCallError(err error, name string) int {
 func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegateFlags, rollbacks ...*createdWorktreeRollback) int {
 	c.delegatePending.set(p.Children)
 	c.delegatePending.setClaims(f.claimIDs)
+	if f.review != nil {
+		c.delegatePending.mu.Lock()
+		c.delegatePending.handoff = func(id string) {
+			c.saveDelegateHandoff(id, p.Children, f.briefs, delegateReviewHandoff{Registration: f.review})
+		}
+		c.delegatePending.mu.Unlock()
+	}
 	raw, err, resumed := c.callApproval(s, proto.MethodAgentSpawn, p, "", f.wait, f.wait+previewBaseTimeout)
 	if busy, ok := proto.AsError(err); ok && busy.Code == proto.CodeBusy {
 		if id, ok := busy.Data["requestId"].(string); resumed == "" && ok && delegateRequestID(id) {
@@ -1195,7 +1266,7 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 		if !delegateRequestID(pending.RequestID) {
 			return c.fail(errBadAnswer)
 		}
-		c.saveDelegateHandoff(pending.RequestID, p.Children, f.briefs)
+		c.saveDelegateHandoff(pending.RequestID, p.Children, f.briefs, delegateReviewHandoff{Registration: f.review})
 		c.keepWorktreeClaimsPending(f, pending.RequestID)
 		if f.bools["json"] {
 			c.printRaw(raw)
@@ -1249,10 +1320,19 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 		metas = append(metas, m)
 	}
 	s.close()
-	if len(owned) == 0 || result.Wait != proto.WaitBackground {
-		return c.pollDelegationReceipt(metas, failures, f.bools["json"])
+	var reviewName string
+	if f.review != nil && len(metas) > 0 {
+		reg, code := c.registerReview(reviewBatchRegistration(*f.review, metas), usageDelegate)
+		if code != 0 {
+			return code
+		}
+		reviewName = reg.Name
+		owned = append(owned, reg.Name)
 	}
-	return c.waitDelegations(delegateWaitOptions{names: owned, timeout: f.timeout, noCheck: f.bools["no-check"], asJSON: f.bools["json"], initial: failures})
+	if len(owned) == 0 || result.Wait != proto.WaitBackground {
+		return c.pollDelegationReceipt(metas, failures, f.bools["json"], reviewName)
+	}
+	return c.waitDelegations(delegateWaitOptions{names: owned, timeout: f.timeout, noCheck: f.bools["no-check"], asJSON: f.bools["json"], initial: failures, approvalWait: &f.wait})
 }
 
 func (c *cli) reportRetainedDelegationWorktrees(rollbacks []*createdWorktreeRollback) {
@@ -1283,7 +1363,7 @@ func (c *cli) delegateLaunchFailure(m proto.SpawnMeta, failure *proto.SpawnChild
 
 func (c *cli) sendDelegation(args []string) int {
 	defer c.captureSensitiveOutput()()
-	f, err := parseDelegateFlags(args, flagSpec{"writes": true, "check": true, "changes": false, "wait": true, "timeout": true, "no-check": false, "json": false})
+	f, err := parseDelegateFlags(args, flagSpec{"writes": true, "check": true, "changes": false, "reviews": true, "wait": true, "timeout": true, "no-check": false, "json": false})
 	if err != nil {
 		return c.usageErrors(err, usageSend)
 	}
@@ -1301,6 +1381,32 @@ func (c *cli) sendDelegation(args []string) int {
 	b, problems := c.delegateBrief(f.args[1], f)
 	if len(problems) > 0 {
 		return c.usageErrors(problems, usageSend)
+	}
+	if value, ok := f.values["reviews"]; ok {
+		b.Reviews, err = delegation.ParseReviews(value)
+		if err != nil {
+			var problems usageProblems
+			for _, problem := range err.(delegation.BriefErrors) {
+				problems = append(problems, "--reviews: "+problem.Msg)
+			}
+			return c.usageErrors(problems, usageSend)
+		}
+	}
+	review, isReview := c.reviewRound(m)
+	if !isReview && len(b.Reviews) > 0 {
+		return c.usageError("--reviews requires a review delegation", usageSend)
+	}
+	if isReview {
+		var problems usageProblems
+		reviewBrief := b
+		reviewBrief.Name = m.Name
+		problems = append(problems, reviewBriefProblems(reviewBrief, f, briefLabel(f.args[1]))...)
+		if f.bools["changes"] {
+			problems = append(problems, "a review cannot use --changes")
+		}
+		if len(problems) > 0 {
+			return c.usageErrors(problems, usageSend)
+		}
 	}
 	if b.Name != "" || b.CWD != "" || b.Worktree != "" || b.Preset != "" && b.Preset != m.Preset && b.Preset != m.Kind+"/"+m.Preset {
 		return c.usageError("send must keep the name, cwd, worktree and preset", usageSend)
@@ -1333,6 +1439,9 @@ func (c *cli) sendDelegation(args []string) int {
 			}
 			return c.waitDelegations(delegateWaitOptions{names: []string{candidate.Name}, timeout: f.timeout, noCheck: f.bools["no-check"], asJSON: f.bools["json"]})
 		}
+	}
+	if isReview {
+		return c.sendReview(m, review, b, f, caller)
 	}
 	root, err := spawnDirectory(c.env, m.ID)
 	if err != nil {
@@ -1533,14 +1642,18 @@ func (c *cli) delegateReceiptWait(m proto.SpawnMeta) string {
 	}
 	return proto.WaitPoll
 }
-func (c *cli) pollDelegationReceipt(metas []proto.SpawnMeta, failures []proto.DelegationEnvelope, asJSON bool) int {
+func (c *cli) pollDelegationReceipt(metas []proto.SpawnMeta, failures []proto.DelegationEnvelope, asJSON bool, review ...string) int {
 	var envelopes []proto.DelegationEnvelope
 	for _, m := range metas {
 		env := delegateBasicEnvelope(m)
 		env.Verdict = proto.VerdictWorking
 		env.Facts.GitError = "not collected in launch receipt"
 		env.Delegate.PresetChanged = c.delegatePresetChanges(m)
-		env.Next = []string{"phroura await " + m.Name}
+		name := m.Name
+		if len(review) > 0 && review[0] != "" {
+			name = review[0]
+		}
+		env.Next = []string{"phroura await " + name}
 		envelopes = append(envelopes, env)
 	}
 	envelopes = append(envelopes, failures...)
@@ -1549,6 +1662,11 @@ func (c *cli) pollDelegationReceipt(metas []proto.SpawnMeta, failures []proto.De
 	for name, m := range current {
 		if obs, ok := c.observeDelegation(m, spawnProbe{}); ok && !delegationSettled(obs.verdict) {
 			active[name] = true
+		}
+	}
+	for _, record := range reviewRecords(c.env) {
+		if record.pending || reviewStarting(record, current) {
+			active[record.Name] = true
 		}
 	}
 	for _, m := range metas {

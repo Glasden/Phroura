@@ -20,6 +20,7 @@ type ReviewFactBlock struct {
 	GitError     string
 	Checks       []proto.CheckResult
 	SinceChanges []proto.DelegationChange
+	SinceMore    int // paths omitted from SinceChanges before formatting
 }
 
 type ReviewRequirement struct {
@@ -76,10 +77,10 @@ func ReviewFacts(blocks []ReviewFactBlock, integration proto.ReviewIntegration) 
 		}
 		if block.Since > 0 {
 			fmt.Fprintf(&detail, "  since review round %d:\n", block.Since)
-			if len(block.SinceChanges) == 0 {
+			if len(block.SinceChanges) == 0 && block.SinceMore == 0 {
 				detail.WriteString("    none\n")
 			}
-			writeReviewChangeList(&detail, block.SinceChanges, false)
+			writeReviewChangeList(&detail, block.SinceChanges, false, block.SinceMore)
 		}
 		out.WriteString(strings.TrimSuffix(detail.String(), "\n"))
 	}
@@ -115,19 +116,20 @@ func writeReviewFactChanges(out *strings.Builder, block ReviewFactBlock) {
 		out.WriteString(" (partial)")
 	}
 	out.WriteByte('\n')
-	writeReviewChangeList(out, git.Changed, true)
+	writeReviewChangeList(out, git.Changed, true, 0)
 }
 
-func writeReviewChangeList(out *strings.Builder, changes []proto.DelegationChange, counts bool) {
-	for _, change := range changes[:min(maxReviewChanges, len(changes))] {
+func writeReviewChangeList(out *strings.Builder, changes []proto.DelegationChange, counts bool, omitted int) {
+	shown := min(maxReviewChanges, len(changes))
+	for _, change := range changes[:shown] {
 		fmt.Fprintf(out, "    %s %s", textsafe.Line(change.Status, 32), displayPath(change.Path))
 		if counts {
 			fmt.Fprintf(out, " +%s -%s", reviewCount(change.Added), reviewCount(change.Deleted))
 		}
 		out.WriteByte('\n')
 	}
-	if len(changes) > maxReviewChanges {
-		fmt.Fprintf(out, "    ... and %d more\n", len(changes)-maxReviewChanges)
+	if more := omitted + len(changes) - shown; more > 0 {
+		fmt.Fprintf(out, "    ... and %d more\n", more)
 	}
 }
 

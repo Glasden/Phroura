@@ -72,6 +72,36 @@ func TestReviewFactsBoundsAndUnsafePaths(t *testing.T) {
 	}
 }
 
+func TestReviewFactsSinceMore(t *testing.T) {
+	var changes []proto.DelegationChange
+	for i := range 62 {
+		changes = append(changes, proto.DelegationChange{Path: fmt.Sprintf("file-%d", i), Status: "M"})
+	}
+	for _, tc := range []struct {
+		name  string
+		shown []proto.DelegationChange
+		want  string
+	}{
+		{"already limited", changes[:60], "12345"},
+		{"formatter also limits", changes, "12347"},
+		{"only omitted paths", nil, "12345"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			block := ReviewFactBlock{
+				ReviewLaunchBlock: ReviewLaunchBlock{Name: "store", Since: 1},
+				SinceChanges:      tc.shown,
+				SinceMore:         12345,
+			}
+			got := ReviewFacts([]ReviewFactBlock{block}, proto.ReviewIntegration{})
+			_, since, _ := strings.Cut(got, "  since review round 1:\n")
+			if !strings.Contains(since, "    ... and "+tc.want+" more\n") ||
+				strings.Contains(since, "file-60") || strings.Contains(since, "    none") {
+				t.Fatalf("unexpected changes since the previous review:\n%s", since)
+			}
+		})
+	}
+}
+
 func TestFormatReviewGoldenAndNext(t *testing.T) {
 	launch, end := reviewExample()
 	launch.Order = nil

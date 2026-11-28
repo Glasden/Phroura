@@ -35,11 +35,17 @@ type delegateHandoffBrief struct {
 	CWD    string `json:"cwd"`
 }
 
+type delegateReviewHandoff struct {
+	Registration *delegation.ReviewRegistration `json:"registration,omitempty"`
+	ID           string                         `json:"id,omitempty"`
+}
+
 type delegateHandoff struct {
 	delegateHandoffParent
 	RequestID string                          `json:"requestId"`
 	Caller    delegation.Caller               `json:"caller"`
 	Briefs    map[string]delegateHandoffBrief `json:"briefs"`
+	Review    *delegateReviewHandoff          `json:"review,omitempty"`
 }
 
 func delegateHandoffParentOf(e Env) delegateHandoffParent {
@@ -72,7 +78,7 @@ func delegateHandoffPrefix(parent delegateHandoffParent) string {
 	return fmt.Sprintf("%x.", sha256.Sum256([]byte(key)))
 }
 
-func (c *cli) saveDelegateHandoff(id string, children []proto.AgentSpawnChild, bodies []string) {
+func (c *cli) saveDelegateHandoff(id string, children []proto.AgentSpawnChild, bodies []string, reviews ...delegateReviewHandoff) {
 	parent := delegateHandoffParentOf(c.env)
 	if parent.ParentSocket == "" || !delegateRequestID(id) || len(children) != len(bodies) {
 		return
@@ -82,6 +88,9 @@ func (c *cli) saveDelegateHandoff(id string, children []proto.AgentSpawnChild, b
 		RequestID:             id,
 		Caller:                c.delegationCallerSafe(c.delegationCaller()),
 		Briefs:                make(map[string]delegateHandoffBrief, len(children)),
+	}
+	if len(reviews) > 0 && (reviews[0].Registration != nil || reviews[0].ID != "") {
+		handoff.Review = &reviews[0]
 	}
 	for i, child := range children {
 		handoff.Briefs[child.Name] = delegateHandoffBrief{
@@ -106,17 +115,8 @@ func (c *cli) saveDelegateHandoff(id string, children []proto.AgentSpawnChild, b
 // say which request it was, and another request of the same name and round, one
 // the user turned down, may have left a record.
 func findDelegateHandoff(root *os.Root, id string, parent delegateHandoffParent, children []proto.SpawnedChild, metas map[string]proto.SpawnMeta, oldest time.Time) (record delegateHandoff, filename string, info os.FileInfo) {
-	if parent.ParentSocket == "" || !delegateRequestID(id) {
-		return
-	}
-	name := delegateHandoffPrefix(parent) + id + ".json"
-	data, file, err := readDelegateHandoff(root, name)
-	var candidate delegateHandoff
-	if err != nil || file.ModTime().Before(oldest) || json.Unmarshal(data, &candidate) != nil ||
-		candidate.RequestID != id ||
-		candidate.ParentSocket != parent.ParentSocket || candidate.Parent != parent.Parent || candidate.ServerPid != parent.ServerPid ||
-		candidate.ServerStart != "" && parent.ServerStart != "" && candidate.ServerStart != parent.ServerStart ||
-		len(candidate.Briefs) != len(children) {
+	candidate, name, file := loadDelegateHandoff(root, id, parent, oldest)
+	if file == nil || len(candidate.Briefs) != len(children) {
 		return
 	}
 	for _, child := range children {
@@ -130,6 +130,28 @@ func findDelegateHandoff(root *os.Root, id string, parent delegateHandoffParent,
 		}
 	}
 	return candidate, name, file
+}
+
+func loadDelegateHandoff(root *os.Root, id string, parent delegateHandoffParent, oldest time.Time) (record delegateHandoff, filename string, info os.FileInfo) {
+	if parent.ParentSocket == "" || !delegateRequestID(id) {
+		return
+	}
+	name := delegateHandoffPrefix(parent) + id + ".json"
+	data, file, err := readDelegateHandoff(root, name)
+	var candidate delegateHandoff
+	if err != nil || file.ModTime().Before(oldest) || json.Unmarshal(data, &candidate) != nil ||
+		candidate.RequestID != id ||
+		candidate.ParentSocket != parent.ParentSocket || candidate.Parent != parent.Parent || candidate.ServerPid != parent.ServerPid ||
+		candidate.ServerStart != "" && parent.ServerStart != "" && candidate.ServerStart != parent.ServerStart {
+		return
+	}
+	return candidate, name, file
+}
+
+func removeDelegateHandoff(root *os.Root, filename string, info os.FileInfo) {
+	if current, err := root.Lstat(filename); err == nil && os.SameFile(info, current) {
+		_ = root.Remove(filename)
+	}
 }
 
 // readDelegateHandoff reads a record through one open file, so that what is read,
@@ -208,25 +230,61 @@ func (c *cli) finishDelegateHandoff(id string, result proto.AgentSpawnResult, as
 	var launched []proto.SpawnMeta
 	var failures []proto.DelegationEnvelope
 	complete := true // every file the handoff had to write is there
+	allMetas := true
+	var review reviewRecord
+	var launch delegation.ReviewLaunch
+	var reviewFailed *reviewLaunchFailure
+	if handoff.Review != nil && delegation.ValidReviewID(handoff.Review.ID) {
+		for _, record := range reviewRecords(c.env) {
+			if record.ID == handoff.Review.ID && !record.void && record.launched.PID > 0 {
+				review = record
+				launch, _ = delegation.ReadReviewLaunch(record.dir)
+				break
+			}
+		}
+	}
 	for _, child := range result.Children {
 		brief, hasBrief := handoff.Briefs[child.Name]
 		if child.Error != nil {
+			if review.ID != "" && review.Name == child.Name {
+				reason := child.Error.Message
+				if reason == "" {
+					reason = child.Error.Reason
+				}
+				failure, saved := c.voidReview(review, launch.Integration, reason, proto.ExitError)
+				failure.blocks = c.reviewHandoffBlockResults(launch, asJSON)
+				complete = complete && saved
+				reviewFailed = &failure
+				continue
+			}
 			m := proto.SpawnMeta{Name: child.Name, Round: max(1, brief.Round), Kind: brief.Kind, Preset: brief.Preset, CWD: brief.CWD}
 			failures = append(failures, c.delegateLaunchFailure(m, child.Error))
 			continue
 		}
 		m, ok := metas[child.ID]
 		if !ok { // launched, its round not read now: a later wait can still finish it
-			complete = false
+			allMetas, complete = false, false
 			continue
 		}
-		if !c.saveDelegateReceipt(m, result.Wait, caller) {
-			complete = false
-		}
-		if hasBrief && !c.saveDelegateBrief(m, brief.Body) {
-			complete = false
+		if review.matches(m) && len(launch.Blocks) > 0 {
+			complete = c.finishReviewLaunch(review, launch, m, result.Wait) && complete
+		} else {
+			if !c.saveDelegateReceipt(m, result.Wait, caller) {
+				complete = false
+			}
+			if hasBrief && !c.saveDelegateBrief(m, brief.Body) {
+				complete = false
+			}
 		}
 		launched = append(launched, m)
+	}
+	var reviewName string
+	if allMetas && handoff.Review != nil && handoff.Review.Registration != nil && len(launched) > 0 {
+		reg := reviewBatchRegistration(*handoff.Review.Registration, launched)
+		if _, code := c.registerReview(reg, usageDelegate); code != 0 {
+			return code, true
+		}
+		reviewName = reg.Name
 	}
 	// A record kept for a write that failed lets the same wait finish it later.
 	if complete {
@@ -235,9 +293,11 @@ func (c *cli) finishDelegateHandoff(id string, result proto.AgentSpawnResult, as
 		c.releasePendingWorktreeClaims(id)
 	}
 	if info != nil && complete {
-		if current, err := root.Lstat(filename); err == nil && os.SameFile(info, current) {
-			_ = root.Remove(filename)
-		}
+		removeDelegateHandoff(root, filename, info)
 	}
-	return c.pollDelegationReceipt(launched, failures, asJSON), true
+	if reviewFailed != nil {
+		c.printDelegationResults(nil, nil, nil, asJSON, *reviewFailed)
+		return reviewFailed.exitCode(), true
+	}
+	return c.pollDelegationReceipt(launched, failures, asJSON, reviewName), true
 }

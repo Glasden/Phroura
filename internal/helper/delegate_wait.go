@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ type delegateWaitOptions struct {
 	noCheck, asJSON bool
 	recheck         bool
 	initial         []proto.DelegationEnvelope
+	approvalWait    *int
 }
 type delegateObservation struct {
 	meta    proto.SpawnMeta
@@ -167,7 +169,8 @@ func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full
 	if full {
 		env.Claim.Reply = reply
 	}
-	if !noCheck {
+	review, isReview := c.reviewRound(m)
+	if !noCheck || isReview {
 		env.Facts.Checks = delegateStoredChecks(root)
 	}
 	env.Verdict = delegation.Verdict(obs.outcome, env.Facts.Checks, now)
@@ -204,11 +207,24 @@ func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full
 	if at, err := time.Parse(time.RFC3339Nano, env.Facts.StartedAt); err == nil {
 		env.Facts.Seconds = max(0, int(stop.Sub(at).Seconds()))
 	}
+	var reviewEnd delegation.ReviewEnd
+	if isReview && delegationSettled(env.Verdict) {
+		dir, _ := spawnPath(c.env, m.ID)
+		reviewEnd = c.reviewEnd(dir, review, runChecks)
+	}
 	if runChecks && !noCheck && delegation.NeedsChecks(obs.outcome) {
+		if isReview && review.Integration.Error == "" {
+			m.CWD = review.Integration.Path
+		}
 		env.Facts.Checks = c.delegateRunChecks(root, m, recheck)
 		env.Verdict = delegation.Verdict(obs.outcome, env.Facts.Checks, now)
 	}
 	env.Next = delegation.Next(env)
+	if isReview && delegationSettled(env.Verdict) {
+		parsed := delegation.ParseReview(c.redactDelegateBrief(reply), review.Reviewed)
+		env.Review = delegation.SynthesizeReview(review.ReviewLaunch, reviewEnd, parsed, env.Verdict)
+		env.Next = delegation.ReviewNext(env.Name, *env.Review)
+	}
 	return env, reply
 }
 
@@ -230,26 +246,72 @@ func (c *cli) claimDelegationQuiet(m proto.SpawnMeta, dir, event string, probe s
 	})
 }
 
-func (c *cli) printDelegationResults(results []proto.DelegationEnvelope, working []string, next []string, asJSON bool) {
+func (c *cli) printDelegationResults(results []proto.DelegationEnvelope, working []string, next []string, asJSON bool, failed ...reviewLaunchFailure) {
+	c.printDelegationBatch(results, working, next, asJSON, nil, failed)
+}
+
+func (c *cli) printDelegationBatch(results []proto.DelegationEnvelope, working []string, next []string, asJSON bool, pending *proto.PendingResult, failed []reviewLaunchFailure) {
+	if pending != nil && len(results)+len(failed) == 0 {
+		if asJSON {
+			raw, _ := json.Marshal(pending)
+			c.printRaw(raw)
+		} else {
+			fmt.Fprintf(c.stdout, "pending %s\nnext: phroura wait %s\n", pending.RequestID, pending.RequestID)
+		}
+		return
+	}
 	if results == nil {
 		results = []proto.DelegationEnvelope{}
 	}
 	if working == nil {
 		working = []string{}
 	}
+	if len(failed) > 0 {
+		results = slices.Clone(results)
+		for _, failure := range failed {
+			for _, block := range failure.blocks {
+				if !slices.ContainsFunc(results, func(env proto.DelegationEnvelope) bool { return env.ID == block.ID }) {
+					results = append(results, block)
+				}
+			}
+		}
+	}
 	if next == nil {
 		for _, env := range results {
 			next = append(next, env.Next...)
 		}
 	}
+	for _, failure := range failed {
+		next = append(next, failure.next())
+	}
+	if pending != nil {
+		next = append(next, "phroura wait "+pending.RequestID)
+	}
 	next = delegation.UniqueNext(next)
 	if asJSON {
-		b, _ := json.Marshal(proto.DelegationResults{Results: results, StillWorking: working, Next: next})
+		for _, failure := range failed {
+			results = append(results, proto.DelegationEnvelope{Name: failure.name, Round: failure.round, Verdict: proto.VerdictCrashed,
+				Facts: proto.DelegationFacts{GitError: failure.reason}, Next: []string{failure.next()}})
+		}
+		b, _ := json.Marshal(struct {
+			proto.DelegationResults
+			*proto.PendingResult
+		}{DelegationResults: proto.DelegationResults{Results: results, StillWorking: working, Next: next}, PendingResult: pending})
 		c.printRaw(b)
 		return
 	}
 	for _, env := range results {
-		fmt.Fprint(c.stdout, delegation.FormatResult(env))
+		fmt.Fprint(c.stdout, c.formatDelegationResult(env))
+	}
+	for _, failure := range failed {
+		status := "not started"
+		if failure.unconfirmed {
+			status = "launch unconfirmed"
+		}
+		fmt.Fprintf(c.stdout, "review %s: %s (%s)\n", failure.name, status, textsafe.Line(failure.reason, 600))
+	}
+	if pending != nil {
+		fmt.Fprintf(c.stdout, "pending %s\n", pending.RequestID)
 	}
 	fmt.Fprint(c.stdout, delegation.FormatTail(working, next))
 }
@@ -272,18 +334,21 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 	if len(opts.initial) > 0 {
 		firstReady = start
 	}
-	var observations []delegateObservation
-	var working []string
+	var failures []reviewLaunchFailure
 	for {
 		current := delegationCurrent(c.env)
+		records := reviewRecords(c.env)
 		for name := range owned {
-			if _, ok := current[name]; !ok {
+			if _, ok := current[name]; !ok && !slices.ContainsFunc(records, func(r reviewRecord) bool {
+				return r.Name == name && (r.pending || reviewStarting(r, current))
+			}) && !slices.ContainsFunc(failures, func(f reviewLaunchFailure) bool {
+				return f.name == name
+			}) {
 				return c.delegationFailure("delegation not found: "+name, "phroura show")
 			}
 		}
-		observations = nil
-		working = []string{}
-		ready := false
+		var observations []delegateObservation
+		byID := map[string]delegateObservation{}
 		for _, name := range delegationNames(current) {
 			m := current[name]
 			dir, err := spawnPath(c.env, m.ID)
@@ -303,32 +368,61 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 				continue
 			}
 			probes[m.ID] = obs.spawn.Probe
-			if owned[name] && obs.verdict == proto.VerdictWorking && obs.spawn.QuietEvent != "" &&
+			observations = append(observations, obs)
+			byID[m.ID] = obs
+		}
+		reviews := c.advanceReviews(records, current, byID, opts, start, rechecked)
+		failures = append(failures, reviews.failed...)
+		if len(reviews.started) > 0 {
+			for _, name := range reviews.started {
+				owned[name] = true
+			}
+			// A reviewer can settle immediately. Read its meta and lease it
+			// before choosing the first result, including with --timeout 0.
+			if reviews.pending == nil {
+				continue
+			}
+		}
+		skipResult := func(m proto.SpawnMeta) bool {
+			return reviews.working[m.Name] || reviews.held[m.ID] != "" && !explicitlyNamed(opts, m.Name)
+		}
+		working := delegationNamesForSet(reviews.working)
+		ready := len(failures) > 0
+		for i, obs := range observations {
+			m := obs.meta
+			if skipResult(m) {
+				continue
+			}
+			dir, _ := spawnPath(c.env, m.ID)
+			if !delegationSettled(obs.verdict) {
+				working = append(working, m.Name)
+			}
+			if owned[m.Name] && obs.verdict == proto.VerdictWorking && obs.spawn.QuietEvent != "" &&
 				delegation.QuietMark(dir) != obs.spawn.QuietEvent {
 				presets, _ := c.readPublishedPresets()
-				obs.quiet = !presets.QuietRemindOff
-				ready = ready || obs.quiet
+				observations[i].quiet = !presets.QuietRemindOff
+				ready = ready || observations[i].quiet
 			}
-			observations = append(observations, obs)
-			if !delegationSettled(obs.verdict) {
-				working = append(working, name)
-			}
-			if obs.verdict == proto.VerdictNeedsUser && owned[name] && !obs.outcome.Blocked.IsZero() {
+			if obs.verdict == proto.VerdictNeedsUser && owned[m.Name] && !obs.outcome.Blocked.IsZero() {
 				if delegation.NeedsUserMark(dir) != obs.outcome.Blocked.UTC().Format(time.RFC3339Nano) {
 					ready = true
 				}
 			} else if delegationSettled(obs.verdict) {
-				if owned[name] && opts.explicit {
+				if explicitlyNamed(opts, m.Name) {
 					ready = true
-				} else if !delegation.Claimed(dir) && (owned[name] || !delegation.LeaseHeld(path.Join(dir, proto.SpawnMetaFile))) {
+				} else if !delegation.Claimed(dir) && (owned[m.Name] || !delegation.LeaseHeld(path.Join(dir, proto.SpawnMetaFile))) {
 					ready = true
 				}
 			}
 		}
+		sort.Strings(working)
 		if ready && firstReady.IsZero() {
 			firstReady = time.Now()
 		}
 		expired := opts.timeout != nil && time.Since(start) >= *opts.timeout
+		if reviews.pending != nil {
+			expired = true
+		}
 		if !firstReady.IsZero() && (time.Since(firstReady) >= delegateBatchWindow || expired) || len(working) == 0 && firstReady.IsZero() || expired {
 			type preparedResult struct {
 				env         proto.DelegationEnvelope
@@ -341,13 +435,16 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 			// member may still be collecting facts or running checks.
 			for _, obs := range observations {
 				m := obs.meta
+				if skipResult(m) {
+					continue
+				}
 				dir, _ := spawnPath(c.env, m.ID)
 				needsUser := obs.verdict == proto.VerdictNeedsUser && owned[m.Name] && !obs.outcome.Blocked.IsZero()
 				notification := needsUser || obs.quiet
 				if !notification && !delegationSettled(obs.verdict) {
 					continue
 				}
-				if !notification && delegation.Claimed(dir) && !(owned[m.Name] && opts.explicit) {
+				if !notification && delegation.Claimed(dir) && !explicitlyNamed(opts, m.Name) {
 					continue
 				}
 				// Avoid slow work for an incidental result already assigned to another
@@ -355,12 +452,12 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 				if !owned[m.Name] && delegation.LeaseHeld(path.Join(dir, proto.SpawnMetaFile)) {
 					continue
 				}
-				recheck := opts.recheck && opts.explicit && owned[m.Name] && !rechecked[m.ID] && delegation.NeedsChecks(obs.outcome)
+				recheck := opts.recheck && explicitlyNamed(opts, m.Name) && !rechecked[m.ID] && delegation.NeedsChecks(obs.outcome)
 				env, reply := c.delegateEnvelope(obs, !notification, opts.noCheck, false, recheck)
 				if notification && env.Verdict != obs.verdict {
 					continue
 				}
-				if !opts.asJSON && delegation.InlineReply(m.Writes, env.Verdict) {
+				if !opts.asJSON && env.Review == nil && delegation.InlineReply(m.Writes, env.Verdict) {
 					env.Claim.Reply = reply
 				}
 				if recheck {
@@ -407,7 +504,7 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 				if err != nil {
 					c.stderr.printf("phroura: cannot mark results as read here; another wait may report it again\n")
 				}
-				if !claimed && err == nil && !(owned[obs.meta.Name] && opts.explicit) {
+				if !claimed && err == nil && !explicitlyNamed(opts, obs.meta.Name) {
 					continue
 				}
 				c.saveDelegateResult(item.env)
@@ -426,9 +523,25 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 				}
 				return results[i].Name < results[j].Name
 			})
-			if len(results) > 0 {
-				c.printDelegationResults(results, working, nil, opts.asJSON)
-				if quietResults == len(results) {
+			if reviews.pending != nil {
+				c.printDelegationBatch(results, working, nil, opts.asJSON, reviews.pending, failures)
+				return proto.ExitPending
+			}
+			if len(results)+len(failures) > 0 {
+				c.printDelegationResults(results, working, nil, opts.asJSON, failures...)
+				if len(results) == 0 {
+					code := proto.ExitDenied
+					for _, failure := range failures {
+						switch failure.exitCode() {
+						case proto.ExitOK:
+							return proto.ExitOK
+						case proto.ExitError:
+							code = proto.ExitError
+						}
+					}
+					return code
+				}
+				if quietResults == len(results) && len(failures) == 0 {
 					return 5
 				}
 				return 0
@@ -482,11 +595,24 @@ func (c *cli) showDelegation(args []string) int {
 		}
 	}
 	current := delegationCurrent(c.env)
+	records := reviewRecords(c.env)
+	observed := map[string]delegateObservation{}
+	if len(f.args) == 0 || len(records) > 0 {
+		for _, m := range current {
+			if obs, ok := c.observeDelegation(m, spawnProbe{}); ok {
+				observed[m.ID] = obs
+			}
+		}
+	}
+	pending, held := reviewPendingRoster(records, current, observed)
 	if len(f.args) == 0 {
-		roster := proto.DelegationRoster{Delegations: []proto.DelegationEnvelope{}}
+		roster := struct {
+			proto.DelegationRoster
+			Pending []pendingReviewRow `json:"pending"`
+		}{DelegationRoster: proto.DelegationRoster{Delegations: []proto.DelegationEnvelope{}}, Pending: pending}
 		for _, name := range delegationNames(current) {
 			m := current[name]
-			obs, ok := c.observeDelegation(m, spawnProbe{})
+			obs, ok := observed[m.ID]
 			if !ok {
 				continue
 			}
@@ -498,7 +624,14 @@ func (c *cli) showDelegation(args []string) int {
 				if delegationSettled(env.Verdict) && !delegation.Claimed(dir) {
 					unread = " unread"
 				}
-				fmt.Fprintf(c.stdout, "%s round %d %s %s/%s %s%s\n", name, m.Round, env.Verdict, textsafe.Line(m.Kind, 64), textsafe.Line(m.Preset, 32), textsafe.Line(m.Session, 256), unread)
+				verdict := env.Verdict
+				if env.Review != nil {
+					verdict = "review " + env.Review.Verdict
+				}
+				if review := held[m.ID]; review != "" {
+					unread += " held for review " + review
+				}
+				fmt.Fprintf(c.stdout, "%s round %d %s %s/%s %s%s\n", name, m.Round, verdict, textsafe.Line(m.Kind, 64), textsafe.Line(m.Preset, 32), textsafe.Line(m.Session, 256), unread)
 			}
 		}
 		if f.bools["json"] {
@@ -509,7 +642,25 @@ func (c *cli) showDelegation(args []string) int {
 			if names := delegationNames(current); len(names) > 0 {
 				next = "phroura show " + names[0]
 			}
-			fmt.Fprintln(c.stdout, "next: "+next)
+			var working []string
+			for _, row := range pending {
+				c.printPendingReview(row)
+				working = append(working, row.Name)
+			}
+			if len(working) > 0 {
+				next = "phroura await"
+				for _, obs := range observed {
+					if !delegationSettled(obs.verdict) && !slices.Contains(working, obs.meta.Name) {
+						working = append(working, obs.meta.Name)
+					}
+				}
+				sort.Strings(working)
+			}
+			if len(working) > 0 {
+				fmt.Fprint(c.stdout, delegation.FormatTail(working, []string{next}))
+			} else {
+				fmt.Fprintln(c.stdout, "next: "+next)
+			}
 		}
 		return 0
 	}
@@ -519,6 +670,18 @@ func (c *cli) showDelegation(args []string) int {
 	}
 	m, ok := current[name]
 	if !ok {
+		for _, row := range pending {
+			if row.Name == name && turn == 1 {
+				if f.bools["json"] {
+					raw, _ := json.Marshal(row)
+					c.printRaw(raw)
+				} else {
+					c.printPendingReview(row)
+					fmt.Fprintln(c.stdout, "next: phroura await "+name)
+				}
+				return 0
+			}
+		}
 		return c.delegationFailure("delegation not found", "phroura show")
 	}
 	obs, ok := c.observeDelegation(m, spawnProbe{})
@@ -551,7 +714,7 @@ func (c *cli) showDelegation(args []string) int {
 		b, _ := json.Marshal(env)
 		c.printRaw(b)
 	} else {
-		fmt.Fprint(c.stdout, delegation.FormatResult(env))
+		fmt.Fprint(c.stdout, c.formatDelegationResult(env))
 		fmt.Fprintln(c.stdout)
 		io.WriteString(c.stdout, reply)
 		if !strings.HasSuffix(reply, "\n") {

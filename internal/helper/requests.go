@@ -59,6 +59,11 @@ func (c *cli) requests(args []string, cancel bool) int {
 			// tied to this request protect nothing now.
 			c.releasePendingWorktreeClaims(id)
 		}
+		if !cancel {
+			if code, ok := c.finishReviewHandoffDenial(id, err, f.bools["json"]); ok {
+				return code
+			}
+		}
 		return c.fail(err)
 	}
 	if code, ok := c.pending(raw, f.bools["json"]); ok {

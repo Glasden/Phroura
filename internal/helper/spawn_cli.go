@@ -605,7 +605,7 @@ func (c *cli) closeSpawn(args []string) int {
 		return c.usageError(err.Error(), usage)
 	}
 	if f.help {
-		fmt.Fprintln(c.stdout, usage)
+		fmt.Fprintln(c.stdout, usage+"\n\nClose child sessions. Closing a review also removes its unchanged integration worktree.")
 		return 0
 	}
 	if len(f.args) == 0 {
@@ -664,6 +664,13 @@ func (c *cli) closeSpawn(args []string) int {
 			}
 			continue
 		}
+		review, isReview := c.reviewRound(meta)
+		cleanupReview := func() {
+			if isReview {
+				c.removeReviewTree(meta.Name, c.lastReviewTree(meta, review))
+				delegations = true
+			}
+		}
 		runner := tmuxRunner{env: c.env, socket: meta.Socket}
 		ctx := context.Background()
 		identities, known := (&serveState{tmux: runner}).spawnCleanupSessions(ctx)
@@ -704,6 +711,8 @@ func (c *cli) closeSpawn(args []string) int {
 					// sandbox failure.
 					if present() {
 						n = c.fail(&exitError{"cannot close tmux session; run phroura close outside the sandbox", 3})
+					} else if isReview {
+						cleanupReview()
 					} else {
 						n = missing()
 					}
@@ -715,6 +724,7 @@ func (c *cli) closeSpawn(args []string) int {
 				} else {
 					fmt.Fprintf(c.stdout, "closed %s (session %s)\n", target, textsafe.Line(meta.Session, 256))
 					delegations = delegations || meta.Round > 0
+					cleanupReview()
 				}
 				if n != 0 && code == 0 {
 					code = n
@@ -723,7 +733,9 @@ func (c *cli) closeSpawn(args []string) int {
 			}
 		}
 		if !matched {
-			if n := missing(); code == 0 {
+			if isReview {
+				cleanupReview()
+			} else if n := missing(); code == 0 {
 				code = n
 			}
 		}
