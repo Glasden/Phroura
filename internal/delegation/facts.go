@@ -53,6 +53,7 @@ type gitRun struct {
 	dir     string
 	filters []string
 	view    GitReadView
+	env     []string
 }
 
 func (g Git) environment() []string {
@@ -82,8 +83,20 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 func (r *gitRun) run(args ...string) ([]byte, error) {
+	var output boundedOutput
+	err := r.runIO(nil, &output, args...)
+	if err != nil && errors.Is(err, r.ctx.Err()) {
+		return nil, err
+	}
+	if output.exceeded {
+		return nil, errors.New("git output limit exceeded")
+	}
+	return output.buf.Bytes(), err
+}
+
+func (r *gitRun) runIO(input io.Reader, output io.Writer, args ...string) error {
 	if r.git.Path == "" {
-		return nil, errors.New("git is unavailable")
+		return errors.New("git is unavailable")
 	}
 	flags := []string{"--no-pager", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.quotePath=false", "-C", r.dir}
 	flags = append(flags, r.filters...)
@@ -93,24 +106,24 @@ func (r *gitRun) run(args ...string) ([]byte, error) {
 	if r.view != nil {
 		cmd.Env = r.view.Environment(cmd.Env)
 	}
+	cmd.Env = append(cmd.Env, r.env...)
 	cmd.WaitDelay = 100 * time.Millisecond
-	input, err := os.Open(os.DevNull)
-	if err != nil {
-		return nil, err
+	if input == nil {
+		null, err := os.Open(os.DevNull)
+		if err != nil {
+			return err
+		}
+		defer null.Close()
+		input = null
 	}
-	defer input.Close()
 	cmd.Stdin = input
-	var output boundedOutput
-	cmd.Stdout = &output
+	cmd.Stdout = output
 	cmd.Stderr = io.Discard
-	err = cmd.Run()
+	err := cmd.Run()
 	if r.ctx.Err() != nil {
-		return nil, r.ctx.Err()
+		return r.ctx.Err()
 	}
-	if output.exceeded {
-		return nil, errors.New("git output limit exceeded")
-	}
-	return output.buf.Bytes(), err
+	return err
 }
 
 func (r *gitRun) discoverFilters() error {
