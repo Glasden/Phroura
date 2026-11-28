@@ -167,7 +167,7 @@ func TestReviewGitPatchAndIntegration(t *testing.T) {
 		t.Errorf("unexpected change in left patch:\n%s", patch.String())
 	}
 	blocks := []ReviewBlock{{Name: "left", Worktree: left.dir, Start: start}, {Name: "right", Worktree: main.dir, Start: start}}
-	res := main.git.BuildReviewIntegration(ctx, target, blocks, ReviewFingerprint{})
+	res := main.git.BuildReviewIntegration(ctx, target, blocks, ReviewFingerprint{}, "")
 	if res.Error != "" || res.Path != target || res.Start != start || !slices.Equal(res.Applied, []string{"left", "right"}) {
 		t.Fatalf("integration = %+v", res)
 	}
@@ -298,7 +298,7 @@ func TestReviewGitUnborn(t *testing.T) {
 	}
 	checkReviewGitAbsent(t, path.Join(r.dir, ".git/index"))
 	target := path.Join(mkdirReviewGitParent(t, r), "review")
-	res := r.git.BuildReviewIntegration(ctx, target, []ReviewBlock{{Name: "unborn", Worktree: r.dir}}, ReviewFingerprint{})
+	res := r.git.BuildReviewIntegration(ctx, target, []ReviewBlock{{Name: "unborn", Worktree: r.dir}}, ReviewFingerprint{}, "")
 	if res.Error != "no common start" {
 		t.Fatalf("integration with unborn start = %+v", res)
 	}
@@ -352,7 +352,7 @@ func TestReviewGitDoesNotRunConfiguredPrograms(t *testing.T) {
 	if _, err := r.git.ExtractReviewPatch(ctx, block.dir, start, &patch); err != nil || patch.Len() == 0 {
 		t.Fatalf("patch length = %d, err = %v", patch.Len(), err)
 	}
-	build := r.git.BuildReviewIntegration(ctx, target, []ReviewBlock{{Name: "block", Worktree: block.dir, Start: start}}, ReviewFingerprint{})
+	build := r.git.BuildReviewIntegration(ctx, target, []ReviewBlock{{Name: "block", Worktree: block.dir, Start: start}}, ReviewFingerprint{}, "")
 	if build.Error != "" {
 		t.Fatalf("integration failed: %+v", build)
 	}
@@ -360,7 +360,7 @@ func TestReviewGitDoesNotRunConfiguredPrograms(t *testing.T) {
 		checkReviewGitContents(t, target, file, "\x00changed\n")
 	}
 	fingerprint := reviewGitFingerprint(t, r.git, target)
-	if gone, err := r.git.RemoveReviewIntegration(ctx, target, fingerprint); err != nil || !gone {
+	if gone, err := r.git.RemoveReviewIntegration(ctx, target, fingerprint, build.Mark); err != nil || !gone {
 		t.Fatalf("remove = %v, %v", gone, err)
 	}
 	if contents, err := os.ReadFile(marker); !errors.Is(err, os.ErrNotExist) {
@@ -387,7 +387,7 @@ func TestReviewGitStartAndConflicts(t *testing.T) {
 	target := path.Join(parent, "newest")
 	older := ReviewBlock{Name: "left", Worktree: left.dir, Start: first}
 	newer := ReviewBlock{Name: "right", Worktree: r.dir, Start: latest}
-	build := r.git.BuildReviewIntegration(ctx, target, []ReviewBlock{older, newer}, ReviewFingerprint{})
+	build := r.git.BuildReviewIntegration(ctx, target, []ReviewBlock{older, newer}, ReviewFingerprint{}, "")
 	if build.Error != "" || build.Start != latest {
 		t.Fatalf("newest start = %+v", build)
 	}
@@ -398,7 +398,7 @@ func TestReviewGitStartAndConflicts(t *testing.T) {
 	right.write("left", "conflict\n")
 	conflicting := ReviewBlock{Name: "conflict", Worktree: right.dir, Start: first}
 	conflictTarget := path.Join(parent, "conflicting")
-	conflict := r.git.BuildReviewIntegration(ctx, conflictTarget, []ReviewBlock{older, conflicting}, ReviewFingerprint{})
+	conflict := r.git.BuildReviewIntegration(ctx, conflictTarget, []ReviewBlock{older, conflicting}, ReviewFingerprint{}, "")
 	if conflict.Error != "conflict: patch does not apply" || !slices.Equal(conflict.Applied, []string{"left"}) {
 		t.Fatalf("conflict = %+v", conflict)
 	}
@@ -409,7 +409,7 @@ func TestReviewGitStartAndConflicts(t *testing.T) {
 
 	right.commit()
 	conflicting.Start = right.command("rev-parse", "HEAD")
-	diverged := r.git.BuildReviewIntegration(ctx, conflictTarget, []ReviewBlock{newer, conflicting}, ReviewFingerprint{})
+	diverged := r.git.BuildReviewIntegration(ctx, conflictTarget, []ReviewBlock{newer, conflicting}, ReviewFingerprint{}, "")
 	if diverged.Error != "no common start" {
 		t.Fatalf("diverged starts = %+v", diverged)
 	}
@@ -419,7 +419,7 @@ func TestReviewGitStartAndConflicts(t *testing.T) {
 	foreign.write("foreign", "file\n")
 	foreign.commit()
 	unrelated := ReviewBlock{Name: "different", Worktree: foreign.dir, Start: foreign.command("rev-parse", "HEAD")}
-	if got := r.git.BuildReviewIntegration(ctx, conflictTarget, []ReviewBlock{older, unrelated}, ReviewFingerprint{}); got.Error != "blocks are in different repositories" {
+	if got := r.git.BuildReviewIntegration(ctx, conflictTarget, []ReviewBlock{older, unrelated}, ReviewFingerprint{}, ""); got.Error != "blocks are in different repositories" {
 		t.Fatalf("different repositories = %+v", got)
 	}
 }
@@ -437,13 +437,13 @@ func TestReviewGitOccupiedAndRemoval(t *testing.T) {
 	if err := os.Mkdir(target, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.git.BuildReviewIntegration(ctx, target, blocks, ReviewFingerprint{}); got.Error != "path occupied" {
+	if got := r.git.BuildReviewIntegration(ctx, target, blocks, ReviewFingerprint{}, ""); got.Error != "path occupied" {
 		t.Fatalf("unregistered target = %+v", got)
 	}
 	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
 	}
-	first := r.git.BuildReviewIntegration(ctx, target, blocks, ReviewFingerprint{})
+	first := r.git.BuildReviewIntegration(ctx, target, blocks, ReviewFingerprint{}, "")
 	if first.Error != "" {
 		t.Fatalf("first integration = %+v", first)
 	}
@@ -451,22 +451,22 @@ func TestReviewGitOccupiedAndRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.git.CheckReviewIntegrationPath(ctx, r.dir, target, prior); err != nil {
+	if err := r.git.CheckReviewIntegrationPath(ctx, r.dir, target, prior, first.Mark); err != nil {
 		t.Fatalf("own target rejected: %v", err)
 	}
-	if err := r.git.CheckReviewIntegrationPath(ctx, r.dir, target, ReviewFingerprint{}); !errors.Is(err, ErrReviewPathOccupied) {
+	if err := r.git.CheckReviewIntegrationPath(ctx, r.dir, target, ReviewFingerprint{}, ""); !errors.Is(err, ErrReviewPathOccupied) {
 		t.Fatalf("occupied target accepted: %v", err)
 	}
 	r.write("file", "more\n")
-	second := r.git.BuildReviewIntegration(ctx, target, blocks, prior)
+	second := r.git.BuildReviewIntegration(ctx, target, blocks, prior, first.Mark)
 	if second.Error != "" || second.Fingerprint == first.Fingerprint {
 		t.Fatalf("rebuild = %+v", second)
 	}
 	checkReviewGitContents(t, target, "file", "more\n")
-	if got := r.git.BuildReviewIntegration(ctx, target, blocks, prior); got.Error != "path occupied" {
+	if got := r.git.BuildReviewIntegration(ctx, target, blocks, prior, first.Mark); got.Error != "path occupied" {
 		t.Fatalf("changed target = %+v", got)
 	}
-	if gone, err := r.git.RemoveReviewIntegration(ctx, target, prior); err != nil || gone {
+	if gone, err := r.git.RemoveReviewIntegration(ctx, target, prior, first.Mark); err != nil || gone {
 		t.Fatalf("remove changed integration = %v, %v", gone, err)
 	}
 	checkReviewGitContents(t, target, "file", "more\n")
@@ -479,14 +479,26 @@ func TestReviewGitOccupiedAndRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := reviewGitFingerprint(t, r.git, target)
-	if err := r.git.CheckReviewIntegrationPath(ctx, r.dir, falseTarget, current); !errors.Is(err, ErrReviewPathOccupied) {
+	if !validReviewMark(second.Mark) || second.Mark == first.Mark {
+		t.Fatalf("rebuilt integration reused its mark: first=%q second=%q", first.Mark, second.Mark)
+	}
+	if err := r.git.CheckReviewIntegrationPath(ctx, r.dir, target, current, first.Mark); !errors.Is(err, ErrReviewPathOccupied) {
+		t.Fatalf("matching fingerprint with an old mark accepted: %v", err)
+	}
+	if got := r.git.BuildReviewIntegration(ctx, target, blocks, current, first.Mark); got.Error != "path occupied" {
+		t.Fatalf("matching fingerprint with an old mark allowed replacement: %+v", got)
+	}
+	if gone, err := r.git.RemoveReviewIntegration(ctx, target, current, ""); err != nil || gone {
+		t.Fatalf("missing mark allowed removal: %v %v", gone, err)
+	}
+	if err := r.git.CheckReviewIntegrationPath(ctx, r.dir, falseTarget, current, second.Mark); !errors.Is(err, ErrReviewPathOccupied) {
 		t.Fatalf("copied .git target accepted: %v", err)
 	}
-	if gone, err := r.git.RemoveReviewIntegration(ctx, target, current); err != nil || !gone {
+	if gone, err := r.git.RemoveReviewIntegration(ctx, target, current, second.Mark); err != nil || !gone {
 		t.Fatalf("remove matching integration = %v, %v", gone, err)
 	}
 	checkReviewGitAbsent(t, target)
-	if gone, err := r.git.RemoveReviewIntegration(ctx, target, current); err != nil || gone {
+	if gone, err := r.git.RemoveReviewIntegration(ctx, target, current, second.Mark); err != nil || gone {
 		t.Fatalf("remove absent integration = %v, %v", gone, err)
 	}
 }
@@ -502,7 +514,7 @@ func TestReviewGitPartialClone(t *testing.T) {
 		t.Fatalf("partial clone fingerprint error = %v", err)
 	}
 	target := path.Join(mkdirReviewGitParent(t, r), "review")
-	result := r.git.BuildReviewIntegration(ctx, target, []ReviewBlock{{Name: "block", Worktree: r.dir, Start: start}}, ReviewFingerprint{})
+	result := r.git.BuildReviewIntegration(ctx, target, []ReviewBlock{{Name: "block", Worktree: r.dir, Start: start}}, ReviewFingerprint{}, "")
 	if result.Error != "partial clone" {
 		t.Fatalf("partial clone integration = %+v", result)
 	}

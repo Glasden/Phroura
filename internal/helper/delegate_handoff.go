@@ -90,7 +90,11 @@ func (c *cli) saveDelegateHandoff(id string, children []proto.AgentSpawnChild, b
 		Briefs:                make(map[string]delegateHandoffBrief, len(children)),
 	}
 	if len(reviews) > 0 && (reviews[0].Registration != nil || reviews[0].ID != "") {
-		handoff.Review = &reviews[0]
+		review, err := redactReviewRecord(c, reviews[0])
+		if err != nil {
+			return
+		}
+		handoff.Review = &review
 	}
 	for i, child := range children {
 		handoff.Briefs[child.Name] = delegateHandoffBrief{

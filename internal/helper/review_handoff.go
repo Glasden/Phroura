@@ -33,14 +33,8 @@ func (c *cli) finishReviewHandoffDenial(id string, err error, asJSON bool) (int,
 			return 0, false
 		}
 		launch, ok := delegation.ReadReviewLaunch(record.dir)
-		if ok {
-			cwd := launch.Integration.Path
-			if launch.Integration.Error != "" {
-				cwd = launch.Blocks[0].Root
-			}
-			if brief.CWD != cwd {
-				return 0, false
-			}
+		if ok && brief.CWD != launch.CWD() {
+			return 0, false
 		}
 		failure, saved := c.voidReview(record, launch.Integration, reviewApprovalReason(approval), proto.ExitDenied)
 		failure.blocks = c.reviewHandoffBlockResults(launch, asJSON)
@@ -59,11 +53,7 @@ func (c *cli) reviewHandoffBlockResults(launch delegation.ReviewLaunch, asJSON b
 		// Use the registered round even if the worker has been sent more work
 		// while the approval card was pending.
 		if meta, ok := c.reviewRoundMeta(block.ID, block.Name, block.Round); ok {
-			if obs, ok := c.observeDelegation(meta, spawnProbe{}); ok {
-				env, reply := c.delegateEnvelope(obs, false, false, false, false)
-				if !asJSON && delegation.InlineReply(meta.Writes, env.Verdict) {
-					env.Claim.Reply = reply
-				}
+			if env, ok := c.reviewBlockEnvelope(meta, asJSON); ok {
 				results = append(results, env)
 				continue
 			}
@@ -75,4 +65,16 @@ func (c *cli) reviewHandoffBlockResults(launch delegation.ReviewLaunch, asJSON b
 		results = append(results, env)
 	}
 	return results
+}
+
+func (c *cli) reviewBlockEnvelope(meta proto.SpawnMeta, asJSON bool) (proto.DelegationEnvelope, bool) {
+	obs, ok := c.observeDelegation(meta, spawnProbe{})
+	if !ok {
+		return proto.DelegationEnvelope{}, false
+	}
+	env, reply := c.delegateEnvelope(obs, false, false, false, false)
+	if !asJSON && delegation.InlineReply(meta.Writes, env.Verdict) {
+		env.Claim.Reply = reply
+	}
+	return env, true
 }

@@ -341,15 +341,19 @@ func (c *cli) registerReview(reg delegation.ReviewRegistration, usage string) (d
 	if problems := reviewPendingConflicts(reg, records); len(problems) > 0 {
 		return reg, c.usageErrors(problems, usage)
 	}
+	safe, err := redactReviewRecord(c, reg)
+	if err != nil {
+		return reg, c.delegationFailure("cannot redact review registration", "phroura show")
+	}
 	dir := path.Join(root.Name(), reg.ID)
-	written, err := delegation.WriteReviewRegistration(dir, reg)
+	written, err := delegation.WriteReviewRegistration(dir, safe)
 	if err != nil {
 		return reg, c.delegationFailure("cannot save review registration: "+err.Error(), "phroura show")
 	}
 	if !written {
 		return reg, c.delegationFailure("review registration already exists", "phroura show")
 	}
-	return reg, 0
+	return safe, 0
 }
 
 func reviewBatchRegistration(reg delegation.ReviewRegistration, metas []proto.SpawnMeta) delegation.ReviewRegistration {

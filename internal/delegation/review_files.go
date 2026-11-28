@@ -109,6 +109,18 @@ type ReviewExcludedBlock struct {
 type ReviewLaunchTree struct {
 	proto.ReviewIntegration
 	Fingerprint string `json:"fingerprint"`
+	Mark        string `json:"mark,omitempty"`
+}
+
+// CWD is the recorded directory in which the reviewer was started.
+func (l ReviewLaunch) CWD() string {
+	if l.Integration.Error == "" {
+		return l.Integration.Path
+	}
+	if len(l.Blocks) > 0 {
+		return l.Blocks[0].Root
+	}
+	return ""
 }
 
 // ReviewRound copies launch.json into the result directory.
@@ -346,7 +358,7 @@ func (l ReviewLaunch) valid() bool {
 	}
 	tree := l.Integration
 	if (tree.Path != "" && (!reviewAbsolutePath(tree.Path) || roots[tree.Path])) ||
-		!validReviewFingerprint(tree.Fingerprint) {
+		!validReviewFingerprint(tree.Fingerprint) || (tree.Mark != "" && !validReviewMark(tree.Mark)) {
 		return false
 	}
 	if tree.Error == "" && (tree.Path == "" || tree.Start == "") {

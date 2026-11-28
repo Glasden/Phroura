@@ -251,6 +251,11 @@ func TestSynthesizeReviewCarriesPriorAndLimitsFindings(t *testing.T) {
 	if parsed.Findings["store"][0].Text != "block finding" || launch.Integration.Applied[0] != "auth" {
 		t.Error("result aliases its input")
 	}
+	afterFailedGate := SynthesizeReview(launch, end, parsed, proto.VerdictFailed)
+	if auth := afterFailedGate.Blocks[0]; !auth.Carried || auth.Verdict != proto.ReviewFix ||
+		!slices.ContainsFunc(afterFailedGate.Gates, func(g proto.ReviewGate) bool { return g.Name == "verdict" && !g.OK }) {
+		t.Errorf("failed verdict gate changed carried fix: %#v", auth)
+	}
 	launch.Blocks[0].Prior = proto.ReviewPass
 	afterGate := SynthesizeReview(launch, end, parsed, proto.VerdictFailed)
 	if auth := afterGate.Blocks[0]; auth.Verdict != proto.ReviewEscalate || !slices.Equal(auth.Reasons, []string{"gate: verdict"}) {

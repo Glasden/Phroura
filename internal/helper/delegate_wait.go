@@ -340,7 +340,7 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 		records := reviewRecords(c.env)
 		for name := range owned {
 			if _, ok := current[name]; !ok && !slices.ContainsFunc(records, func(r reviewRecord) bool {
-				return r.Name == name && (r.pending || reviewStarting(r, current))
+				return r.Name == name && (r.pending || reviewStarting(r, current) || r.launchMissing())
 			}) && !slices.ContainsFunc(failures, func(f reviewLaunchFailure) bool {
 				return f.name == name
 			}) {

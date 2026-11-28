@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"errors"
 	"os"
 	"path"
 	"slices"
@@ -22,6 +23,12 @@ type reviewReadyBlock struct {
 	meta proto.SpawnMeta
 	env  proto.DelegationEnvelope
 	base proto.FactsSnapshot
+}
+
+type reviewReadyRegistration struct {
+	record   reviewRecord
+	included []reviewReadyBlock
+	excluded []delegation.ReviewExcludedBlock
 }
 
 type reviewWaitState struct {
@@ -103,11 +110,16 @@ func reviewPendingRoster(records []reviewRecord, current map[string]proto.SpawnM
 
 func (c *cli) advanceReviews(records []reviewRecord, current map[string]proto.SpawnMeta, observed map[string]delegateObservation, opts delegateWaitOptions, startedAt time.Time, rechecked map[string]bool) reviewWaitState {
 	state := reviewWaitState{held: map[string]string{}, working: map[string]bool{}}
+	// An approval card can stop this pass early. Reserve eligible blocks from
+	// every registration before starting any reviewer.
+	var ready []reviewReadyRegistration
 	for _, record := range records {
 		if !record.pending {
-			// Between winning launched and writing the block announcements,
-			// other waiters must still leave eligible blocks to the launcher.
-			if reviewStarting(record, current) {
+			if failure := c.recoverInterruptedReview(record, opts.asJSON); failure != nil {
+				state.failed = append(state.failed, *failure)
+			} else if reviewStarting(record, current) || record.launchMissing() {
+				// Another waiter can hold the lock while announcing these
+				// blocks. Do not report them incidentally in that interval.
 				state.working[record.Name] = true
 				for _, block := range record.Blocks {
 					obs, reason := reviewBlockStatus(block, current, observed)
@@ -152,17 +164,20 @@ func (c *cli) advanceReviews(records []reviewRecord, current map[string]proto.Sp
 			included = append(included, reviewReadyBlock{obs.meta, env, base})
 			state.held[block.ID] = record.Name
 		}
-		if waiting {
-			continue
+		if !waiting {
+			ready = append(ready, reviewReadyRegistration{record, included, excluded})
 		}
+	}
+	for _, candidate := range ready {
+		record, included, excluded := candidate.record, candidate.included, candidate.excluded
 		// The lease lets others observe an in-flight launch without relying
 		// on this process's PID being visible in their namespace.
 		unlock, err := record.tryLaunchLock()
 		if err != nil {
 			continue
 		}
-		at := c.env.now().UTC().Format(time.RFC3339Nano)
-		won, err := delegation.WriteReviewLaunched(record.dir, delegation.ReviewLaunched{PID: os.Getpid(), At: at})
+		record.launched = delegation.ReviewLaunched{PID: os.Getpid(), At: c.env.now().UTC().Format(time.RFC3339Nano)}
+		won, err := delegation.WriteReviewLaunched(record.dir, record.launched)
 		if err != nil || !won {
 			unlock()
 			continue
@@ -199,8 +214,10 @@ func (c *cli) advanceReviews(records []reviewRecord, current map[string]proto.Sp
 		if len(state.failed) > 0 || len(opts.initial) > 0 || c.reviewHasOtherResult(observed, state.held, opts) {
 			wait = 0 // a card must not delay the delivery of an unrelated result
 		}
-		failure, started, pending := c.launchReview(record, latest, valid, excluded, wait)
-		unlock()
+		failure, started, pending := func() (*reviewLaunchFailure, string, *proto.PendingResult) {
+			defer unlock()
+			return c.launchReview(record, latest, valid, excluded, wait)
+		}()
 		switch {
 		case pending != nil:
 			state.pending = pending
@@ -213,6 +230,55 @@ func (c *cli) advanceReviews(records []reviewRecord, current map[string]proto.Sp
 		}
 	}
 	return state
+}
+
+func (r reviewRecord) launchMissing() bool {
+	if r.launched.PID <= 0 || r.void {
+		return false
+	}
+	_, err := os.Lstat(path.Join(r.dir, delegation.ReviewLaunchFile))
+	return errors.Is(err, os.ErrNotExist)
+}
+
+func (c *cli) recoverInterruptedReview(record reviewRecord, asJSON bool) *reviewLaunchFailure {
+	if !record.launchMissing() {
+		return nil
+	}
+	unlock, err := record.tryLaunchLock()
+	if err != nil {
+		return nil
+	}
+	defer unlock()
+	// A launcher may have published launch.json while this waiter was
+	// reading records. Even a malformed existing file is not proof of death
+	// before agent.spawn.
+	_, record.void = delegation.ReadReviewVoid(record.dir)
+	if !record.launchMissing() {
+		return nil
+	}
+	failure, _ := c.voidReview(record, delegation.ReviewLaunchTree{}, "launch interrupted", proto.ExitError)
+	started, _ := time.Parse(time.RFC3339Nano, record.launched.At)
+	for _, block := range record.Blocks {
+		meta, ok := c.reviewRoundMeta(block.ID, block.Name, 0)
+		if !ok {
+			continue
+		}
+		root, err := spawnDirectory(c.env, block.ID)
+		if err != nil {
+			continue
+		}
+		data, err := spawnRead(root, proto.SpawnAnnouncedFile, 4<<10)
+		root.Close()
+		caller := delegation.ReadCaller(data)
+		at, timeErr := time.Parse(time.RFC3339Nano, caller.At)
+		if err != nil || caller.Review != record.Name || timeErr != nil || at.Before(started) {
+			continue
+		}
+		if env, ok := c.reviewBlockEnvelope(meta, asJSON); ok {
+			failure.blocks = append(failure.blocks, env)
+		}
+	}
+	return &failure
 }
 
 func (c *cli) reviewHasOtherResult(observed map[string]delegateObservation, held map[string]string, opts delegateWaitOptions) bool {

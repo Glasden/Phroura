@@ -48,6 +48,8 @@ func (c *cli) reviewChecks(record reviewRecord, current map[string]proto.SpawnMe
 	return checks, nil
 }
 
+var reviewAfterAnnouncing func() // used by tests to interrupt before publishing launch.json
+
 func (c *cli) launchReview(record reviewRecord, current map[string]proto.SpawnMeta, included []reviewReadyBlock, excluded []delegation.ReviewExcludedBlock, wait int) (*reviewLaunchFailure, string, *proto.PendingResult) {
 	var tree delegation.ReviewLaunchTree
 	fail := func(reason string, code int) (*reviewLaunchFailure, string, *proto.PendingResult) {
@@ -61,13 +63,15 @@ func (c *cli) launchReview(record reviewRecord, current map[string]proto.SpawnMe
 		reason := textsafe.Line(c.redactDelegateBrief(err.Error()), 600)
 		return &reviewLaunchFailure{name: record.Name, round: record.Round, reason: reason, code: proto.ExitError, unconfirmed: true}, "", nil
 	}
-	at := c.env.now().UTC().Format(time.RFC3339Nano)
 	for _, block := range included {
 		if dir, err := spawnPath(c.env, block.meta.ID); err == nil {
-			caller := delegation.Caller{Review: record.Name, At: at}
+			caller := delegation.Caller{Review: record.Name, At: record.launched.At}
 			_, _ = delegation.Claim(dir, c.delegationCallerSafe(caller))
 			c.saveDelegateResult(block.env)
 		}
+	}
+	if reviewAfterAnnouncing != nil {
+		reviewAfterAnnouncing()
 	}
 	if len(included) == 0 {
 		var reasons []string
@@ -112,7 +116,11 @@ func (c *cli) launchReview(record reviewRecord, current map[string]proto.SpawnMe
 	if err != nil {
 		return fail(err.Error(), proto.ExitError)
 	}
-	if err := delegation.WriteReviewLaunch(record.dir, launch); err != nil {
+	safe, err := redactReviewRecord(c, launch)
+	if err != nil {
+		return fail("cannot redact review launch", proto.ExitError)
+	}
+	if err := delegation.WriteReviewLaunch(record.dir, safe); err != nil {
 		return fail(err.Error(), proto.ExitError)
 	}
 	if len(facts) > delegation.ReviewFactsInlineBytes {
@@ -192,7 +200,7 @@ func (c *cli) launchReview(record reviewRecord, current map[string]proto.SpawnMe
 		return unconfirmed(errBadAnswer)
 	}
 	m := proto.SpawnMeta{ID: spawned.ID, Name: record.Name, Round: record.Round, Prev: record.Prev, Session: spawned.Session, Kind: record.Kind, Preset: record.Preset, PresetFp: spawned.PresetFp, Model: spawned.Model, Effort: spawned.Effort, CWD: cwd}
-	c.finishReviewLaunch(record, launch, m, result.Wait)
+	c.finishReviewLaunch(record, safe, m, result.Wait)
 	return nil, record.Name, nil
 }
 
@@ -225,7 +233,7 @@ func (c *cli) finishReviewLaunch(reg reviewRecord, launch delegation.ReviewLaunc
 	if err != nil {
 		return false
 	}
-	_, err = delegation.WriteReviewRound(dir, delegation.ReviewRound{Registration: reg.ID, ReviewLaunch: launch})
+	_, err = c.writeReviewRound(dir, delegation.ReviewRound{Registration: reg.ID, ReviewLaunch: launch})
 	receiptCaller := delegation.Caller{}
 	if reg.Caller != nil {
 		receiptCaller = *reg.Caller
@@ -256,7 +264,7 @@ func (c *cli) prepareReviewLaunch(reg reviewRecord, included []reviewReadyBlock,
 	}
 	built := c.buildReviewIntegration(ctx, reg.Name, inputs, previousTree)
 	built.Error = c.redactDelegateBrief(built.Error)
-	launch.Integration = delegation.ReviewLaunchTree{ReviewIntegration: proto.ReviewIntegration{Path: built.Path, Start: built.Start, Applied: built.Applied, Error: built.Error}, Fingerprint: built.Fingerprint}
+	launch.Integration = delegation.ReviewLaunchTree{ReviewIntegration: proto.ReviewIntegration{Path: built.Path, Start: built.Start, Applied: built.Applied, Error: built.Error}, Fingerprint: built.Fingerprint, Mark: built.Mark}
 
 	before, after := map[string]string{}, map[string]string{}
 	prior := map[string]delegation.ReviewLaunchBlock{}

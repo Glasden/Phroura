@@ -61,7 +61,7 @@ func (c *cli) checkReviewPath(worktree, name string, previous delegation.ReviewL
 	}
 	defer cleanup()
 	fp := previousReviewFingerprint(target, previous)
-	return g.CheckReviewIntegrationPath(ctx, root, target, fp)
+	return g.CheckReviewIntegrationPath(ctx, root, target, fp, previous.Mark)
 }
 
 func previousReviewFingerprint(target string, previous delegation.ReviewLaunchTree) delegation.ReviewFingerprint {
@@ -78,7 +78,15 @@ func (c *cli) buildReviewIntegration(ctx context.Context, name string, blocks []
 		return delegation.ReviewIntegration{Error: c.redactDelegateBrief(err.Error())}
 	}
 	defer cleanup()
-	return delegationGit(c.env).BuildReviewIntegration(ctx, target, blocks, previousReviewFingerprint(target, previous))
+	return delegationGit(c.env).BuildReviewIntegration(ctx, target, blocks, previousReviewFingerprint(target, previous), previous.Mark)
+}
+
+func (c *cli) writeReviewRound(dir string, review delegation.ReviewRound) (bool, error) {
+	safe, err := redactReviewRecord(c, review)
+	if err != nil {
+		return false, err
+	}
+	return delegation.WriteReviewRound(dir, safe)
 }
 
 func (c *cli) reviewRound(m proto.SpawnMeta) (delegation.ReviewRound, bool) {
@@ -89,7 +97,7 @@ func (c *cli) reviewRound(m proto.SpawnMeta) (delegation.ReviewRound, bool) {
 	if err != nil {
 		return delegation.ReviewRound{}, false
 	}
-	if review, ok := delegation.ReadReviewRound(dir); ok {
+	if review, ok := delegation.ReadReviewRound(dir); ok && review.CWD() == m.CWD {
 		return review, true
 	}
 	for _, reg := range reviewRecords(c.env) {
@@ -97,16 +105,12 @@ func (c *cli) reviewRound(m proto.SpawnMeta) (delegation.ReviewRound, bool) {
 			continue
 		}
 		if launch, ok := delegation.ReadReviewLaunch(reg.dir); ok {
-			cwd := launch.Integration.Path
-			if launch.Integration.Error != "" {
-				cwd = launch.Blocks[0].Root
-			}
-			if m.CWD != cwd {
+			if m.CWD != launch.CWD() {
 				continue
 			}
 			review := delegation.ReviewRound{Registration: reg.ID, ReviewLaunch: launch}
-			if _, err := delegation.WriteReviewRound(dir, review); err == nil {
-				if published, ok := delegation.ReadReviewRound(dir); ok {
+			if _, err := c.writeReviewRound(dir, review); err == nil {
+				if published, ok := delegation.ReadReviewRound(dir); ok && published.CWD() == m.CWD {
 					return published, true
 				}
 			}
@@ -171,7 +175,8 @@ func (c *cli) reviewRoundMeta(id, name string, round int) (proto.SpawnMeta, bool
 	}
 	defer root.Close()
 	var m proto.SpawnMeta
-	ok := spawnJSON(root, proto.SpawnMetaFile, &m) && m.ID == id && m.Name == name && m.Round == round && spawnCaller(c.env).isParentOf(c.env, m)
+	ok := spawnJSON(root, proto.SpawnMetaFile, &m) && m.ID == id && m.Name == name && m.Round > 0 &&
+		(round == 0 || m.Round == round) && spawnCaller(c.env).isParentOf(c.env, m)
 	return m, ok
 }
 
@@ -196,7 +201,7 @@ func (c *cli) removeReviewTree(name string, tree delegation.ReviewLaunchTree) {
 		return
 	}
 	fp := previousReviewFingerprint(target, tree)
-	if removed, _ := delegationGit(c.env).RemoveReviewIntegration(ctx, target, fp); !removed {
+	if removed, _ := delegationGit(c.env).RemoveReviewIntegration(ctx, target, fp, tree.Mark); !removed {
 		keep()
 	}
 }

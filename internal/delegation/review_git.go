@@ -3,6 +3,8 @@ package delegation
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -19,6 +21,7 @@ const (
 	reviewUnborn     = "unborn"
 	reviewPathLimit  = 60
 	reviewCleanupTTL = 5 * time.Second
+	reviewMarkFile   = "phroura-review"
 )
 
 // ErrReviewPathOccupied means the target cannot safely be replaced.
@@ -64,6 +67,7 @@ type ReviewIntegration struct {
 	Applied           []string                     `json:"applied,omitempty"`
 	Error             string                       `json:"error,omitempty"`
 	Fingerprint       string                       `json:"fingerprint,omitempty"`
+	Mark              string                       `json:"mark,omitempty"`
 	BlockFingerprints map[string]ReviewFingerprint `json:"-"`
 }
 
@@ -75,8 +79,8 @@ type ReviewTreeChange struct {
 }
 
 type reviewRepo struct {
-	root, gitDir, common string
-	rootInfo, commonInfo os.FileInfo
+	root, gitDir, common            string
+	rootInfo, commonInfo, adminInfo os.FileInfo
 }
 
 func (g Git) reviewRun(ctx context.Context, dir string) gitRun {
@@ -367,9 +371,9 @@ func (g Git) reviewWorktree(ctx context.Context, repo reviewRepo, args ...string
 	return err
 }
 
-func (g Git) removeReviewWorktree(ctx context.Context, repo reviewRepo, target string) (bool, error) {
+func (g Git) removeReviewWorktree(ctx context.Context, repo reviewRepo, target, mark string) (bool, error) {
 	info, err := os.Lstat(target)
-	if err != nil || !os.SameFile(repo.rootInfo, info) {
+	if err != nil || !os.SameFile(repo.rootInfo, info) || !repo.matchesReviewMark(mark) {
 		return false, ErrReviewPathOccupied
 	}
 	if err := g.reviewWorktree(ctx, repo, "remove", "--force", "--", target); err != nil {
@@ -410,6 +414,11 @@ func (g Git) registeredReviewRepo(ctx context.Context, target string) (reviewRep
 		return reviewRepo{}, ErrReviewPathOccupied
 	}
 	defer admin.Close()
+	opened, err := admin.Stat(".")
+	if err != nil || !os.SameFile(adminInfo, opened) {
+		return reviewRepo{}, ErrReviewPathOccupied
+	}
+	repo.adminInfo = opened
 	name := "gitdir"
 	backlinkInfo, err := admin.Lstat(name)
 	if err != nil || !backlinkInfo.Mode().IsRegular() {
@@ -443,7 +452,68 @@ func (g Git) registeredReviewRepo(ctx context.Context, target string) (reviewRep
 	return repo, nil
 }
 
-func (g Git) reviewPath(ctx context.Context, repo reviewRepo, target string, previous ReviewFingerprint) (*reviewRepo, error) {
+func validReviewMark(mark string) bool {
+	return len(mark) == 32 && strings.Trim(mark, "0123456789abcdef") == ""
+}
+
+func (repo reviewRepo) openReviewAdmin() (*os.Root, error) {
+	entry, err := os.Lstat(repo.gitDir)
+	if err != nil || !os.SameFile(repo.adminInfo, entry) {
+		return nil, ErrReviewPathOccupied
+	}
+	admin, err := os.OpenRoot(repo.gitDir)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := admin.Stat(".")
+	if err != nil || !os.SameFile(entry, opened) {
+		admin.Close()
+		return nil, ErrReviewPathOccupied
+	}
+	return admin, nil
+}
+
+func (repo reviewRepo) writeReviewMark(mark string) error {
+	admin, err := repo.openReviewAdmin()
+	if err != nil {
+		return err
+	}
+	defer admin.Close()
+	f, err := admin.OpenFile(reviewMarkFile, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(mark)
+	return errors.Join(err, f.Close())
+}
+
+func (repo reviewRepo) matchesReviewMark(mark string) bool {
+	if !validReviewMark(mark) {
+		return false
+	}
+	admin, err := repo.openReviewAdmin()
+	if err != nil {
+		return false
+	}
+	defer admin.Close()
+	entry, err := admin.Lstat(reviewMarkFile)
+	if err != nil || !entry.Mode().IsRegular() || entry.Size() != int64(len(mark)) {
+		return false
+	}
+	f, err := openFactsFile(admin, reviewMarkFile)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(entry, opened) {
+		return false
+	}
+	data, err := io.ReadAll(io.LimitReader(f, int64(len(mark))+1))
+	return err == nil && string(data) == mark
+}
+
+func (g Git) reviewPath(ctx context.Context, repo reviewRepo, target string, previous ReviewFingerprint, mark string) (*reviewRepo, error) {
 	_, err := os.Lstat(target)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -455,7 +525,7 @@ func (g Git) reviewPath(ctx context.Context, repo reviewRepo, target string, pre
 	if err != nil {
 		return nil, err
 	}
-	if !os.SameFile(repo.commonInfo, registered.commonInfo) {
+	if !os.SameFile(repo.commonInfo, registered.commonInfo) || !registered.matchesReviewMark(mark) {
 		return nil, ErrReviewPathOccupied
 	}
 	fingerprint, err := g.ReviewFingerprint(ctx, target)
@@ -470,7 +540,7 @@ func (g Git) reviewPath(ctx context.Context, repo reviewRepo, target string, pre
 
 // CheckReviewIntegrationPath is the non-removing occupancy check for review registration.
 // BuildReviewIntegration performs the check again immediately before replacing a worktree.
-func (g Git) CheckReviewIntegrationPath(ctx context.Context, worktree, target string, previous ReviewFingerprint) error {
+func (g Git) CheckReviewIntegrationPath(ctx context.Context, worktree, target string, previous ReviewFingerprint, mark string) error {
 	if !validReviewTarget(target) {
 		return ErrReviewPathOccupied
 	}
@@ -478,7 +548,7 @@ func (g Git) CheckReviewIntegrationPath(ctx context.Context, worktree, target st
 	if err != nil {
 		return err
 	}
-	_, err = g.reviewPath(ctx, repo, target, previous)
+	_, err = g.reviewPath(ctx, repo, target, previous, mark)
 	return err
 }
 
@@ -500,9 +570,9 @@ func lockReviewParent(target string) (*os.File, error) {
 }
 
 // BuildReviewIntegration creates a detached linked worktree and applies blocks
-// in order. previous permits replacement only with a matching fingerprint.
+// in order. Replacement requires both the previous fingerprint and mark.
 // BlockFingerprints contains the exact snapshots from which patches were made.
-func (g Git) BuildReviewIntegration(ctx context.Context, target string, blocks []ReviewBlock, previous ReviewFingerprint) (result ReviewIntegration) {
+func (g Git) BuildReviewIntegration(ctx context.Context, target string, blocks []ReviewBlock, previous ReviewFingerprint, previousMark string) (result ReviewIntegration) {
 	result.Path = target
 	fail := func(reason string, err error) ReviewIntegration {
 		result.Error = reviewGitError(reason, err).Error()
@@ -571,13 +641,18 @@ func (g Git) BuildReviewIntegration(ctx context.Context, target string, blocks [
 		return fail(err.Error(), nil)
 	}
 	defer parent.Close()
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return fail("cannot generate integration marker", err)
+	}
+	mark := hex.EncodeToString(random[:])
 	repo := repos[0]
-	occupied, err := g.reviewPath(ctx, repo, target, previous)
+	occupied, err := g.reviewPath(ctx, repo, target, previous, previousMark)
 	if err != nil {
 		return fail("path occupied", err)
 	}
 	if occupied != nil {
-		if _, err := g.removeReviewWorktree(ctx, *occupied, target); err != nil {
+		if _, err := g.removeReviewWorktree(ctx, *occupied, target, previousMark); err != nil {
 			return fail(err.Error(), err)
 		}
 	}
@@ -604,7 +679,7 @@ func (g Git) BuildReviewIntegration(ctx context.Context, target string, blocks [
 		if err == nil && reserved != nil && os.SameFile(reserved, info) {
 			registered, registrationErr := g.registeredReviewRepo(cleanup, target)
 			if registrationErr == nil && os.SameFile(repo.commonInfo, registered.commonInfo) {
-				_, err = g.removeReviewWorktree(cleanup, registered, target)
+				_, err = g.removeReviewWorktree(cleanup, registered, target, mark)
 			} else {
 				err = os.Remove(target) // Only an empty reservation can be removed this way.
 			}
@@ -622,6 +697,10 @@ func (g Git) BuildReviewIntegration(ctx context.Context, target string, blocks [
 	if err != nil || !os.SameFile(repo.commonInfo, integration.commonInfo) {
 		return fail("cannot verify integration worktree", err)
 	}
+	if err := integration.writeReviewMark(mark); err != nil {
+		return fail("cannot mark integration worktree", err)
+	}
+	result.Mark = mark
 	if block, err := g.applyReviewPatches(ctx, integration, tmp, start, blocks, patches, &result.Applied); err != nil {
 		return fail(block, err)
 	}
@@ -704,9 +783,9 @@ func reviewOutputFile(r gitRun, tmp string, args ...string) (*os.File, int64, er
 }
 
 // RemoveReviewIntegration removes a registered linked worktree only when its
-// fingerprint still equals expected. A missing or changed target returns false.
+// fingerprint and mark still match. A missing or changed target returns false.
 // A prune failure after removal returns true and an error.
-func (g Git) RemoveReviewIntegration(ctx context.Context, target string, expected ReviewFingerprint) (bool, error) {
+func (g Git) RemoveReviewIntegration(ctx context.Context, target string, expected ReviewFingerprint, mark string) (bool, error) {
 	if !validReviewTarget(target) {
 		return false, ErrReviewPathOccupied
 	}
@@ -722,11 +801,14 @@ func (g Git) RemoveReviewIntegration(ctx context.Context, target string, expecte
 	if err != nil {
 		return false, err
 	}
+	if !repo.matchesReviewMark(mark) {
+		return false, nil
+	}
 	actual, err := g.ReviewFingerprint(ctx, target)
 	if err != nil || actual != expected {
 		return false, err
 	}
-	return g.removeReviewWorktree(ctx, repo, target)
+	return g.removeReviewWorktree(ctx, repo, target, mark)
 }
 
 // ReviewTreeChanges compares stored tree IDs, returning up to 60 name-status
