@@ -1918,7 +1918,7 @@ serve 依次做：
   delegate-receipt.json  delegate、send 启动成功后写，卡片待处理时由之后的 wait 补写（§7.8），O_EXCL：{"wait": "background|poll", "caller": {…}}。wait 只给重试的 send 照原来的方式回执用，不是事实，没有时按调用方的能力表，认不出就 poll；caller 是发起这一轮的命令（见下），不知道时省略
   brief.md        delegate、send 启动成功后写，卡片待处理时由之后的 wait 按交接记录补写（§7.8），O_EXCL：这一轮父 agent 写的简报正文（头部之后的部分；send 不含 --changes 附加的那段），原样，最多 64 KiB，超出的截掉。只给 Chat 显示（ADR-0045），不是事实
   result.json     报告这一轮结果的 CLI（delegate、send、await）写，tmp 加 rename：它打印的信封（§7.8 的 --json 形状，没有 claim.reply 和 next）。同一轮再报告（点名的 await、--recheck）就替换。只给 Chat 显示，不是事实的来源
-  review.json     只有复核（ADR-0129，§7.8"复核"）：启动它的 CLI 在启动成功后写，O_EXCL，内容是登记目录的 launch.json 加上 "registration"（登记 id）
+  review.json     只有复核（ADR-0129，§7.8"复核"）：启动它的 CLI 在启动成功后写，O_EXCL，内容是登记目录的 launch.json 加上 "registration"（登记 id）；读的一方要它的集成树路径（集成失败时是第一块的 `root`）等于这一轮 `meta.json` 的 `cwd`，不等就当作没有
   review-end.json 只有复核：第一个报告这一轮的 CLI 在跑 check 之前写，O_EXCL：{"at": "…", "fingerprints": {"<树的绝对路径>": "<指纹>"}}
 ```
 
@@ -1930,13 +1930,14 @@ serve 依次做：
                      "blocks": [{"name": "store", "id": "sp_…"}], "checks": […] 或 null, "body": "…", "caller": {…}, "created": "…"}
   launched           抢到启动权的进程写，O_EXCL：{"pid": 1234, "at": "…"}
   launch.json        启动前写：{"blocks": [{"name", "id", "round", "root", "start", "verdict", "shared", "othersWrites", "fingerprint", "carried", "since", "prior"}],
-                     "excluded": [{"name", "id", "reason"}], "integration": {"path", "start", "applied", "error", "fingerprint"}, "reviewed": ["store"]}
+                     "excluded": [{"name", "id", "reason"}], "integration": {"path", "start", "applied", "error", "fingerprint", "mark"}, "reviewed": ["store"]}
   facts.md           给复核者的事实超过 48 KiB 时的全文
   void.json          作废时写，O_EXCL：{"reason": "…", "at": "…"}
 ```
 
-- `<登记 id>` 是 `rv_` 加 16 到 64 位小写十六进制。`registration.json` 的 `round` 是复核将要开始的那一轮，复验时 `prev` 是复核当前一轮的 id；`blocks` 是各块的名字和登记轮，按名单的顺序；`checks` 为 null 表示启动时取并集；`body` 是复核简报的正文，通道 A 的 token 先换成 `[redacted]`；caller 的规则同回执，含 token 时不写。`parent` 这几项同 `meta.json`，认父会话的规则同 §6.12 的"父会话"。
-- 一个登记有了 `launched` 或 `void.json` 就不再是待启动的。目录随 `spawn/` 的清理在 24 小时后删除；之后还有轮次的 `review.json` 指向它也不要紧，`review.json` 自己带着合成要用的一切。
+- `<登记 id>` 是 `rv_` 加 16 到 64 位小写十六进制。`registration.json` 的 `round` 是复核将要开始的那一轮，复验时 `prev` 是复核当前一轮的 id；`blocks` 是各块的名字和登记轮，按名单的顺序；`checks` 为 null 表示启动时取并集；`body` 是复核简报的正文，`checks`、路径和原因也一样，通道 A 的 token 先换成 `[redacted]`（`launch.json`、`review.json` 同此）；caller 的规则同回执，含 token 时不写。`parent` 这几项同 `meta.json`，认父会话的规则同 §6.12 的"父会话"。
+- `integration.mark` 是建树时生成的随机值（32 位小写十六进制），同时写进这棵 worktree 的 git 管理目录（`<公共目录>/worktrees/<名>/phroura-review`），删树之前核对：同名的复核删掉后在原路径重建的树不是这一份，不删。
+- 一个登记有了 `launched` 或 `void.json` 就不再是待启动的。有 `launched`、没有 `launch.json`、启动权的锁也没人拿着时，启动进程在调用 `agent.spawn` 之前就没了：下一个等待进程写 `void.json`（`launch interrupted`），照"启动没成"交出进了复核的块。目录随 `spawn/` 的清理在 24 小时后删除；之后还有轮次的 `review.json` 指向它也不要紧，`review.json` 自己带着合成要用的一切。
 - 读的一方对每个文件做大小上限（`registration.json`、`launch.json` 各 256 KiB，`facts.md` 1 MiB）和形状检查，不合格的登记当作不存在。
 
 委派的字段（`round`、`prev`、`msgKey`、`writes`、`checks`、`presetFp`、`model`、`effort`）只在 `round` ≥ 1 时出现，`round` 大于 1 时必须有 `prev`；`writes`、`checks`、`msgKey` 的规则见 §7.8，`presetFp` 是 16 位十六进制，`model`、`effort` 规则同预设的同名字段（ADR-0018）。不合规则返回 `invalid_params`。这几个字段只给 CLI 读，serve 只据 `round` 决定写不写 `base.json`、`end.json`，从不执行 `checks`。`O_EXCL` 的文件都先写临时文件再 `link` 成目标名，目标已存在就放弃：读的一方要么看不到，要么看到完整的内容。
@@ -4724,7 +4725,7 @@ next: phroura close chat-ready
   - **应用**：`worktree add --detach --no-checkout`，再检出起点；按块在名单里的顺序 `apply --binary --intent-to-add`，结果留成未提交的改动，复核者用 `git diff` 就看得到全部，新文件也在内。某一块失败就删掉集成树。
   - **不执行仓库配置的程序**：建树、取改动、应用、取指纹的 git 命令都照 §6.12"事实"的办法跑：受控配置视图、`core.hooksPath=/dev/null`、fsmonitor 关掉、过滤器清空、`diff` 不用外部程序。仓库配置里的过滤器、hook、fsmonitor 全程都不运行。代价：LFS 这类靠过滤器的文件在集成树里是指针，合起来的 check 碰到它们会失败。
   - **合不起来时**复核者看各块自己的树：`cwd` 是第一块的树，prompt 里列出每棵树；不跑合起来的 check；结果写 `integration: failed (<原因>)`。
-  - 集成树是看和测用的临时树，不是合并的结果，不从它提交。`close <复核名>` 关掉会话之后（会话已经没了也一样），集成树的指纹等于最后记下的（`review-end.json` 里的，没有就用 `launch.json` 里的），就 `worktree remove --force` 删掉；不等就留着，stderr 写 `phroura: kept <路径>: changed since the review`。
+  - 集成树是看和测用的临时树，不是合并的结果，不从它提交。`close <复核名>` 关掉会话之后（会话已经没了也一样），集成树的指纹等于最后记下的（`review-end.json` 里的，没有就用 `launch.json` 里的），管理目录里的标记也等于 `integration.mark`，就 `worktree remove --force` 删掉；不等就留着，stderr 写 `phroura: kept <路径>: changed since the review`。
 - **指纹**是一棵树此刻的完整内容：`HEAD` 的完整哈希（还没有提交时写 `unborn`），加上像"取改动"那样做出的树 T 的 id。单字节的改动、新的未跟踪文件都会改变它，被忽略的文件不算。
 - **给复核者的内容**：CLI 拼好 prompt 交给 `agent.spawn`，卡片上看到的就是全文（serve 照旧在最前面加来源行）。依次是：
   1. 一行 `[phroura] Review "auth-review", round 1. The sender sees only your final message.`
@@ -4827,7 +4828,7 @@ next: phroura close chat-ready
   携带的块另有 `"carried": true` 和 `"since": <上次审它的复核轮次>`。`findings` 的 `text` 是清洗后的 `<其余>`，`id` 是 `<块>-<n>` 或 `cross-<n>`。
 - **复验**：`send <复核名> <简报> [--reviews a,b]` 是同一个复核者的下一轮：照 `send` 的前提（复核当前一轮已经结束），但不马上启动，同样先登记，由等待进程启动（续接上一轮的对话，同 `send` 的做法）。目标不是复核（当前一轮没有 `review.json`）时给 `--reviews` 是用法错误；复核的 `send` 不接受 `--writes`、`--changes`。
   - **这一轮审哪些块**：`--reviews`（或简报头的 `reviews`）点名的块，可以是这个复核以前审过的，也可以是新的（新的要合乎块的条件）；不点名时取上一轮复核结论是 `fix`、`escalate`、`excluded` 的块。另外，以前审过、上一轮没被剔出的块，当前一轮比上次审的那一轮新，或者启动时指纹和上次记下的不同，也自动加进来审。
-  - **携带的块**：以前审过、上一轮没被剔出、这一轮不审的块。它们的树照样应用进集成树，结果里保留上一轮的复核结论（`launch.json` 的 `prior`），写 `unchanged since review round N`；它们的树在复核期间变了，或者有门不过，同样改成 `escalate`。剔出的块不应用、不携带，要审就点名。
+  - **携带的块**：以前审过、上一轮没被剔出、这一轮不审的块。它们的树照样应用进集成树，结果里保留上一轮的复核结论（`launch.json` 的 `prior`），写 `unchanged since review round N`；它们的树在复核期间变了改成 `escalate`；有门不过时和审的块一样，`pass` 改成 `escalate`，`fix` 不变。剔出的块不应用、不携带，要审就点名。
   - 每次重建集成树，合起来的 check 重新跑。幂等同 `send`：`msgKey` 记在登记里，同一父会话、同名、同轮次、同 `msgKey` 的登记已经有了就沿用，不再登记一次。
 - **名册**：`show` 的名册里，待启动的复核一行 `auth-review  review pending  waiting: store, api`（`waiting` 是登记轮还没有终态的块；都有了而还没启动时写 `ready; run: phroura await`），扣着的块行尾加 `held for review auth-review`，启动了的复核照普通委派一行，结论列在结算后写 `review <整批的结论>`。名册的 `still working:` 包括待启动的复核。`--json` 的名册另有 `"pending": [{"name", "blocks", "waiting", "registered"}]`。作废的登记不列出。
 - **递归**：复核者和块都不能再委派（§5.3），不变。
