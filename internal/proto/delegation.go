@@ -20,6 +20,9 @@ const (
 	MaxDelegationCheckBytes       = 1 << 10
 	MaxDelegationSummaryChars     = 600
 	MaxDelegationInlineReplyBytes = 16 << 10
+	MaxReviewBlocks               = 8
+	MaxReviewFindings             = 10
+	MaxReviewFindingBytes         = 300
 )
 
 // Files of a delegation's round in its result directory (§6.12).
@@ -251,8 +254,62 @@ type DelegationEnvelope struct {
 	Delegate DelegationDelegate `json:"delegate"`
 	Claim    DelegationClaim    `json:"claim"`
 	Facts    DelegationFacts    `json:"facts"`
+	Review   *DelegationReview  `json:"review,omitempty"`
 	Next     []string           `json:"next"`
 	Quiet    bool               `json:"-"` // text-only notice for this wait
+}
+
+// Review verdicts and gate names (§7.8, ADR-0129).
+const (
+	ReviewPass     = "pass"
+	ReviewFix      = "fix"
+	ReviewEscalate = "escalate"
+	ReviewExcluded = "excluded"
+
+	ReviewGateVerdict     = "verdict"
+	ReviewGateTrees       = "trees"
+	ReviewGateIntegration = "integration"
+)
+
+// DelegationReview is Phroura's synthesis of one settled review round.
+type DelegationReview struct {
+	Verdict     string            `json:"verdict"`
+	Blocks      []ReviewBlock     `json:"blocks"`
+	Cross       []ReviewFinding   `json:"cross"`
+	CrossMore   int               `json:"crossMore"`
+	Integration ReviewIntegration `json:"integration"`
+	Gates       []ReviewGate      `json:"gates"`
+}
+
+type ReviewBlock struct {
+	Name         string          `json:"name"`
+	ID           string          `json:"id"`
+	Round        int             `json:"round"`
+	Verdict      string          `json:"verdict"`
+	Delegation   string          `json:"delegation"`
+	Reasons      []string        `json:"reasons"`
+	Findings     []ReviewFinding `json:"findings"`
+	FindingsMore int             `json:"findingsMore,omitempty"`
+	Carried      bool            `json:"carried,omitempty"`
+	Since        int             `json:"since,omitempty"`
+}
+
+type ReviewFinding struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+type ReviewIntegration struct {
+	Path    string   `json:"path"`
+	Start   string   `json:"start"`
+	Applied []string `json:"applied"`
+	Error   string   `json:"error"`
+}
+
+type ReviewGate struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
 }
 
 // DelegationDelegate says who did the round and how it was delivered.

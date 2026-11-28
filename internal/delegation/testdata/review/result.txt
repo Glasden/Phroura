@@ -1,0 +1,10 @@
+auth-review  round 1  review fix  codex/audit gpt-6.1-sol xhigh  14m10s
+  blocks:
+    auth   pass      done, 3 files +120 -8, checks 2/2
+    store  fix       done, 2 files +40 -3, checks 1/1
+      store-1 internal/store/refresh.go:40 the token is written before the lock is taken (untrusted)
+    api    excluded  question, reported separately
+  cross: none
+  integration: .phroura/worktrees/auth-review, 2 blocks applied, checks 3/3 pass
+  gates: ok
+  report: phroura show auth-review

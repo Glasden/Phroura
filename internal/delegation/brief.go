@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -22,6 +23,7 @@ type Brief struct {
 	Checks    []string
 	CWD       string
 	Worktree  string
+	Reviews   []string
 	Body      string
 	HasHeader bool
 }
@@ -92,6 +94,7 @@ func ParseBrief(data []byte) (Brief, error) {
 	}
 	b.Body = strings.Join(lines[start:], "")
 	seen := map[string]bool{}
+	reviewKeys := map[string]int{}
 	var errs BriefErrors
 	tooManyChecks := false
 	for i, l := range lines[:sep] {
@@ -103,12 +106,17 @@ func ParseBrief(data []byte) (Brief, error) {
 		key, val := m[1], strings.TrimSpace(m[2])
 		fail := func(msg string) { errs = append(errs, &BriefError{Line: i + 1, Msg: msg}) }
 		switch key {
-		case "preset", "name", "writes", "check", "cwd", "worktree":
+		case "preset", "name", "writes", "check", "cwd", "worktree", "reviews":
 		default:
 			fail(fmt.Sprintf("unknown key %q", key))
 			continue
 		}
-		if val == "" {
+		if key == "reviews" || key == "writes" || key == "cwd" || key == "worktree" {
+			if reviewKeys[key] == 0 {
+				reviewKeys[key] = i + 1
+			}
+		}
+		if val == "" && key != "reviews" {
 			fail(fmt.Sprintf("empty value for %q", key))
 			continue
 		}
@@ -145,6 +153,14 @@ func ParseBrief(data []byte) (Brief, error) {
 			}
 			b.Writes = w
 			b.WritesSet = true
+		case "reviews":
+			var err error
+			b.Reviews, err = ParseReviews(val)
+			if err != nil {
+				for _, re := range err.(BriefErrors) {
+					fail(re.Msg)
+				}
+			}
 		case "check":
 			if problem := proto.CheckCommandProblem(val); problem != "" {
 				fail("invalid check: " + problem)
@@ -176,10 +192,45 @@ func ParseBrief(data []byte) (Brief, error) {
 			b.Worktree = val
 		}
 	}
+	if line := reviewKeys["reviews"]; line != 0 {
+		for _, key := range []string{"writes", "cwd", "worktree"} {
+			if other := reviewKeys[key]; other != 0 {
+				errs = append(errs, &BriefError{Line: max(line, other), Msg: "cannot set both reviews and " + key})
+			}
+		}
+	}
 	if len(errs) > 0 {
+		slices.SortStableFunc(errs, func(a, b *BriefError) int { return a.Line - b.Line })
 		return Brief{}, errs
 	}
 	return b, nil
+}
+
+// ParseReviews validates a brief's or --reviews flag's comma-separated names.
+func ParseReviews(value string) ([]string, error) {
+	var names []string
+	if strings.TrimSpace(value) != "" {
+		names = strings.Split(value, ",")
+	}
+	var errs BriefErrors
+	if len(names) == 0 || len(names) > proto.MaxReviewBlocks {
+		errs = append(errs, &BriefError{Msg: fmt.Sprintf("reviews has %d names, want 1 to %d", len(names), proto.MaxReviewBlocks)})
+	}
+	seen := make(map[string]bool)
+	for i, name := range names {
+		name = strings.TrimSpace(name)
+		names[i] = name
+		if !proto.ValidDelegationName(name) {
+			errs = append(errs, &BriefError{Msg: fmt.Sprintf("invalid review block name %s", quotedPattern(name))})
+		} else if seen[name] {
+			errs = append(errs, &BriefError{Msg: fmt.Sprintf("duplicate review block name %q", name)})
+		}
+		seen[name] = true
+	}
+	if len(errs) > 0 {
+		return nil, errs
+	}
+	return names, nil
 }
 
 // ParseWrites validates a comma-separated list of relative glob patterns. Its

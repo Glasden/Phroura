@@ -64,6 +64,7 @@ func Replace(root *os.Root, name string, data []byte) error {
 type Caller struct {
 	Conversation string `json:"conversation,omitempty"`
 	Task         string `json:"task,omitempty"`
+	Review       string `json:"review,omitempty"`
 	// At is when the command started, RFC 3339 in UTC: where a Chat places the
 	// round when the record never names Task (ADR-0052).
 	At string `json:"at,omitempty"`
@@ -72,8 +73,16 @@ type Caller struct {
 // ReadCaller accepts legacy empty/non-JSON announced files as unknown callers.
 func ReadCaller(data []byte) Caller {
 	var caller Caller
-	if json.Unmarshal(data, &caller) != nil {
+	wire := struct {
+		*Caller
+		Review json.RawMessage `json:"review"`
+	}{Caller: &caller}
+	if json.Unmarshal(data, &wire) != nil {
 		return Caller{}
+	}
+	var review string
+	if json.Unmarshal(wire.Review, &review) == nil && proto.ValidDelegationName(review) {
+		caller.Review = review
 	}
 	return caller
 }

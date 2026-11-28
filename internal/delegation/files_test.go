@@ -375,3 +375,27 @@ func TestClaimCallerAndLegacy(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 }
+
+func TestClaimReviewCaller(t *testing.T) {
+	dir := t.TempDir()
+	want := Caller{Review: "auth-review", At: "2026-11-28T12:01:02.3Z"}
+	if ok, err := Claim(dir, want); err != nil || !ok {
+		t.Fatalf("Claim = %v, %v", ok, err)
+	}
+	data, err := os.ReadFile(path.Join(dir, "announced"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(data); got != `{"review":"auth-review","at":"2026-11-28T12:01:02.3Z"}` {
+		t.Fatalf("announced = %s", got)
+	}
+	if got := ReadCaller(data); got != want {
+		t.Fatalf("caller = %+v, want %+v", got, want)
+	}
+	for _, invalid := range []string{`"sp_0123456789abcdef"`, `"invalid name"`, "42", "null"} {
+		got := ReadCaller([]byte(`{"conversation":"caller","review":` + invalid + `}`))
+		if got != (Caller{Conversation: "caller"}) {
+			t.Errorf("invalid review %s decoded as %+v", invalid, got)
+		}
+	}
+}

@@ -186,3 +186,69 @@ func TestDelegationProblems(t *testing.T) {
 		}
 	}
 }
+
+// This is §7.8's review example, with full spawn IDs in place of ellipses.
+func TestDelegationReviewVector(t *testing.T) {
+	const raw = `{
+		"review": {
+			"verdict": "fix",
+			"blocks": [
+				{"name": "auth", "id": "sp_9d1e0123456789ab", "round": 1, "verdict": "pass", "delegation": "done", "reasons": [], "findings": []},
+				{"name": "store", "id": "sp_4c7a0123456789ab", "round": 2, "verdict": "fix", "delegation": "done", "reasons": ["reviewer: fix"],
+				 "findings": [{"id": "store-1", "text": "internal/store/refresh.go:40 the token is written before the lock is taken"}], "findingsMore": 0},
+				{"name": "api", "id": "sp_0b3f0123456789ab", "round": 1, "verdict": "excluded", "delegation": "question", "reasons": ["question"], "findings": []}
+			],
+			"cross": [], "crossMore": 0,
+			"integration": {"path": "/home/u/proj/.phroura/worktrees/auth-review", "start": "a1b2c3d…", "applied": ["auth", "store"], "error": ""},
+			"gates": [{"name": "verdict", "ok": true, "detail": "done"}, {"name": "trees", "ok": true, "detail": ""}, {"name": "integration", "ok": true, "detail": ""}]
+		}
+	}`
+	var env DelegationEnvelope
+	if err := json.Unmarshal([]byte(raw), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Review == nil || env.Review.Verdict != ReviewFix || len(env.Review.Blocks) != 3 ||
+		env.Review.Blocks[0].Verdict != ReviewPass || env.Review.Blocks[1].Verdict != ReviewFix ||
+		env.Review.Blocks[2].Verdict != ReviewExcluded {
+		t.Fatalf("review = %#v", env.Review)
+	}
+	for _, block := range env.Review.Blocks {
+		if !ValidSpawnID(block.ID) {
+			t.Errorf("invalid full ID %q", block.ID)
+		}
+	}
+	wire, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got map[string]any
+	if err := json.Unmarshal([]byte(raw), &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(wire, &got); err != nil {
+		t.Fatal(err)
+	}
+	// A zero remainder is equivalent to an absent optional remainder.
+	blocks := want["review"].(map[string]any)["blocks"].([]any)
+	delete(blocks[1].(map[string]any), "findingsMore")
+	if !reflect.DeepEqual(got["review"], want["review"]) {
+		t.Errorf("review did not round trip: %s", wire)
+	}
+
+	env.Review.Blocks[0].Carried, env.Review.Blocks[0].Since, env.Review.Blocks[0].FindingsMore = true, 2, 3
+	wire, err = json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(wire), `"findingsMore":3,"carried":true,"since":2`) {
+		t.Errorf("carry and remainder fields missing: %s", wire)
+	}
+	env.Review = nil
+	wire, err = json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(wire), `"review":`) {
+		t.Errorf("absent review present in envelope: %s", wire)
+	}
+}

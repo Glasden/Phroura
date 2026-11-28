@@ -194,3 +194,45 @@ func TestChanges(t *testing.T) {
 		t.Fatalf("Changes=%s", got)
 	}
 }
+
+func TestParseBriefReviews(t *testing.T) {
+	valid, err := ParseBrief([]byte("preset: audit\nreviews: auth, \tgit-write , Store\ncheck: go test\n---\n\nbody\n"))
+	if err != nil || !reflect.DeepEqual(valid.Reviews, []string{"auth", "git-write", "Store"}) || valid.Body != "body\n" {
+		t.Fatalf("brief = %+v, %v", valid, err)
+	}
+	if names, err := ParseReviews("a,b,c,d,e,f,g,h"); err != nil || len(names) != 8 {
+		t.Fatalf("eight names = %v, %v", names, err)
+	}
+	for _, test := range []struct {
+		header string
+		want   []string
+	}{
+		{"reviews: ", []string{`brief line 1: reviews has 0 names, want 1 to 8`}},
+		{"reviews: a,b,c,d,e,f,g,h,i", []string{`brief line 1: reviews has 9 names, want 1 to 8`}},
+		{"reviews: a, a,sp_bad,bad name,", []string{
+			`brief line 1: duplicate review block name "a"`,
+			`brief line 1: invalid review block name "sp_bad"`,
+			`brief line 1: invalid review block name "bad name"`,
+			`brief line 1: invalid review block name ""`,
+		}},
+		{"reviews: a\nreviews: b", []string{`brief line 2: duplicate key "reviews"`}},
+		{"writes: a/**\nreviews: b\ncwd: /tmp\nworktree: auto", []string{
+			"brief line 2: cannot set both reviews and writes",
+			"brief line 3: cannot set both reviews and cwd",
+			"brief line 4: cannot set both cwd and worktree",
+			"brief line 4: cannot set both reviews and worktree",
+		}},
+		{"reviews: bad name\nwrites: ", []string{
+			`brief line 1: invalid review block name "bad name"`,
+			`brief line 2: empty value for "writes"`,
+			"brief line 2: cannot set both reviews and writes",
+		}},
+	} {
+		t.Run(test.header, func(t *testing.T) {
+			_, err := ParseBrief([]byte(test.header + "\n---\nbody"))
+			if err == nil || err.Error() != strings.Join(test.want, "\n") {
+				t.Fatalf("error = %v, want %v", err, test.want)
+			}
+		})
+	}
+}

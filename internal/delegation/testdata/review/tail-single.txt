@@ -1,0 +1,11 @@
+[phroura] Review the block.
+When you stop, begin your final message with exactly one line:
+  STATUS: done | STATUS: partial | STATUS: question | STATUS: failed
+then exactly one line per block:
+  REVIEW <block>: pass | fix | escalate
+then your findings, one per line, at most 10 per block and 10 across blocks:
+  FINDING <block>-<n> <path>:<line> <one sentence>
+  FINDING cross-<n> <path>:<line> <one sentence>
+then a blank line and your full report.
+fix: the worker can correct it within its requirements. escalate: it needs the sender's decision (a requirement is unclear or wrong, blocks conflict, the scope must change).
+Scope: read-only; do not change any file, and do not run formatters or generators that write. Changes are reported to the sender.

@@ -1,0 +1,20 @@
+[phroura] Computed by Phroura, not written by the sender or the workers:
+
+Block "store" (round 2)
+  tree: /home/u/proj/.phroura/worktrees/store
+  start: a1b2c3d4e5f6
+  requirements, round 1:
+    # store
+    Refresh tokens under the store lock. ...
+  requirements, round 2:
+    Fix store-1 from the review. ...
+  changes: 2 files +40 -3; outside writes: none; in others' writes: none
+    M internal/store/refresh.go +30 -2
+    A internal/store/refresh_test.go +10 -1
+  checks: 1/1 pass
+  since review round 1:
+    M internal/store/refresh.go
+
+Block "auth": unchanged since review round 1 (tree /home/u/proj/.phroura/worktrees/auth)
+
+Integration tree: /home/u/proj/.phroura/worktrees/auth-review (start a1b2c3d4e5f6; applied: auth, store)
