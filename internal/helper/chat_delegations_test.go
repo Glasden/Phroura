@@ -50,45 +50,46 @@ func TestChatDelegationsReviewProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	base, err := spawnBase(e, false)
+	dir, err := spawnPath(e, block.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer base.Close()
 	const id = "rv_0123456789abcdef"
 	const name = "store-review"
-	if err := base.MkdirAll("reviews/"+id, 0700); err != nil {
-		t.Fatal(err)
+	reg := delegation.ReviewRegistration{
+		ID: "rv_1123456789abcdef", Name: name, Round: 1, Preset: "audit", Kind: proto.AgentCodex,
+		ParentSocket: block.ParentSocket, Parent: block.Parent, ServerPid: block.ServerPid + 1,
+		Created: block.Created, Blocks: []delegation.ReviewRegistrationBlock{{Name: block.Name, ID: block.ID}, {Name: "unstarted"}},
 	}
-	registration, err := base.OpenRoot("reviews/" + id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registration.Close()
-	meta := block
-	meta.ID, meta.Name, meta.ServerPid = id, name, block.ServerPid+1
-	reg := struct {
-		proto.SpawnMeta
-		Blocks []chatReviewDiskBlock `json:"blocks"`
-	}{meta, []chatReviewDiskBlock{{Name: block.Name, ID: block.ID}}}
 	var cache chatDelegationsCache
-	writeRegistration := func(want string) {
+	writeRegistration := func(want string) string {
 		t.Helper()
-		if err := spawnWriteJSON(registration, "registration.json", reg); err != nil {
-			t.Fatal(err)
+		registration := path.Join(path.Dir(dir), delegation.ReviewRegistrationsDir, reg.ID)
+		if ok, err := delegation.WriteReviewRegistration(registration, reg); !ok || err != nil {
+			t.Fatalf("write review registration: %v, %v", ok, err)
 		}
 		if got := chatDelegationOne(t, e, "parent", &cache).ReviewedBy; got != want {
 			t.Fatalf("reviewedBy = %q, want %q", got, want)
 		}
+		return registration
 	}
 	writeRegistration("")
-	reg.ServerPid = block.ServerPid
-	writeRegistration(name)
-	if err := spawnAtomic(registration, "launched", []byte(`{}`)); err != nil {
-		t.Fatal(err)
+	reg.ServerPid, reg.ID = block.ServerPid, "rv_2123456789abcdef"
+	reg.Blocks[0].ID = "sp_1123456789abcdef"
+	writeRegistration("")
+	reg.ID, reg.Blocks[0].ID = id, block.ID
+	registration := writeRegistration(name)
+	if ok, err := delegation.WriteReviewLaunched(registration, delegation.ReviewLaunched{PID: 123, At: block.Created}); !ok || err != nil {
+		t.Fatalf("write review launched: %v, %v", ok, err)
 	}
 	if got := chatDelegationOne(t, e, "parent", &cache).ReviewedBy; got != "" {
 		t.Fatalf("launched registration remained pending: %q", got)
+	}
+	if err := spawnAtomic(root, proto.SpawnAnnouncedFile, []byte(`{"conversation":"reporter","task":"job","review":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if row := chatDelegationOne(t, e, "reporter", &cache); row.Reported != "job" || row.ReviewedBy != "" {
+		t.Fatalf("malformed review hid caller attribution: %q, %q", row.Reported, row.ReviewedBy)
 	}
 	if err := spawnAtomic(root, proto.SpawnAnnouncedFile, []byte(`{"review":"store-review"}`)); err != nil {
 		t.Fatal(err)
@@ -104,11 +105,24 @@ func TestChatDelegationsReviewProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reviewRoot.Close()
-	launch := `{"registration":"rv_0123456789abcdef","blocks":[{"name":"store","id":"sp_00000000000006a4"},{"name":"auth","id":"sp_00000000000006a2","carried":true}],"excluded":[{"name":"api","id":"sp_00000000000006a3"}]}`
-	if err := spawnAtomic(reviewRoot, "review.json", []byte(launch)); err != nil {
-		t.Fatal(err)
+	launch := delegation.ReviewRound{Registration: id, ReviewLaunch: delegation.ReviewLaunch{
+		Blocks: []delegation.ReviewLaunchBlock{
+			{Name: "auth", ID: "sp_00000000000006a2", Round: 1, Root: "/auth", Start: "base", Verdict: proto.VerdictDone, Carried: true, Since: 1, Prior: proto.ReviewPass},
+			{Name: "store", ID: block.ID, Round: 1, Root: "/store", Start: "base", Verdict: proto.VerdictDone},
+		},
+		Excluded: []delegation.ReviewExcludedBlock{{Name: "api", Reason: "superseded"}},
+		Integration: delegation.ReviewLaunchTree{ReviewIntegration: proto.ReviewIntegration{
+			Path: "/review", Start: "base", Applied: []string{"store", "auth"},
+		}},
+		Reviewed: []string{"store"}, Order: []string{"store", "api", "auth"},
+	}}
+	if ok, err := delegation.WriteReviewRound(reviewRoot.Name(), launch); !ok || err != nil {
+		t.Fatalf("write review round: %v, %v", ok, err)
 	}
-	report := `{"review":{"verdict":"fix","blocks":[{"name":"store","verdict":"fix","findings":[{"id":"store-1","text":"finding details"}],"findingsMore":1},{"name":"api","verdict":"excluded"}],"cross":[],"crossMore":1,"integration":{"path":"/hidden","applied":["store","auth"]},"gates":[{"name":"trees","ok":true,"detail":"gate details"}]}}`
+	if row := chatDelegationOne(t, e, "review-parent", &cache); !slices.Equal(row.Reviews, []string{"store", "auth"}) || row.Review != nil {
+		t.Fatalf("unreported review = %v, %+v", row.Reviews, row.Review)
+	}
+	report := `{"review":{"verdict":"fix","blocks":[{"name":"store","verdict":"fix","findings":[{"id":"store-1","text":"finding details"}],"findingsMore":1},{"name":"api","verdict":"excluded"}],"cross":[],"crossMore":1,"integration":{"path":"/hidden","applied":["store","auth"]},"gates":[{"name":"trees","ok":true,"detail":"gate details"},{"name":"missing-ok"}]}}`
 	if err := spawnAtomic(reviewRoot, "result.json", []byte(report)); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +135,24 @@ func TestChatDelegationsReviewProjection(t *testing.T) {
 	}
 	if encoded, _ := json.Marshal(row); strings.Contains(string(encoded), "details") || strings.Contains(string(encoded), "/hidden") {
 		t.Fatal("review projection included findings, gate details or integration path")
+	}
+	launch.Order = nil
+	data, err := json.Marshal(launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := spawnAtomic(reviewRoot, delegation.ReviewRoundFile, data); err != nil {
+		t.Fatal(err)
+	}
+	if row := chatDelegationOne(t, e, "review-parent", &cache); !slices.Equal(row.Reviews, []string{"auth", "store"}) {
+		t.Fatalf("review order without explicit roster: %v", row.Reviews)
+	}
+	oversize := append(data, strings.Repeat(" ", delegation.MaxReviewLaunchBytes+1-len(data))...)
+	if err := spawnAtomic(reviewRoot, delegation.ReviewRoundFile, oversize); err != nil {
+		t.Fatal(err)
+	}
+	if row := chatDelegationOne(t, e, "review-parent", &cache); len(row.Reviews) != 0 || row.Review == nil {
+		t.Fatal("oversized review.json was accepted or hid the reported verdict")
 	}
 	if err := spawnAtomic(reviewRoot, "result.json", []byte(`{"facts":{"gitError":"no git"},"review":true}`)); err != nil {
 		t.Fatal(err)

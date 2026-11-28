@@ -6,7 +6,6 @@ import (
 	"os"
 	"path"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"time"
@@ -81,7 +80,7 @@ func readChatDelegations(env Env, conversation string, cache *chatDelegationsCac
 		if err != nil {
 			continue
 		}
-		caller, announced, _ := readChatDelegationCallers(root)
+		caller, announced := readChatDelegationCallers(root)
 		root.Close()
 		if caller.Conversation == conversation || announced.Conversation == conversation {
 			selected = append(selected, m)
@@ -107,7 +106,7 @@ func readChatDelegations(env Env, conversation string, cache *chatDelegationsCac
 		}
 		// The pre-filter root was closed. Attribution must come from the same
 		// pinned round directory that supplies this row, including cache hits.
-		caller, announced, reviewedBy := readChatDelegationCallers(root)
+		caller, announced := readChatDelegationCallers(root)
 		if caller.Conversation != conversation && announced.Conversation != conversation {
 			root.Close()
 			continue
@@ -129,8 +128,8 @@ func readChatDelegations(env Env, conversation string, cache *chatDelegationsCac
 		seen[m.ID] = true
 		cache.rounds[m.ID] = entry
 		row := entry.row
-		row.ReviewedBy = reviewedBy
-		if !proto.ValidDelegationName(reviewedBy) {
+		row.ReviewedBy = announced.Review
+		if row.ReviewedBy == "" {
 			row.ReviewedBy = pendingReviews[m.ID]
 		}
 		row.Task, row.Reported, row.CalledAt = "", "", ""
@@ -175,50 +174,41 @@ func readChatDelegations(env Env, conversation string, cache *chatDelegationsCac
 
 // A failed decode may have populated fields before reporting its error. Only
 // an entirely successful receipt read can contribute caller attribution.
-func readChatDelegationCallers(root *os.Root) (caller, announced delegation.Caller, reviewedBy string) {
+func readChatDelegationCallers(root *os.Root) (caller, announced delegation.Caller) {
 	var receipt delegateReceipt
 	if delegateReadJSON(root, delegateReceiptFile, &receipt) && receipt.Caller != nil {
 		caller = *receipt.Caller
 	}
 	data, _ := spawnRead(root, proto.SpawnAnnouncedFile, 64<<10)
-	var marker struct {
-		delegation.Caller
-		Review string `json:"review"`
-	}
-	if json.Unmarshal(data, &marker) == nil {
-		announced = marker.Caller
-		reviewedBy = marker.Review
-	}
-	return
+	return caller, delegation.ReadCaller(data)
 }
 
-const maxChatReviewFile = 256 << 10
-
-var chatReviewID = regexp.MustCompile(`^rv_[0-9a-f]{16,64}$`)
-
-type chatReviewDiskBlock struct {
-	Name string `json:"name"`
-	ID   string `json:"id"`
-}
-
-func readChatReviewJSON(root *os.Root, name string, limit int, value any) bool {
-	data, err := spawnRead(root, name, int64(limit)+1)
-	return err == nil && len(data) <= limit && json.Unmarshal(data, value) == nil
+// The shared readers open directories by path. Compare that path to the
+// directory Chat already pinned before accepting review data from it.
+func chatReviewDirectoryMatches(root *os.Root) bool {
+	opened, err := root.Stat(".")
+	current, pathErr := os.Lstat(root.Name())
+	return err == nil && pathErr == nil && os.SameFile(opened, current)
 }
 
 func readChatReviewNames(root *os.Root) []string {
-	var launch struct {
-		Registration string                `json:"registration"`
-		Blocks       []chatReviewDiskBlock `json:"blocks"`
-	}
-	// review.json copies launch.json and adds the registration ID.
-	if !readChatReviewJSON(root, "review.json", maxChatReviewFile+128, &launch) || !chatReviewID.MatchString(launch.Registration) {
+	if !chatReviewDirectoryMatches(root) {
 		return nil
 	}
-	var names []string
-	for _, block := range launch.Blocks {
-		if proto.ValidDelegationName(block.Name) && proto.ValidSpawnID(block.ID) && !slices.Contains(names, block.Name) {
+	round, ok := delegation.ReadReviewRound(root.Name())
+	if !ok || !chatReviewDirectoryMatches(root) {
+		return nil
+	}
+	names := make([]string, 0, len(round.Blocks))
+	if len(round.Order) == 0 {
+		for _, block := range round.Blocks {
 			names = append(names, block.Name)
+		}
+		return names
+	}
+	for _, name := range round.Order {
+		if slices.ContainsFunc(round.Blocks, func(block delegation.ReviewLaunchBlock) bool { return block.Name == name }) {
+			names = append(names, name)
 		}
 	}
 	return names
@@ -233,7 +223,7 @@ func readChatPendingReviews(env Env, selected []proto.SpawnMeta) map[string]stri
 		return nil
 	}
 	defer base.Close()
-	root, err := openCleanupRoot(base, "reviews")
+	root, err := openCleanupRoot(base, delegation.ReviewRegistrationsDir)
 	if err != nil {
 		return nil
 	}
@@ -248,52 +238,39 @@ func readChatPendingReviews(env Env, selected []proto.SpawnMeta) map[string]stri
 	if err != nil && err != io.EOF || len(entries) > limit {
 		return nil
 	}
-	type registration struct {
-		proto.SpawnMeta
-		Blocks []chatReviewDiskBlock `json:"blocks"`
+	selectedByID := make(map[string]proto.SpawnMeta, len(selected))
+	for _, m := range selected {
+		selectedByID[m.ID] = m
 	}
 	pending := make(map[string]proto.SpawnMeta)
 	for _, entry := range entries {
 		id := entry.Name()
-		if !entry.IsDir() || !chatReviewID.MatchString(id) {
+		if !entry.IsDir() || !delegation.ValidReviewID(id) {
 			continue
 		}
 		dir, err := openCleanupRoot(root, id)
 		if err != nil {
 			continue
 		}
-		if !chatReviewPending(dir) {
+		if !chatReviewDirectoryMatches(dir) {
 			dir.Close()
 			continue
 		}
-		var reg registration
-		ok := readChatReviewJSON(dir, "registration.json", maxChatReviewFile, &reg)
-		stillPending := chatReviewPending(dir)
+		reg, ok := delegation.PendingReview(dir.Name())
+		matches := ok && chatReviewDirectoryMatches(dir)
 		dir.Close()
-		if !ok || !stillPending || reg.ID != id || reg.Round < 1 ||
-			reg.Round > 1 && !proto.ValidSpawnID(reg.Prev) || !proto.ValidDelegationName(reg.Name) ||
-			len(reg.Blocks) < 1 || len(reg.Blocks) > 8 {
+		if !matches {
 			continue
 		}
-		valid := true
-		names := make(map[string]bool, len(reg.Blocks))
+		identity := proto.SpawnMeta{ID: reg.ID, Name: reg.Name, Round: reg.Round, Created: reg.Created,
+			ParentSocket: reg.ParentSocket, Parent: reg.Parent, ServerPid: reg.ServerPid, ServerStart: reg.ServerStart}
 		for _, block := range reg.Blocks {
-			if !proto.ValidSpawnID(block.ID) || !proto.ValidDelegationName(block.Name) || block.Name == reg.Name || names[block.Name] {
-				valid = false
-				break
-			}
-			names[block.Name] = true
-		}
-		if !valid {
-			continue
-		}
-		for _, m := range selected {
-			if !sameDelegationParent(m, reg.SpawnMeta) || m.ParentSocket == "" || !proto.ValidTmuxSessionID(m.Parent) ||
-				!slices.Contains(reg.Blocks, chatReviewDiskBlock{Name: m.Name, ID: m.ID}) {
+			m, selected := selectedByID[block.ID]
+			if !selected || m.Name != block.Name || !sameDelegationParent(m, identity) {
 				continue
 			}
-			if old, ok := pending[m.ID]; !ok || delegationNewer(reg.SpawnMeta, old) {
-				pending[m.ID] = reg.SpawnMeta
+			if old, ok := pending[m.ID]; !ok || delegationNewer(identity, old) {
+				pending[m.ID] = identity
 			}
 		}
 	}
@@ -304,33 +281,26 @@ func readChatPendingReviews(env Env, selected []proto.SpawnMeta) map[string]stri
 	return result
 }
 
-func chatReviewPending(dir *os.Root) bool {
-	_, launched := dir.Lstat("launched")
-	_, void := dir.Lstat("void.json")
-	return os.IsNotExist(launched) && os.IsNotExist(void)
-}
-
-// Read only the pieces of the CLI envelope needed to project counts. Finding
-// text and gate details are never copied into the Chat snapshot.
-type chatReviewDiskResult struct {
-	Verdict string `json:"verdict"`
-	Blocks  []struct {
-		Name         string            `json:"name"`
-		Verdict      string            `json:"verdict"`
-		Findings     []json.RawMessage `json:"findings"`
-		FindingsMore int               `json:"findingsMore"`
-	} `json:"blocks"`
-	Cross       []json.RawMessage                      `json:"cross"`
-	CrossMore   int                                    `json:"crossMore"`
-	Integration *proto.ChatDelegationReviewIntegration `json:"integration"`
-	Gates       []struct {
-		Name string `json:"name"`
-		OK   *bool  `json:"ok"`
-	} `json:"gates"`
-}
-
-func (r *chatReviewDiskResult) project() *proto.ChatDelegationReview {
-	if r == nil {
+// Read only the pieces of the result envelope needed for Chat. Finding text
+// and gate details never enter the snapshot.
+func projectChatReview(raw json.RawMessage) *proto.ChatDelegationReview {
+	var r *struct {
+		Verdict string `json:"verdict"`
+		Blocks  []struct {
+			Name         string            `json:"name"`
+			Verdict      string            `json:"verdict"`
+			Findings     []json.RawMessage `json:"findings"`
+			FindingsMore int               `json:"findingsMore"`
+		} `json:"blocks"`
+		Cross       []json.RawMessage                      `json:"cross"`
+		CrossMore   int                                    `json:"crossMore"`
+		Integration *proto.ChatDelegationReviewIntegration `json:"integration"`
+		Gates       []struct {
+			Name string `json:"name"`
+			OK   *bool  `json:"ok"`
+		} `json:"gates"`
+	}
+	if json.Unmarshal(raw, &r) != nil || r == nil {
 		return nil
 	}
 	count := func(items []json.RawMessage, more int) int {
@@ -351,7 +321,7 @@ func (r *chatReviewDiskResult) project() *proto.ChatDelegationReview {
 
 func readChatDelegation(env Env, root *os.Root, m proto.SpawnMeta, old chatDelegationCached) chatDelegationCached {
 	names := map[string]os.FileInfo{}
-	for _, name := range []string{proto.SpawnMetaFile, proto.SpawnEventsFile, proto.SpawnExitFile, proto.SpawnResultFile, proto.SpawnBaseFile, proto.SpawnEndFile, proto.SpawnChecksFile, delegateReceiptFile, proto.SpawnAnnouncedFile, "brief.md", "result.json", "review.json", proto.SpawnRepliesDir} {
+	for _, name := range []string{proto.SpawnMetaFile, proto.SpawnEventsFile, proto.SpawnExitFile, proto.SpawnResultFile, proto.SpawnBaseFile, proto.SpawnEndFile, proto.SpawnChecksFile, delegateReceiptFile, proto.SpawnAnnouncedFile, "brief.md", "result.json", delegation.ReviewRoundFile, proto.SpawnRepliesDir} {
 		names[name] = nil
 	}
 	before := chatDelegationFiles(root, names)
@@ -422,16 +392,15 @@ func readChatDelegation(env Env, root *os.Root, m proto.SpawnMeta, old chatDeleg
 	if at, err := time.Parse(time.RFC3339Nano, row.StartedAt); err == nil {
 		row.Seconds = max(0, int(stop.Sub(at).Seconds()))
 	}
-	row.Reviews = readChatReviewNames(root)
+	if before[delegation.ReviewRoundFile] != nil {
+		row.Reviews = readChatReviewNames(root)
+	}
 	var result struct {
 		proto.DelegationEnvelope
 		Review json.RawMessage `json:"review"`
 	}
 	if delegateReadJSON(root, "result.json", &result) {
-		var review *chatReviewDiskResult
-		if json.Unmarshal(result.Review, &review) == nil {
-			row.Review = review.project()
-		}
+		row.Review = projectChatReview(result.Review)
 		row.GitError = result.Facts.GitError
 		row.PresetChanged = result.Delegate.PresetChanged
 		row.UserTurns = result.Facts.UserTurns
