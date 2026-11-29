@@ -3217,5 +3217,334 @@
   "newSessionCoordinatorNote": "Hands out the work and tracks it; sub-agents implement and review",
   "@newSessionCoordinatorNote": {
     "description": "Under the coordinator row of the new-session sheet."
+  },
+  "chatShellMark": "Command mode. Tap to go back to a message",
+  "@chatShellMark": {
+    "description": "Screen-reader label of the input's command-mode mark (ADR-0134)."
+  },
+  "chatShellPlaceholder": "Run a command in {dir}",
+  "@chatShellPlaceholder": {
+    "description": "Placeholder of the input in command mode.",
+    "placeholders": {
+      "dir": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellPlaceholderAgent": "Run a command in the agent's directory",
+  "@chatShellPlaceholderAgent": {
+    "description": "Placeholder of the input in command mode while its directory is not known."
+  },
+  "chatShellHint": "Runs on the server, not through {agent}",
+  "@chatShellHint": {
+    "description": "In the command-mode input's bottom row.",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellRun": "Run",
+  "@chatShellRun": {
+    "description": "Screen-reader label of the run button in command mode."
+  },
+  "chatShellResults": "Results",
+  "@chatShellResults": {
+    "description": "Chip in the command-mode input's bottom row: opens the results panel."
+  },
+  "chatShellResultsLabel": "{count, plural, one{Results: {count} command run} other{Results: {count} commands run}}",
+  "@chatShellResultsLabel": {
+    "description": "Screen-reader label of the results chip.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatShellPanel": "Command results",
+  "@chatShellPanel": {
+    "description": "Screen-reader label of the quick shell's panel."
+  },
+  "chatShellEarlier": "Earlier command",
+  "@chatShellEarlier": {
+    "description": "Pager button of the results panel."
+  },
+  "chatShellLater": "Later command",
+  "@chatShellLater": {
+    "description": "Pager button of the results panel."
+  },
+  "chatShellPage": "{at}/{count}",
+  "@chatShellPage": {
+    "description": "Which run of the panel shows.",
+    "placeholders": {
+      "at": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatShellClose": "Close. A command still running goes on",
+  "@chatShellClose": {
+    "description": "Screen-reader label of the panel close button."
+  },
+  "chatShellStarting": "Starting",
+  "@chatShellStarting": {
+    "description": "Panel status before shell.run answers."
+  },
+  "chatShellRunningFor": "Running · {span}",
+  "@chatShellRunningFor": {
+    "description": "Panel status while a command runs.",
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellExit": "Exit {code} · {took}",
+  "@chatShellExit": {
+    "description": "Panel status of a command that exited.",
+    "placeholders": {
+      "code": {
+        "type": "int"
+      },
+      "took": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellSignal": "Killed by {signal} · {took}",
+  "@chatShellSignal": {
+    "description": "Panel status of a command a signal killed.",
+    "placeholders": {
+      "signal": {
+        "type": "String"
+      },
+      "took": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellTimeout": "Timed out · {took}",
+  "@chatShellTimeout": {
+    "description": "Panel status of a command killed at the time limit.",
+    "placeholders": {
+      "took": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellCanceled": "Stopped · {took}",
+  "@chatShellCanceled": {
+    "description": "Panel status of a stopped command.",
+    "placeholders": {
+      "took": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellLost": "Stopped: connection lost",
+  "@chatShellLost": {
+    "description": "Panel status of a command whose connection went."
+  },
+  "chatShellLostWhy": "The connection went while it ran, and the server stopped it with its serve.",
+  "@chatShellLostWhy": {
+    "description": "Note under a command that ended with the connection."
+  },
+  "chatShellStartFailed": "Didn't start",
+  "@chatShellStartFailed": {
+    "description": "Panel status of a command whose shell didn't start."
+  },
+  "chatShellStartFailedWhy": "The shell couldn't start on the server.",
+  "@chatShellStartFailedWhy": {
+    "description": "Note of a command whose shell didn't start."
+  },
+  "chatShellRefused": "Not run",
+  "@chatShellRefused": {
+    "description": "Panel status of a command the server didn't take."
+  },
+  "chatShellRefusedFailed": "The server didn't take the command. Nothing ran.",
+  "@chatShellRefusedFailed": {
+    "description": "Why nothing ran."
+  },
+  "chatShellRefusedOffline": "Not connected to the server. Nothing ran.",
+  "@chatShellRefusedOffline": {
+    "description": "Why nothing ran."
+  },
+  "chatShellRefusedBusy": "Four commands are running already. Stop one or let it end, then run this again.",
+  "@chatShellRefusedBusy": {
+    "description": "Why nothing ran."
+  },
+  "chatShellRefusedNoAgent": "No agent runs in this session, so there's no directory to run in. Nothing ran.",
+  "@chatShellRefusedNoAgent": {
+    "description": "Why nothing ran."
+  },
+  "chatShellRefusedNoDir": "The agent's directory is gone. Nothing ran.",
+  "@chatShellRefusedNoDir": {
+    "description": "Why nothing ran."
+  },
+  "chatShellRefusedUnsupported": "The server's helper is older than this. Open Phroura on the desktop to update it, then try again.",
+  "@chatShellRefusedUnsupported": {
+    "description": "Why nothing ran: the helper has no shell.run."
+  },
+  "chatShellSeconds": "{seconds} s",
+  "@chatShellSeconds": {
+    "description": "A run's time under a minute: \"3.4 s\" under ten seconds, \"12 s\" past them.",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellMinutes": "{minutes} min {seconds} s",
+  "@chatShellMinutes": {
+    "description": "A run's time past a minute; seconds are two digits.",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellNoOutput": "No output",
+  "@chatShellNoOutput": {
+    "description": "In the output block of a command that wrote nothing."
+  },
+  "chatShellNoOutputYet": "No output yet",
+  "@chatShellNoOutputYet": {
+    "description": "In the output block of a running command that wrote nothing yet."
+  },
+  "chatShellOmitted": "{size} omitted",
+  "@chatShellOmitted": {
+    "description": "The line between the head and the tail of a long output.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellCopy": "Copy",
+  "@chatShellCopy": {
+    "description": "Panel action."
+  },
+  "chatShellCopyOutput": "Output",
+  "@chatShellCopyOutput": {
+    "description": "Copy choice: the output only."
+  },
+  "chatShellCopyAll": "Command and output",
+  "@chatShellCopyAll": {
+    "description": "Copy choice: the command, then the output."
+  },
+  "chatShellCopyCancel": "Cancel",
+  "@chatShellCopyCancel": {
+    "description": "Leaves the copy choices."
+  },
+  "chatShellCopied": "Copied",
+  "@chatShellCopied": {
+    "description": "Toast after copying."
+  },
+  "chatShellForward": "Hand to {agent}",
+  "@chatShellForward": {
+    "description": "Panel action: puts the command and its output in the input, unsent.",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellForwardLabel": "Put the command and its output in the input, for you to send to {agent}",
+  "@chatShellForwardLabel": {
+    "description": "Screen-reader label of the forward action.",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellForwardGone": "The server no longer keeps this result: it keeps the last eight, none from before reconnecting.",
+  "@chatShellForwardGone": {
+    "description": "Note when the result to forward is gone."
+  },
+  "chatShellForwardFailed": "Couldn't hand it to the agent.",
+  "@chatShellForwardFailed": {
+    "description": "Note when forwarding failed."
+  },
+  "chatShellRerun": "Rerun",
+  "@chatShellRerun": {
+    "description": "Panel action."
+  },
+  "chatShellStop": "Stop",
+  "@chatShellStop": {
+    "description": "Panel action while the command runs."
+  },
+  "chatShellEnvServe": "Without your login shell's setup: PATH and variables from your profile may be missing.",
+  "@chatShellEnvServe": {
+    "description": "Note of a command run in serve's own environment."
+  },
+  "chatShellChipRunning": "Running",
+  "@chatShellChipRunning": {
+    "description": "Capsule over the input while a command runs."
+  },
+  "chatShellChipMore": "+{count} more",
+  "@chatShellChipMore": {
+    "description": "On the running capsule when more commands run.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatShellChipLabel": "Show the result of {command}",
+  "@chatShellChipLabel": {
+    "description": "Screen-reader label of the capsule.",
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "chatShellChipDismiss": "Dismiss",
+  "@chatShellChipDismiss": {
+    "description": "Screen-reader label of the capsule's ×."
+  },
+  "chatShellPop": "Commands and files",
+  "@chatShellPop": {
+    "description": "Screen-reader label of the completion list."
+  },
+  "chatShellPopHistory": "Run before",
+  "@chatShellPopHistory": {
+    "description": "Heading of the completion list."
+  },
+  "chatShellPopCommands": "On PATH",
+  "@chatShellPopCommands": {
+    "description": "Heading of the completion list."
+  },
+  "chatShellPopFiles": "Files",
+  "@chatShellPopFiles": {
+    "description": "Heading of the completion list."
+  },
+  "chatShellPopEnvServe": "PATH without your login shell's setup",
+  "@chatShellPopEnvServe": {
+    "description": "Under the PATH heading when serve's own environment gave it."
+  },
+  "chatShellChipExit": "Exit {code}",
+  "@chatShellChipExit": {
+    "description": "On the ended capsule.",
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "chatShellChipTimeout": "Timed out",
+  "@chatShellChipTimeout": {
+    "description": "On the ended capsule."
+  },
+  "chatShellChipCanceled": "Stopped",
+  "@chatShellChipCanceled": {
+    "description": "On the ended capsule."
   }
 }

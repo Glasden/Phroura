@@ -7,6 +7,7 @@ import 'prompt.dart';
 import 'servers.dart';
 import 'sessions.dart';
 import 'settings.dart';
+import 'shell.dart';
 import 'spawns.dart';
 
 /// Everything the interface reads and asks, one source per area so that each
@@ -23,8 +24,10 @@ class PhoneStore {
     required this.device,
     this.picker = const NoPicker(),
     SpawnSource? spawns,
+    ShellSource? shells,
     DateTime Function()? now,
   }) : spawns = spawns ?? NoSpawns(),
+       shells = shells ?? NoShells(),
        sessions = spawns == null ? sessions : SpawnSessions(sessions, spawns),
        now = now ?? DateTime.now;
 
@@ -46,6 +49,10 @@ class PhoneStore {
 
   /// Spawn cards and what the phone keeps for them per server (ADR-0093).
   final SpawnSource spawns;
+
+  /// Each session's quick shell (ADR-0134): [NoShells] where none is wired,
+  /// and the input never goes into command mode.
+  final ShellSource shells;
 
   /// The clock the interface reads: fixed in the tests, for the screenshots.
   final DateTime Function() now;

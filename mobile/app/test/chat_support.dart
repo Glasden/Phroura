@@ -17,6 +17,7 @@ import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/models.dart';
 import 'package:phroura/state/sessions.dart';
 import 'package:phroura/state/settings.dart';
+import 'package:phroura/state/shell.dart';
 import 'package:phroura/state/store.dart';
 import 'package:phroura/ui/icons.dart';
 
@@ -99,6 +100,7 @@ PhoneStore chatStore({
   Picker? picker,
   DateTime Function()? clock,
   ChatSource? chats,
+  ShellSource? shells,
 }) {
   final now = fixedNow;
   final s = FakeSessions(sessions ?? chatSessions(now));
@@ -110,6 +112,7 @@ PhoneStore chatStore({
     settings: AppSettings(theme: theme, material: material),
     device: FakeDevice(now),
     picker: picker ?? const NoPicker(),
+    shells: shells,
     now: clock ?? () => now,
   );
 }
@@ -123,6 +126,7 @@ Future<void> pumpChat(
   bool showImages = true,
   int? preselect,
   ValueChanged<Uri>? onOpenLink,
+  Locale locale = const Locale('zh'),
 }) {
   store.settings
     ..fullCards = fullCards
@@ -130,6 +134,7 @@ Future<void> pumpChat(
   return pumpApp(
     tester,
     store,
+    locale: locale,
     home: ChatHooks(
       onOpenLink: onOpenLink,
       child: ChatPage(sessionId: id, preselect: preselect),

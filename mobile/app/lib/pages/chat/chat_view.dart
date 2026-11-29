@@ -4,9 +4,10 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura_core/phroura_core.dart'
-    show ChatRow, ChatSearchHit, ChatState, SearchScope, chatOrchestratorModel;
+    show ChatRow, ChatSearchHit, ChatState, SearchScope, TextSafe, chatOrchestratorModel;
 
 import '../../glass/controls.dart';
 import '../../glass/glass.dart';
@@ -17,6 +18,7 @@ import '../../state/prompt.dart';
 import '../../state/servers.dart';
 import '../../state/sessions.dart';
 import '../../state/settings.dart';
+import '../../state/shell.dart';
 import '../../state/spawns.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
@@ -40,6 +42,9 @@ import 'model_picker.dart';
 import 'queue_tray.dart';
 import 'scope.dart';
 import 'search.dart';
+import 'shell_complete.dart';
+import 'shell_panel.dart';
+import 'shell_text.dart';
 import 'steps.dart';
 import 'turns.dart';
 
@@ -133,7 +138,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   final _chat = FollowController(), _steps = FollowController();
   final _drive = ValueNotifier(0);
   final _input = TextEditingController();
-  final _focus = FocusNode();
+  late final _focus = FocusNode(onKeyEvent: _inputKey);
 
   /// How open the input is (§5.4): 0 short, 1 open. It opens with the
   /// keyboard and while something is in it, and folds when neither. While the
@@ -305,6 +310,40 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   Timer? _noticeTimer;
   static const _noticeShown = Duration(seconds: 4);
 
+  /// The session's quick shell (ADR-0134, DESIGN-mobile §18), and whether
+  /// the input is in its command mode.
+  QuickShell? _shell;
+  bool _cmd = false;
+
+  /// What the field passes on of the user's typing and pasting: a ! into an
+  /// empty input takes it into command mode. Text the program puts in the
+  /// input never passes it.
+  late final _entry = _UserEdits(_userEdit);
+
+  /// The input's text as the user's typing or pasting left it: a change to
+  /// anything else is the program's, which takes the input out of command
+  /// mode. [_selfWrite] while a completion the user chose goes in.
+  String? _userText;
+  bool _selfWrite = false;
+
+  /// The panel is open, at the run with this key; what the shell looked
+  /// like at the last rebuild. The runs whose end the user saw are the
+  /// shell's to keep ([ShellRun.seen]).
+  bool _shellOpen = false;
+  int? _shellShown;
+  String _shellWas = '';
+
+  /// The completion list: the last answers, the first word they were for,
+  /// the list shut on a command taken whole until the user types on, and
+  /// the question waiting (100 ms after the last change) and its number.
+  ShellCompletion _shellDone = ShellCompletion.none;
+  ShellFiles _shellFiles = ShellFiles.none;
+  String _shellTyped = '';
+  bool _shellShut = false;
+  String? _shellShutOn;
+  Timer? _shellAsk;
+  int _shellAsks = 0;
+
   @override
   void initState() {
     super.initState();
@@ -314,6 +353,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     widget.handle.addListener(_changed);
     widget.handle.attachments.addListener(_syncOpen);
     widget.handle.attachments.addListener(_heldChanged);
+    // First, so that the input is out of command mode before it is opened
+    // or folded for what came.
+    _input.addListener(_inputChanged);
     _input.addListener(_syncOpen);
     _input.addListener(_heldChanged);
     _held = (_input.text.trim().isNotEmpty, widget.handle.attachments.value.isNotEmpty);
@@ -351,14 +393,17 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _keyboardWanted = _focus.hasFocus;
     if (_focus.hasFocus) _searchKeyboard = false;
     _syncOpen();
+    // The completion list is there only while the input has the focus.
+    if (_cmd) setState(() {});
   }
 
   void _modelSearchFocused() {
     if (_modelSearchFocus.hasFocus && !_searchKeyboard) setState(() => _searchKeyboard = true);
   }
 
-  /// Nothing in the input: it may fold.
-  bool get _foldable => _input.text.isEmpty && widget.handle.attachments.value.isEmpty;
+  /// Nothing in the input: it may fold. In command mode it never does: its
+  /// mark and its placeholder say what it is.
+  bool get _foldable => !_cmd && _input.text.isEmpty && widget.handle.attachments.value.isEmpty;
 
   /// Whether the input should be open now.
   bool get _wantOpen => (_focus.hasFocus && _keyboardWanted) || !_foldable;
@@ -463,6 +508,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _spawns = store.spawns..addListener(_onSpawns);
     _unwatch();
     _follow();
+    _followShell();
   }
 
   @override
@@ -501,6 +547,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     if (_noteSessionInterrupt()) _read();
     // The session went: so did its menu, and the "…" has its glass back.
     if (widget.session == null) _sessionMenu = _sessionMenuShown = false;
+    _followShell();
   }
 
   @override
@@ -513,6 +560,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     widget.handle.attachments.removeListener(_syncOpen);
     widget.handle.attachments.removeListener(_heldChanged);
     _input.removeListener(_heldChanged);
+    _input.removeListener(_inputChanged);
+    _shell?.removeListener(_shellChanged);
+    _shellAsk?.cancel();
     _switch.dispose();
     _focus.dispose();
     _modelSearch.dispose();
@@ -647,6 +697,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
           // The words did not go: they wait in the input, after a draft.
           final words = e.words?.trim() ?? '';
           if (words.isNotEmpty) {
+            // The prompt's words, not the user's typing: never a command.
+            _leaveCommand();
             final draft = _input.text.trimRight();
             _input.text = draft.isEmpty ? words : '$draft\n$words';
             _input.selection = TextSelection.collapsed(offset: _input.text.length);
@@ -799,6 +851,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   /// or send: nothing goes until the user sends it.
   void _fill(String text) {
     if (_input.text.trim().isNotEmpty) return;
+    // What the agent suggests: never a command, even with a ! first.
+    _leaveCommand();
     _input.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
@@ -1222,6 +1276,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       final back = result.texts.join('\n');
       final had = _input.text.trimRight();
       final text = had.isEmpty ? back : '$had\n$back';
+      // Words the TUI gave back: never a command.
+      _leaveCommand();
       _input.value = TextEditingValue(
         text: text,
         selection: TextSelection.collapsed(offset: text.length),
@@ -1643,6 +1699,256 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     });
   }
 
+  /// Whether a ! the user types now takes the input into command mode
+  /// (ADR-0134 §1): a quick shell here, nothing attached, nothing being
+  /// sent. The agent's state does not matter.
+  bool get _canCommand =>
+      !widget.record && (_shell?.available ?? false) && widget.handle.attachments.value.isEmpty && !_sending;
+
+  /// The user typed or pasted (the field's formatters see only that): a !
+  /// as the first character of an empty input goes into command mode and
+  /// becomes its mark.
+  TextEditingValue _userEdit(TextEditingValue old, TextEditingValue now) {
+    var value = now;
+    if (!_cmd && old.text.isEmpty && now.text.startsWith('!') && _canCommand) {
+      final rest = now.text.substring(1);
+      final caret = (now.selection.isValid ? now.selection.extentOffset - 1 : rest.length).clamp(0, rest.length);
+      value = TextEditingValue(
+        text: rest,
+        selection: TextSelection.collapsed(offset: caret),
+      );
+      _enterCommand();
+    }
+    _userText = value.text;
+    return value;
+  }
+
+  /// The input changed. What the user did not type or paste (nor choose
+  /// from the completion list) is the program's: a suggestion filled in,
+  /// the queue withdrawn, words put back, a result forwarded. It takes the
+  /// input out of command mode: such text may come from the agent, and in
+  /// command mode it would run on the server.
+  void _inputChanged() {
+    final text = _input.text;
+    if (_selfWrite || text == _userText) {
+      if (!_cmd) return;
+      if (_shellShut && text != _shellShutOn) setState(() => _shellShut = false);
+      _askShell();
+      return;
+    }
+    _userText = text;
+    _leaveCommand();
+  }
+
+  void _enterCommand() {
+    setState(() {
+      _cmd = true;
+      _shellShut = false;
+    });
+    _syncOpen();
+    // The commands run before show as soon as it opens (ADR-0134 §5).
+    _askShell(now: true);
+  }
+
+  /// Back to a message; what is in the input stays.
+  void _leaveCommand() {
+    if (!_cmd) return;
+    _shellAsk?.cancel();
+    _shellAsks++;
+    setState(() {
+      _cmd = false;
+      _shellDone = ShellCompletion.none;
+      _shellFiles = ShellFiles.none;
+      _shellShut = false;
+    });
+    _syncOpen();
+  }
+
+  /// Backspace in the empty input in command mode goes back to a message
+  /// (a hardware keyboard, and soft ones that send the key when there is
+  /// nothing to delete).
+  KeyEventResult _inputKey(FocusNode node, KeyEvent e) {
+    if (_cmd && e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.backspace && _input.text.isEmpty) {
+      _leaveCommand();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// Follows the session's quick shell: another session has its own runs,
+  /// and starts out of command mode with its panel closed.
+  void _followShell() {
+    final store = _store;
+    final id = widget.record ? null : widget.session?.id;
+    final next = store == null || id == null ? null : store.shells.of(id);
+    if (identical(next, _shell)) return;
+    _shell?.removeListener(_shellChanged);
+    _shell = next?..addListener(_shellChanged);
+    _shellAsk?.cancel();
+    _shellAsks++;
+    _cmd = _shellOpen = _shellShut = false;
+    _shellShown = null;
+    _shellDone = ShellCompletion.none;
+    _shellFiles = ShellFiles.none;
+    _shellWas = _shellLook();
+  }
+
+  /// What this page shows of the shell: where commands run, and each run's
+  /// state. Its output is the panel's own to follow.
+  String _shellLook() {
+    final s = _shell;
+    if (s == null) return '';
+    return '${s.dir}|${s.runs.map((r) => '${r.key}:${r.state.index}:${r.forward.index}:${r.seen ? 1 : 0}').join(',')}';
+  }
+
+  void _shellChanged() {
+    if (!mounted) return;
+    // A run that ends while the panel shows it is seen ended.
+    final s = _shell;
+    final shown = _shellOpen && s != null ? ShellPanel.runOf(s.runs, _shellShown) : null;
+    if (s != null && shown != null && shown.ended && !shown.seen) return s.see([shown.key]);
+    final look = _shellLook();
+    if (look == _shellWas) return;
+    setState(() => _shellWas = look);
+  }
+
+  /// Runs what is in the input (ADR-0134 §2): the input empties and is a
+  /// message's again, the keyboard goes down, and the panel shows the run.
+  void _runCommand() {
+    final shell = _shell, agent = _agent;
+    final command = _input.text;
+    if (!_cmd || shell == null || agent == null || command.trim().isEmpty) return;
+    final key = shell.run(command, agent: agent);
+    _leaveCommand();
+    _input.clear();
+    _focus.unfocus();
+    setState(() {
+      _shellOpen = true;
+      _shellShown = key;
+    });
+  }
+
+  void _rerun(ShellRun run) {
+    final shell = _shell, agent = _agent;
+    if (shell == null || agent == null) return;
+    final key = shell.run(run.command, agent: agent);
+    setState(() => _shellShown = key);
+  }
+
+  /// Opens the panel, at [key] or the latest: what ended so far counts as
+  /// seen.
+  void _openShell([int? key]) {
+    final runs = _shell?.runs ?? const <ShellRun>[];
+    if (runs.isEmpty) return;
+    _shell?.see([
+      for (final r in runs)
+        if (r.ended) r.key,
+    ]);
+    setState(() {
+      _shellOpen = true;
+      _shellShown = key ?? runs.last.key;
+    });
+  }
+
+  void _closeShell() => setState(() => _shellOpen = false);
+
+  /// What serve makes of the run for the agent goes in the input after what
+  /// is there, unsent (ADR-0134 §4); the panel closes for the user to read
+  /// and send it.
+  Future<void> _forwardShell(int key) async {
+    final shell = _shell;
+    if (shell == null) return;
+    final text = await shell.forward(key);
+    if (!mounted || text == null || !identical(shell, _shell)) return;
+    final draft = _input.text.trimRight();
+    final value = draft.isEmpty ? text : '$draft\n\n$text';
+    _leaveCommand();
+    _input.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    setState(() => _shellOpen = false);
+    _keyboardWanted = true;
+    _focus.requestFocus();
+    _syncOpen();
+  }
+
+  /// Asks what completes the word at the caret, 100 ms after the last
+  /// change, or [now]: in the first word the commands run before and the
+  /// names on PATH, past it the files it names.
+  void _askShell({bool now = false}) {
+    _shellAsk?.cancel();
+    if (!_cmd) return;
+    _shellAsk = Timer(now ? Duration.zero : const Duration(milliseconds: 100), _askShellNow);
+  }
+
+  Future<void> _askShellNow() async {
+    final shell = _shell, agent = _agent;
+    if (!mounted || !_cmd || shell == null || agent == null) return;
+    final value = _input.value;
+    final text = value.text;
+    final caret = value.selection.isValid ? value.selection.extentOffset.clamp(0, text.length) : text.length;
+    final word = shellWordAt(text, caret);
+    final ask = ++_shellAsks;
+    if (word.index == 0) {
+      final done = await shell.complete(text.substring(0, caret), agent: agent);
+      if (!mounted || ask != _shellAsks) return;
+      setState(() {
+        _shellDone = done;
+        _shellFiles = ShellFiles.none;
+        _shellTyped = word.value;
+      });
+    } else if (agent.chatFiles && shellFilesFor(word)) {
+      final files = await shell.files(word.value, agent: agent);
+      if (!mounted || ask != _shellAsks) return;
+      setState(() {
+        _shellFiles = files;
+        _shellDone = ShellCompletion.none;
+      });
+    } else {
+      setState(() {
+        _shellDone = ShellCompletion.none;
+        _shellFiles = ShellFiles.none;
+      });
+    }
+  }
+
+  /// Puts what the user chose in the input; it stays in command mode, and
+  /// nothing runs. A command taken whole shuts the list until they type on.
+  void _pickShell(ShellPick pick) {
+    final value = _input.value;
+    final text = value.text;
+    final caret = value.selection.isValid ? value.selection.extentOffset.clamp(0, text.length) : text.length;
+    final put = shellInsert(text, shellWordAt(text, caret), pick);
+    _selfWrite = true;
+    try {
+      _input.value = TextEditingValue(
+        text: put.text,
+        selection: TextSelection.collapsed(offset: put.caret),
+      );
+    } finally {
+      _selfWrite = false;
+    }
+    _userText = put.text;
+    if (put.shut) {
+      setState(() {
+        _shellShut = true;
+        _shellShutOn = put.text;
+      });
+    }
+  }
+
+  /// The capsule over the input (§18.3): the newest run still going, with
+  /// how many others go; else the newest that ended unseen.
+  (ShellRun?, int) _shellChipOf(List<ShellRun> runs) {
+    final going = runs.where((r) => !r.ended).toList();
+    if (going.isNotEmpty) return (going.last, going.length - 1);
+    for (final r in runs.reversed) {
+      if (!r.seen) return (r, 0);
+    }
+    return (null, 0);
+  }
+
   Future<void> _interrupt() async {
     // Interrupted before the agent wrote anything: the words go back into
     // the input, as the terminal does.
@@ -1651,6 +1957,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final result = await widget.handle.interrupt();
     if (!mounted) return;
     if (result.sent && back != null && _input.text.isEmpty) {
+      // The words sent before: never a command, though command mode may
+      // have begun meanwhile.
+      _leaveCommand();
       _input.text = back;
       _input.selection = TextSelection.collapsed(offset: back.length);
     }
@@ -1781,7 +2090,25 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final queue = composing && !picking ? handle.queue : const ChatQueue();
     final tray = queue.items.isNotEmpty;
     final (hasWords, hasFiles) = _held;
-    final String? steerWords = !composing || !running || !(hasWords || hasFiles)
+    // The quick shell (ADR-0134, §18): its panel over the input, the capsule
+    // while it is closed, the completion list while a command is typed.
+    final shell = composing ? _shell : null;
+    final shellRuns = shell?.runs ?? const <ShellRun>[];
+    final shellPanel = _shellOpen && shellRuns.isNotEmpty;
+    final (shellChip, shellMore) = shellPanel || picking ? (null, 0) : _shellChipOf(shellRuns);
+    final shellOffer = _cmd && shell != null && !picking && !_shellShut && _focus.hasFocus
+        ? ShellOffer(
+            history: _shellDone.history,
+            commands: _shellDone.commands,
+            files: _shellFiles.files,
+            typed: _shellTyped,
+            envServe: _shellDone.env == 'serve',
+          )
+        : null;
+    final shellPop = shellOffer != null && !shellOffer.isEmpty;
+    final shellDir = shell?.dir ?? '';
+    // In command mode nothing is being sent: the row says nothing of it.
+    final String? steerWords = _cmd || !composing || !running || !(hasWords || hasFiles)
         ? null
         : canSteer
         ? (hasFiles ? l.chatSteerNoAttachments : null)
@@ -1802,8 +2129,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
             steerWords != null ||
             switchWords != null ||
             conflict != null ||
+            shellChip != null ||
             others.isNotEmpty);
-    final capsules = capsuleRow && !menuOpen && !picking;
+    final capsules = capsuleRow && !menuOpen && !picking && !shellPanel && !shellPop;
     final aboveComposer = base + _composer + (tray ? TraySize.gap + _tray : 0) + ChatSize.capsuleGap;
     // The panel stands over the gesture bar, or the keyboard while another
     // answer is typed; its top stays under the top controls (§6.1).
@@ -1971,9 +2299,20 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     open: _open,
                     hidden: _hiding,
                     under: _barOut,
-                    placeholder: attachments.isNotEmpty && (_agent?.attachmentsNeedText ?? false)
+                    placeholder: _cmd
+                        ? (shellDir.isEmpty
+                              ? l.chatShellPlaceholderAgent
+                              : l.chatShellPlaceholder(TextSafe.middlePath(homePath(shellDir), 32)))
+                        : attachments.isNotEmpty && (_agent?.attachmentsNeedText ?? false)
                         ? l.chatAttachNeedText(agentName)
                         : (suggestion.isNotEmpty && attachments.isEmpty ? suggestion : _placeholderFor(l, agentName)),
+                    command: _cmd,
+                    onRun: _runCommand,
+                    onCommandLeave: _leaveCommand,
+                    commandHint: l.chatShellHint(agentName),
+                    inputFormatters: [_entry],
+                    onResults: shellRuns.isNotEmpty && !shellPanel ? _openShell : null,
+                    resultsCount: shellRuns.length,
                     onFill: suggestion.isEmpty || attachments.isNotEmpty || picking ? null : () => _fill(suggestion),
                     fillLabel: l.chatFillLabel(agentName),
                     running: running,
@@ -2010,7 +2349,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final solid = (searching ? fieldBottom + 2 : pad.top + ChatSize.fade * .42) / fadeHeight;
 
     return PopScope(
-      canPop: !menuOpen && !picking && !_sessionMenu && !searching,
+      canPop: !menuOpen && !picking && !_sessionMenu && !searching && !shellPanel,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_sessionMenu) return _closeSessionMenu();
@@ -2024,6 +2363,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
             if (_modelSearchFocus.hasFocus) return _modelSearchFocus.unfocus();
             _closeSheet();
           case _Picker.none:
+            // The menu goes first, then the quick shell's panel (§18.2).
+            if (!menuOpen && shellPanel) return _closeShell();
             _closeMenu();
         }
       },
@@ -2163,7 +2504,13 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                 builder: (context, _) {
                   // A stretch around a hit is never the newest line: the
                   // button stays while it shows (§5.7).
-                  if ((follow.following && !handle.windowed) || gone || noAgent || _tr.isEmpty || menuOpen) {
+                  if ((follow.following && !handle.windowed) ||
+                      gone ||
+                      noAgent ||
+                      _tr.isEmpty ||
+                      menuOpen ||
+                      shellPanel ||
+                      shellPop) {
                     return const SizedBox.shrink();
                   }
                   final bottom = panelOpen
@@ -2264,6 +2611,18 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                                     onTap: () => setState(() => _panelState = _Panel.open),
                                   ),
                                 )
+                              : shellChip != null
+                              ? ShellChip(
+                                  run: shellChip,
+                                  more: shellMore,
+                                  onTap: () => _openShell(shellChip.key),
+                                  onDismiss: shellChip.ended
+                                      ? () => shell?.see([
+                                          for (final r in shellRuns)
+                                            if (r.ended) r.key,
+                                        ])
+                                      : null,
+                                )
                               : const SizedBox.shrink(),
                         ),
                       ),
@@ -2300,6 +2659,40 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                   ),
                 ),
               if (composer != null && !composerOver) composer,
+              // Over the input, as wide; taps beside it reach the
+              // conversation (§18.2).
+              if (shellPanel)
+                Positioned(
+                  key: const ValueKey('shell panel'),
+                  left: Floating.gap,
+                  right: Floating.gap,
+                  top: panelTop,
+                  bottom: aboveComposer,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ShellPanel(
+                      shell: shell!,
+                      shown: _shellShown,
+                      agentName: agentName,
+                      outputMost: MediaQuery.sizeOf(context).height * ShellSize.outputShare,
+                      onShow: (key) {
+                        _shell?.see([key]);
+                        setState(() => _shellShown = key);
+                      },
+                      onClose: _closeShell,
+                      onRerun: _rerun,
+                      onForward: _forwardShell,
+                    ),
+                  ),
+                ),
+              if (shellPop)
+                Positioned(
+                  key: const ValueKey('shell completions'),
+                  left: Floating.gap,
+                  right: Floating.gap,
+                  bottom: aboveComposer,
+                  child: ShellCompletions(offer: shellOffer, onPick: _pickShell),
+                ),
               // The capsule that steps through the hits, in the input's place;
               // it gives way to the panel as the input does (§5.7).
               if (searching && !panelOpen)
@@ -2901,6 +3294,17 @@ class _OutlineButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Hands the field's edits to the page (ADR-0134 §1). A formatter sees only
+/// what the user types or pastes: text the program puts in the input does
+/// not pass it.
+class _UserEdits extends TextInputFormatter {
+  _UserEdits(this.edit);
+  final TextEditingValue Function(TextEditingValue old, TextEditingValue now) edit;
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) => edit(oldValue, newValue);
 }
 
 /// Tells its child's size after layout, when it changed.

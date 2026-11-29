@@ -39,6 +39,10 @@ enum AgentKind {
   /// Whether files can go with a message (protocol §6.20; ADR-0025, ADR-0063).
   bool get chatAttachments => this == claude || this == codex || this == agy;
 
+  /// Whether serve lists files under its directory for it (protocol §6.40):
+  /// the quick shell completes paths only for these (ADR-0134 §5).
+  bool get chatFiles => this == claude || this == codex || this == agy;
+
   /// Whether the TUI supports steering and queue actions (ADR-0098).
   bool get chatSteer => this == claude || this == codex || this == agy;
 

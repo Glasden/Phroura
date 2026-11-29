@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../glass/controls.dart';
@@ -13,13 +14,16 @@ import '../../ui/widgets.dart';
 import 'attach.dart';
 import 'format.dart';
 import 'model_picker.dart' show EffortGauge;
+import 'shell_panel.dart' show ShellSize;
 
 /// The input at the bottom (DESIGN-mobile §5.4): a glass capsule, short
 /// while the keyboard is down and nothing is in it, open and a few lines
 /// tall over the keyboard; the attachment button, the gauge that opens the
 /// model picker (ADR-0056), and send, or interrupt while the agent works and
 /// nothing is typed or attached. Attachments sit in it above the words
-/// (ADR-0055).
+/// (ADR-0055). In command mode (ADR-0134, §18.1) it is a terminal's line:
+/// solid, its mark at the left, the command in monospace, run in send's
+/// place.
 class Composer extends StatefulWidget {
   const Composer({
     super.key,
@@ -49,6 +53,13 @@ class Composer extends StatefulWidget {
     this.mode,
     this.onFill,
     this.fillLabel = '',
+    this.command = false,
+    this.onRun,
+    this.onCommandLeave,
+    this.commandHint = '',
+    this.inputFormatters,
+    this.onResults,
+    this.resultsCount = 0,
   });
 
   final TextEditingController controller;
@@ -149,6 +160,27 @@ class Composer extends StatefulWidget {
   final VoidCallback? onFill;
   final String fillLabel;
 
+  /// Command mode (ADR-0134 §1): what is typed runs on the server. The
+  /// attachments, the model, the fill and the interrupt are not there; run
+  /// is in send's place and the keyboard's action key runs too. The mark at
+  /// the left goes back to a message ([onCommandLeave]).
+  final bool command;
+  final VoidCallback? onRun;
+  final VoidCallback? onCommandLeave;
+
+  /// In command mode's bottom row while there are no [onResults]: where the
+  /// command runs.
+  final String commandHint;
+
+  /// What the field makes of what the user types or pastes: the page's,
+  /// which takes a ! into command mode.
+  final List<TextInputFormatter>? inputFormatters;
+
+  /// Command mode with runs kept and their panel closed: "结果" in the
+  /// bottom row opens it; [resultsCount] says how many to a screen reader.
+  final VoidCallback? onResults;
+  final int resultsCount;
+
   @override
   State<Composer> createState() => _ComposerState();
 }
@@ -194,17 +226,30 @@ class _ComposerState extends State<Composer> {
     // While it works only words go, and only when they can steer.
     final held = widget.running && (!widget.steer || attached);
     final canSend = widget.onSend != null && (words || attached && !widget.attachNeedsText) && ready && !busy && !held;
-    final afterTurn = widget.onAfterTurn != null && widget.running && widget.steer && words && !attached;
-    final fill = widget.onFill != null && !words && !attached && !busy;
+    final command = widget.command;
+    final afterTurn = !command && widget.onAfterTurn != null && widget.running && widget.steer && words && !attached;
+    final fill = !command && widget.onFill != null && !words && !attached && !busy;
     final textStyle = Composer._textStyle(t);
     final field = TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
       minLines: 1,
       maxLines: ChatSize.inputLines,
-      keyboardType: TextInputType.multiline,
-      textInputAction: TextInputAction.newline,
-      style: textStyle,
+      // A command: the action key runs it, and nothing is corrected, guessed
+      // or made typographic in it. The keyboard's type changes with the
+      // mode, which is what makes the field hand the rest to the keyboard.
+      keyboardType: command ? TextInputType.text : TextInputType.multiline,
+      textInputAction: command ? TextInputAction.go : TextInputAction.newline,
+      onSubmitted: command ? (_) => widget.onRun?.call() : null,
+      onEditingComplete: command ? () {} : null,
+      autocorrect: !command,
+      enableSuggestions: !command,
+      smartQuotesType: command ? SmartQuotesType.disabled : null,
+      smartDashesType: command ? SmartDashesType.disabled : null,
+      inputFormatters: widget.inputFormatters,
+      style: command
+          ? t.monoText(ShellSize.inputFont, height: ShellSize.inputLine).copyWith(color: t.color.text)
+          : textStyle,
       cursorColor: t.color.text,
       onTap: widget.onFieldTap,
       // One line, short or open: the page makes room for it (foldedSide), and
@@ -234,14 +279,19 @@ class _ComposerState extends State<Composer> {
       onTap: widget.onAttach,
       child: const AttachPlus(),
     );
-    final send = _SendButton(
-      interrupt: interrupt,
-      steering: widget.running && widget.steer && !interrupt,
-      steerNow: widget.steerNow,
-      sending: widget.sending,
-      enabled: canSend || interrupt,
-      onTap: interrupt ? widget.onInterrupt : (canSend ? widget.onSend : null),
-    );
+    final canRun = command && words && widget.onRun != null;
+    final send = command
+        ? _SendButton(interrupt: false, sending: false, run: true, enabled: canRun, onTap: canRun ? widget.onRun : null)
+        : _SendButton(
+            interrupt: interrupt,
+            steering: widget.running && widget.steer && !interrupt,
+            steerNow: widget.steerNow,
+            sending: widget.sending,
+            enabled: canSend || interrupt,
+            onTap: interrupt ? widget.onInterrupt : (canSend ? widget.onSend : null),
+          );
+    final plusShown = widget.onAttach != null && !command;
+    final modeShown = widget.mode != null && !command;
     return AnimatedBuilder(
       animation: Listenable.merge([widget.open, widget.hidden, widget.under]),
       builder: (context, _) {
@@ -253,9 +303,11 @@ class _ComposerState extends State<Composer> {
         // The words: centered in the short capsule between its buttons; open,
         // across the top over the buttons' row.
         // With no "+", the words start where they do open.
-        final left = widget.onAttach == null ? ChatSize.inputTextSide : Composer._foldedLeft;
+        final left = !plusShown ? ChatSize.inputTextSide : Composer._foldedLeft;
+        // In command mode the words start after the mark.
+        final markRoom = command ? ShellSize.mark + 8 - 4 : 0.0;
         final textPad = EdgeInsets.fromLTRB(
-          at(left, ChatSize.inputTextSide),
+          at(left, ChatSize.inputTextSide + markRoom),
           at(ChatSize.inputFoldedTop, ChatSize.inputOpenTop),
           at(Composer._foldedRight, ChatSize.inputTextSide),
           at(ChatSize.inputFoldedTop, edge + button + ChatSize.inputRowGap),
@@ -272,6 +324,27 @@ class _ComposerState extends State<Composer> {
                   Positioned.fill(
                     child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _tapField),
                   ),
+                  // Command mode's ground: the terminal's, solid, as the
+                  // output's block in the panel (§18.1). It comes and goes by
+                  // its color, not an Opacity, being in the glass.
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(end: command ? 1 : 0),
+                        duration: ChatSize.inputMotion,
+                        curve: ChatSize.inputCurve,
+                        builder: (context, k, _) => k == 0
+                            ? const SizedBox.shrink()
+                            : DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: t.color.base.withValues(alpha: t.color.base.a * k),
+                                  borderRadius: BorderRadius.circular(at(ChatSize.input / 2, ChatSize.inputOpenRadius)),
+                                  border: Border.all(color: t.color.border.withValues(alpha: t.color.border.a * k)),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
                   // One shape with or without attachments, open or not: the
                   // field keeps its element, and so the keyboard and what is
                   // being typed.
@@ -286,18 +359,52 @@ class _ComposerState extends State<Composer> {
                       ),
                     ],
                   ),
-                  if (widget.onAttach != null) Positioned(left: edge, bottom: edge, child: plus),
-                  if (widget.mode != null && o > 0)
+                  if (command)
                     Positioned(
-                      left: widget.onAttach == null ? edge : edge + button + 6,
+                      left: ChatSize.inputTextSide - 4 - (Floating.target - ShellSize.mark) / 2,
+                      top: at(ChatSize.inputFoldedTop, ChatSize.inputOpenTop) - (Floating.target - ShellSize.mark) / 2,
+                      child: _CommandMark(onTap: widget.onCommandLeave),
+                    ),
+                  if (command && o > 0)
+                    Positioned(
+                      left: edge + 2,
+                      right: edge + button + 8,
+                      bottom: edge,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: widget.onResults != null
+                            ? _ResultsChip(open: o, count: widget.resultsCount, onTap: widget.onResults)
+                            : SizedBox(
+                                height: button,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      widget.commandHint,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: t.caption.copyWith(
+                                        color: t.color.textSecondary.withValues(alpha: t.color.textSecondary.a * o),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ),
+                  if (plusShown) Positioned(left: edge, bottom: edge, child: plus),
+                  if (modeShown && o > 0)
+                    Positioned(
+                      left: !plusShown ? edge : edge + button + 6,
                       bottom: edge + (button - ModeChip.height) / 2,
                       child: ModeChip(words: widget.mode!, shown: o),
                     ),
                   if (fill && o > 0)
                     Positioned(
                       left:
-                          (widget.onAttach == null ? edge : edge + button + 6) +
-                          (widget.mode == null ? 0 : ModeChip.widthOf(context, widget.mode!) + 6),
+                          (!plusShown ? edge : edge + button + 6) +
+                          (!modeShown ? 0 : ModeChip.widthOf(context, widget.mode!) + 6),
                       bottom: edge,
                       child: FillChip(open: o, label: widget.fillLabel, onTap: widget.onFill),
                     ),
@@ -307,7 +414,7 @@ class _ComposerState extends State<Composer> {
                       bottom: edge,
                       child: AfterTurnChip(open: o, onTap: busy || !canSend ? null : widget.onAfterTurn),
                     )
-                  else if (widget.onModel != null)
+                  else if (widget.onModel != null && !command)
                     Positioned(
                       right: edge + button + 4,
                       bottom: edge,
@@ -319,7 +426,7 @@ class _ComposerState extends State<Composer> {
                                 edge * 2 -
                                 button * 2 -
                                 8 -
-                                (widget.mode == null ? 0 : ModeChip.widthOf(context, widget.mode!) + 6) -
+                                (!modeShown ? 0 : ModeChip.widthOf(context, widget.mode!) + 6) -
                                 (fill ? FillChip.widthOf(context) + 6 : 0),
                           ),
                         ),
@@ -479,9 +586,13 @@ class _SendButton extends StatelessWidget {
     required this.enabled,
     this.steering = false,
     this.steerNow = false,
+    this.run = false,
     this.onTap,
   });
   final bool interrupt, sending, enabled;
+
+  /// Command mode's run (ADR-0134): a chevron, a shell's prompt.
+  final bool run;
 
   /// The agent works and the words steer it (ADR-0098): said so to a screen
   /// reader; it looks like any send.
@@ -501,7 +612,9 @@ class _SendButton extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: enabled,
-      label: sending
+      label: run
+          ? l.chatShellRun
+          : sending
           ? l.chatSending
           : (interrupt ? l.chatInterrupt : (steering ? (steerNow ? l.chatSteerNow : l.chatSteer) : l.chatSend)),
       excludeSemantics: true,
@@ -521,7 +634,97 @@ class _SendButton extends StatelessWidget {
                   height: 14,
                   decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(3.5)),
                 )
-              : PhIconView(PhIcon.arrowUp, size: 18, color: ink),
+              : PhIconView(run ? PhIcon.chevronRight : PhIcon.arrowUp, size: 18, color: ink),
+        ),
+      ),
+    );
+  }
+}
+
+/// Command mode's mark at the input's left end (§18.1): the ! the user
+/// typed, become a small Inverse square with a terminal in it, as tall as
+/// the first line. Tapping it goes back to a message.
+class _CommandMark extends StatelessWidget {
+  const _CommandMark({this.onTap});
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return Semantics(
+      button: true,
+      label: L10n.of(context).chatShellMark,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox.square(
+          dimension: Floating.target,
+          child: Center(
+            child: Container(
+              width: ShellSize.mark,
+              height: ShellSize.mark,
+              decoration: BoxDecoration(
+                color: t.color.inverse,
+                borderRadius: BorderRadius.circular(ShellSize.markRadius),
+              ),
+              alignment: Alignment.center,
+              child: PhIconView(PhIcon.squareTerminal, size: 14, color: t.color.onInverse),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "结果" in command mode's bottom row while runs are kept and their panel
+/// is closed: a chip like "填入", coming in as the input opens.
+class _ResultsChip extends StatelessWidget {
+  const _ResultsChip({required this.open, required this.count, this.onTap});
+  final double open;
+  final int count;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final shown = ((open - .35) / .65).clamp(0.0, 1.0);
+    final ink = t.color.text.withValues(alpha: t.color.text.a * shown);
+    final quiet = t.color.textSecondary.withValues(alpha: t.color.textSecondary.a * shown);
+    return Semantics(
+      container: true,
+      button: true,
+      label: l.chatShellResultsLabel(count),
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: shown > .5 ? onTap : null,
+        child: SizedBox(
+          height: ChatSize.inputButton,
+          child: Center(
+            widthFactor: 1,
+            child: Container(
+              height: ChatSize.afterTurn,
+              padding: const EdgeInsets.only(left: 10, right: 12),
+              decoration: BoxDecoration(
+                color: t.chip.withValues(alpha: t.chip.a * shown),
+                borderRadius: BorderRadius.circular(ChatSize.afterTurn / 2),
+                border: Border.all(color: t.color.hairline.withValues(alpha: t.color.hairline.a * shown)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  PhIconView(PhIcon.history, size: 14, color: quiet),
+                  const SizedBox(width: 6),
+                  Text(l.chatShellResults, maxLines: 1, style: t.callout.copyWith(height: 1.3, color: ink)),
+                  const SizedBox(width: 6),
+                  Text('$count', style: t.figures.copyWith(color: quiet)),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

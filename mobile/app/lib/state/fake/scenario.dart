@@ -7,6 +7,7 @@ import 'fake_device.dart';
 import 'fake_prompts.dart';
 import 'fake_servers.dart';
 import 'fake_sessions.dart';
+import 'fake_shell.dart';
 import 'fake_spawns.dart';
 
 /// The fixed states the tests and the demo show (DESIGN-mobile §3.5, canvas
@@ -56,6 +57,10 @@ enum Scenario {
 
   /// An idle Codex session with a recap still on its screen.
   codexRecap,
+
+  /// The idle Claude session in atlas-api has run commands from its input
+  /// (ADR-0134): one still running, one failed, one fine.
+  shell,
 }
 
 /// The tests' clock: Saturday 14 November 2026, 14:20.
@@ -72,6 +77,11 @@ PhoneStore fakeStore(Scenario s, {DateTime? now, AppSettings? settings}) {
     settings: settings ?? AppSettings(),
     device: FakeDevice(at),
     spawns: s == Scenario.spawning ? fakeSpawning(at) : null,
+    shells: FakeShells(
+      at,
+      dirOf: (id) => sessions.sessions.where((v) => v.id == id).firstOrNull?.path ?? '/home/u',
+      seeds: s == Scenario.shell ? fakeShellSeeds(at) : const {},
+    ),
     now: () => at,
   );
 }
