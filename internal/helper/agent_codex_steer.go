@@ -24,6 +24,8 @@ const (
 )
 
 // "• <title> (<elapsed> • esc to interrupt)", then the end or " · " and more.
+const codexStatusDetail = "  └ "
+
 var codexRunningRow = regexp.MustCompile(`^• \S.* \((?:[0-9]+h [0-9]{1,2}m [0-9]{1,2}s|[0-9]+m [0-9]{1,2}s|[0-9]+s) • esc to interrupt\)(?: · .*)?$`)
 
 // codexComposer finds the composer around the visible cursor in styled rows
@@ -88,9 +90,16 @@ func codexQueue(plain []string, top int) (items []chatScreenQueueItem, running, 
 		return nil, false, true
 	}
 	when := ""
-	var continuation bool
-	for _, raw := range plain[start+1 : top] {
+	var continuation, detail bool
+	for i, raw := range plain[start+1 : top] {
 		row := strings.TrimRightFunc(raw, unicode.IsSpace)
+		// What the status row is doing, right under it: "  └ Making room to
+		// continue." while compacting (0.172.0); a long one wraps indented.
+		if i == 0 && strings.HasPrefix(row, codexStatusDetail) || detail && strings.HasPrefix(row, "    ") {
+			detail = true
+			continue
+		}
+		detail = false
 		switch {
 		case row == "":
 		case strings.HasPrefix(row, codexQueueStepHeader):

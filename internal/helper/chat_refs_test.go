@@ -33,6 +33,9 @@ func TestClaudeChatUserRefs(t *testing.T) {
 		// Reduced from the S44 argskill-args-enter and at-full-enter records.
 		{"command with args", "<command-message>argskill</command-message>\n<command-name>/argskill</command-name>\n<command-args>foo</command-args>", "/argskill foo", []proto.ChatInvoke{{Name: "argskill"}}, nil},
 		{"file", "summarize @README.md", "summarize @README.md", nil, []string{"README.md"}},
+		// What 2.1.332 records for /mcp__s44mcp__s44prompt hello (S44 level 3).
+		{"MCP prompt", "<command-message>s44mcp:s44prompt (MCP)</command-message>\n<command-name>/s44mcp:s44prompt (MCP)</command-name>\n<command-args>hello</command-args>",
+			"/mcp__s44mcp__s44prompt hello", []proto.ChatInvoke{{Name: "mcp__s44mcp__s44prompt"}}, nil},
 		{"command and files", ` <command-name>/demo</command-name><command-args> 看看 @src/app.go#L10-20 @"有 空格.go"#10-20 @src/app.go#20 </command-args> `,
 			`/demo 看看 @src/app.go#L10-20 @"有 空格.go"#10-20 @src/app.go#20`, []proto.ChatInvoke{{Name: "demo"}}, []string{"src/app.go", "有 空格.go"}},
 		{"invalid command and file names", "<command-name>/bad name</command-name><command-args>@#10-20 @agent-review @\"agent-team#L1\" @\"bad\x00path\" @dir/</command-args>",

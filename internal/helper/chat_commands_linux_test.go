@@ -45,7 +45,7 @@ func TestChatCommandsClaudeReport(t *testing.T) {
 		{Name: "model", Kind: "panel", ArgKind: "run", Picker: "model", Source: "builtin", Running: "now", Hint: "[model]"},
 		{Name: "background", Kind: "panel", Aliases: []string{"bg"}, Source: "builtin", Running: "queued"},
 		{Name: "unknown-local", Kind: "run", Source: "builtin", Running: "queued"},
-		{Name: "test:prompt", Kind: "prompt", Source: "mcp", Running: "queued"},
+		{Name: "mcp__test__prompt", Kind: "prompt", Source: "mcp", Running: "queued"},
 		{Name: "test:skill", Kind: "prompt", Source: "plugin", Plugin: "test", Description: "Skill", Running: "queued"},
 	}
 	if !listed || !result.Complete || result.Validate() != nil || result.At == "" || !reflect.DeepEqual(result.Commands, want) {

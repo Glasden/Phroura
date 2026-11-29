@@ -1,6 +1,10 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 let pending = Promise.resolve()
+// The engine refuses a module that reads a noun of $ as a value, so the
+// command noun is only ever called; a Claude Code without it throws a
+// TypeError there.
+let noCommands = false
 let commandSessionId: string | undefined
 let commandTimer: ReturnType<EngineInterface['clock']['after']> | undefined
 let commandGeneration = 0
@@ -33,9 +37,15 @@ async function report($: EngineInterface) {
 }
 
 async function reportCommands($: EngineInterface, generation: number) {
-  if (typeof $.command?.list !== 'function') return
+  if (noCommands) return
   const sessionId = await $.session.id()
-  const list = await $.command.list()
+  let list: Awaited<ReturnType<EngineInterface['command']['list']>>
+  try {
+    list = await $.command.list()
+  } catch (err) {
+    if (err instanceof TypeError) noCommands = true
+    return
+  }
   const home = await $.env.get('HOME')
   if (!home || !home.startsWith('/') || !Array.isArray(list)) return
   if (sessionId !== await $.session.id() || generation !== commandGeneration) return
@@ -58,8 +68,8 @@ function schedule($: EngineInterface, task = () => report($)) {
 }
 
 function scheduleCommandBatch($: EngineInterface) {
+  if (noCommands) return
   try {
-    if (typeof $.command?.list !== 'function') return
     const generation = ++commandGeneration
     commandTimer?.cancel()
     commandTimer = undefined
@@ -71,12 +81,29 @@ function scheduleCommandBatch($: EngineInterface) {
   } catch {}
 }
 
+// followSession reports again once the process goes on under a new session id
+// after a /clear or a resume, looking every 250 ms for three seconds.
+function followSession($: EngineInterface, ended: string, delay = 0, tries = 12) {
+  try {
+    $.clock.after(delay, () => {
+      pending = pending.then(async () => {
+        if (await $.session.id() === ended) {
+          if (tries > 1) followSession($, ended, 250, tries - 1)
+          return
+        }
+        await report($)
+        if (!noCommands && !commandTimer) await reportCommands($, commandGeneration)
+      }).catch(() => {})
+    })
+  } catch {}
+}
+
 export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     schedule($)
     schedule($, async () => {
-      if (typeof $.command?.list === 'function') commandSessionId = await $.session.id()
+      commandSessionId = await $.session.id()
     })
     scheduleCommandBatch($)
     return result
@@ -86,16 +113,17 @@ export const register: Register = (on) => {
     schedule($)
     return result
   })
-  on('command.run', async ($, e, next) => {
+  // Not command.run: hooking it makes Claude record a slash command queued
+  // mid-turn without its text (2.1.332, S44 level 3).
+  on('session.end', async ($, e, next) => {
     const result = await next(e)
-    schedule($)
-    schedule($, async () => {
-      if (typeof $.command?.list !== 'function') return
-      const sessionId = await $.session.id()
-      if (sessionId !== commandSessionId && !commandTimer) {
-        await reportCommands($, commandGeneration)
-      }
-    })
+    if (e.reason === 'clear' || e.reason === 'resume') followSession($, e.sessionId)
+    return result
+  })
+  // /compact runs no turn, so no session.measure follows it.
+  on('session.compact', async ($, e, next) => {
+    const result = await next(e)
+    if (e.agentId === undefined) schedule($)
     return result
   })
   on('config.set', async ($, e, next) => {
@@ -107,7 +135,7 @@ export const register: Register = (on) => {
     on('command.describe', async ($, e, next) => {
       const result = await next(e)
       try {
-        if (typeof $.command?.list === 'function') {
+        if (!noCommands) {
           descriptions.set(e.command, { hint: result.argumentHint, hidden: result.isHidden, immediate: e.immediate })
           scheduleCommandBatch($)
         }

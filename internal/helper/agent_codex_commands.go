@@ -151,7 +151,7 @@ func decodeCodexSkills(data []byte) ([]proto.ChatCommand, bool) {
 			rank, knownScope := ranks[skill.Scope]
 			command := proto.ChatCommand{
 				Name: skill.Name, Prefix: proto.ChatSkillPrefix, Kind: proto.ChatCommandPrompt, Running: proto.ChatCommandQueued,
-				Description: truncateChatCommandText(skill.Description, proto.MaxChatCommandDescriptionBytes),
+				Description: chatCommandDetail(skill.Description, proto.MaxChatCommandDescriptionBytes),
 			}
 			if plugin, _, ok := strings.Cut(skill.Name, ":"); ok {
 				command.Source, command.Plugin = proto.ChatSourcePlugin, plugin

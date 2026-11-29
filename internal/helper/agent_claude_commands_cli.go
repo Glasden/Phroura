@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -101,10 +100,10 @@ func decodeReportedCommands(data json.RawMessage) ([]reportedCommand, bool) {
 			continue
 		}
 		if item.Source == proto.ChatSourceMCP {
-			item.Name = strings.TrimSuffix(item.Name, " (MCP)")
+			item.Name = claudeMCPCommandName(item.Name)
 		}
-		item.Description = truncateChatCommandText(item.Description, proto.MaxChatCommandDescriptionBytes)
-		item.Hint = truncateChatCommandText(item.Hint, proto.MaxChatCommandHintBytes)
+		item.Description = chatCommandDetail(item.Description, proto.MaxChatCommandDescriptionBytes)
+		item.Hint = chatCommandDetail(item.Hint, proto.MaxChatCommandHintBytes)
 		if !proto.ValidChatCommandName(item.Name) || len(item.Plugin) > proto.MaxChatCommandPluginBytes || seen[item.Name] {
 			continue
 		}

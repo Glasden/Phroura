@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"phroura/internal/proto"
@@ -124,7 +125,30 @@ func chatCommandsResult(builtins *proto.ChatCommandSpec, extra []proto.ChatComma
 	return result
 }
 
-func truncateChatCommandText(s string, limit int) string {
+// chatCommandDetail is a description or hint as §6.39 sends it: one line, each
+// run of white space one space and other control characters dropped (a
+// skill's YAML description often spans lines), cut to limit bytes at a rune
+// boundary.
+func chatCommandDetail(s string, limit int) string {
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		if b.Len() > limit {
+			break
+		}
+		switch {
+		case unicode.IsSpace(r):
+			space = b.Len() > 0
+		case unicode.IsControl(r):
+		default:
+			if space {
+				b.WriteByte(' ')
+				space = false
+			}
+			b.WriteRune(r)
+		}
+	}
+	s = b.String()
 	if len(s) <= limit {
 		return s
 	}

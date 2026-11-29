@@ -101,7 +101,7 @@ func decodeAgySkills(data []byte, home string) ([]proto.ChatCommand, bool) {
 		}
 		command := proto.ChatCommand{
 			Name: skill.Name, Kind: proto.ChatCommandPrompt, Running: proto.ChatCommandNo,
-			Description: truncateChatCommandText(skill.Description, proto.MaxChatCommandDescriptionBytes), Source: source,
+			Description: chatCommandDetail(skill.Description, proto.MaxChatCommandDescriptionBytes), Source: source,
 		}
 		if command.Valid() {
 			commands = append(commands, command)

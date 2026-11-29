@@ -54,7 +54,10 @@ func claudeChatUserSource(text, origin string) []proto.ChatRow {
 	if strings.HasPrefix(text, "<command-name>") || strings.HasPrefix(text, "<command-message>") {
 		if cmd, ok := claudeTag(text, "command-name"); ok && strings.TrimSpace(cmd) != "" {
 			cmd = strings.TrimSpace(cmd)
-			invoke := proto.ChatInvoke{Name: strings.TrimPrefix(cmd, "/")}
+			invoke := proto.ChatInvoke{Name: claudeMCPCommandName(strings.TrimPrefix(cmd, "/"))}
+			if invoke.Valid() && invoke.Name != strings.TrimPrefix(cmd, "/") {
+				cmd = "/" + invoke.Name // an MCP prompt, as §6.39 lists it
+			}
 			args, _ := claudeTag(text, "command-args")
 			if args = strings.TrimSpace(args); args != "" {
 				cmd += " " + args

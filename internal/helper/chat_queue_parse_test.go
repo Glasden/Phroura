@@ -150,8 +150,13 @@ func TestCodexQueueAndRunningRow(t *testing.T) {
 		{[]string{"• Working (1m 123s • esc to interrupt)", "", "› Ask Codex to do anything"}, false, true},
 		{[]string{"• Working (2s • esc to interrupt)", "• Ran sleep 6", "› Ask Codex to do anything"}, true, false},
 		{[]string{"• Working (2s • esc to interrupt)", "  ↳ an item under no header", "› Ask Codex to do anything"}, true, false},
+		// What /compact shows for its first moments (0.172.0, S44 level 3).
+		{[]string{"• Compacting context (0s • esc to interrupt)", "  └ Making room to continue.", "› Ask Codex to do anything"}, true, true},
+		{[]string{"• Working (2s • esc to interrupt)", "  └ Booting the MCP servers: a long", "    list that wraps", "› Ask Codex to do anything"}, true, true},
+		{[]string{"• Working (2s • esc to interrupt)", "", "  └ not under the status row", "› Ask Codex to do anything"}, true, false},
+		{[]string{"• Working (2s • esc to interrupt)", "    indented without a detail", "› Ask Codex to do anything"}, true, false},
 	} {
-		if items, running, recognized := codexQueue(tc.rows, 2); len(items) != 0 || running != tc.running || recognized != tc.recognized {
+		if items, running, recognized := codexQueue(tc.rows, len(tc.rows)-1); len(items) != 0 || running != tc.running || recognized != tc.recognized {
 			t.Errorf("%q: items %+v running %v recognized %v", tc.rows, items, running, recognized)
 		}
 	}

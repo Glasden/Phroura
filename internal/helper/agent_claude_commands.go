@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -68,6 +69,44 @@ func (s *serveState) chatClaudeCommandList(spec *proto.ChatCommandSpec, pid int)
 	}
 	cache.entries[pid] = chatClaudeCommandEntry{sessionID, start, info, result}
 	return result, result.Missing != proto.ChatCommandsMissingPlugin
+}
+
+// claudeMCPCommandName is the name Claude runs an MCP prompt by. list() and
+// the record show "<server>:<prompt> (MCP)"; Claude takes that or
+// "mcp__<server>__<prompt>", the server's name with each UTF-16 unit outside
+// [A-Za-z0-9_-] made "_" and, for a "claude.ai " server, runs of "_" joined
+// and the ends trimmed (2.1.332, S44 level 3). The server's name may hold ":"
+// (a plugin's server), so the prompt follows the last one. A claude.ai
+// connector's prompt shows under its own name, which is what Claude runs.
+func claudeMCPCommandName(name string) string {
+	shown, ok := strings.CutSuffix(name, " (MCP)")
+	if !ok {
+		return name
+	}
+	i := strings.LastIndexByte(shown, ':')
+	if i <= 0 || i == len(shown)-1 {
+		return ""
+	}
+	server, prompt := shown[:i], shown[i+1:]
+	var b strings.Builder
+	for _, r := range server {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+			b.WriteRune(r)
+		case r > 0xFFFF:
+			b.WriteString("__") // a surrogate pair to the JavaScript regexp
+		default:
+			b.WriteByte('_')
+		}
+	}
+	normalized := b.String()
+	if strings.HasPrefix(server, "claude.ai ") {
+		for strings.Contains(normalized, "__") {
+			normalized = strings.ReplaceAll(normalized, "__", "_")
+		}
+		normalized = strings.Trim(normalized, "_")
+	}
+	return "mcp__" + normalized + "__" + prompt
 }
 
 func readCommandsRecord(f *os.File) (commandsRecord, error) {

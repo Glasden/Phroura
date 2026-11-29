@@ -50,7 +50,8 @@ func TestCommandsReportValidationAndDeduplication(t *testing.T) {
 		{"name":"bad name","source":"builtin"},{"name":"//bad","source":"user"},
 		{"name":"bad-source","source":"system"},{"name":"bad-immediate","source":"builtin","immediate":"false"},
 		{"name":"bad-hint","source":"user","hint":null},{"name":"bad-plugin","source":"plugin","plugin":"` + strings.Repeat("x", 129) + `"},
-		{"name":"mcp:demo (MCP)","source":"mcp","description":"first"},{"name":"mcp:demo","source":"user","description":"duplicate"},
+		{"name":"mcp:demo (MCP)","source":"mcp","description":"first"},{"name":"mcp__mcp__demo","source":"user","description":"duplicate"},
+		{"name":"multi","source":"user","description":"  line one\n\tline two\u0007 ","hint":"<a>\r\n<b>"},
 		{"name":"rename","source":"builtin","description":"` + description + `","hint":"` + hint + `","immediate":true}
 	]}`
 	testCommandsReport(t, env, input)
@@ -61,12 +62,13 @@ func TestCommandsReportValidationAndDeduplication(t *testing.T) {
 	}
 	var record commandsRecord
 	if !utf8.Valid(data) || strings.Count(string(data), "\n") != 1 || json.Unmarshal(data, &record) != nil ||
-		record.PID != 200 || record.ProcStart != "178475830" || record.At != "2026-11-29T12:01:02Z" || len(record.Commands) != 2 {
+		record.PID != 200 || record.ProcStart != "178475830" || record.At != "2026-11-29T12:01:02Z" || len(record.Commands) != 3 {
 		t.Fatalf("unexpected report: %#v", record)
 	}
-	if record.Commands[0] != (reportedCommand{Name: "mcp:demo", Source: "mcp", Description: "first"}) ||
-		record.Commands[1] != (reportedCommand{Name: "rename", Source: "builtin", Description: description[:1023], Hint: hint[:198], Immediate: true}) {
-		t.Fatal("deduplication, suffix removal or rune truncation failed")
+	if record.Commands[0] != (reportedCommand{Name: "mcp__mcp__demo", Source: "mcp", Description: "first"}) ||
+		record.Commands[1] != (reportedCommand{Name: "multi", Source: "user", Description: "line one line two", Hint: "<a> <b>"}) ||
+		record.Commands[2] != (reportedCommand{Name: "rename", Source: "builtin", Description: description[:1023], Hint: hint[:198], Immediate: true}) {
+		t.Fatal("deduplication, MCP name, folding or rune truncation failed")
 	}
 	for name, mode := range map[string]os.FileMode{file: 0600, path.Dir(file): 0700} {
 		info, err := os.Stat(name)
