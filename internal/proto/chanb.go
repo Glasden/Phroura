@@ -48,6 +48,8 @@ const (
 	MethodSecretStore      = "secret.store"
 	MethodSecretDelete     = "secret.delete"
 	MethodSecretList       = "secret.list"
+	MethodSecretEnvInspect = "secret.envInspect"
+	MethodSecretEnvWrite   = "secret.envWrite"
 	NotifyPortsChanged     = "ports.changed"
 	NotifyTmuxChanged      = "tmux.changed"
 	NotifyFSChanged        = "fs.changed"
@@ -71,7 +73,7 @@ const (
 var ChannelBMethods = []string{
 	MethodPortsSubscribe, MethodTmuxSubscribe, MethodTmuxNewSession, MethodTmuxKillSession,
 	MethodTmuxRename, MethodTmuxSearch, MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions, MethodGitWorktrees, MethodGitIgnored, MethodGitLog, MethodGitRefs, MethodGitRun, MethodGitCancel,
-	MethodFSWatch, MethodFSUnwatch, MethodFSRun, MethodFSCancel, MethodSecretStore, MethodSecretDelete, MethodSecretList,
+	MethodFSWatch, MethodFSUnwatch, MethodFSRun, MethodFSCancel, MethodSecretStore, MethodSecretDelete, MethodSecretList, MethodSecretEnvInspect, MethodSecretEnvWrite,
 	MethodAgentCheckCwd, MethodAgentLaunch,
 	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady,
 	MethodChatSend, MethodChatInterrupt, MethodChatSendNow, MethodChatWithdraw, MethodChatKeys, MethodChatFill, MethodChatCommands, MethodChatFiles, MethodChatModel, MethodChatModels, MethodChatImage,

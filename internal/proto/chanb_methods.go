@@ -375,6 +375,83 @@ type SecretListResult struct {
 	Secrets []SecretMetadata `json:"secrets"`
 }
 
+// Dotenv files written from private input (protocol §6.10, ADR-0132).
+const (
+	// MaxSecretEnvFile bounds the file read and the file written, in bytes.
+	MaxSecretEnvFile = 256 << 10
+	// The git states of SecretEnvInspectResult.Git.
+	SecretEnvTracked   = "tracked"
+	SecretEnvIgnored   = "ignored"
+	SecretEnvUntracked = "untracked"
+)
+
+type SecretEnvInspectParams struct {
+	Path  string   `json:"path"`
+	Names []string `json:"names"`
+}
+
+func (p *SecretEnvInspectParams) Validate() *Error {
+	if !ValidSecretFile(p.Path) || !validSecretEnvNames(p.Names) {
+		return Errorf(CodeInvalidParams, "invalid env file parameters")
+	}
+	return nil
+}
+
+// SecretEnvInspectResult never holds a value: Present names those with
+// one in the file. Git is "" outside a repository or when git could not
+// tell; server-provided, so a value not among the states means the same.
+type SecretEnvInspectResult struct {
+	Exists  bool     `json:"exists"`
+	Present []string `json:"present"`
+	Git     string   `json:"git,omitempty"`
+}
+type SecretEnvEntry struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// SecretEnvWriteParams sets the names of Set and requires those of Keep to
+// still have a value; together 1–10 distinct names.
+type SecretEnvWriteParams struct {
+	Path string           `json:"path"`
+	Set  []SecretEnvEntry `json:"set"`
+	Keep []string         `json:"keep,omitempty"`
+}
+
+func (p *SecretEnvWriteParams) Validate() *Error {
+	names := make([]string, 0, len(p.Set)+len(p.Keep))
+	for _, e := range p.Set {
+		if utf8.RuneCountInString(e.Value) > MaxSecretValueLen || !utf8.ValidString(e.Value) || strings.ContainsAny(e.Value, "\x00\r\n") {
+			return Errorf(CodeInvalidParams, "invalid env file parameters")
+		}
+		names = append(names, e.Name)
+	}
+	names = append(names, p.Keep...)
+	if !ValidSecretFile(p.Path) || !validSecretEnvNames(names) {
+		return Errorf(CodeInvalidParams, "invalid env file parameters")
+	}
+	return nil
+}
+
+type SecretEnvWriteResult struct {
+	Path    string `json:"path"`
+	Created bool   `json:"created"`
+}
+
+func validSecretEnvNames(names []string) bool {
+	if len(names) < 1 || len(names) > 10 {
+		return false
+	}
+	seen := make(map[string]bool, len(names))
+	for _, n := range names {
+		if !envKey.MatchString(n) || len(n) > 256 || seen[n] {
+			return false
+		}
+		seen[n] = true
+	}
+	return true
+}
+
 func validAbsolutePath(s string) bool {
 	return path.IsAbs(s) && len(s) <= 16384 && !strings.ContainsRune(s, 0) && utf8.ValidString(s)
 }

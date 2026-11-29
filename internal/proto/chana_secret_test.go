@@ -36,6 +36,64 @@ func TestSecretRequestVectors(t *testing.T) {
 		t.Fatal("result vector")
 	}
 }
+
+// The file example of protocol §5.5 secret.request (ADR-0132).
+func TestSecretRequestFileVectors(t *testing.T) {
+	var p SecretRequestParams
+	if err := json.Unmarshal([]byte(`{"names": ["S3_USER", "S3_ACCESS_KEY", "S3_SECRET_KEY"], "why": "部署脚本从这个文件读对象存储的凭据", "file": "/home/u/proj/.deploy/s3.env", "wait": 60}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Validate(); err != nil || p.File != "/home/u/proj/.deploy/s3.env" {
+		t.Fatal("file params", err)
+	}
+	raw := `{"requestId":"rq_8","file":"/home/u/proj/.deploy/s3.env","secrets":[{"name":"S3_USER","path":"/home/u/proj/.deploy/s3.env","kept":true},{"name":"S3_ACCESS_KEY","path":"/home/u/proj/.deploy/s3.env"},{"name":"S3_SECRET_KEY","path":"/home/u/proj/.deploy/s3.env"}],"usage":"values are in /home/u/proj/.deploy/s3.env (mode 600); do not cat, echo, or print the file"}`
+	var r SecretRequestResult
+	if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(r)
+	var expected, actual any
+	json.Unmarshal([]byte(raw), &expected)
+	json.Unmarshal(b, &actual)
+	if !reflect.DeepEqual(actual, expected) || !r.Secrets[0].Kept || r.Secrets[1].Kept || strings.Contains(string(b), `"scope"`) || strings.Contains(string(b), `"expiresAt"`) {
+		t.Fatalf("file result vector: %s", b)
+	}
+}
+
+func TestSecretRequestFileValidation(t *testing.T) {
+	valid := func() SecretRequestParams {
+		return SecretRequestParams{Names: []string{"KEY"}, Why: "reason", File: "/home/u/proj/.env"}
+	}
+	for name, change := range map[string]func(*SecretRequestParams){
+		"relative":  func(p *SecretRequestParams) { p.File = "proj/.env" },
+		"unclean":   func(p *SecretRequestParams) { p.File = "/home/u/proj/../.env" },
+		"dir":       func(p *SecretRequestParams) { p.File = "/home/u/proj/" },
+		"root":      func(p *SecretRequestParams) { p.File = "/" },
+		"control":   func(p *SecretRequestParams) { p.File = "/home/u/.env\n" },
+		"bidi":      func(p *SecretRequestParams) { p.File = "/home/u/\u202e.env" },
+		"long":      func(p *SecretRequestParams) { p.File = "/" + strings.Repeat("a", MaxSecretFilePath) },
+		"scope":     func(p *SecretRequestParams) { p.Scope = "global" },
+		"session":   func(p *SecretRequestParams) { p.Scope = "session" },
+		"ttl":       func(p *SecretRequestParams) { p.TTL = 3600 },
+		"multiline": func(p *SecretRequestParams) { p.Multiline = true },
+	} {
+		p := valid()
+		change(&p)
+		if p.Validate() == nil {
+			t.Fatalf("%s: accepted invalid parameters", name)
+		}
+	}
+	var p SecretRequestParams
+	json.Unmarshal([]byte(`{"names":["KEY"],"why":"why","file":"/home/u/.env","ttl":86400}`), &p)
+	if p.Validate() == nil {
+		t.Fatal("explicit ttl with file")
+	}
+	ok := valid()
+	ok.File = "/" + strings.Repeat("a", MaxSecretFilePath-1)
+	if ok.Validate() != nil {
+		t.Fatal("boundary rejected")
+	}
+}
 func TestSecretRequestValidation(t *testing.T) {
 	valid := func() SecretRequestParams { return SecretRequestParams{Names: []string{"KEY"}, Why: "reason"} }
 	for _, change := range []func(*SecretRequestParams){

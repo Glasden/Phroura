@@ -572,6 +572,7 @@ agent 识别规则（实现可扩展，至少包含）：
   "multiline": false,                   // 可选，证书、私钥类用多行输入
   "scope": "session",                   // 可选，"session"（默认，存在该 tmux 会话名下）| "global"
   "ttl": 86400,                         // 可选，60–604800，默认 86400
+  "file": "/home/u/proj/.env",          // 可选，服务器上的绝对路径：值合并写进这个 dotenv 文件（ADR-0132），和 scope、ttl、multiline 互斥
   "wait": 60                            // 可选（§5.4）
 }
 
@@ -588,6 +589,28 @@ agent 识别规则（实现可扩展，至少包含）：
 }
 ```
 
+写进文件（`file`，ADR-0132）时：
+
+```jsonc
+// params
+{"names": ["S3_USER", "S3_ACCESS_KEY", "S3_SECRET_KEY"], "why": "部署脚本从这个文件读对象存储的凭据", "file": "/home/u/proj/.deploy/s3.env", "wait": 60}
+
+// result（完成时）
+{
+  "requestId": "rq_8",
+  "file": "/home/u/proj/.deploy/s3.env",
+  "secrets": [
+    {"name": "S3_USER", "path": "/home/u/proj/.deploy/s3.env", "kept": true},
+    {"name": "S3_ACCESS_KEY", "path": "/home/u/proj/.deploy/s3.env"},
+    {"name": "S3_SECRET_KEY", "path": "/home/u/proj/.deploy/s3.env"}
+  ],
+  "usage": "values are in /home/u/proj/.deploy/s3.env (mode 600); do not cat, echo, or print the file"
+}
+```
+
+- `file`：绝对路径，`path.Clean` 不改变它，不是 `/`，最多 4096 字节，合法 UTF-8，不含控制字符。和 `scope`、`ttl`、`multiline` 同时给返回 `invalid_params`。
+- 结果的 `file` 是写入的路径；`secrets` 每项的 `path` 都是它，没有 `scope`、`expiresAt`；用户选了沿用、没有改写的名字带 `kept: true`。
+
 终端行为：
 
 1. 表单显示：醒目的"**agent 发起的请求**"标识、origin（会话名、agent 类型、目录）、每个 name、`why`（纯文本，不渲染 markdown 和链接）。用户可以修改 scope 和 TTL，输入框掩码显示。
@@ -595,6 +618,7 @@ agent 识别规则（实现可扩展，至少包含）：
 3. 同名 secret 已存在且未过期时，表单提供"沿用已有值"和"更新"两个选项。
 4. 用户提交后，通过通道 B 的 `secret.store` 写入（§6.10）。通道 B 不可用时返回 `not_ready`。
 5. 用户关闭表单 → `cancelled`。
+6. 有 `file` 时（ADR-0132）：表单不提供作用范围和有效期，改为显示写入的完整路径，注明权限 600、不会过期；解析不到会话也能保存。表单出现后用通道 B 的 `secret.envInspect` 看文件（§6.10）：已有非空值的名字同第 3 条提供"沿用"和"更新"；文件被 git 跟踪、或在仓库里却没被忽略时警告值可能随提交进仓库；目标不是普通文件或超过上限时说明原因，不能保存。用户提交后经 `secret.envWrite` 一次写完整份文件，值不能含换行和回车。沿用的名字已经不在文件里时不写，重新看一次文件，表单留着。
 
 ---
 
@@ -1150,6 +1174,7 @@ hello 之后，serve 立即执行一次清理（§6.11），并在后台检查�
 | `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
 | `fs.run` / `fs.cancel` | 递归删除文件浏览里选中的条目，作为后台作业执行；取消作业（§6.24，ADR-0059） | `fs.job` |
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
+| `secret.envInspect` / `secret.envWrite` | 隐私输入写进 dotenv 文件：先看文件，再合并写入（§6.10，ADR-0132） | — |
 | `chat.subscribe` / `chat.unsubscribe` / `chat.history` | 把 agent 的会话记录解析成 Chat 视图的行（§6.13，ADR-0023） | `chat.rows` |
 | `chat.prompt` | 读会话的屏幕，定位 agent 的提示框，并带回 agent 自己记的状态；手机要时带回提示框的内容和令牌（§6.14，ADR-0023、0034、0050） | — |
 | `chat.ready` | Chat 发送和中断前确认窗格的前台是这个 agent、不在模式里、agent 自己记的状态允许（§6.15，ADR-0023、0034） | — |
@@ -1832,6 +1857,33 @@ Git 标签里写的那一半（ADR-0031 阶段 2 到 4）：暂存、取消暂�
 1. **校验 shm 目录**：`/dev/shm` 和 `/tmp` 一样所有人可写，可能被其它用户抢先创建同名目录或符号链接。对 `/dev/shm/phroura-<uid>` 做 `lstat`：必须是目录、属主为当前 uid、权限 0700、不是符号链接。不存在则以 0700 创建；校验失败则拒绝写入，返回 `internal_error`，并在 serve 日志和终端 UI 中告警。
 2. **写文件**：用 `O_CREAT|O_EXCL|O_NOFOLLOW`、0600 写临时文件，再 `rename` 到目标；同时写 `.meta.json`。
 3. **日志**：value 不得出现在任何日志中。
+
+#### `secret.envInspect` / `secret.envWrite`（ADR-0132）
+
+`secret.request` 带 `file` 时（§5.5），终端用这两个方法把值合并写进 dotenv 文件，不经 `/dev/shm`。
+
+```jsonc
+// secret.envInspect params
+{"path": "/home/u/proj/.deploy/s3.env", "names": ["S3_USER", "S3_ACCESS_KEY", "S3_SECRET_KEY"]}
+// secret.envInspect result：只有名字，不含值
+{"exists": true, "present": ["S3_USER"], "git": "ignored"}
+
+// secret.envWrite params
+{"path": "/home/u/proj/.deploy/s3.env", "set": [{"name": "S3_ACCESS_KEY", "value": "…"}, {"name": "S3_SECRET_KEY", "value": "…"}], "keep": ["S3_USER"]}
+// secret.envWrite result
+{"path": "/home/u/proj/.deploy/s3.env", "created": false}
+```
+
+- `path`：同 §5.5 `secret.request` 的 `file`。名字（`names`、`set` 的 `name`、`keep`）用上面 `secret.store` 的 `name` 规则。`names` 1–10 个、不重复；`set` 和 `keep` 合起来 1–10 个、互不重复，`set` 可以为空（全部沿用时照样重写一遍，让权限回到 0600）。`value`：最多 65536 字符，合法 UTF-8，不含 NUL、`\n`、`\r`。不合规则返回 `invalid_params`。
+- **哪一行属于哪个名字**：文件按 `\n` 分行，行尾的 `\r` 算在行里。一行去掉开头的空格和制表符，再去掉可选的 `export` 和紧跟的至少一个空格或制表符，剩下的以 `NAME` 开头、后面是可选的空格或制表符和 `=`，这一行就属于 `NAME`。`=` 之后去掉首尾的空格、制表符和 `\r`，剩下的不是空串、`""`、`''` 时算**有值**。以 `#` 开头的行不属于任何名字。
+- **`envInspect`**：`exists` 说目标在不在；`present` 是 `names` 里在文件中有值的，按 `names` 的顺序。`git` 看目标最近的一个存在的上级目录所在的仓库：`tracked`（目标在索引里）、`ignored`（`check-ignore` 认为它被忽略）、`untracked`（都不是）；不在仓库里、git 不可用或 5 秒内没读完时省略。git 的读和 §6.8 一样在受控配置视图里跑，不执行仓库配置的任何程序（ADR-0121），也和 `git.changes` 一样在后台回复，不挡住后面的请求。目标存在却不是普通文件（包括符号链接）返回 `unsupported`，超过 256 KiB 返回 `too_large`，读不了返回 `internal_error`。
+- **`envWrite`**：
+  1. 目标同上，必须是普通文件或不存在。不存在时以 0700 建出缺的上级目录；已有的上级必须是目录，路径中间的符号链接照常跟随，只拒绝最后一段是链接。
+  2. 读出原文件（超过 256 KiB 返回 `too_large`）。`keep` 里每个名字都要有值，否则返回 `not_found`，不写。
+  3. `set` 里的每个名字：属于它的每一行换成"原行开头的空白和 `export ` 部分 + `NAME=` + 值"，原行以 `\r` 结尾的保留 `\r`；没有一行属于它的，按 `set` 的顺序追加 `NAME=值\n`，原文非空、不以 `\n` 结尾时先补一个 `\n`。别的行逐字节不动。值原样写入，不加引号、不转义。结果超过 256 KiB 返回 `too_large`。
+  4. 在目标所在目录以 `O_CREAT|O_EXCL|O_NOFOLLOW`、0600 建临时文件，写入并 `fsync`。改名前再 `lstat` 目标：和第 2 步读的不是同一个（原来没有现在有了、原来有现在没了，或者 inode、大小、修改时间有一个不同）就删掉临时文件，返回 `busy`；否则 `rename` 替换。所以结果总是 0600、属主是 serve 的用户，要么整份写进、要么不动。
+  5. `created` 说目标原来不存在。
+- 同一个 serve 里的 `envWrite` 串行执行。值和文件内容不进任何日志和错误信息，错误信息是固定的英文短句（同上面的写入规则第 3 条）。
 
 ### 6.11 清理
 
@@ -4235,7 +4287,7 @@ Chat 输入框的 `@` 文件候选（ADR-0131 第 4 条）：在窗格里 agent 
 | `phroura tunnel open <端口> [--local P] [--host H] [--wait S]` | `tunnel.open` | ✓ |
 | `phroura tunnel list` | `tunnel.list` | ✓ |
 | `phroura tunnel close <id\|端口> [--wait S]` | `tunnel.close` | ✓ |
-| `phroura secret request <NAME>... --why "…" [--multiline] [--global] [--ttl S]` | `secret.request` | ✓ |
+| `phroura secret request <NAME>... --why "…" [--multiline] [--global] [--ttl S] [--file PATH]` | `secret.request` | ✓ |
 | `phroura pick --why "…" [--multiple] [--accept .png,.jpg] [--dest DIR] [--wait S]` | `file.pick` | ✓ |
 | `phroura download <路径> [--open]` | `file.download` | ✓ |
 | `phroura wait [<requestId>] [--timeout S]` | `request.wait` | ✓ |
@@ -4333,7 +4385,16 @@ provided OPENAI_API_KEY (scope ph-web-1, expires 2026-11-01T20:30:00Z)
 use: phroura secret run OPENAI_API_KEY -- <command>
 
 $ phroura secret run OPENAI_API_KEY -- npm test
+
+$ phroura secret request S3_USER S3_ACCESS_KEY S3_SECRET_KEY --why "部署脚本从这个文件读对象存储的凭据" --file .deploy/s3.env
+phroura: waiting for user (rq_8). If this command is killed by a timeout, run: phroura wait rq_8
+kept S3_USER (file /home/u/proj/.deploy/s3.env)
+provided S3_ACCESS_KEY (file /home/u/proj/.deploy/s3.env)
+provided S3_SECRET_KEY (file /home/u/proj/.deploy/s3.env)
+use: values are in /home/u/proj/.deploy/s3.env (mode 600); do not cat, echo, or print the file
 ```
+
+`--file` 的相对路径按 CLI 的工作目录解析成绝对路径再发出（ADR-0132）；取不到工作目录时，相对路径是用法错误。
 
 ### 7.3 退出码
 
@@ -5144,6 +5205,7 @@ agent-browser 的 CLI 和 daemon 之间走 Unix socket，agent 的沙箱开着�
 | 服务器上的其它用户连接 socket | `run/` 0700、socket 0600、token 认证。root 不在防御范围内。 |
 | agent 被提示注入（来自仓库内容、网页、依赖包） | 影响本机的动作需要确认（下载、打开、非回环目标）；表单显示 origin；`why` 按纯文本展示；限流；活动日志留痕。 |
 | 同 uid 的进程读取 secret | **不防**。隐私输入框防的是"值经过对话上下文发给模型厂商"这条意外路径。agent 想读仍然能读，对用户要说清楚这一点。 |
+| agent 让值写进它指定的文件（ADR-0132） | 写进去的只有用户在卡片上亲手填的值和合规的名字，卡片显示完整路径；只写普通文件，最后一段是符号链接就拒绝，结果 0600。文件在 git 仓库里却没被忽略时卡片警告。**不防**：agent 本来就能写、读同一个文件；值落在持久的磁盘上，跟着备份走。 |
 | `/dev/shm` 被抢先创建或用符号链接攻击 | §6.10 的 lstat 校验与 `O_NOFOLLOW`。 |
 | 本机端口暴露到局域网 | 隧道只监听 `127.0.0.1` / `::1`。 |
 | 下载的文件被执行 | 可执行类扩展名永远不自动打开，每次下载都要确认；下载的文件写上网络来源标记（`Zone.Identifier`），双击时由 Windows 照常提示。 |
@@ -5370,7 +5432,7 @@ Gemini CLI（`gemini`）仍只识别，与 agy 是两个产品，不安装这些
 - **先探测**：`phroura ping` 退出码为 3 表示不在 Phroura 中，后续静默跳过所有 `phroura` 命令，不要报错打扰用户。例外是 stderr 说 socket 被拦（`operation not permitted`）：那是 agent 的沙箱拦住了，要在沙箱外重跑（§5.1）。
 - **启动 dev server 后**：`phroura preview <端口> --port-wait 30`。
 - **改完 UI 后**：`phroura screenshot`，再读取返回路径的图片自查效果。
-- **需要密钥时**：`phroura secret request NAME --why "…"`，用 `phroura secret run NAME -- <cmd>` 使用；**不要 cat、echo、打印 secret 文件**。
+- **需要密钥时**：`phroura secret request NAME --why "…"`，用 `phroura secret run NAME -- <cmd>` 使用；**不要 cat、echo、打印 secret 文件**。程序从文件读密钥（`.env` 之类）时加 `--file PATH`，值按 `NAME=value` 合并写进那个文件、权限 600，不要给用户一段 heredoc 让用户自己跑（ADR-0132）。
 - **命令被超时杀掉时**：从输出中找 requestId，运行 `phroura wait <id>`；找不到 ID 就直接运行 `phroura wait`。
 - **让用户看某处代码或变更时**：`phroura open file:line` / `phroura diff`；已经提交了就用 `phroura diff --commit HEAD`。
 - **长任务完成或失败时**：`phroura notify`。

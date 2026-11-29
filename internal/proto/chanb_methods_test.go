@@ -50,6 +50,10 @@ func TestRemainingChannelBVectors(t *testing.T) {
 		{`{"deleted":1}`, &SecretDeleteResult{}},
 		{`{}`, &SecretListParams{}},
 		{`{"secrets":[{"scope":"ph-web-1","name":"OPENAI_API_KEY","why":"…","createdAt":"…","expiresAt":"…"}]}`, &SecretListResult{}},
+		{`{"path":"/home/u/proj/.deploy/s3.env","names":["S3_USER","S3_ACCESS_KEY","S3_SECRET_KEY"]}`, &SecretEnvInspectParams{}},
+		{`{"exists":true,"present":["S3_USER"],"git":"ignored"}`, &SecretEnvInspectResult{}},
+		{`{"path":"/home/u/proj/.deploy/s3.env","set":[{"name":"S3_ACCESS_KEY","value":"…"},{"name":"S3_SECRET_KEY","value":"…"}],"keep":["S3_USER"]}`, &SecretEnvWriteParams{}},
+		{`{"path":"/home/u/proj/.deploy/s3.env","created":false}`, &SecretEnvWriteResult{}},
 	}
 	for _, tc := range tests {
 		if err := json.Unmarshal([]byte(tc.raw), tc.value); err != nil {
@@ -85,13 +89,19 @@ func TestRemainingChannelBValidation(t *testing.T) {
 		&GitFileVersionsParams{Repo: "/tmp", Path: "../x"}, &GitFileVersionsParams{Repo: "/tmp", Path: "/x"}, &GitFileVersionsParams{Repo: "/tmp", Path: "a/../../x"}, &GitFileVersionsParams{Repo: "/tmp", Path: "a/../b"},
 		&FSWatchParams{Path: "/tmp", DebounceMs: -1}, &FSWatchParams{Path: "/tmp", Ignore: []string{"a/b"}}, &FSUnwatchParams{WatchID: "w_0"},
 		&SecretStoreParams{Scope: "global", Name: "A", Value: "x\x00"}, &SecretStoreParams{Scope: "bad.name", Name: "A"}, &SecretStoreParams{Scope: "global", Name: "-A"}, &SecretStoreParams{Scope: "global", Name: "A", TTL: MaxSecretTTL + 1}, &SecretDeleteParams{},
+		&SecretEnvInspectParams{Path: "/tmp/.env"}, &SecretEnvInspectParams{Path: "rel/.env", Names: []string{"A"}}, &SecretEnvInspectParams{Path: "/tmp/.env", Names: []string{"A", "A"}},
+		&SecretEnvInspectParams{Path: "/tmp/.env", Names: make([]string, 11)}, &SecretEnvInspectParams{Path: "/tmp/../.env", Names: []string{"A"}}, &SecretEnvInspectParams{Path: "/tmp/.env", Names: []string{"-A"}},
+		&SecretEnvWriteParams{Path: "/tmp/.env"}, &SecretEnvWriteParams{Path: "/tmp/.env", Set: []SecretEnvEntry{{Name: "A", Value: "x\ny=1"}}}, &SecretEnvWriteParams{Path: "/tmp/.env", Set: []SecretEnvEntry{{Name: "A", Value: "x\r"}}},
+		&SecretEnvWriteParams{Path: "/tmp/.env", Set: []SecretEnvEntry{{Name: "A", Value: "x\x00"}}}, &SecretEnvWriteParams{Path: "/tmp/.env", Set: []SecretEnvEntry{{Name: "A"}}, Keep: []string{"A"}},
+		&SecretEnvWriteParams{Path: "/", Keep: []string{"A"}}, &SecretEnvWriteParams{Path: "/tmp/.env", Set: []SecretEnvEntry{{Name: "A", Value: strings.Repeat("x", MaxSecretValueLen+1)}}},
 	}
 	for _, p := range invalid {
 		if e := p.Validate(); e == nil || e.Code != CodeInvalidParams {
 			t.Errorf("%T: %v", p, e)
 		}
 	}
-	for _, p := range []interface{ Validate() *Error }{&PortsSubscribeParams{}, &PathResolveParams{Text: "a", Pane: &pane}, &FSWatchParams{Path: "/tmp"}, &SecretStoreParams{Scope: "global", Name: "A"}} {
+	for _, p := range []interface{ Validate() *Error }{&PortsSubscribeParams{}, &PathResolveParams{Text: "a", Pane: &pane}, &FSWatchParams{Path: "/tmp"}, &SecretStoreParams{Scope: "global", Name: "A"},
+		&SecretEnvWriteParams{Path: "/tmp/.env", Keep: []string{"A"}}, &SecretEnvWriteParams{Path: "/tmp/.env", Set: []SecretEnvEntry{{Name: "a_1", Value: "x = 'y' # z"}}}} {
 		if e := p.Validate(); e != nil {
 			t.Fatal(e)
 		}
