@@ -37865,3 +37865,423 @@ func GitHunkKeyTip(action string, key string) string {
 func (msgs Messages) GitHunkKeyTip(action string, key string) string {
 	return Catalog.Format(msgs.locale, "gitHunkKeyTip", map[string]any{"action": action, "key": key})
 }
+
+// ChatPop says "Commands, skills and files"
+// in the language the app shows.
+//
+// Chat: accessible name of the popup over the message box that lists /
+// commands, skills and @ files as the user types (ADR-0131).
+func ChatPop() string { return In(i18n.Locale()).ChatPop() }
+
+// ChatPop says "Commands, skills and files"
+// in the language of msgs.
+//
+// Chat: accessible name of the popup over the message box that lists /
+// commands, skills and @ files as the user types (ADR-0131).
+func (msgs Messages) ChatPop() string {
+	return Catalog.Format(msgs.locale, "chatPop", nil)
+}
+
+// ChatPopMove says "Select"
+// in the language the app shows.
+//
+// Chat: in the popup's bottom line, after the ↑↓ key caps: the arrows
+// move the chosen row.
+func ChatPopMove() string { return In(i18n.Locale()).ChatPopMove() }
+
+// ChatPopMove says "Select"
+// in the language of msgs.
+//
+// Chat: in the popup's bottom line, after the ↑↓ key caps: the arrows
+// move the chosen row.
+func (msgs Messages) ChatPopMove() string {
+	return Catalog.Format(msgs.locale, "chatPopMove", nil)
+}
+
+// ChatPopInsert says "Insert"
+// in the language the app shows.
+//
+// Chat: in the popup's bottom line, after the Tab key cap: Tab or Enter
+// puts the chosen row in the box, unsent.
+func ChatPopInsert() string { return In(i18n.Locale()).ChatPopInsert() }
+
+// ChatPopInsert says "Insert"
+// in the language of msgs.
+//
+// Chat: in the popup's bottom line, after the Tab key cap: Tab or Enter
+// puts the chosen row in the box, unsent.
+func (msgs Messages) ChatPopInsert() string {
+	return Catalog.Format(msgs.locale, "chatPopInsert", nil)
+}
+
+// ChatPopClose says "Close"
+// in the language the app shows.
+//
+// Chat: in the popup's bottom line, after the Esc key cap.
+func ChatPopClose() string { return In(i18n.Locale()).ChatPopClose() }
+
+// ChatPopClose says "Close"
+// in the language of msgs.
+//
+// Chat: in the popup's bottom line, after the Esc key cap.
+func (msgs Messages) ChatPopClose() string {
+	return Catalog.Format(msgs.locale, "chatPopClose", nil)
+}
+
+// ChatPopLoading says "Loading"
+// in the language the app shows.
+//
+// Chat: the popup's state while the server reads the list, by a spinner.
+func ChatPopLoading() string { return In(i18n.Locale()).ChatPopLoading() }
+
+// ChatPopLoading says "Loading"
+// in the language of msgs.
+//
+// Chat: the popup's state while the server reads the list, by a spinner.
+func (msgs Messages) ChatPopLoading() string {
+	return Catalog.Format(msgs.locale, "chatPopLoading", nil)
+}
+
+// ChatPopPartial says "Only part of the list"
+// in the language the app shows.
+//
+// Chat: the popup's state when the list it shows is cut short.
+func ChatPopPartial() string { return In(i18n.Locale()).ChatPopPartial() }
+
+// ChatPopPartial says "Only part of the list"
+// in the language of msgs.
+//
+// Chat: the popup's state when the list it shows is cut short.
+func (msgs Messages) ChatPopPartial() string {
+	return Catalog.Format(msgs.locale, "chatPopPartial", nil)
+}
+
+// ChatPopNoSkills says "No skills"
+// in the language the app shows.
+//
+// Chat: the popup's state when the agent's built-in commands show but its
+// skills could not be read; the tooltip says why.
+func ChatPopNoSkills() string { return In(i18n.Locale()).ChatPopNoSkills() }
+
+// ChatPopNoSkills says "No skills"
+// in the language of msgs.
+//
+// Chat: the popup's state when the agent's built-in commands show but its
+// skills could not be read; the tooltip says why.
+func (msgs Messages) ChatPopNoSkills() string {
+	return Catalog.Format(msgs.locale, "chatPopNoSkills", nil)
+}
+
+// ChatPopNoSkillsBinary says "{agent} is not on the server"
+// in the language the app shows.
+//
+// Chat: tooltip of the popup's no-skills state: the agent's program was not
+// found on the server.
+func ChatPopNoSkillsBinary(agent string) string {
+	return In(i18n.Locale()).ChatPopNoSkillsBinary(agent)
+}
+
+// ChatPopNoSkillsBinary says "{agent} is not on the server"
+// in the language of msgs.
+//
+// Chat: tooltip of the popup's no-skills state: the agent's program was not
+// found on the server.
+func (msgs Messages) ChatPopNoSkillsBinary(agent string) string {
+	return Catalog.Format(msgs.locale, "chatPopNoSkillsBinary", map[string]any{"agent": agent})
+}
+
+// ChatPopNoSkillsOld says "This {agent} is too old to list its skills"
+// in the language the app shows.
+//
+// Chat: tooltip of the popup's no-skills state: the agent's version is too
+// old.
+func ChatPopNoSkillsOld(agent string) string { return In(i18n.Locale()).ChatPopNoSkillsOld(agent) }
+
+// ChatPopNoSkillsOld says "This {agent} is too old to list its skills"
+// in the language of msgs.
+//
+// Chat: tooltip of the popup's no-skills state: the agent's version is too
+// old.
+func (msgs Messages) ChatPopNoSkillsOld(agent string) string {
+	return Catalog.Format(msgs.locale, "chatPopNoSkillsOld", map[string]any{"agent": agent})
+}
+
+// ChatPopNoSkillsFailed says "Reading the skills failed or took too long"
+// in the language the app shows.
+//
+// Chat: tooltip of the popup's no-skills state when reading them failed.
+func ChatPopNoSkillsFailed() string { return In(i18n.Locale()).ChatPopNoSkillsFailed() }
+
+// ChatPopNoSkillsFailed says "Reading the skills failed or took too long"
+// in the language of msgs.
+//
+// Chat: tooltip of the popup's no-skills state when reading them failed.
+func (msgs Messages) ChatPopNoSkillsFailed() string {
+	return Catalog.Format(msgs.locale, "chatPopNoSkillsFailed", nil)
+}
+
+// ChatPopNoCommands says "No matching commands"
+// in the language the app shows.
+//
+// Chat: the popup's only line when no command matches what was typed after
+// /.
+func ChatPopNoCommands() string { return In(i18n.Locale()).ChatPopNoCommands() }
+
+// ChatPopNoCommands says "No matching commands"
+// in the language of msgs.
+//
+// Chat: the popup's only line when no command matches what was typed after
+// /.
+func (msgs Messages) ChatPopNoCommands() string {
+	return Catalog.Format(msgs.locale, "chatPopNoCommands", nil)
+}
+
+// ChatPopNoFiles says "No matching files"
+// in the language the app shows.
+//
+// Chat: the popup's only line when no file matches what was typed after @.
+func ChatPopNoFiles() string { return In(i18n.Locale()).ChatPopNoFiles() }
+
+// ChatPopNoFiles says "No matching files"
+// in the language of msgs.
+//
+// Chat: the popup's only line when no file matches what was typed after @.
+func (msgs Messages) ChatPopNoFiles() string {
+	return Catalog.Format(msgs.locale, "chatPopNoFiles", nil)
+}
+
+// ChatPopNeedPlugin says "Available once Phroura's Claude plugin is on"
+// in the language the app shows.
+//
+// Chat: the popup's only row for Claude Code without Phroura's plugin,
+// which lists the commands; choosing it opens Claude's settings page.
+func ChatPopNeedPlugin() string { return In(i18n.Locale()).ChatPopNeedPlugin() }
+
+// ChatPopNeedPlugin says "Available once Phroura's Claude plugin is on"
+// in the language of msgs.
+//
+// Chat: the popup's only row for Claude Code without Phroura's plugin,
+// which lists the commands; choosing it opens Claude's settings page.
+func (msgs Messages) ChatPopNeedPlugin() string {
+	return Catalog.Format(msgs.locale, "chatPopNeedPlugin", nil)
+}
+
+// ChatPopFailed says "Couldn't read the list"
+// in the language the app shows.
+//
+// Chat: the popup's only line when the server could not give the list.
+func ChatPopFailed() string { return In(i18n.Locale()).ChatPopFailed() }
+
+// ChatPopFailed says "Couldn't read the list"
+// in the language of msgs.
+//
+// Chat: the popup's only line when the server could not give the list.
+func (msgs Messages) ChatPopFailed() string {
+	return Catalog.Format(msgs.locale, "chatPopFailed", nil)
+}
+
+// ChatPopTerminal says "Use in the terminal"
+// in the language the app shows.
+//
+// Chat: at the end of a popup row for a command that opens a panel or
+// dialog of the agent's: it is not sent from Chat.
+func ChatPopTerminal() string { return In(i18n.Locale()).ChatPopTerminal() }
+
+// ChatPopTerminal says "Use in the terminal"
+// in the language of msgs.
+//
+// Chat: at the end of a popup row for a command that opens a panel or
+// dialog of the agent's: it is not sent from Chat.
+func (msgs Messages) ChatPopTerminal() string {
+	return Catalog.Format(msgs.locale, "chatPopTerminal", nil)
+}
+
+// ChatPopTerminalView says "See in the terminal"
+// in the language the app shows.
+//
+// Chat: at the end of a popup row for a command whose output shows only in
+// the terminal.
+func ChatPopTerminalView() string { return In(i18n.Locale()).ChatPopTerminalView() }
+
+// ChatPopTerminalView says "See in the terminal"
+// in the language of msgs.
+//
+// Chat: at the end of a popup row for a command whose output shows only in
+// the terminal.
+func (msgs Messages) ChatPopTerminalView() string {
+	return Catalog.Format(msgs.locale, "chatPopTerminalView", nil)
+}
+
+// ChatPopPicker says "Opens the picker"
+// in the language the app shows.
+//
+// Chat: at the end of a popup row for a command Phroura's model picker
+// stands in for, as /model.
+func ChatPopPicker() string { return In(i18n.Locale()).ChatPopPicker() }
+
+// ChatPopPicker says "Opens the picker"
+// in the language of msgs.
+//
+// Chat: at the end of a popup row for a command Phroura's model picker
+// stands in for, as /model.
+func (msgs Messages) ChatPopPicker() string {
+	return Catalog.Format(msgs.locale, "chatPopPicker", nil)
+}
+
+// ChatPopAttach says "As an attachment"
+// in the language the app shows.
+//
+// Chat: at the end of a popup row for an image file: choosing it attaches
+// the image instead of writing its path.
+func ChatPopAttach() string { return In(i18n.Locale()).ChatPopAttach() }
+
+// ChatPopAttach says "As an attachment"
+// in the language of msgs.
+//
+// Chat: at the end of a popup row for an image file: choosing it attaches
+// the image instead of writing its path.
+func (msgs Messages) ChatPopAttach() string {
+	return Catalog.Format(msgs.locale, "chatPopAttach", nil)
+}
+
+// ChatPopBuiltin says "Built-in"
+// in the language the app shows.
+//
+// Chat: where a command in the popup comes from: the agent itself.
+func ChatPopBuiltin() string { return In(i18n.Locale()).ChatPopBuiltin() }
+
+// ChatPopBuiltin says "Built-in"
+// in the language of msgs.
+//
+// Chat: where a command in the popup comes from: the agent itself.
+func (msgs Messages) ChatPopBuiltin() string {
+	return Catalog.Format(msgs.locale, "chatPopBuiltin", nil)
+}
+
+// ChatPopProject says "Project"
+// in the language the app shows.
+//
+// Chat: where a command or skill in the popup comes from: the project's own
+// files.
+func ChatPopProject() string { return In(i18n.Locale()).ChatPopProject() }
+
+// ChatPopProject says "Project"
+// in the language of msgs.
+//
+// Chat: where a command or skill in the popup comes from: the project's own
+// files.
+func (msgs Messages) ChatPopProject() string {
+	return Catalog.Format(msgs.locale, "chatPopProject", nil)
+}
+
+// ChatPopUser says "User"
+// in the language the app shows.
+//
+// Chat: where a command or skill in the popup comes from: the user's own
+// configuration.
+func ChatPopUser() string { return In(i18n.Locale()).ChatPopUser() }
+
+// ChatPopUser says "User"
+// in the language of msgs.
+//
+// Chat: where a command or skill in the popup comes from: the user's own
+// configuration.
+func (msgs Messages) ChatPopUser() string {
+	return Catalog.Format(msgs.locale, "chatPopUser", nil)
+}
+
+// ChatPopPlugin says "Plugin"
+// in the language the app shows.
+//
+// Chat: where a command in the popup comes from: a plugin with no name
+// given.
+func ChatPopPlugin() string { return In(i18n.Locale()).ChatPopPlugin() }
+
+// ChatPopPlugin says "Plugin"
+// in the language of msgs.
+//
+// Chat: where a command in the popup comes from: a plugin with no name
+// given.
+func (msgs Messages) ChatPopPlugin() string {
+	return Catalog.Format(msgs.locale, "chatPopPlugin", nil)
+}
+
+// ChatPopSystem says "System"
+// in the language the app shows.
+//
+// Chat: where a skill in the popup comes from: the agent's system skills.
+func ChatPopSystem() string { return In(i18n.Locale()).ChatPopSystem() }
+
+// ChatPopSystem says "System"
+// in the language of msgs.
+//
+// Chat: where a skill in the popup comes from: the agent's system skills.
+func (msgs Messages) ChatPopSystem() string {
+	return Catalog.Format(msgs.locale, "chatPopSystem", nil)
+}
+
+// ChatPopAdmin says "Admin"
+// in the language the app shows.
+//
+// Chat: where a skill in the popup comes from: one an administrator
+// installed.
+func ChatPopAdmin() string { return In(i18n.Locale()).ChatPopAdmin() }
+
+// ChatPopAdmin says "Admin"
+// in the language of msgs.
+//
+// Chat: where a skill in the popup comes from: one an administrator
+// installed.
+func (msgs Messages) ChatPopAdmin() string {
+	return Catalog.Format(msgs.locale, "chatPopAdmin", nil)
+}
+
+// ChatPopFilesUnder says "Files under {dir}"
+// in the language the app shows.
+//
+// Chat: tooltip of the directory in the file popup's bottom line, where the
+// candidates are from.
+func ChatPopFilesUnder(dir string) string { return In(i18n.Locale()).ChatPopFilesUnder(dir) }
+
+// ChatPopFilesUnder says "Files under {dir}"
+// in the language of msgs.
+//
+// Chat: tooltip of the directory in the file popup's bottom line, where the
+// candidates are from.
+func (msgs Messages) ChatPopFilesUnder(dir string) string {
+	return Catalog.Format(msgs.locale, "chatPopFilesUnder", map[string]any{"dir": dir})
+}
+
+// ChatPopForTerminal says "{command} is for the terminal"
+// in the language the app shows.
+//
+// Chat: the status line over the box after the user chose a command that
+// opens a panel or dialog of the agent's: nothing was inserted.
+func ChatPopForTerminal(command string) string { return In(i18n.Locale()).ChatPopForTerminal(command) }
+
+// ChatPopForTerminal says "{command} is for the terminal"
+// in the language of msgs.
+//
+// Chat: the status line over the box after the user chose a command that
+// opens a panel or dialog of the agent's: nothing was inserted.
+func (msgs Messages) ChatPopForTerminal(command string) string {
+	return Catalog.Format(msgs.locale, "chatPopForTerminal", map[string]any{"command": command})
+}
+
+// ChatPopForTerminalView says "{command} shows only in the terminal"
+// in the language the app shows.
+//
+// Chat: the status line over the box after the user chose a command whose
+// output shows only in the terminal.
+func ChatPopForTerminalView(command string) string {
+	return In(i18n.Locale()).ChatPopForTerminalView(command)
+}
+
+// ChatPopForTerminalView says "{command} shows only in the terminal"
+// in the language of msgs.
+//
+// Chat: the status line over the box after the user chose a command whose
+// output shows only in the terminal.
+func (msgs Messages) ChatPopForTerminalView(command string) string {
+	return Catalog.Format(msgs.locale, "chatPopForTerminalView", map[string]any{"command": command})
+}

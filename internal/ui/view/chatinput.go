@@ -127,6 +127,7 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 						})
 					}
 				})
+				chatPop(c, t, m, p, name, box)
 				chatWhere(c, t, m, s, p, name)
 			})
 		})
@@ -179,9 +180,15 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 		// change or send it as it is.
 		n := utf8.RuneCountInString(p.Draft)
 		in.SetTextSelection(n, n)
-		p.fillEnd = false
+		p.fillEnd, p.caret = false, n
+	case p.pop.caretSet:
+		// After what the popup put in (ADR-0131): the popup reads the word there next.
+		n := min(p.pop.caret, utf8.RuneCountInString(p.Draft))
+		in.SetTextSelection(n, n)
+		p.pop.caretSet, p.caret = false, n
 	case caret >= 0:
 		in.SetTextSelection(caret, caret)
+		p.caret = caret
 	default:
 		_, p.caret = in.TextAnchorCaret()
 	}
@@ -220,6 +227,9 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 // chatComposerKey takes the keys that type nothing in the box. It can run between
 // frames: what it reads of the text comes from k.
 func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
+	if chatPopTakeKey(m, p, name, k) {
+		return true
+	}
 	switch {
 	case k.Key == ui.KeyEnter && k.Mods == 0:
 		// Enter sends, or does nothing: a line break the user didn't ask for would be
@@ -446,7 +456,9 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	// What came of the panel's last answer, for the few seconds it shows, comes before
 	// the wait: the wait is what it is about.
 	said := p.PromptSaid != ChatSendReady
-	if !said && !(waiting && !answer) && !refused && !failed && !hint && steer == "" {
+	// A command chosen in the popup that belongs in the terminal (ADR-0131 §2).
+	noted := chatPopNoting(c, tx, p)
+	if !said && noted == "" && !(waiting && !answer) && !refused && !failed && !hint && steer == "" {
 		return
 	}
 	say := func(s string) {
@@ -457,6 +469,9 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 		switch {
 		case said:
 			say(chatSendWord(tx, p.PromptSaid))
+		case noted != "":
+			icon(c, icons.SquareTerminal, t.Icon.Small, t.Color.TextMuted)
+			say(noted)
 		case waiting && !answer:
 			dot(c, 6, t.Color.AccentDot)
 			say(tx.ChatWaiting())

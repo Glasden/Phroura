@@ -62,6 +62,9 @@ type Chat struct {
 	// AgentRows is how many subagents show under a line of the work, and how many
 	// agents in a workflow's card, before the rest fold away (ADR-0044).
 	AgentRows int
+	// PopRows is how many rows the box's popup of commands, skills and files shows
+	// before the rest scroll in it (ADR-0131).
+	PopRows int
 	// ResultLines is how many lines tall what a subagent reported shows on its
 	// result card before the rest fold away, and ResultRows how many rows of a
 	// workflow's result as an outline (ADR-0046); BriefLines how many lines of a
@@ -136,7 +139,7 @@ func chat(t *Tokens) Chat {
 		Shot: t.Space(24), ShotMost: 6,
 		ChangeFiles: 3, ChangeMark: t.Space(8), RecapMark: t.Space(6),
 		// A workflow's first phases at a glance, not a screen of them.
-		AgentRows: 6,
+		AgentRows: 6, PopRows: 8,
 		// The gist of a reply and of a brief, not the reply or the brief.
 		ResultLines: 4, ResultRows: 6, BriefLines: 3, Label: t.Space(18),
 		// Muted as the room around it: it says whose Chat it is, nothing waits on it.

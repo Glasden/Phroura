@@ -566,6 +566,8 @@ type ChatPane struct {
 	pickerOpen  bool
 	modelQuery  string
 	searchShown bool
+	// pop is the box's popup of commands, skills and files (ADR-0131).
+	pop chatPopState
 	// pick is what the picker has chosen since it opened, which goes as it closes
 	// (ADR-0113); pickSpeed the speed its segmented control shows. orch is the
 	// Orchestrator's roles as the picker chooses them: on, the card shows them in
