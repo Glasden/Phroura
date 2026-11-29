@@ -83,6 +83,9 @@ Windows 本机：Phroura 终端                          服务器
     cursor.json                     0600  每份记录读到了哪里
     roots.json                      0600  要扫的 agent 配置目录，serve 写
     otel.json                       0600  接收端的端口和 token，setup 写（§7.6）
+  shell/                            0700  Chat 的快捷终端（§6.41，ADR-0134），serve 写
+    history.jsonl                   0600  运行过的命令和目录，最多 2000 条
+    out/<作业>-<时刻>-<随机>.txt          0600  转述时存下的完整输出，7 天后清理
   run/                              0700
     phroura.sock                    0600  通道 A 的 socket，由 sshd 创建
     token                           0600  通道 A 的认证 token，每次连接重新生成
@@ -169,7 +172,7 @@ Windows 本机：Phroura 终端                          服务器
 - **行列号**：从 1 开始。
 - **时间**：RFC 3339 UTC 字符串，如 `2026-10-31T12:00:00Z`。
 - **时长**：参数名不带单位时为**秒**；毫秒参数名以 `Ms` 结尾。
-- **ID**：终端生成的 ID 是带前缀的字符串：`rq_`（请求）、`pv_`（预览）、`tn_`（隧道）、`w_`（文件监听）、`cs_`（Chat 订阅，§6.13）、`sa_`（子代理快照的订阅，§6.25）、`sp_`（子 agent，`crypto/rand` 至少 64 位，匹配 `^sp_[0-9a-f]{16,64}$`；文档里的示例都是缩短的）。serve 生成的有 `gj_`（git 作业，§6.8 `git.run`）、`fj_`（文件作业，§6.24 `fs.run`）。
+- **ID**：终端生成的 ID 是带前缀的字符串：`rq_`（请求）、`pv_`（预览）、`tn_`（隧道）、`w_`（文件监听）、`cs_`（Chat 订阅，§6.13）、`sa_`（子代理快照的订阅，§6.25）、`sp_`（子 agent，`crypto/rand` 至少 64 位，匹配 `^sp_[0-9a-f]{16,64}$`；文档里的示例都是缩短的）。serve 生成的有 `gj_`（git 作业，§6.8 `git.run`）、`fj_`（文件作业，§6.24 `fs.run`）、`sj_`（命令作业，§6.41 `shell.run`）。
 - **文本长度**：按 Unicode 字符计。超出上限返回 `invalid_params`，不静默截断。`agent.spawn` 的 `prompt` 例外，按 UTF-8 字节计，因为上限来自 argv（§5.5）。
 
 ### 4.4 错误码
@@ -191,7 +194,7 @@ Windows 本机：Phroura 终端                          服务器
 | 2003 | `expired` | 待处理请求超过有效期仍无人处理 | 5 |
 | 2004 | `policy_denied` | 设置中禁用了该方法；`agent.spawn` 的调用方不允许派发时也用它，`data.cause` 为 `recursion` 或 `unresolved`；设备都不在、无人代接遇到要确认的一批时 `data.cause` 为 `unattended`（§5.9）；总开关关闭时 `agent.spawn`、`agent.presets` 都返回它，`data.cause` 为 `off`（§5.3）；浏览器控制的开关关着时 `browser.*` 也是，`data.cause` 同样为 `off` | 4 |
 | 2005 | `rate_limited` | 超出限流；`data.retryAfter` 为建议等待秒数 | 1 |
-| 2006 | `busy` | 同一会话已有待处理的用户操作，`data.requestId` 为它的 ID；通道 B 的 `git.run`：同一仓库已有作业在跑，`data.job` 为它的作业号（§6.8）；`fs.run`：这个 serve 的文件作业已经到了上限（§6.24） | 1 |
+| 2006 | `busy` | 同一会话已有待处理的用户操作，`data.requestId` 为它的 ID；通道 B 的 `git.run`：同一仓库已有作业在跑，`data.job` 为它的作业号（§6.8）；`fs.run`：这个 serve 的文件作业已经到了上限（§6.24）；`shell.run`：这个 serve 的命令作业已经到了上限，`shell.forward`：作业还在跑（§6.41） | 1 |
 | 2007 | `limit_reached` | 子 agent 数量到了硬上限（§5.3）；`data.limit` 为 `alive`、`running` 或 `rate`，`data.max` 是生效的上限，`rate` 时 `data.retryAfter` 是建议等待的秒数 | 1 |
 | 3001 | `not_found` | 文件、请求、隧道、仓库等不存在 | 6 |
 | 3002 | `port_not_listening` | 远端端口在等待时限内仍未监听 | 6 |
@@ -1184,6 +1187,9 @@ hello 之后，serve 立即执行一次清理（§6.11），并在后台检查�
 | `chat.fill` | 屏幕还是令牌说的那一屏时，把一句话填进提示框自带的输入栏并提交（§6.29，ADR-0083） | — |
 | `chat.commands` | Chat 输入框弹层的 `/` 命令和 skill 清单：每项的类别、参数和运行中怎么处理（§6.39，ADR-0131） | — |
 | `chat.files` | Chat 输入框弹层的 `@` 文件候选：在 agent 的工作目录下按查询模糊匹配（§6.40，ADR-0131） | — |
+| `shell.run` / `shell.cancel` | Chat 的快捷终端：在 agent 的工作目录里按用户的环境运行一条命令，作为后台作业执行；取消作业（§6.41，ADR-0134） | `shell.job` |
+| `shell.complete` | 快捷终端的补全：这个目录用过的命令、PATH 里的命令名（§6.41，ADR-0134） | — |
+| `shell.forward` | 把结束的命令作业整理成转述给 agent 的文字，输出长时存成文件（§6.41，ADR-0134） | — |
 | `chat.model` | 切换目标 agent 的模型和思考强度，或打开 OpenCode 首页的原生模型菜单（§6.23） | — |
 | `chat.models` | 读取 Codex 模型目录，或读取当前 Pi、OpenCode TUI 的选择和可选项（§6.16） | — |
 | `chat.image` | 取 Chat 里一条工具结果或用户消息带的图片，分块（§6.17，ADR-0039、0041） | — |
@@ -1892,6 +1898,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 - 删除已过期的 secret；
 - 删除对应 tmux 会话已不存在的 scope（`global` 除外）。只在 tmux 列出了会话、或明确报告没有 tmux 服务器时删；tmux 不可用、超时、权限错误时一律保留；
 - 删除 `uploads/`、`shots/` 中 mtime 超过 7 天的普通文件，以及 mtime 超过 7 天的空目录；不跟随符号链接；
+- 删除 `shell/out/` 中 mtime 超过 7 天的普通文件，不跟随符号链接，不删目录本身（§6.41）；
 - 删除 `run/statusline/`（包括 `agy-<conversation_id>`，内容是连接的身份和上次成功报的状态）、`run/context/`、`run/commands/`、`run/usage/` 中 mtime 超过 7 天的普通文件，不跟随符号链接，不删目录本身；
 - 删除 `run/hookstate/` 中 pid 已经不存在、或 starttime 和 `procStart` 对不上的文件（每次快照也删，§6.5）；
 - 删除 `run/chat/` 中名字里的 pid 已经不存在、并且 mtime 超过 1 小时的锁文件；删之前先用 `LOCK_EX|LOCK_NB` 拿锁，拿不到就留着（§6.20）；
@@ -4273,6 +4280,120 @@ Chat 输入框的 `@` 文件候选（ADR-0131 第 4 条）：在窗格里 agent 
 - **插入**：写法由客户端按 agent 决定（ADR-0131 第 4 条，`proto.Agents` 的 `ChatFileInsert`）。Claude 插 `@相对路径`（有空白或引号时 `@"…"`），Codex、agy 只插相对路径（有空白或反引号时用反引号括起来，同 Markdown 的行内代码）。是图片、agent 又收附件时改成附件，绝对路径是 `root` 加 `/` 加 `path`。
 - 服务器上的路径一律用 `path` 处理（不变量 1）。查询和文件名不进日志和错误信息。新增的方法，不升协议版本。
 
+### 6.41 `shell.run` / `shell.cancel` / `shell.complete` / `shell.forward`
+
+Chat 的快捷终端（ADR-0134）：用户在 Chat 输入框的命令模式里写的命令，在窗格里这个 agent 的工作目录下、按用户自己的环境运行，结果给 Chat 的浮层；命令模式的补全；把结束的作业整理成转述给 agent 的文字。只由用户在命令模式里的按键和点击发出，没有对应的 CLI，通道 A 没有这些方法，agent 调不到。
+
+```jsonc
+// shell.run params
+{"session": "ph-web-1", "agent": "claude", "command": "go test ./..."}
+// shell.run result：作业已经接下，在后台执行
+{"job": "sj_1", "cwd": "/home/u/proj"}
+// 窗格的进程树里没有这个 agent：不建作业
+{"reason": "noAgent"}
+
+// shell.cancel params
+{"job": "sj_1"}
+// shell.cancel result
+{}
+
+// 事件：进行中，增量
+{"jsonrpc":"2.0","method":"shell.job","params":{"job": "sj_1", "state": "running", "output": "ok  \tphroura/internal/proto\t0.412s\n"}}
+// 事件：头 256 KiB 推完以后，只推末尾的快照
+{"jsonrpc":"2.0","method":"shell.job","params":{"job": "sj_3", "state": "running", "omittedBytes": 1048576, "tail": "--- FAIL: TestRender (0.02s)\n"}}
+// 事件：结束
+{"jsonrpc":"2.0","method":"shell.job","params":{"job": "sj_1", "state": "done", "exit": 0, "env": "login", "elapsedMs": 12345, "bytes": 2048}}
+{"jsonrpc":"2.0","method":"shell.job","params":{"job": "sj_2", "state": "done", "exit": 1, "env": "login", "elapsedMs": 830, "bytes": 5, "output": "FAIL\n"}}
+{"jsonrpc":"2.0","method":"shell.job","params":{"job": "sj_3", "state": "failed", "reason": "timeout", "env": "login", "elapsedMs": 600000, "bytes": 5242880, "omittedBytes": 4911104, "tail": "--- FAIL: TestRender (0.02s)\n"}}
+{"jsonrpc":"2.0","method":"shell.job","params":{"job": "sj_4", "state": "canceled", "env": "serve", "elapsedMs": 2100, "bytes": 0}}
+
+// shell.complete params：光标在第一个词里
+{"session": "ph-web-1", "agent": "claude", "text": "gi"}
+// shell.complete result
+{"cwd": "/home/u/proj", "env": "login",
+ "history": [{"command": "git status", "match": [0, 1]}],
+ "commands": ["gio", "git", "gitk", "git-lfs"]}
+// shell.complete params：已经过了第一个词
+{"session": "ph-web-1", "agent": "claude", "text": "go t"}
+// shell.complete result
+{"cwd": "/home/u/proj", "env": "login",
+ "history": [
+   {"command": "go test ./...", "match": [0, 1, 2, 3]},
+   {"command": "go test ./internal/proto -run TestVectors", "match": [0, 1, 2, 3]}
+ ],
+ "commands": []}
+
+// shell.forward params
+{"job": "sj_2"}
+// shell.forward result：输出不长，全文放进文字
+{"text": "I ran this in `/home/u/proj`:\n\n```sh\ngo test ./...\n```\n\nExit code 1 after 0.8 s. Output:\n\n```text\nFAIL\n```"}
+// shell.forward result：输出长，只放末尾，完整的存成文件
+{"text": "I ran this in `/home/u/proj`:\n\n```sh\nnpm test\n```\n\nExit code 1 after 41.2 s. Output (last 200 of 4812 lines; full output in /home/u/.phroura/shell/out/sj_5-20261129T180512Z-5f2c.txt):\n\n```text\nTests: 3 failed, 412 passed\n```",
+ "file": "/home/u/.phroura/shell/out/sj_5-20261129T180512Z-5f2c.txt"}
+```
+
+**参数**
+
+- `session`、`agent`：同 `chat.ready`。`agent` 是 `proto.Agents` 里的任何一个 kind，否则 `invalid_params`。
+- `command`：1–16384 字节，合法 UTF-8；`\r\n`、`\r` 先换成 `\n`；除 `\n`、`\t` 以外不含控制字符（C0、DEL、C1）；去掉首尾空白后不能为空。不合规则返回 `invalid_params`。按原样交给 shell，不转义、不检查内容。
+- `text`（`shell.complete`）：0–4096 字节，可以为空，别的规则同 `command`。
+- `limit`（`shell.complete`，可选）：1–50，省略为 20，`history`、`commands` 各自的上限。
+- `job`：匹配 `^sj_[0-9]+$`。
+
+**目录**
+
+- 同 `chat.files` 的根：窗格里这个 agent 进程的 `/proc/<pid>/cwd`，进程找法同 `chat.ready` 的 `noAgent`。找不到时结果只有 `"reason": "noAgent"`，不建作业。
+- `cwd` 是它的干净的绝对路径；读不到、已经不是目录 → `not_found`。`shell.run` 收下时解析一次，作业里不再变。
+
+**运行**
+
+- **环境**：§6.8 的"环境"那一份，和 `git.run` 共用同一份缓存。第一次 `shell.run` 时还没取过就在 worker 里取，不挡通道 B 后面的请求。回落时用 serve 自己的环境，事件的 `env` 写 `serve`。在这份环境上另设 `TERM=dumb`、`PAGER=cat`、`GIT_PAGER=cat`、`GIT_TERMINAL_PROMPT=0`。
+- **shell**：这份环境里的 `SHELL` 是绝对路径、文件名是 `bash`、`zsh` 或 `fish`、当前用户能执行时，argv 是 `<SHELL> -c <command>`；否则是 `/bin/sh -c <command>`。不加 `-l`、`-i`，argv 直接交给 exec，不经别的 shell 拼接。`/bin/sh` 也没有时作业以 `failed`、`reason: "start"` 结束。
+- **进程**：工作目录是 `cwd`；新会话（setsid），没有控制终端；stdin 是 `/dev/null`；stdout 和 stderr 接到同一根管道。
+- **作业**：`shell.run` 校验参数、解析目录后立即返回作业号，命令在 worker 里执行。作业号在一个 serve 里不重复。一个 serve 同时最多 4 个作业（和 `git.run`、`fs.run` 各算各的），再多的返回 `busy`。
+- 每个作业最多 10 分钟，到时杀掉，`state` 为 `failed`、`reason: "timeout"`。`shell.cancel` 杀掉作业，事件的 `state` 为 `canceled`；作业号不存在或已经结束 → `not_found`。杀法同 `git.run`（§6.8 的"作业"：整个会话，SIGTERM，2 秒后 SIGKILL，接着扫到会话里没有进程为止、最多 1 秒）。
+- shell 退出后不杀会话里剩下的进程（命令自己放到后台的），再等 1 秒就不再读它们的输出，作业照常结束。
+- serve 退出（断线）时杀掉正在跑的作业，不发事件；重连后不续。
+
+**历史**
+
+- `shell.run` 收下作业时，把 `{"dir": <键>, "command": <command>, "at": <时间>}` 追加到 `~/.phroura/shell/history.jsonl`（0600；目录 0700，没有就建）。键是 `cwd` 所在 git 工作区的根：从 `cwd` 往上找第一个有 `.git`（目录或文件）的目录，最多 64 层，只 lstat、不运行 git；找不到就是 `cwd` 本身。
+- 超过 2400 行时只留最后 2000 行，写临时文件后改名替换。几个 serve（桌面和手机的）同时写时用 `history.jsonl` 上的 flock 互斥。读不出的行跳过。写不进去不影响作业，日志里只记失败、不记内容。
+
+**补全**（`shell.complete`）
+
+- 目录和键同上；`cwd`、`noAgent` 的规则同 `shell.run`。
+- `history`：键相同的记录，同一条命令只留最近一次，最近的在前。`text` 为空时就是这个顺序，不带 `match`。不为空时按 `chat.files` 的子序列规则匹配（不分大小写），以 `text` 开头的排在前面，各自按最近的在前；`match` 是匹配上的字符在 `command` 里的位置（按 rune 从 0 数）。
+- `commands`：`text` 去掉开头空白后不为空、也不含空白（光标还在第一个词里）时才有内容，否则是空数组。PATH 取上面那份环境的；还没取过时用 serve 自己的，不为补全去取（那要以交互方式跑一次用户的 rc），`env` 照实写 `login` 或 `serve`。只看 PATH 里的绝对路径，列出当前用户能执行的普通文件和指向它的符号链接，名字以第一个词开头（区分大小写），是合法 UTF-8、不含空白和控制字符；去重，按长度、再按字典序。同一个 PATH 的扫描结果缓存 30 秒，同时只扫一次，最多 2 万个名字、1 秒，到了就停。
+- 第一个词以后的文件补全不在这里，客户端用 `chat.files`（§6.40）。
+- 不运行任何 shell 和补全脚本。
+
+**事件 `shell.job`**
+
+- stdout 和 stderr 按到达的顺序合成一条流，在 UTF-8 字符边界切开，无效的字节换成 U+FFFD。
+- `state`：`running`、`done`（shell 自己退出了，不论退出码）、`failed`（超时；或没能启动，`reason: "start"`）、`canceled`。后三种各发一次，之后这个作业号不再出现。
+- **头**：流的前 256 KiB 以 `output` 增量推送，有新输出时最多每 200 ms 一次，每次最多 64 KiB，客户端按顺序接起来。结束的事件带上还没推的最后一段 `output`。
+- **尾**：超过 256 KiB 以后不再推增量。serve 只留最后 64 KiB，`running` 事件改带 `tail`（这一刻的最后 64 KiB，取代上一个 `tail`）和 `omittedBytes`（头和 `tail` 之间省掉的字节数），最多每秒一次。结束的事件同样带最终的 `tail` 和 `omittedBytes`。客户端显示头、一行省略了多少、`tail`。
+- `exit`：shell 的退出码。shell 被信号杀掉时省略，改带 `signal`（`TERM`、`KILL`、`SEGV` 这样不带 `SIG` 的名字）；超时和取消时都省略。
+- 结束的事件另带 `bytes`（输出的总字节数）、`elapsedMs`（从开始执行，即取到环境之后，到结束）、`env`（`login` 或 `serve`）。
+- 输出来自用户的命令，是不可信文本，也可能带凭据：客户端按 `textsafe.Reading` 清洗后显示，不进活动日志；serve 不把它写进日志。
+
+**转述**（`shell.forward`）
+
+- `job` 要是这个 serve 里已经结束的作业。还在跑 → `busy`；不存在、或已经不在保留之列 → `not_found`。serve 保留最近 8 个结束的作业的命令、目录、结果和输出（头和 `tail`）。
+- `text` 是英文的一段 Markdown，客户端原样填进输入框：
+  1. `I ran this in <cwd>:`，目录按 Markdown 行内代码写（含反引号时用更长的一串反引号括起来）。
+  2. 空一行，命令放在 `sh` 代码块里。
+  3. 空一行，一句结果：`Exit code <n> after <秒，一位小数> s.`；被信号杀掉时 `Killed by signal <名字> after <秒> s.`；超时 `Timed out after 600 s.`；取消 `Stopped after <秒> s.`。没能启动的作业不能转述（`not_found`）。
+  4. 输出先按 `textsafe.Reading` 清洗（去掉转义序列和不可见字符），再去掉末尾的空白。为空时句子末尾加 ` No output.`，没有代码块。
+  5. 清洗后的输出不超过 200 行、也不超过 16 KiB 时，句子末尾加 ` Output:`，空一行，全文放在 `text` 代码块里。
+  6. 超过时代码块里只放最后 200 行（还超过 16 KiB 就在 UTF-8 字符边界只留最后 16 KiB），句子末尾写 ` Output (last <n> of <总行数> lines; full output in <文件>):`，清洗后的完整输出写进文件，路径也放进结果的 `file`。运行时省略过（超过 256 KiB）的作业，文件里是头、一行 `[… <n> bytes omitted …]`、`tail`，括号里改写 `last <n> lines; the output was too long, its first 256 KiB and last 64 KiB are in <文件>`。
+- 代码块的围栏比内容里最长的一串反引号多一个，至少三个。
+- 文件：`~/.phroura/shell/out/<job>-<UTC 时刻 YYYYMMDDTHHMMSSZ>-<4 位随机十六进制>.txt`，0600，目录 0700，独占创建；同一个作业再转述一次写一个新文件。7 天后由清理删掉（§6.11）。
+- 经 `chat.send` 发送时照常按它的文字规则整理（§6.20）。
+
+**日志。** serve 的日志只记作业的结束状态、退出码、耗时和字节数，不记命令、目录和输出；`shell.complete`、`shell.forward` 不记参数。服务器上的路径一律用 `path` 处理（不变量 1）。新增的方法，不升协议版本。
+
 ## 7. CLI 规范
 
 ### 7.1 命令
@@ -5218,6 +5339,7 @@ agent-browser 的 CLI 和 daemon 之间走 Unix socket，agent 的沙箱开着�
 | 被注入的 agent 派发子 agent | 启动命令只来自终端编译的预设（桌面本机的设置；手机代接、无人代接时是桌面经通道 B 发布到服务器的 `presets.json`，§5.8、§5.9），agent 只能选名字。**不防**能写 `~/.phroura` 的 agent：它改得动 `presets.json`，也换得掉 hook 每次在沙箱外执行的 `~/.phroura/bin/phroura`（ADR-0097）。无人代接只启动免确认的一批，没有回答卡片的方法，agent 冒充不了"允许"；桌面转交的内容和认领文件被伪造，只能让手机按它自己的规则处理一批，或者让卡片提前结束；默认要确认，卡片显示最终命令行；硬上限按连接计；布局和焦点不归 agent 决定。子 agent 的回复按不可信数据处理，委派的声明和事实分开放，文本里标 `(untrusted)`。委派的 check 由父 agent 自己的 CLI 在它自己的沙箱里运行，终端和 serve 从不执行；事实的 git 调用不执行仓库配置的任何程序（§6.12）。`agent.spawn` 不进 Codex 的放行表（ADR-0011），沙箱里的 agent 要经过 Codex 自己的批准。费用不防，只靠上限和界面看得见。 |
 | 被注入的 agent 在仓库里放 hook、过滤器，等用户点提交 | git 的读（§6.8、§6.12）在受控配置视图里跑，不执行仓库配置的任何程序（ADR-0121），凡是自动发生的调用只走读。写（`git.run`）只由用户在 Git 标签里的点击发出，按用户自己的环境执行，hook、过滤器、签名照常运行，和用户在自己的 shell 里敲同一条命令一样：面板没有多开一个口子，也没有防住。在意的用户应该让 agent 的沙箱不能写 `.git`。通道 A 没有 git 的写，agent 不能经终端代办（ADR-0031）。作业输出可能带凭据，只显示在面板里，不进日志。抓取、拉取、推送会运行凭据助手和 `core.sshCommand`，同样只在用户点击时发生，serve 不自动 fetch。 |
 | 被注入的 agent 让用户删错、改错文件（ADR-0059） | 文件的写只由用户在文件浏览和查看器里的点击、按键发出，通道 A 没有这些方法。删除先确认，确认框列出点击那一刻的名字；`fs.run` 逐项核对种类，不跟随符号链接、不跨挂载点，不删 home 和它的祖先。保存前按内容的哈希比对，变了就不写。**不防**：agent 把文件换成符号链接后，用户保存会写到链接指向的文件，查看器写明链接指向哪里；用户有权限删的东西，确认之后都删得掉，和他在 shell 里敲 `rm -rf` 一样。 |
+| 用户在 Chat 里运行的命令（ADR-0134） | `shell.run` 只由用户在 Chat 的命令模式里按下运行时发出。命令模式只由用户的键入和粘贴进入，推荐、recap、撤回的排队、插入这类程序放进输入框的字即使以 `!` 开头也进不了；通道 A 没有这些方法，agent 调不到。按用户自己的环境执行，和用户在自己的 shell 里敲同一条命令一样：没有多开口子，也没有防住。日志不记命令、目录和输出。**不防**：历史和转述时存下的输出落在磁盘上（0600），同 uid 的进程读得到，和 shell 的历史文件一样；输出里有凭据时转述照样填进输入框，发不发由用户决定；手机的钥匙因此更直接地等于一个 shell（ADR-0047 第 6 条）。 |
 
 ---
 
