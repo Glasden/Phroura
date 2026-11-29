@@ -4218,7 +4218,7 @@ Chat 输入框的 `@` 文件候选（ADR-0131 第 4 条）：在窗格里 agent 
 - **结果**：
   - `files` 最多 `limit` 项。路径用 `/` 分隔、相对 `root`，不以 `./` 开头。只列合法 UTF-8、没有控制字符的路径：`-z` 下 git 原样给出文件名，不合格的跳过。
   - `complete` 为 `false` 表示没列全（上面的上限）。
-- **插入**：写法由客户端按 agent 决定（ADR-0131 第 4 条，`proto.Agents` 的 `ChatFileInsert`）。Claude 插 `@相对路径`，Codex、agy 只插相对路径。是图片、agent 又收附件时改成附件，绝对路径是 `root` 加 `/` 加 `path`。
+- **插入**：写法由客户端按 agent 决定（ADR-0131 第 4 条，`proto.Agents` 的 `ChatFileInsert`）。Claude 插 `@相对路径`（有空白或引号时 `@"…"`），Codex、agy 只插相对路径（有空白或反引号时用反引号括起来，同 Markdown 的行内代码）。是图片、agent 又收附件时改成附件，绝对路径是 `root` 加 `/` 加 `path`。
 - 服务器上的路径一律用 `path` 处理（不变量 1）。查询和文件名不进日志和错误信息。新增的方法，不升协议版本。
 
 ## 7. CLI 规范

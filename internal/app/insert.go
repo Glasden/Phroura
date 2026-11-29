@@ -90,26 +90,7 @@ func chatPathText(abs, base string) (string, error) {
 	if !strings.ContainsFunc(p, func(r rune) bool { return unicode.IsSpace(r) || r == '`' }) {
 		return p, nil
 	}
-	return codeSpan(p), nil
-}
-
-// codeSpan is s as a Markdown code span: fenced by a run of backticks longer
-// than any in s, with a space inside each end when s begins or ends with one.
-func codeSpan(s string) string {
-	longest, run := 0, 0
-	for _, r := range s {
-		if r == '`' {
-			run++
-			longest = max(longest, run)
-		} else {
-			run = 0
-		}
-	}
-	fence := strings.Repeat("`", longest+1)
-	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
-		s = " " + s + " "
-	}
-	return fence + s + fence
+	return proto.CodeSpan(p), nil
 }
 
 // insertPath types abs where the user writes to the shown session's agent, from

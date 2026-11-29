@@ -506,7 +506,8 @@ func TestChatFilesValidation(t *testing.T) {
 		{claude, "my docs/a.md", `@"my docs/a.md"`},
 		{claude, "src/", "@src/"},
 		{codex, "src/app.go", "src/app.go"},
-		{codex, "my docs/a.md", "my docs/a.md"},
+		{codex, "my docs/a.md", "`my docs/a.md`"},
+		{codex, "a`b.md", "``a`b.md``"},
 	} {
 		if got := c.spec.ChatFileText(c.path); got != c.want {
 			t.Errorf("%s %q: %q", c.spec.Kind, c.path, got)

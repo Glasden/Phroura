@@ -32,15 +32,39 @@ const (
 )
 
 // ChatFileText is how the composer writes a picked candidate's path: @path for
-// a mention, quoted when it holds whitespace or a quote (§6.13's @"…").
+// a mention, quoted when it holds whitespace or a quote (§6.13's @"…"); the path
+// alone otherwise, in a code span when whitespace or a backtick would blur where
+// it ends (ADR-0131 §4).
 func (s AgentSpec) ChatFileText(p string) string {
 	if s.ChatFileInsert != ChatFileInsertMention {
+		if strings.ContainsFunc(p, func(r rune) bool { return unicode.IsSpace(r) || r == '`' }) {
+			return CodeSpan(p)
+		}
 		return p
 	}
 	if strings.ContainsFunc(p, func(r rune) bool { return unicode.IsSpace(r) || r == '"' }) {
 		return "@\"" + p + "\""
 	}
 	return "@" + p
+}
+
+// CodeSpan is s as a Markdown code span: fenced by a run of backticks longer than
+// any in s, with a space inside each end when s begins or ends with one.
+func CodeSpan(s string) string {
+	longest, run := 0, 0
+	for _, r := range s {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", longest+1)
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
+		s = " " + s + " "
+	}
+	return fence + s + fence
 }
 
 // ChatFilesParams asks for @ candidates under the pane's agent's working
