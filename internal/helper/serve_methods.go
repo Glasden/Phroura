@@ -324,6 +324,18 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.listSecrets()
 		}
+	case proto.MethodSecretEnvInspect:
+		var p proto.SecretEnvInspectParams
+		if err = decodeMethod(req, &p); err == nil {
+			err = s.gitRead(ctx, req, func(readCtx context.Context) (any, error) { return s.inspectSecretEnv(readCtx, p) })
+		}
+	case proto.MethodSecretEnvWrite:
+		var p proto.SecretEnvWriteParams
+		if !utf8.Valid(req.Params) {
+			err = proto.Errorf(proto.CodeInvalidParams, "invalid env file parameters")
+		} else if err = decodeMethod(req, &p); err == nil {
+			result, err = s.writeSecretEnv(p)
+		}
 	case proto.MethodPresetsSet:
 		var p proto.PresetsSetParams
 		if err = decodeMethod(req, &p); err == nil {
@@ -384,13 +396,12 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 // maxCheckCwds bounds the agent.checkCwd requests in progress at once.
 const maxCheckCwds = 16
 
-// maxGitReads bounds the git.changes and git.worktrees requests in progress
-// at once; past it they are refused as rate_limited (§6.8).
+// maxGitReads bounds the background requests that read git in progress at
+// once; past it they are refused as rate_limited (§6.8).
 const maxGitReads = 32
 
-// gitRead answers a git.changes or git.worktrees request in the background:
-// Run hands them over as it reads them (Unqueued), so their time limit
-// counts from now (§6.8).
+// gitRead answers a request in the background. Run hands it over as it reads
+// it (Unqueued), so its time limit counts from now (§6.8).
 func (s *serveState) gitRead(ctx context.Context, req *proto.Request, read func(context.Context) (any, error)) error {
 	if s.gitReads.Add(1) > maxGitReads {
 		s.gitReads.Add(-1)

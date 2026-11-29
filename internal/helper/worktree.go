@@ -1187,9 +1187,11 @@ func (r managedWorktreeRepo) verifyLinkedWorktree(ctx context.Context, dir, bran
 
 // pathIgnored asks git whether rel (relative to dir) is ignored.
 // check-ignore refuses --literal-pathspecs, so run() cannot be used.
-func (g gitRunner) pathIgnored(ctx context.Context, dir, rel string) (bool, error) {
+func (g gitRunner) pathIgnored(ctx context.Context, dir, rel string, options ...string) (bool, error) {
 	args := append([]string{"--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", dir}, g.readFlags...)
-	_, err := g.runCommand(ctx, append(args, "check-ignore", "-q", "--", rel)...)
+	args = append(args, "check-ignore", "-q")
+	args = append(args, options...)
+	_, err := g.runCommand(ctx, append(args, "--", rel)...)
 	if err == nil {
 		return true, nil
 	}

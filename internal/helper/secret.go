@@ -3,6 +3,7 @@ package helper
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 	"slices"
 
 	"phroura/internal/proto"
@@ -24,8 +25,8 @@ func (c *cli) secret(args []string) int {
 	return c.localSecret(args[0], args[1:])
 }
 func (c *cli) secretRequest(args []string) int {
-	const usage = "usage: phroura secret request <NAME>... --why reason [--multiline] [--global] [--ttl S] [--wait S] [--json]"
-	f, err := parseArgs(args, flagSpec{"why": true, "ttl": true, "wait": true, "multiline": false, "global": false, "json": false})
+	const usage = "usage: phroura secret request <NAME>... --why reason [--multiline] [--global] [--ttl S] [--file PATH] [--wait S] [--json]"
+	f, err := parseArgs(args, flagSpec{"why": true, "ttl": true, "wait": true, "file": true, "multiline": false, "global": false, "json": false})
 	if err != nil {
 		return c.usageError(err.Error(), usage)
 	}
@@ -36,6 +37,25 @@ func (c *cli) secretRequest(args []string) int {
 	p := proto.SecretRequestParams{Names: f.args, Why: f.values["why"], Multiline: f.bools["multiline"], Wait: 60}
 	if f.bools["global"] {
 		p.Scope = "global"
+	}
+	if file, given := f.values["file"]; given {
+		_, global := f.bools["global"]
+		_, multiline := f.bools["multiline"]
+		_, ttl := f.values["ttl"]
+		if global || multiline || ttl {
+			return c.usageError("--file cannot be combined with --global, --ttl, or --multiline", usage)
+		}
+		if file == "" {
+			return c.usageError("--file needs a path", usage)
+		}
+		if !path.IsAbs(file) {
+			cwd := c.env.getwd()
+			if !path.IsAbs(cwd) {
+				return c.usageError("relative --file needs a working directory", usage)
+			}
+			file = path.Join(cwd, file)
+		}
+		p.File = path.Clean(file)
 	}
 	if n, given, e := f.seconds("wait", proto.MaxWait); e != nil {
 		return c.usageError(e.Error(), usage)
@@ -69,7 +89,15 @@ func (c *cli) secretRequest(args []string) int {
 }
 func (c *cli) printSecretRequest(r proto.SecretRequestResult) int {
 	for _, s := range r.Secrets {
-		fmt.Fprintf(c.stdout, "provided %s (scope %s, expires %s)\n", s.Name, s.Scope, s.ExpiresAt)
+		if r.File == "" {
+			fmt.Fprintf(c.stdout, "provided %s (scope %s, expires %s)\n", s.Name, s.Scope, s.ExpiresAt)
+			continue
+		}
+		action := "provided"
+		if s.Kept {
+			action = "kept"
+		}
+		fmt.Fprintf(c.stdout, "%s %s (file %s)\n", action, s.Name, r.File)
 	}
 	fmt.Fprintf(c.stdout, "use: %s\n", r.Usage)
 	return 0

@@ -83,7 +83,7 @@ func (c *cli) serve(args []string) int {
 		Handler: s.handle,
 		First:   proto.MethodHello,
 		Unqueued: func(method string) bool {
-			return method == proto.MethodGitChanges || method == proto.MethodGitWorktrees
+			return method == proto.MethodGitChanges || method == proto.MethodGitWorktrees || method == proto.MethodSecretEnvInspect
 		},
 	})
 	err = conn.Run()
@@ -128,6 +128,7 @@ type serveState struct {
 	portsSeen      []proto.Port
 	portsFirstSeen map[proto.PortAddress]string
 	secretMu       sync.Mutex
+	secretEnvMu    sync.Mutex
 	logMu          sync.Mutex
 	maintenance    bool
 	chats          map[string]*chatSubscription
@@ -169,6 +170,7 @@ type serveState struct {
 	gitEnvSource     string
 	gitWorktreeCache worktreeCache
 	gitReads         atomic.Int32
+	envGitReads      atomic.Int32
 	checkCwds        atomic.Int32
 	searchMu         sync.Mutex
 	searches         map[string]tmuxSearchCache

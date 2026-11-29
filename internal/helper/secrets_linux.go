@@ -99,17 +99,25 @@ func (s *serveState) secretScope(root *os.File, scope string, create bool) (*os.
 }
 func cleanScope(scope string) string { return proto.SecretScopeDir(scope) }
 
-func atomicPrivateFile(dir *os.File, name string, b []byte) error {
+func createPrivateTemp(dir *os.File) (*os.File, error) {
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
-		return err
+		return nil, err
 	}
 	temp := ".tmp-" + hex.EncodeToString(random[:])
 	fd, err := syscall.Openat(int(dir.Fd()), temp, syscall.O_WRONLY|syscall.O_CREAT|syscall.O_EXCL|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0600)
 	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), temp), nil
+}
+
+func atomicPrivateFile(dir *os.File, name string, b []byte) error {
+	f, err := createPrivateTemp(dir)
+	if err != nil {
 		return err
 	}
-	f := os.NewFile(uintptr(fd), temp)
+	temp := f.Name()
 	defer os.Remove(path.Join(fdPath(dir), temp))
 	_, err = f.Write(b)
 	if closeErr := f.Close(); err == nil {

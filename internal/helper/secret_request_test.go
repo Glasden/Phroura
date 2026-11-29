@@ -3,6 +3,7 @@ package helper
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -49,6 +50,58 @@ func TestSecretRequestInvalidOffline(t *testing.T) {
 		code, out, _ := runCLI(t, Env{}, append([]string{"secret", "request"}, args...)...)
 		if code != 2 || out != "" {
 			t.Fatal("invalid secret request connected or succeeded")
+		}
+	}
+}
+
+func TestSecretRequestFileCLI(t *testing.T) {
+	const wantFile = "/work/project/config/settings.env"
+	const usage = "values are in " + wantFile + " (mode 600); do not cat, echo, or print the file"
+	terminal := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+		var p proto.SecretRequestParams
+		if req.Method != proto.MethodSecretRequest || req.Decode(&p) != nil || p.Validate() != nil || p.File != wantFile {
+			t.Errorf("wrong file request: %+v", p)
+		}
+		return proto.SecretRequestResult{
+			RequestID: "rq_file",
+			File:      p.File,
+			Secrets:   []proto.RequestedSecret{{Name: "KEPT", Path: p.File, Kept: true}, {Name: "NEW", Path: p.File}},
+			Usage:     usage,
+		}, nil
+	}})
+	env := terminal.env()
+	env.Getwd = func() (string, error) { return "/work/project", nil }
+	code, out, stderr := terminal.runIn(t, env, "secret", "request", "KEPT", "NEW", "--why", "test", "--file", "./unused/../config/settings.env")
+	want := "kept KEPT (file " + wantFile + ")\nprovided NEW (file " + wantFile + ")\nuse: " + usage + "\n"
+	if code != proto.ExitOK || out != want || stderr != "" {
+		t.Fatalf("code = %d, stdout = %q, stderr = %q", code, out, stderr)
+	}
+	env.Getwd = func() (string, error) {
+		return "", errors.New("unavailable")
+	}
+	code, out, _ = terminal.runIn(t, env, "secret", "request", "KEPT", "NEW", "--why", "test", "--file=/work/project//config/./settings.env", "--json")
+	var result proto.SecretRequestResult
+	if code != proto.ExitOK || json.Unmarshal([]byte(out), &result) != nil || result.File != wantFile || result.Usage != usage || len(result.Secrets) != 2 || !result.Secrets[0].Kept || result.Secrets[1].Kept {
+		t.Fatalf("invalid JSON completion: %q", out)
+	}
+}
+
+func TestSecretRequestFileUsage(t *testing.T) {
+	env := Env{Getwd: func() (string, error) { return "", errors.New("unavailable") }}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--file", "/tmp/settings.env", "--global"}, "--file cannot be combined"},
+		{[]string{"--file", "/tmp/settings.env", "--ttl", "60"}, "--file cannot be combined"},
+		{[]string{"--file", "/tmp/settings.env", "--multiline"}, "--file cannot be combined"},
+		{[]string{"--file", "relative.env"}, "relative --file needs a working directory"},
+		{[]string{"--file="}, "--file needs a path"},
+		{[]string{"--file=/tmp/.."}, "invalid secret request parameters"},
+	} {
+		code, out, stderr := runCLI(t, env, append([]string{"secret", "request", "KEY", "--why", "test"}, tc.args...)...)
+		if code != proto.ExitUsage || out != "" || !strings.Contains(stderr, tc.want) || !strings.Contains(stderr, "[--file PATH]") {
+			t.Errorf("%v: code = %d, stdout = %q, stderr = %q", tc.args, code, out, stderr)
 		}
 	}
 }
