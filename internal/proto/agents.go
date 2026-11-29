@@ -134,6 +134,13 @@ type AgentSpec struct {
 	// with a space before Enter. The TUI trims that space when submitting.
 	ChatTerminalPrefixes   string
 	ChatCompletionPrefixes string
+	// ChatCommands: chat.commands lists its / commands and skills, and chat.send
+	// checks them against appendix F's table and that list (§6.20, §6.39).
+	// ChatFiles: chat.files offers @ candidates (§6.40); ChatFileInsert is how
+	// the composer writes one (ChatFileText).
+	ChatCommands   *ChatCommandSpec
+	ChatFiles      bool
+	ChatFileInsert string
 	// ChatTrailingBackslashSpace prevents a final backslash from making Enter insert a newline.
 	ChatTrailingBackslashSpace bool
 	// ChatBeforeRecord says that its conversation starts with the first message sent
@@ -299,6 +306,9 @@ var Agents = []AgentSpec{
 		// A paste that starts with ! turns Claude's box into shell mode, and Enter
 		// runs it (S24, 2.1.323). Its slash commands are Chat's to send.
 		ChatTerminalPrefixes: "!",
+		ChatCommands:         claudeCommands,
+		ChatFiles:            true,
+		ChatFileInsert:       ChatFileInsertMention,
 		Launch:               LaunchConfig{Command: "claude", Resume: "claude --resume {id}", Roots: []string{"~/.claude", "~/.claude-profiles/*"}},
 		Hooks:                true,
 		Sessions:             true,
@@ -345,8 +355,11 @@ var Agents = []AgentSpec{
 		ChatModelCatalog:       true,
 		ChatBeforeRecord:       true,
 		ModelCatalog:           true,
-		ChatTerminalPrefixes:   "/!",
+		ChatTerminalPrefixes:   "/!", // "/" until serve checks commands (§6.20, ADR-0131)
 		ChatCompletionPrefixes: "@$",
+		ChatCommands:           codexCommands,
+		ChatFiles:              true,
+		ChatFileInsert:         ChatFileInsertPath,
 		Launch:                 LaunchConfig{Command: "codex --no-daemon", Resume: "codex --no-daemon resume {id}", Roots: []string{"~/.codex"}},
 		Hooks:                  true,
 		Sessions:               true,
@@ -393,7 +406,9 @@ var Agents = []AgentSpec{
 	{
 		Statusline: StatuslineSpec{Prefix: "{ $HOME/.phroura/bin/phroura statusline agy 2>/dev/null || cat; } | {\n", Suffix: "\n}", Command: "$HOME/.phroura/bin/phroura statusline agy --bar 2>/dev/null || :", EmptyValues: true},
 		Kind:       AgentAgy, Stats: true, Hooks: true, Chat: true, ChatSearch: true, Sessions: true,
+		// "/" stays refused until serve checks commands (§6.20, ADR-0131).
 		ChatSend: true, ChatComposer: true, ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
+		ChatCommands: agyCommands, ChatFiles: true, ChatFileInsert: ChatFileInsertPath,
 		ChatPrompt: true, ChatKeys: true, ChatFill: true, ChatInterrupt: true,
 		SelfWaitingNotify: true, ChatInferInterrupt: true,
 		ChatBeforeRecord: true, ModelCatalog: true, StatuslineWindow: true,

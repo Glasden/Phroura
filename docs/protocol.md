@@ -96,6 +96,7 @@ Windows 本机：Phroura 终端                          服务器
     statusline/<sessionId>          0600  `phroura statusline` 上次报出的值（§7.5），7 天后清理
     statusline/agy-<conversation_id> 0600  `phroura statusline agy` 上次成功上报的连接身份和状态（§7.5），7 天后清理
     context/<sessionId>             0600  `phroura context` 上次报出的值（§7.5），7 天后清理
+    commands/<sessionId>            0600  `phroura commands` 上次写下的命令清单（§7.5，ADR-0131），7 天后清理
     usage/claude-<摘要>             0600  `phroura statusline` 写下的 Claude 额度用量（§7.5，ADR-0043），7 天后清理
     usage/claude-session-<sessionId> 0600 Claude 的每个会话上次报的额度用量（§7.5，ADR-0095），7 天后清理
     usage/agy-<摘要>                0600  agy 的额度用量：`phroura statusline agy` 写（§7.5，ADR-0090），问 agy 问到时 serve 也写（§6.33，ADR-0114），7 天后清理
@@ -1156,6 +1157,8 @@ hello 之后，serve 立即执行一次清理（§6.11），并在后台检查�
 | `chat.sendNow` / `chat.withdraw` | 让 agent 的 TUI 立即发出排着的话；把排着的话撤回客户端的输入框（§6.34，ADR-0098） | — |
 | `chat.keys` | 屏幕还是令牌说的那一屏时，往提示框发白名单里的键（§6.21，ADR-0050） | — |
 | `chat.fill` | 屏幕还是令牌说的那一屏时，把一句话填进提示框自带的输入栏并提交（§6.29，ADR-0083） | — |
+| `chat.commands` | Chat 输入框弹层的 `/` 命令和 skill 清单：每项的类别、参数和运行中怎么处理（§6.39，ADR-0131） | — |
+| `chat.files` | Chat 输入框弹层的 `@` 文件候选：在 agent 的工作目录下按查询模糊匹配（§6.40，ADR-0131） | — |
 | `chat.model` | 切换目标 agent 的模型和思考强度，或打开 OpenCode 首页的原生模型菜单（§6.23） | — |
 | `chat.models` | 读取 Codex 模型目录，或读取当前 Pi、OpenCode TUI 的选择和可选项（§6.16） | — |
 | `chat.image` | 取 Chat 里一条工具结果或用户消息带的图片，分块（§6.17，ADR-0039、0041） | — |
@@ -1837,7 +1840,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 - 删除已过期的 secret；
 - 删除对应 tmux 会话已不存在的 scope（`global` 除外）。只在 tmux 列出了会话、或明确报告没有 tmux 服务器时删；tmux 不可用、超时、权限错误时一律保留；
 - 删除 `uploads/`、`shots/` 中 mtime 超过 7 天的普通文件，以及 mtime 超过 7 天的空目录；不跟随符号链接；
-- 删除 `run/statusline/`（包括 `agy-<conversation_id>`，内容是连接的身份和上次成功报的状态）、`run/context/`、`run/usage/` 中 mtime 超过 7 天的普通文件，不跟随符号链接，不删目录本身；
+- 删除 `run/statusline/`（包括 `agy-<conversation_id>`，内容是连接的身份和上次成功报的状态）、`run/context/`、`run/commands/`、`run/usage/` 中 mtime 超过 7 天的普通文件，不跟随符号链接，不删目录本身；
 - 删除 `run/hookstate/` 中 pid 已经不存在、或 starttime 和 `procStart` 对不上的文件（每次快照也删，§6.5）；
 - 删除 `run/chat/` 中名字里的 pid 已经不存在、并且 mtime 超过 1 小时的锁文件；删之前先用 `LOCK_EX|LOCK_NB` 拿锁，拿不到就留着（§6.20）；
 - 只在 `hello` 后这一次：`claude-plugin/` 存在时把插件文件更新成内嵌的版本，规则同 §7.6 插件目标的写入，所以插件的模块总是和 helper 同一个版本。不存在时不建：插件是用户在 setup 里启用的；
@@ -2158,11 +2161,12 @@ serve 依次做：
 {"offset": 49000, "kind": "toolUse", "toolId": "repl_00000000-0000-4000-a000-000000000003", "tool": "Bash", "summary": "go test ./...", "text": "go test ./...", "nested": true}
 {"offset": 49100, "kind": "toolResult", "toolId": "repl_00000000-0000-4000-a000-000000000003", "text": "ok demo"}
 {"offset": 53000, "kind": "toolUse", "toolId": "s53", "tool": "write_file", "title": "Write the implementation plan", "summary": "/home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25/implementation_plan.md", "text": "ArtifactMetadata: {\"RequestFeedback\":true,\"Summary\":\"Move the login form to the new API in three steps\",\"UserFacing\":true}\nContent: # Plan\n\n1. Move the form.\n\nPath: /home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25/implementation_plan.md\ntoolSummary: Write the implementation plan", "bytes": 26, "agentDir": true, "artifact": {"path": "/home/u/.gemini/antigravity-cli/brain/72cc4f01-c09a-4000-a02a-3f6e97ecec25/implementation_plan.md", "summary": "Move the login form to the new API in three steps", "feedback": true}}
+{"offset": 31500, "at": "2026-11-29T10:37:09.006Z", "kind": "user", "text": "/demo 看看 @src/app.go", "invokes": [{"name": "demo"}], "files": ["src/app.go"]}
 ```
 
 | `kind` | 含义 | 字段 |
 |---|---|---|
-| `user` | 用户消息 | `text`；`images`：图片的个数，图片本身不传，用 `chat.image`（§6.17，省略 `toolId`）取。Claude 的文字去掉开头那串图片占位 `[Image #N]`，只去 `imagePasteIds` 里的 |
+| `user` | 用户消息 | `text`；`images`：图片的个数，图片本身不传，用 `chat.image`（§6.17，省略 `toolId`）取。Claude 的文字去掉开头那串图片占位 `[Image #N]`，只去 `imagePasteIds` 里的；可选的 `invokes`、`files` 是这条消息调用的命令和 skill、引用的文件，见下面"用户行的命令、skill 和文件"（ADR-0131） |
 | `text` | agent 的正文，可以渲染 Markdown | `text`；`fromThinking`：记录里是思考块，适配器判断它是正文（ADR-0023）。内容是改写过的，界面不声称是模型的原话 |
 | `thinking` | 思考 | `text`；`durationMs` |
 | `toolUse` | 工具调用 | `toolId`、`tool`；`summary`：一行摘要，可以空；`text`：输入，纯文本，Bash 只放命令，ExitPlanMode 的非空字符串 `input.plan` 只放计划原文（空或不是字符串时按通用工具输入显示）；可选的 `title` 取任意工具 `input.description` 的非空字符串，和 `summary` 一样取第一个非空行、折叠空白，最多 200 个 rune，空或不是字符串时省略；可选的 `bytes` 给 Write 或下文 agy 的写文件工具，是写入内容字符串截断前的字节数（Claude 取 `input.content`），空内容为 0，没有字符串内容时省略；可选的 `agentDir`、`artifact` 只给 agy 写、改文件的调用，见下文 agy 的来源 |
@@ -2176,6 +2180,25 @@ serve 依次做：
 `toolResult` 的可选字段 `ref` 是这次调用启动的东西在 `agents` 里的 id（ADR-0044）：Claude 取顶层 `toolUseResult.runId`，只在同一个对象的 `taskType` 是 `local_workflow`（`Workflow` 工具的结果）、并且值匹配 `agents` 里 `run` 的格式时带。终端靠它把这一行和 `agents.workflows` 里的一项对上；子代理不用它，`agents.subagents` 的项自己带 `toolId`。Claude 的结果顶层 `toolUseResult.backgroundTaskId` 是字符串、匹配 `^[0-9A-Za-z_-]{1,64}$` 时（在后台运行的 `Bash`），`ref` 是它：这次调用启动的后台任务，终端用它对上 `delegations` 里一轮的 `task`（ADR-0045）。两者都有时取 `runId`。
 
 `task` 提示的 `toolId`、`ref` 和 `task` 对象（ADR-0045）：`toolId` 最长 128 字节，`ref` 匹配上面的格式，不合格的省略。`task` 对象的字段都可选，没有一个时省略整个对象：`status` 是任务怎么结束的，1–32 个 `[a-z_]`（Claude 见过 `completed`、`failed`、`killed`），终端不认识的照普通结束显示；`result` 是任务自己报告的结果（原生子代理最后的回复），最多 4096 字节，在 rune 边界截断，截过时 `resultTruncated` 为 `true`；`tokens`、`toolUses`、`durationMs` 是非负整数的用量。`text` 照旧是一行摘要。
+
+**用户行的命令、skill 和文件**（ADR-0131，S44）。`user` 行的两个可选字段，终端据此把正文里对应的写法画成标签；不认识它们的终端照旧只显示 `text`：
+
+- `invokes`：这条消息调用的命令和 skill，按出现的顺序、去重，最多 8 项。每项 `{"name": "demo"}`，`name` 不带前缀，规则同 §6.39 的 `name`；Codex 的 skill 另带 `"prefix": "$"`，省略是 `/`。
+- `files`：这条消息引用的文件或目录，按出现的顺序、去重，最多 32 项。每项是路径原文：1–4096 字节、合法 UTF-8、没有控制字符，可以是相对路径，目录以 `/` 结尾。不核对存不存在。
+
+来源：
+
+- **Claude**（2.1.332）：
+  - 内容去掉首尾空白后以 `<command-name>` 或 `<command-message>` 开头、`<command-name>` 不空时，**先按命令行解包，再看 `origin`**。`text` 是 `<command-name>` 的内容，`<command-args>` 不空时加一个空格接上；`invokes` 是去掉开头 `/` 的命令名。用户敲的命令和 skill 那一行带 `origin: {"kind": "human"}`，先看 `origin` 的话，这一行会把标签原文当正文显示。
+  - skill 展开的正文是另一条 `isMeta` 的用户记录，照旧不出行。
+  - `files` 取正文里的 `@` 引用：在开头或空白之后的 `@`，后面是 `"…"`（中间没有 `"`）时取引号里的，否则取到下一个空白为止。去掉行号后缀（`#L10-20`、`#10-20`），后缀不进 `files`。以 `agent-` 开头的（子代理）、去掉后缀后为空的不算。
+  - Claude 提交时把这些引用读成 `attachment` 记录，那些行照旧不出行，内容不传。
+  - 打错的命令（`/dem`）只多一行 `type` 为 `system`、`subtype` 为 `informational` 的记录（"Unknown command: /dem. Did you mean /demo?"）。它给 `notice: "info"`，`text` 取 `content`。
+- **Codex**：`UserMessage.content` 里 `type` 为 `skill`、`name` 是字符串的项，按出现的顺序作 `invokes`，带 `prefix: "$"`。`<skill>` 正文在 `response_item` 里，照旧不传。Codex 的 `@` 只是文字，不给 `files`。
+- **agy**（1.5.20）：
+  - `<ADDITIONAL_METADATA>` 里每段 `<SKILL>` 的开头是 `The user has explicitly invoked the (<名字>) skill`，括号里的名字作 `invokes`。
+  - 以 ` is a [File]:` 或 ` is a [Directory]:` 结尾的一行，下一行是绝对路径时作 `files`，目录补 `/`。agy 只给从它自己的弹层选中的项写这一行，Chat 粘贴的 `@路径` 没有（S44）。
+  - `<USER_REQUEST>` 照旧是正文。
 
 **Claude 的工具字段来源**（2.1.319）：`title`、`bytes` 来自 assistant 的 `tool_use.input`；增删行数和差异来自 user 记录顶层的 `toolUseResult`。Edit 的结果带 `structuredPatch`，Write 的结果带 `type`（`create` 或 `update`）、`structuredPatch` 和 `content`；Bash 等任意工具的 `input` 可以带 `description`。这些是没有文档的记录格式，Claude Code 升级后要回归；只解码用到的字段，不读取 `originalFile`，只在新建文件时解码结果的 `content`。
 
@@ -2859,18 +2882,49 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 {"sent": false, "reason": "keys"}
 // Codex 在和弦写进配置之前就启动了，要重开
 {"sent": false, "reason": "restart"}
+// 开面板的命令，或者 Codex、agy 不认识的命令（ADR-0131）
+{"sent": false, "reason": "command"}
+// Codex 运行中的插话里有 $skill，要改用 running: "turn"（ADR-0131）
+{"sent": false, "reason": "turn"}
 ```
 
 **参数。**
 
 - `session`、`agent`：按 `chat.ready` 的规则，作用于 `=<session>:`，即这个会话当前窗口的当前窗格。`agent` 必须有 `proto.Agents` 的 `ChatSend`（`chat.interrupt` 是 `ChatInterrupt`），带附件还要 `ChatAttachments`，否则回 `unsupported`。
-- `text`：可选，合法 UTF-8，不超过 256 KiB。serve 先按 proto 的发送文字规则整理（桌面换到 `chat.send` 之前也用同一个函数）：`\r\n`、`\r` 换成 `\n`；去掉 `\n`、`\t` 以外的控制字符（C0、DEL、C1），尤其是 ESC，它能提前结束括号粘贴，后面的字就当按键执行了；去掉末尾的空白。整理后跳过开头的空白，第一个字符在 agent 的 `ChatTerminalPrefixes` 里时报 `command`，什么都不做（Codex 的 `/`、`!` 留给终端，S16；Claude 的 `!`：粘贴进空输入框就切到 shell 模式，回车即执行，S24）；最后一个词以 `ChatCompletionPrefixes` 里的字符开头时末尾加一个空格，关掉补全（S16）。声明了行尾反斜杠补空格标志的 agent，正文整理后以反斜杠结尾时补一个空格（agy 否则把回车当成换行，不提交）。agy 的保留前缀是 `/`，补全前缀是 `@`，不清草稿。agy 在第一条消息前没有会话和记录，客户端发第一条时不带 `transcriptPath`，serve 照常只发给空闲的空输入框（ADR-0062）。Codex 在第一回合之前也没有记录（它的 hook 到第一回合才发，落盘也就要等到那时），手机发第一条时同样不带，serve 靠 `ChatComposer` 只发给空的输入框（ADR-0069）；桌面照旧走 `chat.ready` 加自己粘贴，参数里本来就没有记录（ADR-0082）。
+- `text`：可选，合法 UTF-8，不超过 256 KiB。serve 先按 proto 的发送文字规则整理（桌面换到 `chat.send` 之前也用同一个函数）：`\r\n`、`\r` 换成 `\n`；去掉 `\n`、`\t` 以外的控制字符（C0、DEL、C1），尤其是 ESC，它能提前结束括号粘贴，后面的字就当按键执行了；去掉末尾的空白。整理后跳过开头的空白，第一个字符在 agent 的 `ChatTerminalPrefixes` 里时报 `command`，什么都不做（Codex 的 `!` 留给终端，S16；Claude 的 `!`：粘贴进空输入框就切到 shell 模式，回车即执行，S24）；以 `/` 开头、或者含 Codex 的 `$skill` 时，再按下面的"命令和 skill"检查（ADR-0131）；最后一个词以 `ChatCompletionPrefixes` 里的字符开头时末尾加一个空格，关掉补全（S16）。声明了行尾反斜杠补空格标志的 agent，正文整理后以反斜杠结尾时补一个空格（agy 否则把回车当成换行，不提交）。agy 没有保留前缀（`/` 按命令名单检查，粘贴的 `!x` 照常交给模型），补全前缀是 `@`，不清草稿。agy 在第一条消息前没有会话和记录，客户端发第一条时不带 `transcriptPath`，serve 照常只发给空闲的空输入框（ADR-0062）。Codex 在第一回合之前也没有记录（它的 hook 到第一回合才发，落盘也就要等到那时），手机发第一条时同样不带，serve 靠 `ChatComposer` 只发给空的输入框（ADR-0069）；桌面照旧走 `chat.ready` 加自己粘贴，参数里本来就没有记录（ADR-0082）。
 - `attachments`：可选，0–20 个服务器上的绝对路径（ADR-0025 的上限），每个 1–4096 字节、合法 UTF-8、不含控制字符，必须是当前用户能读的常规文件（跟随符号链接）。通常是客户端经 SFTP 传到 `uploads/` 下的文件，serve 不限目录：用户自己在文字里也能写任何路径。
 - `text` 整理后为空、又没有附件时回 `invalid_params`。agent 有 `ChatAttachmentsNeedText`（agy：只有附件时按回车什么都不发，附件留在它的输入框上方）时，带附件而 `text` 整理后为空也回 `invalid_params`，什么都不粘贴（ADR-0063）。
 - `transcriptPath`：可选，客户端正在显示的记录。agent 自己记的 `transcriptPath`（§6.5）和它不同时报 `conversation`：`/clear`、`/resume` 之后，发出去的话会落在用户没在看的对话里。agent 不记、读不到时不比较。同一个文件的两种写法不算不同：字面不同时按文件身份（`stat` 的设备号和 inode）比，有一边读不到算不同，别处的副本（比如恢复出来的对话）是另一个文件。agent 的配置目录经符号链接时，hook 给的路径和从 `/proc` 解析出的路径写法不同（ADR-0124 第 3 级实测）。serve 别处比较记录路径（`chat.subscribe` 的排队、agy 的型号面板、Claude 的推荐）也这样比。
 - `running`（可选，ADR-0098）：agent 在运行时也发，值是送达的时机：`step` 是插话，当前工具调用结束后插进这一轮；`turn` 是排到这一轮之后，作为新的一轮。只有 `proto.Agents` 的 `ChatSteer` 为真的 agent 能带，否则回 `unsupported`；`turn` 还要 `ChatSteerTurn`（只有 Codex：Claude 没有单独的键，agy 只有回车能排到这一轮之后），否则回 `invalid_params`，别的值也回 `invalid_params`。agy 的 `step` 是立即送达：正在跑的命令转到后台，这句话作为新的一条用户消息，模型马上看到（ADR-0100）。不带时运行中照旧报 `running`。agent 这时没在运行就照常发（`turn` 也一样：空闲时没有“这一轮之后”）。运行中只收文字，带附件报 `running`。
 
 **Pi 的发送（ADR-0072）。** 要带当前对话的 `transcriptPath`，只收文字，斜杠开头的命令留在终端。serve 拿同一把窗格锁，检查窗格模式、前台和记录路径，然后向 Pi 扩展提交文字。扩展在提交时再检查窗格、会话、加载代次和叶节点；等待、正在运行或有 TUI 草稿时拒绝。确认观察到对应的用户消息才回 `sent: true`。扩展不可用或发送结果不明时回 `unknown`，客户端保留草稿，避免自动重发。Pi 不走下面的粘贴序列。
+
+**命令和 skill**（ADR-0131，S44）。只对有 `proto.Agents` 的 `ChatCommands` 的 agent（Claude、Codex、agy）。
+
+**命令名。** 整理后的正文以 `/` 开头时，`/` 之后到第一个空白为止是命令名，再跳过空白，剩下的是参数。按名字查附录 F 的内置命令表（含别名）和这个窗格的清单（§6.39 的取法）。清单还没有（这个窗格从没取过）时先按 §6.39 取一次；取不到时只认内置命令表。
+
+**放行的规则：**
+
+- **找到了**：
+  - 类别取表或清单的 `kind`，带参数时取 `argKind`（省略同 `kind`）。
+  - `run`、`prompt` 放行。`panel`、`view` 报 `command`：会开面板、确认框的命令从这里发出后，serve 分不清"命令收下了、开着它的面板"和"字卡在输入框里"（S44 的 `waiting` 加 `pasted`）；只画在终端里的输出，Chat 也看不到。
+  - 有 `picker` 的命令由客户端打开自己的选择器（型号、强度经 §6.23），不发到这里。
+  - 表里参数为 `none` 的命令带了参数报 `command`：Codex 会把整句当成普通消息发给模型（`/compact foo`）。
+- **没找到**：
+  - Claude 放行：它自己在记录里写一行 Unknown command（§6.13 的 `info`），不会发给模型。
+  - Codex、agy 报 `command`。Codex 的 `/` 只有内置命令。agy 会把前缀模糊匹配到别的 skill（`/dem` 执行了 `demo`），完全不认识的才当成普通消息发给模型。agy 正文开头连着几个 `/名字`（叠加 skill）时，每个都要找得到。
+- **Codex 补空格**：正文只有命令、没有参数时，末尾补一个空格。命令弹层开着时提交和弦没有反应（S44）。
+- **运行中**（带了 `running`，agent 又在运行）：
+  - 按表或清单的 `running` 放行。`now`、`queued` 放行：Claude 的 `now` 立即执行、不进队列，结果没有 `queued`；`queued` 回合结束后执行。`no` 报 `running`。
+  - Claude 清单里没有的名字照样放行，同空闲。
+  - Codex 的命令只能带 `running: "step"`，带 `turn` 报 `command`。
+  - agy 运行中的命令和 skill 一律报 `running`：`alt+m` 会让它们立即生效，`/compact` 会把正在跑的命令转到后台。排到这一轮之后要走回车加尾随空格的另一条路，这一版不做。
+- **Codex 的 `$skill`**：
+  - 认法：正文里有一个 `$`，它在开头或空白之后，后面紧跟清单里的一个 skill 名，名字后面是空白、标点或结尾，这条消息就含 skill。`$` 后面不是 skill 名的照常发，`$HOME` 只是字。
+  - 清单取不到时，`$` 后面跟 `[A-Za-z0-9_:-]` 的都按 skill 算。
+  - 运行中带 `running: "step"` 时报 `turn`：插话会丢掉 skill 正文（S44），客户端改用 `turn` 再发。
+- **不等离开 `idle`**：类别是 `run` 的命令，按完键、输入框空了就返回，不等 agent 离开 `idle`（下面两个序列的第 7 步）：很多命令不开始回合（同 §6.23）。
+- 桌面自己粘贴的那条路径（ADR-0082：Codex 第一条消息之前）在粘贴前按同样的规则检查，名单用 `chat.commands` 的结果。
 
 **序列。** Claude、Codex、agy 的进程认得提交和弦时改走下面带提交和弦的序列。每一步失败都停下，报对应的 `reason`：
 
@@ -2905,7 +2959,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 - `sent`：按了回车，或者按了提交和弦、TUI 收下了，为 `true`，这时没有 `reason`、`pasted`。
 - `queued`（可选，ADR-0098）：`sent` 为 `true` 时，这句话进了 TUI 的待发队列（带提交和弦的序列第 7 步），省略为 `false`：直接发成了一轮，或者看不出来。客户端照 `chat.rows` 的 `queue`（§6.13）显示待发的，不靠它。
-- `reason`：`sent` 为 `false` 时给。除了 `chat.ready` 的那些，还有 `busy`、`unknown`、`conversation`、`command`、`paste`；第 5 步等不到是 `images`；带提交和弦的序列另有 `keys`（这个进程认不得提交和弦，或者按了没收下）和 `restart`（Codex 要重开）。客户端不认识的值按没发处理。
+- `reason`：`sent` 为 `false` 时给。除了 `chat.ready` 的那些，还有 `busy`、`unknown`、`conversation`、`command`、`paste`；第 5 步等不到是 `images`；带提交和弦的序列另有 `keys`（这个进程认不得提交和弦，或者按了没收下）和 `restart`（Codex 要重开）；`turn` 是 Codex 运行中的插话里有 skill，要改用 `running: "turn"`（见"命令和 skill"）。客户端不认识的值按没发处理。
 - `pasted`：`sent` 为 `false` 时，这次已经有东西贴进了 agent 的输入框（没有按回车）为 `true`，省略为 `false`。回错误（比如 `internal_error`）时没有结果，可能已经贴进去一部分，客户端按 `pasted` 为真处理。客户端把文字留在自己的输入框里，提示用户 agent 的输入框里留着东西；再发一次时第 3 步会清掉它（Claude），没有清空键的 agent 报 `composer`，要回终端处理。
 - 客户端断开时 serve 退出（§6.1），没做的粘贴和回车都不做，已经贴进去的留在输入框里。每张图片最多等 20 秒，带几张图时整个调用可能超过 20 秒的若干倍，客户端的超时按图片数放宽。
 - 残余的竞态：最后一次检查和回车之间只有几毫秒，这时别处开始一轮（终端里有人打字、后台任务的通知叫醒 Claude）才会让回车落到别的东西上；从开始一轮到权限框能收键要 700 ms 以上（S10）。
@@ -3054,7 +3108,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - agy 带 §6.16 的目标（`transcriptPath` 或 `agentPid`）和 `binding`，不带 `agentSessionId`、`nativeMenu`、`ultracode`。普通型号给 `model`（目录里的 `id`，不是 `orchestrator`），`effort` 可选：给了要在这个型号的 `efforts` 里；不给时 serve 发 `/model <id>`，agy 用这个系列自己的默认档位（S33：Argon 是 medium），选择器换型号时就这样发，同 Pi 的"不给档位"。协调者给 `model: "orchestrator"`、`planner`、`executor`，各是 `{"id", "effort"}`：`id` 取 §6.16 `orchestrator` 里对应那一组的项，`effort` 在那一项有 `efforts` 时必须给、要在里面（面板上的档位要逐格按到），不带 `name`；普通型号不能带这两个。`id` 是 1–128 字节的 ASCII 字母、数字和 `._-`，首字节是字母或数字；`effort` 是 `low`、`medium`、`high`、`xhigh`、`max` 之一（`proto.Agents` 的 `ChatEfforts`）。格式不对回 `invalid_params`。拿锁之后 serve 按 §6.16 重读（目录用内存里的，不在时回 `sent: false`、`reason: "unknown"`），算出的 `binding` 不同回 `reason: "changed"`；选的不在目录或那一组候选里、档位不在那一项的 `efforts` 里回 `invalid_params`；和当前完全相同时不发键，回 `sent: true` 和 `current`。
 - 不合规则回 `invalid_params`。
 
-**Claude、Codex 的命令序列。** 同 `chat.send` 的第 1 到第 4 步和第 6 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），再查 `conversation`、`composer`、`draft`，清草稿的规则也一样。生成的命令不查 `ChatTerminalPrefixes`，不加关补全的空格；它只有一行，不查 `paste`。粘贴命令，重查前台、模式和 agent 自己记的状态后 `send-keys -t <pane_id> Enter`（粘贴和按键都发给第 1 步核对过的窗格），立即返回：斜杠命令不开始回合，Claude 可能一直是 `idle`，也可能弹出确认框改成 `waiting`，所以不等它离开 `idle`。Codex 不带 `transcriptPath` 时（第一条消息之前，ADR-0082）例外：按回车之后每 100 毫秒重读一次窗格，直到状态行读出的当前型号、等级或速度（§6.16 按窗格读的读法和目录）有一样和粘贴之前读到的不同，2 秒后不再发起新的读（已经开始的那一次读完为止）；最后一次读得出时结果带 `current`。
+**Claude、Codex 的命令序列。** 同 `chat.send` 的第 1 到第 4 步和第 6 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），再查 `conversation`、`composer`、`draft`，清草稿的规则也一样。生成的命令不查 `ChatTerminalPrefixes` 和命令名单（§6.20），不加关补全的空格；它只有一行，不查 `paste`。粘贴命令，重查前台、模式和 agent 自己记的状态后 `send-keys -t <pane_id> Enter`（粘贴和按键都发给第 1 步核对过的窗格），立即返回：斜杠命令不开始回合，Claude 可能一直是 `idle`，也可能弹出确认框改成 `waiting`，所以不等它离开 `idle`。Codex 不带 `transcriptPath` 时（第一条消息之前，ADR-0082）例外：按回车之后每 100 毫秒重读一次窗格，直到状态行读出的当前型号、等级或速度（§6.16 按窗格读的读法和目录）有一样和粘贴之前读到的不同，2 秒后不再发起新的读（已经开始的那一次读完为止）；最后一次读得出时结果带 `current`。
 
 **agy 的序列**（ADR-0090 第 2 条，S33、S35）。同 `chat.send` 的第 1、2 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），屏幕上 agy 要是空闲（§6.5 的屏幕认法），再查 `conversation`、`composer`、`draft`（agy 没有清空键，有草稿、输入框上方有附件都报 `draft`）。每次按回车之前重查前台、模式和屏幕状态，同 `chat.send` 第 6 步。之后每次读屏都重查进程（启动时刻变了停下）和它所在的对话：拿锁时还没有对话、之后有了，不算换了对话，agy 在第一条消息之前收到 `/model <id>-<effort>` 就会建对话（第 3 级实测；不带参数、打开面板的那一下没单独量过，按同样处理）。
 
@@ -3449,7 +3503,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 
 - `session`、`agent`：按 `chat.ready` 的规则。`agent` 必须有 `proto.Agents` 的 `ChatFill`（目前有 Claude、agy），否则回 `unsupported`。
 - `token`：同 §6.21。
-- `text`：合法 UTF-8，不超过 16 KiB；按 §6.20 的发送文字规则整理（换行统一成 LF，去掉 LF、Tab 以外的控制字符，去掉末尾空白），不查 `ChatTerminalPrefixes`，也不补 `ChatCompletionPrefixes` 的空格：输入栏里的 `!`、`/`、`@` 只是字。整理后为空回 `invalid_params`：空的输入栏上按回车等于取消，什么都没回答（S31）。
+- `text`：合法 UTF-8，不超过 16 KiB；按 §6.20 的发送文字规则整理（换行统一成 LF，去掉 LF、Tab 以外的控制字符，去掉末尾空白），不查 `ChatTerminalPrefixes` 和命令名单（§6.20），也不补 `ChatCompletionPrefixes` 的空格：输入栏里的 `!`、`/`、`@` 只是字。整理后为空回 `invalid_params`：空的输入栏上按回车等于取消，什么都没回答（S31）。
 - **判断**：同 §6.21：拿锁，报 `busy`；模式、前台、agent 自己记的 `waiting`；定位，算令牌，对不上报 `changed`。令牌对上之后，`form` 没有 `input` 报 `noInput`，`input` 有 `text` 报 `draft`，都什么都没按。
 - **序列**，每一步对不上就停，报对应的 `reason`。按键和粘贴都发给核对过的那个窗格（`%<id>`），不按会话名寻址：中途切了活动窗格也不会落到别处。
   1. 按到达输入栏的键（见下面 Claude 的规则），键之间隔 50 ms。
@@ -4008,6 +4062,165 @@ agy 的 swarm 留言板（ADR-0110），给子代理面板里的"留言板"用�
 - `swarm.unsubscribe`：ID 不存在回 `not_found`。返回后不再有它的事件；已经在路上的，终端按 ID 丢掉。订阅一直到退订、通道 B 关闭或 serve 退出，之后不会自己恢复：终端在下一个 serve 上重新订阅，从头收 `reset`。
 - 读放在订阅自己的 worker 里，慢的磁盘不拖住通道 B。内容是不可信文本，同 §6.13。serve 的日志只记 ID 和失败的原因，不记路径和留言。新增的方法，不升协议版本。
 
+### 6.39 `chat.commands`
+
+Chat 输入框的弹层（ADR-0131）要的 `/` 命令和 skill 清单：每项的类别、参数，以及运行中怎么处理。客户端在弹层打开时调用，不轮询（下面的 `refreshing` 除外）。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// chat.commands params
+{"session": "ph-web-1", "agent": "codex"}
+// chat.commands result
+{"commands": [
+  {"name": "model", "kind": "panel", "argKind": "run", "picker": "model", "args": "optional", "hint": "[id] [--reasoning=L] [--speed=T]", "description": "choose what model and reasoning effort to use", "source": "builtin", "running": "now"},
+  {"name": "compact", "kind": "run", "args": "none", "description": "summarize conversation to prevent hitting the context limit", "source": "builtin", "running": "no"},
+  {"name": "review", "kind": "panel", "argKind": "prompt", "args": "optional", "hint": "[instructions]", "description": "review my current changes and find issues", "source": "builtin", "running": "no"},
+  {"name": "status", "kind": "view", "args": "none", "description": "show current session configuration and token usage", "source": "builtin", "running": "now"},
+  {"name": "stop", "aliases": ["clean"], "kind": "run", "args": "none", "description": "stop all background terminals", "source": "builtin", "running": "now"},
+  {"name": "demo", "prefix": "$", "kind": "prompt", "description": "Demo skill", "source": "project", "running": "queued"}
+], "complete": true, "at": "2026-11-29T10:41:20Z"}
+// Claude：插件报的清单，describe 的参数提示和 immediate 已经合并
+{"commands": [
+  {"name": "compact", "kind": "run", "hint": "<instructions>", "description": "…", "source": "builtin", "running": "queued"},
+  {"name": "rename", "kind": "run", "hint": "[name]", "description": "…", "source": "builtin", "running": "now"},
+  {"name": "model", "kind": "panel", "argKind": "run", "picker": "model", "hint": "[model]", "description": "…", "source": "builtin", "running": "now"},
+  {"name": "s44probe:plugskill", "kind": "prompt", "description": "S44 plugin skill", "source": "plugin", "plugin": "s44probe", "running": "queued"}
+], "complete": true, "at": "2026-11-29T10:37:02Z"}
+// Claude 没有插件报的清单
+{"commands": [], "complete": false, "missing": "plugin"}
+// 第一次取 skill 还没完，先给内置命令
+{"commands": [{"name": "model", "kind": "panel", "argKind": "run", "picker": "model", "args": "optional", "source": "builtin", "running": "now"}], "complete": false, "missing": "pending", "refreshing": true}
+// 窗格的进程树里没有这个 agent
+{"reason": "noAgent"}
+```
+
+**参数。** `session`、`agent` 同 `chat.ready`（§6.15）。`agent` 要有 `proto.Agents` 的 `ChatCommands`（Claude、Codex、agy），否则回 `unsupported`。窗格的进程树里没有这个 agent 时，结果只有 `"reason": "noAgent"`。找法同 `chat.ready` 的 `noAgent`，不查前台和模式。
+
+**一项。**
+
+- `name`：不带前缀，1–128 字节，合法 UTF-8，没有空白和控制字符。
+  - `prefix`（可选）：省略是 `/`，Codex 的 skill 是 `$`。
+  - `aliases`（可选）：同样格式的别名，最多 8 个。
+- `kind`：不带参数时的类别，`run`、`prompt`、`panel`、`view` 之一（附录 F 的开头）。`argKind`（可选）是带参数时的类别，省略同 `kind`。
+- `args`（可选）：`none`、`optional`、`required`；省略是不知道（Claude 插件报的、skill）。
+- `hint`（可选）：参数提示，最多 200 字节。`description`（可选）：最多 1 KiB，在 rune 边界截断。两者都是 agent 给的不可信文本。
+- `picker`（可选）：`model`、`effort`、`speed` 之一。客户端打开自己的选择器（模型和强度经 §6.23），不经 `chat.send` 发这条命令，带不带参数都一样。
+- `source`：`builtin`、`user`、`project`、`plugin`、`mcp`、`system`、`admin` 之一。是 `plugin` 时，可选的 `plugin` 是插件名，最多 128 字节。
+- `running`：agent 运行中发这条命令会怎样：`now` 立即执行，`queued` 排到这一轮之后，`no` 不能发（`chat.send` 报 `running`）。Codex 的 skill 是 `queued`：含它的消息运行中要带 `running: "turn"`（§6.20）。
+- 客户端遇到不认识的 `kind`、`picker`、`running` 按不能发处理，遇到不认识的字段跳过。
+
+**结果。**
+
+- `commands`：最多 2048 项，编码后最多 768 KiB，多了丢后面的，`complete` 为 `false`。顺序：Claude 照插件报的；Codex、agy 先内置命令（附录 F 的顺序），再 skill。
+- `complete`：清单全了为 `true`。为 `false` 时 `missing` 说缺了什么：
+  - `plugin`：Claude 的插件没报，或者报的不是这个进程。
+  - `binary`：找不到 `codex` 或 `agy`。
+  - `unsupported`：agy 的版本太老。
+  - `pending`：第一次取还没完。
+  - `failed`：取了，但失败、超时或者输出认不出。
+  - `truncated`：超过上限。
+
+  客户端不认识的值按 `failed` 处理。
+- `at`（可选）：清单里非内置的部分取自什么时候，UTC、精确到秒。Claude 是插件上次写的时刻，Codex、agy 是 serve 取到的时刻。
+- `refreshing`（可选）：为 `true` 时 serve 正在后台重取。弹层还开着时客户端 2 秒后再调一次，直到它不为 `true`。
+
+**Claude。**
+
+- **读哪份**：serve 按 §6.5 读到这个窗格里 Claude 的 `sessionId`，读 `~/.phroura/run/commands/<sessionId>`（`phroura commands` 写的，§7.5）。
+  - 文件要是当前用户拥有的常规文件，不跟随符号链接，不超过 2 MiB；`pid` 等于窗格里的 Claude、`procStart` 等于它 `/proc/<pid>/stat` 的 starttime 才算数。
+  - 读不到、对不上都是 `missing: "plugin"`，`commands` 为空：没有插件就没有清单（ADR-0131 第 3 条），不退回 `stream-json`。
+  - 按文件的修改时间缓存。
+- **每项的字段**：
+  - 按名字查附录 F.1。表里有的取表的 `kind`、`argKind`、`picker`、`aliases`。`source` 是 `builtin` 而表里没有的按 `run`：Claude 本地命令的输出进记录。其余（`user`、`plugin`、`mcp`）是 `prompt`。
+  - `running`：`immediate` 为真是 `now`，否则 `queued`。MCP prompt 没有 describe，按 `queued`。
+  - `hint` 取 `argumentHint`。不给 `args`。
+- **待核对**（第 3 级）：
+  - MCP prompt 在 `$.command.list()` 里的名字带 ` (MCP)` 后缀（S44），去掉后缀再按 `name` 的规则校验；实际要发的写法还没核对。
+  - `user-invocable: false` 的 skill 也在 `list()` 里（S44），describe 标了 `isHidden` 才去掉。没标时照样列出，发出去 Claude 会拒。
+
+**Codex。**
+
+- **内置命令**取附录 F.2。Codex 按型号加的速度档命令（`/fast` 等）不在表里，速度在模型选择器里换（ADR-0102）。
+- **怎么取 skill**：serve 起 `codex app-server`：
+  - 可执行文件同 §6.33 的找法。
+  - 环境是 serve 自己的，去掉 `TMUX`、`TMUX_PANE`；`HOME`、`CODEX_HOME` 换成窗格里 Codex 进程环境里的值（`/proc/<pid>/environ`），没有 `CODEX_HOME` 就不设。
+  - 工作目录是这个进程的 `/proc/<pid>/cwd`，读不到是 `missing: "failed"`。
+  - stdin、stdout 是管道，stderr 丢弃。在自己的会话里（setsid）运行，结束或超时时连它起的进程一起杀。
+- **调用顺序**：
+  1. 发 `initialize`，`clientInfo` 为 `{"name": "phroura", "version": <helper 的版本>}`。
+  2. 收到结果后发 `initialized` 通知。
+  3. 发 `skills/list`，`params` 为 `{"cwds": [<工作目录>]}`。
+  4. 收到结果就关掉 stdin，等它退出，最多 1 秒，之后杀掉。
+
+  从起进程到拿到 `skills/list` 的结果共 5 秒，stdout 每行最多 4 MiB。不带 `--disable plugins`：插件自带的 skill 也要列出来，启动时连一次 GitHub 是 Codex 自己的行为，TUI 每次启动也一样（S44）。
+- **读结果** `result.data[].skills[]`：
+  - `enabled` 为 `false` 的跳过，`name` 不合格的跳过。
+  - `scope` 的 `repo`、`user`、`system`、`admin` 对应 `source` 的 `project`、`user`、`system`、`admin`。名字带 `:` 的是插件的（`<插件>:<名字>`），`source` 为 `plugin`，`plugin` 取冒号前的部分。
+  - 同名的只留一个，按 `repo`、`user`、`system`、`admin` 的顺序取第一个：Codex 在同名时用的也是这个（S44）。
+  - `description` 取原文，`path` 不传。
+- **缓存**：按（`CODEX_HOME`，没有时用 `HOME`；工作目录）缓存 60 秒。同一个键同时只取一次，后来的请求等它。
+  - 有缓存就立即回；缓存过期了，同时在后台重取，结果带 `refreshing`。
+  - 没有缓存时最多等 1.5 秒，等不到先回内置命令，带 `missing: "pending"` 和 `refreshing`。
+
+**agy。**
+
+- **内置命令**取附录 F.3。
+- **怎么取 skill**：serve 运行 `agy -p /skills --output-format json`。
+  - 可执行文件、会话、杀进程、stdin 和 stderr 同 Codex。环境里的 `HOME` 换成窗格里 agy 进程的，工作目录同 Codex。
+  - 先跑 `agy --version`，读法同 §6.33 的第 1 步。低于 1.5.20 时不跑，`missing: "unsupported"`：更老的版本没核对过，可能把它当成一句话、开回合。
+  - 限时 15 秒（实测 4.3 秒），stdout 最多 1 MiB。
+- **读结果**：stdout 要是一个 JSON 对象，`status` 为 `"SUCCESS"`、`num_turns` 为 0、`command.name` 为 `"skills"`，否则是 `missing: "failed"`。读 `command.data.skills[]`：
+  - `name` 不合格的跳过。
+  - TUI 的 `/` 菜单不列的跳过：1.5.20 是 `automation`、`migrate-agent-settings`、`migrate-workflows`，规则不明（S44）。
+  - `builtin` 为真的是 `builtin`；`path` 在 `HOME` 下的是 `user`；其余是 `project`。
+  - `description` 取原文，`path` 不传。
+- **缓存**：按（`HOME`，工作目录）缓存 10 分钟，其余同 Codex。
+- agy 运行中的命令和 skill 一律是 `running: "no"`（§6.20）。
+
+**其余。**
+
+- serve 收下请求后接着处理后面的请求，取完才回复（同 §6.27）。
+- 起的进程的输出、路径和清单内容不进日志和错误信息；日志只记取没取到和原因。
+- 新增的方法，不升协议版本。
+
+### 6.40 `chat.files`
+
+Chat 输入框的 `@` 文件候选（ADR-0131 第 4 条）：在窗格里 agent 的工作目录下，按查询模糊匹配文件和目录。三家共用这一个实现。客户端在弹层打开时、查询变了停 100 ms 之后调用。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// chat.files params：query 不带 @
+{"session": "ph-web-1", "agent": "claude", "query": "srcapp"}
+// chat.files result
+{"root": "/home/u/proj", "files": [
+  {"path": "src/app.go", "match": [0, 1, 2, 4, 5, 6]},
+  {"path": "src/app/", "dir": true, "match": [0, 1, 2, 4, 5, 6]},
+  {"path": "internal/scrape/app_test.go", "match": [9, 10, 11, 16, 17, 18]}
+], "complete": true}
+// 窗格的进程树里没有这个 agent
+{"reason": "noAgent"}
+```
+
+- **参数**：
+  - `session`、`agent` 同 `chat.ready`；`agent` 要有 `proto.Agents` 的 `ChatFiles`（Claude、Codex、agy），否则回 `unsupported`。
+  - `query`：0–256 字节，合法 UTF-8，不含控制字符，否则回 `invalid_params`。
+  - `limit`（可选）：1–50，省略为 20。
+- **根目录**：窗格里这个 agent 进程的 `/proc/<pid>/cwd`。进程找法同 `chat.ready` 的 `noAgent`，找不到时结果只有 `"reason": "noAgent"`。`root` 是根目录的干净的绝对路径；读不到回 `internal_error`。
+- **列文件**：
+  - 根目录在 git 的工作区里时，按 ADR-0121 的受控配置视图，在根目录运行 `git ls-files -z --cached --others --exclude-standard`：路径相对根目录，只列根目录以下的，忽略规则照用户的。子模块只列它的目录本身。
+  - 不在仓库里、服务器上没有 git、git 失败时，从根目录有界地遍历：最多 16 层，跳过名为 `.git` 的目录，不跟随符号链接（链接本身算一个文件）。
+  - 两种方式都最多 20 万项、3 秒，到了就停，`complete` 为 `false`。
+  - 每个文件的上级目录也是候选：`dir` 为 `true`，路径以 `/` 结尾。
+  - 同一个根目录的列表缓存 5 秒，同时只列一次。
+- **匹配**：
+  - 不分大小写，查询里的字符按顺序出现在路径里（子序列）才算。
+  - 分数高的在前。加分的情形：匹配落在最后一段（文件名）上、匹配连续、匹配在一段的开头或 `_-.` 之后。路径越短越好，同分按路径的字典序。
+  - `match` 是匹配上的字符在 `path` 里的位置（按 rune 从 0 数），给客户端高亮。
+  - 查询为空时都算，按路径的段数、再按字典序排，不带 `match`。
+- **结果**：
+  - `files` 最多 `limit` 项。路径用 `/` 分隔、相对 `root`，不以 `./` 开头。只列合法 UTF-8、没有控制字符的路径：`-z` 下 git 原样给出文件名，不合格的跳过。
+  - `complete` 为 `false` 表示没列全（上面的上限）。
+- **插入**：写法由客户端按 agent 决定（ADR-0131 第 4 条，`proto.Agents` 的 `ChatFileInsert`）。Claude 插 `@相对路径`，Codex、agy 只插相对路径。是图片、agent 又收附件时改成附件，绝对路径是 `root` 加 `/` 加 `path`。
+- 服务器上的路径一律用 `path` 处理（不变量 1）。查询和文件名不进日志和错误信息。新增的方法，不升协议版本。
+
 ## 7. CLI 规范
 
 ### 7.1 命令
@@ -4034,6 +4247,7 @@ agy 的 swarm 留言板（ADR-0110），给子代理面板里的"留言板"用�
 | `phroura statusline` | `agent.model`，写 `run/usage/`（§7.5） | ✓（不在线也退出码 0） |
 | `phroura statusline agy [--bar]` | `session.status`（§7.5） | ✓（不在线也退出码 0） |
 | `phroura context` | `agent.context`（§7.5） | ✓（不在线也退出码 0） |
+| `phroura commands` | 写 `run/commands/`，给 `chat.commands` 读（§7.5） | ✗（退出码总是 0） |
 | `phroura spawn <kind> [--preset P] [--cwd D] [--name N] [--resume ID] (--prompt T \| --prompt-file F \| -) [--wait S] [--join [--timeout S]]` | `agent.spawn` | ✓ |
 | `phroura spawn --batch <文件\|-> [--wait S]` | `agent.spawn` | ✓ |
 | `phroura presets` | `agent.presets` | ✓ |
@@ -4146,7 +4360,7 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 4. **注入**：值作为环境变量注入子进程，转发信号，退出码透传子进程的。
 5. **脱敏**：stdout 或 stderr 不是 TTY 时默认开启（agent 的 Bash 工具就属于这种情况）。子进程输出经管道过滤，把长度不少于 6 的值替换为 `[REDACTED:<NAME>]`。`--no-redact` 关闭。脱敏挡不住编码、截断、拆分后的值，它只是减少意外泄露。
 
-### 7.5 `hook`、`statusline` 和 `context`
+### 7.5 `hook`、`statusline`、`context` 和 `commands`
 
 - `phroura hook claude`：从 stdin 读取 Claude Code 的 hook JSON，按 `hook_event_name` 映射到 `session.status`（附录 B）。
 - `phroura hook codex`：有命令行参数时是 Codex 的 `notify`，事件 JSON 是**最后一个参数**；没有参数时是 `hooks.json` 里的命令 hook，从 stdin 读 hook JSON（附录 B）。
@@ -4195,6 +4409,31 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 - **解析**：按 `agent.context` 的规则校验，不合格就不报，不改写、不补字段。
 - **去重**：`~/.phroura/run/context/<sessionId>` 记着上次成功报出的值，一行 JSON：`{"conn": "<token 文件的 inode>-<mtime 的纳秒数>", "pid": <agent 进程号>, "context": {…}}`。`conn`、`pid` 和 `context` 都和这次相同就不连接终端，`pid` 同 `statusline` 的去重。什么时候写、文件和目录的权限、终端不在线时不连接也不写，都同 `statusline` 的去重；`sessionId` 含有 token（不分大小写）时照样报告，但不写缓存。模块每个回合都调用它，这一层让窗口和刻度没变的调用不连接终端（带了 `categories` 之后 `Messages` 每个回合都变，多数回合会报一次，一个回合一次连接）；终端重连后，token 文件变了，下一个回合会再报一次，在那之前 `statusline` 下一次运行就从这个缓存补报（见它的"补报上下文"）。
 
+**`phroura commands`**（ADR-0131）：由 Phroura 插件的模块（§7.6 的插件目标）经 `$.process.run` 调用，stdin 是模块写的一个 JSON 对象。它不连终端，只把清单写给 serve 读（§6.39）。和 hook 一样不写进给 agent 的说明。
+
+```jsonc
+// stdin
+{"sessionId": "8f3c2a1b-0c4d-4e5f-9a6b-7c8d9e0f1a2b", "commands": [
+  {"name": "compact", "description": "…", "source": "builtin", "hint": "<instructions>", "immediate": false},
+  {"name": "rename", "description": "…", "source": "builtin", "hint": "[name]", "immediate": true},
+  {"name": "s44probe:plugskill", "description": "S44 plugin skill", "source": "plugin", "plugin": "s44probe"}
+]}
+```
+
+- **硬性要求**：同 `phroura context`：
+  - 无论成功失败都以退出码 0 退出；stdout、stderr 都不输出任何内容；错误只写 `logs/hook.log`。
+  - stdin 最多读 2 MiB、最多等 300 毫秒，读不完整或者不是一个 JSON 对象就什么都不写。
+- **校验**：
+  - `sessionId` 要过 `proto.ValidAgentSessionID`，否则不写。`commands` 是最多 2048 项的数组。
+  - 每项：`source` 是 `builtin`、`plugin`、`user`、`mcp` 之一。`name` 按 §6.39 的规则校验，`mcp` 的先去掉末尾的 ` (MCP)`。`description` 截到 1 KiB、`hint` 截到 200 字节，都在 rune 边界截。`plugin` 最多 128 字节。`immediate` 是布尔。
+  - 不合格的项跳过，不改写别的字段。同名的只留第一项。
+- **写**：
+  - 从父进程往上找到 agent 进程（同 `statusline` 去重的 `pid`），找不到就不写；再读它 `/proc/<pid>/stat` 的 starttime。
+  - 写 `~/.phroura/run/commands/<sessionId>`，一行 JSON：`{"pid": …, "procStart": …, "at": "<RFC 3339，UTC，精确到秒>", "commands": [...]}`。`pid`、`procStart` 和 `commands` 都和文件里的相同就不写，所以 `at` 是清单上次变的时刻。
+  - 同目录临时文件再 rename，文件 0600。目录不存在时建成 0700；属主和权限不对、或者是符号链接时，不读也不写。
+  - `sessionId` 含有 token（不分大小写）时不写。
+  - 7 天没改的由 serve 删掉（§6.11）。
+
 ### 7.6 `setup`
 
 ```sh
@@ -4236,7 +4475,14 @@ phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--age
   - 终端只接受这几种变更，别的报告整份作废：`wrap`、`unwrap`（pointer 为 `/statusLine/command`，`text`、`suffix` 为 P、S）；`insert`、`delete`（pointer 为 `/statusLine`，值恰好是 `{"type": "command", "command": C}`，`delete` 也可以不给 `text`）；`create`（恰好是上面的新文件）；`keep`（pointer 为 `/statusLine`）。值按 JSON 记号逐个比较，多出的键、重复的键都不算。
 - **Claude 插件**（`--plugin`，ADR-0038）：kind 为 `plugin`，path 是 hook 的那个 `settings.json`，只看顶层的 `extraKnownMarketplaces` 和 `enabledPlugins`。M 是 `{"source": {"source": "directory", "path": "<home>/.phroura/claude-plugin"}}`（绝对路径，不用 `$HOME`），是 `extraKnownMarketplaces` 里键 `phroura` 的值；E 是 `enabledPlugins` 里键 `phroura@phroura` 的值 `true`。2.1.322 实测（spike S20）：只写这两项，新启动的 Claude 直接加载，不弹确认；它自己在配置目录的 `plugins/known_marketplaces.json` 记下这个 marketplace，那是 Claude 的文件，setup 不写也不删。
   - **插件文件**在 `~/.phroura/claude-plugin/`：`.claude-plugin/marketplace.json`、`phroura/.claude-plugin/plugin.json`、`phroura/hooks/hooks.json`、`phroura/hooks/context.ts`，内容是 helper 内嵌的。这是 Phroura 的目录，不是用户的配置，不进变更。写入时先把这四个文件更新成内嵌的版本（目录 0700、文件 0600，相同的不写，同目录临时文件再 rename），再改 `settings.json`；目录或文件是符号链接、属主不对、写不好时报 `error`、不改 `settings.json`，免得 Claude 找不到 marketplace。serve 也会更新它（§6.11）。撤销不删这个目录：别的配置目录可能还指着它，留着也不会被加载。
-  - **模块**（`context.ts`）在 `session.start`、`session.measure`、`command.run`、`config.set` 之后各取一次 `$.session.id()` 和 `$.session.usage({breakdown: 'summary'})`，写成 `agent.context` 的 params（breakdown 的 `categories` 每项只取 `name`、`tokens`、`kind`），交给 `$.process.run(["<HOME>/.phroura/bin/phroura", "context"])` 的 stdin。`session.measure` 每个主线程回合一次，有时只报 `cost` 变了，所以不看 `changed`；`session.start` 每个进程只有一次，`/clear`、`/resume` 换会话 ID 时只有 `command.run`；`/model` 之后 `config.set` 当场就能取到新阈值（S20）。模块不记上次报的值，去重在 `phroura context`（§7.5）。先 `await next(e)`，上报放进 `$.clock.after(0, …)`，一次只跑一个，不让命令和回合等它；出错就算了。不改任何事件，不画界面，不读别的。
+  - **模块**（`context.ts`）在 `session.start`、`session.measure`、`command.run`、`config.set` 之后各取一次 `$.session.id()` 和 `$.session.usage({breakdown: 'summary'})`，写成 `agent.context` 的 params（breakdown 的 `categories` 每项只取 `name`、`tokens`、`kind`），交给 `$.process.run(["<HOME>/.phroura/bin/phroura", "context"])` 的 stdin。`session.measure` 每个主线程回合一次，有时只报 `cost` 变了，所以不看 `changed`；`session.start` 每个进程只有一次，`/clear`、`/resume` 换会话 ID 时只有 `command.run`；`/model` 之后 `config.set` 当场就能取到新阈值（S20）。模块不记上次报的值，去重在 `phroura context`（§7.5）。先 `await next(e)`，上报放进 `$.clock.after(0, …)`，一次只跑一个，不让命令和回合等它；出错就算了。
+  - **命令清单**（ADR-0131，S44）：
+    - 什么时候报：`session.start` 之后，`command.describe` 之后（都要等到 1 秒内没有新的 describe），以及 `command.run` 之后 `$.session.id()` 变了（`/clear`、`/resume`）时。
+    - 怎么报：调 `$.command.list()`，按名字合并 describe 记下的 `argumentHint`、`isHidden`、`immediate`，去掉 `isHidden` 的，写成 `phroura commands` 的 stdin（§7.5），经 `$.process.run(["<HOME>/.phroura/bin/phroura", "commands"])` 交出。
+    - describe 事件只记命令名和这三项：先 `await next(e)`，不改事件。describe 在启动时对每个命令触发一次，`$.ui.invalidate('command.describe')` 后全部重发，中途加的 skill 会自己补一次，所以模块不主动 invalidate。
+    - 拿不到 `$.command`（Early Access 的接口变了、旧版本）就不报。
+    - 上报同样放进 `$.clock.after(0, …)`、一次只跑一个，和上下文的上报共用这个队列；出错就算了。
+  - 不改任何事件，不画界面，除了上面这些不读别的。
   - 状态：M、E 都在：`ok`。文件不存在：`missing`、action `create`，新建只含 `{"extraKnownMarketplaces": {"phroura": M}, "enabledPlugins": {"phroura@phroura": true}}` 的文件，格式同 hook 的新文件。缺哪个插哪个：`missing`、action `update`；对象在就插进对象末尾（pointer `/extraKnownMarketplaces/phroura`、`/enabledPlugins/phroura@phroura`），对象不在就在顶层对象末尾插入只含这个键的对象（pointer `/extraKnownMarketplaces`、`/enabledPlugins`），插入规则同 hook。
   - `extraKnownMarketplaces.phroura` 存在而值和 M 不同：`conflict`，message `phroura marketplace is taken`，不写。`enabledPlugins["phroura@phroura"]` 为 `false`：`conflict`，message `plugin turned off in Claude`：用户在 Claude 的 `/plugin` 里关掉了它，Phroura 不替用户打开。两个键所在的值不是对象、`phroura@phroura` 的值不是布尔，或者重复的键：`error`。
   - 撤销：`extraKnownMarketplaces.phroura` 的值等于 M 时删掉；`enabledPlugins["phroura@phroura"]` 是布尔、且 marketplace 那个键不在或等于 M 时删掉，不论真假。只删成员，对象因此变空时留下 `{}`。
@@ -5164,3 +5410,149 @@ ESC ] 7717 ; phroura ; <base64url(JSON-RPC 通知)> ESC \
 6. **多个配置目录下的恢复**：claudeswitch 这类在多个 `CLAUDE_CONFIG_DIR` 之间轮换的工具，恢复另一个目录里记录的会话时，是否要显式指定目录（比如恢复命令支持 `{root}` 占位，写成 `CLAUDE_CONFIG_DIR={root} command claude --resume {id}`，或者用工具自己的参数），需要在做 `sessions.list` 时实测。还要确认这类工具同步配置时会不会覆盖 Phroura 写入的 hook。
 7. **`input` 被吞掉**：`tmux.newSession` 的 `input` 在 shell 读完配置前就进了输入缓冲（ADR-0006）。实测（`spikes/07-spawn`）：只是慢不会丢，3 秒的 rc 之后跑一次；rc 读了 tty 或 `tcflush` 时整行丢失，在 rc 开头做就是竞态。`agent.launch` 有 `launch_failed` 兜底（§6.12），普通的 `tmux.newSession` 还没有，有用户遇到再改成等窗格出现提示符才发。
 8. **`send`**：往活着的子 agent 发新一轮（ADR-0016）。原生通道都能送进可见窗格、不回答批准框：Claude 的收件箱 socket 帧格式没公开，接收方是 bypass 模式时消息会被扣下弹审批框；`codex queue --thread` 是实验性的，约 5 秒延迟，线程已退出时仍报成功。两边稳定后再定。
+
+---
+
+## 附录 F：内置命令表（ADR-0131）
+
+`chat.commands`（§6.39）和 `chat.send` 的命令检查（§6.20）用的内置命令表，`internal/proto` 里每个 agent 一张，测试核对它和这里一致。每张表写着取自哪个版本。agent 升级后表可能缺新命令：缺的不列、不能发（Claude 除外，见 F.1），不会发错。
+
+**类别：**
+
+- `run`：直接执行。
+- `prompt`：展开成提示词发给模型。
+- `panel`：要在终端里操作。包括开面板或确认框的命令、只改终端自己的显示和输入的命令、会让 agent 退出或登出的命令。
+- `view`：输出只画在终端里。
+
+`run`、`prompt` 能从 Chat 发，`panel`、`view` 不能（客户端写"到终端里用""到终端里看"）。"带参数"一栏是带了参数之后的类别，省略同不带参数。`picker` 写客户端打开哪个原生选择器，这样的命令不经 `chat.send` 发。
+
+### F.1 Claude（2.1.332）
+
+清单本身来自插件（§6.39），这张表只改清单里内置命令的类别和别名。表里没有的内置命令按 `run` 算：Claude 本地命令的输出写进记录（§6.13 的 `command`），Chat 看得到。不给 `args`，参数不合法时 Claude 自己会拒，说明同样进记录。运行中按插件报的 `immediate`（§6.39），不在这里。
+
+- **`panel`，带参数也是**：`access`、`add-dir`、`artifacts`、`auto-mode-setup`、`autofix-pr`、`background`（`bg`）、`btw`、`bug`、`cd`、`chrome`、`cloud-plugins`、`context`、`copy`、`daemon`、`design-login`、`desktop`、`diff`、`exit`（`quit`）、`extra-usage`、`feedback`、`fork`、`hooks`、`ide`、`import`、`install-github-app`、`keybindings`、`limit-reset`、`login`、`logout`、`memory`、`mobile`、`passes`、`permissions`、`plugin`、`powerup`、`privacy-settings`、`pro-trial-expired`、`rate-limit-options`、`release-notes`、`remote-control`（`rc`）、`remote-env`、`restart`、`rewind`、`scroll-speed`、`session`、`setup-bedrock`、`setup-vertex`、`skill-doctor`、`skills`、`status`、`stickers`、`tasks`、`teleport`、`terminal-setup`、`theme`、`tui`、`ultraplan`、`ultrareview`、`upgrade`、`usage`、`usage-credits`、`use-case`、`vim`、`voice`、`web-setup`、`workflows`。
+  - `cd`、`add-dir` 带路径也可能弹信任框：S44 里 `/cd /tmp` 报了 `waiting` 加 `pasted`。
+- **`panel`，带参数是 `run`**：`advisor`、`autocompact`、`config`（`settings`）、`export`、`goal`、`help`、`mcp`、`resume`（`continue`）、`sandbox`。
+- **有原生选择器**：不带参数是 `panel`，带参数是 `run`：
+  - `model`：`picker: model`。
+  - `effort`：`picker: effort`。
+  - `fast`：`picker: speed`。
+- **`plan`**：`run`（切到计划模式），带参数是 `prompt`；参数恰好是 `open` 时是 `panel`。
+- **`prompt`**：
+  - 命令：`init`、`insights`、`security-review`、`statusline`、`team-onboarding`。
+  - 内置的 skill：`artifact-capabilities`、`artifact-diagramming`、`batch`、`claude-api`、`claude-approvals`、`claude-code-docs`、`claude-in-chrome`、`code-review`（`review`）、`commit`、`dataviz`、`debug`、`design`、`design-sync`、`doctor`（`checkup`）、`explain-usage`、`fewer-permission-prompts`、`loop`（`proactive`）、`motion`、`plugin-authoring`、`pr`、`run`、`run-skill-generator`、`schedule`（`routines`）、`send-to-project`、`setup-claude`（`setup-cowork`）、`ship`、`simplify`、`slides`、`update-config`、`verify`、`workflow-authoring`。
+
+### F.2 Codex（0.172.0，Linux）
+
+按 TUI 弹层的顺序。"运行中"取 `available_during_task`：`now` 为真，`no` 为假。`resume` 例外：它为真，但运行中被拒并清空输入框（S44），所以记 `no`。只在调试构建里有的 `rollout`、`test-approval`，只在 macOS、Windows 有的 `app`，弹层不显示的 `debug-m-drop`、`debug-m-update`，都不列。skill 不在这里，见 §6.39。
+
+| 命令 | 参数 | 不带参数 | 带参数 | 运行中 |
+|---|---|---|---|---|
+| `model` | 可选 | `panel` | `run`，`picker: model` | `now` |
+| `presets` | 无 | `panel` | | `now` |
+| `daybreak` | 无 | `panel` | | `now` |
+| `ide` | 可选 | `panel` | | `now` |
+| `permissions` | 可选 | `panel` | `run` | `now` |
+| `keymap` | 可选 | `panel` | | `no` |
+| `vim` | 无 | `panel` | | `no` |
+| `setup-default-sandbox` | 无 | `panel` | | `no` |
+| `experimental` | 无 | `panel` | | `no` |
+| `approve` | 无 | `panel` | | `now` |
+| `memories` | 无 | `panel` | | `no` |
+| `skills` | 无 | `panel` | | `now` |
+| `import` | 无 | `panel` | | `no` |
+| `hooks` | 无 | `panel` | | `now` |
+| `review` | 可选 | `panel` | `prompt` | `no` |
+| `rename` | 可选 | `panel` | `run` | `now` |
+| `new` | 可选 | `run` | | `no` |
+| `archive` | 无 | `panel` | | `now` |
+| `delete` | 无 | `panel` | | `no` |
+| `resume` | 可选 | `panel` | `run` | `no` |
+| `fork` | 可选 | `run` | | `no` |
+| `worktree` | 无 | `panel` | | `no` |
+| `init` | 无 | `prompt` | | `no` |
+| `compact` | 无 | `run` | | `no` |
+| `config` | 无 | `panel` | | `no` |
+| `recap` | 无 | `run` | | `no` |
+| `plan` | 可选 | `run` | `prompt` | `no` |
+| `voice` | 可选 | `panel` | | `now` |
+| `goal` | 可选 | `panel` | `run` | `now` |
+| `agents` | 无 | `panel` | | `now` |
+| `side` | 可选 | `panel` | | `now` |
+| `btw` | 可选 | `panel` | | `now` |
+| `copy` | 无 | `panel` | | `now` |
+| `export` | 可选 | `panel` | `run` | `no` |
+| `raw` | 可选 | `panel` | | `now` |
+| `tui` | 无 | `panel` | | `no` |
+| `diff` | 无 | `view` | | `now` |
+| `mention` | 无 | `panel` | | `now` |
+| `status` | 无 | `view` | | `now` |
+| `daemon` | 无 | `panel` | | `now` |
+| `rc`（`remote`） | 可选 | `panel` | | `now` |
+| `warnings` | 无 | `panel` | | `now` |
+| `cd` | 可选 | `panel` | `run` | `no` |
+| `pwd`（`cwd`） | 可选 | `view` | | `now` |
+| `usage` | 可选 | `panel` | | `now` |
+| `debug-config` | 无 | `view` | | `now` |
+| `title` | 可选 | `panel` | | `now` |
+| `statusline` | 可选 | `panel` | | `now` |
+| `theme` | 无 | `panel` | | `no` |
+| `pets`（`pet`） | 可选 | `panel` | | `no` |
+| `mcp` | 可选 | `view` | `panel` | `now` |
+| `apps` | 无 | `panel` | | `now` |
+| `plugins` | 无 | `panel` | | `now` |
+| `logout` | 无 | `panel` | | `no` |
+| `quit` | 无 | `panel` | | `now` |
+| `exit` | 无 | `panel` | | `now` |
+| `feedback` | 无 | `panel` | | `now` |
+| `ps` | 无 | `view` | | `now` |
+| `stop`（`clean`） | 无 | `run` | | `now` |
+| `clear` | 可选 | `run` | | `no` |
+| `subagents` | 无 | `panel` | | `now` |
+
+### F.3 agy（1.5.20）
+
+按 `/help` 的顺序列本地命令，系统命令在后。运行中一律 `no`（§6.20）。`help` 只列本地的那个：系统命令里的同名项被它挡住。`swarm` 是内置 skill，在 `-p /skills` 的清单里；参数以 `board` 开头时是开留言板的面板，按 `panel` 算。
+
+| 命令 | 参数 | 不带参数 | 带参数 |
+|---|---|---|---|
+| `add-dir` | 必填 | `view` | `run` |
+| `agents` | 无 | `panel` | |
+| `artifact` | 无 | `panel` | |
+| `btw` | 必填 | `view` | `panel` |
+| `changelog` | 无 | `panel` | |
+| `clear`（`new`） | 无 | `run` | |
+| `codesearch`（`cs`、`search`） | 可选 | `panel` | |
+| `config`（`settings`） | 无 | `panel` | |
+| `context` | 无 | `panel` | |
+| `copy` | 可选 | `panel` | |
+| `credits` | 无 | `panel` | |
+| `diff` | 无 | `panel` | |
+| `effort` | 可选 | `panel` | `run`，`picker: effort` |
+| `exit`（`quit`） | 无 | `panel` | |
+| `feedback` | 无 | `panel` | |
+| `fork`（`branch`） | 可选 | `run` | |
+| `help` | 可选 | `panel` | |
+| `hooks` | 无 | `panel` | |
+| `keybindings` | 无 | `panel` | |
+| `logout` | 无 | `panel` | |
+| `mcp` | 无 | `panel` | |
+| `model` | 可选 | `panel` | `run`，`picker: model` |
+| `open` | 必填 | `panel` | |
+| `permissions` | 无 | `panel` | |
+| `plugin` | 可选 | `panel` | |
+| `projects` | 无 | `panel` | |
+| `record` | 无 | `panel` | |
+| `remote-control` | 可选 | `panel` | |
+| `rename` | 必填 | `view` | `run` |
+| `resume`（`switch`、`conversation`） | 可选 | `panel` | `run` |
+| `rewind`（`undo`） | 无 | `panel` | |
+| `skills` | 可选 | `panel` | `run`（只有 `reload`；别的参数是 `panel`） |
+| `statusline` | 可选 | `panel` | |
+| `tasks` | 无 | `panel` | |
+| `thinking` | 可选 | `panel` | |
+| `title` | 可选 | `panel` | |
+| `usage`（`quota`） | 无 | `panel` | |
+| `voice` | 可选 | `panel` | |
+| `compact` | 可选 | `run` | |
+| `goal`、`schedule`、`browser`、`computer`、`browser-vision`、`plan`、`grill-me`、`teamwork`、`learn`、`boost`、`deepagent`、`review-agent` | 可选 | `prompt` | |

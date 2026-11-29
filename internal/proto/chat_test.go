@@ -59,6 +59,10 @@ func TestChatProtocolVectors(t *testing.T) {
 		if p, ok := v.(interface{ Validate() *Error }); ok && p.Validate() != nil {
 			t.Fatalf("invalid vector %s", line)
 		}
+		if row, ok := v.(*ChatRow); ok && (!ValidChatRowInvokes(row.Invokes) || !ValidChatRowFiles(row.Files) ||
+			(row.Invokes != nil || row.Files != nil) && row.Kind != ChatKindUser) {
+			t.Fatalf("invalid row references %s", line)
+		}
 		if event, ok := v.(*chatVectorEnvelope); ok {
 			if err := event.Params.Validate(); err != nil {
 				t.Fatalf("invalid event vector %s: %v", line, err)
@@ -79,7 +83,7 @@ func TestChatProtocolVectors(t *testing.T) {
 		}
 		count++
 	}
-	if count != 63 {
+	if count != 64 {
 		t.Fatalf("got %d vectors, review section coverage", count)
 	}
 }

@@ -13,6 +13,7 @@ const (
 	ChatReasonUnknown          = "unknown"
 	ChatReasonConversation     = "conversation"
 	ChatReasonCommand          = "command"
+	ChatReasonTurn             = "turn" // Codex: a step holding a skill; send a turn (§6.20)
 	ChatReasonPaste            = "paste"
 	ChatReasonChanged          = "changed"
 	ChatReasonNoInput          = "noInput"

@@ -3,6 +3,7 @@ package helper
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -432,12 +433,15 @@ func openCodeRowsFrom(rows []proto.ChatRow, start int64) []proto.ChatRow {
 	return rows[i:]
 }
 
+// openCodeRowSame compares rows by content: they hold slices since ADR-0131.
+func openCodeRowSame(a, b proto.ChatRow) bool { return reflect.DeepEqual(a, b) }
+
 func openCodeRowsChanged(old, next []proto.ChatRow, end int64) int64 {
 	for i, row := range old {
 		if i == len(next) {
 			return row.Offset
 		}
-		if row != next[i] {
+		if !openCodeRowSame(row, next[i]) {
 			return min(row.Offset, next[i].Offset)
 		}
 	}

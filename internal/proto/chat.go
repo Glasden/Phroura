@@ -309,6 +309,10 @@ type ChatRow struct {
 	// Artifact is the document for the user that a call writing files wrote, as
 	// agy marks it (ADR-0110 §8).
 	Artifact *ChatArtifact `json:"artifact,omitempty"`
+	// Invokes and Files are the commands, skills and files a user row names
+	// (§6.13, ADR-0131): ValidChatRowInvokes, ValidChatRowFiles.
+	Invokes []ChatInvoke `json:"invokes,omitempty"`
+	Files   []string     `json:"files,omitempty"`
 }
 
 // ChatArtifact is a document an agent wrote for the user to read (§6.13): where it
