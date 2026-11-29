@@ -59,6 +59,8 @@ type Env struct {
 	startUnattended func(Env, string) error
 	// startStats launches a detached stats process. Tests may inject it.
 	startStats func(Env) error
+	// shellHistoryKey lets tests simulate a slow .git lookup.
+	shellHistoryKey func(string) string
 }
 
 func (e Env) getenv(key string) string {

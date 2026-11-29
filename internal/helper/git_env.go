@@ -194,32 +194,58 @@ func (r *loginEnvReader) Read(p []byte) (int, error) {
 }
 
 func (s *serveState) gitEnvironment(connectionCtx, jobCtx context.Context) ([]string, string, bool) {
-	s.gitEnvOnce.Do(func() {
-		s.gitEnvReady = make(chan struct{})
+	env := s.loadLoginEnv(connectionCtx, jobCtx, true)
+	if env == nil {
+		return nil, "", false
+	}
+	return gitWriteEnv(env.values), env.source, true
+}
+
+type serveLoginEnv struct {
+	values []string
+	source string
+	reason string
+}
+
+// Results are immutable and published atomically so completion can use them
+// without initiating a probe or waiting for the user's shell startup files.
+func (s *serveState) loadLoginEnv(connectionCtx, jobCtx context.Context, forGit bool) *serveLoginEnv {
+	s.loginEnvOnce.Do(func() {
+		s.loginEnvReady = make(chan struct{})
 		if !s.worker(connectionCtx, func() {
-			defer close(s.gitEnvReady)
+			defer close(s.loginEnvReady)
+			var env serveLoginEnv
 			exe, err := os.Executable()
 			if err != nil {
-				s.gitEnvSource = proto.GitEnvServe
+				env.source, env.reason = proto.GitEnvServe, "executable unavailable"
 				if s.cli.env.Environ != nil {
-					s.gitEnv = cleanLoginEnv(s.cli.env.Environ())
+					env.values = cleanLoginEnv(s.cli.env.Environ())
 				}
-				s.diagnostic("git environment fallback: executable unavailable")
-				return
+			} else {
+				env.values, env.source, env.reason = resolveLoginEnv(connectionCtx, s.cli.env, exe)
 			}
-			var reason string
-			s.gitEnv, s.gitEnvSource, reason = resolveLoginEnv(connectionCtx, s.cli.env, exe)
-			if reason != "" {
-				s.diagnostic("git environment fallback: " + reason)
+			if forGit {
+				s.logGitEnvFallback(env.reason)
 			}
+			s.loginEnv.Store(&env)
 		}) {
-			close(s.gitEnvReady)
+			close(s.loginEnvReady)
 		}
 	})
 	select {
 	case <-jobCtx.Done():
-		return nil, "", false
-	case <-s.gitEnvReady:
-		return gitWriteEnv(s.gitEnv), s.gitEnvSource, true
+		return nil
+	case <-s.loginEnvReady:
+		env := s.loginEnv.Load()
+		if forGit && env != nil {
+			s.logGitEnvFallback(env.reason)
+		}
+		return env
+	}
+}
+
+func (s *serveState) logGitEnvFallback(reason string) {
+	if reason != "" {
+		s.gitEnvLogOnce.Do(func() { s.diagnostic("git environment fallback: " + reason) })
 	}
 }

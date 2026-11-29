@@ -152,6 +152,30 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		} else if err = decodeMethod(req, &p); err == nil {
 			result, err = s.chatFiles(ctx, req, p.ChatFilesParams)
 		}
+	case proto.MethodShellRun:
+		var p proto.ShellRunParams
+		if !validShellJSON(req.Params) {
+			err = proto.Errorf(proto.CodeInvalidParams, "invalid method parameters")
+		} else if err = decodeMethod(req, &p); err == nil {
+			result, err = s.shellRun(ctx, req, p)
+		}
+	case proto.MethodShellCancel:
+		var p proto.ShellCancelParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.shellCancel(p)
+		}
+	case proto.MethodShellComplete:
+		var p shellCompleteRequest
+		if !validShellJSON(req.Params) {
+			err = proto.Errorf(proto.CodeInvalidParams, "invalid method parameters")
+		} else if err = decodeMethod(req, &p); err == nil {
+			result, err = s.shellComplete(ctx, req, p.ShellCompleteParams)
+		}
+	case proto.MethodShellForward:
+		var p proto.ShellForwardParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.shellForward(ctx, req, p)
+		}
 	case proto.MethodAgentModels:
 		var p proto.AgentModelsParams
 		if err = decodeMethod(req, &p); err == nil {

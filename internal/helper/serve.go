@@ -99,6 +99,7 @@ func (c *cli) serve(args []string) int {
 	s.stopStandin(nil, "")
 	s.stopGitJobs()
 	s.stopFSJobs()
+	s.stopShellJobs()
 	s.workers.Wait()
 	if err != nil {
 		return c.fail(proto.Errorf(proto.CodeInternalError, "channel B transport failed"))
@@ -161,13 +162,15 @@ type serveState struct {
 	fsJobs           map[string]*fsJob
 	fsNext           uint64
 	fsConfig         fsRunConfig
+	shell            shellJobs
+	shellPaths       shellPathCache
 	gitMu            sync.Mutex
 	gitJobs          map[string]*gitJob
 	gitNext          uint64
-	gitEnvOnce       sync.Once
-	gitEnvReady      chan struct{}
-	gitEnv           []string
-	gitEnvSource     string
+	loginEnvOnce     sync.Once
+	loginEnvReady    chan struct{}
+	loginEnv         atomic.Pointer[serveLoginEnv]
+	gitEnvLogOnce    sync.Once
 	gitWorktreeCache worktreeCache
 	gitReads         atomic.Int32
 	envGitReads      atomic.Int32

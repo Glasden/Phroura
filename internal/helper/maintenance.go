@@ -69,6 +69,7 @@ func (s *serveState) cleanup(ctx context.Context) {
 		cleanupOldRoot(ctx, dir, s.cli.env.now().Add(-7*24*time.Hour))
 		dir.Close()
 	}
+	s.cleanupShellOutput(ctx, base)
 	s.cleanupStatusline(ctx, base)
 	s.cleanupReportCache(ctx, base, "context")
 	s.cleanupReportCache(ctx, base, "commands")
@@ -107,11 +108,33 @@ func (s *serveState) cleanupReportCache(ctx context.Context, base *os.Root, kind
 		}
 		defer unlock()
 	}
+	cleanupOldFiles(ctx, root, dir, s.cli.env.now().Add(-7*24*time.Hour))
+}
+
+func (s *serveState) cleanupShellOutput(ctx context.Context, base *os.Root) {
+	shell, err := openCleanupRoot(base, "shell")
+	if err != nil {
+		return
+	}
+	defer shell.Close()
+	out, err := openCleanupRoot(shell, "out")
+	if err != nil {
+		return
+	}
+	defer out.Close()
+	dir, err := out.Open(".")
+	if err != nil {
+		return
+	}
+	defer dir.Close()
+	cleanupOldFiles(ctx, out, dir, s.cli.env.now().Add(-7*24*time.Hour))
+}
+
+func cleanupOldFiles(ctx context.Context, root *os.Root, dir *os.File, before time.Time) {
 	entries, err := dir.ReadDir(-1)
 	if err != nil {
 		return
 	}
-	before := s.cli.env.now().Add(-7 * 24 * time.Hour)
 	for _, entry := range entries {
 		if ctx.Err() != nil {
 			return
