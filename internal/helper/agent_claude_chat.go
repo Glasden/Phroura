@@ -3,6 +3,7 @@ package helper
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,7 +34,11 @@ func claudeChatUserSource(text, origin string) []proto.ChatRow {
 	if text == "" {
 		return nil
 	}
-	user := func(t string) []proto.ChatRow { return []proto.ChatRow{{Kind: proto.ChatKindUser, Text: t}} }
+	user := func(t string) []proto.ChatRow {
+		row := proto.ChatRow{Kind: proto.ChatKindUser, Text: t, Files: claudeChatFileRefs(t)}
+		limitChatRowFileRefs(&row)
+		return []proto.ChatRow{row}
+	}
 	notice := func(k, t string) []proto.ChatRow {
 		return []proto.ChatRow{{Kind: proto.ChatKindNotice, Notice: k, Text: t}}
 	}
@@ -46,18 +51,21 @@ func claudeChatUserSource(text, origin string) []proto.ChatRow {
 			return user("!" + body)
 		}
 	}
-	if origin == "human" {
-		return user(original)
-	}
 	if strings.HasPrefix(text, "<command-name>") || strings.HasPrefix(text, "<command-message>") {
 		if cmd, ok := claudeTag(text, "command-name"); ok && strings.TrimSpace(cmd) != "" {
 			cmd = strings.TrimSpace(cmd)
+			invoke := proto.ChatInvoke{Name: strings.TrimPrefix(cmd, "/")}
 			args, _ := claudeTag(text, "command-args")
 			if args = strings.TrimSpace(args); args != "" {
 				cmd += " " + args
 			}
-			return user(cmd)
+			rows := user(cmd)
+			rows[0].Invokes = appendChatRowInvoke(nil, invoke)
+			return rows
 		}
+	}
+	if origin == "human" {
+		return user(original)
 	}
 	tags := []string{"local-command-stdout", "local-command-stderr", "bash-stdout", "bash-stderr"}
 	output := false
@@ -112,6 +120,49 @@ func claudeChatUserSource(text, origin string) []proto.ChatRow {
 		return notice(proto.ChatNoticeInfo, text)
 	}
 	return user(text)
+}
+
+var claudeChatFileLineRange = regexp.MustCompile(`#L?[0-9]+(?:-[0-9]+)?$`)
+
+func claudeChatFileRefs(text string) []string {
+	var files []string
+	for from := 0; from < len(text) && len(files) < proto.MaxChatRowFiles; {
+		next := strings.IndexByte(text[from:], '@')
+		if next < 0 {
+			break
+		}
+		at := from + next
+		from = at + 1
+		if at > 0 {
+			previous, _ := utf8.DecodeLastRuneInString(text[:at])
+			if !unicode.IsSpace(previous) {
+				continue
+			}
+		}
+		tail := text[from:]
+		file := ""
+		if strings.HasPrefix(tail, `"`) {
+			if quoted, _, ok := strings.Cut(tail[1:], `"`); ok {
+				file = quoted
+				from += len(quoted) + 2
+			}
+		}
+		if from == at+1 {
+			end := strings.IndexFunc(tail, unicode.IsSpace)
+			if end < 0 {
+				end = len(tail)
+			}
+			file = tail[:end]
+			from += end
+		}
+		if suffix := claudeChatFileLineRange.FindStringIndex(file); suffix != nil {
+			file = file[:suffix[0]]
+		}
+		if !strings.HasPrefix(file, "agent-") {
+			files = appendChatRowFile(files, file)
+		}
+	}
+	return files
 }
 
 func chatCut(s string, n int) string {

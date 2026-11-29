@@ -71,6 +71,7 @@ func (s *serveState) cleanup(ctx context.Context) {
 	}
 	s.cleanupStatusline(ctx, base)
 	s.cleanupReportCache(ctx, base, "context")
+	s.cleanupReportCache(ctx, base, "commands")
 	s.cleanupReportCache(ctx, base, "usage")
 	s.cleanupSpawn(ctx, base)
 	s.logMu.Lock()
@@ -98,8 +99,15 @@ func (s *serveState) cleanupReportCache(ctx context.Context, base *os.Root, kind
 	if err != nil {
 		return
 	}
+	defer dir.Close()
+	if kind == "commands" {
+		unlock, busy := tryLockCommandsDirectory(dir)
+		if busy {
+			return
+		}
+		defer unlock()
+	}
 	entries, err := dir.ReadDir(-1)
-	dir.Close()
 	if err != nil {
 		return
 	}

@@ -42,7 +42,12 @@
       "offset": 0,
       "at": "2026-11-07T13:12:14.509Z",
       "kind": "user",
-      "text": "/skills lorem"
+      "text": "/skills lorem",
+      "invokes": [
+        {
+          "name": "skills"
+        }
+      ]
     }
   ],
   [],

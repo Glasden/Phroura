@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"phroura/internal/proto"
 )
@@ -268,6 +270,24 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		sent, reason, err := s.openCodeAction(ctx, p.Session, p.AgentSessionID, text, false)
 		return proto.ChatSendResult{Sent: sent, Reason: reason}, err
 	}
+	// Commands and skills (§6.20, ADR-0131): what the list refuses goes before
+	// the pane is touched; running is checked again once the pane says.
+	commands := chatSendCommands{}
+	if chatCommandText(spec, text) {
+		// What no list can let through is refused without reading the pane.
+		if spec.ChatCommandRefused(text) {
+			result.Reason = proto.ChatReasonCommand
+			return result, nil
+		}
+		commands = s.chatSendCommandList(ctx, p)
+		var verdict proto.ChatCommandVerdict
+		text, verdict = spec.CheckChatCommand(text, commands.list, commands.listed, p.Running, false)
+		if verdict.Reason != "" {
+			result.Reason = verdict.Reason
+			return result, nil
+		}
+		commands.checked, commands.run = true, verdict.Kind == proto.ChatCommandRun
+	}
 	if len(p.Attachments) > 0 && text == "" && spec.ChatAttachmentsNeedText {
 		return result, proto.Errorf(proto.CodeInvalidParams, "chat send needs text with attachments")
 	}
@@ -332,6 +352,12 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		return result, nil
 	}
 	initial.agentPID = check.pane.agentPID
+	if commands.checked && check.running {
+		if _, verdict := spec.CheckChatCommand(text, commands.list, commands.listed, p.Running, true); verdict.Reason != "" {
+			result.Reason = verdict.Reason
+			return result, nil
+		}
+	}
 	chord := keys != nil && keys.Steer == proto.SteerReady
 	target := chatPaneTarget(initial, p.Session)
 	images := 0
@@ -406,7 +432,7 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		return chatComposerHolds(chordSender, composer, inputs[len(inputs)-1])
 	}
 	if chord {
-		return s.submitChatChord(ctx, p, initial, check.running, text, chordSender, holds)
+		return s.submitChatChord(ctx, p, initial, check.running, commands.run, text, chordSender, holds)
 	}
 	if mixedFiles && confirmsFiles {
 		current, refused, err := s.confirmChatSendComposer(ctx, p, initial, files, holds)
@@ -432,7 +458,10 @@ func (s *serveState) chatSend(ctx context.Context, p proto.ChatSendParams) (prot
 		return result, nil
 	}
 	s.recordChatInput(initial.pid)
-	s.waitChatTurn(ctx, p.Agent, last.agentPID, last.paneID)
+	if !commands.run {
+		// Many commands start no turn (§6.20 step 7).
+		s.waitChatTurn(ctx, p.Agent, last.agentPID, last.paneID)
+	}
 	return proto.ChatSendResult{Sent: true}, nil
 }
 
@@ -687,4 +716,56 @@ func (s *serveState) sendChatKeys(ctx context.Context, target string, keys []str
 		}
 	}
 	return nil
+}
+
+// chatSendCommands is what chat.send's command check had: the pane's list,
+// whether it could be had, and what the first check said of the text.
+type chatSendCommands struct {
+	list    []proto.ChatCommand
+	listed  bool
+	checked bool
+	// run: a run command does not wait for the agent to leave idle.
+	run bool
+}
+
+// chatCommandText says whether §6.20's command check needs the pane's list
+// for text: it starts with /, or has the skill prefix at its start or after
+// a space with a name character after it ($HOME does, $5 and a$b do not).
+func chatCommandText(spec proto.AgentSpec, text string) bool {
+	c := spec.ChatCommands
+	if c == nil {
+		return false
+	}
+	if strings.HasPrefix(strings.TrimLeftFunc(text, unicode.IsSpace), "/") {
+		return true
+	}
+	if c.SkillPrefix == "" {
+		return false
+	}
+	for i := 0; ; {
+		j := strings.Index(text[i:], c.SkillPrefix)
+		if j < 0 {
+			return false
+		}
+		at := i + j
+		i = at + len(c.SkillPrefix)
+		before, _ := utf8.DecodeLastRuneInString(text[:at])
+		if at != 0 && !unicode.IsSpace(before) || i == len(text) {
+			continue
+		}
+		if r := text[i]; r == '_' || r == ':' || r == '-' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' {
+			return true
+		}
+	}
+}
+
+// chatSendCommandList is the pane's list for the check, fetched once when
+// there is none yet; without it only the built-in table counts (§6.20).
+func (s *serveState) chatSendCommandList(ctx context.Context, p proto.ChatSendParams) chatSendCommands {
+	pid, reason, err := s.chatPaneAgentPID(ctx, p.Session, p.Agent)
+	if err != nil || reason != "" {
+		return chatSendCommands{}
+	}
+	result, listed := s.chatCommandList(ctx, p.Agent, pid, true)
+	return chatSendCommands{list: result.Commands, listed: listed}
 }

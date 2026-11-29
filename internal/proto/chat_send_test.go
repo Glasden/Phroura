@@ -277,16 +277,16 @@ func TestChatTextPreparation(t *testing.T) {
 	codex, _ := LookupAgent(AgentCodex)
 	claude, _ := LookupAgent(AgentClaude)
 	for _, input := range []string{"/model", "!ls", " \t\x1b/model", "\u0085\r !ls", "\x00\x1b\x7f\u009f/command"} {
-		if text, reason := PrepareChatText(input, codex); text != "" || reason != ChatReasonCommand {
-			t.Errorf("command %q => %q, %q", input, text, reason)
-		}
-		// Claude: ! is shell mode, a slash command goes to Claude.
+		// ! is shell mode in both; a slash command goes by the command check
+		// (CheckChatCommand, ADR-0131).
 		want := ""
 		if strings.Contains(input, "!") {
 			want = ChatReasonCommand
 		}
-		if text, reason := PrepareChatText(input, claude); reason != want || want == "" && text != NormalizeChatText(input) {
-			t.Errorf("Claude command %q => %q, %q", input, text, reason)
+		for _, spec := range []AgentSpec{codex, claude} {
+			if text, reason := PrepareChatText(input, spec); reason != want || want == "" && text != NormalizeChatText(input) || want != "" && text != "" {
+				t.Errorf("%s command %q => %q, %q", spec.Kind, input, text, reason)
+			}
 		}
 	}
 	for _, tc := range []struct{ input, want string }{

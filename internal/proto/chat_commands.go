@@ -287,7 +287,7 @@ type ChatCommandVerdict struct {
 // chatEntry is a command as the check sees it: a built-in's table entry, its
 // running taken from the pane's list for Claude, or a list entry.
 type chatEntry struct {
-	kind, argKind, args, running string
+	kind, argKind, args, running, picker string
 	// exact overrides the class for whole arguments, first for their first word.
 	exact, first map[string]string
 }
@@ -319,7 +319,7 @@ func findChatCommand(spec *ChatCommandSpec, name string, list []ChatCommand) (ch
 		return ChatCommand{}, false
 	}
 	if b, ok := spec.Lookup(name); ok {
-		e := chatEntry{kind: b.Kind, argKind: b.ArgKind, args: b.Args, running: b.Running, exact: b.ArgKinds}
+		e := chatEntry{kind: b.Kind, argKind: b.ArgKind, args: b.Args, running: b.Running, picker: b.Picker, exact: b.ArgKinds}
 		if e.running == "" {
 			if c, ok := listed(b.Name); ok {
 				e.running = c.Running
@@ -331,7 +331,7 @@ func findChatCommand(spec *ChatCommandSpec, name string, list []ChatCommand) (ch
 	if !ok {
 		return chatEntry{}, false
 	}
-	return chatEntry{kind: c.Kind, argKind: c.ArgKind, args: c.Args, running: c.Running, first: spec.SkillArgKinds[c.Name]}, true
+	return chatEntry{kind: c.Kind, argKind: c.ArgKind, args: c.Args, running: c.Running, picker: c.Picker, first: spec.SkillArgKinds[c.Name]}, true
 }
 
 func chatSkillNameRune(r rune) bool {
@@ -403,7 +403,9 @@ func (s AgentSpec) CheckChatCommand(text string, list []ChatCommand, listed bool
 			v.Kind = ChatCommandRun
 		default:
 			v.Kind = e.kindFor(args)
-			if e.args == ChatArgsNone && args != "" || !chatSendableKind(v.Kind) {
+			// A picker's command goes by its picker (§6.23): from here it can
+			// open a confirmation dialog (S44).
+			if e.picker != "" || e.args == ChatArgsNone && args != "" || !chatSendableKind(v.Kind) {
 				v.Reason = ChatReasonCommand
 				return text, v
 			}
@@ -442,4 +444,24 @@ func (s AgentSpec) CheckChatCommand(text string, list []ChatCommand, listed bool
 		}
 	}
 	return text, v
+}
+
+// ChatCommandRefused says that §6.20's check refuses text whatever the pane's
+// list holds: a built-in Chat cannot send as typed, or a / name that is no
+// built-in where skills do not go by / (Codex). Clients check it before
+// sending; serve checks again with the list.
+func (s AgentSpec) ChatCommandRefused(text string) bool {
+	spec := s.ChatCommands
+	if spec == nil {
+		return false
+	}
+	if _, v := s.CheckChatCommand(text, nil, true, "", false); v.Reason != ChatReasonCommand {
+		return false
+	}
+	name, _ := strings.CutPrefix(strings.TrimLeftFunc(text, unicode.IsSpace), "/")
+	if i := strings.IndexFunc(name, unicode.IsSpace); i >= 0 {
+		name = name[:i]
+	}
+	_, builtin := spec.Lookup(name)
+	return builtin || spec.SkillPrefix != ""
 }

@@ -2908,7 +2908,7 @@ OpenCode 的 `chat.send` 不带 `agentSessionId` 是 TUI 首页的第一条消�
 - **找到了**：
   - 类别取表或清单的 `kind`，带参数时取 `argKind`（省略同 `kind`）。
   - `run`、`prompt` 放行。`panel`、`view` 报 `command`：会开面板、确认框的命令从这里发出后，serve 分不清"命令收下了、开着它的面板"和"字卡在输入框里"（S44 的 `waiting` 加 `pasted`）；只画在终端里的输出，Chat 也看不到。
-  - 有 `picker` 的命令由客户端打开自己的选择器（型号、强度经 §6.23），不发到这里。
+  - 有 `picker` 的命令由客户端打开自己的选择器（型号、强度经 §6.23），不经这里发：带不带参数都报 `command`。S44 里经这里发的 `/model` 在有缓存的对话里弹出确认框，只能报 `waiting` 加 `pasted`。
   - 表里参数为 `none` 的命令带了参数报 `command`：Codex 会把整句当成普通消息发给模型（`/compact foo`）。
 - **没找到**：
   - Claude 放行：它自己在记录里写一行 Unknown command（§6.13 的 `info`），不会发给模型。
@@ -4193,7 +4193,7 @@ Chat 输入框的 `@` 文件候选（ADR-0131 第 4 条）：在窗格里 agent 
 {"root": "/home/u/proj", "files": [
   {"path": "src/app.go", "match": [0, 1, 2, 4, 5, 6]},
   {"path": "src/app/", "dir": true, "match": [0, 1, 2, 4, 5, 6]},
-  {"path": "internal/scrape/app_test.go", "match": [9, 10, 11, 16, 17, 18]}
+  {"path": "web/src/components/app_test.go", "match": [4, 5, 6, 19, 20, 21]}
 ], "complete": true}
 // 窗格的进程树里没有这个 agent
 {"reason": "noAgent"}

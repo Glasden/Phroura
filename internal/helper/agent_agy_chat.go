@@ -95,8 +95,10 @@ func agyChatRows(line []byte, record string, subagent bool) []proto.ChatRow {
 	case "USER_INPUT":
 		text, images := agyEnvelope(r.Content, "USER_REQUEST"), agyChatImages(r.Media, nil)
 		text = strings.TrimSuffix(text, agyWorkflowAgentSuffix)
-		if text != "" || images > 0 {
-			rows = append(rows, proto.ChatRow{Kind: proto.ChatKindUser, Text: text, Images: images})
+		row := proto.ChatRow{Kind: proto.ChatKindUser, Text: text, Images: images}
+		agyChatUserRefs(r.Content, &row)
+		if text != "" || images > 0 || len(row.Invokes) > 0 || len(row.Files) > 0 {
+			rows = append(rows, row)
 		}
 	case "PLANNER_RESPONSE":
 		// The reader has already checked the transcript's layout.
@@ -161,6 +163,48 @@ func agyChatRows(line []byte, record string, subagent bool) []proto.ChatRow {
 		rows[i].At = at
 	}
 	return rows
+}
+
+func agyChatUserRefs(content string, row *proto.ChatRow) {
+	_, request, _ := strings.Cut(content, "<USER_REQUEST>")
+	_, afterRequest, _ := strings.Cut(request, "</USER_REQUEST>")
+	_, metadata, _ := strings.Cut(afterRequest, "<ADDITIONAL_METADATA>")
+	metadata, _, closed := strings.Cut(metadata, "</ADDITIONAL_METADATA>")
+	if !closed {
+		return
+	}
+	for metadata != "" && (len(row.Invokes) < proto.MaxChatRowInvokes || len(row.Files) < proto.MaxChatRowFiles) {
+		line, rest, _ := strings.Cut(metadata, "\n")
+		line, crlf := strings.CutSuffix(line, "\r")
+		dir := strings.HasSuffix(line, " is a [Directory]:")
+		if dir || strings.HasSuffix(line, " is a [File]:") {
+			file, next, _ := strings.Cut(rest, "\n")
+			if crlf {
+				file = strings.TrimSuffix(file, "\r")
+			}
+			if path.IsAbs(file) {
+				rest = next
+				if dir && !strings.HasSuffix(file, "/") {
+					file += "/"
+				}
+				row.Files = appendChatRowFile(row.Files, file)
+			}
+		} else if start := strings.Index(line, "<SKILL>"); start >= 0 {
+			// The expanded skill can contain arbitrary text, including file markers.
+			body, next, closed := strings.Cut(metadata[start+len("<SKILL>"):], "</SKILL>")
+			if !closed {
+				break
+			}
+			rest = next
+			if header, ok := strings.CutPrefix(body, "The user has explicitly invoked the ("); ok {
+				if name, _, ok := strings.Cut(header, ") skill"); ok {
+					row.Invokes = appendChatRowInvoke(row.Invokes, proto.ChatInvoke{Name: name})
+				}
+			}
+		}
+		metadata = rest
+	}
+	limitChatRowFileRefs(row)
 }
 
 func agyResultText(text string) string {

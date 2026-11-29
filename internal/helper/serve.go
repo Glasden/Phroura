@@ -78,6 +78,7 @@ func (c *cli) serve(args []string) int {
 	}
 	usageProbeCtx, cancelUsageProbes := context.WithCancel(context.Background())
 	s.usageProbeCtx = usageProbeCtx
+	s.chatSkills.ctx = usageProbeCtx
 	conn := proto.NewConn(stdioStream{input, c.stdout}, proto.ConnOptions{
 		Handler: s.handle,
 		First:   proto.MethodHello,
@@ -109,6 +110,7 @@ func (c *cli) serve(args []string) int {
 type serveState struct {
 	turns          turnsState
 	selfStates     agentStateCache
+	chatFileLists  chatFilesCache
 	roles          roleStore
 	chatNow        func() time.Time
 	chatDelay      func(context.Context, time.Duration) error
@@ -173,6 +175,9 @@ type serveState struct {
 	usageProbeCtx    context.Context
 	usageProbeMu     sync.Mutex
 	usageProbes      map[string]*usageProbeFlight
+
+	chatClaudeCommands chatClaudeCommandCache
+	chatSkills         chatSkillCache
 
 	chatSearchLimits     transcriptSearchLimits
 	sessionsSearchCancel context.CancelFunc

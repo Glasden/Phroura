@@ -355,7 +355,7 @@ var Agents = []AgentSpec{
 		ChatModelCatalog:       true,
 		ChatBeforeRecord:       true,
 		ModelCatalog:           true,
-		ChatTerminalPrefixes:   "/!", // "/" until serve checks commands (§6.20, ADR-0131)
+		ChatTerminalPrefixes:   "!", // / goes by the command check (ADR-0131); ! is the terminal's (S16)
 		ChatCompletionPrefixes: "@$",
 		ChatCommands:           codexCommands,
 		ChatFiles:              true,
@@ -406,8 +406,8 @@ var Agents = []AgentSpec{
 	{
 		Statusline: StatuslineSpec{Prefix: "{ $HOME/.phroura/bin/phroura statusline agy 2>/dev/null || cat; } | {\n", Suffix: "\n}", Command: "$HOME/.phroura/bin/phroura statusline agy --bar 2>/dev/null || :", EmptyValues: true},
 		Kind:       AgentAgy, Stats: true, Hooks: true, Chat: true, ChatSearch: true, Sessions: true,
-		// "/" stays refused until serve checks commands (§6.20, ADR-0131).
-		ChatSend: true, ChatComposer: true, ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
+		// No prefix of its own: / goes by the command check (ADR-0131).
+		ChatSend: true, ChatComposer: true, ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
 		ChatCommands: agyCommands, ChatFiles: true, ChatFileInsert: ChatFileInsertPath,
 		ChatPrompt: true, ChatKeys: true, ChatFill: true, ChatInterrupt: true,
 		SelfWaitingNotify: true, ChatInferInterrupt: true,

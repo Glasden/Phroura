@@ -276,7 +276,9 @@ func (a *App) chatSend(name, text string, afterTurn bool) {
 	a.noteInput(name)
 	draft := proto.NormalizeChatText(text)
 	text, reason := proto.PrepareChatText(draft, spec)
-	if reason == proto.ChatReasonCommand {
+	// What serve's command check refuses whatever the pane's list holds stays
+	// here; the rest it checks with the list (§6.20, ADR-0131).
+	if reason == proto.ChatReasonCommand || spec.ChatCommandRefused(text) {
 		a.chatSendRefused(cs, view.ChatSendCommand)
 		return
 	}

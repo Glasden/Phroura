@@ -296,6 +296,8 @@ func (c *cli) run(args []string) int {
 		return c.hook(rest)
 	case "context":
 		return c.contextReport(rest)
+	case "commands":
+		return c.commandsReport(rest)
 	case "statusline":
 		if len(rest) > 0 {
 			if adapter, ok := lookupAdapter(rest[0]).(statuslineReporter); ok {

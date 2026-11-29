@@ -305,7 +305,7 @@ func TestCheckChatCommand(t *testing.T) {
 		{agent: AgentCodex, text: "/compact", list: codexList, out: "/compact ", kind: ChatCommandRun},
 		{agent: AgentCodex, text: "/compact foo", list: codexList, reason: ChatReasonCommand, kind: ChatCommandRun},
 		{agent: AgentCodex, text: "/model", list: codexList, reason: ChatReasonCommand, kind: ChatCommandPanel},
-		{agent: AgentCodex, text: "/model gpt-5.5", list: codexList, kind: ChatCommandRun},
+		{agent: AgentCodex, text: "/model gpt-5.5", list: codexList, reason: ChatReasonCommand, kind: ChatCommandRun},
 		{agent: AgentCodex, text: "/status", list: codexList, reason: ChatReasonCommand, kind: ChatCommandView},
 		{agent: AgentCodex, text: "/nosuch", list: codexList, reason: ChatReasonCommand},
 		{agent: AgentCodex, text: "/review the parser", list: codexList, kind: ChatCommandPrompt},
@@ -325,7 +325,8 @@ func TestCheckChatCommand(t *testing.T) {
 		{agent: AgentClaude, text: "/dem", list: claudeList, kind: ChatCommandRun},
 		{agent: AgentClaude, text: "/dem", unlisted: true, running: ChatRunningStep, busy: true, kind: ChatCommandRun},
 		{agent: AgentClaude, text: "/model", list: claudeList, reason: ChatReasonCommand, kind: ChatCommandPanel},
-		{agent: AgentClaude, text: "/model opus", list: claudeList, kind: ChatCommandRun},
+		{agent: AgentClaude, text: "/model opus", list: claudeList, reason: ChatReasonCommand, kind: ChatCommandRun},
+		{agent: AgentClaude, text: "/fast on", list: claudeList, reason: ChatReasonCommand, kind: ChatCommandRun},
 		{agent: AgentClaude, text: "/plan", list: claudeList, kind: ChatCommandRun},
 		{agent: AgentClaude, text: "/plan open", list: claudeList, reason: ChatReasonCommand, kind: ChatCommandPanel},
 		{agent: AgentClaude, text: "/plan open the parser", list: claudeList, kind: ChatCommandPrompt},
@@ -351,6 +352,7 @@ func TestCheckChatCommand(t *testing.T) {
 		{agent: AgentAgy, text: "/skills list", list: agyList, reason: ChatReasonCommand, kind: ChatCommandPanel},
 		{agent: AgentAgy, text: "/btw why", list: agyList, reason: ChatReasonCommand, kind: ChatCommandPanel},
 		{agent: AgentAgy, text: "/add-dir /srv/x", list: agyList, kind: ChatCommandRun},
+		{agent: AgentAgy, text: "/effort high", list: agyList, reason: ChatReasonCommand, kind: ChatCommandRun},
 		{agent: AgentAgy, text: "/demo", unlisted: true, reason: ChatReasonCommand},
 		{agent: AgentAgy, text: "/goal ship it", unlisted: true, kind: ChatCommandPrompt},
 		{agent: AgentPi, text: "/anything", out: "/anything"},
@@ -508,6 +510,32 @@ func TestChatFilesValidation(t *testing.T) {
 	} {
 		if got := c.spec.ChatFileText(c.path); got != c.want {
 			t.Errorf("%s %q: %q", c.spec.Kind, c.path, got)
+		}
+	}
+}
+
+func TestChatCommandRefused(t *testing.T) {
+	for _, c := range []struct {
+		agent, text string
+		want        bool
+	}{
+		{AgentCodex, "/compact", false},
+		{AgentCodex, "/status", true},
+		{AgentCodex, "/model gpt-5.5", true},
+		{AgentCodex, "/nosuch", true},
+		{AgentCodex, "$demo go", false},
+		{AgentCodex, "plain", false},
+		{AgentClaude, "/dem", false},
+		{AgentClaude, "/vim", true},
+		{AgentClaude, "/demo go", false},
+		{AgentAgy, "/demo", false},
+		{AgentAgy, "/skills", true},
+		{AgentAgy, "/clear now", true},
+		{AgentPi, "/anything", false},
+	} {
+		spec, _ := LookupAgent(c.agent)
+		if got := spec.ChatCommandRefused(c.text); got != c.want {
+			t.Errorf("%s %q: %v", c.agent, c.text, got)
 		}
 	}
 }

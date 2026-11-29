@@ -237,7 +237,7 @@ func codexChatCompletedItem(payload json.RawMessage) []proto.ChatRow {
 }
 
 func codexChatVisibleText(row proto.ChatRow) proto.ChatRow {
-	if strings.TrimSpace(row.Text) == "" && row.Images == 0 {
+	if strings.TrimSpace(row.Text) == "" && row.Images == 0 && len(row.Invokes) == 0 {
 		return proto.ChatRow{}
 	}
 	return row
@@ -257,6 +257,7 @@ func codexChatContent(raw json.RawMessage, kind, textType string) proto.ChatRow 
 			Type     string          `json:"type"`
 			Text     string          `json:"text"`
 			Elements json.RawMessage `json:"text_elements"`
+			Name     json.RawMessage `json:"name"`
 		}
 		if json.Unmarshal(part, &block) != nil {
 			return
@@ -280,6 +281,13 @@ func codexChatContent(raw json.RawMessage, kind, textType string) proto.ChatRow 
 		case "image", "local_image":
 			if kind == proto.ChatKindUser {
 				row.Images++
+			}
+		case "skill":
+			if kind == proto.ChatKindUser && len(row.Invokes) < proto.MaxChatRowInvokes && utf8.Valid(block.Name) {
+				var name string
+				if json.Unmarshal(block.Name, &name) == nil {
+					row.Invokes = appendChatRowInvoke(row.Invokes, proto.ChatInvoke{Name: name, Prefix: proto.ChatSkillPrefix})
+				}
 			}
 		}
 	})

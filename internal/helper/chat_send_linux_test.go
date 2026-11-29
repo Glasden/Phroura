@@ -729,3 +729,91 @@ func TestChatConversationChangedAcrossSpellings(t *testing.T) {
 		})
 	}
 }
+
+// The command check of §6.20 (ADR-0131): Codex's bare command gets its
+// space, and a run command does not wait for a turn it may not start.
+func TestChatSendCommandCheck(t *testing.T) {
+	codexPane := func(t *testing.T, f *chatActionFixture) {
+		writeChatReadyProcs(t, f.s.cli.env.ProcRoot, []chatReadyProc{{200, 100, 200, 200, "codex", nil}})
+		writeTestFile(t, f.capture, "100 0 0 80 8 2 4 1 %1 1\n\n\n\n\n\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m\n\n\n\n")
+	}
+	for _, tc := range []struct {
+		name, agent, text, pasted, reason string
+		waits                             bool
+	}{
+		{name: "codex run", agent: proto.AgentCodex, text: "/compact", pasted: "/compact "},
+		{name: "codex alias", agent: proto.AgentCodex, text: "/clean", pasted: "/clean "},
+		{name: "codex prompt", agent: proto.AgentCodex, text: "/review look here", pasted: "/review look here"},
+		{name: "codex text", agent: proto.AgentCodex, text: "echo $HOME", pasted: "echo $HOME "},
+		// Without a list any $name counts as a skill; idle it is sent as is.
+		{name: "codex unlisted skill", agent: proto.AgentCodex, text: "use $demo now", pasted: "use $demo now"},
+		{name: "claude run", agent: proto.AgentClaude, text: "/compact", pasted: "/compact"},
+		{name: "claude text", agent: proto.AgentClaude, text: "hello", pasted: "hello", waits: true},
+		{name: "codex panel", agent: proto.AgentCodex, text: "/review", reason: proto.ChatReasonCommand},
+		{name: "codex args to none", agent: proto.AgentCodex, text: "/compact now", reason: proto.ChatReasonCommand},
+		{name: "codex unknown", agent: proto.AgentCodex, text: "/nosuch", reason: proto.ChatReasonCommand},
+		// Claude only records Unknown command: no turn to wait for.
+		{name: "claude unknown passes", agent: proto.AgentClaude, text: "/demo go", pasted: "/demo go"},
+		{name: "claude picker", agent: proto.AgentClaude, text: "/model opus", reason: proto.ChatReasonCommand},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChatActionFixture(t)
+			p := defaultChatSend()
+			p.Agent, p.Text = tc.agent, tc.text
+			if tc.agent == proto.AgentCodex {
+				codexPane(t, f)
+			}
+			// The turn never shows: what waits for it waits out the timeout.
+			writeTestFile(t, f.noTurn, "")
+			start := f.now
+			got, err := f.s.chatSend(context.Background(), p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.reason != "" {
+				if got.Sent || got.Reason != tc.reason || strings.Contains(f.invoked(t), "paste-buffer") {
+					t.Fatalf("got %+v, calls %q", got, f.invoked(t))
+				}
+				return
+			}
+			if !got.Sent {
+				t.Fatalf("not sent: %+v", got)
+			}
+			if pasted, _ := os.ReadFile(f.pasted); string(pasted) != tc.pasted {
+				t.Fatalf("pasted %q, want %q", pasted, tc.pasted)
+			}
+			// Claude's sends here wait by its state (§6.20 step 7).
+			if waited := f.now.Sub(start); tc.agent == proto.AgentClaude && tc.waits != (waited >= chatTurnTimeout) {
+				t.Fatalf("waited %v", waited)
+			}
+		})
+	}
+}
+
+func TestChatCommandText(t *testing.T) {
+	codex, _ := proto.LookupAgent(proto.AgentCodex)
+	claude, _ := proto.LookupAgent(proto.AgentClaude)
+	pi, _ := proto.LookupAgent(proto.AgentPi)
+	for _, tc := range []struct {
+		spec proto.AgentSpec
+		text string
+		want bool
+	}{
+		{codex, "  /compact", true},
+		{codex, "$demo", true},
+		{codex, "use $demo", true},
+		{codex, "use\t$plugin:skill", true},
+		{codex, "a$b", false},
+		{codex, "costs $", false},
+		{codex, "${HOME}", false},
+		{codex, "a$b $_x", true},
+		{codex, "plain", false},
+		{claude, "$demo", false},
+		{claude, "/x", true},
+		{pi, "/x", false},
+	} {
+		if got := chatCommandText(tc.spec, tc.text); got != tc.want {
+			t.Errorf("%s %q: %v", tc.spec.Kind, tc.text, got)
+		}
+	}
+}

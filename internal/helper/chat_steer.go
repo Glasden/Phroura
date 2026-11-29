@@ -53,7 +53,7 @@ func (s *serveState) confirmChatSendComposer(ctx context.Context, p proto.ChatSe
 	return target, reason, err
 }
 
-func (s *serveState) submitChatChord(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, running bool, text string, adapter chatChordSender, holds func(chatReadyPane, string) bool) (proto.ChatSendResult, error) {
+func (s *serveState) submitChatChord(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, running, command bool, text string, adapter chatChordSender, holds func(chatReadyPane, string) bool) (proto.ChatSendResult, error) {
 	result := proto.ChatSendResult{Pasted: true}
 	target, reason, err := s.confirmChatSendComposer(ctx, p, initial, adapter, holds)
 	if err != nil || reason != "" {
@@ -88,14 +88,16 @@ func (s *serveState) submitChatChord(ctx context.Context, p proto.ChatSendParams
 		return result, err
 	}
 	s.recordChatInput(initial.pid)
-	return s.waitChatChord(ctx, p, initial, running, text, adapter, queued)
+	return s.waitChatChord(ctx, p, initial, running, command, text, adapter, queued)
 }
 
 // chatQueueConfirmGrace is how long a running send keeps looking for its
 // queue entry after the input box has cleared.
 const chatQueueConfirmGrace = 500 * time.Millisecond
 
-func (s *serveState) waitChatChord(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, running bool, text string, adapter chatChordSender, confirmsQueue func(chatSteerScreen) bool) (proto.ChatSendResult, error) {
+// command: a run command (§6.20) is sent once the input box clears, without
+// waiting for a turn it may never start.
+func (s *serveState) waitChatChord(ctx context.Context, p proto.ChatSendParams, initial chatReadyPane, running, command bool, text string, adapter chatChordSender, confirmsQueue func(chatSteerScreen) bool) (proto.ChatSendResult, error) {
 	var accepted, queued bool
 	var acceptedAt time.Time
 	var reason string
@@ -127,7 +129,7 @@ func (s *serveState) waitChatChord(ctx context.Context, p proto.ChatSendParams, 
 			return false, nil
 		}
 		if !running {
-			return adapter.ChatChordStarted(screen, agent.State), nil
+			return command || adapter.ChatChordStarted(screen, agent.State), nil
 		}
 		// Claude writes its record in batches, so the enqueue can land a
 		// little after the input box clears (§6.20 step 7).

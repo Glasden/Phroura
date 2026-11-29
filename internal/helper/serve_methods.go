@@ -145,10 +145,22 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.chatModels(ctx, p)
 		}
+	case proto.MethodChatFiles:
+		var p chatFilesRequest
+		if !utf8.Valid(req.Params) {
+			err = proto.Errorf(proto.CodeInvalidParams, "invalid method parameters")
+		} else if err = decodeMethod(req, &p); err == nil {
+			result, err = s.chatFiles(ctx, req, p.ChatFilesParams)
+		}
 	case proto.MethodAgentModels:
 		var p proto.AgentModelsParams
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.agentModels(ctx, req, p)
+		}
+	case proto.MethodChatCommands:
+		var p proto.ChatCommandsParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.chatCommands(ctx, req, p)
 		}
 	case proto.MethodChatImage:
 		var p proto.ChatImageParams

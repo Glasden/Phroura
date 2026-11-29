@@ -304,10 +304,11 @@ func TestChatPromptOfADialogNoHookTells(t *testing.T) {
 	idle := proto.ChatPromptResult{Last: 12, Cols: 80, Rows: 24}
 	idle.Agent = &proto.PaneAgent{Kind: proto.AgentClaude, PID: 4712, State: proto.StateIdle, SessionID: "8f3c2a", TranscriptPath: chatRecord}
 	h.f.answerPrompt(waiting, waiting, idle)
-	// What the Chat sent opened it: the reads come for a while after a send.
+	// What the Chat sent opened it (a plugin's command: /config is the
+	// terminal's, ADR-0131): the reads come for a while after a send.
 	h.f.answerSend(proto.ChatSendResult{Sent: true}, nil)
-	h.sendViaServe(t, pane, "/config", false)
-	want := []proto.ChatSendParams{{Session: "one", Agent: proto.AgentClaude, Text: "/config", TranscriptPath: chatRecord}}
+	h.sendViaServe(t, pane, "/demo:dialog", false)
+	want := []proto.ChatSendParams{{Session: "one", Agent: proto.AgentClaude, Text: "/demo:dialog", TranscriptPath: chatRecord}}
 	if got := h.f.sendCalls(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("sends %+v, want %+v", got, want)
 	}

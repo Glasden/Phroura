@@ -607,7 +607,7 @@ func TestClaudeChatUserOrigins(t *testing.T) {
 	}
 	for _, tc := range []struct{ origin, text, kind, notice, want string }{
 		{"human", "  No response requested.  ", "user", "", "  No response requested.  "},
-		{"human", "<command-name>/test</command-name>", "user", "", "<command-name>/test</command-name>"},
+		{"human", "<command-name>/test</command-name>", "user", "", "/test"},
 		{"human", "<task-notification><summary>x</summary></task-notification>", "user", "", "<task-notification><summary>x</summary></task-notification>"},
 		{"human", "[Request interrupted by user]", "user", "", "[Request interrupted by user]"},
 		{"human", "<pasted_content>\nplain\n</pasted_content>", "user", "", "plain"},
