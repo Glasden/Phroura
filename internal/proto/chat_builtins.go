@@ -14,8 +14,10 @@ type ChatCommandSpec struct {
 	// UnknownPasses: the agent answers an unknown / name in its record, and
 	// names its list lacks go as they would idle (Claude).
 	UnknownPasses bool
-	// BareSpace: a command without arguments gets a trailing space, since
-	// its popup leaves the submit chord unanswered (Codex, S44).
+	// BareSpace: a command without arguments gets a trailing space, so that
+	// its popup does not open: Codex's leaves the submit chord unanswered;
+	// agy's alt+m submits but leaves the popup drawn under the empty
+	// composer (S44, level 3).
 	BareSpace bool
 	// StepOnly: while it runs, a command goes only as a step (Codex).
 	StepOnly bool
@@ -46,7 +48,7 @@ func (c *ChatCommandSpec) Lookup(name string) (ChatBuiltin, bool) {
 var (
 	claudeCommands = &ChatCommandSpec{Version: "2.1.332", Builtins: claudeBuiltins, UnknownPasses: true}
 	codexCommands  = &ChatCommandSpec{Version: "0.172.0", Builtins: codexBuiltins, BareSpace: true, StepOnly: true, SkillPrefix: ChatSkillPrefix}
-	agyCommands    = &ChatCommandSpec{Version: "1.5.20", Builtins: agyBuiltins, Stacked: true,
+	agyCommands    = &ChatCommandSpec{Version: "1.5.20", Builtins: agyBuiltins, BareSpace: true, Stacked: true,
 		SkillArgKinds: map[string]map[string]string{"swarm": {"board": ChatCommandPanel}}}
 )
 
