@@ -38493,3 +38493,879 @@ func ChatPopForTerminalView(command string) string {
 func (msgs Messages) ChatPopForTerminalView(command string) string {
 	return Catalog.Format(msgs.locale, "chatPopForTerminalView", map[string]any{"command": command})
 }
+
+// ChatShellMark says "Command mode"
+// in the language the app shows.
+//
+// Chat: accessible name of the mark at the start of the message box in
+// command mode (ADR-0134), where the ! the user typed went. Clicking it
+// goes back to a message.
+func ChatShellMark() string { return In(i18n.Locale()).ChatShellMark() }
+
+// ChatShellMark says "Command mode"
+// in the language of msgs.
+//
+// Chat: accessible name of the mark at the start of the message box in
+// command mode (ADR-0134), where the ! the user typed went. Clicking it
+// goes back to a message.
+func (msgs Messages) ChatShellMark() string {
+	return Catalog.Format(msgs.locale, "chatShellMark", nil)
+}
+
+// ChatShellMarkTip says "Back to a message (Backspace in the empty box)"
+// in the language the app shows.
+//
+// Chat: tooltip of the command-mode mark.
+func ChatShellMarkTip() string { return In(i18n.Locale()).ChatShellMarkTip() }
+
+// ChatShellMarkTip says "Back to a message (Backspace in the empty box)"
+// in the language of msgs.
+//
+// Chat: tooltip of the command-mode mark.
+func (msgs Messages) ChatShellMarkTip() string {
+	return Catalog.Format(msgs.locale, "chatShellMarkTip", nil)
+}
+
+// ChatShellPlaceholder says "Run a command in {dir}"
+// in the language the app shows.
+//
+// Chat: placeholder of the empty box in command mode: the directory the
+// command runs in, the agent's.
+func ChatShellPlaceholder(dir string) string { return In(i18n.Locale()).ChatShellPlaceholder(dir) }
+
+// ChatShellPlaceholder says "Run a command in {dir}"
+// in the language of msgs.
+//
+// Chat: placeholder of the empty box in command mode: the directory the
+// command runs in, the agent's.
+func (msgs Messages) ChatShellPlaceholder(dir string) string {
+	return Catalog.Format(msgs.locale, "chatShellPlaceholder", map[string]any{"dir": dir})
+}
+
+// ChatShellPlaceholderAgent says "Run a command in the agent's directory"
+// in the language the app shows.
+//
+// Chat: placeholder of the empty box in command mode while the directory is
+// not known yet.
+func ChatShellPlaceholderAgent() string { return In(i18n.Locale()).ChatShellPlaceholderAgent() }
+
+// ChatShellPlaceholderAgent says "Run a command in the agent's directory"
+// in the language of msgs.
+//
+// Chat: placeholder of the empty box in command mode while the directory is
+// not known yet.
+func (msgs Messages) ChatShellPlaceholderAgent() string {
+	return Catalog.Format(msgs.locale, "chatShellPlaceholderAgent", nil)
+}
+
+// ChatShellKeys says "Enter runs it on the server · Shift+Enter: new line"
+// in the language the app shows.
+//
+// Chat: the line under the box in command mode, left of the Run button: the
+// command runs on the server directly, not through the agent.
+func ChatShellKeys() string { return In(i18n.Locale()).ChatShellKeys() }
+
+// ChatShellKeys says "Enter runs it on the server · Shift+Enter: new line"
+// in the language of msgs.
+//
+// Chat: the line under the box in command mode, left of the Run button: the
+// command runs on the server directly, not through the agent.
+func (msgs Messages) ChatShellKeys() string {
+	return Catalog.Format(msgs.locale, "chatShellKeys", nil)
+}
+
+// ChatShellResults says "Results"
+// in the language the app shows.
+//
+// Chat: button under the box in command mode that shows the panel of the
+// commands run, while it is closed.
+func ChatShellResults() string { return In(i18n.Locale()).ChatShellResults() }
+
+// ChatShellResults says "Results"
+// in the language of msgs.
+//
+// Chat: button under the box in command mode that shows the panel of the
+// commands run, while it is closed.
+func (msgs Messages) ChatShellResults() string {
+	return Catalog.Format(msgs.locale, "chatShellResults", nil)
+}
+
+// ChatShellResultsTip says "{count, plural, one {# command run} other {# commands run}}"
+// in the language the app shows.
+//
+// Chat: tooltip of the Results button: how many commands the panel keeps.
+func ChatShellResultsTip(count int) string { return In(i18n.Locale()).ChatShellResultsTip(count) }
+
+// ChatShellResultsTip says "{count, plural, one {# command run} other {# commands run}}"
+// in the language of msgs.
+//
+// Chat: tooltip of the Results button: how many commands the panel keeps.
+func (msgs Messages) ChatShellResultsTip(count int) string {
+	return Catalog.Format(msgs.locale, "chatShellResultsTip", map[string]any{"count": count})
+}
+
+// ChatShellRun says "Run"
+// in the language the app shows.
+//
+// Chat: accessible name of the button that runs the command in the box, in
+// place of Send in command mode.
+func ChatShellRun() string { return In(i18n.Locale()).ChatShellRun() }
+
+// ChatShellRun says "Run"
+// in the language of msgs.
+//
+// Chat: accessible name of the button that runs the command in the box, in
+// place of Send in command mode.
+func (msgs Messages) ChatShellRun() string {
+	return Catalog.Format(msgs.locale, "chatShellRun", nil)
+}
+
+// ChatShellPanel says "Command results"
+// in the language the app shows.
+//
+// Chat: accessible name of the panel over the box that shows what a command
+// run from the box printed.
+func ChatShellPanel() string { return In(i18n.Locale()).ChatShellPanel() }
+
+// ChatShellPanel says "Command results"
+// in the language of msgs.
+//
+// Chat: accessible name of the panel over the box that shows what a command
+// run from the box printed.
+func (msgs Messages) ChatShellPanel() string {
+	return Catalog.Format(msgs.locale, "chatShellPanel", nil)
+}
+
+// ChatShellEarlier says "Earlier command"
+// in the language the app shows.
+//
+// Chat: button in the command panel's top line that shows the command run
+// before this one.
+func ChatShellEarlier() string { return In(i18n.Locale()).ChatShellEarlier() }
+
+// ChatShellEarlier says "Earlier command"
+// in the language of msgs.
+//
+// Chat: button in the command panel's top line that shows the command run
+// before this one.
+func (msgs Messages) ChatShellEarlier() string {
+	return Catalog.Format(msgs.locale, "chatShellEarlier", nil)
+}
+
+// ChatShellLater says "Later command"
+// in the language the app shows.
+//
+// Chat: button in the command panel's top line that shows the command run
+// after this one.
+func ChatShellLater() string { return In(i18n.Locale()).ChatShellLater() }
+
+// ChatShellLater says "Later command"
+// in the language of msgs.
+//
+// Chat: button in the command panel's top line that shows the command run
+// after this one.
+func (msgs Messages) ChatShellLater() string {
+	return Catalog.Format(msgs.locale, "chatShellLater", nil)
+}
+
+// ChatShellPage says "{at}/{count}"
+// in the language the app shows.
+//
+// Chat: between the command panel's earlier and later buttons: which of the
+// commands kept shows.
+func ChatShellPage(at string, count string) string { return In(i18n.Locale()).ChatShellPage(at, count) }
+
+// ChatShellPage says "{at}/{count}"
+// in the language of msgs.
+//
+// Chat: between the command panel's earlier and later buttons: which of the
+// commands kept shows.
+func (msgs Messages) ChatShellPage(at string, count string) string {
+	return Catalog.Format(msgs.locale, "chatShellPage", map[string]any{"at": at, "count": count})
+}
+
+// ChatShellClose says "Close"
+// in the language the app shows.
+//
+// Chat: accessible name of the command panel's close button.
+func ChatShellClose() string { return In(i18n.Locale()).ChatShellClose() }
+
+// ChatShellClose says "Close"
+// in the language of msgs.
+//
+// Chat: accessible name of the command panel's close button.
+func (msgs Messages) ChatShellClose() string {
+	return Catalog.Format(msgs.locale, "chatShellClose", nil)
+}
+
+// ChatShellCloseTip says "Close (Esc). A command still running goes on"
+// in the language the app shows.
+//
+// Chat: tooltip of the command panel's close button.
+func ChatShellCloseTip() string { return In(i18n.Locale()).ChatShellCloseTip() }
+
+// ChatShellCloseTip says "Close (Esc). A command still running goes on"
+// in the language of msgs.
+//
+// Chat: tooltip of the command panel's close button.
+func (msgs Messages) ChatShellCloseTip() string {
+	return Catalog.Format(msgs.locale, "chatShellCloseTip", nil)
+}
+
+// ChatShellStarting says "Starting"
+// in the language the app shows.
+//
+// Chat: the command panel's status while the server has not taken the
+// command yet.
+func ChatShellStarting() string { return In(i18n.Locale()).ChatShellStarting() }
+
+// ChatShellStarting says "Starting"
+// in the language of msgs.
+//
+// Chat: the command panel's status while the server has not taken the
+// command yet.
+func (msgs Messages) ChatShellStarting() string {
+	return Catalog.Format(msgs.locale, "chatShellStarting", nil)
+}
+
+// ChatShellRunningFor says "Running · {span}"
+// in the language the app shows.
+//
+// Chat: the command panel's status while the command runs: for how long.
+func ChatShellRunningFor(span string) string { return In(i18n.Locale()).ChatShellRunningFor(span) }
+
+// ChatShellRunningFor says "Running · {span}"
+// in the language of msgs.
+//
+// Chat: the command panel's status while the command runs: for how long.
+func (msgs Messages) ChatShellRunningFor(span string) string {
+	return Catalog.Format(msgs.locale, "chatShellRunningFor", map[string]any{"span": span})
+}
+
+// ChatShellExit says "Exit {code} · {took}"
+// in the language the app shows.
+//
+// Chat: the command panel's status once the command exited: its exit code
+// and how long it ran. A non-zero code is no error of the app's.
+func ChatShellExit(code string, took string) string {
+	return In(i18n.Locale()).ChatShellExit(code, took)
+}
+
+// ChatShellExit says "Exit {code} · {took}"
+// in the language of msgs.
+//
+// Chat: the command panel's status once the command exited: its exit code
+// and how long it ran. A non-zero code is no error of the app's.
+func (msgs Messages) ChatShellExit(code string, took string) string {
+	return Catalog.Format(msgs.locale, "chatShellExit", map[string]any{"code": code, "took": took})
+}
+
+// ChatShellSignal says "Killed by {signal} · {took}"
+// in the language the app shows.
+//
+// Chat: the command panel's status once a signal killed the command.
+func ChatShellSignal(signal string, took string) string {
+	return In(i18n.Locale()).ChatShellSignal(signal, took)
+}
+
+// ChatShellSignal says "Killed by {signal} · {took}"
+// in the language of msgs.
+//
+// Chat: the command panel's status once a signal killed the command.
+func (msgs Messages) ChatShellSignal(signal string, took string) string {
+	return Catalog.Format(msgs.locale, "chatShellSignal", map[string]any{"signal": signal, "took": took})
+}
+
+// ChatShellTimeout says "Timed out · {took}"
+// in the language the app shows.
+//
+// Chat: the command panel's status once the server stopped the command at
+// its ten minutes.
+func ChatShellTimeout(took string) string { return In(i18n.Locale()).ChatShellTimeout(took) }
+
+// ChatShellTimeout says "Timed out · {took}"
+// in the language of msgs.
+//
+// Chat: the command panel's status once the server stopped the command at
+// its ten minutes.
+func (msgs Messages) ChatShellTimeout(took string) string {
+	return Catalog.Format(msgs.locale, "chatShellTimeout", map[string]any{"took": took})
+}
+
+// ChatShellCanceled says "Stopped · {took}"
+// in the language the app shows.
+//
+// Chat: the command panel's status once the user stopped the command.
+func ChatShellCanceled(took string) string { return In(i18n.Locale()).ChatShellCanceled(took) }
+
+// ChatShellCanceled says "Stopped · {took}"
+// in the language of msgs.
+//
+// Chat: the command panel's status once the user stopped the command.
+func (msgs Messages) ChatShellCanceled(took string) string {
+	return Catalog.Format(msgs.locale, "chatShellCanceled", map[string]any{"took": took})
+}
+
+// ChatShellLost says "Ended with the connection"
+// in the language the app shows.
+//
+// Chat: the command panel's status for a command the server stopped as the
+// connection to it dropped.
+func ChatShellLost() string { return In(i18n.Locale()).ChatShellLost() }
+
+// ChatShellLost says "Ended with the connection"
+// in the language of msgs.
+//
+// Chat: the command panel's status for a command the server stopped as the
+// connection to it dropped.
+func (msgs Messages) ChatShellLost() string {
+	return Catalog.Format(msgs.locale, "chatShellLost", nil)
+}
+
+// ChatShellStartFailed says "Didn't start"
+// in the language the app shows.
+//
+// Chat: the command panel's status when the shell could not start.
+func ChatShellStartFailed() string { return In(i18n.Locale()).ChatShellStartFailed() }
+
+// ChatShellStartFailed says "Didn't start"
+// in the language of msgs.
+//
+// Chat: the command panel's status when the shell could not start.
+func (msgs Messages) ChatShellStartFailed() string {
+	return Catalog.Format(msgs.locale, "chatShellStartFailed", nil)
+}
+
+// ChatShellStartFailedWhy says "The shell couldn't start on the server."
+// in the language the app shows.
+//
+// Chat: the command panel's body when the shell could not start.
+func ChatShellStartFailedWhy() string { return In(i18n.Locale()).ChatShellStartFailedWhy() }
+
+// ChatShellStartFailedWhy says "The shell couldn't start on the server."
+// in the language of msgs.
+//
+// Chat: the command panel's body when the shell could not start.
+func (msgs Messages) ChatShellStartFailedWhy() string {
+	return Catalog.Format(msgs.locale, "chatShellStartFailedWhy", nil)
+}
+
+// ChatShellRefused says "Not run"
+// in the language the app shows.
+//
+// Chat: the command panel's status when the server did not take the
+// command; the body says why.
+func ChatShellRefused() string { return In(i18n.Locale()).ChatShellRefused() }
+
+// ChatShellRefused says "Not run"
+// in the language of msgs.
+//
+// Chat: the command panel's status when the server did not take the
+// command; the body says why.
+func (msgs Messages) ChatShellRefused() string {
+	return Catalog.Format(msgs.locale, "chatShellRefused", nil)
+}
+
+// ChatShellRefusedFailed says "The server didn't take the command. Nothing ran."
+// in the language the app shows.
+//
+// Chat: the command panel's body when the call failed.
+func ChatShellRefusedFailed() string { return In(i18n.Locale()).ChatShellRefusedFailed() }
+
+// ChatShellRefusedFailed says "The server didn't take the command. Nothing ran."
+// in the language of msgs.
+//
+// Chat: the command panel's body when the call failed.
+func (msgs Messages) ChatShellRefusedFailed() string {
+	return Catalog.Format(msgs.locale, "chatShellRefusedFailed", nil)
+}
+
+// ChatShellRefusedOffline says "Not connected to the server. Nothing ran."
+// in the language the app shows.
+//
+// Chat: the command panel's body when there was no connection.
+func ChatShellRefusedOffline() string { return In(i18n.Locale()).ChatShellRefusedOffline() }
+
+// ChatShellRefusedOffline says "Not connected to the server. Nothing ran."
+// in the language of msgs.
+//
+// Chat: the command panel's body when there was no connection.
+func (msgs Messages) ChatShellRefusedOffline() string {
+	return Catalog.Format(msgs.locale, "chatShellRefusedOffline", nil)
+}
+
+// ChatShellRefusedBusy says "Four commands are running already. Stop one or let it end, then run this again."
+// in the language the app shows.
+//
+// Chat: the command panel's body when as many commands run as the server
+// allows.
+func ChatShellRefusedBusy() string { return In(i18n.Locale()).ChatShellRefusedBusy() }
+
+// ChatShellRefusedBusy says "Four commands are running already. Stop one or let it end, then run this again."
+// in the language of msgs.
+//
+// Chat: the command panel's body when as many commands run as the server
+// allows.
+func (msgs Messages) ChatShellRefusedBusy() string {
+	return Catalog.Format(msgs.locale, "chatShellRefusedBusy", nil)
+}
+
+// ChatShellRefusedNoAgent says "No agent runs in this session, so there's no directory to run in. Nothing ran."
+// in the language the app shows.
+//
+// Chat: the command panel's body when no agent runs in the pane: commands
+// run in the agent's directory.
+func ChatShellRefusedNoAgent() string { return In(i18n.Locale()).ChatShellRefusedNoAgent() }
+
+// ChatShellRefusedNoAgent says "No agent runs in this session, so there's no directory to run in. Nothing ran."
+// in the language of msgs.
+//
+// Chat: the command panel's body when no agent runs in the pane: commands
+// run in the agent's directory.
+func (msgs Messages) ChatShellRefusedNoAgent() string {
+	return Catalog.Format(msgs.locale, "chatShellRefusedNoAgent", nil)
+}
+
+// ChatShellRefusedNoDir says "The agent's directory is gone. Nothing ran."
+// in the language the app shows.
+//
+// Chat: the command panel's body when the agent's directory no longer
+// exists.
+func ChatShellRefusedNoDir() string { return In(i18n.Locale()).ChatShellRefusedNoDir() }
+
+// ChatShellRefusedNoDir says "The agent's directory is gone. Nothing ran."
+// in the language of msgs.
+//
+// Chat: the command panel's body when the agent's directory no longer
+// exists.
+func (msgs Messages) ChatShellRefusedNoDir() string {
+	return Catalog.Format(msgs.locale, "chatShellRefusedNoDir", nil)
+}
+
+// ChatShellNoOutput says "No output"
+// in the language the app shows.
+//
+// Chat: the command panel's body for a command that ended without printing
+// anything.
+func ChatShellNoOutput() string { return In(i18n.Locale()).ChatShellNoOutput() }
+
+// ChatShellNoOutput says "No output"
+// in the language of msgs.
+//
+// Chat: the command panel's body for a command that ended without printing
+// anything.
+func (msgs Messages) ChatShellNoOutput() string {
+	return Catalog.Format(msgs.locale, "chatShellNoOutput", nil)
+}
+
+// ChatShellNoOutputYet says "No output yet"
+// in the language the app shows.
+//
+// Chat: the command panel's body for a running command that has printed
+// nothing yet.
+func ChatShellNoOutputYet() string { return In(i18n.Locale()).ChatShellNoOutputYet() }
+
+// ChatShellNoOutputYet says "No output yet"
+// in the language of msgs.
+//
+// Chat: the command panel's body for a running command that has printed
+// nothing yet.
+func (msgs Messages) ChatShellNoOutputYet() string {
+	return Catalog.Format(msgs.locale, "chatShellNoOutputYet", nil)
+}
+
+// ChatShellOmitted says "{size} omitted"
+// in the language the app shows.
+//
+// Chat: the line in the command panel's output between its head and its
+// tail: how much of the middle is not kept.
+func ChatShellOmitted(size string) string { return In(i18n.Locale()).ChatShellOmitted(size) }
+
+// ChatShellOmitted says "{size} omitted"
+// in the language of msgs.
+//
+// Chat: the line in the command panel's output between its head and its
+// tail: how much of the middle is not kept.
+func (msgs Messages) ChatShellOmitted(size string) string {
+	return Catalog.Format(msgs.locale, "chatShellOmitted", map[string]any{"size": size})
+}
+
+// ChatShellCopy says "Copy"
+// in the language the app shows.
+//
+// Chat: the command panel's copy button, which opens a menu: the output, or
+// the command and the output.
+func ChatShellCopy() string { return In(i18n.Locale()).ChatShellCopy() }
+
+// ChatShellCopy says "Copy"
+// in the language of msgs.
+//
+// Chat: the command panel's copy button, which opens a menu: the output, or
+// the command and the output.
+func (msgs Messages) ChatShellCopy() string {
+	return Catalog.Format(msgs.locale, "chatShellCopy", nil)
+}
+
+// ChatShellCopyTip says "Copy the output"
+// in the language the app shows.
+//
+// Chat: tooltip of the command panel's copy button.
+func ChatShellCopyTip() string { return In(i18n.Locale()).ChatShellCopyTip() }
+
+// ChatShellCopyTip says "Copy the output"
+// in the language of msgs.
+//
+// Chat: tooltip of the command panel's copy button.
+func (msgs Messages) ChatShellCopyTip() string {
+	return Catalog.Format(msgs.locale, "chatShellCopyTip", nil)
+}
+
+// ChatShellCopyOutput says "Output"
+// in the language the app shows.
+//
+// Chat: item of the command panel's copy menu: copy the output only.
+func ChatShellCopyOutput() string { return In(i18n.Locale()).ChatShellCopyOutput() }
+
+// ChatShellCopyOutput says "Output"
+// in the language of msgs.
+//
+// Chat: item of the command panel's copy menu: copy the output only.
+func (msgs Messages) ChatShellCopyOutput() string {
+	return Catalog.Format(msgs.locale, "chatShellCopyOutput", nil)
+}
+
+// ChatShellCopyAll says "Command and output"
+// in the language the app shows.
+//
+// Chat: item of the command panel's copy menu: copy the command line, then
+// the output.
+func ChatShellCopyAll() string { return In(i18n.Locale()).ChatShellCopyAll() }
+
+// ChatShellCopyAll says "Command and output"
+// in the language of msgs.
+//
+// Chat: item of the command panel's copy menu: copy the command line, then
+// the output.
+func (msgs Messages) ChatShellCopyAll() string {
+	return Catalog.Format(msgs.locale, "chatShellCopyAll", nil)
+}
+
+// ChatShellCopied says "Copied"
+// in the language the app shows.
+//
+// Chat: the command panel's copy button for a moment after it copied.
+func ChatShellCopied() string { return In(i18n.Locale()).ChatShellCopied() }
+
+// ChatShellCopied says "Copied"
+// in the language of msgs.
+//
+// Chat: the command panel's copy button for a moment after it copied.
+func (msgs Messages) ChatShellCopied() string {
+	return Catalog.Format(msgs.locale, "chatShellCopied", nil)
+}
+
+// ChatShellForward says "Hand to {agent}"
+// in the language the app shows.
+//
+// Chat: the command panel's button that puts the command and its output in
+// the box as a message to the agent, unsent.
+func ChatShellForward(agent string) string { return In(i18n.Locale()).ChatShellForward(agent) }
+
+// ChatShellForward says "Hand to {agent}"
+// in the language of msgs.
+//
+// Chat: the command panel's button that puts the command and its output in
+// the box as a message to the agent, unsent.
+func (msgs Messages) ChatShellForward(agent string) string {
+	return Catalog.Format(msgs.locale, "chatShellForward", map[string]any{"agent": agent})
+}
+
+// ChatShellForwardShort says "To the agent"
+// in the language the app shows.
+//
+// Chat: the hand-to-agent button of a narrow command panel, the agent's
+// name left out; its tooltip names it.
+func ChatShellForwardShort() string { return In(i18n.Locale()).ChatShellForwardShort() }
+
+// ChatShellForwardShort says "To the agent"
+// in the language of msgs.
+//
+// Chat: the hand-to-agent button of a narrow command panel, the agent's
+// name left out; its tooltip names it.
+func (msgs Messages) ChatShellForwardShort() string {
+	return Catalog.Format(msgs.locale, "chatShellForwardShort", nil)
+}
+
+// ChatShellForwardTip says "Puts the command and its output in the box, for you to send to {agent}"
+// in the language the app shows.
+//
+// Chat: tooltip of the hand-to-agent button.
+func ChatShellForwardTip(agent string) string { return In(i18n.Locale()).ChatShellForwardTip(agent) }
+
+// ChatShellForwardTip says "Puts the command and its output in the box, for you to send to {agent}"
+// in the language of msgs.
+//
+// Chat: tooltip of the hand-to-agent button.
+func (msgs Messages) ChatShellForwardTip(agent string) string {
+	return Catalog.Format(msgs.locale, "chatShellForwardTip", map[string]any{"agent": agent})
+}
+
+// ChatShellForwardGone says "The server no longer keeps this result"
+// in the language the app shows.
+//
+// Chat: the command panel's bottom line when handing the result to the
+// agent failed as the server kept it no more.
+func ChatShellForwardGone() string { return In(i18n.Locale()).ChatShellForwardGone() }
+
+// ChatShellForwardGone says "The server no longer keeps this result"
+// in the language of msgs.
+//
+// Chat: the command panel's bottom line when handing the result to the
+// agent failed as the server kept it no more.
+func (msgs Messages) ChatShellForwardGone() string {
+	return Catalog.Format(msgs.locale, "chatShellForwardGone", nil)
+}
+
+// ChatShellForwardGoneTip says "The server keeps the last eight commands, and none from before the connection was made again"
+// in the language the app shows.
+//
+// Chat: tooltip of the line saying the server no longer keeps the result.
+func ChatShellForwardGoneTip() string { return In(i18n.Locale()).ChatShellForwardGoneTip() }
+
+// ChatShellForwardGoneTip says "The server keeps the last eight commands, and none from before the connection was made again"
+// in the language of msgs.
+//
+// Chat: tooltip of the line saying the server no longer keeps the result.
+func (msgs Messages) ChatShellForwardGoneTip() string {
+	return Catalog.Format(msgs.locale, "chatShellForwardGoneTip", nil)
+}
+
+// ChatShellForwardFailed says "Couldn't hand it to the agent"
+// in the language the app shows.
+//
+// Chat: the command panel's bottom line when handing the result to the
+// agent failed.
+func ChatShellForwardFailed() string { return In(i18n.Locale()).ChatShellForwardFailed() }
+
+// ChatShellForwardFailed says "Couldn't hand it to the agent"
+// in the language of msgs.
+//
+// Chat: the command panel's bottom line when handing the result to the
+// agent failed.
+func (msgs Messages) ChatShellForwardFailed() string {
+	return Catalog.Format(msgs.locale, "chatShellForwardFailed", nil)
+}
+
+// ChatShellRerun says "Run again"
+// in the language the app shows.
+//
+// Chat: the command panel's button that runs the same command again.
+func ChatShellRerun() string { return In(i18n.Locale()).ChatShellRerun() }
+
+// ChatShellRerun says "Run again"
+// in the language of msgs.
+//
+// Chat: the command panel's button that runs the same command again.
+func (msgs Messages) ChatShellRerun() string {
+	return Catalog.Format(msgs.locale, "chatShellRerun", nil)
+}
+
+// ChatShellStop says "Stop"
+// in the language the app shows.
+//
+// Chat: the command panel's button that stops the running command.
+func ChatShellStop() string { return In(i18n.Locale()).ChatShellStop() }
+
+// ChatShellStop says "Stop"
+// in the language of msgs.
+//
+// Chat: the command panel's button that stops the running command.
+func (msgs Messages) ChatShellStop() string {
+	return Catalog.Format(msgs.locale, "chatShellStop", nil)
+}
+
+// ChatShellEnvServe says "Without your login shell's setup"
+// in the language the app shows.
+//
+// Chat: the command panel's bottom line for a command that ran in Phroura's
+// own environment, the login shell's not read in time.
+func ChatShellEnvServe() string { return In(i18n.Locale()).ChatShellEnvServe() }
+
+// ChatShellEnvServe says "Without your login shell's setup"
+// in the language of msgs.
+//
+// Chat: the command panel's bottom line for a command that ran in Phroura's
+// own environment, the login shell's not read in time.
+func (msgs Messages) ChatShellEnvServe() string {
+	return Catalog.Format(msgs.locale, "chatShellEnvServe", nil)
+}
+
+// ChatShellEnvServeTip says "Your login shell's environment couldn't be read in time, so this ran in Phroura's own: PATH and variables your shell'…"
+// in the language the app shows.
+//
+// Chat: tooltip of the line saying the command ran without the login
+// shell's setup.
+func ChatShellEnvServeTip() string { return In(i18n.Locale()).ChatShellEnvServeTip() }
+
+// ChatShellEnvServeTip says "Your login shell's environment couldn't be read in time, so this ran in Phroura's own: PATH and variables your shell'…"
+// in the language of msgs.
+//
+// Chat: tooltip of the line saying the command ran without the login
+// shell's setup.
+func (msgs Messages) ChatShellEnvServeTip() string {
+	return Catalog.Format(msgs.locale, "chatShellEnvServeTip", nil)
+}
+
+// ChatShellChipRunning says "Running"
+// in the language the app shows.
+//
+// Chat: the chip over the box for a command still running while its panel
+// is closed; the command follows.
+func ChatShellChipRunning() string { return In(i18n.Locale()).ChatShellChipRunning() }
+
+// ChatShellChipRunning says "Running"
+// in the language of msgs.
+//
+// Chat: the chip over the box for a command still running while its panel
+// is closed; the command follows.
+func (msgs Messages) ChatShellChipRunning() string {
+	return Catalog.Format(msgs.locale, "chatShellChipRunning", nil)
+}
+
+// ChatShellChipDone says "Ended"
+// in the language the app shows.
+//
+// Chat: the chip over the box for a command that ended while its panel was
+// closed; the command follows.
+func ChatShellChipDone() string { return In(i18n.Locale()).ChatShellChipDone() }
+
+// ChatShellChipDone says "Ended"
+// in the language of msgs.
+//
+// Chat: the chip over the box for a command that ended while its panel was
+// closed; the command follows.
+func (msgs Messages) ChatShellChipDone() string {
+	return Catalog.Format(msgs.locale, "chatShellChipDone", nil)
+}
+
+// ChatShellChipTip says "Show the result"
+// in the language the app shows.
+//
+// Chat: tooltip of the command chip over the box.
+func ChatShellChipTip() string { return In(i18n.Locale()).ChatShellChipTip() }
+
+// ChatShellChipTip says "Show the result"
+// in the language of msgs.
+//
+// Chat: tooltip of the command chip over the box.
+func (msgs Messages) ChatShellChipTip() string {
+	return Catalog.Format(msgs.locale, "chatShellChipTip", nil)
+}
+
+// ChatShellChipMore says "{count, plural, one {+# more running} other {+# more running}}"
+// in the language the app shows.
+//
+// Chat: at the end of the command chip: how many other commands run.
+func ChatShellChipMore(count int) string { return In(i18n.Locale()).ChatShellChipMore(count) }
+
+// ChatShellChipMore says "{count, plural, one {+# more running} other {+# more running}}"
+// in the language of msgs.
+//
+// Chat: at the end of the command chip: how many other commands run.
+func (msgs Messages) ChatShellChipMore(count int) string {
+	return Catalog.Format(msgs.locale, "chatShellChipMore", map[string]any{"count": count})
+}
+
+// ChatShellChipDismiss says "Dismiss"
+// in the language the app shows.
+//
+// Chat: accessible name of the x on the chip of a command that ended.
+func ChatShellChipDismiss() string { return In(i18n.Locale()).ChatShellChipDismiss() }
+
+// ChatShellChipDismiss says "Dismiss"
+// in the language of msgs.
+//
+// Chat: accessible name of the x on the chip of a command that ended.
+func (msgs Messages) ChatShellChipDismiss() string {
+	return Catalog.Format(msgs.locale, "chatShellChipDismiss", nil)
+}
+
+// ChatShellPop says "Commands and files"
+// in the language the app shows.
+//
+// Chat: accessible name of the completion popup over the box in command
+// mode.
+func ChatShellPop() string { return In(i18n.Locale()).ChatShellPop() }
+
+// ChatShellPop says "Commands and files"
+// in the language of msgs.
+//
+// Chat: accessible name of the completion popup over the box in command
+// mode.
+func (msgs Messages) ChatShellPop() string {
+	return Catalog.Format(msgs.locale, "chatShellPop", nil)
+}
+
+// ChatShellPopHistory says "Run before"
+// in the language the app shows.
+//
+// Chat: heading in the command-mode completion popup over the commands run
+// in this directory before.
+func ChatShellPopHistory() string { return In(i18n.Locale()).ChatShellPopHistory() }
+
+// ChatShellPopHistory says "Run before"
+// in the language of msgs.
+//
+// Chat: heading in the command-mode completion popup over the commands run
+// in this directory before.
+func (msgs Messages) ChatShellPopHistory() string {
+	return Catalog.Format(msgs.locale, "chatShellPopHistory", nil)
+}
+
+// ChatShellPopCommands says "On PATH"
+// in the language the app shows.
+//
+// Chat: heading in the command-mode completion popup over the command names
+// found on PATH.
+func ChatShellPopCommands() string { return In(i18n.Locale()).ChatShellPopCommands() }
+
+// ChatShellPopCommands says "On PATH"
+// in the language of msgs.
+//
+// Chat: heading in the command-mode completion popup over the command names
+// found on PATH.
+func (msgs Messages) ChatShellPopCommands() string {
+	return Catalog.Format(msgs.locale, "chatShellPopCommands", nil)
+}
+
+// ChatShellPopFiles says "Files"
+// in the language the app shows.
+//
+// Chat: heading in the command-mode completion popup over the files under
+// the agent's directory.
+func ChatShellPopFiles() string { return In(i18n.Locale()).ChatShellPopFiles() }
+
+// ChatShellPopFiles says "Files"
+// in the language of msgs.
+//
+// Chat: heading in the command-mode completion popup over the files under
+// the agent's directory.
+func (msgs Messages) ChatShellPopFiles() string {
+	return Catalog.Format(msgs.locale, "chatShellPopFiles", nil)
+}
+
+// ChatShellPopEnvServe says "PATH without your login shell's setup"
+// in the language the app shows.
+//
+// Chat: in the command-mode completion popup's bottom line, when the
+// command names came from Phroura's own PATH.
+func ChatShellPopEnvServe() string { return In(i18n.Locale()).ChatShellPopEnvServe() }
+
+// ChatShellPopEnvServe says "PATH without your login shell's setup"
+// in the language of msgs.
+//
+// Chat: in the command-mode completion popup's bottom line, when the
+// command names came from Phroura's own PATH.
+func (msgs Messages) ChatShellPopEnvServe() string {
+	return Catalog.Format(msgs.locale, "chatShellPopEnvServe", nil)
+}

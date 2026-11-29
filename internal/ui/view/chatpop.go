@@ -792,7 +792,7 @@ func chatPopTakeKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
 			return k.Key == ui.KeyTab
 		}
 		if text := k.Text(); text == pop.text && pop.sel < n {
-			chatPopChoose(m, p, name, pop.rows[pop.sel], text, k.SetText)
+			chatPopChoose(m, p, name, pop.rows[pop.sel], text, func(s string) { chatShellSet(p, k, s) })
 		}
 		// Typed past what the popup showed: the next frame shows it anew, and this key
 		// neither sends nor takes a row the user didn't see.

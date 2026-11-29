@@ -504,6 +504,9 @@ type ChatPane struct {
 	// to another record or process.
 	Commands ChatCommandList
 	Files    ChatFileList
+	// Shell is the Chat's quick shell (ADR-0134): the commands the user ran from the
+	// box's command mode and what its completion lists. See ChatShell.
+	Shell ChatShell
 	// Send is what stands in the way of sending, and Sending says that a send is on
 	// its way: the box takes no other till it lands.
 	Send    ChatSend
@@ -568,6 +571,9 @@ type ChatPane struct {
 	searchShown bool
 	// pop is the box's popup of commands, skills and files (ADR-0131).
 	pop chatPopState
+	// shell is what the view keeps of the quick shell (ADR-0134): the box's command
+	// mode, its panel and its completion.
+	shell chatShellState
 	// pick is what the picker has chosen since it opened, which goes as it closes
 	// (ADR-0113); pickSpeed the speed its segmented control shows. orch is the
 	// Orchestrator's roles as the picker chooses them: on, the card shows them in

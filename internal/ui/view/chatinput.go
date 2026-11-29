@@ -102,9 +102,20 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 						m.termHandle(s.id).Focus(c)
 					}
 				})
+				// A command still running, or one that ended, while its panel is closed
+				// (ADR-0134 §3).
+				chatShellChip(c, t, p, func() {
+					if own {
+						m.termHandle(s.id).Focus(c)
+					}
+				})
 				// The box holds what the user writes over the bar (ADR-0104), whose rule
 				// goes across it short of the border.
 				box := ui.Column(c.Key("chat-box")).Background(t.Color.Raised).Radius(t.Radius.Xl)
+				if p.shell.on {
+					// Command mode: the box lies on the terminal's own surface (ADR-0134 §1).
+					box.Background(t.Color.Stage)
+				}
 				border := t.Color.Border
 				if box.FocusWithin() {
 					border = t.Color.FocusRing
@@ -127,7 +138,11 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 						})
 					}
 				})
-				chatPop(c, t, m, p, name, box)
+				if p.shell.on {
+					chatShellPopView(c, t, m, p, name, box)
+				} else {
+					chatPop(c, t, m, p, name, box)
+				}
 				chatWhere(c, t, m, s, p, name)
 			})
 		})
@@ -156,6 +171,11 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 	if p.promptOpen() {
 		least = chatComposerLinesPrompt
 	}
+	back := func() {
+		if own {
+			m.termHandle(s.id).Focus(c)
+		}
+	}
 	// Text the user inserted from a menu (§9.16) goes in where the caret was as
 	// the box was last built, as typing would, and the caret after it. A box the
 	// keyboard isn't in with its caret at the start takes it after what it holds.
@@ -169,12 +189,54 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 		p.Draft, caret = takeInserts(p.Draft, at, p.Inserts)
 		p.Inserts = nil
 	}
-	in := ui.TextAreaBase(c, &p.Draft).Lines(least, chatComposerLinesMost).Margin(0, t.Space(1.5), 0, 0).
-		FontSize(t.Type.Reading.Size).LineHeight(t.Chat.Markdown.LineHeight).FocusRing(false).
-		Placeholder(chatPlaceholder(tx, m, p, name)).Label(tx.ChatComposer()).
-		ReadOnly(p.Sending)
+	// Text a program put in the box since it was last built, the app's (the TUI's queue
+	// pulled back, a prompt's words, a forwarded result) or the box's own (an insert, the
+	// agent's suggestion, the last message): plain text, whatever it begins with, and the
+	// box goes back to it from command mode (ADR-0134 §1).
+	if p.Draft != p.shell.built || p.shell.put {
+		if p.shell.on {
+			chatShellLeave(p)
+		}
+	}
+	shell := p.shell.on
+	if shell {
+		least = chatComposerLinesPrompt
+	}
+	before := p.Draft
+	var in ui.Element
+	entered := false
+	// Keyed, as the mark comes before the text in command mode: the box keeps what it
+	// holds and the keyboard as it comes and goes.
+	ui.Row(c.Key("chat-line")).AlignItems(ui.Start).Gap(t.Space(2)).Margin(0, t.Space(1.5), 0, 0).Children(func() {
+		if shell {
+			chatShellMark(c, t, p, back)
+		}
+		in = ui.TextAreaBase(c.Key("chat-text"), &p.Draft)
+		// What the user typed or pasted is in Draft now: a ! first in the empty box takes
+		// it into command mode.
+		entered = chatShellTyped(p, before, in)
+		in.Grow(1).Shrink(1).MinWidth(0).Lines(least, chatComposerLinesMost).
+			FontSize(t.Type.Reading.Size).LineHeight(t.Chat.Markdown.LineHeight).FocusRing(false).
+			Placeholder(chatPlaceholder(tx, m, p, name)).Label(tx.ChatComposer()).
+			ReadOnly(p.Sending)
+		if p.shell.on {
+			in.Font(t.Font.Mono).FontFeatures(monoFeatures(t)...)
+		}
+	})
 	in.OnTextKey(func(k ui.TextKey) bool { return chatComposerKey(m, p, name, k) })
 	switch {
+	case entered:
+		// The box takes what is left of the text as mygo builds the frame again: the
+		// caret goes to its end then.
+	case p.shell.caretEnd:
+		n := utf8.RuneCountInString(p.Draft)
+		in.SetTextSelection(n, n)
+		p.shell.caretEnd, p.caret = false, n
+	case p.shell.pop.caretSet:
+		// After what the completion put in (ADR-0134 §5).
+		n := min(p.shell.pop.caret, utf8.RuneCountInString(p.Draft))
+		in.SetTextSelection(n, n)
+		p.shell.pop.caretSet, p.caret = false, n
 	case p.fillEnd:
 		// The box holds the suggestion from this build on: the caret goes after it, to
 		// change or send it as it is.
@@ -193,7 +255,8 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 		_, p.caret = in.TextAnchorCaret()
 	}
 	p.caretIn = in.Focused()
-	if attachments {
+	p.shell.built, p.shell.put = p.Draft, false
+	if attachments && !p.shell.on {
 		in.OnPaste(func(text string) bool {
 			// The app handles files and pictures when the clipboard holds no
 			// text (ADR-0025). Any text goes into the box, even a path.
@@ -215,19 +278,28 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 		}
 	}
 	p.promptBack = false
-	chatToolbar(c, t, m, p, name, func() {
-		// The button clicked can go as it acts, as the interrupt does as the
-		// agent stops: the keyboard would be nowhere (§8 rule 6).
-		if own {
-			m.termHandle(s.id).Focus(c)
-		}
-	})
+	if p.shell.on {
+		chatShellToolbar(c, t, m, p, name, back)
+		return
+	}
+	// The button clicked can go as it acts, as the interrupt does as the agent stops: the
+	// keyboard would be nowhere (§8 rule 6).
+	chatToolbar(c, t, m, p, name, back)
 }
 
 // chatComposerKey takes the keys that type nothing in the box. It can run between
 // frames: what it reads of the text comes from k.
 func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
+	if p.shell.on {
+		return chatShellKey(m, p, name, k)
+	}
 	if chatPopTakeKey(m, p, name, k) {
+		return true
+	}
+	if k.Key == ui.KeyEscape && k.Mods == 0 && p.shell.open {
+		// The box goes back to a message as a command runs: Escape closes the panel
+		// there too (ADR-0134 §3).
+		p.shell.open = false
 		return true
 	}
 	switch {
@@ -250,25 +322,27 @@ func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
 		if chatPickerCommand(p.chatSpec(), text) {
 			// The agent's picker, or its confirmation, would take the terminal's keys with
 			// nothing to say so: the Chat's opens instead (ADR-0024).
-			k.SetText("")
+			chatShellSet(p, k, "")
 			chatOpenPicker(m, p, name)
 			return true
 		}
 		if chatCanSend(p, text) {
 			// The bound value takes the text now, for the app to empty it as the text
 			// goes: the editor writes what it holds over a value set from here.
-			k.SetText(text)
+			chatShellSet(p, k, text)
 			p.lastSent = text
 			m.do(Action{Kind: DoChatSend, Session: name, Name: text})
 		}
 		return true
 	case k.Key == ui.KeyUp && k.Mods == 0 && k.Text() == "" && p.lastSent != "" && !p.Sending:
-		k.SetText(p.lastSent)
+		// The last message back, as the program's text: never into command mode.
+		chatShellSet(p, k, p.lastSent)
 		return true
 	case (k.Key == ui.KeyTab || k.Key == ui.KeyRight) && k.Mods == 0 && k.Text() == "" && chatSuggestion(m, p, name) != "":
 		// Into the box, never sent from here: the user sends it as any text (ADR-0119).
-		// Right, as in the agent's own box: in an empty box it moves nothing.
-		k.SetText(chatSuggestion(m, p, name))
+		// Right, as in the agent's own box: in an empty box it moves nothing. The agent's
+		// text: never into command mode, whatever it begins with (ADR-0134 §1).
+		chatShellSet(p, k, chatSuggestion(m, p, name))
 		p.fillEnd = true
 		return true
 	case k.Key == ui.KeyPageUp && k.Mods == 0:
@@ -397,6 +471,9 @@ func chatGoIn(m *Model, p *ChatPane, name string) bool {
 // prompt, how to go in. With attachments to an agent that needs text with them, that
 // they need it (ADR-0063).
 func chatPlaceholder(tx locales.Messages, m *Model, p *ChatPane, name string) string {
+	if p.shell.on {
+		return chatShellPlaceholder(tx, p)
+	}
 	if chatGoIn(m, p, name) {
 		return tx.ChatPromptGoIn()
 	}
@@ -453,6 +530,11 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	// into the prompt.
 	hint := chatGoIn(m, p, name) && p.Draft != ""
 	steer, steerSetup := chatSteerWhy(tx, p)
+	if p.shell.on {
+		// A command, which goes to no agent: nothing stands in its way but what its run
+		// says (ADR-0134 §1).
+		refused, failed, hint, steer, steerSetup = false, false, false, "", false
+	}
 	// What came of the panel's last answer, for the few seconds it shows, comes before
 	// the wait: the wait is what it is about.
 	said := p.PromptSaid != ChatSendReady

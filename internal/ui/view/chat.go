@@ -231,6 +231,19 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 		}
 		p.promptNative = native && p.promptOpen()
 		p.promptEnter = false
+		if !readOnly {
+			// The quick shell's panel over the box (ADR-0134 §3): what the box and the
+			// prompt leave, the list keeping its share.
+			room := float32(0)
+			if h := root.LayoutBounds().H; h > 0 {
+				room = (h - p.dockH - height) * t.Chat.ShellMost
+			}
+			height += chatShellPanel(c, t, m, p, name, room, func() {
+				if own {
+					m.termHandle(s.id).Focus(c)
+				}
+			})
+		}
 		height += chatDock(c, t, m, s, p, name, own, keyboard)
 		if lift > 0 {
 			// The room under the box, growing as the list does: in the middle the two share
@@ -242,7 +255,8 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 		if len(p.entries) > 0 && last >= 0 && !p.list.AtEnd() {
 			chatToLatest(c, t, p, height, p.lastRuns() && m.chatRuns(name))
 		}
-		if p.chatSpec().ChatAttachments {
+		if p.chatSpec().ChatAttachments && !p.shell.on {
+			// No attachments go with a command (ADR-0134 §1).
 			chatAttachDropLayer(c, t, m, root, name)
 		}
 	})

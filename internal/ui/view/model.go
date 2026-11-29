@@ -2570,8 +2570,27 @@ const (
 	// into its ChatPane.Commands, for the box's popup (ADR-0131, protocol §6.39).
 	DoChatCommands
 	// DoChatFiles reads the @ candidates for Name, the query without the @, into
-	// Session's ChatPane.Files (protocol §6.40).
+	// Session's ChatPane.Files (protocol §6.40). The box's command mode asks for them
+	// too, for a word past the command's first, Name the word without its quotes
+	// (ADR-0134 §5).
 	DoChatFiles
+	// DoShellRun runs Name, a command the user wrote in the command mode of Session's
+	// Chat, on the server in the agent's directory (ADR-0134, protocol §6.41 shell.run).
+	// The view has added its run to ChatPane.Shell.Jobs, ShellStarting, Item its Key:
+	// the app fills it as shell.run answers and its shell.job events come, or refuses
+	// it (ShellRefused), never leaving it starting. Only the user's Enter or click in
+	// the Chat sends it.
+	DoShellRun
+	// DoShellCancel stops the run Item of Session's Chat (shell.cancel): its last
+	// shell.job event says ShellCanceled.
+	DoShellCancel
+	// DoShellForward asks the server for the message the ended run Item of Session's
+	// Chat makes (shell.forward), which ChatPane.ShellForwarded puts into its box.
+	DoShellForward
+	// DoShellComplete reads what completes Name, the text before the caret of the box
+	// in command mode, "" for an empty box, into Session's ChatPane.Shell.Complete
+	// (shell.complete).
+	DoShellComplete
 	// DoChooseServer makes the server whose model sends it the window's current
 	// one (ADR-0088): the center and the right island show its sessions.
 	DoChooseServer
