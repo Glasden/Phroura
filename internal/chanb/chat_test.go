@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -173,6 +174,77 @@ func TestChatReadyCall(t *testing.T) {
 				t.Fatalf("got params %+v, want %+v", got, params)
 			}
 		})
+	}
+}
+
+func TestChatCompletionCalls(t *testing.T) {
+	commands := proto.ChatCommandsParams{Session: "external session;", Agent: proto.AgentCodex}
+	files := proto.ChatFilesParams{Session: commands.Session, Agent: commands.Agent, Query: "src", Limit: 10}
+	commandList := proto.ChatCommandsResult{Complete: true, Commands: []proto.ChatCommand{
+		{Name: "compact", Kind: proto.ChatCommandRun, Source: proto.ChatSourceBuiltin, Running: proto.ChatCommandNo},
+	}}
+	fileList := proto.ChatFilesResult{Root: "/home/u/proj", Complete: true, Files: []proto.ChatFile{
+		{Path: "src/app.go", Match: []int{0, 1, 2}},
+	}}
+	const private = "private-completion-sentinel"
+	remoteErr := proto.Errorf(proto.CodeInvalidParams, "%s", private).With("reason", private)
+	commandsSeen := make(chan proto.ChatCommandsParams, 2)
+	filesSeen := make(chan proto.ChatFilesParams, 2)
+	f := newFake(func(_ context.Context, req *proto.Request) (any, error) {
+		switch req.Method {
+		case proto.MethodHello:
+			return helloResult(false), nil
+		case proto.MethodChatCommands:
+			var p proto.ChatCommandsParams
+			if err := req.Decode(&p); err != nil {
+				return nil, err
+			}
+			commandsSeen <- p
+			if p.Session == private {
+				return nil, remoteErr
+			}
+			return commandList, nil
+		case proto.MethodChatFiles:
+			var p proto.ChatFilesParams
+			if err := req.Decode(&p); err != nil {
+				return nil, err
+			}
+			filesSeen <- p
+			if p.Query == private {
+				return nil, remoteErr
+			}
+			return fileList, nil
+		}
+		return nil, proto.Errorf(proto.CodeMethodNotFound, "unexpected method")
+	})
+	ready := make(chan *ChatCalls, 1)
+	c := Start(testContext(t), nil, Options{Dial: f.dial, OnState: func(s State) {
+		if s.Kind == Ready {
+			ready <- s.Chat
+		}
+	}})
+	defer func() { c.Close(); f.stopped(t) }()
+	chat := receive(t, ready)
+	ctx := testContext(t)
+	if got, err := chat.Commands(ctx, commands); err != nil || !reflect.DeepEqual(got, commandList) {
+		t.Fatalf("commands %+v, error %v", got, err)
+	}
+	if got := receive(t, commandsSeen); got != commands {
+		t.Fatalf("command params %+v, want %+v", got, commands)
+	}
+	if got, err := chat.Files(ctx, files); err != nil || !reflect.DeepEqual(got, fileList) {
+		t.Fatalf("files %+v, error %v", got, err)
+	}
+	if got := receive(t, filesSeen); got != files {
+		t.Fatalf("file params %+v, want %+v", got, files)
+	}
+	commands.Session, files.Query = private, private
+	_, commandsErr := chat.Commands(ctx, commands)
+	_, filesErr := chat.Files(ctx, files)
+	for _, err := range []error{commandsErr, filesErr} {
+		if e, ok := proto.AsError(err); !ok || e.Code != proto.CodeInvalidParams || strings.Contains(e.Error(), private) {
+			t.Fatalf("completion error %v", err)
+		}
 	}
 }
 

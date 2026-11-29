@@ -39,8 +39,10 @@ type chatAttachFile struct {
 	// the path too, so a path can never be sent to a different host.
 	host, day string
 	uploaded  proto.PickedFile
-	ctx       context.Context
-	cancel    context.CancelFunc
+	// server files already exist on the host and are outside upload cleanup.
+	server bool
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
 func (a *App) chatAttach(action view.Action) {
@@ -91,6 +93,61 @@ func (a *App) chatAttach(action view.Action) {
 	a.chatAttachPrepare(cs)
 }
 
+func (a *App) chatAttachServer(name, p string) {
+	cs, c := a.chats[name], a.current
+	if cs == nil || !cs.pane.On || c == nil || !a.live(c) || c.files == nil || len(cs.pane.Attachments) >= view.ChatAttachMost {
+		return
+	}
+	spec, _ := proto.LookupAgent(cs.agent)
+	base := path.Base(p)
+	if !spec.ChatAttachments || len(p) > proto.MaxChatAttachmentPathBytes || path.Clean(p) != p || !chatAttachImage(base) {
+		return
+	}
+	if _, ok := proto.ChatAttachmentInput(p); !ok {
+		return
+	}
+	cs.attach.next++
+	id := cs.attach.next
+	f := &chatAttachFile{id: id, c: c, host: a.o.Host, uploaded: proto.PickedFile{Name: base, Path: p}, server: true}
+	if cs.attach.files == nil {
+		cs.attach.files = map[int]*chatAttachFile{}
+	}
+	cs.attach.files[id] = f
+	cs.pane.Attachments = append(cs.pane.Attachments, view.ChatAttachment{ID: id, Name: base, Image: true, State: view.ChatAttachUploading})
+	cs.attach.revision++
+	a.worker(func() {
+		data := chatAttachServerRead(c, p)
+		size := int64(len(data))
+		thumb := decodeFileImage(fsx.Content{Info: fsx.Info{Size: size}, Data: data})
+		a.o.Platform.Post(func() {
+			if a.shutdown || cs.attach.files[id] != f {
+				return
+			}
+			if card := chatAttachCard(cs, id); card != nil {
+				card.Size = size
+				card.State = view.ChatAttachFailed
+				if a.live(c) && thumb.Bitmap != nil {
+					f.uploaded.Size = size
+					card.Done, card.Thumb, card.Format, card.State = size, thumb.Bitmap, thumb.Format, view.ChatAttachReady
+				}
+				a.AfterFrame()
+			}
+		})
+	})
+}
+
+// chatAttachServerRead bounds a server image read without canceling shared SFTP
+// work when a draft card is removed. Off the UI thread.
+func chatAttachServerRead(c *connection, p string) []byte {
+	ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
+	defer cancel()
+	content, err := c.files.ReadFile(ctx, p, fsx.ReadOptions{Max: imageLimit})
+	if err != nil || content.Truncated || content.Info.Size > imageLimit {
+		return nil
+	}
+	return content.Data
+}
+
 func (a *App) chatAttachPrepare(cs *chatState) {
 	if a.shutdown || cs.attach.preparing || len(cs.attach.pending) == 0 {
 		return
@@ -128,6 +185,10 @@ func (a *App) chatAttachPrepare(cs *chatState) {
 				a.notify(view.NoticeError, view.NoticeUploadOffline)
 				return
 			}
+			// A server image may have taken a slot while the chooser was open.
+			if room := view.ChatAttachMost - len(cs.pane.Attachments); len(files) > room {
+				files, most = files[:room], true
+			}
 			if most {
 				a.m.Notices = append(a.m.Notices, view.Notice{Level: view.NoticeError, Text: view.NoticeChatAttachMost, Count: view.ChatAttachMost})
 			}
@@ -141,6 +202,9 @@ func (a *App) chatAttachPrepare(cs *chatState) {
 				if err != nil {
 					a.logf("chat attachment preparation failed (%T)", err)
 				}
+				return
+			}
+			if len(files) == 0 {
 				return
 			}
 			if cs.attach.files == nil {
@@ -232,12 +296,30 @@ func (a *App) chatAttachCopy(name string, id int) {
 		return
 	}
 	f := cs.attach.files[id]
-	if f == nil || !chatAttachImage(f.local.Name) || f.local.Size > imageLimit {
+	if f == nil {
 		return
 	}
 	local := f.local
+	read := func() []byte { return chatAttachRead(a.ctx, local) }
+	if f.server {
+		c := a.current
+		if c == nil || !a.live(c) || c.files == nil || f.host != a.o.Host {
+			a.notify(view.NoticeError, view.NoticeImageCopyFailed)
+			return
+		}
+		p := f.uploaded.Path
+		read = func() []byte {
+			data := chatAttachServerRead(c, p)
+			if _, w, h, ok := fsx.ImageConfig(data); !ok || w > chatImageSide || h > chatImageSide {
+				return nil
+			}
+			return data
+		}
+	} else if !chatAttachImage(local.Name) || local.Size > imageLimit {
+		return
+	}
 	a.worker(func() {
-		data := chatAttachRead(a.ctx, local)
+		data := read()
 		a.o.Platform.Post(func() {
 			if data == nil || len(data) > imageLimit {
 				a.notify(view.NoticeError, view.NoticeImageCopyFailed)
@@ -292,6 +374,9 @@ func (a *App) chatAttachStart(cs *chatState) {
 		f := cs.attach.files[card.ID]
 		if f == nil {
 			card.State = view.ChatAttachFailed
+			continue
+		}
+		if f.server {
 			continue
 		}
 		if !a.live(f.c) || f.ctx.Err() != nil {
@@ -356,10 +441,7 @@ func (a *App) chatAttachRemove(name string, id int) {
 		return
 	}
 	if f := cs.attach.files[id]; f != nil {
-		f.cancel()
-		if f.uploaded.Path != "" {
-			cs.attach.deleting = append(cs.attach.deleting, f)
-		}
+		cs.attach.discard(f)
 		delete(cs.attach.files, id)
 	}
 	cs.pane.Attachments = slices.DeleteFunc(cs.pane.Attachments, func(card view.ChatAttachment) bool { return card.ID == id })
@@ -370,10 +452,7 @@ func (a *App) chatAttachRemove(name string, id int) {
 
 func (a *App) chatAttachDrop(cs *chatState) {
 	for _, f := range cs.attach.files {
-		f.cancel()
-		if f.uploaded.Path != "" {
-			cs.attach.deleting = append(cs.attach.deleting, f)
-		}
+		cs.attach.discard(f)
 	}
 	cs.attach.files, cs.attach.pending = nil, nil
 	cs.pane.Attachments = nil
@@ -381,7 +460,17 @@ func (a *App) chatAttachDrop(cs *chatState) {
 	a.chatAttachStart(cs)
 }
 
-// chatAttachPaths returns the uploaded server paths in the order the user added them.
+func (st *chatAttachState) discard(f *chatAttachFile) {
+	if f.server {
+		return
+	}
+	f.cancel()
+	if f.uploaded.Path != "" {
+		st.deleting = append(st.deleting, f)
+	}
+}
+
+// chatAttachPaths returns the server paths in the order the user added them.
 func (a *App) chatAttachPaths(cs *chatState) ([]string, bool) {
 	if !view.ChatAttachReadyAll(cs.pane.Attachments) {
 		return nil, false

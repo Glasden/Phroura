@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -143,6 +144,141 @@ func TestChatAttachThumbnail(t *testing.T) {
 	f.p.drain()
 	if f.a.copyingImage {
 		t.Fatal("an unknown attachment started a copy")
+	}
+}
+
+func TestChatAttachServer(t *testing.T) {
+	f := newChatAttachFixture(t)
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 16, 16))); err != nil {
+		t.Fatal(err)
+	}
+	const filename = "existing image.PNG"
+	remote := path.Join(f.home, filename)
+	if err := os.WriteFile(remote, data.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	attach := func() view.ChatAttachment {
+		t.Helper()
+		f.a.do(view.Action{Kind: view.DoChatAttachServer, Session: "one", Path: remote})
+		cards := f.cs.pane.Attachments
+		if len(cards) != 1 || cards[0].State != view.ChatAttachUploading || !cards[0].Image || cards[0].Name != filename {
+			t.Fatalf("initial cards %+v", cards)
+		}
+		// The ordinary transfer queue can run while the server read is in progress.
+		f.a.chatAttachStart(f.cs)
+		if f.cs.attach.running != nil {
+			t.Fatal("started uploading the server file")
+		}
+		until(t, f.p.drain, func() bool { return f.cs.pane.Attachments[0].State != view.ChatAttachUploading })
+		card := f.cs.pane.Attachments[0]
+		if card.State != view.ChatAttachReady || card.Thumb == nil || card.Format != "png" || card.Size != int64(data.Len()) || card.Done != card.Size {
+			t.Fatalf("finished card %+v", card)
+		}
+		if paths, ok := f.a.chatAttachPaths(f.cs); !ok || !slices.Equal(paths, []string{remote}) {
+			t.Fatalf("send paths %v, ready %v", paths, ok)
+		}
+		return card
+	}
+	card := attach()
+	f.a.do(view.Action{Kind: view.DoChatAttachCopy, Session: "one", Item: card.ID})
+	until(t, f.p.drain, func() bool {
+		f.p.mu.Lock()
+		defer f.p.mu.Unlock()
+		return len(f.p.clipboardImages) == 1 && !f.a.copyingImage
+	})
+	f.p.mu.Lock()
+	copied := f.p.clipboardImages[0]
+	f.p.mu.Unlock()
+	if !bytes.Equal(copied, data.Bytes()) {
+		t.Fatal("clipboard differs from server image")
+	}
+	wantKept := func() {
+		t.Helper()
+		if len(f.cs.pane.Attachments) != 0 || f.cs.attach.cleaning || len(f.cs.attach.deleting) > 0 {
+			t.Fatal("removing card did not leave the server file out of upload cleanup")
+		}
+		if got, err := os.ReadFile(remote); err != nil || !bytes.Equal(got, data.Bytes()) {
+			t.Fatalf("server image changed or disappeared: %v", err)
+		}
+	}
+	f.a.do(view.Action{Kind: view.DoChatAttachRemove, Session: "one", Item: card.ID})
+	wantKept()
+	attach()
+	f.a.chatDrop("one")
+	wantKept()
+}
+
+func TestChatAttachServerRejectsInvalidPaths(t *testing.T) {
+	f := newChatAttachFixture(t)
+	server := &fileServer{}
+	f.c.files = fileClient(t, server)
+	for _, p := range []string{"relative.png", "/project/../image.png", "/project//image.png", "/image.png/", "/line\nbreak.png", "/bad\x00.png", "/bad\xff.png", "/doc.txt"} {
+		f.a.do(view.Action{Kind: view.DoChatAttachServer, Session: "one", Path: p})
+	}
+	if len(f.cs.pane.Attachments) != 0 || server.opens.Load() != 0 {
+		t.Fatalf("invalid paths were attached: %+v", f.cs.pane.Attachments)
+	}
+	f.cs.pane.Attachments = make([]view.ChatAttachment, view.ChatAttachMost)
+	f.a.do(view.Action{Kind: view.DoChatAttachServer, Session: "one", Path: "/image.png"})
+	if len(f.cs.pane.Attachments) != view.ChatAttachMost || server.opens.Load() != 0 {
+		t.Fatalf("attachment limit exceeded: %+v", f.cs.pane.Attachments)
+	}
+}
+
+func TestChatAttachServerSharesLimitWithLocalFiles(t *testing.T) {
+	f := newChatAttachFixture(t)
+	f.cs.pane.Attachments = make([]view.ChatAttachment, view.ChatAttachMost-1)
+	started, finish := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(finish) })
+	defer release()
+	f.p.chooseFiles = func(bool, []string) ([]LocalFile, error) {
+		close(started)
+		<-finish
+		return []LocalFile{localFile("pending.txt", "data")}, nil
+	}
+	f.a.do(view.Action{Kind: view.DoChatAttach, Session: "one"})
+	until(t, f.p.drain, func() bool {
+		select {
+		case <-started:
+			return true
+		default:
+			return false
+		}
+	})
+	f.a.do(view.Action{Kind: view.DoChatAttachServer, Session: "one", Path: "/missing.png"})
+	release()
+	f.settled(t)
+	if len(f.cs.pane.Attachments) != view.ChatAttachMost || !hasUploadNotice(f.a, view.NoticeChatAttachMost) {
+		t.Fatalf("attachment limit was not enforced when the chooser returned: %d cards", len(f.cs.pane.Attachments))
+	}
+}
+
+func TestChatAttachServerReadFailures(t *testing.T) {
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 16, 16))); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/missing.png", "/invalid.png", "/large.png"} {
+		t.Run(p, func(t *testing.T) {
+			f := newChatAttachFixture(t)
+			server := &fileServer{data: map[string][]byte{
+				"/invalid.png": []byte("not an image"), "/large.png": data.Bytes(),
+			}, sizes: map[string]int64{"/large.png": imageLimit + 1}}
+			server.missing.Store(p == "/missing.png")
+			f.c.files = fileClient(t, server)
+			f.a.do(view.Action{Kind: view.DoChatAttachServer, Session: "one", Path: p})
+			if len(f.cs.pane.Attachments) != 1 {
+				t.Fatal("attachment card was not created")
+			}
+			until(t, f.p.drain, func() bool { return f.cs.pane.Attachments[0].State != view.ChatAttachUploading })
+			if card := f.cs.pane.Attachments[0]; card.State != view.ChatAttachFailed || card.Thumb != nil {
+				t.Fatalf("card %+v", card)
+			}
+			if paths, ok := f.a.chatAttachPaths(f.cs); ok || paths != nil {
+				t.Fatalf("failed file became sendable: %v, %v", paths, ok)
+			}
+		})
 	}
 }
 

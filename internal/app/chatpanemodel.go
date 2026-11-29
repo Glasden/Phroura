@@ -116,10 +116,18 @@ func (a *App) paneMoved(name string, ag *proto.PaneAgent, now time.Time) {
 	}
 	a.panes[name] = paneSeen{proc: proc, last: now, steer: ag.Steer}
 	kind := proto.ShownAgentKind(proc.kind)
-	if !ok || seen.proc == proc || !paneOffered(kind) {
+	if !ok || seen.proc == proc {
 		return
 	}
-	if cs := a.chats[name]; cs != nil && cs.agent == kind {
+	cs := a.chats[name]
+	if cs != nil {
+		// Completion targets the process in the pane even before its record is known.
+		cs.chatCompleteForget()
+	}
+	if !paneOffered(kind) {
+		return
+	}
+	if cs != nil && cs.agent == kind {
 		a.chatSendForget(cs)
 		a.paneModelStop(cs, true)
 	}

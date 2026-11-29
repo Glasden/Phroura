@@ -398,6 +398,35 @@ func ChatAttachReadyAll(as []ChatAttachment) bool {
 	return true
 }
 
+// ChatCommandList is what the app read of chat.commands for a Chat's box popup
+// (ADR-0131, protocol §6.39).
+type ChatCommandList struct {
+	// Loading says that a read is on its way: what came before stays meanwhile.
+	Loading bool
+	// Read says that a read came back. Result holds it, or Failed says that it
+	// failed: the call, an invalid result, or no such agent in the pane (Result's
+	// Reason; Result is then empty).
+	Read, Failed bool
+	Result       proto.ChatCommandsResult
+	// At is when the last read came back, by this machine's clock: a list with
+	// Result.Refreshing is read again proto.ChatCommandsRefreshMs after it.
+	At time.Time
+}
+
+// ChatFileList is what the app read of chat.files for a Chat's @ popup (protocol
+// §6.40).
+type ChatFileList struct {
+	// Want is the query of the read on its way, while Loading.
+	Want    string
+	Loading bool
+	// Query is the query the rest is of, once Read; Failed as ChatCommandList's.
+	Query        string
+	Read, Failed bool
+	Root         string
+	Files        []proto.ChatFile
+	Complete     bool
+}
+
 // ChatPane is a session's Chat (ADR-0023). The app fills it from the server on the UI
 // thread, and the view keeps its place and what is open in it. Nothing of it reaches
 // the disk (AGENTS.md invariant 3).
@@ -470,6 +499,11 @@ type ChatPane struct {
 	// Attachments are the files that go with the next send, in the order added
 	// (ADR-0025). The app keeps them, and empties them as Draft goes.
 	Attachments []ChatAttachment
+	// Commands and Files are what the box's popup lists (ADR-0131): the app reads
+	// them on DoChatCommands and DoChatFiles, and empties them as the Chat goes on
+	// to another record or process.
+	Commands ChatCommandList
+	Files    ChatFileList
 	// Send is what stands in the way of sending, and Sending says that a send is on
 	// its way: the box takes no other till it lands.
 	Send    ChatSend

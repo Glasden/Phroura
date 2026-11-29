@@ -88,6 +88,8 @@ type chatServe struct {
 	sendNow    func(proto.ChatSendNowParams) (proto.ChatActionResult, error)
 	withdraw   func(proto.ChatWithdrawParams) (proto.ChatWithdrawResult, error)
 	models     func(proto.ChatModelsParams) (proto.ChatModelsResult, error)
+	commands   func(proto.ChatCommandsParams) (proto.ChatCommandsResult, error)
+	files      func(proto.ChatFilesParams) (proto.ChatFilesResult, error)
 	model      func(proto.ChatModelParams) (proto.ChatModelResult, error)
 	modelCalls []proto.ChatModelParams
 	// agentModels answers agent.models, nothing listed without it; agentModelAsks are
@@ -428,6 +430,28 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			}
 			f.mu.Lock()
 			answer := f.models
+			f.mu.Unlock()
+			if answer != nil {
+				return answer(p)
+			}
+		case proto.MethodChatCommands:
+			var p proto.ChatCommandsParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			answer := f.commands
+			f.mu.Unlock()
+			if answer != nil {
+				return answer(p)
+			}
+		case proto.MethodChatFiles:
+			var p proto.ChatFilesParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			answer := f.files
 			f.mu.Unlock()
 			if answer != nil {
 				return answer(p)

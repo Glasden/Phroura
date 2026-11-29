@@ -64,6 +64,8 @@ type chatState struct {
 	// (ADR-0082).
 	paneModel chatPaneModelState
 	attach    chatAttachState
+	// Completion request counters invalidate replies of a previous pane or query.
+	commandsRead, filesRead int
 	// meta is what the record last said of the session, nil while not known
 	// (protocol §6.13): where the agent works and the git branch there.
 	meta *proto.ChatMeta
@@ -230,6 +232,7 @@ func (a *App) chatNote(name, kind, file string, proc agentProcess, same bool, mo
 			cs.base = cs.pane.AgentModel
 			a.paneModelStop(cs, false)
 		}
+		cs.chatCompleteForget()
 		cs.path = file
 		a.chatLiveFor(name, cs)
 		a.chatModelTake(cs, cs.live, false)
@@ -256,6 +259,9 @@ func (a *App) chatNote(name, kind, file string, proc agentProcess, same bool, mo
 		}
 	}
 	if proc.pid != 0 {
+		if cs.proc != proc {
+			cs.chatCompleteForget()
+		}
 		cs.proc = proc
 	}
 	if cs.pane.Phase == view.ChatGone {
@@ -356,7 +362,11 @@ func (a *App) chatMoved(name string, cs *chatState, file string) {
 
 // chatRepath has cs read its record at file, where the file it read went (chatMoved).
 func (a *App) chatRepath(cs *chatState, file string) {
-	a.chatEndSubscription(cs)
+	if cs.id == "" {
+		cs.chatCompleteForget()
+	} else {
+		a.chatEndSubscription(cs)
+	}
 	a.chatStopRetry(cs)
 	cs.wait = 0
 	cs.path = file
@@ -380,6 +390,7 @@ func (a *App) chatAgentGone(name string) {
 		return
 	}
 	cs.pane.Available = false
+	cs.chatCompleteForget()
 	if !cs.pane.On {
 		a.chatDrop(name)
 	}
@@ -436,6 +447,7 @@ func (a *App) chatForget(cs *chatState) {
 	a.chatModelTake(cs, cs.live, false)
 	cs.liveWindowTake()
 	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
+	cs.chatCompleteForget()
 	a.chatStopRetry(cs)
 	// What was sent to the record before is not this one's to wait for.
 	a.chatSendForget(cs)
@@ -516,6 +528,7 @@ func (a *App) chatRename(old, name string) {
 		a.chatEndSubscription(cs)
 	}
 	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
+	cs.chatCompleteForget()
 	delete(a.chats, old)
 	delete(a.m.Chats, old)
 	a.chats[name], a.m.Chats[name] = cs, cs.pane
@@ -594,6 +607,7 @@ func (a *App) chatLost(cs *chatState) {
 	cs.pane.SetRecap(proto.ChatRecap{}, time.Time{})
 	cs.apiState = ""
 	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
+	cs.chatCompleteForget()
 	// What the agent's subagents were doing stays as it was last told, and says so
 	// by standing still: nothing reads their files now.
 	cs.pane.PauseAgents()
@@ -793,6 +807,9 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		keepPendingInterrupt := !wasKnown && cs.pane.HasPendingInterrupt()
 		cs.generation++
 		if p.File != cs.file {
+			if cs.file != "" {
+				cs.chatCompleteForget()
+			}
 			a.chatImagesDrop(cs)
 		}
 		// Without a file the record isn't there yet, and there is nothing to go on from:

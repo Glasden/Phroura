@@ -94,6 +94,28 @@ func (s *ChatCalls) Models(ctx context.Context, p proto.ChatModelsParams) (proto
 	return result, err
 }
 
+// Commands reads the pane's commands and skills (§6.39).
+func (s *ChatCalls) Commands(ctx context.Context, p proto.ChatCommandsParams) (proto.ChatCommandsResult, error) {
+	var result proto.ChatCommandsResult
+	err := call(ctx, s.conn, proto.MethodChatCommands, p, &result)
+	return result, chatCompletionError(err)
+}
+
+// Files reads the pane's file candidates for a query (§6.40).
+func (s *ChatCalls) Files(ctx context.Context, p proto.ChatFilesParams) (proto.ChatFilesResult, error) {
+	var result proto.ChatFilesResult
+	err := call(ctx, s.conn, proto.MethodChatFiles, p, &result)
+	return result, chatCompletionError(err)
+}
+
+// Chat completion errors carry only their code, even if the peer echoed input.
+func chatCompletionError(err error) error {
+	if e, ok := proto.AsError(err); ok {
+		return proto.Errorf(e.Code, "chat completion request failed")
+	}
+	return err
+}
+
 // Model changes the selection in the running agent.
 func (s *ChatCalls) Model(ctx context.Context, p proto.ChatModelParams) (proto.ChatModelResult, error) {
 	var result proto.ChatModelResult

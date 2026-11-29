@@ -2519,6 +2519,16 @@ const (
 	// DoChatAttachCopy puts the attachment Item of Session's Chat, an image, on the
 	// clipboard, from its file on this machine (ADR-0041).
 	DoChatAttachCopy
+	// DoChatAttachServer attaches Path, an image already on the server (absolute, a
+	// chat.files root joined with a candidate), to Session's Chat: picked in the box's
+	// @ popup (ADR-0131 §4). Nothing uploads, and removing it deletes nothing.
+	DoChatAttachServer
+	// DoChatCommands reads the / command and skill list of Session's Chat's pane
+	// into its ChatPane.Commands, for the box's popup (ADR-0131, protocol §6.39).
+	DoChatCommands
+	// DoChatFiles reads the @ candidates for Name, the query without the @, into
+	// Session's ChatPane.Files (protocol §6.40).
+	DoChatFiles
 	// DoChooseServer makes the server whose model sends it the window's current
 	// one (ADR-0088): the center and the right island show its sessions.
 	DoChooseServer
