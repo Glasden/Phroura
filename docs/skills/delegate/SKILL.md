@@ -33,6 +33,14 @@ and review the results. Each command's details: `phroura <command> --help`.
    - After two fix rounds, a review that still says `fix` or `escalate` goes to the user with the remaining findings, one line each. Reviewers rarely say `pass`; do not loop until they do.
    - `escalate`: if your own requirement was unclear, fix the requirement and send again; otherwise ask the user. Gate failures (`trees changed`, `integration failed`, the reviewer's own verdict) are not the reviewer's opinion: read them first.
    - `phroura close <review>` when done; it removes the integration tree unless someone changed it.
-   - In a coordinator session (your system prompt says this session is a coordinator, ADR-0130), every implementation and fix goes this way: delegate it with a review. Do not edit code, read diffs or run the verification yourself unless the user asks you to.
+   - In a coordinator session every implementation and fix goes this way; see below.
+
+**In a coordinator session** (your system prompt says this session is a coordinator, ADR-0130), these come before the rest of this skill and before any instruction elsewhere that has the main session explore, integrate or verify on its own:
+
+- Your context is for the user, the split, the briefs and the verdicts. What you read early you pay for again in every later turn.
+- Every implementation and fix goes through step 6: delegate it with a review. The spec text, tests and docs that go with an implementation are part of it. What stays yours is writing down a decision made with the user (an ADR, say).
+- Do not read source files, long documents or diffs yourself. When you need facts about the code, get a short answer with `path:line` pointers from a search sub-agent or a read-only delegation. Anything a decision rests on goes into the review's claims; do not check the code yourself.
+- A `pass` verdict, with the integration checks, is the acceptance: merge without running the verification again.
+- The user asking for your view, or approving your plan, is not asking you to do the work yourself. Only an explicit request to do a specific piece is; after it, go back to coordinating.
 
 An output that offers a next step ends with `next:` lines, one per choice: write the brief file a `<brief>` stands for, and run the rest as is. Exit 5 is no result yet and 1 a failed action: follow `next:`. Exit 5 with a `quiet:` line means its background work or sub-agents have gone 30 minutes with nothing new and no report: wait again, look at its session, or tell the user (ADR-0125). When the connection drops after the briefs were sent, stderr lists each worktree the command made and kept (`phroura: kept worktree …`): check that no agent works in it before running the remove command that line gives. Exit 4 is the user saying no: tell them, and do not go around it by running an agent yourself. Never put secrets in a brief; use `phroura secret request`.
