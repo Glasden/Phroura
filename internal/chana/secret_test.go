@@ -265,3 +265,23 @@ func TestSecretRunningEndDefersUntilStorageResult(t *testing.T) {
 		}
 	}
 }
+
+// TestSecretFailureKeepsOnlyExplainedCodes: the card learns why a dotenv
+// file was not written from a code alone (ADR-0132); everything else,
+// and every message, is the fixed "unavailable".
+func TestSecretFailureKeepsOnlyExplainedCodes(t *testing.T) {
+	const sentinel = "FAKE_PRIVATE_VALUE_SENTINEL"
+	for code, want := range map[int]int{
+		proto.CodeNotFound: proto.CodeNotFound, proto.CodeUnsupported: proto.CodeUnsupported, proto.CodeTooLarge: proto.CodeTooLarge,
+		proto.CodeBusy: proto.CodeBusy, proto.CodeInternalError: proto.CodeNotReady, proto.CodeInvalidParams: proto.CodeNotReady,
+	} {
+		err := secretFailure(proto.Errorf(code, "%s", sentinel).With("detail", sentinel))
+		pe, ok := proto.AsError(err)
+		if !ok || pe.Code != want || strings.Contains(err.Error(), sentinel) || pe.Data["detail"] != nil {
+			t.Fatalf("code %d: %#v", code, err)
+		}
+	}
+	if pe, ok := proto.AsError(secretFailure(errors.New(sentinel))); !ok || pe.Code != proto.CodeNotReady || strings.Contains(pe.Error(), sentinel) {
+		t.Fatal("plain error")
+	}
+}

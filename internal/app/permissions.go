@@ -63,6 +63,13 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 		}
 		if model.Secret != nil {
 			model.Secret.SessionUnavailable = owner == nil || owner.Name == ""
+			if f := model.Secret.File; f != nil {
+				if serve := c.serveClient(); serve != nil {
+					if hello, ok := serve.Hello(); ok {
+						f.Path = homePath(hello.Home, f.Path)
+					}
+				}
+			}
 		}
 		a.m.Pending = append(a.m.Pending, model)
 		if model.Secret != nil {

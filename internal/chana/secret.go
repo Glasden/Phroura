@@ -43,6 +43,19 @@ func (s *session) secretRequest(ctx context.Context, req *proto.Request) (any, s
 	return result, "", err
 }
 
+// secretFailure is what the card learns of a failed submission: a code it
+// explains, with a fixed message, for a dotenv file that could not be
+// written (ADR-0132); for anything else, that storage was unavailable.
+func secretFailure(err error) error {
+	if pe, ok := proto.AsError(err); ok {
+		switch pe.Code {
+		case proto.CodeNotFound, proto.CodeUnsupported, proto.CodeTooLarge, proto.CodeBusy:
+			return proto.Errorf(pe.Code, "secret env file was not written")
+		}
+	}
+	return proto.Errorf(proto.CodeNotReady, "secret storage is unavailable")
+}
+
 // Secret input stays open across retryable failures. Closing a running card
 // defers its final outcome until storage finishes; it does not interrupt I/O.
 func (a *Channel) submitSecret(r *pendingRequest, input any) bool {
@@ -78,7 +91,7 @@ func (a *Channel) submitSecret(r *pendingRequest, input any) bool {
 			submission.Names[i].Value = ""
 		}
 		if err != nil {
-			err = proto.Errorf(proto.CodeNotReady, "secret storage is unavailable")
+			err = secretFailure(err)
 		}
 		a.requestsMu.Lock()
 		if !r.finished {

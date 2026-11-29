@@ -532,6 +532,14 @@ func cardRequests(l lang, now time.Time) []Request {
 			Why:    l.s("发布到 npm 需要令牌。", "Publishing to npm needs a token."),
 			Names:  []SecretName{{Name: "NPM_TOKEN", Value: "npm_0123456789abcdef"}},
 			Global: true, Expiry: time.Hour, Error: l.s("服务器没有响应", "the server did not answer")}}),
+		origin(Request{ID: "secret-file", Kind: ReqSecret, Expires: exp, Secret: &Secret{
+			Why: l.s("上传测试要用对象存储的凭据，脚本从这个文件读。", "The upload test reads the object storage credentials from this file."),
+			Names: []SecretName{
+				{Name: "S3_USER", InFile: true},
+				{Name: "S3_ACCESS_KEY", Value: "AKIA2E0A8F3B5EXAMPLE"},
+				{Name: "S3_SECRET_KEY"},
+			},
+			File: &SecretFile{Path: "~/atlas-web/.deploy/s3.env", Read: true, Exists: true, Git: SecretGitUntracked}}}),
 		origin(Request{ID: "close", Kind: ReqConfirm, Expires: exp, Confirm: &Confirm{Method: ConfirmCloseTunnel,
 			Target: "10.0.3.12:5432", Local: "127.0.0.1:15432", Owner: "ph-api-1", Conns: 2,
 			Why: l.s("迁移检查跑完了，关掉到数据库的隧道。", "The migration check is done: closing the tunnel to the database.")}}),

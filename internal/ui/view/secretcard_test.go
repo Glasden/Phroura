@@ -142,7 +142,7 @@ func TestSecretSaving(t *testing.T) {
 func TestSecretCardPeeksWhole(t *testing.T) {
 	tx := locales.In("en")
 	for _, tc := range []struct{ id, button string }{
-		{"secret", tx.SecretSave()}, {"secret-failed", tx.SecretRetry()}, {"secret-key", tx.SecretSave()},
+		{"secret", tx.SecretSave()}, {"secret-failed", tx.SecretRetry()}, {"secret-key", tx.SecretSave()}, {"secret-file", tx.SecretSave()},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			tt, m, tok := run(t, func(now time.Time) *Model {
@@ -186,3 +186,66 @@ var peekScreens = []screen{
 }
 
 func TestPeekScreens(t *testing.T) { runScreens(t, peekScreens) }
+
+// TestSecretFileCard: values written into a file show its path and state
+// in place of the scope and expiry, offer to keep what the file has, warn
+// of a commit, and turn saving off for a file that cannot be written
+// (ADR-0132).
+func TestSecretFileCard(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	file := &SecretFile{Path: "~/atlas-web/.deploy/s3.env", Read: true, Exists: true, Git: SecretGitTracked}
+	tt, m, tok := run(t, func(now time.Time) *Model {
+		m := secretCardModel(t, now, &Secret{Why: "upload test", File: file,
+			Names: []SecretName{{Name: "S3_USER", InFile: true}, {Name: "S3_SECRET_KEY"}}})
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	tt.Advance(tok.Card.ArmDelay)
+	tt.Frame()
+	for _, want := range []string{tx.SecretFile(), file.Path, tx.SecretFileMerge(), tx.SecretFileTracked(), tx.SecretInFile(), tx.SecretKeep(), tx.SecretFileNote()} {
+		if !tt.HasText(want) {
+			t.Errorf("missing %q: %v", want, tt.Texts())
+		}
+	}
+	for _, unwanted := range []string{tx.SecretScope(), tx.SecretExpiry(), tx.SecretNote()} {
+		if tt.HasText(unwanted) {
+			t.Errorf("shows %q", unwanted)
+		}
+	}
+	if err := tt.Click(tx.SecretUpdate()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !m.Pending[0].Secret.Names[0].Update {
+		t.Fatal("update not chosen")
+	}
+	if err := tt.Click(tx.SecretSave()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !slices.ContainsFunc(got, func(a Action) bool { return a.Kind == DoSaveSecret }) {
+		t.Fatalf("not saved: %v", got)
+	}
+	got = nil
+	file.Problem, file.Git = SecretFileNotRegular, SecretGitNone
+	tt.Frame()
+	if !tt.HasText(tx.SecretFileNotRegular()) || tt.HasText(tx.SecretFileTracked()) {
+		t.Fatalf("problem: %v", tt.Texts())
+	}
+	_ = tt.Click(tx.SecretSave())
+	tt.Frame()
+	if slices.ContainsFunc(got, func(a Action) bool { return a.Kind == DoSaveSecret }) {
+		t.Errorf("saved into a file that cannot be written: %v", got)
+	}
+	file.Problem, file.Read, file.Exists = SecretFileFine, true, false
+	tt.Frame()
+	if !tt.HasText(tx.SecretFileNew()) {
+		t.Errorf("new file: %v", tt.Texts())
+	}
+	file.Read = false
+	tt.Frame()
+	if !tt.HasText(tx.SecretFileMode()) {
+		t.Errorf("unread file: %v", tt.Texts())
+	}
+}

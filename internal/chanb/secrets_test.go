@@ -135,3 +135,79 @@ func TestSecretStoreSanitizesRemoteErrors(t *testing.T) {
 	_, err = c.SecretStore(ctx, p)
 	assertCode(t, err, proto.CodeNotReady)
 }
+
+// TestSecretEnvCalls: inspect passes the names and the server's answer;
+// a failed write keeps only a code the card explains, never the server's
+// text, which could echo a value (ADR-0132).
+func TestSecretEnvCalls(t *testing.T) {
+	const sentinel = "FAKE_PRIVATE_VALUE_SENTINEL"
+	writes := make(chan proto.SecretEnvWriteParams, 8)
+	var writeErr *proto.Error
+	f := newFake(func(_ context.Context, req *proto.Request) (any, error) {
+		switch req.Method {
+		case proto.MethodHello:
+			return helloResult(false), nil
+		case proto.MethodSecretEnvInspect:
+			var p proto.SecretEnvInspectParams
+			if err := req.Decode(&p); err != nil || p.Path != "/home/u/.env" || len(p.Names) != 2 {
+				return nil, proto.Errorf(proto.CodeInvalidParams, "unexpected params")
+			}
+			return proto.SecretEnvInspectResult{Exists: true, Present: []string{"B"}, Git: proto.SecretEnvIgnored}, nil
+		case proto.MethodSecretEnvWrite:
+			var p proto.SecretEnvWriteParams
+			if err := req.Decode(&p); err != nil {
+				return nil, err
+			}
+			writes <- p
+			if writeErr != nil {
+				return nil, writeErr
+			}
+			return proto.SecretEnvWriteResult{Path: p.Path, Created: true}, nil
+		}
+		return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown")
+	})
+	r := newRecorder()
+	o := r.options()
+	o.Dial = f.dial
+	ctx := testContext(t)
+	c := Start(ctx, nil, o)
+	defer func() { c.Close(); f.stopped(t) }()
+	r.state(t, Ready)
+	got, err := c.SecretEnvInspect(ctx, "/home/u/.env", []string{"A", "B"})
+	if err != nil || !got.Exists || !reflect.DeepEqual(got.Present, []string{"B"}) || got.Git != proto.SecretEnvIgnored {
+		t.Fatalf("inspect: %+v %v", got, err)
+	}
+	_, err = c.SecretEnvInspect(ctx, "relative/.env", []string{"A"})
+	assertCode(t, err, proto.CodeInvalidParams)
+	p := proto.SecretEnvWriteParams{Path: "/home/u/.env", Set: []proto.SecretEnvEntry{{Name: "A", Value: sentinel}}, Keep: []string{"B"}}
+	w, err := c.SecretEnvWrite(ctx, p)
+	if err != nil || w.Path != p.Path || !w.Created {
+		t.Fatalf("write: %+v %v", w, err)
+	}
+	if received := <-writes; !reflect.DeepEqual(received, p) {
+		t.Fatalf("write params: %+v", received)
+	}
+	for code, want := range map[int]int{
+		proto.CodeNotFound: proto.CodeNotFound, proto.CodeBusy: proto.CodeBusy, proto.CodeUnsupported: proto.CodeUnsupported,
+		proto.CodeTooLarge: proto.CodeTooLarge, proto.CodeInternalError: proto.CodeNotReady, proto.CodeInvalidParams: proto.CodeNotReady,
+	} {
+		writeErr = proto.Errorf(code, sentinel).With("detail", sentinel)
+		_, err = c.SecretEnvWrite(ctx, p)
+		<-writes
+		assertCode(t, err, want)
+		if strings.Contains(err.Error(), sentinel) {
+			t.Fatal("value leaked into error")
+		}
+		if pe, ok := proto.AsError(err); !ok || pe.Data["detail"] != nil {
+			t.Fatalf("error kept the server's data: %#v", err)
+		}
+	}
+	bad := proto.SecretEnvWriteParams{Path: "/home/u/.env", Set: []proto.SecretEnvEntry{{Name: "A", Value: "x\ny"}}}
+	_, err = c.SecretEnvWrite(ctx, bad)
+	assertCode(t, err, proto.CodeInvalidParams)
+	select {
+	case <-writes:
+		t.Fatal("sent invalid parameters")
+	default:
+	}
+}

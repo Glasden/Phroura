@@ -1615,7 +1615,44 @@ type Secret struct {
 	// with a value in it (AGENTS.md invariant 3); "" while it has not
 	// (§9.4). The card keeps what was typed for another try.
 	Error string
+	// File is set when the values go into a dotenv file on the server
+	// rather than its memory: Global and Expiry then do not apply
+	// (ADR-0132).
+	File *SecretFile
 }
+
+// SecretFile is the dotenv file a private input card writes the values
+// into, as far as the server has said (ADR-0132).
+type SecretFile struct {
+	// Path is the file's, as shown: from "~" within the server's home.
+	Path string
+	// Read is set once the server has looked at the file, Exists when it
+	// found it: the values then merge into it.
+	Read, Exists bool
+	Git          SecretGit
+	// Problem is why the file cannot be written; saving is off while it
+	// is not SecretFileFine.
+	Problem SecretFileProblem
+}
+
+// SecretGit is what git would make of a private input card's file.
+type SecretGit int
+
+const (
+	SecretGitNone      SecretGit = iota // not in a repository, or not known
+	SecretGitIgnored                    // ignored: no commit takes it
+	SecretGitUntracked                  // neither tracked nor ignored: git add takes it
+	SecretGitTracked                    // in the index: a commit of it takes the values
+)
+
+// SecretFileProblem is why a private input card's file cannot be written.
+type SecretFileProblem int
+
+const (
+	SecretFileFine       SecretFileProblem = iota
+	SecretFileNotRegular                   // a link, a folder or a device
+	SecretFileTooLarge                     // over 256 KiB: no env file
+)
 
 // SecretExpiryDefault is how long private values are kept unless the user
 // chooses otherwise (§9.4).
@@ -1625,14 +1662,20 @@ const SecretExpiryDefault = 24 * time.Hour
 type SecretName struct {
 	SavedScope string
 	Name       string
-	// Saved is when a value of the name was saved, zero for none; Update
-	// is set when the user replaces it.
+	// Saved is when a value of the name was saved, zero for none; InFile
+	// is set when the card's file has a value of it (ADR-0132). Update is
+	// set when the user replaces the one there is.
 	Saved  time.Time
+	InFile bool
 	Update bool
 	Value  string
 	// RevealUntil is when the value, shown with the eye, is masked again.
 	RevealUntil time.Time
 }
+
+// HasValue reports whether there is a value of the name to keep: saved in
+// the server's memory, or in the card's file.
+func (n *SecretName) HasValue() bool { return !n.Saved.IsZero() || n.InFile }
 
 // Pick is a request for files to upload (§9.5).
 type Pick struct {

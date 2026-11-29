@@ -10,9 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
+
 	"phroura/internal/chana"
 	"phroura/internal/chanb"
 	"phroura/internal/proto"
+	"phroura/internal/ui/locales"
 	"phroura/internal/ui/view"
 )
 
@@ -24,6 +27,14 @@ type requestSecretServer struct {
 	lists    int
 	failName string
 	deletes  []proto.SecretDeleteParams
+	// The dotenv file (ADR-0132): what inspect answers, or the error it
+	// fails with; the writes asked for, values checked and dropped, and
+	// the error the next write fails with.
+	env         proto.SecretEnvInspectResult
+	envFail     *proto.Error
+	inspects    int
+	envWrites   []proto.SecretEnvWriteParams
+	envWriteErr *proto.Error
 }
 
 func (f *requestSecretServer) dial(ctx context.Context) (io.ReadWriteCloser, error) {
@@ -33,7 +44,34 @@ func (f *requestSecretServer) dial(ctx context.Context) (io.ReadWriteCloser, err
 		defer f.mu.Unlock()
 		switch req.Method {
 		case proto.MethodHello:
-			return proto.ServeHelloResult{Protocol: proto.Version, ShmDir: "/dev/shm/phroura-1000"}, nil
+			return proto.ServeHelloResult{Protocol: proto.Version, ShmDir: "/dev/shm/phroura-1000", Home: "/home/u"}, nil
+		case proto.MethodSecretEnvInspect:
+			var p proto.SecretEnvInspectParams
+			if err := req.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.inspects++
+			if f.envFail != nil {
+				return nil, f.envFail
+			}
+			return f.env, nil
+		case proto.MethodSecretEnvWrite:
+			var p proto.SecretEnvWriteParams
+			if err := req.Decode(&p); err != nil {
+				return nil, err
+			}
+			for i := range p.Set {
+				if p.Set[i].Value != appSentinels[1] {
+					return nil, proto.Errorf(proto.CodeInvalidParams, "unexpected fixture")
+				}
+				p.Set[i].Value = ""
+			}
+			f.envWrites = append(f.envWrites, p)
+			if err := f.envWriteErr; err != nil {
+				f.envWriteErr = nil
+				return nil, err
+			}
+			return proto.SecretEnvWriteResult{Path: p.Path, Created: !f.env.Exists}, nil
 		case proto.MethodTmuxSubscribe:
 			return proto.TmuxSnapshot{}, nil
 		case proto.MethodSecretList:
@@ -366,5 +404,143 @@ func TestSecretClosedDuringSaveArchivesOnlyFinalOutcome(t *testing.T) {
 			}
 			checkAppSentinels(t, h.a, logs)
 		})
+	}
+}
+
+// TestSecretRequestFile writes into the request's dotenv file: the card
+// shows it from "~", offers to keep what the file has of the names asked
+// for only, and one write keeps those and sets the rest, without a
+// session or a value in memory (ADR-0132).
+func TestSecretRequestFile(t *testing.T) {
+	f := &requestSecretServer{env: proto.SecretEnvInspectResult{Exists: true, Present: []string{"A", "Z"}, Git: proto.SecretEnvUntracked}}
+	h, c := requestSecretApp(t, f)
+	logs := recordAppSentinels(t, h.a, h.p)
+	params := proto.SecretRequestParams{Names: []string{"A", "B"}, Why: "why", File: "/home/u/proj/.env"}
+	r := appSecretRequest(t, h, c, "", params)
+	s := h.a.pendingSecret(r.ID)
+	until(t, h.p.drain, func() bool { return s.File.Read })
+	if s.File.Path != "~/proj/.env" || !s.File.Exists || s.File.Git != view.SecretGitUntracked || s.File.Problem != view.SecretFileFine {
+		t.Fatalf("file: %+v", *s.File)
+	}
+	if len(s.Names) != 2 || !s.Names[0].InFile || s.Names[0].Update || s.Names[1].InFile {
+		t.Fatalf("names: %+v", s.Names)
+	}
+	s.Names[1].Value = appSentinels[1]
+	h.a.Model().Do(view.Action{Kind: view.DoSaveSecret, Request: r.ID})
+	until(t, h.p.drain, func() bool { return len(h.a.m.Pending) == 0 })
+	f.mu.Lock()
+	writes, stores, lists := f.envWrites, len(f.stores), f.lists
+	f.mu.Unlock()
+	if len(writes) != 1 || writes[0].Path != "/home/u/proj/.env" || len(writes[0].Keep) != 1 || writes[0].Keep[0] != "A" || len(writes[0].Set) != 1 || writes[0].Set[0].Name != "B" {
+		t.Fatalf("write: %+v", writes)
+	}
+	if stores != 0 || lists != 0 {
+		t.Fatal("a file request used the server's memory")
+	}
+	if s.Names[1].Value != "" {
+		t.Fatal("saved card retained private input")
+	}
+	if a := h.a.m.Activity; len(a) != 1 || a[0].Kind != view.ActSecret || a[0].Detail != "A, B" || a[0].Title != "~/proj/.env" {
+		t.Fatalf("activity: %+v", a)
+	}
+	// The agent's result: the file, each name's path and whether it was
+	// kept, never a value.
+	result, err := h.a.channelOptions(c).SecretStore(c.ctx, nil, params, &chana.SecretSubmission{Names: []chana.SecretInput{{Name: "A", Keep: true}, {Name: "B", Value: appSentinels[1]}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(result)
+	if result.File != "/home/u/proj/.env" || len(result.Secrets) != 2 || !result.Secrets[0].Kept || result.Secrets[1].Kept ||
+		result.Secrets[1].Path != "/home/u/proj/.env" || result.Secrets[1].Scope != "" || !strings.Contains(result.Usage, "/home/u/proj/.env") ||
+		strings.Contains(string(b), appSentinels[1]) {
+		t.Fatalf("result: %s", b)
+	}
+	checkAppSentinels(t, h.a, logs)
+}
+
+// TestSentinelSecretRequestFileFailures says why a file was not written
+// from the code alone, never the server's text, and keeps what was typed:
+// a kept value gone reads the file again, a file that cannot be written
+// turns saving off, and a line break never leaves the card.
+func TestSentinelSecretRequestFileFailures(t *testing.T) {
+	f := &requestSecretServer{env: proto.SecretEnvInspectResult{Present: []string{}}}
+	h, c := requestSecretApp(t, f)
+	logs := recordAppSentinels(t, h.a, h.p)
+	r := appSecretRequest(t, h, c, "ph-app-1", proto.SecretRequestParams{Names: []string{"A"}, Why: "why", File: "/srv/app/.env"})
+	s := h.a.pendingSecret(r.ID)
+	until(t, h.p.drain, func() bool { return s.File.Read })
+	if s.File.Path != "/srv/app/.env" || s.File.Exists {
+		t.Fatalf("file: %+v", *s.File)
+	}
+	tx := locales.In(i18n.Locale())
+	s.Names[0].Value = appSentinels[1] + "\nB=1"
+	h.a.Model().Do(view.Action{Kind: view.DoSaveSecret, Request: r.ID})
+	if s.Saving || s.Error != tx.SecretFileBreak("A") {
+		t.Fatalf("line break: %q", s.Error)
+	}
+	s.Names[0].Value = appSentinels[1]
+	for _, tc := range []struct {
+		code int
+		want string
+	}{
+		{proto.CodeNotFound, tx.SecretFileGone()},
+		{proto.CodeBusy, tx.SecretFileBusy()},
+		{proto.CodeInternalError, tx.SecretStoreUnavailable()},
+	} {
+		f.mu.Lock()
+		f.envWriteErr = proto.Errorf(tc.code, "%s", appSentinels[1]).With("detail", appSentinels[1])
+		inspects := f.inspects
+		f.mu.Unlock()
+		h.a.Model().Do(view.Action{Kind: view.DoSaveSecret, Request: r.ID})
+		until(t, h.p.drain, func() bool { return !s.Saving && s.Error != "" })
+		if s.Error != tc.want || s.Names[0].Value != appSentinels[1] || len(h.a.m.Pending) != 1 {
+			t.Fatalf("code %d: %q", tc.code, s.Error)
+		}
+		if tc.code == proto.CodeNotFound {
+			until(t, h.p.drain, func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.inspects > inspects })
+		}
+	}
+	f.mu.Lock()
+	f.envWriteErr = proto.Errorf(proto.CodeUnsupported, "%s", appSentinels[1])
+	f.mu.Unlock()
+	h.a.Model().Do(view.Action{Kind: view.DoSaveSecret, Request: r.ID})
+	until(t, h.p.drain, func() bool { return !s.Saving && s.File.Problem == view.SecretFileNotRegular })
+	if s.Error != "" {
+		t.Fatalf("a file that cannot be written also failed: %q", s.Error)
+	}
+	f.mu.Lock()
+	writes := len(f.envWrites)
+	f.mu.Unlock()
+	h.a.Model().Do(view.Action{Kind: view.DoSaveSecret, Request: r.ID})
+	h.p.drain()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if s.Saving || len(f.envWrites) != writes {
+		t.Fatal("saved into a file that cannot be written")
+	}
+	checkAppSentinels(t, h.a, logs)
+}
+
+// TestSecretRequestFileInspectFailures turns saving off for a file that is
+// no regular file or too large, and takes an unread file as unknown.
+func TestSecretRequestFileInspectFailures(t *testing.T) {
+	for _, tc := range []struct {
+		err  *proto.Error
+		want view.SecretFileProblem
+		read bool
+	}{
+		{proto.Errorf(proto.CodeUnsupported, "x"), view.SecretFileNotRegular, true},
+		{proto.Errorf(proto.CodeTooLarge, "x"), view.SecretFileTooLarge, true},
+		{proto.Errorf(proto.CodeInternalError, "x"), view.SecretFileFine, false},
+	} {
+		f := &requestSecretServer{envFail: tc.err}
+		h, c := requestSecretApp(t, f)
+		r := appSecretRequest(t, h, c, "ph-app-1", proto.SecretRequestParams{Names: []string{"A"}, Why: "why", File: "/home/u/.env"})
+		s := h.a.pendingSecret(r.ID)
+		until(t, h.p.drain, func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.inspects == 1 })
+		h.p.drain()
+		if s.File.Problem != tc.want || s.File.Read != tc.read {
+			t.Fatalf("%v: %+v", tc.err.Code, *s.File)
+		}
 	}
 }

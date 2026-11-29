@@ -5160,6 +5160,214 @@ func (msgs Messages) SecretNote() string {
 	return Catalog.Format(msgs.locale, "secretNote", nil)
 }
 
+// SecretFile says "Writes to"
+// in the language the app shows.
+//
+// Private input card for values written into a file on the server
+// (ADR-0132): label of the file's path.
+func SecretFile() string { return In(i18n.Locale()).SecretFile() }
+
+// SecretFile says "Writes to"
+// in the language of msgs.
+//
+// Private input card for values written into a file on the server
+// (ADR-0132): label of the file's path.
+func (msgs Messages) SecretFile() string {
+	return Catalog.Format(msgs.locale, "secretFile", nil)
+}
+
+// SecretFileMode says "Mode 600 · never expires"
+// in the language the app shows.
+//
+// Private input card: under the file's path before the server has looked at
+// the file. 600 is the Unix file mode: only the user can read and write it.
+func SecretFileMode() string { return In(i18n.Locale()).SecretFileMode() }
+
+// SecretFileMode says "Mode 600 · never expires"
+// in the language of msgs.
+//
+// Private input card: under the file's path before the server has looked at
+// the file. 600 is the Unix file mode: only the user can read and write it.
+func (msgs Messages) SecretFileMode() string {
+	return Catalog.Format(msgs.locale, "secretFileMode", nil)
+}
+
+// SecretFileNew says "New file · mode 600 · never expires"
+// in the language the app shows.
+//
+// Private input card: under the file's path when there is no such file yet;
+// it will be created.
+func SecretFileNew() string { return In(i18n.Locale()).SecretFileNew() }
+
+// SecretFileNew says "New file · mode 600 · never expires"
+// in the language of msgs.
+//
+// Private input card: under the file's path when there is no such file yet;
+// it will be created.
+func (msgs Messages) SecretFileNew() string {
+	return Catalog.Format(msgs.locale, "secretFileNew", nil)
+}
+
+// SecretFileMerge says "Merged into the file · mode 600 · never expires"
+// in the language the app shows.
+//
+// Private input card: under the file's path when the file exists. Only the
+// lines of these names change; the rest of the file stays as it is.
+func SecretFileMerge() string { return In(i18n.Locale()).SecretFileMerge() }
+
+// SecretFileMerge says "Merged into the file · mode 600 · never expires"
+// in the language of msgs.
+//
+// Private input card: under the file's path when the file exists. Only the
+// lines of these names change; the rest of the file stays as it is.
+func (msgs Messages) SecretFileMerge() string {
+	return Catalog.Format(msgs.locale, "secretFileMerge", nil)
+}
+
+// SecretInFile says "Already in the file"
+// in the language the app shows.
+//
+// Private input card: the file already has a value under this name; beside
+// Keep and Update.
+func SecretInFile() string { return In(i18n.Locale()).SecretInFile() }
+
+// SecretInFile says "Already in the file"
+// in the language of msgs.
+//
+// Private input card: the file already has a value under this name; beside
+// Keep and Update.
+func (msgs Messages) SecretInFile() string {
+	return Catalog.Format(msgs.locale, "secretInFile", nil)
+}
+
+// SecretFileTracked says "Git tracks this file: committing it would put the values in the repository."
+// in the language the app shows.
+//
+// Private input card: warning when the file is tracked by git.
+func SecretFileTracked() string { return In(i18n.Locale()).SecretFileTracked() }
+
+// SecretFileTracked says "Git tracks this file: committing it would put the values in the repository."
+// in the language of msgs.
+//
+// Private input card: warning when the file is tracked by git.
+func (msgs Messages) SecretFileTracked() string {
+	return Catalog.Format(msgs.locale, "secretFileTracked", nil)
+}
+
+// SecretFileUntracked says "This file is in a git repository and not ignored: git add could commit the values."
+// in the language the app shows.
+//
+// Private input card: warning when the file is in a git repository but
+// neither tracked nor ignored.
+func SecretFileUntracked() string { return In(i18n.Locale()).SecretFileUntracked() }
+
+// SecretFileUntracked says "This file is in a git repository and not ignored: git add could commit the values."
+// in the language of msgs.
+//
+// Private input card: warning when the file is in a git repository but
+// neither tracked nor ignored.
+func (msgs Messages) SecretFileUntracked() string {
+	return Catalog.Format(msgs.locale, "secretFileUntracked", nil)
+}
+
+// SecretFileNotRegular says "This is not a regular file (a link or a folder, perhaps), so the values cannot be written here."
+// in the language the app shows.
+//
+// Private input card: the path names a symbolic link, a folder or a device;
+// saving is off.
+func SecretFileNotRegular() string { return In(i18n.Locale()).SecretFileNotRegular() }
+
+// SecretFileNotRegular says "This is not a regular file (a link or a folder, perhaps), so the values cannot be written here."
+// in the language of msgs.
+//
+// Private input card: the path names a symbolic link, a folder or a device;
+// saving is off.
+func (msgs Messages) SecretFileNotRegular() string {
+	return Catalog.Format(msgs.locale, "secretFileNotRegular", nil)
+}
+
+// SecretFileTooLarge says "This file is larger than 256 KiB, so the values cannot be written here."
+// in the language the app shows.
+//
+// Private input card: the file is too large to be an env file; saving is
+// off.
+func SecretFileTooLarge() string { return In(i18n.Locale()).SecretFileTooLarge() }
+
+// SecretFileTooLarge says "This file is larger than 256 KiB, so the values cannot be written here."
+// in the language of msgs.
+//
+// Private input card: the file is too large to be an env file; saving is
+// off.
+func (msgs Messages) SecretFileTooLarge() string {
+	return Catalog.Format(msgs.locale, "secretFileTooLarge", nil)
+}
+
+// SecretFileGone says "the file no longer has a value to keep"
+// in the language the app shows.
+//
+// Private input card: reason saving failed, after Could not save: a value
+// the user chose to keep was removed from the file meanwhile. The card
+// reads the file again.
+func SecretFileGone() string { return In(i18n.Locale()).SecretFileGone() }
+
+// SecretFileGone says "the file no longer has a value to keep"
+// in the language of msgs.
+//
+// Private input card: reason saving failed, after Could not save: a value
+// the user chose to keep was removed from the file meanwhile. The card
+// reads the file again.
+func (msgs Messages) SecretFileGone() string {
+	return Catalog.Format(msgs.locale, "secretFileGone", nil)
+}
+
+// SecretFileBusy says "the file changed while it was being written"
+// in the language the app shows.
+//
+// Private input card: reason saving failed, after Could not save: another
+// program changed the file at the same moment. Trying again is fine.
+func SecretFileBusy() string { return In(i18n.Locale()).SecretFileBusy() }
+
+// SecretFileBusy says "the file changed while it was being written"
+// in the language of msgs.
+//
+// Private input card: reason saving failed, after Could not save: another
+// program changed the file at the same moment. Trying again is fine.
+func (msgs Messages) SecretFileBusy() string {
+	return Catalog.Format(msgs.locale, "secretFileBusy", nil)
+}
+
+// SecretFileNote says "Values go into this file on the server, not through the conversation. The agent can still read them."
+// in the language the app shows.
+//
+// Private input card for values written into a file: the note at the bottom
+// saying where the values go and who can read them.
+func SecretFileNote() string { return In(i18n.Locale()).SecretFileNote() }
+
+// SecretFileNote says "Values go into this file on the server, not through the conversation. The agent can still read them."
+// in the language of msgs.
+//
+// Private input card for values written into a file: the note at the bottom
+// saying where the values go and who can read them.
+func (msgs Messages) SecretFileNote() string {
+	return Catalog.Format(msgs.locale, "secretFileNote", nil)
+}
+
+// SecretFileBreak says "the value of {name} has a line break, which a line of an env file cannot hold"
+// in the language the app shows.
+//
+// Private input card: reason saving failed, after Could not save: a value
+// to write into an env file has a line break. name is the value's name.
+func SecretFileBreak(name string) string { return In(i18n.Locale()).SecretFileBreak(name) }
+
+// SecretFileBreak says "the value of {name} has a line break, which a line of an env file cannot hold"
+// in the language of msgs.
+//
+// Private input card: reason saving failed, after Could not save: a value
+// to write into an env file has a line break. name is the value's name.
+func (msgs Messages) SecretFileBreak(name string) string {
+	return Catalog.Format(msgs.locale, "secretFileBreak", map[string]any{"name": name})
+}
+
 // CardPickMany says "{exts} · multiple"
 // in the language the app shows.
 //

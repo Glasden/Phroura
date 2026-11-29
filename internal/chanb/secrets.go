@@ -36,6 +36,47 @@ func (c *Client) SecretDelete(ctx context.Context, scope, name string) (int, err
 	return r.Deleted, err
 }
 
+// SecretEnvInspect looks at the dotenv file a private input card writes
+// into (ADR-0132): which names have a value, never the values. Allow at
+// least CallTimeout; cancellation restarts the entire serve connection.
+func (c *Client) SecretEnvInspect(ctx context.Context, file string, names []string) (proto.SecretEnvInspectResult, error) {
+	p := proto.SecretEnvInspectParams{Path: file, Names: names}
+	var r proto.SecretEnvInspectResult
+	if err := p.Validate(); err != nil {
+		return r, err
+	}
+	conn, err := c.current()
+	if err == nil {
+		err = call(ctx, conn, proto.MethodSecretEnvInspect, p, &r)
+	}
+	return r, err
+}
+
+// SecretEnvWrite merges private input into a dotenv file (ADR-0132). Its
+// error keeps only a code the card explains, never the server's text,
+// which could echo a value. Allow at least CallTimeout.
+func (c *Client) SecretEnvWrite(ctx context.Context, p proto.SecretEnvWriteParams) (proto.SecretEnvWriteResult, error) {
+	var r proto.SecretEnvWriteResult
+	if err := p.Validate(); err != nil {
+		return r, err
+	}
+	conn, err := c.current()
+	if err == nil {
+		err = call(ctx, conn, proto.MethodSecretEnvWrite, p, &r)
+	}
+	if err != nil {
+		code := proto.CodeNotReady
+		if pe, ok := proto.AsError(err); ok {
+			switch pe.Code {
+			case proto.CodeNotFound, proto.CodeUnsupported, proto.CodeTooLarge, proto.CodeBusy:
+				code = pe.Code
+			}
+		}
+		return proto.SecretEnvWriteResult{}, proto.Errorf(code, "secret env file was not written")
+	}
+	return r, nil
+}
+
 // SecretStore transfers private input without exposing server error text.
 func (c *Client) SecretStore(ctx context.Context, p proto.SecretStoreParams) (proto.SecretStoreResult, error) {
 	var r proto.SecretStoreResult

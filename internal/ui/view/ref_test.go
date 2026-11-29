@@ -714,7 +714,7 @@ var screens = []screen{
 			return []string{tx.HelperDeploying("0.3.0", "amd64"), tx.HelperFailed(), tx.HelperRetry(),
 				tx.HelperUnsupported("Linux riscv64"), "helper 0.3.0"}
 		}},
-	{name: "cards", w: 1176, h: 1280,
+	{name: "cards", w: 1176, h: 1560,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
 			m.Pending = cardRequests(l, now)
@@ -723,7 +723,7 @@ var screens = []screen{
 		draw: cardSheet,
 		want: func(tx locales.Messages) []string {
 			return []string{tx.ConfirmTunnel(), tx.ConfirmDownloadOpen(), tx.ConfirmFileOpen(), tx.CardSecretHead(), tx.CardPickTitle(),
-				tx.CardExpired(), tx.CardOwner(), tx.SecretRetry(), tx.CardEveryTime()}
+				tx.CardExpired(), tx.CardOwner(), tx.SecretRetry(), tx.CardEveryTime(), tx.SecretFile(), tx.SecretInFile()}
 		}},
 }
 

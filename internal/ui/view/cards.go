@@ -626,12 +626,15 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 		text(c, tx.CardWhyAgent(), t.Type.Caption, t.Color.TextMuted).Padding(theme.Space(1), 0, 0, 0)
 		why(c, t, r, s.Why, false, a)
 	})
+	if s.File != nil {
+		secretFile(c, t, s.File)
+	}
 	for i := range s.Names {
 		n := &s.Names[i]
 		name := textsafe.Line(n.Name, 64)
 		ui.Column(c.Key(i)).Gap(theme.Space(1.5)).Children(func() {
 			mono(c, t, name, t.Type.Small, t.Color.Text).FontWeight(theme.Medium)
-			if !n.Saved.IsZero() {
+			if n.HasValue() {
 				ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
 					choice := 0
 					if n.Update {
@@ -639,11 +642,15 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 					}
 					widget.Segmented(c, &choice, []string{tx.SecretKeep(), tx.SecretUpdate()}, a.opt())
 					n.Update = choice == 1
-					text(c, tx.SecretSavedOn(day(c.Locale(), n.Saved)), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+					where := tx.SecretInFile()
+					if !n.InFile {
+						where = tx.SecretSavedOn(day(c.Locale(), n.Saved))
+					}
+					text(c, where, t.Type.Caption, t.Color.TextMuted).Shrink(0)
 				})
 			}
 			switch {
-			case !n.Saved.IsZero() && !n.Update:
+			case n.HasValue() && !n.Update:
 			case s.Multiline:
 				secretArea(c, t, n, name, a)
 			default:
@@ -652,6 +659,9 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 		})
 	}
 	ui.Row(c).Gap(theme.Space(3)).AlignItems(ui.Center).Wrap().Children(func() {
+		if s.File != nil {
+			return // a file has neither scope nor expiry (ADR-0132)
+		}
 		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
 			text(c, tx.SecretScope(), t.Type.Small, t.Color.TextSecondary).Shrink(0)
 			scope := 0
@@ -697,7 +707,8 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 		case s.Error != "":
 			save = tx.SecretRetry()
 		}
-		if widget.Button(c, widget.Primary, save, a.optOff(s.Saving)).Clicked() {
+		blocked := s.File != nil && s.File.Problem != SecretFileFine
+		if widget.Button(c, widget.Primary, save, a.optOff(s.Saving || blocked)).Clicked() {
 			m.decide(c, Action{Kind: DoSaveSecret, Request: r.ID})
 		}
 		if widget.Button(c, widget.Ghost, tx.DialogCancel(), a.opt()).Clicked() {
@@ -706,8 +717,47 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 	})
 	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Start).Children(func() {
 		ui.Box(c).Padding(1, 0, 0, 0).Children(func() { icon(c, icons.Lock, t.Icon.Small, t.Color.TextMuted) })
-		para(c, tx.SecretNote(), t.Type.Caption, t.Color.TextMuted).Grow(1).Shrink(1).MinWidth(0)
+		note := tx.SecretNote()
+		if s.File != nil {
+			note = tx.SecretFileNote()
+		}
+		para(c, note, t.Type.Caption, t.Color.TextMuted).Grow(1).Shrink(1).MinWidth(0)
 	})
+}
+
+// secretFile says where the values go when they go into a file on the
+// server (ADR-0132): its whole path, wrapped rather than cut, as the
+// user decides on it; that only the user may read it and it is kept; and
+// what would stop the write or put the values in a commit.
+func secretFile(c *ui.Context, t *theme.Tokens, f *SecretFile) {
+	tx := locales.In(c.Locale())
+	ui.Column(c).Radius(t.Radius.Md).Background(t.Card.Params).Padding(theme.Space(1.75), theme.Space(2.5)).Children(func() {
+		param(c, t, tx.SecretFile(), func() {
+			ui.Column(c).Gap(theme.Space(.5)).Children(func() {
+				para(c, textsafe.Line(f.Path, 4096), t.Type.Small, t.Color.Text).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...)
+				state := tx.SecretFileMode()
+				switch {
+				case f.Read && f.Exists:
+					state = tx.SecretFileMerge()
+				case f.Read:
+					state = tx.SecretFileNew()
+				}
+				text(c, state, t.Type.Caption, t.Color.TextMuted).MinWidth(0)
+			})
+		})
+	})
+	switch f.Problem {
+	case SecretFileNotRegular:
+		notice(c, t, icons.CircleX, t.Color.Danger, tx.SecretFileNotRegular())
+	case SecretFileTooLarge:
+		notice(c, t, icons.CircleX, t.Color.Danger, tx.SecretFileTooLarge())
+	}
+	switch f.Git {
+	case SecretGitTracked:
+		notice(c, t, icons.TriangleAlert, t.Color.Warning, tx.SecretFileTracked())
+	case SecretGitUntracked:
+		notice(c, t, icons.TriangleAlert, t.Color.Warning, tx.SecretFileUntracked())
+	}
 }
 
 // rescope offers again to keep the values saved in the scope s now has,

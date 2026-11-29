@@ -29,10 +29,24 @@ func secretSubject(r chana.PendingRequest) view.Request {
 		}
 	}
 	s := &view.Secret{Why: p.Why, Global: p.Scope == "global", Expiry: ttl, Multiline: p.Multiline}
+	if p.File != "" {
+		// presentRequest writes it from "~" once it knows the home.
+		s.File = &view.SecretFile{Path: p.File}
+	}
 	for _, name := range p.Names {
 		s.Names = append(s.Names, view.SecretName{Name: name})
 	}
 	return view.Request{Kind: view.ReqSecret, Secret: s}
+}
+
+// requestFile is the dotenv file a secret request writes into and the
+// names it asks for; "" for one kept in the server's memory (ADR-0132).
+func requestFile(r chana.PendingRequest) (string, []string) {
+	var p proto.SecretRequestParams
+	if json.Unmarshal(r.Params, &p) != nil {
+		return "", nil
+	}
+	return p.File, p.Names
 }
 
 func (a *App) pendingSecret(id string) *view.Secret {
@@ -54,6 +68,10 @@ func clearSecret(s *view.Secret) {
 func (a *App) loadRequestSecrets(c *connection, r chana.PendingRequest) {
 	serve := c.serveClient()
 	if serve == nil {
+		return
+	}
+	if file, names := requestFile(r); file != "" {
+		a.inspectRequestFile(c, r.ID, file, names)
 		return
 	}
 	a.worker(func() {
@@ -99,38 +117,131 @@ func (a *App) loadRequestSecrets(c *connection, r chana.PendingRequest) {
 		})
 	})
 }
+
+// inspectRequestFile asks the server what the card's file holds: which of
+// the names have a value to keep, what git would do with it, and whether
+// it can be written at all (ADR-0132).
+func (a *App) inspectRequestFile(c *connection, id, file string, names []string) {
+	serve := c.serveClient()
+	if serve == nil {
+		return
+	}
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+		defer cancel()
+		r, err := serve.SecretEnvInspect(ctx, file, names)
+		a.o.Platform.Post(func() {
+			s := a.pendingSecret(id)
+			if !a.live(c) || s == nil || s.File == nil {
+				return
+			}
+			applyFileInspect(s, r, err)
+		})
+	})
+}
+
+// applyFileInspect puts what the server said of the card's file on it. The
+// server's names and git state are untrusted: only names asked for count,
+// and an unknown state is none. A file it could not read stays unread.
+func applyFileInspect(s *view.Secret, r proto.SecretEnvInspectResult, err error) {
+	f := s.File
+	if err != nil {
+		if pe, ok := proto.AsError(err); ok {
+			switch pe.Code {
+			case proto.CodeUnsupported:
+				f.Read, f.Exists, f.Problem = true, true, view.SecretFileNotRegular
+			case proto.CodeTooLarge:
+				f.Read, f.Exists, f.Problem = true, true, view.SecretFileTooLarge
+			}
+		}
+		return
+	}
+	f.Read, f.Exists, f.Problem = true, r.Exists, view.SecretFileFine
+	switch r.Git {
+	case proto.SecretEnvTracked:
+		f.Git = view.SecretGitTracked
+	case proto.SecretEnvUntracked:
+		f.Git = view.SecretGitUntracked
+	case proto.SecretEnvIgnored:
+		f.Git = view.SecretGitIgnored
+	default:
+		f.Git = view.SecretGitNone
+	}
+	for i := range s.Names {
+		n := &s.Names[i]
+		in := r.Exists && slices.Contains(r.Present, n.Name)
+		switch {
+		case !in:
+			n.Update = false
+		case !n.InFile:
+			// What was typed before the answer came replaces the value.
+			n.Update = n.Value != ""
+		}
+		n.InFile = in
+	}
+}
+
+// fileSubmission is what the card sends to write its file: each name's
+// value, or that the value in the file is kept (ADR-0132). It returns
+// false, with the card's error, when a value cannot go into an env line.
+func fileSubmission(s *view.Secret, tx locales.Messages) (*chana.SecretSubmission, bool) {
+	submission := &chana.SecretSubmission{}
+	for _, n := range s.Names {
+		keep := n.InFile && !n.Update
+		if !keep && strings.ContainsAny(n.Value, "\r\n") {
+			s.Error = tx.SecretFileBreak(n.Name)
+			return nil, false
+		}
+		submission.Names = append(submission.Names, chana.SecretInput{Name: n.Name, Value: n.Value, Keep: keep})
+	}
+	return submission, true
+}
+
 func (a *App) saveRequestSecret(card *permissionCard) {
 	s := a.pendingSecret(card.request.ID)
 	if s == nil || s.Saving || card.request.Submit == nil {
 		return
 	}
 	tx := locales.In(i18n.Locale())
-	owner := card.request.Session
-	if card.request.CurrentSession != nil {
-		owner = card.request.CurrentSession()
-	}
-	if !s.Global && (owner == nil || owner.Name == "") {
-		s.Error = tx.SecretSessionRequired()
-		return
-	}
-	submission := &chana.SecretSubmission{Global: s.Global, TTL: int(s.Expiry / time.Second)}
-	if submission.TTL == 0 {
-		submission.TTL = int(view.SecretExpiryDefault / time.Second)
-	}
-	scope := "global"
-	if !s.Global {
-		scope = owner.Name
-	}
-	for _, n := range s.Names {
-		if !n.Saved.IsZero() && !n.Update && n.SavedScope != scope {
-			s.Error = tx.SecretScopeChanged()
+	var submission *chana.SecretSubmission
+	if s.File != nil {
+		// No scope: the file is the place (ADR-0132).
+		if s.File.Problem != view.SecretFileFine {
 			return
 		}
+		var ok bool
+		if submission, ok = fileSubmission(s, tx); !ok {
+			return
+		}
+		card.secretScope = s.File.Path
+	} else {
+		owner := card.request.Session
+		if card.request.CurrentSession != nil {
+			owner = card.request.CurrentSession()
+		}
+		if !s.Global && (owner == nil || owner.Name == "") {
+			s.Error = tx.SecretSessionRequired()
+			return
+		}
+		submission = &chana.SecretSubmission{Global: s.Global, TTL: int(s.Expiry / time.Second)}
+		if submission.TTL == 0 {
+			submission.TTL = int(view.SecretExpiryDefault / time.Second)
+		}
+		scope := "global"
+		if !s.Global {
+			scope = owner.Name
+		}
+		for _, n := range s.Names {
+			if !n.Saved.IsZero() && !n.Update && n.SavedScope != scope {
+				s.Error = tx.SecretScopeChanged()
+				return
+			}
+		}
+		for _, n := range s.Names {
+			submission.Names = append(submission.Names, chana.SecretInput{Name: n.Name, Value: n.Value, Keep: !n.Saved.IsZero() && !n.Update})
+		}
+		card.secretScope = scope
 	}
-	for _, n := range s.Names {
-		submission.Names = append(submission.Names, chana.SecretInput{Name: n.Name, Value: n.Value, Keep: !n.Saved.IsZero() && !n.Update})
-	}
-	card.secretScope = scope
 	s.Saving = true
 	s.Error = ""
 	submission.Done = func(err error) {
@@ -141,7 +252,7 @@ func (a *App) saveRequestSecret(card *permissionCard) {
 			}
 			s.Saving = false
 			if err != nil {
-				s.Error = locales.In(i18n.Locale()).SecretStoreUnavailable()
+				a.secretFailed(card, s, err)
 				return
 			}
 			clearSecret(s)
@@ -157,9 +268,37 @@ func (a *App) saveRequestSecret(card *permissionCard) {
 	}
 }
 
+// secretFailed says on the card why saving failed. A dotenv file's write
+// fails with a code the card explains (ADR-0132): one that cannot be
+// written turns saving off, and one whose kept value went is read again.
+func (a *App) secretFailed(card *permissionCard, s *view.Secret, err error) {
+	tx := locales.In(i18n.Locale())
+	s.Error = tx.SecretStoreUnavailable()
+	pe, ok := proto.AsError(err)
+	if s.File == nil || !ok {
+		return
+	}
+	switch pe.Code {
+	case proto.CodeUnsupported:
+		s.Error, s.File.Problem = "", view.SecretFileNotRegular
+	case proto.CodeTooLarge:
+		s.Error, s.File.Problem = "", view.SecretFileTooLarge
+	case proto.CodeBusy:
+		s.Error = tx.SecretFileBusy()
+	case proto.CodeNotFound:
+		s.Error = tx.SecretFileGone()
+		if file, names := requestFile(card.request); file != "" {
+			a.inspectRequestFile(card.connection, card.request.ID, file, names)
+		}
+	}
+}
+
 // storeRequestedSecrets runs only on a channel worker. Errors from the remote
 // helper never reach a card, log or channel A, even if they echo private input.
 func (a *App) storeRequestedSecrets(c *connection, ctx context.Context, owner *proto.SessionInfo, p proto.SecretRequestParams, in *chana.SecretSubmission) (proto.SecretRequestResult, error) {
+	if p.File != "" {
+		return a.storeRequestedFile(c, ctx, p, in)
+	}
 	fail := func() (proto.SecretRequestResult, error) {
 		return proto.SecretRequestResult{}, proto.Errorf(proto.CodeNotReady, "secret storage is unavailable")
 	}
@@ -266,5 +405,44 @@ func (a *App) storeRequestedSecrets(c *connection, ctx context.Context, owner *p
 		result.Secrets = append(result.Secrets, saved)
 	}
 	committed = true
+	return result, nil
+}
+
+// storeRequestedFile merges the values into the request's dotenv file in
+// one write, all or nothing (ADR-0132). It runs only on a channel worker;
+// the error keeps only a code from channel B, never its text.
+func (a *App) storeRequestedFile(c *connection, ctx context.Context, p proto.SecretRequestParams, in *chana.SecretSubmission) (proto.SecretRequestResult, error) {
+	fail := func() (proto.SecretRequestResult, error) {
+		return proto.SecretRequestResult{}, proto.Errorf(proto.CodeNotReady, "secret storage is unavailable")
+	}
+	serve := c.serveClient()
+	if serve == nil || c.ctx.Err() != nil || len(in.Names) != len(p.Names) {
+		return fail()
+	}
+	write := proto.SecretEnvWriteParams{Path: p.File, Set: []proto.SecretEnvEntry{}}
+	result := proto.SecretRequestResult{File: p.File, Usage: "values are in " + p.File + " (mode 600); do not cat, echo, or print the file"}
+	for i, n := range in.Names {
+		if n.Name != p.Names[i] {
+			return fail()
+		}
+		if n.Keep {
+			write.Keep = append(write.Keep, n.Name)
+		} else {
+			write.Set = append(write.Set, proto.SecretEnvEntry{Name: n.Name, Value: n.Value})
+		}
+		result.Secrets = append(result.Secrets, proto.RequestedSecret{Name: n.Name, Path: p.File, Kept: n.Keep})
+	}
+	if write.Validate() != nil {
+		return fail()
+	}
+	ctx, cancel := context.WithTimeout(ctx, chanb.CallTimeout)
+	defer cancel()
+	r, err := serve.SecretEnvWrite(ctx, write)
+	if err != nil {
+		return proto.SecretRequestResult{}, err
+	}
+	if r.Path != p.File {
+		return fail()
+	}
 	return result, nil
 }
