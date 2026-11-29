@@ -40,6 +40,20 @@ await link.dispose(); // 最后关闭全部流；之后不能重启。
 
 `ChatReadyResult.ready`、`ChatSendResult.sent`、`ChatActionResult.sent` 保留原始标记，调用方用 `accepted` 判断成功：有 `reason`（包括未知值）就不算成功。`reason` 保留原字符串，能区分 `busy`、`changed`、`conversation` 等；JSON-RPC 错误继续抛 `RpcError(code, reason)`，不暴露服务器的错误正文。断线、离线和超时沿用现有请求的失败类型；动作不会随重连重发。发送的文字应留在 UI 草稿里直到确认成功，调用失败时按可能已经粘贴处理。Claude 的图片附件每个给默认请求超时再加 20 秒（大小写不敏感的图片扩展名），其余请求用 `LinkOptions.requestTimeout`。
 
+## Chat 快捷终端
+
+- `Link.shellRun(ShellRunParams(session: ..., agent: ..., command: ...))` 返回 `ShellRunResult`。用 `accepted` 判断是否接下作业，成功时 `job` 和 `cwd` 有值。没有 agent 时 `reason` 是 `noAgent`。
+- `Link.shellCancel(ShellJobParams(job: ...))` 返回 `Future<void>`。是否结束、怎样结束都由事件决定。
+- `Link.shellComplete(ShellCompleteParams(session: ..., agent: ..., text: ..., limit: ...))` 返回 `ShellCompleteResult`，含 `cwd`、`env`、`history`（`ShellHistoryItem`）、`commands` 和可选的 `reason`。用 `accepted` 判断成功。
+- `Link.shellForward(ShellJobParams(job: ...))` 返回 `ShellForwardResult`。`text` 是可原样填进草稿的 Markdown，`file` 是服务端保存输出时的绝对路径。
+- `Link.chatFiles(ChatFilesParams(session: ..., agent: ..., query: ..., limit: ...))` 返回 `ChatFilesResult`，含 `root`、`files`（`ChatFileCandidate`）、`complete` 和可选的 `reason`。`accepted` 为 true 时，`complete: false` 表示只列了部分候选。`query` 不带 `@`。
+
+补全的 `limit` 可省略，由 serve 取默认值。`ShellHistoryItem.match` 和 `ChatFileCandidate.match` 保存从 0 起的 Unicode 码点位置，`matchUtf16` 返回原始字符串的 UTF-16 半开区间 `(start, end)`，可直接用于 Dart 的 `substring`。上述请求、结果和 `ShellJobEvent` 支持 `fromJson` / `toJson`，未知字段忽略。
+
+先订阅广播流 `Link.shellJobs` 再发运行请求，暂存早到的 `ShellJobEvent`，拿到作业号之后按到达顺序交给 `ShellJobState(job).apply(event)`。累积状态提供 `head`、`tail`、`omittedBytes`、`state`、`isFinished` 和结束元数据。展示时分别经 `TextSafe.reading` 清洗头和尾。作业号只在当前连接里有效，重连可能用回同一号码。断线时服务层应结束旧作业的跟踪，旧号码不能再用来停止或转述。流在 `dispose()` 时关闭。
+
+`noAgent` 是 `shell.run`、`shell.complete` 和 `chat.files` 的结果。服务器的 JSON-RPC 错误经 `RpcError.code` / `reason` 区分，包括 `busy`、`not_found`、`unsupported`、`invalid_params` 和旧 helper 的 `method_not_found`。连接失败抛 `LinkFailure`，请求超时抛 `TimeoutException`。五个方法均沿用 `requestTimeout`，重连时不重发，命令、输出和候选不进日志。
+
 ## 会话生命周期
 
 `await link.launchGet()` 返回 `LaunchGetResult(agents, order, at)`；每个 `LaunchAgent` 包含 `kind`、`command`、可空的恢复命令 `resume`、`roots` 和来源 `source`（`terminal` / `default`，未知值保留）。`at` 为可空的 `DateTime`。按 `order` 展示，把各项 `roots` 按 `kind` 组成 Map 传给 `sessionsList`，不在 Dart 中复制默认命令。命令、路径按不可信文本显示。
@@ -72,7 +86,7 @@ dart analyze
 dart test
 ```
 
-`test/fixtures/protocol_vectors.json` 冻结复制了 protocol §6.2、§6.5、§6.7、§6.13–§6.17、§6.20–§6.23、§6.26 的 JSONC 块；测试先确认文档仍逐字包含，再解析具体例子。单元测试覆盖半开、超长行、拆开的 UTF-8、重连游标、请求清理、状态转移及日志滚动。
+`test/fixtures/protocol_vectors.json` 冻结复制了 protocol 的 JSONC 块，包括 §6.40 的文件候选和 §6.41 的快捷终端。测试先确认文档仍逐字包含，再解析具体例子。单元测试覆盖半开、超长行、拆开的 UTF-8、重连游标、请求清理、状态转移及日志滚动。
 
 SSH 集成需当前用户的 localhost sshd、tmux、Go 和测试密钥。以下夹具只建临时 helper、HOME、Claude 记录目录和 `-S <临时目录>/tmux.socket` 私有 tmux server；不用默认 server、不覆盖已安装 helper。自建进程只通过保存的 Process 对象结束；tmux 只对自有 socket 执行 kill-server。记录目录只需匹配 `<临时配置>/projects/<项目>/<记录>.jsonl`，无需碰真实 agent 配置。
 

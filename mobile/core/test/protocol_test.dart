@@ -293,6 +293,104 @@ void main() {
     expect(hit.toJson(), {'offset': 12, 'index': 0, 'kind': 'thinking', 'before': '', 'match': '', 'after': ''});
     expect(SessionsSearchParams.fromJson({'text': 'match'}).scope, SearchScope.conversation);
   });
+  test('chat.files request and result vectors (§6.40)', () async {
+    final examples = _objects(copies['6.40.0'] as String);
+    final connector = FakeConnector();
+    final link = Link(target: target, log: MemoryLog(), options: fast, connector: connector);
+    addTearDown(link.dispose);
+    unawaited(link.start());
+    await until(() => link.status.phase == LinkPhase.online);
+    final transport = connector.transports.single;
+    final params = ChatFilesParams.fromJson(examples[0]);
+    expect(params.toJson(), examples[0]);
+    for (final result in [
+      ...examples.skip(1),
+      {...examples[1], 'complete': false},
+    ]) {
+      transport.handler = (request) {
+        if (request['method'] == 'chat.files') {
+          expect(request['params'], examples[0]);
+          transport.result(request, {...result, 'futureField': 'ignored'});
+        } else {
+          transport.respond(request);
+        }
+      };
+      final files = await link.chatFiles(params);
+      expect(files.toJson(), result);
+      expect(files.accepted, result['reason'] == null);
+    }
+  });
+  test('shell calls and ordered job notifications use the §6.41 vectors', () async {
+    final examples = _objects(copies['6.41.0'] as String);
+    expect(examples, hasLength(18));
+    final connector = FakeConnector();
+    final link = Link(target: target, log: MemoryLog(), options: fast, connector: connector);
+    addTearDown(link.dispose);
+    unawaited(link.start());
+    await until(() => link.status.phase == LinkPhase.online);
+    final transport = connector.transports.single;
+    final events = <ShellJobEvent>[];
+    final subscription = link.shellJobs.listen(events.add);
+    addTearDown(subscription.cancel);
+
+    transport.handler = (request) {
+      if (request['method'] != 'shell.run') {
+        transport.respond(request);
+        return;
+      }
+      expect(request['params'], examples[0]);
+      // The first notification precedes the result and the rest share its SSH chunk.
+      final messages = [
+        examples[5],
+        {'jsonrpc': '2.0', 'id': request['id'], 'result': examples[1]},
+        ...examples.sublist(6, 11),
+      ];
+      transport.output.add(utf8.encode('${messages.map(jsonEncode).join('\n')}\n'));
+    };
+    final params = ShellRunParams.fromJson(examples[0]);
+    final run = await link.shellRun(params);
+    expect(run.toJson(), examples[1]);
+    expect(run.accepted, isTrue);
+    await until(() => events.length == 6);
+    expect(events.map((event) => event.toJson()), examples.sublist(5, 11).map((event) => event['params']));
+    final state = ShellJobState(run.job!);
+    events.forEach(state.apply);
+    expect(state.head, events.first.output);
+    expect(state.exit, 0);
+
+    void respondTo(String method, int input, int output) {
+      transport.handler = (request) {
+        if (request['method'] == method) {
+          expect(request['params'], examples[input]);
+          transport.result(request, examples[output]);
+        } else {
+          transport.respond(request);
+        }
+      };
+    }
+
+    respondTo('shell.run', 0, 2);
+    final missing = await link.shellRun(params);
+    expect(missing.toJson(), examples[2]);
+    expect(missing.accepted, isFalse);
+    respondTo('shell.cancel', 3, 4);
+    await link.shellCancel(ShellJobParams.fromJson(examples[3]));
+    for (final input in [11, 13]) {
+      respondTo('shell.complete', input, input + 1);
+      final result = await link.shellComplete(ShellCompleteParams.fromJson(examples[input]));
+      expect(result.toJson(), examples[input + 1]);
+      expect(result.accepted, isTrue);
+    }
+    respondTo('shell.complete', 11, 2);
+    final missingCompletion = await link.shellComplete(ShellCompleteParams.fromJson(examples[11]));
+    expect(missingCompletion.toJson(), examples[2]);
+    expect(missingCompletion.accepted, isFalse);
+    for (final output in [16, 17]) {
+      respondTo('shell.forward', 15, output);
+      final result = await link.shellForward(ShellJobParams.fromJson(examples[15]));
+      expect(result.toJson(), examples[output]);
+    }
+  });
   test('launch.get and launch.start examples (§6.26)', () {
     final block = copies['6.26.0'] as String;
     expect(File('../../docs/protocol.md').readAsStringSync(), contains(block));

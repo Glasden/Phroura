@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'completions.dart';
 import 'events.dart';
 import 'launch.dart';
 import 'models.dart';
 import 'records.dart';
 import 'rpc.dart';
+import 'shell.dart';
 import 'spawns.dart';
 import 'turns.dart';
 import 'transport.dart';
@@ -117,6 +119,12 @@ class Link {
   Stream<SpawnsStateParams> get spawnsState => _spawnsState.stream;
   final _events = StreamController<AgentEvent>.broadcast();
   Stream<AgentEvent> get agentEvents => _events.stream;
+  final _shellJobs = StreamController<ShellJobEvent>.broadcast();
+
+  /// Ordered events from the current serve, without replay. Listen before
+  /// calling [shellRun] and retain early events until the result identifies
+  /// the job. Job IDs can be reused after reconnecting.
+  Stream<ShellJobEvent> get shellJobs => _shellJobs.stream;
   final _feeds = <String, ChatFeed>{};
   final _random = Random.secure();
   Future<void>? _task;
@@ -390,6 +398,7 @@ class Link {
       }
     }
     if (method == 'tmux.changed') _acceptSnapshot(TmuxSnapshot.fromJson(params));
+    if (method == 'shell.job') _shellJobs.add(ShellJobEvent.fromJson(params));
     if (method == 'turns.changed') {
       final subscription = _turnSubscription;
       if (subscription != null && !subscription.disabled) {
@@ -687,6 +696,7 @@ class Link {
     await _statuses.close();
     await _snapshots.close();
     await _events.close();
+    await _shellJobs.close();
     await _turnsChanges.close();
     await _spawnListeningChanges.close();
     await _spawnsPending.close();
@@ -743,6 +753,25 @@ class Link {
   /// Fill a prompt's own input once, with no replay on reconnect.
   Future<ChatSendResult> chatFill(ChatFillParams params) async =>
       ChatSendResult.fromJson(await _chatCall('chat.fill', params.toJson()));
+
+  Future<ChatFilesResult> chatFiles(ChatFilesParams params) async =>
+      ChatFilesResult.fromJson(await _chatCall('chat.files', params.toJson()));
+
+  /// Submit once, following a user action. Await the final event on [shellJobs].
+  Future<ShellRunResult> shellRun(ShellRunParams params) async =>
+      ShellRunResult.fromJson(await _chatCall('shell.run', params.toJson()));
+
+  /// Request cancellation. The final job state still comes from [shellJobs].
+  Future<void> shellCancel(ShellJobParams params) async {
+    await _chatCall('shell.cancel', params.toJson());
+  }
+
+  Future<ShellCompleteResult> shellComplete(ShellCompleteParams params) async =>
+      ShellCompleteResult.fromJson(await _chatCall('shell.complete', params.toJson()));
+
+  /// Prepare draft text following a user action.
+  Future<ShellForwardResult> shellForward(ShellJobParams params) async =>
+      ShellForwardResult.fromJson(await _chatCall('shell.forward', params.toJson()));
 
   Future<List<SessionRecord>> sessionsList(SessionsListParams params) async =>
       jsonList((await _chatCall('sessions.list', params.toJson()))['sessions'], SessionRecord.fromJson);
