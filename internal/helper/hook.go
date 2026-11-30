@@ -22,6 +22,7 @@ const (
 	hookInputTimeout = 300 * time.Millisecond
 	hookBudget       = 800 * time.Millisecond
 	maxHookLogSize   = 1 << 20
+	nestedHookBudget = 100 * time.Millisecond
 )
 
 // hook bounds even filesystem I/O (including logging) that has no context API.
@@ -57,6 +58,28 @@ func (c *cli) hook(args []string) int {
 	return proto.ExitOK
 }
 
+// nestedHook bounds nestedAgent's walk, which reads /proc with no context API.
+// A walk that runs late, like one that can't read /proc, lets the hook report.
+func (c *cli) nestedHook(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, nestedHookBudget)
+	defer cancel()
+	done := make(chan bool, 1)
+	go func() {
+		nested := false
+		defer func() {
+			_ = recover()
+			done <- nested
+		}()
+		nested = nestedAgent(c.env.ProcRoot, c.env.getppid())
+	}()
+	select {
+	case nested := <-done:
+		return nested
+	case <-ctx.Done():
+		return false
+	}
+}
+
 func (c *cli) reportHook(ctx context.Context, parser hookParser, args []string) {
 	kind := parser.Kind()
 	source := parser.HookSource(args)
@@ -79,6 +102,12 @@ func (c *cli) reportHook(ctx context.Context, parser hookParser, args []string) 
 			return
 		}
 	default:
+		return
+	}
+	// An agent another one ran as a command, as pi or Claude run "agy -p", tells its
+	// own conversation, not the pane's (§7.5): it would take over the session's row
+	// and Chat while it runs. Read after the input, so that the agent's write ends.
+	if c.nestedHook(ctx) {
 		return
 	}
 	p, err := parseAgentHook(parser, source, input)

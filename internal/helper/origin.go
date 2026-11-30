@@ -93,6 +93,39 @@ func findAgent(procRoot string, pid int) (agent *proto.AgentOrigin, shared bool)
 	return nil, false
 }
 
+// nestedAgent reports whether the first agent above pid, the one findAgent
+// returns, runs under an agent of another kind, met before the tmux server or
+// the head of the chain: the outer one ran it as a command, as pi or Claude run
+// "agy -p" in their shell tool. Its hooks tell its own conversation, while the
+// pane's agent is the outer one, nearest the pane (protocol §6.5, §7.5).
+// Nesting within one kind is the kind's to tell: agy runs commands in agy
+// processes too.
+func nestedAgent(procRoot string, pid int) bool {
+	if procRoot == "" {
+		return false
+	}
+	first := ""
+	for range maxAncestors {
+		if pid <= 1 {
+			return false
+		}
+		dir := path.Join(procRoot, strconv.Itoa(pid))
+		comm, ppid, ok := readStat(path.Join(dir, "stat"))
+		if !ok || strings.HasPrefix(comm, "tmux") {
+			return false
+		}
+		if kind := agentKind(comm, readArgv(path.Join(dir, "cmdline"))); kind != "" {
+			if first == "" {
+				first = kind
+			} else if kind != first {
+				return true
+			}
+		}
+		pid = ppid
+	}
+	return false
+}
+
 // agentKind returns the kind of agent a process is (§5.2), or "". The name
 // decides first: a process named after one agent is that agent, whatever
 // its arguments say.

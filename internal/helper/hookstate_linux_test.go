@@ -509,9 +509,10 @@ func TestHookStateTimeoutStillDelivers(t *testing.T) {
 	env.ProcRoot = base.ProcRoot
 	release, exited := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	// Only the disk write's lookup stalls; the hello's origin answers at once.
+	// Only the disk write's lookup stalls, the second after the nested-agent check
+	// (§7.5); the hello's origin answers at once.
 	env.Getppid = func() int {
-		if calls.Add(1) == 1 {
+		if calls.Add(1) == 2 {
 			<-release
 			defer close(exited)
 		}
@@ -531,9 +532,13 @@ func TestHookStateTimeoutStillDelivers(t *testing.T) {
 func TestHookStateBudget(t *testing.T) {
 	env := hookStateEnv(t, proto.AgentCodex)
 	release, exited := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	// The disk write's lookup, after the nested-agent check (§7.5).
 	env.Getppid = func() int {
-		<-release
-		defer close(exited)
+		if calls.Add(1) == 2 {
+			<-release
+			defer close(exited)
+		}
 		return 200
 	}
 	started := time.Now()
