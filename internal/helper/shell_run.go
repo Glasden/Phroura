@@ -27,6 +27,7 @@ var shellJobTimeout = proto.ShellTimeoutSeconds * time.Second
 type shellJobs struct {
 	mu             sync.Mutex
 	publishMu      sync.Mutex // terminal writes and retention use the same order
+	notifying      *shellJob  // active terminal write, under mu
 	next           uint64
 	active         map[string]*shellJob
 	finished       []finishedShellJob
@@ -43,6 +44,7 @@ type shellJob struct {
 	deadline         time.Time // deadline, sealed and timedOut are protected by shellJobs.mu
 	sealed           bool
 	timedOut         bool
+	finalizing       chan struct{} // outcome selected, terminal write still pending, under shellJobs.mu
 }
 
 type finishedShellJob struct {
@@ -125,14 +127,30 @@ func (s *serveState) shellRun(ctx context.Context, req *proto.Request, p proto.S
 	return proto.ShellRunResult{Job: j.id, CWD: cwd}, nil
 }
 
-func (s *serveState) shellCancel(p proto.ShellCancelParams) (any, error) {
+func (s *serveState) shellCancel(ctx context.Context, req *proto.Request, p proto.ShellCancelParams) (any, error) {
 	s.shell.mu.Lock()
-	defer s.shell.mu.Unlock()
 	j := s.shell.active[p.Job]
+	unavailable := proto.Errorf(proto.CodeNotFound, "shell job does not exist")
 	if j == nil || j.timedOut || (!j.sealed && !j.deadline.IsZero() && !time.Now().Before(j.deadline)) {
-		return nil, proto.Errorf(proto.CodeNotFound, "shell job does not exist")
+		s.shell.mu.Unlock()
+		return nil, unavailable
+	}
+	if done := j.finalizing; done != nil {
+		s.shell.mu.Unlock()
+		reply := req.Defer()
+		if !s.worker(ctx, func() {
+			select {
+			case <-done:
+				reply(nil, unavailable)
+			case <-ctx.Done():
+			}
+		}) {
+			return nil, proto.ErrClosed
+		}
+		return nil, nil
 	}
 	j.cancel()
+	s.shell.mu.Unlock()
 	return proto.ShellCancelResult{}, nil
 }
 
@@ -144,8 +162,8 @@ func (s *serveState) stopShellJobs() {
 	}
 }
 
-// Seal and cancel share the job lock. When cancellation wins, the process
-// worker still has its session ID and must clean up even if Wait has returned.
+// Seal and cancel share the job lock. The process worker cleans up a
+// cancellation or timeout that won before the output pipe was settled.
 func (s *serveState) sealShellJob(j *shellJob) (canceled, timedOut bool) {
 	s.shell.mu.Lock()
 	defer s.shell.mu.Unlock()
@@ -158,20 +176,24 @@ func (s *serveState) sealShellJob(j *shellJob) (canceled, timedOut bool) {
 func (s *serveState) runShellJob(ctx context.Context, j *shellJob, notify func(proto.ShellJob) error) {
 	var output shellOutput
 	var final finishedShellJob
+	var finishProcess func(*proto.ShellJob, bool)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		env := s.loadLoginEnv(ctx, j.ctx, false)
-		event := s.executeShellJob(j, env, &output)
+		started := time.Now()
+		event, leader := s.executeShellJob(j, env, &output, started)
+		finishProcess = shellProcessFinisher(j.ctx, leader, event.State, started)
 		snapshot := output.snapshot()
 		total := snapshot.bytes
 		event.Bytes = &total
 		final = finishedShellJob{cwd: j.cwd, command: j.command, event: event, output: snapshot}
 	}()
-	var logged bool
+	var finalized bool
 	defer func() {
 		<-done
-		if !logged {
+		if !finalized {
+			finishProcess(&final.event, true)
 			s.logShellJob(final.event)
 		}
 	}()
@@ -198,28 +220,14 @@ func (s *serveState) runShellJob(ctx context.Context, j *shellJob, notify func(p
 			return
 		case <-done:
 			sendShellEnd(ctx, final, sent, lastHead, send, func(event proto.ShellJob) {
-				s.shell.publishMu.Lock()
-				defer s.shell.publishMu.Unlock()
-				if ctx.Err() != nil {
-					return
-				}
 				s.shell.mu.Lock()
-				// A cancel can arrive after the process settled while output is
-				// still being published. Do not signal an already settled session.
-				if j.ctx.Err() != nil && !j.timedOut {
-					markShellCanceled(&event)
-				}
-				final.event = event
-				delete(s.shell.active, j.id)
-				if len(s.shell.finished) == shellFinishedLimit {
-					copy(s.shell.finished, s.shell.finished[1:])
-					s.shell.finished = s.shell.finished[:shellFinishedLimit-1]
-				}
-				s.shell.finished = append(s.shell.finished, final)
+				j.finalizing = make(chan struct{})
+				canceled := ctx.Err() != nil || j.ctx.Err() != nil
 				s.shell.mu.Unlock()
-				s.logShellJob(event)
-				logged = true
-				send(event)
+				finishProcess(&event, canceled)
+				final.event = event
+				finalized = true
+				s.publishShellEnd(j, final, send)
 			})
 			return
 		case <-timer.C:
@@ -241,6 +249,64 @@ func (s *serveState) runShellJob(ctx context.Context, j *shellJob, notify func(p
 			timer.Reset(shellHeadInterval)
 		}
 	}
+}
+
+func shellProcessFinisher(ctx context.Context, leader *exec.Cmd, state string, started time.Time) func(*proto.ShellJob, bool) {
+	var stopCleanup func() bool
+	var cleaned chan struct{}
+	if leader != nil && state == proto.ShellJobDone {
+		// The shell has exited, but buffered output can still be held up by
+		// the transport. Stop any remaining processes as soon as it is canceled.
+		cleaned = make(chan struct{})
+		stopCleanup = context.AfterFunc(ctx, func() {
+			gitStopSession(leader.Process.Pid, gitCancelGrace)
+			close(cleaned)
+		})
+	}
+	return func(event *proto.ShellJob, canceled bool) {
+		if stopCleanup != nil {
+			if !stopCleanup() {
+				<-cleaned
+			} else if canceled {
+				gitStopSession(leader.Process.Pid, gitCancelGrace)
+			}
+		}
+		if canceled && event.State != proto.ShellJobCanceled && event.Reason != proto.ShellJobTimeout {
+			markShellCanceled(event)
+			elapsed := time.Since(started).Milliseconds()
+			event.ElapsedMs = &elapsed
+		}
+		if leader != nil {
+			_ = leader.Wait()
+			if event.State == proto.ShellJobDone {
+				event.Exit, event.Signal = shellExit(leader.ProcessState)
+			}
+		}
+	}
+}
+
+func (s *serveState) publishShellEnd(j *shellJob, final finishedShellJob, send func(proto.ShellJob) bool) {
+	s.logShellJob(final.event)
+	jobs := &s.shell
+	jobs.publishMu.Lock()
+	defer jobs.publishMu.Unlock()
+
+	jobs.mu.Lock()
+	jobs.notifying = j
+	jobs.mu.Unlock()
+	sent := send(final.event)
+	jobs.mu.Lock()
+	defer jobs.mu.Unlock()
+	delete(jobs.active, j.id)
+	if sent {
+		if len(jobs.finished) == shellFinishedLimit {
+			copy(jobs.finished, jobs.finished[1:])
+			jobs.finished = jobs.finished[:shellFinishedLimit-1]
+		}
+		jobs.finished = append(jobs.finished, final)
+	}
+	jobs.notifying = nil
+	close(j.finalizing)
 }
 
 func markShellCanceled(event *proto.ShellJob) {
@@ -286,8 +352,7 @@ func sendShellEnd(ctx context.Context, final finishedShellJob, sent int, lastHea
 	finish(event)
 }
 
-func (s *serveState) executeShellJob(j *shellJob, env *serveLoginEnv, output *shellOutput) (event proto.ShellJob) {
-	start := time.Now()
+func (s *serveState) executeShellJob(j *shellJob, env *serveLoginEnv, output *shellOutput, start time.Time) (event proto.ShellJob, leader *exec.Cmd) {
 	event = proto.ShellJob{Job: j.id, State: proto.ShellJobFailed, Reason: proto.ShellJobStart, Env: proto.ShellEnvServe}
 	var sealed, canceled, timedOut bool
 	seal := func() {
@@ -351,10 +416,11 @@ func (s *serveState) executeShellJob(j *shellJob, env *serveLoginEnv, output *sh
 	if err != nil {
 		return
 	}
+	leader = cmd
 	drained := make(chan struct{})
 	go func() { defer close(drained); output.read(reader) }()
 	exited := make(chan struct{})
-	go func() { defer close(exited); _ = cmd.Wait() }()
+	go func() { defer close(exited); waitShellExit(cmd.Process.Pid) }()
 	select {
 	case <-exited:
 	case <-ctx.Done():
@@ -378,7 +444,6 @@ func (s *serveState) executeShellJob(j *shellJob, env *serveLoginEnv, output *sh
 	<-drained
 	<-exited
 	event.State, event.Reason = proto.ShellJobDone, ""
-	event.Exit, event.Signal = shellExit(cmd.ProcessState)
 	return
 }
 

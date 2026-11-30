@@ -3,6 +3,7 @@ package helper
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -18,6 +19,11 @@ import (
 const shellTestSession = "ph-shell-1"
 
 func newShellTestPeer(t *testing.T, env Env, cwd string) (*servePeer, string) {
+	t.Helper()
+	return newShellTestPeerWithStderr(t, env, cwd, nil)
+}
+
+func newShellTestPeerWithStderr(t *testing.T, env Env, cwd string, wrap func(io.Writer) io.Writer) (*servePeer, string) {
 	t.Helper()
 	env.Getuid = os.Getuid
 	env.ProcRoot = t.TempDir()
@@ -38,7 +44,7 @@ func newShellTestPeer(t *testing.T, env Env, cwd string) (*servePeer, string) {
 		}
 		return "", exec.ErrNotFound
 	}
-	peer := newServePeer(t, env, "--tmux-socket", runner.socket)
+	peer := newServePeerWithStderr(t, env, wrap, "--tmux-socket", runner.socket)
 	peer.hello(t)
 	return peer, link
 }
@@ -326,6 +332,8 @@ func TestShellTimeoutAndSignal(t *testing.T) {
 	if got := shellTestForward(t, peer, job.Job); !strings.Contains(got.Text, "Timed out after 600 s. Output:") {
 		t.Fatal("forward has wrong timeout text")
 	}
+	// The signal case tests a spontaneous signal with the production limit.
+	shellJobTimeout = old
 	job = shellTestRun(t, peer, "kill -TERM \"$$\"")
 	event, _ = shellTestEnd(t, peer, job.Job)
 	if event.State != proto.ShellJobDone || event.Signal != "TERM" || event.Exit != nil {

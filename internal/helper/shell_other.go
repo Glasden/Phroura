@@ -8,6 +8,7 @@ import (
 )
 
 func shellCanExecute(file string) bool                 { return false }
+func waitShellExit(pid int)                            {}
 func shellExit(state *os.ProcessState) (*int, string)  { return nil, "" }
 func openShellDirectory(name string) (*os.File, error) { return openDirectory(name) }
 func shellDirectoryPath(dir *os.File) string           { return dir.Name() }

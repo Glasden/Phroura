@@ -35,6 +35,11 @@ type servePeer struct {
 // newServePeer drives the actual CLI dispatcher over two protocol pipes.
 func newServePeer(t *testing.T, env Env, args ...string) *servePeer {
 	t.Helper()
+	return newServePeerWithStderr(t, env, nil, args...)
+}
+
+func newServePeerWithStderr(t *testing.T, env Env, wrap func(io.Writer) io.Writer, args ...string) *servePeer {
+	t.Helper()
 	input, send := io.Pipe()
 	receive, output := io.Pipe()
 	env.Stdin = input
@@ -61,7 +66,11 @@ func newServePeer(t *testing.T, env Env, args ...string) *servePeer {
 	}})
 	clientDone := make(chan struct{})
 	go func() { p.conn.Run(); close(clientDone) }()
-	go func() { p.exited <- Run(env, append([]string{"serve", "--stdio"}, args...), output, p.logs) }()
+	logs := io.Writer(p.logs)
+	if wrap != nil {
+		logs = wrap(logs)
+	}
+	go func() { p.exited <- Run(env, append([]string{"serve", "--stdio"}, args...), output, logs) }()
 	t.Cleanup(func() {
 		p.conn.Close()
 		select {

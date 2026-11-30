@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -198,14 +200,32 @@ func TestShellForwardBusyUntilTerminalNotification(t *testing.T) {
 
 func TestShellCancelWhileOutputIsStillBeingPublished(t *testing.T) {
 	peer, _ := newShellTestPeer(t, shellTestEnv(t), t.TempDir())
-	job := shellTestRun(t, peer, "printf '%s\\n' \"$$\"; "+
+	job := shellTestRun(t, peer, "(trap '' TERM; printf ready > child-ready; exec /bin/sleep 30) >/dev/null 2>&1 & "+
+		"child=$!; while [ ! -f child-ready ]; do /bin/sleep 0.01; done; printf '%s %s\\n' \"$$\" \"$child\"; "+
 		"/usr/bin/head -c 262144 /dev/zero | LC_ALL=C /usr/bin/tr '\\000' '\\377'; exit 7")
 	event := shellTestEvent(t, peer)
-	pid, _, found := strings.Cut(event.Output, "\n")
+	line, _, found := strings.Cut(event.Output, "\n")
 	if !found || event.Job != job.Job || event.State != proto.ShellJobRunning {
-		t.Fatal("expected the shell PID and a pending increment")
+		t.Fatal("expected the shell and child PIDs and a pending increment")
 	}
-	assertGitPIDGone(t, pid)
+	pids := strings.Fields(line)
+	if len(pids) != 2 {
+		t.Fatalf("expected two PIDs, got %q", line)
+	}
+	leader, leaderErr := strconv.Atoi(pids[0])
+	child, childErr := strconv.Atoi(pids[1])
+	if leaderErr != nil || childErr != nil || leader < 2 || child < 2 {
+		t.Fatalf("invalid PIDs: %q", line)
+	}
+	defer func() {
+		if session, _, live := gitProcessSession(child); live && session == leader {
+			killTestPID(t, pids[1])
+		}
+	}()
+	assertGitPIDGone(t, pids[0])
+	if session, _, live := gitProcessSession(child); !live || session != leader {
+		t.Fatal("expected a live child in the exited shell's session")
+	}
 	requireCode(t, peer.call(proto.MethodShellForward, proto.ShellForwardParams{Job: job.Job}, nil), proto.CodeBusy)
 	if err := peer.call(proto.MethodShellCancel, proto.ShellCancelParams{Job: job.Job}, nil); err != nil {
 		t.Fatal(err)
@@ -213,6 +233,9 @@ func TestShellCancelWhileOutputIsStillBeingPublished(t *testing.T) {
 	event, _ = shellTestEnd(t, peer, job.Job)
 	if event.State != proto.ShellJobCanceled || event.Exit != nil || event.Reason != "" || event.Signal != "" {
 		t.Fatalf("terminal event after pending-output cancel = %+v", event)
+	}
+	if session, _, live := gitProcessSession(child); live && session == leader {
+		t.Fatal("background process was still live when canceled arrived")
 	}
 	if forward := shellTestForward(t, peer, job.Job); !strings.Contains(forward.Text, "Stopped after ") {
 		t.Fatal("forward did not keep the final canceled state")
@@ -222,15 +245,86 @@ func TestShellCancelWhileOutputIsStillBeingPublished(t *testing.T) {
 
 func TestShellForwardWithOmittedInvisibleOutput(t *testing.T) {
 	peer, _ := newShellTestPeer(t, shellTestEnv(t), t.TempDir())
-	job := shellTestRun(t, peer, "/usr/bin/head -c 400000 /dev/zero")
-	event, _ := shellTestEnd(t, peer, job.Job)
-	if event.OmittedBytes == nil || *event.OmittedBytes <= 0 {
-		t.Fatal("fixture did not omit any output")
+	for _, fixture := range []struct {
+		name, command string
+		omitted       int64
+	}{
+		{"entirely invisible", "/usr/bin/head -c 400000 /dev/zero", 72320},
+		{"visible only in the gap", "/usr/bin/head -c 262144 /dev/zero; printf OK; /usr/bin/head -c 65536 /dev/zero", 2},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			job := shellTestRun(t, peer, fixture.command)
+			event, _ := shellTestEnd(t, peer, job.Job)
+			if event.OmittedBytes == nil || *event.OmittedBytes != fixture.omitted {
+				t.Fatalf("omittedBytes = %v, want %d", event.OmittedBytes, fixture.omitted)
+			}
+			forward := shellTestForward(t, peer, job.Job)
+			marker := fmt.Sprintf("[… %d bytes omitted …]", fixture.omitted)
+			if forward.File == "" || !strings.Contains(forward.Text, "the output was too long") ||
+				!strings.Contains(forward.Text, forward.File) || !strings.HasSuffix(forward.Text, "\n\n"+marker) ||
+				strings.Contains(forward.Text, "No output.") {
+				t.Fatalf("forward did not describe the gap: %+v", forward)
+			}
+			data, err := os.ReadFile(forward.File)
+			if err != nil || string(data) != marker+"\n" {
+				t.Fatalf("output file = %q, error = %v", data, err)
+			}
+		})
 	}
-	forward := shellTestForward(t, peer, job.Job)
-	if forward.File != "" || !strings.HasSuffix(forward.Text, " No output.") || strings.Contains(forward.Text, "```text") {
-		t.Fatalf("invisible output was not treated as empty: %+v", forward)
+}
+
+type shellTestLogWriter func([]byte) (int, error)
+
+func (w shellTestLogWriter) Write(p []byte) (int, error) { return w(p) }
+
+func TestShellForwardRetentionWaitsForTerminalNotification(t *testing.T) {
+	blocked, release := make(chan struct{}), make(chan struct{})
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
+	peer, _ := newShellTestPeerWithStderr(t, shellTestEnv(t), t.TempDir(), func(w io.Writer) io.Writer {
+		ends := 0
+		return shellTestLogWriter(func(p []byte) (int, error) {
+			if strings.Contains(string(p), "shell job state=") {
+				ends++
+				if ends == shellFinishedLimit+1 {
+					close(blocked)
+					<-release
+				}
+			}
+			return w.Write(p)
+		})
+	})
+	var oldest string
+	for i := range shellFinishedLimit {
+		job := shellTestRun(t, peer, ":")
+		shellTestEnd(t, peer, job.Job)
+		if i == 0 {
+			oldest = job.Job
+		}
 	}
+	newest := shellTestRun(t, peer, ":")
+	select {
+	case <-blocked:
+	case <-peer.ctx.Done():
+		t.Fatal("terminal log did not block")
+	}
+	requireCode(t, peer.call(proto.MethodShellForward, proto.ShellForwardParams{Job: newest.Job}, nil), proto.CodeBusy)
+	shellTestForward(t, peer, oldest)
+	select {
+	case event := <-peer.notifications:
+		t.Fatalf("unexpected event with the terminal log blocked: %s", event.method)
+	default:
+	}
+	close(release)
+	released = true
+	shellTestEnd(t, peer, newest.Job)
+	shellTestForward(t, peer, newest.Job)
+	requireCode(t, peer.call(proto.MethodShellForward, proto.ShellForwardParams{Job: oldest}, nil), proto.CodeNotFound)
+	requireCode(t, peer.call(proto.MethodShellCancel, proto.ShellCancelParams{Job: newest.Job}, nil), proto.CodeNotFound)
 }
 
 func TestShellOutputFileModeUnderUmask(t *testing.T) {

@@ -4,9 +4,24 @@ import (
 	"os"
 	"strconv"
 	"syscall"
+	"unsafe"
 )
 
 const shellOPath = 0x200000
+
+func waitShellExit(pid int) {
+	// Leave the session leader unreaped until cancellation is closed. Its
+	// PID then cannot be reused as a different session ID during delivery.
+	const pPID = 1
+	var info [16]uint64 // Linux siginfo_t is 128 bytes.
+	for {
+		_, _, err := syscall.Syscall6(syscall.SYS_WAITID, pPID, uintptr(pid),
+			uintptr(unsafe.Pointer(&info)), syscall.WEXITED|syscall.WNOWAIT, 0, 0)
+		if err != syscall.EINTR {
+			return
+		}
+	}
+}
 
 func openShellDirectory(name string) (*os.File, error) {
 	// O_PATH pins the directory and works with search-only permission.

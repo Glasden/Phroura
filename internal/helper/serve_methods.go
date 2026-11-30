@@ -162,7 +162,7 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 	case proto.MethodShellCancel:
 		var p proto.ShellCancelParams
 		if err = decodeMethod(req, &p); err == nil {
-			result, err = s.shellCancel(p)
+			result, err = s.shellCancel(ctx, req, p)
 		}
 	case proto.MethodShellComplete:
 		var p shellCompleteRequest
