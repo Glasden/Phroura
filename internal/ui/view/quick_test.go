@@ -275,43 +275,75 @@ func TestQuickPaletteMenu(t *testing.T) {
 	}
 }
 
-func TestQuickMoreMenu(t *testing.T) {
+// TestQuickMoreOpensNewSession: a project header's … opens the new-session
+// popover under it with that project chosen, not the shown session's, and
+// the coordinator's card in it (ADR-0135); it shows with every agent on the row.
+func TestQuickMoreOpensNewSession(t *testing.T) {
 	tx := locales.In("en")
 	var got []Action
 	tt, m, _ := run(t, func(now time.Time) *Model {
 		m := mainModel(t, "en", now, false)
 		m.Settings.Quick = []string{AgentClaude}
+		m.Host.State = ConnConnected
+		m.CoordinatorSynced = true
 		m.Do = func(a Action) { got = append(got, a) }
 		return m
 	})
-	hoverText(t, tt, "atlas-web")
-	if err := tt.Click(tx.SidebarMoreShortcuts()); err != nil {
-		t.Fatal(err)
+	const api = "/home/dev/atlas-api"
+	if g, ok := m.groupOf(m.Shown); !ok || g.Dir == api {
+		t.Fatalf("the shown session is in %q", g.Dir)
 	}
-	for _, name := range []string{"Codex", "pi", "Antigravity", "OpenCode"} {
-		if !tt.HasText(tx.SidebarNewAgentSession(name)) {
-			t.Fatalf("the … menu lacks %s", name)
+	// The first … found is the first project's: atlas-api's lies in the same
+	// column, on its header's line.
+	hoverText(t, tt, "atlas-web")
+	dots, ok := tt.Find(tx.SidebarMoreShortcuts())
+	if !ok {
+		t.Fatal("no … on the header")
+	}
+	more := func() {
+		t.Helper()
+		hoverText(t, tt, "atlas-api")
+		name, _ := tt.Find("atlas-api")
+		tt.ClickAt(dots.X+dots.W/2, name.Y+name.H/2)
+		tt.Frame()
+		tt.Frame()
+	}
+	more()
+	if !newShowsAt(m, projectNewAt{api}) || m.forms.form.dir != api {
+		t.Fatalf("the … opened %v at %q", m.forms.newAt, m.forms.form.dir)
+	}
+	for _, s := range []string{tx.NewSessionProject(), tx.NewSessionRun(), api, "Codex", "pi", "Antigravity", "OpenCode", tx.NewSessionCoordinator()} {
+		if !tt.HasText(s) {
+			t.Fatalf("the popover lacks %q: %q", s, tt.Texts())
 		}
 	}
-	var rest []string
-	for _, e := range quickRest(&m.Settings, tx) {
-		rest = append(rest, e.Kind)
-	}
-	if want := []string{AgentCodex, proto.AgentPi, proto.AgentAgy, proto.AgentOpenCode, QuickShell}; !reflect.DeepEqual(rest, want) {
-		t.Fatalf("the … menu lists %v", rest)
-	}
-	uitest.Save(t, tt, "sidebar-more-menu")
+	uitest.Save(t, tt, "sidebar-more-popover")
 	if err := tt.Click(tx.SidebarNewShellSession()); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Kind != DoNewSession || got[0].Agent != "" || got[0].Project != "atlas-web" {
-		t.Fatalf("shell from the … menu: %v", got)
+	tt.Frame()
+	if len(got) != 1 || got[0].Kind != DoNewSession || got[0].Agent != "" || got[0].Project != "atlas-api" || got[0].Dir != api {
+		t.Fatalf("shell from the …'s popover: %+v", got)
 	}
-	// With every agent and the shell on the row, no … is left.
+	if newShowsAt(m, projectNewAt{api}) {
+		t.Fatal("the popover stayed")
+	}
+	got = nil
+	more()
+	if err := tt.Click(tx.NewSessionCoordinatorLabel("Claude Code")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(got) != 1 || got[0].Kind != DoNewCoordinatorSession || got[0].Agent != proto.AgentClaude || got[0].Dir != api {
+		t.Fatalf("coordinator from the …'s popover: %+v", got)
+	}
+	// With every agent and the shell on the row, the … stays: the popover
+	// still has the coordinator's card and the worktrees.
 	m.Settings.Agents = m.Settings.Agents[:2]
 	m.Settings.Quick = []string{AgentClaude, AgentCodex, QuickShell}
 	tt.Frame()
-	if tt.HasText(tx.SidebarMoreShortcuts()) {
-		t.Fatal("the … shows with nothing behind it")
+	hoverText(t, tt, "atlas-api")
+	if !tt.HasText(tx.SidebarMoreShortcuts()) {
+		t.Fatal("no … with every agent on the row")
 	}
 }

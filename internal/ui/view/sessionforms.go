@@ -30,9 +30,10 @@ type sessionForms struct {
 	// newOpen is the new-session popover, by the button it opened from,
 	// and newWas whether it showed in the last frame.
 	newOpen, newWas [newFroms]bool
-	// newAt is which worktree's popover it is while it opens from
-	// newFromWorktree: a worktreeHeadKey for a header in the left column, a
-	// diffNewAt for a Git tab's worktree chooser.
+	// newAt is which worktree's or project's popover it is while it opens
+	// from newFromWorktree: a worktreeHeadKey for a worktree's header in the
+	// left column, a projectNewAt for a project header's …, a diffNewAt for a
+	// Git tab's worktree chooser.
 	newAt    any
 	form     newForm
 	pick     dirPick
@@ -48,7 +49,8 @@ const (
 	newFromTabBar newFrom = iota // the terminal tab bar's +
 	newFromEmpty                 // the empty island's button
 	// newFromWorktree: a worktree's New session here, from its header's + or
-	// menu in the left column, or its menu in a Git tab's chooser (newAt).
+	// menu in the left column, or its menu in a Git tab's chooser; or a
+	// project header's … (newAt).
 	newFromWorktree
 	newFroms
 )
@@ -129,8 +131,8 @@ func toggleNew(m *Model, from newFrom) {
 	m.forms.newOpen[from] = true
 }
 
-// openNewIn opens the new-session popover from the worktree at, under its +
-// or its Git tab's chooser, with the worktree in dir chosen. What the session
+// openNewIn opens the new-session popover from the worktree or project at,
+// under its + or …, or its Git tab's chooser, with dir chosen. What the session
 // runs stays the user's to choose (§9.13): a header has no room for a button
 // per agent, and the first card takes the focus, so Enter makes what the
 // first button on the projects' rows would.
@@ -153,6 +155,17 @@ func toggleNewIn(m *Model, at any, dir string) {
 		return
 	}
 	openNewIn(m, at, dir)
+}
+
+// newShowsAt reports whether the new-session popover shows from at, or gives
+// way to its folder picker, which it comes back from: the buttons of a header
+// it opened from stay while it does.
+func newShowsAt(m *Model, at any) bool {
+	f := &m.forms
+	if f.newAt != at {
+		return false
+	}
+	return f.newOpen[newFromWorktree] || f.pick.open && !f.pick.project && f.pick.dest == nil && f.pick.from == newFromWorktree
 }
 
 // groupOf returns the group of the session named name.

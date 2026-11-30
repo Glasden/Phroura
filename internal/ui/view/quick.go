@@ -144,7 +144,7 @@ func quickPalette(c *ui.Context, t *theme.Tokens, m *Model) {
 				quickSlots(c.Key("slots"), t, s)
 				quickTray(c.Key("tray"), t, s, rest)
 			})
-			quickPreview(c.Key("preview"), t, m, len(rest) > 0)
+			quickPreview(c.Key("preview"), t, m)
 		})
 	})
 }
@@ -242,9 +242,9 @@ func quickChip(c *ui.Context, t *theme.Tokens, s *Settings, e quickEntry, slot i
 }
 
 // quickPreview draws a project's row with the shortcuts as the sidebar
-// shows them (§9.13), the … last while something is left in the tray. It
-// only shows; nothing in it takes the pointer.
-func quickPreview(c *ui.Context, t *theme.Tokens, m *Model, more bool) {
+// shows them (§9.13), the … opening the new-session popover last
+// (ADR-0135). It only shows; nothing in it takes the pointer.
+func quickPreview(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	s := &m.Settings
 	project := tx.SettingsQuickProject()
@@ -262,9 +262,7 @@ func quickPreview(c *ui.Context, t *theme.Tokens, m *Model, more bool) {
 					for _, kind := range s.Quick {
 						previewButton(c, t, quickEntryOf(s, tx, kind).Icon)
 					}
-					if more {
-						previewButton(c, t, icons.Ellipsis)
-					}
+					previewButton(c, t, icons.Ellipsis)
 				})
 		})
 	})

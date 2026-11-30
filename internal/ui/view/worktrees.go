@@ -575,7 +575,7 @@ func worktreeSubHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, wt Pro
 			focused = focused || addBtn.FocusVisible() || moreBtn.FocusVisible()
 			menuOpen = *open
 		})
-		if !hovered && !*keys && !menuOpen && m.forms.newAt != key {
+		if !hovered && !*keys && !menuOpen && !newShowsAt(m, key) {
 			// Out of the way, the rule taking their room; hidden, they stay
 			// in Tab's way, to show as Tab comes to them.
 			acts.Width(0).Clip().Opacity(0)

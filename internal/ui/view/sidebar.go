@@ -654,9 +654,10 @@ func hasSession(g Group, name string) bool {
 }
 
 // quickButtons builds a project header's buttons making a session in it,
-// one for each quick-area entry, and the rest behind a … (§9.13). It
-// reports whether the keyboard's focus is on one of them, and whether the
-// …'s menu is open.
+// one for each quick-area entry, and a … opening the new-session popover
+// with the project chosen, for the rest, the coordinator's card and another
+// worktree (§9.13, ADR-0135). It reports whether the keyboard's focus is on
+// one of them, and whether the popover is open from the ….
 func quickButtons(c *ui.Context, t *theme.Tokens, m *Model, g Group) (focused, menuOpen bool) {
 	tx := locales.In(c.Locale())
 	newSession := func(e quickEntry) {
@@ -685,29 +686,33 @@ func quickButtons(c *ui.Context, t *theme.Tokens, m *Model, g Group) (focused, m
 			newSession(e)
 		}
 	}
-	if rest := quickRest(&m.Settings, tx); len(rest) > 0 {
-		label := tx.SidebarMoreShortcuts()
-		if m.NoTmux {
-			label = tx.SidebarNoTmuxDisabled()
-		}
-		b := widget.IconButton(c.Key("new-more"), icons.Ellipsis, label, widget.Compact(), widget.Disabled(m.NoTmux)).
-			Shrink(0)
-		quiet(b)
-		open := ui.Local(b, moreKey{}, func() bool { return false })
-		if b.Clicked() {
-			*open = !*open
-		}
-		items := make([]widget.MenuItem, len(rest))
-		for i, e := range rest {
-			items[i] = widget.MenuItem{Icon: e.Icon, Label: e.newSessionLabel(tx)}
-		}
-		if i := widget.Menu(c, b, open, items); i >= 0 {
-			newSession(rest[i])
-		}
-		menuOpen = *open
+	// Always there: with every agent on the row, the popover still has the
+	// coordinator's card and the worktrees, which a project without a linked
+	// one has no header for.
+	label := tx.SidebarMoreShortcuts()
+	if m.NoTmux {
+		label = tx.SidebarNoTmuxDisabled()
 	}
-	return focused, menuOpen
+	b := widget.IconButton(c.Key("new-more"), icons.Ellipsis, label, widget.Compact(), widget.Disabled(m.NoTmux)).
+		Shrink(0)
+	at := projectNewAt{g.Dir}
+	open := newShowsAt(m, at)
+	focused = focused || b.FocusVisible()
+	if !b.Hovered() && !b.Pressed() && !open {
+		b.TextColor(t.Color.TextMuted)
+	}
+	if m.forms.newAt == at {
+		newSessionPopover(c, t, m, b, newFromWorktree)
+	}
+	if b.Clicked() && !m.NoTmux {
+		toggleNewIn(m, at, g.Dir)
+	}
+	return focused, open || newShowsAt(m, at)
 }
+
+// projectNewAt is a project header's …, by the project's directory, as where
+// the new-session popover opens from (sessionForms.newAt).
+type projectNewAt struct{ dir string }
 
 // browseProjectButton builds a project header's Browse files (§9.13) and
 // the line between it and the agents' buttons, which show and hide with them.
@@ -745,7 +750,7 @@ type groupHead struct {
 	other bool
 }
 
-// moreKey keys whether a group header's … menu is open.
+// moreKey keys whether a worktree header's … menu is open.
 type moreKey struct{}
 
 // maxHistoryRows is how many conversations an open history lists.

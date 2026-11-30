@@ -650,7 +650,12 @@ func TestWorktreeNewSessionOpensPopover(t *testing.T) {
 		if !ok || plus.W == 0 {
 			t.Fatalf("no + on feat-auth's label (%v, %v): %v", ok, plus, tt.Texts())
 		}
-		clickPlus := func() { tt.ClickAt(plus.X+plus.W/2, plus.Y+plus.H/2) }
+		// The pointer comes to the label first: closed, the popover leaves
+		// the + out of the way until then.
+		clickPlus := func() {
+			hoverText(t, tt, "feat-auth")
+			tt.ClickAt(plus.X+plus.W/2, plus.Y+plus.H/2)
+		}
 		clickPlus()
 		first := opened(t, tt, m, *got, managedPath)
 		uitest.Save(t, tt, "worktree-new-session-sidebar")
