@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../state/shell.dart';
@@ -82,17 +83,51 @@ ShellWord shellWordAt(String text, int caret) {
 /// anything to the shell, else in single quotes, a single quote in it ending
 /// them, put with a backslash and opening them again. One that begins with a
 /// dash goes after ./, not to be read as an option.
-String shellQuote(String path) {
-  if (path.startsWith('-')) path = './$path';
+String shellQuote(String path) => _quoteWord(path.startsWith('-') ? './$path' : path);
+
+// Reserved words of the shells serve can use. Quoting makes the selection a
+// command word even when it has the spelling of a keyword.
+const _reservedCommands = {
+  'always',
+  'and',
+  'begin',
+  'case',
+  'coproc',
+  'do',
+  'done',
+  'elif',
+  'else',
+  'end',
+  'esac',
+  'fi',
+  'for',
+  'foreach',
+  'function',
+  'if',
+  'in',
+  'nocorrect',
+  'not',
+  'or',
+  'repeat',
+  'select',
+  'switch',
+  'then',
+  'time',
+  'until',
+  'while',
+};
+
+String _quoteWord(String word, {bool force = false}) {
   const special = '\'"\x60\$&;|<>()*?[]{}!#~\\=%^';
   final plain =
-      path.isNotEmpty &&
-      !path.runes.any((r) {
+      !force &&
+      word.isNotEmpty &&
+      !word.runes.any((r) {
         final c = String.fromCharCode(r);
         return c.trim().isEmpty || r < 0x20 || (r >= 0x7f && r < 0xa0) || special.contains(c);
       });
-  if (plain) return path;
-  return "'${path.replaceAll("'", r"'\''")}'";
+  if (plain) return word;
+  return "'${word.replaceAll("'", r"'\''")}'";
 }
 
 /// What the user chose in the completion list.
@@ -142,7 +177,7 @@ ShellInsert shellInsert(String text, ShellWord word, ShellPick pick) {
 
   return switch (pick) {
     PickHistory(:final command) => (text: command, caret: command.length, shut: true),
-    PickCommand(:final name) => put(name, space: true),
+    PickCommand(:final name) => put(_quoteWord(name, force: _reservedCommands.contains(name)), space: true),
     PickFile(:final path, dir: true) => put(shellQuote(path.endsWith('/') ? path : '$path/'), space: false),
     PickFile(:final path) => put(shellQuote(path), space: true),
   };
@@ -161,87 +196,77 @@ bool shellFilesFor(ShellWord word) {
 }
 
 /// A run's output as the panel lays it out, made safe (TextSafe.reading) a
-/// piece at a time: rows of its head, those of the head's last line still
-/// coming, whether something was omitted, and rows of its tail. Tabs are
-/// spaces to the next stop of eight; a long line goes on in the rows after
-/// it, each at most [rowMost] code units.
-///
-/// The head only grows (each event appends to it), so what came before its
-/// last line is made safe once: a run's 256 KiB never go through the cleaner
-/// again with each event, on the thread that draws.
+/// piece at a time. The head grows by deltas, each cleaned and laid out once.
+/// A long line continues in the rows after it, each at most [rowMost] code
+/// units. Only the last display row and the escape parser can be unfinished.
 class ShellLines {
   static const rowMost = 1000;
   static const tabStop = 8;
 
   int? _key;
   int _rawHead = 0;
-  String _pending = '';
+  int _rawTail = 0;
   String _tailRaw = '';
+  var _head = _ShellRows();
+  var _tail = _ShellRows();
+  _ShellRows? _nextTail;
 
-  /// Rows of the head's complete lines.
-  final head = <String>[];
-
-  /// Rows of its last line, the one still coming (no newline yet).
-  List<String> open = const [];
-
-  /// Rows of the tail past what was omitted.
-  List<String> tail = const [];
+  /// Completed display rows, including wraps of the line still coming.
+  List<String> get head => _head.rows;
 
   /// Bytes between the head and the tail.
   int omitted = 0;
 
   /// The widest row in columns, a wide character two (see [columns]): how
   /// far the rows scroll sideways.
-  int widest = 0;
+  int get widest => math.max(_head.widest, _tail.widest);
 
   /// Whether a line says what was omitted, between the head and the tail.
-  bool get gap => omitted > 0 || tail.isNotEmpty;
+  bool get gap => omitted > 0 || _tail.length > 0;
 
   /// How many rows: the head's, the gap's, the tail's.
-  int get length => head.length + open.length + (gap ? 1 : 0) + tail.length;
+  int get length => _head.length + (gap ? 1 : 0) + _tail.length;
 
-  /// Brings the rows up to [run]: another run starts them again.
-  void update(ShellRun run) {
+  /// Processes up to [budget] raw UTF-16 units, returning whether more is
+  /// queued. A new tail is published together once its snapshot is readable.
+  bool update(ShellRun run, {int budget = 0x7fffffff}) {
+    assert(budget >= 2);
     if (_key != run.key || run.head.length < _rawHead) {
       _key = run.key;
       _rawHead = 0;
-      _pending = '';
+      _rawTail = 0;
       _tailRaw = '';
-      head.clear();
-      open = const [];
-      tail = const [];
-      widest = 0;
+      _head = _ShellRows();
+      _tail = _ShellRows();
+      _nextTail = null;
     }
-    if (run.head.length > _rawHead) {
-      final raw = _pending + run.head.substring(_rawHead);
-      _rawHead = run.head.length;
-      final nl = raw.lastIndexOf('\n');
-      if (nl >= 0) {
-        final done = TextSafe.reading(raw.substring(0, nl));
-        for (final line in done.split('\n')) {
-          head.addAll(_widen(rowsOf(line)));
-        }
-        _pending = raw.substring(nl + 1);
-      } else {
-        _pending = raw;
-      }
-      open = _pending.isEmpty ? const [] : _widen(rowsOf(TextSafe.reading(_pending)));
-    }
+    final before = _rawHead;
+    _rawHead = _read(_head, run.head, _rawHead, budget);
     if (run.tail != _tailRaw) {
       _tailRaw = run.tail;
-      final clean = TextSafe.reading(run.tail);
-      final trimmed = clean.endsWith('\n') ? clean.substring(0, clean.length - 1) : clean;
-      tail = trimmed.isEmpty ? const [] : _widen([for (final l in trimmed.split('\n')) ...rowsOf(l)]);
+      _rawTail = 0;
+      _nextTail = _ShellRows();
+    }
+    if (_nextTail case final next?) {
+      _rawTail = _read(next, _tailRaw, _rawTail, budget - (_rawHead - before));
+      if (_rawTail == _tailRaw.length) {
+        _tail = next;
+        if (next.length == 1 && next.row(0).isEmpty) next.rows.clear();
+        _nextTail = null;
+      }
     }
     omitted = run.omitted;
+    return _rawHead < run.head.length || _nextTail != null;
   }
 
-  List<String> _widen(List<String> rows) {
-    for (final r in rows) {
-      // Never more columns than twice its code units.
-      if (r.length * 2 > widest) widest = math.max(widest, columns(r));
+  static int _read(_ShellRows rows, String raw, int from, int budget) {
+    var end = math.min(from + budget, raw.length);
+    if (end > from && end < raw.length) {
+      final unit = raw.codeUnitAt(end - 1);
+      if (unit >= 0xd800 && unit <= 0xdbff) end--;
     }
-    return rows;
+    if (end > from) rows.append(raw.substring(from, end));
+    return end;
   }
 
   /// How many columns [row] takes in a terminal: two for a wide character
@@ -267,63 +292,143 @@ class ShellLines {
 
   /// Row [i] of [length]: a string, or null for the gap's.
   String? row(int i) {
-    if (i < head.length) return head[i];
-    i -= head.length;
-    if (i < open.length) return open[i];
-    i -= open.length;
+    if (i < _head.length) return _head.row(i);
+    i -= _head.length;
     if (gap) {
       if (i == 0) return null;
       i--;
     }
-    return tail[i];
+    return _tail.row(i);
   }
+}
 
-  /// [line] as rows: its tabs spaces, cut at [rowMost], never inside a pair.
-  static List<String> rowsOf(String line) {
-    final s = expandTabs(line);
-    if (s.length <= rowMost) return [s];
-    final rows = <String>[];
-    var at = 0;
-    while (s.length - at > rowMost) {
-      var cut = at + rowMost;
-      final unit = s.codeUnitAt(cut - 1);
-      if (unit >= 0xd800 && unit <= 0xdbff) cut--;
-      rows.add(s.substring(at, cut));
-      at = cut;
-    }
-    rows.add(s.substring(at));
-    return rows;
-  }
+class _ShellRows {
+  final rows = <String>[];
+  final _clean = _ShellOutputCleaner();
+  final _row = StringBuffer();
+  int _lineColumn = 0;
+  bool _continued = false;
+  String? _open;
+  int widest = 0;
 
-  /// [s]'s tabs as the spaces to the next stop, which text lays out as
-  /// nothing: "ok\tatlas" lines up as a terminal shows it.
-  static String expandTabs(String s) {
-    if (!s.contains('\t')) return s;
-    final b = StringBuffer();
-    var col = 0;
-    for (final r in s.runes) {
-      if (r == 9) {
-        final n = tabStop - col % tabStop;
-        b.write(' ' * n);
-        col += n;
+  int get length => rows.length + (_open == null ? 0 : 1);
+  String row(int i) => i < rows.length ? rows[i] : _open!;
+
+  void append(String raw) {
+    final clean = _clean.read(raw);
+    for (final r in clean.runes) {
+      if (r == 10) {
+        if (_row.isNotEmpty || !_continued) _finishRow();
+        _continued = false;
+        _lineColumn = 0;
+      } else if (r == 9) {
+        final spaces = ShellLines.tabStop - _lineColumn % ShellLines.tabStop;
+        for (var i = 0; i < spaces; i++) {
+          _appendRune(32);
+        }
+        _lineColumn += spaces;
       } else {
-        b.writeCharCode(r);
-        col++;
+        _appendRune(r);
+        _lineColumn++;
       }
     }
-    return b.toString();
+    _open = _row.isEmpty ? null : _row.toString();
+    if (_open case final open?) _measure(open);
   }
+
+  void _appendRune(int r) {
+    final units = r > 0xffff ? 2 : 1;
+    if (_row.length + units > ShellLines.rowMost) _wrapRow();
+    _row.writeCharCode(r);
+    if (_row.length == ShellLines.rowMost) _wrapRow();
+  }
+
+  void _wrapRow() {
+    _finishRow();
+    _continued = true;
+  }
+
+  void _finishRow() {
+    final row = _row.toString();
+    rows.add(row);
+    _measure(row);
+    _row.clear();
+  }
+
+  void _measure(String row) {
+    // Never more columns than twice its code units.
+    if (row.length * 2 > widest) widest = math.max(widest, ShellLines.columns(row));
+  }
+}
+
+enum _Escape { text, esc, csi, osc, oscEsc }
+
+/// The CSI/OSC boundaries of TextSafe.reading, carried across output deltas.
+/// An unfinished escape needs only its parser state, even for a long OSC.
+class _ShellOutputCleaner {
+  static final _needsReading = RegExp(r'[^\x09\x0a\x20-\x7e]');
+  var _state = _Escape.text;
+
+  String read(String raw) {
+    if (_state == _Escape.text && !raw.contains('\x1b')) return _reading(raw);
+    final text = StringBuffer();
+    for (var i = 0; i < raw.length;) {
+      final c = raw.codeUnitAt(i);
+      switch (_state) {
+        case _Escape.text:
+          final next = raw.indexOf('\x1b', i);
+          if (next < 0) {
+            text.write(raw.substring(i));
+            i = raw.length;
+          } else {
+            text.write(raw.substring(i, next));
+            _state = _Escape.esc;
+            i = next + 1;
+          }
+        case _Escape.esc:
+          _state = switch (c) {
+            0x5b => _Escape.csi,
+            0x5d => _Escape.osc,
+            _ => _Escape.text,
+          };
+          if (_state != _Escape.text) i++;
+        case _Escape.csi:
+          if (c >= 0x20 && c <= 0x7e) i++;
+          if (c < 0x20 || c >= 0x40) _state = _Escape.text;
+        case _Escape.osc || _Escape.oscEsc:
+          if (c == 7 || (_state == _Escape.oscEsc && c == 0x5c)) {
+            _state = _Escape.text;
+          } else {
+            _state = c == 0x1b ? _Escape.oscEsc : _Escape.osc;
+          }
+          i++;
+      }
+    }
+    return _reading(text.toString());
+  }
+
+  static String _reading(String text) => _needsReading.hasMatch(text) ? TextSafe.reading(text) : text;
 }
 
 /// What copying [run] puts on the clipboard: its output made safe, the bytes
 /// omitted said between the head and the tail, as serve writes the file it
 /// forwards; with the command, a line of it first, as a shell's prompt shows
 /// it.
-String shellCopyText(ShellRun run, {bool command = false}) {
-  var out = TextSafe.reading(run.head);
-  if (run.omitted > 0 || run.tail.isNotEmpty) {
+Future<String> shellCopyText(ShellRun run, {bool command = false}) => compute(_formatCopy, {
+  'head': run.head,
+  'tail': run.tail,
+  'omitted': run.omitted,
+  if (command) 'command': run.command,
+}, debugLabel: 'shell-copy');
+
+String _formatCopy(Map<String, Object> data) {
+  final tail = data['tail'] as String;
+  final omitted = data['omitted'] as int;
+  final command = data['command'] as String?;
+  var out = TextSafe.reading(data['head'] as String);
+  if (omitted > 0 || tail.isNotEmpty) {
     if (out.isNotEmpty && !out.endsWith('\n')) out += '\n';
-    out += '[… ${run.omitted} bytes omitted …]\n${TextSafe.reading(run.tail)}';
+    out += '[… $omitted bytes omitted …]\n${TextSafe.reading(tail)}';
   }
-  return command ? '\$ ${run.command}\n$out' : out;
+  return command == null ? out : '\$ $command\n$out';
 }

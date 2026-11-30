@@ -8,7 +8,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:phroura/service/bridge.dart';
 import 'package:phroura/service/link_host.dart';
 import 'package:phroura/service/link_isolate.dart';
+import 'package:phroura/service/live_shells.dart';
 import 'package:phroura/service/notices.dart';
+import 'package:phroura/state/models.dart';
+import 'package:phroura/state/servers.dart' show sessionKey;
+import 'package:phroura/state/shell.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 import 'support/wire.dart';
@@ -21,6 +25,7 @@ JsonMap _snapshot(String state, [String? waiting, String? conversation]) => {
   'sessions': [
     {
       'name': 'ph-a-1',
+      'id': r'$1',
       'windows': [
         {
           'panes': [
@@ -40,6 +45,10 @@ class _Transport extends ServeTransport {
   final exit = Completer<int?>();
   final calls = <JsonMap>[];
   JsonMap? _pendingSearch;
+  int _nextShellJob = 0;
+  int? shellRunError;
+  JsonMap? shellRunResult;
+  bool holdShellRun = false, holdShellForward = false;
   bool closed = false;
   @override
   Stream<List<int>> get stdout => output.stream;
@@ -95,6 +104,54 @@ class _Transport extends ServeTransport {
         }
       case 'chat.ready':
         result({'ready': true});
+      case 'shell.run':
+        if (holdShellRun) return;
+        if (shellRunError case final int code) {
+          emit({
+            'jsonrpc': '2.0',
+            'id': j['id'],
+            'error': {
+              'code': code,
+              'message': p['command'],
+              'data': {'reason': p['command']},
+            },
+          });
+        } else if (shellRunResult case final reply?) {
+          result(reply);
+        } else {
+          final job = 'sj_${++_nextShellJob}';
+          notify('shell.job', {'job': job, 'state': 'running', 'output': '${p['command']} output\n'});
+          result({'job': job, 'cwd': '/home/u/proj'});
+        }
+      case 'shell.cancel':
+        result(<String, Object?>{});
+        notify('shell.job', {'job': p['job'], 'state': 'canceled', 'elapsedMs': 2100, 'bytes': 0});
+      case 'shell.forward':
+        if (holdShellForward) return;
+        result({'text': 'Forwarded ${p['job']}', 'file': '/home/u/.phroura/shell/out/job.txt'});
+      case 'shell.complete':
+        result({
+          'cwd': '/home/u/completion',
+          'env': 'login',
+          'history': [
+            {
+              'command': 'git status',
+              'match': [0, 1],
+            },
+          ],
+          'commands': ['gio', 'git'],
+        });
+      case 'chat.files':
+        result({
+          'root': '/home/u/files',
+          'files': [
+            {
+              'path': 'src/app.go',
+              'match': [0, 4],
+            },
+          ],
+          'complete': true,
+        });
       case 'sessions.list':
         result({
           'sessions': [
@@ -139,6 +196,52 @@ class _Transport extends ServeTransport {
     if (!exit.isCompleted) exit.complete(null);
     unawaited(output.close());
   }
+}
+
+class _ShellsOnWire {
+  _ShellsOnWire(List<String> servers) {
+    host = LinkHost(
+      connector: () => connector,
+      toService: wired(service.add),
+      toUi: wired((j) {
+        ui.add(j);
+        if (holdRunReplies && j['type'] == 'result' && optionalMap(j['result'])?.containsKey('job') == true) {
+          held.add(j);
+        } else {
+          backends[j['server']]?.receive(j);
+        }
+      }),
+    );
+    for (final id in servers) {
+      final backend = backends[id] = BridgeBackend(
+        send: wired((j) {
+          if (failForwardDelivery && j['op'] == 'shell.forward') throw StateError('fixture rejected delivery');
+          host.receive({...j, 'server': id});
+        }),
+      );
+      sources[id] = LiveShells(backend, now: DateTime.now);
+    }
+    host.receive(_configure(servers: servers.map(_server).toList()));
+    addTearDown(() async {
+      host.receive({'op': 'shutdown'});
+      await host.closed;
+      for (final source in sources.values) {
+        source.dispose();
+      }
+      await Future.wait(backends.values.map((b) => b.dispose()));
+    });
+  }
+
+  final _Connector connector = _Connector();
+  late final LinkHost host;
+  final backends = <String, BridgeBackend>{};
+  final sources = <String, LiveShells>{};
+  final ui = <JsonMap>[], service = <JsonMap>[], held = <JsonMap>[];
+  bool holdRunReplies = false, failForwardDelivery = false;
+
+  Future<void> online() => _until(() => backends.values.every((b) => b.status.value.phase == LinkPhase.online));
+
+  QuickShell shell(String server) => MergedShells(() => sources).of(sessionKey(server, r'$1'));
 }
 
 class _Connector extends ServeConnector {
@@ -524,6 +627,226 @@ void main() {
     await _until(() => notices().length == 4);
     expect(notices().last['title'], 'ph-a-1');
     expect(ui.every((j) => j['server'] == dev || j['server'] == box), true);
+  });
+
+  test('quick shell runs, cancels, forwards and completes over each server’s bridge', () async {
+    final wire = _ShellsOnWire(['dev', 'box']);
+    await wire.online();
+    final dev = wire.shell('dev'), box = wire.shell('box');
+    final [first, second] = wire.connector.transports;
+    const agent = AgentKind.claude;
+    expect(wire.shell('dev'), same(dev));
+    expect(dev.available, isTrue);
+    expect(MergedShells(() => wire.sources).of(r'$1').available, isFalse);
+
+    final devKey = dev.run('printf dev', agent: agent);
+    final boxKey = box.run('printf box', agent: agent);
+    await _until(() => dev.runs.single.job != null && box.runs.single.job != null);
+    expect(dev.runs.single.job, 'sj_1');
+    expect(box.runs.single.job, 'sj_1');
+    expect(dev.runs.single.head, 'printf dev output\n');
+    expect(box.runs.single.head, 'printf box output\n');
+    expect(dev.dir, '/home/u/proj');
+    expect(first.calls.singleWhere((j) => j['method'] == 'shell.run')['params'], {
+      'session': 'ph-a-1',
+      'agent': 'claude',
+      'command': 'printf dev',
+    });
+
+    first.notify('shell.job', {'job': 'sj_1', 'state': 'done', 'exit': 0, 'output': 'end\n', 'elapsedMs': 120});
+    await _until(() => dev.runs.single.ended);
+    expect(dev.runs.single.state, ShellRunState.done);
+    expect(dev.runs.single.head, 'printf dev output\nend\n');
+    expect(dev.runs.single.exit, 0);
+    expect(dev.runs.single.took, const Duration(milliseconds: 120));
+    expect(box.runs.single.state, ShellRunState.running);
+    expect(await dev.forward(devKey), 'Forwarded sj_1');
+    expect(first.calls.singleWhere((j) => j['method'] == 'shell.forward')['params'], {'job': 'sj_1'});
+
+    box.cancel(boxKey);
+    await _until(() => box.runs.single.ended);
+    expect(box.runs.single.state, ShellRunState.canceled);
+    expect(second.calls.singleWhere((j) => j['method'] == 'shell.cancel')['params'], {'job': 'sj_1'});
+    expect(first.calls.where((j) => j['method'] == 'shell.cancel'), isEmpty);
+    expect(second.calls.where((j) => j['method'] == 'shell.forward'), isEmpty);
+
+    final completion = await dev.complete('gi', agent: agent);
+    expect(completion.history.single.command, 'git status');
+    expect(completion.history.single.match, [0, 1]);
+    expect(completion.commands, ['gio', 'git']);
+    expect(completion.env, 'login');
+    expect(dev.dir, '/home/u/completion');
+    expect(first.calls.singleWhere((j) => j['method'] == 'shell.complete')['params'], {
+      'session': 'ph-a-1',
+      'agent': 'claude',
+      'text': 'gi',
+    });
+    final files = await box.files('srcapp', agent: agent);
+    expect(files.files.single.path, 'src/app.go');
+    expect(files.files.single.match, [0, 4]);
+    expect(box.dir, '/home/u/files');
+    expect(second.calls.singleWhere((j) => j['method'] == 'chat.files')['params'], {
+      'session': 'ph-a-1',
+      'agent': 'claude',
+      'query': 'srcapp',
+    });
+
+    dev.run('printf before disconnect', agent: agent);
+    await _until(() => dev.runs.last.state == ShellRunState.running);
+    await first.close();
+    await _until(() => dev.runs.last.state == ShellRunState.lost);
+    expect(dev.runs.last.stale, isTrue);
+    expect(await dev.forward(devKey), isNull);
+    expect(dev.runs.first.forward, ShellForward.gone);
+    expect(box.runs.single.stale, isFalse);
+    dev.run('printf offline', agent: agent);
+    await _until(() => dev.runs.last.ended);
+    expect(dev.runs.last.refusal, ShellRefusal.offline);
+
+    final notices = jsonEncode(wire.service);
+    for (final private in ['printf dev', 'printf box', '/home/u/proj', 'Forwarded sj_1', 'src/app.go']) {
+      expect(notices, isNot(contains(private)));
+    }
+  });
+
+  test('late shell.run reply becomes lost and leaves a reused job ID’s events for the new run', () async {
+    final wire = _ShellsOnWire(['dev']);
+    await wire.online();
+    final shell = wire.shell('dev');
+    final backend = wire.backends['dev']!;
+    final first = wire.connector.transports.single;
+    final oldConnection = backend.status.value.onlineSince;
+    wire.holdRunReplies = true;
+
+    shell.run('printf old', agent: AgentKind.codex);
+    await _until(() => wire.held.length == 1);
+    expect(shell.runs.single.state, ShellRunState.starting);
+    expect(wire.ui.any((j) => j['type'] == 'shellJob' && jsonMap(j['event'])['job'] == 'sj_1'), isTrue);
+    await first.close();
+    await _until(() => backend.status.value.phase == LinkPhase.retrying);
+    expect(shell.runs.first.state, ShellRunState.lost);
+    expect(shell.runs.first.job, isNull);
+    wire.host.receive({'op': 'retry', 'server': 'dev'});
+    await wire.online();
+
+    shell.run('printf new', agent: AgentKind.claude);
+    await _until(() => wire.held.length == 2);
+    final newTransport = wire.connector.transports.last;
+    newTransport.notify('shell.job', {'job': 'sj_1', 'state': 'done', 'exit': 0});
+    await _until(() => wire.ui.any((j) => j['type'] == 'shellJob' && jsonMap(j['event'])['state'] == 'done'));
+
+    backend.receive(wire.held.first);
+    await _until(() => shell.runs.first.job != null);
+    expect(shell.runs.first.state, ShellRunState.lost);
+    expect(shell.runs.first.job, 'sj_1');
+    expect(shell.runs.first.stale, isTrue);
+    expect(shell.runs.first.head, isEmpty);
+    backend.receive(wire.held.last);
+    await _until(() => shell.runs.last.ended);
+    expect(shell.runs.last.state, ShellRunState.done);
+    expect(shell.runs.last.job, 'sj_1');
+    expect(shell.runs.last.head, 'printf new output\n');
+
+    wired(wire.host.receive)({
+      'op': 'shell.cancel',
+      'id': 'delayed-cancel',
+      'server': 'dev',
+      'params': {'job': 'sj_1', 'onlineSince': oldConnection!.toIso8601String()},
+    });
+    await _until(() => wire.ui.any((j) => j['id'] == 'delayed-cancel' && j['error'] != null));
+    expect(newTransport.calls.where((j) => j['method'] == 'shell.cancel'), isEmpty);
+  });
+
+  test('a dropped run acknowledgement and forward reply become lost and gone over the bridge', () async {
+    final wire = _ShellsOnWire(['dev']);
+    await wire.online();
+    final shell = wire.shell('dev');
+    final transport = wire.connector.transports.single;
+    final key = shell.run('printf done', agent: AgentKind.claude);
+    await _until(() => shell.runs.single.state == ShellRunState.running);
+    transport.notify('shell.job', {'job': 'sj_1', 'state': 'done', 'exit': 0});
+    await _until(() => shell.runs.single.ended);
+    transport.holdShellRun = transport.holdShellForward = true;
+    final forward = shell.forward(key);
+    shell.run('printf missing', agent: AgentKind.claude);
+    await _until(
+      () =>
+          transport.calls.where((j) => j['method'] == 'shell.run').length == 2 &&
+          transport.calls.any((j) => j['method'] == 'shell.forward'),
+    );
+    expect(shell.runs.last.state, ShellRunState.starting);
+    expect(shell.runs.first.forward, ShellForward.busy);
+
+    await transport.close();
+    await _until(() => wire.backends['dev']!.status.value.phase == LinkPhase.retrying);
+    expect(shell.runs.last.state, ShellRunState.lost);
+    expect(shell.runs.last.job, isNull);
+    expect(shell.runs.last.refusal, isNull);
+    expect(await forward, isNull);
+    expect(shell.runs.first.forward, ShellForward.gone);
+  });
+
+  test('forward delivery failure while online is retryable on the same bridge', () async {
+    final wire = _ShellsOnWire(['dev']);
+    await wire.online();
+    final shell = wire.shell('dev');
+    final key = shell.run('pwd', agent: AgentKind.claude);
+    await _until(() => shell.runs.single.state == ShellRunState.running);
+    final transport = wire.connector.transports.single;
+    transport.notify('shell.job', {'job': 'sj_1', 'state': 'done', 'exit': 0});
+    await _until(() => shell.runs.single.ended);
+
+    wire.failForwardDelivery = true;
+    expect(await shell.forward(key), isNull);
+    expect(wire.backends['dev']!.status.value.phase, LinkPhase.online);
+    expect(shell.runs.single.forward, ShellForward.failed);
+    expect(shell.runs.single.forwardable, isTrue);
+    wire.failForwardDelivery = false;
+    expect(await shell.forward(key), 'Forwarded sj_1');
+    expect(shell.runs.single.forward, ShellForward.none);
+    expect(transport.calls.where((j) => j['method'] == 'shell.forward'), hasLength(1));
+  });
+
+  test('foreground service stop invalidates an in-flight submission before the phase changes', () async {
+    final wire = _ShellsOnWire(['dev']);
+    await wire.online();
+    final shell = wire.shell('dev');
+    final backend = wire.backends['dev']!;
+    final transport = wire.connector.transports.single..holdShellRun = true;
+    shell.run('pwd', agent: AgentKind.claude);
+    await _until(() => transport.calls.any((j) => j['method'] == 'shell.run'));
+    backend.failPending(const LinkFailure('stopped'));
+    await _until(() => shell.runs.single.ended);
+    expect(backend.status.value.phase, LinkPhase.online);
+    expect(shell.runs.single.state, ShellRunState.lost);
+  });
+
+  test('quick shell preserves refusal codes and keeps server error text off the wire', () async {
+    final wire = _ShellsOnWire(['dev']);
+    await wire.online();
+    final shell = wire.shell('dev');
+    final transport = wire.connector.transports.single;
+    const refusals = {2006: ShellRefusal.busy, 3001: ShellRefusal.noDir, -32601: ShellRefusal.unsupported};
+    for (final e in refusals.entries) {
+      transport.shellRunError = e.key;
+      shell.run('private command', agent: AgentKind.claude);
+      await _until(() => shell.runs.last.ended);
+      expect(shell.runs.last.refusal, e.value);
+      expect(wire.ui.lastWhere((j) => j['type'] == 'result')['error'], {'kind': 'rpc', 'code': e.key});
+    }
+    transport.shellRunError = null;
+    transport.shellRunResult = {'reason': 'noAgent'};
+    shell.run('printf nobody', agent: AgentKind.claude);
+    await _until(() => shell.runs.last.ended);
+    expect(shell.runs.last.refusal, ShellRefusal.noAgent);
+    transport.shellRunResult = {'job': false, 'cwd': '/home/u/proj'};
+    shell.run('printf invalid reply', agent: AgentKind.claude);
+    await _until(() => shell.runs.last.ended);
+    expect(shell.runs.last.refusal, ShellRefusal.failed);
+    transport.shellRunResult = {'job': '', 'cwd': ''};
+    shell.run('printf empty reply', agent: AgentKind.claude);
+    await _until(() => shell.runs.last.ended);
+    expect(shell.runs.last.refusal, ShellRefusal.failed);
   });
 
   group('link isolate', () {

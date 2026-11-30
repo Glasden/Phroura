@@ -82,6 +82,18 @@ void main() {
       expect(mid, (text: 'git status', caret: 4, shut: false));
     });
 
+    test('PATH names with shell syntax and keywords are inserted as literal words', () {
+      for (final (name, expected) in [
+        ('tool(2)', "'tool(2)' "),
+        ('if', "'if' "),
+        ('a\'b', "'a'\\''b' "),
+        ('-tool', '-tool '),
+      ]) {
+        final result = shellInsert('t', shellWordAt('t', 1), PickCommand(name));
+        expect(result, (text: expected, caret: expected.length, shut: false));
+      }
+    });
+
     test('a file takes the word, quoted, a space after it', () {
       final r = shellInsert('cat do', shellWordAt('cat do', 6), const PickFile('docs/release notes.md'));
       expect(r.text, "cat 'docs/release notes.md' ");
@@ -126,6 +138,46 @@ void main() {
       expect(lines.widest, 1000);
     });
 
+    test('four output blocks complete rows incrementally without waiting for a newline', () {
+      final lines = ShellLines();
+      const block = 64 * 1024;
+      var raw = '';
+      for (var n = 1; n <= 4; n++) {
+        final before = lines.head.length;
+        raw += 'x' * block;
+        lines.update(run(head: raw));
+        expect(lines.head.length - before, n * block ~/ ShellLines.rowMost - before);
+        expect(lines.length - lines.head.length, 1);
+        expect(lines.row(lines.length - 1)!.length, n * block % ShellLines.rowMost);
+      }
+      final length = lines.length;
+      lines.update(run(head: '$raw\n'));
+      expect(lines.length, length);
+      expect(lines.length, lines.head.length);
+      expect(lines.head.join(), raw);
+    });
+
+    test('split escape sequences, tabs and surrogate pairs survive output block boundaries safely', () {
+      final lines = ShellLines();
+      final prefix = 'x' * (ShellLines.rowMost - 1);
+      lines.update(run(head: '$prefix\x1b'));
+      lines.update(run(head: '$prefix\x1b[31'));
+      lines.update(run(head: '$prefix\x1b[31m😀\t\x1b]hidden\n\x1b'));
+      lines.update(run(head: '$prefix\x1b[31m😀\t\x1b]hidden\n\x1b\\ok\n'));
+      expect([for (var i = 0; i < lines.length; i++) lines.row(i)], [prefix, '😀        ok']);
+    });
+
+    test('a bounded read accounts for both head and tail and publishes the tail together', () {
+      final lines = ShellLines();
+      final sample = run(head: 'abc😀\n', tail: 'xy\tz', omitted: 1);
+      expect(lines.update(sample, budget: 4), isTrue);
+      expect([for (var i = 0; i < lines.length; i++) lines.row(i)], ['abc', null]);
+      expect(lines.update(sample, budget: 4), isTrue);
+      expect([for (var i = 0; i < lines.length; i++) lines.row(i)], ['abc😀', null]);
+      expect(lines.update(sample, budget: 4), isFalse);
+      expect([for (var i = 0; i < lines.length; i++) lines.row(i)], ['abc😀', null, 'xy      z']);
+    });
+
     test('wide characters take two columns', () {
       expect(ShellLines.columns('中文ab'), 6);
     });
@@ -144,9 +196,21 @@ void main() {
     });
   });
 
-  test('copy: the output made safe, the omitted bytes said, with the command if asked', () {
+  test('copy: the output made safe, the omitted bytes said, with the command if asked', () async {
     final r = run(head: 'a\n\x1b[1mb\x1b[0m', tail: 'z\n', omitted: 10);
-    expect(shellCopyText(r), 'a\nb\n[… 10 bytes omitted …]\nz\n');
-    expect(shellCopyText(r, command: true), '\$ make\na\nb\n[… 10 bytes omitted …]\nz\n');
+    expect(await shellCopyText(r), 'a\nb\n[… 10 bytes omitted …]\nz\n');
+    expect(await shellCopyText(r, command: true), '\$ make\na\nb\n[… 10 bytes omitted …]\nz\n');
+  });
+
+  test('dispatching a full clipboard copy stays short on the caller isolate', () async {
+    await shellCopyText(run(head: 'warm up'));
+    final head = 'x' * (256 * 1024), tail = 'y' * (64 * 1024);
+    final sample = run(head: head, tail: tail, omitted: 10);
+    final timer = Stopwatch()..start();
+    final copy = shellCopyText(sample);
+    timer.stop();
+
+    expect(await copy, '$head\n[… 10 bytes omitted …]\n$tail');
+    expect(timer.elapsed, lessThan(const Duration(milliseconds: 80)));
   });
 }

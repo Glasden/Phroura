@@ -153,6 +153,9 @@ class ShellPanel extends StatefulWidget {
 }
 
 class _ShellPanelState extends State<ShellPanel> with SingleTickerProviderStateMixin {
+  // The clipboard is shared by shell panels, even across page changes.
+  static var _copyRequest = 0;
+
   late final _rise = AnimationController(vsync: this, duration: ShellSize.rise)..forward();
   Timer? _tick;
 
@@ -197,10 +200,18 @@ class _ShellPanelState extends State<ShellPanel> with SingleTickerProviderStateM
     }
   }
 
-  void _copy(ShellRun run, {required bool command}) {
-    unawaited(Clipboard.setData(ClipboardData(text: shellCopyText(run, command: command))));
+  Future<void> _copy(ShellRun run, {required bool command}) async {
+    if (!_copying) return;
+    final request = ++_copyRequest;
     setState(() => _copying = false);
-    showToast(context, L10n.of(context).chatShellCopied);
+    try {
+      final text = await shellCopyText(run, command: command);
+      if (request != _copyRequest) return;
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {
+      return;
+    }
+    if (mounted && request == _copyRequest) showToast(context, L10n.of(context).chatShellCopied);
   }
 
   @override
@@ -536,8 +547,8 @@ class ShellAction extends StatelessWidget {
 }
 
 /// A run's output (§18.2): monospace in a solid block as the panels'
-/// terminal blocks, a row per line, laid out only as far as it shows, so
-/// that a long output costs the thread that draws no more than a short one.
+/// terminal blocks, with output prepared in batches and rows laid out only
+/// near the viewport.
 /// Lines do not wrap: the block scrolls sideways. Between a long output's
 /// head and its tail a line says what was left out. While at its end, it
 /// follows what comes.
@@ -553,22 +564,22 @@ class ShellOutput extends StatefulWidget {
 }
 
 class _ShellOutputState extends State<ShellOutput> {
+  static const _slice = 8 * 1024;
   final _lines = ShellLines();
   final _down = ScrollController(), _across = ScrollController();
 
   /// Showing its last row: it follows what comes.
   bool _atEnd = true;
   int _rows = 0;
+  int? _readFrame;
   (double, double)? _advanceFor;
   double _advance = 7;
 
   @override
   void initState() {
     super.initState();
-    _lines.update(widget.run);
-    _rows = _lines.length;
     _down.addListener(_scrolled);
-    _toEndSoon();
+    _readOutput();
   }
 
   @override
@@ -576,17 +587,29 @@ class _ShellOutputState extends State<ShellOutput> {
     super.didUpdateWidget(old);
     if (identical(old.run, widget.run)) return;
     final other = old.run.key != widget.run.key;
-    _lines.update(widget.run);
     if (other) {
       _atEnd = true;
       if (_across.hasClients) _across.jumpTo(0);
+      _toEndSoon();
     }
-    if (other || (_atEnd && _lines.length != _rows)) _toEndSoon();
+    if (other || _readFrame == null) _readOutput();
+  }
+
+  void _readOutput() {
+    final more = _lines.update(widget.run, budget: _slice);
+    if (_atEnd && _lines.length != _rows) _toEndSoon();
     _rows = _lines.length;
+    if (more && _readFrame == null) {
+      _readFrame = WidgetsBinding.instance.scheduleFrameCallback((_) {
+        _readFrame = null;
+        if (mounted) setState(_readOutput);
+      });
+    }
   }
 
   @override
   void dispose() {
+    if (_readFrame case final frame?) WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
     _down.dispose();
     _across.dispose();
     super.dispose();

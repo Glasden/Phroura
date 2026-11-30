@@ -315,11 +315,6 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   QuickShell? _shell;
   bool _cmd = false;
 
-  /// What the field passes on of the user's typing and pasting: a ! into an
-  /// empty input takes it into command mode. Text the program puts in the
-  /// input never passes it.
-  late final _entry = _UserEdits(_userEdit);
-
   /// The input's text as the user's typing or pasting left it: a change to
   /// anything else is the program's, which takes the input out of command
   /// mode. [_selfWrite] while a completion the user chose goes in.
@@ -1188,21 +1183,24 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   Future<void> _send() => _sendWith(_running && widget.handle.steer == Steer.ready ? SendWhen.step : null);
 
   /// Codex: the words go after the running turn, withdrawable until then.
-  Future<void> _sendAfterTurn() => _sendWith(SendWhen.turn);
+  Future<void> _sendAfterTurn() async {
+    if (_running && widget.handle.steer == Steer.ready) await _sendWith(SendWhen.turn);
+  }
 
   Future<void> _sendWith(SendWhen? when) async {
+    if (_cmd || _sending || _switch.busy || _messageBlocked || (_running && when == null)) return;
     final text = _input.text.trim();
+    final attachments = widget.handle.attachments;
+    final paths = attachments.ready;
+    if (paths == null || (text.isEmpty && paths.isEmpty)) return;
+    if (text.isEmpty && (_agent?.attachmentsNeedText ?? false)) return;
+    // While it works only words go (ADR-0098 §9).
+    if (when != null && (text.isEmpty || paths.isNotEmpty)) return;
     if (_pickerCommand(text)) {
       _input.clear();
       unawaited(_openPicker());
       return;
     }
-    final attachments = widget.handle.attachments;
-    final paths = attachments.ready;
-    if (_sending || paths == null || (text.isEmpty && paths.isEmpty)) return;
-    if (text.isEmpty && (_agent?.attachmentsNeedText ?? false)) return;
-    // While it works only words go (ADR-0098 §9).
-    if (when != null && (text.isEmpty || paths.isNotEmpty)) return;
     setState(() => _sending = true);
     final Sent result;
     try {
@@ -1337,6 +1335,11 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   }
 
   bool get _running => !widget.record && _agentState == SessionState.running;
+
+  /// Pi and OpenCode take no words while they work (protocol §6.20).
+  bool get _messageBlocked =>
+      (_agent == AgentKind.pi || _agent == AgentKind.opencode) &&
+      (_running || _agentState == SessionState.waiting || _stateUntold);
 
   /// An OpenCode session's state comes with its first rows: until then,
   /// nothing is told and nothing goes (ADR-0080 §1).
@@ -1705,12 +1708,17 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   bool get _canCommand =>
       !widget.record && (_shell?.available ?? false) && widget.handle.attachments.value.isEmpty && !_sending;
 
-  /// The user typed or pasted (the field's formatters see only that): a !
-  /// as the first character of an empty input goes into command mode and
-  /// becomes its mark.
-  TextEditingValue _userEdit(TextEditingValue old, TextEditingValue now) {
+  /// Only a single bang typed into the empty field, or an explicit paste
+  /// beginning with one, can enter command mode.
+  TextEditingValue _userEdit(TextEditingValue old, TextEditingValue now, ComposerEdit edit) {
     var value = now;
-    if (!_cmd && old.text.isEmpty && now.text.startsWith('!') && _canCommand) {
+    if (edit == ComposerEdit.history) _leaveCommand();
+    final bang = switch (edit) {
+      ComposerEdit.typing => now.text == '!' && now.composing.isCollapsed,
+      ComposerEdit.paste => now.text.startsWith('!'),
+      _ => false,
+    };
+    if (bang && !_cmd && old.text.isEmpty && _canCommand) {
       final rest = now.text.substring(1);
       final caret = (now.selection.isValid ? now.selection.extentOffset - 1 : rest.length).clamp(0, rest.length);
       value = TextEditingValue(
@@ -1817,7 +1825,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   void _runCommand() {
     final shell = _shell, agent = _agent;
     final command = _input.text;
-    if (!_cmd || shell == null || agent == null || command.trim().isEmpty) return;
+    if (!_cmd || !_canCommand || shell == null || agent == null || command.trim().isEmpty) return;
     final key = shell.run(command, agent: agent);
     _leaveCommand();
     _input.clear();
@@ -1879,17 +1887,23 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   void _askShell({bool now = false}) {
     _shellAsk?.cancel();
     if (!_cmd) return;
-    _shellAsk = Timer(now ? Duration.zero : const Duration(milliseconds: 100), _askShellNow);
+    final ask = ++_shellAsks;
+    if (_shellDone != ShellCompletion.none || _shellFiles != ShellFiles.none) {
+      setState(() {
+        _shellDone = ShellCompletion.none;
+        _shellFiles = ShellFiles.none;
+      });
+    }
+    _shellAsk = Timer(now ? Duration.zero : const Duration(milliseconds: 100), () => _askShellNow(ask));
   }
 
-  Future<void> _askShellNow() async {
+  Future<void> _askShellNow(int ask) async {
     final shell = _shell, agent = _agent;
     if (!mounted || !_cmd || shell == null || agent == null) return;
     final value = _input.value;
     final text = value.text;
     final caret = value.selection.isValid ? value.selection.extentOffset.clamp(0, text.length) : text.length;
     final word = shellWordAt(text, caret);
-    final ask = ++_shellAsks;
     if (word.index == 0) {
       final done = await shell.complete(text.substring(0, caret), agent: agent);
       if (!mounted || ask != _shellAsks) return;
@@ -1904,11 +1918,6 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       setState(() {
         _shellFiles = files;
         _shellDone = ShellCompletion.none;
-      });
-    } else {
-      setState(() {
-        _shellDone = ShellCompletion.none;
-        _shellFiles = ShellFiles.none;
       });
     }
   }
@@ -1963,6 +1972,18 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       _input.text = back;
       _input.selection = TextSelection.collapsed(offset: back.length);
     }
+  }
+
+  Future<void> _composerInterrupt() async {
+    if (_cmd ||
+        _sending ||
+        _switch.busy ||
+        !_running ||
+        _input.text.trim().isNotEmpty ||
+        widget.handle.attachments.value.isNotEmpty) {
+      return;
+    }
+    await _interrupt();
   }
 
   /// One side of the switch: 0 the conversation, 1 its steps. The one that
@@ -2053,8 +2074,6 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final agentState = _agentState;
     final running = !widget.record && agentState == SessionState.running;
     final waiting = agentState == SessionState.waiting;
-    // Pi and OpenCode take no words while they work (protocol §6.20).
-    final oneTurn = pi || _agent == AgentKind.opencode;
     final composing = !widget.record && !gone && !noAgent && !launching && !stateOnly && !panelOpen && !searching;
     final menuOpen = _menu && composing;
     // Claude's suggested prompt (ADR-0119): the placeholder while it is idle
@@ -2106,6 +2125,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
           )
         : null;
     final shellPop = shellOffer != null && !shellOffer.isEmpty;
+    final shellOfferRequest = _shellAsks;
     final shellDir = shell?.dir ?? '';
     // In command mode nothing is being sent: the row says nothing of it.
     final String? steerWords = _cmd || !composing || !running || !(hasWords || hasFiles)
@@ -2310,7 +2330,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     onRun: _runCommand,
                     onCommandLeave: _leaveCommand,
                     commandHint: l.chatShellHint(agentName),
-                    inputFormatters: [_entry],
+                    onEdit: _userEdit,
+                    canPasteCommand: () => _canCommand,
                     onResults: shellRuns.isNotEmpty && !shellPanel ? _openShell : null,
                     resultsCount: shellRuns.length,
                     onFill: suggestion.isEmpty || attachments.isNotEmpty || picking ? null : () => _fill(suggestion),
@@ -2320,12 +2341,13 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     gauge: gaugeAt(levels, agentModel.effort),
                     onModel: _hasPicker ? _openPicker : null,
                     switching: _switch.busy,
-                    onSend: oneTurn && (running || waiting || _stateUntold) ? null : _send,
+                    onSend: _send,
+                    messageBlocked: _messageBlocked,
                     steer: canSteer,
                     steerNow: _agent?.steerNow ?? false,
                     mode: _modeWords(l),
                     onAfterTurn: canSteer && (_agent?.chatSteerTurn ?? false) ? _sendAfterTurn : null,
-                    onInterrupt: pi ? null : _interrupt,
+                    onInterrupt: pi ? null : _composerInterrupt,
                     attachments: attachments,
                     sending: _sending,
                     onAttach: (_agent?.chatAttachments ?? false) ? _openMenu : null,
@@ -2691,7 +2713,12 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                   left: Floating.gap,
                   right: Floating.gap,
                   bottom: aboveComposer,
-                  child: ShellCompletions(offer: shellOffer, onPick: _pickShell),
+                  child: ShellCompletions(
+                    offer: shellOffer,
+                    onPick: (pick) {
+                      if (shellOfferRequest == _shellAsks && !_shellShut) _pickShell(pick);
+                    },
+                  ),
                 ),
               // The capsule that steps through the hits, in the input's place;
               // it gives way to the panel as the input does (§5.7).
@@ -3294,17 +3321,6 @@ class _OutlineButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Hands the field's edits to the page (ADR-0134 §1). A formatter sees only
-/// what the user types or pastes: text the program puts in the input does
-/// not pass it.
-class _UserEdits extends TextInputFormatter {
-  _UserEdits(this.edit);
-  final TextEditingValue Function(TextEditingValue old, TextEditingValue now) edit;
-
-  @override
-  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) => edit(oldValue, newValue);
 }
 
 /// Tells its child's size after layout, when it changed.

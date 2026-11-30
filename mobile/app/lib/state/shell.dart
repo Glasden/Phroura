@@ -357,11 +357,17 @@ abstract final class ShellErrors {
   static const notFound = 3001;
 }
 
+/// The connection closed after shell.run was sent, before its answer arrived.
+class ShellRunInterrupted implements Exception {
+  const ShellRunInterrupted();
+}
+
 /// The bookkeeping of a session's quick shell: the runs kept, shell.job's
 /// events applied in order, a lost connection ending what ran on it. A
 /// subclass makes the calls: [submit], [stop], [forwardJob], [completeText],
 /// [listFiles], each throwing what the call threw ([RpcError] with the
-/// server's code, [LinkFailure] when not connected, anything else).
+/// server's code, [LinkFailure] when not connected, or [ShellRunInterrupted]
+/// when a sent run lost its reply).
 abstract class ShellRuns extends ChangeNotifier implements QuickShell {
   ShellRuns({DateTime Function()? now, this.router}) : _now = now ?? DateTime.now {
     router?._add(this);
@@ -376,6 +382,9 @@ abstract class ShellRuns extends ChangeNotifier implements QuickShell {
   var _runs = <ShellRun>[];
   var _next = 0;
   var _dir = '';
+  var _dirRequest = 0;
+  // serve allocates these IDs from a uint64 counter.
+  static final _jobId = RegExp(r'^sj_[0-9]{1,20}$');
 
   /// The connection the runs ask on: [lostConnection] makes a new one.
   var _epoch = 0;
@@ -436,16 +445,19 @@ abstract class ShellRuns extends ChangeNotifier implements QuickShell {
     notifyListeners();
   }
 
-  void _setDir(String? dir) {
-    if (dir == null || dir.isEmpty || dir == _dir) return;
+  void _setDir(String? dir, int request) {
+    if (request != _dirRequest || dir == null || dir.isEmpty || dir == _dir) return;
     _dir = dir;
     notifyListeners();
   }
+
+  static bool _absoluteDir(String? dir) => dir != null && dir.startsWith('/') && !dir.contains('\x00');
 
   @override
   int run(String command, {required AgentKind agent}) {
     final key = ++_next;
     final epoch = _epoch;
+    final dirRequest = ++_dirRequest;
     final runs = [..._runs, ShellRun(key: key, command: command, started: _now())];
     // The oldest that ended go past what is kept; those still running stay.
     while (runs.length > QuickShell.kept) {
@@ -455,14 +467,18 @@ abstract class ShellRuns extends ChangeNotifier implements QuickShell {
     }
     _runs = runs;
     notifyListeners();
-    unawaited(_submit(key, command, agent, epoch));
+    unawaited(_submit(key, command, agent, epoch, dirRequest).whenComplete(() => router?._prune()));
     return key;
   }
 
-  Future<void> _submit(int key, String command, AgentKind agent, int epoch) async {
+  Future<void> _submit(int key, String command, AgentKind agent, int epoch, int dirRequest) async {
     ShellRunResult result;
     try {
       result = await submit(command, agent);
+    } on ShellRunInterrupted {
+      final run = runOf(key);
+      if (run?.state == ShellRunState.starting) _put(run!.copyWith(state: ShellRunState.lost, stale: true));
+      return;
     } on LinkFailure {
       return _refuse(key, ShellRefusal.offline);
     } on RpcError catch (e) {
@@ -476,21 +492,24 @@ abstract class ShellRuns extends ChangeNotifier implements QuickShell {
       return _refuse(key, ShellRefusal.failed);
     }
     final run = runOf(key);
-    if (run == null || run.state != ShellRunState.starting) return;
+    if (run == null) return;
     if (result.reason == 'noAgent') return _refuse(key, ShellRefusal.noAgent);
     final job = result.job, cwd = result.cwd;
-    if (!result.accepted || job == null || cwd == null) return _refuse(key, ShellRefusal.failed);
+    if (!result.accepted || job == null || !_jobId.hasMatch(job) || !_absoluteDir(cwd)) {
+      return _refuse(key, ShellRefusal.failed);
+    }
     if (epoch != _epoch) {
-      // The connection went while it was asked: whatever it started died
-      // with that serve.
-      _put(run.copyWith(state: ShellRunState.lost, job: job, dir: cwd, stale: true));
+      // A late acknowledgement can identify the lost job, without claiming
+      // events from the current serve or changing its directory.
+      if (run.state == ShellRunState.lost) _put(run.copyWith(job: job, dir: cwd));
       return;
     }
-    _put(run.copyWith(state: ShellRunState.running, job: job, dir: cwd));
-    _setDir(cwd);
-    for (final e in router?._claim(job) ?? const <ShellJobEvent>[]) {
-      apply(e);
-    }
+    if (run.state != ShellRunState.starting) return;
+    final early = router?._claim(job);
+    final lost = early == null && router?._mayHaveDropped(job) == true;
+    _put(run.copyWith(state: lost ? ShellRunState.lost : ShellRunState.running, job: job, dir: cwd, stale: lost));
+    _setDir(cwd, dirRequest);
+    if (early != null) apply(early);
   }
 
   void _refuse(int key, ShellRefusal why) {
@@ -535,13 +554,14 @@ abstract class ShellRuns extends ChangeNotifier implements QuickShell {
   /// and the job numbers of what ended there name nothing now.
   void lostConnection() {
     _epoch++;
+    _dirRequest++;
     var changed = false;
     final runs = [
       for (final r in _runs)
-        if (r.state == ShellRunState.running)
+        if (r.state == ShellRunState.starting || r.state == ShellRunState.running)
           r.copyWith(state: ShellRunState.lost, stale: true)
-        else if (r.state == ShellRunState.starting)
-          r
+        else if (r.forward == ShellForward.busy || r.forward == ShellForward.failed)
+          r.copyWith(stale: true, forward: ShellForward.gone)
         else if (!r.stale && r.job != null)
           r.copyWith(stale: true)
         else
@@ -604,16 +624,18 @@ abstract class ShellRuns extends ChangeNotifier implements QuickShell {
       outcome = ShellForward.failed;
     }
     final now = runOf(key);
-    if (now != null) _put(now.copyWith(forward: outcome));
+    if (now == null || now.stale) return null;
+    _put(now.copyWith(forward: outcome));
     return text;
   }
 
   @override
   Future<ShellCompletion> complete(String text, {required AgentKind agent}) async {
+    final request = ++_dirRequest;
     try {
       final r = await completeText(text, agent);
-      if (!r.accepted) return ShellCompletion(text: text, failed: true);
-      _setDir(r.cwd);
+      if (!r.accepted || !_absoluteDir(r.cwd)) return ShellCompletion(text: text, failed: true);
+      _setDir(r.cwd, request);
       return ShellCompletion(text: text, history: r.history, commands: r.commands, env: r.env);
     } catch (_) {
       return ShellCompletion(text: text, failed: true);
@@ -622,10 +644,11 @@ abstract class ShellRuns extends ChangeNotifier implements QuickShell {
 
   @override
   Future<ShellFiles> files(String query, {required AgentKind agent}) async {
+    final request = ++_dirRequest;
     try {
       final r = await listFiles(query, agent);
-      if (!r.accepted) return ShellFiles(query: query, failed: true);
-      _setDir(r.root);
+      if (!r.accepted || !_absoluteDir(r.root)) return ShellFiles(query: query, failed: true);
+      _setDir(r.root, request);
       return ShellFiles(query: query, files: r.files);
     } catch (_) {
       return ShellFiles(query: query, failed: true);
@@ -644,37 +667,91 @@ abstract class ShellRuns extends ChangeNotifier implements QuickShell {
 /// job, so they wait here until it does). One for each connection's serve.
 class ShellJobRouter {
   final _shells = <ShellRuns>{};
-  final _early = <String, List<ShellJobEvent>>{};
+  final _early = <String, _EarlyShellJob>{};
+  static const _earlyJobs = 16;
 
-  /// Jobs waiting for their run, and events kept for each: a burst before
-  /// shell.run answers is a few events, not more.
-  static const _earlyJobs = 16, _earlyEvents = 64;
+  // IDs increase within a serve. If overflowing the cache could have lost
+  // a job's events, don't leave an untracked job apparently running forever.
+  BigInt? _droppedThrough;
 
   void _add(ShellRuns s) => _shells.add(s);
-  void _remove(ShellRuns s) => _shells.remove(s);
+  void _remove(ShellRuns s) {
+    _shells.remove(s);
+    _prune();
+  }
+
+  bool get _awaitingReply => _shells.any((s) => s.runs.any((r) => r.state == ShellRunState.starting));
+
+  void _prune() {
+    if (_awaitingReply) return;
+    _clearEarly();
+  }
 
   /// A shell.job event, in the order they came.
   void event(ShellJobEvent e) {
     for (final s in _shells) {
       if (s.apply(e)) return;
     }
-    final kept = _early.putIfAbsent(e.job, () => []);
-    // The last event says the most: an end event is never dropped.
-    if (kept.length >= _earlyEvents) kept.removeAt(0);
-    kept.add(e);
-    while (_early.length > _earlyJobs) {
-      _early.remove(_early.keys.first);
+    if (!_awaitingReply || !ShellRuns._jobId.hasMatch(e.job)) return;
+    if (_early[e.job] case final kept?) {
+      kept.add(e);
+    } else if (_early.length < _earlyJobs && !_mayHaveDropped(e.job)) {
+      _early[e.job] = _EarlyShellJob()..add(e);
+    } else {
+      final id = BigInt.parse(e.job.substring(3));
+      if (_droppedThrough == null || id > _droppedThrough!) _droppedThrough = id;
     }
   }
 
-  List<ShellJobEvent> _claim(String job) => _early.remove(job) ?? const [];
+  bool _mayHaveDropped(String job) => _droppedThrough != null && BigInt.parse(job.substring(3)) <= _droppedThrough!;
+
+  ShellJobEvent? _claim(String job) => _early.remove(job)?.event;
+
+  void _clearEarly() {
+    _early.clear();
+    _droppedThrough = null;
+  }
 
   /// The connection went: every session's runs on it are lost, and early
   /// events of the old serve name nothing.
   void lostConnection() {
-    _early.clear();
+    _clearEarly();
     for (final s in [..._shells]) {
       s.lostConnection();
     }
+  }
+}
+
+/// The observable result so far, with output deltas collected in wire order.
+/// Its size depends on the protocol's output limits, not the number of events.
+class _EarlyShellJob {
+  final _head = StringBuffer();
+  ShellJobEvent? _last;
+  String? _tail;
+  int? _omitted;
+
+  void add(ShellJobEvent e) {
+    if (_last?.isFinished ?? false) return;
+    if (e.output case final output? when _head.length + output.length <= 256 * 1024) _head.write(output);
+    if (e.tail case final tail? when tail.length <= 64 * 1024) _tail = tail;
+    _omitted = e.omittedBytes ?? _omitted;
+    _last = e;
+  }
+
+  ShellJobEvent get event {
+    final last = _last!;
+    return ShellJobEvent(
+      job: last.job,
+      state: last.state,
+      output: _head.toString(),
+      tail: _tail,
+      omittedBytes: _omitted,
+      exit: last.exit,
+      signal: last.signal,
+      reason: last.reason,
+      env: last.env,
+      elapsedMs: last.elapsedMs,
+      bytes: last.bytes,
+    );
   }
 }

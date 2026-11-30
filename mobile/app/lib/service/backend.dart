@@ -67,6 +67,16 @@ abstract class Backend {
   Stream<String> get opened;
 }
 
+/// A server's quick shell (protocol §6.41) over the same connection as Chat.
+abstract interface class ShellBackend implements Backend {
+  Stream<ShellJobEvent> get shellJobs;
+  Future<ShellRunResult> shellRun(ShellRunParams params);
+  Future<void> shellCancel(ShellJobParams params);
+  Future<ShellForwardResult> shellForward(ShellJobParams params);
+  Future<ShellCompleteResult> shellComplete(ShellCompleteParams params);
+  Future<ChatFilesResult> chatFiles(ChatFilesParams params);
+}
+
 /// An open transcript.
 abstract class BackendChat {
   /// Each chat.rows as it came, not merged; a subscription that failed is an

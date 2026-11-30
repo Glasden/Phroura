@@ -16,6 +16,8 @@ import 'format.dart';
 import 'model_picker.dart' show EffortGauge;
 import 'shell_panel.dart' show ShellSize;
 
+enum ComposerEdit { typing, paste, history, other }
+
 /// The input at the bottom (DESIGN-mobile §5.4): a glass capsule, short
 /// while the keyboard is down and nothing is in it, open and a few lines
 /// tall over the keyboard; the attachment button, the gauge that opens the
@@ -40,6 +42,7 @@ class Composer extends StatefulWidget {
     this.gauge,
     this.onModel,
     this.switching = false,
+    this.messageBlocked = false,
     this.attachments = const [],
     this.sending = false,
     this.onAttach,
@@ -57,7 +60,8 @@ class Composer extends StatefulWidget {
     this.onRun,
     this.onCommandLeave,
     this.commandHint = '',
-    this.inputFormatters,
+    this.onEdit,
+    this.canPasteCommand,
     this.onResults,
     this.resultsCount = 0,
   });
@@ -116,6 +120,7 @@ class Composer extends StatefulWidget {
 
   /// A switch is under way: the gauge dims, nothing can be sent or picked.
   final bool switching;
+  final bool messageBlocked;
   final VoidCallback? onSend;
   final VoidCallback? onInterrupt;
 
@@ -172,9 +177,9 @@ class Composer extends StatefulWidget {
   /// command runs.
   final String commandHint;
 
-  /// What the field makes of what the user types or pastes: the page's,
-  /// which takes a ! into command mode.
-  final List<TextInputFormatter>? inputFormatters;
+  /// The field's edits, with explicit paste and history actions identified.
+  final TextEditingValue Function(TextEditingValue old, TextEditingValue value, ComposerEdit edit)? onEdit;
+  final bool Function()? canPasteCommand;
 
   /// Command mode with runs kept and their panel closed: "结果" in the
   /// bottom row opens it; [resultsCount] says how many to a screen reader.
@@ -186,6 +191,52 @@ class Composer extends StatefulWidget {
 }
 
 class _ComposerState extends State<Composer> {
+  var _edit = ComposerEdit.typing;
+  late final _formatter = TextInputFormatter.withFunction(
+    (old, value) => widget.onEdit?.call(old, value, _edit) ?? value,
+  );
+
+  void _editAs(ComposerEdit edit, VoidCallback action) {
+    final before = _edit;
+    _edit = edit;
+    try {
+      action();
+    } finally {
+      _edit = before;
+    }
+  }
+
+  Future<void> _paste(EditableTextState field, SelectionChangedCause cause) async {
+    final controller = widget.controller;
+    final canStart = controller.text.isEmpty && widget.canPasteCommand?.call() == true;
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted || !field.mounted || widget.controller != controller || !field.widget.focusNode.hasFocus) return;
+    final value = controller.value;
+    final selection = value.selection;
+    final text = data?.text;
+    if (text == null || !selection.isValid || field.widget.readOnly) return;
+    final collapsed = value.copyWith(selection: TextSelection.collapsed(offset: selection.end));
+    final edit = canStart && value.text.isEmpty ? ComposerEdit.paste : ComposerEdit.other;
+    _editAs(edit, () => field.userUpdateTextEditingValue(collapsed.replaced(selection, text), cause));
+    if (cause == SelectionChangedCause.toolbar) {
+      field.hideToolbar();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (field.mounted) field.bringIntoView(controller.selection.extent);
+      });
+    }
+  }
+
+  Widget _editMenu(BuildContext context, EditableTextState field) => AdaptiveTextSelectionToolbar.buttonItems(
+    anchors: field.contextMenuAnchors,
+    buttonItems: [
+      for (final item in field.contextMenuButtonItems)
+        if (item.kind == ContextMenuButtonKind.paste)
+          item.copyWith(onPressed: () => _paste(field, SelectionChangedCause.toolbar))
+        else
+          item,
+    ],
+  );
+
   @override
   void initState() {
     super.initState();
@@ -225,12 +276,18 @@ class _ComposerState extends State<Composer> {
     final interrupt = widget.onInterrupt != null && !words && !attached && widget.running && !busy;
     // While it works only words go, and only when they can steer.
     final held = widget.running && (!widget.steer || attached);
-    final canSend = widget.onSend != null && (words || attached && !widget.attachNeedsText) && ready && !busy && !held;
+    final canSend =
+        widget.onSend != null &&
+        !widget.messageBlocked &&
+        (words || attached && !widget.attachNeedsText) &&
+        ready &&
+        !busy &&
+        !held;
     final command = widget.command;
     final afterTurn = !command && widget.onAfterTurn != null && widget.running && widget.steer && words && !attached;
     final fill = !command && widget.onFill != null && !words && !attached && !busy;
     final textStyle = Composer._textStyle(t);
-    final field = TextField(
+    final input = TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
       minLines: 1,
@@ -246,7 +303,8 @@ class _ComposerState extends State<Composer> {
       enableSuggestions: !command,
       smartQuotesType: command ? SmartQuotesType.disabled : null,
       smartDashesType: command ? SmartDashesType.disabled : null,
-      inputFormatters: widget.inputFormatters,
+      inputFormatters: [_formatter],
+      contextMenuBuilder: _editMenu,
       style: command
           ? t.monoText(ShellSize.inputFont, height: ShellSize.inputLine).copyWith(color: t.color.text)
           : textStyle,
@@ -259,6 +317,19 @@ class _ComposerState extends State<Composer> {
         hintMaxLines: 1,
         hintStyle: textStyle.copyWith(color: t.color.textSecondary, overflow: TextOverflow.ellipsis),
       ),
+    );
+    final field = Actions(
+      actions: {
+        PasteTextIntent: CallbackAction<PasteTextIntent>(
+          onInvoke: (intent) {
+            final field = FocusManager.instance.primaryFocus?.context?.findAncestorStateOfType<EditableTextState>();
+            return field == null ? null : _paste(field, intent.cause);
+          },
+        ),
+        UndoTextIntent: _RestoreEdit<UndoTextIntent>(_editAs),
+        RedoTextIntent: _RestoreEdit<RedoTextIntent>(_editAs),
+      },
+      child: input,
     );
     final cards = attached
         ? Padding(
@@ -281,14 +352,14 @@ class _ComposerState extends State<Composer> {
     );
     final canRun = command && words && widget.onRun != null;
     final send = command
-        ? _SendButton(interrupt: false, sending: false, run: true, enabled: canRun, onTap: canRun ? widget.onRun : null)
+        ? _SendButton(interrupt: false, sending: false, run: true, enabled: canRun, onTap: widget.onRun)
         : _SendButton(
             interrupt: interrupt,
             steering: widget.running && widget.steer && !interrupt,
             steerNow: widget.steerNow,
             sending: widget.sending,
             enabled: canSend || interrupt,
-            onTap: interrupt ? widget.onInterrupt : (canSend ? widget.onSend : null),
+            onTap: interrupt ? widget.onInterrupt : widget.onSend,
           );
     final plusShown = widget.onAttach != null && !command;
     final modeShown = widget.mode != null && !command;
@@ -448,6 +519,16 @@ class _ComposerState extends State<Composer> {
       },
     );
   }
+}
+
+/// Let Flutter restore its own undo history while identifying the edit as a
+/// restoration. EditableText sends it through the same formatter as typing.
+class _RestoreEdit<T extends Intent> extends Action<T> {
+  _RestoreEdit(this.editAs);
+  final void Function(ComposerEdit, VoidCallback) editAs;
+
+  @override
+  void invoke(T intent) => editAs(ComposerEdit.history, () => callingAction?.invoke(intent));
 }
 
 /// The gauge, and when open the model and level in its place (§5.4).
@@ -612,6 +693,7 @@ class _SendButton extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: enabled,
+      onTap: enabled ? onTap : null,
       label: run
           ? l.chatShellRun
           : sending
@@ -620,6 +702,7 @@ class _SendButton extends StatelessWidget {
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
         onTap: onTap,
         child: Container(
           width: ChatSize.inputButton,

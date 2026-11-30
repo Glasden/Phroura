@@ -4,12 +4,14 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:phroura_core/phroura_core.dart';
 
+import '../state/shell.dart' show ShellRunInterrupted;
 import '../state/spawns.dart';
 import 'backend.dart';
 import 'spawn_bridge.dart';
 
 // Let the 20-second link search deadline elapse before the bridge times out.
 const _searchTimeout = Duration(seconds: 25);
+const _shellOps = {'shell.run', 'shell.cancel', 'shell.forward', 'shell.complete', 'chat.files'};
 
 /// The same wire format is used in-process and over the foreground-task port.
 /// Only known error fields cross it; exception text (and SSH keys) never does.
@@ -26,18 +28,22 @@ Object readBridgeError(Object? value) {
     'cancelled' => const UploadCancelled(),
     'rpc' => RpcError(j['code'] as int, j['reason'] as String?),
     'unsupported' => UnsupportedError('not available in core'),
+    'invalidReply' => const FormatException('invalid service reply'),
+    'shellRunInterrupted' => const ShellRunInterrupted(),
     _ => LinkFailure(j['reason'] as String? ?? 'service unavailable', permanent: j['permanent'] == true),
   };
 }
 
 class _Pending {
+  _Pending(this.op);
+  final String op;
   final result = Completer<JsonMap>();
   Timer? timer;
 }
 
 /// Interface-isolate half of the bridge. Pairing and Chat dispatch live here,
 /// shared by ServiceBackend and LocalBackend.
-class BridgeBackend implements Backend, SpawnBackend {
+class BridgeBackend implements ShellBackend, SpawnBackend {
   BridgeBackend({required this.send, this.timeout = const Duration(seconds: 20)});
   final void Function(JsonMap) send;
   final Duration timeout;
@@ -45,6 +51,7 @@ class BridgeBackend implements Backend, SpawnBackend {
   final _snapshot = ValueNotifier<TmuxSnapshot?>(null);
   final _turns = ValueNotifier<Map<String, PaneTurns>>(const {});
   final _spawnView = ValueNotifier(const SpawnView());
+  final _shellJobs = StreamController<ShellJobEvent>.broadcast(sync: true);
   final _pending = <String, _Pending>{};
   final _chats = <String, BridgeChat>{};
   final _uploads = <String, BridgeUpload>{};
@@ -71,6 +78,8 @@ class BridgeBackend implements Backend, SpawnBackend {
   ValueListenable<Map<String, PaneTurns>> get turns => _turns;
   @override
   Stream<String> get opened => _opened.stream;
+  @override
+  Stream<ShellJobEvent> get shellJobs => _shellJobs.stream;
   @override
   ValueListenable<SpawnView> get spawnView => _spawnView;
 
@@ -115,7 +124,9 @@ class BridgeBackend implements Backend, SpawnBackend {
         _status.value = LinkStatus.fromJson(jsonMap(j['status']));
         if (_status.value.phase != LinkPhase.online) {
           _spawnDisconnected();
-          failPending(const LinkFailure('connection lost'));
+          // A late shell.run acknowledgement identifies a job that died
+          // with this connection. Let ShellRuns handle it in its old epoch.
+          failPending(const LinkFailure('connection lost'), keepShellRuns: true);
           for (final upload in _uploads.values) {
             upload._result.completeError(const LinkFailure('connection lost'));
             unawaited(upload._progress.close());
@@ -130,6 +141,10 @@ class BridgeBackend implements Backend, SpawnBackend {
         _readTurns(j['turns']);
       case 'snapshot':
         _snapshot.value = TmuxSnapshot.fromJson(jsonMap(j['snapshot']));
+      case 'shellJob':
+        if (_status.value.phase == LinkPhase.online) {
+          _shellJobs.add(ShellJobEvent.fromJson(jsonMap(j['event'])));
+        }
       case 'chat':
         _chats[j['chat']]?._updates.add(ChatUpdate.fromJson(jsonMap(j['update'])));
       case 'chatError':
@@ -201,18 +216,19 @@ class BridgeBackend implements Backend, SpawnBackend {
     _turns.value = Map.unmodifiable(jsonMap(data).map((id, value) => MapEntry(id, PaneTurns.fromJson(jsonMap(value)))));
   }
 
-  void failPending(LinkFailure error) {
-    final pending = _pending.values.toList();
-    _pending.clear();
-    for (final p in pending) {
+  void failPending(LinkFailure error, {bool keepShellRuns = false}) {
+    for (final entry in _pending.entries.toList()) {
+      final p = entry.value;
+      if (keepShellRuns && p.op == 'shell.run') continue;
+      _pending.remove(entry.key);
       p.timer?.cancel();
-      p.result.completeError(error);
+      p.result.completeError(p.op == 'shell.run' ? const ShellRunInterrupted() : error);
     }
   }
 
   Future<JsonMap> request(String op, [JsonMap params = const {}, Duration? deadline]) {
     if (_disposed) return Future.error(const LinkFailure('service unavailable'));
-    final id = '$_client:${++_next}', p = _Pending();
+    final id = '$_client:${++_next}', p = _Pending(op);
     _pending[id] = p;
     p.timer = Timer(deadline ?? timeout, () {
       if (_pending.remove(id) != null) p.result.completeError(const LinkFailure('request timed out'));
@@ -307,6 +323,32 @@ class BridgeBackend implements Backend, SpawnBackend {
   @override
   Future<ChatSendResult> chatFill(ChatFillParams p) async =>
       ChatSendResult.fromJson(await request('chat.fill', p.toJson()));
+
+  Future<JsonMap> _shellRequest(String op, JsonMap params) async {
+    final current = status.value;
+    if (current.phase != LinkPhase.online) throw const LinkFailure('shell unavailable');
+    // In particular, a job ID must go to the same serve that issued it.
+    return request(op, {...params, 'onlineSince': current.onlineSince?.toIso8601String()});
+  }
+
+  @override
+  Future<ShellRunResult> shellRun(ShellRunParams p) async =>
+      ShellRunResult.fromJson(await _shellRequest('shell.run', p.toJson()));
+  @override
+  Future<void> shellCancel(ShellJobParams p) async {
+    await _shellRequest('shell.cancel', p.toJson());
+  }
+
+  @override
+  Future<ShellForwardResult> shellForward(ShellJobParams p) async =>
+      ShellForwardResult.fromJson(await _shellRequest('shell.forward', p.toJson()));
+  @override
+  Future<ShellCompleteResult> shellComplete(ShellCompleteParams p) async =>
+      ShellCompleteResult.fromJson(await _shellRequest('shell.complete', p.toJson()));
+  @override
+  Future<ChatFilesResult> chatFiles(ChatFilesParams p) async =>
+      ChatFilesResult.fromJson(await _shellRequest('chat.files', p.toJson()));
+
   @override
   Future<List<SessionRecord>> sessionsList(SessionsListParams p) async =>
       jsonList((await request('sessions.list', p.toJson()))['sessions'], SessionRecord.fromJson);
@@ -355,6 +397,7 @@ class BridgeBackend implements Backend, SpawnBackend {
       await chat.close();
     }
     await _opened.close();
+    await _shellJobs.close();
     _status.dispose();
     _snapshot.dispose();
     _turns.dispose();
@@ -575,6 +618,11 @@ class LinkBridge {
       );
       _subs.add(link.statuses.listen((s) => send({'type': 'status', 'status': s.toJson()})));
       _subs.add(link.snapshots.listen((s) => send({'type': 'snapshot', 'snapshot': s.toJson()})));
+      _subs.add(
+        link.shellJobs.listen((e) {
+          if (identical(_link, link)) send({'type': 'shellJob', 'event': e.toJson()});
+        }),
+      );
       for (final d in descriptors) {
         _reopen(d);
       }
@@ -590,11 +638,12 @@ class LinkBridge {
   });
 
   Future<void> receive(JsonMap j) async {
-    final id = j['id'];
+    final id = j['id'], op = j['op'];
+    final shell = _shellOps.contains(op);
     try {
       final p = optionalMap(j['params']) ?? {};
       final link = _link;
-      switch (j['op']) {
+      switch (op) {
         case 'upload':
           await _client(j['client'] as String?);
           _upload(j);
@@ -634,8 +683,11 @@ class LinkBridge {
           return;
       }
       if (link == null || link.status.phase != LinkPhase.online) throw const LinkFailure('chat unavailable');
+      if (shell && p['onlineSince'] != link.status.onlineSince?.toIso8601String()) {
+        throw const LinkFailure('connection changed');
+      }
       final JsonMap result;
-      switch (j['op']) {
+      switch (op) {
         case 'removeUpload':
           if (p.containsKey('hostKey') && p['hostKey'] != link.status.hostKey) {
             throw const LinkFailure('connection changed');
@@ -660,6 +712,24 @@ class LinkBridge {
           result = (await link.chatKeys(ChatKeysParams.fromJson(p))).toJson();
         case 'chat.fill':
           result = (await link.chatFill(ChatFillParams.fromJson(p))).toJson();
+        case 'shell.run':
+          try {
+            result = (await link.shellRun(ShellRunParams.fromJson(p))).toJson();
+          } on LinkFailure catch (e) {
+            // RpcPeer can fail a sent request before Link publishes its new
+            // phase. A preflight refusal from Link itself sent nothing.
+            if (e.reason == 'chat unavailable') rethrow;
+            throw const ShellRunInterrupted();
+          }
+        case 'shell.cancel':
+          await link.shellCancel(ShellJobParams.fromJson(p));
+          result = {};
+        case 'shell.forward':
+          result = (await link.shellForward(ShellJobParams.fromJson(p))).toJson();
+        case 'shell.complete':
+          result = (await link.shellComplete(ShellCompleteParams.fromJson(p))).toJson();
+        case 'chat.files':
+          result = (await link.chatFiles(ChatFilesParams.fromJson(p))).toJson();
         case 'launch.get':
           result = (await link.launchGet()).toJson();
         case 'launch.start':
@@ -725,8 +795,18 @@ class LinkBridge {
       }
       if (id != null) send({'type': 'result', 'id': id, 'result': result});
     } catch (e) {
-      if (id != null) send({'type': 'result', 'id': id, 'error': bridgeError(e)});
-      if (j['op'] == 'openChat') send({'type': 'chatError', 'chat': j['chat'], 'error': bridgeError(e)});
+      if (id != null) {
+        final error = shell
+            ? switch (e) {
+                RpcError() => {'kind': 'rpc', 'code': e.code},
+                LinkFailure() => bridgeError(e),
+                ShellRunInterrupted() => {'kind': 'shellRunInterrupted'},
+                _ => {'kind': 'invalidReply'},
+              }
+            : bridgeError(e);
+        send({'type': 'result', 'id': id, 'error': error});
+      }
+      if (op == 'openChat') send({'type': 'chatError', 'chat': j['chat'], 'error': bridgeError(e)});
     }
   }
 

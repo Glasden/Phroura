@@ -16,6 +16,8 @@ class Manual extends ShellRuns {
   final forwards = <Completer<ShellForwardResult>>[];
   final stopped = <String>[];
   var forwardCalls = 0;
+  Future<ShellCompleteResult>? completion;
+  Future<ChatFilesResult>? fileList;
 
   @override
   Future<ShellRunResult> submit(String command, AgentKind agent) {
@@ -37,11 +39,11 @@ class Manual extends ShellRuns {
 
   @override
   Future<ShellCompleteResult> completeText(String text, AgentKind agent) async =>
-      const ShellCompleteResult(cwd: '/home/u/atlas/web', env: 'login', history: [], commands: ['git']);
+      await completion ?? const ShellCompleteResult(cwd: '/home/u/atlas/web', env: 'login', commands: ['git']);
 
   @override
   Future<ChatFilesResult> listFiles(String query, AgentKind agent) async =>
-      const ChatFilesResult(root: '/home/u/atlas/web', files: [], complete: true);
+      await fileList ?? const ChatFilesResult(root: '/home/u/atlas/web', complete: true);
 }
 
 ShellJobEvent ev(
@@ -112,6 +114,56 @@ void main() {
     expect((s.runOf(key)!.state, s.runOf(key)!.head), (ShellRunState.done, 'early\n'));
   });
 
+  test('an early-event burst preserves the oldest tracked terminal result', () async {
+    final router = ShellJobRouter();
+    final s = Manual(router: router);
+    final key = s.run('make', agent: agent);
+    router.event(const ShellJobEvent(job: 'sj_1', state: 'done', exit: 2, output: 'err', bytes: 3, elapsedMs: 40));
+    for (var i = 2; i <= 17; i++) {
+      router.event(ev('sj_$i', 'done', exit: 0));
+    }
+    s.runs$.single.complete(const ShellRunResult(job: 'sj_1', cwd: '/w'));
+    await pumpEventQueue();
+    final run = s.runOf(key)!;
+    expect((run.state, run.exit, run.took), (ShellRunState.done, 2, const Duration(milliseconds: 40)));
+    expect((run.head, run.bytes, run.omitted), ('err', 3, 0));
+  });
+
+  test('only sixteen early jobs can retain a result through a burst', () async {
+    final router = ShellJobRouter();
+    final s = Manual(router: router);
+    for (var i = 1; i <= 256; i++) {
+      s.run('printf $i', agent: agent);
+      router.event(ev('sj_$i', 'done', exit: 0));
+    }
+    for (var i = 0; i < s.runs$.length; i++) {
+      s.runs$[i].complete(ShellRunResult(job: 'sj_${i + 1}', cwd: '/w'));
+    }
+    await pumpEventQueue();
+    expect(s.runs.take(16).every((r) => r.state == ShellRunState.done), isTrue);
+    expect(s.runs.skip(16).every((r) => r.state == ShellRunState.lost && r.stale), isTrue);
+
+    final normal = s.run('pwd', agent: agent);
+    s.runs$.last.complete(const ShellRunResult(job: 'sj_257', cwd: '/w'));
+    await pumpEventQueue();
+    expect(s.runOf(normal)!.state, ShellRunState.running);
+  });
+
+  test('sixty-five early events preserve the first byte and the terminal byte', () async {
+    final router = ShellJobRouter();
+    final s = Manual(router: router);
+    final key = s.run('make', agent: agent);
+    router.event(ev('sj_1', 'running', output: 'a'));
+    for (var i = 1; i < 64; i++) {
+      router.event(ev('sj_1', 'running', output: 'x'));
+    }
+    router.event(const ShellJobEvent(job: 'sj_1', state: 'done', output: 'z', exit: 0, bytes: 65));
+    s.runs$.single.complete(const ShellRunResult(job: 'sj_1', cwd: '/w'));
+    await pumpEventQueue();
+    final r = s.runOf(key)!;
+    expect((r.state, r.head, r.bytes, r.omitted), (ShellRunState.done, 'a${'x' * 63}z', 65, 0));
+  });
+
   test('refusals: what each answer means', () async {
     final s = Manual();
     final keys = [for (var i = 0; i < 5; i++) s.run('c$i', agent: agent)];
@@ -128,15 +180,17 @@ void main() {
     expect(s.runs.every((r) => r.state == ShellRunState.refused && r.ended), isTrue);
   });
 
-  test('five are kept; those still running stay past them', () async {
+  test('five are kept in total, with a running job taking one place', () async {
     final s = Manual();
     final first = s.run('long', agent: agent);
     s.runs$.single.complete(const ShellRunResult(job: 'sj_1', cwd: '/w'));
     await pumpEventQueue();
-    for (var i = 0; i < 6; i++) {
+    for (var i = 1; i <= 5; i++) {
+      final job = 'sj_${i + 1}';
       s.run('quick $i', agent: agent);
-      s.runs$.last.completeError(const RpcError(ShellErrors.busy, 'busy'));
+      s.runs$.last.complete(ShellRunResult(job: job, cwd: '/w'));
       await pumpEventQueue();
+      expect(s.apply(ev(job, 'done', exit: 0)), isTrue);
     }
     expect(s.runs, hasLength(QuickShell.kept));
     expect(s.runs.first.key, first, reason: 'running, it stays');
@@ -153,15 +207,31 @@ void main() {
     expect(s.runOf(done)!.forwardable, isTrue);
     s.lostConnection();
     expect(s.runOf(going)!.state, ShellRunState.lost);
+    expect(s.runOf(asked)!.state, ShellRunState.lost);
     expect(s.runOf(done)!.stale, isTrue);
     expect(s.apply(ev('sj_2', 'done', exit: 0)), isFalse, reason: 'a job number of the old serve');
     // Answered after the connection went: it died with that serve.
     s.runs$[2].complete(const ShellRunResult(job: 'sj_1', cwd: '/w'));
     await pumpEventQueue();
     expect(s.runOf(asked)!.state, ShellRunState.lost);
+    expect(s.runOf(asked)!.job, 'sj_1');
     expect(await s.forward(done), isNull);
     expect(s.runOf(done)!.forward, ShellForward.gone);
     expect(s.forwardCalls, 0, reason: 'not asked of the new serve');
+  });
+
+  test('disconnect during a forward discards a late text and keeps the result gone', () async {
+    final s = Manual();
+    final key = s.run('a', agent: agent);
+    s.runs$.single.complete(const ShellRunResult(job: 'sj_1', cwd: '/w'));
+    await pumpEventQueue();
+    s.apply(ev('sj_1', 'done', exit: 0));
+    final result = s.forward(key);
+    s.lostConnection();
+    expect(s.runOf(key)!.forward, ShellForward.gone);
+    s.forwards.single.complete(const ShellForwardResult(text: 'late text'));
+    expect(await result, isNull);
+    expect(s.runOf(key)!.forward, ShellForward.gone);
   });
 
   test('forward: the text, or why not', () async {
@@ -220,6 +290,38 @@ void main() {
     expect(s.dir, '/home/u/atlas/web');
     expect((await NoShells().of('x').complete('g', agent: agent)).failed, isTrue);
     expect(NoShells().of('x').available, isFalse);
+  });
+
+  test('an older completion cannot overwrite the directory of a newer file query', () async {
+    final s = Manual();
+    final completion = Completer<ShellCompleteResult>(), files = Completer<ChatFilesResult>();
+    s.completion = completion.future;
+    s.fileList = files.future;
+    final older = s.complete('gi', agent: agent);
+    final newer = s.files('src', agent: agent);
+    files.complete(const ChatFilesResult(root: '/new'));
+    expect((await newer).failed, isFalse);
+    expect(s.dir, '/new');
+    completion.complete(const ShellCompleteResult(cwd: '/old', commands: ['git']));
+    expect((await older).commands, ['git']);
+    expect(s.dir, '/new');
+  });
+
+  test('relative completion and file roots fail without changing the directory', () async {
+    final s = Manual();
+    await s.complete('', agent: agent);
+    s.completion = Future.value(const ShellCompleteResult(cwd: 'relative', commands: ['git']));
+    s.fileList = Future.value(
+      const ChatFilesResult(
+        root: 'relative',
+        files: [ChatFileCandidate(path: 'src/app.go')],
+      ),
+    );
+    final complete = await s.complete('gi', agent: agent), files = await s.files('src', agent: agent);
+    expect((complete.failed, files.failed), (true, true));
+    expect(complete.commands, isEmpty);
+    expect(files.files, isEmpty);
+    expect(s.dir, '/home/u/atlas/web');
   });
 
   testWidgets('the fakes: a scripted run goes through the router to its end', (tester) async {

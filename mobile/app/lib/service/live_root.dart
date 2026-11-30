@@ -21,6 +21,7 @@ import 'live_chats.dart';
 import 'live_connection.dart';
 import 'live_prompts.dart';
 import 'live_sessions.dart';
+import 'live_shells.dart';
 import 'live_spawns.dart';
 import 'service_backend.dart' show OpenedNotice;
 import 'spawn_preferences.dart';
@@ -44,17 +45,27 @@ class ServerStorage implements PhoneStorage {
 }
 
 class _ServerParts {
-  _ServerParts(String server, this.address, this.backend, this.sessions, this.chats, this.prompts, this.name)
-    : wrapped = ServerSessions(server, sessions, name: name);
+  _ServerParts(
+    String server,
+    this.address,
+    this.backend,
+    this.sessions,
+    this.chats,
+    this.prompts,
+    this.name,
+    this.shells,
+  ) : wrapped = ServerSessions(server, sessions, name: name);
   final String address;
   final Backend backend;
   final LiveSessions sessions;
   final LiveChats chats;
   final LivePrompts prompts;
   final ValueNotifier<String?> name;
+  final LiveShells? shells;
   final ServerSessions wrapped;
 
   void dispose() {
+    shells?.dispose();
     wrapped.dispose();
     sessions.dispose();
     prompts.dispose();
@@ -88,6 +99,7 @@ class LiveStore extends ChangeNotifier implements ServersSource {
       now: this.now,
       picker: DevicePicker(),
       spawns: _spawns,
+      shells: MergedShells(() => {for (final e in _parts.entries) e.key: e.value.shells}),
     );
     _sync();
     servers.addListener(_sync);
@@ -126,7 +138,8 @@ class LiveStore extends ChangeNotifier implements ServersSource {
       now: now,
       prompts: prompts,
     );
-    return _ServerParts(c.id, c.config.address, backend, sessions, chats, prompts, ValueNotifier(null));
+    final shells = backend is ShellBackend ? LiveShells(backend, now: now) : null;
+    return _ServerParts(c.id, c.config.address, backend, sessions, chats, prompts, ValueNotifier(null), shells);
   }
 
   void _sync() {
@@ -139,7 +152,6 @@ class LiveStore extends ChangeNotifier implements ServersSource {
       var parts = _parts[c.id];
       // The same server at another address keeps nothing of the old one.
       if (parts != null && parts.address != c.config.address) {
-        dropped.add(parts);
         parts = null;
       }
       parts ??= _build(c);

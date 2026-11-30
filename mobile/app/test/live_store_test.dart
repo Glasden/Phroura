@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phroura/l10n/app_localizations.dart';
 import 'package:phroura/service/backend.dart';
+import 'package:phroura/service/bridge.dart';
 import 'package:phroura/service/device_picker.dart';
 import 'package:phroura/service/live_connection.dart';
 import 'package:phroura/service/live_root.dart';
@@ -10,9 +11,11 @@ import 'package:phroura/state/fake/fake_device.dart';
 import 'package:phroura/state/models.dart';
 import 'package:phroura/state/servers.dart';
 import 'package:phroura/state/settings.dart';
+import 'package:phroura/state/shell.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 import 'support/fake_backend.dart';
+import 'support/wire.dart';
 
 class _Keys implements KeyStorage {
   String? value;
@@ -88,6 +91,52 @@ void main() {
 
   test('live store provides the system picker', () {
     expect(live.store.picker, isA<DevicePicker>());
+  });
+
+  test('live store supplies the server’s quick shell to Chat', () async {
+    final requests = <JsonMap>[];
+    late final BridgeBackend backend;
+    backend = BridgeBackend(
+      send: wired((j) {
+        requests.add(j);
+        if (j['id'] case final id?) {
+          backend.receive({
+            'type': 'result',
+            'id': id,
+            'result': {'reason': 'noAgent'},
+          });
+        }
+      }),
+    );
+    backend.receive({
+      'type': 'state',
+      'status': const LinkStatus(phase: LinkPhase.online).toJson(),
+      'snapshot': TmuxSnapshot(sessions: [testSession(name: 'ph-a-1')]).toJson(),
+    });
+    final assembled = LiveStore(
+      backendOf: (_) => backend,
+      servers: servers,
+      settings: AppSettings(),
+      storage: storage,
+      device: FakeDevice(now),
+      l: lookupL10n(const Locale('zh')),
+      now: () => now,
+    );
+    addTearDown(() async {
+      assembled.dispose();
+      await backend.dispose();
+    });
+    final key = sessionKey(assembled.all.single.id, r'$1');
+    final shell = assembled.store.shells.of(key);
+    expect(shell.available, isTrue);
+    expect(assembled.store.shells.of(r'$1'), same(shell));
+    expect(assembled.store.shells.of(sessionKey('unknown', r'$1')).available, isFalse);
+    expect(live.store.shells.of(key).available, isFalse);
+    shell.run('pwd', agent: AgentKind.claude);
+    await settle();
+    expect(shell.runs.single.started, now);
+    expect(shell.runs.single.refusal, ShellRefusal.noAgent);
+    expect(requests.singleWhere((j) => j['op'] == 'shell.run')['params'], containsPair('session', 'ph-a-1'));
   });
 
   test('each server keeps its own projects; another address gets new sources', () async {
