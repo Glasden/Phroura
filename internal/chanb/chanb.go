@@ -46,8 +46,10 @@ type Options struct {
 	OnGitJob func(proto.GitJob)
 	// OnFSJob receives filesystem job progress and completion (§6.24).
 	OnFSJob func(proto.FSJob)
-	OnState func(State)
-	Logf    func(format string, args ...any)
+	// OnShellJob receives Chat quick shell output and completion (§6.41).
+	OnShellJob func(proto.ShellJob)
+	OnState    func(State)
+	Logf       func(format string, args ...any)
 	// Dial replaces SSH exec in tests. It must honor ctx; closing its returned
 	// stream must unblock reads and writes. It owns no shared SSH connection.
 	Dial    func(ctx context.Context) (io.ReadWriteCloser, error)
@@ -226,6 +228,10 @@ func (c *Client) serve() (err error, stable bool) {
 		}
 		if method == proto.NotifyGitJob {
 			c.gitJob(params)
+			return
+		}
+		if method == proto.NotifyShellJob {
+			c.shellJob(params)
 			return
 		}
 		if method == proto.NotifyPortsChanged && c.opts.OnPorts != nil {

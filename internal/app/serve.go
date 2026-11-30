@@ -160,6 +160,13 @@ func (a *App) startServe(c *connection, helper string) {
 				}
 			})
 		},
+		OnShellJob: func(j proto.ShellJob) {
+			a.o.Platform.Post(func() {
+				if live() {
+					c.shell.update(j)
+				}
+			})
+		},
 		OnPorts: func(s proto.PortsSnapshot) {
 			a.o.Platform.Post(func() {
 				if live() {
@@ -190,6 +197,7 @@ func (a *App) startServe(c *connection, helper string) {
 					// A serve started again knows nothing of the old one's jobs.
 					a.gitJobsLost(c)
 					a.fsJobsLost(c)
+					c.shell.lose()
 					if a.current == c {
 						a.resetWorktreeQueue()
 					}

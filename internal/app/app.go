@@ -998,6 +998,14 @@ func (a *App) do(action view.Action) {
 		a.chatCommands(action.Session)
 	case view.DoChatFiles:
 		a.chatFiles(action.Session, action.Name)
+	case view.DoShellRun:
+		a.chatShellRun(action.Session, action.Item, action.Name)
+	case view.DoShellCancel:
+		a.chatShellCancel(action.Session, action.Item)
+	case view.DoShellForward:
+		a.chatShellForward(action.Session, action.Item)
+	case view.DoShellComplete:
+		a.chatShellComplete(action.Session, action.Name)
 	case view.DoChatSend:
 		a.chatSend(action.Session, action.Name, action.On)
 	case view.DoChatPromptAct:

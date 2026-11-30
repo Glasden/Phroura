@@ -312,7 +312,7 @@ func (a *App) chatSendDirect(name string, cs *chatState, text string) {
 	c := a.current
 	serve := c.chatQueue.serve
 	p := proto.ChatSendParams{Session: name, Agent: cs.agent, Text: text, TranscriptPath: cs.path}
-	draft := cs.pane.Draft
+	draft := cs.pane.ComposerDraft()
 	cs.send.busy = true
 	cs.send.gen++
 	gen := cs.send.gen
@@ -333,8 +333,8 @@ func (a *App) chatSendDirect(name string, cs *chatState, text string) {
 				return
 			}
 			if res.Sent && res.Reason == "" && !res.Pasted {
-				if cs.pane.Draft == draft {
-					cs.pane.Draft = ""
+				if cs.pane.ComposerDraft() == draft {
+					cs.pane.SetPlainDraft("")
 					cs.pane.Sent++
 				}
 				return
@@ -394,7 +394,7 @@ func (a *App) chatAPIAction(name string, cs *chatState, text string, interrupt b
 	}
 	a.chatSendClear(cs)
 	c := a.current
-	serve, draft, id, kind := c.chatQueue.serve, cs.pane.Draft, cs.path, cs.agent
+	serve, draft, id, kind := c.chatQueue.serve, cs.pane.ComposerDraft(), cs.path, cs.agent
 	pid := 0
 	if id == "" {
 		// The first message from the home screen goes only to the TUI whose own
@@ -430,8 +430,8 @@ func (a *App) chatAPIAction(name string, cs *chatState, text string, interrupt b
 				a.chatSendRefused(cs, chatAPIRefusal(reason, err, interrupt))
 				return
 			}
-			if !interrupt && cs.pane.Draft == draft {
-				cs.pane.Draft = ""
+			if !interrupt && cs.pane.ComposerDraft() == draft {
+				cs.pane.SetPlainDraft("")
 				cs.pane.Sent++
 			}
 		})

@@ -12,6 +12,13 @@ func (cs *chatState) chatCompleteForget() {
 	cs.filesRead++
 	cs.pane.Commands = view.ChatCommandList{}
 	cs.pane.Files = view.ChatFileList{}
+	cs.shellCompleteForget()
+}
+
+func (cs *chatState) shellCompleteForget() {
+	cs.shellRead++
+	cs.pane.ResetShellCompletion()
+	cs.takeShellDir(cs.nextShellDirRead(), "")
 }
 
 func (a *App) chatCommands(name string) {
@@ -72,11 +79,13 @@ func (a *App) chatFiles(name, query string) {
 	list.Loading, list.Want = true, query
 	cs.filesRead++
 	read, q := cs.filesRead, c.chatQueue
+	dirRead := cs.nextShellDirRead()
 	q.add(a.worker, func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chatCallTimeout)
 		defer cancel()
 		res, err := q.serve.Files(ctx, p)
-		result := view.ChatFileList{Read: true, Query: query, Failed: err != nil || res.Validate() != nil || res.Reason != ""}
+		valid := err == nil && res.Validate() == nil
+		result := view.ChatFileList{Read: true, Query: query, Failed: !valid || res.Reason != ""}
 		if !result.Failed {
 			result.Root, result.Files, result.Complete = res.Root, res.Files, res.Complete
 		}
@@ -85,6 +94,9 @@ func (a *App) chatFiles(name, query string) {
 				return
 			}
 			cs.pane.Files = result
+			if valid {
+				cs.takeShellDir(dirRead, result.Root)
+			}
 			a.AfterFrame()
 		})
 	})

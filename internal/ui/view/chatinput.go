@@ -176,6 +176,12 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 			m.termHandle(s.id).Focus(c)
 		}
 	}
+	if p.Draft != p.shell.built {
+		p.SetPlainDraft(p.Draft)
+	}
+	chatShellTyped(p)
+	p.Draft = p.ComposerDraft()
+	p.shell.built = p.Draft
 	// Text the user inserted from a menu (§9.16) goes in where the caret was as
 	// the box was last built, as typing would, and the caret after it. A box the
 	// keyboard isn't in with its caret at the start takes it after what it holds.
@@ -186,35 +192,36 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 		if at == 0 && !p.caretIn {
 			at = utf8.RuneCountInString(p.Draft)
 		}
-		p.Draft, caret = takeInserts(p.Draft, at, p.Inserts)
+		var draft string
+		draft, caret = takeInserts(p.Draft, at, p.Inserts)
+		p.SetPlainDraft(draft)
 		p.Inserts = nil
 	}
-	// Text a program put in the box since it was last built, the app's (the TUI's queue
-	// pulled back, a prompt's words, a forwarded result) or the box's own (an insert, the
-	// agent's suggestion, the last message): plain text, whatever it begins with, and the
-	// box goes back to it from command mode (ADR-0134 §1).
-	if p.Draft != p.shell.built || p.shell.put {
-		if p.shell.on {
-			chatShellLeave(p)
-		}
+	if p.shell.input == nil {
+		p.shell.input = ui.NewTextBuffer(p.Draft)
+		p.shell.resetTyping(p.Draft)
 	}
 	shell := p.shell.on
+	modeChanged := p.shell.editorMode != shell
+	p.shell.editorMode = shell
+	if modeChanged {
+		p.shell.resetTyping(p.Draft)
+	}
 	if shell {
 		least = chatComposerLinesPrompt
 	}
-	before := p.Draft
 	var in ui.Element
-	entered := false
-	// Keyed, as the mark comes before the text in command mode: the box keeps what it
-	// holds and the keyboard as it comes and goes.
-	ui.Row(c.Key("chat-line")).AlignItems(ui.Start).Gap(t.Space(2)).Margin(0, t.Space(1.5), 0, 0).Children(func() {
+	// Use separate editor histories. Undo in a command must never reach text
+	// that the ordinary message editor held, even across several undo steps.
+	row := ui.Row(c.Key("chat-line")).AlignItems(ui.Start).Gap(t.Space(2)).Margin(0, t.Space(1.5), 0, 0)
+	keepFocus := modeChanged && row.FocusWithin()
+	row.Children(func() {
+		key := "chat-text"
 		if shell {
 			chatShellMark(c, t, p, back)
+			key = "chat-shell-text"
 		}
-		in = ui.TextAreaBase(c.Key("chat-text"), &p.Draft)
-		// What the user typed or pasted is in Draft now: a ! first in the empty box takes
-		// it into command mode.
-		entered = chatShellTyped(p, before, in)
+		in = ui.TextAreaBufferBase(c.Key(key), p.shell.input)
 		in.Grow(1).Shrink(1).MinWidth(0).Lines(least, chatComposerLinesMost).
 			FontSize(t.Type.Reading.Size).LineHeight(t.Chat.Markdown.LineHeight).FocusRing(false).
 			Placeholder(chatPlaceholder(tx, m, p, name)).Label(tx.ChatComposer()).
@@ -223,11 +230,18 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 			in.Font(t.Font.Mono).FontFeatures(monoFeatures(t)...)
 		}
 	})
-	in.OnTextKey(func(k ui.TextKey) bool { return chatComposerKey(m, p, name, k) })
+	if chatShellTyped(p) {
+		c.Invalidate()
+	}
+	p.Draft = p.ComposerDraft()
+	p.shell.built = p.Draft
+	in.HandleInput(func(ev ui.InputEvent) bool { return chatShellInput(p, ev) }).
+		OnTextKey(func(k ui.TextKey) bool { return chatComposerKey(m, p, name, k) }).
+		ContextMenu(func(menu *ui.Menu) {
+			p.shell.typing = false
+			menu.EditItems()
+		})
 	switch {
-	case entered:
-		// The box takes what is left of the text as mygo builds the frame again: the
-		// caret goes to its end then.
 	case p.shell.caretEnd:
 		n := utf8.RuneCountInString(p.Draft)
 		in.SetTextSelection(n, n)
@@ -254,23 +268,29 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 	default:
 		_, p.caret = in.TextAnchorCaret()
 	}
+	if keepFocus {
+		in.Focus()
+	}
 	p.caretIn = in.Focused()
-	p.shell.built, p.shell.put = p.Draft, false
-	if attachments && !p.shell.on {
-		in.OnPaste(func(text string) bool {
-			// The app handles files and pictures when the clipboard holds no
-			// text (ADR-0025). Any text goes into the box, even a path.
-			if text != "" {
-				return false
-			}
+	if !p.caretIn {
+		p.shell.typing = false
+	}
+	p.shell.plainWrite = false
+	in.OnPaste(func(text string) bool {
+		if chatShellPaste(p, text) {
+			return true
+		}
+		// With no text, the app can take the clipboard files or image.
+		if text == "" && attachments && !p.shell.on {
 			m.do(Action{Kind: DoChatAttachPaste, Session: name})
 			return true
-		})
-	}
+		}
+		return false
+	})
 	p.sentSeen = p.Sent
 	if own {
 		in.Bind(m.termHandle(s.id))
-		if keyboard {
+		if keyboard && !modeChanged {
 			in.AutoFocus()
 		}
 		if p.promptBack {
@@ -290,6 +310,19 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 // chatComposerKey takes the keys that type nothing in the box. It can run between
 // frames: what it reads of the text comes from k.
 func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
+	if p.Draft != p.shell.built || len(p.Inserts) > 0 {
+		// A program wrote a draft since the editor was built. Keep it and
+		// let the next frame draw it before taking another composer action.
+		p.SetPlainDraft(p.ComposerDraft())
+		return true
+	}
+	if chatShellTyped(p) {
+		chatShellSet(p, k, "")
+	}
+	p.shell.typing = false
+	if p.shell.plainWrite {
+		return true
+	}
 	if p.shell.on {
 		return chatShellKey(m, p, name, k)
 	}
@@ -431,7 +464,7 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 			widget.Disabled(!chatCanSend(p, p.Draft))).Shrink(0).Clicked() && armed {
 			text := p.Draft
 			if chatPickerCommand(spec, text) {
-				p.Draft = ""
+				p.SetPlainDraft("")
 				chatOpenPicker(m, p, name)
 				return
 			}

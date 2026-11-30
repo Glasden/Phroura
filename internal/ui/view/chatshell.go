@@ -211,13 +211,43 @@ func (p *ChatPane) ShellForwarded(key int, text string) {
 	if text == "" {
 		return
 	}
-	if strings.TrimSpace(p.Draft) != "" {
-		p.Draft = strings.TrimRight(p.Draft, " \t\n") + "\n\n"
+	draft := p.ComposerDraft()
+	if strings.TrimSpace(draft) == "" {
+		draft = ""
 	} else {
-		p.Draft = ""
+		draft = strings.TrimRight(draft, " \t\n") + "\n\n"
 	}
-	p.Draft += text
-	p.shell.on, p.shell.open, p.fillEnd = false, false, true
+	p.SetPlainDraft(draft + text)
+	p.shell.open, p.fillEnd = false, true
+}
+
+// SetPlainDraft applies an app edit. Even replacing a command with identical
+// text exits command mode and invalidates keys against the previous editor.
+func (p *ChatPane) SetPlainDraft(draft string) {
+	p.writeComposerDraft(draft)
+	p.shell.plainWrite = true
+	if p.shell.on {
+		chatShellLeave(p)
+	}
+}
+
+// ComposerDraft includes native edits the editor has committed since the last
+// frame, while honoring any direct write to Draft by the app or view.
+func (p *ChatPane) ComposerDraft() string {
+	if p.shell.input != nil && p.Draft == p.shell.built {
+		return p.shell.input.String()
+	}
+	return p.Draft
+}
+
+func (p *ChatPane) writeComposerDraft(draft string) {
+	sh := &p.shell
+	sh.typing = false
+	if sh.input != nil && sh.input.String() != draft {
+		sh.input.Set(draft)
+		sh.resetTyping(draft)
+	}
+	p.Draft, sh.built = draft, draft
 }
 
 // shellStart adds a run of command that the user ran at now, and returns its key. The
@@ -230,24 +260,41 @@ func (p *ChatPane) shellStart(command string, now time.Time) int {
 	}
 	sh.next++
 	sh.Jobs = append(sh.Jobs, ShellJob{Key: sh.next, Command: command, State: ShellStarting, Started: now})
+	p.TrimShellJobs()
+	return sh.next
+}
+
+// TrimShellJobs keeps at most five jobs unless more are still active.
+func (p *ChatPane) TrimShellJobs() {
+	sh := &p.Shell
 	for len(sh.Jobs) > ChatShellKept {
 		i := slices.IndexFunc(sh.Jobs, func(j ShellJob) bool { return j.Ended() })
 		if i < 0 {
-			break
+			return
 		}
+		delete(p.shell.seen, sh.Jobs[i].Key)
 		sh.Jobs = slices.Delete(sh.Jobs, i, i+1)
 	}
-	return sh.next
 }
 
 // chatShellState is what the view keeps of the quick shell from frame to frame.
 type chatShellState struct {
-	// on says that the box is in command mode. built is what the box held as it was
-	// last built, and put that a key of the box wrote it since (TextKey.SetText): text
-	// that came since another way than typing and pasting is a program's.
+	// input publishes edits between frames. built is the last draft synchronized
+	// with it, so a caller assigning Draft directly still replaces the editor text.
+	input *ui.TextBuffer
 	on    bool
 	built string
-	put   bool
+	// editorMode is the mode of the text area mounted in the last build.
+	editorMode bool
+	// plainWrite is an app edit still waiting to reach the editor.
+	plainWrite bool
+	// A character key can authorize the next single buffer change. Mygo's
+	// menu Undo and Redo can publish without a key callback, so a bare bang
+	// that may already be in the editor's history is ambiguous.
+	typing        bool
+	typingKey     ui.Key
+	typingVersion uint64
+	bareBangUndo  bool
 	// caretEnd puts the caret at the end of the box's text as it is next built: what the
 	// user typed after the ! is all there is.
 	caretEnd bool
@@ -279,9 +326,8 @@ type chatShellState struct {
 // chatShellClean is the output of a run made safe to show (textsafe.Reading), worked out
 // again as more comes; shown is it as the panel lays it out, its tabs spaces.
 type chatShellClean struct {
-	key                  int
-	headLen, tailLen     int
-	omitted              int64
+	headRaw, tailRaw     string
+	gap                  bool
 	head, tail           string
 	headShown, tailShown []string
 }
@@ -289,15 +335,22 @@ type chatShellClean struct {
 // shellOutput is the output of j made safe: its head, and its tail past what was omitted.
 func (p *ChatPane) shellOutput(j *ShellJob) (head, tail string) {
 	cl := &p.shell.clean
-	if cl.key != j.Key || cl.headLen != len(j.Head) {
-		cl.head = textsafe.Reading(j.Head)
+	gap := j.Omitted > 0
+	if cl.gap != gap || cl.headRaw != j.Head || !gap && cl.tailRaw != j.Tail {
+		raw := j.Head
+		if !gap {
+			raw += j.Tail
+		}
+		cl.head = textsafe.Reading(raw)
 		cl.headShown = chatShellSplit(chatShellTabs(cl.head))
 	}
-	if cl.key != j.Key || cl.tailLen != len(j.Tail) || cl.omitted != j.Omitted {
+	if !gap {
+		cl.tail, cl.tailShown = "", nil
+	} else if !cl.gap || cl.tailRaw != j.Tail {
 		cl.tail = textsafe.Reading(j.Tail)
 		cl.tailShown = chatShellSplit(chatShellTabs(cl.tail))
 	}
-	cl.key, cl.headLen, cl.tailLen, cl.omitted = j.Key, len(j.Head), len(j.Tail), j.Omitted
+	cl.headRaw, cl.tailRaw, cl.gap = j.Head, j.Tail, gap
 	return cl.head, cl.tail
 }
 
@@ -343,7 +396,7 @@ func chatShellTabs(s string) string {
 func (p *ChatPane) shellCopyText(j *ShellJob, command bool) string {
 	head, tail := p.shellOutput(j)
 	out := head
-	if j.Omitted > 0 || tail != "" {
+	if j.Omitted > 0 {
 		if out != "" && !strings.HasSuffix(out, "\n") {
 			out += "\n"
 		}
@@ -376,37 +429,96 @@ func chatShellOpen(p *ChatPane, key int) {
 	p.shell.at = key
 }
 
-// chatShellSet writes the box's text from one of its keys, between frames: the text is the
-// program's, not the user's typing (chatShellTyped).
+// chatShellSet writes through the active editor and synchronizes the model.
 func chatShellSet(p *ChatPane, k ui.TextKey, s string) {
-	p.shell.put = true
 	k.SetText(s)
+	p.shell.resetTyping(s)
+	p.Draft, p.shell.built, p.shell.plainWrite = s, s, false
 }
 
-// chatShellTyped takes the box into command mode as the user's typing or pasting puts a !
-// first in it, the box empty as it was last built and nothing else put in it since
-// (ADR-0134 §1): the ! goes, the rest stays. before is what the box held as it was built,
-// before it took what was typed. It reports whether it did.
-func chatShellTyped(p *ChatPane, before string, in ui.Element) bool {
-	if p.shell.on || p.ReadOnly() || p.Sending || len(p.Attachments) > 0 || p.shell.put ||
-		p.shell.built != "" || before != "" || !strings.HasPrefix(p.Draft, "!") {
+// resetTyping follows a replacement that resets mygo's native undo history.
+func (sh *chatShellState) resetTyping(draft string) {
+	sh.typing = false
+	sh.typingVersion = sh.input.Version()
+	sh.bareBangUndo = draft == "!"
+}
+
+func (p *ChatPane) canEnterShell() bool {
+	return !p.shell.on && !p.ReadOnly() && !p.Sending && len(p.Attachments) == 0 && len(p.Inserts) == 0 &&
+		p.shell.input != nil && p.Draft == p.shell.built
+}
+
+// chatShellTyped consumes the first published edit after the key. A jump in
+// version means the editor changed more than once before we could examine it.
+func chatShellTyped(p *ChatPane) bool {
+	sh := &p.shell
+	if sh.input == nil {
 		return false
 	}
-	// The editor reports the user's edit, what typing and pasting put in it: no program's
-	// text is one (Changed is the last, as a true one has mygo build the frame again,
-	// which shows the box as it now is).
-	if !in.Changed() {
+	snap := sh.input.Snapshot()
+	if snap.Version() == sh.typingVersion {
 		return false
 	}
-	p.Draft = strings.TrimPrefix(p.Draft, "!")
-	p.shell.on, p.shell.caretEnd = true, true
-	p.shell.pop = chatShellPop{sel: -1}
+	single := snap.Version() == sh.typingVersion+1
+	bang := snap.ByteLen() == 1 && snap.String() == "!"
+	enter := sh.typing && single && bang && !sh.bareBangUndo && p.canEnterShell()
+	sh.typing, sh.typingVersion = false, snap.Version()
+	if enter {
+		chatShellEnter(p, "")
+		return true
+	}
+	sh.bareBangUndo = sh.bareBangUndo || bang || !single
+	return false
+}
+
+func chatShellInput(p *ChatPane, ev ui.InputEvent) bool {
+	sh := &p.shell
+	switch ev.Kind {
+	case ui.InputKeyDown:
+		chatShellTyped(p)
+		// Non-character keys also reach OnTextKey, which clears the pair
+		// before those keys can edit the buffer. The layout chooses the glyph.
+		sh.typing = ev.Mods&^ui.Shift == 0 && p.canEnterShell() && sh.input.Len() == 0
+		sh.typingKey = ev.Key
+	case ui.InputKeyUp:
+		if sh.typing && ev.Key == sh.typingKey {
+			entered := chatShellTyped(p)
+			sh.typing = false
+			return entered
+		}
+	case ui.InputPointerDown:
+		sh.typing = false
+	}
+	return false
+}
+
+// chatShellPaste takes a leading bang in an actual paste into the empty editor.
+// The buffer exposes committed edits even when a frame has not run yet.
+func chatShellPaste(p *ChatPane, text string) bool {
+	sh := &p.shell
+	sh.typing = false
+	if !p.canEnterShell() || sh.input.Len() != 0 || !strings.HasPrefix(text, "!") {
+		return false
+	}
+	chatShellEnter(p, strings.ReplaceAll(text[1:], "\r\n", "\n"))
 	return true
+}
+
+func chatShellEnter(p *ChatPane, draft string) {
+	sh := &p.shell
+	// Reset the editor's undo history even when entering with a bare bang, so
+	// history actions before the next frame cannot restore a plain draft.
+	sh.input.Set(draft)
+	sh.resetTyping(draft)
+	p.Draft, sh.built = draft, draft
+	sh.on, sh.caretEnd, sh.plainWrite = true, true, false
+	sh.pop = chatShellPop{sel: -1}
 }
 
 // chatShellLeave takes the box out of command mode, leaving what it holds as plain text.
 func chatShellLeave(p *ChatPane) {
 	p.shell.on = false
+	p.shell.typing = false
 	p.shell.pop = chatShellPop{sel: -1}
 }
 
@@ -417,6 +529,7 @@ func chatShellRun(c *ui.Context, m *Model, p *ChatPane, name, cmd string) {
 		return
 	}
 	key := p.shellStart(cmd, c.Now())
+	p.ResetShellCompletion()
 	chatShellOpen(p, 0)
 	p.shell.end = true
 	m.do(Action{Kind: DoShellRun, Session: name, Name: cmd, Item: key})
@@ -503,8 +616,7 @@ func chatShellToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, nam
 		if widget.RoundIconButton(c, widget.Primary, icons.ChevronRight, tx.ChatShellRun(),
 			widget.Disabled(strings.TrimSpace(p.Draft) == "")).Shrink(0).Clicked() {
 			cmd := p.Draft
-			p.Draft = ""
-			chatShellLeave(p)
+			p.SetPlainDraft("")
 			chatShellRun(c, m, p, name, cmd)
 			back()
 		}
@@ -651,8 +763,8 @@ func chatShellBody(c *ui.Context, t *theme.Tokens, p *ChatPane, j *ShellJob, mos
 		return
 	}
 	head, tail := p.shellLines(j)
-	omitted := j.Omitted > 0 || len(tail) > 0
-	if len(head) == 0 && !omitted {
+	omitted := j.Omitted > 0
+	if len(head) == 0 && len(tail) == 0 && !omitted {
 		if j.Ended() {
 			note(tx.ChatShellNoOutput())
 		} else {

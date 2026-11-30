@@ -150,21 +150,39 @@ func chatShellWordAt(text string, caret int) chatShellWord {
 }
 
 // chatShellQuote writes a path as a shell reads it back as it is: bare while nothing in it
-// means anything to the shell, else in single quotes, a single quote in it ending them, put
-// with a backslash and opening them again. One that begins with a dash goes after ./, not
+// means anything to the shell, else as a quoted word. One that begins with a dash goes after ./, not
 // to be read as an option.
 func chatShellQuote(p string) string {
 	if strings.HasPrefix(p, "-") {
 		p = "./" + p
 	}
+	return chatShellQuoteWord(p)
+}
+
+func chatShellQuoteWord(p string) string {
 	plain := p != "" && !strings.ContainsFunc(p, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("'\"\x60$&;|<>()*?[]{}!#~\\=%^", r)
 	})
 	if plain {
 		return p
 	}
-	return "'" + strings.ReplaceAll(p, "'", "'\\''") + "'"
+	return "'" + chatShellWordEscapes.Replace(p) + "'"
 }
+
+func chatShellQuoteCommand(name string) string {
+	switch name {
+	case "case", "esac", "if", "then", "elif", "else", "fi", "for", "while", "until", "in", "do", "done",
+		"select", "function", "time", "coproc", "foreach", "repeat", "nocorrect", "noglob",
+		"and", "or", "not", "begin", "end", "switch", "break", "continue", "return", "command", "builtin", "exec":
+		return "'" + name + "'"
+	default:
+		return chatShellQuoteWord(name)
+	}
+}
+
+// Escape quotes and backslashes outside the quoted pieces. A backslash
+// inside single quotes is treated differently by fish and POSIX shells.
+var chatShellWordEscapes = strings.NewReplacer("'", "'\\''", "\\", "'\\\\'")
 
 // chatShellFilesFor says whether the popup lists files for word: a word past the first,
 // something typed of it, not an option, for an agent whose server lists files.
@@ -217,7 +235,7 @@ func chatShellPopAsk(c *ui.Context, m *Model, p *ChatPane, name, before string, 
 	// Once for each text, from when command mode begins: what was run here then, and what
 	// completes each text typed since.
 	asked := pop.asked == before && !pop.askAt.IsZero()
-	if !have && !asked {
+	if !asked && (!have || pop.askAt.IsZero()) {
 		if pop.want != before {
 			pop.want, pop.wantAt = before, now
 		}
@@ -235,6 +253,19 @@ func chatShellPopAsk(c *ui.Context, m *Model, p *ChatPane, name, before string, 
 	}
 	if chatShellFilesFor(p, word) {
 		chatPopAsk(c, m, p, name, chatPopToken{kind: chatPopFile, start: word.start, end: word.end, query: word.value}, now)
+	}
+}
+
+// ResetShellCompletion clears the results and allows the same query to be sent
+// again when the Chat's agent or serve changes.
+func (p *ChatPane) ResetShellCompletion() {
+	p.Shell.Complete = ShellCompletion{}
+	pop := &p.shell.pop
+	pop.want, pop.asked = "", ""
+	pop.wantAt, pop.askAt = time.Time{}, time.Time{}
+	pop.open, pop.rows, pop.sel = false, nil, -1
+	if p.shell.on && p.pop.asked.kind == chatPopFile {
+		p.pop.asked = chatPopToken{}
 	}
 }
 
@@ -312,7 +343,7 @@ func chatShellPopView(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, nam
 				pop.sel = chosen
 				// Command mode's own text, of the user's choosing: the box stays in it,
 				// unless something else comes in the box before it is built again.
-				chatShellPopChoose(p, rows[chosen], p.Draft, func(s string) { p.Draft, p.shell.built = s, s })
+				chatShellPopChoose(p, rows[chosen], p.Draft, p.writeComposerDraft)
 			}
 		})
 	})
@@ -437,7 +468,7 @@ func chatShellPopTakeKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool 
 		if text := k.Text(); text == pop.text && sel >= 0 && sel < len(pop.rows) {
 			// Command mode's own text, of the user's choosing: the box stays in it (not
 			// chatShellSet, which takes it out).
-			chatShellPopChoose(p, pop.rows[sel], text, func(s string) { k.SetText(s); p.shell.built = s })
+			chatShellPopChoose(p, pop.rows[sel], text, func(s string) { chatShellSet(p, k, s) })
 		}
 		// Typed past what the popup showed: this key neither runs nor takes a row the user
 		// didn't see.
@@ -475,7 +506,7 @@ func chatShellPopChoose(p *ChatPane, row chatShellRow, text string, set func(str
 		pop.caret, pop.caretSet = utf8.RuneCountInString(row.history.Command), true
 		pop.shut, pop.shutOn = row.history.Command, true
 	case chatShellRowCommand:
-		put(row.command, true)
+		put(chatShellQuoteCommand(row.command), true)
 	case chatShellRowFile:
 		f := *row.file
 		if f.Dir {

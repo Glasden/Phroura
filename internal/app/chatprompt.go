@@ -219,10 +219,11 @@ func chatPromptDraft(p *view.ChatPane) {
 	if p.PromptWords == "" {
 		return
 	}
-	if p.Draft != "" {
-		p.Draft += "\n\n"
+	draft := p.ComposerDraft()
+	if draft != "" {
+		draft += "\n\n"
 	}
-	p.Draft += p.PromptWords
+	p.SetPlainDraft(draft + p.PromptWords)
 	p.PromptWords = ""
 }
 

@@ -53,7 +53,7 @@ func (a *App) chatSendSteer(name string, cs *chatState, spec proto.AgentSpec, te
 			}
 		}
 	}
-	draft := cs.pane.Draft
+	draft := cs.pane.ComposerDraft()
 	var attachments []int
 	for _, card := range cs.pane.Attachments {
 		attachments = append(attachments, card.ID)
@@ -63,8 +63,8 @@ func (a *App) chatSendSteer(name string, cs *chatState, spec proto.AgentSpec, te
 	}, func(res proto.ChatSendResult) {
 		switch {
 		case res.Sent:
-			if cs.pane.Draft == draft {
-				cs.pane.Draft = ""
+			if cs.pane.ComposerDraft() == draft {
+				cs.pane.SetPlainDraft("")
 				cs.pane.Sent++
 			}
 			if len(attachments) != 0 {
@@ -139,10 +139,11 @@ func (a *App) chatQueueAction(name string, withdraw bool) {
 		return serve.Withdraw(ctx, p)
 	}, func(res proto.ChatWithdrawResult) {
 		if len(res.Withdrawn) != 0 {
-			if cs.pane.Draft != "" {
-				cs.pane.Draft += "\n"
+			draft := cs.pane.ComposerDraft()
+			if draft != "" {
+				draft += "\n"
 			}
-			cs.pane.Draft += strings.Join(res.Withdrawn, "\n")
+			cs.pane.SetPlainDraft(draft + strings.Join(res.Withdrawn, "\n"))
 		}
 		switch {
 		case res.Reason == proto.ChatReasonUnknown:

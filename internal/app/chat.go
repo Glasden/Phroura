@@ -66,6 +66,9 @@ type chatState struct {
 	attach    chatAttachState
 	// Completion request counters invalidate replies of a previous pane or query.
 	commandsRead, filesRead int
+	shellRead               uint64
+	shellDirRead            uint64
+	shellDirApplied         uint64
 	// meta is what the record last said of the session, nil while not known
 	// (protocol §6.13): where the agent works and the git branch there.
 	meta *proto.ChatMeta
@@ -474,6 +477,9 @@ func (a *App) chatDrop(name string) {
 	cs := a.chats[name]
 	if cs == nil {
 		return
+	}
+	if c := a.current; c != nil {
+		c.shell.drop(cs.pane)
 	}
 	cs.stopModelWatch()
 	a.chatSubDrop(cs)

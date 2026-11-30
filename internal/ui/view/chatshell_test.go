@@ -11,6 +11,7 @@ import (
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/locales"
+	"phroura/internal/ui/uitest"
 )
 
 // chatShellOpenRun is a window showing a Chat whose agent is idle, the box holding the
@@ -29,13 +30,247 @@ func chatShellFrames(tt *ui.Tester) {
 	}
 }
 
-// TestChatShellTypedBang: a ! typed first in the empty box takes it into command mode,
+func chatShellTestPaste(tt *ui.Tester, text string) {
+	tt.SetClipboard(text)
+	tt.Command("paste")
+}
+
+func chatShellReferencePaste(text string) func(*ui.Tester) {
+	return func(tt *ui.Tester) {
+		for _, env := range uitest.Envs {
+			if tt.Click(locales.In(env.Locale).ChatComposer()) == nil {
+				break
+			}
+		}
+		tt.Frame()
+		chatShellTestPaste(tt, text)
+		chatShellFrames(tt)
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+}
+
+func TestChatShellNativeBangStaysPlain(t *testing.T) {
+	tt, _, p, actions := chatShellOpenRun(t, nil)
+	tt.Type("ordinary")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Type("!")
+	if p.CommandMode() || p.Draft != "!" {
+		t.Fatalf("native commit gave %q in command mode %v", p.Draft, p.CommandMode())
+	}
+	// The next native edit reaches the buffer, then Enter reaches the editor
+	// before Draft has been synchronized by another frame.
+	p.shell.input.Replace(1, 1, "sample")
+	tt.Key(0, ui.KeyEnter)
+	if sent := chatActed(actions, DoChatSend); len(sent) != 1 || sent[0].Name != "!sample" || len(chatActed(actions, DoShellRun)) != 0 {
+		t.Fatalf("native commit actions %+v", *actions)
+	}
+}
+
+func TestChatShellTypedBangPairsKeyWithSingleEdit(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		key       ui.Key
+		mods      ui.Modifiers
+		start     string
+		edit      string
+		attach    bool
+		wantMode  bool
+		wantDraft string
+	}{
+		{name: "shift one", key: ui.Key1, mods: ui.Shift, edit: "!", wantMode: true},
+		{name: "different layout", key: ui.KeyQuote, edit: "!", wantMode: true},
+		{name: "control", key: ui.Key1, mods: ui.Ctrl, edit: "!", wantDraft: "!"},
+		{name: "alt", key: ui.Key1, mods: ui.Alt, edit: "!", wantDraft: "!"},
+		{name: "meta", key: ui.Key1, mods: ui.Super, edit: "!", wantDraft: "!"},
+		{name: "nonempty", key: ui.Key1, mods: ui.Shift, start: "sample", edit: "!", wantDraft: "!sample"},
+		{name: "attachments", key: ui.Key1, mods: ui.Shift, edit: "!", attach: true, wantDraft: "!"},
+		{name: "IME batch", key: ui.Key1, mods: ui.Shift, edit: "!x", wantDraft: "!x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt, _, p, actions := chatShellOpenRun(t, func(m *Model) {
+				if tc.attach {
+					m.Chats[m.Shown].Attachments = []ChatAttachment{{ID: 1, Name: "shot.png", Image: true}}
+				}
+			})
+			if tc.start != "" {
+				tt.Type(tc.start)
+				tt.Key(0, ui.KeyHome)
+			}
+			tt.TypeKey(tc.mods, tc.key, tc.edit)
+			if p.CommandMode() != tc.wantMode || p.Draft != tc.wantDraft || len(chatActed(actions, DoShellRun)) != 0 {
+				t.Fatalf("mode %v, draft %q, actions %+v", p.CommandMode(), p.Draft, *actions)
+			}
+		})
+	}
+}
+
+func TestChatShellTypingUsesLiveBufferAndFirstVersion(t *testing.T) {
+	for _, edit := range []string{"before key", "after key"} {
+		t.Run(edit, func(t *testing.T) {
+			tt, _, p, _ := chatShellOpenRun(t, nil)
+			// Tester's key and text methods normally render after each event.
+			// Publish the native text here to exercise both changes before a frame.
+			if edit == "before key" {
+				p.shell.input.Replace(0, 0, "sample")
+			}
+			chatShellInput(p, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.Key1, Mods: ui.Shift})
+			if edit == "after key" {
+				p.shell.input.Replace(0, 0, "sample")
+				p.shell.input.Replace(0, 6, "")
+			}
+			p.shell.input.Replace(0, 0, "!")
+			tt.Frame()
+			want := "!"
+			if edit == "before key" {
+				want = "!sample"
+			}
+			if p.CommandMode() || p.Draft != want {
+				t.Fatalf("mode %v, draft %q", p.CommandMode(), p.Draft)
+			}
+		})
+	}
+}
+
+func TestChatShellTypedBangIsConsumedBeforeTheNextKey(t *testing.T) {
+	tt, _, p, actions := chatShellOpenRun(t, nil)
+	tt.KeyDown(ui.Key1)
+	p.shell.input.Replace(0, 0, "!")
+	// The next character key reaches the still-mounted plain editor.
+	tt.TypeKey(0, ui.KeyS, "s")
+	tt.KeyUp(ui.Key1)
+	if !p.CommandMode() || p.Draft != "s" {
+		t.Fatalf("mode %v, draft %q", p.CommandMode(), p.Draft)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if runs := chatActed(actions, DoShellRun); len(runs) != 1 || runs[0].Name != "s" || len(chatActed(actions, DoChatSend)) != 0 {
+		t.Fatalf("typed command actions %+v", *actions)
+	}
+}
+
+func TestChatShellTypingPairIsCancelledByProgramWrites(t *testing.T) {
+	for _, name := range []string{"marked bang", "direct bang", "write before native bang", "write after native bang"} {
+		t.Run(name, func(t *testing.T) {
+			tt, _, p, actions := chatShellOpenRun(t, nil)
+			tt.KeyDown(ui.Key1)
+			switch name {
+			case "marked bang":
+				p.SetPlainDraft("!")
+			case "direct bang":
+				p.Draft = "!"
+			case "write before native bang":
+				// Even a write of the same text must invalidate a pending key.
+				p.SetPlainDraft("")
+				tt.Type("!")
+			case "write after native bang":
+				p.shell.input.Replace(0, 0, "!")
+				p.SetPlainDraft("!")
+			}
+			tt.KeyUp(ui.Key1)
+			if p.CommandMode() || p.Draft != "!" || len(chatActed(actions, DoShellRun)) != 0 {
+				t.Fatalf("mode %v, draft %q, actions %+v", p.CommandMode(), p.Draft, *actions)
+			}
+		})
+	}
+}
+
+func TestChatShellTypingPairIsCancelledByPasteOrKeyRelease(t *testing.T) {
+	for _, name := range []string{"empty paste", "released key"} {
+		t.Run(name, func(t *testing.T) {
+			tt, _, p, _ := chatShellOpenRun(t, nil)
+			tt.KeyDown(ui.Key1)
+			if name == "empty paste" {
+				chatShellTestPaste(tt, "")
+			} else {
+				tt.KeyUp(ui.Key1)
+			}
+			tt.Type("!")
+			if p.CommandMode() || p.Draft != "!" {
+				t.Fatalf("mode %v, draft %q", p.CommandMode(), p.Draft)
+			}
+		})
+	}
+}
+
+func TestChatShellHistoryBangDoesNotMatchHeldKey(t *testing.T) {
+	for _, draft := range []string{"!", "!sample"} {
+		t.Run(draft, func(t *testing.T) {
+			tt, _, p, actions := chatShellOpenRun(t, func(m *Model) { m.Chats[m.Shown].Suggestion = draft })
+			tt.Key(0, ui.KeyTab)
+			tt.Key(ui.Cmd, ui.KeyA)
+			tt.Key(0, ui.KeyBackspace)
+			tt.KeyDown(ui.KeyQ)
+			tt.Command("undo")
+			tt.KeyUp(ui.KeyQ)
+			if p.CommandMode() || p.Draft != draft {
+				t.Fatalf("undo while key held, mode %v, draft %q", p.CommandMode(), p.Draft)
+			}
+			tt.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+			if p.Draft != "" {
+				t.Fatalf("redo of deletion left %q", p.Draft)
+			}
+			tt.Type(draft)
+			tt.Key(ui.Cmd, ui.KeyZ)
+			if p.Draft != "" {
+				t.Fatalf("undo of native insertion left %q", p.Draft)
+			}
+			tt.KeyDown(ui.KeyQ)
+			tt.Command("redo")
+			tt.KeyUp(ui.KeyQ)
+			if p.CommandMode() || p.Draft != draft || len(chatActed(actions, DoShellRun)) != 0 {
+				t.Fatalf("redo while key held, mode %v, draft %q, actions %+v", p.CommandMode(), p.Draft, *actions)
+			}
+		})
+	}
+}
+
+func TestChatShellPasteBeforeEnter(t *testing.T) {
+	tt, _, p, actions := chatShellOpenRun(t, nil)
+	if !chatShellPaste(p, "!sample") || p.shell.editorMode {
+		t.Fatal("paste did not change the mode before the frame")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if runs := chatActed(actions, DoShellRun); len(runs) != 1 || runs[0].Name != "sample" || len(chatActed(actions, DoChatSend)) != 0 {
+		t.Fatalf("paste then enter actions %+v", *actions)
+	}
+}
+
+func TestChatShellPasteChecksLiveEditorBeforeFrame(t *testing.T) {
+	tt, _, p, _ := chatShellOpenRun(t, nil)
+	// Native input publishes here before the view synchronizes Draft.
+	p.shell.input.Replace(0, 0, "sample")
+	if p.Draft != "" || chatShellPaste(p, "!") {
+		t.Fatal("paste accepted against a stale empty draft")
+	}
+	p.shell.input.Replace(0, 0, "!")
+	tt.Frame()
+	if p.CommandMode() || p.Draft != "!sample" {
+		t.Fatalf("draft %q, command mode %v", p.Draft, p.CommandMode())
+	}
+}
+
+func TestChatShellForwardPreservesNativeEditsBeforeFrame(t *testing.T) {
+	tt, _, p, _ := chatShellOpenRun(t, nil)
+	tt.Type("prefix")
+	p.shell.input.Replace(6, 6, "+suffix")
+	if p.Draft != "prefix" {
+		t.Fatalf("draft unexpectedly synchronized: %q", p.Draft)
+	}
+	p.ShellForwarded(1, "result")
+	tt.Frame()
+	if p.CommandMode() || p.Draft != "prefix+suffix\n\nresult" {
+		t.Fatalf("forwarded draft %q, command mode %v", p.Draft, p.CommandMode())
+	}
+}
+
+// TestChatShellPastedBangRuns: a ! pasted first in the empty box takes it into command mode,
 // the ! going, its placeholder naming where the command runs; what is typed after it is
 // the command, which Enter runs, the box back to a message after it.
-func TestChatShellTypedBang(t *testing.T) {
+func TestChatShellPastedBangRuns(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, p, actions := chatShellOpenRun(t, func(m *Model) { m.Chats[m.Shown].Shell.Dir = "/home/u/atlas/web" })
-	tt.Type("!")
+	chatShellTestPaste(tt, "!")
 	chatShellFrames(tt)
 	if !p.CommandMode() || p.Draft != "" {
 		t.Fatalf("command mode %v, box %q", p.CommandMode(), p.Draft)
@@ -78,11 +313,11 @@ func TestChatShellTypedBang(t *testing.T) {
 	}
 }
 
-// TestChatShellTypedAtOnce: the ! and the command typed in one go, the caret ends after
+// TestChatShellPastedCommandCaret: the ! and the command pasted in one go, the caret ends after
 // them.
-func TestChatShellTypedAtOnce(t *testing.T) {
+func TestChatShellPastedCommandCaret(t *testing.T) {
 	tt, _, p, _ := chatShellOpenRun(t, nil)
-	tt.Type("!git st")
+	chatShellTestPaste(tt, "!git st")
 	chatShellFrames(tt)
 	if !p.CommandMode() || p.Draft != "git st" {
 		t.Fatalf("command mode %v, box %q", p.CommandMode(), p.Draft)
@@ -94,8 +329,7 @@ func TestChatShellTypedAtOnce(t *testing.T) {
 	}
 }
 
-// TestChatShellPastedBang: pasting text that begins with ! into the empty box does as
-// typing it does.
+// TestChatShellPastedBang covers clipboard text entering command mode.
 func TestChatShellPastedBang(t *testing.T) {
 	tt, _, p, _ := chatShellOpenRun(t, nil)
 	tt.SetClipboard("!git status")
@@ -106,27 +340,27 @@ func TestChatShellPastedBang(t *testing.T) {
 	}
 }
 
-// TestChatShellBangNotFirst: a ! typed after something, or in a box holding text, is a
+// TestChatShellBangNotFirst: a ! pasted in a box holding text, is a
 // message's.
 func TestChatShellBangNotFirst(t *testing.T) {
 	tt, _, p, _ := chatShellOpenRun(t, nil)
 	tt.Type("a")
 	chatShellFrames(tt)
 	tt.Key(0, ui.KeyHome)
-	tt.Type("!")
+	chatShellTestPaste(tt, "!")
 	chatShellFrames(tt)
 	if p.CommandMode() || p.Draft != "!a" {
 		t.Fatalf("command mode %v, box %q", p.CommandMode(), p.Draft)
 	}
 }
 
-// TestChatShellBangWithAttachments: no command goes with attachments: a ! typed while the
+// TestChatShellBangWithAttachments: no command goes with attachments: a ! pasted while the
 // box holds them is text.
 func TestChatShellBangWithAttachments(t *testing.T) {
 	tt, _, p, _ := chatShellOpenRun(t, func(m *Model) {
 		m.Chats[m.Shown].Attachments = []ChatAttachment{{ID: 1, Name: "shot.png", Image: true}}
 	})
-	tt.Type("!ls")
+	chatShellTestPaste(tt, "!ls")
 	chatShellFrames(tt)
 	if p.CommandMode() || p.Draft != "!ls" {
 		t.Fatalf("command mode %v, box %q", p.CommandMode(), p.Draft)
@@ -218,7 +452,7 @@ func TestChatShellProgramTextLeaves(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tt, _, p, actions := chatShellOpenRun(t, tc.edit)
-			tt.Type("!ls")
+			chatShellTestPaste(tt, "!ls")
 			chatShellFrames(tt)
 			if !p.CommandMode() {
 				t.Fatal("not in command mode")
@@ -237,19 +471,126 @@ func TestChatShellProgramTextLeaves(t *testing.T) {
 	}
 }
 
+func TestChatShellUndoRedoRestoresPlainDraft(t *testing.T) {
+	const suggestion = "!sample"
+	for _, tc := range []struct {
+		name       string
+		undo, redo func(*ui.Tester)
+	}{
+		{"keys", func(tt *ui.Tester) { tt.Key(ui.Cmd, ui.KeyZ) }, func(tt *ui.Tester) { tt.Key(ui.Cmd|ui.Shift, ui.KeyZ) }},
+		{"edit commands", func(tt *ui.Tester) { tt.Command("undo") }, func(tt *ui.Tester) { tt.Command("redo") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt, _, p, actions := chatShellOpenRun(t, func(m *Model) { m.Chats[m.Shown].Suggestion = suggestion })
+			tt.Key(0, ui.KeyTab)
+			tt.Key(ui.Cmd, ui.KeyA)
+			tt.Key(0, ui.KeyBackspace)
+			if p.Draft != "" {
+				t.Fatalf("draft after deletion %q", p.Draft)
+			}
+			// The key is still held and has yet to produce any text.
+			tt.KeyDown(ui.KeyQ)
+			for _, step := range []struct {
+				do   func(*ui.Tester)
+				want string
+			}{{tc.undo, suggestion}, {tc.redo, ""}, {tc.undo, suggestion}} {
+				step.do(tt)
+				if p.Draft != step.want || p.CommandMode() {
+					t.Fatalf("history restored %q in command mode %v, want plain %q", p.Draft, p.CommandMode(), step.want)
+				}
+			}
+			tt.KeyUp(ui.KeyQ)
+			tt.Key(0, ui.KeyEnter)
+			if len(chatActed(actions, DoShellRun)) != 0 {
+				t.Fatal("restored text ran")
+			}
+			// An explicit paste can still enter command mode.
+			tt.Key(ui.Cmd, ui.KeyA)
+			tt.Key(0, ui.KeyBackspace)
+			chatShellTestPaste(tt, suggestion)
+			if p.Draft != "sample" || !p.CommandMode() {
+				t.Fatalf("fresh paste gave %q in command mode %v", p.Draft, p.CommandMode())
+			}
+		})
+		t.Run(tc.name+" redo into empty editor", func(t *testing.T) {
+			tt, _, p, actions := chatShellOpenRun(t, nil)
+			tt.Type(suggestion)
+			tc.undo(tt)
+			if p.Draft != "" {
+				t.Fatalf("undo left %q", p.Draft)
+			}
+			tc.redo(tt)
+			if p.Draft != suggestion || p.CommandMode() {
+				t.Fatalf("redo restored %q in command mode %v", p.Draft, p.CommandMode())
+			}
+			tt.Key(0, ui.KeyEnter)
+			if len(chatActed(actions, DoShellRun)) != 0 {
+				t.Fatal("redone text ran")
+			}
+		})
+	}
+}
+
+func TestChatShellProgramWriteBeforeEnter(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		put  func(*ChatPane)
+		want string
+	}{
+		{"withdrawn", func(p *ChatPane) { p.Draft += "\n!queued" }, "sample\n!queued"},
+		{"replacement", func(p *ChatPane) { p.Draft = "!replacement" }, "!replacement"},
+		{"same replacement", func(p *ChatPane) { p.SetPlainDraft("sample") }, "sample"},
+		{"forwarded", func(p *ChatPane) { p.ShellForwarded(1, "!forwarded") }, "sample\n\n!forwarded"},
+		{"inserted", func(p *ChatPane) { p.Insert("!path") }, "sample !path "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt, _, p, actions := chatShellOpenRun(t, nil)
+			chatShellTestPaste(tt, "!sample")
+			chatShellFrames(tt)
+			tc.put(p)
+			// KeyPressed reaches the old editor before any intervening view build.
+			tt.Key(0, ui.KeyEnter)
+			if p.Draft != tc.want || p.CommandMode() || len(chatActed(actions, DoShellRun)) != 0 || len(chatActed(actions, DoChatSend)) != 0 {
+				t.Fatalf("draft %q, command mode %v, actions %+v", p.Draft, p.CommandMode(), *actions)
+			}
+		})
+	}
+}
+
+func TestChatShellCommandUndoCannotReachMessageHistory(t *testing.T) {
+	tt, _, p, actions := chatShellOpenRun(t, func(m *Model) { m.Chats[m.Shown].Suggestion = "!sample" })
+	tt.Key(0, ui.KeyTab)
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	chatShellTestPaste(tt, "!")
+	tt.Type("safe")
+	if p.Draft != "safe" || !p.CommandMode() {
+		t.Fatalf("command draft %q, mode %v", p.Draft, p.CommandMode())
+	}
+	tt.Key(ui.Cmd, ui.KeyZ)
+	tt.Command("undo")
+	if p.Draft != "" || !p.CommandMode() {
+		t.Fatalf("command undo reached a prior plain draft: %q, mode %v", p.Draft, p.CommandMode())
+	}
+	tt.Key(0, ui.KeyEnter)
+	if len(chatActed(actions, DoShellRun)) != 0 {
+		t.Fatal("undo made a command runnable")
+	}
+}
+
 // TestChatShellLeave: Backspace in the empty box, or a click on the mark, takes the box
 // back to a message; Shift+Enter breaks the line.
 func TestChatShellLeave(t *testing.T) {
 	tx := locales.In("en")
 	tt, _, p, actions := chatShellOpenRun(t, nil)
-	tt.Type("!")
+	chatShellTestPaste(tt, "!")
 	chatShellFrames(tt)
 	tt.Key(0, ui.KeyBackspace)
 	chatShellFrames(tt)
 	if p.CommandMode() || p.Draft != "" {
 		t.Fatalf("backspace: command mode %v, box %q", p.CommandMode(), p.Draft)
 	}
-	tt.Type("!echo a")
+	chatShellTestPaste(tt, "!echo a")
 	chatShellFrames(tt)
 	tt.Key(ui.Shift, ui.KeyEnter)
 	tt.Type("echo b")
@@ -485,7 +826,7 @@ func TestChatShellPanelPages(t *testing.T) {
 		t.Fatalf("not on the new one: %q", tt.Texts())
 	}
 	tt.Click(tx.ChatComposer())
-	tt.Type("!")
+	chatShellTestPaste(tt, "!")
 	chatShellFrames(tt)
 	tt.Key(0, ui.KeyEscape)
 	chatShellFrames(tt)
@@ -529,7 +870,7 @@ func chatShellCompleteFixture(p *ChatPane) {
 // completes what is typed once it stands.
 func TestChatShellCompleteAsks(t *testing.T) {
 	tt, m, _, actions := chatShellOpenRun(t, nil)
-	tt.Type("!")
+	chatShellTestPaste(tt, "!")
 	chatShellFrames(tt)
 	if got := chatActed(actions, DoShellComplete); len(got) != 1 || got[0].Name != "" || got[0].Session != m.Shown {
 		t.Fatalf("asked %+v", got)
@@ -543,6 +884,93 @@ func TestChatShellCompleteAsks(t *testing.T) {
 	}
 }
 
+func TestChatShellCompleteAsksSameQueryAfterReset(t *testing.T) {
+	tt, _, p, actions := chatShellOpenRun(t, nil)
+	chatShellTestPaste(tt, "!")
+	chatShellFrames(tt)
+	tt.Type("sample")
+	tt.Advance(time.Second)
+	chatShellFrames(tt)
+	if got := chatActed(actions, DoShellComplete); len(got) != 2 || got[1].Name != "sample" {
+		t.Fatalf("initial query %+v", got)
+	}
+	p.Shell.Complete = ShellCompletion{Read: true, Text: "sample", Commands: []string{"sample"}}
+	chatShellFrames(tt)
+	p.ResetShellCompletion()
+	chatShellFrames(tt)
+	if got := chatActed(actions, DoShellComplete); len(got) != 3 || got[2].Name != "sample" || !p.CommandMode() || p.Draft != "sample" {
+		t.Fatalf("after reset: queries %+v, command mode %v, draft %q", got, p.CommandMode(), p.Draft)
+	}
+}
+
+func TestChatShellRunRefreshesEmptyHistory(t *testing.T) {
+	tt, _, p, actions := chatShellOpenRun(t, nil)
+	chatShellTestPaste(tt, "!")
+	if got := chatActed(actions, DoShellComplete); len(got) != 1 || got[0].Name != "" {
+		t.Fatalf("initial queries %+v", got)
+	}
+	p.Shell.Complete = ShellCompletion{Read: true, Text: ""}
+	tt.Type("sample")
+	tt.Key(0, ui.KeyEnter)
+	chatShellTestPaste(tt, "!")
+	if got := chatActed(actions, DoShellComplete); len(got) != 2 || got[1].Name != "" {
+		t.Fatalf("queries after run %+v", got)
+	}
+}
+
+func TestChatShellReenterRefreshesEmptyHistory(t *testing.T) {
+	for _, label := range []string{"cached", "pending"} {
+		t.Run(label, func(t *testing.T) {
+			tt, _, p, actions := chatShellOpenRun(t, nil)
+			chatShellTestPaste(tt, "!")
+			if got := chatActed(actions, DoShellComplete); len(got) != 1 || got[0].Name != "" {
+				t.Fatalf("initial queries %+v", got)
+			}
+			if label == "cached" {
+				p.Shell.Complete = ShellCompletion{Read: true, Text: "", History: []ShellHistory{{Command: "git status"}}}
+			} else {
+				p.Shell.Complete = ShellCompletion{Loading: true, Want: ""}
+			}
+			tt.Key(0, ui.KeyBackspace)
+			if p.CommandMode() || p.Draft != "" {
+				t.Fatalf("exit left mode %v with draft %q", p.CommandMode(), p.Draft)
+			}
+			tt.TypeKey(ui.Shift, ui.Key1, "!")
+			chatShellFrames(tt)
+			if got := chatActed(actions, DoShellComplete); !p.CommandMode() || len(got) != 2 || got[1].Name != "" {
+				t.Fatalf("second entry mode %v, queries %+v", p.CommandMode(), got)
+			}
+			if len(chatActed(actions, DoShellRun)) != 0 {
+				t.Fatal("fixture ran a command")
+			}
+			if label == "cached" && !tt.HasText("git status") {
+				t.Fatal("cached history disappeared while refreshing")
+			}
+		})
+	}
+}
+
+func TestChatShellQuotesPATHCommand(t *testing.T) {
+	for _, name := range []string{"sample(v2)", "case"} {
+		t.Run(name, func(t *testing.T) {
+			tt, _, p, actions := chatShellOpenRun(t, func(m *Model) {
+				m.Chats[m.Shown].Shell.Complete = ShellCompletion{Read: true, Text: name[:2], Commands: []string{name}}
+			})
+			chatShellTestPaste(tt, "!"+name[:2])
+			chatShellFrames(tt)
+			tt.Key(0, ui.KeyTab)
+			want := "'" + name + "' "
+			if p.Draft != want || !p.CommandMode() || len(chatActed(actions, DoShellRun)) != 0 {
+				t.Fatalf("completion inserted %q, command mode %v", p.Draft, p.CommandMode())
+			}
+			tt.Key(0, ui.KeyEnter)
+			if got := chatActed(actions, DoShellRun); len(got) != 1 || got[0].Name != want {
+				t.Fatalf("ran %+v", got)
+			}
+		})
+	}
+}
+
 // TestChatShellPopKeys: Enter runs what was typed while no row is chosen; Tab takes the
 // first row, the arrows choose one that Enter takes; Escape closes the popup only. What
 // the popup puts in leaves the box in command mode.
@@ -550,7 +978,7 @@ func TestChatShellPopKeys(t *testing.T) {
 	tx := locales.In("en")
 	open := func(t *testing.T) (*ui.Tester, *ChatPane, *[]Action) {
 		tt, _, p, actions := chatShellOpenRun(t, func(m *Model) { chatShellCompleteFixture(m.Chats[m.Shown]) })
-		tt.Type("!gi")
+		chatShellTestPaste(tt, "!gi")
 		chatShellFrames(tt)
 		if _, ok := tt.Find(tx.ChatShellPop()); !ok {
 			t.Fatalf("no popup in %q", tt.Texts())
@@ -625,7 +1053,7 @@ func TestChatShellPopFiles(t *testing.T) {
 		m.Chats[m.Shown].Files = ChatFileList{Query: "no", Read: true, Root: "/home/u/atlas/web", Complete: true,
 			Files: []proto.ChatFile{{Path: "docs/my notes.md", Match: []int{8, 9}}}}
 	})
-	tt.Type("!cat no")
+	chatShellTestPaste(tt, "!cat no")
 	chatShellFrames(tt)
 	tt.Advance(time.Second)
 	chatShellFrames(tt)
@@ -673,6 +1101,27 @@ func TestChatShellCopyOmitted(t *testing.T) {
 	j := &ShellJob{Key: 1, Command: "cat big", Head: "first\x1b[0m", Tail: "last\n", Omitted: 4096}
 	if got, want := p.shellCopyText(j, false), "first\n[… 4096 bytes omitted …]\nlast\n"; got != want {
 		t.Fatalf("%q, want %q", got, want)
+	}
+}
+
+func TestChatShellTailWithoutOmission(t *testing.T) {
+	head := strings.Repeat("x", proto.ShellHeadBytes)
+	tt, _, p, _ := chatShellOpenRun(t, func(m *Model) {
+		p := m.Chats[m.Shown]
+		p.Shell.Jobs = []ShellJob{{Key: 1, Command: "sample", Head: head, Tail: "end", State: ShellDone}}
+		chatShellPanelOn(p)
+	})
+	j := p.ShellJob(1)
+	if got := p.shellCopyText(j, false); got != head+"end" {
+		t.Fatalf("copy inserted bytes between head and tail: copied %d bytes", len(got))
+	}
+	if !tt.HasText("end") || slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "omitted") }) {
+		t.Fatal("panel failed to display contiguous output")
+	}
+	j.Tail = "new"
+	chatShellFrames(tt)
+	if !tt.HasText("new") || p.shellCopyText(j, false) != head+"new" {
+		t.Fatal("the equal-length tail replacement was not shown and copied")
 	}
 }
 
@@ -726,10 +1175,10 @@ const chatShellLogTail = "2026-11-29T18:41:07Z WARN slow query table=tags ms=184
 
 var chatShellScreens = []screen{
 	// Command mode, the box empty: its mark, where the command runs, Run for Send.
-	{name: "main-chat-shell-empty", w: 1440, h: 900, model: chatShellModel(nil), act: chatPopType("!"),
+	{name: "main-chat-shell-empty", w: 1440, h: 900, model: chatShellModel(nil), act: chatShellReferencePaste("!"),
 		want: func(tx locales.Messages) []string { return []string{tx.ChatShellRun(), tx.ChatShellKeys()} }},
 	// And a command written in it, in a narrow window.
-	{name: "main-chat-shell-text", w: 1040, h: 760, model: chatShellModel(nil), act: chatPopType("!go test ./internal/search/... -run TestTagFilter"),
+	{name: "main-chat-shell-text", w: 1040, h: 760, model: chatShellModel(nil), act: chatShellReferencePaste("!go test ./internal/search/... -run TestTagFilter"),
 		want: func(tx locales.Messages) []string { return []string{tx.ChatShellRun()} }},
 	// The panel on a command still running, the timer going.
 	{name: "main-chat-shell-running", w: 1440, h: 900,
@@ -796,7 +1245,7 @@ var chatShellScreens = []screen{
 			return []string{tx.ChatShellChipRunning(), tx.ChatShellChipMore(1)}
 		}},
 	// The completion in the first word: the commands run here before, the names on PATH.
-	{name: "main-chat-shell-pop", w: 1440, h: 900, act: chatPopType("!gi"),
+	{name: "main-chat-shell-pop", w: 1440, h: 900, act: chatShellReferencePaste("!gi"),
 		model: chatShellModel(func(p *ChatPane, _ time.Time) {
 			p.Shell.Complete = ShellCompletion{Read: true, Text: "gi", Env: "login",
 				History: []ShellHistory{{Command: "git status", Match: []int{0, 1}}, {Command: "git log --oneline -8", Match: []int{0, 1}},
@@ -807,7 +1256,7 @@ var chatShellScreens = []screen{
 			return []string{tx.ChatShellPopHistory(), tx.ChatShellPopCommands(), "git-lfs"}
 		}},
 	// Past the first word: the commands run before that match, and the files.
-	{name: "main-chat-shell-pop-files", w: 1440, h: 900, act: chatPopType("!cat src/se"),
+	{name: "main-chat-shell-pop-files", w: 1440, h: 900, act: chatShellReferencePaste("!cat src/se"),
 		model: chatShellModel(func(p *ChatPane, _ time.Time) {
 			p.Shell.Complete = ShellCompletion{Read: true, Text: "cat src/se", Env: "login",
 				History: []ShellHistory{{Command: "cat src/search/useTagFilter.ts", Match: []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}}}}
@@ -821,7 +1270,7 @@ var chatShellScreens = []screen{
 		}),
 		want: func(tx locales.Messages) []string { return []string{tx.ChatShellPopFiles(), "useTagFilter.ts"} }},
 	// The empty box: what was run here, the latest first.
-	{name: "main-chat-shell-pop-history", w: 1440, h: 900, act: chatPopType("!"),
+	{name: "main-chat-shell-pop-history", w: 1440, h: 900, act: chatShellReferencePaste("!"),
 		model: chatShellModel(func(p *ChatPane, _ time.Time) {
 			p.Shell.Complete = ShellCompletion{Read: true, Env: "login",
 				History: []ShellHistory{{Command: "go test ./internal/... -run TestTagFilter"}, {Command: "git status"}, {Command: "npm run build"},

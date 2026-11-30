@@ -90,6 +90,7 @@ type chatServe struct {
 	models     func(proto.ChatModelsParams) (proto.ChatModelsResult, error)
 	commands   func(proto.ChatCommandsParams) (proto.ChatCommandsResult, error)
 	files      func(proto.ChatFilesParams) (proto.ChatFilesResult, error)
+	shell      proto.Handler
 	model      func(proto.ChatModelParams) (proto.ChatModelResult, error)
 	modelCalls []proto.ChatModelParams
 	// agentModels answers agent.models, nothing listed without it; agentModelAsks are
@@ -145,7 +146,7 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 	active, boards := map[string]bool{}, map[string]bool{}
 	stats := map[string]bool{}
 	tmuxSubscribed := false
-	srv := proto.NewConn(peer, proto.ConnOptions{First: proto.MethodHello, Handler: func(_ context.Context, r *proto.Request) (any, error) {
+	srv := proto.NewConn(peer, proto.ConnOptions{First: proto.MethodHello, Handler: func(ctx context.Context, r *proto.Request) (any, error) {
 		switch r.Method {
 		case proto.MethodHello:
 			return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: true}, Git: proto.Tool{Available: true}}, nil
@@ -455,6 +456,10 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			f.mu.Unlock()
 			if answer != nil {
 				return answer(p)
+			}
+		case proto.MethodShellRun, proto.MethodShellCancel, proto.MethodShellForward, proto.MethodShellComplete:
+			if f.shell != nil {
+				return f.shell(ctx, r)
 			}
 		case proto.MethodChatModel:
 			var p proto.ChatModelParams

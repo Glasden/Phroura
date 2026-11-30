@@ -47,6 +47,7 @@ type connection struct {
 	watchEpoch   uint64                   // UI thread; Ready can overtake a Watch failure post
 	gitLost      uint64                   // UI thread; jobs given up as lost (gitJobsLost), an answer read after one is too
 	fsLost       uint64                   // UI thread; the same of the browsers' removals (fsJobsLost)
+	shell        shellJobs                // UI thread; jobs and replies on this connection's ready serve
 	tunnelState  tunnelState
 	tunnels      *tunnel.Manager
 	ctx          context.Context
@@ -109,6 +110,7 @@ func (c *connection) close() {
 }
 
 func (a *App) retire(c *connection) {
+	c.shell.lose()
 	if a.current == c {
 		a.m.CoordinatorSynced = false
 		a.chatBarNotReady()
@@ -116,6 +118,9 @@ func (a *App) retire(c *connection) {
 		a.resetWorktreeQueue()
 		// The models were this connection's; a read still out is dropped.
 		a.resetAgentModels()
+		for _, cs := range a.chats {
+			cs.shellCompleteForget()
+		}
 		// Hooks can be missed while SSH is down. Keep the sidebar's last
 		// status, but require a new hook, or the agent's own record read over
 		// the next connection (applySelf), before sending to its terminal.
