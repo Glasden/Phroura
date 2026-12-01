@@ -1,9 +1,11 @@
 package view
 
 import (
+	"image/color"
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -748,4 +750,55 @@ func TestChatPickerSpeed(t *testing.T) {
 			t.Fatalf("speeds for a model of no tiers: %q", tt.Texts())
 		}
 	})
+}
+
+// TestChatToolbarButtonsKeepTheirLook: the model's button and the send button stay
+// themselves as the hint to fill in Claude's suggestion comes and goes before them.
+// Unkeyed, each took the state of the button that had stood at its place among the
+// bar's children: the model's button that of the send button, fading from its dark
+// fill, and the send button that of the model's, fading into its own.
+func TestChatToolbarButtonsKeepTheirLook(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := chatRunWith(t, chatIdle, uitest.Animated())
+	tt.Advance(time.Second)
+	tt.Frame()
+	p := m.Chats[m.Shown]
+	if !p.chatSpec().ChatModel {
+		t.Fatalf("the fixture's %s has no model button", p.Agent)
+	}
+	// Over each button's middle, above what it shows: nothing drawn but its fill.
+	look := func(label string) color.RGBA {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("no %q in %q", label, tt.Texts())
+		}
+		return tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y)+3)
+	}
+	buttons := []string{tx.ChatModelPicker(), tx.ChatSend()}
+	near := func(a, b color.RGBA) bool {
+		d := func(x, y uint8) bool { return x+3 >= y && y+3 >= x }
+		return d(a.R, b.R) && d(a.G, b.G) && d(a.B, b.B)
+	}
+	for _, step := range []struct {
+		name       string
+		suggestion string
+	}{{"the hint comes", "keep the filter in the URL too"}, {"the hint goes", ""}} {
+		was := map[string]color.RGBA{}
+		for _, b := range buttons {
+			was[b] = look(b)
+		}
+		p.SetSuggestion(step.suggestion)
+		tt.Frame()
+		if tt.HasText(tx.ChatSuggestionFill()) != (step.suggestion != "") {
+			t.Fatalf("%s: the hint isn't as set: %q", step.name, tt.Texts())
+		}
+		for _, b := range buttons {
+			if got := look(b); !near(got, was[b]) {
+				t.Errorf("%s: %q is %v the frame after, was %v", step.name, b, got, was[b])
+			}
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
 }

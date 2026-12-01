@@ -501,7 +501,10 @@ func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 		}
 		tip = tx.ChatModelRolesTip(chatRoleWord(tx, am.Planner), chatRoleWord(tx, am.Executor))
 	}
-	b := ui.ButtonBase(c).Height(t.Height.Control).Shrink(1).MinWidth(0).Padding(0, t.Space(1.5), 0, t.Space(2.5)).
+	// Keyed: the bar's controls before it come and go (the hint to fill in a
+	// suggestion, the mode), and by its place it would take the state of the send
+	// button, its colors fading from that one's fill.
+	b := ui.ButtonBase(c.Key("chat-picker")).Height(t.Height.Control).Shrink(1).MinWidth(0).Padding(0, t.Space(1.5), 0, t.Space(2.5)).
 		Gap(t.Space(1)).Radius(t.Radius.Md).AlignItems(ui.Center).Label(tx.ChatModelPicker()).
 		Description(label).Tooltip(tip).Transition(t.Motion.Colors())
 	fg := t.Color.TextSecondary

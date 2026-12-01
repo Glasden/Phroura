@@ -417,6 +417,9 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 	if !armed {
 		c.After(chatPromptArm - since)
 	}
+	// The buttons right of the gap are keyed: what shows before them comes and goes,
+	// and by their place they would take one another's state, their colors fading
+	// from the other's fill.
 	bar.Children(func() {
 		if spec.ChatAttachments && widget.IconButton(c, icons.Paperclip, tx.ChatAttach(),
 			widget.Disabled(len(p.Attachments) >= ChatAttachMost)).Shrink(0).Clicked() {
@@ -435,7 +438,7 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 			chatPicker(c, t, m, p, name)
 		}
 		if stop {
-			if widget.RoundIconButton(c, widget.Primary, icons.Square, chatInterruptWord(tx, p)).Shrink(0).Clicked() && armed {
+			if widget.RoundIconButton(c.Key("chat-send"), widget.Primary, icons.Square, chatInterruptWord(tx, p)).Shrink(0).Clicked() && armed {
 				m.do(Action{Kind: DoChatInterrupt, Session: name})
 				back()
 			}
@@ -452,7 +455,7 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 				// Codex's follow-up waits for the turn's end and can come back; its steer
 				// can't (ADR-0098).
 				send = tx.ChatSendSteerCodex()
-				if widget.Button(c, widget.Ghost, tx.ChatSendAfterTurn(), widget.Disabled(!chatCanSend(p, p.Draft))).
+				if widget.Button(c.Key("chat-send-after-turn"), widget.Ghost, tx.ChatSendAfterTurn(), widget.Disabled(!chatCanSend(p, p.Draft))).
 					Shrink(0).Tooltip(tx.ChatSendAfterTurnTip()).Clicked() && armed {
 					p.lastSent = p.Draft
 					m.do(Action{Kind: DoChatSend, Session: name, Name: p.Draft, On: true})
@@ -460,7 +463,7 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 				}
 			}
 		}
-		if widget.RoundIconButton(c, widget.Primary, icons.ArrowUp, send,
+		if widget.RoundIconButton(c.Key("chat-send"), widget.Primary, icons.ArrowUp, send,
 			widget.Disabled(!chatCanSend(p, p.Draft))).Shrink(0).Clicked() && armed {
 			text := p.Draft
 			if chatPickerCommand(spec, text) {
