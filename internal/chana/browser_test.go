@@ -287,7 +287,7 @@ func TestAskBrowserHost(t *testing.T) {
 	h, cards := browserHarness(t, b)
 	c := h.helloed(t)
 	owner := &proto.SessionInfo{Name: "ph-test-1"}
-	caller := BrowserCaller{Session: owner, Identity: proto.Origin{PID: 4242, CWD: "/home/u/proj", Via: proto.ViaCLI,
+	caller := BrowserCaller{Session: owner, SessionIdentity: fixtureSessionIdentity(owner.Name), Identity: proto.Origin{PID: 4242, CWD: "/home/u/proj", Via: proto.ViaCLI,
 		Tmux: &proto.TmuxOrigin{Pane: "%3", Socket: "/tmp/tmux-1000/default"}}}
 	var allowed int
 	id, err := h.a.AskBrowserHost(caller, "192.168.1.1", func() { allowed++ })
@@ -309,8 +309,8 @@ func TestAskBrowserHost(t *testing.T) {
 	if err := call(t, c, proto.MethodRequestWait, proto.RequestWaitParams{RequestID: id}, &got); err != nil || got.Host != "192.168.1.1" {
 		t.Fatalf("wait %+v %v", got, err)
 	}
-	if allowed != 1 || !h.a.BrowserHostAllowed(owner, "192.168.1.1") || h.a.BrowserHostAllowed(owner, "nas.local") ||
-		h.a.BrowserHostAllowed(&proto.SessionInfo{Name: "other"}, "192.168.1.1") {
+	if allowed != 0 || !h.a.BrowserHostAllowed(caller, "192.168.1.1") || h.a.BrowserHostAllowed(caller, "nas.local") ||
+		h.a.BrowserHostAllowed(BrowserCaller{Session: &proto.SessionInfo{Name: "other"}}, "192.168.1.1") {
 		t.Fatal("grant")
 	}
 	if _, err := h.a.AskBrowserHost(BrowserCaller{}, "nas.local", nil); err == nil {
@@ -329,7 +329,7 @@ func TestBrowserLoad(t *testing.T) {
 	page := pageServer(t)
 	h.d.route("127.0.0.1:5173", page.Listener.Addr().String())
 	c := h.helloed(t)
-	caller := BrowserCaller{Session: &proto.SessionInfo{Name: "ph-test-1"}, Identity: proto.Origin{PID: 4242, CWD: "/home/u/proj", Via: proto.ViaCLI,
+	caller := BrowserCaller{Session: &proto.SessionInfo{Name: "ph-test-1"}, SessionIdentity: fixtureSessionIdentity("ph-test-1"), Identity: proto.Origin{PID: 4242, CWD: "/home/u/proj", Via: proto.ViaCLI,
 		Tmux: &proto.TmuxOrigin{Pane: "%3", Socket: "/tmp/tmux-1000/default"}}}
 	hosts := fakeHosts{}
 	ctx := t.Context()
@@ -374,7 +374,7 @@ func TestBrowserLoad(t *testing.T) {
 	if load, _, err := h.a.BrowserLoad(ctx, caller, hosts, "http://192.168.1.1/admin"); err != nil || load != "http://192.168.1.1/admin" {
 		t.Fatalf("allowed %q %v", load, err)
 	}
-	if !h.a.BrowserReachable(caller, hosts, "http://192.168.1.1/x", tunnelPort) || h.a.BrowserHostAllowed(caller.Session, "192.168.1.1") {
+	if !h.a.BrowserReachable(caller, hosts, "http://192.168.1.1/x", tunnelPort) || h.a.BrowserHostAllowed(caller, "192.168.1.1") {
 		t.Fatal("allowed once: this endpoint only")
 	}
 	for raw, want := range map[string]bool{

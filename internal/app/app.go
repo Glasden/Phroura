@@ -295,6 +295,10 @@ type App struct {
 	autoOn             bool                    // UI thread: the setting for automatic showing as last seen
 	browseTreeSeen     bool                    // UI thread: the tree setting applied to browsers
 	browseSeen         *browseTab              // UI thread: the file browser the window last showed
+
+	appliedAlwaysAllowed []view.AlwaysAllowed
+	onAlwaysAllowed      func(view.AlwaysAllowed) // saves a grant in the window's shared settings
+
 	// inAppNotices are the merge groups of agents' notifications shown in
 	// the window, by session.
 	inAppNotices map[string]notificationGroup
@@ -597,6 +601,31 @@ func (a *App) permissionSession(o proto.Origin) *proto.SessionInfo {
 	return a.routes.resolvePermission(o)
 }
 
+func (a *App) permissionSessionIdentity(name string) (sessionIdentity, string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.tmuxStale || a.routes == nil {
+		return sessionIdentity{}, "", false
+	}
+	id, ok := a.routes.ids[name]
+	return id, a.routes.socket, ok
+}
+
+func (a *App) permissionSessionByIdentity(id chana.SessionIdentity) *proto.SessionInfo {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.tmuxStale || a.routes == nil || a.routes.socket != id.Socket {
+		return nil
+	}
+	key := sessionIdentity{ID: id.ID, Created: id.Created}
+	name := a.routes.namesByIdentity[key]
+	if name == "" || a.routes.ids[name] != key {
+		return nil
+	}
+	info := a.routes.infos[name]
+	return &info
+}
+
 // invalidatePermissionRoutes is called on the UI thread before replacing or
 // retiring routing data. The revision also rejects callbacks already in flight.
 func (a *App) invalidatePermissionRoutes() {
@@ -876,7 +905,7 @@ func (a *App) do(action view.Action) {
 		a.previewPort(action.Port)
 	case view.DoSetupPlugin, view.DoSetupPluginRemove, view.DoSetupOTel, view.DoSetupOTelRemove, view.DoSetupPath, view.DoSetupAgent, view.DoSetupTmux, view.DoSetupPathRemove, view.DoSetupAgentRemove, view.DoSetupTmuxRemove, view.DoSetupStatusline, view.DoSetupStatuslineRemove, view.DoSetupDismiss, view.DoSetupRecheck, view.DoSetupRestore:
 		a.setupAction(action)
-	case view.DoAllow, view.DoAllowAlways, view.DoDeny, view.DoCancel, view.DoSaveSecret:
+	case view.DoAllow, view.DoAllowAlways, view.DoAllowAlwaysAll, view.DoDeny, view.DoCancel, view.DoSaveSecret:
 		a.permissionAction(action)
 	case view.DoSearchText, view.DoSearchNext, view.DoSearchPrevious, view.DoSearchEnd:
 		a.searchAction(action)

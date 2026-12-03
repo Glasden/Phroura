@@ -93,6 +93,9 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 		if reason == "" && a.permissions.Level(r.Method, chana.Situation{}) == chana.Disabled {
 			reason = chana.EndMethodDisabled
 		}
+		if isBrowserMethod(r.Method) && !a.m.Settings.BrowserControl {
+			reason = chana.EndBrowserOff
+		}
 		if reason != "" {
 			a.resolveCard(r.ID, c, r.End(reason), false)
 			return
@@ -198,6 +201,10 @@ func (a *App) permissionAction(action view.Action) {
 	if card == nil || !a.live(card.connection) {
 		return
 	}
+	if isBrowserMethod(card.request.Method) && !a.m.Settings.BrowserControl {
+		a.resolveCard(action.Request, card.connection, card.request.End(chana.EndBrowserOff), false)
+		return
+	}
 	if action.Kind == view.DoSaveSecret {
 		a.saveRequestSecret(card)
 		return
@@ -211,6 +218,8 @@ func (a *App) permissionAction(action view.Action) {
 		} else {
 			decision = chana.AllowAlways
 		}
+	case view.DoAllowAlwaysAll:
+		decision = chana.AllowAlwaysAll
 	case view.DoDeny:
 		decision = chana.Deny
 	case view.DoCancel:
@@ -221,7 +230,17 @@ func (a *App) permissionAction(action view.Action) {
 		card.allowPlaces = places
 		select {
 		case <-card.request.Closed:
-			a.resolveCard(action.Request, card.connection, card.request.Resolution(), true)
+			r := card.request.Resolution()
+			a.resolveCard(action.Request, card.connection, r, true)
+			if g := r.AlwaysAllowed; g.Host != "" {
+				// Apply the winning decision in this UI action, before a
+				// settings edit can revoke it or another frame republish.
+				if a.onAlwaysAllowed != nil {
+					a.onAlwaysAllowed(view.AlwaysAllowed(g))
+				} else {
+					a.addAlwaysAllowed(view.AlwaysAllowed(g))
+				}
+			}
 		default:
 			// A relayed spawn is still arbitrating ownership on a worker.
 		}
@@ -236,6 +255,13 @@ func (a *App) rememberSpawnPlaces(places []view.SpawnPlace) {
 		}
 	}
 	a.syncSpawnSettings()
+}
+
+func (a *App) addAlwaysAllowed(g view.AlwaysAllowed) {
+	if !slices.Contains(a.m.Settings.AlwaysAllowed, g) {
+		a.m.Settings.AlwaysAllowed = append(a.m.Settings.AlwaysAllowed, g)
+	}
+	a.syncAlwaysAllowed()
 }
 
 // resolveCard closes the card id and records how it ended; user is set

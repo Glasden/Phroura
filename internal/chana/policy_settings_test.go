@@ -6,6 +6,12 @@ import (
 	"testing"
 )
 
+func (p *Policy) allowed(session, method, key string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.grants[grant{session, method, key}]
+}
+
 func TestConfigurablePolicies(t *testing.T) {
 	want := []MethodSetting{
 		{"preview.open", Auto, false, false, true},

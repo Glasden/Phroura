@@ -22,12 +22,13 @@ type shotCall struct {
 // session, and the page each one is, as the app tells it, right before
 // and right after its capture.
 type fakeShots struct {
-	mu      sync.Mutex
-	targets map[string]ShotTarget
-	latest  map[string]string     // session → preview ID
-	moved   map[string]ShotTarget // preview ID → the page before the capture
-	after   map[string]ShotTarget // preview ID → the page after it
-	calls   []shotCall
+	mu          sync.Mutex
+	targets     map[string]ShotTarget
+	latest      map[string]string     // session → preview ID
+	moved       map[string]ShotTarget // preview ID → the page before the capture
+	after       map[string]ShotTarget // preview ID → the page after it
+	calls       []shotCall
+	beforeCheck func(after bool)
 }
 
 func (f *fakeShots) FindPreview(previewID, session string) (ShotTarget, error) {
@@ -54,8 +55,14 @@ func (f *fakeShots) Screenshot(_ context.Context, target ShotTarget, delay time.
 		after = before
 	}
 	f.mu.Unlock()
+	if f.beforeCheck != nil {
+		f.beforeCheck(false)
+	}
 	if err := check(before); err != nil {
 		return proto.PreviewScreenshotResult{}, err
+	}
+	if f.beforeCheck != nil {
+		f.beforeCheck(true)
 	}
 	if err := check(after); err != nil {
 		return proto.PreviewScreenshotResult{}, err

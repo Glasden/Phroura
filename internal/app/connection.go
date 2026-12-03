@@ -527,7 +527,7 @@ func (a *App) channelOptions(c *connection) chana.Options {
 		SecretStore: func(ctx context.Context, owner *proto.SessionInfo, p proto.SecretRequestParams, in *chana.SecretSubmission) (proto.SecretRequestResult, error) {
 			return a.storeRequestedSecrets(c, ctx, owner, p, in)
 		},
-		Policy: &a.permissions, Spawner: connectionSpawner{a, c}, SpawnState: &a.spawnState,
+		Policy: &a.permissions, SSHAlias: a.o.Host, Spawner: connectionSpawner{a, c}, SpawnState: &a.spawnState,
 		SpawnPhone: connectionSpawner{a, c},
 		FileOpener: connectionFiles{a, c}, DiffOpener: connectionFiles{a, c}, Downloader: connectionFiles{a, c},
 		Notifier: connectionDisplay{a, c}, Copies: true, AgentTunnels: connectionTunnels{a, c}, Picks: true, Shots: connectionShots{a, c},
@@ -538,6 +538,22 @@ func (a *App) channelOptions(c *connection) chana.Options {
 				return nil
 			}
 			return a.permissionSession(o)
+		},
+		SessionIdentity: func(name string) chana.SessionIdentity {
+			if c.ctx.Err() != nil || !c.routesReady.Load() {
+				return chana.SessionIdentity{}
+			}
+			id, socket, ok := a.permissionSessionIdentity(name)
+			if !ok {
+				return chana.SessionIdentity{}
+			}
+			return chana.SessionIdentity{Socket: socket, ID: id.ID, Created: id.Created}
+		},
+		SessionByIdentity: func(id chana.SessionIdentity) *proto.SessionInfo {
+			if c.ctx.Err() != nil || !c.routesReady.Load() {
+				return nil
+			}
+			return a.permissionSessionByIdentity(id)
 		},
 		RoutesReady: func() bool { return c.ctx.Err() == nil && c.routesReady.Load() },
 		RunDir:      a.o.RunDir, Server: localstate.HostKey(a.o.Host), Logf: a.o.Logf,

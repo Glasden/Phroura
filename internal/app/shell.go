@@ -588,6 +588,13 @@ func (s *Shell) newApp(target string) *App {
 		return s.nextOpenAsk
 	}
 	a.m.Do = func(action view.Action) { s.doFrom(a, action) }
+	a.onAlwaysAllowed = func(g view.AlwaysAllowed) {
+		// The card may belong to a server behind the current one. Update the
+		// window's settings before sharing them back to its Apps.
+		s.app.addAlwaysAllowed(g)
+		s.shareSettings()
+		s.saveSettings()
+	}
 	a.m.Hosts = s.hosts
 	s.hosted[a] = &hosted{}
 	return a

@@ -60,6 +60,12 @@ func defaultSettings() view.Settings {
 
 func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	s := defaultSettings()
+	if v.AlwaysAllowed != nil {
+		s.AlwaysAllowed = make([]view.AlwaysAllowed, 0, len(v.AlwaysAllowed))
+		for _, g := range v.AlwaysAllowed {
+			s.AlwaysAllowed = append(s.AlwaysAllowed, view.AlwaysAllowed(g))
+		}
+	}
 	if proto.ValidCoordinatorSystem(v.CoordinatorSystem) {
 		s.CoordinatorSystem = v.CoordinatorSystem
 		s.CoordinatorDefault = v.CoordinatorSystem == proto.DefaultCoordinatorSystem
@@ -327,6 +333,12 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 		p.LineHeight = override(settingsLineHeights[s.LineHeight], settingsLineHeights[view.DefaultLineHeight])
 	}
 	v := localsettings.Snapshot{Appearance: p, Agents: map[string]localsettings.Agent{}}
+	if s.AlwaysAllowed != nil {
+		v.AlwaysAllowed = make([]localsettings.AlwaysAllowed, 0, len(s.AlwaysAllowed))
+		for _, g := range s.AlwaysAllowed {
+			v.AlwaysAllowed = append(v.AlwaysAllowed, localsettings.AlwaysAllowed(g))
+		}
+	}
 	if s.CoordinatorSystem != proto.DefaultCoordinatorSystem && proto.ValidCoordinatorSystem(s.CoordinatorSystem) {
 		v.CoordinatorSystem = s.CoordinatorSystem
 	}
@@ -579,11 +591,27 @@ func (a *App) syncSettings() {
 		}
 		a.appliedPermissions = slices.Clone(a.m.Settings.Permissions)
 	}
+	a.syncAlwaysAllowed()
 	a.syncPublishedPresets()
 	a.syncChildNews()
 	a.syncGrants()
 	a.syncTunnelSettings()
 	a.syncSpawnExpiry()
+}
+
+func (a *App) syncAlwaysAllowed() {
+	grants := a.m.Settings.AlwaysAllowed
+	if slices.Equal(a.appliedAlwaysAllowed, grants) {
+		return
+	}
+	a.appliedAlwaysAllowed = slices.Clone(grants)
+	var serverGrants []localsettings.AlwaysAllowed
+	for _, g := range grants {
+		if g.Host == a.o.Host {
+			serverGrants = append(serverGrants, localsettings.AlwaysAllowed(g))
+		}
+	}
+	a.permissions.SetAlwaysAllowed(serverGrants)
 }
 
 func (a *App) syncGrants() {

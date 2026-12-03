@@ -44,6 +44,8 @@ type Tunnels interface {
 type Options struct {
 	// Policy survives reconnects; nil uses defaults without shared grants.
 	Policy *Policy
+	// SSHAlias is the connection's settings key for persistent grants.
+	SSHAlias string
 	// OnRequest must enqueue presentation without blocking on the user.
 	OnRequest   func(PendingRequest)
 	SecretStore func(context.Context, *proto.SessionInfo, proto.SecretRequestParams, *SecretSubmission) (proto.SecretRequestResult, error)
@@ -73,6 +75,12 @@ type Options struct {
 	// too: they say so (§5.3).
 	Browser Browser
 	Session func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
+	// SessionIdentity returns the current snapshot identity of a session, or
+	// zero if absent. Like Session, it is called outside Policy's lock.
+	SessionIdentity func(name string) SessionIdentity
+	// SessionByIdentity finds a browser endpoint's current session by its
+	// verified tmux identity. It is called outside Policy's lock.
+	SessionByIdentity func(SessionIdentity) *proto.SessionInfo
 	// RoutesReady reports whether Session can resolve yet: the terminal
 	// knows no session before channel B's first tmux snapshot. Reports
 	// that resolve to no session then fail with not_ready instead of being

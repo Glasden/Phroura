@@ -205,6 +205,8 @@ type sessionRoutes struct {
 	// ids is each verified session's identity (§5.3): its tmux ID and
 	// creation time, which a rename keeps.
 	ids map[string]sessionIdentity
+	// namesByIdentity disambiguates stable identities for live endpoints.
+	namesByIdentity map[sessionIdentity]string
 }
 
 // sessionIdentity is a tmux session's identity on its server (§5.3).
@@ -213,7 +215,8 @@ type sessionIdentity struct{ ID, Created string }
 // newRoutes makes the routes of snap, tabs giving the tab of each mounted
 // session and visible the members shown across all stacks.
 func newRoutes(snap proto.TmuxSnapshot, tabs map[string]string, visible ...string) *sessionRoutes {
-	r := &sessionRoutes{socket: snap.Socket, panes: map[string]string{}, infos: map[string]proto.SessionInfo{}, verified: map[string]bool{}, ids: map[string]sessionIdentity{}}
+	r := &sessionRoutes{socket: snap.Socket, panes: map[string]string{}, infos: map[string]proto.SessionInfo{}, verified: map[string]bool{},
+		ids: map[string]sessionIdentity{}, namesByIdentity: map[sessionIdentity]string{}}
 	info := func(name string) proto.SessionInfo {
 		i := proto.SessionInfo{Name: name}
 		if id, ok := tabs[name]; ok {
@@ -225,7 +228,13 @@ func newRoutes(snap proto.TmuxSnapshot, tabs map[string]string, visible ...strin
 		r.verified[s.Name] = s.ID != ""
 		r.infos[s.Name] = info(s.Name)
 		if s.ID != "" && s.Created != "" {
-			r.ids[s.Name] = sessionIdentity{s.ID, s.Created}
+			id := sessionIdentity{s.ID, s.Created}
+			r.ids[s.Name] = id
+			if _, duplicate := r.namesByIdentity[id]; duplicate {
+				r.namesByIdentity[id] = ""
+			} else {
+				r.namesByIdentity[id] = s.Name
+			}
 		}
 		for _, w := range s.Windows {
 			for _, p := range w.Panes {
@@ -247,7 +256,8 @@ func (r *sessionRoutes) samePermissionRoutes(other *sessionRoutes) bool {
 	if r == nil || other == nil {
 		return r == other
 	}
-	if r.socket != other.socket || !maps.Equal(r.panes, other.panes) || !maps.Equal(r.verified, other.verified) || !maps.Equal(r.ids, other.ids) {
+	if r.socket != other.socket || !maps.Equal(r.panes, other.panes) || !maps.Equal(r.verified, other.verified) ||
+		!maps.Equal(r.ids, other.ids) || !maps.Equal(r.namesByIdentity, other.namesByIdentity) {
 		return false
 	}
 	for name, verified := range r.verified {

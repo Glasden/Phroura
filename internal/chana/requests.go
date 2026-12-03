@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"phroura/internal/localsettings"
 	"phroura/internal/proto"
 	"phroura/internal/spawnrules"
 )
@@ -17,9 +18,13 @@ type Decision int
 const (
 	Allow Decision = iota
 	AllowAlways
+	// AllowAlwaysAll remembers a grant for all verified sessions on this server.
+	AllowAlwaysAll
 	Deny
 	Cancel
 )
+
+func (d Decision) allows() bool { return d == Allow || d == AllowAlways || d == AllowAlwaysAll }
 
 // EndReason is a cleanup action competing for a pending request's first outcome.
 type EndReason string
@@ -49,6 +54,9 @@ type Resolution struct {
 	Reason   string
 	// Deferred means the card closed before the request's result arrived.
 	Deferred bool
+	// AlwaysAllowed is the server grant added by this decision, for the app
+	// to persist as part of handling the click.
+	AlwaysAllowed localsettings.AlwaysAllowed
 }
 
 // autoApproved marks the context of a spawn's run that no card approved: what
@@ -95,7 +103,9 @@ type pendingRequest struct {
 	info              PendingRequest
 	key               string
 	originKey         string // Raw origin, unchanged by route updates or session renames.
+	grantIdentity     SessionIdentity
 	run               func(context.Context, *proto.SessionInfo, any) (any, error)
+	allowOnce         func() // endpoint-scoped permission from a plain Allow
 	cardClosed, done  chan struct{}
 	resolution        Resolution
 	deferred          *Resolution
@@ -144,6 +154,49 @@ func sessionName(s *proto.SessionInfo) string {
 	return s.Name
 }
 
+// SessionIdentity binds a verified session to its tmux server and creation.
+type SessionIdentity struct{ Socket, ID, Created string }
+
+func (id SessionIdentity) valid() bool { return id.Socket != "" && id.ID != "" && id.Created != "" }
+
+type grantSession struct {
+	owner    *proto.SessionInfo
+	identity SessionIdentity
+	revision uint64
+}
+
+// grantBinding is the session identity that originally authorized the worker.
+type grantBinding struct{}
+
+func (a *Channel) resolveGrantSession(origin proto.Origin) grantSession {
+	owner, revision := a.resolvePermissionSession(origin)
+	return a.grantSessionOf(owner, revision)
+}
+
+func (a *Channel) grantSessionOf(owner *proto.SessionInfo, revision uint64) grantSession {
+	route := grantSession{owner: owner, revision: revision}
+	if owner != nil && a.opts.SessionIdentity != nil {
+		route.identity = a.opts.SessionIdentity(owner.Name)
+	}
+	return route
+}
+
+func (a *Channel) recheckGrantSession(origin proto.Origin, expected SessionIdentity) grantSession {
+	route := a.resolveGrantSession(origin)
+	if !expected.valid() || expected != route.identity {
+		route.owner = nil
+	}
+	return route
+}
+
+// currentLocked discards a result overtaken by a change in permission routes.
+func (r grantSession) currentLocked(p *Policy) *proto.SessionInfo {
+	if r.revision != p.revision {
+		return nil
+	}
+	return r.owner
+}
+
 // authorize is the shared permission gate. Validation must precede it and every
 // side effect must be inside run. Approved work uses the channel's context,
 // independent of the CLI connection (§5.4).
@@ -158,7 +211,7 @@ func (s *session) authorize(ctx context.Context, req *proto.Request, situation S
 func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situationOf func(*proto.SessionInfo) Situation, wait int, target, grantKey string,
 	run func(context.Context, *proto.SessionInfo, any) (any, error)) (any, error) {
 	a := s.a
-	owner, revision := a.resolvePermissionSession(s.identity)
+	route := a.resolveGrantSession(s.identity)
 	a.requestsMu.Lock()
 	policy := a.opts.Policy
 	policy.mu.Lock()
@@ -167,15 +220,25 @@ func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situati
 		unlock()
 		return nil, proto.ErrClosed
 	}
-	if revision != policy.revision {
-		owner = nil
+	if b := a.opts.Browser; b != nil && isBrowserRequest(req.Method) {
+		if err := browserReady(b); err != nil {
+			unlock()
+			return nil, err
+		}
 	}
+	owner := route.currentLocked(policy)
 	s.session = owner
 	situation := situationOf(owner)
 	level := EffectiveLevel(req.Method, situation, policy.levels[req.Method])
 	if level == Disabled {
 		unlock()
 		return nil, proto.Errorf(proto.CodePolicyDenied, "this method is disabled")
+	}
+	if owner != nil && route.identity.valid() {
+		next := run
+		run = func(ctx context.Context, owner *proto.SessionInfo, input any) (any, error) {
+			return next(context.WithValue(ctx, grantBinding{}, route.identity), owner, input)
+		}
 	}
 	if level == Auto {
 		if err := a.rateLocked(OriginKey(s.identity, s.session), req.Method); err != nil {
@@ -189,7 +252,7 @@ func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situati
 		}
 		return run(ctx, s.session, nil)
 	}
-	if level == Confirm && sessionName(owner) != "" && grantKey != "" && policy.grants[grant{sessionName(owner), req.Method, grantKey}] {
+	if policy.grantAllowedLocked(level, a.opts.SSHAlias, route, req.Method, grantKey) {
 		unlock()
 		s.noEvent = true
 		if req.Method == proto.MethodAgentSpawn {
@@ -201,6 +264,9 @@ func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situati
 	if err != nil {
 		unlock()
 		return nil, err
+	}
+	if owner != nil {
+		r.grantIdentity = route.identity
 	}
 	info := r.info
 	unlock()
@@ -236,7 +302,7 @@ func (a *Channel) newPendingLocked(method string, params json.RawMessage, level 
 	info := PendingRequest{ID: newRequestID(), Kind: kind, Method: method,
 		Size: situation.Size, Tunnel: situation.Tunnel, Spawn: situation.Spawn, SpawnParentCWD: situation.SpawnParentCWD, SpawnCaller: situation.SpawnCaller, BrowserTab: situation.BrowserTab, Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), params...), Origin: shown, Session: owner, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed, Completed: r.done}
 	info.Decide = func(d Decision) bool {
-		if kind == proto.RequestInput && (d == Allow || d == AllowAlways) {
+		if kind == proto.RequestInput && d.allows() {
 			return false
 		}
 		return a.decide(r, d, "", nil)
@@ -281,7 +347,7 @@ func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any
 	a.requestsMu.Lock()
 	var run func()
 	defer func() { a.unlockRequests(run) }()
-	if r.running && (!r.retryInput || d == Allow || d == AllowAlways) || r.finished || a.requestCtx.Err() != nil {
+	if r.running && (!r.retryInput || d.allows()) || r.finished || a.requestCtx.Err() != nil {
 		return false
 	}
 	if reason == "" && !time.Now().Before(r.info.Expires) {
@@ -290,6 +356,12 @@ func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any
 	}
 	if d < Allow || d > Cancel {
 		return false
+	}
+	if d == AllowAlwaysAll {
+		g := a.persistentGrant(r)
+		if r.info.Kind != proto.RequestConfirm || !r.grantIdentity.valid() || !g.Valid() || a.urlHasToken(g.Key) {
+			d = Allow
+		}
 	}
 	if r.phone != nil {
 		return a.queueSpawnDecisionLocked(r, Resolution{Decision: d, Reason: reason})
@@ -321,11 +393,16 @@ func (a *Channel) decideLocked(r *pendingRequest, d Decision, reason string, inp
 			r.resolution.Reason = "cancelled"
 		}
 	}
-	r.closeCardLocked()
-	if d == Allow || d == AllowAlways {
-		if d == AllowAlways {
+	if d.allows() {
+		switch d {
+		case AllowAlways:
 			a.opts.Policy.remember(sessionName(r.info.Session), r.info.Method, r.info.GrantKey)
+		case AllowAlwaysAll:
+			g := a.persistentGrant(r)
+			a.opts.Policy.rememberAlwaysAllowed(g)
+			r.resolution.AlwaysAllowed = g
 		}
+		r.closeCardLocked()
 		r.running = true
 		owner := r.info.Session
 		a.requestWG.Add(1)
@@ -340,6 +417,9 @@ func (a *Channel) decideLocked(r *pendingRequest, d Decision, reason string, inp
 						err = proto.Errorf(proto.CodeInternalError, "internal error")
 					}
 				}()
+				if d == Allow && r.allowOnce != nil {
+					r.allowOnce()
+				}
 				result, err = r.run(a.requestCtx, owner, input)
 			}()
 			a.requestsMu.Lock()
@@ -349,8 +429,13 @@ func (a *Channel) decideLocked(r *pendingRequest, d Decision, reason string, inp
 			}
 		}
 	}
+	r.closeCardLocked()
 	a.finishRequest(r, nil, resolutionError(r.resolution))
 	return true, nil
+}
+
+func (a *Channel) persistentGrant(r *pendingRequest) localsettings.AlwaysAllowed {
+	return localsettings.AlwaysAllowed{Host: a.opts.SSHAlias, Method: r.info.Method, Key: r.info.GrantKey}
 }
 
 // A decision registers its worker under requestsMu, then starts it unlocked.

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"phroura/internal/localsettings"
 	"phroura/internal/proto"
 	"phroura/internal/spawnrules"
 )
@@ -152,6 +153,7 @@ type Policy struct {
 	grantsVersion uint64
 	levels        map[string]Level
 	grants        map[grant]bool
+	alwaysAllowed map[localsettings.AlwaysAllowed]bool
 }
 
 func (p *Policy) Level(method string, s Situation) Level {
@@ -178,6 +180,28 @@ func (p *Policy) SetLevels(levels map[string]Level) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.levels = maps.Clone(levels)
+}
+
+// SetAlwaysAllowed replaces the persistent grants for subsequent decisions.
+func (p *Policy) SetAlwaysAllowed(grants []localsettings.AlwaysAllowed) {
+	next := make(map[localsettings.AlwaysAllowed]bool, len(grants))
+	for _, g := range grants {
+		if g.Valid() {
+			next[g] = true
+		}
+	}
+	p.mu.Lock()
+	p.alwaysAllowed = next
+	p.mu.Unlock()
+}
+
+func (p *Policy) rememberAlwaysAllowed(g localsettings.AlwaysAllowed) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.alwaysAllowed == nil {
+		p.alwaysAllowed = map[localsettings.AlwaysAllowed]bool{}
+	}
+	p.alwaysAllowed[g] = true
 }
 
 // Publish runs f, which publishes settings a spawn depends on, under the lock
@@ -232,13 +256,13 @@ func (p *Policy) GrantsVersion() uint64 {
 	return p.grantsVersion
 }
 
-func (p *Policy) allowed(session, method, key string) bool {
-	if p == nil || session == "" || key == "" {
+func (p *Policy) grantAllowedLocked(level Level, sshAlias string, route grantSession, method, key string) bool {
+	session := sessionName(route.currentLocked(p))
+	if level != Confirm || session == "" || key == "" {
 		return false
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.grants[grant{session, method, key}]
+	return p.grants[grant{session, method, key}] ||
+		route.identity.valid() && p.alwaysAllowed[localsettings.AlwaysAllowed{Host: sshAlias, Method: method, Key: key}]
 }
 
 func (p *Policy) remember(session, method, key string) {

@@ -46,9 +46,10 @@ const (
 // BrowserCaller is whom a browser.* call is for: the verified session, the
 // raw origin that keys its requests and the origin its cards show.
 type BrowserCaller struct {
-	Session  *proto.SessionInfo
-	Identity proto.Origin
-	Origin   proto.Origin
+	Session         *proto.SessionInfo
+	SessionIdentity SessionIdentity
+	Identity        proto.Origin
+	Origin          proto.Origin
 }
 
 // BrowserTab is an agent tab as a handoff card shows it.
@@ -86,8 +87,23 @@ func browserReady(b Browser) *proto.Error {
 	return browserOff()
 }
 
-func (s *session) browserCaller(owner *proto.SessionInfo) BrowserCaller {
-	return BrowserCaller{Session: owner, Identity: s.identity, Origin: s.origin}
+func isBrowserRequest(method string) bool {
+	return method == proto.MethodBrowserAttach || method == proto.MethodBrowserHandoff || method == proto.MethodBrowserNavigate
+}
+
+// EndBrowserRequests also ends cards the app has not presented yet.
+func (a *Channel) EndBrowserRequests() {
+	a.requestsMu.Lock()
+	defer a.requestsMu.Unlock()
+	for _, r := range a.requests {
+		if isBrowserRequest(r.info.Method) {
+			a.endPendingLocked(r, EndBrowserOff)
+		}
+	}
+}
+
+func (s *session) browserCaller(owner *proto.SessionInfo, binding SessionIdentity) BrowserCaller {
+	return BrowserCaller{Session: owner, SessionIdentity: binding, Identity: s.identity, Origin: s.origin}
 }
 
 // browserAttach returns the session's CDP endpoint (§5.5). Every command of
@@ -107,11 +123,12 @@ func (s *session) browserAttach(ctx context.Context, req *proto.Request) (any, s
 	if err := p.Validate(); err != nil {
 		return nil, summary, err
 	}
-	owner, _ := s.a.resolvePermissionSession(s.identity)
+	route := s.a.resolveGrantSession(s.identity)
+	owner := route.owner
 	if owner == nil {
 		return nil, summary, browserUnresolved()
 	}
-	if result, ok := b.Endpoint(s.browserCaller(owner)); ok {
+	if result, ok := b.Endpoint(s.browserCaller(owner, route.identity)); ok {
 		s.session = owner
 		s.noEvent = true
 		return result, summary, nil
@@ -120,13 +137,14 @@ func (s *session) browserAttach(ctx context.Context, req *proto.Request) (any, s
 	result, err := s.authorize(ctx, req, Situation{}, p.Wait, "", browserGrantKey, func(ctx context.Context, owner *proto.SessionInfo, _ any) (any, error) {
 		var result any
 		var err error
+		binding, _ := ctx.Value(grantBinding{}).(SessionIdentity)
 		switch {
 		case owner == nil:
 			err = browserUnresolved()
 		case browserReady(b) != nil:
 			err = browserReady(b)
 		default:
-			result, err = b.Attach(ctx, s.browserCaller(owner))
+			result, err = b.Attach(ctx, s.browserCaller(owner, binding))
 		}
 		s.a.emit(Event{Time: time.Now(), Method: proto.MethodBrowserAttach, Origin: origin, Session: owner, Summary: summary, Err: err})
 		if err != nil {
@@ -153,11 +171,12 @@ func (s *session) browserHandoff(ctx context.Context, req *proto.Request) (any, 
 	if err := p.Validate(); err != nil {
 		return nil, summary, err
 	}
-	owner, _ := s.a.resolvePermissionSession(s.identity)
+	route := s.a.resolveGrantSession(s.identity)
+	owner := route.owner
 	if owner == nil {
 		return nil, summary, browserUnresolved()
 	}
-	tab, ok := b.HandoffTab(s.browserCaller(owner))
+	tab, ok := b.HandoffTab(s.browserCaller(owner, route.identity))
 	if !ok {
 		return nil, summary, proto.Errorf(proto.CodeNotFound, "%s", proto.BrowserNoTabMessage)
 	}
@@ -180,23 +199,41 @@ func (s *session) browserHandoff(ctx context.Context, req *proto.Request) (any, 
 	return result, summary, err
 }
 
-// BrowserHostAllowed reports whether the user allowed the session's tabs to
-// go to a host on their local network for the rest of the session (§5.7).
+// BrowserHostAllowed reports whether a remembered grant lets the session's
+// tabs go to a host on the user's local network (§5.7).
 // It does not block.
-func (a *Channel) BrowserHostAllowed(owner *proto.SessionInfo, host string) bool {
-	return a.opts.Policy.allowed(sessionName(owner), proto.MethodBrowserNavigate, host)
+func (a *Channel) BrowserHostAllowed(c BrowserCaller, host string) bool {
+	route := a.browserGrantSession(c)
+	policy := a.opts.Policy
+	policy.mu.Lock()
+	defer policy.mu.Unlock()
+	// No browser, or one not ready: no tab goes anywhere on a grant.
+	if b := a.opts.Browser; b == nil || browserReady(b) != nil {
+		return false
+	}
+	method := proto.MethodBrowserNavigate
+	level := EffectiveLevel(method, Situation{}, policy.levels[method])
+	return policy.grantAllowedLocked(level, a.opts.SSHAlias, route, method, host)
+}
+
+func (a *Channel) browserGrantSession(c BrowserCaller) grantSession {
+	if !c.SessionIdentity.valid() || a.opts.SessionByIdentity == nil {
+		return grantSession{}
+	}
+	// The endpoint keeps its identity through both a rename and pane loss.
+	revision := a.opts.Policy.routeRevision()
+	owner := copySession(a.opts.SessionByIdentity(c.SessionIdentity))
+	return grantSession{owner: owner, identity: c.SessionIdentity, revision: revision}
 }
 
 // AskBrowserHost raises the card for a session's agent tabs to go to a host
 // on the user's local network (§5.7): a pending request with no CLI call,
-// which the agent collects with phroura wait. allowed runs once the user
-// allowed it, for the terminal to let the session's tabs go there; "always
-// allow" also remembers it as a grant (BrowserHostAllowed). It returns the
+// which the agent collects with phroura wait. allowOnce remembers the host
+// on this endpoint for a plain approval. Both "always allow" decisions
+// use the corresponding grant (BrowserHostAllowed). It returns the
 // request's ID, or busy with the session's pending request in data.
-func (a *Channel) AskBrowserHost(c BrowserCaller, host string, allowed func()) (string, error) {
-	if c.Session == nil {
-		return "", browserUnresolved()
-	}
+func (a *Channel) AskBrowserHost(c BrowserCaller, host string, allowOnce func()) (string, error) {
+	route := a.browserGrantSession(c)
 	params, _ := json.Marshal(proto.BrowserNavigateResult{Host: host})
 	a.requestsMu.Lock()
 	policy := a.opts.Policy
@@ -206,27 +243,42 @@ func (a *Channel) AskBrowserHost(c BrowserCaller, host string, allowed func()) (
 		a.requestsMu.Unlock()
 		return "", proto.ErrClosed
 	}
+	if b := a.opts.Browser; b != nil {
+		if err := browserReady(b); err != nil {
+			policy.mu.Unlock()
+			a.requestsMu.Unlock()
+			return "", err
+		}
+	}
+	owner := route.currentLocked(policy)
+	if owner == nil {
+		policy.mu.Unlock()
+		a.requestsMu.Unlock()
+		return "", browserUnresolved()
+	}
 	level := EffectiveLevel(proto.MethodBrowserNavigate, Situation{}, policy.levels[proto.MethodBrowserNavigate])
 	if level == Disabled {
 		policy.mu.Unlock()
 		a.requestsMu.Unlock()
 		return "", proto.Errorf(proto.CodePolicyDenied, "this method is disabled")
 	}
-	r, err := a.newPendingLocked(proto.MethodBrowserNavigate, params, level, Situation{Host: host}, host, host, c.Identity, c.Origin, copySession(c.Session),
+	r, err := a.newPendingLocked(proto.MethodBrowserNavigate, params, level, Situation{Host: host}, host, host, c.Identity, c.Origin, owner,
 		func(_ context.Context, owner *proto.SessionInfo, _ any) (any, error) {
-			if allowed != nil {
-				allowed()
-			}
 			a.emit(Event{Time: time.Now(), Method: proto.MethodBrowserNavigate, Origin: c.Origin, Session: owner, Summary: "browser host " + host})
 			return proto.BrowserNavigateResult{Host: host}, nil
 		})
-	policy.mu.Unlock()
-	a.requestsMu.Unlock()
 	if err != nil {
+		policy.mu.Unlock()
+		a.requestsMu.Unlock()
 		return "", err
 	}
-	a.opts.OnRequest(r.info)
-	return r.info.ID, nil
+	r.allowOnce = allowOnce
+	r.grantIdentity = route.identity
+	info := r.info
+	policy.mu.Unlock()
+	a.requestsMu.Unlock()
+	a.opts.OnRequest(info)
+	return info.ID, nil
 }
 
 // BrowserHosts is what an endpoint was allowed beyond the session's grants:
@@ -276,7 +328,7 @@ func (a *Channel) BrowserLoad(ctx context.Context, c BrowserCaller, hosts Browse
 		return localURLOf(u, t.LocalPort), &t, nil
 	}
 	host := browserHostKey(u.Hostname())
-	if !proto.IsLocalNetworkHost(host) || hosts.Allowed(host) || a.BrowserHostAllowed(c.Session, host) {
+	if !proto.IsLocalNetworkHost(host) || hosts.Allowed(host) || a.BrowserHostAllowed(c, host) {
 		return display.String(), nil, nil
 	}
 	id, err := a.AskBrowserHost(c, host, func() { hosts.Allow(host) })
@@ -322,7 +374,7 @@ func (a *Channel) BrowserReachable(c BrowserCaller, hosts BrowserHosts, raw stri
 	}
 	key := browserHostKey(host)
 	if proto.IsLocalNetworkHost(key) {
-		return hosts.Allowed(key) || a.BrowserHostAllowed(c.Session, key)
+		return hosts.Allowed(key) || a.BrowserHostAllowed(c, key)
 	}
 	return !strings.Contains(host, "%") && host != ""
 }

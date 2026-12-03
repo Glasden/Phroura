@@ -257,6 +257,13 @@ func newHarness(t *testing.T, host Previewer, tweak func(a *Channel)) *harness {
 			}
 			return &proto.SessionInfo{Name: "ph-test-1", Visible: true}
 		},
+		SessionIdentity: fixtureSessionIdentity,
+		SessionByIdentity: func(id SessionIdentity) *proto.SessionInfo {
+			if fixtureSessionIdentity(id.ID) != id {
+				return nil
+			}
+			return &proto.SessionInfo{Name: id.ID}
+		},
 		OnEvent: h.rec.event,
 		Logf:    h.rec.logf,
 	}, testToken)
@@ -281,6 +288,10 @@ func newHarness(t *testing.T, host Previewer, tweak func(a *Channel)) *harness {
 		}
 	})
 	return h
+}
+
+func fixtureSessionIdentity(name string) SessionIdentity {
+	return SessionIdentity{Socket: "/tmp/tmux-1000/default", ID: name, Created: "1700000000"}
 }
 
 // dial connects a client to the channel.

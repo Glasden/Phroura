@@ -101,13 +101,8 @@ func (b *connBrowser) identity(c chana.BrowserCaller) (sessionIdentity, string, 
 	if c.Session == nil {
 		return sessionIdentity{}, "", false
 	}
-	b.a.mu.Lock()
-	defer b.a.mu.Unlock()
-	if b.a.tmuxStale || b.a.routes == nil {
-		return sessionIdentity{}, "", false
-	}
-	id, ok := b.a.routes.ids[c.Session.Name]
-	return id, b.a.routes.socket, ok
+	id, socket, ok := b.a.permissionSessionIdentity(c.Session.Name)
+	return id, socket, ok && c.SessionIdentity == (chana.SessionIdentity{Socket: socket, ID: id.ID, Created: id.Created})
 }
 
 func (b *connBrowser) live(id sessionIdentity) *browserEndpoint {
@@ -587,17 +582,20 @@ func (a *App) browserNavigates(tab *previewTab, raw string) bool {
 	}
 	var hosts chana.BrowserHosts = noHosts{}
 	caller := chana.BrowserCaller{}
-	if bt.e != nil {
-		hosts, caller = bt.e, bt.e.callerOf()
-	} else if owner := tab.owner; owner != unownedOwner {
-		caller.Session = &proto.SessionInfo{Name: owner}
+	e := bt.e
+	if e != nil {
+		select {
+		case <-e.ep.Done():
+			e = nil
+		default:
+			hosts, caller = e, e.callerOf()
+		}
 	}
 	if ch.BrowserReachable(caller, hosts, raw, bt.b.tunnelPort) {
 		return true
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	if bt.e != nil && proto.IsLocalNetworkHost(host) {
-		e := bt.e
+	if e != nil && proto.IsLocalNetworkHost(host) {
 		a.worker(func() {
 			// Busy: the session's card already waits; no second one.
 			_, _ = ch.AskBrowserHost(caller, host, func() { e.Allow(host) })
@@ -698,6 +696,9 @@ func (a *App) syncBrowserState() {
 		// At once, without waiting for the connections they close
 		// (cdpgate's Endpoint.Close).
 		c.browser.closeEndpoints()
+		if ch := c.browser.channel(); ch != nil {
+			ch.EndBrowserRequests()
+		}
 	}
 	a.dropBrowserKeeper()
 	for id, card := range a.permissionCards {

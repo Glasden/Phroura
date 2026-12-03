@@ -111,10 +111,10 @@ func (s *session) previewScreenshot(ctx context.Context, req *proto.Request) (an
 		return situation
 	}
 	_, grantKey := shotSituation(target, nil)
-	origin := s.origin
+	origin, identity := s.origin, s.identity
 	result, err := s.authorizeWith(ctx, req, situationOf, p.Wait, shown, grantKey,
 		func(ctx context.Context, owner *proto.SessionInfo, _ any) (any, error) {
-			return s.a.screenshot(ctx, origin, owner, target, p, summary)
+			return s.a.screenshot(ctx, identity, origin, owner, target, p, summary)
 		})
 	return result, summary, err
 }
@@ -123,22 +123,23 @@ func (s *session) previewScreenshot(ctx context.Context, req *proto.Request) (an
 // was allowed is the page where it was then: a page that went elsewhere
 // since, as a loopback page redirecting to a site the user is signed in to,
 // or to a service of the user's computer, is captured only when where it
-// went needs no one either, auto or this session's grant (§5.5 "check the
+// went needs no one either, auto or a remembered grant (§5.5 "check the
 // host again"). check runs right before the capture and right after it.
-func (a *Channel) screenshot(ctx context.Context, origin proto.Origin, owner *proto.SessionInfo, target ShotTarget,
+func (a *Channel) screenshot(ctx context.Context, identity, origin proto.Origin, owner *proto.SessionInfo, target ShotTarget,
 	p proto.PreviewScreenshotParams, summary string) (any, error) {
 	allowed, allowedKey := shotSituation(target, owner)
+	binding, _ := ctx.Value(grantBinding{}).(SessionIdentity)
 	check := func(now ShotTarget) error {
-		situation, key := shotSituation(now, owner)
+		route := a.recheckGrantSession(identity, binding)
+		policy := a.opts.Policy
+		policy.mu.Lock()
+		defer policy.mu.Unlock()
+		situation, key := shotSituation(now, route.currentLocked(policy))
 		if key == allowedKey && situation.Host == allowed.Host && situation.Owned == allowed.Owned {
 			return nil
 		}
-		policy := a.opts.Policy
-		policy.mu.Lock()
 		level := EffectiveLevel(proto.MethodPreviewScreenshot, situation, policy.levels[proto.MethodPreviewScreenshot])
-		granted := level == Confirm && sessionName(owner) != "" && key != "" &&
-			policy.grants[grant{sessionName(owner), proto.MethodPreviewScreenshot, key}]
-		policy.mu.Unlock()
+		granted := policy.grantAllowedLocked(level, a.opts.SSHAlias, route, proto.MethodPreviewScreenshot, key)
 		if level == Auto || granted {
 			return nil
 		}
@@ -208,9 +209,8 @@ func (s *session) screenshotURL(ctx context.Context, req *proto.Request, p proto
 			}
 			_, grantKey := shotSituation(target, nil)
 			var denied *proto.Error
-			// The session the capture is for is the one the origin
-			// resolves to now, as for a request of its own.
-			owner, denied = s.a.allowedNow(identity, proto.MethodPreviewScreenshot, situationOf, grantKey)
+			binding, _ := ctx.Value(grantBinding{}).(SessionIdentity)
+			owner, denied = s.a.allowedNow(identity, binding, proto.MethodPreviewScreenshot, situationOf, grantKey)
 			if denied != nil {
 				// The CLI prints the message, not the data: the ID is in
 				// both.
@@ -226,7 +226,7 @@ func (s *session) screenshotURL(ctx context.Context, req *proto.Request, p proto
 				Preview: &PreviewEvent{ID: r.PreviewID, URL: s.a.pageURL(target.URL)}, Err: err})
 			return nil, err
 		}
-		return s.a.screenshot(ctx, origin, owner, target, p, summary)
+		return s.a.screenshot(ctx, identity, origin, owner, target, p, summary)
 	})
 }
 
@@ -236,20 +236,18 @@ var errNeedsUser = proto.Errorf(proto.CodePolicyDenied, "this needs the user's c
 // allowedNow reports whether method may run without the user, as
 // authorizeWith would decide for identity now: its level in the situation
 // of the session identity resolves to, past a route change none, is auto,
-// within the rate limit, or confirm with that session's grant. It returns
+// within the rate limit, or confirm with a remembered grant. It returns
 // that session. A level that asks the user fails with errNeedsUser: the
 // caller asks again for a request of its own.
-func (a *Channel) allowedNow(identity proto.Origin, method string, situationOf func(*proto.SessionInfo) Situation,
+func (a *Channel) allowedNow(identity proto.Origin, binding SessionIdentity, method string, situationOf func(*proto.SessionInfo) Situation,
 	grantKey string) (*proto.SessionInfo, *proto.Error) {
-	owner, revision := a.resolvePermissionSession(identity)
+	route := a.recheckGrantSession(identity, binding)
 	a.requestsMu.Lock()
 	defer a.requestsMu.Unlock()
 	policy := a.opts.Policy
 	policy.mu.Lock()
 	defer policy.mu.Unlock()
-	if revision != policy.revision {
-		owner = nil
-	}
+	owner := route.currentLocked(policy)
 	switch level := EffectiveLevel(method, situationOf(owner), policy.levels[method]); {
 	case level == Auto:
 		if err := a.rateLocked(OriginKey(identity, owner), method); err != nil {
@@ -257,7 +255,7 @@ func (a *Channel) allowedNow(identity proto.Origin, method string, situationOf f
 			return owner, pe
 		}
 		return owner, nil
-	case level == Confirm && sessionName(owner) != "" && grantKey != "" && policy.grants[grant{sessionName(owner), method, grantKey}]:
+	case policy.grantAllowedLocked(level, a.opts.SSHAlias, route, method, grantKey):
 		return owner, nil
 	case level == Disabled:
 		return owner, proto.Errorf(proto.CodePolicyDenied, "this method is disabled")
