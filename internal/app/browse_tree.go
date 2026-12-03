@@ -19,6 +19,7 @@ const browseTreeWatches = 8
 type browseTreeDir struct {
 	listing        *view.BrowseDir
 	readGeneration uint64
+	reads          browseReads
 	stop, slow     func()
 }
 
@@ -180,10 +181,11 @@ func (a *App) syncBrowseTreeWatches(tab *browseTab) {
 }
 
 // readBrowseTree reads on a worker and publishes only to the same visible
-// directory and read generation. Background failures keep old rows. UI thread.
+// directory and read generation, one read at a time (browseReads). Background
+// failures keep old rows. UI thread.
 func (a *App) readBrowseTree(tab *browseTab, dir string) {
 	state, c := tab.tree[dir], a.current
-	if state == nil || c == nil || !a.live(c) || c.files == nil {
+	if state == nil || c == nil || !a.live(c) || c.files == nil || state.reads.wait(tab.generation) {
 		return
 	}
 	state.readGeneration++
@@ -198,12 +200,19 @@ func (a *App) readBrowseTree(tab *browseTab, dir string) {
 			}
 		})
 	}
+	state.reads.begin(generation)
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
 		defer cancel()
 		infos, total, file, err := loadBrowse(ctx, c.files, dir)
 		entries := browseEntries(infos)
 		a.o.Platform.Post(func() {
+			again := state.reads.end(generation)
+			defer func() {
+				if again && a.rightTabs[tab.id] == tab && tab.generation == generation && tab.tree[dir] == state {
+					a.readBrowseTree(tab, dir)
+				}
+			}()
 			if !a.live(c) || a.rightTabs[tab.id] != tab || !current() {
 				return
 			}

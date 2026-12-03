@@ -272,6 +272,38 @@ func TestBrowseTreeEventsErrorsAndRecovery(t *testing.T) {
 	}
 }
 
+// An open child that changes faster than it can be listed still updates
+// (browseReads).
+func TestBrowseTreeChangesWhileReadingOweOneRead(t *testing.T) {
+	f := treeBrowseServer()
+	f.gate = make(chan struct{})
+	a, p, c, tab := treeBrowseApp(t, f)
+	t.Cleanup(func() { close(f.gate) })
+	expandTree(a, tab, "/repo/src")
+	drainBrowseTree(t, a, p)
+	listing := tab.browse.Subdirs["/repo/src"]
+	until(t, p.drain, func() bool { return c.watches["/repo/src"] != nil && c.watches["/repo/src"].id != "" })
+	id, before := c.watches["/repo/src"].id, f.lists.Load()
+	f.gated.Store(true)
+	a.dispatchFS(c, chanb.FSEvent{Watch: id, Paths: []string{"x"}})
+	until(t, p.drain, func() bool { return f.lists.Load() == before+1 })
+	for range 3 {
+		a.dispatchFS(c, chanb.FSEvent{Watch: id, Paths: []string{"x"}})
+	}
+	f.version.Store(1)
+	f.gate <- struct{}{}
+	until(t, p.drain, func() bool { return len(listing.Entries) == 3 && listing.Entries[2].Name == "new1" })
+	until(t, p.drain, func() bool { return f.lists.Load() == before+2 })
+	f.version.Store(2)
+	f.gate <- struct{}{}
+	until(t, p.drain, func() bool { return listing.Entries[2].Name == "new2" })
+	f.gated.Store(false)
+	drainBrowseTree(t, a, p)
+	if n := f.lists.Load() - before; n != 2 {
+		t.Fatalf("%d listings: three changes during one read owe one more", n)
+	}
+}
+
 func TestBrowseTreeReconnect(t *testing.T) {
 	f := treeBrowseServer()
 	a, p, c, tab := treeBrowseApp(t, f)

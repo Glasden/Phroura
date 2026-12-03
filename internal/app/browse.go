@@ -32,6 +32,38 @@ type browseTab struct {
 	treeSequence               uint64
 	treeNext                   time.Time
 	write                      browseWrite
+	reads                      browseReads
+}
+
+// browseReads keeps one listing of a directory out at a time. A change heard
+// while it is out owes one more read after it, instead of abandoning it: a
+// directory that changes faster than it can be listed, as ~/.claude does with
+// several agents writing to it, never showed. UI thread.
+type browseReads struct {
+	out   bool
+	of    uint64 // the tab generation of the read out
+	again bool
+}
+
+// wait reports whether a read of generation is out; then one more is owed.
+func (r *browseReads) wait(generation uint64) bool {
+	if r.out && r.of == generation {
+		r.again = true
+		return true
+	}
+	return false
+}
+
+func (r *browseReads) begin(generation uint64) { r.out, r.of, r.again = true, generation, false }
+
+// end takes back the read of generation and reports whether one more is owed.
+func (r *browseReads) end(generation uint64) bool {
+	if !r.out || r.of != generation {
+		return false
+	}
+	again := r.again
+	r.out, r.again = false, false
+	return again
 }
 
 func (tab *browseTab) stopGitTimer() {
@@ -219,6 +251,9 @@ func loadBrowse(ctx context.Context, client *fsx.Client, dir string) ([]fsx.Info
 }
 
 func (a *App) readBrowse(tab *browseTab, initial bool) {
+	if tab.reads.wait(tab.generation) {
+		return
+	}
 	tab.readGeneration++
 	generation, readGeneration, dir := tab.generation, tab.readGeneration, tab.browse.Dir
 	c := a.current
@@ -228,12 +263,20 @@ func (a *App) readBrowse(tab *browseTab, initial bool) {
 		}
 		return
 	}
+	tab.reads.begin(generation)
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
 		defer cancel()
 		infos, total, file, err := loadBrowse(ctx, c.files, dir)
 		entries := browseEntries(infos)
 		a.o.Platform.Post(func() {
+			// The read owed goes out after this result is in place.
+			again := tab.reads.end(generation)
+			defer func() {
+				if again && a.rightTabs[tab.id] == tab && tab.generation == generation {
+					a.readBrowse(tab, false)
+				}
+			}()
 			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation || tab.readGeneration != readGeneration {
 				return
 			}

@@ -35,11 +35,17 @@ type browseServer struct {
 	stats      atomic.Int32
 	targetDirs map[string]bool
 	replaced   atomic.Bool
+	// gate, once gated, holds each listing until it receives.
+	gate  chan struct{}
+	gated atomic.Bool
 }
 
 func (f *browseServer) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 	if r.Method == "List" {
 		f.lists.Add(1)
+		if f.gated.Load() {
+			<-f.gate
+		}
 		if f.listError.Load() {
 			return nil, sftp.ErrSSHFxPermissionDenied
 		}
@@ -236,6 +242,42 @@ func TestBrowseWatchRefreshReconnectAndEnd(t *testing.T) {
 	a.destroyRightTab(tab.id)
 	if next.watches["/other"] != nil {
 		t.Fatal("closing browser retained its watch")
+	}
+}
+
+// A directory that changes faster than it can be listed still shows, as
+// ~/.claude does: changes heard while a read is out owe one read after it,
+// they do not abandon it.
+func TestBrowseChangesWhileReadingOweOneRead(t *testing.T) {
+	f := &browseServer{dirs: map[string]fileTestList{"/project": {fileTestInfo{name: "a"}}}, gate: make(chan struct{})}
+	f.gated.Store(true)
+	a, p, c := browseApp(t, f)
+	t.Cleanup(func() { close(f.gate) })
+	startFileServe(a, c, &fileServe{})
+	readyFileServe(t, p, c)
+	a.openBrowse("one", "/project", "")
+	tab := a.browseFor("one")
+	until(t, p.drain, func() bool {
+		return c.watches["/project"] != nil && c.watches["/project"].id != "" && f.lists.Load() == 1
+	})
+	for i := range 3 {
+		a.dispatchFS(c, chanb.FSEvent{Watch: c.watches["/project"].id, Paths: []string{fmt.Sprintf("x%d", i)}})
+	}
+	f.version.Store(1)
+	f.gate <- struct{}{}
+	until(t, p.drain, func() bool { return tab.browse.State == view.BrowseLoaded })
+	if len(tab.browse.Entries) != 2 || tab.browse.Entries[1].Name != "new1" {
+		t.Fatalf("entries %+v: want the read that was out", tab.browse.Entries)
+	}
+	until(t, p.drain, func() bool { return f.lists.Load() == 2 })
+	f.version.Store(2)
+	f.gate <- struct{}{}
+	until(t, p.drain, func() bool { return tab.browse.Entries[1].Name == "new2" })
+	f.gated.Store(false)
+	a.workers.Wait()
+	p.drain()
+	if n := f.lists.Load(); n != 2 {
+		t.Fatalf("%d listings: three changes during one read owe one more", n)
 	}
 }
 
