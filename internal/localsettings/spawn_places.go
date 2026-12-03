@@ -18,9 +18,7 @@ type SpawnPlace struct {
 }
 
 func (p SpawnPlace) valid() bool {
-	if len(p.Host) == 0 || len(p.Host) > 255 || !utf8.ValidString(p.Host) ||
-		strings.ContainsFunc(p.Host, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) ||
-		(p.Repo == "") == (p.Dir == "") {
+	if !validGrantHost(p.Host) || (p.Repo == "") == (p.Dir == "") {
 		return false
 	}
 	dir := p.Repo
@@ -29,6 +27,11 @@ func (p SpawnPlace) valid() bool {
 	}
 	return len(dir) <= 4096 && utf8.ValidString(dir) && path.IsAbs(dir) &&
 		path.Clean(dir) == dir && !strings.ContainsRune(dir, 0)
+}
+
+func validGrantHost(host string) bool {
+	return len(host) > 0 && len(host) <= 255 && utf8.ValidString(host) &&
+		!strings.ContainsFunc(host, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
 
 func decodeSpawnPlace(entry json.RawMessage) (SpawnPlace, bool) {

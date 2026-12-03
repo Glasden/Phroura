@@ -127,6 +127,7 @@ type Snapshot struct {
 	UsageItems    []string
 	General       General
 	Permissions   map[string]Value[string]
+	AlwaysAllowed []AlwaysAllowed
 	Notifications Notifications
 	Ports         Ports
 	Shortcuts     map[string]Value[string]
@@ -146,6 +147,7 @@ func (v Snapshot) clone() Snapshot {
 	v.UsageItems = slices.Clone(v.UsageItems)
 	v.Agents = maps.Clone(v.Agents)
 	v.Permissions = maps.Clone(v.Permissions)
+	v.AlwaysAllowed = slices.Clone(v.AlwaysAllowed)
 	v.Shortcuts = maps.Clone(v.Shortcuts)
 	for k, a := range v.Agents {
 		a.Roots = slices.Clone(a.Roots)
@@ -172,7 +174,8 @@ func (v Snapshot) Equal(b Snapshot) bool {
 		return false
 	}
 	if v.General != b.General || v.Notifications != b.Notifications || v.Ports != b.Ports ||
-		!maps.Equal(v.Permissions, b.Permissions) || !maps.Equal(v.Shortcuts, b.Shortcuts) {
+		!maps.Equal(v.Permissions, b.Permissions) || !maps.Equal(v.Shortcuts, b.Shortcuts) ||
+		(v.AlwaysAllowed == nil) != (b.AlwaysAllowed == nil) || !slices.Equal(v.AlwaysAllowed, b.AlwaysAllowed) {
 		return false
 	}
 	return true
@@ -383,6 +386,7 @@ func decode(fields object) Snapshot {
 		GiveUp: read(r, "giveUp", oneOf("5m", "30m", "2h", "never")),
 	}
 	v.Permissions = stringMap(obj(fields["permissions"]), permissionKey.MatchString, oneOf("auto", "confirm", "disabled"))
+	v.AlwaysAllowed = decodeAlwaysAllowed(fields["alwaysAllowed"])
 	n := obj(fields["notifications"])
 	v.Notifications = Notifications{read[bool](n, "sessionWaiting", nil), read[bool](n, "turnEnd", nil), read[bool](n, "pendingRequests", nil), read[bool](n, "merge", nil), read[bool](n, "subagentTurnEnd", nil)}
 	ports := obj(fields["ports"])
@@ -666,6 +670,7 @@ func updateFields(current, original object, v Snapshot, cur Snapshot) object {
 	putObject(g, "reconnect", r, 2)
 	putObject(fields, "general", g, 1)
 	putStringMap(fields, "permissions", v.Permissions, permissionKey.MatchString)
+	mergeAlwaysAllowed(fields, v.AlwaysAllowed)
 	n := obj(fields["notifications"])
 	put(n, "sessionWaiting", v.Notifications.SessionWaiting)
 	put(n, "turnEnd", v.Notifications.TurnEnd)
