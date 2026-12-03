@@ -4434,6 +4434,66 @@ func (msgs Messages) CardAllowAlways() string {
 	return Catalog.Format(msgs.locale, "cardAllowAlways", nil)
 }
 
+// CardAllowAlwaysAll says "Always allow in all sessions"
+// in the language the app shows.
+//
+// Request card: allow this and what the scope below covers, for good, in
+// every session on the server (ADR-0136).
+func CardAllowAlwaysAll() string { return In(i18n.Locale()).CardAllowAlwaysAll() }
+
+// CardAllowAlwaysAll says "Always allow in all sessions"
+// in the language of msgs.
+//
+// Request card: allow this and what the scope below covers, for good, in
+// every session on the server (ADR-0136).
+func (msgs Messages) CardAllowAlwaysAll() string {
+	return Catalog.Format(msgs.locale, "cardAllowAlwaysAll", nil)
+}
+
+// CardGrantAll says "All sessions: on {server}, for good"
+// in the language the app shows.
+//
+// Request card: under the two Always allow buttons, what Always allow in
+// all sessions keeps and where it applies.
+func CardGrantAll(server string) string { return In(i18n.Locale()).CardGrantAll(server) }
+
+// CardGrantAll says "All sessions: on {server}, for good"
+// in the language of msgs.
+//
+// Request card: under the two Always allow buttons, what Always allow in
+// all sessions keeps and where it applies.
+func (msgs Messages) CardGrantAll(server string) string {
+	return Catalog.Format(msgs.locale, "cardGrantAll", map[string]any{"server": server})
+}
+
+// CardGrantAllBrowser says "All sessions: the agent of every session on {server} drives the browser, for good"
+// in the language the app shows.
+//
+// browser.attach card: what Always allow in all sessions gives away.
+func CardGrantAllBrowser(server string) string { return In(i18n.Locale()).CardGrantAllBrowser(server) }
+
+// CardGrantAllBrowser says "All sessions: the agent of every session on {server} drives the browser, for good"
+// in the language of msgs.
+//
+// browser.attach card: what Always allow in all sessions gives away.
+func (msgs Messages) CardGrantAllBrowser(server string) string {
+	return Catalog.Format(msgs.locale, "cardGrantAllBrowser", map[string]any{"server": server})
+}
+
+// CardThisServer says "this server"
+// in the language the app shows.
+//
+// Request card: the server in cardGrantAll when its name is unknown.
+func CardThisServer() string { return In(i18n.Locale()).CardThisServer() }
+
+// CardThisServer says "this server"
+// in the language of msgs.
+//
+// Request card: the server in cardGrantAll when its name is unknown.
+func (msgs Messages) CardThisServer() string {
+	return Catalog.Format(msgs.locale, "cardThisServer", nil)
+}
+
 // CardDeny says "Deny"
 // in the language the app shows.
 //
@@ -14950,6 +15010,96 @@ func (msgs Messages) SettingsGrantRevokeFor(target string, session string) strin
 	return Catalog.Format(msgs.locale, "settingsGrantRevokeFor", map[string]any{"target": target, "session": session})
 }
 
+// SettingsAlwaysAllowed says "Always allowed in all sessions"
+// in the language the app shows.
+//
+// Settings, Agent permissions: title of the list of Always allow in all
+// sessions (ADR-0136).
+func SettingsAlwaysAllowed() string { return In(i18n.Locale()).SettingsAlwaysAllowed() }
+
+// SettingsAlwaysAllowed says "Always allowed in all sessions"
+// in the language of msgs.
+//
+// Settings, Agent permissions: title of the list of Always allow in all
+// sessions (ADR-0136).
+func (msgs Messages) SettingsAlwaysAllowed() string {
+	return Catalog.Format(msgs.locale, "settingsAlwaysAllowed", nil)
+}
+
+// SettingsAlwaysAllowedScope says "Per server, kept"
+// in the language the app shows.
+//
+// Settings, Agent permissions: beside the title, how long the list lasts.
+func SettingsAlwaysAllowedScope() string { return In(i18n.Locale()).SettingsAlwaysAllowedScope() }
+
+// SettingsAlwaysAllowedScope says "Per server, kept"
+// in the language of msgs.
+//
+// Settings, Agent permissions: beside the title, how long the list lasts.
+func (msgs Messages) SettingsAlwaysAllowedScope() string {
+	return Catalog.Format(msgs.locale, "settingsAlwaysAllowedScope", nil)
+}
+
+// SettingsAlwaysAllowedNote says "Kept by Always allow in all sessions on the cards, for every session on that server. Once removed, the next time asks…"
+// in the language the app shows.
+//
+// Settings, Agent permissions: under the title.
+func SettingsAlwaysAllowedNote() string { return In(i18n.Locale()).SettingsAlwaysAllowedNote() }
+
+// SettingsAlwaysAllowedNote says "Kept by Always allow in all sessions on the cards, for every session on that server. Once removed, the next time asks…"
+// in the language of msgs.
+//
+// Settings, Agent permissions: under the title.
+func (msgs Messages) SettingsAlwaysAllowedNote() string {
+	return Catalog.Format(msgs.locale, "settingsAlwaysAllowedNote", nil)
+}
+
+// SettingsAlwaysAllowedEmpty says "Nothing yet."
+// in the language the app shows.
+//
+// Settings, Agent permissions: the list is empty.
+func SettingsAlwaysAllowedEmpty() string { return In(i18n.Locale()).SettingsAlwaysAllowedEmpty() }
+
+// SettingsAlwaysAllowedEmpty says "Nothing yet."
+// in the language of msgs.
+//
+// Settings, Agent permissions: the list is empty.
+func (msgs Messages) SettingsAlwaysAllowedEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsAlwaysAllowedEmpty", nil)
+}
+
+// SettingsAlwaysAllowedRemove says "Remove"
+// in the language the app shows.
+//
+// Settings, Agent permissions: button forgetting one Always allow in all
+// sessions.
+func SettingsAlwaysAllowedRemove() string { return In(i18n.Locale()).SettingsAlwaysAllowedRemove() }
+
+// SettingsAlwaysAllowedRemove says "Remove"
+// in the language of msgs.
+//
+// Settings, Agent permissions: button forgetting one Always allow in all
+// sessions.
+func (msgs Messages) SettingsAlwaysAllowedRemove() string {
+	return Catalog.Format(msgs.locale, "settingsAlwaysAllowedRemove", nil)
+}
+
+// SettingsAlwaysAllowedRemoveFor says "Remove {target} on {host}"
+// in the language the app shows.
+//
+// Settings, Agent permissions: accessible name of Remove.
+func SettingsAlwaysAllowedRemoveFor(target string, host string) string {
+	return In(i18n.Locale()).SettingsAlwaysAllowedRemoveFor(target, host)
+}
+
+// SettingsAlwaysAllowedRemoveFor says "Remove {target} on {host}"
+// in the language of msgs.
+//
+// Settings, Agent permissions: accessible name of Remove.
+func (msgs Messages) SettingsAlwaysAllowedRemoveFor(target string, host string) string {
+	return Catalog.Format(msgs.locale, "settingsAlwaysAllowedRemoveFor", map[string]any{"target": target, "host": host})
+}
+
 // SettingsSecretsWhere says "Saved on the server, readable by your user's processes"
 // in the language the app shows.
 //
@@ -23144,18 +23294,18 @@ func (msgs Messages) ConfirmBrowserAttachNote() string {
 	return Catalog.Format(msgs.locale, "confirmBrowserAttachNote", nil)
 }
 
-// CardGrantBrowser says "For every site, until the session ends"
+// CardGrantBrowser says "For every site"
 // in the language the app shows.
 //
-// browser.attach card: under Always allow in this session, what it covers:
-// all the session's browsing, not one site.
+// browser.attach card: under the two Always allow buttons, what they cover:
+// all the browsing, not one site.
 func CardGrantBrowser() string { return In(i18n.Locale()).CardGrantBrowser() }
 
-// CardGrantBrowser says "For every site, until the session ends"
+// CardGrantBrowser says "For every site"
 // in the language of msgs.
 //
-// browser.attach card: under Always allow in this session, what it covers:
-// all the session's browsing, not one site.
+// browser.attach card: under the two Always allow buttons, what they cover:
+// all the browsing, not one site.
 func (msgs Messages) CardGrantBrowser() string {
 	return Catalog.Format(msgs.locale, "cardGrantBrowser", nil)
 }

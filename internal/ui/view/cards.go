@@ -429,20 +429,32 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 				})
 			})
 		} else if q.Grant != "" && q.Method != ConfirmDownloadOpen && q.Method != ConfirmExecutable {
-			// Start-aligned: the button keeps its width, whatever the
-			// scope under it.
-			ui.Column(c).Gap(theme.Space(1)).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
+			// The two Always allow, the broader one under the other, then
+			// what both cover and what All sessions keeps (ADR-0136).
+			// Start-aligned: the buttons keep their widths, whatever the
+			// scope under them; Allow and Deny stay where they were.
+			ui.Column(c).Gap(theme.Space(1.5)).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
 				if widget.Button(c, widget.Secondary, tx.CardAllowAlways(), a.opt()).Clicked() {
 					m.decide(c, Action{Kind: DoAllowAlways, Request: r.ID})
 				}
-				grant := tx.CardGrant(textsafe.Line(q.Grant, 48))
+				if widget.Button(c, widget.Secondary, tx.CardAllowAlwaysAll(), a.opt()).Clicked() {
+					m.decide(c, Action{Kind: DoAllowAlwaysAll, Request: r.ID})
+				}
+				server := textsafe.Line(m.Host.Alias, 32)
+				if server == "" {
+					server = tx.CardThisServer()
+				}
+				grant, all := tx.CardGrant(textsafe.Line(q.Grant, 48)), tx.CardGrantAll(server)
 				switch q.Method {
 				case ConfirmDownload:
 					grant = tx.CardGrantDir(textsafe.MiddlePath(q.Grant, 40))
 				case ConfirmBrowserAttach:
-					grant = tx.CardGrantBrowser()
+					grant, all = tx.CardGrantBrowser(), tx.CardGrantAllBrowser(server)
 				}
-				text(c, grant, t.Type.Caption, t.Color.TextMuted).Padding(0, theme.Space(1)).MinWidth(0)
+				ui.Column(c).Gap(theme.Space(.5)).Padding(0, theme.Space(1)).MinWidth(0).Children(func() {
+					para(c, grant, t.Type.Caption, t.Color.TextMuted).MinWidth(0)
+					para(c, all, t.Type.Caption, t.Color.TextMuted).MinWidth(0)
+				})
 			})
 		}
 		grow(c)

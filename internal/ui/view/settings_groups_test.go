@@ -53,6 +53,10 @@ func settingsGroupModel(t testing.TB, l lang, now time.Time, group int) *Model {
 		{Session: "ph-atlas-1", Method: "preview.open", Key: "staging.atlas.dev"},
 		{Session: "ph-atlas-2", Method: "tunnel.open", Key: "10.0.3.12"},
 	}
+	s.AlwaysAllowed = []AlwaysAllowed{
+		{Host: "dev-hk", Method: "preview.screenshot", Key: "grafana.internal"},
+		{Host: "dev-hk", Method: "file.download", Key: "/home/u/atlas-web/reports"},
+	}
 	s.Shortcuts = DefaultShortcuts()
 	s.Shortcuts[ShortcutNewSession] = KeyCombo{ui.Ctrl | ui.Alt, ui.KeyN}
 	s.Version, s.Protocol = "0.1.0-dev", 1
@@ -81,7 +85,7 @@ var settingsScreens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SettingsPermView(), "preview.open", tx.SettingsPermLoopbackNote(), tx.SettingsLevelInput(),
 				tx.SettingsPermAlwaysConfirm(), "agent.spawn", tx.SettingsPermSpawnNote(), tx.SettingsGrants(), "staging.atlas.dev", tx.SettingsGrantRevoke(),
-				tx.SettingsSubPlaces()}
+				tx.SettingsAlwaysAllowed(), "grafana.internal", tx.SettingsAlwaysAllowedRemove(), tx.SettingsSubPlaces()}
 		}},
 	{name: "settings-notifications", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

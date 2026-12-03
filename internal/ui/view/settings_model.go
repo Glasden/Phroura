@@ -221,6 +221,9 @@ const (
 // Key came from an agent.
 type Grant struct{ Session, Method, Key string }
 
+// AlwaysAllowed is a persistent grant for the server's SSH alias (ADR-0136).
+type AlwaysAllowed struct{ Host, Method, Key string }
+
 // Secrets is the server's saved secrets (protocol §6.10, §6.11), by their
 // metadata: never their values.
 type Secrets struct {

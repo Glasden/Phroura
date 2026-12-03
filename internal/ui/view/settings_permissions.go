@@ -1,6 +1,8 @@
 package view
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/proto"
@@ -28,8 +30,9 @@ var permissionGroups = []struct {
 
 // permissionSettings is the Permissions group (§11.2, ADR-0105): a level for
 // each method, spawning's too, those under its floor locked; browser control;
-// this run's "Always allow in this session"; and the folders sub-agents start
-// in without asking for them (ADR-0066).
+// this run's "Always allow in this session"; "Always allow in all sessions",
+// every server's (ADR-0136); and the folders sub-agents start in without
+// asking for them (ADR-0066).
 func permissionSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	s := &m.Settings
@@ -74,6 +77,7 @@ func permissionSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 				}
 			})
 		})
+		alwaysAllowedSection(c, t, s)
 		ui.Column(c).Gap(theme.Space(3)).Children(func() { placesSection(c, t, s) })
 	})
 }
@@ -217,6 +221,66 @@ func grantRow(c *ui.Context, t *theme.Tokens, g Grant, first bool, m *Model) {
 			m.revoke(g)
 		}
 	})
+}
+
+// alwaysAllowedSection lists "Always allow in all sessions" (ADR-0136): every
+// server's, as the page is this computer's (ADR-0105), each with Remove.
+func alwaysAllowedSection(c *ui.Context, t *theme.Tokens, s *Settings) {
+	tx := locales.In(c.Locale())
+	ui.Column(c).Gap(theme.Space(3)).Children(func() {
+		sectionTitle(c, t, tx.SettingsAlwaysAllowed(), tx.SettingsAlwaysAllowedScope(), nil)
+		para(c, tx.SettingsAlwaysAllowedNote(), t.Type.Small, t.Color.TextMuted)
+		if len(s.AlwaysAllowed) == 0 {
+			ui.Row(c).Padding(theme.Space(3.5), theme.Space(4)).Gap(theme.Space(2.5)).AlignItems(ui.Center).
+				Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Children(func() {
+				icon(c, icons.ShieldCheck, t.Icon.Small, t.Color.TextMuted)
+				para(c, tx.SettingsAlwaysAllowedEmpty(), t.Type.Small, t.Color.TextMuted)
+			})
+			return
+		}
+		settingsList(c, t, func() {
+			for i, g := range s.AlwaysAllowed {
+				alwaysAllowedRow(c.Key(g), t, s, g, i == 0)
+			}
+		})
+	})
+}
+
+// alwaysAllowedRow is one "Always allow in all sessions": the server, the
+// method and what it covers, with Remove. The server and the key are shown
+// as untrusted text: the settings file is the user's to edit, and the key
+// came from an agent.
+func alwaysAllowedRow(c *ui.Context, t *theme.Tokens, s *Settings, g AlwaysAllowed, first bool) {
+	tx := locales.In(c.Locale())
+	if !first {
+		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+	}
+	host, key := textsafe.Line(g.Host, 64), textsafe.Line(g.Key, 120)
+	if g.Method == proto.MethodFileDownload {
+		key = textsafe.MiddlePath(g.Key, 72)
+	}
+	ui.Row(c).Padding(theme.Space(3), theme.Space(4)).Gap(theme.Space(4)).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
+			mono(c, t, host, t.Type.Label, t.Color.Text).Shrink(0)
+			text(c, "·", t.Type.Label, t.Color.TextMuted)
+			mono(c, t, textsafe.Line(g.Method, 32), t.Type.Label, t.Color.TextSecondary).Shrink(0)
+			text(c, "·", t.Type.Label, t.Color.TextMuted)
+			mono(c, t, key, t.Type.Label, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+		})
+		if widget.Button(c, widget.Secondary, tx.SettingsAlwaysAllowedRemove(), widget.Compact()).Shrink(0).
+			Label(tx.SettingsAlwaysAllowedRemoveFor(key, host)).Clicked() {
+			s.forgetAlwaysAllowed(g)
+		}
+	})
+}
+
+// forgetAlwaysAllowed takes g out of the list; the app sees the list change,
+// stops honoring it and saves the settings (ADR-0136). None left is none.
+func (s *Settings) forgetAlwaysAllowed(g AlwaysAllowed) {
+	s.AlwaysAllowed = slices.DeleteFunc(slices.Clone(s.AlwaysAllowed), func(x AlwaysAllowed) bool { return x == g })
+	if len(s.AlwaysAllowed) == 0 {
+		s.AlwaysAllowed = nil
+	}
 }
 
 // revoke takes g out of the list at once, and has the app forget it.

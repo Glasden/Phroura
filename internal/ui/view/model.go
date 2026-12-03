@@ -1855,6 +1855,8 @@ type Settings struct {
 	Permissions []Permission
 	// Grants are this run's "Always allow in this session" (§5.3).
 	Grants []Grant
+	// AlwaysAllowed holds "Always allow in all sessions" for all servers.
+	AlwaysAllowed []AlwaysAllowed
 	// The Notifications group (§9.6): system notifications as a session
 	// waits, as its agent ends a turn and as a request comes, and merging a
 	// session's notifications.
@@ -2182,8 +2184,9 @@ type Action struct {
 type ActionKind int
 
 const (
-	DoAllow       ActionKind = iota // allow Request once
-	DoAllowAlways                   // allow Request and what its grant key covers, in the session
+	DoAllow          ActionKind = iota // allow Request once
+	DoAllowAlways                      // allow Request and what its grant key covers, in the session
+	DoAllowAlwaysAll                   // allow Request and what its grant key covers, in every session on its server, for good (ADR-0136)
 	DoDeny
 	DoSaveSecret
 	DoCancel      // cancel Request
