@@ -15,6 +15,7 @@
 package view
 
 import (
+	"image"
 	"strings"
 	"time"
 
@@ -138,6 +139,9 @@ const (
 	// The coordinator text was not saved: too long, control characters or the
 	// channel token (ADR-0130).
 	NoticeCoordinatorSystem
+	// Saving a table of a Chat as CSV failed (ADR-0137; Arg: the file's name).
+	// It is saved as a download is, with NoticeDownloaded.
+	NoticeSaveFailed
 )
 
 // Notice is a toast the app asks the view to show (§9.6).
@@ -315,6 +319,8 @@ type Model struct {
 	mdLink mdLinkAsk
 	// graph is the full-window history (§9.8).
 	graph historyZoomState
+	// tableZoom is the full-window table of a reply of a Chat's (ADR-0137).
+	tableZoom tableZoomState
 
 	// Ports are the server's listening ports the tunnel panel lists, by
 	// number; nothing forwards them until the user asks (ADR-0094).
@@ -2178,6 +2184,24 @@ type Action struct {
 	// the new branch's upstream; Force has DoGitBranchDelete delete a branch
 	// git refused as unmerged.
 	Track, Force bool
+	// Table is a table of a Chat's reply, for DoChatTableCopy, DoChatTableImage
+	// and DoChatTableCSV (ADR-0137); by a pointer, as Action stays comparable.
+	Table *ChatTable
+}
+
+// ChatTable is a table of a Chat's Markdown that the user copies or saves
+// (ADR-0137). Its text came from the agent: what it is made into escapes it.
+type ChatTable struct {
+	// Markdown is the table's source as the reply has it: the copy's text.
+	Markdown string
+	// Cells are its rows, the header row first, each as many cells as the header
+	// has, every cell the text it reads as: Markdown's marks taken out, a line
+	// break within it a "\n".
+	Cells [][]string
+	// Picture draws the table as it shows, for DoChatTableImage: on the UI
+	// thread, outside a frame (it lays out and draws in memory). nil for the
+	// other actions.
+	Picture func() (*image.RGBA, error)
 }
 
 // ActionKind is the kind of an Action.
@@ -2520,6 +2544,14 @@ const (
 	DoChatImage
 	DoChatImageFull
 	DoChatImageCopy
+	// DoChatTableCopy puts Table, a table of a reply in a Chat, on the clipboard:
+	// as HTML, which pastes as a table into a spreadsheet or a document, and as its
+	// Markdown for text. DoChatTableImage puts a PNG of it there, drawn by
+	// Table.Picture; DoChatTableCSV saves it as a CSV file where the user chooses
+	// (ADR-0137). The user's clicks only.
+	DoChatTableCopy
+	DoChatTableImage
+	DoChatTableCSV
 	// DoChatSend sends Name, what the user wrote in Session's Chat, to its agent, if
 	// nothing stands in the way (ADR-0023); otherwise it stays in the box. As the agent
 	// runs it goes into the TUI's own queue (ADR-0098); On sends it after this turn,

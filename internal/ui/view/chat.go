@@ -455,6 +455,11 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 	}
 	row := ui.Row(c).Justify(ui.Center).Padding(chatGap(t, p, prev, e), t.Chat.Inset, 0, t.Chat.Inset)
 	hover := row.Hovered()
+	// Every row is as wide: the room inside its margins, as of a frame before, where a
+	// reply's tables lay out (ADR-0137).
+	if b := row.LayoutBounds(); b.W > 0 {
+		p.room, p.roomX = max(b.W-2*t.Chat.Inset, 0), b.X+t.Chat.Inset
+	}
 	row.Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(chatWidth(c, t)).Children(func() {
 			switch e.kind {
@@ -477,7 +482,7 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 				chatUser(c, t, m, p, name, it)
 				chatActions(c, t, m, p, it, hover, ui.End)
 			case proto.ChatKindText:
-				chatReply(c, t, m, p, name, it)
+				chatReply(c, t, m, p, name, it, p.room)
 				if e.card {
 					ui.Column(c).Shrink(0).Padding(t.Space(3), 0, 0, 0).Children(func() { chatTurnCards(c, t, m, p, name, e.turn) })
 				}
@@ -564,12 +569,31 @@ func chatUser(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 // chatReply builds what the agent said: Markdown (§3.2 rule 7, ADR-0107), or its
 // source as the user chose; as its text when it is too long for Markdown or holds
 // what Markdown would make invisible.
-func chatReply(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, it *ChatItem) {
+//
+// Its tables lay out to room DIPs, the Chat's width inside its margins, past the
+// column of its text (ADR-0137); 0 keeps them in the column.
+func chatReply(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, it *ChatItem, room float32) {
 	r, reply := p.reply(it), it.Text
 	if r.blocked(reply) != mdOK {
 		chatPlain(c, t, reply, t.Color.Text)
 	} else {
-		mdView(c, t, &r.mdText, reply, r.Source, t.Chat.Markdown, t.Color.Text, func(url string) { m.chatLink(p, name, reply, url) })
+		link := func(url string) { m.chatLink(p, name, reply, url) }
+		o := r.opts()
+		o.Block = nil
+		if !r.Source && r.hasTables(reply) {
+			key := it.Key()
+			o.Block = func(c *ui.Context, d *parser.Document, i int) bool {
+				b := d.Block(i)
+				if b.Kind != parser.Table {
+					return false
+				}
+				tv := r.table(b.Start)
+				tv.read(d, i)
+				chatTable(c, t, m, p, key, 1+b.Start, tv, link, room)
+				return true
+			}
+		}
+		mdView(c, t, &r.mdText, reply, r.Source, t.Chat.Markdown, t.Color.Text, link)
 	}
 	chatCut(c, t, it.Truncated)
 }
@@ -579,6 +603,11 @@ func chatReply(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name strin
 // reads that text, and no other can answer for it.
 type chatReplyView struct {
 	mdText
+	// tables: what it keeps of its tables, by where their source starts (ADR-0137);
+	// tablesMay says whether the text it last looked at, tablesFor, may hold one.
+	tables                  map[int]*chatTableView
+	tablesFor               string
+	tablesLooked, tablesMay bool
 }
 
 // reply is what the list keeps of a reply or a message of the user's.

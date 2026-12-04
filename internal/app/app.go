@@ -70,6 +70,10 @@ type Platform interface {
 	// another program holds the clipboard, so call it off the UI thread.
 	// Agents' texts reach it only by the user's click on a copy card.
 	WriteClipboard(text string) error
+	// WriteClipboardHTML puts html on the clipboard, with text for programs that
+	// paste no HTML; it may block as WriteClipboard does. Only the user's copying a
+	// table of a Chat calls it (ADR-0137).
+	WriteClipboardHTML(html, text string) error
 	// WriteClipboardImage puts a PNG on the clipboard, for programs that
 	// paste images; it may block as WriteClipboard does. Only the user's
 	// copying an image calls it (DESIGN §9.11.4).
@@ -1015,6 +1019,18 @@ func (a *App) do(action view.Action) {
 		a.chatImageFull(action.Session, action.Tab, action.Image)
 	case view.DoChatImageCopy:
 		a.chatImageCopy(action.Session, action.Tab, action.Image)
+	case view.DoChatTableCopy:
+		if table := action.Table; table != nil {
+			a.chatTableCopy(table.Cells, table.Markdown)
+		}
+	case view.DoChatTableImage:
+		if table := action.Table; table != nil {
+			a.chatTableImage(table.Picture)
+		}
+	case view.DoChatTableCSV:
+		if table := action.Table; table != nil {
+			a.chatTableCSV(table.Cells)
+		}
 	case view.DoChatAttach, view.DoChatAttachFiles, view.DoChatAttachPaste:
 		a.chatAttach(action)
 	case view.DoChatAttachRemove:

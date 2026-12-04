@@ -190,6 +190,19 @@ func (p *platform) WriteClipboard(text string) error {
 	return nil
 }
 
+// WriteClipboardHTML puts both formats on the clipboard in a single item.
+func (p *platform) WriteClipboardHTML(html, text string) error {
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
+	data := transfer.New(transfer.NewItem(
+		transfer.Bytes(transfer.HTML, []byte(html)),
+		transfer.Bytes(transfer.Text, []byte(text)),
+	))
+	if err := mygo.Clipboard.Write(data); err != nil {
+		return errors.New("clipboard write failed")
+	}
+	return nil
+}
+
 // WriteClipboardImage puts a PNG on the clipboard; on Windows mygo offers it
 // as a DIB too, for programs that paste no PNG. Its error never holds the
 // image's bytes. It may stall as WriteClipboard does.

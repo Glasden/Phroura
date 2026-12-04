@@ -94,6 +94,7 @@ func Window(c *ui.Context, m *Model) {
 	commandPalette(c, t, m)
 	imageZoom(c, t, m)
 	historyZoom(c, t, m)
+	tableZoom(c, t, m)
 	windowShortcuts(c, m)
 	closeDialog(c, m)
 	fileLeaveDialog(c, m, &m.Right, "")
@@ -627,6 +628,8 @@ func noticeText(tx locales.Messages, notice Notice) string {
 		return tx.NoticeWorktreeRemovedWarning()
 	case NoticeCoordinatorSystem:
 		return tx.NoticeCoordinatorSystem()
+	case NoticeSaveFailed:
+		return tx.NoticeSaveFailed(textsafe.Line(notice.Arg, 64))
 	case NoticeWorktreeCreatedNotIgnored:
 		return tx.NoticeWorktreeCreatedNotIgnored(textsafe.Line(notice.Arg, 64))
 	}

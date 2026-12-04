@@ -44,6 +44,7 @@ type fakePlatform struct {
 	colorModes      []int
 	locales         []string
 	clipboard       []string
+	clipboardHTML   []struct{ HTML, Text string }
 	clipboardErr    error
 	clipboardImages [][]byte
 	// chooseFiles answers ChooseFiles, which records what it was asked;
@@ -869,6 +870,15 @@ func (p *fakePlatform) WriteClipboard(text string) error {
 		return p.clipboardErr
 	}
 	p.clipboard = append(p.clipboard, text)
+	return nil
+}
+func (p *fakePlatform) WriteClipboardHTML(html, text string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.clipboardErr != nil {
+		return p.clipboardErr
+	}
+	p.clipboardHTML = append(p.clipboardHTML, struct{ HTML, Text string }{html, text})
 	return nil
 }
 func (p *fakePlatform) WriteClipboardImage(png []byte) error {

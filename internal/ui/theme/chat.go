@@ -59,6 +59,13 @@ type Chat struct {
 	// RecapMark is how big the square of a recap card's mark is, beside its word
 	// (ADR-0119): the size of a line of it.
 	RecapMark float32
+	// TableLeast is the narrowest, in ems of its text, that a column of a reply's
+	// table wraps to as the table narrows to the room it has, from Markdown's
+	// TableMaxColumn; one that still doesn't fit scrolls sideways (ADR-0137).
+	// TableShot is the widest a picture of a table lays it out, in DIPs,
+	// TableShotPad the room around it in the picture, and TableShotScale its
+	// pixels to a DIP.
+	TableLeast, TableShot, TableShotPad, TableShotScale float32
 	// AgentRows is how many subagents show under a line of the work, and how many
 	// agents in a workflow's card, before the rest fold away (ADR-0044).
 	AgentRows int
@@ -119,8 +126,10 @@ func chat(t *Tokens) Chat {
 		CodeBlockBackground: c.Raised, CodeBlockBorder: c.Hairline, CodeBlockRadius: t.Radius.Md, CodeBlockPadding: .8,
 		CodeColors:  t.Code.Theme,
 		TableBorder: c.Hairline, TableHeader: c.StateHover, TableStripe: colorx.WithAlpha(c.StateHover, 0),
-		TableCellPadding: [2]float32{.6, .35},
-		Mark:             colorx.WithAlpha(c.Warning, .22), Checkbox: c.Inverse,
+		// The widest a column grows before its cells wrap, mygo's own: the Chat narrows
+		// it further as a table outgrows its room (ADR-0137).
+		TableCellPadding: [2]float32{.6, .35}, TableMaxColumn: 24,
+		Mark: colorx.WithAlpha(c.Warning, .22), Checkbox: c.Inverse,
 	}
 	result := *md
 	result.FontSize, result.Text = t.Type.Small.Size, c.TextSecondary
@@ -144,6 +153,10 @@ func chat(t *Tokens) Chat {
 		// don't push the reply away; six fill the column's width.
 		Shot: t.Space(24), ShotMost: 6,
 		ChangeFiles: 3, ChangeMark: t.Space(8), RecapMark: t.Space(6),
+		// A column narrower than eight characters breaks most of its words; past
+		// that the table scrolls. A picture as wide as a wide screen's Chat, sharp
+		// on a screen of twice the pixels.
+		TableLeast: 8, TableShot: 1440, TableShotPad: t.Space(4), TableShotScale: 2,
 		// A workflow's first phases at a glance, not a screen of them.
 		AgentRows: 6, PopRows: 8,
 		// A test run's failures and the summary under them, not a screen of its log; the

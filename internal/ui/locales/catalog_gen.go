@@ -9400,6 +9400,22 @@ func (msgs Messages) NoticeDownloadFailed(name string) string {
 	return Catalog.Format(msgs.locale, "noticeDownloadFailed", map[string]any{"name": name})
 }
 
+// NoticeSaveFailed says "Couldn't save {name}"
+// in the language the app shows.
+//
+// Error toast: saving a table of a Chat as a CSV file on this computer
+// failed. name is the file's name.
+func NoticeSaveFailed(name string) string { return In(i18n.Locale()).NoticeSaveFailed(name) }
+
+// NoticeSaveFailed says "Couldn't save {name}"
+// in the language of msgs.
+//
+// Error toast: saving a table of a Chat as a CSV file on this computer
+// failed. name is the file's name.
+func (msgs Messages) NoticeSaveFailed(name string) string {
+	return Catalog.Format(msgs.locale, "noticeSaveFailed", map[string]any{"name": name})
+}
+
 // NoticeShowInFolder says "Show in folder"
 // in the language the app shows.
 //
@@ -18670,6 +18686,102 @@ func ChatCopy() string { return In(i18n.Locale()).ChatCopy() }
 // Tooltip of the button copying one message of Chat.
 func (msgs Messages) ChatCopy() string {
 	return Catalog.Format(msgs.locale, "chatCopy", nil)
+}
+
+// ChatTableLabel says "Table · {rows, plural, one {# row} other {# rows}} × {cols, plural, one {# column} other {# columns}}"
+// in the language the app shows.
+//
+// Chat: the line above a table of a reply, beside its buttons. rows counts
+// its rows under the header, cols its columns.
+func ChatTableLabel(rows int, cols int) string { return In(i18n.Locale()).ChatTableLabel(rows, cols) }
+
+// ChatTableLabel says "Table · {rows, plural, one {# row} other {# rows}} × {cols, plural, one {# column} other {# columns}}"
+// in the language of msgs.
+//
+// Chat: the line above a table of a reply, beside its buttons. rows counts
+// its rows under the header, cols its columns.
+func (msgs Messages) ChatTableLabel(rows int, cols int) string {
+	return Catalog.Format(msgs.locale, "chatTableLabel", map[string]any{"rows": rows, "cols": cols})
+}
+
+// ChatTableCopy says "Copy table"
+// in the language the app shows.
+//
+// Chat: tooltip of the button above a table that copies it: as a table
+// where it is pasted into a spreadsheet or a document, as its Markdown into
+// text.
+func ChatTableCopy() string { return In(i18n.Locale()).ChatTableCopy() }
+
+// ChatTableCopy says "Copy table"
+// in the language of msgs.
+//
+// Chat: tooltip of the button above a table that copies it: as a table
+// where it is pasted into a spreadsheet or a document, as its Markdown into
+// text.
+func (msgs Messages) ChatTableCopy() string {
+	return Catalog.Format(msgs.locale, "chatTableCopy", nil)
+}
+
+// ChatTableImage says "Copy as image"
+// in the language the app shows.
+//
+// Chat: tooltip of the button above a table that copies a picture of the
+// whole table.
+func ChatTableImage() string { return In(i18n.Locale()).ChatTableImage() }
+
+// ChatTableImage says "Copy as image"
+// in the language of msgs.
+//
+// Chat: tooltip of the button above a table that copies a picture of the
+// whole table.
+func (msgs Messages) ChatTableImage() string {
+	return Catalog.Format(msgs.locale, "chatTableImage", nil)
+}
+
+// ChatTableCSV says "Save as CSV"
+// in the language the app shows.
+//
+// Chat: tooltip of the button above a table that saves it as a CSV file on
+// this computer.
+func ChatTableCSV() string { return In(i18n.Locale()).ChatTableCSV() }
+
+// ChatTableCSV says "Save as CSV"
+// in the language of msgs.
+//
+// Chat: tooltip of the button above a table that saves it as a CSV file on
+// this computer.
+func (msgs Messages) ChatTableCSV() string {
+	return Catalog.Format(msgs.locale, "chatTableCSV", nil)
+}
+
+// ChatTableZoom says "View full window"
+// in the language the app shows.
+//
+// Chat: tooltip of the button above a table that shows it over the whole
+// window, as wide as the window lets it be.
+func ChatTableZoom() string { return In(i18n.Locale()).ChatTableZoom() }
+
+// ChatTableZoom says "View full window"
+// in the language of msgs.
+//
+// Chat: tooltip of the button above a table that shows it over the whole
+// window, as wide as the window lets it be.
+func (msgs Messages) ChatTableZoom() string {
+	return Catalog.Format(msgs.locale, "chatTableZoom", nil)
+}
+
+// ChatTableZoomClose says "Close table"
+// in the language the app shows.
+//
+// Tooltip of the button closing a table shown over the whole window.
+func ChatTableZoomClose() string { return In(i18n.Locale()).ChatTableZoomClose() }
+
+// ChatTableZoomClose says "Close table"
+// in the language of msgs.
+//
+// Tooltip of the button closing a table shown over the whole window.
+func (msgs Messages) ChatTableZoomClose() string {
+	return Catalog.Format(msgs.locale, "chatTableZoomClose", nil)
 }
 
 // ChatToLatest says "Jump to latest"

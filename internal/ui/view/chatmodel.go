@@ -611,6 +611,10 @@ type ChatPane struct {
 	// results of subagents their notices' cards have (ADR-0046).
 	replies map[ChatKey]*chatReplyView
 	results map[ChatKey]*chatResultView
+	// room is how wide the list's rows are inside their margins, and roomX where
+	// that starts in the window, as of a frame before: where the tables of replies
+	// lay out (ADR-0137).
+	room, roomX float32
 	// mdTexts: what the list keeps of the other texts it shows as Markdown, the
 	// plans and prompts of tool calls and the briefs of delegations (ADR-0107).
 	mdTexts map[string]*mdText
