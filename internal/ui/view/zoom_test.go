@@ -38,6 +38,20 @@ func zoomHeight(t *testing.T, tt *ui.Tester, s string) func() float32 {
 	}
 }
 
+// zoomWidth is like zoomHeight for a line's width: the Chat's text lays out at its
+// own size, whose height snaps to the font's integer metrics while its width scales
+// closely with the size.
+func zoomWidth(t *testing.T, tt *ui.Tester, s string) func() float32 {
+	return func() float32 {
+		t.Helper()
+		r, ok := tt.Find(s)
+		if !ok {
+			t.Fatalf("no %q in %q", s, tt.Texts())
+		}
+		return r.W
+	}
+}
+
 func zoomNear(got, want float32) bool { return got-want < .5 && want-got < .5 }
 
 // The texts the zoom tests measure: the directory under the Chat's box, and a session's
@@ -56,7 +70,7 @@ func TestZoomKeysWhereTheKeyboardIs(t *testing.T) {
 	tt, m, _ := run(t, func(now time.Time) *Model { return labelTerminal(chatModel(t, "en", now)) })
 	tt.Frame()
 	tt.Frame()
-	chat, side := zoomHeight(t, tt, zoomChatText), zoomHeight(t, tt, zoomUIText)
+	chat, side := zoomWidth(t, tt, zoomChatText), zoomHeight(t, tt, zoomUIText)
 	chat100, side100 := chat(), side()
 	for _, tc := range []struct {
 		mods ui.Modifiers
@@ -79,8 +93,9 @@ func TestZoomKeysWhereTheKeyboardIs(t *testing.T) {
 			t.Errorf("no toast of the Chat's %d%% in %q", tc.want, tt.Texts())
 		}
 	}
-	if got, want := chat(), chat100*1.1; !zoomNear(got, want) {
-		t.Errorf("the Chat's line is %v tall at 110%%, %v at 100%%", got, chat100)
+	// Within 3%: glyphs' advances round at the size the text lays out in.
+	if got, want := chat(), chat100*1.1; got-want > want*.03 || want-got > want*.03 {
+		t.Errorf("the Chat's line is %v wide at 110%%, want %v (%v at 100%%)", got, want, chat100)
 	}
 	if got := side(); !zoomNear(got, side100) {
 		t.Errorf("the Chat's zoom took the left column's line from %v to %v", side100, got)
@@ -176,14 +191,7 @@ func TestChatScalesWithItsZoom(t *testing.T) {
 	tt.Frame()
 	// The Chat's line by its width, which grows with the size of its text as its
 	// height, rounded to the font's metrics, does only nearly.
-	chat := func() float32 {
-		r, ok := tt.Find(zoomChatText)
-		if !ok {
-			t.Fatalf("no %q", zoomChatText)
-		}
-		return r.W
-	}
-	side := zoomHeight(t, tt, zoomUIText)
+	chat, side := zoomWidth(t, tt, zoomChatText), zoomHeight(t, tt, zoomUIText)
 	chat100, side100 := chat(), side()
 	for _, tc := range []struct{ ui, chat int }{{100, 150}, {125, 100}, {125, 150}, {80, 125}, {100, 100}} {
 		m.Settings.Zoom, m.Settings.ChatZoom = tc.ui, tc.chat
