@@ -12,13 +12,16 @@ import (
 )
 
 func TestCodexTurnSamples(t *testing.T) {
-	names, err := os.ReadDir("../../spikes/04-codex-hooks/samples")
+	names, err := os.ReadDir("testdata/codex")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, entry := range names {
+		if entry.IsDir() {
+			continue
+		}
 		t.Run(entry.Name(), func(t *testing.T) {
-			b, err := os.ReadFile(path.Join("../../spikes/04-codex-hooks/samples", entry.Name()))
+			b, err := os.ReadFile(path.Join("testdata/codex", entry.Name()))
 			if err != nil {
 				t.Fatal(err)
 			}

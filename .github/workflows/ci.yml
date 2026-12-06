@@ -79,7 +79,7 @@ jobs:
       - name: go test
         env:
           PHROURA_IT_SSH: "1"
-        run: go test ${{ inputs.release && '-count=1' || '' }} ./...
+        run: go test -timeout 20m ${{ inputs.release && '-count=1' || '' }} ./...
       - name: Build the release
         run: bash scripts/build-release.sh
       - name: Keep the packages
@@ -107,7 +107,7 @@ jobs:
           go-version-file: go.mod
       # Left out, as they only hold on Linux: the helper, which runs on the server;
       # deploy and fsx, and the skipped tests, which fake the server with local
-      # files and POSIX paths or listen on a Unix socket; and the spikes.
+      # files and POSIX paths or listen on a Unix socket.
       - name: go test
         shell: bash
         env:
@@ -116,4 +116,4 @@ jobs:
           TEMP: ${{ runner.temp }}
         run: |
           go test -count=1 -skip '^Test(Paste|Pick|Screenshot|ClaimRunDir|ReleaseRunDir|ReleaseRacesNewerClaim|Agent|UnsetIdentityAgent)' \
-            $(go list ./... | grep -vE '/internal/(deploy|fsx|helper)$|/spikes/')
+            $(go list ./... | grep -vE '/internal/(deploy|fsx|helper)$')

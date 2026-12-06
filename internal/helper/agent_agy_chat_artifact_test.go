@@ -146,7 +146,7 @@ func TestAgyChatArtifactExample(t *testing.T) {
 // conversation's directory that asks for review, is a call in its own directory that
 // writes an artifact, its summary as agy gave it (ADR-0110 §8).
 func TestAgyChatArtifactFixture(t *testing.T) {
-	data, err := os.ReadFile("../../spikes/38-agy-subagents/fixtures/subagent/parent.transcript_full.jsonl")
+	data, err := os.ReadFile("testdata/agy/s38/brain/c6ef2f9d-8a4b-46e0-9e45-caf4b702c038/.system_generated/logs/transcript_full.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}

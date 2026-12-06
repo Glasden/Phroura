@@ -197,7 +197,7 @@ func TestSpawnCodexNotifyRecordsFromLastArg(t *testing.T) {
 	c, d, m, _ := tuiHookFixture(t)
 	m.Kind = proto.AgentCodex
 	spawnWriteJSON(d, proto.SpawnMetaFile, m)
-	b, err := os.ReadFile("../../spikes/04-codex-hooks/samples/notify.agent-turn-complete.json")
+	b, err := os.ReadFile("testdata/codex/notify.agent-turn-complete.json")
 	if err != nil {
 		t.Fatal(err)
 	}
