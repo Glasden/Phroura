@@ -10,19 +10,25 @@ on:
     paths-ignore:
       - AGENTS.md
       - CLAUDE.md
+      - LICENSE
+      - README.md
       - docs/DESIGN.md
+      - docs/DESIGN-mobile.md
       - docs/PROGRESS.md
       - docs/adr/**
-      - docs/screens/**
+      - docs/assets/**
       - docs/skills/**
   pull_request:
     paths-ignore:
       - AGENTS.md
       - CLAUDE.md
+      - LICENSE
+      - README.md
       - docs/DESIGN.md
+      - docs/DESIGN-mobile.md
       - docs/PROGRESS.md
       - docs/adr/**
-      - docs/screens/**
+      - docs/assets/**
       - docs/skills/**
   workflow_call:
     inputs:
